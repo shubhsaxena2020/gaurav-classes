@@ -359,4 +359,65 @@ describe.skipIf(!url)("real Postgres: concurrency guarantees", () => {
     delete process.env.VAPID_SUBJECT;
   }, 120_000);
 
+  it("phase G: parallel imports never duplicate a student, a seat or a slot, and a timetable is never half applied", async () => {
+    const { confirmImport, createImport, getImport, runImportChunk, runImportFor } = await import("@/server/imports");
+    const up = (kind: string, text: string, scope = gn, branch: string = DEMO_IDS.geeta) => createImport(db, scope, { kind, branchId: branch, fileName: "x.csv", bytes: new TextEncoder().encode(text) });
+    const csv = (...l: string[]) => l.join("\n") + "\n";
+    // 1. The same 1,200-row file imported twice at once (two imports, six runners each) and a third time afterwards: one row per student.
+    const file = csv("name,phone", ...Array.from({ length: 1200 }, (_, i) => `Race Student ${i},${String(9400000000 + i)}`));
+    const a = (await up("students", file)).id;
+    const b = (await up("students", file)).id;
+    await confirmImport(db, gn, a);
+    await confirmImport(db, gn, b);
+    await Promise.all([...Array.from({ length: 6 }, () => runImportFor(db, a, 60_000)), ...Array.from({ length: 6 }, () => runImportFor(db, b, 60_000))]);
+    const [{ n, d }] = await db.select({ n: sql<number>`count(*)::int`, d: sql<number>`count(distinct phone)::int` }).from(schema.students).where(sql`${schema.students.phone} like '94%' and ${schema.students.branchId} = ${DEMO_IDS.geeta}`);
+    expect(n).toBe(1200);
+    expect(d).toBe(1200);
+    const ja = (await getImport(db, gn, a))!;
+    const jb = (await getImport(db, gn, b))!;
+    expect(ja.status).toBe("done");
+    expect(jb.status).toBe("done");
+    expect(ja.resultT!.created + jb.resultT!.created).toBe(1200);
+    expect(ja.resultT!.skipped + jb.resultT!.skipped).toBe(1200);
+    // 2. Six runners on one import: every chunk is applied by exactly one of them.
+    const c = (await up("students", csv("name,phone", ...Array.from({ length: 1100 }, (_, i) => `Solo Student ${i},${String(9410000000 + i)}`)))).id;
+    await confirmImport(db, gn, c);
+    const states = await Promise.all(Array.from({ length: 6 }, () => runImportFor(db, c, 60_000)));
+    expect(states.some((x) => x.state === "finished" || x.state === "stopped")).toBe(true);
+    const jc = (await getImport(db, gn, c))!;
+    expect(jc.status).toBe("done");
+    expect(jc.chunks.reduce((t, x) => t + x.rows, 0)).toBe(1100);
+    expect(jc.resultT!.created).toBe(1100);
+    // 3. Enrolments: the import and the Enrol button race for the last two seats of a 3-seat batch.
+    const batch = await createBatch(db, gn, { branchId: DEMO_IDS.geeta, programmeId: DEMO_IDS.progJunior, name: `PG seats ${Date.now()}`, timing: "", startDate: null, endDate: null, capacity: 3, teacherIds: [] });
+    const ids: string[] = [];
+    for (let i = 0; i < 6; i++) ids.push((await createStudent(db, gn, { branchId: DEMO_IDS.geeta, name: `Seat Racer ${i}`, phone: String(9420000000 + i), guardianName: "", guardianPhone: "", className: "", school: "" })).id);
+    await enrolStudent(db, gn, { studentId: ids[5], batchId: batch.id });
+    const e = (await up("enrolments", csv("student_phone,batch", ...[0, 1].map((i) => `${9420000000 + i},${batch.name}`)))).id;
+    await confirmImport(db, gn, e);
+    await Promise.allSettled([runImportFor(db, e, 30_000), enrolStudent(db, gn, { studentId: ids[2], batchId: batch.id }), enrolStudent(db, gn, { studentId: ids[3], batchId: batch.id })]);
+    const active = await db.select().from(schema.enrolments).where(and(eq(schema.enrolments.batchId, batch.id), eq(schema.enrolments.status, "active")));
+    expect(active.length).toBe(3);
+    // 4. Timetable: an import of three slots races a form booking that clashes with the last one. Either the import wins (all three) and the form is refused,
+    // or the form wins and the import applies nothing. Never two of three.
+    const tb = await createBatch(db, gn, { branchId: DEMO_IDS.geeta, programmeId: DEMO_IDS.progJunior, name: `PG tt ${Date.now()}`, timing: "", startDate: null, endDate: null, capacity: 5, teacherIds: [DEMO_IDS.teacherMath] });
+    const tb2 = await createBatch(db, gn, { branchId: DEMO_IDS.geeta, programmeId: DEMO_IDS.progJunior, name: `PG tt2 ${Date.now()}`, timing: "", startDate: null, endDate: null, capacity: 5, teacherIds: [DEMO_IDS.teacherMath] });
+    for (let round = 0; round < 3; round++) {
+      const day = 1 + round; // Monday..Wednesday, 01:00-04:00: nothing else is scheduled then
+      const t = (await up("timetable", csv("batch,day,start,end,teacher_phone", `${tb.name},${day},01:00,02:00,9000000011`, `${tb.name},${day},02:00,03:00,9000000011`, `${tb.name},${day},03:00,04:00,9000000011`))).id;
+      await confirmImport(db, gn, t);
+      const [imp, form] = await Promise.allSettled([runImportChunk(db, t), addSlot(db, gn, { batchId: tb2.id, weekday: day, start: "03:30", end: "04:30", room: "", teacherId: DEMO_IDS.teacherMath, subject: "" })]);
+      expect(imp.status).toBe("fulfilled");
+      const mine = await db.select().from(schema.timetableSlots).where(and(eq(schema.timetableSlots.batchId, tb.id), eq(schema.timetableSlots.weekday, day)));
+      const theirs = await db.select().from(schema.timetableSlots).where(and(eq(schema.timetableSlots.batchId, tb2.id), eq(schema.timetableSlots.weekday, day)));
+      if (form.status === "fulfilled") {
+        expect(mine.length).toBe(0); // the form got in first: the import applied nothing
+        expect((await getImport(db, gn, t))!.status).toBe("failed");
+      } else {
+        expect(mine.length).toBe(3); // the import got in first: all three
+        expect(theirs.length).toBe(0);
+      }
+    }
+  }, 180_000);
+
 });
