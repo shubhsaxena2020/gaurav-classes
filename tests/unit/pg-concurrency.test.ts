@@ -19,6 +19,8 @@ import { closeCashDay, getCashDay, getLedger, recordPayment, refundPayment, save
 import { addDays, todayIST } from "@/lib/money";
 import { addSlot } from "@/server/timetable";
 import { cancelOccurrence, ensureOccurrences, rescheduleOccurrence, revertException } from "@/server/occurrences";
+import { publishClosure, revertClosure } from "@/server/closures";
+import { applyBulk, previewBulk, revertBulk } from "@/server/bulk";
 import { getSheet, saveSheet } from "@/server/attendance";
 import { getTestForStaff, saveAnswer, startAttempt, submitAttempt } from "@/server/tests";
 import { DEMO_TEST_IDS } from "@/db/seed-phase67";
@@ -241,4 +243,58 @@ describe.skipIf(!url)("real Postgres: concurrency guarantees", () => {
       expect((await db.select().from(schema.notificationRecipients).where(eq(schema.notificationRecipients.eventId, evs[0].id))).filter((r) => r.role === "student")).toHaveLength(1);
     }
   });
+
+  it("closures and bulk changes under real parallelism: a closure racing the generator leaves no live class; the same preview applied by 5 admins at once changes each class once; undo restores", async () => {
+    n++;
+    const t = DEMO_IDS.teacherMath;
+    const mk = async (hour: number) => {
+      const b = await createBatch(db, gn, { branchId: DEMO_IDS.geeta, programmeId: DEMO_IDS.progJunior, name: `PG closure ${n}-${hour}`, timing: "", startDate: null, endDate: null, capacity: 50, teacherIds: [t] });
+      const st = await createStudent(db, gn, { branchId: DEMO_IDS.geeta, name: `PG Closure ${n}-${hour}`, phone: `9${String(740000000 + n * 100 + hour)}`, guardianName: "", guardianPhone: "", className: "", school: "" });
+      await enrolStudent(db, gn, { studentId: st.id, batchId: b.id, joinedOn: addDays(todayIST(), -5) });
+      for (const wd of [6, 7]) await addSlot(db, gn, { batchId: b.id, weekday: wd, start: `${String(hour).padStart(2, "0")}:00`, end: `${String(hour).padStart(2, "0")}:30`, room: `PGC-${n}-${hour}-${wd}`, teacherId: t, subject: "PGC" });
+      return b.id;
+    };
+    const bs = [await mk(1), await mk(2), await mk(4)];
+    let d = addDays(todayIST(), 21);
+    while ((new Date(`${d}T00:00:00Z`).getUTCDay() || 7) !== 6) d = addDays(d, 1); // a Saturday; the closure covers Saturday and Sunday
+    const closure = { branchId: DEMO_IDS.geeta as string | null, dateFrom: d, dateTo: addDays(d, 1), title: `PG closure ${n}`, kind: "holiday" as const };
+    const live = () =>
+      db
+        .select()
+        .from(schema.timetableOccurrences)
+        .where(and(sql`${schema.timetableOccurrences.batchId} in (${sql.join(bs.map((b) => sql`${b}::uuid`), sql`, `)})`, sql`${schema.timetableOccurrences.date} between ${d}::date and ${addDays(d, 1)}::date`));
+    // Publish while 8 readers generate the same classes: afterwards every class in range is cancelled, once, with one exception.
+    const [pub] = await Promise.all([publishClosure(db, gn, closure), ...Array.from({ length: 8 }, () => ensureOccurrences(db, { from: d, to: addDays(d, 1) }))]);
+    const rows = await live();
+    expect(rows).toHaveLength(6);
+    expect(rows.every((r) => r.status === "cancelled")).toBe(true);
+    const exc = await db.select().from(schema.timetableExceptions).where(sql`${schema.timetableExceptions.occurrenceId} in (${sql.join(rows.map((r) => sql`${r.id}::uuid`), sql`, `)})`);
+    expect(exc).toHaveLength(6);
+    expect(pub.cancelled).toBeGreaterThanOrEqual(6);
+    await revertClosure(db, gn, pub.closureId);
+    expect((await live()).every((r) => r.status === "scheduled")).toBe(true);
+    // The same closure published 6 times at once: the first cancels, the rest find nothing left to cancel; undoing the first restores everything.
+    const many = await Promise.allSettled(Array.from({ length: 6 }, () => publishClosure(db, gn, closure)));
+    expect(many.every((m) => m.status === "fulfilled")).toBe(true);
+    const values = many.map((m) => (m as PromiseFulfilledResult<{ cancelled: number; closureId: string }>).value);
+    expect(values.filter((v) => v.cancelled > 0)).toHaveLength(1);
+    expect((await live()).every((r) => r.status === "cancelled")).toBe(true);
+    await revertClosure(db, gn, values.find((v) => v.cancelled > 0)!.closureId);
+    expect((await live()).every((r) => r.status === "scheduled")).toBe(true);
+    // Bulk: five admins press Apply on one preview at once. Exactly one wins; each class moved once.
+    const input = { branchId: DEMO_IDS.geeta, mode: "shift" as const, teacherId: t, batchId: bs[0], dateFrom: addDays(d, 14), dateTo: addDays(d, 15), dayOffset: 2, reasonCode: "teacher_leave" };
+    const prev = await previewBulk(db, gn, input);
+    expect(prev.total).toBe(2);
+    const applies = await Promise.allSettled(Array.from({ length: 5 }, () => applyBulk(db, gn, { ...input, expectedDigest: prev.digest })));
+    expect(applies.filter((a) => a.status === "fulfilled")).toHaveLength(1);
+    const won = applies.find((a) => a.status === "fulfilled") as PromiseFulfilledResult<{ bulkId: string }>;
+    const movedAway = () => db.select().from(schema.timetableOccurrences).where(and(eq(schema.timetableOccurrences.batchId, bs[0]), eq(schema.timetableOccurrences.status, "rescheduled")));
+    expect((await movedAway()).filter((m) => m.date >= input.dateFrom && m.date <= input.dateTo)).toHaveLength(2);
+    expect(await db.select().from(schema.timetableExceptions).where(eq(schema.timetableExceptions.bulkId, won.value.bulkId))).toHaveLength(2);
+    // Two simultaneous undos: one restores, the other is refused.
+    const undos = await Promise.allSettled([revertBulk(db, gn, won.value.bulkId), revertBulk(db, gn, won.value.bulkId)]);
+    expect(undos.filter((u) => u.status === "fulfilled")).toHaveLength(1);
+    expect((await movedAway()).filter((m) => m.date >= input.dateFrom && m.date <= input.dateTo)).toHaveLength(0);
+  });
+
 });

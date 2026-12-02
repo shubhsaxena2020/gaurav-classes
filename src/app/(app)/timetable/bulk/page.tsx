@@ -234,7 +234,7 @@ export default async function BulkPage({ searchParams }: { searchParams: Promise
                   ))}
                   {preview.total > preview.items.length && <li className="px-3 py-2 text-xs text-muted">and {preview.total - preview.items.length} more classes (all are checked)</li>}
                 </ul>
-                <ApplyBulkForm values={{ ...v, mode, batchId: v.batchId, teacherId: v.teacherId }} count={preview.total} clashing={preview.clashing} />
+                <ApplyBulkForm values={{ ...v, mode, batchId: v.batchId, teacherId: v.teacherId }} count={preview.total} clashing={preview.clashing} digest={preview.digest} />
               </>
             )}
           </div>

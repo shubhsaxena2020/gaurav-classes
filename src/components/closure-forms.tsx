@@ -53,11 +53,11 @@ export function RevertClosureButton({ id }: { id: string }) {
   );
 }
 
-export function ApplyBulkForm({ values, count, clashing }: { values: Record<string, string>; count: number; clashing: number }) {
+export function ApplyBulkForm({ values, count, clashing, digest }: { values: Record<string, string>; count: number; clashing: number; digest: string }) {
   const [state, action, pending] = useActionState(applyBulkAction, init);
   return (
     <form {...keepForm(action)} className="mt-4 grid gap-3">
-      <Hidden values={{ ...values, expectedCount: String(count) }} />
+      <Hidden values={{ ...values, expectedCount: String(count), expectedDigest: digest }} />
       {clashing > 0 && (
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" name="skipClashes" value="1" className="mt-1" />

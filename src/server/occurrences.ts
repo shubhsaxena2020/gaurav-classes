@@ -26,7 +26,17 @@ export const MAX_WINDOW_DAYS = 62;
 const MAX_AHEAD_DAYS = 366;
 
 const isoWeekday = (d: string) => new Date(`${d}T00:00:00Z`).getUTCDay() || 7;
-export const dayLabel = (d: string) => `${WEEKDAYS[isoWeekday(d) - 1].slice(0, 3)} ${formatDate(d)}`;
+const dayLabels = new Map<string, string>();
+/** "Sun 06 Dec 2026". Memoized: formatDate builds an Intl formatter per call, which dominated a 265-class bulk change before this. */
+export const dayLabel = (d: string) => {
+  let l = dayLabels.get(d);
+  if (l === undefined) {
+    l = `${WEEKDAYS[isoWeekday(d) - 1].slice(0, 3)} ${formatDate(d)}`;
+    if (dayLabels.size > 2000) dayLabels.clear();
+    dayLabels.set(d, l);
+  }
+  return l;
+};
 export const timeLabel = (a: number, b: number) => `${formatHm(a)}-${formatHm(b)}`;
 export const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 

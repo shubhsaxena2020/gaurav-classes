@@ -64,14 +64,14 @@ export type Placed = { key: string; date: string; branchId: string; batchId: str
  * are not "newly" clashing, only a class that arrived meanwhile is. One query loads everything the batch of classes could collide with.
  * Returns the clash messages per key (a key with none is clean).
  */
-export async function clashesFor(tx: DB, placed: Placed[], vacating: string[], opts: { mutual?: boolean } = {}): Promise<Map<string, string[]>> {
+export async function clashesFor(tx: DB, placed: Placed[], vacating: string[], opts: { mutual?: boolean; ensure?: boolean } = {}): Promise<Map<string, string[]>> {
   const mutual = opts.mutual ?? true;
   const out = new Map<string, string[]>();
   if (!placed.length) return out;
   const dates = placed.map((p) => p.date).sort();
   const from = dates[0];
   const to = dates[dates.length - 1];
-  await ensureRange(tx, from, to);
+  if (opts.ensure ?? true) await ensureRange(tx, from, to);
   const batchIds = [...new Set(placed.map((p) => p.batchId))];
   const teacherIds = [...new Set(placed.map((p) => p.teacherId).filter((t): t is string => !!t))];
   const branchIds = [...new Set(placed.map((p) => p.branchId))];
@@ -108,11 +108,14 @@ export async function clashesFor(tx: DB, placed: Placed[], vacating: string[], o
   for (const e of existing) byDate.set(e.date, [...(byDate.get(e.date) ?? []), e]);
   const newByDate = new Map<string, Placed[]>();
   for (const p of placed) newByDate.set(p.date, [...(newByDate.get(p.date) ?? []), p]);
+  // dayLabel builds an Intl formatter each call: once per date, not once per pair of classes.
+  const labels = new Map<string, string>();
+  const label = (d: string) => labels.get(d) ?? (labels.set(d, dayLabel(d)), labels.get(d)!);
   for (const p of placed) {
     const msgs = new Set<string>();
     const add = (cs: Clash[]) => cs.forEach((c) => msgs.add(c.message));
-    for (const e of byDate.get(p.date) ?? []) add(placementClashes(p, e, dayLabel(p.date)));
-    for (const q of mutual ? (newByDate.get(p.date) ?? []) : []) if (q.key !== p.key) add(placementClashes(p, { ...q, id: q.key }, dayLabel(p.date)));
+    for (const e of byDate.get(p.date) ?? []) add(placementClashes(p, e, label(p.date)));
+    for (const q of mutual ? (newByDate.get(p.date) ?? []) : []) if (q.key !== p.key) add(placementClashes(p, { ...q, id: q.key }, label(p.date)));
     if (msgs.size) out.set(p.key, [...msgs]);
   }
   return out;

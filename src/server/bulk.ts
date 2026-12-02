@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { DB } from "@/db";
 import { batches, bulkChanges, timetableExceptions, timetableOccurrences, userBranches, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
@@ -121,7 +121,11 @@ export type BulkPreview = {
   unchanged: number;
   batches: number;
   families: number;
+  /** Fingerprint of exactly these classes (ids and versions). Pass it to applyBulk: it refuses if the classes are not the ones previewed, which also stops one preview being applied twice. */
+  digest: string;
 };
+
+const digestOf = (list: Candidate[]) => createHash("sha1").update(list.map((i) => `${i.id}:${i.o.version}`).join(",")).digest("hex").slice(0, 16);
 
 async function loadTeacher(tx: DB, id: string, branchId: string) {
   const [t] = await tx
@@ -205,7 +209,7 @@ async function candidates(tx: DB, c: Clean, lock: boolean): Promise<{ list: Cand
 }
 
 /** Adds the clash messages (and closure conflicts) to each candidate. `list` is the set that WOULD change; anything not in it stays where it is. */
-async function evaluate(tx: DB, c: Clean, list: Candidate[]): Promise<void> {
+async function evaluate(tx: DB, c: Clean, list: Candidate[], ensure = true): Promise<void> {
   const sort = sortOf(c);
   for (const i of list) i.problems = [...i.hard];
   const placeable = list.filter((i) => i.to.startMin >= 0 && i.to.endMin <= 24 * 60 && i.to.date >= todayIST());
@@ -224,7 +228,8 @@ async function evaluate(tx: DB, c: Clean, list: Candidate[]): Promise<void> {
     }
   }
   const placed: Placed[] = placeable.map((i) => ({ key: i.id, date: i.to.date, branchId: i.branchId, batchId: i.batchId, batchName: i.batchName, teacherId: i.to.teacherId, teacherName: i.to.teacherName, room: i.to.room, startMin: i.to.startMin, endMin: i.to.endMin }));
-  const clashes = await clashesFor(tx, placed, list.map((i) => i.id));
+  // `ensure` (generating the classes of the dates involved) only needs to happen once per request, not once per re-check.
+  const clashes = await clashesFor(tx, placed, list.map((i) => i.id), { ensure });
   for (const i of list) for (const m of clashes.get(i.id) ?? []) i.problems.push(`Clash: ${m}`);
 }
 
@@ -246,7 +251,7 @@ export async function previewBulk(db: DB, scope: Scope, input: BulkInput): Promi
         where en.status = 'active' and en.batch_id in (${sql.join(batchIds.map((b) => sql`${b}::uuid`), sql`, `)})`);
       families = Number(rowsOf<{ n: number }>(res)[0]?.n ?? 0);
     }
-    return { sort: sortOf(c), total: list.length, items: list.slice(0, 300).map(toItem), clashing: list.filter((i) => i.problems.length).length, kept, unchanged, batches: batchIds.length, families };
+    return { sort: sortOf(c), total: list.length, items: list.slice(0, 300).map(toItem), clashing: list.filter((i) => i.problems.length).length, kept, unchanged, batches: batchIds.length, families, digest: digestOf(list) };
   });
 }
 
@@ -292,9 +297,9 @@ const summaryOf = (c: Clean, rawN: number) => {
 /**
  * Applies a bulk change as ONE operation. It re-plans under the timetable lock, so what is written is what is true now. Refused (nothing written) when
  * any class has a problem, unless `skipClashes` is set, which applies it to the clean classes only and leaves the others untouched.
- * `expectedCount` is the count the preview showed: if the world moved since, it refuses so the admin previews again.
+ * `expectedDigest` (and `expectedCount`) come from the preview: if the classes are not exactly the ones previewed, it refuses so the admin previews again.
  */
-export async function applyBulk(db: DB, scope: Scope, input: BulkInput & { expectedCount?: number; skipClashes?: boolean }, ip = "") {
+export async function applyBulk(db: DB, scope: Scope, input: BulkInput & { expectedCount?: number; expectedDigest?: string; skipClashes?: boolean }, ip = "") {
   const c = clean(scope, input);
   return db.transaction(async (rawTx) => {
     const tx = rawTx as unknown as DB;
@@ -302,6 +307,7 @@ export async function applyBulk(db: DB, scope: Scope, input: BulkInput & { expec
     const { list: all, kept } = await candidates(tx, c, true);
     if (all.length > MAX_BULK_CLASSES) throw new UserError(`That would change ${all.length} classes. Choose a shorter range or a single batch (the limit is ${MAX_BULK_CLASSES}).`);
     if (input.expectedCount !== undefined && input.expectedCount !== all.length) throw new UserError(`The classes changed since the preview (${all.length} now, ${input.expectedCount} then). Preview again.`);
+    if (input.expectedDigest !== undefined && input.expectedDigest !== digestOf(all)) throw new UserError("The classes changed since the preview (or it was already applied). Preview again.");
     let items = all;
     await evaluate(tx, c, items);
     if (items.some((i) => i.problems.length)) {
@@ -309,7 +315,7 @@ export async function applyBulk(db: DB, scope: Scope, input: BulkInput & { expec
       // Leave the problem classes where they are and re-check the rest (a class that stays put can block one that was meant to move onto it).
       for (let pass = 0; pass < 8 && items.some((i) => i.problems.length); pass++) {
         items = items.filter((i) => !i.problems.length);
-        await evaluate(tx, c, items);
+        await evaluate(tx, c, items, false);
       }
     }
     if (!items.length) throw new UserError("Nothing to change: no class can be changed as asked.");

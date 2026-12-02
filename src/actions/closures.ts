@@ -64,6 +64,7 @@ export async function applyBulkAction(_: ActionState, fd: FormData): Promise<Act
         reasonCode: p.reasonCode ?? "",
         note: p.note,
         expectedCount: p.expectedCount && Number.isFinite(expected) ? expected : undefined,
+        expectedDigest: p.expectedDigest || undefined,
         skipClashes: p.skipClashes === "1",
       },
       await clientIp(),

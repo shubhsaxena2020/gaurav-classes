@@ -606,6 +606,19 @@ describe("bulk shift: apply and undo", () => {
     await expect(applyBulk(db, adminGeeta, { ...shiftIn(w), expectedCount: p.total })).rejects.toThrow(/changed since the preview/);
   });
 
+  it("a preview can be applied once: the same digest is refused the second time, and after any change to those classes", async () => {
+    const w = await bulkWorld();
+    const p = await previewBulk(db, adminGeeta, shiftIn(w, { dateTo: sunday(1) }));
+    expect(p.digest).toMatch(/^[0-9a-f]{16}$/);
+    expect((await previewBulk(db, adminGeeta, shiftIn(w, { dateTo: sunday(1) }))).digest).toBe(p.digest); // stable for the same classes
+    const r = await applyBulk(db, adminGeeta, { ...shiftIn(w, { dateTo: sunday(1) }), expectedDigest: p.digest });
+    expect(r.changed).toBe(4);
+    await expect(applyBulk(db, adminGeeta, { ...shiftIn(w, { dateTo: sunday(1) }), expectedDigest: p.digest })).rejects.toThrow(/already applied|changed since the preview/);
+    await revertBulk(db, adminGeeta, r.bulkId);
+    // After the undo the classes are back at new versions: the old preview no longer matches either.
+    await expect(applyBulk(db, adminGeeta, { ...shiftIn(w, { dateTo: sunday(1) }), expectedDigest: p.digest })).rejects.toThrow(/changed since the preview/);
+  });
+
   it("undo is refused cleanly when a restored class would now clash, when a class was changed again, and when attendance was taken", async () => {
     const w = await bulkWorld();
     const r = await applyBulk(db, adminGeeta, shiftIn(w, { dateTo: sunday(1) }));
