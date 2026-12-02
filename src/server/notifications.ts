@@ -28,6 +28,9 @@ export type EventInput = {
   resultOccurrenceId?: string | null;
   startsOn?: string | null;
   version?: number;
+  /** Phase C: the closure or bulk change this notice belongs to. */
+  closureId?: string | null;
+  bulkId?: string | null;
   title: string;
   body: string;
 };
@@ -49,6 +52,8 @@ async function insertEvent(tx: DB, actor: Actor, e: EventInput): Promise<string>
       resultOccurrenceId: e.resultOccurrenceId ?? null,
       startsOn: e.startsOn ?? null,
       version: e.version ?? 1,
+      closureId: e.closureId ?? null,
+      bulkId: e.bulkId ?? null,
       title: e.title.slice(0, 160),
       body: e.body.slice(0, MAX_BODY),
       createdBy: actor.userId,
@@ -102,6 +107,79 @@ export async function notifyClassChange(tx: DB, actor: Actor, e: EventInput & { 
   await fanOutFamilies(tx, eventId, sql`exists (select 1 from enrolments en where en.student_id = s.id and en.batch_id = ${e.batchId}::uuid and en.status = 'active' and en.joined_on <= ${e.startsOn}::date)`);
   await fanOutTeachers(tx, eventId, e.branchId, actor, teacherIds);
   return eventId;
+}
+
+/**
+ * Phase C, a closure (or its undo): ONE event for the whole closure, however many classes it cancelled. The audience is every active student
+ * enrolled in a batch that has at least one class cancelled by this closure (by closure_id, so it also covers classes generated later), once each,
+ * plus their parents and the teachers of those classes. A student in several affected batches still gets exactly one row.
+ */
+export async function notifyClosure(tx: DB, actor: Actor, e: { kind: Kind; closureId: string; branchId: string | null; title: string; body: string; startsOn: string; endsOn: string; teacherIds: string[] }) {
+  const eventId = await insertEvent(tx, actor, { kind: e.kind, branchId: e.branchId, closureId: e.closureId, startsOn: e.startsOn, title: e.title, body: e.body });
+  await fanOutFamilies(
+    tx,
+    eventId,
+    sql`exists (select 1 from enrolments en where en.student_id = s.id and en.status = 'active' and en.joined_on <= ${e.endsOn}::date
+      and en.batch_id in (select o.batch_id from timetable_exceptions x join timetable_occurrences o on o.id = x.occurrence_id where x.closure_id = ${e.closureId}::uuid))`,
+  );
+  await fanOutTeachers(tx, eventId, e.branchId, actor, e.teacherIds);
+  return eventId;
+}
+
+export type BulkNotice = { batchId: string; kind: Kind; title: string; body: string; startsOn: string; endsOn: string; teacherIds: string[] };
+
+/**
+ * Phase C, a bulk change (or its undo): one event per affected BATCH, not one per class. Each carries the list of that batch's changed classes, so a
+ * family reads one message with exactly the classes that concern it; every active student of the batch gets one row however many classes moved (a
+ * student in two affected batches gets one per batch, each with different content). All inserts are set-based: one statement for the events, one
+ * for the students, one for the parents, one for the teachers, however many batches there are.
+ */
+export async function notifyBulk(tx: DB, actor: Actor, b: { bulkId: string; branchId: string }, notices: BulkNotice[]) {
+  if (!notices.length) return [];
+  const events = await tx
+    .insert(notificationEvents)
+    .values(
+      notices.map((n) => ({
+        kind: n.kind,
+        branchId: b.branchId,
+        batchId: n.batchId,
+        bulkId: b.bulkId,
+        startsOn: n.startsOn,
+        title: n.title.slice(0, 160),
+        body: n.body.slice(0, MAX_BODY),
+        createdBy: actor.userId,
+        createdByName: actor.userName,
+      })),
+    )
+    .returning({ id: notificationEvents.id, batchId: notificationEvents.batchId });
+  const eventOf = new Map(events.map((e) => [e.batchId, e.id]));
+  const rows = notices.map((n) => ({ ...n, eventId: eventOf.get(n.batchId)! }));
+  const list = sql.join(rows.map((r) => sql`(${r.eventId}::uuid, ${r.batchId}::uuid, ${r.endsOn}::date)`), sql`, `);
+  await tx.execute(sql`
+    insert into notification_recipients (event_id, role, user_id, student_id, branch_id)
+    select ev.event_id, 'student', s.user_id, s.id, s.branch_id
+    from (values ${list}) ev(event_id, batch_id, ends_on)
+    join enrolments en on en.batch_id = ev.batch_id and en.status = 'active' and en.joined_on <= ev.ends_on
+    join students s on s.id = en.student_id and s.active and s.deleted_at is null
+    on conflict do nothing`);
+  await tx.execute(sql`
+    insert into notification_recipients (event_id, role, user_id, student_id, branch_id)
+    select r.event_id, 'parent', pl.parent_user_id, r.student_id, r.branch_id
+    from notification_recipients r
+    join parent_links pl on pl.student_id = r.student_id
+    join users u on u.id = pl.parent_user_id and u.active and u.deleted_at is null
+    where r.event_id in (${sql.join(rows.map((r) => sql`${r.eventId}::uuid`), sql`, `)}) and r.role = 'student'
+    on conflict do nothing`);
+  const teacherPairs = rows.flatMap((r) => [...new Set(r.teacherIds)].filter((t) => t !== actor.userId).map((t) => sql`(${r.eventId}::uuid, ${t}::uuid)`));
+  if (teacherPairs.length) {
+    await tx.execute(sql`
+      insert into notification_recipients (event_id, role, user_id, student_id, branch_id)
+      select tp.event_id, 'teacher', u.id, null, ${b.branchId}::uuid
+      from (values ${sql.join(teacherPairs, sql`, `)}) tp(event_id, teacher_id)
+      join users u on u.id = tp.teacher_id and u.role = 'teacher' and u.active and u.deleted_at is null
+      on conflict do nothing`);
+  }
+  return rows.map((r) => r.eventId);
 }
 
 /**
@@ -217,7 +295,13 @@ export async function unreadOccurrenceIds(db: DB, userId: string, studentId: str
     where r.user_id = ${userId}::uuid and r.read_at is null ${studentId ? sql`and r.student_id = ${studentId}::uuid` : sql``} and e.occurrence_id in (${ids})
     union
     select e.result_occurrence_id from notification_recipients r join notification_events e on e.id = r.event_id
-    where r.user_id = ${userId}::uuid and r.read_at is null ${studentId ? sql`and r.student_id = ${studentId}::uuid` : sql``} and e.result_occurrence_id in (${ids})`);
+    where r.user_id = ${userId}::uuid and r.read_at is null ${studentId ? sql`and r.student_id = ${studentId}::uuid` : sql``} and e.result_occurrence_id in (${ids})
+    union
+    select o.id from timetable_occurrences o
+    join timetable_exceptions x on x.id = o.exception_id
+    join notification_events e on (e.closure_id = x.closure_id or e.bulk_id = x.bulk_id) and (e.batch_id is null or e.batch_id = o.batch_id)
+    join notification_recipients r on r.event_id = e.id
+    where o.id in (${ids}) and r.user_id = ${userId}::uuid and r.read_at is null ${studentId ? sql`and r.student_id = ${studentId}::uuid` : sql``}`);
   return new Set(rowsOf<{ id: string }>(res).map((x) => x.id));
 }
 

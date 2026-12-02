@@ -43,6 +43,8 @@ export const PERMISSIONS = {
   "timetable.manage": ADMINS,
   /** One-off schedule changes (cancel, move, extra class, room change, undo). Teachers: only their own classes. Substitutes: admins. */
   "timetable.change": ["super_admin", "branch_admin", "teacher"],
+  /** Phase C: the holiday calendar (closures) and bulk shifts / teacher swaps. Admins only; teachers read the result on /timetable. */
+  "schedule.bulk": ADMINS,
   "content.manage": ["super_admin", "branch_admin", "teacher"],
   "learn.view": ["super_admin", "branch_admin", "teacher", "student"],
   "tests.manage": ["super_admin", "branch_admin", "teacher"],
@@ -83,6 +85,8 @@ export const ROUTE_RULES: { prefix: string; perm: Permission }[] = [
   { prefix: "/portal", perm: "portal.view" },
   { prefix: "/attendance", perm: "attendance.mark" },
   { prefix: "/timetable", perm: "timetable.view" },
+  { prefix: "/timetable/closures", perm: "schedule.bulk" },
+  { prefix: "/timetable/bulk", perm: "schedule.bulk" },
   { prefix: "/content", perm: "content.manage" },
   { prefix: "/learn", perm: "learn.view" },
   { prefix: "/tests", perm: "tests.manage" },

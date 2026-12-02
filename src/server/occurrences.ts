@@ -16,19 +16,19 @@ import { formatHm, parseHm, placementClashes, WEEKDAYS, type Clash } from "./tim
  * Every reader (student home, teacher view, attendance) reads occurrences, so a change shows everywhere at once.
  */
 
-type Occ = typeof timetableOccurrences.$inferSelect;
+export type Occ = typeof timetableOccurrences.$inferSelect;
 type Exc = typeof timetableExceptions.$inferSelect;
 
 /** Statuses that occupy their time (a cancelled or moved-away class frees its teacher, room and batch). */
-const OCCUPYING = ["scheduled", "extra", "completed"] as const;
-const LOCK = sql`select pg_advisory_xact_lock(hashtext('gc-timetable'))`;
-const MAX_WINDOW_DAYS = 62;
+export const OCCUPYING = ["scheduled", "extra", "completed"] as const;
+export const LOCK = sql`select pg_advisory_xact_lock(hashtext('gc-timetable'))`;
+export const MAX_WINDOW_DAYS = 62;
 const MAX_AHEAD_DAYS = 366;
 
 const isoWeekday = (d: string) => new Date(`${d}T00:00:00Z`).getUTCDay() || 7;
 export const dayLabel = (d: string) => `${WEEKDAYS[isoWeekday(d) - 1].slice(0, 3)} ${formatDate(d)}`;
-const timeLabel = (a: number, b: number) => `${formatHm(a)}-${formatHm(b)}`;
-const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+export const timeLabel = (a: number, b: number) => `${formatHm(a)}-${formatHm(b)}`;
+export const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 
 // ---------------------------------------------------------------------------------------------
 // Generator
@@ -44,23 +44,48 @@ export async function ensureOccurrences(db: DB, o: { from: string; to: string; b
   if (o.batchIds && !o.batchIds.length) return;
   if (o.branchIds && !o.branchIds.length) return;
   const uuids = (ids: string[]) => sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `);
+  // One statement. `src` is evaluated once (materialized, so the generated ids are the same everywhere it is used). A class that falls inside a published
+  // closure is born cancelled, with its own exception row under the closure, so "future generated classes" obey closures exactly like existing ones.
   await db.execute(sql`
-    insert into timetable_occurrences (slot_id, batch_id, branch_id, "date", start_min, end_min, room, teacher_id, subject, status, source)
-    select s.id, s.batch_id, s.branch_id, g.d::date, s.start_min, s.end_min, s.room, s.teacher_id, s.subject,
-           (case when exists (select 1 from attendance_sheets a where a.batch_id = s.batch_id and a.sheet_date = g.d::date and a.occurrence_id is null)
-                      and s.start_min = (select min(s2.start_min) from timetable_slots s2 where s2.batch_id = s.batch_id and s2.weekday = s.weekday and s2.deleted_at is null)
-                 then 'completed' else 'scheduled' end)::occurrence_status, 'template'::occurrence_source
-    from timetable_slots s
-    join batches b on b.id = s.batch_id
-    cross join generate_series(${o.from}::date, ${to}::date, interval '1 day') as g(d)
-    where s.deleted_at is null and b.deleted_at is null and b.active
-      and extract(isodow from g.d) = s.weekday
-      and (b.start_date is null or g.d::date >= b.start_date)
-      and (b.end_date is null or g.d::date <= b.end_date)
-      ${o.batchIds ? sql`and s.batch_id in (${uuids(o.batchIds)})` : sql``}
-      ${o.branchIds ? sql`and s.branch_id in (${uuids(o.branchIds)})` : sql``}
-    order by s.id, g.d -- one insertion order for everyone, so concurrent runs wait for each other instead of deadlocking
-    on conflict (slot_id, "date") where slot_id is not null do nothing`);
+    with src as materialized (
+      select gen_random_uuid() as id, gen_random_uuid() as eid, s.id as slot_id, s.batch_id, s.branch_id, g.d::date as d, s.start_min, s.end_min, s.room, s.teacher_id, s.subject,
+             (case when exists (select 1 from attendance_sheets a where a.batch_id = s.batch_id and a.sheet_date = g.d::date and a.occurrence_id is null)
+                        and s.start_min = (select min(s2.start_min) from timetable_slots s2 where s2.batch_id = s.batch_id and s2.weekday = s.weekday and s2.deleted_at is null)
+                   then 'completed' else 'scheduled' end) as st,
+             c.id as closure_id, c.kind::text as ckind, c.title as ctitle, c.created_by as cby, c.created_by_name as cname
+      from timetable_slots s
+      join batches b on b.id = s.batch_id
+      cross join generate_series(${o.from}::date, ${to}::date, interval '1 day') as g(d)
+      left join lateral (
+        select cl.id, cl.kind, cl.title, cl.created_by, cl.created_by_name from closures cl
+        where cl.status = 'published' and g.d::date between cl.date_from and cl.date_to and (cl.branch_id is null or cl.branch_id = s.branch_id)
+        order by cl.created_at, cl.id limit 1
+      ) c on true
+      where s.deleted_at is null and b.deleted_at is null and b.active
+        and extract(isodow from g.d) = s.weekday
+        and (b.start_date is null or g.d::date >= b.start_date)
+        and (b.end_date is null or g.d::date <= b.end_date)
+        ${o.batchIds ? sql`and s.batch_id in (${uuids(o.batchIds)})` : sql``}
+        ${o.branchIds ? sql`and s.branch_id in (${uuids(o.branchIds)})` : sql``}
+      order by s.id, g.d -- one insertion order for everyone, so concurrent runs wait for each other instead of deadlocking
+    ),
+    ins as (
+      insert into timetable_occurrences (id, slot_id, batch_id, branch_id, "date", start_min, end_min, room, teacher_id, subject, status, source, exception_id, version)
+      select id, slot_id, batch_id, branch_id, d, start_min, end_min, room, teacher_id, subject,
+             (case when closure_id is not null and st = 'scheduled' then 'cancelled' else st end)::occurrence_status, 'template'::occurrence_source,
+             case when closure_id is not null and st = 'scheduled' then eid end, case when closure_id is not null and st = 'scheduled' then 2 else 1 end
+      from src
+      order by slot_id, d
+      on conflict (slot_id, "date") where slot_id is not null do nothing
+      returning id
+    )
+    insert into timetable_exceptions (id, branch_id, kind, occurrence_id, reason_code, note, before, target_version, created_by, created_by_name, closure_id)
+    select src.eid, src.branch_id, 'cancel', src.id,
+           case src.ckind when 'holiday' then 'holiday' when 'exam' then 'exam' when 'weather' then 'weather' else 'other' end, left(src.ctitle, 200),
+           jsonb_build_object('status', 'scheduled', 'date', src.d::text, 'startMin', src.start_min, 'endMin', src.end_min, 'room', src.room, 'teacherId', src.teacher_id, 'subject', src.subject, 'exceptionId', null, 'version', 1),
+           2, src.cby, src.cname, src.closure_id
+    from src join ins on ins.id = src.id
+    where src.closure_id is not null and src.st = 'scheduled'`);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -266,7 +291,7 @@ export async function listExceptions(db: DB, scope: Scope, opts: { limit?: numbe
     .from(timetableExceptions)
     .innerJoin(timetableOccurrences, eq(timetableOccurrences.id, timetableExceptions.occurrenceId))
     .innerJoin(batches, eq(batches.id, timetableOccurrences.batchId))
-    .where(and(branchCond(scope, timetableExceptions.branchId), gte(timetableExceptions.createdAt, since), scope.role === "teacher" ? eq(timetableExceptions.createdBy, scope.userId) : undefined))
+    .where(and(branchCond(scope, timetableExceptions.branchId), isNull(timetableExceptions.closureId), isNull(timetableExceptions.bulkId), gte(timetableExceptions.createdAt, since), scope.role === "teacher" ? eq(timetableExceptions.createdBy, scope.userId) : undefined))
     .orderBy(desc(timetableExceptions.createdAt), desc(timetableExceptions.id))
     .limit(Math.min(opts.limit ?? 30, 100));
   const out: ExceptionRow[] = [];
@@ -380,8 +405,8 @@ async function assertNoAttendance(tx: DB, occurrenceId: string, batchId: string,
   if (a) throw new UserError("Attendance has already been marked for this class, so it can no longer be changed.");
 }
 
-const snapshot = (o: Occ) => ({ status: o.status, date: o.date, startMin: o.startMin, endMin: o.endMin, room: o.room, teacherId: o.teacherId, subject: o.subject, exceptionId: o.exceptionId, version: o.version });
-type Snapshot = ReturnType<typeof snapshot>;
+export const snapshot = (o: Occ) => ({ status: o.status, date: o.date, startMin: o.startMin, endMin: o.endMin, room: o.room, teacherId: o.teacherId, subject: o.subject, exceptionId: o.exceptionId, version: o.version });
+export type Snapshot = ReturnType<typeof snapshot>;
 
 function parseTimes(startRaw: string, endRaw: string) {
   const startMin = parseHm(startRaw);
@@ -603,6 +628,7 @@ export async function revertException(db: DB, scope: Scope, exceptionId: string,
     if (!e) throw new UserError("Change not found.");
     if (scope.role === "teacher" && e.createdBy !== scope.userId) throw new AuthzError("You can only undo your own changes.");
     if (e.status !== "published") throw new UserError("This change was already undone.");
+    if (e.closureId || e.bulkId) throw new UserError(e.closureId ? "This class was cancelled by a closure. Undo the closure from Closures and holidays." : "This class was changed by a bulk change. Undo the whole bulk change from Bulk changes.");
     const ids = [e.occurrenceId, e.resultOccurrenceId].filter((x): x is string => !!x);
     if (await laterPublished(tx, e, ids)) throw new UserError("A later change was made to this class. Undo that one first.");
     const before = e.before as Partial<Snapshot>;
