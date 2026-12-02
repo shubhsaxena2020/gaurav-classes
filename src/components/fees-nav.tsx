@@ -8,6 +8,7 @@ const TABS = [
   { href: "/fees", label: "Overview", exact: true },
   { href: "/fees/collect", label: "Collect" },
   { href: "/fees/dues", label: "Dues" },
+  { href: "/fees/reminders", label: "Reminders" },
   { href: "/fees/payments", label: "Payments" },
   { href: "/fees/plans", label: "Plans" },
   { href: "/fees/close", label: "Cash close" },

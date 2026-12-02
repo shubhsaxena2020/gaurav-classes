@@ -88,7 +88,7 @@ describe("student note upload: magic bytes decide, not the file name", () => {
     await expect(up({ bytes: PDF, name: "noextension" })).rejects.toThrow(/does not match/);
     await expect(up({ bytes: Buffer.alloc(0), name: "a.pdf" })).rejects.toThrow(/Choose a file/);
     await expect(up({ bytes: Buffer.concat([PDF, Buffer.alloc(MAX_NOTE_BYTES)]), name: "big.pdf" })).rejects.toThrow(/larger than 3 MB/);
-    await expect(up({ bytes: PDF, name: "a.pdf" }, DEMO_IDS.batchKpCommerce12)).rejects.toThrow(AuthzError);
+    await expect(up({ bytes: PDF, name: "a.pdf" }, DEMO_IDS.batchKpCommerce12)).rejects.toThrow(/Pick one of your batches/);
     await expect(uploadNote(db, demo, { batchId: DEMO_IDS.batchGnMaths10, title: "x", file: { bytes: PDF, name: "a.pdf" }, share: false })).rejects.toThrow(/title/);
   });
 

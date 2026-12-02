@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { CalendarDays, ClipboardCheck, ClipboardList, Library } from "lucide-react";
+import { CalendarDays, ClipboardCheck, ClipboardList, Library, Megaphone, NotebookPen } from "lucide-react";
 import { requirePath } from "@/lib/auth";
 
 export const metadata: Metadata = { title: "Home" };
@@ -12,6 +12,8 @@ const TEACHER_LINKS = [
   { href: "/timetable", label: "My timetable", body: "Your weekly classes.", Icon: CalendarDays },
   { href: "/content", label: "Content library", body: "Add videos, notes and DPPs to your batches.", Icon: Library },
   { href: "/tests", label: "Tests", body: "Question bank, build tests and see results.", Icon: ClipboardList },
+  { href: "/announcements", label: "Announcements", body: "Post a notice to your batch and share it on WhatsApp.", Icon: Megaphone },
+  { href: "/notes", label: "Student notes", body: "Review notes students want to share with the batch.", Icon: NotebookPen },
 ] as const;
 
 /** Teachers get their quick links here. Students and parents have their own home, a zero-JavaScript page at /home. */

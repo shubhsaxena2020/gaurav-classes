@@ -22,6 +22,9 @@ export default async function TestsPage() {
         subtitle="Build timed tests for your batches from the question bank, then publish the results."
         actions={
           <>
+            <LinkButton href="/tests/ai" variant="secondary">
+              AI question drafts
+            </LinkButton>
             <LinkButton href="/tests/bank" variant="secondary">
               Question bank
             </LinkButton>

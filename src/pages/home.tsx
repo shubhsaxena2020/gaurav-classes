@@ -33,6 +33,7 @@ type Home = {
   classes: { id: string; startMin: number; endMin: number; subject: string; batchName: string; room: string }[];
   tests: { id: string; title: string; batchName: string; startsAt: string; endsAt: string; durationMin: number; questions: number; state: StudentTestRow["state"] }[];
   fresh: { id: string; type: "video" | "notes" | "dpp" | "link"; title: string; chapter: string; at: string }[];
+  notices: { id: string; title: string; body: string; pinned: boolean; target: "all" | "branch" | "batch"; branchName: string; batchName: string; at: string }[];
   latest: { testId: string; title: string; batchName: string; endsAt: string; score: number; max: number; rank: number; participants: number } | null;
 };
 
@@ -49,24 +50,25 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
     const { homeFor } = await import("@/lib/permissions");
     return { redirect: { destination: homeFor(user.role), permanent: false } };
   }
-  const [{ getDb }, access, family, tests, attendance] = await Promise.all([import("@/db"), import("@/server/access"), import("@/server/family"), import("@/server/tests"), import("@/server/attendance")]);
+  const [{ getDb }, access, family, tests, attendance, announcements] = await Promise.all([import("@/db"), import("@/server/access"), import("@/server/family"), import("@/server/tests"), import("@/server/attendance"), import("@/server/announcements")]);
   const db = await getDb();
   const locale = resolveLocale(req.cookies[LOCALE_COOKIE], user.role);
   const kids = user.role === "parent" ? await access.parentChildren(db, user.id) : [];
   const remembered = kids.find((k) => k.studentId === cookieOf(req.headers.cookie, "gc_child"))?.studentId;
   const ctx = await access.viewerContext(db, user, remembered);
   const base = { role: user.role, locale, name: user.name, kids: kids.map((k) => ({ studentId: k.studentId, name: k.name })), selectedId: ctx?.studentId ?? null };
-  const empty = { enrolled: false, hasChild: !!ctx, balancePaise: 0, nextDue: null, attPct: null, classes: [], tests: [], fresh: [], latest: null };
+  const empty = { enrolled: false, hasChild: !!ctx, balancePaise: 0, nextDue: null, attPct: null, classes: [], tests: [], fresh: [], notices: [], latest: null };
   if (!ctx) return { props: { home: { ...base, ...empty, name: user.name } } };
   const now = new Date();
   const student = user.role === "student";
-  const [classes, fresh, list, fee, att, results] = await Promise.all([
+  const [classes, fresh, list, fee, att, results, notices] = await Promise.all([
     student ? family.todaysClasses(db, ctx, now) : Promise.resolve([]),
     student ? family.newContent(db, ctx, now) : Promise.resolve([]),
     student ? tests.studentTests(db, ctx, now) : Promise.resolve([]),
     family.feeView(db, ctx, user.id),
     attendance.attendanceByStudent(db, ctx.studentId, attendance.monthOf(todayIST(now))),
     student ? Promise.resolve([]) : tests.resultsList(db, ctx, now),
+    announcements.announcementsFor(db, ctx, 5),
   ]);
   const marked = att.reduce((s, r) => s + r.present + r.late + r.absent, 0);
   const attended = att.reduce((s, r) => s + r.present + r.late, 0);
@@ -85,12 +87,15 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
         classes: classes.map((c) => ({ id: c.id, startMin: c.startMin, endMin: c.endMin, subject: c.subject, batchName: c.batchName, room: c.room })),
         tests: todo.map((x) => ({ id: x.id, title: x.title, batchName: x.batchName, startsAt: x.startsAt.toISOString(), endsAt: x.endsAt.toISOString(), durationMin: x.durationMin, questions: x.questions, state: x.state })),
         fresh: fresh.map((c) => ({ id: c.id, type: c.type, title: c.title, chapter: c.chapter, at: c.at.toISOString() })),
+        notices: notices.map((n) => ({ id: n.id, title: n.title, body: n.body, pinned: n.pinned, target: n.target, branchName: n.branchName, batchName: n.batchName, at: n.createdAt.toISOString() })),
         latest: latest ? { testId: latest.testId, title: latest.title, batchName: latest.batchName, endsAt: latest.endsAt.toISOString(), score: latest.score, max: latest.max, rank: latest.rank, participants: latest.participants } : null,
       },
     },
   };
 };
 
+/** The notes page is an App Router page, so a plain link (not next/link) is right from this zero-JS page. */
+const NOTES_HREF = "/learn/notes";
 const hm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 const typeIcon = { video: PlayCircle, notes: FileText, dpp: FileText, link: Link2 } as const;
 
@@ -178,6 +183,26 @@ function Body({ home, t }: { home: Home; t: Translate }) {
         </a>
       </div>
 
+      <Section title={t("home.notices")}>
+        {home.notices.length === 0 ? (
+          <Empty text={t("home.noNotices")} />
+        ) : (
+          <div className="space-y-3" data-testid="home-notices">
+            {home.notices.map((n) => (
+              <article key={n.id} className="rounded-2xl border border-line bg-surface p-4 shadow-card">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  {n.pinned && <Badge tone="warn">{t("notice.pinned")}</Badge>}
+                  <Badge tone={n.target === "all" ? "brand" : "neutral"}>{n.target === "all" ? t("notice.all") : n.target === "branch" ? t("notice.forBranch", { name: n.branchName }) : t("notice.forBatch", { name: n.batchName })}</Badge>
+                </div>
+                <h3 className="mt-2 break-words text-sm font-extrabold">{n.title}</h3>
+                <p className="mt-1 whitespace-pre-wrap break-words text-sm text-muted">{n.body}</p>
+                <p className="mt-2 text-[11px] text-muted">{fmtDate(n.at.slice(0, 10), locale)}</p>
+              </article>
+            ))}
+          </div>
+        )}
+      </Section>
+
       {student ? (
         <>
           <Section title={t("home.classesToday")}>
@@ -216,6 +241,11 @@ function Body({ home, t }: { home: Home; t: Translate }) {
               </div>
             )}
           </Section>
+
+          <a href={NOTES_HREF} className="block rounded-2xl border border-line bg-surface p-4 shadow-card" data-testid="home-notes">
+            <p className="text-sm font-extrabold">{t("home.myNotes")}</p>
+            <p className="mt-0.5 text-sm text-muted">{t("home.myNotesBody")}</p>
+          </a>
 
           <Section title={t("home.newContent")} more={{ href: "/learn", label: t("home.seeAll") }}>
             {home.fresh.length === 0 ? (

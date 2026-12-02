@@ -3,7 +3,7 @@ import type { DB } from "@/db";
 import { batches, studentNotes, students } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { NOTE_EXT, NOTE_MIME, sniffNoteFile, type NoteFileType } from "@/lib/file-sniff";
-import { AuthzError, UserError } from "@/lib/errors";
+import { UserError } from "@/lib/errors";
 import { isUuid, studentContext, workableBatch, workableBatches, type StudentContext } from "./access";
 import type { Scope } from "./scope";
 import { newFileKey, storeFor, uploadStore, type Disposition } from "./storage";
@@ -12,6 +12,14 @@ import { newFileKey, storeFor, uploadStore, type Disposition } from "./storage";
 export const MAX_NOTE_BYTES = 3 * 1024 * 1024;
 export const MAX_NOTES_PER_STUDENT = 30;
 
+export type NoteErrorCode = "type" | "name" | "size" | "empty" | "batch" | "title" | "limit";
+/** A refused upload. The code lets the phone screens show the reason in the student's language. */
+export class NoteUploadError extends UserError {
+  constructor(public readonly code: NoteErrorCode, message: string) {
+    super(message);
+  }
+}
+
 export type NoteStatus = "private" | "pending" | "shared" | "rejected";
 
 /**
@@ -19,18 +27,18 @@ export type NoteStatus = "private" | "pending" | "shared" | "rejected";
  * refused whatever it is called, and a name whose extension disagrees with the bytes is refused too.
  */
 export async function uploadNote(db: DB, ctx: StudentContext, input: { batchId: string; title: string; file: { bytes: Buffer; name: string }; share: boolean }, ip = "") {
-  if (!isUuid(input.batchId) || !ctx.batchIds.includes(input.batchId)) throw new AuthzError("Pick one of your batches.");
+  if (!isUuid(input.batchId) || !ctx.batchIds.includes(input.batchId)) throw new NoteUploadError("batch", "Pick one of your batches.");
   const title = input.title.trim();
-  if (title.length < 2) throw new UserError("Enter a title for the note.");
+  if (title.length < 2) throw new NoteUploadError("title", "Enter a title for the note.");
   const { bytes, name } = input.file;
-  if (!bytes.length) throw new UserError("Choose a file.");
-  if (bytes.length > MAX_NOTE_BYTES) throw new UserError(`The file is larger than ${MAX_NOTE_BYTES / 1024 / 1024} MB.`);
+  if (!bytes.length) throw new NoteUploadError("empty", "Choose a file.");
+  if (bytes.length > MAX_NOTE_BYTES) throw new NoteUploadError("size", `The file is larger than ${MAX_NOTE_BYTES / 1024 / 1024} MB.`);
   const kind = sniffNoteFile(bytes);
-  if (!kind) throw new UserError("Only PDF, PNG or JPEG files are accepted.");
+  if (!kind) throw new NoteUploadError("type", "Only PDF, PNG or JPEG files are accepted.");
   const ext = /\.([A-Za-z0-9]{1,5})$/.exec(name.trim())?.[1]?.toLowerCase();
-  if (!ext || !NOTE_EXT[kind].includes(ext)) throw new UserError("The file name does not match what the file really is.");
+  if (!ext || !NOTE_EXT[kind].includes(ext)) throw new NoteUploadError("name", "The file name does not match what the file really is.");
   const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(studentNotes).where(and(eq(studentNotes.studentId, ctx.studentId), isNull(studentNotes.deletedAt)));
-  if (n >= MAX_NOTES_PER_STUDENT) throw new UserError("You have reached the limit of saved notes. Delete an old one first.");
+  if (n >= MAX_NOTES_PER_STUDENT) throw new NoteUploadError("limit", "You have reached the limit of saved notes. Delete an old one first.");
   const store = uploadStore();
   const key = newFileKey(input.batchId, kind).replace(/^batch\//, "notes/");
   await store.put(key, bytes, NOTE_MIME[kind]);

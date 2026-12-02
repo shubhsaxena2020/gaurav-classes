@@ -53,6 +53,20 @@ const ACTION_LABELS: Record<string, string> = {
   "attempt.submit": "Test attempt submitted",
   "parent.link": "Parent linked to student",
   "parent.unlink": "Parent unlinked from student",
+  "announcement.create": "Announcement posted",
+  "announcement.remove": "Announcement removed",
+  "note.upload": "Student note uploaded",
+  "note.request_share": "Student asked to share a note",
+  "note.make_private": "Student note made private",
+  "note.remove": "Student note deleted",
+  "note.approve": "Student note shared with batch",
+  "note.reject": "Student note not approved",
+  "report.export": "Report exported",
+  "ai.switch": "AI switch changed",
+  "ai.fee_reminders": "Fee-reminder drafts written",
+  "ai.mcq_generate": "Question drafts generated",
+  "ai.draft.approve": "AI question approved",
+  "ai.draft.reject": "AI question rejected",
 };
 
 export const actionLabel = (a: string) => ACTION_LABELS[a] ?? a;
