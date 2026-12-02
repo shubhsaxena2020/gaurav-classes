@@ -208,7 +208,11 @@ describe("keep-alive cron", () => {
 
   it("is scheduled once a day in vercel.json (Hobby allows nothing more often)", () => {
     const cfg = JSON.parse(readFileSync("vercel.json", "utf8"));
-    expect(cfg.crons).toEqual([{ path: "/api/cron/keepalive", schedule: expect.stringMatching(/^\d+ \d+ \* \* \*$/) }]);
+    const daily = expect.stringMatching(/^\d+ \d+ \* \* \*$/);
+    expect(cfg.crons).toEqual([
+      { path: "/api/cron/keepalive", schedule: daily },
+      { path: "/api/cron/occurrences", schedule: daily },
+    ]);
   });
 });
 

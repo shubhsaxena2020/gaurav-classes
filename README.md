@@ -101,8 +101,24 @@ Record-only: no payment gateway. Money is stored as integer paise.
 - **Marking** (`/attendance`, teachers and admins): pick a batch, everyone starts as **present**, one tap on a name cycles absent, late, present. The summary and the Save button stick to the bottom of the phone screen. Saving replaces any earlier sheet for that batch and date (one session per batch per day). Teachers can mark or correct the last 7 days only; admins any past date; future dates are refused. A teacher only sees batches they are assigned to (`batch_teachers`), which is stricter than the branch scope.
 - **Roster** for a date = active enrolments that had joined by then.
 - **Monthly %** = (present + late) / classes marked for that student that month. A student under **75%** is flagged on the monthly report and counted on the batch card. Students see their own monthly % on *My learning*.
-- **Timetable** (`/timetable`): weekly recurring classes with room and teacher. Admins add and remove; teachers see their own batches. Adding a class is refused on a **batch**, **teacher** (across branches, without naming the other branch's batch) or **room** (same branch, case-insensitive) clash for the same weekday and overlapping times; touching times are fine. The clash check and the insert run under one advisory lock, so two admins cannot book the same slot.
+- **Timetable** (`/timetable`): the page opens on one day's classes (see "Schedule changes" below) and keeps the weekly template underneath: recurring classes with room and teacher. Admins add and remove; teachers see their own batches. Adding a class is refused on a **batch**, **teacher** (across branches, without naming the other branch's batch) or **room** (same branch, case-insensitive) clash for the same weekday and overlapping times; touching times are fine. The clash check and the insert run under one advisory lock, so two admins cannot book the same slot.
 - Audit rows for attendance and timetable hold ids and counts only.
+
+## Scale: lists, search and indexes (phase A)
+
+Built for 10,000+ students. Every list is **one page** (30 rows, never more than 50), read with a keyset cursor (`?after=...`) in a fixed order, with plain Next / First links that work without JavaScript. Students, a batch's roster, batches, payments, dues and the Dues report tab use the shared helper `src/server/paging.ts`; search (name or phone) uses `pg_trgm` indexes. Totals on those screens (outstanding, overdue, receipts, net takings) cover the whole filter, not the page. The collect-fee form carries a per-render token, so a form posted twice records one payment. Numbers and EXPLAIN output at 10,000 students are in `docs/SCALE-A.md`; the full write-up is `docs/PHASE-AB.md`.
+
+Local-only scripts (they refuse any host but localhost): `scripts/seed-scale.ts` seeds 10k students on a local Postgres, `scripts/scale-timings.ts` prints timings and plans.
+
+## Schedule changes (phase B)
+
+`timetable_slots` stays the weekly template and is never edited for a one-off change. It is materialised into **occurrences** (a class on a date, generated for the next four weeks on demand and by the daily `/api/cron/occurrences`, idempotent) and every change is an **exception** on one occurrence:
+
+- **Cancel** (reason required), **Move** (original is marked moved, linked to the new class), **Extra class**, **Substitute teacher** (admins), **Room change**, and **Undo** for each. Admins act on their branches; teachers on their own classes (not substitutes) and undo only their own changes.
+- One clash check (`canPlace`, built on the same `placementClashes` rules as weekly slots): batch, teacher at any branch, room within the branch; touching times are fine. A weekly slot is also refused if it collides with a one-off class in the next four weeks. Everything runs under the timetable advisory lock.
+- A cancelled (or moved-away) class has **no attendance sheet**; saving a sheet completes the class; a class cannot be changed after attendance, or once it is in the past. Only the newest change on a class can be undone, and only if the restored class still fits.
+- Students and parents see today's classes with badges (Cancelled, Moved from/to, Extra class, Substitute, Room changed) and "Schedule changes this week" on `/home`, which stays a zero-JavaScript page.
+- Every change writes an audit row (ids only; the staff-only note stays on the exception).
 
 ## Content library (phase 5)
 
@@ -184,7 +200,7 @@ So the two costs were hydration and the web font (blocking the font alone took t
 
 ## Known limits (phases 4-5)
 
-- One attendance sheet per batch per day (no multiple periods per day); no timetable exceptions (holidays, cancelled classes) yet.
+- One attendance sheet per batch per day (no multiple periods per day). One-off schedule changes exist since phase B; holidays/closures and bulk shifts (phase C) and per-class attendance (phase D) do not.
 - YouTube unlisted links can still be shared; the watermark is a deterrent, not DRM. Fullscreen is the app's own button.
 - Demo uploads are per server instance and ephemeral; the seeded demo notes are re-created on every cold start.
 

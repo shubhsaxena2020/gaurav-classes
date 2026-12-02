@@ -18,6 +18,7 @@ import { createBatch } from "@/server/academic";
 import { closeCashDay, getCashDay, getLedger, recordPayment, refundPayment, saveFeePlan } from "@/server/fees";
 import { addDays, todayIST } from "@/lib/money";
 import { addSlot } from "@/server/timetable";
+import { cancelOccurrence, ensureOccurrences, rescheduleOccurrence, revertException } from "@/server/occurrences";
 import { getSheet, saveSheet } from "@/server/attendance";
 import { getTestForStaff, saveAnswer, startAttempt, submitAttempt } from "@/server/tests";
 import { DEMO_TEST_IDS } from "@/db/seed-phase67";
@@ -73,6 +74,36 @@ describe.skipIf(!url)("real Postgres: concurrency guarantees", () => {
     const nums = rows.map((r) => r.receiptNo).sort((a, b) => a - b);
     expect(new Set(nums).size).toBe(60);
     expect(nums).toEqual(Array.from({ length: 60 }, (_, i) => m + 1 + i));
+  });
+
+  it("occurrences: parallel generator runs add each class once; two admins moving two classes onto one teacher slot: exactly one wins; double cancel: one", async () => {
+    n++;
+    const mkBatch = async (name: string) => (await createBatch(db, gn, { branchId: DEMO_IDS.geeta, programmeId: DEMO_IDS.progJunior, name, timing: "", startDate: null, endDate: null, capacity: 10, teacherIds: [DEMO_IDS.teacherMath] })).id;
+    const b1 = await mkBatch(`PG occ A ${n}`);
+    const b2 = await mkBatch(`PG occ B ${n}`);
+    await addSlot(db, gn, { batchId: b1, weekday: 7, start: "03:00", end: "04:00", room: "", teacherId: DEMO_IDS.teacherMath, subject: "" });
+    await addSlot(db, gn, { batchId: b2, weekday: 7, start: "05:00", end: "06:00", room: "", teacherId: DEMO_IDS.teacherMath, subject: "" });
+    const from = addDays(todayIST(), 1);
+    const to = addDays(from, 27);
+    await Promise.all(Array.from({ length: 8 }, () => ensureOccurrences(db, { from, to })));
+    const rows = await db.select().from(schema.timetableOccurrences).where(sql`${schema.timetableOccurrences.batchId} in (${b1}, ${b2})`);
+    expect(rows.length).toBe(8); // 4 Sundays x 2 slots
+    const sun = rows.filter((r) => r.batchId === b1).sort((a, b) => a.date.localeCompare(b.date))[0].date;
+    const a = rows.find((r) => r.batchId === b1 && r.date === sun)!;
+    const b = rows.find((r) => r.batchId === b2 && r.date === sun)!;
+    const moves = await Promise.allSettled([
+      rescheduleOccurrence(db, gn, { occurrenceId: a.id, date: sun, start: "20:00", end: "21:00", reasonCode: "other" }),
+      rescheduleOccurrence(db, gn, { occurrenceId: b.id, date: sun, start: "20:30", end: "21:30", reasonCode: "other" }),
+    ]);
+    expect(moves.filter((m) => m.status === "fulfilled")).toHaveLength(1);
+    const other = rows.find((r) => r.batchId === b1 && r.date !== sun)!;
+    const cancels = await Promise.allSettled(Array.from({ length: 6 }, () => cancelOccurrence(db, gn, { occurrenceId: other.id, reasonCode: "other" })));
+    expect(cancels.filter((c) => c.status === "fulfilled")).toHaveLength(1);
+    // Undo runs through postgres.js too (a raw Date parameter once broke it there while PGlite accepted it).
+    const won = cancels.find((c) => c.status === "fulfilled") as PromiseFulfilledResult<{ exceptionId: string }>;
+    await revertException(db, gn, won.value.exceptionId);
+    const [back] = await db.select().from(schema.timetableOccurrences).where(eq(schema.timetableOccurrences.id, other.id));
+    expect(back.status).toBe("scheduled");
   });
 
   it("one form token submitted 12 times at once records exactly one payment", async () => {

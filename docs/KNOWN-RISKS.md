@@ -32,7 +32,7 @@ Honest list of what is weak, unproven or deliberately left out, for the test and
 | # | Gap | Sev | Detail |
 |---|---|---|---|
 | 16 | A student studying at two branches is two records | Medium | Enrolment is within the student's own branch. |
-| 17 | One attendance sheet per batch per day; no holidays or cancelled classes | Medium | Timetable has no exceptions. |
+| 17 | One attendance sheet per batch per day; no holiday calendar or bulk shifts | Medium | Single cancel / move / extra / substitute / room change exist since phase B (a cancelled class has no sheet). Closures and bulk changes are phase C; sheets per class and the attendance percentage rules are phase D. |
 | 18 | One attempt per test, no practice mode, no subjective answers, no images or maths markup in questions | Medium | Plain text MCQ and numeric only. |
 | 19 | Results are not instant | Low | They appear when the teacher publishes after the window closes (a deliberate rule that replaced the SPEC's "instant result"). |
 | 20 | The doubt assistant (RAG), web push, payment gateway, WhatsApp API, native apps, transcripts | Info | Not built; see SPEC section 11. |

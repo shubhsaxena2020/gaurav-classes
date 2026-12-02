@@ -19,6 +19,8 @@ import type { StudentTestRow } from "@/server/tests";
  */
 export const config = { unstable_runtimeJS: false } as { maxDuration?: number };
 
+type ClassView = { id: string; date: string; startMin: number; endMin: number; subject: string; batchName: string; room: string; teacherName: string; live: boolean; badges: { kind: string; text: string }[] };
+
 type Home = {
   role: "student" | "parent";
   locale: Locale;
@@ -30,7 +32,9 @@ type Home = {
   balancePaise: number;
   nextDue: { dueOn: string; amountPaise: number; overdue: boolean } | null;
   attPct: number | null;
-  classes: { id: string; startMin: number; endMin: number; subject: string; batchName: string; room: string }[];
+  classes: ClassView[];
+  /** Changed classes in the next 7 days (cancelled, moved, extra, substitute, room). */
+  changes: ClassView[];
   tests: { id: string; title: string; batchName: string; startsAt: string; endsAt: string; durationMin: number; questions: number; state: StudentTestRow["state"] }[];
   fresh: { id: string; type: "video" | "notes" | "dpp" | "link"; title: string; chapter: string; at: string }[];
   notices: { id: string; title: string; body: string; pinned: boolean; target: "all" | "branch" | "batch"; branchName: string; batchName: string; at: string }[];
@@ -57,12 +61,13 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
   const remembered = kids.find((k) => k.studentId === cookieOf(req.headers.cookie, "gc_child"))?.studentId;
   const ctx = await access.viewerContext(db, user, remembered);
   const base = { role: user.role, locale, name: user.name, kids: kids.map((k) => ({ studentId: k.studentId, name: k.name })), selectedId: ctx?.studentId ?? null };
-  const empty = { enrolled: false, hasChild: !!ctx, balancePaise: 0, nextDue: null, attPct: null, classes: [], tests: [], fresh: [], notices: [], latest: null };
+  const empty = { enrolled: false, hasChild: !!ctx, balancePaise: 0, nextDue: null, attPct: null, classes: [], changes: [], tests: [], fresh: [], notices: [], latest: null };
   if (!ctx) return { props: { home: { ...base, ...empty, name: user.name } } };
   const now = new Date();
   const student = user.role === "student";
-  const [classes, fresh, list, fee, att, results, notices] = await Promise.all([
-    student ? family.todaysClasses(db, ctx, now) : Promise.resolve([]),
+  const [classes, changes, fresh, list, fee, att, results, notices] = await Promise.all([
+    family.todaysClasses(db, ctx, now),
+    family.upcomingChanges(db, ctx, now),
     student ? family.newContent(db, ctx, now) : Promise.resolve([]),
     student ? tests.studentTests(db, ctx, now) : Promise.resolve([]),
     family.feeView(db, ctx, user.id),
@@ -84,7 +89,8 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
         balancePaise: fee.balancePaise,
         nextDue: fee.nextDue,
         attPct: marked ? Math.round((attended / marked) * 1000) / 10 : null,
-        classes: classes.map((c) => ({ id: c.id, startMin: c.startMin, endMin: c.endMin, subject: c.subject, batchName: c.batchName, room: c.room })),
+        classes: classes.map(toView),
+        changes: changes.map(toView),
         tests: todo.map((x) => ({ id: x.id, title: x.title, batchName: x.batchName, startsAt: x.startsAt.toISOString(), endsAt: x.endsAt.toISOString(), durationMin: x.durationMin, questions: x.questions, state: x.state })),
         fresh: fresh.map((c) => ({ id: c.id, type: c.type, title: c.title, chapter: c.chapter, at: c.at.toISOString() })),
         notices: notices.map((n) => ({ id: n.id, title: n.title, body: n.body, pinned: n.pinned, target: n.target, branchName: n.branchName, batchName: n.batchName, at: n.createdAt.toISOString() })),
@@ -93,6 +99,19 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
     },
   };
 };
+
+const toView = (c: Awaited<ReturnType<(typeof import("@/server/family"))["todaysClasses"]>>[number]): ClassView => ({
+  id: c.id,
+  date: c.date,
+  startMin: c.startMin,
+  endMin: c.endMin,
+  subject: c.subject,
+  batchName: c.batchName,
+  room: c.room,
+  teacherName: c.teacherName,
+  live: c.live,
+  badges: c.badges.map((b) => ({ kind: b.kind, text: b.text })),
+});
 
 /** The notes page is an App Router page, so a plain link (not next/link) is right from this zero-JS page. */
 const NOTES_HREF = "/learn/notes";
@@ -203,32 +222,21 @@ function Body({ home, t }: { home: Home; t: Translate }) {
         )}
       </Section>
 
+      <Section title={t("home.classesToday")}>
+        {home.classes.length === 0 ? <Empty text={t("home.noClasses")} /> : <Card className="divide-y divide-line" data-testid="today-classes">{home.classes.map((c) => <ClassLine key={c.id} c={c} locale={locale} />)}</Card>}
+      </Section>
+      {home.changes.length > 0 && (
+        <Section title={t("home.changesTitle")}>
+          <Card className="divide-y divide-line" data-testid="schedule-changes">
+            {home.changes.map((c) => (
+              <ClassLine key={c.id} c={c} locale={locale} showDate />
+            ))}
+          </Card>
+        </Section>
+      )}
+
       {student ? (
         <>
-          <Section title={t("home.classesToday")}>
-            {home.classes.length === 0 ? (
-              <Empty text={t("home.noClasses")} />
-            ) : (
-              <Card className="divide-y divide-line" data-testid="today-classes">
-                {home.classes.map((c) => (
-                  <div key={c.id} className="flex items-center gap-3 px-4 py-3">
-                    <p className="tabular w-[5.5rem] shrink-0 text-sm font-extrabold text-brand">
-                      {hm(c.startMin)}
-                      <span className="font-semibold text-muted"> - </span>
-                      {hm(c.endMin)}
-                    </p>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold">{c.subject || c.batchName}</p>
-                      <p className="truncate text-xs text-muted">
-                        {c.batchName}
-                        {c.room ? ` · ${c.room}` : ""}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </Card>
-            )}
-          </Section>
 
           <Section title={t("home.tests")} more={{ href: "/learn/tests", label: t("home.seeAll") }}>
             {home.tests.length === 0 ? (
@@ -290,6 +298,39 @@ function Body({ home, t }: { home: Home; t: Translate }) {
           )}
         </Section>
       )}
+    </div>
+  );
+}
+
+const BADGE_TONE: Record<string, "bad" | "warn" | "brand"> = { cancelled: "bad", moved_away: "warn", moved: "brand", extra: "brand", substitute: "warn", room: "warn" };
+
+/** One class: time, subject, batch/room/teacher and a badge for every change. A cancelled or moved-away class stays visible, struck through. */
+function ClassLine({ c, locale, showDate }: { c: ClassView; locale: Locale; showDate?: boolean }) {
+  return (
+    <div className="flex items-start gap-3 px-4 py-3" data-status={c.live ? "live" : "off"}>
+      <p className={`tabular w-[5.5rem] shrink-0 text-sm font-extrabold ${c.live ? "text-brand" : "text-muted line-through"}`}>
+        {hm(c.startMin)}
+        <span className="font-semibold text-muted"> - </span>
+        {hm(c.endMin)}
+      </p>
+      <div className="min-w-0 flex-1">
+        <p className={`truncate text-sm font-semibold ${c.live ? "" : "text-muted line-through"}`}>{c.subject || c.batchName}</p>
+        <p className="truncate text-xs text-muted">
+          {showDate ? `${fmtDate(c.date, locale)} · ` : ""}
+          {c.batchName}
+          {c.room ? ` · ${c.room}` : ""}
+          {c.live && c.teacherName ? ` · ${c.teacherName}` : ""}
+        </p>
+        {c.badges.length > 0 && (
+          <p className="mt-1 flex flex-wrap gap-1.5">
+            {c.badges.map((b, i) => (
+              <Badge key={i} tone={BADGE_TONE[b.kind] ?? "neutral"}>
+                {b.text}
+              </Badge>
+            ))}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

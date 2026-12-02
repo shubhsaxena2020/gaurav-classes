@@ -6,6 +6,7 @@ import { LOW_ATTENDANCE_PERCENT } from "@/lib/attendance-rules";
 import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, todayIST, isRealDate } from "@/lib/money";
 import { studentContext, workableBatch, workableBatches, type BatchLite } from "./access";
+import { attendanceBlock, completeOccurrences } from "./occurrences";
 import type { Scope } from "./scope";
 
 export type AttendanceStatus = "present" | "absent" | "late";
@@ -57,7 +58,9 @@ export async function getSheet(db: DB, scope: Scope, batchId: string, date: stri
   const marks = session ? await db.select({ studentId: attendanceMarks.studentId, status: attendanceMarks.status }).from(attendanceMarks).where(eq(attendanceMarks.sessionId, session.id)) : [];
   const byStudent = new Map(marks.map((m) => [m.studentId, m.status]));
   const rows: SheetRow[] = people.map((p) => ({ ...p, status: byStudent.get(p.studentId) ?? "present" }));
-  return { batch, date, saved: !!session, markedByName: session?.markedByName ?? "", rows };
+  // A cancelled (or moved-away) class has no sheet: the page shows this message instead of the roster.
+  const blocked = session ? null : await attendanceBlock(db, batchId, date);
+  return { batch, date, saved: !!session, markedByName: session?.markedByName ?? "", rows: blocked ? [] : rows, blocked };
 }
 
 /**
@@ -70,6 +73,8 @@ export async function saveSheet(db: DB, scope: Scope, batchId: string, date: str
   const today = todayIST();
   if (date > today) throw new UserError("Attendance cannot be marked for a future date.");
   if (scope.role === "teacher" && date < addDays(today, -TEACHER_EDIT_DAYS)) throw new AuthzError(`Teachers can mark or correct attendance only for the last ${TEACHER_EDIT_DAYS} days. Ask an admin.`);
+  const blocked = await attendanceBlock(db, batchId, date);
+  if (blocked) throw new UserError(blocked);
   const people = await roster(db, batchId, date);
   if (!people.length) throw new UserError("No active students in this batch on that date.");
   const ids = new Set(people.map((p) => p.studentId));
@@ -88,6 +93,7 @@ export async function saveSheet(db: DB, scope: Scope, batchId: string, date: str
     await tx.insert(attendanceMarks).values(
       people.map((p) => ({ sessionId: session.id, studentId: p.studentId, branchId: batch.branchId, status: (absent.has(p.studentId) ? "absent" : late.has(p.studentId) ? "late" : "present") as AttendanceStatus })),
     );
+    await completeOccurrences(tx, batchId, date);
     return session.id;
   });
   const counts = { present: people.length - absent.size - late.size, absent: absent.size, late: late.size };

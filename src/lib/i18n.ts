@@ -64,6 +64,8 @@ const en = {
   "home.sub": "Here is what is happening today.",
   "home.classesToday": "Today's classes",
   "home.noClasses": "No class today.",
+  "home.changesTitle": "Schedule changes this week",
+  "home.noChanges": "No changes to your classes this week.",
   "home.newContent": "New for you",
   "home.noContent": "Nothing new yet.",
   "home.tests": "Tests",

@@ -1,55 +1,150 @@
 import type { Metadata } from "next";
-import { Clock, DoorOpen, UserRound, X } from "lucide-react";
+import Link from "next/link";
+import { ChevronLeft, ChevronRight, Clock, DoorOpen, UserRound, X } from "lucide-react";
 import { getDb } from "@/db";
 import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
+import { addDays, formatDate, isRealDate, todayIST } from "@/lib/money";
 import { can } from "@/lib/permissions";
+import { cn } from "@/lib/utils";
 import { removeSlotAction } from "@/actions/attendance";
 import { listBatches } from "@/server/academic";
+import { listExceptions, listOccurrences, type OccurrenceRow } from "@/server/occurrences";
 import { narrow } from "@/server/scope";
+import { loadTeachers } from "@/server/teachers";
 import { formatHm, listSlots, WEEKDAYS } from "@/server/timetable";
 import { AddSlotForm } from "@/components/timetable-forms";
-import { Button, Card, EmptyState, PageHeader, Select } from "@/components/ui";
+import { ClassActions, ExtraClassForm, RevertButton } from "@/components/schedule-forms";
+import { Badge, Button, Card, EmptyState, Input, LinkButton, PageHeader, Select } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Timetable" };
 export const dynamic = "force-dynamic";
 
-export default async function TimetablePage({ searchParams }: { searchParams: Promise<{ batch?: string }> }) {
+const KIND_LABEL = { cancel: "Cancelled", reschedule: "Moved", extra: "Extra class", substitute: "Substitute teacher", room_change: "Room change" } as const;
+const BADGE_TONE = { cancelled: "bad", moved_away: "warn", moved: "brand", extra: "brand", substitute: "warn", room: "warn" } as const;
+
+export default async function TimetablePage({ searchParams }: { searchParams: Promise<{ batch?: string; date?: string }> }) {
   const user = await requirePath("/timetable");
   const scope = narrow(scopeOf(user), await selectedBranchId());
   const db = await getDb();
   const manage = can(user.role, "timetable.manage");
-  const batchFilter = (await searchParams).batch || undefined;
-  const [slots, batches] = await Promise.all([listSlots(db, scope, { batchId: batchFilter && /^[0-9a-f-]{36}$/i.test(batchFilter) ? batchFilter : undefined }), manage ? listBatches(db, scope, { includeInactive: false }) : Promise.resolve([])]);
+  const change = can(user.role, "timetable.change");
+  const isAdmin = user.role === "super_admin" || user.role === "branch_admin";
+  const sp = await searchParams;
+  const batchFilter = sp.batch && /^[0-9a-f-]{36}$/i.test(sp.batch) ? sp.batch : undefined;
+  const today = todayIST();
+  const date = sp.date && isRealDate(sp.date) ? sp.date : today;
+  const [slots, batches, dayClasses, changes] = await Promise.all([
+    listSlots(db, scope, { batchId: batchFilter }),
+    manage || change ? listBatches(db, scope, { includeInactive: false }) : Promise.resolve([]),
+    listOccurrences(db, scope, { from: date, to: date, batchId: batchFilter, limit: 200 }),
+    change ? listExceptions(db, scope, { limit: 15, sinceDays: 30 }) : Promise.resolve([]),
+  ]);
+  // Teachers who could cover a class: those attached to the class's branch (admins only).
+  const teachers = isAdmin ? await loadTeachers(db, scope, [...new Set(dayClasses.map((c) => c.branchId))]) : [];
+  const pickable = user.role === "teacher" ? batches.filter((b) => b.teachers.some((t) => t.id === user.id)) : batches;
   const days = WEEKDAYS.map((name, i) => ({ name, slots: slots.filter((s) => s.weekday === i + 1) })).filter((d, i) => d.slots.length || i < 6);
+  const q = (d: string) => `/timetable?date=${d}${batchFilter ? `&batch=${batchFilter}` : ""}`;
   return (
     <>
-      <PageHeader title="Timetable" subtitle="Weekly classes. Adding a class is refused when the batch, the teacher or the room is already busy at that time." />
-      {manage && batches.length > 0 && <AddSlotForm batches={batches.map((b) => ({ id: b.id, label: `${b.name} (${b.branchName})`, teachers: b.teachers }))} />}
-      {manage && (
-        <form method="get" className="mb-4 flex items-center gap-2">
-          <label htmlFor="tt-batch" className="sr-only">
-            Show batch
-          </label>
-          <Select id="tt-batch" name="batch" defaultValue={batchFilter ?? ""} className="max-w-xs">
-            <option value="">All batches</option>
-            {batches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name} ({b.branchName})
-              </option>
+      <PageHeader title="Timetable" subtitle="Each day's classes, with one-off changes (cancel, move, extra class, room, substitute). The weekly timetable below is the template those classes come from." />
+
+      <section aria-label="Classes on a day" className="mb-8">
+        <div className="mb-3 flex flex-wrap items-end gap-2">
+          <Link href={q(addDays(date, -1))} prefetch={false} aria-label="Previous day" className="grid size-10 place-items-center rounded-lg border border-line bg-surface hover:bg-background">
+            <ChevronLeft className="size-4" aria-hidden />
+          </Link>
+          <form method="get" className="flex flex-wrap items-end gap-2">
+            <label htmlFor="tt-date" className="sr-only">
+              Day
+            </label>
+            <Input id="tt-date" type="date" name="date" defaultValue={date} className="w-40" />
+            {(manage || change) && (
+              <>
+                <label htmlFor="tt-batch" className="sr-only">
+                  Show batch
+                </label>
+                <Select id="tt-batch" name="batch" defaultValue={batchFilter ?? ""} className="max-w-xs">
+                  <option value="">All batches</option>
+                  {pickable.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name} ({b.branchName})
+                    </option>
+                  ))}
+                </Select>
+              </>
+            )}
+            <Button type="submit" variant="secondary">
+              Show
+            </Button>
+          </form>
+          <Link href={q(addDays(date, 1))} prefetch={false} aria-label="Next day" className="grid size-10 place-items-center rounded-lg border border-line bg-surface hover:bg-background">
+            <ChevronRight className="size-4" aria-hidden />
+          </Link>
+          {date !== today && (
+            <LinkButton href={q(today)} variant="ghost">
+              Today
+            </LinkButton>
+          )}
+        </div>
+        <h2 className="mb-2 text-base font-bold">
+          {date === today ? "Today" : WEEKDAYS[(new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7]}, {formatDate(date)}
+        </h2>
+        {!dayClasses.length ? (
+          <EmptyState title="No classes on this day" body="Nothing is scheduled for the batches you can see." />
+        ) : (
+          <ul className="space-y-2" data-testid="day-classes">
+            {dayClasses.map((c) => (
+              <ClassRow key={c.id} c={c} showBranch={scope.all} canChange={change && date >= today && (c.status === "scheduled" || c.status === "extra")} canSubstitute={isAdmin} today={today} teachers={teachers.filter((t) => t.branchIds.includes(c.branchId)).map((t) => ({ id: t.id, name: t.name }))} />
             ))}
-          </Select>
-          <Button type="submit" variant="secondary">
-            Filter
-          </Button>
-        </form>
+            {dayClasses.length >= 200 && <li className="text-xs text-muted">Showing the first 200 classes. Pick a batch to narrow it down.</li>}
+          </ul>
+        )}
+      </section>
+
+      {change && pickable.length > 0 && (
+        <Card className="mb-8 p-5">
+          <h2 className="mb-3 text-base font-bold">Add an extra class</h2>
+          <ExtraClassForm today={today} batches={pickable.map((b) => ({ id: b.id, label: `${b.name} (${b.branchName})`, teachers: b.teachers }))} />
+        </Card>
       )}
+
+      {change && (
+        <section aria-label="Recent changes" className="mb-10">
+          <h2 className="mb-2 text-base font-bold">Recent changes</h2>
+          {!changes.length ? (
+            <p className="text-sm text-muted">No changes in the last 30 days.</p>
+          ) : (
+            <Card className="divide-y divide-line overflow-hidden" data-testid="changes">
+              {changes.map((e) => (
+                <div key={e.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
+                  <div className="min-w-0 flex-1 basis-56">
+                    <p className="text-sm font-bold">
+                      {KIND_LABEL[e.kind]} &middot; {e.batchName}
+                    </p>
+                    <p className="text-xs text-muted">
+                      {formatDate(e.date)} {formatHm(e.startMin)} &middot; by {e.createdByName || "staff"}
+                      {e.reasonLabel ? ` · ${e.reasonLabel}` : ""}
+                      {e.note ? ` · ${e.note}` : ""}
+                    </p>
+                  </div>
+                  {e.status === "reverted" ? <Badge>Undone{e.revertedByName ? ` by ${e.revertedByName}` : ""}</Badge> : e.revertable ? <RevertButton id={e.id} /> : <span className="text-xs text-muted">Undo a later change first</span>}
+                </div>
+              ))}
+            </Card>
+          )}
+        </section>
+      )}
+
+      <h2 className="mb-1 text-lg font-extrabold tracking-tight">Weekly timetable</h2>
+      <p className="mb-4 text-sm text-muted">The repeating template. Adding a class is refused when the batch, the teacher or the room is already busy at that time.</p>
+      {manage && batches.length > 0 && <AddSlotForm batches={batches.map((b) => ({ id: b.id, label: `${b.name} (${b.branchName})`, teachers: b.teachers }))} />}
       {!slots.length ? (
         <EmptyState title="No classes scheduled" body={manage ? "Add the first weekly class above." : "Nothing is scheduled for your batches yet."} />
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="week">
           {days.map((d) => (
             <Card key={d.name} className="p-4">
-              <h2 className="mb-2 text-sm font-extrabold uppercase tracking-wide text-brand">{d.name}</h2>
+              <h3 className="mb-2 text-sm font-extrabold uppercase tracking-wide text-brand">{d.name}</h3>
               {!d.slots.length ? (
                 <p className="text-sm text-muted">No classes</p>
               ) : (
@@ -95,5 +190,42 @@ export default async function TimetablePage({ searchParams }: { searchParams: Pr
         </div>
       )}
     </>
+  );
+}
+
+function ClassRow({ c, showBranch, canChange, canSubstitute, today, teachers }: { c: OccurrenceRow; showBranch: boolean; canChange: boolean; canSubstitute: boolean; today: string; teachers: { id: string; name: string }[] }) {
+  return (
+    <li className={cn("rounded-xl border border-line bg-surface p-3", !c.live && "bg-background/60")} data-status={c.status}>
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        <p className={cn("tabular flex items-center gap-1.5 text-sm font-bold", !c.live && "text-muted line-through")}>
+          <Clock className="size-3.5 text-muted" aria-hidden /> {formatHm(c.startMin)} - {formatHm(c.endMin)}
+        </p>
+        <div className="flex flex-wrap gap-1.5">
+          {c.badges.map((b, i) => (
+            <Badge key={i} tone={BADGE_TONE[b.kind]}>
+              {b.text}
+            </Badge>
+          ))}
+        </div>
+      </div>
+      <p className={cn("mt-0.5 text-sm font-semibold", !c.live && "text-muted line-through")}>
+        {c.batchName}
+        {c.subject ? <span className="font-normal text-muted"> &middot; {c.subject}</span> : null}
+      </p>
+      <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-muted">
+        {c.teacherName && (
+          <span className="inline-flex items-center gap-1">
+            <UserRound className="size-3.5" aria-hidden /> {c.teacherName}
+          </span>
+        )}
+        {c.room && (
+          <span className="inline-flex items-center gap-1">
+            <DoorOpen className="size-3.5" aria-hidden /> {c.room}
+          </span>
+        )}
+        {showBranch && <span>{c.branchName}</span>}
+      </p>
+      {canChange && <ClassActions canSubstitute={canSubstitute} c={{ id: c.id, date: c.date, today, startHm: formatHm(c.startMin), endHm: formatHm(c.endMin), room: c.room, teacherId: c.teacherId, teachers }} />}
+    </li>
   );
 }

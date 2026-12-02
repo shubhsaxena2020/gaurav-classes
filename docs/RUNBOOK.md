@@ -73,7 +73,7 @@ Redeploy from Vercel (or push to `main`). Then:
 - `/api/health` answers `{"ok":true,"db":"postgres"}`. If it says `"db":"demo"` or `"demo-fallback"` the app is not talking to your database; see section 5.
 - Sign in as the owner. The red **DEMO DATA** badge must not appear.
 - Create the branches (Branches), the programmes and subjects, then staff, batches, fee plans. Set each branch's UPI ID so receipts and the collect screen show a working QR.
-- Vercel > Settings > Cron Jobs shows `/api/cron/keepalive` once a day.
+- Vercel > Settings > Cron Jobs shows `/api/cron/keepalive` and `/api/cron/occurrences`, each once a day (the second generates the next four weeks of classes; pages also generate what they need, so a missed run loses nothing).
 
 ### 2.6 Files on Cloudflare R2 (optional)
 
@@ -103,6 +103,8 @@ With none set the demo provider answers with canned text. If only some are set, 
 - **A student forgot the password:** the student page > **Reset password**. It also unlocks the account and signs them out everywhere.
 - **Staff forgot the password:** Staff > the person > Reset password.
 - **A day's cash was closed wrongly:** only the owner can open Fees > Daily cash close, pick the day and **Reopen day** (a reason is required and goes to the audit log). Then payments can be dated on that day again; close it again once it is counted.
+- **A class is cancelled, moved or covered by someone else:** Timetable > pick the day > **Change** on that class (Cancel, Move, Change room, Substitute teacher) or **Add an extra class**. Students and parents see it on their home screen at once. Wrong click: Timetable > Recent changes > **Undo** (newest change on that class first). A class whose attendance is already marked, or that is in the past, cannot be changed.
+- **Lists are paged:** Students, Batches, Payments, Dues and a batch's roster show 30 at a time; use the search box (name or phone) and Next page. Totals above the list cover everything that matches.
 - **Wrong question in the bank or a draft test:** question bank > pencil icon; test page > Edit draft (only while it is a draft and nobody has started it). Tests already built keep their own copy of a question.
 
 ## 4. Backups and restore

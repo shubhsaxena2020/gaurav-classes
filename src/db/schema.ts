@@ -701,3 +701,79 @@ export const aiQuestionDrafts = pgTable(
   },
   (t) => [index("ai_question_drafts_branch_idx").on(t.branchId, t.status), index("ai_question_drafts_batch_idx").on(t.batchId)],
 );
+
+// ---------------------------------------------------------------------------------------------
+// Phase B: occurrences + exceptions. timetable_slots stays the weekly template and is never edited for a one-off change.
+// An occurrence is one class on one date; the student view, attendance and (later) notifications read occurrences.
+// ---------------------------------------------------------------------------------------------
+export const occurrenceStatusEnum = pgEnum("occurrence_status", ["scheduled", "cancelled", "rescheduled", "extra", "completed"]);
+export const occurrenceSourceEnum = pgEnum("occurrence_source", ["template", "exception"]);
+export const exceptionKindEnum = pgEnum("exception_kind", ["cancel", "reschedule", "extra", "substitute", "room_change"]);
+export const exceptionStatusEnum = pgEnum("exception_status", ["published", "reverted"]);
+
+export const timetableOccurrences = pgTable(
+  "timetable_occurrences",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** The weekly slot this came from; null for extra classes and for the new half of a reschedule. */
+    slotId: uuid("slot_id").references(() => timetableSlots.id),
+    batchId: uuid("batch_id").notNull().references(() => batches.id),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    date: date("date", { mode: "string" }).notNull(),
+    startMin: integer("start_min").notNull(),
+    endMin: integer("end_min").notNull(),
+    room: text("room").notNull().default(""),
+    teacherId: uuid("teacher_id").references(() => users.id),
+    subject: text("subject").notNull().default(""),
+    /** cancelled = called off; rescheduled = moved away (see movedToId on the exception); extra = added one-off; completed = attendance was saved. */
+    status: occurrenceStatusEnum("status").notNull().default("scheduled"),
+    source: occurrenceSourceEnum("source").notNull().default("template"),
+    /** The exception that created this occurrence or last changed it. */
+    exceptionId: uuid("exception_id"),
+    /** For the new half of a reschedule: the occurrence it moved from. */
+    movedFromId: uuid("moved_from_id"),
+    /** Bumped by every change, so a stale message or a revert can tell it is out of date. */
+    version: integer("version").notNull().default(1),
+    createdAt: ts(),
+    updatedAt: updated(),
+  },
+  (t) => [
+    uniqueIndex("occurrences_slot_date_uq").on(t.slotId, t.date).where(sql`${t.slotId} is not null`),
+    index("occurrences_batch_date_idx").on(t.batchId, t.date),
+    index("occurrences_teacher_date_idx").on(t.teacherId, t.date),
+    index("occurrences_branch_date_idx").on(t.branchId, t.date),
+  ],
+);
+
+export const timetableExceptions = pgTable(
+  "timetable_exceptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    kind: exceptionKindEnum("kind").notNull(),
+    status: exceptionStatusEnum("status").notNull().default("published"),
+    /** The occurrence that was changed (for an extra class, the new occurrence). */
+    occurrenceId: uuid("occurrence_id").notNull(),
+    /** The occurrence that was created (reschedule, extra). */
+    resultOccurrenceId: uuid("result_occurrence_id"),
+    reasonCode: text("reason_code").notNull().default(""),
+    note: text("note").notNull().default(""),
+    /** The target as it was before the change: used to revert and for the audit trail. */
+    before: jsonb("before").notNull().default({}),
+    newDate: date("new_date", { mode: "string" }),
+    newStartMin: integer("new_start_min"),
+    newEndMin: integer("new_end_min"),
+    newRoom: text("new_room"),
+    newTeacherId: uuid("new_teacher_id"),
+    /** Versions right after this change; a revert is only allowed while the occurrences are still at these versions. */
+    targetVersion: integer("target_version").notNull().default(1),
+    resultVersion: integer("result_version"),
+    createdBy: uuid("created_by"),
+    createdByName: text("created_by_name").notNull().default(""),
+    createdAt: ts(),
+    revertedBy: uuid("reverted_by"),
+    revertedByName: text("reverted_by_name").notNull().default(""),
+    revertedAt: timestamp("reverted_at", { withTimezone: true }),
+  },
+  (t) => [index("exceptions_branch_created_idx").on(t.branchId, t.createdAt), index("exceptions_occurrence_idx").on(t.occurrenceId)],
+);

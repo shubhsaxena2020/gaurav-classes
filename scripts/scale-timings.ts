@@ -13,7 +13,8 @@ import { makeScope, type Scope } from "../src/server/scope";
 import { pageStudents, pageEnrolments } from "../src/server/students";
 import { pageBatches } from "../src/server/academic";
 import { duesSummary, feeSummary, pageDues, pagePayments, paymentsSummary, searchFeeEnrolments, totalDues } from "../src/server/fees";
-import { todayIST } from "../src/lib/money";
+import { addDays, todayIST } from "../src/lib/money";
+import { canPlace, cancelOccurrence, ensureOccurrences, listOccurrences, occurrencesForBatches, revertException } from "../src/server/occurrences";
 
 const url = process.env.SCALE_PG_URL;
 if (!url || !["localhost", "127.0.0.1"].includes(new URL(url).hostname)) throw new Error("SCALE_PG_URL must be a LOCAL Postgres.");
@@ -99,6 +100,29 @@ async function main() {
   await measure("Dues, summary (total, overdue, counts)", async () => duesSummary(db, owner, { today }), { explain: /count\(\*\)/ });
   await measure("Dashboard: totalDues + feeSummary(month)", async () => ({ a: await totalDues(db, owner), b: await feeSummary(db, owner, { from: today.slice(0, 8) + "01", to: today }) }));
   await measure("Collect-fee search \"Verma\"", async () => ({ rows: await searchFeeEnrolments(db, owner, "Verma") }));
+  // Phase B: occurrences at this size (about 1,000 weekly slots).
+  const tomorrow = addDays(today, 1);
+  const t0 = performance.now();
+  await ensureOccurrences(db, { from: tomorrow, to: addDays(tomorrow, 27) });
+  const coldGen = performance.now() - t0;
+  const [{ n: occN }] = await sqlc`select count(*)::int n from timetable_occurrences`;
+  await measure("Occurrences: generate 28 days again (idempotent, nothing to insert)", async () => ensureOccurrences(db, { from: tomorrow, to: addDays(tomorrow, 27) }));
+  let day = addDays(tomorrow, 2);
+  while (new Date(`${day}T00:00:00Z`).getUTCDay() === 0) day = addDays(day, 1); // Sundays have no classes
+  await measure("Timetable page: one day, owner, 200 classes", () => listOccurrences(db, owner, { from: day, to: day, limit: 200 }).then((r) => ({ rows: r })), { explain: /from "timetable_occurrences"/ });
+  await measure("Timetable page: one day, Geeta admin, one batch", () => listOccurrences(db, geeta, { from: day, to: day, batchId: batchRow }).then((r) => ({ rows: r })));
+  await measure("Student home: today + week of changes, one batch", async () => ({ rows: await occurrencesForBatches(db, [batchRow], today, addDays(today, 7)) }));
+  await measure("canPlace for a candidate class (all branches, one date)", async () => ({ rows: await canPlace(db, { date: day, branchId: DEMO_IDS.geeta, batchId: batchRow, teacherId: null, room: "R1", startMin: 600, endMin: 660 }) }));
+  const one = (await sqlc`select id from timetable_occurrences where date = ${day} and branch_id = ${DEMO_IDS.geeta} and status = 'scheduled' limit 1`)[0].id as string;
+  const cancelRuns: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    const a = performance.now();
+    const r = await cancelOccurrence(db, geeta, { occurrenceId: one, reasonCode: "other" });
+    cancelRuns.push(performance.now() - a);
+    await revertException(db, geeta, r.exceptionId);
+  }
+  rows.push(`| Cancel one class (lock, clash-free write, audit) | - | ${median(cancelRuns).toFixed(0)} | ${Math.max(...cancelRuns).toFixed(0)} |`);
+  console.log(`First generation of 28 days: ${coldGen.toFixed(0)} ms (${occN} occurrences in the table afterwards).\n`);
   console.log(rows.join("\n"));
   console.log("\n### EXPLAIN (ANALYZE, BUFFERS)\n");
   console.log(explains.join("\n"));

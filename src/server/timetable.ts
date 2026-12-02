@@ -1,6 +1,7 @@
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import type { DB } from "@/db";
-import { batches, batchTeachers, branches, timetableSlots, users } from "@/db/schema";
+import { batches, batchTeachers, branches, timetableOccurrences, timetableSlots, users } from "@/db/schema";
+import { addDays, formatDate, todayIST } from "@/lib/money";
 import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
 import { isUuid, workableBatch } from "./access";
@@ -23,30 +24,37 @@ export type SlotCore = { id?: string; branchId: string; batchId: string; weekday
 export type ExistingSlot = SlotCore & { id: string; batchName: string; teacherName: string };
 export type Clash = { kind: "batch" | "teacher" | "room"; slotId: string; message: string };
 
-const span = (s: SlotCore) => `${formatHm(s.startMin)}-${formatHm(s.endMin)}`;
+/** A class placed (or about to be placed) at a time: the part of a slot or an occurrence the clash rules look at. */
+export type Placement = { branchId: string; batchId: string; teacherId: string | null; room: string; startMin: number; endMin: number };
+export type PlacedRow = Placement & { id: string; batchName: string; teacherName: string };
+
+const spanOf = (s: { startMin: number; endMin: number }) => `${formatHm(s.startMin)}-${formatHm(s.endMin)}`;
 
 /**
- * Pure clash rules for one candidate slot against existing slots. Same weekday and overlapping time, and the
- * same batch, the same teacher (at any branch), or the same room in the same branch. Details of slots at
- * another branch are not revealed.
+ * THE clash rules, for one candidate against one existing class on the same day. Used unchanged for weekly slots (`when` is the weekday)
+ * and for one-off changes (`when` is the date): the same batch, the same teacher (at any branch), or the same room in the same branch,
+ * with overlapping times. Details of classes at another branch are never revealed.
  */
-export function findClashes(c: SlotCore, existing: ExistingSlot[]): Clash[] {
+export function placementClashes(c: Placement, e: PlacedRow, when: string): Clash[] {
+  if (!overlaps(c, e)) return [];
   const out: Clash[] = [];
-  for (const e of existing) {
-    if (e.id === c.id || e.weekday !== c.weekday || !overlaps(c, e)) continue;
-    if (e.batchId === c.batchId) out.push({ kind: "batch", slotId: e.id, message: `This batch already has a class on ${WEEKDAYS[e.weekday - 1]} ${span(e)}.` });
-    if (c.teacherId && e.teacherId === c.teacherId) {
-      out.push({
-        kind: "teacher",
-        slotId: e.id,
-        message: e.branchId === c.branchId ? `${e.teacherName} already teaches ${e.batchName} on ${WEEKDAYS[e.weekday - 1]} ${span(e)}.` : "That teacher already has a class at another branch at this time.",
-      });
-    }
-    if (c.room.trim() && e.branchId === c.branchId && e.room.trim().toLowerCase() === c.room.trim().toLowerCase()) {
-      out.push({ kind: "room", slotId: e.id, message: `Room "${e.room}" is already used by ${e.batchName} on ${WEEKDAYS[e.weekday - 1]} ${span(e)}.` });
-    }
+  if (e.batchId === c.batchId) out.push({ kind: "batch", slotId: e.id, message: `This batch already has a class on ${when} ${spanOf(e)}.` });
+  if (c.teacherId && e.teacherId === c.teacherId) {
+    out.push({
+      kind: "teacher",
+      slotId: e.id,
+      message: e.branchId === c.branchId ? `${e.teacherName} already teaches ${e.batchName} on ${when} ${spanOf(e)}.` : "That teacher already has a class at another branch at this time.",
+    });
+  }
+  if (c.room.trim() && e.branchId === c.branchId && e.room.trim().toLowerCase() === c.room.trim().toLowerCase()) {
+    out.push({ kind: "room", slotId: e.id, message: `Room "${e.room}" is already used by ${e.batchName} on ${when} ${spanOf(e)}.` });
   }
   return out;
+}
+
+/** Clash rules for one candidate weekly slot against existing slots (same weekday only). */
+export function findClashes(c: SlotCore, existing: ExistingSlot[]): Clash[] {
+  return existing.flatMap((e) => (e.id === c.id || e.weekday !== c.weekday ? [] : placementClashes(c, e, WEEKDAYS[e.weekday - 1])));
 }
 
 export type SlotRow = SlotCore & { id: string; branchName: string; batchName: string; teacherName: string; subject: string };
@@ -108,7 +116,36 @@ async function checkClashes(tx: DB, c: SlotCore): Promise<Clash[]> {
       sql`(${timetableSlots.batchId} = ${c.batchId} or ${c.teacherId ? sql`${timetableSlots.teacherId} = ${c.teacherId}` : sql`false`} or (${timetableSlots.branchId} = ${c.branchId} and lower(${timetableSlots.room}) = ${c.room.trim().toLowerCase()} and ${timetableSlots.room} <> ''))`,
     ),
   );
-  return findClashes(c, rows);
+  const clashes = findClashes(c, rows);
+  // One-off classes in the next four weeks (extra classes, the new half of a reschedule) also occupy the time a weekly slot would take.
+  const today = todayIST();
+  const oneOffs = await tx
+    .select({
+      id: timetableOccurrences.id,
+      branchId: timetableOccurrences.branchId,
+      batchId: timetableOccurrences.batchId,
+      teacherId: timetableOccurrences.teacherId,
+      room: timetableOccurrences.room,
+      startMin: timetableOccurrences.startMin,
+      endMin: timetableOccurrences.endMin,
+      date: timetableOccurrences.date,
+      batchName: batches.name,
+      teacherName: sql<string>`coalesce(${users.name}, '')`,
+    })
+    .from(timetableOccurrences)
+    .innerJoin(batches, eq(batches.id, timetableOccurrences.batchId))
+    .leftJoin(users, eq(users.id, timetableOccurrences.teacherId))
+    .where(
+      and(
+        eq(timetableOccurrences.source, "exception"),
+        inArray(timetableOccurrences.status, ["scheduled", "extra", "completed"]),
+        gte(timetableOccurrences.date, today),
+        lte(timetableOccurrences.date, addDays(today, 28)),
+        sql`extract(isodow from ${timetableOccurrences.date}) = ${c.weekday}`,
+      ),
+    );
+  for (const o of oneOffs) clashes.push(...placementClashes(c, o, `${WEEKDAYS[c.weekday - 1]} ${formatDate(o.date)}`));
+  return clashes;
 }
 
 /** Adds a slot, refusing when it clashes (batch, teacher or room). Clash check and insert share one lock, so two admins cannot both book the same slot. */
@@ -150,5 +187,9 @@ export async function removeSlot(db: DB, scope: Scope, id: string, ip = "") {
     .where(and(eq(timetableSlots.id, id), isNull(timetableSlots.deletedAt), branchCond(scope, timetableSlots.branchId)))
     .returning({ id: timetableSlots.id, branchId: timetableSlots.branchId });
   if (!row) throw new UserError("Slot not found.");
+  // Upcoming classes generated from this slot that nobody has touched disappear with it; changed ones (cancelled, moved...) are kept as the record.
+  await db
+    .delete(timetableOccurrences)
+    .where(and(eq(timetableOccurrences.slotId, id), eq(timetableOccurrences.status, "scheduled"), eq(timetableOccurrences.source, "template"), gte(timetableOccurrences.date, todayIST()), sql`${timetableOccurrences.exceptionId} is null`));
   await audit(db, { userId: scope.userId, userName: scope.userName, branchId: row.branchId, action: "timetable.remove", entity: "timetable_slot", entityId: id, ip });
 }

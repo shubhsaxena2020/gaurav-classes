@@ -234,5 +234,27 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "CREATE INDEX \"students_phone_trgm_idx\" ON \"students\" USING gin (\"phone\" gin_trgm_ops);",
       "CREATE INDEX \"students_guardian_phone_trgm_idx\" ON \"students\" USING gin (\"guardian_phone\" gin_trgm_ops);"
     ]
+  },
+  {
+    "tag": "0007_phase_b_occurrences",
+    "statements": [
+      "CREATE TYPE \"public\".\"exception_kind\" AS ENUM('cancel', 'reschedule', 'extra', 'substitute', 'room_change');",
+      "CREATE TYPE \"public\".\"exception_status\" AS ENUM('published', 'reverted');",
+      "CREATE TYPE \"public\".\"occurrence_source\" AS ENUM('template', 'exception');",
+      "CREATE TYPE \"public\".\"occurrence_status\" AS ENUM('scheduled', 'cancelled', 'rescheduled', 'extra', 'completed');",
+      "CREATE TABLE \"timetable_exceptions\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"kind\" \"exception_kind\" NOT NULL,\n\t\"status\" \"exception_status\" DEFAULT 'published' NOT NULL,\n\t\"occurrence_id\" uuid NOT NULL,\n\t\"result_occurrence_id\" uuid,\n\t\"reason_code\" text DEFAULT '' NOT NULL,\n\t\"note\" text DEFAULT '' NOT NULL,\n\t\"before\" jsonb DEFAULT '{}'::jsonb NOT NULL,\n\t\"new_date\" date,\n\t\"new_start_min\" integer,\n\t\"new_end_min\" integer,\n\t\"new_room\" text,\n\t\"new_teacher_id\" uuid,\n\t\"target_version\" integer DEFAULT 1 NOT NULL,\n\t\"result_version\" integer,\n\t\"created_by\" uuid,\n\t\"created_by_name\" text DEFAULT '' NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"reverted_by\" uuid,\n\t\"reverted_by_name\" text DEFAULT '' NOT NULL,\n\t\"reverted_at\" timestamp with time zone\n);",
+      "CREATE TABLE \"timetable_occurrences\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"slot_id\" uuid,\n\t\"batch_id\" uuid NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"date\" date NOT NULL,\n\t\"start_min\" integer NOT NULL,\n\t\"end_min\" integer NOT NULL,\n\t\"room\" text DEFAULT '' NOT NULL,\n\t\"teacher_id\" uuid,\n\t\"subject\" text DEFAULT '' NOT NULL,\n\t\"status\" \"occurrence_status\" DEFAULT 'scheduled' NOT NULL,\n\t\"source\" \"occurrence_source\" DEFAULT 'template' NOT NULL,\n\t\"exception_id\" uuid,\n\t\"moved_from_id\" uuid,\n\t\"version\" integer DEFAULT 1 NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+      "ALTER TABLE \"timetable_exceptions\" ADD CONSTRAINT \"timetable_exceptions_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"timetable_occurrences\" ADD CONSTRAINT \"timetable_occurrences_slot_id_timetable_slots_id_fk\" FOREIGN KEY (\"slot_id\") REFERENCES \"public\".\"timetable_slots\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"timetable_occurrences\" ADD CONSTRAINT \"timetable_occurrences_batch_id_batches_id_fk\" FOREIGN KEY (\"batch_id\") REFERENCES \"public\".\"batches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"timetable_occurrences\" ADD CONSTRAINT \"timetable_occurrences_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"timetable_occurrences\" ADD CONSTRAINT \"timetable_occurrences_teacher_id_users_id_fk\" FOREIGN KEY (\"teacher_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "CREATE INDEX \"exceptions_branch_created_idx\" ON \"timetable_exceptions\" USING btree (\"branch_id\",\"created_at\");",
+      "CREATE INDEX \"exceptions_occurrence_idx\" ON \"timetable_exceptions\" USING btree (\"occurrence_id\");",
+      "CREATE UNIQUE INDEX \"occurrences_slot_date_uq\" ON \"timetable_occurrences\" USING btree (\"slot_id\",\"date\") WHERE \"timetable_occurrences\".\"slot_id\" is not null;",
+      "CREATE INDEX \"occurrences_batch_date_idx\" ON \"timetable_occurrences\" USING btree (\"batch_id\",\"date\");",
+      "CREATE INDEX \"occurrences_teacher_date_idx\" ON \"timetable_occurrences\" USING btree (\"teacher_id\",\"date\");",
+      "CREATE INDEX \"occurrences_branch_date_idx\" ON \"timetable_occurrences\" USING btree (\"branch_id\",\"date\");"
+    ]
   }
 ];

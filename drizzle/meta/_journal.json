@@ -50,6 +50,13 @@
       "when": 1796237628767,
       "tag": "0006_phase_a_scale",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796238553802,
+      "tag": "0007_phase_b_occurrences",
+      "breakpoints": true
     }
   ]
 }

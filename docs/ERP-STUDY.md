@@ -177,4 +177,6 @@ Read replicas are not on free tier; keep heavy reports off the peak 6-9 pm stude
 | J | Structured notices, feedback and plan | Notice categories, targeting, pinned, expiry, read receipts; per-session feedback open for 48 h after attendance; syllabus plan with unit targets | Student sees only targeted notices; feedback is refused after 48 h and for unattended sessions; read-receipt counts match opens |
 | K | Scale rehearsal and tier check | Seed 10k students and a year of simulated data, query plan review, DB size report, connection test with parallel load, upgrade checklist in RUNBOOK | DB size and growth per month documented against 500 MB; no query over 1 s at p95; 50 parallel requests do not exhaust connections; written upgrade trigger list |
 
+**Status (3 Dec 2026):** phases A and B are built and written up in `docs/PHASE-AB.md` (numbers at 10,000 students in `docs/SCALE-A.md`). C to K are open.
+
 Order: A, B, D (together define the new core), then E, C, F, G, H, I, J, K. A and B can start immediately; D must follow B because attendance attaches to occurrences.

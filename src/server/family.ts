@@ -1,10 +1,10 @@
 import { and, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { batches, branches, chapters, contentItems } from "@/db/schema";
-import { todayIST } from "@/lib/money";
+import { addDays, todayIST } from "@/lib/money";
 import type { StudentContext } from "./access";
 import { getLedger, listStudentFees, type Ledger } from "./fees";
-import { listSlotsForBatches, type SlotRow } from "./timetable";
+import { occurrencesForBatches, type OccurrenceRow } from "./occurrences";
 import { makeScope, type Scope } from "./scope";
 
 /**
@@ -18,9 +18,17 @@ const familyScope = (ctx: StudentContext, userId: string): Scope => makeScope({ 
 /** ISO weekday for a YYYY-MM-DD date: Monday = 1 ... Sunday = 7. */
 export const isoWeekday = (isoDate: string) => new Date(`${isoDate}T00:00:00Z`).getUTCDay() || 7;
 
-export async function todaysClasses(db: DB, ctx: StudentContext, now = new Date()): Promise<SlotRow[]> {
-  const wd = isoWeekday(todayIST(now));
-  return (await listSlotsForBatches(db, ctx.batchIds)).filter((s) => s.weekday === wd);
+/** Today's classes from the real occurrences, so a cancelled, moved, substituted or extra class shows with its badge (cancelled ones are kept, not dropped). */
+export async function todaysClasses(db: DB, ctx: StudentContext, now = new Date()): Promise<OccurrenceRow[]> {
+  const today = todayIST(now);
+  return occurrencesForBatches(db, ctx.batchIds, today, today);
+}
+
+/** Changed classes in the next `days` days after today (cancelled, moved, extra, substitute, room change), for the home screen. */
+export async function upcomingChanges(db: DB, ctx: StudentContext, now = new Date(), days = 7): Promise<OccurrenceRow[]> {
+  const today = todayIST(now);
+  const rows = await occurrencesForBatches(db, ctx.batchIds, addDays(today, 1), addDays(today, days));
+  return rows.filter((r) => r.badges.length > 0);
 }
 
 export type NewContent = { id: string; type: "video" | "notes" | "dpp" | "link"; title: string; chapter: string; batchName: string; at: Date };

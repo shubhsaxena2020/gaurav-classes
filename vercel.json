@@ -3,5 +3,8 @@
   "framework": "nextjs",
   "regions": ["bom1"],
   "fluid": true,
-  "crons": [{ "path": "/api/cron/keepalive", "schedule": "30 2 * * *" }]
+  "crons": [
+    { "path": "/api/cron/keepalive", "schedule": "30 2 * * *" },
+    { "path": "/api/cron/occurrences", "schedule": "45 2 * * *" }
+  ]
 }

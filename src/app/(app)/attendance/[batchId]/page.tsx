@@ -53,7 +53,9 @@ export default async function MarkPage({ params, searchParams }: { params: Promi
           </LinkButton>
         </form>
       </div>
-      {!sheet.rows.length ? (
+      {sheet.blocked ? (
+        <EmptyState title="No attendance sheet for this day" body={sheet.blocked} action={<LinkButton href="/timetable" variant="secondary">See the timetable</LinkButton>} />
+      ) : !sheet.rows.length ? (
         <EmptyState title="No active students on this date" body="Students appear here from the day they joined the batch." />
       ) : (
         <AttendanceSheet key={`${sheet.batch.id}-${date}`} batchId={sheet.batch.id} date={date} rows={sheet.rows} saved={sheet.saved} />
