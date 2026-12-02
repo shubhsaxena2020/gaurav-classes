@@ -148,7 +148,8 @@ async function seedAcademic(db: DB) {
     stu(DEMO_IDS.stuVivaan, DEMO_IDS.kakadeo, "Vivaan Demo Pandey", "9000001008", "", "", "Graduate", "Demo College"),
   ]);
   const ago = (n: number) => addDays(todayIST(), -n);
-  const enr = (studentId: string, batchId: string, branchId: string, joinedOn: string) => ({ studentId, batchId, branchId, joinedOn });
+  let enrSeq = 800;
+  const enr = (studentId: string, batchId: string, branchId: string, joinedOn: string) => ({ id: id(++enrSeq), studentId, batchId, branchId, joinedOn });
   await db.insert(enrolments).values([
     enr(DEMO_IDS.stuDemo, DEMO_IDS.batchGnMaths10, DEMO_IDS.geeta, ago(70)),
     enr(DEMO_IDS.stuAarav, DEMO_IDS.batchGnMaths10, DEMO_IDS.geeta, ago(70)),
@@ -202,8 +203,9 @@ async function seedFees(db: DB) {
     vivaan: await fee(kd, DEMO_IDS.stuVivaan, DEMO_IDS.batchKdBank, 4),
   };
   const ago = (n: number) => addDays(todayIST(), -n);
+  let paySeq = 900; // fixed ids so receipt links work on every serverless instance
   const pay = (scope: ReturnType<typeof makeScope>, enrolmentId: string, rupees: number, mode: PaymentMode, daysAgo: number, reference = "") =>
-    recordPayment(db, scope, { enrolmentId, amountPaise: rupees * 100, mode, receivedOn: ago(daysAgo), reference });
+    recordPayment(db, scope, { id: id(++paySeq), enrolmentId, amountPaise: rupees * 100, mode, receivedOn: ago(daysAgo), reference });
   await pay(gn, e.demo, 9_000, "upi", 69, "DEMO UTR 100000000001");
   await pay(gn, e.demo, 9_000, "cash", 38);
   await pay(gn, e.aarav, 8_500, "cash", 69);

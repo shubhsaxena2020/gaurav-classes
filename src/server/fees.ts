@@ -386,7 +386,8 @@ export async function listPayments(
   }));
 }
 
-export type PaymentInput = { enrolmentId: string; amountPaise: number; mode: PaymentMode; reference?: string; receivedOn?: string; note?: string };
+/** `id` is only for seeding deterministic demo data. */
+export type PaymentInput = { id?: string; enrolmentId: string; amountPaise: number; mode: PaymentMode; reference?: string; receivedOn?: string; note?: string };
 
 /** Takes the branch's counter row lock without changing the number (held until the transaction ends). */
 async function lockBranchLedger(tx: Tx, branchId: string) {
@@ -432,6 +433,7 @@ export async function recordPayment(db: DB, scope: Scope, input: PaymentInput, i
     const [row] = await tx
       .insert(payments)
       .values({
+        ...(input.id ? { id: input.id } : {}),
         branchId: enr.branchId,
         enrolmentId: enr.id,
         studentId: enr.studentId,
