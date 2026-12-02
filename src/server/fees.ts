@@ -4,12 +4,14 @@ import { batches, branchCounters, branches, cashCloses, enrolments, feeInstalmen
 import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
 import { REOPEN_REASONS, type ReopenReason } from "@/lib/cash-reasons";
-import { addDays, formatINR, gstOn, receiptLabel, splitAmount, todayIST } from "@/lib/money";
+import { addDays, formatINR, gstOn, receiptLabel, splitAmount, todayIST, isRealDate } from "@/lib/money";
 import { assertBranch, branchCond, type Scope } from "./scope";
 
 type Tx = DB;
 export type PaymentMode = "cash" | "upi" | "bank" | "cheque";
 export const PAYMENT_MODES: PaymentMode[] = ["cash", "upi", "bank", "cheque"];
+/** Money columns are 32-bit integers (paise); anything typed above this would be a database error, not an amount. */
+export const MAX_CASH_PAISE = 2_000_000_000;
 
 // ---------------------------------------------------------------------------------------------
 // Fee plans
@@ -410,7 +412,7 @@ export async function recordPayment(db: DB, scope: Scope, input: PaymentInput, i
   if (!PAYMENT_MODES.includes(input.mode)) throw new UserError("Pick how the money was received.");
   const today = todayIST();
   const receivedOn = input.receivedOn || today;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(receivedOn)) throw new UserError("Pick a valid date.");
+  if (!isRealDate(receivedOn)) throw new UserError("Pick a valid date.");
   if (receivedOn > today) throw new UserError("The payment date cannot be in the future.");
   return db.transaction(async (rawTx) => {
     const tx = rawTx as unknown as Tx;
@@ -596,8 +598,9 @@ export async function getCashDay(db: DB, scope: Scope, branchId: string, date: s
 
 export async function closeCashDay(db: DB, scope: Scope, input: { branchId: string; date: string; countedPaise: number; note?: string }, ip = "") {
   assertBranch(scope, input.branchId);
+  if (!isRealDate(input.date)) throw new UserError("Pick a valid date.");
   if (input.date > todayIST()) throw new UserError("You cannot close a day that has not happened yet.");
-  if (!Number.isInteger(input.countedPaise) || input.countedPaise < 0) throw new UserError("Enter the cash you counted.");
+  if (!Number.isInteger(input.countedPaise) || input.countedPaise < 0 || input.countedPaise > MAX_CASH_PAISE) throw new UserError("Enter the cash you counted.");
   return db.transaction(async (rawTx) => {
     const tx = rawTx as unknown as Tx;
     await lockBranchLedger(tx, input.branchId); // serialise with payments and refunds of this branch
@@ -649,6 +652,7 @@ export async function totalDues(db: DB, scope: Scope, opts: { branchId?: string 
 export async function reopenCashDay(db: DB, scope: Scope, input: { branchId: string; date: string; reason: ReopenReason }, ip = "") {
   if (scope.role !== "super_admin") throw new AuthzError("Only the owner can reopen a closed day.");
   if (!(input.reason in REOPEN_REASONS)) throw new UserError("Pick a reason.");
+  if (!isRealDate(input.date)) throw new UserError("Pick a valid date.");
   return db.transaction(async (rawTx) => {
     const tx = rawTx as unknown as Tx;
     await lockBranchLedger(tx, input.branchId);

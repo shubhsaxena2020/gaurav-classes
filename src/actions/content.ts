@@ -6,15 +6,14 @@ import { getDb } from "@/db";
 import { clientIp, getUser, requirePerm, scopeOf } from "@/lib/auth";
 import { AuthzError, toActionError, type ActionState } from "@/lib/action";
 import { limitUser } from "@/lib/rate-limit";
+import { parseIstLocal } from "@/lib/money";
 import { addChapter, addItem, removeChapter, removeItem, saveProgress, setItemPublication } from "@/server/content";
 
 const uuid = z.string().uuid();
 
 /** "2026-12-05T18:30" typed in India time (the centre's time zone) -> a real instant. */
 function istToDate(v: string): Date | null {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)) return null;
-  const d = new Date(`${v}:00+05:30`);
-  return Number.isNaN(d.getTime()) ? null : d;
+  return parseIstLocal(v);
 }
 
 export async function addChapterAction(_: ActionState, fd: FormData): Promise<ActionState> {

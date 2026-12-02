@@ -50,3 +50,20 @@ export function upiLink(opts: { vpa: string; payeeName: string; amountPaise?: nu
 }
 
 export const receiptLabel = (prefix: string, no: number) => `${prefix || "RC"}-${String(no).padStart(5, "0")}`;
+
+/** A real calendar date written YYYY-MM-DD (rejects 2026-02-31, which Date.parse silently rolls into March, and years Postgres cannot store). */
+export function isRealDate(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const y = Number(s.slice(0, 4));
+  if (y < 1900 || y > 2200) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+/** "2026-12-05T18:30" typed in India time -> the real instant; null when it is not a real date and time. */
+export function parseIstLocal(v: string): Date | null {
+  const m = /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):([0-5]\d)$/.exec(v);
+  if (!m || !isRealDate(m[1])) return null;
+  const d = new Date(`${v}:00+05:30`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}

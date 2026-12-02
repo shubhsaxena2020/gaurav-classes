@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getDb } from "@/db";
 import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
-import { addDays, formatDate, formatINR, todayIST } from "@/lib/money";
+import { addDays, formatDate, formatINR, todayIST, isRealDate } from "@/lib/money";
 import { listPayments, type PaymentMode } from "@/server/fees";
 import { narrow } from "@/server/scope";
 import { Badge, Button, Card, EmptyState, Field, Input, Select } from "@/components/ui";
@@ -10,7 +10,7 @@ import { Badge, Button, Card, EmptyState, Field, Input, Select } from "@/compone
 export const metadata: Metadata = { title: "Payments" };
 export const dynamic = "force-dynamic";
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const DATE = { test: isRealDate };
 
 export default async function PaymentsPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; mode?: string }> }) {
   const user = await requirePath("/fees");

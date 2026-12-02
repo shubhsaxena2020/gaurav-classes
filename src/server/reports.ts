@@ -4,7 +4,7 @@ import { branches, payments, refunds } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { rupeesCsv, toCsv } from "@/lib/csv";
 import { UserError } from "@/lib/errors";
-import { todayIST } from "@/lib/money";
+import { todayIST, isRealDate } from "@/lib/money";
 import { workableBatches } from "./access";
 import { attendancePercent, monthlyReport } from "./attendance";
 import { listDues } from "./fees";
@@ -13,7 +13,7 @@ import { branchCond, type Scope } from "./scope";
 export type ReportKind = "collections" | "dues" | "attendance";
 export const isReportKind = (k: unknown): k is ReportKind => k === "collections" || k === "dues" || k === "attendance";
 
-const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
+const isDate = isRealDate;
 const isMonth = (s: string) => /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
 
 // ---------------------------------------------------------------------------------------------

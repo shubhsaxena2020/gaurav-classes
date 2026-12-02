@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Download } from "lucide-react";
 import { getDb } from "@/db";
 import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
-import { addDays, formatDate, formatINR, todayIST } from "@/lib/money";
+import { addDays, formatDate, formatINR, todayIST, isRealDate } from "@/lib/money";
 import { listDues } from "@/server/fees";
 import { attendanceReport, collectionsReport } from "@/server/reports";
 import { narrow } from "@/server/scope";
@@ -19,7 +19,7 @@ const TABS = [
   { r: "dues", label: "Dues" },
   { r: "attendance", label: "Attendance" },
 ] as const;
-const isDate = (s?: string): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
+const isDate = (s?: string): s is string => !!s && isRealDate(s);
 const isMonth = (s?: string): s is string => !!s && /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
 
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<Params> }) {

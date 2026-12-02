@@ -6,7 +6,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { clientIp, requirePerm, scopeOf } from "@/lib/auth";
 import { toActionError, type ActionState } from "@/lib/action";
-import { parseRupees } from "@/lib/money";
+import { isRealDate, parseRupees } from "@/lib/money";
 import { addSubject, createBatch, removeSubject, saveProgramme, setBatchActive, setProgrammeActive, updateBatch } from "@/server/academic";
 import { DuplicatePhoneError, createStudent, enrolStudent, setEnrolmentStatus, setStudentActive, updateStudent } from "@/server/students";
 import { approveRequest, rejectRequest } from "@/server/admissions";
@@ -56,8 +56,8 @@ const BatchSchema = z.object({
   programmeId: uuid,
   name: z.string().trim().min(2, "Enter the batch name").max(80),
   timing: z.string().trim().max(120).default(""),
-  startDate: z.string().trim().regex(/^(\d{4}-\d{2}-\d{2})?$/, "Pick a date").default(""),
-  endDate: z.string().trim().regex(/^(\d{4}-\d{2}-\d{2})?$/, "Pick a date").default(""),
+  startDate: z.string().trim().refine((v) => v === "" || isRealDate(v), "Pick a real date").default(""),
+  endDate: z.string().trim().refine((v) => v === "" || isRealDate(v), "Pick a real date").default(""),
   capacity: z.coerce.number().int("Whole number").min(1, "At least 1").max(500, "At most 500"),
   feePlanId: z.string().default(""),
 });

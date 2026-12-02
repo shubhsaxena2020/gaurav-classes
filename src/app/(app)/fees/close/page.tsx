@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getDb } from "@/db";
 import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
-import { formatDate, formatINR, todayIST } from "@/lib/money";
+import { formatDate, formatINR, todayIST, isRealDate } from "@/lib/money";
 import { listBranches } from "@/server/branches";
 import { getCashDay, listCashCloses, PAYMENT_MODES } from "@/server/fees";
 import { inScope } from "@/server/scope";
@@ -12,7 +12,7 @@ import { Badge, Button, Card, EmptyState, Field, Input, PageHeader, Select } fro
 export const metadata: Metadata = { title: "Cash close" };
 export const dynamic = "force-dynamic";
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const DATE = { test: isRealDate };
 const LABEL = { cash: "Cash", upi: "UPI", bank: "Bank", cheque: "Cheque" } as const;
 
 export default async function ClosePage({ searchParams }: { searchParams: Promise<{ date?: string; branch?: string }> }) {

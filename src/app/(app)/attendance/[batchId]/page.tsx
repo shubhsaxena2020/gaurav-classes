@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { getDb } from "@/db";
 import { requirePath, scopeOf } from "@/lib/auth";
-import { addDays, formatDate, todayIST } from "@/lib/money";
+import { addDays, formatDate, todayIST, isRealDate } from "@/lib/money";
 import { AuthzError } from "@/lib/errors";
 import { getSheet, TEACHER_EDIT_DAYS } from "@/server/attendance";
 import { AttendanceSheet } from "@/components/attendance-sheet";
@@ -18,7 +18,7 @@ export default async function MarkPage({ params, searchParams }: { params: Promi
   const { batchId } = await params;
   const today = todayIST();
   const q = (await searchParams).date;
-  const date = q && /^\d{4}-\d{2}-\d{2}$/.test(q) && q <= today ? q : today;
+  const date = q && isRealDate(q) && q <= today ? q : today;
   let sheet;
   try {
     sheet = await getSheet(await getDb(), scopeOf(user), batchId, date);

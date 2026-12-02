@@ -7,6 +7,7 @@ import { getDb } from "@/db";
 import { clientIp, getUser, requirePerm, scopeOf } from "@/lib/auth";
 import { AuthzError, toActionError, UserError, type ActionState } from "@/lib/action";
 import { limitUser } from "@/lib/rate-limit";
+import { parseIstLocal } from "@/lib/money";
 import { viewerContext } from "@/server/access";
 import { createQuestion, createTest, importQuestions, publishResults, removeQuestion, removeTest, saveAnswer, setTestPublished, startAttempt, submitAttempt, updateQuestion, updateTest } from "@/server/tests";
 import { parseMarks, parseNumber, type QuestionType, type StoredAnswer } from "@/server/tests-core";
@@ -15,8 +16,9 @@ const uuid = z.string().uuid();
 
 /** "2026-12-05T18:30" typed in India time -> a real instant. */
 function istToDate(v: string): Date {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)) throw new UserError("Pick the date and time.");
-  return new Date(`${v}:00+05:30`);
+  const d = parseIstLocal(v);
+  if (!d) throw new UserError("Pick a real date and time.");
+  return d;
 }
 
 // ---------------------------------------------------------------------------------------------

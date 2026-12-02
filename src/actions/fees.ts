@@ -6,13 +6,13 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { clientIp, requirePerm, scopeOf } from "@/lib/auth";
 import { toActionError, type ActionState } from "@/lib/action";
-import { parseRupees, todayIST } from "@/lib/money";
+import { parseRupees, todayIST, isRealDate } from "@/lib/money";
 import { REOPEN_REASONS, type ReopenReason } from "@/lib/cash-reasons";
 import { closeCashDay, reopenCashDay, recordPayment, refundPayment, saveFeePlan, setEnrolmentFee, setFeePlanActive } from "@/server/fees";
 
 const uuid = z.string().uuid();
 const MODE = z.enum(["cash", "upi", "bank", "cheque"]);
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const DATE = { test: isRealDate };
 
 /** Records a payment, then opens its receipt (the front desk prints or shares it right away). */
 export async function recordPaymentAction(_: ActionState, fd: FormData): Promise<ActionState> {

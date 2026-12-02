@@ -4,7 +4,7 @@ import { attendanceMarks, attendanceSessions, enrolments, students } from "@/db/
 import { audit } from "@/lib/audit";
 import { LOW_ATTENDANCE_PERCENT } from "@/lib/attendance-rules";
 import { AuthzError, UserError } from "@/lib/errors";
-import { addDays, todayIST } from "@/lib/money";
+import { addDays, todayIST, isRealDate } from "@/lib/money";
 import { studentContext, workableBatch, workableBatches, type BatchLite } from "./access";
 import type { Scope } from "./scope";
 
@@ -14,7 +14,7 @@ export { LOW_ATTENDANCE_PERCENT };
 /** Teachers can correct a sheet for this many days back; admins have no limit. */
 export const TEACHER_EDIT_DAYS = 7;
 
-const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
+const isDate = isRealDate;
 const isMonth = (s: string) => /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
 
 /** Late counts as attended. Null when there were no classes to attend. */
