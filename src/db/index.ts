@@ -92,6 +92,8 @@ async function create(): Promise<DB> {
       return pglite();
     }
   }
+  // Production builds on Vercel do not ship the demo database (it is ~25 MB in every function), so say what is wrong.
+  if (process.env.VERCEL_ENV === "production" && process.env.DEMO_FALLBACK !== "1") throw new Error("DATABASE_URL is not set for this production deployment.");
   g.__gcMode = "demo";
   return pglite();
 }

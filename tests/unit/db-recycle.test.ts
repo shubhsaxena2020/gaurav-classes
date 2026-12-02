@@ -46,3 +46,18 @@ describe("db: production with a configured but unreachable database", () => {
     vi.unstubAllEnvs();
   }, 60_000);
 });
+
+describe("db: a Vercel production deployment without a database", () => {
+  it("says so instead of serving throw-away demo data", async () => {
+    const { vi } = await import("vitest");
+    vi.resetModules();
+    const g2 = globalThis as unknown as Record<string, unknown>;
+    for (const k of ["__gcDb", "__gcMode", "__gcPg", "__gcEverConnected", "__gcReal"]) delete g2[k];
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("DATABASE_URL", "");
+    vi.stubEnv("POSTGRES_URL", "");
+    const { getDb } = await import("@/db");
+    await expect(getDb()).rejects.toThrow(/DATABASE_URL is not set/);
+    vi.unstubAllEnvs();
+  }, 60_000);
+});

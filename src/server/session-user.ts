@@ -28,25 +28,30 @@ export function secret() {
  */
 export async function userFromToken(token: string | undefined | null): Promise<SessionUser | null> {
   if (!token) return null;
+  let payload: Awaited<ReturnType<typeof jwtVerify>>["payload"];
   try {
-    const { payload } = await jwtVerify(token, secret(), { algorithms: ["HS256"] });
-    const sid = typeof payload.sid === "string" ? payload.sid : "";
-    if (!payload.sub || !sid) return null;
-    const db = await getDb();
-    if (!isDemoMode()) {
-      const [s] = await db
-        .select({ id: userSessions.id })
-        .from(userSessions)
-        .where(and(eq(userSessions.id, sid), eq(userSessions.userId, payload.sub), isNull(userSessions.revokedAt)))
-        .limit(1);
-      if (!s) return null;
-    }
-    const u = await loadAuthedUser(db, payload.sub);
-    if (!u || u.sessionVersion !== payload.v) return null;
-    return { ...u, sessionId: sid };
+    ({ payload } = await jwtVerify(token, secret(), { algorithms: ["HS256"] }));
   } catch {
-    return null;
+    return null; // forged, expired or malformed token: simply not signed in
   }
+  const sid = typeof payload.sid === "string" ? payload.sid : "";
+  if (!payload.sub || !sid) return null;
+  // A database failure is NOT a sign-out: it propagates (error page, retry) instead of bouncing the user to the login screen.
+  const db = await getDb();
+  // The session row and the user are independent reads, so they go out together (one round trip fewer on every request).
+  const [sessionOk, u] = await Promise.all([
+    isDemoMode()
+      ? Promise.resolve(true)
+      : db
+          .select({ id: userSessions.id })
+          .from(userSessions)
+          .where(and(eq(userSessions.id, sid), eq(userSessions.userId, payload.sub), isNull(userSessions.revokedAt)))
+          .limit(1)
+          .then((rows) => rows.length > 0),
+    loadAuthedUser(db, payload.sub),
+  ]);
+  if (!sessionOk || !u || u.sessionVersion !== payload.v) return null;
+  return { ...u, sessionId: sid };
 }
 
 /** Ends one session (used by the plain-form sign-out route; the server action in actions/session.ts does the same). */
