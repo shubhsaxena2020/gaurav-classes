@@ -776,8 +776,69 @@ export const timetableExceptions = pgTable(
     revertedBy: uuid("reverted_by"),
     revertedByName: text("reverted_by_name").notNull().default(""),
     revertedAt: timestamp("reverted_at", { withTimezone: true }),
+    /** Phase C: set when this exception is one of many created by a closure or a bulk change; undoing the group undoes all of them. */
+    closureId: uuid("closure_id"),
+    bulkId: uuid("bulk_id"),
   },
-  (t) => [index("exceptions_branch_created_idx").on(t.branchId, t.createdAt), index("exceptions_occurrence_idx").on(t.occurrenceId)],
+  (t) => [
+    index("exceptions_branch_created_idx").on(t.branchId, t.createdAt),
+    index("exceptions_occurrence_idx").on(t.occurrenceId),
+    index("exceptions_closure_idx").on(t.closureId).where(sql`${t.closureId} is not null`),
+    index("exceptions_bulk_idx").on(t.bulkId).where(sql`${t.bulkId} is not null`),
+  ],
+);
+
+// ---------------------------------------------------------------------------------------------
+// Phase C: closures (holiday calendar) and bulk changes. Both act through the phase B exception machinery: one exception per affected class,
+// grouped by closure_id / bulk_id so the whole group is undone in one step.
+// ---------------------------------------------------------------------------------------------
+export const closureKindEnum = pgEnum("closure_kind", ["holiday", "exam", "weather", "event"]);
+export const bulkKindEnum = pgEnum("bulk_kind", ["shift", "teacher_swap"]);
+
+/** A day or range of days with no classes. branch_id null = every branch. Classes generated later inside the range are born cancelled. */
+export const closures = pgTable(
+  "closures",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").references(() => branches.id),
+    dateFrom: date("date_from", { mode: "string" }).notNull(),
+    dateTo: date("date_to", { mode: "string" }).notNull(),
+    title: text("title").notNull(),
+    kind: closureKindEnum("kind").notNull().default("holiday"),
+    note: text("note").notNull().default(""),
+    status: exceptionStatusEnum("status").notNull().default("published"),
+    createdBy: uuid("created_by"),
+    createdByName: text("created_by_name").notNull().default(""),
+    createdAt: ts(),
+    revertedBy: uuid("reverted_by"),
+    revertedByName: text("reverted_by_name").notNull().default(""),
+    revertedAt: timestamp("reverted_at", { withTimezone: true }),
+  },
+  (t) => [index("closures_dates_idx").on(t.dateFrom, t.dateTo).where(sql`${t.status} = 'published'`), index("closures_branch_created_idx").on(t.branchId, t.createdAt)],
+);
+
+/** One bulk shift or teacher swap in one branch: the parameters, what it did, and who undid it. */
+export const bulkChanges = pgTable(
+  "bulk_changes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    kind: bulkKindEnum("kind").notNull(),
+    status: exceptionStatusEnum("status").notNull().default("published"),
+    params: jsonb("params").notNull().default({}),
+    summary: text("summary").notNull().default(""),
+    classCount: integer("class_count").notNull().default(0),
+    skippedCount: integer("skipped_count").notNull().default(0),
+    reasonCode: text("reason_code").notNull().default(""),
+    note: text("note").notNull().default(""),
+    createdBy: uuid("created_by"),
+    createdByName: text("created_by_name").notNull().default(""),
+    createdAt: ts(),
+    revertedBy: uuid("reverted_by"),
+    revertedByName: text("reverted_by_name").notNull().default(""),
+    revertedAt: timestamp("reverted_at", { withTimezone: true }),
+  },
+  (t) => [index("bulk_changes_branch_created_idx").on(t.branchId, t.createdAt)],
 );
 
 // ---------------------------------------------------------------------------------------------
@@ -872,6 +933,9 @@ export const notificationEvents = pgTable(
     createdBy: uuid("created_by"),
     createdByName: text("created_by_name").notNull().default(""),
     createdAt: ts(),
+    /** Phase C: the closure or bulk change this notice is about. The "New" badge on a class finds its notice through these. */
+    closureId: uuid("closure_id"),
+    bulkId: uuid("bulk_id"),
   },
   (t) => [index("notification_events_branch_created_idx").on(t.branchId, t.createdAt, t.id), index("notification_events_batch_idx").on(t.batchId)],
 );

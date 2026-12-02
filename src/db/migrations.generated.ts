@@ -304,5 +304,25 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "CREATE INDEX \"notification_recipients_inbox_idx\" ON \"notification_recipients\" USING btree (\"user_id\",\"created_at\" desc,\"id\" desc);",
       "CREATE INDEX \"notification_recipients_unread_idx\" ON \"notification_recipients\" USING btree (\"user_id\") WHERE \"notification_recipients\".\"read_at\" is null;"
     ]
+  },
+  {
+    "tag": "0010_phase_c_closures_bulk",
+    "statements": [
+      "CREATE TYPE \"public\".\"bulk_kind\" AS ENUM('shift', 'teacher_swap');",
+      "CREATE TYPE \"public\".\"closure_kind\" AS ENUM('holiday', 'exam', 'weather', 'event');",
+      "CREATE TABLE \"bulk_changes\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"kind\" \"bulk_kind\" NOT NULL,\n\t\"status\" \"exception_status\" DEFAULT 'published' NOT NULL,\n\t\"params\" jsonb DEFAULT '{}'::jsonb NOT NULL,\n\t\"summary\" text DEFAULT '' NOT NULL,\n\t\"class_count\" integer DEFAULT 0 NOT NULL,\n\t\"skipped_count\" integer DEFAULT 0 NOT NULL,\n\t\"reason_code\" text DEFAULT '' NOT NULL,\n\t\"note\" text DEFAULT '' NOT NULL,\n\t\"created_by\" uuid,\n\t\"created_by_name\" text DEFAULT '' NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"reverted_by\" uuid,\n\t\"reverted_by_name\" text DEFAULT '' NOT NULL,\n\t\"reverted_at\" timestamp with time zone\n);",
+      "CREATE TABLE \"closures\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid,\n\t\"date_from\" date NOT NULL,\n\t\"date_to\" date NOT NULL,\n\t\"title\" text NOT NULL,\n\t\"kind\" \"closure_kind\" DEFAULT 'holiday' NOT NULL,\n\t\"note\" text DEFAULT '' NOT NULL,\n\t\"status\" \"exception_status\" DEFAULT 'published' NOT NULL,\n\t\"created_by\" uuid,\n\t\"created_by_name\" text DEFAULT '' NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"reverted_by\" uuid,\n\t\"reverted_by_name\" text DEFAULT '' NOT NULL,\n\t\"reverted_at\" timestamp with time zone\n);",
+      "ALTER TABLE \"notification_events\" ADD COLUMN \"closure_id\" uuid;",
+      "ALTER TABLE \"notification_events\" ADD COLUMN \"bulk_id\" uuid;",
+      "ALTER TABLE \"timetable_exceptions\" ADD COLUMN \"closure_id\" uuid;",
+      "ALTER TABLE \"timetable_exceptions\" ADD COLUMN \"bulk_id\" uuid;",
+      "ALTER TABLE \"bulk_changes\" ADD CONSTRAINT \"bulk_changes_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"closures\" ADD CONSTRAINT \"closures_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "CREATE INDEX \"bulk_changes_branch_created_idx\" ON \"bulk_changes\" USING btree (\"branch_id\",\"created_at\");",
+      "CREATE INDEX \"closures_dates_idx\" ON \"closures\" USING btree (\"date_from\",\"date_to\") WHERE \"closures\".\"status\" = 'published';",
+      "CREATE INDEX \"closures_branch_created_idx\" ON \"closures\" USING btree (\"branch_id\",\"created_at\");",
+      "CREATE INDEX \"exceptions_closure_idx\" ON \"timetable_exceptions\" USING btree (\"closure_id\") WHERE \"timetable_exceptions\".\"closure_id\" is not null;",
+      "CREATE INDEX \"exceptions_bulk_idx\" ON \"timetable_exceptions\" USING btree (\"bulk_id\") WHERE \"timetable_exceptions\".\"bulk_id\" is not null;"
+    ]
   }
 ];
