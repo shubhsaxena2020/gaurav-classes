@@ -14,7 +14,7 @@ Commands are shown for a terminal opened in the repository folder. On Windows Po
 | Videos | YouTube unlisted links, nothing stored here | Free |
 | AI helpers (optional) | Any OpenAI-compatible endpoint | Whatever that service charges; off by default |
 
-With no database variables set, the app runs in **demo mode** on an in-memory database with fictional data. That is what https://gaurav-classes.vercel.app does today.
+With no database variables set, a local or preview build runs in **demo mode** on an in-memory database with fictional data. https://gaurav-classes.vercel.app now runs on a real Supabase Postgres loaded with that fictional data; a Vercel production build deliberately has no demo database inside it (smaller, faster functions) and answers with an error if `DATABASE_URL` is missing.
 
 ## 2. Go-live, step by step
 
@@ -125,7 +125,7 @@ This restore path is covered by an automated test (export, restore into an empty
 
 | Symptom | Likely cause | What to do |
 |---|---|---|
-| Pages show a **DEMO DATA** badge on the live site, or `/api/health` shows `demo-fallback` | The database could not be reached when the server instance started, so the app fell back to fictional data. Anything typed meanwhile is lost on restart. | Do not enter real data. Check Supabase (it may be paused: open the project and press Restore) and the Vercel env vars, then redeploy. |
+| Pages fail with the "Something went wrong" page and `/api/health` answers 503 | The database cannot be reached (production never falls back to demo data any more; each request tries again). | Check Supabase (it may be paused: open the project and press Restore) and the Vercel env vars, then redeploy if you changed any. |
 | Everyone gets "Something went wrong" | Database down or a bad release | Vercel > Deployments: check the latest runtime logs; if the last deploy is the cause use **Instant Rollback** to the previous one. |
 | Supabase project paused | Seven idle days passed and the cron did not run | Restore it in the Supabase dashboard; check that Vercel > Cron Jobs shows the keep-alive and that `CRON_SECRET` (if set) matches. |
 | The owner cannot sign in | Wrong password or locked (5 wrong passwords lock for 15 minutes) | Wait 15 minutes, or run `npm run admin:create` with the owner's number to set a new password (this clears the lock). |

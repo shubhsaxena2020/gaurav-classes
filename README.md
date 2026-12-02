@@ -8,7 +8,7 @@ Multi-branch coaching-centre management system (Kanpur). Product spec and plan l
 
 - URL: https://gaurav-classes.vercel.app (Vercel Hobby, region bom1, deployed from this repo)
 - Health check: `/api/health`
-- Demo mode: no database is configured yet, so the app runs on an in-memory PGlite Postgres seeded with **fictional** data. It resets on every restart or cold start.
+- Data: a real Supabase Postgres (Mumbai, free plan; `/api/health` says `"db":"postgres"`) loaded with the **fictional** demo data below. Demo mode (an in-memory PGlite database) still exists for local development, CI and previews without a database; a Vercel **production** build does not bundle it, and a production instance with an unreachable or missing database fails the request instead of quietly serving throw-away demo data (`DEMO_FALLBACK=1`, at build and run time, brings the old behaviour back).
 
 ### Demo logins (shared password `Demo@1234`)
 
@@ -208,5 +208,5 @@ So the two costs were hydration and the web font (blocking the font alone took t
 
 - Hobby plan on Vercel is non-commercial. Decide hosting before real fee collection (see SPEC section 2).
 - Optional 2FA from the build plan is not built yet.
-- Demo mode is per serverless instance, so write-then-read e2e tests skip on `*.vercel.app` and run in CI and locally.
+- Against a deployed demo-mode URL (per-instance memory) write-then-read e2e tests skip on `*.vercel.app`. Against a **real database** set `E2E_LIVE_DB=1`: `tests/e2e/bughunt1-live.spec.ts` then runs a full lifecycle with `BH-` names (see `docs/BUGHUNT-1.md`). The older stateful specs change seeded demo rows, so they are meant for local and CI runs, not for the live database.
 - English only: Hindi was removed from the UI on 2026-12-02 (the earlier Hindi catalogue and the language toggle are gone).

@@ -61,6 +61,12 @@ test.describe("BH live lifecycle on the real database", () => {
     await page.getByRole("button", { name: /Record/ }).click();
     await expect(page.getByRole("article", { name: /Receipt GN-/ })).toBeVisible();
 
+    // Attendance for the new batch: one student, marked absent and saved (a transaction on the real pooler).
+    await page.goto(`/attendance/${batchId}`);
+    await page.getByRole("button", { name: new RegExp(`${NAME}, Present`) }).click();
+    await page.getByRole("button", { name: "Save attendance" }).click();
+    await expect(page.getByText("Saved: 0 present, 1 absent, 0 late.")).toBeVisible();
+
     // Back on the ledger: refund the whole payment and drop the enrolment so no dues remain for this test student.
     await page.goBack();
     await page.goBack();
@@ -71,7 +77,9 @@ test.describe("BH live lifecycle on the real database", () => {
     await page.getByLabel("Reason").fill("BH test cleanup");
     await page.getByLabel(/Also mark the enrolment as dropped/).check();
     await page.getByRole("button", { name: "Confirm refund" }).click();
-    await expect(page.getByText("Refund recorded.")).toBeVisible();
+    // The payment is fully refunded, so its Refund button is gone once the page refreshes.
+    await expect(page.getByRole("button", { name: "Refund" })).toHaveCount(0);
+    await expect(page.getByText("Refunded").first()).toBeVisible();
   });
 
   test("attendance, timetable (advisory lock) and test attempt transactions work on the real pooler", async ({ page }) => {
