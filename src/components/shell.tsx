@@ -123,7 +123,9 @@ export function AppShell({
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[17rem_1fr] print:block">
       {/* Desktop sidebar */}
-      <aside className="no-print sticky top-0 hidden h-screen flex-col bg-ink lg:flex">
+      {/* The grid cell is dark for the full page height; the sticky aside inside keeps the menu in view while scrolling. */}
+      <div className="no-print hidden bg-ink lg:block">
+      <aside className="sticky top-0 flex h-screen flex-col">
         <div className="px-5 pb-5 pt-6">
           <Brand tagline={labels.tagline} />
         </div>
@@ -138,6 +140,7 @@ export function AppShell({
           </div>
         </div>
       </aside>
+      </div>
 
       {/* Mobile drawer */}
       {open && (
