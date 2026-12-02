@@ -109,6 +109,8 @@ export async function seed(db: DB) {
   await seedContent(db);
   const { seedTests } = await import("./seed-phase67");
   await seedTests(db);
+  const { seedComms } = await import("./seed-phase89");
+  await seedComms(db);
 }
 
 /** Phase 2 demo content: programmes, batches, students, enrolments and two pending admission requests. */

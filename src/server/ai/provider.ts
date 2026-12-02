@@ -1,0 +1,129 @@
+/**
+ * The one seam between the app and a language model. The app only ever calls AiProvider.complete(); which model
+ * answers is configuration:
+ *  - AI_BASE_URL + AI_API_KEY + AI_MODEL all set: any OpenAI-compatible chat-completions server.
+ *  - none set: the deterministic demo provider (canned, realistic drafts) so the deployed demo works with no key.
+ *  - only some set: "misconfigured", which fails with a clear message instead of guessing.
+ * No key lives in the repository; it is read from the environment only.
+ */
+export type AiFeature = "fee_reminder" | "mcq_generator";
+
+export type AiRequest = {
+  feature: AiFeature;
+  system: string;
+  /** Already pseudonymised. This text, and nothing else, is what goes to the model and into ai_calls. */
+  prompt: string;
+  /** Structured inputs for the demo provider (the real model reads them from `prompt`). Pseudonymised too. */
+  payload?: Record<string, unknown>;
+};
+
+export interface AiProvider {
+  /** "demo" | "openai-compatible" | "misconfigured" */
+  name: string;
+  model: string;
+  complete(req: AiRequest, opts?: { timeoutMs?: number }): Promise<string>;
+}
+
+/** A failure with a short, safe label (no response bodies, no prompt text). */
+export class AiProviderError extends Error {}
+
+export function openAiCompatible(cfg: { baseUrl: string; apiKey: string; model: string }, fetchImpl: typeof fetch = fetch): AiProvider {
+  const url = `${cfg.baseUrl.replace(/\/+$/, "")}/chat/completions`;
+  return {
+    name: "openai-compatible",
+    model: cfg.model,
+    async complete(req, opts) {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), opts?.timeoutMs ?? 25_000);
+      try {
+        const res = await fetchImpl(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` },
+          body: JSON.stringify({ model: cfg.model, temperature: 0.4, messages: [{ role: "system", content: req.system }, { role: "user", content: req.prompt }] }),
+          signal: ctl.signal,
+        });
+        if (!res.ok) throw new AiProviderError(`HTTP ${res.status}`);
+        const data = (await res.json()) as { choices?: { message?: { content?: unknown } }[] };
+        const text = data.choices?.[0]?.message?.content;
+        if (typeof text !== "string" || !text.trim()) throw new AiProviderError("empty answer");
+        return text;
+      } catch (e) {
+        if (e instanceof AiProviderError) throw e;
+        throw new AiProviderError((e as Error)?.name === "AbortError" ? "timeout" : "network error");
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  };
+}
+
+export function providerFromEnv(env: NodeJS.ProcessEnv = process.env): AiProvider {
+  const { AI_BASE_URL: baseUrl, AI_API_KEY: apiKey, AI_MODEL: model } = env;
+  if (baseUrl && apiKey && model) return openAiCompatible({ baseUrl, apiKey, model });
+  if (baseUrl || apiKey || model) {
+    return {
+      name: "misconfigured",
+      model: "",
+      async complete() {
+        throw new AiProviderError("AI_BASE_URL, AI_API_KEY and AI_MODEL must all be set");
+      },
+    };
+  }
+  return demoProvider;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Demo provider: deterministic, no network. It follows the same contract a real model is asked to follow.
+// ---------------------------------------------------------------------------------------------
+const FEE_TEMPLATES = {
+  en: "Namaste. This is a gentle reminder from Gaurav Classes that the fee of {amount} for {student} ({batch}) is pending. Please pay at the centre or by UPI whenever convenient. Thank you for your support.",
+  hi: "नमस्ते। गौरव क्लासेस की ओर से विनम्र सूचना: {student} ({batch}) की {amount} फीस बाकी है। कृपया सुविधा अनुसार सेंटर में या UPI से जमा करें। आपके सहयोग के लिए धन्यवाद।",
+} as const;
+
+const words = (s: string) => s.match(/[\p{L}\p{N}]+/gu) ?? [];
+const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+
+type DemoMcq = { type: "mcq_single"; body: string; options: string[]; answer: number[]; explanation: string; difficulty: string };
+
+/** Fill-in-the-blank questions made from the notes themselves: realistic, grounded in the text, and repeatable. */
+export function demoMcqs(notes: string, count: number, difficulty: string): DemoMcq[] {
+  const sentences = notes
+    .split(/(?<=[.!?।])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter((s) => words(s).length >= 6 && words(s).length <= 45);
+  const pool = [...new Set(words(notes).filter((w) => w.length >= 5 && !/^\d+$/.test(w)).map((w) => w.toLowerCase()))].sort((a, b) => hash(a) - hash(b));
+  const out: DemoMcq[] = [];
+  for (const sentence of sentences) {
+    if (out.length >= count) break;
+    const candidates = words(sentence).slice(2).filter((w) => w.length >= 5 && !/^\d+$/.test(w));
+    if (!candidates.length) continue;
+    const key = candidates.reduce((best, w) => (w.length > best.length ? w : best));
+    const distractors = pool.filter((w) => w !== key.toLowerCase() && !sentence.toLowerCase().includes(w)).slice(0, 3);
+    if (distractors.length < 3) continue;
+    const at = out.length % 4;
+    const options = [...distractors];
+    options.splice(at, 0, key.toLowerCase());
+    out.push({
+      type: "mcq_single",
+      body: `Complete the statement: ${sentence.replace(new RegExp(`\\b${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`), "_____")}`,
+      options: options.map((o) => o.charAt(0).toUpperCase() + o.slice(1)),
+      answer: [at],
+      explanation: `From the notes: "${sentence}"`,
+      difficulty,
+    });
+  }
+  if (!out.length) {
+    out.push({ type: "mcq_single", body: "Which habit helps most when revising a chapter?", options: ["Reading it once", "Solving practice questions and checking mistakes", "Skipping the examples", "Memorising without understanding"], answer: [1], explanation: "Practice with feedback is the most reliable way to revise.", difficulty });
+  }
+  return out;
+}
+
+export const demoProvider: AiProvider = {
+  name: "demo",
+  model: "demo-canned-v1",
+  async complete(req) {
+    if (req.feature === "fee_reminder") return FEE_TEMPLATES[req.payload?.lang === "hi" ? "hi" : "en"];
+    const p = req.payload ?? {};
+    return JSON.stringify(demoMcqs(String(p.notes ?? ""), Math.min(Math.max(Number(p.count) || 5, 1), 10), String(p.difficulty ?? "medium")));
+  },
+};

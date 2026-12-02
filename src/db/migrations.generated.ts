@@ -182,5 +182,38 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "CREATE INDEX \"tests_batch_idx\" ON \"tests\" USING btree (\"batch_id\");",
       "CREATE INDEX \"tests_branch_idx\" ON \"tests\" USING btree (\"branch_id\");"
     ]
+  },
+  {
+    "tag": "0005_phase8_9_comms_ai",
+    "statements": [
+      "CREATE TYPE \"public\".\"draft_status\" AS ENUM('draft', 'approved', 'rejected');",
+      "CREATE TYPE \"public\".\"note_status\" AS ENUM('private', 'pending', 'shared', 'rejected');",
+      "CREATE TABLE \"ai_calls\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"user_id\" uuid,\n\t\"feature\" text NOT NULL,\n\t\"provider\" text NOT NULL,\n\t\"model\" text DEFAULT '' NOT NULL,\n\t\"status\" text NOT NULL,\n\t\"prompt\" text DEFAULT '' NOT NULL,\n\t\"prompt_chars\" integer DEFAULT 0 NOT NULL,\n\t\"response_chars\" integer DEFAULT 0 NOT NULL,\n\t\"latency_ms\" integer DEFAULT 0 NOT NULL,\n\t\"error\" text DEFAULT '' NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+      "CREATE TABLE \"ai_question_drafts\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"batch_id\" uuid NOT NULL,\n\t\"subject_id\" uuid NOT NULL,\n\t\"chapter\" text DEFAULT '' NOT NULL,\n\t\"type\" \"question_type\" NOT NULL,\n\t\"body\" text NOT NULL,\n\t\"options\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"answer\" jsonb NOT NULL,\n\t\"explanation\" text DEFAULT '' NOT NULL,\n\t\"difficulty\" \"difficulty\" DEFAULT 'medium' NOT NULL,\n\t\"status\" \"draft_status\" DEFAULT 'draft' NOT NULL,\n\t\"ai_call_id\" uuid,\n\t\"created_by\" uuid,\n\t\"reviewed_by\" uuid,\n\t\"question_id\" uuid,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+      "CREATE TABLE \"ai_switches\" (\n\t\"branch_id\" uuid NOT NULL,\n\t\"feature\" text NOT NULL,\n\t\"enabled\" boolean DEFAULT false NOT NULL,\n\t\"updated_by\" uuid,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\tCONSTRAINT \"ai_switches_branch_id_feature_pk\" PRIMARY KEY(\"branch_id\",\"feature\")\n);",
+      "CREATE TABLE \"announcements\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid,\n\t\"batch_id\" uuid,\n\t\"title\" text NOT NULL,\n\t\"body\" text NOT NULL,\n\t\"pinned\" boolean DEFAULT false NOT NULL,\n\t\"created_by\" uuid,\n\t\"created_by_name\" text DEFAULT '' NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"deleted_at\" timestamp with time zone\n);",
+      "CREATE TABLE \"student_notes\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"batch_id\" uuid NOT NULL,\n\t\"student_id\" uuid NOT NULL,\n\t\"title\" text NOT NULL,\n\t\"file_type\" text NOT NULL,\n\t\"storage_kind\" text NOT NULL,\n\t\"storage_ref\" text NOT NULL,\n\t\"size_bytes\" integer DEFAULT 0 NOT NULL,\n\t\"status\" \"note_status\" DEFAULT 'private' NOT NULL,\n\t\"reviewed_by\" uuid,\n\t\"reviewed_at\" timestamp with time zone,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"deleted_at\" timestamp with time zone\n);",
+      "ALTER TABLE \"ai_calls\" ADD CONSTRAINT \"ai_calls_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"ai_question_drafts\" ADD CONSTRAINT \"ai_question_drafts_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"ai_question_drafts\" ADD CONSTRAINT \"ai_question_drafts_batch_id_batches_id_fk\" FOREIGN KEY (\"batch_id\") REFERENCES \"public\".\"batches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"ai_question_drafts\" ADD CONSTRAINT \"ai_question_drafts_subject_id_subjects_id_fk\" FOREIGN KEY (\"subject_id\") REFERENCES \"public\".\"subjects\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"ai_question_drafts\" ADD CONSTRAINT \"ai_question_drafts_ai_call_id_ai_calls_id_fk\" FOREIGN KEY (\"ai_call_id\") REFERENCES \"public\".\"ai_calls\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"ai_question_drafts\" ADD CONSTRAINT \"ai_question_drafts_question_id_questions_id_fk\" FOREIGN KEY (\"question_id\") REFERENCES \"public\".\"questions\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"ai_switches\" ADD CONSTRAINT \"ai_switches_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"announcements\" ADD CONSTRAINT \"announcements_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"announcements\" ADD CONSTRAINT \"announcements_batch_id_batches_id_fk\" FOREIGN KEY (\"batch_id\") REFERENCES \"public\".\"batches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"student_notes\" ADD CONSTRAINT \"student_notes_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"student_notes\" ADD CONSTRAINT \"student_notes_batch_id_batches_id_fk\" FOREIGN KEY (\"batch_id\") REFERENCES \"public\".\"batches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"student_notes\" ADD CONSTRAINT \"student_notes_student_id_students_id_fk\" FOREIGN KEY (\"student_id\") REFERENCES \"public\".\"students\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "CREATE INDEX \"ai_calls_branch_idx\" ON \"ai_calls\" USING btree (\"branch_id\",\"created_at\");",
+      "CREATE INDEX \"ai_calls_user_idx\" ON \"ai_calls\" USING btree (\"user_id\",\"created_at\");",
+      "CREATE INDEX \"ai_question_drafts_branch_idx\" ON \"ai_question_drafts\" USING btree (\"branch_id\",\"status\");",
+      "CREATE INDEX \"ai_question_drafts_batch_idx\" ON \"ai_question_drafts\" USING btree (\"batch_id\");",
+      "CREATE INDEX \"announcements_branch_idx\" ON \"announcements\" USING btree (\"branch_id\");",
+      "CREATE INDEX \"announcements_batch_idx\" ON \"announcements\" USING btree (\"batch_id\");",
+      "CREATE INDEX \"student_notes_student_idx\" ON \"student_notes\" USING btree (\"student_id\");",
+      "CREATE INDEX \"student_notes_batch_idx\" ON \"student_notes\" USING btree (\"batch_id\",\"status\");",
+      "CREATE INDEX \"student_notes_branch_idx\" ON \"student_notes\" USING btree (\"branch_id\");"
+    ]
   }
 ];

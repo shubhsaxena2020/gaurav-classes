@@ -576,3 +576,113 @@ export const parentLinks = pgTable(
   },
   (t) => [primaryKey({ columns: [t.parentUserId, t.studentId] }), index("parent_links_student_idx").on(t.studentId), index("parent_links_branch_idx").on(t.branchId)],
 );
+
+// ---------------------------------------------------------------------------------------------
+// Phase 8: announcements, student notes. Phase 9: AI switches, call log, generated question drafts.
+// ---------------------------------------------------------------------------------------------
+export const noteStatusEnum = pgEnum("note_status", ["private", "pending", "shared", "rejected"]);
+export const draftStatusEnum = pgEnum("draft_status", ["draft", "approved", "rejected"]);
+
+/**
+ * Scope is derived: batch_id set = one batch; else branch_id set = one branch; both null = all branches (super admin only).
+ * A batch announcement always carries its batch's branch so every scoped query can filter on one column.
+ */
+export const announcements = pgTable(
+  "announcements",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").references(() => branches.id),
+    batchId: uuid("batch_id").references(() => batches.id),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    pinned: boolean("pinned").notNull().default(false),
+    createdBy: uuid("created_by"),
+    createdByName: text("created_by_name").notNull().default(""),
+    createdAt: ts(),
+    deletedAt: deleted(),
+  },
+  (t) => [index("announcements_branch_idx").on(t.branchId), index("announcements_batch_idx").on(t.batchId)],
+);
+
+/** A student's own note. Private to its owner until the teacher approves it for the batch. */
+export const studentNotes = pgTable(
+  "student_notes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    batchId: uuid("batch_id").notNull().references(() => batches.id),
+    studentId: uuid("student_id").notNull().references(() => students.id),
+    title: text("title").notNull(),
+    /** pdf | png | jpg, decided from the file's own bytes, never from its name. */
+    fileType: text("file_type").notNull(),
+    storageKind: text("storage_kind").notNull(),
+    storageRef: text("storage_ref").notNull(),
+    sizeBytes: integer("size_bytes").notNull().default(0),
+    status: noteStatusEnum("status").notNull().default("private"),
+    reviewedBy: uuid("reviewed_by"),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    createdAt: ts(),
+    deletedAt: deleted(),
+  },
+  (t) => [index("student_notes_student_idx").on(t.studentId), index("student_notes_batch_idx").on(t.batchId, t.status), index("student_notes_branch_idx").on(t.branchId)],
+);
+
+/** Per-branch AI switches. No row = off. */
+export const aiSwitches = pgTable(
+  "ai_switches",
+  {
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    feature: text("feature").notNull(),
+    enabled: boolean("enabled").notNull().default(false),
+    updatedBy: uuid("updated_by"),
+    updatedAt: updated(),
+  },
+  (t) => [primaryKey({ columns: [t.branchId, t.feature] })],
+);
+
+/** Every AI request. `prompt` is the pseudonymised text that was actually sent (no names, phones or emails). */
+export const aiCalls = pgTable(
+  "ai_calls",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    userId: uuid("user_id"),
+    feature: text("feature").notNull(),
+    provider: text("provider").notNull(),
+    model: text("model").notNull().default(""),
+    status: text("status").notNull(),
+    prompt: text("prompt").notNull().default(""),
+    promptChars: integer("prompt_chars").notNull().default(0),
+    responseChars: integer("response_chars").notNull().default(0),
+    latencyMs: integer("latency_ms").notNull().default(0),
+    error: text("error").notNull().default(""),
+    createdAt: ts(),
+  },
+  (t) => [index("ai_calls_branch_idx").on(t.branchId, t.createdAt), index("ai_calls_user_idx").on(t.userId, t.createdAt)],
+);
+
+/** Questions written by the AI. They only reach the question bank when a teacher approves them. */
+export const aiQuestionDrafts = pgTable(
+  "ai_question_drafts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    batchId: uuid("batch_id").notNull().references(() => batches.id),
+    subjectId: uuid("subject_id").notNull().references(() => subjects.id),
+    chapter: text("chapter").notNull().default(""),
+    type: questionTypeEnum("type").notNull(),
+    body: text("body").notNull(),
+    options: jsonb("options").notNull().default([]),
+    answer: jsonb("answer").notNull(),
+    explanation: text("explanation").notNull().default(""),
+    difficulty: difficultyEnum("difficulty").notNull().default("medium"),
+    status: draftStatusEnum("status").notNull().default("draft"),
+    aiCallId: uuid("ai_call_id").references(() => aiCalls.id),
+    createdBy: uuid("created_by"),
+    reviewedBy: uuid("reviewed_by"),
+    questionId: uuid("question_id").references(() => questions.id),
+    createdAt: ts(),
+    updatedAt: updated(),
+  },
+  (t) => [index("ai_question_drafts_branch_idx").on(t.branchId, t.status), index("ai_question_drafts_batch_idx").on(t.batchId)],
+);

@@ -36,6 +36,13 @@
       "when": 1796213337156,
       "tag": "0004_confused_star_brand",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796220407738,
+      "tag": "0005_phase8_9_comms_ai",
+      "breakpoints": true
     }
   ]
 }

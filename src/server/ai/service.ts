@@ -1,0 +1,94 @@
+import { and, asc, eq, gte, sql } from "drizzle-orm";
+import type { DB } from "@/db";
+import { aiCalls, aiSwitches, branches } from "@/db/schema";
+import { audit } from "@/lib/audit";
+import { UserError } from "@/lib/errors";
+import { isUuid } from "../access";
+import { assertBranch, branchCond, type Scope } from "../scope";
+import { AiProviderError, providerFromEnv, type AiFeature, type AiProvider } from "./provider";
+
+export const AI_FEATURES: { key: AiFeature; label: string; help: string }[] = [
+  { key: "fee_reminder", label: "Fee-reminder drafts", help: "Polite Hindi or English wording for the dues list. A person sends each one by WhatsApp." },
+  { key: "mcq_generator", label: "MCQ draft generator", help: "Drafts questions from chapter notes. A teacher approves each one; nothing goes live by itself." },
+];
+const isFeature = (f: string): f is AiFeature => AI_FEATURES.some((x) => x.key === f);
+
+/** Shown whenever a screen cannot use AI. One wording, so staff learn it. */
+export const AI_OFF_MESSAGE = "AI helpers are switched off for this branch. The owner or branch admin can turn them on under AI settings.";
+export const AI_FAILED_MESSAGE = "The AI service did not answer, so nothing was drafted. Nothing has been changed. Please try again in a few minutes.";
+export const AI_LIMIT = 40;
+
+export type SwitchRow = { branchId: string; branchName: string; features: Record<AiFeature, boolean> };
+
+export async function listSwitches(db: DB, scope: Scope): Promise<SwitchRow[]> {
+  const bs = await db.select({ id: branches.id, name: branches.name }).from(branches).where(and(branchCond(scope, branches.id), eq(branches.active, true))).orderBy(asc(branches.name));
+  const rows = bs.length ? await db.select().from(aiSwitches) : [];
+  return bs.map((b) => ({
+    branchId: b.id,
+    branchName: b.name,
+    features: Object.fromEntries(AI_FEATURES.map((f) => [f.key, rows.some((r) => r.branchId === b.id && r.feature === f.key && r.enabled)])) as Record<AiFeature, boolean>,
+  }));
+}
+
+export async function isAiEnabled(db: DB, branchId: string, feature: AiFeature): Promise<boolean> {
+  const [r] = await db.select({ enabled: aiSwitches.enabled }).from(aiSwitches).where(and(eq(aiSwitches.branchId, branchId), eq(aiSwitches.feature, feature)));
+  return !!r?.enabled;
+}
+
+export async function setSwitch(db: DB, scope: Scope, branchId: string, feature: string, enabled: boolean, ip = "") {
+  if (!isUuid(branchId)) throw new UserError("Pick a branch.");
+  assertBranch(scope, branchId);
+  if (!isFeature(feature)) throw new UserError("Unknown AI feature.");
+  await db
+    .insert(aiSwitches)
+    .values({ branchId, feature, enabled, updatedBy: scope.userId })
+    .onConflictDoUpdate({ target: [aiSwitches.branchId, aiSwitches.feature], set: { enabled, updatedBy: scope.userId, updatedAt: new Date() } });
+  await audit(db, { userId: scope.userId, userName: scope.userName, branchId, action: "ai.switch", entity: "ai_switch", entityId: feature, details: { feature, enabled }, ip });
+}
+
+export type AiRun = { text: string; callId: string; provider: string };
+
+/**
+ * The only way the app talks to a model. Order matters: the branch switch is checked first (off = nothing leaves the
+ * server), then the per-user hourly cap, then the call. Every attempt that reaches a provider is logged in ai_calls with
+ * the pseudonymised prompt; a provider failure is logged and turned into one clear message.
+ */
+export async function runAi(
+  db: DB,
+  scope: Scope,
+  opts: { branchId: string; feature: AiFeature; system: string; prompt: string; payload?: Record<string, unknown>; provider?: AiProvider; now?: Date },
+): Promise<AiRun> {
+  assertBranch(scope, opts.branchId);
+  if (!(await isAiEnabled(db, opts.branchId, opts.feature))) throw new UserError(AI_OFF_MESSAGE);
+  const now = opts.now ?? new Date();
+  const [{ n }] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(aiCalls)
+    .where(and(eq(aiCalls.userId, scope.userId), gte(aiCalls.createdAt, new Date(now.getTime() - 3600_000))));
+  if (n >= AI_LIMIT) throw new UserError(`You have used the limit of ${AI_LIMIT} AI requests this hour. Please try again later.`);
+  const provider = opts.provider ?? providerFromEnv();
+  const started = Date.now();
+  const base = { branchId: opts.branchId, userId: scope.userId, feature: opts.feature, provider: provider.name, model: provider.model, prompt: `${opts.system}\n\n${opts.prompt}`, promptChars: opts.system.length + opts.prompt.length };
+  try {
+    const text = await provider.complete({ feature: opts.feature, system: opts.system, prompt: opts.prompt, payload: opts.payload });
+    const [row] = await db.insert(aiCalls).values({ ...base, status: "ok", responseChars: text.length, latencyMs: Date.now() - started }).returning({ id: aiCalls.id });
+    return { text, callId: row.id, provider: provider.name };
+  } catch (e) {
+    await db.insert(aiCalls).values({ ...base, status: "error", latencyMs: Date.now() - started, error: e instanceof AiProviderError ? e.message.slice(0, 120) : "unexpected error" });
+    throw new UserError(AI_FAILED_MESSAGE);
+  }
+}
+
+export async function markCallUnusable(db: DB, callId: string, reason: string) {
+  await db.update(aiCalls).set({ status: "unusable", error: reason.slice(0, 120) }).where(eq(aiCalls.id, callId));
+}
+
+export async function recentCalls(db: DB, scope: Scope, limit = 15) {
+  return db
+    .select({ id: aiCalls.id, feature: aiCalls.feature, provider: aiCalls.provider, status: aiCalls.status, promptChars: aiCalls.promptChars, responseChars: aiCalls.responseChars, latencyMs: aiCalls.latencyMs, error: aiCalls.error, createdAt: aiCalls.createdAt, branchName: branches.name })
+    .from(aiCalls)
+    .innerJoin(branches, eq(branches.id, aiCalls.branchId))
+    .where(branchCond(scope, aiCalls.branchId))
+    .orderBy(sql`${aiCalls.createdAt} desc`)
+    .limit(limit);
+}
