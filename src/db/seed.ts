@@ -73,9 +73,9 @@ export async function seed(db: DB) {
     u(DEMO_IDS.teacherPhysics, "teacher", "Demo Teacher Physics", "9000000012", "teacher.physics@demo.gauravclasses.test"),
     u(DEMO_IDS.teacherCommerce, "teacher", "Demo Teacher Commerce", "9000000013", "teacher.commerce@demo.gauravclasses.test"),
     u(DEMO_IDS.teacherEnglish, "teacher", "Demo Teacher English", "9000000014", "teacher.english@demo.gauravclasses.test"),
-    u(DEMO_IDS.student, "student", "Demo Student", "9000000021", "student@demo.gauravclasses.test", "hi"),
-    u(DEMO_IDS.student2, "student", "Demo Student Two", "9000000022", "student2@demo.gauravclasses.test", "hi"),
-    u(DEMO_IDS.parent, "parent", "Demo Parent", "9000000031", "parent@demo.gauravclasses.test", "hi"),
+    u(DEMO_IDS.student, "student", "Demo Student", "9000000021", "student@demo.gauravclasses.test"),
+    u(DEMO_IDS.student2, "student", "Demo Student Two", "9000000022", "student2@demo.gauravclasses.test"),
+    u(DEMO_IDS.parent, "parent", "Demo Parent", "9000000031", "parent@demo.gauravclasses.test"),
   ]);
   const ub = (userId: string, branchId: string) => ({ userId, branchId });
   await db.insert(userBranches).values([

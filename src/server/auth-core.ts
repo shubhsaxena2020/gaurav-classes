@@ -13,7 +13,6 @@ export type AuthedUser = {
   role: Role;
   phone: string;
   email: string | null;
-  locale: string;
   sessionVersion: number;
   branchIds: string[];
 };
@@ -28,7 +27,7 @@ export async function loadAuthedUser(db: DB, userId: string): Promise<AuthedUser
   const u = await db.query.users.findFirst({ where: and(eq(users.id, userId), isNull(users.deletedAt)) });
   if (!u || !u.active) return null;
   const rows = await db.select({ b: userBranches.branchId }).from(userBranches).where(eq(userBranches.userId, u.id));
-  return { id: u.id, name: u.name, role: u.role, phone: u.phone, email: u.email, locale: u.locale, sessionVersion: u.sessionVersion, branchIds: rows.map((r) => r.b) };
+  return { id: u.id, name: u.name, role: u.role, phone: u.phone, email: u.email, sessionVersion: u.sessionVersion, branchIds: rows.map((r) => r.b) };
 }
 
 /** Password check + DB-backed lockout. Rate limiting by IP lives in the action layer. */

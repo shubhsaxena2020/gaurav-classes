@@ -8,7 +8,7 @@ import { assertBranch, branchCond, type Scope } from "../scope";
 import { AiProviderError, providerFromEnv, type AiFeature, type AiProvider } from "./provider";
 
 export const AI_FEATURES: { key: AiFeature; label: string; help: string }[] = [
-  { key: "fee_reminder", label: "Fee-reminder drafts", help: "Polite Hindi or English wording for the dues list. A person sends each one by WhatsApp." },
+  { key: "fee_reminder", label: "Fee-reminder drafts", help: "Polite English wording for the dues list. A person sends each one by WhatsApp." },
   { key: "mcq_generator", label: "MCQ draft generator", help: "Drafts questions from chapter notes. A teacher approves each one; nothing goes live by itself." },
 ];
 const isFeature = (f: string): f is AiFeature => AI_FEATURES.some((x) => x.key === f);

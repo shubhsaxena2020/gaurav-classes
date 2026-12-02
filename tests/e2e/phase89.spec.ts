@@ -8,10 +8,10 @@ const NOTE = { aaravShared: id(2102), aaravPrivate: id(2105), diyaPending: id(21
 // Demo mode keeps data in memory per serverless instance, so write-then-read flows only run on a single server.
 const deployed = (process.env.E2E_BASE_URL ?? "").includes("vercel.app");
 
-async function inNewContext(browser: Browser, who: string, lang: "en" | "hi" | "default" = "en") {
+async function inNewContext(browser: Browser, who: string) {
   const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL });
   const page = await ctx.newPage();
-  await loginAs(page, who, lang === "default" ? "default" : lang);
+  await loginAs(page, who);
   return { ctx, page };
 }
 
@@ -21,7 +21,7 @@ const EXE = Buffer.concat([Buffer.from("MZ"), Buffer.alloc(58), Buffer.from("Thi
 // ---------------------------------------------------------------------------------------------
 test.describe("announcements by scope", () => {
   test("seeded notices reach exactly the right students and parents (home is still JavaScript-free)", async ({ browser }) => {
-    const gn = await inNewContext(browser, ACCOUNTS.student, "en");
+    const gn = await inNewContext(browser, ACCOUNTS.student);
     await gn.page.goto("/home");
     const box = gn.page.getByTestId("home-notices");
     await expect(box).toContainText("Centre closed on Sunday"); // all branches
@@ -33,7 +33,7 @@ test.describe("announcements by scope", () => {
     expect(await gn.page.evaluate(() => document.querySelectorAll("script[src]").length)).toBe(0);
     await gn.ctx.close();
 
-    const kp = await inNewContext(browser, "9000000022", "en");
+    const kp = await inNewContext(browser, "9000000022");
     await kp.page.goto("/home");
     const kbox = kp.page.getByTestId("home-notices");
     await expect(kbox).toContainText("Centre closed on Sunday");
@@ -42,7 +42,7 @@ test.describe("announcements by scope", () => {
     await expect(kbox).not.toContainText("Class 10 Morning");
     await kp.ctx.close();
 
-    const parent = await inNewContext(browser, ACCOUNTS.parent, "en");
+    const parent = await inNewContext(browser, ACCOUNTS.parent);
     await parent.page.goto("/home");
     await expect(parent.page.getByTestId("home-notices")).toContainText("Class 10 Morning: bring your geometry box");
     await expect(parent.page.getByTestId("home-notices")).not.toContainText("Kalyanpur: new commerce test series");
@@ -52,10 +52,10 @@ test.describe("announcements by scope", () => {
   test("a teacher posts to a batch and a student of that batch sees it; another batch does not", async ({ browser }) => {
     test.skip(deployed, "write-then-read needs a single server instance");
     const title = `E2E notice ${Date.now()}`;
-    const t = await inNewContext(browser, ACCOUNTS.teacher, "en");
+    const t = await inNewContext(browser, ACCOUNTS.teacher);
     await t.page.goto("/announcements");
-    await t.page.getByLabel("Who should see it").selectOption("batch");
-    await t.page.getByLabel("Batch", { exact: true }).selectOption(MATHS10);
+    await t.page.locator("select[name=target]").selectOption("batch");
+    await t.page.locator("select[name=batchId]").selectOption(MATHS10);
     await t.page.getByLabel("Title").fill(title);
     await t.page.getByLabel("Message").fill("Bring your calculators tomorrow.");
     await t.page.getByRole("button", { name: "Post" }).click();
@@ -67,12 +67,12 @@ test.describe("announcements by scope", () => {
     expect(await t.page.getByTestId("wa-list").locator("a[href^='https://wa.me/91']").count()).toBe(3);
     await t.ctx.close();
 
-    const s = await inNewContext(browser, ACCOUNTS.student, "hi");
+    const s = await inNewContext(browser, ACCOUNTS.student);
     await s.page.goto("/home");
     await expect(s.page.getByTestId("home-notices")).toContainText(title);
-    await expect(s.page.getByText("सूचनाएँ").first()).toBeVisible();
+    await expect(s.page.getByRole("heading", { name: "Notices" })).toBeVisible();
     await s.ctx.close();
-    const other = await inNewContext(browser, "9000000022", "en");
+    const other = await inNewContext(browser, "9000000022");
     await other.page.goto("/home");
     await expect(other.page.getByTestId("home-notices")).not.toContainText(title);
     await other.ctx.close();
@@ -83,12 +83,12 @@ test.describe("announcements by scope", () => {
 test.describe("student notes", () => {
   test("a renamed .exe is refused; a real PDF is saved private; another student cannot open it", async ({ browser }) => {
     test.skip(deployed, "write-then-read needs a single server instance");
-    const s = await inNewContext(browser, ACCOUNTS.student, "en");
+    const s = await inNewContext(browser, ACCOUNTS.student);
     await s.page.goto("/learn/notes");
     await s.page.getByLabel("Title").fill("Totally a PDF");
     await s.page.locator("input[name=file]").setInputFiles({ name: "notes.pdf", mimeType: "application/pdf", buffer: EXE });
     await s.page.getByRole("button", { name: "Save note" }).click();
-    await expect(s.page.getByRole("alert")).toContainText("Only PDF, PNG or JPEG files are accepted.");
+    await expect(s.page.getByText("Only PDF, PNG or JPEG files are accepted.")).toBeVisible();
     await expect(s.page.getByText("Totally a PDF")).toHaveCount(0);
 
     const title = `E2E private ${Date.now()}`;
@@ -104,10 +104,10 @@ test.describe("student notes", () => {
     const own = await s.page.request.get(href!, { maxRedirects: 0 });
     expect(own.status()).toBe(302);
     // ... a student of another branch gets a plain 404, and so does a teacher (private notes are not in any staff view).
-    const other = await inNewContext(browser, "9000000022", "en");
+    const other = await inNewContext(browser, "9000000022");
     expect((await other.page.request.get(href!, { maxRedirects: 0 })).status()).toBe(404);
     await other.ctx.close();
-    const t = await inNewContext(browser, ACCOUNTS.teacher, "en");
+    const t = await inNewContext(browser, ACCOUNTS.teacher);
     expect((await t.page.request.get(href!, { maxRedirects: 0 })).status()).toBe(404);
     await t.ctx.close();
     await s.ctx.close();
@@ -115,7 +115,7 @@ test.describe("student notes", () => {
 
   test("seeded notes: classmates' shared note is visible, private ones are not; a teacher approves a pending one", async ({ browser }) => {
     test.skip(deployed, "write-then-read needs a single server instance");
-    const s = await inNewContext(browser, ACCOUNTS.student, "en");
+    const s = await inNewContext(browser, ACCOUNTS.student);
     await s.page.goto("/learn/notes");
     await expect(s.page.getByTestId("shared-notes")).toContainText("Algebra summary");
     await expect(s.page.getByTestId("shared-notes")).not.toContainText("My doubts list"); // Aarav's private note
@@ -126,7 +126,7 @@ test.describe("student notes", () => {
     expect((await s.page.request.get(`/api/notes/${NOTE.diyaPending}/file`, { maxRedirects: 0 })).status()).toBe(404);
     await s.ctx.close();
 
-    const t = await inNewContext(browser, ACCOUNTS.teacher, "en");
+    const t = await inNewContext(browser, ACCOUNTS.teacher);
     await t.page.goto("/notes");
     await expect(t.page.getByTestId("notes-pending")).toContainText("Geometry theorems");
     await expect(t.page.locator("main")).not.toContainText("My doubts list");
@@ -135,7 +135,7 @@ test.describe("student notes", () => {
     await expect(t.page.getByTestId("notes-shared")).toContainText("Geometry theorems");
     await t.ctx.close();
 
-    const s2 = await inNewContext(browser, ACCOUNTS.student, "en");
+    const s2 = await inNewContext(browser, ACCOUNTS.student);
     await s2.page.goto("/learn/notes");
     await expect(s2.page.getByTestId("shared-notes")).toContainText("Geometry theorems");
     await s2.ctx.close();
@@ -145,7 +145,7 @@ test.describe("student notes", () => {
 // ---------------------------------------------------------------------------------------------
 test.describe("reports", () => {
   test("collections report shows totals and the CSV matches; branch admin is limited to their branch", async ({ browser }) => {
-    const o = await inNewContext(browser, ACCOUNTS.owner, "en");
+    const o = await inNewContext(browser, ACCOUNTS.owner);
     await o.page.goto("/reports?r=collections");
     await expect(o.page.getByTestId("rep-net")).toBeVisible();
     const shownNet = await o.page.getByTestId("rep-net").innerText();
@@ -165,7 +165,7 @@ test.describe("reports", () => {
     await expect(o.page.getByTestId("attendance-table")).toBeVisible();
     await o.ctx.close();
 
-    const kp = await inNewContext(browser, ACCOUNTS.adminKalyanpur, "en");
+    const kp = await inNewContext(browser, ACCOUNTS.adminKalyanpur);
     await kp.page.goto("/reports?r=attendance");
     await expect(kp.page.getByTestId("attendance-table")).toContainText("Class 12 Commerce A");
     await expect(kp.page.getByTestId("attendance-table")).not.toContainText("Class 10 Morning");
@@ -176,7 +176,7 @@ test.describe("reports", () => {
 
     // Teachers, students and parents cannot reach reports or the export.
     for (const who of [ACCOUNTS.teacher, ACCOUNTS.student, ACCOUNTS.parent]) {
-      const x = await inNewContext(browser, who, "en");
+      const x = await inNewContext(browser, who);
       expect((await x.page.request.get("/reports/export?kind=dues", { maxRedirects: 0 })).status()).not.toBe(200);
       await x.ctx.close();
     }
@@ -186,14 +186,14 @@ test.describe("reports", () => {
 // ---------------------------------------------------------------------------------------------
 test.describe("AI helpers", () => {
   test("with AI switched off the screen says so clearly and nothing is drafted", async ({ browser }) => {
-    const kp = await inNewContext(browser, ACCOUNTS.adminKalyanpur, "en");
+    const kp = await inNewContext(browser, ACCOUNTS.adminKalyanpur);
     await kp.page.goto("/fees/reminders");
     await expect(kp.page.getByTestId("ai-off-notice")).toContainText("switched off");
     await kp.page.getByRole("button", { name: "Write drafts" }).click();
     await expect(kp.page.getByTestId("ai-message")).toContainText("AI helpers are switched off for this branch");
     await expect(kp.page.getByTestId("reminder-drafts")).toHaveCount(0);
     await kp.ctx.close();
-    const kt = await inNewContext(browser, "9000000013", "en"); // Kalyanpur teacher
+    const kt = await inNewContext(browser, "9000000013"); // Kalyanpur teacher
     await kt.page.goto("/tests/ai");
     await expect(kt.page.getByTestId("ai-off-notice")).toBeVisible();
     await kt.page.locator("textarea[name=notes]").fill("x".repeat(300));
@@ -202,22 +202,21 @@ test.describe("AI helpers", () => {
     await kt.ctx.close();
   });
 
-  test("fee-reminder drafts in Hindi with WhatsApp links (demo writer)", async ({ browser }) => {
+  test("fee-reminder drafts in English with WhatsApp links (demo writer)", async ({ browser }) => {
     test.skip(deployed, "uses a server action whose result needs a single server instance");
-    const a = await inNewContext(browser, ACCOUNTS.adminGeeta, "en");
+    const a = await inNewContext(browser, ACCOUNTS.adminGeeta);
     await a.page.goto("/fees/reminders");
-    await a.page.getByLabel("Language").selectOption("hi");
     await a.page.getByRole("button", { name: "Write drafts" }).click();
     const box = a.page.getByTestId("reminder-drafts");
     await expect(box).toContainText("Demo writer");
-    await expect(box).toContainText("गौरव क्लासेस");
+    await expect(box).toContainText("gentle reminder from Gaurav Classes");
     expect(await box.locator("a[href^='https://wa.me/91']").count()).toBeGreaterThan(2);
     await a.ctx.close();
   });
 
   test("MCQ drafts stay drafts until a teacher approves; approval puts them in the question bank", async ({ browser }) => {
     test.skip(deployed, "write-then-read needs a single server instance");
-    const t = await inNewContext(browser, ACCOUNTS.teacher, "en");
+    const t = await inNewContext(browser, ACCOUNTS.teacher);
     await t.page.goto("/tests/ai");
     const notes =
       "Light travels in straight lines, a fact called the rectilinear propagation of light. A shadow forms when an opaque object blocks the light. Reflection is the bouncing back of light from a polished surface. The angle of incidence equals the angle of reflection in every case. Refraction is the bending of light when it passes from one medium to another. A convex lens converges parallel rays to a single point called the focus. White light splits into seven colours when it passes through a glass prism.";
@@ -242,7 +241,7 @@ test.describe("AI helpers", () => {
 
   test("AI settings: owner flips a switch and the provider is shown as the demo writer", async ({ browser }) => {
     test.skip(deployed, "write-then-read needs a single server instance");
-    const o = await inNewContext(browser, ACCOUNTS.owner, "en");
+    const o = await inNewContext(browser, ACCOUNTS.owner);
     await o.page.goto("/ai");
     await expect(o.page.getByTestId("ai-provider")).toContainText("Demo writer");
     const sw = o.page.getByRole("button", { name: "Switch on Fee-reminder drafts for Kakadeo" });
@@ -251,7 +250,7 @@ test.describe("AI helpers", () => {
     await o.page.getByRole("button", { name: "Switch off Fee-reminder drafts for Kakadeo" }).click();
     await expect(o.page.getByRole("button", { name: "Switch on Fee-reminder drafts for Kakadeo" })).toBeVisible();
     await o.ctx.close();
-    const t = await inNewContext(browser, ACCOUNTS.teacher, "en");
+    const t = await inNewContext(browser, ACCOUNTS.teacher);
     await t.page.goto("/ai");
     await expect(t.page).toHaveURL(/\/forbidden|\/portal/);
     await t.ctx.close();
@@ -259,10 +258,10 @@ test.describe("AI helpers", () => {
 });
 
 // ---------------------------------------------------------------------------------------------
-for (const lang of ["hi", "en"] as const) {
-  test(`new student screens have no horizontal scroll at 360 px (${lang}) @mobile`, async ({ page }) => {
+{
+  test(`new student screens have no horizontal scroll at 360 px @mobile`, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });
-    await loginAs(page, ACCOUNTS.student, lang);
+    await loginAs(page, ACCOUNTS.student);
     for (const [path, ready] of [
       ["/home", "home-notices"],
       ["/learn/notes", "my-notes"],
@@ -272,21 +271,21 @@ for (const lang of ["hi", "en"] as const) {
       await expectNoHorizontalScroll(page);
     }
   });
-  test(`parent home with notices has no horizontal scroll at 360 px (${lang}) @mobile`, async ({ page }) => {
+  test(`parent home with notices has no horizontal scroll at 360 px @mobile`, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });
-    await loginAs(page, ACCOUNTS.parent, lang);
+    await loginAs(page, ACCOUNTS.parent);
     await page.goto("/home");
     await page.getByTestId("home-notices").waitFor();
     await expectNoHorizontalScroll(page);
   });
 }
 
-test("home notices and notes page in Hindi", async ({ browser }) => {
-  const s = await inNewContext(browser, ACCOUNTS.student, "hi");
+test("home notices and notes page headings", async ({ browser }) => {
+  const s = await inNewContext(browser, ACCOUNTS.student);
   await s.page.goto("/home");
-  await expect(s.page.getByRole("heading", { name: "सूचनाएँ" })).toBeVisible();
+  await expect(s.page.getByRole("heading", { name: "Notices" })).toBeVisible();
   await s.page.goto("/learn/notes");
-  await expect(s.page.getByRole("heading", { name: "मेरे नोट्स" })).toBeVisible();
-  await expect(s.page.getByRole("button", { name: "नोट सहेजें" })).toBeVisible();
+  await expect(s.page.getByRole("heading", { name: "My notes", exact: true }).first()).toBeVisible();
+  await expect(s.page.getByRole("button", { name: "Save note" })).toBeVisible();
   await s.ctx.close();
 });

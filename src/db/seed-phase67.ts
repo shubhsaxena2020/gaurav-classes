@@ -17,7 +17,7 @@ const DAY = 24 * HOUR;
  * (finished with published results, open now, upcoming, draft, and one for another branch's batch).
  */
 export async function seedTests(db: DB) {
-  await db.insert(users).values({ id: DEMO_IDS.parent2, role: "parent", name: "Demo Parent Two", phone: "9000000032", email: "parent2@demo.gauravclasses.test", passwordHash: bcrypt.hashSync(DEMO_PASSWORD, 10), locale: "hi" });
+  await db.insert(users).values({ id: DEMO_IDS.parent2, role: "parent", name: "Demo Parent Two", phone: "9000000032", email: "parent2@demo.gauravclasses.test", passwordHash: bcrypt.hashSync(DEMO_PASSWORD, 10) });
   await db.insert(parentLinks).values([
     { parentUserId: DEMO_IDS.parent, studentId: DEMO_IDS.stuDemo, branchId: DEMO_IDS.geeta },
     { parentUserId: DEMO_IDS.parent2, studentId: DEMO_IDS.stuDemo2, branchId: DEMO_IDS.kalyanpur },

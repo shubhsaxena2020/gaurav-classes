@@ -49,7 +49,7 @@ export async function linkParent(db: DB, scope: Scope, studentId: string, input:
     const name = input.name.trim();
     if (name.length < 2) throw new UserError("Enter the parent's name.");
     if (input.password.length < MIN_PASSWORD_LENGTH) throw new UserError(`The first password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
-    const [u] = await db.insert(users).values({ role: "parent", name: name.slice(0, 120), phone, passwordHash: bcrypt.hashSync(input.password, 10), locale: "hi" }).returning({ id: users.id });
+    const [u] = await db.insert(users).values({ role: "parent", name: name.slice(0, 120), phone, passwordHash: bcrypt.hashSync(input.password, 10) }).returning({ id: users.id });
     parentId = u.id;
   }
   const [row] = await db.insert(parentLinks).values({ parentUserId: parentId, studentId: st.id, branchId: st.branchId }).onConflictDoNothing().returning();

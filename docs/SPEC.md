@@ -49,7 +49,7 @@ Principle: assistive, draft-only, logged, per-feature kill switch, pseudonymised
 |---|---|---|
 | **Doubt assistant over batch notes** (RAG: embed the batch's published PDFs/transcripts with pgvector in Supabase; answer with citations to page/lesson) | Teachers drown in repeat doubts; a cited first answer cuts response time and helps at 10 pm when no teacher is online | Answers only from that batch's content; shows citations; "not found in notes" instead of guessing; teacher can edit/approve; student sees label "AI draft" until teacher confirms (configurable) |
 | **Auto-generated practice questions** from a chapter's notes | Biggest teacher time-sink is writing DPP MCQs | Output lands in question bank as *draft*; teacher approves each; never auto-published |
-| **Fee-reminder drafts** (Hindi/English, polite, amount/date filled from data) | Admin staff chase dues daily; consistent tone | Template-first, AI only rephrases; sent via wa.me link by a human click, never auto-sent |
+| **Fee-reminder drafts** (English, polite, amount/date filled from data) | Admin staff chase dues daily; consistent tone | Template-first, AI only rephrases; sent via wa.me link by a human click, never auto-sent |
 | **Attendance anomaly alerts** (rule-based first: 3 absences in a row, drop below 75%, sudden pattern change) | Early dropout/parent-call trigger | Deterministic rules, no ML needed; the "AI" part is only the drafted parent message |
 | **Lecture transcript + chapter summary** (later; needs audio; Whisper-class models, costs compute) | Searchable lectures, feeds the doubt assistant | Post-MVP; optional |
 
@@ -73,7 +73,7 @@ Indexes: (batch_id), (student_id, status), payments(received_on, branch), conten
 **Super admin:** Dashboard (today collections, dues, attendance, new requests) · Branches · Staff & roles · Programmes/Subjects · Batches · Students · Enrolments · Fees (plans, dues, payments, receipts, cash close) · Timetable · Announcements · Reports · AI settings · Audit log · Backup/export.
 **Branch admin:** same minus global settings; scoped to branch; Registration requests inbox; Dues list with WhatsApp links.
 **Teacher:** My batches · Today (sessions, mark attendance) · Content manager (upload, reorder, publish) · Test builder + question bank + AI draft review · Doubts inbox · Student notes review · Batch performance.
-**Student (mobile-first):** Home (continue watching, today's classes, due tests, notices) · My batches · Batch page (subjects > chapters > items) · Video player (speed, quality via YouTube, resume) · Notes/DPP viewer + download where allowed · Tests (list, attempt, result, review) · Doubts (ask, thread) · My notes (upload/share) · Attendance · Fees and receipts (UPI QR) · Profile/language toggle.
+**Student (mobile-first):** Home (continue watching, today's classes, due tests, notices) · My batches · Batch page (subjects > chapters > items) · Video player (speed, quality via YouTube, resume) · Notes/DPP viewer + download where allowed · Tests (list, attempt, result, review) · Doubts (ask, thread) · My notes (upload/share) · Attendance · Fees and receipts (UPI QR) · Profile.
 **Parent:** Child switcher · Attendance · Fees/due + UPI · Results · Announcements.
 **Public:** Landing (courses, branches with maps, contact, demo class), Register/request admission, Login.
 
@@ -94,13 +94,15 @@ Indexes: (batch_id), (student_id, status), payments(received_on, branch), conten
 
 ## 9. Mobile strategy
 Recommendation: **PWA first** (same Next.js codebase: installable, home-screen icon, web-push on Android, offline cache of notes, camera upload), reasons: zero extra codebase, no Play Store fee ($25 one-off for Android, Rs ~8,000/yr for iOS if ever), instant updates, fits the free-tier budget, and students already open links from WhatsApp. Limits: iOS push needs add-to-home-screen; no true background video download. **Phase 2 (only if demanded):** wrap the PWA with Capacitor or TWA for a Play Store listing (hours, not weeks), or Expo/React Native app sharing the API if native offline video becomes essential. Do not start with React Native: it doubles surface area for a one-agent build.
-Design for 360 px width, large tap targets, low-data mode (default 360p hint, lazy images), Hindi + English UI toggle.
+Design for 360 px width, large tap targets, low-data mode (default 360p hint, lazy images), English-only UI (decision 2026-12-02).
 
-## 10. Language needs (likely)
+## 10. Language (decision 2026-12-02: English only)
+The owner decided the product is English only: no Hindi catalogue, no language toggle, no Hindi WhatsApp templates or AI output. The notes below are the original assumptions, kept for history.
+
 Students and parents in Kanpur: expect Hindi-first for parents and for UP Board / competitive batches, English for CBSE/commerce. Need: bilingual UI strings (Hindi/English toggle), Devanagari fonts (Noto Sans Devanagari), Hindi content titles and search, Hindi WhatsApp templates, Hindi-friendly numerals optional, names in both scripts. AI: Hindi/English answers; verify Hindi quality before enabling. Note: myra removed its Hindi UI to stay English-only, so budget i18n from day one here via a message-catalogue, not retrofit.
 
 ## 11. MVP cut vs later
-**MVP (target: usable by one branch in a pilot):** auth + roles; branches/programmes/batches; students + enrolments + registration requests; fees (plans, payments, receipts, UPI QR, dues, daily close); attendance; basic timetable; content library with YouTube + R2 (videos/notes/DPP, publish, progress); MCQ tests with results; announcements + WhatsApp links; student notes upload (moderated); reports (collections, dues, attendance); PWA; Hindi/English UI; audit log; AI: fee-reminder drafts + MCQ draft generation (cheap, low risk).
+**MVP (target: usable by one branch in a pilot):** auth + roles; branches/programmes/batches; students + enrolments + registration requests; fees (plans, payments, receipts, UPI QR, dues, daily close); attendance; basic timetable; content library with YouTube + R2 (videos/notes/DPP, publish, progress); MCQ tests with results; announcements + WhatsApp links; student notes upload (moderated); reports (collections, dues, attendance); PWA; English-only UI; audit log; AI: fee-reminder drafts + MCQ draft generation (cheap, low risk).
 **Next:** doubts with AI assistant (RAG), parent portal, rank/analytics, timetable exceptions, subjective test uploads, web push, Bunny Stream, Capacitor wrapper, Tally export.
 **Later/maybe:** native offline video, live-class integration, payment gateway, WhatsApp Business API, transcripts, SaaS multi-tenant (selling to other centres).
 

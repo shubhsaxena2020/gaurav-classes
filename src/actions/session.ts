@@ -5,13 +5,12 @@ import { eq } from "drizzle-orm";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db";
-import { userSessions, users } from "@/db/schema";
+import { userSessions } from "@/db/schema";
 import { attemptLogin } from "@/server/auth-core";
 import { audit } from "@/lib/audit";
 import { BRANCH_COOKIE, clearSessionCookie, clientIp, createSessionCookie, getUser } from "@/lib/auth";
 import { hit, isLimited, resetRateLimit } from "@/lib/rate-limit";
 import { homeFor } from "@/lib/permissions";
-import { LOCALE_COOKIE, resolveLocale } from "@/lib/i18n";
 import { inScope, makeScope } from "@/server/scope";
 import type { ActionState } from "@/lib/action";
 
@@ -43,9 +42,6 @@ export async function loginAction(_: ActionState, fd: FormData): Promise<ActionS
   resetRateLimit(idKey);
   const h = await headers();
   await createSessionCookie(res.user, { ip, userAgent: h.get("user-agent") ?? "" });
-  // First sign-in on this browser: remember the role's default language (Hindi for students and parents) so it sticks.
-  const jar = await cookies();
-  if (!jar.get(LOCALE_COOKIE)) jar.set(LOCALE_COOKIE, resolveLocale(null, res.user.role), { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax" });
   await audit(db, { userId: res.user.id, userName: res.user.name, branchId: res.user.branchIds[0] ?? null, action: "auth.login", entity: "user", entityId: res.user.id, ip });
   const next = String(fd.get("next") ?? "");
   redirect(next.startsWith("/") && !next.startsWith("//") ? next : homeFor(res.user.role));
@@ -75,16 +71,6 @@ export async function setBranchAction(fd: FormData) {
   }
   const back = String(fd.get("back") ?? "/dashboard");
   redirect(back.startsWith("/") && !back.startsWith("//") ? back : "/dashboard");
-}
-
-/** Language toggle. The choice lives in a long-lived cookie (and on the account when signed in), so it survives reloads. */
-export async function setLocaleAction(fd: FormData) {
-  const lang = fd.get("lang") === "hi" ? "hi" : "en";
-  (await cookies()).set(LOCALE_COOKIE, lang, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax" });
-  const u = await getUser();
-  if (u) await (await getDb()).update(users).set({ locale: lang }).where(eq(users.id, u.id));
-  const back = String(fd.get("back") ?? "/");
-  redirect(back.startsWith("/") && !back.startsWith("//") ? back : "/");
 }
 
 /** Parent screens: remember which child is being shown (only children linked to this parent are accepted when read). */

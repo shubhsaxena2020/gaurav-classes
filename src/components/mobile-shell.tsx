@@ -5,9 +5,7 @@ import { usePathname } from "next/navigation";
 import { BarChart3, ClipboardCheck, GraduationCap, Home, IndianRupee, LogOut, PlayCircle, type LucideIcon } from "lucide-react";
 import { logoutAction } from "@/actions/session";
 import { Brand } from "@/components/brand";
-import { LanguageToggle } from "@/components/language-toggle";
 import { PHONE_FONT } from "@/lib/fonts";
-import type { Locale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 const ICONS: Record<string, LucideIcon> = { home: Home, learn: PlayCircle, tests: GraduationCap, fees: IndianRupee, attendance: ClipboardCheck, results: BarChart3 };
@@ -22,7 +20,7 @@ export type Tab = { href: string; label: string; icon: keyof typeof ICONS; /** P
  * Student and parent layout: a slim top bar and a thumb-reach bottom tab bar. Built for 360 px phones;
  * on a wide screen it stays a centred column.
  */
-export function MobileShell({ tabs, user, locale, labels, children }: { tabs: Tab[]; user: { name: string }; locale: Locale; labels: { tagline: string; signOut: string; language: string; menu: string }; children: React.ReactNode }) {
+export function MobileShell({ tabs, user, labels, children }: { tabs: Tab[]; user: { name: string }; labels: { tagline: string; signOut: string; menu: string }; children: React.ReactNode }) {
   const pathname = usePathname() ?? "";
   const active = [...tabs].sort((a, b) => Math.max(...b.match.map((m) => m.length)) - Math.max(...a.match.map((m) => m.length))).find((t) => t.match.some((m) => (pathname === m || pathname.startsWith(m + "/"))));
   return (
@@ -32,7 +30,6 @@ export function MobileShell({ tabs, user, locale, labels, children }: { tabs: Ta
           <Link href="/home" prefetch={false} className="min-w-0 flex-1" aria-label={user.name}>
             <Brand tagline="" onDark={false} />
           </Link>
-          <LanguageToggle locale={locale} label={labels.language} />
           <form action={logoutAction}>
             <button className="grid size-10 place-items-center rounded-xl border border-line bg-surface text-muted hover:text-bad" aria-label={labels.signOut} title={labels.signOut}>
               <LogOut className="size-4" aria-hidden />

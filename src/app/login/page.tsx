@@ -4,7 +4,6 @@ import { DEMO_LOGINS, DEMO_PASSWORD } from "@/db/seed";
 import { getUser } from "@/lib/auth";
 import { homeFor } from "@/lib/permissions";
 import { getT } from "@/lib/locale";
-import { LanguageToggle } from "@/components/language-toggle";
 import { Brand } from "@/components/brand";
 import { LoginForm } from "./login-form";
 
@@ -12,7 +11,7 @@ export const metadata = { title: "Sign in" };
 export const dynamic = "force-dynamic";
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
-  const { t, locale } = await getT();
+  const { t } = await getT();
   const user = await getUser();
   if (user) redirect(homeFor(user.role));
   const { next } = await searchParams;
@@ -45,9 +44,6 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <div className="mb-8 flex items-center justify-between gap-3">
             <div className="lg:hidden">
               <Brand tagline={t("app.tagline")} onDark={false} />
-            </div>
-            <div className="ml-auto">
-              <LanguageToggle locale={locale} label={t("lang.label")} />
             </div>
           </div>
           <h1 className="text-3xl font-extrabold tracking-tight">{t("login.title")}</h1>

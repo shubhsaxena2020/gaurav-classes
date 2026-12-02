@@ -110,7 +110,7 @@ export async function setAiSwitchAction(fd: FormData) {
 export async function draftRemindersAction(_: ActionState, fd: FormData): Promise<ActionState> {
   try {
     const u = await requirePerm("fees.view");
-    const r = await draftFeeReminders(await getDb(), scopeOf(u), { branchId: String(fd.get("branchId") ?? ""), lang: fd.get("lang") === "hi" ? "hi" : "en", onlyOverdue: fd.get("overdue") === "1", ip: await clientIp() });
+    const r = await draftFeeReminders(await getDb(), scopeOf(u), { branchId: String(fd.get("branchId") ?? ""), onlyOverdue: fd.get("overdue") === "1", ip: await clientIp() });
     return { ok: true, data: r };
   } catch (e) {
     return toActionError(e);

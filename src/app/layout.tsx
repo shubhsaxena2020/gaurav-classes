@@ -1,7 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { cookies } from "next/headers";
 import { Plus_Jakarta_Sans } from "next/font/google";
-import { LOCALE_COOKIE } from "@/lib/i18n";
 import { PwaRegister } from "@/components/pwa-register";
 import "./globals.css";
 
@@ -19,10 +17,9 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#0d1530" };
 
-export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  const saved = (await cookies()).get(LOCALE_COOKIE)?.value;
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang={saved === "hi" ? "hi" : "en"} className={jakarta.variable}>
+    <html lang="en" className={jakarta.variable}>
       <body className="min-h-screen antialiased">
         {children}
         <PwaRegister />

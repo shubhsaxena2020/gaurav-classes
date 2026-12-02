@@ -6,8 +6,6 @@ import { usePathname } from "next/navigation";
 import { BookOpen, Building2, CalendarDays, ClipboardCheck, ClipboardList, Library, PlayCircle, GraduationCap, IndianRupee, Inbox, Layers, LayoutDashboard, LogOut, Menu, ScrollText, UserRound, Users, X, Megaphone, NotebookPen, ChartColumn, Sparkles, type LucideIcon } from "lucide-react";
 import { logoutAction, setBranchAction } from "@/actions/session";
 import { Brand } from "@/components/brand";
-import { LanguageToggle } from "@/components/language-toggle";
-import type { Locale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 const ICONS: Record<string, LucideIcon> = { dashboard: LayoutDashboard, branches: Building2, staff: Users, audit: ScrollText, portal: GraduationCap, programmes: BookOpen, batches: Layers, students: UserRound, admissions: Inbox, fees: IndianRupee, attendance: ClipboardCheck, timetable: CalendarDays, content: Library, learn: PlayCircle, tests: ClipboardList, announcements: Megaphone, notes: NotebookPen, reports: ChartColumn, ai: Sparkles };
@@ -90,7 +88,6 @@ export function AppShell({
   selected,
   showSwitcher,
   demo,
-  locale,
   labels,
   children,
 }: {
@@ -100,8 +97,7 @@ export function AppShell({
   selected: string | null;
   showSwitcher: boolean;
   demo: boolean;
-  locale: Locale;
-  labels: { tagline: string; allBranches: string; signOut: string; language: string; openMenu: string; closeMenu: string; branch: string };
+  labels: { tagline: string; allBranches: string; signOut: string; openMenu: string; closeMenu: string; branch: string };
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -145,9 +141,6 @@ export function AppShell({
               </button>
             </div>
             <NavList items={items} onNavigate={() => setOpen(false)} />
-            <div className="p-4">
-              <LanguageToggle locale={locale} label={labels.language} onDark />
-            </div>
           </aside>
         </div>
       )}
@@ -162,9 +155,6 @@ export function AppShell({
           </div>
           <div className="ml-auto flex items-center gap-2 sm:gap-3">
             {demo && <span className="hidden rounded-full bg-accent-tint px-3 py-1 text-xs font-bold text-warn ring-1 ring-inset ring-accent/40 sm:inline">DEMO DATA</span>}
-            <div className="hidden sm:block">
-              <LanguageToggle locale={locale} label={labels.language} />
-            </div>
             {showSwitcher && <BranchSwitcher branches={branches} selected={selected} allLabel={labels.allBranches} label={labels.branch} />}
             <form action={logoutAction}>
               <button className="inline-flex h-10 items-center gap-2 rounded-xl border border-line bg-surface px-3 text-sm font-semibold text-muted hover:text-bad" aria-label={labels.signOut}>

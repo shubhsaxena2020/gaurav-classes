@@ -405,7 +405,7 @@ describe("AI switches and the 'AI is off' behaviour", () => {
     let called = 0;
     const spy: AiProvider = { name: "spy", model: "x", async complete() { called++; return "x"; } };
     const before = (await recentCalls(db, owner, 500)).length;
-    await expect(draftFeeReminders(db, adminKalyanpur, { branchId: DEMO_IDS.kalyanpur, lang: "en", provider: spy })).rejects.toThrow(AI_OFF_MESSAGE);
+    await expect(draftFeeReminders(db, adminKalyanpur, { branchId: DEMO_IDS.kalyanpur, provider: spy })).rejects.toThrow(AI_OFF_MESSAGE);
     await expect(generateMcqDrafts(db, teacherCommerce, { batchId: DEMO_IDS.batchKpCommerce12, subjectId: (await db.select().from(s.subjects))[0].id, chapter: "x", notes: NOTES, count: 3, difficulty: "easy", provider: spy })).rejects.toThrow(AI_OFF_MESSAGE);
     expect(called).toBe(0);
     expect((await recentCalls(db, owner, 500)).length).toBe(before);
@@ -428,7 +428,7 @@ describe("AI switches and the 'AI is off' behaviour", () => {
 
   it("a provider failure shows one clear message, logs the failure and changes nothing", async () => {
     const drafts = (await listDrafts(db, owner, { limit: 500 })).length;
-    await expect(draftFeeReminders(db, adminGeeta, { branchId: DEMO_IDS.geeta, lang: "hi", provider: failing })).rejects.toThrow(AI_FAILED_MESSAGE);
+    await expect(draftFeeReminders(db, adminGeeta, { branchId: DEMO_IDS.geeta, provider: failing })).rejects.toThrow(AI_FAILED_MESSAGE);
     await expect(generateMcqDrafts(db, teacherMath, { batchId: DEMO_IDS.batchGnMaths10, subjectId: (await db.select().from(s.subjects))[0].id, chapter: "Plants", notes: NOTES, count: 3, difficulty: "easy", provider: failing })).rejects.toThrow(AI_FAILED_MESSAGE);
     const calls = await recentCalls(db, owner, 5);
     expect(calls.filter((c) => c.status === "error").length).toBeGreaterThanOrEqual(2);
@@ -443,7 +443,7 @@ describe("AI switches and the 'AI is off' behaviour", () => {
     const bad = providerFromEnv({ AI_BASE_URL: "https://x.test/v1" } as unknown as NodeJS.ProcessEnv);
     expect(bad.name).toBe("misconfigured");
     await expect(bad.complete({ feature: "fee_reminder", system: "", prompt: "" })).rejects.toThrow(/must all be set/);
-    await expect(draftFeeReminders(db, adminGeeta, { branchId: DEMO_IDS.geeta, lang: "en", provider: bad })).rejects.toThrow(AI_FAILED_MESSAGE);
+    await expect(draftFeeReminders(db, adminGeeta, { branchId: DEMO_IDS.geeta, provider: bad })).rejects.toThrow(AI_FAILED_MESSAGE);
   });
 
   it("the OpenAI-compatible client sends a chat-completions request and reports failures with a short label", async () => {
@@ -472,15 +472,15 @@ describe("AI switches and the 'AI is off' behaviour", () => {
     const owner2 = adminGeeta;
     const now = new Date();
     await db.insert(s.aiCalls).values(Array.from({ length: 40 }, () => ({ branchId: DEMO_IDS.geeta, userId: owner2.userId, feature: "fee_reminder", provider: "demo", status: "ok", createdAt: new Date(now.getTime() - 60_000) })));
-    await expect(draftFeeReminders(db, owner2, { branchId: DEMO_IDS.geeta, lang: "en" })).rejects.toThrow(/limit of 40/);
+    await expect(draftFeeReminders(db, owner2, { branchId: DEMO_IDS.geeta })).rejects.toThrow(/limit of 40/);
     await db.delete(s.aiCalls).where(eq(s.aiCalls.userId, owner2.userId));
   });
 });
 
 // ---------------------------------------------------------------------------------------------
 describe("fee-reminder drafts", () => {
-  it("writes Hindi and English drafts from the dues data with a wa.me link each, using the demo provider", async () => {
-    const en = await draftFeeReminders(db, adminGeeta, { branchId: DEMO_IDS.geeta, lang: "en" });
+  it("writes English drafts from the dues data with a wa.me link each, using the demo provider", async () => {
+    const en = await draftFeeReminders(db, adminGeeta, { branchId: DEMO_IDS.geeta });
     expect(en.provider).toBe("demo");
     expect(en.usedStandard).toBe(false);
     expect(en.drafts.length).toBeGreaterThan(2);
@@ -491,28 +491,28 @@ describe("fee-reminder drafts", () => {
       expect(d.message).toMatch(/₹[\d,]+/);
       expect(d.link).toMatch(/^https:\/\/wa\.me\/91\d{10}\?text=/);
     }
-    const hi = await draftFeeReminders(db, adminGeeta, { branchId: DEMO_IDS.geeta, lang: "hi", onlyOverdue: true });
-    expect(hi.drafts.length).toBeGreaterThan(0);
-    expect(hi.drafts.every((d) => d.overdue && /[ऀ-ॿ]/.test(d.message))).toBe(true);
+    const over = await draftFeeReminders(db, adminGeeta, { branchId: DEMO_IDS.geeta, onlyOverdue: true });
+    expect(over.drafts.length).toBeGreaterThan(0);
+    expect(over.drafts.every((d) => d.overdue && d.message.includes("gentle reminder"))).toBe(true);
     // Amounts come from the dues data, not from the AI.
     const dues = await db.select().from(s.enrolments).where(eq(s.enrolments.branchId, DEMO_IDS.geeta));
     expect(dues.length).toBeGreaterThan(0);
   });
 
   it("an answer that drops the required placeholders is replaced by the standard wording", async () => {
-    const r = await draftFeeReminders(db, adminGeeta, { branchId: DEMO_IDS.geeta, lang: "en", provider: garbage });
+    const r = await draftFeeReminders(db, adminGeeta, { branchId: DEMO_IDS.geeta, provider: garbage });
     expect(r.usedStandard).toBe(true);
-    expect(r.template).toBe(STANDARD_TEMPLATE.en);
+    expect(r.template).toBe(STANDARD_TEMPLATE);
     const [last] = await recentCalls(db, adminGeeta, 1);
     expect(last.status).toBe("unusable");
   });
 
   it("is limited to the caller's branch", async () => {
-    await expect(draftFeeReminders(db, adminKalyanpur, { branchId: DEMO_IDS.geeta, lang: "en" })).rejects.toThrow(AuthzError);
+    await expect(draftFeeReminders(db, adminKalyanpur, { branchId: DEMO_IDS.geeta })).rejects.toThrow(AuthzError);
   });
 
   it("no personal data in any logged prompt", async () => {
-    await draftFeeReminders(db, adminGeeta, { branchId: DEMO_IDS.geeta, lang: "hi" });
+    await draftFeeReminders(db, adminGeeta, { branchId: DEMO_IDS.geeta });
     const { names, phones, emails } = await allPersonalStrings();
     const calls = await db.select().from(s.aiCalls);
     expect(calls.length).toBeGreaterThan(0);

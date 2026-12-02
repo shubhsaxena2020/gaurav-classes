@@ -75,10 +75,7 @@ export function providerFromEnv(env: NodeJS.ProcessEnv = process.env): AiProvide
 // ---------------------------------------------------------------------------------------------
 // Demo provider: deterministic, no network. It follows the same contract a real model is asked to follow.
 // ---------------------------------------------------------------------------------------------
-const FEE_TEMPLATES = {
-  en: "Namaste. This is a gentle reminder from Gaurav Classes that the fee of {amount} for {student} ({batch}) is pending. Please pay at the centre or by UPI whenever convenient. Thank you for your support.",
-  hi: "नमस्ते। गौरव क्लासेस की ओर से विनम्र सूचना: {student} ({batch}) की {amount} फीस बाकी है। कृपया सुविधा अनुसार सेंटर में या UPI से जमा करें। आपके सहयोग के लिए धन्यवाद।",
-} as const;
+const FEE_TEMPLATE = "Namaste. This is a gentle reminder from Gaurav Classes that the fee of {amount} for {student} ({batch}) is pending. Please pay at the centre or by UPI whenever convenient. Thank you for your support.";
 
 const words = (s: string) => s.match(/[\p{L}\p{N}]+/gu) ?? [];
 const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
@@ -122,7 +119,7 @@ export const demoProvider: AiProvider = {
   name: "demo",
   model: "demo-canned-v1",
   async complete(req) {
-    if (req.feature === "fee_reminder") return FEE_TEMPLATES[req.payload?.lang === "hi" ? "hi" : "en"];
+    if (req.feature === "fee_reminder") return FEE_TEMPLATE;
     const p = req.payload ?? {};
     return JSON.stringify(demoMcqs(String(p.notes ?? ""), Math.min(Math.max(Number(p.count) || 5, 1), 10), String(p.difficulty ?? "medium")));
   },

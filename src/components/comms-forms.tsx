@@ -99,12 +99,6 @@ export function ReminderPanel({ branches, defaultBranch, providerName }: { branc
               ))}
             </Select>
           </Field>
-          <Field label="Language">
-            <Select name="lang" defaultValue="hi">
-              <option value="hi">हिन्दी</option>
-              <option value="en">English</option>
-            </Select>
-          </Field>
           <label className="flex h-10 items-center gap-2 text-sm">
             <input type="checkbox" name="overdue" value="1" className="size-4 accent-[var(--brand)]" /> Overdue only
           </label>
@@ -139,7 +133,7 @@ export function ReminderPanel({ branches, defaultBranch, providerName }: { branc
                   <p className="tabular text-xs text-muted">
                     {formatINR(d.amountPaise)} {d.overdue ? `overdue ${d.daysOverdue} d` : "balance"}
                   </p>
-                  <p className="mt-1.5 whitespace-pre-wrap rounded-lg bg-background px-3 py-2 text-sm" lang={result.lang}>
+                  <p className="mt-1.5 whitespace-pre-wrap rounded-lg bg-background px-3 py-2 text-sm">
                     {d.message}
                   </p>
                 </div>
@@ -228,7 +222,7 @@ export function McqGenerateForm({ batches, subjects, providerName }: { batches: 
 }
 
 // ---------------------------------------------------------------------------------------------
-// Student note upload (labels come from the Hindi/English catalogue on the server)
+// Student note upload (labels come from the message catalogue on the server)
 // ---------------------------------------------------------------------------------------------
 export function NoteUploadForm({ batches, labels }: { batches: { id: string; name: string }[]; labels: { title: string; batch: string; file: string; fileHint: string; share: string; save: string; heading: string } }) {
   const [state, action, pending] = useActionState(uploadNoteAction, init);

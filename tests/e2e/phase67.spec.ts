@@ -1,5 +1,5 @@
 import { test, expect, type Browser } from "@playwright/test";
-import { ACCOUNTS, expectNoHorizontalScroll, loginAs, setLang } from "./helpers";
+import { ACCOUNTS, expectNoHorizontalScroll, loginAs } from "./helpers";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const MATHS10 = id(301);
@@ -9,10 +9,10 @@ const ITEM = { video: id(1601), notes: id(1602) };
 // Demo mode keeps data in memory per serverless instance, so write-then-read flows only run on a single server.
 const deployed = (process.env.E2E_BASE_URL ?? "").includes("vercel.app");
 
-async function inNewContext(browser: Browser, who: string, lang: "en" | "hi" | "default" = "en") {
+async function inNewContext(browser: Browser, who: string) {
   const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL });
   const page = await ctx.newPage();
-  await loginAs(page, who, lang === "default" ? "default" : lang);
+  await loginAs(page, who);
   return { ctx, page };
 }
 
@@ -20,13 +20,13 @@ const ist = (d: Date) =>
   new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d).replace(" ", "T");
 
 // ---------------------------------------------------------------------------------------------
-// Phone width: no horizontal scroll on any student or parent screen, in Hindi (the default) and in English
+// Phone width: no horizontal scroll on any student or parent screen, in English
 // ---------------------------------------------------------------------------------------------
-for (const lang of ["hi", "en"] as const) {
-  test(`student screens have no horizontal scroll at 360 px (${lang}) @mobile`, async ({ page }) => {
+{
+  test(`student screens have no horizontal scroll at 360 px @mobile`, async ({ page }) => {
     test.setTimeout(180_000);
     await page.setViewportSize({ width: 360, height: 740 });
-    await loginAs(page, ACCOUNTS.student, lang);
+    await loginAs(page, ACCOUNTS.student);
     const screens: [string, string][] = [
       ["/home", "home-fees"],
       ["/learn", "main"],
@@ -51,9 +51,9 @@ for (const lang of ["hi", "en"] as const) {
     await expectNoHorizontalScroll(page);
   });
 
-  test(`parent screens have no horizontal scroll at 360 px (${lang}) @mobile`, async ({ page }) => {
+  test(`parent screens have no horizontal scroll at 360 px @mobile`, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });
-    await loginAs(page, ACCOUNTS.parent, lang);
+    await loginAs(page, ACCOUNTS.parent);
     for (const [path, ready] of [
       ["/home", "home-fees"],
       ["/parent/attendance", "attendance-card"],
@@ -68,70 +68,48 @@ for (const lang of ["hi", "en"] as const) {
   });
 }
 
-test("sign-in page has no horizontal scroll at 360 px in both languages @mobile", async ({ page }) => {
+test("sign-in page has no horizontal scroll at 360 px @mobile", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
-  for (const lang of ["hi", "en"] as const) {
-    await setLang(page, lang);
-    await page.goto("/login");
-    await expect(page.getByRole("button", { name: lang === "hi" ? "साइन इन करें" : "Sign in" })).toBeVisible();
-    await expectNoHorizontalScroll(page);
-  }
+  await page.goto("/login");
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  await expectNoHorizontalScroll(page);
 });
 
 // ---------------------------------------------------------------------------------------------
-// Language
+// English only: there is no language switch anywhere
 // ---------------------------------------------------------------------------------------------
-test("Hindi is the default for a student and parent, English for staff, and the toggle persists across reloads", async ({ page, context }) => {
-  await loginAs(page, ACCOUNTS.parent, "default");
+test("the app is English only: no language switch, English text for students, parents and staff", async ({ page, context }) => {
+  await loginAs(page, ACCOUNTS.parent);
   await page.goto("/home");
-  await expect(page.getByRole("heading", { name: /Demo Student की प्रगति/ })).toBeVisible();
-  await expect(page.locator("html")).toHaveAttribute("lang", "hi");
-  await page.getByRole("button", { name: "EN" }).click();
-  await expect(page.getByRole("heading", { name: "Demo Student's progress" })).toBeVisible();
-  await page.reload();
   await expect(page.getByRole("heading", { name: "Demo Student's progress" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(page.getByRole("button", { name: "EN", exact: true })).toHaveCount(0);
   await page.goto("/parent/fees");
   await expect(page.getByRole("heading", { name: "Fees" })).toBeVisible();
-  await page.getByRole("button", { name: "हिन्दी" }).click();
-  await expect(page.getByRole("heading", { name: "फीस", exact: true })).toBeVisible();
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "फीस", exact: true })).toBeVisible();
-  // It survives signing out and back in on this browser.
-  await page.getByRole("button", { name: "साइन आउट" }).click();
-  await expect(page).toHaveURL(/\/login/);
-  await expect(page.getByRole("button", { name: "साइन इन करें" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "EN", exact: true })).toHaveCount(0);
+  expect((await page.request.post("/api/session/lang", { form: { lang: "hi" } })).status()).toBe(404);
   await context.clearCookies();
-
-  // Staff default to English; the admin menu switches to Hindi and stays there after a reload.
-  await loginAs(page, ACCOUNTS.owner, "default");
+  await loginAs(page, ACCOUNTS.owner);
   await page.goto("/dashboard");
-  const nav = page.getByRole("navigation", { name: "Main" });
-  await expect(nav.getByRole("link", { name: "Students" })).toBeVisible();
-  await page.getByRole("button", { name: "हिन्दी" }).first().click();
-  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "विद्यार्थी" })).toBeVisible();
-  await page.reload();
-  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "डैशबोर्ड" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Students" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "EN", exact: true })).toHaveCount(0);
 });
 
-test("the student and parent home ship no JavaScript and still work: language and sign-out are plain forms", async ({ browser }) => {
+test("the student and parent home ship no JavaScript and still work: sign-out is a plain form", async ({ browser }) => {
   for (const [who, heading] of [
-    [ACCOUNTS.student, /नमस्ते, Demo/],
-    [ACCOUNTS.parent, /Demo Student की प्रगति/],
+    [ACCOUNTS.student, /Hello, Demo/],
+    [ACCOUNTS.parent, /Demo Student's progress/],
   ] as const) {
-    const s = await inNewContext(browser, who, "hi");
+    const s = await inNewContext(browser, who);
     await s.page.goto("/home");
     await expect(s.page.getByRole("heading", { level: 1 })).toHaveText(heading);
     expect(await s.page.locator("script").count(), "scripts in the document").toBe(0);
-    // Same session, JavaScript switched off: the page, the language toggle and sign-out still work.
+    // Same session, JavaScript switched off: the page and sign-out still work.
     const plain = await browser.newContext({ baseURL: test.info().project.use.baseURL, javaScriptEnabled: false, storageState: await s.ctx.storageState() });
     const p = await plain.newPage();
     await p.goto("/home");
     await expect(p.getByRole("heading", { level: 1 })).toHaveText(heading);
-    await p.getByRole("button", { name: "EN" }).click();
     await expect(p.getByRole("button", { name: "Sign out" })).toBeVisible();
-    await p.reload();
-    await expect(p.getByRole("button", { name: "Sign out" })).toBeVisible(); // the choice stuck
     await p.getByRole("button", { name: "Sign out" }).click();
     await expect(p).toHaveURL(/\/login/);
     await p.goto("/home");
@@ -140,7 +118,7 @@ test("the student and parent home ship no JavaScript and still work: language an
     await s.ctx.close();
   }
   // A staff account has no business here and is sent to its own home.
-  const t = await inNewContext(browser, ACCOUNTS.teacher, "en");
+  const t = await inNewContext(browser, ACCOUNTS.teacher);
   await t.page.goto("/home");
   await expect(t.page).toHaveURL(/\/portal/);
   await t.ctx.close();
@@ -150,7 +128,7 @@ test("the student and parent home ship no JavaScript and still work: language an
 // Isolation as seen through the screens
 // ---------------------------------------------------------------------------------------------
 test("a parent sees only their own child, even with a tampered child cookie", async ({ page, context, baseURL }) => {
-  await loginAs(page, ACCOUNTS.parent, "en");
+  await loginAs(page, ACCOUNTS.parent);
   await page.goto("/parent/fees");
   await expect(page.getByTestId("fee-summary")).toBeVisible();
   await expect(page.getByText("Class 10 Morning")).toBeVisible();
@@ -170,14 +148,14 @@ test("a parent sees only their own child, even with a tampered child cookie", as
   }
   await context.clearCookies();
   // The other parent sees the other child.
-  await loginAs(page, ACCOUNTS.parent2, "en");
+  await loginAs(page, ACCOUNTS.parent2);
   await page.goto("/parent/fees");
   await expect(page.getByText("Class 12 Commerce A")).toBeVisible();
   await expect(page.getByText("Class 10 Morning")).toHaveCount(0);
 });
 
 test("a student sees only their own batch's tests, no drafts, and no answers before results are published", async ({ page }) => {
-  await loginAs(page, ACCOUNTS.student, "en");
+  await loginAs(page, ACCOUNTS.student);
   await page.goto("/learn/tests");
   await expect(page.getByTestId("test-card").filter({ hasText: "Algebra Unit Test 1" })).toBeVisible();
   await expect(page.getByText("Partnership Accounts Test")).toHaveCount(0);
@@ -193,7 +171,7 @@ test("a student sees only their own batch's tests, no drafts, and no answers bef
   await expect(page.getByText("Right answer", { exact: true })).toHaveCount(0);
   // The other branch's student cannot open Geeta Nagar's tests.
   await page.context().clearCookies();
-  await loginAs(page, "9000000022", "en");
+  await loginAs(page, "9000000022");
   expect((await page.goto(`/learn/tests/${T.algebra}`))?.status()).toBe(404);
   expect((await page.goto(`/learn/tests/${T.geometry}`))?.status()).toBe(404);
 });
@@ -203,7 +181,6 @@ test("a student sees only their own batch's tests, no drafts, and no answers bef
 // ---------------------------------------------------------------------------------------------
 test("the app is installable and its offline shell never holds private pages", async ({ page, context }) => {
   test.setTimeout(120_000);
-  await setLang(page, "en");
   await page.goto("/login");
   const res = await page.request.get("/manifest.webmanifest");
   expect(res.ok()).toBe(true);
@@ -221,7 +198,7 @@ test("the app is installable and its offline shell never holds private pages", a
   expect(installabilityErrors, JSON.stringify(installabilityErrors)).toEqual([]);
 
   // Browse private pages while the worker is in control, then look inside every cache.
-  await loginAs(page, ACCOUNTS.student, "en");
+  await loginAs(page, ACCOUNTS.student);
   for (const p of ["/home", "/learn/fees", `/learn/tests/${T.algebra}`, `/learn/item/${ITEM.notes}`]) await page.goto(p);
   const cached = await page.evaluate(async () => {
     const out: string[] = [];
@@ -243,7 +220,7 @@ test("the app is installable and its offline shell never holds private pages", a
 // ---------------------------------------------------------------------------------------------
 test("teacher imports questions from a CSV file; a bad file imports nothing and lists the line numbers", async ({ page }) => {
   test.skip(deployed, "stateful flow: needs a single server instance");
-  await loginAs(page, ACCOUNTS.teacher, "en");
+  await loginAs(page, ACCOUNTS.teacher);
   await page.goto("/tests/bank");
   await expect(page.getByTestId("bank-list")).toBeVisible();
   const before = await page.getByTestId("bank-question").count();
@@ -269,7 +246,7 @@ test("teacher imports questions from a CSV file; a bad file imports nothing and 
 test("student writes the open test: answers autosave, submit needs a confirm, and the attempt can never be reopened", async ({ browser }) => {
   test.skip(deployed, "stateful flow: needs a single server instance");
   test.setTimeout(120_000);
-  const s = await inNewContext(browser, ACCOUNTS.student, "en");
+  const s = await inNewContext(browser, ACCOUNTS.student);
   const page = s.page;
   await page.setViewportSize({ width: 360, height: 740 }); // the attempt screen is checked at phone width
   await page.goto("/learn/tests");
@@ -302,7 +279,7 @@ test("student writes the open test: answers autosave, submit needs a confirm, an
   await expect(page.getByTestId("start-test")).toHaveCount(0);
 
   // The teacher sees the submission, but cannot publish results while the window is open.
-  const t = await inNewContext(browser, ACCOUNTS.teacher, "en");
+  const t = await inNewContext(browser, ACCOUNTS.teacher);
   await t.page.goto(`/tests/${T.geometry}/results`);
   await expect(t.page.getByTestId("rank-row").filter({ hasText: "Demo Student" })).toContainText(/8\s*\/\s*16/); // two right answers at +4, two skipped
   await t.page.goto(`/tests/${T.geometry}`);
@@ -315,7 +292,7 @@ test("student writes the open test: answers autosave, submit needs a confirm, an
 test("a teacher builds a one-minute test; the server closes it on time and results publish after the window", async ({ browser }) => {
   test.skip(deployed, "stateful flow: needs a single server instance");
   test.setTimeout(300_000);
-  const t = await inNewContext(browser, ACCOUNTS.teacher, "en");
+  const t = await inNewContext(browser, ACCOUNTS.teacher);
   const tp = t.page;
   await tp.goto("/tests/new");
   await tp.getByLabel("Test title").fill("E2E one-minute test");
@@ -333,7 +310,7 @@ test("a teacher builds a one-minute test; the server closes it on time and resul
   const testId = testUrl.split("/").pop()!;
 
   // Students cannot see a draft.
-  const s = await inNewContext(browser, ACCOUNTS.student, "en");
+  const s = await inNewContext(browser, ACCOUNTS.student);
   await s.page.goto("/learn/tests");
   await expect(s.page.getByText("E2E one-minute test")).toHaveCount(0);
   expect((await s.page.goto(`/learn/tests/${testId}`))?.status()).toBe(404);
@@ -373,7 +350,7 @@ test("a teacher builds a one-minute test; the server closes it on time and resul
 
 test("an admin links a parent login to a student and that parent signs in to see the child", async ({ browser }) => {
   test.skip(deployed, "stateful flow: needs a single server instance");
-  const a = await inNewContext(browser, ACCOUNTS.adminGeeta, "en");
+  const a = await inNewContext(browser, ACCOUNTS.adminGeeta);
   await a.page.goto("/students");
   await a.page.getByRole("link", { name: /Aarav Demo Sharma/ }).click();
   await a.page.getByTestId("parent-card").waitFor();
@@ -384,7 +361,6 @@ test("an admin links a parent login to a student and that parent signs in to see
   await expect(a.page.getByText("Parent login created and linked.")).toBeVisible();
   const p = await browser.newContext({ baseURL: test.info().project.use.baseURL });
   const pp = await p.newPage();
-  await setLang(pp, "en");
   await pp.goto("/login");
   await pp.getByLabel("Mobile number or email").fill("9000000555");
   await pp.getByLabel("Password").fill("Temp@12345");

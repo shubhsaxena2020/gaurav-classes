@@ -11,7 +11,7 @@ import { MobileShell, type Tab } from "@/components/mobile-shell";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requirePage();
-  const { t, locale } = await getT();
+  const { t } = await getT();
 
   // Students and parents get the phone-first layout with a bottom tab bar.
   if (user.role === "student" || user.role === "parent") {
@@ -31,7 +31,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             { href: "/parent/results", label: t("tab.results"), icon: "results", match: ["/parent/results"] },
           ];
     return (
-      <MobileShell tabs={tabs} user={{ name: user.name }} locale={locale} labels={{ tagline: t("app.tagline"), signOut: t("common.signOut"), language: t("lang.label"), menu: t("common.menu") }}>
+      <MobileShell tabs={tabs} user={{ name: user.name }} labels={{ tagline: t("app.tagline"), signOut: t("common.signOut"), menu: t("common.menu") }}>
         {children}
       </MobileShell>
     );
@@ -73,8 +73,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       selected={selected}
       showSwitcher={can(user.role, "dashboard.view") && branches.length > 1}
       demo={isDemoMode()}
-      locale={locale}
-      labels={{ tagline: t("app.tagline"), allBranches: t("header.allBranches"), signOut: t("header.signOut"), language: t("lang.label"), openMenu: t("header.openMenu"), closeMenu: t("header.closeMenu"), branch: t("header.branch") }}
+      labels={{ tagline: t("app.tagline"), allBranches: t("header.allBranches"), signOut: t("header.signOut"), openMenu: t("header.openMenu"), closeMenu: t("header.closeMenu"), branch: t("header.branch") }}
     >
       {children}
     </AppShell>

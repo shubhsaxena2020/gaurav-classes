@@ -1,7 +1,7 @@
 import type { GetServerSideProps } from "next";
 import Head from "next/head";
 import { ChevronRight, FileText, Link2, PlayCircle } from "lucide-react";
-import { fmtDate, resolveLocale, translator, LOCALE_COOKIE, type Locale, type Translate } from "@/lib/i18n";
+import { fmtDate, translator, type Locale, type Translate } from "@/lib/i18n";
 import { LOW_ATTENDANCE_PERCENT } from "@/lib/attendance-rules";
 import { formatINR, todayIST } from "@/lib/money";
 import { fmtMarks } from "@/server/tests-core";
@@ -52,7 +52,7 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
   }
   const [{ getDb }, access, family, tests, attendance, announcements] = await Promise.all([import("@/db"), import("@/server/access"), import("@/server/family"), import("@/server/tests"), import("@/server/attendance"), import("@/server/announcements")]);
   const db = await getDb();
-  const locale = resolveLocale(req.cookies[LOCALE_COOKIE], user.role);
+  const locale = "en" as const;
   const kids = user.role === "parent" ? await access.parentChildren(db, user.id) : [];
   const remembered = kids.find((k) => k.studentId === cookieOf(req.headers.cookie, "gc_child"))?.studentId;
   const ctx = await access.viewerContext(db, user, remembered);
@@ -121,7 +121,7 @@ export default function HomePage({ home }: { home: Home }) {
       <Head>
         <title>{`${t("tab.home")} | Gaurav Classes`}</title>
       </Head>
-      <StaticShell tabs={tabs} locale={home.locale} back="/home" labels={{ signOut: t("common.signOut"), language: t("lang.label"), menu: t("common.menu") }}>
+      <StaticShell tabs={tabs} labels={{ signOut: t("common.signOut"), menu: t("common.menu") }}>
         {!home.hasChild ? (
           <EmptyState title={t("parent.noChild")} body={t("parent.noChildBody")} />
         ) : student && !home.enrolled ? (

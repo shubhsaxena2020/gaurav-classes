@@ -1,6 +1,6 @@
 import { test } from "@playwright/test";
 import { mkdirSync } from "node:fs";
-import { ACCOUNTS, loginAs, setLang } from "./helpers";
+import { ACCOUNTS, loginAs } from "./helpers";
 
 /** Run with SHOTS=1. Against a deployed URL: E2E_BASE_URL=https://... SHOTS=1 npx playwright test screenshots */
 test.skip(!process.env.SHOTS, "set SHOTS=1 to capture screenshots");
@@ -181,11 +181,10 @@ test(`phase 6-7 student and parent screenshots at 390px`, async ({ page, context
     await page.waitForTimeout(500);
     await page.screenshot({ path: `${dir}/${slug}-390.png`, fullPage: full });
   };
-  await setLang(page, "hi");
   await page.goto("/login");
-  await page.getByRole("button", { name: "साइन इन करें" }).waitFor();
-  await shot("login-hi", false);
-  await loginAs(page, ACCOUNTS.student, "hi");
+  await page.getByRole("button", { name: "Sign in" }).waitFor();
+  await shot("login", false);
+  await loginAs(page, ACCOUNTS.student);
   for (const [slug, path, ready] of [
     ["student-home", "/home", "home-fees"],
     ["student-batches", "/learn", "main"],
@@ -216,14 +215,9 @@ test(`phase 6-7 student and parent screenshots at 390px`, async ({ page, context
     await page.waitForTimeout(800);
     await shot("student-attempt", false);
   }
-  // The same home in English, to show the toggle.
-  await page.goto("/home");
-  await page.getByRole("button", { name: "EN" }).click();
-  await page.getByTestId("home-fees").waitFor();
-  await shot("student-home-en");
   await context.clearCookies();
 
-  await loginAs(page, ACCOUNTS.parent, "hi");
+  await loginAs(page, ACCOUNTS.parent);
   for (const [slug, path, ready] of [
     ["parent-home", "/home", "home-fees"],
     ["parent-attendance", "/parent/attendance", "attendance-card"],
@@ -251,7 +245,7 @@ for (const [name, width, height] of [
       await page.waitForTimeout(400);
       await page.screenshot({ path: `${dir}/${slug}-${name}.png`, fullPage: full });
     };
-    await loginAs(page, ACCOUNTS.teacher, "en");
+    await loginAs(page, ACCOUNTS.teacher);
     await page.goto("/tests");
     await page.getByTestId("test-list").waitFor();
     await shot("tests-list");
@@ -269,7 +263,7 @@ for (const [name, width, height] of [
     await page.getByTestId("rank-table").waitFor();
     await shot("test-results");
     await context.clearCookies();
-    await loginAs(page, ACCOUNTS.adminGeeta, "en");
+    await loginAs(page, ACCOUNTS.adminGeeta);
     await page.goto("/students");
     await page.getByRole("link", { name: /Aarav Demo Sharma/ }).click();
     await page.getByTestId("parent-card").waitFor();
@@ -277,3 +271,64 @@ for (const [name, width, height] of [
     await context.clearCookies();
   });
 }
+
+// Phase 8-9: staff screens at 1280, student and parent screens at 390.
+test("phase 8-9 staff screenshots at 1280px", async ({ page }) => {
+  test.setTimeout(240_000);
+  mkdirSync(dir, { recursive: true });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const shot = async (slug: string) => {
+    await page.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${dir}/${slug}-1280.png`, fullPage: true });
+  };
+  await loginAs(page, ACCOUNTS.owner);
+  await page.goto("/announcements");
+  await page.getByTestId("announcement-list").waitFor();
+  await shot("announcements");
+  await page.goto("/announcements/whatsapp?batch=00000000-0000-4000-8000-000000000301&m=Class%20tomorrow%20at%207%20AM");
+  await page.getByTestId("wa-list").waitFor();
+  await shot("whatsapp-list");
+  await page.goto("/reports?r=collections");
+  await page.getByTestId("rep-net").waitFor();
+  await shot("reports-collections");
+  await page.goto("/reports?r=attendance");
+  await page.getByTestId("attendance-table").waitFor();
+  await shot("reports-attendance");
+  await page.goto("/ai");
+  await page.getByTestId("ai-switches").waitFor();
+  await shot("ai-settings");
+  await page.goto("/notes");
+  await page.getByTestId("notes-pending").waitFor();
+  await shot("notes-review");
+  await page.goto("/fees/reminders");
+  await page.getByRole("button", { name: "Write drafts" }).click();
+  await page.getByTestId("reminder-drafts").waitFor({ timeout: 15000 }).catch(() => {});
+  await shot("fee-reminders");
+  await page.goto("/tests/ai");
+  await page.getByRole("button", { name: "Draft questions" }).waitFor();
+  await shot("ai-question-drafts");
+});
+
+test("phase 8-9 student and parent screenshots at 390px", async ({ page, context }) => {
+  test.setTimeout(240_000);
+  mkdirSync(dir, { recursive: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const shot = async (slug: string) => {
+    await page.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${dir}/${slug}-390.png`, fullPage: true });
+  };
+  await loginAs(page, ACCOUNTS.student);
+  await page.goto("/home");
+  await page.getByTestId("home-notices").waitFor();
+  await shot("student-home-notices");
+  await page.goto("/learn/notes");
+  await page.getByTestId("my-notes").waitFor();
+  await shot("student-notes-upload");
+  await context.clearCookies();
+  await loginAs(page, ACCOUNTS.parent);
+  await page.goto("/home");
+  await page.getByTestId("home-notices").waitFor();
+  await shot("parent-home-notices");
+});

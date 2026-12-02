@@ -20,7 +20,7 @@ export default async function ReminderPage() {
   const anyOn = branches.some((b) => on(b.id));
   return (
     <>
-      <PageHeader title="Fee reminders" subtitle="Polite Hindi or English messages for students with a balance. You read each one and press its WhatsApp button yourself." actions={<LinkButton href="/fees/dues" variant="secondary">Dues list</LinkButton>} />
+      <PageHeader title="Fee reminders" subtitle="Polite English messages for students with a balance. You read each one and press its WhatsApp button yourself." actions={<LinkButton href="/fees/dues" variant="secondary">Dues list</LinkButton>} />
       {!branches.length ? (
         <EmptyState title="No branches" />
       ) : (
