@@ -975,3 +975,69 @@ export const notificationRecipients = pgTable(
     unique("notification_recipients_once_uq").on(t.eventId, t.role, t.userId, t.studentId).nullsNotDistinct(),
   ],
 );
+
+// ---------------------------------------------------------------------------------------------
+// Phase F: background jobs, web push, retention. `jobs` is the queue drained by /api/cron/jobs (claimed with FOR UPDATE SKIP LOCKED);
+// push_subscriptions is one row per device; push_deliveries is one row per (notification group, device), which is what makes
+// "one push per device per event" and "a retry never double-sends" hold.
+// ---------------------------------------------------------------------------------------------
+export const jobStatusEnum = pgEnum("job_status", ["queued", "running", "done", "failed"]);
+
+export const jobs = pgTable(
+  "jobs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: text("kind").notNull(),
+    /** Idempotency key: enqueueing the same key twice keeps the first job (nulls are all distinct). */
+    key: text("key"),
+    payload: jsonb("payload").notNull().default({}),
+    status: jobStatusEnum("status").notNull().default("queued"),
+    runAfter: timestamp("run_after", { withTimezone: true }).notNull().defaultNow(),
+    /** Counted when a drain claims the job, so a job that keeps crashing its worker also reaches the cap. */
+    attempts: integer("attempts").notNull().default(0),
+    maxAttempts: integer("max_attempts").notNull().default(5),
+    lockedAt: timestamp("locked_at", { withTimezone: true }),
+    lockToken: uuid("lock_token"),
+    lastError: text("last_error").notNull().default(""),
+    /** Small summary of what the last successful run did (rows purged, pushes sent). */
+    result: jsonb("result"),
+    createdAt: ts(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [unique("jobs_key_uq").on(t.key), index("jobs_due_idx").on(t.status, t.runAfter), index("jobs_finished_idx").on(t.finishedAt)],
+);
+
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    userAgent: text("user_agent").notNull().default(""),
+    createdAt: ts(),
+    lastSuccessAt: timestamp("last_success_at", { withTimezone: true }),
+    /** Pushes to this device that failed for good since the last success; a device that keeps failing is removed by the purge. */
+    failures: integer("failures").notNull().default(0),
+  },
+  (t) => [unique("push_subscriptions_endpoint_uq").on(t.endpoint), index("push_subscriptions_user_idx").on(t.userId)],
+);
+
+export const pushDeliveries = pgTable(
+  "push_deliveries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** The notification group this push is for (the job key of the push job). */
+    groupKey: text("group_key").notNull(),
+    subscriptionId: uuid("subscription_id").notNull().references(() => pushSubscriptions.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    body: text("body").notNull().default(""),
+    status: text("status").notNull().default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error").notNull().default(""),
+    createdAt: ts(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+  },
+  (t) => [unique("push_deliveries_once_uq").on(t.groupKey, t.subscriptionId), index("push_deliveries_status_idx").on(t.status, t.createdAt)],
+);

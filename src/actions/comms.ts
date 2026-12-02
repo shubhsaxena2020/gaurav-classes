@@ -9,6 +9,7 @@ import { limitUser } from "@/lib/rate-limit";
 import { getT } from "@/lib/locale";
 import { studentContext } from "@/server/access";
 import { createAnnouncement, removeAnnouncement } from "@/server/announcements";
+import { kickDrain } from "@/server/kick";
 import { makePrivate, moderateNote, NoteUploadError, removeMyNote, requestShare, uploadNote } from "@/server/notes";
 import { draftFeeReminders } from "@/server/ai/fee-reminders";
 import { approveDraft, generateMcqDrafts, rejectDraft } from "@/server/ai/mcq";
@@ -30,6 +31,7 @@ export async function postAnnouncementAction(_: ActionState, fd: FormData): Prom
       await clientIp(),
     );
     revalidatePath("/announcements");
+    kickDrain();
     return { ok: true, message: "Announcement posted." };
   } catch (e) {
     return toActionError(e);

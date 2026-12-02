@@ -6,10 +6,12 @@ import { getDb } from "@/db";
 import { clientIp, requirePerm, scopeOf } from "@/lib/auth";
 import { toActionError, type ActionState } from "@/lib/action";
 import { addExtraClass, cancelOccurrence, changeRoom, rescheduleOccurrence, revertException, substituteTeacher } from "@/server/occurrences";
+import { kickDrain } from "@/server/kick";
 
 const obj = (fd: FormData) => Object.fromEntries([...fd.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("$ACTION"))) as Record<string, string>;
 const uuid = z.string().uuid();
 const done = (message: string): ActionState => {
+  kickDrain();
   revalidatePath("/timetable");
   revalidatePath("/attendance");
   return { ok: true, message };

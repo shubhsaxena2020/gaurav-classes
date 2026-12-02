@@ -19,6 +19,7 @@ const en = {
   "nav.staff": "Staff",
   "nav.audit": "Audit log",
   "nav.backup": "Backup",
+  "nav.system": "System",
   "nav.programmes": "Programmes",
   "nav.batches": "Batches",
   "nav.students": "Students",

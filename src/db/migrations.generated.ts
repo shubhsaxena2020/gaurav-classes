@@ -324,5 +324,20 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "CREATE INDEX \"exceptions_closure_idx\" ON \"timetable_exceptions\" USING btree (\"closure_id\") WHERE \"timetable_exceptions\".\"closure_id\" is not null;",
       "CREATE INDEX \"exceptions_bulk_idx\" ON \"timetable_exceptions\" USING btree (\"bulk_id\") WHERE \"timetable_exceptions\".\"bulk_id\" is not null;"
     ]
+  },
+  {
+    "tag": "0011_phase_f_jobs_push",
+    "statements": [
+      "CREATE TYPE \"public\".\"job_status\" AS ENUM('queued', 'running', 'done', 'failed');",
+      "CREATE TABLE \"jobs\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"key\" text,\n\t\"payload\" jsonb DEFAULT '{}'::jsonb NOT NULL,\n\t\"status\" \"job_status\" DEFAULT 'queued' NOT NULL,\n\t\"run_after\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"attempts\" integer DEFAULT 0 NOT NULL,\n\t\"max_attempts\" integer DEFAULT 5 NOT NULL,\n\t\"locked_at\" timestamp with time zone,\n\t\"lock_token\" uuid,\n\t\"last_error\" text DEFAULT '' NOT NULL,\n\t\"result\" jsonb,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"finished_at\" timestamp with time zone,\n\tCONSTRAINT \"jobs_key_uq\" UNIQUE(\"key\")\n);",
+      "CREATE TABLE \"push_deliveries\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"group_key\" text NOT NULL,\n\t\"subscription_id\" uuid NOT NULL,\n\t\"title\" text NOT NULL,\n\t\"body\" text DEFAULT '' NOT NULL,\n\t\"status\" text DEFAULT 'pending' NOT NULL,\n\t\"attempts\" integer DEFAULT 0 NOT NULL,\n\t\"last_error\" text DEFAULT '' NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"sent_at\" timestamp with time zone,\n\tCONSTRAINT \"push_deliveries_once_uq\" UNIQUE(\"group_key\",\"subscription_id\")\n);",
+      "CREATE TABLE \"push_subscriptions\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"user_id\" uuid NOT NULL,\n\t\"endpoint\" text NOT NULL,\n\t\"p256dh\" text NOT NULL,\n\t\"auth\" text NOT NULL,\n\t\"user_agent\" text DEFAULT '' NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"last_success_at\" timestamp with time zone,\n\t\"failures\" integer DEFAULT 0 NOT NULL,\n\tCONSTRAINT \"push_subscriptions_endpoint_uq\" UNIQUE(\"endpoint\")\n);",
+      "ALTER TABLE \"push_deliveries\" ADD CONSTRAINT \"push_deliveries_subscription_id_push_subscriptions_id_fk\" FOREIGN KEY (\"subscription_id\") REFERENCES \"public\".\"push_subscriptions\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+      "ALTER TABLE \"push_subscriptions\" ADD CONSTRAINT \"push_subscriptions_user_id_users_id_fk\" FOREIGN KEY (\"user_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+      "CREATE INDEX \"jobs_due_idx\" ON \"jobs\" USING btree (\"status\",\"run_after\");",
+      "CREATE INDEX \"jobs_finished_idx\" ON \"jobs\" USING btree (\"finished_at\");",
+      "CREATE INDEX \"push_deliveries_status_idx\" ON \"push_deliveries\" USING btree (\"status\",\"created_at\");",
+      "CREATE INDEX \"push_subscriptions_user_idx\" ON \"push_subscriptions\" USING btree (\"user_id\");"
+    ]
   }
 ];

@@ -7,11 +7,13 @@ import { clientIp, requirePerm, scopeOf } from "@/lib/auth";
 import { toActionError, type ActionState } from "@/lib/action";
 import { applyBulk, revertBulk } from "@/server/bulk";
 import { publishClosure, revertClosure } from "@/server/closures";
+import { kickDrain } from "@/server/kick";
 
 const obj = (fd: FormData) => Object.fromEntries([...fd.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("$ACTION"))) as Record<string, string>;
 const uuid = z.string().uuid();
 const classes = (n: number) => `${n} ${n === 1 ? "class" : "classes"}`;
 const done = (message: string): ActionState => {
+  kickDrain();
   for (const p of ["/timetable", "/timetable/closures", "/timetable/bulk", "/attendance", "/home"]) revalidatePath(p);
   return { ok: true, message };
 };

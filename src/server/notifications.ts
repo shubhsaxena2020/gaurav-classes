@@ -6,6 +6,7 @@ import { UserError } from "@/lib/errors";
 import { normalizePhone } from "@/lib/phone";
 import { waLink } from "@/lib/whatsapp";
 import { isUuid } from "./access";
+import { enqueuePush } from "./push";
 import { afterCursor, decodeCursor, finishPage, pageSize, type Page } from "./paging";
 import { branchCond, type Scope } from "./scope";
 
@@ -106,6 +107,7 @@ export async function notifyClassChange(tx: DB, actor: Actor, e: EventInput & { 
   const eventId = await insertEvent(tx, actor, e);
   await fanOutFamilies(tx, eventId, sql`exists (select 1 from enrolments en where en.student_id = s.id and en.batch_id = ${e.batchId}::uuid and en.status = 'active' and en.joined_on <= ${e.startsOn}::date)`);
   await fanOutTeachers(tx, eventId, e.branchId, actor, teacherIds);
+  await enqueuePush(tx, [eventId]);
   return eventId;
 }
 
@@ -123,6 +125,7 @@ export async function notifyClosure(tx: DB, actor: Actor, e: { kind: Kind; closu
       and en.batch_id in (select o.batch_id from timetable_exceptions x join timetable_occurrences o on o.id = x.occurrence_id where x.closure_id = ${e.closureId}::uuid))`,
   );
   await fanOutTeachers(tx, eventId, e.branchId, actor, e.teacherIds);
+  await enqueuePush(tx, [eventId]);
   return eventId;
 }
 
@@ -179,6 +182,7 @@ export async function notifyBulk(tx: DB, actor: Actor, b: { bulkId: string; bran
       join users u on u.id = tp.teacher_id and u.role = 'teacher' and u.active and u.deleted_at is null
       on conflict do nothing`);
   }
+  await enqueuePush(tx, rows.map((r) => r.eventId));
   return rows.map((r) => r.eventId);
 }
 
@@ -206,6 +210,7 @@ export async function notifyAnnouncement(tx: DB, actor: Actor, a: { id: string; 
     where u.id in (${teachers}) and u.role = 'teacher' and u.active and u.deleted_at is null and u.id <> ${actor.userId}::uuid
       and coalesce(${a.branchId}::uuid, (select ub.branch_id from user_branches ub where ub.user_id = u.id order by ub.branch_id limit 1)) is not null
     on conflict do nothing`);
+  await enqueuePush(tx, [eventId]);
   return eventId;
 }
 
