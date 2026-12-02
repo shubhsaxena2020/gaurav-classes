@@ -339,5 +339,19 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "CREATE INDEX \"push_deliveries_status_idx\" ON \"push_deliveries\" USING btree (\"status\",\"created_at\");",
       "CREATE INDEX \"push_subscriptions_user_idx\" ON \"push_subscriptions\" USING btree (\"user_id\");"
     ]
+  },
+  {
+    "tag": "0012_phase_g_imports",
+    "statements": [
+      "CREATE TABLE \"import_jobs\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"status\" text DEFAULT 'review' NOT NULL,\n\t\"file_name\" text DEFAULT '' NOT NULL,\n\t\"file_bytes\" integer DEFAULT 0 NOT NULL,\n\t\"total_rows\" integer DEFAULT 0 NOT NULL,\n\t\"summary\" jsonb DEFAULT '{}'::jsonb NOT NULL,\n\t\"to_apply\" integer DEFAULT 0 NOT NULL,\n\t\"result\" jsonb,\n\t\"chunk_log\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"error\" text DEFAULT '' NOT NULL,\n\t\"created_by\" uuid,\n\t\"created_by_name\" text DEFAULT '' NOT NULL,\n\t\"confirmed_by\" uuid,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"confirmed_at\" timestamp with time zone,\n\t\"finished_at\" timestamp with time zone\n);",
+      "CREATE TABLE \"import_rows\" (\n\t\"job_id\" uuid NOT NULL,\n\t\"line\" integer NOT NULL,\n\t\"status\" text NOT NULL,\n\t\"data\" jsonb DEFAULT '{}'::jsonb NOT NULL,\n\t\"errors\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\tCONSTRAINT \"import_rows_job_id_line_pk\" PRIMARY KEY(\"job_id\",\"line\")\n);",
+      "ALTER TABLE \"import_jobs\" ADD CONSTRAINT \"import_jobs_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"import_jobs\" ADD CONSTRAINT \"import_jobs_created_by_users_id_fk\" FOREIGN KEY (\"created_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"import_jobs\" ADD CONSTRAINT \"import_jobs_confirmed_by_users_id_fk\" FOREIGN KEY (\"confirmed_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"import_rows\" ADD CONSTRAINT \"import_rows_job_id_import_jobs_id_fk\" FOREIGN KEY (\"job_id\") REFERENCES \"public\".\"import_jobs\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+      "CREATE INDEX \"import_jobs_branch_idx\" ON \"import_jobs\" USING btree (\"branch_id\",\"created_at\");",
+      "CREATE INDEX \"import_jobs_status_idx\" ON \"import_jobs\" USING btree (\"status\",\"created_at\");",
+      "CREATE INDEX \"import_rows_status_idx\" ON \"import_rows\" USING btree (\"job_id\",\"status\",\"line\");"
+    ]
   }
 ];

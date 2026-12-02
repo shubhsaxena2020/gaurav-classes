@@ -11,8 +11,8 @@ import { rowsOf } from "./rows";
  * failed once), it waits for that and tries again, at most twice. Everything it leaves behind is picked up by the next kick, the daily cron or
  * "Run jobs now" on the System page. It never throws and never delays the response.
  */
-export function kickDrain() {
-  if (!pushEnabled()) return; // the only urgent job today is push
+export function kickDrain(opts: { always?: boolean } = {}) {
+  if (!opts.always && !pushEnabled()) return; // push is the only urgent job unless the caller says its job is urgent too (an import just confirmed)
   try {
     after(async () => {
       try {

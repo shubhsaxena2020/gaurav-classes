@@ -1041,3 +1041,53 @@ export const pushDeliveries = pgTable(
   },
   (t) => [unique("push_deliveries_once_uq").on(t.groupKey, t.subscriptionId), index("push_deliveries_status_idx").on(t.status, t.createdAt)],
 );
+
+// ---------------------------------------------------------------------------------------------
+// Phase G: CSV bulk import. A file is staged row by row (with its dry-run verdict), confirmed by an admin, then applied in chunks by a job.
+// ---------------------------------------------------------------------------------------------
+export const importJobs = pgTable(
+  "import_jobs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** students | batches | enrolments | timetable */
+    kind: text("kind").notNull(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    /** review (dry run done, waiting for confirm) | running | done | failed | cancelled */
+    status: text("status").notNull().default("review"),
+    fileName: text("file_name").notNull().default(""),
+    fileBytes: integer("file_bytes").notNull().default(0),
+    totalRows: integer("total_rows").notNull().default(0),
+    /** Dry-run verdict: { new, update, exists, error } row counts, plus file-level notes. */
+    summary: jsonb("summary").notNull().default({}),
+    /** Rows the confirm asked to apply (new + update), so progress is (toApply - remaining) / toApply. */
+    toApply: integer("to_apply").notNull().default(0),
+    /** Final outcome: { created, updated, skipped, failed }. */
+    result: jsonb("result"),
+    /** Time and size of every commit chunk: [{ n, rows, ms }]. */
+    chunkLog: jsonb("chunk_log").notNull().default([]),
+    error: text("error").notNull().default(""),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdByName: text("created_by_name").notNull().default(""),
+    confirmedBy: uuid("confirmed_by").references(() => users.id),
+    createdAt: ts(),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [index("import_jobs_branch_idx").on(t.branchId, t.createdAt), index("import_jobs_status_idx").on(t.status, t.createdAt)],
+);
+
+export const importRows = pgTable(
+  "import_rows",
+  {
+    jobId: uuid("job_id").notNull().references(() => importJobs.id, { onDelete: "cascade" }),
+    /** Spreadsheet row number (the header is row 1). */
+    line: integer("line").notNull(),
+    /** Dry run: new | update | exists | error. After the commit: created | updated | failed (exists stays exists). */
+    status: text("status").notNull(),
+    /** The cleaned values of the row by column key. */
+    data: jsonb("data").notNull().default({}),
+    /** [{ column, reason }] */
+    errors: jsonb("errors").notNull().default([]),
+  },
+  (t) => [primaryKey({ columns: [t.jobId, t.line] }), index("import_rows_status_idx").on(t.jobId, t.status, t.line)],
+);

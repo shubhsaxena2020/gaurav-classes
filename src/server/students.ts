@@ -95,7 +95,7 @@ export async function getStudent(db: DB, scope: Scope, id: string): Promise<Stud
   return r ? { ...r.s, branchName: r.branchName, activeEnrolments: r.activeEnrolments } : null;
 }
 
-function clean(input: StudentInput) {
+export function clean(input: StudentInput) {
   const name = input.name.trim();
   if (name.length < 2) throw new UserError("Enter the student's name.");
   const phone = normalizePhone(input.phone);

@@ -55,6 +55,8 @@ export const PERMISSIONS = {
   /** Sent notices with the WhatsApp "not yet informed" list. Teachers: only their own batches' notices. */
   "notifications.view": ["super_admin", "branch_admin", "teacher"],
   "notes.review": ["super_admin", "branch_admin", "teacher"],
+  /** Phase G: CSV bulk import of students, batches, enrolments and weekly timetable slots, into the admin's own branches. */
+  "imports.manage": ADMINS,
   "reports.view": ADMINS,
   "ai.manage": ADMINS,
   "backup.export": SUPER,
@@ -97,6 +99,7 @@ export const ROUTE_RULES: { prefix: string; perm: Permission }[] = [
   { prefix: "/inbox", perm: "inbox.view" },
   { prefix: "/notifications", perm: "notifications.view" },
   { prefix: "/notes", perm: "notes.review" },
+  { prefix: "/imports", perm: "imports.manage" },
   { prefix: "/reports", perm: "reports.view" },
   { prefix: "/ai", perm: "ai.manage" },
   { prefix: "/backup", perm: "backup.export" },

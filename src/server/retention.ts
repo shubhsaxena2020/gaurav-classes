@@ -33,6 +33,10 @@ export const RETENTION = {
   deadDeviceFailures: 5,
   jobsDoneDays: 7,
   jobsFailedDays: 30,
+  /** Phase G: staged CSV rows (names and phone numbers) of a finished import are kept this long so the error report can still be downloaded. */
+  importRowsDays: 30,
+  /** An uploaded file nobody confirmed is cancelled (and its rows removed) after this many days. */
+  importReviewDays: 7,
 } as const;
 
 const CHUNK = 20_000;
@@ -99,6 +103,18 @@ export async function runRetention(db: DB, opts: { now?: Date; chunk?: number } 
     "jobs",
     sql`with d as (delete from jobs where id in (
           select id from jobs where (status = 'done' and finished_at < ${cutoff(now, RETENTION.jobsDoneDays)}) or (status = 'failed' and finished_at < ${cutoff(now, RETENTION.jobsFailedDays)}) limit ${chunk}) returning 1)
+        select count(*)::int as n from d`,
+  );
+  // Phase G. The summary row of an import stays (counts only); the staged rows hold personal data, so they go: at once for a cancelled import
+  // (including a file nobody confirmed for a week), and 30 days after a finished one.
+  await run("import_reviews", sql`with d as (update import_jobs set status = 'cancelled', finished_at = now() where status = 'review' and created_at < ${cutoff(now, RETENTION.importReviewDays)} returning 1) select count(*)::int as n from d`);
+  await run(
+    "import_rows",
+    sql`with d as (
+          delete from import_rows where (job_id, line) in (
+            select r.job_id, r.line from import_rows r join import_jobs j on j.id = r.job_id
+            where j.status = 'cancelled' or (j.status in ('done', 'failed') and j.finished_at < ${cutoff(now, RETENTION.importRowsDays)})
+            limit ${chunk}) returning 1)
         select count(*)::int as n from d`,
   );
   return { removed, again: Object.values(removed).some((n) => n >= chunk) };
