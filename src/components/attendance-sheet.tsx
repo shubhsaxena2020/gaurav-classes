@@ -61,14 +61,14 @@ export function AttendanceSheet({ batchId, date, rows, saved }: { batchId: strin
 
       <div className="sticky bottom-0 z-20 -mx-4 mt-4 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-2xl sm:border" data-testid="attendance-bar">
         <FormMessage state={state} />
-        <div className="mt-1 flex items-center gap-3">
-          <p className="min-w-0 flex-1 text-sm font-semibold" aria-live="polite" data-testid="attendance-summary">
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p className="min-w-0 basis-full text-sm font-semibold sm:basis-0 sm:flex-1" aria-live="polite" data-testid="attendance-summary">
             <span className="text-ok">{count("present")} present</span> <span className="text-muted">·</span> <span className="text-bad">{count("absent")} absent</span> <span className="text-muted">·</span> <span className="text-warn">{count("late")} late</span>
           </p>
           <Button type="button" variant="ghost" size="sm" onClick={() => setStatus(Object.fromEntries(rows.map((r) => [r.studentId, "present" as Status])))}>
             All present
           </Button>
-          <Button type="submit" size="lg" disabled={pending}>
+          <Button type="submit" size="lg" disabled={pending} className="ml-auto flex-1 sm:flex-none">
             {pending ? "Saving..." : "Save attendance"}
           </Button>
         </div>

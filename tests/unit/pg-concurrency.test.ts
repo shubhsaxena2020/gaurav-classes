@@ -17,6 +17,8 @@ import { createStudent, enrolStudent } from "@/server/students";
 import { createBatch } from "@/server/academic";
 import { closeCashDay, getCashDay, getLedger, recordPayment, refundPayment, saveFeePlan } from "@/server/fees";
 import { addDays, todayIST } from "@/lib/money";
+import { addSlot } from "@/server/timetable";
+import { getSheet, saveSheet } from "@/server/attendance";
 
 const url = process.env.TEST_PG_URL;
 
@@ -109,5 +111,25 @@ describe.skipIf(!url)("real Postgres: concurrency guarantees", () => {
     expect(stored.close!.expectedPaise).toBe(stored.expectedCashPaise);
     const [{ c }] = await db.select({ c: sql<number>`count(*)::int` }).from(schema.cashCloses).where(and(eq(schema.cashCloses.branchId, DEMO_IDS.geeta), eq(schema.cashCloses.closeDate, day)));
     expect(c).toBe(1);
+  });
+
+  it("20 simultaneous bookings of one timetable slot: exactly one wins (advisory lock, real connections)", async () => {
+    const input = { batchId: DEMO_IDS.batchGnFoundation9, weekday: 7, start: "10:00", end: "11:00", room: "PG Room", teacherId: DEMO_IDS.teacherMath, subject: "" };
+    const res = await Promise.allSettled(Array.from({ length: 20 }, () => addSlot(db, gn, input)));
+    expect(res.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const rows = await db.select().from(schema.timetableSlots).where(and(eq(schema.timetableSlots.weekday, 7), eq(schema.timetableSlots.room, "PG Room")));
+    expect(rows).toHaveLength(1);
+  });
+
+  it("many simultaneous saves of one attendance sheet leave exactly one session with one mark per student", async () => {
+    const teacher = makeScope((await loadAuthedUser(db, DEMO_IDS.teacherMath))!);
+    const sheet = await getSheet(db, teacher, DEMO_IDS.batchGnFoundation9, todayIST());
+    const ids = sheet.rows.map((r) => r.studentId);
+    await Promise.all(Array.from({ length: 12 }, (_, i) => saveSheet(db, teacher, DEMO_IDS.batchGnFoundation9, todayIST(), { absentIds: [ids[i]], lateIds: [] })));
+    const sessions = await db.select().from(schema.attendanceSessions).where(and(eq(schema.attendanceSessions.batchId, DEMO_IDS.batchGnFoundation9), eq(schema.attendanceSessions.sessionDate, todayIST())));
+    expect(sessions).toHaveLength(1);
+    const marks = await db.select().from(schema.attendanceMarks).where(eq(schema.attendanceMarks.sessionId, sessions[0].id));
+    expect(marks).toHaveLength(40);
+    expect(marks.filter((m) => m.status === "absent")).toHaveLength(1); // last writer wins; never a mix
   });
 });

@@ -2,7 +2,7 @@
 
 Multi-branch coaching-centre management system (Kanpur). Product spec and plan live in `docs/` (`SPEC.md`, `BUILD-PLAN.md`, `QUESTIONS-FOR-SHUBH.md`).
 
-**Status:** phases 0-3 done: scaffold, CI, deploy, auth, roles, branches, staff, audit log, admin shell (phases 0-1); programmes, subjects, batches, students, public admission requests, enrolments (phase 2); fee plans, instalments, payments, UPI QR, printable receipts, dues, refunds, daily cash close (phase 3).
+**Status:** phases 0-5 done: scaffold, CI, deploy, auth, roles, branches, staff, audit log, admin shell (phases 0-1); programmes, subjects, batches, students, public admission requests, enrolments (phase 2); fee plans, instalments, payments, UPI QR, printable receipts, dues, refunds, daily cash close (phase 3); attendance, monthly attendance %, low-attendance flag, weekly timetable with clash detection (phase 4); content library with YouTube and signed-URL file storage, publish/schedule, progress and resume, access log, watermarked player (phase 5).
 
 ## Live demo
 
@@ -50,6 +50,7 @@ E2E uses 1 worker and starts the production build on port 3217. Against a deploy
 | `AUTH_SECRET` | Required in production, 32+ chars. Signs session cookies. |
 | `DATABASE_URL` / `POSTGRES_URL` | Pooled Postgres URL (Supabase pooler). Unset = demo mode. |
 | `MIGRATE_DATABASE_URL` / `POSTGRES_URL_NON_POOLING` | Direct URL used by `db:migrate`. |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | Cloudflare R2 (S3 API) for notes/DPP PDFs. All four set = new uploads go to R2 and students get 10-minute presigned links. Unset = the in-memory demo file store (demo mode only). No R2 account exists yet, so the R2 path is covered by a signing test against AWS's published example, not by a live bucket. |
 
 ## Moving off demo mode
 
@@ -85,9 +86,33 @@ Record-only: no payment gateway. Money is stored as integer paise.
 - **Daily cash close** compares expected cash (cash payments minus cash refunds for the day) with the counted drawer, stores the difference, and then blocks any payment or refund dated on that closed day for that branch. Closing takes the same branch lock as payments, so a close cannot race a payment.
 - Front desk speed: *Fees > Collect* is search, amount (pre-filled with the next instalment), one tap for the mode, one button. After saving it opens the receipt.
 
+## Attendance and timetable (phase 4)
+
+- **Marking** (`/attendance`, teachers and admins): pick a batch, everyone starts as **present**, one tap on a name cycles absent, late, present. The summary and the Save button stick to the bottom of the phone screen. Saving replaces any earlier sheet for that batch and date (one session per batch per day). Teachers can mark or correct the last 7 days only; admins any past date; future dates are refused. A teacher only sees batches they are assigned to (`batch_teachers`), which is stricter than the branch scope.
+- **Roster** for a date = active enrolments that had joined by then.
+- **Monthly %** = (present + late) / classes marked for that student that month. A student under **75%** is flagged on the monthly report and counted on the batch card. Students see their own monthly % on *My learning*.
+- **Timetable** (`/timetable`): weekly recurring classes with room and teacher. Admins add and remove; teachers see their own batches. Adding a class is refused on a **batch**, **teacher** (across branches, without naming the other branch's batch) or **room** (same branch, case-insensitive) clash for the same weekday and overlapping times; touching times are fine. The clash check and the insert run under one advisory lock, so two admins cannot book the same slot.
+- Audit rows for attendance and timetable hold ids and counts only.
+
+## Content library (phase 5)
+
+- **Structure:** chapters per batch, items of type video, notes, DPP or link. Teachers add and manage items only for batches they teach (admins within their branches); a chapter of another batch cannot be used.
+- **Visibility:** draft (hidden), published, or scheduled (published with a future time, India time). The single rule is `status = published and (publish_at is null or publish_at <= now)`; students never see drafts or scheduled items, not even by direct URL or API (404).
+- **Video:** the teacher pastes a YouTube link or id (unlisted videos work); only the 11-character id is stored. The player embeds `youtube-nocookie.com` with `rel=0`, YouTube's own fullscreen off (so the **student-name watermark**, `Name · ••1234`, drifting over the player stays in view; the app's Fullscreen button fullscreens the whole player). Position is read from the embed's postMessage feed, saved every 10 seconds, and used as the start time next time (resume).
+- **Notes and DPPs (PDF):** uploads are checked for the `%PDF-` signature and a 3 MB limit. Storage is behind one interface; each item remembers its adapter (`storage_kind`): `r2` (Cloudflare R2 over its S3 API, SigV4 implemented in `src/server/storage/sigv4.ts`) or `demo` (in-memory store with HMAC-signed links, used when no R2 is configured in demo mode). Opening a file goes through `/api/content/<id>/file`, which checks enrolment, publication and the download flag, logs the access and redirects to a link that **expires in 10 minutes**. Demo links are also bound to the signed-in user, so a link copied to another student fails with 403. Uploaded demo files live in server memory and are lost on restart; with a real database and no R2 the upload form is disabled.
+- **Access log** (`content_access_log`): student views and downloads, ids and a hashed IP only. The content manager shows views and unique viewers per item.
+- **Student view** (`/learn`): batches, chapters, items with Done / Resume badges.
+
+## Known limits (phases 4-5)
+
+- One attendance sheet per batch per day (no multiple periods per day); no timetable exceptions (holidays, cancelled classes) yet.
+- YouTube unlisted links can still be shared; the watermark is a deterrent, not DRM. Fullscreen is the app's own button.
+- Demo uploads are per server instance and ephemeral; the seeded demo notes are re-created on every cold start.
+- Parents have no attendance or content view yet (phase 7).
+
 ## Tests
 
-- `npm test`: Vitest on in-memory PGlite (access control, branch isolation for every table, flows, money logic).
+- `npm test`: Vitest on in-memory PGlite (access control, branch isolation for every table including the phase 4-5 tables, flows, money logic, attendance %, clash rules, content visibility, signed-link expiry, SigV4 vector).
 - `tests/unit/pg-concurrency.test.ts` runs the receipt-number, over-payment, refund, seat and cash-close races against a **real Postgres** with many parallel connections. It runs when `TEST_PG_URL` is set (CI sets it); locally: `docker run -d -e POSTGRES_PASSWORD=postgres -p 55432:5432 postgres:16-alpine` then `TEST_PG_URL=postgres://postgres:postgres@localhost:55432/postgres npm test`.
 - `npm run test:e2e`: Playwright (1 worker) against the production build.
 

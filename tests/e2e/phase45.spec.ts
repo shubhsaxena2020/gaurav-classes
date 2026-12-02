@@ -62,7 +62,7 @@ test("a teacher cannot mark a batch they do not teach", async ({ page }) => {
   await expect(page.getByText("Class 10 Morning")).toHaveCount(0);
 });
 
-test("timetable: a clashing class is refused, a free slot is accepted", async ({ page }) => {
+test("timetable: clashing classes are refused (batch and teacher)", async ({ page }) => {
   await loginAs(page, ACCOUNTS.adminGeeta);
   await page.goto("/timetable");
   await expect(page.getByTestId("week")).toBeVisible();
@@ -71,15 +71,15 @@ test("timetable: a clashing class is refused, a free slot is accepted", async ({
   await page.locator("input[name=start]").fill("08:00");
   await page.locator("input[name=end]").fill("09:30");
   await page.getByRole("button", { name: "Add class" }).click();
-  await expect(page.getByRole("alert")).toContainText("Clash:");
-  await expect(page.getByRole("alert")).toContainText("already has a class");
+  await expect(page.locator("p[role=alert]")).toContainText("Clash:");
+  await expect(page.locator("p[role=alert]")).toContainText("already has a class");
   // Teacher clash: same teacher, another batch, overlapping Monday 17:00-18:30.
   await page.locator("select[name=batchId]").selectOption({ label: "Class 9 Foundation (Geeta Nagar)" });
   await page.locator("select[name=teacherId]").selectOption({ label: "Demo Teacher Maths" });
   await page.locator("input[name=start]").fill("17:30");
   await page.locator("input[name=end]").fill("18:00");
   await page.getByRole("button", { name: "Add class" }).click();
-  await expect(page.getByRole("alert")).toContainText("already teaches");
+  await expect(page.locator("p[role=alert]")).toContainText("already teaches");
   // Typed values survive the error.
   await expect(page.locator("input[name=start]")).toHaveValue("17:30");
 });
@@ -166,7 +166,7 @@ test("teacher uploads a PDF, schedules and publishes it; the student sees it onl
   // A renamed executable is refused.
   await card.locator("input[name=file]").setInputFiles({ name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.concat([Buffer.from("MZ\x90\x00"), Buffer.alloc(500)]) });
   await card.getByRole("button", { name: "Add item" }).click();
-  await expect(page.getByRole("alert")).toContainText("real PDF");
+  await expect(page.locator("p[role=alert]")).toContainText("real PDF");
   await card.locator("input[name=file]").setInputFiles({ name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n1 0 obj\n<< >>\nendobj\ntrailer\n<< >>\n%%EOF\n") });
   await card.locator("select[name=publish]").selectOption("draft");
   await card.getByRole("button", { name: "Add item" }).click();
