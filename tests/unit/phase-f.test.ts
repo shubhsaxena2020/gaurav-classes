@@ -84,7 +84,6 @@ const mock: PushTransport = async (t, payload) => {
 };
 
 const jobsOf = (kind: string) => db.select().from(s.jobs).where(eq(s.jobs.kind, kind));
-const pendingPush = async () => (await db.select({ n: sql<number>`count(*)::int` }).from(s.jobs).where(and(eq(s.jobs.kind, "push"), eq(s.jobs.status, "queued"))))[0].n;
 const count = async (table: Parameters<DB["select"]>[0] extends never ? never : any) => (await db.select({ n: sql<number>`count(*)::int` }).from(table))[0].n as number; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 beforeAll(async () => {

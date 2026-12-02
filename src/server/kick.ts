@@ -3,7 +3,7 @@ import { getDb } from "@/db";
 import { sql } from "drizzle-orm";
 import { drainAll } from "./drain";
 import { pushEnabled } from "./push";
-import { rowsOf } from "./schedule-group";
+import { rowsOf } from "./rows";
 
 /**
  * Hobby crons run once a day, which is far too late for "today's class is cancelled". So code that has just enqueued urgent work calls this:

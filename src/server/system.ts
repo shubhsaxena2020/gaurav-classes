@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { pushEnabled } from "./push";
 import { RETENTION } from "./retention";
-import { rowsOf } from "./schedule-group";
+import { rowsOf } from "./rows";
 
 /** The free Supabase database. Not a hard limit we can read at runtime, so it is a constant the System page measures against. */
 export const DB_BUDGET_BYTES = 500 * 1024 * 1024;

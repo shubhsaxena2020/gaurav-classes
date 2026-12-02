@@ -3,7 +3,7 @@ import type { DB } from "@/db";
 import { pushSubscriptions } from "@/db/schema";
 import { UserError } from "@/lib/errors";
 import { enqueue, registerJob } from "./jobs";
-import { rowsOf } from "./schedule-group";
+import { rowsOf } from "./rows";
 
 /**
  * Web push (ERP-STUDY 4.5, phase F). The notification centre (phase E) stays the source of truth: publishing a change writes the event and its
@@ -31,7 +31,8 @@ export type PushOutcome = { ok: true } | { ok: false; status: number; message: s
 export type PushTransport = (target: PushTarget, payload: string) => Promise<PushOutcome>;
 
 const webPushTransport: PushTransport = async (t, payload) => {
-  const wp = (await import("web-push")).default;
+  const mod = await import("web-push");
+  const wp = (mod as unknown as { default?: typeof mod.default }).default ?? mod; // CommonJS package: the API is on `default` or on the namespace, depending on the loader
   wp.setVapidDetails(process.env.VAPID_SUBJECT!, process.env.VAPID_PUBLIC_KEY!, process.env.VAPID_PRIVATE_KEY!);
   try {
     await wp.sendNotification({ endpoint: t.endpoint, keys: { p256dh: t.p256dh, auth: t.auth } }, payload, { TTL: 86_400, timeout: 8000 });

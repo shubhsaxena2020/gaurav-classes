@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { enqueue, registerJob } from "./jobs";
-import { rowsOf } from "./schedule-group";
+import { rowsOf } from "./rows";
 
 /**
  * Retention (ERP-STUDY 4.1: notification rows and access logs are what break a 500 MB free database). One daily job, `retention`, removes rows

@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { branches } from "@/db/schema";
@@ -15,4 +16,15 @@ export async function runKeepAlive(db: DB) {
 export function cronAuthorized(authHeader: string | null, secret = process.env.CRON_SECRET): boolean {
   if (!secret) return true; // nothing to protect: the job only counts branches
   return authHeader === `Bearer ${secret}`;
+}
+
+/**
+ * For the job drain, which sends push messages and deletes old rows: on Vercel it refuses to run unless CRON_SECRET is set and matches
+ * (Vercel Cron sends it as a Bearer token whenever the variable exists). Off Vercel (local, tests) an unset secret is allowed.
+ */
+export function cronAuthorizedStrict(authHeader: string | null, secret = process.env.CRON_SECRET, onVercel = !!process.env.VERCEL): boolean {
+  if (!secret) return !onVercel;
+  const a = Buffer.from(authHeader ?? "");
+  const b = Buffer.from(`Bearer ${secret}`);
+  return a.length === b.length && timingSafeEqual(a, b);
 }

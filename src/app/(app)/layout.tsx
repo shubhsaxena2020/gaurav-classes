@@ -67,6 +67,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (can(user.role, "branches.view")) items.push({ href: "/branches", label: t("nav.branches"), icon: "branches", section: t("nav.section.system") });
   if (can(user.role, "staff.view")) items.push({ href: "/staff", label: t("nav.staff"), icon: "staff", section: t("nav.section.system") });
   if (can(user.role, "backup.export")) items.push({ href: "/backup", label: t("nav.backup"), icon: "backup", section: t("nav.section.system") });
+  if (can(user.role, "system.view")) items.push({ href: "/system", label: t("nav.system"), icon: "system", section: t("nav.section.system") });
   if (can(user.role, "audit.view")) items.push({ href: "/audit", label: t("nav.audit"), icon: "audit", section: t("nav.section.system") });
   if (can(user.role, "portal.view")) items.push({ href: "/portal", label: t("nav.portal"), icon: "portal", section: t("nav.section.manage") });
 

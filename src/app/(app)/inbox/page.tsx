@@ -4,8 +4,9 @@ import { getDb } from "@/db";
 import { requirePath } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import { listInbox, unreadCount } from "@/server/notifications";
+import { pushEnabled } from "@/server/push";
 import { Pager } from "@/components/pager";
-import { Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Inbox" };
 export const dynamic = "force-dynamic";
@@ -26,15 +27,22 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
         title="Inbox"
         subtitle={unread > 0 ? `${unread >= 100 ? "99+" : unread} new` : "You are up to date."}
         actions={
-          unread > 0 && (
-            <form method="post" action="/api/notifications/read">
-              <input type="hidden" name="all" value="1" />
-              <input type="hidden" name="back" value="/inbox" />
-              <Button type="submit" variant="secondary" size="sm">
-                Mark all read
-              </Button>
-            </form>
-          )
+          <div className="flex flex-wrap items-center gap-2">
+            {pushEnabled() && (
+              <LinkButton href="/inbox/alerts" variant="ghost" size="sm" data-testid="alerts-link">
+                Phone alerts
+              </LinkButton>
+            )}
+            {unread > 0 && (
+              <form method="post" action="/api/notifications/read">
+                <input type="hidden" name="all" value="1" />
+                <input type="hidden" name="back" value="/inbox" />
+                <Button type="submit" variant="secondary" size="sm">
+                  Mark all read
+                </Button>
+              </form>
+            )}
+          </div>
         }
       />
       {page.rows.length === 0 ? (

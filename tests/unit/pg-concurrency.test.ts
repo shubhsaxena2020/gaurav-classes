@@ -297,4 +297,66 @@ describe.skipIf(!url)("real Postgres: concurrency guarantees", () => {
     expect((await movedAway()).filter((m) => m.date >= input.dateFrom && m.date <= input.dateTo)).toHaveLength(0);
   });
 
+  it("phase F: simultaneous drains never run a job twice; a push is sent once per device; enqueue and retention are idempotent under a race", async () => {
+    const { enqueue, drain, registerJob } = await import("@/server/jobs");
+    const { drainAll } = await import("@/server/drain");
+    const { setPushTransport, saveSubscription } = await import("@/server/push");
+    const { runRetention } = await import("@/server/retention");
+    // 1. Ten simultaneous enqueues of one key leave one job.
+    const raced = await Promise.all(Array.from({ length: 10 }, () => enqueue(db, { kind: "pg-race", key: "pg-same-key" })));
+    expect(raced.filter(Boolean)).toHaveLength(1);
+    expect(await db.select().from(schema.jobs).where(eq(schema.jobs.key, "pg-same-key"))).toHaveLength(1);
+    // 2. 60 jobs, 8 drains at once (each claims 5 at a time): every job body runs exactly once.
+    const ran = new Map<string, number>();
+    registerJob("pg-count", async (_d, job) => {
+      ran.set(job.key!, (ran.get(job.key!) ?? 0) + 1);
+      await new Promise((r) => setTimeout(r, 15));
+    });
+    for (let i = 0; i < 60; i++) await enqueue(db, { kind: "pg-count", key: `pg-count-${i}` });
+    await Promise.all(Array.from({ length: 8 }, () => drain(db, { limit: 5, budgetMs: 20_000 })));
+    expect(ran.size).toBe(60);
+    expect([...ran.values()].every((n) => n === 1)).toBe(true);
+    const rows = await db.select().from(schema.jobs).where(eq(schema.jobs.kind, "pg-count"));
+    expect(rows.every((r) => r.status === "done" && r.attempts === 1)).toBe(true);
+    // 3. A push job drained by 6 workers at once: each device is pushed exactly once.
+    process.env.VAPID_PUBLIC_KEY = "k";
+    process.env.VAPID_PRIVATE_KEY = "k";
+    process.env.VAPID_SUBJECT = "mailto:t@example.com";
+    const pushed: string[] = [];
+    setPushTransport(async (t) => {
+      pushed.push(t.endpoint);
+      await new Promise((r) => setTimeout(r, 20));
+      return { ok: true };
+    });
+    const { createAnnouncement } = await import("@/server/announcements");
+    const e = await enrolment(1000);
+    const { issueStudentLogin } = await import("@/server/student-login");
+    await issueStudentLogin(db, gn, (await db.select({ s: schema.enrolments.studentId }).from(schema.enrolments).where(eq(schema.enrolments.id, e.enrolmentId)))[0].s, "Secret@123");
+    const users = await db.select({ id: schema.students.userId }).from(schema.students).innerJoin(schema.enrolments, eq(schema.enrolments.studentId, schema.students.id)).where(eq(schema.enrolments.batchId, e.batchId));
+    const uid = users[0].id!;
+    const eps: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const ep = `https://fcm.googleapis.com/fcm/send/pg-device-${i}`;
+      eps.push(ep);
+      await saveSubscription(db, uid, { endpoint: ep, keys: { p256dh: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM", auth: "tBHItJI5svbpez7KI4CCXg" } });
+    }
+    await createAnnouncement(db, gn, { target: "batch", branchId: DEMO_IDS.geeta, batchId: e.batchId, title: "Race push", body: "Sent once please", pinned: false });
+    await Promise.all(Array.from({ length: 6 }, () => drainAll(db, { limit: 5 })));
+    expect(pushed.filter((p) => eps.includes(p)).sort()).toEqual([...eps].sort());
+    const dels = await db.select().from(schema.pushDeliveries);
+    expect(dels.filter((d) => eps.length && d.status === "sent").length).toBeGreaterThanOrEqual(5);
+    setPushTransport();
+    // 4. Two retention runs at once over the same expired rows: together they remove each row once and neither fails.
+    const [ev] = await db.insert(schema.notificationEvents).values({ kind: "announcement", branchId: DEMO_IDS.geeta, title: "Old race", body: "", createdAt: new Date(Date.now() - 400 * 86_400_000) }).returning();
+    await db.insert(schema.notificationRecipients).values(Array.from({ length: 30 }, () => ({ eventId: ev.id, role: "parent" as const, userId: null, studentId: crypto.randomUUID(), branchId: DEMO_IDS.geeta })));
+    const rs = await Promise.all([runRetention(db, { chunk: 7 }), runRetention(db, { chunk: 7 }), runRetention(db, { chunk: 7 })]);
+    const removed = rs.reduce((a, r) => a + r.removed.notification_recipients, 0);
+    expect(removed).toBeLessThanOrEqual(30);
+    while ((await runRetention(db, { chunk: 7 })).again) { /* finish the rest */ }
+    expect(await db.select().from(schema.notificationRecipients).where(eq(schema.notificationRecipients.eventId, ev.id))).toHaveLength(0);
+    delete process.env.VAPID_PUBLIC_KEY;
+    delete process.env.VAPID_PRIVATE_KEY;
+    delete process.env.VAPID_SUBJECT;
+  }, 120_000);
+
 });

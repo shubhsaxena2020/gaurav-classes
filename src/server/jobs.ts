@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { jobs } from "@/db/schema";
-import { rowsOf } from "./schedule-group";
+import { rowsOf } from "./rows";
 
 /**
  * Background jobs on a free budget (ERP-STUDY 4.5). There is no always-on worker: jobs are rows, and a "drain" claims due rows and runs them. A drain is
