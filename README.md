@@ -55,7 +55,8 @@ E2E uses 1 worker and starts the production build on port 3217. Against a deploy
 | `AUTH_SECRET` | Required in production, 32+ chars. Signs session cookies. |
 | `DATABASE_URL` / `POSTGRES_URL` | Pooled Postgres URL (Supabase pooler). Unset = demo mode. |
 | `MIGRATE_DATABASE_URL` / `POSTGRES_URL_NON_POOLING` | Direct URL used by `db:migrate`. |
-| `CRON_SECRET` | Optional but recommended. When set, `/api/cron/keepalive` (the daily Vercel Cron) only answers a request carrying it, which Vercel adds by itself. |
+| `CRON_SECRET` | Optional but recommended. When set, `/api/cron/keepalive` (the daily Vercel Cron) only answers a request carrying it, which Vercel adds by itself. **Required on Vercel for the job drain** (`/api/cron/jobs`, push delivery and retention; see `docs/PHASE-F.md`). |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Optional. All three set = phone alerts (web push) are on; any missing = off and hidden. Generate the pair once with `npx web-push generate-vapid-keys`; the subject is `mailto:you@example.com`. |
 | `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` | All three set = an OpenAI-compatible model writes the AI drafts; none set = the built-in demo provider. |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | Cloudflare R2 (S3 API) for notes/DPP PDFs. All four set = new uploads go to R2 and students get 10-minute presigned links. Unset = the in-memory demo file store (demo mode only). No R2 account exists yet, so the R2 path is covered by a signing test against AWS's published example, not by a live bucket. |
 

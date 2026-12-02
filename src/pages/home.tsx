@@ -34,6 +34,8 @@ type Home = {
   attPct: number | null;
   /** Unread inbox items (a parent: for the chosen child), capped at 100. */
   unread: number;
+  /** Phone alerts (web push) are configured: show the link to the opt-in page. A plain link, so this page stays free of client script. */
+  alerts: boolean;
   classes: ClassView[];
   /** Changed classes in the next 7 days (cancelled, moved, extra, substitute, room). */
   changes: ClassView[];
@@ -62,7 +64,7 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
   const kids = user.role === "parent" ? await access.parentChildren(db, user.id) : [];
   const remembered = kids.find((k) => k.studentId === cookieOf(req.headers.cookie, "gc_child"))?.studentId;
   const ctx = await access.viewerContext(db, user, remembered);
-  const base = { role: user.role, locale, name: user.name, kids: kids.map((k) => ({ studentId: k.studentId, name: k.name })), selectedId: ctx?.studentId ?? null };
+  const base = { role: user.role, locale, name: user.name, kids: kids.map((k) => ({ studentId: k.studentId, name: k.name })), selectedId: ctx?.studentId ?? null, alerts: (await import("@/server/push")).pushEnabled() };
   const empty = { enrolled: false, hasChild: !!ctx, balancePaise: 0, nextDue: null, attPct: null, unread: 0, classes: [], changes: [], tests: [], fresh: [], notices: [], latest: null };
   if (!ctx) return { props: { home: { ...base, ...empty, name: user.name } } };
   const now = new Date();
@@ -152,6 +154,13 @@ export default function HomePage({ home }: { home: Home }) {
           <EmptyState title={t("home.notEnrolled")} body={t("home.notEnrolledBody")} />
         ) : (
           <Body home={home} t={t} />
+        )}
+        {home.alerts && (
+          <p className="mt-4 text-center text-sm">
+            <a href="/inbox/alerts" className="font-bold text-brand" data-testid="home-alerts-link">
+              Phone alerts
+            </a>
+          </p>
         )}
       </StaticShell>
     </>

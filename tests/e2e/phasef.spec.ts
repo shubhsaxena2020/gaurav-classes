@@ -62,6 +62,8 @@ test.describe("phase F: phone alerts opt-in", () => {
     await loginAs(page, ACCOUNTS.student);
     await page.goto("/inbox");
     await expect(page.getByTestId("alerts-link")).toHaveCount(0);
+    await page.goto("/home");
+    await expect(page.getByTestId("home-alerts-link")).toHaveCount(0);
     const r = await page.goto("/inbox/alerts");
     expect(r?.status()).toBe(404);
     const sub = await page.request.post("/api/push/subscribe", { data: { endpoint: "https://fcm.googleapis.com/fcm/send/x", keys: { p256dh: "x", auth: "x" } } });
@@ -71,6 +73,9 @@ test.describe("phase F: phone alerts opt-in", () => {
   test("with push on: the button appears for a student, the page works, subscriptions are validated and removable", async ({ page }) => {
     test.skip(!pushOn, "server has no VAPID keys (set E2E_VAPID=1 and start the server with them)");
     await loginAs(page, ACCOUNTS.student);
+    await page.goto("/home");
+    await page.getByTestId("home-alerts-link").click(); // the JS-free home screen only links to the page that needs script
+    await expect(page).toHaveURL(/\/inbox\/alerts$/);
     await page.goto("/inbox");
     await page.getByTestId("alerts-link").click();
     await expect(page).toHaveURL(/\/inbox\/alerts$/);
