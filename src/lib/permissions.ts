@@ -84,4 +84,4 @@ export function canAccessPath(role: Role | undefined | null, pathname: string): 
   return can(role, rule.perm);
 }
 
-export const homeFor = (role: Role) => (can(role, "dashboard.view") ? "/dashboard" : "/portal");
+export const homeFor = (role: Role) => (can(role, "dashboard.view") ? "/dashboard" : role === "student" || role === "parent" ? "/home" : "/portal");

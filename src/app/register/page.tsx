@@ -2,7 +2,7 @@ import Link from "next/link";
 import { getDb } from "@/db";
 import { getT } from "@/lib/locale";
 import { listPublicBatches, listPublicBranches } from "@/server/admissions";
-import { Brand } from "@/components/shell";
+import { Brand } from "@/components/brand";
 import { RegisterForm } from "@/components/academic-forms";
 
 export const metadata = { title: "Request admission", robots: { index: false, follow: false } };

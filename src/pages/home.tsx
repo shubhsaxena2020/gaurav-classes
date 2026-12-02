@@ -1,0 +1,283 @@
+import type { GetServerSideProps } from "next";
+import Head from "next/head";
+import { ChevronRight, FileText, Link2, PlayCircle } from "lucide-react";
+import { fmtDate, resolveLocale, translator, LOCALE_COOKIE, type Locale, type Translate } from "@/lib/i18n";
+import { LOW_ATTENDANCE_PERCENT } from "@/lib/attendance-rules";
+import { formatINR, todayIST } from "@/lib/money";
+import { fmtMarks } from "@/server/tests-core";
+import { SESSION_COOKIE, userFromToken } from "@/server/session-user";
+import { Bar, TestCard } from "@/components/ui-parts";
+import { StaticShell } from "@/components/static-shell";
+import { Badge, Card, EmptyState } from "@/components/ui";
+import type { StudentTestRow } from "@/server/tests";
+
+/**
+ * Student and parent home. This one page is a Pages Router page rendered on the server with NO client JavaScript at all
+ * (`unstable_runtimeJS: false`): it is read-only, so the page weighs a few KB of HTML and CSS, paints at once and has
+ * nothing to hydrate. Every other screen is a normal App Router page. Language, child and sign-out are plain forms
+ * (/api/session/*). Access goes through the same gate as the rest of the app (viewerContext).
+ */
+export const config = { unstable_runtimeJS: false } as { maxDuration?: number };
+
+type Home = {
+  role: "student" | "parent";
+  locale: Locale;
+  name: string;
+  kids: { studentId: string; name: string }[];
+  selectedId: string | null;
+  enrolled: boolean;
+  hasChild: boolean;
+  balancePaise: number;
+  nextDue: { dueOn: string; amountPaise: number; overdue: boolean } | null;
+  attPct: number | null;
+  classes: { id: string; startMin: number; endMin: number; subject: string; batchName: string; room: string }[];
+  tests: { id: string; title: string; batchName: string; startsAt: string; endsAt: string; durationMin: number; questions: number; state: StudentTestRow["state"] }[];
+  fresh: { id: string; type: "video" | "notes" | "dpp" | "link"; title: string; chapter: string; at: string }[];
+  latest: { testId: string; title: string; batchName: string; endsAt: string; score: number; max: number; rank: number; participants: number } | null;
+};
+
+const cookieOf = (header: string | undefined, name: string) => {
+  const m = new RegExp(`(?:^|;\\s*)${name}=([^;]*)`).exec(header ?? "");
+  return m ? decodeURIComponent(m[1]) : undefined;
+};
+
+export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = async ({ req, res }) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  const user = await userFromToken(req.cookies[SESSION_COOKIE]);
+  if (!user) return { redirect: { destination: "/login?next=/home", permanent: false } };
+  if (user.role !== "student" && user.role !== "parent") {
+    const { homeFor } = await import("@/lib/permissions");
+    return { redirect: { destination: homeFor(user.role), permanent: false } };
+  }
+  const [{ getDb }, access, family, tests, attendance] = await Promise.all([import("@/db"), import("@/server/access"), import("@/server/family"), import("@/server/tests"), import("@/server/attendance")]);
+  const db = await getDb();
+  const locale = resolveLocale(req.cookies[LOCALE_COOKIE], user.role);
+  const kids = user.role === "parent" ? await access.parentChildren(db, user.id) : [];
+  const remembered = kids.find((k) => k.studentId === cookieOf(req.headers.cookie, "gc_child"))?.studentId;
+  const ctx = await access.viewerContext(db, user, remembered);
+  const base = { role: user.role, locale, name: user.name, kids: kids.map((k) => ({ studentId: k.studentId, name: k.name })), selectedId: ctx?.studentId ?? null };
+  const empty = { enrolled: false, hasChild: !!ctx, balancePaise: 0, nextDue: null, attPct: null, classes: [], tests: [], fresh: [], latest: null };
+  if (!ctx) return { props: { home: { ...base, ...empty, name: user.name } } };
+  const now = new Date();
+  const student = user.role === "student";
+  const [classes, fresh, list, fee, att, results] = await Promise.all([
+    student ? family.todaysClasses(db, ctx, now) : Promise.resolve([]),
+    student ? family.newContent(db, ctx, now) : Promise.resolve([]),
+    student ? tests.studentTests(db, ctx, now) : Promise.resolve([]),
+    family.feeView(db, ctx, user.id),
+    attendance.attendanceByStudent(db, ctx.studentId, attendance.monthOf(todayIST(now))),
+    student ? Promise.resolve([]) : tests.resultsList(db, ctx, now),
+  ]);
+  const marked = att.reduce((s, r) => s + r.present + r.late + r.absent, 0);
+  const attended = att.reduce((s, r) => s + r.present + r.late, 0);
+  const todo = list.filter((x) => x.state === "open" || x.state === "in_progress" || x.state === "upcoming").sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime()).slice(0, 3);
+  const latest = results[0];
+  return {
+    props: {
+      home: {
+        ...base,
+        name: ctx.name,
+        enrolled: ctx.batchIds.length > 0,
+        hasChild: true,
+        balancePaise: fee.balancePaise,
+        nextDue: fee.nextDue,
+        attPct: marked ? Math.round((attended / marked) * 1000) / 10 : null,
+        classes: classes.map((c) => ({ id: c.id, startMin: c.startMin, endMin: c.endMin, subject: c.subject, batchName: c.batchName, room: c.room })),
+        tests: todo.map((x) => ({ id: x.id, title: x.title, batchName: x.batchName, startsAt: x.startsAt.toISOString(), endsAt: x.endsAt.toISOString(), durationMin: x.durationMin, questions: x.questions, state: x.state })),
+        fresh: fresh.map((c) => ({ id: c.id, type: c.type, title: c.title, chapter: c.chapter, at: c.at.toISOString() })),
+        latest: latest ? { testId: latest.testId, title: latest.title, batchName: latest.batchName, endsAt: latest.endsAt.toISOString(), score: latest.score, max: latest.max, rank: latest.rank, participants: latest.participants } : null,
+      },
+    },
+  };
+};
+
+const hm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+const typeIcon = { video: PlayCircle, notes: FileText, dpp: FileText, link: Link2 } as const;
+
+export default function HomePage({ home }: { home: Home }) {
+  const t = translator(home.locale);
+  const student = home.role === "student";
+  const tabs = student
+    ? [
+        { href: "/home", label: t("tab.home"), icon: "home" as const, active: true },
+        { href: "/learn", label: t("tab.learn"), icon: "learn" as const },
+        { href: "/learn/tests", label: t("tab.tests"), icon: "tests" as const },
+        { href: "/learn/fees", label: t("tab.fees"), icon: "fees" as const },
+        { href: "/learn/attendance", label: t("tab.attendance"), icon: "attendance" as const },
+      ]
+    : [
+        { href: "/home", label: t("tab.home"), icon: "home" as const, active: true },
+        { href: "/parent/attendance", label: t("tab.attendance"), icon: "attendance" as const },
+        { href: "/parent/fees", label: t("tab.fees"), icon: "fees" as const },
+        { href: "/parent/results", label: t("tab.results"), icon: "results" as const },
+      ];
+  return (
+    <>
+      <Head>
+        <title>{`${t("tab.home")} | Gaurav Classes`}</title>
+      </Head>
+      <StaticShell tabs={tabs} locale={home.locale} back="/home" labels={{ signOut: t("common.signOut"), language: t("lang.label"), menu: t("common.menu") }}>
+        {!home.hasChild ? (
+          <EmptyState title={t("parent.noChild")} body={t("parent.noChildBody")} />
+        ) : student && !home.enrolled ? (
+          <EmptyState title={t("home.notEnrolled")} body={t("home.notEnrolledBody")} />
+        ) : (
+          <Body home={home} t={t} />
+        )}
+      </StaticShell>
+    </>
+  );
+}
+
+function Body({ home, t }: { home: Home; t: Translate }) {
+  const student = home.role === "student";
+  const locale = home.locale;
+  return (
+    <div className="space-y-6">
+      {!student && home.kids.length > 1 && (
+        <form method="post" action="/api/session/child" aria-label={t("parent.child")}>
+          <input type="hidden" name="back" value="/home" />
+          <div role="group" aria-label={t("parent.child")} className="flex flex-wrap gap-2">
+            {home.kids.map((k) => (
+              <button key={k.studentId} type="submit" name="child" value={k.studentId} aria-pressed={k.studentId === home.selectedId} className={`min-h-10 max-w-full truncate rounded-full border px-4 text-sm font-bold ${k.studentId === home.selectedId ? "border-brand bg-brand text-brand-fg" : "border-line bg-surface text-muted"}`}>
+                {k.name}
+              </button>
+            ))}
+          </div>
+        </form>
+      )}
+      <div>
+        <h1 className="break-words text-2xl font-extrabold tracking-tight">{student ? t("home.greeting", { name: home.name.split(" ")[0] }) : t("parent.title", { name: home.name })}</h1>
+        {student && <p className="mt-1 text-sm text-muted">{t("home.sub")}</p>}
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <a href={student ? "/learn/fees" : "/parent/fees"} className="block min-w-0 rounded-2xl border border-line bg-surface p-4 shadow-card" data-testid="home-fees">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-muted">{t("home.fees")}</p>
+          {home.balancePaise <= 0 ? (
+            <p className="mt-1 text-sm font-bold text-ok">{t("home.feesClear")}</p>
+          ) : (
+            <>
+              <p className="mt-1 text-[11px] text-muted">{t("home.balance")}</p>
+              <p className="tabular break-words text-xl font-extrabold text-warn">{formatINR(home.balancePaise)}</p>
+              {home.nextDue && (
+                <p className="mt-1 break-words text-xs text-muted">
+                  {home.nextDue.overdue && <span className="font-bold text-bad">{t("home.overdue")}. </span>}
+                  {t("home.nextDue", { amount: formatINR(home.nextDue.amountPaise), date: fmtDate(home.nextDue.dueOn, locale) })}
+                </p>
+              )}
+            </>
+          )}
+        </a>
+        <a href={student ? "/learn/attendance" : "/parent/attendance"} className="block min-w-0 rounded-2xl border border-line bg-surface p-4 shadow-card" data-testid="home-attendance">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-muted">{t("home.attendance")}</p>
+          <p className={`tabular mt-1 text-3xl font-extrabold ${home.attPct !== null && home.attPct < LOW_ATTENDANCE_PERCENT ? "text-bad" : "text-ok"}`}>{home.attPct === null ? "-" : `${home.attPct}%`}</p>
+          <div className="mt-2">
+            <Bar percent={home.attPct ?? 0} tone={home.attPct !== null && home.attPct < LOW_ATTENDANCE_PERCENT ? "bad" : "ok"} label={t("home.attendance")} />
+          </div>
+        </a>
+      </div>
+
+      {student ? (
+        <>
+          <Section title={t("home.classesToday")}>
+            {home.classes.length === 0 ? (
+              <Empty text={t("home.noClasses")} />
+            ) : (
+              <Card className="divide-y divide-line" data-testid="today-classes">
+                {home.classes.map((c) => (
+                  <div key={c.id} className="flex items-center gap-3 px-4 py-3">
+                    <p className="tabular w-[5.5rem] shrink-0 text-sm font-extrabold text-brand">
+                      {hm(c.startMin)}
+                      <span className="font-semibold text-muted"> - </span>
+                      {hm(c.endMin)}
+                    </p>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold">{c.subject || c.batchName}</p>
+                      <p className="truncate text-xs text-muted">
+                        {c.batchName}
+                        {c.room ? ` · ${c.room}` : ""}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </Card>
+            )}
+          </Section>
+
+          <Section title={t("home.tests")} more={{ href: "/learn/tests", label: t("home.seeAll") }}>
+            {home.tests.length === 0 ? (
+              <Empty text={t("home.noTests")} />
+            ) : (
+              <div className="space-y-3">
+                {home.tests.map((x) => (
+                  <TestCard key={x.id} test={{ ...x, batchId: "", startsAt: new Date(x.startsAt), endsAt: new Date(x.endsAt), attemptId: null }} href={`/learn/tests/${x.id}`} t={t} locale={locale} />
+                ))}
+              </div>
+            )}
+          </Section>
+
+          <Section title={t("home.newContent")} more={{ href: "/learn", label: t("home.seeAll") }}>
+            {home.fresh.length === 0 ? (
+              <Empty text={t("home.noContent")} />
+            ) : (
+              <Card className="divide-y divide-line">
+                {home.fresh.map((c) => {
+                  const Icon = typeIcon[c.type];
+                  return (
+                    <a key={c.id} href={`/learn/item/${c.id}`} className="flex min-h-14 items-center gap-3 px-4 py-3">
+                      <Icon className="size-5 shrink-0 text-brand" aria-hidden />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold">{c.title}</span>
+                        <span className="block truncate text-xs text-muted">
+                          {t(`type.${c.type}` as "type.video")} &middot; {c.chapter} &middot; {fmtDate(c.at.slice(0, 10), locale)}
+                        </span>
+                      </span>
+                      <ChevronRight className="size-4 shrink-0 text-muted" aria-hidden />
+                    </a>
+                  );
+                })}
+              </Card>
+            )}
+          </Section>
+        </>
+      ) : (
+        <Section title={t("parent.latest")} more={{ href: "/parent/results", label: t("home.seeAll") }}>
+          {home.latest ? (
+            <a href={`/parent/results/${home.latest.testId}`} className="block rounded-2xl border border-line bg-surface p-4 shadow-card">
+              <p className="break-words font-bold">{home.latest.title}</p>
+              <p className="truncate text-xs text-muted">{home.latest.batchName}</p>
+              <div className="mt-3 flex items-end justify-between gap-3">
+                <p className="tabular text-2xl font-extrabold">
+                  {fmtMarks(home.latest.score)}
+                  <span className="text-sm font-semibold text-muted"> / {fmtMarks(home.latest.max)}</span>
+                </p>
+                <Badge tone="brand">{t("result.rankOf", { rank: home.latest.rank, n: home.latest.participants })}</Badge>
+              </div>
+            </a>
+          ) : (
+            <Empty text={t("parent.noResult")} />
+          )}
+        </Section>
+      )}
+    </div>
+  );
+}
+
+const Empty = ({ text }: { text: string }) => <p className="rounded-2xl border border-dashed border-line bg-surface px-4 py-5 text-sm text-muted">{text}</p>;
+
+function Section({ title, more, children }: { title: string; more?: { href: string; label: string }; children: React.ReactNode }) {
+  return (
+    <section>
+      <div className="mb-2 flex items-baseline justify-between gap-3">
+        <h2 className="text-base font-extrabold">{title}</h2>
+        {more && (
+          <a href={more.href} className="text-sm font-bold text-brand">
+            {more.label}
+          </a>
+        )}
+      </div>
+      {children}
+    </section>
+  );
+}

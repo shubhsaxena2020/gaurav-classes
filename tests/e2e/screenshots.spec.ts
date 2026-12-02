@@ -187,7 +187,7 @@ test(`phase 6-7 student and parent screenshots at 390px`, async ({ page, context
   await shot("login-hi", false);
   await loginAs(page, ACCOUNTS.student, "hi");
   for (const [slug, path, ready] of [
-    ["student-home", "/portal", "home-fees"],
+    ["student-home", "/home", "home-fees"],
     ["student-batches", "/learn", "main"],
     ["student-batch", `/learn/${gid(301)}`, "main"],
     ["student-notes", `/learn/item/${gid(1602)}`, "main"],
@@ -211,7 +211,7 @@ test(`phase 6-7 student and parent screenshots at 390px`, async ({ page, context
     await shot("student-attempt", false);
   }
   // The same home in English, to show the toggle.
-  await page.goto("/portal");
+  await page.goto("/home");
   await page.getByRole("button", { name: "EN" }).click();
   await page.getByTestId("home-fees").waitFor();
   await shot("student-home-en");
@@ -219,7 +219,7 @@ test(`phase 6-7 student and parent screenshots at 390px`, async ({ page, context
 
   await loginAs(page, ACCOUNTS.parent, "hi");
   for (const [slug, path, ready] of [
-    ["parent-home", "/portal", "home-fees"],
+    ["parent-home", "/home", "home-fees"],
     ["parent-attendance", "/parent/attendance", "attendance-card"],
     ["parent-fees", "/parent/fees", "fee-summary"],
     ["parent-results", "/parent/results", "result-card"],

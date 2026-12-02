@@ -5,7 +5,7 @@ import { getUser } from "@/lib/auth";
 import { homeFor } from "@/lib/permissions";
 import { getT } from "@/lib/locale";
 import { LanguageToggle } from "@/components/language-toggle";
-import { Brand } from "@/components/shell";
+import { Brand } from "@/components/brand";
 import { LoginForm } from "./login-form";
 
 export const metadata = { title: "Sign in" };

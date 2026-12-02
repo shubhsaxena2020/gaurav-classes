@@ -28,7 +28,7 @@ for (const lang of ["hi", "en"] as const) {
     await page.setViewportSize({ width: 360, height: 740 });
     await loginAs(page, ACCOUNTS.student, lang);
     const screens: [string, string][] = [
-      ["/portal", "home-fees"],
+      ["/home", "home-fees"],
       ["/learn", "main"],
       [`/learn/${MATHS10}`, "main"],
       [`/learn/item/${ITEM.notes}`, "main"],
@@ -55,7 +55,7 @@ for (const lang of ["hi", "en"] as const) {
     await page.setViewportSize({ width: 360, height: 740 });
     await loginAs(page, ACCOUNTS.parent, lang);
     for (const [path, ready] of [
-      ["/portal", "home-fees"],
+      ["/home", "home-fees"],
       ["/parent/attendance", "attendance-card"],
       ["/parent/fees", "fee-summary"],
       ["/parent/results", "result-card"],
@@ -83,7 +83,7 @@ test("sign-in page has no horizontal scroll at 360 px in both languages @mobile"
 // ---------------------------------------------------------------------------------------------
 test("Hindi is the default for a student and parent, English for staff, and the toggle persists across reloads", async ({ page, context }) => {
   await loginAs(page, ACCOUNTS.parent, "default");
-  await page.goto("/portal");
+  await page.goto("/home");
   await expect(page.getByRole("heading", { name: /Demo Student की प्रगति/ })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "hi");
   await page.getByRole("button", { name: "EN" }).click();
@@ -114,6 +114,38 @@ test("Hindi is the default for a student and parent, English for staff, and the 
   await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "डैशबोर्ड" })).toBeVisible();
 });
 
+test("the student and parent home ship no JavaScript and still work: language and sign-out are plain forms", async ({ browser }) => {
+  for (const [who, heading] of [
+    [ACCOUNTS.student, /नमस्ते, Demo/],
+    [ACCOUNTS.parent, /Demo Student की प्रगति/],
+  ] as const) {
+    const s = await inNewContext(browser, who, "hi");
+    await s.page.goto("/home");
+    await expect(s.page.getByRole("heading", { level: 1 })).toHaveText(heading);
+    expect(await s.page.locator("script").count(), "scripts in the document").toBe(0);
+    // Same session, JavaScript switched off: the page, the language toggle and sign-out still work.
+    const plain = await browser.newContext({ baseURL: test.info().project.use.baseURL, javaScriptEnabled: false, storageState: await s.ctx.storageState() });
+    const p = await plain.newPage();
+    await p.goto("/home");
+    await expect(p.getByRole("heading", { level: 1 })).toHaveText(heading);
+    await p.getByRole("button", { name: "EN" }).click();
+    await expect(p.getByRole("button", { name: "Sign out" })).toBeVisible();
+    await p.reload();
+    await expect(p.getByRole("button", { name: "Sign out" })).toBeVisible(); // the choice stuck
+    await p.getByRole("button", { name: "Sign out" }).click();
+    await expect(p).toHaveURL(/\/login/);
+    await p.goto("/home");
+    await expect(p).toHaveURL(/\/login/); // the session really ended
+    await plain.close();
+    await s.ctx.close();
+  }
+  // A staff account has no business here and is sent to its own home.
+  const t = await inNewContext(browser, ACCOUNTS.teacher, "en");
+  await t.page.goto("/home");
+  await expect(t.page).toHaveURL(/\/portal/);
+  await t.ctx.close();
+});
+
 // ---------------------------------------------------------------------------------------------
 // Isolation as seen through the screens
 // ---------------------------------------------------------------------------------------------
@@ -134,7 +166,7 @@ test("a parent sees only their own child, even with a tampered child cookie", as
   expect((await page.goto(`/parent/results/${T.partnership}`))?.status()).toBe(404);
   for (const p of ["/learn", "/tests", "/fees", "/students", "/learn/tests"]) {
     await page.goto(p);
-    await expect(page).toHaveURL(/\/portal/);
+    await expect(page).toHaveURL(/\/home/);
   }
   await context.clearCookies();
   // The other parent sees the other child.
@@ -190,7 +222,7 @@ test("the app is installable and its offline shell never holds private pages", a
 
   // Browse private pages while the worker is in control, then look inside every cache.
   await loginAs(page, ACCOUNTS.student, "en");
-  for (const p of ["/portal", "/learn/fees", `/learn/tests/${T.algebra}`, `/learn/item/${ITEM.notes}`]) await page.goto(p);
+  for (const p of ["/home", "/learn/fees", `/learn/tests/${T.algebra}`, `/learn/item/${ITEM.notes}`]) await page.goto(p);
   const cached = await page.evaluate(async () => {
     const out: string[] = [];
     for (const k of await caches.keys()) for (const r of await (await caches.open(k)).keys()) out.push(new URL(r.url).pathname + new URL(r.url).search);

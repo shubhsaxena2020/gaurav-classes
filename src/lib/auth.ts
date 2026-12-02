@@ -1,32 +1,21 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
-import { SignJWT, jwtVerify } from "jose";
-import { and, eq, isNull } from "drizzle-orm";
-import { getDb, isDemoMode } from "@/db";
+import { SignJWT } from "jose";
+import { getDb } from "@/db";
 import { userSessions } from "@/db/schema";
 import { AuthzError } from "./errors";
 import { SESSION_HOURS } from "./security";
 import { can, canAccessPath, homeFor, type Permission } from "./permissions";
-import { loadAuthedUser, type AuthedUser } from "@/server/auth-core";
+import type { AuthedUser } from "@/server/auth-core";
+import { SESSION_COOKIE, secret, userFromToken, type SessionUser } from "@/server/session-user";
 import { makeScope, type Scope } from "@/server/scope";
 
-export const SESSION_COOKIE = "gc_session";
+export { SESSION_COOKIE };
 export const BRANCH_COOKIE = "gc_branch";
 export { AuthzError };
+export type { SessionUser };
 
-function secret() {
-  const s = process.env.AUTH_SECRET;
-  if (!s || s.length < 32) {
-    if (process.env.NODE_ENV === "production" && process.env.VERCEL) {
-      throw new Error("AUTH_SECRET must be set (>= 32 chars) in production");
-    }
-    return new TextEncoder().encode("dev-only-insecure-secret-change-me-0123456789");
-  }
-  return new TextEncoder().encode(s);
-}
-
-export type SessionUser = AuthedUser & { sessionId: string };
 
 export async function createSessionCookie(u: AuthedUser, meta: { ip?: string; userAgent?: string } = {}) {
   const db = await getDb();
@@ -52,34 +41,9 @@ export async function clearSessionCookie() {
 }
 
 /**
- * Current user, validated against the DB on every request (active, session version, not revoked).
- * In demo mode the database is per-instance and re-seeded with fixed ids, so the per-session row
- * is not required (another serverless instance would not have it); the user row still is.
+ * Current user, validated against the DB on every request (see userFromToken).
  */
-export const getUser = cache(async (): Promise<SessionUser | null> => {
-  const jar = await cookies();
-  const token = jar.get(SESSION_COOKIE)?.value;
-  if (!token) return null;
-  try {
-    const { payload } = await jwtVerify(token, secret(), { algorithms: ["HS256"] });
-    const sid = typeof payload.sid === "string" ? payload.sid : "";
-    if (!payload.sub || !sid) return null;
-    const db = await getDb();
-    if (!isDemoMode()) {
-      const [s] = await db
-        .select({ id: userSessions.id })
-        .from(userSessions)
-        .where(and(eq(userSessions.id, sid), eq(userSessions.userId, payload.sub), isNull(userSessions.revokedAt)))
-        .limit(1);
-      if (!s) return null;
-    }
-    const u = await loadAuthedUser(db, payload.sub);
-    if (!u || u.sessionVersion !== payload.v) return null;
-    return { ...u, sessionId: sid };
-  } catch {
-    return null;
-  }
-});
+export const getUser = cache(async (): Promise<SessionUser | null> => userFromToken((await cookies()).get(SESSION_COOKIE)?.value));
 
 /** For pages: redirect to login when signed out, to /forbidden when the role lacks the permission. */
 export async function requirePage(perm?: Permission): Promise<SessionUser> {

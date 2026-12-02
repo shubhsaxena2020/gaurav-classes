@@ -14,7 +14,7 @@ const TABS = [
 ];
 
 export function FeesNav() {
-  const pathname = usePathname();
+  const pathname = usePathname() ?? "";
   return (
     <nav aria-label="Fees sections" className="no-print -mx-4 mb-6 overflow-x-auto px-4 sm:mx-0 sm:px-0">
       <ul className="flex min-w-max gap-1 rounded-xl border border-line bg-surface p-1 shadow-card">

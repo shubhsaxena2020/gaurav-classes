@@ -119,7 +119,7 @@ test("students and teachers cannot reach admissions, students or fees", async ({
     await loginAs(page, who);
     for (const p of ["/students", "/batches", "/fees", "/fees/dues", "/admissions", "/programmes"]) {
       await page.goto(p);
-      await expect(page).toHaveURL(/\/portal/);
+      await expect(page).toHaveURL(/\/(portal|home)/);
     }
   }
 });

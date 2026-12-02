@@ -17,14 +17,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     const tabs: Tab[] =
       user.role === "student"
         ? [
-            { href: "/portal", label: t("tab.home"), icon: "home", match: ["/portal"] },
+            { href: "/home", label: t("tab.home"), icon: "home", match: ["/home"] },
             { href: "/learn", label: t("tab.learn"), icon: "learn", match: ["/learn"] },
             { href: "/learn/tests", label: t("tab.tests"), icon: "tests", match: ["/learn/tests"] },
             { href: "/learn/fees", label: t("tab.fees"), icon: "fees", match: ["/learn/fees"] },
             { href: "/learn/attendance", label: t("tab.attendance"), icon: "attendance", match: ["/learn/attendance"] },
           ]
         : [
-            { href: "/portal", label: t("tab.home"), icon: "home", match: ["/portal"] },
+            { href: "/home", label: t("tab.home"), icon: "home", match: ["/home"] },
             { href: "/parent/attendance", label: t("tab.attendance"), icon: "attendance", match: ["/parent/attendance"] },
             { href: "/parent/fees", label: t("tab.fees"), icon: "fees", match: ["/parent/fees"] },
             { href: "/parent/results", label: t("tab.results"), icon: "results", match: ["/parent/results"] },

@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 
 /** Two-button language switch. It posts to a server action that saves the choice in a cookie, then reloads the same page. */
 export function LanguageToggle({ locale, label, onDark = false }: { locale: Locale; label: string; onDark?: boolean }) {
-  const pathname = usePathname();
+  const pathname = usePathname() ?? "";
   return (
     <form action={setLocaleAction} className="inline-flex" aria-label={label}>
       <input type="hidden" name="back" value={pathname} />

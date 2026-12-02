@@ -40,10 +40,10 @@ test("branch admin only sees their own branch and cannot manage branches", async
 
 test("student is kept out of every admin route", async ({ page }) => {
   await loginAs(page, ACCOUNTS.student);
-  await expect(page).toHaveURL(/\/portal/);
+  await expect(page).toHaveURL(/\/(portal|home)/);
   for (const p of ["/dashboard", "/branches", "/staff", "/audit"]) {
     await page.goto(p);
-    await expect(page).toHaveURL(/\/portal/);
+    await expect(page).toHaveURL(/\/(portal|home)/);
   }
 });
 

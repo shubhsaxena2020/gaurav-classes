@@ -234,7 +234,6 @@ const en = {
   "parent.fees": "Fees",
   "parent.attendance": "Attendance this month",
 
-  "offline.title": "You are offline",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -460,7 +459,6 @@ const hi: Record<MessageKey, string> = {
   "parent.fees": "फीस",
   "parent.attendance": "इस महीने की हाज़िरी",
 
-  "offline.title": "आप ऑफ़लाइन हैं",
 };
 
 const catalogues: Record<Locale, Record<MessageKey, string>> = { en, hi };

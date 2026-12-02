@@ -2,6 +2,7 @@ import { and, asc, between, desc, eq, isNull, lte, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { attendanceMarks, attendanceSessions, enrolments, students } from "@/db/schema";
 import { audit } from "@/lib/audit";
+import { LOW_ATTENDANCE_PERCENT } from "@/lib/attendance-rules";
 import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, todayIST } from "@/lib/money";
 import { studentContext, workableBatch, workableBatches, type BatchLite } from "./access";
@@ -9,7 +10,7 @@ import type { Scope } from "./scope";
 
 export type AttendanceStatus = "present" | "absent" | "late";
 /** Below this monthly percentage a student is flagged (SPEC: drop below 75%). */
-export const LOW_ATTENDANCE_PERCENT = 75;
+export { LOW_ATTENDANCE_PERCENT };
 /** Teachers can correct a sheet for this many days back; admins have no limit. */
 export const TEACHER_EDIT_DAYS = 7;
 

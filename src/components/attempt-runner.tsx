@@ -135,7 +135,7 @@ export function AttemptRunner({ attemptId, title, questions, saved, deadlineAt, 
 
   return (
     <div className="space-y-4" data-testid="runner">
-      <div className="sticky top-14 z-20 -mx-4 flex items-center justify-between gap-3 border-b border-line bg-background/95 px-4 py-2 backdrop-blur">
+      <div className="sticky top-14 z-20 -mx-4 flex items-center justify-between gap-3 border-b border-line bg-background px-4 py-2">
         <p className="min-w-0 truncate text-sm font-bold">{title}</p>
         <p className={cn("tabular shrink-0 rounded-lg px-3 py-1 text-sm font-extrabold", low ? "bg-bad-tint text-bad" : "bg-brand-tint text-brand")} role="timer" aria-label={labels.timeLeft} data-testid="timer">
           {clock(left)}

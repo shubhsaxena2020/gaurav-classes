@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { BookOpen, Building2, CalendarDays, ClipboardCheck, ClipboardList, Library, PlayCircle, GraduationCap, IndianRupee, Inbox, Layers, LayoutDashboard, LogOut, Menu, ScrollText, UserRound, Users, X, type LucideIcon } from "lucide-react";
 import { logoutAction, setBranchAction } from "@/actions/session";
+import { Brand } from "@/components/brand";
 import { LanguageToggle } from "@/components/language-toggle";
 import type { Locale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -13,22 +14,8 @@ const ICONS: Record<string, LucideIcon> = { dashboard: LayoutDashboard, branches
 
 export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; section: string; badge?: number };
 
-export function Brand({ tagline, onDark = true, compact = false }: { tagline: string; onDark?: boolean; compact?: boolean }) {
-  return (
-    <div className="flex items-center gap-3">
-      <div className="grid size-10 place-items-center rounded-xl bg-accent text-lg font-extrabold text-ink shadow-sm" aria-hidden>
-        G
-      </div>
-      <div className={cn("leading-tight", compact && "hidden sm:block")}>
-        <p className={cn("text-[15px] font-extrabold tracking-tight", onDark ? "text-white" : "text-foreground")}>Gaurav Classes</p>
-        <p className={cn("text-[11px] font-medium", onDark ? "text-ink-soft" : "text-muted")}>{tagline}</p>
-      </div>
-    </div>
-  );
-}
-
 function NavList({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => void }) {
-  const pathname = usePathname();
+  const pathname = usePathname() ?? "";
   const sections = [...new Set(items.map((i) => i.section))];
   return (
     <nav aria-label="Main" className="flex-1 space-y-6 overflow-y-auto px-3 py-2">
@@ -68,7 +55,7 @@ function NavList({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => v
 }
 
 function BranchSwitcher({ branches, selected, allLabel, label }: { branches: { id: string; name: string }[]; selected: string | null; allLabel: string; label: string }) {
-  const pathname = usePathname();
+  const pathname = usePathname() ?? "";
   return (
     <form action={setBranchAction} className="flex items-center gap-2">
       <input type="hidden" name="back" value={pathname} />
