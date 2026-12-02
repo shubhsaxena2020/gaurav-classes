@@ -1,5 +1,6 @@
 import { test, expect, type Browser } from "@playwright/test";
 import { ACCOUNTS, expectNoHorizontalScroll, loginAs } from "./helpers";
+import { todayIST } from "@/lib/money";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const MATHS10 = id(301);
@@ -149,7 +150,8 @@ test.describe("reports", () => {
     await o.page.goto("/reports?r=collections");
     await expect(o.page.getByTestId("rep-net")).toBeVisible();
     const shownNet = await o.page.getByTestId("rep-net").innerText();
-    const csv = await o.page.request.get(`/reports/export?kind=collections&from=${new Date().toISOString().slice(0, 8)}01&to=${new Date().toISOString().slice(0, 10)}`);
+    const today = todayIST(); // India's calendar day, like the page (UTC is a day behind between 00:00 and 05:30 IST)
+    const csv = await o.page.request.get(`/reports/export?kind=collections&from=${today.slice(0, 8)}01&to=${today}`);
     expect(csv.status()).toBe(200);
     expect(csv.headers()["content-type"]).toContain("text/csv");
     expect(csv.headers()["content-disposition"]).toContain("attachment");
