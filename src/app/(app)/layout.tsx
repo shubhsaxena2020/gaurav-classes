@@ -22,6 +22,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (can(user.role, "students.view")) items.push({ href: "/students", label: t("nav.students"), icon: "students", section: t("nav.section.academic") });
   if (can(user.role, "batches.view")) items.push({ href: "/batches", label: t("nav.batches"), icon: "batches", section: t("nav.section.academic") });
   if (can(user.role, "programmes.view")) items.push({ href: "/programmes", label: t("nav.programmes"), icon: "programmes", section: t("nav.section.academic") });
+  if (can(user.role, "attendance.mark")) items.push({ href: "/attendance", label: t("nav.attendance"), icon: "attendance", section: t("nav.section.academic") });
+  if (can(user.role, "timetable.view")) items.push({ href: "/timetable", label: t("nav.timetable"), icon: "timetable", section: t("nav.section.academic") });
+  if (can(user.role, "content.manage")) items.push({ href: "/content", label: t("nav.content"), icon: "content", section: t("nav.section.academic") });
+  if (can(user.role, "learn.view") && user.role === "student") items.push({ href: "/learn", label: t("nav.learn"), icon: "learn", section: t("nav.section.manage") });
   if (can(user.role, "fees.view")) items.push({ href: "/fees", label: t("nav.fees"), icon: "fees", section: t("nav.section.money") });
   if (can(user.role, "branches.view")) items.push({ href: "/branches", label: t("nav.branches"), icon: "branches", section: t("nav.section.system") });
   if (can(user.role, "staff.view")) items.push({ href: "/staff", label: t("nav.staff"), icon: "staff", section: t("nav.section.system") });

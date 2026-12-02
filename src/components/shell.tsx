@@ -3,11 +3,11 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, Building2, GraduationCap, IndianRupee, Inbox, Layers, LayoutDashboard, LogOut, Menu, ScrollText, UserRound, Users, X, type LucideIcon } from "lucide-react";
+import { BookOpen, Building2, CalendarDays, ClipboardCheck, Library, PlayCircle, GraduationCap, IndianRupee, Inbox, Layers, LayoutDashboard, LogOut, Menu, ScrollText, UserRound, Users, X, type LucideIcon } from "lucide-react";
 import { logoutAction, setBranchAction } from "@/actions/session";
 import { cn } from "@/lib/utils";
 
-const ICONS: Record<string, LucideIcon> = { dashboard: LayoutDashboard, branches: Building2, staff: Users, audit: ScrollText, portal: GraduationCap, programmes: BookOpen, batches: Layers, students: UserRound, admissions: Inbox, fees: IndianRupee };
+const ICONS: Record<string, LucideIcon> = { dashboard: LayoutDashboard, branches: Building2, staff: Users, audit: ScrollText, portal: GraduationCap, programmes: BookOpen, batches: Layers, students: UserRound, admissions: Inbox, fees: IndianRupee, attendance: ClipboardCheck, timetable: CalendarDays, content: Library, learn: PlayCircle };
 
 export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; section: string; badge?: number };
 
