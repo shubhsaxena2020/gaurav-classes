@@ -196,4 +196,49 @@ describe.skipIf(!url)("real Postgres: concurrency guarantees", () => {
     const [{ c }] = await db.select({ c: sql<number>`count(*)::int` }).from(schema.auditLog).where(and(eq(schema.auditLog.action, "attempt.submit"), eq(schema.auditLog.entityId, rows[0].id)));
     expect(c).toBe(1);
   });
+
+  it("notifications: 12 simultaneous WhatsApp taps on one family have one winner; 6 simultaneous notices and 6 simultaneous cancels each write exactly their rows", async () => {
+    const { createAnnouncement } = await import("@/server/announcements");
+    const { listFamilies, markWhatsappSent } = await import("@/server/notifications");
+    const batch = await createBatch(db, gn, { branchId: DEMO_IDS.geeta, programmeId: DEMO_IDS.progJunior, name: "PG notify batch", timing: "", startDate: null, endDate: null, capacity: 50, teacherIds: [] });
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const st = await createStudent(db, gn, { branchId: DEMO_IDS.geeta, name: `PG Notify ${i}`, phone: `9${String(710000000 + i)}`, guardianName: "G", guardianPhone: `9${String(720000000 + i)}`, className: "", school: "" });
+      await enrolStudent(db, gn, { studentId: st.id, batchId: batch.id, joinedOn: addDays(todayIST(), -5) });
+      ids.push(st.id);
+    }
+    // Six notices at once: every one has exactly 5 student rows, none lost or doubled.
+    const rows = await Promise.all(Array.from({ length: 6 }, (_, i) => createAnnouncement(db, gn, { target: "batch", batchId: batch.id, title: `PG notice ${i}`, body: "Same time, many writers." })));
+    for (const a of rows) {
+      const [ev] = await db.select().from(schema.notificationEvents).where(eq(schema.notificationEvents.announcementId, a.id));
+      const rs = await db.select().from(schema.notificationRecipients).where(eq(schema.notificationRecipients.eventId, ev.id));
+      expect(rs.filter((r) => r.role === "student")).toHaveLength(5);
+    }
+    // Twelve taps on one family: exactly one succeeds.
+    const [ev] = await db.select().from(schema.notificationEvents).where(eq(schema.notificationEvents.announcementId, rows[0].id));
+    const taps = await Promise.allSettled(Array.from({ length: 12 }, () => markWhatsappSent(db, gn, ev.id, ids[0])));
+    expect(taps.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    expect((await listFamilies(db, gn, ev.id)).rows.map((r) => r.studentId)).not.toContain(ids[0]);
+    // Six classes cancelled at once (different batches): one event each with the right number of rows.
+    const classes = await Promise.all(
+      Array.from({ length: 6 }, async (_, i) => {
+        const b = await createBatch(db, gn, { branchId: DEMO_IDS.geeta, programmeId: DEMO_IDS.progJunior, name: `PG notify cancel ${i}`, timing: "", startDate: null, endDate: null, capacity: 50, teacherIds: [] });
+        const st = await createStudent(db, gn, { branchId: DEMO_IDS.geeta, name: `PG Cancel ${i}`, phone: `9${String(730000000 + i)}`, guardianName: "", guardianPhone: "", className: "", school: "" });
+        await enrolStudent(db, gn, { studentId: st.id, batchId: b.id, joinedOn: addDays(todayIST(), -5) });
+        await addSlot(db, gn, { batchId: b.id, weekday: 7, start: `0${i + 1}:00`, end: `0${i + 1}:30`, room: `PGN-${i}`, teacherId: null, subject: "PGN" });
+        return b.id;
+      }),
+    );
+    let d = addDays(todayIST(), 7);
+    while ((new Date(`${d}T00:00:00Z`).getUTCDay() || 7) !== 7) d = addDays(d, 1);
+    await ensureOccurrences(db, { from: d, to: d });
+    const occs = await db.select().from(schema.timetableOccurrences).where(and(eq(schema.timetableOccurrences.date, d), sql`${schema.timetableOccurrences.batchId} in (${sql.join(classes.map((c) => sql`${c}::uuid`), sql`, `)})`));
+    expect(occs).toHaveLength(6);
+    const done = await Promise.all(occs.map((o) => cancelOccurrence(db, gn, { occurrenceId: o.id, reasonCode: "holiday" })));
+    for (const c of done) {
+      const evs = await db.select().from(schema.notificationEvents).where(eq(schema.notificationEvents.exceptionId, c.exceptionId));
+      expect(evs).toHaveLength(1);
+      expect((await db.select().from(schema.notificationRecipients).where(eq(schema.notificationRecipients.eventId, evs[0].id))).filter((r) => r.role === "student")).toHaveLength(1);
+    }
+  });
 });

@@ -886,10 +886,12 @@ export const notificationRecipients = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     eventId: uuid("event_id").notNull().references(() => notificationEvents.id, { onDelete: "cascade" }),
     role: notificationRoleEnum("role").notNull(),
-    userId: uuid("user_id").references(() => users.id),
-    studentId: uuid("student_id").references(() => students.id),
+    // user_id, student_id and branch_id deliberately have no foreign keys: every row is copied by one INSERT ... SELECT from those very tables, users and
+    // students are only ever soft-deleted, and the per-row FK checks measured about half of the fan-out time at 10,000 students (see docs/SCALE-E.md).
+    userId: uuid("user_id"),
+    studentId: uuid("student_id"),
     /** The student's branch (the teacher's for a teacher row), so scoped queries filter on one column. */
-    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    branchId: uuid("branch_id").notNull(),
     createdAt: ts(),
     readAt: timestamp("read_at", { withTimezone: true }),
     /** Student rows only: set when anyone in the family opened it in the app. */

@@ -1,5 +1,5 @@
 {
-  "id": "d50f36fd-4437-415e-9efd-e9e3f28086dc",
+  "id": "75bf29da-c4bd-4e57-8f56-1ad8496a3579",
   "prevId": "8111f1ca-9a0f-4d3b-b8b9-3e8d930e3780",
   "version": "7",
   "dialect": "postgresql",
@@ -3690,45 +3690,6 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "notification_recipients_user_id_users_id_fk": {
-          "name": "notification_recipients_user_id_users_id_fk",
-          "tableFrom": "notification_recipients",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "notification_recipients_student_id_students_id_fk": {
-          "name": "notification_recipients_student_id_students_id_fk",
-          "tableFrom": "notification_recipients",
-          "tableTo": "students",
-          "columnsFrom": [
-            "student_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "notification_recipients_branch_id_branches_id_fk": {
-          "name": "notification_recipients_branch_id_branches_id_fk",
-          "tableFrom": "notification_recipients",
-          "tableTo": "branches",
-          "columnsFrom": [
-            "branch_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },

@@ -60,6 +60,11 @@ test.describe("phase E: notification centre", () => {
         await home.getByRole("button", { name: "Mark read" }).first().click();
         await expect(home).toHaveURL(/\/inbox/);
         await expect(home.getByTestId("inbox-item").first()).toHaveAttribute("data-unread", "false");
+        // Earlier specs in a full run leave other unread items for this student: clear them with the page's Mark all read form.
+        if (await home.getByRole("button", { name: "Mark all read" }).count()) {
+          await home.getByRole("button", { name: "Mark all read" }).click();
+          await expect(home.getByTestId("inbox-item").first()).toHaveAttribute("data-unread", "false");
+        }
       } else {
         // Mark all read from the home card.
         await home.goto("/home");
