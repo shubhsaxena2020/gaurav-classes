@@ -1,0 +1,23 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { getDb } from "@/db";
+import { clientIp, getUser, scopeOf } from "@/lib/auth";
+import { fileLinkFor } from "@/server/content";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * Entry point for notes and DPP files. Checks the signed-in user's right to the item (enrolment, published, download flag),
+ * logs the access, then redirects to a link that expires in 10 minutes. Anything the user may not open is a plain 404,
+ * so the existence of other batches' items is not revealed.
+ */
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const u = await getUser();
+  if (!u) return NextResponse.json({ error: "Sign in required" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+  const { id } = await params;
+  const disposition = req.nextUrl.searchParams.get("d") === "attachment" ? "attachment" : "inline";
+  const link = await fileLinkFor(await getDb(), { id: u.id, name: u.name, role: u.role, branchIds: u.branchIds }, scopeOf(u), id, disposition, await clientIp());
+  if (!link) return NextResponse.json({ error: "Not found" }, { status: 404, headers: { "Cache-Control": "no-store" } });
+  const res = NextResponse.redirect(new URL(link.url, req.url), 302);
+  res.headers.set("Cache-Control", "no-store");
+  return res;
+}
