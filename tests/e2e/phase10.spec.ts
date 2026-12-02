@@ -281,6 +281,11 @@ test("the owner downloads a backup zip; nobody else can", async ({ browser }) =>
 
 test("the keep-alive route reads the database", async ({ request }) => {
   const res = await request.get("/api/cron/keepalive");
+  if (deployed) {
+    // A real deployment sets CRON_SECRET, so an unauthenticated caller must be refused (that is the correct answer there).
+    expect([200, 401]).toContain(res.status());
+    if (res.status() === 401) return;
+  }
   expect(res.status()).toBe(200);
   const body = await res.json();
   expect(body.ok).toBe(true);

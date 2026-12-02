@@ -3,6 +3,7 @@ import { isDemoMode } from "@/db";
 import { UserError } from "@/lib/errors";
 import { presignGet, signPut } from "./sigv4";
 import { SIGNED_URL_TTL_SECONDS, signFileToken, verifyFileToken } from "./token";
+import { demoSeedFile } from "./demo-files";
 
 /**
  * File storage behind one interface. Items remember which adapter holds them (`storage_kind`), so moving a
@@ -60,7 +61,12 @@ export const demoStore: FileStore = {
   },
 };
 
-export const readDemoFile = (key: string): Blob | null => files().get(key) ?? null;
+export const readDemoFile = (key: string): Blob | null => {
+  const held = files().get(key);
+  if (held) return held;
+  const seeded = demoSeedFile(key);
+  return seeded ? { bytes: seeded, contentType: "application/pdf" } : null;
+};
 
 export function storeFor(kind: string): FileStore {
   if (kind === "demo") return demoStore;

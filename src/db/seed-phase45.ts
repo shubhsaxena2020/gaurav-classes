@@ -1,6 +1,6 @@
 import { addDays, todayIST } from "@/lib/money";
+import { DEMO_SEED_FILES } from "@/server/storage/demo-files";
 import { demoStore } from "@/server/storage";
-import { makeDemoPdf } from "@/server/storage/pdf";
 import type { DB } from "./index";
 import { DEMO_IDS } from "./seed";
 import { attendanceMarks, attendanceSessions, batches, batchTeachers, chapters, contentItems, enrolments, students, timetableSlots } from "./schema";
@@ -51,11 +51,7 @@ export async function seedSchedule(db: DB) {
 
 /** Phase 5 demo content for two batches (so batch isolation is visible): live, draft and scheduled items, with real tiny PDFs. */
 export async function seedContent(db: DB) {
-  const files: Record<string, Buffer> = {
-    "demo/algebra-notes.pdf": makeDemoPdf("Algebra: linear equations (demo notes)", ["Fictional demo notes for Class 10 Morning.", "1. Solve 2x + 3 = 11  ->  x = 4", "2. Solve 5x - 7 = 3x + 9  ->  x = 8", "Practice: finish exercise 3.1 in your textbook."]),
-    "demo/algebra-dpp.pdf": makeDemoPdf("Algebra DPP 1 (demo, draft)", ["Fictional daily practice problems.", "Not visible to students until published."]),
-    "demo/accounts-notes.pdf": makeDemoPdf("Partnership accounts (demo notes)", ["Fictional demo notes for Class 12 Commerce A.", "Profit sharing ratio, interest on capital, drawings."]),
-  };
+  const files: Record<string, Buffer> = Object.fromEntries(Object.entries(DEMO_SEED_FILES).filter(([k]) => k.startsWith("demo/")).map(([k, v]) => [k, v()]));
   for (const [k, v] of Object.entries(files)) await demoStore.put(k, v, "application/pdf");
   await db.insert(chapters).values([
     { id: id(1501), branchId: DEMO_IDS.geeta, batchId: DEMO_IDS.batchGnMaths10, title: "Algebra", ord: 1 },

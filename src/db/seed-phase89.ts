@@ -1,6 +1,6 @@
 import { addDays, todayIST } from "@/lib/money";
+import { DEMO_SEED_FILES } from "@/server/storage/demo-files";
 import { demoStore } from "@/server/storage";
-import { makeDemoPdf } from "@/server/storage/pdf";
 import type { DB } from "./index";
 import { DEMO_IDS } from "./seed";
 import { aiSwitches, announcements, studentNotes } from "./schema";
@@ -35,13 +35,7 @@ export async function seedComms(db: DB) {
     a(2005, DEMO_IDS.kalyanpur, null, "Kalyanpur: new commerce test series", "A weekly test series for Class 12 Commerce starts next week. Details will follow in your batch.", DEMO_IDS.adminKalyanpur, "Demo Admin Kalyanpur", ago(3, 12)),
   ]);
 
-  const files: Record<string, Buffer> = {
-    "notes/demo/demo-private-formulas.pdf": makeDemoPdf("My formula sheet (demo, private)", ["Fictional student note.", "Area of triangle = 1/2 x base x height."]),
-    "notes/demo/aarav-algebra-summary.pdf": makeDemoPdf("Algebra summary by Aarav (demo, shared)", ["Fictional student note shared with the batch.", "Move x terms to one side, numbers to the other."]),
-    "notes/demo/diya-geometry.pdf": makeDemoPdf("Geometry theorems by Diya (demo, waiting)", ["Fictional student note waiting for the teacher.", "Angle sum of a triangle is 180 degrees."]),
-    "notes/demo/kabir-physics.pdf": makeDemoPdf("Physics numericals by Kabir (demo, shared)", ["Fictional student note in another batch.", "v = u + at."]),
-    "notes/demo/aarav-private.pdf": makeDemoPdf("Aarav's private doubts list (demo)", ["Fictional private note. Only Aarav can open it."]),
-  };
+  const files: Record<string, Buffer> = Object.fromEntries(Object.entries(DEMO_SEED_FILES).filter(([k]) => k.startsWith("notes/demo/")).map(([k, v]) => [k, v()]));
   for (const [k, v] of Object.entries(files)) await demoStore.put(k, v, "application/pdf");
   const note = (n: number, studentId: string, batchId: string, title: string, key: string, status: "private" | "pending" | "shared") => ({
     id: id(n), branchId: DEMO_IDS.geeta, batchId, studentId, title, fileType: "pdf", storageKind: "demo", storageRef: key, sizeBytes: files[key].length, status, reviewedBy: status === "shared" ? DEMO_IDS.teacherMath : null, reviewedAt: status === "shared" ? ago(1) : null, createdAt: ago(2),

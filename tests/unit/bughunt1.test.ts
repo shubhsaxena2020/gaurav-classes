@@ -100,3 +100,18 @@ describe("BH-10 dates shown to students use India's calendar day", () => {
     expect(new Date("2026-03-31T19:30:00Z").toISOString().slice(0, 10)).toBe("2026-03-31"); // what the page used to show
   });
 });
+
+describe("BH-11 seeded demo PDFs are served by every server instance (they live in a real database, their bytes in per-instance memory)", () => {
+  it("a fresh instance with an empty file store still serves the seeded notes", async () => {
+    const { vi } = await import("vitest");
+    vi.resetModules();
+    delete (globalThis as unknown as Record<string, unknown>).__gcFiles; // what a cold server instance looks like
+    const { readDemoFile } = await import("@/server/storage");
+    for (const key of ["demo/algebra-notes.pdf", "demo/algebra-dpp.pdf", "demo/accounts-notes.pdf", "notes/demo/demo-private-formulas.pdf", "notes/demo/aarav-algebra-summary.pdf", "notes/demo/diya-geometry.pdf", "notes/demo/kabir-physics.pdf", "notes/demo/aarav-private.pdf"]) {
+      const f = readDemoFile(key);
+      expect(f, key).not.toBeNull();
+      expect(f!.bytes.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    }
+    expect(readDemoFile("demo/not-a-seeded-file.pdf")).toBeNull();
+  });
+});
