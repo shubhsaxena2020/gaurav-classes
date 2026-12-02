@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull, lte, sql, ilike } from "drizzle-orm";
 import type { DB } from "@/db";
 import { attemptAnswers, attempts, batches, enrolments, programmes, questions, students, subjects, testQuestions, tests } from "@/db/schema";
+import { noNul } from "@/lib/utils";
 import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
 import { isUuid, workableBatch, workableBatches, type StudentContext } from "./access";
@@ -69,9 +70,9 @@ export async function listQuestions(db: DB, scope: Scope, f: { branchId?: string
         branchCond(scope, questions.branchId),
         f.branchId && isUuid(f.branchId) ? eq(questions.branchId, f.branchId) : undefined,
         f.subjectId && isUuid(f.subjectId) ? eq(questions.subjectId, f.subjectId) : undefined,
-        f.chapter ? eq(questions.chapter, f.chapter) : undefined,
+        f.chapter ? eq(questions.chapter, noNul(f.chapter)) : undefined,
         f.difficulty && ["easy", "medium", "hard"].includes(f.difficulty) ? eq(questions.difficulty, f.difficulty as Difficulty) : undefined,
-        f.q ? ilike(questions.body, `%${f.q.replace(/[%_\\]/g, "\\$&")}%`) : undefined,
+        f.q && noNul(f.q) ? ilike(questions.body, `%${noNul(f.q).replace(/[%_\\]/g, "\\$&")}%`) : undefined,
       ),
     )
     .orderBy(asc(subjects.name), asc(questions.chapter), desc(questions.createdAt))

@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gte, ilike, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { batches, branchCounters, branches, cashCloses, enrolments, feeInstalments, feePlans, payments, programmes, refunds, students } from "@/db/schema";
+import { noNul } from "@/lib/utils";
 import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
 import { REOPEN_REASONS, type ReopenReason } from "@/lib/cash-reasons";
@@ -268,7 +269,7 @@ export type DueRow = EnrolmentFeeRow & { overduePaise: number; nextDueOn: string
 
 export async function listDues(db: DB, scope: Scope, opts: { branchId?: string; q?: string; today?: string; onlyOverdue?: boolean } = {}): Promise<DueRow[]> {
   const today = opts.today ?? todayIST();
-  const q = opts.q?.trim();
+  const q = opts.q ? noNul(opts.q).trim() : undefined;
   const digits = (q ?? "").replace(/\D/g, "");
   const like = (v: string) => `%${v.replace(/[%_\\]/g, "\\$&")}%`;
   const rows = await feeRows(db, scope, [
@@ -299,7 +300,7 @@ export async function listDues(db: DB, scope: Scope, opts: { branchId?: string; 
 
 /** Student-level dues summary for fee screens: all enrolments of students matching `q` (name or phone), with balances. */
 export async function searchFeeEnrolments(db: DB, scope: Scope, q: string, opts: { branchId?: string; limit?: number } = {}): Promise<EnrolmentFeeRow[]> {
-  const term = q.trim();
+  const term = noNul(q).trim();
   if (!term) return [];
   const digits = term.replace(/\D/g, "");
   const like = (v: string) => `%${v.replace(/[%_\\]/g, "\\$&")}%`;

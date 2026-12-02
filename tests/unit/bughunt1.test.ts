@@ -71,3 +71,16 @@ describe("BH-3 test window and publish times typed in India time", () => {
     for (const bad of ["2026-02-31T10:00", "2026-12-05T25:00", "2026-12-05T10:60", "2026-12-05 10:00", "", "2026-13-01T10:00"]) expect(parseIstLocal(bad), bad).toBeNull();
   });
 });
+
+describe("BH-7 a NUL character in a search box or URL is ignored, not a database error", () => {
+  it("student, dues, fee-collect and question-bank searches", async () => {
+    const { listStudents } = await import("@/server/students");
+    const { listDues, searchFeeEnrolments } = await import("@/server/fees");
+    const { listQuestions } = await import("@/server/tests");
+    await expect(listStudents(db, adminGeeta, { q: "a\u0000b" })).resolves.toBeDefined();
+    await expect(listStudents(db, adminGeeta, { q: "9000\u0000001" })).resolves.toBeDefined();
+    await expect(listDues(db, adminGeeta, { q: "a\u0000" })).resolves.toBeDefined();
+    await expect(searchFeeEnrolments(db, adminGeeta, "a\u0000b")).resolves.toBeDefined();
+    await expect(listQuestions(db, teacherMath, { q: "x\u0000", chapter: "c\u0000" })).resolves.toBeDefined();
+  });
+});

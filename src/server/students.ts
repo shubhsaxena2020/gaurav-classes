@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { DB } from "@/db";
 import { batches, branches, enrolments, programmes, students, users } from "@/db/schema";
+import { noNul } from "@/lib/utils";
 import { audit } from "@/lib/audit";
 import { UserError } from "@/lib/errors";
 import { normalizePhone } from "@/lib/phone";
@@ -42,7 +43,7 @@ export async function listStudents(
   scope: Scope,
   opts: { q?: string; branchId?: string; batchId?: string; includeInactive?: boolean; limit?: number } = {},
 ): Promise<StudentRow[]> {
-  const q = opts.q?.trim();
+  const q = opts.q ? noNul(opts.q).trim() : undefined;
   const digits = (q ?? "").replace(/\D/g, "");
   const like = (v: string) => `%${v.replace(/[%_\\]/g, "\\$&")}%`;
   const qCond: SQL | undefined = q
