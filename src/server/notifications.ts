@@ -251,6 +251,34 @@ export type EventRow = {
   sent: number;
 };
 
+type FamilyCounts = { families: number; pending: number; seen: number; sent: number };
+
+/** Family counts per event (student rows only, in the caller's branches), from the per-event unique index. */
+async function familyCounts(db: DB, scope: Scope, ids: string[]): Promise<Map<string, FamilyCounts>> {
+  const counts = new Map<string, FamilyCounts>();
+  if (!ids.length) return counts;
+  const r = notificationRecipients;
+  const c = await db
+    .select({
+      eventId: r.eventId,
+      families: sql<number>`count(*)::int`,
+      sent: sql<number>`(count(*) filter (where ${r.waSentAt} is not null))::int`,
+      seen: sql<number>`(count(*) filter (where ${r.waSentAt} is null and ${r.familySeenAt} is not null))::int`,
+      pending: sql<number>`(count(*) filter (where ${r.waSentAt} is null and ${r.familySeenAt} is null))::int`,
+    })
+    .from(r)
+    .where(and(inArray(r.eventId, ids), eq(r.role, "student"), branchCond(scope, r.branchId)))
+    .groupBy(r.eventId);
+  for (const x of c) counts.set(x.eventId, x);
+  return counts;
+}
+
+/** Counts for one event the caller may see (all zero otherwise). */
+export async function eventCounts(db: DB, scope: Scope, eventId: string): Promise<FamilyCounts> {
+  const e = await loadEvent(db, scope, eventId);
+  return (e && (await familyCounts(db, scope, [e.id])).get(e.id)) || { families: 0, pending: 0, seen: 0, sent: 0 };
+}
+
 /** Recent events with how many families are still not informed (newest first, keyset-paged). */
 export async function listEvents(db: DB, scope: Scope, opts: { cursor?: string | null; size?: number } = {}): Promise<Page<EventRow>> {
   if (!STAFF.includes(scope.role)) return { rows: [], next: null, size: 0 };
@@ -264,23 +292,7 @@ export async function listEvents(db: DB, scope: Scope, opts: { cursor?: string |
     .orderBy(desc(e.createdAt), desc(e.id))
     .limit(size + 1);
   const page = finishPage(rows, size, (x) => [x.createdText, x.e.id]);
-  const ids = page.rows.map((x) => x.e.id);
-  const counts = new Map<string, { families: number; pending: number; seen: number; sent: number }>();
-  if (ids.length) {
-    const r = notificationRecipients;
-    const c = await db
-      .select({
-        eventId: r.eventId,
-        families: sql<number>`count(*)::int`,
-        sent: sql<number>`(count(*) filter (where ${r.waSentAt} is not null))::int`,
-        seen: sql<number>`(count(*) filter (where ${r.waSentAt} is null and ${r.familySeenAt} is not null))::int`,
-        pending: sql<number>`(count(*) filter (where ${r.waSentAt} is null and ${r.familySeenAt} is null))::int`,
-      })
-      .from(r)
-      .where(and(inArray(r.eventId, ids), eq(r.role, "student"), branchCond(scope, r.branchId)))
-      .groupBy(r.eventId);
-    for (const x of c) counts.set(x.eventId, x);
-  }
+  const counts = await familyCounts(db, scope, page.rows.map((x) => x.e.id));
   return {
     ...page,
     rows: page.rows.map((x) => ({
@@ -385,6 +397,20 @@ export async function markWhatsappSent(db: DB, scope: Scope, eventId: string, st
     await audit(tx, { userId: scope.userId, userName: scope.userName, branchId: row.branchId, action: "notification.whatsapp", entity: "notification_event", entityId: event.id, details: { studentId, families: marked }, ip });
     return { link, marked };
   });
+}
+
+/** The wa.me link for a family that has already been marked sent (so reading it again never sends or records anything). Null otherwise. */
+export async function sentWhatsappLink(db: DB, scope: Scope, eventId: string, studentId: string): Promise<{ name: string; link: string; sentByName: string } | null> {
+  const event = await loadEvent(db, scope, eventId);
+  if (!event || !isUuid(studentId)) return null;
+  const r = notificationRecipients;
+  const [row] = await db
+    .select({ name: students.name, phone: students.phone, guardianPhone: students.guardianPhone, sentByName: r.waSentByName })
+    .from(r)
+    .innerJoin(students, eq(students.id, r.studentId))
+    .where(and(eq(r.eventId, event.id), eq(r.role, "student"), eq(r.studentId, studentId), branchCond(scope, r.branchId), sql`${r.waSentAt} is not null`));
+  const link = row && (waLink(row.guardianPhone, waText(event)) ?? waLink(row.phone, waText(event)));
+  return row && link ? { name: row.name, link, sentByName: row.sentByName } : null;
 }
 
 /** Name of a batch for message text. */

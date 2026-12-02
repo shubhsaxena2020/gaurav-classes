@@ -19,7 +19,7 @@ import type { StudentTestRow } from "@/server/tests";
  */
 export const config = { unstable_runtimeJS: false } as { maxDuration?: number };
 
-type ClassView = { id: string; date: string; startMin: number; endMin: number; subject: string; batchName: string; room: string; teacherName: string; live: boolean; badges: { kind: string; text: string }[] };
+type ClassView = { id: string; date: string; startMin: number; endMin: number; subject: string; batchName: string; room: string; teacherName: string; live: boolean; badges: { kind: string; text: string }[]; /** A change to this class that this login has not opened in the inbox yet. */ isNew: boolean };
 
 type Home = {
   role: "student" | "parent";
@@ -32,6 +32,8 @@ type Home = {
   balancePaise: number;
   nextDue: { dueOn: string; amountPaise: number; overdue: boolean } | null;
   attPct: number | null;
+  /** Unread inbox items (a parent: for the chosen child), capped at 100. */
+  unread: number;
   classes: ClassView[];
   /** Changed classes in the next 7 days (cancelled, moved, extra, substitute, room). */
   changes: ClassView[];
@@ -54,18 +56,18 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
     const { homeFor } = await import("@/lib/permissions");
     return { redirect: { destination: homeFor(user.role), permanent: false } };
   }
-  const [{ getDb }, access, family, tests, attendance, announcements] = await Promise.all([import("@/db"), import("@/server/access"), import("@/server/family"), import("@/server/tests"), import("@/server/attendance"), import("@/server/announcements")]);
+  const [{ getDb }, access, family, tests, attendance, announcements, notifications] = await Promise.all([import("@/db"), import("@/server/access"), import("@/server/family"), import("@/server/tests"), import("@/server/attendance"), import("@/server/announcements"), import("@/server/notifications")]);
   const db = await getDb();
   const locale = "en" as const;
   const kids = user.role === "parent" ? await access.parentChildren(db, user.id) : [];
   const remembered = kids.find((k) => k.studentId === cookieOf(req.headers.cookie, "gc_child"))?.studentId;
   const ctx = await access.viewerContext(db, user, remembered);
   const base = { role: user.role, locale, name: user.name, kids: kids.map((k) => ({ studentId: k.studentId, name: k.name })), selectedId: ctx?.studentId ?? null };
-  const empty = { enrolled: false, hasChild: !!ctx, balancePaise: 0, nextDue: null, attPct: null, classes: [], changes: [], tests: [], fresh: [], notices: [], latest: null };
+  const empty = { enrolled: false, hasChild: !!ctx, balancePaise: 0, nextDue: null, attPct: null, unread: 0, classes: [], changes: [], tests: [], fresh: [], notices: [], latest: null };
   if (!ctx) return { props: { home: { ...base, ...empty, name: user.name } } };
   const now = new Date();
   const student = user.role === "student";
-  const [classes, changes, fresh, list, fee, att, results, notices] = await Promise.all([
+  const [classes, changes, fresh, list, fee, att, results, notices, unread] = await Promise.all([
     family.todaysClasses(db, ctx, now),
     family.upcomingChanges(db, ctx, now),
     student ? family.newContent(db, ctx, now) : Promise.resolve([]),
@@ -74,7 +76,10 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
     attendance.attendanceByStudent(db, ctx.studentId, attendance.monthOf(todayIST(now))),
     student ? Promise.resolve([]) : tests.resultsList(db, ctx, now),
     announcements.announcementsFor(db, ctx, 5),
+    notifications.unreadCount(db, user.id, user.role === "parent" ? ctx.studentId : null),
   ]);
+  // Which of the shown classes have a change this login has not opened yet (a second, indexed query only when something is unread).
+  const fresh_ = unread > 0 ? await notifications.unreadOccurrenceIds(db, user.id, user.role === "parent" ? ctx.studentId : null, [...classes, ...changes].map((c) => c.id)) : new Set<string>();
   const todo = list.filter((x) => x.state === "open" || x.state === "in_progress" || x.state === "upcoming").sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime()).slice(0, 3);
   const latest = results[0];
   return {
@@ -87,8 +92,9 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
         balancePaise: fee.balancePaise,
         nextDue: fee.nextDue,
         attPct: attendance.combinedPercent(att),
-        classes: classes.map(toView),
-        changes: changes.map(toView),
+        unread,
+        classes: classes.map((c) => toView(c, fresh_.has(c.id))),
+        changes: changes.map((c) => toView(c, fresh_.has(c.id))),
         tests: todo.map((x) => ({ id: x.id, title: x.title, batchName: x.batchName, startsAt: x.startsAt.toISOString(), endsAt: x.endsAt.toISOString(), durationMin: x.durationMin, questions: x.questions, state: x.state })),
         fresh: fresh.map((c) => ({ id: c.id, type: c.type, title: c.title, chapter: c.chapter, at: c.at.toISOString() })),
         notices: notices.map((n) => ({ id: n.id, title: n.title, body: n.body, pinned: n.pinned, target: n.target, branchName: n.branchName, batchName: n.batchName, at: n.createdAt.toISOString() })),
@@ -98,7 +104,7 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
   };
 };
 
-const toView = (c: Awaited<ReturnType<(typeof import("@/server/family"))["todaysClasses"]>>[number]): ClassView => ({
+const toView = (c: Awaited<ReturnType<(typeof import("@/server/family"))["todaysClasses"]>>[number], isNew: boolean): ClassView => ({
   id: c.id,
   date: c.date,
   startMin: c.startMin,
@@ -109,6 +115,7 @@ const toView = (c: Awaited<ReturnType<(typeof import("@/server/family"))["todays
   teacherName: c.teacherName,
   live: c.live,
   badges: c.badges.map((b) => ({ kind: b.kind, text: b.text })),
+  isNew,
 });
 
 /** The notes page is an App Router page, so a plain link (not next/link) is right from this zero-JS page. */
@@ -220,14 +227,26 @@ function Body({ home, t }: { home: Home; t: Translate }) {
         )}
       </Section>
 
-      <Section title={t("home.classesToday")}>
-        {home.classes.length === 0 ? <Empty text={t("home.noClasses")} /> : <Card className="divide-y divide-line" data-testid="today-classes">{home.classes.map((c) => <ClassLine key={c.id} c={c} locale={locale} />)}</Card>}
+      <Section title={t("home.classesToday")} badge={home.unread > 0 ? { href: "/inbox", label: t("home.inboxUnread", { n: home.unread >= 100 ? "99+" : home.unread }) } : undefined}>
+        {home.unread > 0 && (
+          <form method="post" action="/api/notifications/read" className="mb-2 flex items-center justify-between gap-3 rounded-2xl border border-brand/30 bg-brand-tint px-4 py-3" data-testid="home-inbox">
+            <a href="/inbox" className="text-sm font-bold text-brand">
+              {t("home.inbox")}
+            </a>
+            <input type="hidden" name="all" value="1" />
+            <input type="hidden" name="back" value="/home" />
+            <button type="submit" className="min-h-10 rounded-lg border border-brand/40 bg-surface px-3 text-sm font-bold text-brand">
+              {t("home.markRead")}
+            </button>
+          </form>
+        )}
+        {home.classes.length === 0 ? <Empty text={t("home.noClasses")} /> : <Card className="divide-y divide-line" data-testid="today-classes">{home.classes.map((c) => <ClassLine key={c.id} c={c} locale={locale} t={t} />)}</Card>}
       </Section>
       {home.changes.length > 0 && (
         <Section title={t("home.changesTitle")}>
           <Card className="divide-y divide-line" data-testid="schedule-changes">
             {home.changes.map((c) => (
-              <ClassLine key={c.id} c={c} locale={locale} showDate />
+              <ClassLine key={c.id} c={c} locale={locale} showDate t={t} />
             ))}
           </Card>
         </Section>
@@ -303,7 +322,7 @@ function Body({ home, t }: { home: Home; t: Translate }) {
 const BADGE_TONE: Record<string, "bad" | "warn" | "brand"> = { cancelled: "bad", moved_away: "warn", moved: "brand", extra: "brand", substitute: "warn", room: "warn" };
 
 /** One class: time, subject, batch/room/teacher and a badge for every change. A cancelled or moved-away class stays visible, struck through. */
-function ClassLine({ c, locale, showDate }: { c: ClassView; locale: Locale; showDate?: boolean }) {
+function ClassLine({ c, locale, showDate, t }: { c: ClassView; locale: Locale; showDate?: boolean; t: Translate }) {
   return (
     <div className="flex items-start gap-3 px-4 py-3" data-status={c.live ? "live" : "off"}>
       <p className={`tabular w-[5.5rem] shrink-0 text-sm font-extrabold ${c.live ? "text-brand" : "text-muted line-through"}`}>
@@ -319,8 +338,13 @@ function ClassLine({ c, locale, showDate }: { c: ClassView; locale: Locale; show
           {c.room ? ` · ${c.room}` : ""}
           {c.live && c.teacherName ? ` · ${c.teacherName}` : ""}
         </p>
-        {c.badges.length > 0 && (
+        {(c.badges.length > 0 || c.isNew) && (
           <p className="mt-1 flex flex-wrap gap-1.5">
+            {c.isNew && (
+              <Badge tone="brand" data-testid="class-new">
+                {t("home.newChange")}
+              </Badge>
+            )}
             {c.badges.map((b, i) => (
               <Badge key={i} tone={BADGE_TONE[b.kind] ?? "neutral"}>
                 {b.text}
@@ -335,11 +359,18 @@ function ClassLine({ c, locale, showDate }: { c: ClassView; locale: Locale; show
 
 const Empty = ({ text }: { text: string }) => <p className="rounded-2xl border border-dashed border-line bg-surface px-4 py-5 text-sm text-muted">{text}</p>;
 
-function Section({ title, more, children }: { title: string; more?: { href: string; label: string }; children: React.ReactNode }) {
+function Section({ title, more, badge, children }: { title: string; more?: { href: string; label: string }; badge?: { href: string; label: string }; children: React.ReactNode }) {
   return (
     <section>
       <div className="mb-2 flex items-baseline justify-between gap-3">
-        <h2 className="text-base font-extrabold">{title}</h2>
+        <h2 className="text-base font-extrabold">
+          {title}
+          {badge && (
+            <a href={badge.href} className="ml-2 inline-flex items-center rounded-full bg-brand px-2.5 py-0.5 align-middle text-xs font-bold text-brand-fg" data-testid="home-unread">
+              {badge.label}
+            </a>
+          )}
+        </h2>
         {more && (
           <a href={more.href} className="text-sm font-bold text-brand">
             {more.label}

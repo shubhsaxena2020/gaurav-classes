@@ -48,6 +48,10 @@ export const PERMISSIONS = {
   "tests.manage": ["super_admin", "branch_admin", "teacher"],
   "parent.view": ["parent"],
   "announcements.manage": ["super_admin", "branch_admin", "teacher"],
+  /** Your own notification inbox (schedule changes and notices that concern you). Admins have none; they send, see "Sent notices". */
+  "inbox.view": ["teacher", "student", "parent"],
+  /** Sent notices with the WhatsApp "not yet informed" list. Teachers: only their own batches' notices. */
+  "notifications.view": ["super_admin", "branch_admin", "teacher"],
   "notes.review": ["super_admin", "branch_admin", "teacher"],
   "reports.view": ADMINS,
   "ai.manage": ADMINS,
@@ -84,6 +88,8 @@ export const ROUTE_RULES: { prefix: string; perm: Permission }[] = [
   { prefix: "/tests", perm: "tests.manage" },
   { prefix: "/parent", perm: "parent.view" },
   { prefix: "/announcements", perm: "announcements.manage" },
+  { prefix: "/inbox", perm: "inbox.view" },
+  { prefix: "/notifications", perm: "notifications.view" },
   { prefix: "/notes", perm: "notes.review" },
   { prefix: "/reports", perm: "reports.view" },
   { prefix: "/ai", perm: "ai.manage" },

@@ -6,6 +6,7 @@ import { listBranches } from "@/server/branches";
 import { inScope, narrow } from "@/server/scope";
 import { countPendingRequests } from "@/server/admissions";
 import { pendingNoteCount } from "@/server/notes";
+import { unreadCount } from "@/server/notifications";
 import { AppShell, type NavItem } from "@/components/shell";
 import { MobileShell, type Tab } from "@/components/mobile-shell";
 
@@ -45,6 +46,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   const pending = can(user.role, "admissions.manage") ? await countPendingRequests(db, narrow(scope, selected)) : 0;
   const pendingNotes = can(user.role, "notes.review") ? await pendingNoteCount(db, narrow(scope, selected)) : 0;
+  const unreadInbox = can(user.role, "inbox.view") ? await unreadCount(db, user.id) : 0;
   const items: NavItem[] = [];
   if (can(user.role, "dashboard.view")) items.push({ href: "/dashboard", label: t("nav.dashboard"), icon: "dashboard", section: t("nav.section.manage") });
   if (can(user.role, "admissions.manage")) items.push({ href: "/admissions", label: t("nav.admissions"), icon: "admissions", section: t("nav.section.manage"), badge: pending });
@@ -58,6 +60,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (can(user.role, "fees.view")) items.push({ href: "/fees", label: t("nav.fees"), icon: "fees", section: t("nav.section.money") });
   if (can(user.role, "reports.view")) items.push({ href: "/reports", label: t("nav.reports"), icon: "reports", section: t("nav.section.money") });
   if (can(user.role, "announcements.manage")) items.push({ href: "/announcements", label: t("nav.announcements"), icon: "announcements", section: t("nav.section.communicate") });
+  if (can(user.role, "inbox.view")) items.push({ href: "/inbox", label: t("nav.inbox"), icon: "announcements", section: t("nav.section.communicate"), badge: unreadInbox });
+  if (can(user.role, "notifications.view")) items.push({ href: "/notifications", label: t("nav.notifications"), icon: "announcements", section: t("nav.section.communicate") });
   if (can(user.role, "notes.review")) items.push({ href: "/notes", label: t("nav.notes"), icon: "notes", section: t("nav.section.communicate"), badge: pendingNotes });
   if (can(user.role, "ai.manage")) items.push({ href: "/ai", label: t("nav.ai"), icon: "ai", section: t("nav.section.system") });
   if (can(user.role, "branches.view")) items.push({ href: "/branches", label: t("nav.branches"), icon: "branches", section: t("nav.section.system") });

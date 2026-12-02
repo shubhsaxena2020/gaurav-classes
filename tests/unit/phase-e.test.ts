@@ -19,6 +19,7 @@ import { createAnnouncement } from "@/server/announcements";
 import { listEvents, listFamilies, listInbox, markRead, markWhatsappSent, unreadCount, unreadOccurrenceIds } from "@/server/notifications";
 import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, todayIST } from "@/lib/money";
+import { canAccessPath } from "@/lib/permissions";
 
 let db: DB;
 let owner: Scope;
@@ -492,5 +493,20 @@ describe("idempotence and storage", () => {
     expect((await recipients(ev.id)).length).toBeGreaterThan(0);
     await db.delete(s.notificationEvents).where(eq(s.notificationEvents.id, ev.id));
     expect(await recipients(ev.id)).toHaveLength(0);
+  });
+});
+
+describe("route access", () => {
+  it("inbox is for teacher, student and parent; the sent-notices pages are for staff only", () => {
+    for (const role of ["teacher", "student", "parent"] as const) expect(canAccessPath(role, "/inbox")).toBe(true);
+    for (const role of ["super_admin", "branch_admin"] as const) expect(canAccessPath(role, "/inbox")).toBe(false);
+    for (const role of ["super_admin", "branch_admin", "teacher"] as const) {
+      expect(canAccessPath(role, "/notifications")).toBe(true);
+      expect(canAccessPath(role, "/notifications/abc/open")).toBe(true);
+    }
+    for (const role of ["student", "parent"] as const) {
+      expect(canAccessPath(role, "/notifications")).toBe(false);
+      expect(canAccessPath(role, "/notifications/abc")).toBe(false);
+    }
   });
 });
