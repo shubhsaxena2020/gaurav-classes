@@ -1,0 +1,63 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
+import { getDb } from "@/db";
+import { requirePath, scopeOf } from "@/lib/auth";
+import { addDays, formatDate, todayIST } from "@/lib/money";
+import { AuthzError } from "@/lib/errors";
+import { getSheet, TEACHER_EDIT_DAYS } from "@/server/attendance";
+import { AttendanceSheet } from "@/components/attendance-sheet";
+import { Button, EmptyState, Input, LinkButton } from "@/components/ui";
+
+export const metadata: Metadata = { title: "Mark attendance" };
+export const dynamic = "force-dynamic";
+
+export default async function MarkPage({ params, searchParams }: { params: Promise<{ batchId: string }>; searchParams: Promise<{ date?: string }> }) {
+  const user = await requirePath("/attendance");
+  const { batchId } = await params;
+  const today = todayIST();
+  const q = (await searchParams).date;
+  const date = q && /^\d{4}-\d{2}-\d{2}$/.test(q) && q <= today ? q : today;
+  let sheet;
+  try {
+    sheet = await getSheet(await getDb(), scopeOf(user), batchId, date);
+  } catch (e) {
+    if (e instanceof AuthzError) notFound();
+    throw e;
+  }
+  const min = user.role === "teacher" ? addDays(today, -TEACHER_EDIT_DAYS) : undefined;
+  return (
+    <>
+      <Link href="/attendance" className="mb-3 inline-flex items-center gap-1 text-sm font-semibold text-muted hover:text-brand">
+        <ArrowLeft className="size-4" aria-hidden /> All batches
+      </Link>
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">{sheet.batch.name}</h1>
+          <p className="text-sm text-muted">
+            {sheet.batch.branchName} &middot; {date === today ? "Today" : formatDate(date)}
+            {sheet.saved && sheet.markedByName ? ` · saved by ${sheet.markedByName}` : ""}
+          </p>
+        </div>
+        <form method="get" className="flex items-center gap-2">
+          <label className="sr-only" htmlFor="att-date">
+            Date
+          </label>
+          <Input id="att-date" type="date" name="date" defaultValue={date} max={today} min={min} className="w-40" />
+          <Button type="submit" variant="secondary">
+            Go
+          </Button>
+          <LinkButton href={`/attendance/${sheet.batch.id}/report`} variant="ghost">
+            Monthly
+          </LinkButton>
+        </form>
+      </div>
+      {!sheet.rows.length ? (
+        <EmptyState title="No active students on this date" body="Students appear here from the day they joined the batch." />
+      ) : (
+        <AttendanceSheet key={`${sheet.batch.id}-${date}`} batchId={sheet.batch.id} date={date} rows={sheet.rows} saved={sheet.saved} />
+      )}
+    </>
+  );
+}
