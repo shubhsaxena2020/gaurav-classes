@@ -54,9 +54,9 @@ Code is on `main` (commits `9871597`, `44cb987`) but **neither migration was app
 
 ## Open items
 
-- Reports for collections and attendance and the attendance landing page (one query pair per batch) still load everything: phase I and D.
+- Reports for collections still load everything (phase I). The attendance report and the attendance landing page (one query pair per batch) were fixed in phase D (`docs/PHASE-D.md`).
 - `listDues` (all rows) remains for the AI reminder drafts and CSV export; at 10k students use the CSV/streaming work in phase I.
 - Dues is ordered by student name, not by most overdue; "Overdue only" is a filter.
-- No holiday calendar, bulk shift, notifications or web push yet (phases C, E, F). "Attendance counts" toggle for extra classes is not built (phase D owns the percentage rules).
+- No holiday calendar, bulk shift, notifications or web push yet (phases C, E, F). The "attendance counts" toggle for extra classes was built in phase D.
 - Form field names on the timetable page that are not the weekly-slot form use prefixes (`move*`, `extra*`, `newRoom`, `coverTeacherId`) so existing tests and forms do not collide.
 - The first request after a deploy still pays the Vercel cold start (unchanged from BUGHUNT-1).
