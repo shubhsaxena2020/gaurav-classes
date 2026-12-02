@@ -34,7 +34,9 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         <div>
           <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">{rep.batch.name}: {label}</h1>
           <p className="text-sm text-muted">
-            {rep.sessions} classes marked. Percentage = (present + late) / classes marked for that student. Flagged below {LOW_ATTENDANCE_PERCENT}%.
+            {rep.sessions} classes marked. Percentage = (present + late + leave + medical) / classes marked for that student; cancelled and moved classes are not counted
+            {rep.cancelled > 0 ? ` (${rep.cancelled} this month)` : ""}
+            {rep.notCounted > 0 ? `, and ${rep.notCounted} extra ${rep.notCounted === 1 ? "class is" : "classes are"} kept out of the percentage` : ""}. Flagged below {LOW_ATTENDANCE_PERCENT}%.
           </p>
         </div>
         <form method="get" className="flex items-center gap-2">
@@ -56,13 +58,15 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         <EmptyState title="No attendance marked this month" />
       ) : (
         <Card className="overflow-x-auto">
-          <table className="w-full min-w-[30rem] text-sm">
+          <table className="w-full min-w-[38rem] text-sm">
             <thead>
               <tr className="border-b border-line text-left text-xs font-bold uppercase tracking-wide text-muted">
                 <th className="px-4 py-3">Student</th>
                 <th className="px-3 py-3 text-right">Present</th>
                 <th className="px-3 py-3 text-right">Late</th>
                 <th className="px-3 py-3 text-right">Absent</th>
+                <th className="px-3 py-3 text-right">Leave</th>
+                <th className="px-3 py-3 text-right">Medical</th>
                 <th className="px-4 py-3 text-right">Attendance</th>
               </tr>
             </thead>
@@ -73,6 +77,8 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
                   <td className="tabular px-3 py-3 text-right">{r.present}</td>
                   <td className="tabular px-3 py-3 text-right">{r.late}</td>
                   <td className="tabular px-3 py-3 text-right">{r.absent}</td>
+                  <td className="tabular px-3 py-3 text-right">{r.leave}</td>
+                  <td className="tabular px-3 py-3 text-right">{r.medical}</td>
                   <td className="px-4 py-3 text-right">
                     <Badge tone={r.low ? "bad" : "ok"} className="tabular">
                       {r.percent === null ? "-" : `${r.percent}%`}

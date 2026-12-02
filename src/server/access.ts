@@ -22,7 +22,7 @@ const batchSelect = {
  * Batches the caller may work with. Admins: every batch in their branches. Teachers: only batches they are
  * assigned to (batch_teachers), which is stricter than the branch scope. Students and parents: none.
  */
-export async function workableBatches(db: DB, scope: Scope): Promise<BatchLite[]> {
+export async function workableBatches(db: DB, scope: Scope, onlyId?: string): Promise<BatchLite[]> {
   if (!STAFF.includes(scope.role)) return [];
   return db
     .select(batchSelect)
@@ -32,6 +32,7 @@ export async function workableBatches(db: DB, scope: Scope): Promise<BatchLite[]
     .where(
       and(
         isNull(batches.deletedAt),
+        onlyId ? eq(batches.id, onlyId) : undefined,
         branchCond(scope, batches.branchId),
         scope.role === "teacher" ? sql`exists (select 1 from ${batchTeachers} bt where bt.batch_id = ${batches.id} and bt.teacher_id = ${scope.userId})` : undefined,
       ),
@@ -42,7 +43,7 @@ export async function workableBatches(db: DB, scope: Scope): Promise<BatchLite[]
 /** Null (never the row) when the batch is outside the caller's reach. */
 export async function workableBatch(db: DB, scope: Scope, batchId: string): Promise<BatchLite | null> {
   if (!isUuid(batchId)) return null;
-  return (await workableBatches(db, scope)).find((b) => b.id === batchId) ?? null;
+  return (await workableBatches(db, scope, batchId))[0] ?? null;
 }
 
 export type StudentContext = { studentId: string; branchId: string; name: string; phone: string; batchIds: string[] };

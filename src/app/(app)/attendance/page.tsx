@@ -3,21 +3,35 @@ import Link from "next/link";
 import { AlertTriangle, CheckCircle2, ChevronRight } from "lucide-react";
 import { getDb } from "@/db";
 import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
-import { attendanceOverview, LOW_ATTENDANCE_PERCENT } from "@/server/attendance";
+import { attendanceOverviewPage, LOW_ATTENDANCE_PERCENT } from "@/server/attendance";
 import { narrow } from "@/server/scope";
-import { Badge, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, Input, LinkButton, PageHeader } from "@/components/ui";
+
+const PAGE_SIZE = 40;
 
 export const metadata: Metadata = { title: "Attendance" };
 export const dynamic = "force-dynamic";
 
-export default async function AttendancePage() {
+export default async function AttendancePage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+  const q = ((await searchParams).q ?? "").trim().slice(0, 60);
   const user = await requirePath("/attendance");
-  const rows = await attendanceOverview(await getDb(), narrow(scopeOf(user), await selectedBranchId()));
+  const { rows, total } = await attendanceOverviewPage(await getDb(), narrow(scopeOf(user), await selectedBranchId()), undefined, { q, limit: PAGE_SIZE });
   return (
     <>
       <PageHeader title="Attendance" subtitle="Pick a batch and mark today's class. Everyone starts as present." />
+      {(total > PAGE_SIZE || q) && (
+        <form className="mb-4 flex items-center gap-2" role="search">
+          <label className="sr-only" htmlFor="att-q">
+            Find a batch
+          </label>
+          <Input id="att-q" name="q" defaultValue={q} placeholder="Find a batch" className="max-w-xs" />
+          <Button type="submit" variant="secondary">
+            Search
+          </Button>
+        </form>
+      )}
       {!rows.length ? (
-        <EmptyState title="No batches to mark" body={user.role === "teacher" ? "You are not assigned to any batch yet. Ask an admin to add you to a batch." : "Create a batch first."} />
+        <EmptyState title={q ? "No batch matches" : "No batches to mark"} body={user.role === "teacher" ? "You are not assigned to any batch yet. Ask an admin to add you to a batch." : "Create a batch first."} />
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2">
           {rows.map(({ batch, markedToday, lowCount, sessions }) => (
@@ -63,8 +77,13 @@ export default async function AttendancePage() {
           ))}
         </ul>
       )}
+      {total > rows.length && (
+        <p className="mt-4 text-sm text-muted" data-testid="att-more">
+          Showing {rows.length} of {total} batches. Search to find the others.
+        </p>
+      )}
       <p className="mt-6 text-xs text-muted">
-        Late counts as attended. <Link className="underline" href="/timetable">See the timetable</Link>.
+        Late, leave and medical count as attended; only absent counts against a student. Cancelled classes never count. <Link className="underline" href="/timetable">See the timetable</Link>.
       </p>
     </>
   );

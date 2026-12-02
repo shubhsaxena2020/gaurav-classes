@@ -276,7 +276,7 @@ describe("cancel", () => {
     const x = await addExtraClass(db, adminGeeta, { batchId: batch.id, date: today, start: "23:00", end: "23:30", room: "", teacherId: null, reasonCode: "" });
     const c = await cancelOccurrence(db, adminGeeta, { occurrenceId: x.occurrenceId, reasonCode: "weather" });
     await expect(saveSheet(db, adminGeeta, batch.id, today, { absentIds: [], lateIds: [] })).rejects.toThrow(/cancelled/);
-    expect((await db.select().from(s.attendanceSessions).where(and(eq(s.attendanceSessions.batchId, batch.id), eq(s.attendanceSessions.sessionDate, today)))).length).toBe(0);
+    expect((await db.select().from(s.attendanceSheets).where(and(eq(s.attendanceSheets.batchId, batch.id), eq(s.attendanceSheets.sheetDate, today)))).length).toBe(0);
     await revertException(db, adminGeeta, c.exceptionId);
     const saved = await saveSheet(db, adminGeeta, batch.id, today, { absentIds: [], lateIds: [] });
     expect(saved.present).toBe(1);

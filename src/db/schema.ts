@@ -734,6 +734,8 @@ export const timetableOccurrences = pgTable(
     movedFromId: uuid("moved_from_id"),
     /** Bumped by every change, so a stale message or a revert can tell it is out of date. */
     version: integer("version").notNull().default(1),
+    /** Phase D: false for an extra class the owner chose to keep out of the attendance percentage (its sheet is still kept). */
+    countsForAttendance: boolean("counts_for_attendance").notNull().default(true),
     createdAt: ts(),
     updatedAt: updated(),
   },
@@ -776,4 +778,67 @@ export const timetableExceptions = pgTable(
     revertedAt: timestamp("reverted_at", { withTimezone: true }),
   },
   (t) => [index("exceptions_branch_created_idx").on(t.branchId, t.createdAt), index("exceptions_occurrence_idx").on(t.occurrenceId)],
+);
+
+// ---------------------------------------------------------------------------------------------
+// Phase D: session-level attendance. attendance_sessions / attendance_marks above are the old per-batch-and-day tables: they stay readable
+// (the migration copies them forward) but nothing writes to them any more.
+// ---------------------------------------------------------------------------------------------
+/** Present is never stored: a student with no row on a sheet was present. */
+export const attendanceCodeEnum = pgEnum("attendance_code", ["absent", "late", "leave", "medical"]);
+
+/** One marked class. Attached to a timetable occurrence; a batch with no class on that date gets an unscheduled sheet (occurrence_id null). */
+export const attendanceSheets = pgTable(
+  "attendance_sheets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    occurrenceId: uuid("occurrence_id").references(() => timetableOccurrences.id),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    batchId: uuid("batch_id").notNull().references(() => batches.id),
+    sheetDate: date("sheet_date", { mode: "string" }).notNull(),
+    /** Copied from the occurrence when the sheet is saved: false keeps the class out of the percentage and the summary. */
+    counts: boolean("counts").notNull().default(true),
+    /** How many students were on the roster when the sheet was saved (the absentees are the only per-student rows). */
+    rosterSize: integer("roster_size").notNull().default(0),
+    markedBy: uuid("marked_by"),
+    markedByName: text("marked_by_name").notNull().default(""),
+    createdAt: ts(),
+    updatedAt: updated(),
+  },
+  (t) => [
+    uniqueIndex("attendance_sheets_occurrence_uq").on(t.occurrenceId).where(sql`${t.occurrenceId} is not null`),
+    uniqueIndex("attendance_sheets_unscheduled_uq").on(t.batchId, t.sheetDate).where(sql`${t.occurrenceId} is null`),
+    index("attendance_sheets_batch_date_idx").on(t.batchId, t.sheetDate),
+    index("attendance_sheets_branch_date_idx").on(t.branchId, t.sheetDate),
+  ],
+);
+
+/** Exceptions only: one row per student who was not simply present. The row count of a sheet tracks absentees, not the roster. */
+export const attendanceExceptions = pgTable(
+  "attendance_exceptions",
+  {
+    sheetId: uuid("sheet_id").notNull().references(() => attendanceSheets.id, { onDelete: "cascade" }),
+    studentId: uuid("student_id").notNull().references(() => students.id),
+    code: attendanceCodeEnum("code").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.sheetId, t.studentId] }), index("attendance_exceptions_student_idx").on(t.studentId)],
+);
+
+/** Monthly summary per batch and student, rebuilt for that batch and month inside the transaction that saves a sheet. `month` is YYYY-MM. */
+export const attendanceMonthly = pgTable(
+  "attendance_monthly",
+  {
+    batchId: uuid("batch_id").notNull().references(() => batches.id),
+    studentId: uuid("student_id").notNull().references(() => students.id),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    month: text("month").notNull(),
+    /** Countable classes this student was on the roster for (the denominator before any rule). */
+    classes: integer("classes").notNull().default(0),
+    present: integer("present").notNull().default(0),
+    late: integer("late").notNull().default(0),
+    absent: integer("absent").notNull().default(0),
+    leave: integer("leave").notNull().default(0),
+    medical: integer("medical").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.batchId, t.studentId, t.month] }), index("attendance_monthly_student_idx").on(t.studentId, t.month), index("attendance_monthly_branch_idx").on(t.branchId, t.month)],
 );

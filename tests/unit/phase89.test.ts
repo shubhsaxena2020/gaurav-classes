@@ -342,20 +342,22 @@ describe("reports reconcile with the payments table", () => {
 
   it("attendance report matches the marks, scoped to the caller's batches", async () => {
     const month = today.slice(0, 7);
-    const rep = await attendanceReport(db, owner, { month });
-    const marks = await db.select().from(s.attendanceMarks);
-    const sessions = new Map((await db.select().from(s.attendanceSessions)).map((x) => [x.id, x]));
-    const inMonth = marks.filter((m) => sessions.get(m.sessionId)!.sessionDate.startsWith(month));
-    expect(rep.rows.reduce((a, r) => a + r.present, 0)).toBe(inMonth.filter((m) => m.status === "present").length);
-    expect(rep.rows.reduce((a, r) => a + r.late, 0)).toBe(inMonth.filter((m) => m.status === "late").length);
-    expect(rep.rows.reduce((a, r) => a + r.absent, 0)).toBe(inMonth.filter((m) => m.status === "absent").length);
+    const rep = await attendanceReport(db, owner, { month, lowOnly: true });
+    const full = await attendanceReport(db, owner, { month });
+    const sheets = new Map((await db.select().from(s.attendanceSheets)).map((x) => [x.id, x]));
+    const inMonth = (await db.select().from(s.attendanceExceptions)).filter((m) => sheets.get(m.sheetId)!.sheetDate.startsWith(month));
+    expect(full.rows.reduce((a, r) => a + r.late, 0)).toBe(inMonth.filter((m) => m.code === "late").length);
+    expect(full.rows.reduce((a, r) => a + r.absent, 0)).toBe(inMonth.filter((m) => m.code === "absent").length);
+    // present = classes minus every exception, per student
+    expect(full.rows.every((r) => r.present === r.classes - r.late - r.absent - r.leave - r.medical)).toBe(true);
+    expect(rep.rows.every((r) => r.low)).toBe(true);
     const kp = await attendanceReport(db, adminKalyanpur, { month });
     expect(kp.batches.every((b) => b.branchName === "Kalyanpur")).toBe(true);
     expect((await attendanceReport(db, teacherPhysics, { month })).batches.every((b) => b.batchId === DEMO_IDS.batchGnScience12)).toBe(true);
     await expect(attendanceReport(db, owner, { month: "2026-13" })).rejects.toThrow(/valid month/);
     const csv = await exportCsv(db, owner, { kind: "attendance", month });
-    expect(csv.csv.split("\r\n")[0]).toBe("Month,Branch,Batch,Student,Present,Late,Absent,Attendance %,Below 75%");
-    expect(csv.rows).toBe(rep.rows.length);
+    expect(csv.csv.split("\r\n")[0]).toBe("Month,Branch,Batch,Student,Classes,Present,Late,Absent,Leave,Medical,Attendance %,Below 75%");
+    expect(csv.rows).toBe(full.rows.length);
   });
 
   it("exports are audited with counts only, and CSV cells cannot run as spreadsheet formulas", async () => {

@@ -6,7 +6,7 @@ import { rupeesCsv, toCsv } from "@/lib/csv";
 import { UserError } from "@/lib/errors";
 import { todayIST, isRealDate } from "@/lib/money";
 import { workableBatches } from "./access";
-import { attendancePercent, monthlyReport } from "./attendance";
+import { attendancePercent, execRows, LOW_ATTENDANCE_PERCENT, LOW_SQL, monthRange } from "./attendance";
 import { listDues } from "./fees";
 import { branchCond, type Scope } from "./scope";
 
@@ -79,23 +79,57 @@ export async function collectionsReport(db: DB, scope: Scope, opts: { from: stri
 // ---------------------------------------------------------------------------------------------
 // Attendance by batch for a month.
 // ---------------------------------------------------------------------------------------------
-export type AttendanceReportRow = { batchId: string; batchName: string; branchName: string; studentId: string; student: string; present: number; late: number; absent: number; percent: number | null; low: boolean };
-export type AttendanceReport = { month: string; batches: { batchId: string; batchName: string; branchName: string; sessions: number; students: number; percent: number | null; lowCount: number }[]; rows: AttendanceReportRow[] };
+export type AttendanceReportRow = { batchId: string; batchName: string; branchName: string; studentId: string; student: string; present: number; late: number; absent: number; leave: number; medical: number; classes: number; percent: number | null; low: boolean };
+export type AttendanceReport = {
+  month: string;
+  batches: { batchId: string; batchName: string; branchName: string; sessions: number; students: number; percent: number | null; lowCount: number }[];
+  rows: AttendanceReportRow[];
+  /** True when `limit` cut the student rows short. */
+  truncated: boolean;
+};
 
-export async function attendanceReport(db: DB, scope: Scope, opts: { month: string; branchId?: string }): Promise<AttendanceReport> {
+/**
+ * Attendance by batch for a month, straight from the summary table: one query for the per-batch totals, one for the class counts and one for the
+ * student rows, however many batches there are. `lowOnly` keeps just the students below the line (what the report page lists); `limit` caps the rows.
+ */
+export async function attendanceReport(db: DB, scope: Scope, opts: { month: string; branchId?: string; lowOnly?: boolean; limit?: number }): Promise<AttendanceReport> {
   if (!isMonth(opts.month)) throw new UserError("Pick a valid month.");
   const list = (await workableBatches(db, scope)).filter((b) => !opts.branchId || b.branchId === opts.branchId);
-  const rows: AttendanceReportRow[] = [];
-  const out: AttendanceReport["batches"] = [];
-  for (const b of list) {
-    const rep = await monthlyReport(db, scope, b.id, opts.month);
-    for (const r of rep.rows) rows.push({ batchId: b.id, batchName: b.name, branchName: b.branchName, studentId: r.studentId, student: r.name, present: r.present, late: r.late, absent: r.absent, percent: r.percent, low: r.low });
-    const p = rep.rows.reduce((s, r) => s + r.present, 0);
-    const l = rep.rows.reduce((s, r) => s + r.late, 0);
-    const a = rep.rows.reduce((s, r) => s + r.absent, 0);
-    out.push({ batchId: b.id, batchName: b.name, branchName: b.branchName, sessions: rep.sessions, students: rep.rows.length, percent: attendancePercent(p, l, a), lowCount: rep.lowCount });
-  }
-  return { month: opts.month, batches: out, rows };
+  if (!list.length) return { month: opts.month, batches: [], rows: [], truncated: false };
+  const ids = sql.join(list.map((b) => sql`${b.id}::uuid`), sql`, `);
+  const { from, to } = monthRange(opts.month);
+  const limit = opts.limit ? opts.limit + 1 : null;
+  const [totals, sessions, studentRows] = await Promise.all([
+    db.execute(sql`
+      select m.batch_id, count(*)::int as students, sum(m.present)::int as present, sum(m.late)::int as late, sum(m.absent)::int as absent, sum(m.leave)::int as leave, sum(m.medical)::int as medical,
+             (count(*) filter (where ${LOW_SQL}))::int as low
+      from attendance_monthly m join students st on st.id = m.student_id and st.active and st.deleted_at is null
+      where m.month = ${opts.month} and m.batch_id in (${ids}) group by m.batch_id`),
+    db.execute(sql`select batch_id, count(*)::int as n from attendance_sheets where counts and sheet_date between ${from}::date and ${to}::date and batch_id in (${ids}) group by batch_id`),
+    db.execute(sql`
+      select m.batch_id, m.student_id, st.name as student, m.classes, m.present, m.late, m.absent, m.leave, m.medical
+      from attendance_monthly m join students st on st.id = m.student_id and st.active and st.deleted_at is null
+      join batches b on b.id = m.batch_id
+      where m.month = ${opts.month} and m.batch_id in (${ids}) ${opts.lowOnly ? sql`and ${LOW_SQL}` : sql``}
+      order by b.name, st.name, m.student_id ${limit ? sql`limit ${limit}` : sql``}`),
+  ]);
+  type T = { batch_id: string; students: number; present: number; late: number; absent: number; leave: number; medical: number; low: number };
+  const totalBy = new Map(execRows<T>(totals).map((r) => [r.batch_id, r]));
+  const sessionBy = new Map(execRows<{ batch_id: string; n: number }>(sessions).map((r) => [r.batch_id, Number(r.n)]));
+  const byId = new Map(list.map((b) => [b.id, b]));
+  const batchesOut = list.map((b) => {
+    const t = totalBy.get(b.id);
+    return { batchId: b.id, batchName: b.name, branchName: b.branchName, sessions: sessionBy.get(b.id) ?? 0, students: Number(t?.students ?? 0), percent: t ? attendancePercent(Number(t.present), Number(t.late), Number(t.absent), Number(t.leave), Number(t.medical)) : null, lowCount: Number(t?.low ?? 0) };
+  });
+  let raw = execRows<{ batch_id: string; student_id: string; student: string; classes: number; present: number; late: number; absent: number; leave: number; medical: number }>(studentRows);
+  const truncated = !!opts.limit && raw.length > opts.limit;
+  if (truncated) raw = raw.slice(0, opts.limit);
+  const rows: AttendanceReportRow[] = raw.map((r) => {
+    const b = byId.get(r.batch_id)!;
+    const percent = attendancePercent(r.present, r.late, r.absent, r.leave, r.medical);
+    return { batchId: b.id, batchName: b.name, branchName: b.branchName, studentId: r.student_id, student: r.student, present: r.present, late: r.late, absent: r.absent, leave: r.leave, medical: r.medical, classes: r.classes, percent, low: percent !== null && percent < LOW_ATTENDANCE_PERCENT };
+  });
+  return { month: opts.month, batches: batchesOut, rows, truncated };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -123,8 +157,8 @@ export async function exportCsv(db: DB, scope: Scope, p: ExportParams, ip = ""):
   } else {
     const month = p.month ?? todayIST().slice(0, 7);
     const rep = await attendanceReport(db, scope, { month, branchId: p.branchId });
-    header = ["Month", "Branch", "Batch", "Student", "Present", "Late", "Absent", "Attendance %", "Below 75%"];
-    body = rep.rows.map((r) => [rep.month, r.branchName, r.batchName, r.student, r.present, r.late, r.absent, r.percent ?? "", r.low ? "yes" : ""]);
+    header = ["Month", "Branch", "Batch", "Student", "Classes", "Present", "Late", "Absent", "Leave", "Medical", "Attendance %", "Below 75%"];
+    body = rep.rows.map((r) => [rep.month, r.branchName, r.batchName, r.student, r.classes, r.present, r.late, r.absent, r.leave, r.medical, r.percent ?? "", r.low ? "yes" : ""]);
     filename = `attendance-${month}.csv`;
   }
   const dataRows = p.kind === "attendance" ? body.length : Math.max(0, body.length - 1);

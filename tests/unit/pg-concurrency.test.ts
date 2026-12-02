@@ -167,11 +167,13 @@ describe.skipIf(!url)("real Postgres: concurrency guarantees", () => {
     const sheet = await getSheet(db, teacher, DEMO_IDS.batchGnFoundation9, todayIST());
     const ids = sheet.rows.map((r) => r.studentId);
     await Promise.all(Array.from({ length: 12 }, (_, i) => saveSheet(db, teacher, DEMO_IDS.batchGnFoundation9, todayIST(), { absentIds: [ids[i]], lateIds: [] })));
-    const sessions = await db.select().from(schema.attendanceSessions).where(and(eq(schema.attendanceSessions.batchId, DEMO_IDS.batchGnFoundation9), eq(schema.attendanceSessions.sessionDate, todayIST())));
+    const sessions = await db.select().from(schema.attendanceSheets).where(and(eq(schema.attendanceSheets.batchId, DEMO_IDS.batchGnFoundation9), eq(schema.attendanceSheets.sheetDate, todayIST())));
     expect(sessions).toHaveLength(1);
-    const marks = await db.select().from(schema.attendanceMarks).where(eq(schema.attendanceMarks.sessionId, sessions[0].id));
-    expect(marks).toHaveLength(40);
-    expect(marks.filter((m) => m.status === "absent")).toHaveLength(1); // last writer wins; never a mix
+    const marks = await db.select().from(schema.attendanceExceptions).where(eq(schema.attendanceExceptions.sheetId, sessions[0].id));
+    expect(marks).toHaveLength(1); // last writer wins; never a mix: exactly one absentee row
+    expect(marks[0].code).toBe("absent");
+    const month = await db.select().from(schema.attendanceMonthly).where(and(eq(schema.attendanceMonthly.batchId, DEMO_IDS.batchGnFoundation9), eq(schema.attendanceMonthly.month, todayIST().slice(0, 7))));
+    expect(month.reduce((a, r) => a + r.absent, 0)).toBe(1);
   });
 
   it("20 simultaneous starts of one test by one student make exactly one attempt; 15 simultaneous submits score it once", async () => {

@@ -49,7 +49,7 @@ export async function extraClassAction(_: ActionState, fd: FormData): Promise<Ac
     await addExtraClass(
       await getDb(),
       scopeOf(u),
-      { batchId: uuid.parse(p.extraBatchId), date: p.extraDate ?? "", start: p.extraStart ?? "", end: p.extraEnd ?? "", room: p.extraRoom, teacherId: uuid.safeParse(p.extraTeacherId).success ? p.extraTeacherId : null, subject: p.extraSubject, reasonCode: p.reasonCode ?? "", note: p.note },
+      { batchId: uuid.parse(p.extraBatchId), date: p.extraDate ?? "", start: p.extraStart ?? "", end: p.extraEnd ?? "", room: p.extraRoom, teacherId: uuid.safeParse(p.extraTeacherId).success ? p.extraTeacherId : null, subject: p.extraSubject, countsForAttendance: p.extraCounts !== "0", reasonCode: p.reasonCode ?? "", note: p.note },
       await clientIp(),
     );
     return done("Extra class added.");

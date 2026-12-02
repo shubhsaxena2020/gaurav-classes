@@ -210,6 +210,8 @@ const en = {
   "att.present": "Present",
   "att.absent": "Absent",
   "att.late": "Late",
+  "att.leave": "Leave",
+  "att.medical": "Medical",
   "att.classes": "{n} classes marked",
   "att.low": "Attendance is below 75%. Please attend class regularly.",
   "att.recent": "Recent days",

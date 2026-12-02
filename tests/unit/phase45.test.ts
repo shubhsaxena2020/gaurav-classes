@@ -89,7 +89,7 @@ describe("attendance percentage", () => {
   });
 
   it("the seeded demo data shows Diya under 75% and the demo student fine", async () => {
-    const [{ last }] = await db.select({ last: sql<string>`max(session_date)::text` }).from(s.attendanceSessions).where(eq(s.attendanceSessions.batchId, DEMO_IDS.batchGnMaths10));
+    const [{ last }] = await db.select({ last: sql<string>`max(sheet_date)::text` }).from(s.attendanceSheets).where(eq(s.attendanceSheets.batchId, DEMO_IDS.batchGnMaths10));
     const month = last.slice(0, 7);
     const rep = await monthlyReport(db, teacherMath, DEMO_IDS.batchGnMaths10, month);
     expect(rep.sessions).toBeGreaterThan(0);
@@ -115,9 +115,10 @@ describe("marking a sheet", () => {
     expect(again.rows.filter((x) => x.status === "absent")).toHaveLength(3);
     // Re-saving replaces, never duplicates.
     await saveSheet(db, teacherMath, DEMO_IDS.batchGnFoundation9, today, { absentIds: [], lateIds: [] });
-    const marks = await db.select().from(s.attendanceMarks).innerJoin(s.attendanceSessions, eq(s.attendanceSessions.id, s.attendanceMarks.sessionId)).where(eq(s.attendanceSessions.batchId, DEMO_IDS.batchGnFoundation9));
-    expect(marks).toHaveLength(40);
-    expect(marks.every((m) => m.attendance_marks.status === "present")).toBe(true);
+    const sheets = await db.select().from(s.attendanceSheets).where(eq(s.attendanceSheets.batchId, DEMO_IDS.batchGnFoundation9));
+    expect(sheets).toHaveLength(1);
+    expect(sheets[0].rosterSize).toBe(40);
+    expect(await db.select().from(s.attendanceExceptions).where(eq(s.attendanceExceptions.sheetId, sheets[0].id))).toHaveLength(0);
   });
 
   it("audit rows hold counts, never names", async () => {
@@ -438,10 +439,11 @@ describe("branch isolation for all phase 4-5 tables", () => {
     await expect(saveSheet(db, adminKalyanpur, DEMO_IDS.batchGnMaths10, today, { absentIds: [], lateIds: [] })).rejects.toThrow(AuthzError);
     expect((await attendanceOverview(db, adminKalyanpur)).every((o) => o.batch.branchId === DEMO_IDS.kalyanpur)).toBe(true);
     // Student attendance and progress rows carry their own branch id.
-    const marks = await db.select().from(s.attendanceMarks);
-    const sessions = await db.select().from(s.attendanceSessions);
-    const sb = new Map(sessions.map((x) => [x.id, x.branchId]));
-    expect(marks.every((m) => sb.get(m.sessionId) === m.branchId)).toBe(true);
+    const sheetRows = await db.select().from(s.attendanceSheets);
+    const batchBr = new Map((await db.select().from(s.batches)).map((b) => [b.id, b.branchId]));
+    expect(sheetRows.every((x) => batchBr.get(x.batchId) === x.branchId)).toBe(true);
+    const monthly = await db.select().from(s.attendanceMonthly);
+    expect(monthly.every((m) => batchBr.get(m.batchId) === m.branchId)).toBe(true);
     const progress = await db.select().from(s.contentProgress);
     const items = await db.select().from(s.contentItems);
     const ib = new Map(items.map((i) => [i.id, i.branchId]));

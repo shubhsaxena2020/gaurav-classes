@@ -196,8 +196,8 @@ async function Dues({ db, scope, today, after }: Ctx & { today: string; after?: 
 }
 
 async function AttendanceTab({ db, scope, month }: Ctx & { month: string }) {
-  const rep = await attendanceReport(db, scope, { month });
-  const low = rep.rows.filter((r) => r.low);
+  const rep = await attendanceReport(db, scope, { month, lowOnly: true, limit: 200 });
+  const low = rep.rows;
   return (
     <>
       <form className="mb-4 flex flex-wrap items-end gap-3" role="search">
@@ -252,8 +252,10 @@ async function AttendanceTab({ db, scope, month }: Ctx & { month: string }) {
                   </div>
                 ))}
               </Card>
+              {rep.truncated && <p className="mt-2 text-xs text-muted">Showing the first {low.length}. Download the CSV for everyone.</p>}
             </section>
           )}
+          <p className="text-xs text-muted">Late, leave and medical count as attended; only absent counts against a student. Cancelled and moved classes are never counted.</p>
         </div>
       )}
     </>

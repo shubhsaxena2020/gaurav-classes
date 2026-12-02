@@ -3,7 +3,7 @@ import { DEMO_SEED_FILES } from "@/server/storage/demo-files";
 import { demoStore } from "@/server/storage";
 import type { DB } from "./index";
 import { DEMO_IDS } from "./seed";
-import { attendanceMarks, attendanceSessions, batches, batchTeachers, chapters, contentItems, enrolments, students, timetableSlots } from "./schema";
+import { attendanceExceptions, attendanceSheets, batches, batchTeachers, chapters, contentItems, enrolments, students, timetableSlots } from "./schema";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -35,18 +35,23 @@ export async function seedSchedule(db: DB) {
 
   // Attendance for the last ~3 weeks of Class 10 Morning (Mon-Sat). Diya misses a lot (low-attendance flag), the demo student rarely.
   let seq = 0;
+  const months = new Set<string>();
   for (let back = 1; back <= 24; back++) {
     const date = addDays(todayIST(), -back);
     if (new Date(`${date}T00:00:00Z`).getUTCDay() === 0) continue; // Sunday
     seq++;
     const sid = id(1400 + seq);
-    await db.insert(attendanceSessions).values({ id: sid, branchId: DEMO_IDS.geeta, batchId: DEMO_IDS.batchGnMaths10, sessionDate: date, markedBy: DEMO_IDS.teacherMath, markedByName: "Demo Teacher Maths" });
-    await db.insert(attendanceMarks).values([
-      { sessionId: sid, studentId: DEMO_IDS.stuDemo, branchId: DEMO_IDS.geeta, status: seq % 10 === 0 ? "absent" : "present" },
-      { sessionId: sid, studentId: DEMO_IDS.stuAarav, branchId: DEMO_IDS.geeta, status: seq % 5 === 0 ? "late" : "present" },
-      { sessionId: sid, studentId: DEMO_IDS.stuDiya, branchId: DEMO_IDS.geeta, status: seq % 3 !== 0 ? "absent" : "present" },
-    ]);
+    // Unscheduled sheets (no occurrence yet) holding only the exceptions: everyone else on the roster was present.
+    await db.insert(attendanceSheets).values({ id: sid, branchId: DEMO_IDS.geeta, batchId: DEMO_IDS.batchGnMaths10, sheetDate: date, rosterSize: 3, markedBy: DEMO_IDS.teacherMath, markedByName: "Demo Teacher Maths" });
+    const ex: { sheetId: string; studentId: string; code: "absent" | "late" }[] = [];
+    if (seq % 10 === 0) ex.push({ sheetId: sid, studentId: DEMO_IDS.stuDemo, code: "absent" });
+    if (seq % 5 === 0) ex.push({ sheetId: sid, studentId: DEMO_IDS.stuAarav, code: "late" });
+    if (seq % 3 !== 0) ex.push({ sheetId: sid, studentId: DEMO_IDS.stuDiya, code: "absent" });
+    if (ex.length) await db.insert(attendanceExceptions).values(ex);
+    months.add(date.slice(0, 7));
   }
+  const { rebuildMonthly } = await import("@/server/attendance");
+  for (const m of months) await rebuildMonthly(db, DEMO_IDS.batchGnMaths10, m);
 }
 
 /** Phase 5 demo content for two batches (so batch isolation is visible): live, draft and scheduled items, with real tiny PDFs. */

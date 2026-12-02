@@ -16,11 +16,11 @@ type V = { t: Translate; locale: Locale };
 // ---------------------------------------------------------------------------------------------
 // Attendance
 // ---------------------------------------------------------------------------------------------
-export type AttendanceRow = { batchId: string; batchName: string; present: number; late: number; absent: number; percent: number | null };
-export type RecentMark = { date: string; batchName: string; status: "present" | "absent" | "late" };
+export type AttendanceRow = { batchId: string; batchName: string; present: number; late: number; absent: number; leave: number; medical: number; classes: number; percent: number | null };
+export type RecentMark = { date: string; batchName: string; status: "present" | "absent" | "late" | "leave" | "medical" };
 
 export function AttendanceView({ rows, recent, month, t, locale }: { rows: AttendanceRow[]; recent: RecentMark[]; month: string } & V) {
-  const tone = { present: "ok", late: "warn", absent: "bad" } as const;
+  const tone = { present: "ok", late: "warn", absent: "bad", leave: "brand", medical: "brand" } as const;
   return (
     <div className="space-y-4">
       <p className="text-sm font-semibold text-muted">
@@ -48,8 +48,18 @@ export function AttendanceView({ rows, recent, month, t, locale }: { rows: Atten
                 <Badge tone="bad">
                   {t("att.absent")} {r.absent}
                 </Badge>
+                {r.leave > 0 && (
+                  <Badge tone="brand">
+                    {t("att.leave")} {r.leave}
+                  </Badge>
+                )}
+                {r.medical > 0 && (
+                  <Badge tone="brand">
+                    {t("att.medical")} {r.medical}
+                  </Badge>
+                )}
               </p>
-              <p className="mt-2 text-xs text-muted">{t("att.classes", { n: r.present + r.late + r.absent })}</p>
+              <p className="mt-2 text-xs text-muted">{t("att.classes", { n: r.classes })}</p>
               {low && <p className="mt-2 rounded-lg bg-bad-tint px-3 py-2 text-sm font-semibold text-bad">{t("att.low")}</p>}
             </Card>
           );

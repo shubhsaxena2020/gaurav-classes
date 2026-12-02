@@ -16,9 +16,11 @@ export async function saveAttendanceAction(_: ActionState, fd: FormData): Promis
     const batchId = uuid.parse(fd.get("batchId"));
     const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(fd.get("date"));
     const ids = (name: string) => fd.getAll(name).map(String).filter((x) => uuid.safeParse(x).success);
-    const r = await saveSheet(await getDb(), scopeOf(u), batchId, date, { absentIds: ids("absent"), lateIds: ids("late") }, await clientIp());
+    const occurrenceId = uuid.safeParse(fd.get("occurrenceId")).success ? String(fd.get("occurrenceId")) : null;
+    const r = await saveSheet(await getDb(), scopeOf(u), batchId, date, { absentIds: ids("absent"), lateIds: ids("late"), leaveIds: ids("leave"), medicalIds: ids("medical"), occurrenceId }, await clientIp());
     revalidatePath("/attendance");
-    return { ok: true, message: `Saved: ${r.present} present, ${r.absent} absent, ${r.late} late.`, data: r };
+    const extra = [r.leave && `${r.leave} leave`, r.medical && `${r.medical} medical`].filter(Boolean).join(", ");
+    return { ok: true, message: `Saved: ${r.present} present, ${r.absent} absent, ${r.late} late${extra ? `, ${extra}` : ""}.`, data: r };
   } catch (e) {
     return toActionError(e);
   }

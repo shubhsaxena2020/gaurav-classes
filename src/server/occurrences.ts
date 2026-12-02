@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import type { DB } from "@/db";
-import { attendanceSessions, batches, batchTeachers, branches, timetableExceptions, timetableOccurrences, timetableSlots, userBranches, users } from "@/db/schema";
+import { attendanceSheets, batches, batchTeachers, branches, timetableExceptions, timetableOccurrences, timetableSlots, userBranches, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, formatDate, isRealDate, todayIST } from "@/lib/money";
@@ -46,7 +46,9 @@ export async function ensureOccurrences(db: DB, o: { from: string; to: string; b
   await db.execute(sql`
     insert into timetable_occurrences (slot_id, batch_id, branch_id, "date", start_min, end_min, room, teacher_id, subject, status, source)
     select s.id, s.batch_id, s.branch_id, g.d::date, s.start_min, s.end_min, s.room, s.teacher_id, s.subject,
-           (case when exists (select 1 from attendance_sessions a where a.batch_id = s.batch_id and a.session_date = g.d::date) then 'completed' else 'scheduled' end)::occurrence_status, 'template'::occurrence_source
+           (case when exists (select 1 from attendance_sheets a where a.batch_id = s.batch_id and a.sheet_date = g.d::date and a.occurrence_id is null)
+                      and s.start_min = (select min(s2.start_min) from timetable_slots s2 where s2.batch_id = s.batch_id and s2.weekday = s.weekday and s2.deleted_at is null)
+                 then 'completed' else 'scheduled' end)::occurrence_status, 'template'::occurrence_source
     from timetable_slots s
     join batches b on b.id = s.batch_id
     cross join generate_series(${o.from}::date, ${to}::date, interval '1 day') as g(d)
@@ -313,16 +315,22 @@ async function laterPublished(db: DB, e: Exc, occurrenceIds: string[]): Promise<
 /** Why a batch has no attendance sheet on this date, or null when it does. A date with no generated classes (older data) is left open. */
 export async function attendanceBlock(db: DB, batchId: string, date: string): Promise<string | null> {
   const rows = await db.select({ status: timetableOccurrences.status }).from(timetableOccurrences).where(and(eq(timetableOccurrences.batchId, batchId), eq(timetableOccurrences.date, date)));
-  if (!rows.length || rows.some((r) => r.status === "scheduled" || r.status === "extra" || r.status === "completed")) return null;
-  return rows.every((r) => r.status === "cancelled") ? "This class was cancelled, so there is no attendance sheet for it." : "This class was moved to another time. Mark attendance on the new date.";
+  if (!rows.length || rows.some((r) => (LIVE_STATUSES as readonly string[]).includes(r.status))) return null;
+  return notLiveMessage(rows.map((r) => r.status));
 }
 
-/** Called when a sheet is saved: the live classes of that batch and date become completed. */
-export async function completeOccurrences(tx: DB, batchId: string, date: string) {
+/** Statuses of a class that takes a sheet; a cancelled or moved-away class has none. */
+export const LIVE_STATUSES = ["scheduled", "extra", "completed"] as const;
+/** Why classes with these statuses (none of them live) have no sheet. */
+export const notLiveMessage = (statuses: string[]) =>
+  statuses.every((s) => s === "cancelled") ? "This class was cancelled, so there is no attendance sheet for it." : "This class was moved to another time. Mark attendance on the new date.";
+
+/** Called when a sheet is saved: that class becomes completed. */
+export async function completeOccurrence(tx: DB, occurrenceId: string) {
   await tx
     .update(timetableOccurrences)
     .set({ status: "completed", version: sql`${timetableOccurrences.version} + 1`, updatedAt: new Date() })
-    .where(and(eq(timetableOccurrences.batchId, batchId), eq(timetableOccurrences.date, date), inArray(timetableOccurrences.status, ["scheduled", "extra"])));
+    .where(and(eq(timetableOccurrences.id, occurrenceId), inArray(timetableOccurrences.status, ["scheduled", "extra"])));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -361,8 +369,13 @@ function assertChangeable(o: Occ) {
   if (o.date < todayIST()) throw new UserError("That class is in the past and can no longer be changed.");
 }
 
-async function assertNoAttendance(tx: DB, batchId: string, date: string) {
-  const [a] = await tx.select({ id: attendanceSessions.id }).from(attendanceSessions).where(and(eq(attendanceSessions.batchId, batchId), eq(attendanceSessions.sessionDate, date)));
+/** A class has a sheet when one is attached to it, or when an older unattached sheet of that batch and date exists. */
+async function assertNoAttendance(tx: DB, occurrenceId: string, batchId: string, date: string) {
+  const [a] = await tx
+    .select({ id: attendanceSheets.id })
+    .from(attendanceSheets)
+    .where(or(eq(attendanceSheets.occurrenceId, occurrenceId), and(isNull(attendanceSheets.occurrenceId), eq(attendanceSheets.batchId, batchId), eq(attendanceSheets.sheetDate, date))))
+    .limit(1);
   if (a) throw new UserError("Attendance has already been marked for this class, so it can no longer be changed.");
 }
 
@@ -437,7 +450,7 @@ export async function cancelOccurrence(db: DB, scope: Scope, input: { occurrence
     await tx.execute(LOCK);
     const o = await loadForChange(tx, scope, input.occurrenceId);
     assertChangeable(o);
-    await assertNoAttendance(tx, o.batchId, o.date);
+    await assertNoAttendance(tx, o.id, o.batchId, o.date);
     const e = await record(tx, { scope, ip }, { branchId: o.branchId, kind: "cancel", occurrenceId: o.id, reason, before: snapshot(o), targetVersion: o.version + 1 });
     await tx.update(timetableOccurrences).set({ status: "cancelled", exceptionId: e.id, version: o.version + 1, updatedAt: new Date() }).where(eq(timetableOccurrences.id, o.id));
     await auditChange(tx, { scope, ip }, "timetable.cancel", e, { occurrenceId: o.id, batchId: o.batchId, date: o.date, reason: reason.reasonCode });
@@ -455,13 +468,13 @@ export async function rescheduleOccurrence(db: DB, scope: Scope, input: { occurr
     await tx.execute(LOCK);
     const o = await loadForChange(tx, scope, input.occurrenceId);
     assertChangeable(o);
-    await assertNoAttendance(tx, o.batchId, o.date);
+    await assertNoAttendance(tx, o.id, o.batchId, o.date);
     if (input.date === o.date && startMin === o.startMin && endMin === o.endMin) throw new UserError("That is the time it already has.");
     const room = input.room === undefined || input.room.trim() === "" ? o.room : input.room.trim().slice(0, 40);
     refuseOnClash(await canPlace(tx, { date: input.date, branchId: o.branchId, batchId: o.batchId, teacherId: o.teacherId, room, startMin, endMin }, [o.id]));
     const [n] = await tx
       .insert(timetableOccurrences)
-      .values({ slotId: null, batchId: o.batchId, branchId: o.branchId, date: input.date, startMin, endMin, room, teacherId: o.teacherId, subject: o.subject, status: "scheduled", source: "exception", movedFromId: o.id })
+      .values({ slotId: null, batchId: o.batchId, branchId: o.branchId, date: input.date, startMin, endMin, room, teacherId: o.teacherId, subject: o.subject, status: "scheduled", source: "exception", movedFromId: o.id, countsForAttendance: o.countsForAttendance })
       .returning();
     const e = await record(tx, { scope, ip }, { branchId: o.branchId, kind: "reschedule", occurrenceId: o.id, resultOccurrenceId: n.id, reason, before: snapshot(o), newDate: input.date, newStartMin: startMin, newEndMin: endMin, newRoom: room, newTeacherId: o.teacherId, targetVersion: o.version + 1, resultVersion: 1 });
     await tx.update(timetableOccurrences).set({ status: "rescheduled", exceptionId: e.id, version: o.version + 1, updatedAt: new Date() }).where(eq(timetableOccurrences.id, o.id));
@@ -472,7 +485,7 @@ export async function rescheduleOccurrence(db: DB, scope: Scope, input: { occurr
 }
 
 /** Adds a one-off class for a batch. */
-export async function addExtraClass(db: DB, scope: Scope, input: { batchId: string; date: string; start: string; end: string; room?: string; teacherId?: string | null; subject?: string } & Reason, ip = "") {
+export async function addExtraClass(db: DB, scope: Scope, input: { batchId: string; date: string; start: string; end: string; room?: string; teacherId?: string | null; subject?: string; countsForAttendance?: boolean } & Reason, ip = "") {
   const reason = cleanReason(input, false);
   assertFutureDate(input.date);
   const { startMin, endMin } = parseTimes(input.start, input.end);
@@ -492,7 +505,7 @@ export async function addExtraClass(db: DB, scope: Scope, input: { batchId: stri
     refuseOnClash(await canPlace(tx, { date: input.date, branchId: batch.branchId, batchId: batch.id, teacherId: input.teacherId ?? null, room, startMin, endMin }));
     const [n] = await tx
       .insert(timetableOccurrences)
-      .values({ slotId: null, batchId: batch.id, branchId: batch.branchId, date: input.date, startMin, endMin, room, teacherId: input.teacherId ?? null, subject: (input.subject ?? "").trim().slice(0, 60), status: "extra", source: "exception" })
+      .values({ slotId: null, batchId: batch.id, branchId: batch.branchId, date: input.date, startMin, endMin, room, teacherId: input.teacherId ?? null, subject: (input.subject ?? "").trim().slice(0, 60), status: "extra", source: "exception", countsForAttendance: input.countsForAttendance ?? true })
       .returning();
     const e = await record(tx, { scope, ip }, { branchId: batch.branchId, kind: "extra", occurrenceId: n.id, resultOccurrenceId: n.id, reason, before: {}, newDate: input.date, newStartMin: startMin, newEndMin: endMin, newRoom: room, newTeacherId: input.teacherId ?? null, targetVersion: 1, resultVersion: 1 });
     await tx.update(timetableOccurrences).set({ exceptionId: e.id }).where(eq(timetableOccurrences.id, n.id));
@@ -511,7 +524,7 @@ export async function substituteTeacher(db: DB, scope: Scope, input: { occurrenc
     await tx.execute(LOCK);
     const o = await loadForChange(tx, scope, input.occurrenceId);
     assertChangeable(o);
-    await assertNoAttendance(tx, o.batchId, o.date);
+    await assertNoAttendance(tx, o.id, o.batchId, o.date);
     if (o.teacherId === input.teacherId) throw new UserError("That teacher already takes this class.");
     const [t] = await tx
       .select({ id: users.id })
@@ -537,7 +550,7 @@ export async function changeRoom(db: DB, scope: Scope, input: { occurrenceId: st
     await tx.execute(LOCK);
     const o = await loadForChange(tx, scope, input.occurrenceId);
     assertChangeable(o);
-    await assertNoAttendance(tx, o.batchId, o.date);
+    await assertNoAttendance(tx, o.id, o.batchId, o.date);
     if (o.room.trim().toLowerCase() === room.toLowerCase()) throw new UserError("That is the room it already has.");
     refuseOnClash(await canPlace(tx, { date: o.date, branchId: o.branchId, batchId: o.batchId, teacherId: o.teacherId, room, startMin: o.startMin, endMin: o.endMin }, [o.id]));
     const e = await record(tx, { scope, ip }, { branchId: o.branchId, kind: "room_change", occurrenceId: o.id, reason, before: snapshot(o), newRoom: room, targetVersion: o.version + 1 });
@@ -566,7 +579,7 @@ export async function revertException(db: DB, scope: Scope, exceptionId: string,
     const before = e.before as Partial<Snapshot>;
     const [target] = await tx.select().from(timetableOccurrences).where(eq(timetableOccurrences.id, e.occurrenceId)).for("update");
     if (!target) throw new UserError("That class no longer exists.");
-    await assertNoAttendance(tx, target.batchId, target.date);
+    await assertNoAttendance(tx, target.id, target.batchId, target.date);
     if (target.date < todayIST()) throw new UserError("That class is in the past, so the change can no longer be undone.");
     const restore = async (patch: Partial<typeof timetableOccurrences.$inferInsert>) => {
       await tx
@@ -593,7 +606,7 @@ export async function revertException(db: DB, scope: Scope, exceptionId: string,
       const resultId = e.resultOccurrenceId ?? e.occurrenceId;
       const [moved] = await tx.select().from(timetableOccurrences).where(eq(timetableOccurrences.id, resultId)).for("update");
       if (!moved) throw new UserError("That class no longer exists.");
-      await assertNoAttendance(tx, moved.batchId, moved.date);
+      await assertNoAttendance(tx, moved.id, moved.batchId, moved.date);
       if (moved.date < todayIST()) throw new UserError("That class is in the past, so the change can no longer be undone.");
       if (moved.status !== "scheduled" && moved.status !== "extra") throw new UserError("The new class was already changed or completed.");
       if (e.kind === "reschedule") {

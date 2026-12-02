@@ -212,6 +212,12 @@ export function ExtraClassForm({ batches, today }: { batches: { id: string; labe
       <Field label="Subject (optional)">
         <Input name="extraSubject" maxLength={60} placeholder="e.g. Doubt class" />
       </Field>
+      <Field label="Attendance percentage">
+        <Select name="extraCounts" defaultValue="1">
+          <option value="1">Counts toward attendance %</option>
+          <option value="0">Does not count (sheet still kept)</option>
+        </Select>
+      </Field>
       <div className="sm:col-span-2 lg:col-span-4">
         <FormMessage state={state} />
         <Button type="submit" disabled={pending}>

@@ -75,8 +75,6 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
     student ? Promise.resolve([]) : tests.resultsList(db, ctx, now),
     announcements.announcementsFor(db, ctx, 5),
   ]);
-  const marked = att.reduce((s, r) => s + r.present + r.late + r.absent, 0);
-  const attended = att.reduce((s, r) => s + r.present + r.late, 0);
   const todo = list.filter((x) => x.state === "open" || x.state === "in_progress" || x.state === "upcoming").sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime()).slice(0, 3);
   const latest = results[0];
   return {
@@ -88,7 +86,7 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
         hasChild: true,
         balancePaise: fee.balancePaise,
         nextDue: fee.nextDue,
-        attPct: marked ? Math.round((attended / marked) * 1000) / 10 : null,
+        attPct: attendance.combinedPercent(att),
         classes: classes.map(toView),
         changes: changes.map(toView),
         tests: todo.map((x) => ({ id: x.id, title: x.title, batchName: x.batchName, startsAt: x.startsAt.toISOString(), endsAt: x.endsAt.toISOString(), durationMin: x.durationMin, questions: x.questions, state: x.state })),
