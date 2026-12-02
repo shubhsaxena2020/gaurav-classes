@@ -48,6 +48,8 @@ test("student is kept out of every admin route", async ({ page }) => {
 });
 
 test("super admin creates a branch and a teacher", async ({ page }) => {
+  // Demo mode keeps data in memory per serverless instance, so write-then-read is only reliable on one instance.
+  test.skip((process.env.E2E_BASE_URL ?? "").includes("vercel.app"), "stateful flow: needs a single server instance");
   await loginAs(page, ACCOUNTS.owner);
   await page.goto("/branches/new");
   await page.getByLabel("Branch name").fill("Swaroop Nagar");

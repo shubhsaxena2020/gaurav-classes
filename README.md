@@ -6,7 +6,7 @@ Multi-branch coaching-centre management system (Kanpur). Product spec and plan l
 
 ## Live demo
 
-- URL: DEPLOYED_URL_PLACEHOLDER
+- URL: https://gaurav-classes.vercel.app (Vercel Hobby, region bom1, deployed from this repo)
 - Health check: `/api/health`
 - Demo mode: no database is configured yet, so the app runs on an in-memory PGlite Postgres seeded with **fictional** data. It resets on every restart or cold start.
 
