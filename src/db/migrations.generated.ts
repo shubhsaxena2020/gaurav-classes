@@ -55,5 +55,41 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "CREATE INDEX \"students_phone_idx\" ON \"students\" USING btree (\"phone\");",
       "CREATE UNIQUE INDEX \"subjects_programme_name_uq\" ON \"subjects\" USING btree (\"programme_id\",\"name\");"
     ]
+  },
+  {
+    "tag": "0002_phase3_fees",
+    "statements": [
+      "CREATE TYPE \"public\".\"payment_mode\" AS ENUM('cash', 'upi', 'bank', 'cheque');",
+      "CREATE TABLE \"branch_counters\" (\n\t\"branch_id\" uuid NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"value\" integer DEFAULT 0 NOT NULL,\n\tCONSTRAINT \"branch_counters_branch_id_kind_pk\" PRIMARY KEY(\"branch_id\",\"kind\")\n);",
+      "CREATE TABLE \"cash_closes\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"close_date\" date NOT NULL,\n\t\"expected_paise\" integer NOT NULL,\n\t\"counted_paise\" integer NOT NULL,\n\t\"note\" text DEFAULT '' NOT NULL,\n\t\"closed_by\" uuid,\n\t\"closed_by_name\" text DEFAULT '' NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+      "CREATE TABLE \"fee_instalments\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"enrolment_id\" uuid NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"seq\" integer NOT NULL,\n\t\"due_on\" date NOT NULL,\n\t\"amount_paise\" integer NOT NULL\n);",
+      "CREATE TABLE \"fee_plans\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"total_paise\" integer NOT NULL,\n\t\"gst_percent\" integer DEFAULT 0 NOT NULL,\n\t\"instalments\" integer DEFAULT 1 NOT NULL,\n\t\"first_due_days\" integer DEFAULT 0 NOT NULL,\n\t\"gap_days\" integer DEFAULT 30 NOT NULL,\n\t\"active\" boolean DEFAULT true NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"deleted_at\" timestamp with time zone\n);",
+      "CREATE TABLE \"payments\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"enrolment_id\" uuid NOT NULL,\n\t\"student_id\" uuid NOT NULL,\n\t\"amount_paise\" integer NOT NULL,\n\t\"mode\" \"payment_mode\" NOT NULL,\n\t\"reference\" text DEFAULT '' NOT NULL,\n\t\"received_on\" date NOT NULL,\n\t\"receipt_no\" integer NOT NULL,\n\t\"note\" text DEFAULT '' NOT NULL,\n\t\"received_by\" uuid,\n\t\"received_by_name\" text DEFAULT '' NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+      "CREATE TABLE \"refunds\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"payment_id\" uuid NOT NULL,\n\t\"enrolment_id\" uuid NOT NULL,\n\t\"amount_paise\" integer NOT NULL,\n\t\"mode\" \"payment_mode\" NOT NULL,\n\t\"reason\" text NOT NULL,\n\t\"refunded_on\" date NOT NULL,\n\t\"refunded_by\" uuid,\n\t\"refunded_by_name\" text DEFAULT '' NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+      "ALTER TABLE \"branches\" ADD COLUMN \"upi_vpa\" text DEFAULT '' NOT NULL;",
+      "ALTER TABLE \"branches\" ADD COLUMN \"upi_name\" text DEFAULT '' NOT NULL;",
+      "ALTER TABLE \"branch_counters\" ADD CONSTRAINT \"branch_counters_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"cash_closes\" ADD CONSTRAINT \"cash_closes_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"fee_instalments\" ADD CONSTRAINT \"fee_instalments_enrolment_id_enrolments_id_fk\" FOREIGN KEY (\"enrolment_id\") REFERENCES \"public\".\"enrolments\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+      "ALTER TABLE \"fee_instalments\" ADD CONSTRAINT \"fee_instalments_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"fee_plans\" ADD CONSTRAINT \"fee_plans_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"payments\" ADD CONSTRAINT \"payments_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"payments\" ADD CONSTRAINT \"payments_enrolment_id_enrolments_id_fk\" FOREIGN KEY (\"enrolment_id\") REFERENCES \"public\".\"enrolments\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"payments\" ADD CONSTRAINT \"payments_student_id_students_id_fk\" FOREIGN KEY (\"student_id\") REFERENCES \"public\".\"students\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"refunds\" ADD CONSTRAINT \"refunds_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"refunds\" ADD CONSTRAINT \"refunds_payment_id_payments_id_fk\" FOREIGN KEY (\"payment_id\") REFERENCES \"public\".\"payments\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"refunds\" ADD CONSTRAINT \"refunds_enrolment_id_enrolments_id_fk\" FOREIGN KEY (\"enrolment_id\") REFERENCES \"public\".\"enrolments\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "CREATE UNIQUE INDEX \"cash_closes_branch_date_uq\" ON \"cash_closes\" USING btree (\"branch_id\",\"close_date\");",
+      "CREATE UNIQUE INDEX \"fee_instalments_enrolment_seq_uq\" ON \"fee_instalments\" USING btree (\"enrolment_id\",\"seq\");",
+      "CREATE INDEX \"fee_instalments_branch_due_idx\" ON \"fee_instalments\" USING btree (\"branch_id\",\"due_on\");",
+      "CREATE INDEX \"fee_plans_branch_idx\" ON \"fee_plans\" USING btree (\"branch_id\");",
+      "CREATE UNIQUE INDEX \"payments_branch_receipt_uq\" ON \"payments\" USING btree (\"branch_id\",\"receipt_no\");",
+      "CREATE INDEX \"payments_enrolment_idx\" ON \"payments\" USING btree (\"enrolment_id\");",
+      "CREATE INDEX \"payments_branch_date_idx\" ON \"payments\" USING btree (\"branch_id\",\"received_on\");",
+      "CREATE INDEX \"refunds_payment_idx\" ON \"refunds\" USING btree (\"payment_id\");",
+      "CREATE INDEX \"refunds_branch_date_idx\" ON \"refunds\" USING btree (\"branch_id\",\"refunded_on\");",
+      "ALTER TABLE \"batches\" ADD CONSTRAINT \"batches_fee_plan_id_fee_plans_id_fk\" FOREIGN KEY (\"fee_plan_id\") REFERENCES \"public\".\"fee_plans\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"enrolments\" ADD CONSTRAINT \"enrolments_fee_plan_id_fee_plans_id_fk\" FOREIGN KEY (\"fee_plan_id\") REFERENCES \"public\".\"fee_plans\"(\"id\") ON DELETE no action ON UPDATE no action;"
+    ]
   }
 ];

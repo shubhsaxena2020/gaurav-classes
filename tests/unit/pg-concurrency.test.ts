@@ -1,0 +1,113 @@
+/**
+ * Concurrency against a REAL Postgres server (many genuine connections, real row locks).
+ * Runs only when TEST_PG_URL points at a Postgres server where we may create a scratch database,
+ * e.g. TEST_PG_URL=postgres://postgres:postgres@localhost:5432/postgres. CI sets it; locally use docker.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { and, eq, sql } from "drizzle-orm";
+import postgres from "postgres";
+import { drizzle } from "drizzle-orm/postgres-js";
+import * as schema from "@/db/schema";
+import type { DB } from "@/db";
+import { migrations } from "@/db/migrations.generated";
+import { seed, DEMO_IDS } from "@/db/seed";
+import { makeScope, type Scope } from "@/server/scope";
+import { loadAuthedUser } from "@/server/auth-core";
+import { createStudent, enrolStudent } from "@/server/students";
+import { createBatch } from "@/server/academic";
+import { closeCashDay, getCashDay, getLedger, recordPayment, refundPayment, saveFeePlan } from "@/server/fees";
+import { addDays, todayIST } from "@/lib/money";
+
+const url = process.env.TEST_PG_URL;
+
+describe.skipIf(!url)("real Postgres: concurrency guarantees", () => {
+  let admin: ReturnType<typeof postgres>;
+  let client: ReturnType<typeof postgres>;
+  let dbName = "";
+  let db: DB;
+  let owner: Scope;
+  let gn: Scope;
+  let n = 0;
+
+  async function enrolment(totalRupees: number, branchId = DEMO_IDS.geeta) {
+    n++;
+    const scope = branchId === DEMO_IDS.geeta ? gn : owner;
+    const plan = await saveFeePlan(db, scope, { branchId, name: `PG plan ${n}`, totalPaise: totalRupees * 100, gstPercent: 0, instalments: 1, firstDueDays: 0, gapDays: 30 });
+    const batch = await createBatch(db, scope, { branchId, programmeId: DEMO_IDS.progJunior, name: `PG batch ${n}`, timing: "", startDate: null, endDate: null, capacity: 100, teacherIds: [] });
+    const st = await createStudent(db, scope, { branchId, name: `PG Student ${n}`, phone: `9${String(700000000 + n)}`, guardianName: "", guardianPhone: "", className: "", school: "" });
+    const e = await enrolStudent(db, scope, { studentId: st.id, batchId: batch.id, fee: { feePlanId: plan.id, discountPaise: 0, discountReason: "" } });
+    return { enrolmentId: e.id, batchId: batch.id };
+  }
+
+  beforeAll(async () => {
+    admin = postgres(url!, { max: 1, onnotice: () => {} });
+    dbName = `gc_test_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
+    await admin.unsafe(`create database ${dbName}`);
+    const u = new URL(url!);
+    u.pathname = `/${dbName}`;
+    client = postgres(u.toString(), { max: 16, prepare: false, onnotice: () => {} });
+    for (const m of migrations) for (const stmt of m.statements) await client.unsafe(stmt);
+    db = drizzle(client, { schema });
+    await seed(db);
+    const o = await loadAuthedUser(db, DEMO_IDS.owner);
+    const g = await loadAuthedUser(db, DEMO_IDS.adminGeeta);
+    owner = makeScope(o!);
+    gn = makeScope(g!);
+  }, 120_000);
+
+  afterAll(async () => {
+    await client?.end({ timeout: 5 });
+    if (dbName) await admin.unsafe(`drop database if exists ${dbName} with (force)`);
+    await admin?.end({ timeout: 5 });
+  });
+
+  it("receipt numbers are unique and gap-free per branch across 60 simultaneous payments", async () => {
+    const enrs = [];
+    for (let i = 0; i < 6; i++) enrs.push((await enrolment(100000)).enrolmentId);
+    const [{ m }] = await db.select({ m: sql<number>`coalesce(max(${schema.payments.receiptNo}), 0)::int` }).from(schema.payments).where(eq(schema.payments.branchId, DEMO_IDS.geeta));
+    const rows = await Promise.all(Array.from({ length: 60 }, (_, i) => recordPayment(db, gn, { enrolmentId: enrs[i % 6], amountPaise: 10000, mode: "cash" })));
+    const nums = rows.map((r) => r.receiptNo).sort((a, b) => a - b);
+    expect(new Set(nums).size).toBe(60);
+    expect(nums).toEqual(Array.from({ length: 60 }, (_, i) => m + 1 + i));
+  });
+
+  it("over-payment is blocked under real parallelism: 20 x Rs 300 against Rs 1,000 lets exactly 3 through", async () => {
+    const { enrolmentId } = await enrolment(1000);
+    const res = await Promise.allSettled(Array.from({ length: 20 }, () => recordPayment(db, gn, { enrolmentId, amountPaise: 30000, mode: "upi", reference: "x" })));
+    expect(res.filter((r) => r.status === "fulfilled")).toHaveLength(3);
+    const l = (await getLedger(db, gn, enrolmentId))!;
+    expect(l.paidPaise).toBe(90000);
+    expect(l.balancePaise).toBe(10000);
+  });
+
+  it("refunds on one payment cannot exceed it under parallelism", async () => {
+    const { enrolmentId } = await enrolment(1000);
+    const p = await recordPayment(db, gn, { enrolmentId, amountPaise: 50000, mode: "cash" });
+    const res = await Promise.allSettled(Array.from({ length: 12 }, () => refundPayment(db, gn, { paymentId: p.id, amountPaise: 20000, reason: "race" })));
+    expect(res.filter((r) => r.status === "fulfilled")).toHaveLength(2);
+    expect((await getLedger(db, gn, enrolmentId))!.refundedPaise).toBe(40000);
+  });
+
+  it("the last seat of a batch cannot be sold twice", async () => {
+    n++;
+    const batch = await createBatch(db, gn, { branchId: DEMO_IDS.geeta, programmeId: DEMO_IDS.progJunior, name: `PG seats ${n}`, timing: "", startDate: null, endDate: null, capacity: 3, teacherIds: [] });
+    const ids: string[] = [];
+    for (let i = 0; i < 10; i++) ids.push((await createStudent(db, gn, { branchId: DEMO_IDS.geeta, name: `Seat ${n}-${i}`, phone: `9${String(600000000 + n * 100 + i)}`, guardianName: "", guardianPhone: "", className: "", school: "" })).id);
+    const res = await Promise.allSettled(ids.map((studentId) => enrolStudent(db, gn, { studentId, batchId: batch.id })));
+    expect(res.filter((r) => r.status === "fulfilled")).toHaveLength(3);
+  });
+
+  it("a cash close racing with payments stays consistent: the closed total equals the cash actually stored for that day", async () => {
+    const day = addDays(todayIST(), -200);
+    const { enrolmentId } = await enrolment(100000);
+    await recordPayment(db, gn, { enrolmentId, amountPaise: 10000, mode: "cash", receivedOn: day });
+    const jobs: Promise<unknown>[] = Array.from({ length: 15 }, () => recordPayment(db, gn, { enrolmentId, amountPaise: 1000, mode: "cash", receivedOn: day }).catch(() => "blocked"));
+    jobs.splice(7, 0, closeCashDay(db, gn, { branchId: DEMO_IDS.geeta, date: day, countedPaise: 0 }));
+    await Promise.all(jobs);
+    const stored = await getCashDay(db, gn, DEMO_IDS.geeta, day);
+    expect(stored.close).not.toBeNull();
+    expect(stored.close!.expectedPaise).toBe(stored.expectedCashPaise);
+    const [{ c }] = await db.select({ c: sql<number>`count(*)::int` }).from(schema.cashCloses).where(and(eq(schema.cashCloses.branchId, DEMO_IDS.geeta), eq(schema.cashCloses.closeDate, day)));
+    expect(c).toBe(1);
+  });
+});

@@ -3,7 +3,8 @@ import { requirePage, scopeOf, selectedBranchId } from "@/lib/auth";
 import { can, ROLE_LABEL } from "@/lib/permissions";
 import { t } from "@/lib/i18n";
 import { listBranches } from "@/server/branches";
-import { inScope } from "@/server/scope";
+import { inScope, narrow } from "@/server/scope";
+import { countPendingRequests } from "@/server/admissions";
 import { AppShell, type NavItem } from "@/components/shell";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -14,10 +15,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const picked = await selectedBranchId();
   const selected = picked && inScope(scope, picked) ? picked : null;
 
+  const pending = can(user.role, "admissions.manage") ? await countPendingRequests(db, narrow(scope, selected)) : 0;
   const items: NavItem[] = [];
   if (can(user.role, "dashboard.view")) items.push({ href: "/dashboard", label: t("nav.dashboard"), icon: "dashboard", section: t("nav.section.manage") });
-  if (can(user.role, "branches.view")) items.push({ href: "/branches", label: t("nav.branches"), icon: "branches", section: t("nav.section.manage") });
-  if (can(user.role, "staff.view")) items.push({ href: "/staff", label: t("nav.staff"), icon: "staff", section: t("nav.section.manage") });
+  if (can(user.role, "admissions.manage")) items.push({ href: "/admissions", label: t("nav.admissions"), icon: "admissions", section: t("nav.section.manage"), badge: pending });
+  if (can(user.role, "students.view")) items.push({ href: "/students", label: t("nav.students"), icon: "students", section: t("nav.section.academic") });
+  if (can(user.role, "batches.view")) items.push({ href: "/batches", label: t("nav.batches"), icon: "batches", section: t("nav.section.academic") });
+  if (can(user.role, "programmes.view")) items.push({ href: "/programmes", label: t("nav.programmes"), icon: "programmes", section: t("nav.section.academic") });
+  if (can(user.role, "fees.view")) items.push({ href: "/fees", label: t("nav.fees"), icon: "fees", section: t("nav.section.money") });
+  if (can(user.role, "branches.view")) items.push({ href: "/branches", label: t("nav.branches"), icon: "branches", section: t("nav.section.system") });
+  if (can(user.role, "staff.view")) items.push({ href: "/staff", label: t("nav.staff"), icon: "staff", section: t("nav.section.system") });
   if (can(user.role, "audit.view")) items.push({ href: "/audit", label: t("nav.audit"), icon: "audit", section: t("nav.section.system") });
   if (can(user.role, "portal.view")) items.push({ href: "/portal", label: t("nav.portal"), icon: "portal", section: t("nav.section.manage") });
 

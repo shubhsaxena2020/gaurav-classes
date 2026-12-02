@@ -33,7 +33,9 @@ jobs:
         run: npm run lint
       - name: Typecheck
         run: npx next typegen && npm run typecheck
-      - name: Unit tests (PGlite)
+      - name: Unit tests (PGlite) plus concurrency tests on real Postgres
+        env:
+          TEST_PG_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: npm test
       - name: Migrations apply to a real Postgres
         env:

@@ -5,6 +5,7 @@ import { audit } from "@/lib/audit";
 import { UserError } from "@/lib/errors";
 import { normalizePhone } from "@/lib/phone";
 import { todayIST } from "@/lib/money";
+import { applyFeePlanTx, type FeeAssignment } from "./fees";
 import { assertBranch, branchCond, type Scope } from "./scope";
 
 export type StudentInput = {
@@ -205,7 +206,7 @@ export async function listEnrolments(db: DB, scope: Scope, opts: { studentId?: s
   }));
 }
 
-export type EnrolInput = { studentId: string; batchId: string; joinedOn?: string };
+export type EnrolInput = { studentId: string; batchId: string; joinedOn?: string; fee?: FeeAssignment };
 
 /**
  * Enrols a student in a batch of the same branch. The batch row is locked for the duration so two
@@ -237,6 +238,7 @@ export async function enrolStudent(db: DB, scope: Scope, input: EnrolInput, ip =
     } else {
       [row] = await tx.insert(enrolments).values({ studentId: student.id, batchId: batch.id, branchId: batch.branchId, joinedOn }).returning();
     }
+    if (input.fee) await applyFeePlanTx(tx as unknown as DB, scope, row.id, input.fee);
     await audit(tx as unknown as DB, { userId: scope.userId, userName: scope.userName, branchId: batch.branchId, action: "enrolment.create", entity: "enrolment", entityId: row.id, details: { batchId: batch.id, studentId: student.id }, ip });
     return row;
   });

@@ -13,6 +13,9 @@ export const branches = pgTable(
     address: text("address").notNull().default(""),
     phone: text("phone").notNull().default(""),
     receiptPrefix: text("receipt_prefix").notNull().default(""),
+    /** UPI address the QR on receipts and the collect screen points at (per branch). */
+    upiVpa: text("upi_vpa").notNull().default(""),
+    upiName: text("upi_name").notNull().default(""),
     active: boolean("active").notNull().default(true),
     createdAt: ts(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -125,7 +128,7 @@ export const batches = pgTable(
     endDate: date("end_date", { mode: "string" }),
     capacity: integer("capacity").notNull().default(40),
     /** Optional default fee plan, pre-selected when enrolling (phase 3). */
-    feePlanId: uuid("fee_plan_id"),
+    feePlanId: uuid("fee_plan_id").references(() => feePlans.id),
     active: boolean("active").notNull().default(true),
     createdAt: ts(),
     updatedAt: updated(),
@@ -178,7 +181,7 @@ export const enrolments = pgTable(
     joinedOn: date("joined_on", { mode: "string" }).notNull(),
     discountReason: text("discount_reason").notNull().default(""),
     // Phase 3 fee snapshot (all amounts in paise).
-    feePlanId: uuid("fee_plan_id"),
+    feePlanId: uuid("fee_plan_id").references(() => feePlans.id),
     baseFeePaise: integer("base_fee_paise").notNull().default(0),
     discountPaise: integer("discount_paise").notNull().default(0),
     gstPercent: integer("gst_percent").notNull().default(0),
@@ -214,4 +217,112 @@ export const registrationRequests = pgTable(
     createdAt: ts(),
   },
   (t) => [index("requests_branch_status_idx").on(t.branchId, t.status)],
+);
+
+// ---------------------------------------------------------------------------------------------
+// Phase 3: fees, payments, receipts, refunds, daily cash close. Amounts are integer paise.
+// ---------------------------------------------------------------------------------------------
+export const paymentModeEnum = pgEnum("payment_mode", ["cash", "upi", "bank", "cheque"]);
+
+export const feePlans = pgTable(
+  "fee_plans",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    name: text("name").notNull(),
+    totalPaise: integer("total_paise").notNull(),
+    /** GST percent charged on top of the fee. 0 = off (the default). */
+    gstPercent: integer("gst_percent").notNull().default(0),
+    instalments: integer("instalments").notNull().default(1),
+    firstDueDays: integer("first_due_days").notNull().default(0),
+    gapDays: integer("gap_days").notNull().default(30),
+    active: boolean("active").notNull().default(true),
+    createdAt: ts(),
+    updatedAt: updated(),
+    deletedAt: deleted(),
+  },
+  (t) => [index("fee_plans_branch_idx").on(t.branchId)],
+);
+
+export const feeInstalments = pgTable(
+  "fee_instalments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    enrolmentId: uuid("enrolment_id").notNull().references(() => enrolments.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    seq: integer("seq").notNull(),
+    dueOn: date("due_on", { mode: "string" }).notNull(),
+    amountPaise: integer("amount_paise").notNull(),
+  },
+  (t) => [uniqueIndex("fee_instalments_enrolment_seq_uq").on(t.enrolmentId, t.seq), index("fee_instalments_branch_due_idx").on(t.branchId, t.dueOn)],
+);
+
+/** Per-branch gap-free counters (receipt numbers). The upsert row-lock serialises concurrent writers. */
+export const branchCounters = pgTable(
+  "branch_counters",
+  {
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    kind: text("kind").notNull(),
+    value: integer("value").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.branchId, t.kind] })],
+);
+
+export const payments = pgTable(
+  "payments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    enrolmentId: uuid("enrolment_id").notNull().references(() => enrolments.id),
+    studentId: uuid("student_id").notNull().references(() => students.id),
+    amountPaise: integer("amount_paise").notNull(),
+    mode: paymentModeEnum("mode").notNull(),
+    /** UPI UTR, cheque number or bank reference. */
+    reference: text("reference").notNull().default(""),
+    receivedOn: date("received_on", { mode: "string" }).notNull(),
+    receiptNo: integer("receipt_no").notNull(),
+    note: text("note").notNull().default(""),
+    receivedBy: uuid("received_by"),
+    receivedByName: text("received_by_name").notNull().default(""),
+    createdAt: ts(),
+  },
+  (t) => [
+    uniqueIndex("payments_branch_receipt_uq").on(t.branchId, t.receiptNo),
+    index("payments_enrolment_idx").on(t.enrolmentId),
+    index("payments_branch_date_idx").on(t.branchId, t.receivedOn),
+  ],
+);
+
+export const refunds = pgTable(
+  "refunds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    paymentId: uuid("payment_id").notNull().references(() => payments.id),
+    enrolmentId: uuid("enrolment_id").notNull().references(() => enrolments.id),
+    amountPaise: integer("amount_paise").notNull(),
+    mode: paymentModeEnum("mode").notNull(),
+    reason: text("reason").notNull(),
+    refundedOn: date("refunded_on", { mode: "string" }).notNull(),
+    refundedBy: uuid("refunded_by"),
+    refundedByName: text("refunded_by_name").notNull().default(""),
+    createdAt: ts(),
+  },
+  (t) => [index("refunds_payment_idx").on(t.paymentId), index("refunds_branch_date_idx").on(t.branchId, t.refundedOn)],
+);
+
+export const cashCloses = pgTable(
+  "cash_closes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    closeDate: date("close_date", { mode: "string" }).notNull(),
+    expectedPaise: integer("expected_paise").notNull(),
+    countedPaise: integer("counted_paise").notNull(),
+    note: text("note").notNull().default(""),
+    closedBy: uuid("closed_by"),
+    closedByName: text("closed_by_name").notNull().default(""),
+    createdAt: ts(),
+  },
+  (t) => [uniqueIndex("cash_closes_branch_date_uq").on(t.branchId, t.closeDate)],
 );

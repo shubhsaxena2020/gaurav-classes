@@ -3,13 +3,13 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Building2, GraduationCap, LayoutDashboard, LogOut, Menu, ScrollText, Users, X, type LucideIcon } from "lucide-react";
+import { BookOpen, Building2, GraduationCap, IndianRupee, Inbox, Layers, LayoutDashboard, LogOut, Menu, ScrollText, UserRound, Users, X, type LucideIcon } from "lucide-react";
 import { logoutAction, setBranchAction } from "@/actions/session";
 import { cn } from "@/lib/utils";
 
-const ICONS: Record<string, LucideIcon> = { dashboard: LayoutDashboard, branches: Building2, staff: Users, audit: ScrollText, portal: GraduationCap };
+const ICONS: Record<string, LucideIcon> = { dashboard: LayoutDashboard, branches: Building2, staff: Users, audit: ScrollText, portal: GraduationCap, programmes: BookOpen, batches: Layers, students: UserRound, admissions: Inbox, fees: IndianRupee };
 
-export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; section: string };
+export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; section: string; badge?: number };
 
 export function Brand({ tagline, onDark = true, compact = false }: { tagline: string; onDark?: boolean; compact?: boolean }) {
   return (
@@ -53,6 +53,7 @@ function NavList({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => v
                     >
                       <Icon className={cn("size-[18px]", active ? "text-accent" : "text-ink-soft group-hover:text-white")} aria-hidden />
                       {i.label}
+                      {!!i.badge && <span className="ml-auto grid min-w-5 place-items-center rounded-full bg-accent px-1.5 text-[11px] font-extrabold text-ink">{i.badge}</span>}
                     </Link>
                   </li>
                 );

@@ -1,6 +1,10 @@
 import bcrypt from "bcryptjs";
+import { addDays, todayIST } from "@/lib/money";
+import { applyFeePlanTx, recordPayment, type PaymentMode } from "@/server/fees";
+import { makeScope } from "@/server/scope";
+import { and, eq } from "drizzle-orm";
 import type { DB } from "./index";
-import { auditLog, batches, batchTeachers, branches, enrolments, programmes, registrationRequests, students, subjects, userBranches, users } from "./schema";
+import { auditLog, batches, feePlans, batchTeachers, branches, enrolments, programmes, registrationRequests, students, subjects, userBranches, users } from "./schema";
 
 /** Fictional demo data only. Fixed ids so every serverless instance seeds an identical world. */
 export const DEMO_PASSWORD = "Demo@1234";
@@ -52,9 +56,9 @@ export const DEMO_LOGINS = [
 export async function seed(db: DB) {
   const hash = bcrypt.hashSync(DEMO_PASSWORD, 10);
   await db.insert(branches).values([
-    { id: DEMO_IDS.geeta, name: "Geeta Nagar", code: "GN", address: "Demo address, Geeta Nagar, Kanpur", phone: "9000000100", receiptPrefix: "GN" },
-    { id: DEMO_IDS.kalyanpur, name: "Kalyanpur", code: "KP", address: "Demo address, Kalyanpur, Kanpur", phone: "9000000101", receiptPrefix: "KP" },
-    { id: DEMO_IDS.kakadeo, name: "Kakadeo", code: "KD", address: "Demo address, Kakadeo, Kanpur", phone: "9000000102", receiptPrefix: "KD" },
+    { id: DEMO_IDS.geeta, name: "Geeta Nagar", code: "GN", address: "Demo address, Geeta Nagar, Kanpur", phone: "9000000100", receiptPrefix: "GN", upiVpa: "demo.geetanagar@upi", upiName: "Gaurav Classes Geeta Nagar (demo)" },
+    { id: DEMO_IDS.kalyanpur, name: "Kalyanpur", code: "KP", address: "Demo address, Kalyanpur, Kanpur", phone: "9000000101", receiptPrefix: "KP", upiVpa: "demo.kalyanpur@upi", upiName: "Gaurav Classes Kalyanpur (demo)" },
+    { id: DEMO_IDS.kakadeo, name: "Kakadeo", code: "KD", address: "Demo address, Kakadeo, Kanpur", phone: "9000000102", receiptPrefix: "KD", upiVpa: "demo.kakadeo@upi", upiName: "Gaurav Classes Kakadeo (demo)" },
   ]);
   const u = (idv: string, role: typeof users.$inferInsert.role, name: string, phone: string, email: string, locale = "en") => ({
     id: idv, role, name, phone, email, passwordHash: hash, locale,
@@ -97,6 +101,7 @@ export async function seed(db: DB) {
     ev(110, DEMO_IDS.adminKalyanpur, "Demo Admin Kalyanpur", DEMO_IDS.kalyanpur, "staff.create", "user", DEMO_IDS.teacherCommerce),
   ]);
   await seedAcademic(db);
+  await seedFees(db);
 }
 
 /** Phase 2 demo content: programmes, batches, students, enrolments and two pending admission requests. */
@@ -142,21 +147,76 @@ async function seedAcademic(db: DB) {
     stu(DEMO_IDS.stuNeha, DEMO_IDS.kakadeo, "Neha Demo Yadav", "9000001007", "", "", "Graduate", "Demo College"),
     stu(DEMO_IDS.stuVivaan, DEMO_IDS.kakadeo, "Vivaan Demo Pandey", "9000001008", "", "", "Graduate", "Demo College"),
   ]);
+  const ago = (n: number) => addDays(todayIST(), -n);
   const enr = (studentId: string, batchId: string, branchId: string, joinedOn: string) => ({ studentId, batchId, branchId, joinedOn });
   await db.insert(enrolments).values([
-    enr(DEMO_IDS.stuDemo, DEMO_IDS.batchGnMaths10, DEMO_IDS.geeta, "2026-04-08"),
-    enr(DEMO_IDS.stuAarav, DEMO_IDS.batchGnMaths10, DEMO_IDS.geeta, "2026-04-08"),
-    enr(DEMO_IDS.stuDiya, DEMO_IDS.batchGnMaths10, DEMO_IDS.geeta, "2026-04-10"),
-    enr(DEMO_IDS.stuKabir, DEMO_IDS.batchGnScience12, DEMO_IDS.geeta, "2026-04-15"),
-    enr(DEMO_IDS.stuMeera, DEMO_IDS.batchGnScience12, DEMO_IDS.geeta, "2026-04-15"),
-    enr(DEMO_IDS.stuDemo2, DEMO_IDS.batchKpCommerce12, DEMO_IDS.kalyanpur, "2026-04-08"),
-    enr(DEMO_IDS.stuRohan, DEMO_IDS.batchKpCommerce12, DEMO_IDS.kalyanpur, "2026-04-09"),
-    enr(DEMO_IDS.stuIshita, DEMO_IDS.batchKpCommerce12, DEMO_IDS.kalyanpur, "2026-04-12"),
-    enr(DEMO_IDS.stuNeha, DEMO_IDS.batchKdBank, DEMO_IDS.kakadeo, "2026-05-06"),
-    enr(DEMO_IDS.stuVivaan, DEMO_IDS.batchKdBank, DEMO_IDS.kakadeo, "2026-05-06"),
+    enr(DEMO_IDS.stuDemo, DEMO_IDS.batchGnMaths10, DEMO_IDS.geeta, ago(70)),
+    enr(DEMO_IDS.stuAarav, DEMO_IDS.batchGnMaths10, DEMO_IDS.geeta, ago(70)),
+    enr(DEMO_IDS.stuDiya, DEMO_IDS.batchGnMaths10, DEMO_IDS.geeta, ago(40)),
+    enr(DEMO_IDS.stuKabir, DEMO_IDS.batchGnScience12, DEMO_IDS.geeta, ago(55)),
+    enr(DEMO_IDS.stuMeera, DEMO_IDS.batchGnScience12, DEMO_IDS.geeta, ago(20)),
+    enr(DEMO_IDS.stuDemo2, DEMO_IDS.batchKpCommerce12, DEMO_IDS.kalyanpur, ago(65)),
+    enr(DEMO_IDS.stuRohan, DEMO_IDS.batchKpCommerce12, DEMO_IDS.kalyanpur, ago(50)),
+    enr(DEMO_IDS.stuIshita, DEMO_IDS.batchKpCommerce12, DEMO_IDS.kalyanpur, ago(10)),
+    enr(DEMO_IDS.stuNeha, DEMO_IDS.batchKdBank, DEMO_IDS.kakadeo, ago(30)),
+    enr(DEMO_IDS.stuVivaan, DEMO_IDS.batchKdBank, DEMO_IDS.kakadeo, ago(30)),
   ]);
   await db.insert(registrationRequests).values([
     { id: id(501), branchId: DEMO_IDS.geeta, batchId: DEMO_IDS.batchGnMaths10, name: "Tanvi Demo Agarwal", phone: "9000001101", guardianName: "Demo Agarwal", guardianPhone: "9000002101", className: "10", school: "Demo Convent School", message: "Interested in the morning batch." },
     { id: id(502), branchId: DEMO_IDS.kalyanpur, batchId: DEMO_IDS.batchKpCommerce12, name: "Yash Demo Dubey", phone: "9000001102", guardianName: "Demo Dubey", guardianPhone: "9000002102", className: "12", school: "Demo Inter College", message: "" },
   ]);
+}
+
+/** Phase 3 demo content: fee plans, assigned fees and a spread of payments (partial, full, none) so dues and receipts have data. */
+async function seedFees(db: DB) {
+  const planId = (n: number) => id(600 + n);
+  await db.insert(feePlans).values([
+    { id: planId(1), branchId: DEMO_IDS.geeta, name: "Class 10 Annual", totalPaise: 36_000_00, instalments: 4, firstDueDays: 0, gapDays: 30 },
+    { id: planId(2), branchId: DEMO_IDS.geeta, name: "Class 12 Science Annual", totalPaise: 60_000_00, instalments: 6, firstDueDays: 0, gapDays: 30 },
+    { id: planId(3), branchId: DEMO_IDS.kalyanpur, name: "Class 12 Commerce Annual", totalPaise: 42_000_00, instalments: 4, firstDueDays: 0, gapDays: 30 },
+    { id: planId(4), branchId: DEMO_IDS.kakadeo, name: "Bank PO Foundation", totalPaise: 24_000_00, instalments: 3, firstDueDays: 0, gapDays: 30 },
+  ]);
+  await db.update(batches).set({ feePlanId: planId(1) }).where(eq(batches.id, DEMO_IDS.batchGnMaths10));
+  await db.update(batches).set({ feePlanId: planId(2) }).where(eq(batches.id, DEMO_IDS.batchGnScience12));
+  await db.update(batches).set({ feePlanId: planId(3) }).where(eq(batches.id, DEMO_IDS.batchKpCommerce12));
+  await db.update(batches).set({ feePlanId: planId(4) }).where(eq(batches.id, DEMO_IDS.batchKdBank));
+  const sc = (adminId: string, name: string, branch: string) => makeScope({ id: adminId, name, role: "branch_admin", branchIds: [branch] });
+  const gn = sc(DEMO_IDS.adminGeeta, "Demo Admin Geeta", DEMO_IDS.geeta);
+  const kp = sc(DEMO_IDS.adminKalyanpur, "Demo Admin Kalyanpur", DEMO_IDS.kalyanpur);
+  const kd = makeScope({ id: DEMO_IDS.owner, name: "Demo Owner", role: "super_admin", branchIds: [] });
+  const fee = async (scope: ReturnType<typeof makeScope>, studentId: string, batchId: string, plan: number, discountPaise = 0, reason = "") => {
+    const [e] = await db.select({ id: enrolments.id }).from(enrolments).where(and(eq(enrolments.studentId, studentId), eq(enrolments.batchId, batchId)));
+    await db.transaction((tx) => applyFeePlanTx(tx as unknown as DB, scope, e.id, { feePlanId: planId(plan), discountPaise, discountReason: reason }));
+    return e.id;
+  };
+  const e = {
+    demo: await fee(gn, DEMO_IDS.stuDemo, DEMO_IDS.batchGnMaths10, 1),
+    aarav: await fee(gn, DEMO_IDS.stuAarav, DEMO_IDS.batchGnMaths10, 1, 2_000_00, "Sibling discount"),
+    diya: await fee(gn, DEMO_IDS.stuDiya, DEMO_IDS.batchGnMaths10, 1),
+    kabir: await fee(gn, DEMO_IDS.stuKabir, DEMO_IDS.batchGnScience12, 2),
+    meera: await fee(gn, DEMO_IDS.stuMeera, DEMO_IDS.batchGnScience12, 2),
+    demo2: await fee(kp, DEMO_IDS.stuDemo2, DEMO_IDS.batchKpCommerce12, 3),
+    rohan: await fee(kp, DEMO_IDS.stuRohan, DEMO_IDS.batchKpCommerce12, 3),
+    ishita: await fee(kp, DEMO_IDS.stuIshita, DEMO_IDS.batchKpCommerce12, 3),
+    neha: await fee(kd, DEMO_IDS.stuNeha, DEMO_IDS.batchKdBank, 4),
+    vivaan: await fee(kd, DEMO_IDS.stuVivaan, DEMO_IDS.batchKdBank, 4),
+  };
+  const ago = (n: number) => addDays(todayIST(), -n);
+  const pay = (scope: ReturnType<typeof makeScope>, enrolmentId: string, rupees: number, mode: PaymentMode, daysAgo: number, reference = "") =>
+    recordPayment(db, scope, { enrolmentId, amountPaise: rupees * 100, mode, receivedOn: ago(daysAgo), reference });
+  await pay(gn, e.demo, 9_000, "upi", 69, "DEMO UTR 100000000001");
+  await pay(gn, e.demo, 9_000, "cash", 38);
+  await pay(gn, e.aarav, 8_500, "cash", 69);
+  await pay(gn, e.diya, 9_000, "cash", 39);
+  await pay(gn, e.kabir, 10_000, "bank", 54, "DEMO NEFT 770001");
+  await pay(gn, e.kabir, 10_000, "upi", 22, "DEMO UTR 100000000002");
+  await pay(gn, e.meera, 10_000, "cash", 0);
+  await pay(kp, e.demo2, 10_500, "cash", 64);
+  await pay(kp, e.demo2, 10_500, "upi", 33, "DEMO UTR 200000000001");
+  await pay(kp, e.demo2, 10_500, "cash", 3);
+  await pay(kp, e.rohan, 10_500, "cash", 49);
+  await pay(kp, e.ishita, 5_000, "upi", 0, "DEMO UTR 200000000002");
+  await pay(kd, e.neha, 8_000, "cash", 29);
+  await pay(kd, e.neha, 8_000, "cash", 0);
+  void e.vivaan;
 }
