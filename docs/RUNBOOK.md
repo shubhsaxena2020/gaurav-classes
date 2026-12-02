@@ -1,0 +1,146 @@
+# RUNBOOK
+
+How to take Gaurav Classes from the demo to a real, running system, how to look after it, and what to do when something breaks. Written for the person who deploys it (Shubh) and for whoever helps later.
+
+Commands are shown for a terminal opened in the repository folder. On Windows PowerShell, set a variable with `$env:NAME = "value"`; on a Mac or Linux shell use `NAME=value command`.
+
+## 1. What runs where
+
+| Piece | Where | Cost |
+|---|---|---|
+| The app | Vercel project `gaurav-classes` (region `bom1`), deployed from GitHub `main` | Hobby is free but non-commercial. Move to Vercel Pro before real fee collection (see SPEC section 2). |
+| Database | Supabase Postgres, created from Vercel > Storage | Free tier: 500 MB, pauses after 7 idle days. The daily keep-alive cron prevents the pause. |
+| Files (notes, DPPs) | Cloudflare R2 (optional) | Free tier 10 GB |
+| Videos | YouTube unlisted links, nothing stored here | Free |
+| AI helpers (optional) | Any OpenAI-compatible endpoint | Whatever that service charges; off by default |
+
+With no database variables set, the app runs in **demo mode** on an in-memory database with fictional data. That is what https://gaurav-classes.vercel.app does today.
+
+## 2. Go-live, step by step
+
+### 2.1 Create the database
+
+1. Vercel dashboard > the `gaurav-classes` project > **Storage** > **Create database** > **Supabase**. Choose the Mumbai region if offered. Connect it to the project for Production (and Preview if you want).
+2. Vercel adds `POSTGRES_URL` (pooled) and `POSTGRES_URL_NON_POOLING` (direct) to the project. The app reads `DATABASE_URL`, else `POSTGRES_URL`.
+
+### 2.2 Set the secrets
+
+In Vercel > Settings > Environment Variables (Production):
+
+| Variable | Value |
+|---|---|
+| `AUTH_SECRET` | Required. 32+ random characters. Generate with `node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"`. Changing it signs everyone out. |
+| `CRON_SECRET` | Recommended. Any long random string. Vercel then sends it with the daily keep-alive call and the route refuses everyone else. |
+
+Never put real secrets in the repository.
+
+### 2.3 Create the tables
+
+Pull the variables to your machine and run the migration against the **direct** URL:
+
+```
+vercel env pull .env.production.local --environment=production
+npx tsx --env-file=.env.production.local scripts/migrate.ts
+```
+
+It prints `migrations applied` (and, on Supabase, a line about the data-API lock-down: row level security is switched on with no policies, so the public anon key cannot read anything). It is safe to run again after every release that adds a migration.
+
+Do **not** run the seed: demo data is never loaded into a real database.
+
+### 2.4 Create the owner account
+
+```
+$env:ADMIN_NAME = "Owner Name"
+$env:ADMIN_PHONE = "98XXXXXXXX"
+$env:ADMIN_PASSWORD = "a long password, 8+ characters"
+npx tsx --env-file=.env.production.local scripts/create-super-admin.ts     # same as: npm run admin:create
+```
+
+(`ADMIN_EMAIL` is optional.) Run it again with the same phone number to set a new password for the owner; that is also the way back in if the owner is locked out or after a restore. It never touches an account that is not a super admin.
+
+Clear the variables afterwards (`Remove-Item Env:ADMIN_PASSWORD`).
+
+### 2.5 Redeploy and check
+
+Redeploy from Vercel (or push to `main`). Then:
+
+- `/api/health` answers `{"ok":true,"db":"postgres"}`. If it says `"db":"demo"` or `"demo-fallback"` the app is not talking to your database; see section 5.
+- Sign in as the owner. The red **DEMO DATA** badge must not appear.
+- Create the branches (Branches), the programmes and subjects, then staff, batches, fee plans. Set each branch's UPI ID so receipts and the collect screen show a working QR.
+- Vercel > Settings > Cron Jobs shows `/api/cron/keepalive` once a day.
+
+### 2.6 Files on Cloudflare R2 (optional)
+
+Without R2, PDF uploads are switched off (teachers can still add links and YouTube videos). To enable them, create an R2 bucket and an API token with read and write on that bucket, then set:
+
+`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`
+
+All four must be set. Students then open files through 10-minute signed links. Note: R2 has not been exercised against a live bucket yet (only against AWS's published signing test vector), so upload and open one PDF as the first check after setting it up. R2 files are **not** part of the backup zip (section 4).
+
+### 2.7 AI helpers (optional)
+
+They are off per branch until an admin switches them on (AI settings). To connect a real model set all three:
+
+`AI_BASE_URL` (an OpenAI-compatible `/chat/completions` base), `AI_API_KEY`, `AI_MODEL`
+
+With none set the demo provider answers with canned text. If only some are set, the AI screens show a clear error. A person is limited to 40 AI requests per hour.
+
+### 2.8 Before real families use it
+
+- Decide hosting: Vercel Hobby is non-commercial.
+- Change nothing else: students and parents are created by staff (Students > a student > Student login / Parent login), or approved from the public admission form.
+- Do a full backup (section 4) and keep a copy off the laptop.
+
+## 3. Day to day
+
+- **New student from the public form:** Admissions > Approve (enrols in the requested batch) > open the student > **Student login**: set a first password and tell the family. The student signs in with their own mobile number. A parent login is created from the same page.
+- **A student forgot the password:** the student page > **Reset password**. It also unlocks the account and signs them out everywhere.
+- **Staff forgot the password:** Staff > the person > Reset password.
+- **A day's cash was closed wrongly:** only the owner can open Fees > Daily cash close, pick the day and **Reopen day** (a reason is required and goes to the audit log). Then payments can be dated on that day again; close it again once it is counted.
+- **Wrong question in the bank or a draft test:** question bank > pencil icon; test page > Edit draft (only while it is a draft and nobody has started it). Tests already built keep their own copy of a question.
+
+## 4. Backups and restore
+
+**Take one weekly** (and before any risky change): sign in as the owner > **Backup** > Download backup. You get `gaurav-classes-backup-YYYY-MM-DD.zip` with every table as JSON (for restore) and CSV (for Excel). It deliberately leaves out password hashes and login sessions, and it does not contain R2 files. It holds personal details of students and parents: store it privately.
+
+Also use Supabase's own dashboard backups if your plan has them; this export is the portable copy.
+
+**Restore into a clean database** (a new Supabase project, or after wiping the old one):
+
+1. Point the environment at the empty database (`vercel env pull`, or set `MIGRATE_DATABASE_URL`).
+2. `npx tsx --env-file=.env.production.local scripts/migrate.ts`
+3. `npx tsx --env-file=.env.production.local scripts/restore-backup.ts path/to/backup.zip` (same as `npm run db:restore -- path/to/backup.zip`). It refuses a database that already has users or branches, and writes everything in one transaction, so a failure leaves nothing half-restored.
+4. Set the owner's password: run the section 2.4 command with the owner's number. Nobody can sign in until their password is set; reset staff and students from the app.
+5. Redeploy with the new database variables and check `/api/health`.
+
+This restore path is covered by an automated test (export, restore into an empty database, row-for-row comparison) and was also run against a real Postgres.
+
+## 5. When something breaks
+
+| Symptom | Likely cause | What to do |
+|---|---|---|
+| Pages show a **DEMO DATA** badge on the live site, or `/api/health` shows `demo-fallback` | The database could not be reached when the server instance started, so the app fell back to fictional data. Anything typed meanwhile is lost on restart. | Do not enter real data. Check Supabase (it may be paused: open the project and press Restore) and the Vercel env vars, then redeploy. |
+| Everyone gets "Something went wrong" | Database down or a bad release | Vercel > Deployments: check the latest runtime logs; if the last deploy is the cause use **Instant Rollback** to the previous one. |
+| Supabase project paused | Seven idle days passed and the cron did not run | Restore it in the Supabase dashboard; check that Vercel > Cron Jobs shows the keep-alive and that `CRON_SECRET` (if set) matches. |
+| The owner cannot sign in | Wrong password or locked (5 wrong passwords lock for 15 minutes) | Wait 15 minutes, or run `npm run admin:create` with the owner's number to set a new password (this clears the lock). |
+| A staff member or student is locked out | Same | Staff or student page > Reset password. |
+| "Too many requests" messages | Rate limits (sign-in 10 wrong tries per account and 20 per address, admission form 6 an hour per address, uploads 20 per 10 minutes, ordinary staff actions 240 a minute) | Wait the number of seconds shown. Limits are per server instance and reset on a restart. |
+| A PDF will not open | R2 variables missing or wrong, or the link expired (10 minutes) | Open the item again for a fresh link; check the four `R2_*` variables. |
+| A test shows no results to students | By design: results appear only after the teacher publishes them, and only once the window has closed | Teacher: test page > Publish results. |
+| Attendance, fees or reports look wrong after a restore | Restore copies rows exactly; check the branch switcher and the date | Compare with the CSVs in the backup zip. |
+| A deploy fails in CI | Lint, type, unit, migration, build or e2e step | `gh run list` then `gh run view <id> --log-failed`. Production is only updated from `main`, so a red CI run on a branch never reaches users. |
+
+Useful commands:
+
+```
+curl https://<site>/api/health            # app and database mode
+curl -i https://<site>/api/cron/keepalive  # 401 without the secret when CRON_SECRET is set; with it: {"ok":true,...}
+gh run list --limit 5                      # CI status
+vercel logs <deployment-url>               # runtime logs
+```
+
+## 6. Release routine
+
+1. Work on `main` in small commits; CI (`.github/workflows/ci.yml`) runs lint, typecheck, unit tests (including real-Postgres concurrency tests), the migration against a real Postgres, the build and the Playwright suite.
+2. Vercel deploys `main` automatically. If a release adds a migration, run `scripts/migrate.ts` (section 2.3) against production **before** or right after the deploy.
+3. After the deploy: `/api/health`, sign in, open Dashboard, Students and Fees.

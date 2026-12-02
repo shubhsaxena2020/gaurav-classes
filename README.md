@@ -2,7 +2,7 @@
 
 Multi-branch coaching-centre management system (Kanpur). Product spec and plan live in `docs/` (`SPEC.md`, `BUILD-PLAN.md`, `QUESTIONS-FOR-SHUBH.md`).
 
-**Status:** phases 0-9 done (the doubt assistant is not built): scaffold, CI, deploy, auth, roles, branches, staff, audit log, admin shell (phases 0-1); programmes, subjects, batches, students, public admission requests, enrolments (phase 2); fee plans, instalments, payments, UPI QR, printable receipts, dues, refunds, daily cash close (phase 3); attendance, monthly attendance %, low-attendance flag, weekly timetable with clash detection (phase 4); content library with YouTube and signed-URL file storage, publish/schedule, progress and resume, access log, watermarked player (phase 5); question bank, timed tests with negative marking, ranks and topic analysis, CSV import (phase 6); student and parent phone app, installable PWA (phase 7); announcements by scope, WhatsApp share lists, student notes with moderation, collections/dues/attendance reports with CSV (phase 8); AI layer with per-branch switches, fee-reminder drafts and MCQ drafts behind a provider interface (phase 9). **The whole app is English only** (decision of 2026-12-02: no language toggle, no Hindi catalogue).
+**Status:** phases 0-11 done (the doubt assistant is not built): scaffold, CI, deploy, auth, roles, branches, staff, audit log, admin shell (phases 0-1); programmes, subjects, batches, students, public admission requests, enrolments (phase 2); fee plans, instalments, payments, UPI QR, printable receipts, dues, refunds, daily cash close (phase 3); attendance, monthly attendance %, low-attendance flag, weekly timetable with clash detection (phase 4); content library with YouTube and signed-URL file storage, publish/schedule, progress and resume, access log, watermarked player (phase 5); question bank, timed tests with negative marking, ranks and topic analysis, CSV import (phase 6); student and parent phone app, installable PWA (phase 7); announcements by scope, WhatsApp share lists, student notes with moderation, collections/dues/attendance reports with CSV (phase 8); AI layer with per-branch switches, fee-reminder drafts and MCQ drafts behind a provider interface (phase 9). **The whole app is English only** (decision of 2026-12-02: no language toggle, no Hindi catalogue).
 
 ## Live demo
 
@@ -41,6 +41,8 @@ npm run build        # embeds migrations, then next build
 npm run lint | typecheck | test | test:e2e
 npm run db:generate  # drizzle-kit generate + embed migrations
 npm run db:migrate   # apply drizzle/ to DATABASE_URL (or MIGRATE_DATABASE_URL)
+npm run admin:create # first super admin in a real database (ADMIN_NAME, ADMIN_PHONE, ADMIN_PASSWORD env); run again to reset the owner's password
+npm run db:restore -- backup.zip   # restore a Backup zip into an empty, migrated database
 ```
 
 E2E uses 1 worker and starts the production build on port 3217. Against a deployed URL: `E2E_BASE_URL=https://... npx playwright test`. Screenshots: `SHOTS=1 npx playwright test screenshots` (writes `docs/screenshots/`).
@@ -52,13 +54,18 @@ E2E uses 1 worker and starts the production build on port 3217. Against a deploy
 | `AUTH_SECRET` | Required in production, 32+ chars. Signs session cookies. |
 | `DATABASE_URL` / `POSTGRES_URL` | Pooled Postgres URL (Supabase pooler). Unset = demo mode. |
 | `MIGRATE_DATABASE_URL` / `POSTGRES_URL_NON_POOLING` | Direct URL used by `db:migrate`. |
+| `CRON_SECRET` | Optional but recommended. When set, `/api/cron/keepalive` (the daily Vercel Cron) only answers a request carrying it, which Vercel adds by itself. |
+| `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` | All three set = an OpenAI-compatible model writes the AI drafts; none set = the built-in demo provider. |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | Cloudflare R2 (S3 API) for notes/DPP PDFs. All four set = new uploads go to R2 and students get 10-minute presigned links. Unset = the in-memory demo file store (demo mode only). No R2 account exists yet, so the R2 path is covered by a signing test against AWS's published example, not by a live bucket. |
 
 ## Moving off demo mode
 
-1. In Vercel, open the project, Storage, create a Supabase (Postgres) database. Vercel injects `POSTGRES_URL` and `POSTGRES_URL_NON_POOLING`.
+Full steps, with the commands, are in [`docs/RUNBOOK.md`](docs/RUNBOOK.md). In short:
+
+1. In Vercel, open the project, Storage, create a Supabase (Postgres) database. Vercel injects `POSTGRES_URL` and `POSTGRES_URL_NON_POOLING`. Set `AUTH_SECRET` (and `CRON_SECRET`).
 2. Run `npm run db:migrate` once against the non-pooling URL.
-3. Create the first super admin in the database (a seed script for production arrives with phase 10); demo seed data is never loaded into a real database.
+3. Run `npm run admin:create` to create the owner. Demo seed data is never loaded into a real database.
+4. Optionally set the `R2_*` and `AI_*` variables, then redeploy and check `/api/health` says `"db":"postgres"`.
 
 ## Access model (phase 1)
 
@@ -139,6 +146,19 @@ Record-only: no payment gateway. Money is stored as integer paise.
 - **When AI is off or fails** the screen says so in plain words (`AI helpers are switched off for this branch...` / `The AI service did not answer... Nothing has been changed.`) and nothing is saved.
 - **Not built:** the doubt assistant (pgvector/RAG); it was optional ("only if time remains").
 
+## Hardening, backup and operations (phase 10)
+
+- **Student logins:** *Students > a student > Student login* creates the student's sign-in (mobile number = the student's own number, a first password the admin chooses) or resets the password (also unlocks the account and signs the student out everywhere). It is branch-scoped like every student screen, refuses a number that another account already uses, and the Admissions page links approved requests straight to it. Changing a student's number moves the sign-in number with it.
+- **Edit, not only recreate:** bank questions (pencil icon in the bank) and draft tests (*Edit draft*; only while nobody has started it and it is not published). Tests copy their questions, so editing a bank question never changes a test already built.
+- **Cash close reopen:** the owner can reopen a closed day from *Fees > Cash close*, with a coded reason; the audit entry keeps the old figures. Payments can then be dated on that day again.
+- **Forms keep what was typed** after a server error on sign-in, branch and staff forms (`src/components/keep-form.ts`, like phases 2-3).
+- **Rate limits** (in memory per server instance; `src/lib/rate-limit.ts`): sign-in (failed tries only: 20 per address per 10 minutes, 10 per account per 15 minutes, plus the database lockout), the public admission form (6 per hour per address), every signed-in staff action (240 a minute per person), credential changes (30 an hour), uploads and CSV imports (20 per 10 minutes), student autosave and progress pings (600 a minute), file-open routes (120 a minute), backup (6 an hour), parent child-switch route. A limit answers with a plain message (forms) or HTTP 429 with `Retry-After` (routes).
+- **Keep-alive:** `vercel.json` has one daily cron (`30 2 * * *`, Hobby allows once a day) calling `/api/cron/keepalive`, which reads the database so the free Supabase project is never idle for a week. With `CRON_SECRET` set the route answers only Vercel.
+- **Backup** (*Backup*, owner only, `POST /api/backup`): one zip with every table as JSON and CSV, plus a manifest. Password hashes and login sessions are left out; R2 files are not included. Each download is audited. `npm run db:restore -- backup.zip` restores it into an empty migrated database (one transaction; refuses a database with data); afterwards `npm run admin:create` sets the owner's password and staff and students are reset from the app. Tested by export, restore and row-for-row comparison, and run against a real Postgres.
+- **First owner:** `npm run admin:create` (`scripts/create-super-admin.ts`) creates the super admin of a real database, or resets that owner's password.
+- **Accessibility:** axe-core (WCAG 2.0/2.1 A and AA) runs in Playwright on the main public, staff, student and parent screens and must report zero serious or critical violations.
+- **Docs:** [`docs/RUNBOOK.md`](docs/RUNBOOK.md) (go-live, backups, what to do when something breaks), [`docs/TEST-PLAN.md`](docs/TEST-PLAN.md) and [`docs/KNOWN-RISKS.md`](docs/KNOWN-RISKS.md) for the later test, bug-hunt and comparison rounds.
+
 ## Performance (student home)
 
 `node scripts/lighthouse-student-home.mjs https://gaurav-classes.vercel.app 3` signs in as the demo student, warms the instance, then runs Lighthouse (mobile preset, performance only) three times against `/home` and prints the median. Run it at BelowNormal priority (`$p = Get-Process -Id $PID; $p.PriorityClass = 'BelowNormal'`), as the laptop is also doing other work.
@@ -176,9 +196,9 @@ So the two costs were hydration and the web font (blocking the font alone took t
 ## Known limits (phases 6-7)
 
 - Marks, rank and answers are **not instant**: they appear when the teacher publishes results, which is only allowed after the window closes. This is deliberate (acceptance rule: no answers before results are published); SPEC's "instant result" is replaced by it.
-- Each student gets one attempt per test; there is no practice mode, no shuffle, no subjective (photo) answers and no re-attempt. Bank questions can be added, imported and removed but not edited; a draft test cannot be edited either (delete it and build again).
+- Each student gets one attempt per test; there is no practice mode, no shuffle, no subjective (photo) answers and no re-attempt.
 - Test content is plain text (no images or maths markup yet).
-- Students have no login-creation screen yet (phase 2 links a student to a login only in the demo seed); parent logins can be created and linked from the student page.
+- A student's login is created by staff from the student page (phase 10); parent logins likewise.
 - Parent screens do not show announcements (phase 8) and show the UPI ID as text rather than a QR.
 - The deployed demo keeps data per serverless instance, so starting a test there can land on an instance that does not know the attempt; run the attempt flow locally or in CI (all such e2e tests skip on `*.vercel.app`).
 - Offline: only the shell is available offline, by design (nothing private is cached), so notes cannot be read without a connection.
@@ -188,6 +208,4 @@ So the two costs were hydration and the web font (blocking the font alone took t
 - Hobby plan on Vercel is non-commercial. Decide hosting before real fee collection (see SPEC section 2).
 - Optional 2FA from the build plan is not built yet.
 - Demo mode is per serverless instance, so write-then-read e2e tests skip on `*.vercel.app` and run in CI and locally.
-- Forms from phase 1 (login, branch, staff) still use plain form actions, so fields reset after a server-side error; the phase 2-3 forms keep what was typed (`src/components/keep-form.ts`).
-- Cash close cannot be reopened yet; a wrong close needs a database edit by the owner.
 - English only: Hindi was removed from the UI on 2026-12-02 (the earlier Hindi catalogue and the language toggle are gone).

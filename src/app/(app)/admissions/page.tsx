@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { getDb } from "@/db";
 import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
 import { listRequests } from "@/server/admissions";
@@ -68,6 +69,13 @@ export default async function AdmissionsPage() {
               <div key={r.id} className="flex items-center justify-between gap-3 px-5 py-3 text-sm">
                 <span className="font-semibold">{r.name}</span>
                 <span className="text-muted">{r.branchName}</span>
+                {r.status === "approved" && r.studentId ? (
+                  <Link href={`/students/${r.studentId}`} prefetch={false} className="text-xs font-semibold text-brand underline">
+                    Open student and issue login
+                  </Link>
+                ) : (
+                  <span />
+                )}
                 <Badge tone={r.status === "approved" ? "ok" : "neutral"}>{r.status}</Badge>
               </div>
             ))}

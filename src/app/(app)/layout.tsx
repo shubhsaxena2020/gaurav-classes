@@ -31,7 +31,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             { href: "/parent/results", label: t("tab.results"), icon: "results", match: ["/parent/results"] },
           ];
     return (
-      <MobileShell tabs={tabs} user={{ name: user.name }} labels={{ tagline: t("app.tagline"), signOut: t("common.signOut"), menu: t("common.menu") }}>
+      <MobileShell tabs={tabs} labels={{ tagline: t("app.tagline"), signOut: t("common.signOut"), menu: t("common.menu") }}>
         {children}
       </MobileShell>
     );

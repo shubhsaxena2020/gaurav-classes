@@ -18,7 +18,7 @@ export function StudentLoginForm({ studentId, hasLogin }: { studentId: string; h
         <FormMessage state={state} />
       </div>
       <Field label={hasLogin ? "New password" : "First password"} hint="8+ characters. Share it privately.">
-        <Input name="password" type="text" required minLength={8} autoComplete="off" />
+        <Input name="password" type="text" required autoComplete="off" />
       </Field>
       <Button type="submit" variant={hasLogin ? "secondary" : "primary"} disabled={pending}>
         {pending ? "Saving..." : hasLogin ? "Reset password" : "Create student login"}

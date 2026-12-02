@@ -334,18 +334,7 @@ export function RequestActions({ id, duplicates, hasBatch }: { id: string; dupli
   const [rejState, rejAction, rejPending] = useActionState(rejectRequestAction, init);
   const [rejecting, setRejecting] = useState(false);
   const done = state.ok || rejState.ok;
-  const approvedStudent = state.ok ? (state.data as { studentId?: string } | undefined)?.studentId : undefined;
-  if (done)
-    return (
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge tone={state.ok ? "ok" : "neutral"}>{state.ok ? state.message : rejState.message}</Badge>
-        {approvedStudent && (
-          <Link href={`/students/${approvedStudent}`} className={buttonClass("secondary", "sm")}>
-            Open student and issue login
-          </Link>
-        )}
-      </div>
-    );
+  if (done) return <Badge tone={state.ok ? "ok" : "neutral"}>{state.ok ? state.message : rejState.message}</Badge>;
   return (
     <div className="space-y-3">
       <FormMessage state={state.error ? state : rejState} />

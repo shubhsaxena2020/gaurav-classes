@@ -62,8 +62,8 @@ export async function seed(db: DB) {
     { id: DEMO_IDS.kalyanpur, name: "Kalyanpur", code: "KP", address: "Demo address, Kalyanpur, Kanpur", phone: "9000000101", receiptPrefix: "KP", upiVpa: "demo.kalyanpur@upi", upiName: "Gaurav Classes Kalyanpur (demo)" },
     { id: DEMO_IDS.kakadeo, name: "Kakadeo", code: "KD", address: "Demo address, Kakadeo, Kanpur", phone: "9000000102", receiptPrefix: "KD", upiVpa: "demo.kakadeo@upi", upiName: "Gaurav Classes Kakadeo (demo)" },
   ]);
-  const u = (idv: string, role: typeof users.$inferInsert.role, name: string, phone: string, email: string, locale = "en") => ({
-    id: idv, role, name, phone, email, passwordHash: hash, locale,
+  const u = (idv: string, role: typeof users.$inferInsert.role, name: string, phone: string, email: string) => ({
+    id: idv, role, name, phone, email, passwordHash: hash,
   });
   await db.insert(users).values([
     u(DEMO_IDS.owner, "super_admin", "Demo Owner", "9000000001", "owner@demo.gauravclasses.test"),

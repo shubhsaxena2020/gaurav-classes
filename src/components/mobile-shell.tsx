@@ -20,14 +20,14 @@ export type Tab = { href: string; label: string; icon: keyof typeof ICONS; /** P
  * Student and parent layout: a slim top bar and a thumb-reach bottom tab bar. Built for 360 px phones;
  * on a wide screen it stays a centred column.
  */
-export function MobileShell({ tabs, user, labels, children }: { tabs: Tab[]; user: { name: string }; labels: { tagline: string; signOut: string; menu: string }; children: React.ReactNode }) {
+export function MobileShell({ tabs, labels, children }: { tabs: Tab[]; labels: { tagline: string; signOut: string; menu: string }; children: React.ReactNode }) {
   const pathname = usePathname() ?? "";
   const active = [...tabs].sort((a, b) => Math.max(...b.match.map((m) => m.length)) - Math.max(...a.match.map((m) => m.length))).find((t) => t.match.some((m) => (pathname === m || pathname.startsWith(m + "/"))));
   return (
     <div className="min-h-screen bg-background" style={{ fontFamily: PHONE_FONT }}>
       <header className="sticky top-0 z-30 border-b border-line bg-surface">
         <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-4">
-          <Link href="/home" prefetch={false} className="min-w-0 flex-1" aria-label={user.name}>
+          <Link href="/home" prefetch={false} className="min-w-0 flex-1">
             <Brand tagline="" onDark={false} />
           </Link>
           <form action={logoutAction}>

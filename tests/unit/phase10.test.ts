@@ -7,6 +7,7 @@ import * as s from "@/db/schema";
 import { DEMO_IDS } from "@/db/seed";
 import { attemptLogin, loadAuthedUser } from "@/server/auth-core";
 import { makeScope, type Scope } from "@/server/scope";
+import { updateStudent } from "@/server/students";
 import { studentContext } from "@/server/access";
 import { getStudentLogin, issueStudentLogin, resetStudentPassword } from "@/server/student-login";
 import { closeCashDay, getCashDay, recordPayment, reopenCashDay } from "@/server/fees";
@@ -78,6 +79,15 @@ describe("student login issued by staff", () => {
     expect((await attemptLogin(db, { identifier: stu.phone, password: "Fresh-98765" })).ok).toBe(true);
     await expect(resetStudentPassword(db, adminKalyanpur, DEMO_IDS.stuAarav, "Fresh-98765")).rejects.toThrow(/Student not found/);
     await expect(resetStudentPassword(db, adminGeeta, DEMO_IDS.stuKabir, "Fresh-98765")).rejects.toThrow(/no login yet/);
+  });
+
+  it("changing the student's number moves the sign-in number with it, and never onto another account's number", async () => {
+    const [stu] = await db.select().from(s.students).where(eq(s.students.id, DEMO_IDS.stuAarav));
+    const input = { branchId: stu.branchId, name: stu.name, phone: "9000007777", guardianName: "", guardianPhone: "", className: "", school: "" };
+    await updateStudent(db, adminGeeta, stu.id, input, { confirmDuplicate: true });
+    expect((await attemptLogin(db, { identifier: "9000007777", password: "Fresh-98765" })).ok).toBe(true);
+    expect((await attemptLogin(db, { identifier: stu.phone, password: "Fresh-98765" })).ok).toBe(false);
+    await expect(updateStudent(db, adminGeeta, stu.id, { ...input, phone: "9000000002" }, { confirmDuplicate: true })).rejects.toThrow(/already belongs to another account/);
   });
 
   it("writes audit rows without the mobile number or password", async () => {

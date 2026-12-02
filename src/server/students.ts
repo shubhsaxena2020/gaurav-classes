@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { DB } from "@/db";
-import { batches, branches, enrolments, programmes, students } from "@/db/schema";
+import { batches, branches, enrolments, programmes, students, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { UserError } from "@/lib/errors";
 import { normalizePhone } from "@/lib/phone";
@@ -130,6 +130,12 @@ export async function updateStudent(db: DB, scope: Scope, id: string, input: Stu
   if (!opts.confirmDuplicate && c.phone !== existing.phone) {
     const dups = await findDuplicatePhone(db, scope, c.phone, id);
     if (dups.length) throw new DuplicatePhoneError(dups);
+  }
+  // The student's sign-in uses the student's own mobile number, so the two change together (or not at all).
+  if (existing.userId && c.phone !== existing.phone) {
+    const [clash] = await db.select({ id: users.id }).from(users).where(and(eq(users.phone, c.phone), isNull(users.deletedAt)));
+    if (clash && clash.id !== existing.userId) throw new UserError("That mobile number already belongs to another account, so it cannot be this student's sign-in number.");
+    await db.update(users).set({ phone: c.phone, updatedAt: new Date() }).where(eq(users.id, existing.userId));
   }
   const [row] = await db.update(students).set({ ...c, updatedAt: new Date() }).where(eq(students.id, id)).returning();
   await audit(db, { userId: scope.userId, userName: scope.userName, branchId: row.branchId, action: "student.update", entity: "student", entityId: id, ip: opts.ip });
