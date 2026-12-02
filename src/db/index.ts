@@ -42,7 +42,7 @@ async function createPglite(): Promise<DB> {
 function openPostgres(url: string) {
   // max_pipeline 1: Supabase's transaction pooler (Supavisor, :6543) hangs when two queries are
   // pipelined on one connection (measured 2 Dec 2026: Promise.all on a 1-connection pool never returns).
-  const client = postgres(url, { max: Number(process.env.DB_POOL_MAX ?? 5), prepare: false, idle_timeout: 60, max_lifetime: 600, connect_timeout: 8, max_pipeline: 1 });
+  const client = postgres(url, { max: Number(process.env.DB_POOL_MAX ?? 5), prepare: false, idle_timeout: 60, max_lifetime: 600, connect_timeout: 5, max_pipeline: 1 });
   g.__gcPg = { client, lastUsed: Date.now() };
   g.__gcReal = drizzlePg(client, { schema });
   return client;
@@ -58,7 +58,15 @@ async function create(): Promise<DB> {
   if (url) {
     const client = openPostgres(url);
     try {
-      await client`select 1`;
+      // A cold connection to the pooler occasionally stalls; two quick retries beat one long wait.
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await client`select 1`;
+          break;
+        } catch (e) {
+          if (attempt >= 3) throw e;
+        }
+      }
       g.__gcMode = "postgres";
       g.__gcEverConnected = true;
       return g.__gcReal!;
@@ -70,7 +78,14 @@ async function create(): Promise<DB> {
         await client.end({ timeout: 1 }).catch(() => {});
         throw e;
       }
-      // Keep the app usable (clearly labelled) if the database is unreachable or was deleted.
+      // A real deployment must never quietly swap the live database for throw-away demo data (people would enter fees into it and lose them).
+      // The request fails, nothing is cached, and the next request tries again. Demo fallback is for local and preview use only.
+      if (process.env.NODE_ENV === "production" && process.env.DEMO_FALLBACK !== "1") {
+        console.error("DATABASE_URL unreachable:", (e as Error).name);
+        await client.end({ timeout: 1 }).catch(() => {});
+        throw e;
+      }
+      // Keep the app usable (clearly labelled) outside production if the database is unreachable or was deleted.
       console.error("DATABASE_URL unreachable, falling back to demo mode:", (e as Error).name);
       await client.end({ timeout: 1 }).catch(() => {});
       g.__gcMode = "demo-fallback";

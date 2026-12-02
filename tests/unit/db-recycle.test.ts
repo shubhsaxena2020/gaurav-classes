@@ -31,3 +31,18 @@ describe.skipIf(!url)("db idle recycle (real Postgres)", () => {
     expect(Number(viaFresh[0].n)).toBe(9);
   }, 20_000);
 });
+
+describe("db: production with a configured but unreachable database", () => {
+  it("fails the request instead of silently switching the instance to throw-away demo data", async () => {
+    const { vi } = await import("vitest");
+    vi.resetModules();
+    const g2 = globalThis as unknown as Record<string, unknown>;
+    for (const k of ["__gcDb", "__gcMode", "__gcPg", "__gcEverConnected", "__gcReal"]) delete g2[k];
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("DATABASE_URL", "postgres://nobody:none@127.0.0.1:1/none");
+    const { getDb, dbMode } = await import("@/db");
+    await expect(getDb()).rejects.toBeDefined();
+    expect(dbMode()).not.toBe("demo-fallback");
+    vi.unstubAllEnvs();
+  }, 60_000);
+});
