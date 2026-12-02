@@ -1,0 +1,255 @@
+import { and, asc, desc, eq, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
+import type { DB } from "@/db";
+import { batches, branches, enrolments, programmes, students } from "@/db/schema";
+import { audit } from "@/lib/audit";
+import { UserError } from "@/lib/errors";
+import { normalizePhone } from "@/lib/phone";
+import { todayIST } from "@/lib/money";
+import { assertBranch, branchCond, type Scope } from "./scope";
+
+export type StudentInput = {
+  branchId: string;
+  name: string;
+  phone: string;
+  guardianName: string;
+  guardianPhone: string;
+  className: string;
+  school: string;
+};
+
+export type StudentRow = typeof students.$inferSelect & { branchName: string; activeEnrolments: number };
+
+/** Thrown when another student in the caller's scope already uses this phone number. The UI shows the matches and lets the admin confirm. */
+export class DuplicatePhoneError extends UserError {
+  constructor(public matches: { id: string; name: string; branchName: string }[]) {
+    super("A student with this phone number already exists.");
+  }
+}
+
+/** Students in the caller's scope that share `phone`. Never looks outside the caller's branches. */
+export async function findDuplicatePhone(db: DB, scope: Scope, phone: string, exceptId?: string) {
+  const rows = await db
+    .select({ id: students.id, name: students.name, branchName: branches.name })
+    .from(students)
+    .innerJoin(branches, eq(branches.id, students.branchId))
+    .where(and(eq(students.phone, phone), isNull(students.deletedAt), branchCond(scope, students.branchId)));
+  return rows.filter((r) => r.id !== exceptId);
+}
+
+export async function listStudents(
+  db: DB,
+  scope: Scope,
+  opts: { q?: string; branchId?: string; batchId?: string; includeInactive?: boolean; limit?: number } = {},
+): Promise<StudentRow[]> {
+  const q = opts.q?.trim();
+  const digits = (q ?? "").replace(/\D/g, "");
+  const like = (v: string) => `%${v.replace(/[%_\\]/g, "\\$&")}%`;
+  const qCond: SQL | undefined = q
+    ? digits.length >= 3
+      ? or(ilike(students.name, like(q)), ilike(students.phone, like(digits)), ilike(students.guardianPhone, like(digits)))
+      : ilike(students.name, like(q))
+    : undefined;
+  const rows = await db
+    .select({
+      s: students,
+      branchName: branches.name,
+      activeEnrolments: sql<number>`(select count(*)::int from ${enrolments} e where e.student_id = ${students.id} and e.status = 'active')`,
+    })
+    .from(students)
+    .innerJoin(branches, eq(branches.id, students.branchId))
+    .where(
+      and(
+        isNull(students.deletedAt),
+        branchCond(scope, students.branchId),
+        opts.branchId ? eq(students.branchId, opts.branchId) : undefined,
+        opts.includeInactive ? undefined : eq(students.active, true),
+        qCond,
+        opts.batchId ? sql`exists (select 1 from ${enrolments} e where e.student_id = ${students.id} and e.batch_id = ${opts.batchId} and e.status = 'active')` : undefined,
+      ),
+    )
+    .orderBy(asc(students.name))
+    .limit(Math.min(opts.limit ?? 300, 1000));
+  return rows.map((r) => ({ ...r.s, branchName: r.branchName, activeEnrolments: r.activeEnrolments }));
+}
+
+/** Null (never the row) when the student is outside the caller scope. */
+export async function getStudent(db: DB, scope: Scope, id: string): Promise<StudentRow | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const rows = await db
+    .select({
+      s: students,
+      branchName: branches.name,
+      activeEnrolments: sql<number>`(select count(*)::int from ${enrolments} e where e.student_id = ${students.id} and e.status = 'active')`,
+    })
+    .from(students)
+    .innerJoin(branches, eq(branches.id, students.branchId))
+    .where(and(eq(students.id, id), isNull(students.deletedAt), branchCond(scope, students.branchId)))
+    .limit(1);
+  const r = rows[0];
+  return r ? { ...r.s, branchName: r.branchName, activeEnrolments: r.activeEnrolments } : null;
+}
+
+function clean(input: StudentInput) {
+  const name = input.name.trim();
+  if (name.length < 2) throw new UserError("Enter the student's name.");
+  const phone = normalizePhone(input.phone);
+  if (!phone) throw new UserError("Enter a valid 10-digit mobile number.");
+  let guardianPhone = "";
+  if (input.guardianPhone.trim()) {
+    const g = normalizePhone(input.guardianPhone);
+    if (!g) throw new UserError("The guardian's mobile number is not valid.");
+    guardianPhone = g;
+  }
+  return { name, phone, guardianPhone, guardianName: input.guardianName.trim(), className: input.className.trim(), school: input.school.trim() };
+}
+
+/**
+ * Creates a student. When the phone number is already used by a student the caller can see, it throws
+ * DuplicatePhoneError (a warning, not a hard block) unless `confirmDuplicate` is true.
+ */
+export async function createStudent(db: DB, scope: Scope, input: StudentInput, opts: { confirmDuplicate?: boolean; ip?: string } = {}) {
+  assertBranch(scope, input.branchId);
+  const c = clean(input);
+  const [b] = await db.select({ id: branches.id, active: branches.active }).from(branches).where(and(eq(branches.id, input.branchId), isNull(branches.deletedAt)));
+  if (!b) throw new UserError("Branch not found.");
+  if (!opts.confirmDuplicate) {
+    const dups = await findDuplicatePhone(db, scope, c.phone);
+    if (dups.length) throw new DuplicatePhoneError(dups);
+  }
+  const [row] = await db.insert(students).values({ branchId: input.branchId, ...c }).returning();
+  await audit(db, { userId: scope.userId, userName: scope.userName, branchId: row.branchId, action: "student.create", entity: "student", entityId: row.id, details: { duplicateConfirmed: !!opts.confirmDuplicate }, ip: opts.ip });
+  return row;
+}
+
+export async function updateStudent(db: DB, scope: Scope, id: string, input: StudentInput, opts: { confirmDuplicate?: boolean; ip?: string } = {}) {
+  const existing = await getStudent(db, scope, id);
+  if (!existing) throw new UserError("Student not found.");
+  if (input.branchId !== existing.branchId) throw new UserError("A student cannot move to another branch.");
+  const c = clean(input);
+  if (!opts.confirmDuplicate && c.phone !== existing.phone) {
+    const dups = await findDuplicatePhone(db, scope, c.phone, id);
+    if (dups.length) throw new DuplicatePhoneError(dups);
+  }
+  const [row] = await db.update(students).set({ ...c, updatedAt: new Date() }).where(eq(students.id, id)).returning();
+  await audit(db, { userId: scope.userId, userName: scope.userName, branchId: row.branchId, action: "student.update", entity: "student", entityId: id, ip: opts.ip });
+  return row;
+}
+
+export async function setStudentActive(db: DB, scope: Scope, id: string, active: boolean, ip = "") {
+  const existing = await getStudent(db, scope, id);
+  if (!existing) throw new UserError("Student not found.");
+  await db.update(students).set({ active, updatedAt: new Date() }).where(eq(students.id, id));
+  await audit(db, { userId: scope.userId, userName: scope.userName, branchId: existing.branchId, action: active ? "student.activate" : "student.deactivate", entity: "student", entityId: id, ip });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Enrolments
+// ---------------------------------------------------------------------------------------------
+export type EnrolmentRow = {
+  id: string;
+  studentId: string;
+  studentName: string;
+  studentPhone: string;
+  batchId: string;
+  batchName: string;
+  programmeName: string;
+  branchId: string;
+  branchName: string;
+  status: "active" | "completed" | "dropped";
+  joinedOn: string;
+  discountReason: string;
+  baseFeePaise: number;
+  discountPaise: number;
+  gstPercent: number;
+  gstPaise: number;
+  totalFeePaise: number;
+  feePlanId: string | null;
+};
+
+export async function listEnrolments(db: DB, scope: Scope, opts: { studentId?: string; batchId?: string; status?: EnrolmentRow["status"] } = {}): Promise<EnrolmentRow[]> {
+  const rows = await db
+    .select({ e: enrolments, studentName: students.name, studentPhone: students.phone, batchName: batches.name, programmeName: programmes.name, branchName: branches.name })
+    .from(enrolments)
+    .innerJoin(students, eq(students.id, enrolments.studentId))
+    .innerJoin(batches, eq(batches.id, enrolments.batchId))
+    .innerJoin(programmes, eq(programmes.id, batches.programmeId))
+    .innerJoin(branches, eq(branches.id, enrolments.branchId))
+    .where(
+      and(
+        branchCond(scope, enrolments.branchId),
+        opts.studentId ? eq(enrolments.studentId, opts.studentId) : undefined,
+        opts.batchId ? eq(enrolments.batchId, opts.batchId) : undefined,
+        opts.status ? eq(enrolments.status, opts.status) : undefined,
+      ),
+    )
+    .orderBy(desc(enrolments.createdAt));
+  return rows.map((r) => ({
+    id: r.e.id,
+    studentId: r.e.studentId,
+    studentName: r.studentName,
+    studentPhone: r.studentPhone,
+    batchId: r.e.batchId,
+    batchName: r.batchName,
+    programmeName: r.programmeName,
+    branchId: r.e.branchId,
+    branchName: r.branchName,
+    status: r.e.status,
+    joinedOn: r.e.joinedOn,
+    discountReason: r.e.discountReason,
+    baseFeePaise: r.e.baseFeePaise,
+    discountPaise: r.e.discountPaise,
+    gstPercent: r.e.gstPercent,
+    gstPaise: r.e.gstPaise,
+    totalFeePaise: r.e.totalFeePaise,
+    feePlanId: r.e.feePlanId,
+  }));
+}
+
+export type EnrolInput = { studentId: string; batchId: string; joinedOn?: string };
+
+/**
+ * Enrols a student in a batch of the same branch. The batch row is locked for the duration so two
+ * admins cannot both take the last seat.
+ */
+export async function enrolStudent(db: DB, scope: Scope, input: EnrolInput, ip = "") {
+  const student = await getStudent(db, scope, input.studentId);
+  if (!student) throw new UserError("Student not found.");
+  return db.transaction(async (tx) => {
+    const [batch] = await tx
+      .select()
+      .from(batches)
+      .where(and(eq(batches.id, input.batchId), isNull(batches.deletedAt), branchCond(scope, batches.branchId)))
+      .for("update");
+    if (!batch) throw new UserError("Batch not found.");
+    if (!batch.active) throw new UserError("This batch is closed.");
+    if (batch.branchId !== student.branchId) throw new UserError("The student belongs to a different branch than this batch.");
+    const [existing] = await tx.select().from(enrolments).where(and(eq(enrolments.studentId, student.id), eq(enrolments.batchId, batch.id)));
+    if (existing && existing.status === "active") throw new UserError("This student is already enrolled in the batch.");
+    const [{ n }] = await tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(enrolments)
+      .where(and(eq(enrolments.batchId, batch.id), eq(enrolments.status, "active")));
+    if (n >= batch.capacity) throw new UserError(`The batch is full (${batch.capacity} seats).`);
+    const joinedOn = input.joinedOn || todayIST();
+    let row;
+    if (existing) {
+      [row] = await tx.update(enrolments).set({ status: "active", joinedOn, updatedAt: new Date() }).where(eq(enrolments.id, existing.id)).returning();
+    } else {
+      [row] = await tx.insert(enrolments).values({ studentId: student.id, batchId: batch.id, branchId: batch.branchId, joinedOn }).returning();
+    }
+    await audit(tx as unknown as DB, { userId: scope.userId, userName: scope.userName, branchId: batch.branchId, action: "enrolment.create", entity: "enrolment", entityId: row.id, details: { batchId: batch.id, studentId: student.id }, ip });
+    return row;
+  });
+}
+
+export async function setEnrolmentStatus(db: DB, scope: Scope, id: string, status: "active" | "completed" | "dropped", ip = "") {
+  const [row] = await db.select().from(enrolments).where(and(eq(enrolments.id, id), branchCond(scope, enrolments.branchId)));
+  if (!row) throw new UserError("Enrolment not found.");
+  if (status === "active" && row.status !== "active") {
+    const [batch] = await db.select().from(batches).where(eq(batches.id, row.batchId));
+    const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(enrolments).where(and(eq(enrolments.batchId, row.batchId), eq(enrolments.status, "active")));
+    if (n >= batch.capacity) throw new UserError("The batch is full.");
+  }
+  await db.update(enrolments).set({ status, updatedAt: new Date() }).where(eq(enrolments.id, id));
+  await audit(db, { userId: scope.userId, userName: scope.userName, branchId: row.branchId, action: "enrolment.status", entity: "enrolment", entityId: id, details: { status }, ip });
+}

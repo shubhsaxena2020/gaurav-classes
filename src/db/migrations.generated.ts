@@ -19,5 +19,41 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "CREATE UNIQUE INDEX \"users_phone_uq\" ON \"users\" USING btree (\"phone\");",
       "CREATE UNIQUE INDEX \"users_email_uq\" ON \"users\" USING btree (\"email\");"
     ]
+  },
+  {
+    "tag": "0001_phase2_academic",
+    "statements": [
+      "CREATE TYPE \"public\".\"enrolment_status\" AS ENUM('active', 'completed', 'dropped');",
+      "CREATE TYPE \"public\".\"request_status\" AS ENUM('pending', 'approved', 'rejected');",
+      "CREATE TABLE \"batch_teachers\" (\n\t\"batch_id\" uuid NOT NULL,\n\t\"teacher_id\" uuid NOT NULL,\n\tCONSTRAINT \"batch_teachers_batch_id_teacher_id_pk\" PRIMARY KEY(\"batch_id\",\"teacher_id\")\n);",
+      "CREATE TABLE \"batches\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"programme_id\" uuid NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"timing\" text DEFAULT '' NOT NULL,\n\t\"start_date\" date,\n\t\"end_date\" date,\n\t\"capacity\" integer DEFAULT 40 NOT NULL,\n\t\"fee_plan_id\" uuid,\n\t\"active\" boolean DEFAULT true NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"deleted_at\" timestamp with time zone\n);",
+      "CREATE TABLE \"enrolments\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"student_id\" uuid NOT NULL,\n\t\"batch_id\" uuid NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"status\" \"enrolment_status\" DEFAULT 'active' NOT NULL,\n\t\"joined_on\" date NOT NULL,\n\t\"discount_reason\" text DEFAULT '' NOT NULL,\n\t\"fee_plan_id\" uuid,\n\t\"base_fee_paise\" integer DEFAULT 0 NOT NULL,\n\t\"discount_paise\" integer DEFAULT 0 NOT NULL,\n\t\"gst_percent\" integer DEFAULT 0 NOT NULL,\n\t\"gst_paise\" integer DEFAULT 0 NOT NULL,\n\t\"total_fee_paise\" integer DEFAULT 0 NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+      "CREATE TABLE \"programmes\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"description\" text DEFAULT '' NOT NULL,\n\t\"active\" boolean DEFAULT true NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"deleted_at\" timestamp with time zone\n);",
+      "CREATE TABLE \"registration_requests\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"batch_id\" uuid,\n\t\"name\" text NOT NULL,\n\t\"phone\" text NOT NULL,\n\t\"guardian_name\" text DEFAULT '' NOT NULL,\n\t\"guardian_phone\" text DEFAULT '' NOT NULL,\n\t\"class_name\" text DEFAULT '' NOT NULL,\n\t\"school\" text DEFAULT '' NOT NULL,\n\t\"message\" text DEFAULT '' NOT NULL,\n\t\"status\" \"request_status\" DEFAULT 'pending' NOT NULL,\n\t\"reviewed_by\" uuid,\n\t\"reviewed_at\" timestamp with time zone,\n\t\"reject_reason\" text DEFAULT '' NOT NULL,\n\t\"student_id\" uuid,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+      "CREATE TABLE \"students\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"phone\" text NOT NULL,\n\t\"guardian_name\" text DEFAULT '' NOT NULL,\n\t\"guardian_phone\" text DEFAULT '' NOT NULL,\n\t\"class_name\" text DEFAULT '' NOT NULL,\n\t\"school\" text DEFAULT '' NOT NULL,\n\t\"user_id\" uuid,\n\t\"active\" boolean DEFAULT true NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"deleted_at\" timestamp with time zone\n);",
+      "CREATE TABLE \"subjects\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"programme_id\" uuid NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"deleted_at\" timestamp with time zone\n);",
+      "ALTER TABLE \"batch_teachers\" ADD CONSTRAINT \"batch_teachers_batch_id_batches_id_fk\" FOREIGN KEY (\"batch_id\") REFERENCES \"public\".\"batches\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+      "ALTER TABLE \"batch_teachers\" ADD CONSTRAINT \"batch_teachers_teacher_id_users_id_fk\" FOREIGN KEY (\"teacher_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+      "ALTER TABLE \"batches\" ADD CONSTRAINT \"batches_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"batches\" ADD CONSTRAINT \"batches_programme_id_programmes_id_fk\" FOREIGN KEY (\"programme_id\") REFERENCES \"public\".\"programmes\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"enrolments\" ADD CONSTRAINT \"enrolments_student_id_students_id_fk\" FOREIGN KEY (\"student_id\") REFERENCES \"public\".\"students\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"enrolments\" ADD CONSTRAINT \"enrolments_batch_id_batches_id_fk\" FOREIGN KEY (\"batch_id\") REFERENCES \"public\".\"batches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"enrolments\" ADD CONSTRAINT \"enrolments_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"registration_requests\" ADD CONSTRAINT \"registration_requests_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"registration_requests\" ADD CONSTRAINT \"registration_requests_batch_id_batches_id_fk\" FOREIGN KEY (\"batch_id\") REFERENCES \"public\".\"batches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"students\" ADD CONSTRAINT \"students_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"students\" ADD CONSTRAINT \"students_user_id_users_id_fk\" FOREIGN KEY (\"user_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"subjects\" ADD CONSTRAINT \"subjects_programme_id_programmes_id_fk\" FOREIGN KEY (\"programme_id\") REFERENCES \"public\".\"programmes\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+      "CREATE INDEX \"batches_branch_idx\" ON \"batches\" USING btree (\"branch_id\");",
+      "CREATE UNIQUE INDEX \"batches_branch_name_uq\" ON \"batches\" USING btree (\"branch_id\",\"name\");",
+      "CREATE UNIQUE INDEX \"enrolments_student_batch_uq\" ON \"enrolments\" USING btree (\"student_id\",\"batch_id\");",
+      "CREATE INDEX \"enrolments_branch_idx\" ON \"enrolments\" USING btree (\"branch_id\");",
+      "CREATE INDEX \"enrolments_batch_idx\" ON \"enrolments\" USING btree (\"batch_id\");",
+      "CREATE UNIQUE INDEX \"programmes_name_uq\" ON \"programmes\" USING btree (\"name\");",
+      "CREATE INDEX \"requests_branch_status_idx\" ON \"registration_requests\" USING btree (\"branch_id\",\"status\");",
+      "CREATE INDEX \"students_branch_idx\" ON \"students\" USING btree (\"branch_id\");",
+      "CREATE INDEX \"students_phone_idx\" ON \"students\" USING btree (\"phone\");",
+      "CREATE UNIQUE INDEX \"subjects_programme_name_uq\" ON \"subjects\" USING btree (\"programme_id\",\"name\");"
+    ]
   }
 ];

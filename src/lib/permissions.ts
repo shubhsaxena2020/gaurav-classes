@@ -25,6 +25,18 @@ export const PERMISSIONS = {
   "staff.view": ADMINS,
   "staff.manage": ADMINS,
   "audit.view": ADMINS,
+  "programmes.view": ADMINS,
+  "programmes.manage": SUPER,
+  "batches.view": ADMINS,
+  "batches.manage": ADMINS,
+  "students.view": ADMINS,
+  "students.manage": ADMINS,
+  "admissions.manage": ADMINS,
+  "fees.view": ADMINS,
+  "fees.collect": ADMINS,
+  "fees.manage": ADMINS,
+  "fees.refund": ADMINS,
+  "cash.close": ADMINS,
   "portal.view": ["teacher", "student", "parent"],
 } as const satisfies Record<string, Role[]>;
 
@@ -44,6 +56,12 @@ export const ROUTE_RULES: { prefix: string; perm: Permission }[] = [
   { prefix: "/branches", perm: "branches.view" },
   { prefix: "/staff", perm: "staff.view" },
   { prefix: "/audit", perm: "audit.view" },
+  { prefix: "/programmes", perm: "programmes.view" },
+  { prefix: "/batches", perm: "batches.view" },
+  { prefix: "/students", perm: "students.view" },
+  { prefix: "/admissions", perm: "admissions.manage" },
+  { prefix: "/fees", perm: "fees.view" },
+  { prefix: "/receipts", perm: "fees.view" },
   { prefix: "/portal", perm: "portal.view" },
 ];
 
