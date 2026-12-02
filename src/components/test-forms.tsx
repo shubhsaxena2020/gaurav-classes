@@ -5,6 +5,7 @@ import { addQuestionAction, createTestAction, importQuestionsAction, updateQuest
 import Link from "next/link";
 import type { ActionState } from "@/lib/action";
 import { keepForm } from "@/components/keep-form";
+import { fileLimit } from "@/components/file-limit";
 import { Button, Card, Field, FormMessage, Input, Select } from "@/components/ui";
 
 const init: ActionState = {};
@@ -158,7 +159,7 @@ export function ImportQuestionsForm({ branches, subjects }: { branches: Opt[]; s
           </Select>
         </Field>
         <Field label="CSV file" className="sm:col-span-2">
-          <input name="file" type="file" accept=".csv,text/csv" required className="block w-full text-sm file:mr-3 file:h-10 file:rounded-lg file:border-0 file:bg-brand-tint file:px-4 file:text-sm file:font-semibold file:text-brand" />
+          <input name="file" type="file" onChange={fileLimit(200 * 1024, "The file is larger than 200 KB.")} accept=".csv,text/csv" required className="block w-full text-sm file:mr-3 file:h-10 file:rounded-lg file:border-0 file:bg-brand-tint file:px-4 file:text-sm file:font-semibold file:text-brand" />
         </Field>
         {issues.length > 0 && (
           <ul className="sm:col-span-2 space-y-1 rounded-lg bg-bad-tint p-3 text-sm text-bad" data-testid="csv-issues">

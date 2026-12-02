@@ -85,3 +85,16 @@ test("BH-8 a refused action (publishing a test whose window is already over) lan
   await page.goto(url);
   await page.getByRole("button", { name: "Delete test" }).click();
 });
+
+test("BH-9 a file over the size limit is stopped in the form with a message (no crash page, no 4 MB upload first)", async ({ page }) => {
+  await loginAs(page, ACCOUNTS.student);
+  await page.goto("/learn/notes");
+  const pdf = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(5 * 1024 * 1024, 32)]);
+  const input = page.locator("input[type=file]").first();
+  await input.setInputFiles({ name: "big.pdf", mimeType: "application/pdf", buffer: pdf });
+  await page.getByLabel(/title/i).first().fill("BH big file");
+  expect(await input.evaluate((el: HTMLInputElement) => el.validationMessage)).toMatch(/3 MB/);
+  await page.getByRole("button", { name: /save|upload|add/i }).first().click();
+  await expect(page.getByRole("heading", { name: "Something went wrong" })).toHaveCount(0);
+  await expect(input).toBeVisible();
+});

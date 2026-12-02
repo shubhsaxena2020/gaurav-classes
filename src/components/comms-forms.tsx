@@ -5,6 +5,7 @@ import { MessageCircle } from "lucide-react";
 import { draftRemindersAction, generateMcqAction, postAnnouncementAction, uploadNoteAction } from "@/actions/comms";
 import type { ActionState } from "@/lib/action";
 import { keepForm } from "@/components/keep-form";
+import { fileLimit } from "@/components/file-limit";
 import { Badge, Button, Card, Field, FormMessage, Input, Select } from "@/components/ui";
 import { formatINR } from "@/lib/money";
 import type { ReminderResult } from "@/server/ai/fee-reminders";
@@ -246,7 +247,7 @@ export function NoteUploadForm({ batches, labels }: { batches: { id: string; nam
         <input type="hidden" name="batchId" value={batches[0]?.id ?? ""} />
       )}
       <Field label={labels.file} hint={labels.fileHint}>
-        <input name="file" type="file" required accept="application/pdf,image/png,image/jpeg,.pdf,.png,.jpg,.jpeg" className="block w-full text-sm file:mr-3 file:h-11 file:rounded-lg file:border-0 file:bg-brand-tint file:px-4 file:text-sm file:font-semibold file:text-brand" />
+        <input name="file" type="file" required onChange={fileLimit(3 * 1024 * 1024, "The file is larger than 3 MB.")} accept="application/pdf,image/png,image/jpeg,.pdf,.png,.jpg,.jpeg" className="block w-full text-sm file:mr-3 file:h-11 file:rounded-lg file:border-0 file:bg-brand-tint file:px-4 file:text-sm file:font-semibold file:text-brand" />
       </Field>
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" name="share" value="1" className="mt-0.5 size-5 accent-[var(--brand)]" /> <span>{labels.share}</span>

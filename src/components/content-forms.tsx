@@ -4,6 +4,7 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { addChapterAction, addItemAction } from "@/actions/content";
 import type { ActionState } from "@/lib/action";
 import { keepForm } from "@/components/keep-form";
+import { fileLimit } from "@/components/file-limit";
 import { Button, Card, Field, FormMessage, Input, Select } from "@/components/ui";
 
 const init: ActionState = {};
@@ -72,7 +73,7 @@ export function AddItemForm({ batchId, chapters, canUpload }: { batchId: string;
         </Field>
         {isFile ? (
           <Field label="PDF file" hint={canUpload ? "Up to 3 MB. Checked to be a real PDF." : "Uploads need Cloudflare R2 (not set up). Add a link instead."} className="sm:col-span-2">
-            <input name="file" type="file" accept="application/pdf,.pdf" disabled={!canUpload} className="block w-full text-sm file:mr-3 file:h-10 file:rounded-lg file:border-0 file:bg-brand-tint file:px-4 file:text-sm file:font-semibold file:text-brand" />
+            <input name="file" type="file" onChange={fileLimit(3 * 1024 * 1024, "The PDF is larger than 3 MB.")} accept="application/pdf,.pdf" disabled={!canUpload} className="block w-full text-sm file:mr-3 file:h-10 file:rounded-lg file:border-0 file:bg-brand-tint file:px-4 file:text-sm file:font-semibold file:text-brand" />
           </Field>
         ) : (
           <Field label={type === "video" ? "YouTube link or video id (unlisted is fine)" : "Link (https)"} className="sm:col-span-2">
