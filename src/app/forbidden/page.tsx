@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { getUser } from "@/lib/auth";
 import { homeFor } from "@/lib/permissions";
-import { t } from "@/lib/i18n";
+import { getT } from "@/lib/locale";
 import { buttonClass } from "@/components/ui";
 
 export const metadata = { title: "No access" };
 
 export default async function ForbiddenPage() {
+  const { t } = await getT();
   const user = await getUser();
   return (
     <main className="grid min-h-screen place-items-center px-6">

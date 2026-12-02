@@ -1,14 +1,41 @@
 import { getDb, isDemoMode } from "@/db";
 import { requirePage, scopeOf, selectedBranchId } from "@/lib/auth";
 import { can, ROLE_LABEL } from "@/lib/permissions";
-import { t } from "@/lib/i18n";
+import { getT } from "@/lib/locale";
 import { listBranches } from "@/server/branches";
 import { inScope, narrow } from "@/server/scope";
 import { countPendingRequests } from "@/server/admissions";
 import { AppShell, type NavItem } from "@/components/shell";
+import { MobileShell, type Tab } from "@/components/mobile-shell";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requirePage();
+  const { t, locale } = await getT();
+
+  // Students and parents get the phone-first layout with a bottom tab bar.
+  if (user.role === "student" || user.role === "parent") {
+    const tabs: Tab[] =
+      user.role === "student"
+        ? [
+            { href: "/portal", label: t("tab.home"), icon: "home", match: ["/portal"] },
+            { href: "/learn", label: t("tab.learn"), icon: "learn", match: ["/learn"] },
+            { href: "/learn/tests", label: t("tab.tests"), icon: "tests", match: ["/learn/tests"] },
+            { href: "/learn/fees", label: t("tab.fees"), icon: "fees", match: ["/learn/fees"] },
+            { href: "/learn/attendance", label: t("tab.attendance"), icon: "attendance", match: ["/learn/attendance"] },
+          ]
+        : [
+            { href: "/portal", label: t("tab.home"), icon: "home", match: ["/portal"] },
+            { href: "/parent/attendance", label: t("tab.attendance"), icon: "attendance", match: ["/parent/attendance"] },
+            { href: "/parent/fees", label: t("tab.fees"), icon: "fees", match: ["/parent/fees"] },
+            { href: "/parent/results", label: t("tab.results"), icon: "results", match: ["/parent/results"] },
+          ];
+    return (
+      <MobileShell tabs={tabs} user={{ name: user.name }} locale={locale} labels={{ tagline: t("app.tagline"), signOut: t("common.signOut"), language: t("lang.label"), menu: t("common.menu") }}>
+        {children}
+      </MobileShell>
+    );
+  }
+
   const scope = scopeOf(user);
   const db = await getDb();
   const branches = await listBranches(db, scope);
@@ -25,7 +52,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (can(user.role, "attendance.mark")) items.push({ href: "/attendance", label: t("nav.attendance"), icon: "attendance", section: t("nav.section.academic") });
   if (can(user.role, "timetable.view")) items.push({ href: "/timetable", label: t("nav.timetable"), icon: "timetable", section: t("nav.section.academic") });
   if (can(user.role, "content.manage")) items.push({ href: "/content", label: t("nav.content"), icon: "content", section: t("nav.section.academic") });
-  if (can(user.role, "learn.view") && user.role === "student") items.push({ href: "/learn", label: t("nav.learn"), icon: "learn", section: t("nav.section.manage") });
+  if (can(user.role, "tests.manage")) items.push({ href: "/tests", label: t("nav.tests"), icon: "tests", section: t("nav.section.academic") });
   if (can(user.role, "fees.view")) items.push({ href: "/fees", label: t("nav.fees"), icon: "fees", section: t("nav.section.money") });
   if (can(user.role, "branches.view")) items.push({ href: "/branches", label: t("nav.branches"), icon: "branches", section: t("nav.section.system") });
   if (can(user.role, "staff.view")) items.push({ href: "/staff", label: t("nav.staff"), icon: "staff", section: t("nav.section.system") });
@@ -40,7 +67,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       selected={selected}
       showSwitcher={can(user.role, "dashboard.view") && branches.length > 1}
       demo={isDemoMode()}
-      labels={{ tagline: t("app.tagline"), allBranches: t("header.allBranches"), signOut: t("header.signOut") }}
+      locale={locale}
+      labels={{ tagline: t("app.tagline"), allBranches: t("header.allBranches"), signOut: t("header.signOut"), language: t("lang.label"), openMenu: t("header.openMenu"), closeMenu: t("header.closeMenu"), branch: t("header.branch") }}
     >
       {children}
     </AppShell>

@@ -44,7 +44,7 @@
   --color-warn-tint: var(--warn-tint);
   --color-bad: var(--bad);
   --color-bad-tint: var(--bad-tint);
-  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-jakarta), var(--font-deva), ui-sans-serif, system-ui, sans-serif;
   --shadow-card: 0 1px 2px rgb(13 21 48 / 0.05), 0 4px 16px -6px rgb(13 21 48 / 0.08);
 }
 

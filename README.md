@@ -2,7 +2,7 @@
 
 Multi-branch coaching-centre management system (Kanpur). Product spec and plan live in `docs/` (`SPEC.md`, `BUILD-PLAN.md`, `QUESTIONS-FOR-SHUBH.md`).
 
-**Status:** phases 0-5 done: scaffold, CI, deploy, auth, roles, branches, staff, audit log, admin shell (phases 0-1); programmes, subjects, batches, students, public admission requests, enrolments (phase 2); fee plans, instalments, payments, UPI QR, printable receipts, dues, refunds, daily cash close (phase 3); attendance, monthly attendance %, low-attendance flag, weekly timetable with clash detection (phase 4); content library with YouTube and signed-URL file storage, publish/schedule, progress and resume, access log, watermarked player (phase 5).
+**Status:** phases 0-7 done: scaffold, CI, deploy, auth, roles, branches, staff, audit log, admin shell (phases 0-1); programmes, subjects, batches, students, public admission requests, enrolments (phase 2); fee plans, instalments, payments, UPI QR, printable receipts, dues, refunds, daily cash close (phase 3); attendance, monthly attendance %, low-attendance flag, weekly timetable with clash detection (phase 4); content library with YouTube and signed-URL file storage, publish/schedule, progress and resume, access log, watermarked player (phase 5); question bank, timed tests with negative marking, ranks and topic analysis, CSV import (phase 6); student and parent phone app, installable PWA, Hindi and English (phase 7).
 
 ## Live demo
 
@@ -18,8 +18,10 @@ Multi-branch coaching-centre management system (Kanpur). Product spec and plan l
 | Branch admin, Geeta Nagar | 9000000002 | admin.geeta@demo.gauravclasses.test |
 | Branch admin, Kalyanpur | 9000000003 | admin.kalyanpur@demo.gauravclasses.test |
 | Teacher, Geeta Nagar | 9000000011 | teacher.math@demo.gauravclasses.test |
-| Student | 9000000021 | student@demo.gauravclasses.test |
-| Parent | 9000000031 | parent@demo.gauravclasses.test |
+| Student (Geeta Nagar) | 9000000021 | student@demo.gauravclasses.test |
+| Student (Kalyanpur) | 9000000022 | student2@demo.gauravclasses.test |
+| Parent of the Geeta Nagar student | 9000000031 | parent@demo.gauravclasses.test |
+| Parent of the Kalyanpur student | 9000000032 | parent2@demo.gauravclasses.test |
 
 Sign in with the mobile number or the email. The login page in demo mode has one-tap buttons that fill the form.
 
@@ -103,12 +105,27 @@ Record-only: no payment gateway. Money is stored as integer paise.
 - **Access log** (`content_access_log`): student views and downloads, ids and a hashed IP only. The content manager shows views and unique viewers per item.
 - **Student view** (`/learn`): batches, chapters, items with Done / Resume badges.
 
+## Tests (phase 6)
+
+- **Question bank** (`/tests/bank`): per branch, filed under a subject (from the programme catalogue) and a free-text chapter, with difficulty. Types: multiple choice with one right answer, multiple choice with several right answers (all-or-nothing, no partial credit), and numeric (with an allowed tolerance). Plain text only. **CSV import** takes a template (`/tests/bank/template`), checks every row, and is all-or-nothing: if any row is bad nothing is imported and each problem is listed with its line number.
+- **Test builder** (`/tests/new`): a teacher builds a test for a batch they teach (admins for their branches) by picking questions from that branch's bank. Settings: window (opens/closes, India time), time allowed, marks for a right answer, marks cut for a wrong answer (fractions such as 0.25 are fine). A test starts as a **draft**; students see it only after Publish. Questions are **copied** into the test, so editing or deleting a bank question never changes a past result.
+- **Marks** are integers in hundredths in the database (no floating point). Right = +marks, wrong = -negative, not answered = 0. Ranks are competition ranks within the batch (equal marks share a rank: 1, 2, 2, 4).
+- **Timed attempt** (`/learn/tests/<id>`): one attempt per student per test (a unique index; starting again returns the same attempt). The server stores the deadline (`min(start + duration, window end)`) and checks it on **every** autosave and on submit. The browser only counts down to the server's deadline. Answers autosave as they change, so closing the app loses nothing. A submit after the deadline is **rejected**; the attempt is closed from the answers saved before the deadline. An attempt that is never submitted is closed the same way the next time anyone looks (teacher results page, student page). Submitted attempts cannot be reopened, changed or restarted.
+- **Results stay hidden** (no marks, no rank, no right answers) until the teacher publishes them, which is only possible **after the window closes**, so nobody can learn answers while others are still writing. After that the student sees marks, rank in batch, batch average, a topic-wise analysis (weakest topic first) and a question-by-question review with explanations. Staff see ranks, per-topic and per-question analysis at `/tests/<id>/results`.
+- **Isolation:** every new table carries `branch_id` and the isolation tests cover them; a student's tests are limited to published tests of batches they are actively enrolled in (anything else is a 404), the student paper never contains answers or explanations, and no student function accepts a student id from the client.
+
+## Student and parent app (phase 7)
+
+- **Student** (phone first, bottom tab bar): Home (today's classes from the timetable, new content, tests waiting, fee balance and next instalment, this month's attendance), My batches, Tests, Fees, Attendance. Notes open through the existing 10-minute signed links.
+- **Parent**: a parent login is **linked to a student** (`parent_links`, one parent number can hold several children, with a child switcher). Admins link parents from the student page (**Parent login**). A parent sees only the linked child's attendance, fees (with how to pay) and published results. The parent screens never take a student id from the URL: the child comes from a cookie that is re-checked against the links on every request, so a tampered cookie falls back to the parent's own child. A parent has no access to staff or student routes.
+- **Language:** every student and parent screen, the sign-in page and the admin menu go through the catalogue in `src/lib/i18n.ts` (the Hindi catalogue is typed `Record<MessageKey, string>`, so a missing Hindi string fails the build). Default is **Hindi for students and parents, English for staff**. The toggle (हिन्दी / EN) saves the choice in a one-year cookie (and on the account), so it survives reloads and sign-out. Admin working screens (tables and forms) are English-only by design.
+- **PWA:** `manifest.webmanifest` (standalone, 192/512 and maskable icons) and a service worker (`public/sw.js`). The worker caches **only** `/offline.html` and the app icons and answers failed page loads with the offline page. It never caches pages, API responses, files or signed links (every page is personal and every file link expires in 10 minutes); an e2e test lists the cache contents to prove it. Icons are generated by `scripts/make-icons.mjs`.
+
 ## Known limits (phases 4-5)
 
 - One attendance sheet per batch per day (no multiple periods per day); no timetable exceptions (holidays, cancelled classes) yet.
 - YouTube unlisted links can still be shared; the watermark is a deterrent, not DRM. Fullscreen is the app's own button.
 - Demo uploads are per server instance and ephemeral; the seeded demo notes are re-created on every cold start.
-- Parents have no attendance or content view yet (phase 7).
 
 ## Tests
 
@@ -123,4 +140,4 @@ Record-only: no payment gateway. Money is stored as integer paise.
 - Demo mode is per serverless instance, so write-then-read e2e tests skip on `*.vercel.app` and run in CI and locally.
 - Forms from phase 1 (login, branch, staff) still use plain form actions, so fields reset after a server-side error; the phase 2-3 forms keep what was typed (`src/components/keep-form.ts`).
 - Cash close cannot be reopened yet; a wrong close needs a database edit by the owner.
-- Hindi strings: shell and public form labels go through `src/lib/i18n.ts`; the new admin screens are English-only until phase 7.
+- Hindi: student and parent screens, sign-in and the admin menu are translated; admin working screens and the public admission form body stay English.

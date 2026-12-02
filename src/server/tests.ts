@@ -462,6 +462,14 @@ async function ownAttempt(db: DB, ctx: StudentContext, attemptId: string) {
   return a;
 }
 
+/** Marks for a right and a wrong answer (of the first question), shown on the instructions screen. No question text. */
+export async function markingOf(db: DB, ctx: StudentContext, testId: string) {
+  const t = await visibleTest(db, ctx, testId);
+  if (!t) return null;
+  const [q] = await db.select({ marks: testQuestions.marks, negative: testQuestions.negative }).from(testQuestions).where(eq(testQuestions.testId, t.id)).orderBy(asc(testQuestions.ord)).limit(1);
+  return q ?? null;
+}
+
 export type PaperQuestion = { id: string; ord: number; type: QuestionType; body: string; options: string[]; marks: number; negative: number };
 
 /**
@@ -517,7 +525,14 @@ export async function submitAttempt(db: DB, ctx: StudentContext, attemptId: stri
     await finalize(db, a.id, { auto: true, at: a.deadlineAt });
     throw new UserError("Time was over, so this submission was not accepted. The answers saved before time ran out have been submitted.");
   }
-  if (answers) for (const [qid, raw] of Object.entries(answers)) await saveAnswer(db, ctx, a.id, qid, raw, now);
+  try {
+    if (answers) for (const [qid, raw] of Object.entries(answers)) await saveAnswer(db, ctx, a.id, qid, raw, now);
+  } catch (e) {
+    // A duplicate submit that lost the race: the attempt was closed meanwhile, which is exactly what was asked for.
+    const [cur] = await db.select().from(attempts).where(eq(attempts.id, a.id));
+    if (cur?.submittedAt) return { attempt: cur, already: true };
+    throw e;
+  }
   const done = await finalize(db, a.id, { auto: false, at: now });
   return { attempt: done, already: false };
 }

@@ -13,7 +13,7 @@ export function LoginForm({
   demo,
 }: {
   next: string;
-  labels: { identifier: string; password: string; submit: string };
+  labels: { identifier: string; password: string; submit: string; submitting: string };
   demo: { accounts: { role: string; phone: string }[]; password: string; note: string } | null;
 }) {
   const [state, action, pending] = useActionState(loginAction, init);
@@ -31,7 +31,7 @@ export function LoginForm({
           <Input ref={pwRef} name="password" type="password" autoComplete="current-password" required className="h-11" />
         </Field>
         <Button type="submit" size="lg" className="w-full" disabled={pending}>
-          {pending ? "Signing in..." : labels.submit}
+          {pending ? labels.submitting : labels.submit}
         </Button>
       </form>
 

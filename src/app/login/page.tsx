@@ -3,7 +3,8 @@ import { isDemoMode } from "@/db";
 import { DEMO_LOGINS, DEMO_PASSWORD } from "@/db/seed";
 import { getUser } from "@/lib/auth";
 import { homeFor } from "@/lib/permissions";
-import { t } from "@/lib/i18n";
+import { getT } from "@/lib/locale";
+import { LanguageToggle } from "@/components/language-toggle";
 import { Brand } from "@/components/shell";
 import { LoginForm } from "./login-form";
 
@@ -11,6 +12,7 @@ export const metadata = { title: "Sign in" };
 export const dynamic = "force-dynamic";
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
+  const { t, locale } = await getT();
   const user = await getUser();
   if (user) redirect(homeFor(user.role));
   const { next } = await searchParams;
@@ -40,12 +42,17 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
 
       <section className="flex items-center justify-center px-5 py-10 sm:px-10">
         <div className="w-full max-w-md">
-          <div className="mb-8 lg:hidden">
-            <Brand tagline={t("app.tagline")} onDark={false} />
+          <div className="mb-8 flex items-center justify-between gap-3">
+            <div className="lg:hidden">
+              <Brand tagline={t("app.tagline")} onDark={false} />
+            </div>
+            <div className="ml-auto">
+              <LanguageToggle locale={locale} label={t("lang.label")} />
+            </div>
           </div>
           <h1 className="text-3xl font-extrabold tracking-tight">{t("login.title")}</h1>
           <p className="mt-2 text-sm text-muted">{t("login.subtitle")}</p>
-          <LoginForm next={next ?? ""} labels={{ identifier: t("login.identifier"), password: t("login.password"), submit: t("login.submit") }} demo={demo ? { accounts: DEMO_LOGINS.map((d) => ({ role: d.role, phone: d.phone })), password: DEMO_PASSWORD, note: t("login.demoNote") } : null} />
+          <LoginForm next={next ?? ""} labels={{ identifier: t("login.identifier"), password: t("login.password"), submit: t("login.submit"), submitting: t("login.submitting") }} demo={demo ? { accounts: DEMO_LOGINS.map((d) => ({ role: d.role, phone: d.phone })), password: DEMO_PASSWORD, note: t("login.demoNote") } : null} />
         </div>
       </section>
     </main>

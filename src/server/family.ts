@@ -62,3 +62,9 @@ export async function feeView(db: DB, ctx: StudentContext, userId: string, today
     upi: b?.vpa ? { vpa: b.vpa, name: b.name } : null,
   };
 }
+
+export async function batchNameMap(db: DB, ids: string[]): Promise<Map<string, string>> {
+  if (!ids.length) return new Map();
+  const rows = await db.select({ id: batches.id, name: batches.name }).from(batches).where(inArray(batches.id, ids));
+  return new Map(rows.map((r) => [r.id, r.name]));
+}

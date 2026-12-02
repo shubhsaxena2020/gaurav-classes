@@ -16,7 +16,10 @@ export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s
  * videos are off (rel=0). Position is read from the player's postMessage feed (no third-party script), saved every
  * 10 seconds for students, and used as `start` next time (resume).
  */
-export function VideoPlayer({ itemId, videoId, start, watermark, track }: { itemId: string; videoId: string; start: number; watermark: string; track: boolean }) {
+export type PlayerLabels = { title: string; resumed: string; saved: string; fullscreen: string };
+const EN_LABELS: PlayerLabels = { title: "Lecture video", resumed: "Resumed from {time}.", saved: "Playback position is saved automatically.", fullscreen: "Fullscreen" };
+
+export function VideoPlayer({ itemId, videoId, start, watermark, track, labels = EN_LABELS }: { itemId: string; videoId: string; start: number; watermark: string; track: boolean; labels?: PlayerLabels }) {
   const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const pos = useRef({ t: start, dur: 0, done: false, sent: -1 });
@@ -69,7 +72,7 @@ export function VideoPlayer({ itemId, videoId, start, watermark, track }: { item
           <iframe
             ref={frame}
             src={src}
-            title="Lecture video"
+            title={labels.title}
             onLoad={listen}
             className="absolute inset-0 size-full border-0"
             allow="autoplay; encrypted-media; picture-in-picture"
@@ -85,9 +88,9 @@ export function VideoPlayer({ itemId, videoId, start, watermark, track }: { item
         </div>
       </div>
       <div className="mt-2 flex items-center justify-between gap-2">
-        <p className="text-xs text-muted">{start > 3 ? `Resumed from ${clock(start)}.` : "Playback position is saved automatically."}</p>
+        <p className="text-xs text-muted">{start > 3 ? labels.resumed.replace("{time}", clock(start)) : labels.saved}</p>
         <Button type="button" variant="ghost" size="sm" onClick={() => box.current?.requestFullscreen?.().catch(() => {})}>
-          <Maximize2 className="size-4" aria-hidden /> Fullscreen
+          <Maximize2 className="size-4" aria-hidden /> {labels.fullscreen}
         </Button>
       </div>
     </div>

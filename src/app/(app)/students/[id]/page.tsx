@@ -9,6 +9,9 @@ import { formatDate, formatINR } from "@/lib/money";
 import { listBatches } from "@/server/academic";
 import { listFeePlans, listStudentFees } from "@/server/fees";
 import { getStudent, listEnrolments } from "@/server/students";
+import { listParents } from "@/server/parents";
+import { unlinkParentAction } from "@/actions/parents";
+import { ParentLinkForm } from "@/components/parent-link-form";
 import { enrolmentStatusAction, toggleStudentAction } from "@/actions/academic";
 import { EnrolForm } from "@/components/academic-forms";
 import { Badge, Button, Card, LinkButton, PageHeader } from "@/components/ui";
@@ -25,11 +28,12 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
   if (!s) notFound();
   const manage = can(user.role, "students.manage");
   const canFees = can(user.role, "fees.view");
-  const [enrolments, fees, batches, plans] = await Promise.all([
+  const [enrolments, fees, batches, plans, parents] = await Promise.all([
     listEnrolments(db, scope, { studentId: s.id }),
     listStudentFees(db, scope, s.id),
     listBatches(db, scope, { branchId: s.branchId, includeInactive: false }),
     listFeePlans(db, scope, { branchId: s.branchId }),
+    manage ? listParents(db, scope, s.id) : Promise.resolve([]),
   ]);
   const feeBy = new Map(fees.map((f) => [f.enrolmentId, f]));
   const taken = new Set(enrolments.filter((e) => e.status === "active").map((e) => e.batchId));
@@ -143,6 +147,32 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
               </div>
             );
           })}
+        </Card>
+      )}
+
+      {manage && (
+        <Card className="mt-6 p-5" data-testid="parent-card">
+          <h2 className="mb-1 text-base font-bold">Parent login</h2>
+          <p className="mb-4 text-sm text-muted">A parent who signs in sees only this student&apos;s attendance, fees and results. One parent number can be linked to several children.</p>
+          {parents.length > 0 && (
+            <ul className="mb-4 divide-y divide-line rounded-xl border border-line">
+              {parents.map((p) => (
+                <li key={p.userId} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+                  <span className="min-w-0 flex-1">
+                    <span className="font-semibold">{p.name}</span> <span className="tabular text-muted">{p.phone}</span>
+                  </span>
+                  <form action={unlinkParentAction}>
+                    <input type="hidden" name="studentId" value={s.id} />
+                    <input type="hidden" name="parentUserId" value={p.userId} />
+                    <Button type="submit" variant="ghost" size="sm">
+                      Unlink
+                    </Button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          )}
+          <ParentLinkForm studentId={s.id} />
         </Card>
       )}
 

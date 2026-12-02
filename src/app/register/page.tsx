@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getDb } from "@/db";
-import { t } from "@/lib/i18n";
+import { getT } from "@/lib/locale";
 import { listPublicBatches, listPublicBranches } from "@/server/admissions";
 import { Brand } from "@/components/shell";
 import { RegisterForm } from "@/components/academic-forms";
@@ -9,6 +9,7 @@ export const metadata = { title: "Request admission", robots: { index: false, fo
 export const dynamic = "force-dynamic";
 
 export default async function RegisterPage() {
+  const { t } = await getT();
   const db = await getDb();
   const [branches, batches] = await Promise.all([listPublicBranches(db), listPublicBatches(db)]);
   return (

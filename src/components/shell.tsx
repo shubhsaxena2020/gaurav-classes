@@ -3,11 +3,13 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, Building2, CalendarDays, ClipboardCheck, Library, PlayCircle, GraduationCap, IndianRupee, Inbox, Layers, LayoutDashboard, LogOut, Menu, ScrollText, UserRound, Users, X, type LucideIcon } from "lucide-react";
+import { BookOpen, Building2, CalendarDays, ClipboardCheck, ClipboardList, Library, PlayCircle, GraduationCap, IndianRupee, Inbox, Layers, LayoutDashboard, LogOut, Menu, ScrollText, UserRound, Users, X, type LucideIcon } from "lucide-react";
 import { logoutAction, setBranchAction } from "@/actions/session";
+import { LanguageToggle } from "@/components/language-toggle";
+import type { Locale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-const ICONS: Record<string, LucideIcon> = { dashboard: LayoutDashboard, branches: Building2, staff: Users, audit: ScrollText, portal: GraduationCap, programmes: BookOpen, batches: Layers, students: UserRound, admissions: Inbox, fees: IndianRupee, attendance: ClipboardCheck, timetable: CalendarDays, content: Library, learn: PlayCircle };
+const ICONS: Record<string, LucideIcon> = { dashboard: LayoutDashboard, branches: Building2, staff: Users, audit: ScrollText, portal: GraduationCap, programmes: BookOpen, batches: Layers, students: UserRound, admissions: Inbox, fees: IndianRupee, attendance: ClipboardCheck, timetable: CalendarDays, content: Library, learn: PlayCircle, tests: ClipboardList };
 
 export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; section: string; badge?: number };
 
@@ -65,13 +67,13 @@ function NavList({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => v
   );
 }
 
-function BranchSwitcher({ branches, selected, allLabel }: { branches: { id: string; name: string }[]; selected: string | null; allLabel: string }) {
+function BranchSwitcher({ branches, selected, allLabel, label }: { branches: { id: string; name: string }[]; selected: string | null; allLabel: string; label: string }) {
   const pathname = usePathname();
   return (
     <form action={setBranchAction} className="flex items-center gap-2">
       <input type="hidden" name="back" value={pathname} />
       <label className="sr-only" htmlFor="branch-switcher">
-        Branch
+        {label}
       </label>
       <div className="relative">
         <Building2 className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-brand" aria-hidden />
@@ -101,6 +103,7 @@ export function AppShell({
   selected,
   showSwitcher,
   demo,
+  locale,
   labels,
   children,
 }: {
@@ -110,7 +113,8 @@ export function AppShell({
   selected: string | null;
   showSwitcher: boolean;
   demo: boolean;
-  labels: { tagline: string; allBranches: string; signOut: string };
+  locale: Locale;
+  labels: { tagline: string; allBranches: string; signOut: string; language: string; openMenu: string; closeMenu: string; branch: string };
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -145,22 +149,25 @@ export function AppShell({
       {/* Mobile drawer */}
       {open && (
         <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
-          <button className="absolute inset-0 bg-ink/60" aria-label="Close menu" onClick={() => setOpen(false)} />
+          <button className="absolute inset-0 bg-ink/60" aria-label={labels.closeMenu} onClick={() => setOpen(false)} />
           <aside className="relative flex h-full w-72 max-w-[85vw] flex-col bg-ink shadow-2xl">
             <div className="flex items-center justify-between px-5 pb-4 pt-5">
               <Brand tagline={labels.tagline} />
-              <button className="grid size-9 place-items-center rounded-lg text-ink-soft hover:bg-white/10" aria-label="Close menu" onClick={() => setOpen(false)}>
+              <button className="grid size-9 place-items-center rounded-lg text-ink-soft hover:bg-white/10" aria-label={labels.closeMenu} onClick={() => setOpen(false)}>
                 <X className="size-5" />
               </button>
             </div>
             <NavList items={items} onNavigate={() => setOpen(false)} />
+            <div className="p-4">
+              <LanguageToggle locale={locale} label={labels.language} onDark />
+            </div>
           </aside>
         </div>
       )}
 
       <div className="flex min-w-0 flex-col">
         <header className="no-print sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-line bg-background/85 px-4 backdrop-blur sm:px-6 lg:px-8">
-          <button className="grid size-10 place-items-center rounded-xl border border-line bg-surface text-foreground lg:hidden" aria-label="Open menu" onClick={() => setOpen(true)}>
+          <button className="grid size-10 place-items-center rounded-xl border border-line bg-surface text-foreground lg:hidden" aria-label={labels.openMenu} onClick={() => setOpen(true)}>
             <Menu className="size-5" />
           </button>
           <div className="lg:hidden">
@@ -168,7 +175,10 @@ export function AppShell({
           </div>
           <div className="ml-auto flex items-center gap-2 sm:gap-3">
             {demo && <span className="hidden rounded-full bg-accent-tint px-3 py-1 text-xs font-bold text-warn ring-1 ring-inset ring-accent/40 sm:inline">DEMO DATA</span>}
-            {showSwitcher && <BranchSwitcher branches={branches} selected={selected} allLabel={labels.allBranches} />}
+            <div className="hidden sm:block">
+              <LanguageToggle locale={locale} label={labels.language} />
+            </div>
+            {showSwitcher && <BranchSwitcher branches={branches} selected={selected} allLabel={labels.allBranches} label={labels.branch} />}
             <form action={logoutAction}>
               <button className="inline-flex h-10 items-center gap-2 rounded-xl border border-line bg-surface px-3 text-sm font-semibold text-muted hover:text-bad" aria-label={labels.signOut}>
                 <LogOut className="size-4" aria-hidden />

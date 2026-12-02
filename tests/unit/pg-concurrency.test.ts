@@ -19,6 +19,8 @@ import { closeCashDay, getCashDay, getLedger, recordPayment, refundPayment, save
 import { addDays, todayIST } from "@/lib/money";
 import { addSlot } from "@/server/timetable";
 import { getSheet, saveSheet } from "@/server/attendance";
+import { getTestForStaff, saveAnswer, startAttempt, submitAttempt } from "@/server/tests";
+import { DEMO_TEST_IDS } from "@/db/seed-phase67";
 
 const url = process.env.TEST_PG_URL;
 
@@ -131,5 +133,26 @@ describe.skipIf(!url)("real Postgres: concurrency guarantees", () => {
     const marks = await db.select().from(schema.attendanceMarks).where(eq(schema.attendanceMarks.sessionId, sessions[0].id));
     expect(marks).toHaveLength(40);
     expect(marks.filter((m) => m.status === "absent")).toHaveLength(1); // last writer wins; never a mix
+  });
+
+  it("20 simultaneous starts of one test by one student make exactly one attempt; 15 simultaneous submits score it once", async () => {
+    const ctx = { studentId: DEMO_IDS.stuAarav, branchId: DEMO_IDS.geeta, name: "x", phone: "", batchIds: [DEMO_IDS.batchGnMaths10] };
+    const started = await Promise.all(Array.from({ length: 20 }, () => startAttempt(db, ctx, DEMO_TEST_IDS.geometry)));
+    expect(new Set(started.map((a) => a.id)).size).toBe(1);
+    const rows = await db.select().from(schema.attempts).where(and(eq(schema.attempts.testId, DEMO_TEST_IDS.geometry), eq(schema.attempts.studentId, DEMO_IDS.stuAarav)));
+    expect(rows).toHaveLength(1);
+    const teacher = makeScope((await loadAuthedUser(db, DEMO_IDS.teacherMath))!);
+    const qs = (await getTestForStaff(db, teacher, DEMO_TEST_IDS.geometry)).questions;
+    const answers = { [qs[0].id]: { options: [1] }, [qs[1].id]: { value: "5" } };
+    await Promise.all(Array.from({ length: 12 }, (_, i) => saveAnswer(db, ctx, rows[0].id, qs[2].id, { options: [i % 2] })));
+    const res = await Promise.all(Array.from({ length: 15 }, () => submitAttempt(db, ctx, rows[0].id, answers)));
+    expect(res.filter((r) => !r.already).length).toBeGreaterThanOrEqual(1);
+    const [done] = await db.select().from(schema.attempts).where(eq(schema.attempts.id, rows[0].id));
+    expect(done.submittedAt).not.toBeNull();
+    expect(done.correct).toBe(2);
+    const marks = await db.select().from(schema.attemptAnswers).where(eq(schema.attemptAnswers.attemptId, rows[0].id));
+    expect(marks.length).toBeGreaterThanOrEqual(2);
+    const [{ c }] = await db.select({ c: sql<number>`count(*)::int` }).from(schema.auditLog).where(and(eq(schema.auditLog.action, "attempt.submit"), eq(schema.auditLog.entityId, rows[0].id)));
+    expect(c).toBe(1);
   });
 });
