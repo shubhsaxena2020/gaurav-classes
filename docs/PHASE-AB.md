@@ -43,10 +43,14 @@ Neither drops or renames anything. PGlite (demo and unit-test mode) loads its bu
 |---|---|
 | Unit, PGlite (`npm test`) | 268 passed, 11 skipped (real-Postgres tests). Before this work: 210 passed. New: `phase-a.test.ts` (21), `phase-b.test.ts` (37). |
 | Unit with real Postgres 16 (`TEST_PG_URL`) | 279 passed, 0 skipped (includes the new parallel tests: one form token x12, parallel generator, two moves onto one teacher slot, double cancel, undo through postgres.js). |
-| e2e, local production build, 1 worker | See the end of this file for the final full run. New specs `phasea.spec.ts` (3) and `phaseb.spec.ts` (2). |
+| e2e, local production build, 1 worker | Final full run: 72 passed, 15 skipped (screenshot and live-only specs), 0 failed (was 67 passed before this work). New specs `phasea.spec.ts` (3) and `phaseb.spec.ts` (2). |
 | `tsc --noEmit`, eslint | clean (3 pre-existing style warnings in tests). |
 
 A real bug found by the real-Postgres run only: a raw JS `Date` inside a `sql` template works on PGlite but throws on postgres.js; the undo check now compares timestamps inside the database.
+
+## Not deployed yet
+
+Code is on `main` (commits `9871597`, `44cb987`) but **neither migration was applied to the live Supabase database and nothing was deployed**: the production database URL is not available in this environment (pulling it with `vercel env pull` was refused by the permission system, and no `MIGRATE_DATABASE_URL` / `POSTGRES_URL_NON_POOLING` is set). Deploying the code without the migrations would break payments (new column) and the timetable (new tables), so the order matters: run `npm run db:migrate` against production first, then `vercel deploy --prod --yes`, then the live checks (`/api/health`, owner login, a students search, cancel and undo of one demo class).
 
 ## Open items
 
