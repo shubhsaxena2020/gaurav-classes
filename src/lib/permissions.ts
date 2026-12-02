@@ -1,0 +1,56 @@
+export const ROLES = ["super_admin", "branch_admin", "teacher", "student", "parent"] as const;
+export type Role = (typeof ROLES)[number];
+
+export const ROLE_LABEL: Record<Role, string> = {
+  super_admin: "Super admin",
+  branch_admin: "Branch admin",
+  teacher: "Teacher",
+  student: "Student",
+  parent: "Parent",
+};
+
+/** Roles that are staff of the centre (use the admin shell). */
+export const STAFF_ROLES: Role[] = ["super_admin", "branch_admin", "teacher"];
+/** Roles an admin may create from the Staff screen. */
+export const MANAGEABLE_STAFF_ROLES: Role[] = ["branch_admin", "teacher"];
+
+const SUPER: Role[] = ["super_admin"];
+const ADMINS: Role[] = ["super_admin", "branch_admin"];
+
+/** Permission matrix (module x action). Enforced server-side in every page, route and action. */
+export const PERMISSIONS = {
+  "dashboard.view": ADMINS,
+  "branches.view": ADMINS,
+  "branches.manage": SUPER,
+  "staff.view": ADMINS,
+  "staff.manage": ADMINS,
+  "audit.view": ADMINS,
+  "portal.view": ["teacher", "student", "parent"],
+} as const satisfies Record<string, Role[]>;
+
+export type Permission = keyof typeof PERMISSIONS;
+
+export function can(role: Role | undefined | null, perm: Permission): boolean {
+  if (!role) return false;
+  return (PERMISSIONS[perm] as readonly Role[]).includes(role);
+}
+
+/**
+ * Route access rules, longest prefix wins. Used by the page guard and tested directly:
+ * a student/parent/teacher must never reach an admin route.
+ */
+export const ROUTE_RULES: { prefix: string; perm: Permission }[] = [
+  { prefix: "/dashboard", perm: "dashboard.view" },
+  { prefix: "/branches", perm: "branches.view" },
+  { prefix: "/staff", perm: "staff.view" },
+  { prefix: "/audit", perm: "audit.view" },
+  { prefix: "/portal", perm: "portal.view" },
+];
+
+export function canAccessPath(role: Role | undefined | null, pathname: string): boolean {
+  const rule = [...ROUTE_RULES].sort((a, b) => b.prefix.length - a.prefix.length).find((r) => pathname === r.prefix || pathname.startsWith(r.prefix + "/"));
+  if (!rule) return false; // unknown protected paths are denied by default
+  return can(role, rule.perm);
+}
+
+export const homeFor = (role: Role) => (can(role, "dashboard.view") ? "/dashboard" : "/portal");
