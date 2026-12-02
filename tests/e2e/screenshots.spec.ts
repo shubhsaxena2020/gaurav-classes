@@ -202,10 +202,16 @@ test(`phase 6-7 student and parent screenshots at 390px`, async ({ page, context
     if (slug === "student-result") for (const d of (await page.getByTestId("review-q").all()).slice(0, 2)) await d.locator("summary").click();
     await shot(slug);
   }
-  // The timed attempt screen (starts the open test; on the deployed demo this needs the same server instance, so it is best effort).
-  await page.goto(`/learn/tests/${gid(1702)}`);
-  await page.getByTestId("start-test").click();
-  if (await page.getByTestId("runner").waitFor({ timeout: 8000 }).then(() => true).catch(() => false)) {
+  // The timed attempt screen. On the deployed demo each serverless instance has its own in-memory data, so starting the
+  // test and reading it back can land on different instances: try a few times until the same one answers.
+  let runner = false;
+  for (let i = 0; i < 6 && !runner; i++) {
+    await page.goto(`/learn/tests/${gid(1702)}`);
+    const start = page.getByTestId("start-test");
+    if (await start.isVisible().catch(() => false)) await start.click();
+    runner = await page.getByTestId("runner").waitFor({ timeout: 6000 }).then(() => true).catch(() => false);
+  }
+  if (runner) {
     await page.getByLabel(/180 degrees/).check().catch(() => {});
     await page.waitForTimeout(800);
     await shot("student-attempt", false);

@@ -33,7 +33,8 @@ for (let i = 1; i <= runs; i++) {
   const file = `${out}/run-${i}.json`;
   let r;
   // Lighthouse occasionally loses its trace (NO_NAVSTART); that run is simply repeated.
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    if (attempt > 1) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000); // let the previous Chrome exit
   r = spawnSync(
     "npx",
     [
