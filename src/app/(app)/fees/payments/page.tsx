@@ -3,8 +3,9 @@ import Link from "next/link";
 import { getDb } from "@/db";
 import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
 import { addDays, formatDate, formatINR, todayIST, isRealDate } from "@/lib/money";
-import { listPayments, type PaymentMode } from "@/server/fees";
+import { pagePayments, paymentsSummary, type PaymentMode } from "@/server/fees";
 import { narrow } from "@/server/scope";
+import { Pager } from "@/components/pager";
 import { Badge, Button, Card, EmptyState, Field, Input, Select } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Payments" };
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 const DATE = { test: isRealDate };
 
-export default async function PaymentsPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; mode?: string }> }) {
+export default async function PaymentsPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; mode?: string; after?: string }> }) {
   const user = await requirePath("/fees");
   const sp = await searchParams;
   const today = todayIST();
@@ -20,8 +21,10 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const to = sp.to && DATE.test(sp.to) ? sp.to : today;
   const mode = (["cash", "upi", "bank", "cheque"] as const).find((m) => m === sp.mode) as PaymentMode | undefined;
   const scope = narrow(scopeOf(user), await selectedBranchId());
-  const rows = await listPayments(await getDb(), scope, { from, to, mode, limit: 300 });
-  const total = rows.reduce((a, r) => a + r.amountPaise - r.refundedPaise, 0);
+  const db = await getDb();
+  // Receipt count and net total cover every page of the filter; the list below is one page.
+  const [{ rows, next }, sum] = await Promise.all([pagePayments(db, scope, { from, to, mode, cursor: sp.after }), paymentsSummary(db, scope, { from, to, mode })]);
+  const total = sum.netPaise;
   return (
     <>
       <form className="mb-4 flex flex-wrap items-end gap-3 rounded-2xl border border-line bg-surface p-4">
@@ -44,7 +47,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           Apply
         </Button>
         <p className="tabular ml-auto text-sm text-muted">
-          {rows.length} receipts &middot; <span className="font-extrabold text-foreground">{formatINR(total)}</span> net
+          {sum.count} receipts &middot; <span className="font-extrabold text-foreground">{formatINR(total)}</span> net
         </p>
       </form>
       {!rows.length ? (
@@ -67,6 +70,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           ))}
         </Card>
       )}
+      <Pager path="/fees/payments" params={{ from: sp.from && DATE.test(sp.from) ? sp.from : undefined, to: sp.to && DATE.test(sp.to) ? sp.to : undefined, mode }} after={sp.after} next={next} />
     </>
   );
 }

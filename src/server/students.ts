@@ -1,7 +1,7 @@
-import { and, asc, desc, eq, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { afterCursor, decodeCursor, finishPage, pageSize, studentSearchCond, type Page } from "./paging";
 import type { DB } from "@/db";
 import { batches, branches, enrolments, programmes, students, users } from "@/db/schema";
-import { noNul } from "@/lib/utils";
 import { audit } from "@/lib/audit";
 import { UserError } from "@/lib/errors";
 import { normalizePhone } from "@/lib/phone";
@@ -38,19 +38,9 @@ export async function findDuplicatePhone(db: DB, scope: Scope, phone: string, ex
   return rows.filter((r) => r.id !== exceptId);
 }
 
-export async function listStudents(
-  db: DB,
-  scope: Scope,
-  opts: { q?: string; branchId?: string; batchId?: string; includeInactive?: boolean; limit?: number } = {},
-): Promise<StudentRow[]> {
-  const q = opts.q ? noNul(opts.q).trim() : undefined;
-  const digits = (q ?? "").replace(/\D/g, "");
-  const like = (v: string) => `%${v.replace(/[%_\\]/g, "\\$&")}%`;
-  const qCond: SQL | undefined = q
-    ? digits.length >= 3
-      ? or(ilike(students.name, like(q)), ilike(students.phone, like(digits)), ilike(students.guardianPhone, like(digits)))
-      : ilike(students.name, like(q))
-    : undefined;
+type StudentListOpts = { q?: string; branchId?: string; batchId?: string; /** Only students with no active enrolment in this batch (the "enrol a student" picker). */ notInBatchId?: string; includeInactive?: boolean };
+
+async function studentRows(db: DB, scope: Scope, opts: StudentListOpts, cursor: ReturnType<typeof decodeCursor>, limit: number): Promise<StudentRow[]> {
   const rows = await db
     .select({
       s: students,
@@ -65,13 +55,27 @@ export async function listStudents(
         branchCond(scope, students.branchId),
         opts.branchId ? eq(students.branchId, opts.branchId) : undefined,
         opts.includeInactive ? undefined : eq(students.active, true),
-        qCond,
+        studentSearchCond(opts.q),
         opts.batchId ? sql`exists (select 1 from ${enrolments} e where e.student_id = ${students.id} and e.batch_id = ${opts.batchId} and e.status = 'active')` : undefined,
+        opts.notInBatchId ? sql`not exists (select 1 from ${enrolments} e where e.student_id = ${students.id} and e.batch_id = ${opts.notInBatchId} and e.status = 'active')` : undefined,
+        afterCursor([sql`${students.name}`, sql`${students.id}`], cursor),
       ),
     )
-    .orderBy(asc(students.name))
-    .limit(Math.min(opts.limit ?? 300, 1000));
+    .orderBy(asc(students.name), asc(students.id))
+    .limit(limit);
   return rows.map((r) => ({ ...r.s, branchName: r.branchName, activeEnrolments: r.activeEnrolments }));
+}
+
+/** One page of students, ordered by name then id (a stable total order), with an opaque cursor for the next page. */
+export async function pageStudents(db: DB, scope: Scope, opts: StudentListOpts & { cursor?: string; size?: number } = {}): Promise<Page<StudentRow>> {
+  const size = pageSize(opts.size);
+  const rows = await studentRows(db, scope, opts, decodeCursor(opts.cursor, 2), size + 1);
+  return finishPage(rows, size, (r) => [r.name, r.id]);
+}
+
+/** Up to `limit` students (for callers that need a plain list, such as tests); screens use pageStudents. */
+export async function listStudents(db: DB, scope: Scope, opts: StudentListOpts & { limit?: number } = {}): Promise<StudentRow[]> {
+  return studentRows(db, scope, opts, null, Math.min(opts.limit ?? 300, 1000));
 }
 
 /** Null (never the row) when the student is outside the caller scope. */
@@ -174,8 +178,10 @@ export type EnrolmentRow = {
   feePlanId: string | null;
 };
 
-export async function listEnrolments(db: DB, scope: Scope, opts: { studentId?: string; batchId?: string; status?: EnrolmentRow["status"] } = {}): Promise<EnrolmentRow[]> {
-  const rows = await db
+type EnrolmentListOpts = { studentId?: string; batchId?: string; status?: EnrolmentRow["status"]; q?: string };
+
+async function enrolmentRows(db: DB, scope: Scope, opts: EnrolmentListOpts, order: "recent" | "name", cursor: ReturnType<typeof decodeCursor>, limit?: number): Promise<EnrolmentRow[]> {
+  const base = db
     .select({ e: enrolments, studentName: students.name, studentPhone: students.phone, batchName: batches.name, programmeName: programmes.name, branchName: branches.name })
     .from(enrolments)
     .innerJoin(students, eq(students.id, enrolments.studentId))
@@ -188,9 +194,12 @@ export async function listEnrolments(db: DB, scope: Scope, opts: { studentId?: s
         opts.studentId ? eq(enrolments.studentId, opts.studentId) : undefined,
         opts.batchId ? eq(enrolments.batchId, opts.batchId) : undefined,
         opts.status ? eq(enrolments.status, opts.status) : undefined,
+        studentSearchCond(opts.q),
+        order === "name" ? afterCursor([sql`${students.name}`, sql`${enrolments.id}`], cursor) : undefined,
       ),
     )
-    .orderBy(desc(enrolments.createdAt));
+    .orderBy(...(order === "name" ? [asc(students.name), asc(enrolments.id)] : [desc(enrolments.createdAt)]));
+  const rows = await (limit ? base.limit(limit) : base);
   return rows.map((r) => ({
     id: r.e.id,
     studentId: r.e.studentId,
@@ -211,6 +220,18 @@ export async function listEnrolments(db: DB, scope: Scope, opts: { studentId?: s
     totalFeePaise: r.e.totalFeePaise,
     feePlanId: r.e.feePlanId,
   }));
+}
+
+/** All enrolments of one student (a handful), newest first. A whole batch roster is paged with pageEnrolments. */
+export async function listEnrolments(db: DB, scope: Scope, opts: { studentId?: string; batchId?: string; status?: EnrolmentRow["status"] } = {}): Promise<EnrolmentRow[]> {
+  return enrolmentRows(db, scope, opts, "recent", null);
+}
+
+/** One page of a batch roster (or of anyone's enrolments), by student name then enrolment id, with optional name/phone search. */
+export async function pageEnrolments(db: DB, scope: Scope, opts: EnrolmentListOpts & { cursor?: string; size?: number } = {}): Promise<Page<EnrolmentRow>> {
+  const size = pageSize(opts.size);
+  const rows = await enrolmentRows(db, scope, opts, "name", decodeCursor(opts.cursor, 2), size + 1);
+  return finishPage(rows, size, (r) => [r.studentName, r.id]);
 }
 
 export type EnrolInput = { studentId: string; batchId: string; joinedOn?: string; fee?: FeeAssignment };

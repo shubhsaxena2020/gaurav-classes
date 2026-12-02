@@ -52,7 +52,10 @@ export function CollectForm({
   today,
   upi,
   noteForUpi,
+  formToken,
 }: {
+  /** Minted by the server for this render; the same form posted twice (Back button, double tap) records one payment. */
+  formToken: string;
   enrolmentId: string;
   balancePaise: number;
   nextDuePaise: number;
@@ -70,6 +73,7 @@ export function CollectForm({
   return (
     <form {...keepForm(action)} className="space-y-5">
       <input type="hidden" name="enrolmentId" value={enrolmentId} />
+      <input type="hidden" name="formToken" value={formToken} />
       <FormMessage state={state} />
       <div>
         <label htmlFor="amount" className="mb-1.5 block text-xs font-semibold text-foreground/80">

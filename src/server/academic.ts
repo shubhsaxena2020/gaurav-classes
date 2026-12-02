@@ -1,8 +1,9 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { batches, batchTeachers, branches, enrolments, programmes, subjects, userBranches, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
+import { afterCursor, decodeCursor, finishPage, likePattern, pageSize, searchText, type Page } from "./paging";
 import { assertBranch, branchCond, type Scope } from "./scope";
 
 // ---------------------------------------------------------------------------------------------
@@ -105,8 +106,11 @@ export type BatchRow = {
   teachers: { id: string; name: string }[];
 };
 
-export async function listBatches(db: DB, scope: Scope, opts: { branchId?: string; includeInactive?: boolean } = {}): Promise<BatchRow[]> {
-  const rows = await db
+type BatchListOpts = { branchId?: string; includeInactive?: boolean; q?: string; id?: string };
+
+async function batchRows(db: DB, scope: Scope, opts: BatchListOpts, cursor: ReturnType<typeof decodeCursor>, limit?: number): Promise<BatchRow[]> {
+  const { q } = searchText(opts.q);
+  const base = db
     .select({
       b: batches,
       branchName: branches.name,
@@ -120,11 +124,15 @@ export async function listBatches(db: DB, scope: Scope, opts: { branchId?: strin
       and(
         isNull(batches.deletedAt),
         branchCond(scope, batches.branchId),
+        opts.id ? eq(batches.id, opts.id) : undefined,
         opts.branchId ? eq(batches.branchId, opts.branchId) : undefined,
         opts.includeInactive === false ? eq(batches.active, true) : undefined,
+        q ? or(ilike(batches.name, likePattern(q)), ilike(programmes.name, likePattern(q))) : undefined,
+        afterCursor([sql`${branches.name}`, sql`${batches.name}`, sql`${batches.id}`], cursor),
       ),
     )
-    .orderBy(asc(branches.name), asc(batches.name));
+    .orderBy(asc(branches.name), asc(batches.name), asc(batches.id));
+  const rows = await (limit ? base.limit(limit) : base);
   if (!rows.length) return [];
   const teach = await db
     .select({ batchId: batchTeachers.batchId, id: users.id, name: users.name })
@@ -149,10 +157,22 @@ export async function listBatches(db: DB, scope: Scope, opts: { branchId?: strin
   }));
 }
 
+/** Every batch in scope. Used by forms and selectors (hundreds of rows at most); the Batches screen pages with pageBatches. */
+export async function listBatches(db: DB, scope: Scope, opts: { branchId?: string; includeInactive?: boolean } = {}): Promise<BatchRow[]> {
+  return batchRows(db, scope, opts, null);
+}
+
+/** One page of batches ordered by branch, name, id, with optional name/programme search. */
+export async function pageBatches(db: DB, scope: Scope, opts: BatchListOpts & { cursor?: string; size?: number } = {}): Promise<Page<BatchRow>> {
+  const size = pageSize(opts.size);
+  const rows = await batchRows(db, scope, opts, decodeCursor(opts.cursor, 3), size + 1);
+  return finishPage(rows, size, (r) => [r.branchName, r.name, r.id]);
+}
+
 /** Null (never the row) when the batch is outside the caller scope. */
 export async function getBatch(db: DB, scope: Scope, id: string): Promise<BatchRow | null> {
-  const all = await listBatches(db, scope);
-  return all.find((b) => b.id === id) ?? null;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  return (await batchRows(db, scope, { id }, null, 1))[0] ?? null;
 }
 
 /** Teachers of one branch, for the batch form. */

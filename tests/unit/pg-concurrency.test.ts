@@ -75,6 +75,14 @@ describe.skipIf(!url)("real Postgres: concurrency guarantees", () => {
     expect(nums).toEqual(Array.from({ length: 60 }, (_, i) => m + 1 + i));
   });
 
+  it("one form token submitted 12 times at once records exactly one payment", async () => {
+    const { enrolmentId } = await enrolment(10000);
+    const res = await Promise.all(Array.from({ length: 12 }, () => recordPayment(db, gn, { enrolmentId, amountPaise: 25000, mode: "cash", idempotencyKey: "pg-form-token" })));
+    expect(new Set(res.map((r) => r.id)).size).toBe(1);
+    expect(res.filter((r) => !r.replayed)).toHaveLength(1);
+    expect((await getLedger(db, gn, enrolmentId))!.paidPaise).toBe(25000);
+  });
+
   it("over-payment is blocked under real parallelism: 20 x Rs 300 against Rs 1,000 lets exactly 3 through", async () => {
     const { enrolmentId } = await enrolment(1000);
     const res = await Promise.allSettled(Array.from({ length: 20 }, () => recordPayment(db, gn, { enrolmentId, amountPaise: 30000, mode: "upi", reference: "x" })));

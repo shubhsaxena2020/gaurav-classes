@@ -1,22 +1,24 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Clock, Plus, Users } from "lucide-react";
+import { Clock, Plus, Search, Users } from "lucide-react";
 import { getDb } from "@/db";
 import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
 import { can } from "@/lib/permissions";
-import { listBatches } from "@/server/academic";
+import { pageBatches } from "@/server/academic";
 import { inScope } from "@/server/scope";
-import { Badge, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
+import { Pager } from "@/components/pager";
+import { Badge, Button, Card, EmptyState, Input, LinkButton, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Batches" };
 export const dynamic = "force-dynamic";
 
-export default async function BatchesPage() {
+export default async function BatchesPage({ searchParams }: { searchParams: Promise<{ q?: string; after?: string }> }) {
+  const { q = "", after } = await searchParams;
   const user = await requirePath("/batches");
   const scope = scopeOf(user);
   const picked = await selectedBranchId();
   const branchId = picked && inScope(scope, picked) ? picked : undefined;
-  const batches = await listBatches(await getDb(), scope, { branchId });
+  const { rows: batches, next } = await pageBatches(await getDb(), scope, { branchId, q, cursor: after });
   const manage = can(user.role, "batches.manage");
   return (
     <>
@@ -31,8 +33,17 @@ export default async function BatchesPage() {
           )
         }
       />
+      <form className="mb-4 flex flex-wrap gap-2" role="search">
+        <div className="relative min-w-0 flex-1 sm:max-w-md">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
+          <Input name="q" defaultValue={q} placeholder="Search batch or programme" aria-label="Search batches" className="h-11 pl-9" />
+        </div>
+        <Button type="submit" variant="secondary" className="h-11">
+          Search
+        </Button>
+      </form>
       {!batches.length ? (
-        <EmptyState title="No batches in this view" body="Create a batch to start taking admissions, or switch the branch in the header." />
+        <EmptyState title={q ? "No batch matches that search" : "No batches in this view"} body={q ? "Check the spelling or try the programme name." : "Create a batch to start taking admissions, or switch the branch in the header."} />
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {batches.map((b) => {
@@ -69,6 +80,7 @@ export default async function BatchesPage() {
           })}
         </div>
       )}
+      <Pager path="/batches" params={{ q: q || undefined }} after={after} next={next} />
     </>
   );
 }

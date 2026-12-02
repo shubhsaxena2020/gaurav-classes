@@ -4,20 +4,21 @@ import { Plus, Search } from "lucide-react";
 import { getDb } from "@/db";
 import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
 import { can } from "@/lib/permissions";
-import { listStudents } from "@/server/students";
+import { pageStudents } from "@/server/students";
 import { inScope } from "@/server/scope";
+import { Pager } from "@/components/pager";
 import { Badge, Button, Card, EmptyState, Input, LinkButton, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Students" };
 export const dynamic = "force-dynamic";
 
-export default async function StudentsPage({ searchParams }: { searchParams: Promise<{ q?: string; all?: string }> }) {
+export default async function StudentsPage({ searchParams }: { searchParams: Promise<{ q?: string; all?: string; after?: string }> }) {
   const user = await requirePath("/students");
-  const { q = "", all } = await searchParams;
+  const { q = "", all, after } = await searchParams;
   const scope = scopeOf(user);
   const picked = await selectedBranchId();
   const branchId = picked && inScope(scope, picked) ? picked : undefined;
-  const rows = await listStudents(await getDb(), scope, { q, branchId, includeInactive: all === "1" });
+  const { rows, next } = await pageStudents(await getDb(), scope, { q, branchId, includeInactive: all === "1", cursor: after });
   const manage = can(user.role, "students.manage");
   return (
     <>
@@ -80,6 +81,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
           ))}
         </Card>
       )}
+      <Pager path="/students" params={{ q: q || undefined, all: all === "1" ? "1" : undefined }} after={after} next={next} />
     </>
   );
 }

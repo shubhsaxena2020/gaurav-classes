@@ -4,16 +4,17 @@ import { Download } from "lucide-react";
 import { getDb } from "@/db";
 import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
 import { addDays, formatDate, formatINR, todayIST, isRealDate } from "@/lib/money";
-import { listDues } from "@/server/fees";
+import { duesSummary, pageDues } from "@/server/fees";
 import { attendanceReport, collectionsReport } from "@/server/reports";
 import { narrow } from "@/server/scope";
+import { Pager } from "@/components/pager";
 import { Badge, Button, Card, EmptyState, Field, Input, LinkButton, PageHeader } from "@/components/ui";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Reports" };
 export const dynamic = "force-dynamic";
 
-type Params = { r?: string; from?: string; to?: string; month?: string };
+type Params = { r?: string; from?: string; to?: string; month?: string; after?: string };
 const TABS = [
   { r: "collections", label: "Collections" },
   { r: "dues", label: "Dues" },
@@ -50,7 +51,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         </ul>
       </nav>
       {kind === "collections" && <Collections db={db} scope={scope} from={from} to={to} today={today} />}
-      {kind === "dues" && <Dues db={db} scope={scope} today={today} />}
+      {kind === "dues" && <Dues db={db} scope={scope} today={today} after={p.after} />}
       {kind === "attendance" && <AttendanceTab db={db} scope={scope} month={month} />}
     </>
   );
@@ -147,16 +148,17 @@ async function Collections({ db, scope, from, to, today }: Ctx & { from: string;
   );
 }
 
-async function Dues({ db, scope, today }: Ctx & { today: string }) {
-  const rows = await listDues(db, scope, { today });
-  const total = rows.reduce((a, r) => a + r.balancePaise, 0);
-  const over = rows.reduce((a, r) => a + r.overduePaise, 0);
+async function Dues({ db, scope, today, after }: Ctx & { today: string; after?: string }) {
+  // Totals cover every student; the table is one page (use Download CSV for the full list).
+  const [{ rows, next }, sum] = await Promise.all([pageDues(db, scope, { today, cursor: after }), duesSummary(db, scope, { today })]);
+  const total = sum.balancePaise;
+  const over = sum.overduePaise;
   return (
     <>
       <section aria-label="Totals" className="mb-5 grid gap-3 sm:grid-cols-3">
-        <Stat label="Outstanding" value={formatINR(total)} hint={`${rows.length} students`} id="rep-dues-total" />
-        <Stat label="Overdue" value={formatINR(over)} hint={`${rows.filter((r) => r.overduePaise > 0).length} students`} />
-        <Stat label="Fees billed" value={formatINR(rows.reduce((a, r) => a + r.totalFeePaise, 0))} hint="For these students" />
+        <Stat label="Outstanding" value={formatINR(total)} hint={`${sum.count} students`} id="rep-dues-total" />
+        <Stat label="Overdue" value={formatINR(over)} hint={`${sum.overdueCount} students`} />
+        <Stat label="Fees billed" value={formatINR(sum.billedPaise)} hint="For these students" />
       </section>
       {!rows.length ? (
         <EmptyState title="Nothing due" body="Every enrolled student is paid up." />
@@ -188,6 +190,7 @@ async function Dues({ db, scope, today }: Ctx & { today: string }) {
           </table>
         </Card>
       )}
+      <Pager path="/reports" params={{ r: "dues" }} after={after} next={next} />
     </>
   );
 }

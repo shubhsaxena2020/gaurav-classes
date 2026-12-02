@@ -4,8 +4,9 @@ import { MessageCircle, Search } from "lucide-react";
 import { getDb } from "@/db";
 import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
 import { formatDate, formatINR, todayIST } from "@/lib/money";
-import { listDues } from "@/server/fees";
+import { duesSummary, pageDues } from "@/server/fees";
 import { narrow } from "@/server/scope";
+import { Pager } from "@/components/pager";
 import { Badge, Button, Card, EmptyState, Input, LinkButton } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Dues" };
@@ -15,13 +16,16 @@ function reminder(name: string, batch: string, amountPaise: number) {
   return `Namaste, this is a gentle reminder from Gaurav Classes. The fee of ${formatINR(amountPaise)} for ${name} (${batch}) is pending. Please pay at the centre or by UPI. Thank you.`;
 }
 
-export default async function DuesPage({ searchParams }: { searchParams: Promise<{ q?: string; overdue?: string }> }) {
+export default async function DuesPage({ searchParams }: { searchParams: Promise<{ q?: string; overdue?: string; after?: string }> }) {
   const user = await requirePath("/fees");
-  const { q = "", overdue } = await searchParams;
+  const { q = "", overdue, after } = await searchParams;
   const scope = narrow(scopeOf(user), await selectedBranchId());
-  const rows = await listDues(await getDb(), scope, { q, onlyOverdue: overdue === "1", today: todayIST() });
-  const total = rows.reduce((a, r) => a + r.balancePaise, 0);
-  const over = rows.reduce((a, r) => a + r.overduePaise, 0);
+  const db = await getDb();
+  const filter = { q, onlyOverdue: overdue === "1", today: todayIST() };
+  // The totals cover every page of the filter; the list below is one page.
+  const [{ rows, next }, sum] = await Promise.all([pageDues(db, scope, { ...filter, cursor: after }), duesSummary(db, scope, filter)]);
+  const total = sum.balancePaise;
+  const over = sum.overduePaise;
   return (
     <>
       <div className="mb-4 grid grid-cols-2 gap-3 sm:max-w-xl">
@@ -30,12 +34,12 @@ export default async function DuesPage({ searchParams }: { searchParams: Promise
           <p className="tabular mt-1 text-2xl font-extrabold" data-testid="dues-total">
             {formatINR(total)}
           </p>
-          <p className="text-xs text-muted">{rows.length} students</p>
+          <p className="text-xs text-muted">{sum.count} students</p>
         </Card>
         <Card className="p-4">
           <p className="text-xs font-bold uppercase tracking-wide text-muted">Overdue</p>
           <p className="tabular mt-1 text-2xl font-extrabold text-bad">{formatINR(over)}</p>
-          <p className="text-xs text-muted">{rows.filter((r) => r.overduePaise > 0).length} students</p>
+          <p className="text-xs text-muted">{sum.overdueCount} students</p>
         </Card>
       </div>
       <form className="mb-4 flex flex-wrap gap-2" role="search">
@@ -93,6 +97,7 @@ export default async function DuesPage({ searchParams }: { searchParams: Promise
           })}
         </Card>
       )}
+      <Pager path="/fees/dues" params={{ q: q || undefined, overdue: overdue === "1" ? "1" : undefined }} after={after} next={next} />
     </>
   );
 }

@@ -15,10 +15,10 @@ export const dynamic = "force-dynamic";
 
 const MODE = { cash: "Cash", upi: "UPI", bank: "Bank transfer", cheque: "Cheque" } as const;
 
-export default async function ReceiptPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ new?: string }> }) {
+export default async function ReceiptPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ new?: string; again?: string }> }) {
   const user = await requirePath("/receipts");
   const { id } = await params;
-  const { new: isNew } = await searchParams;
+  const { new: isNew, again } = await searchParams;
   const r = await getReceipt(await getDb(), scopeOf(user), id);
   if (!r) notFound();
   const payLink = r.branch.upiVpa && r.balanceAfterPaise > 0 ? upiLink({ vpa: r.branch.upiVpa, payeeName: r.branch.upiName || r.branch.name, amountPaise: r.balanceAfterPaise, note: `Fee ${r.receiptLabel}` }) : null;
@@ -32,8 +32,9 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
         <div role="status" className="no-print mx-auto mb-5 flex max-w-2xl flex-wrap items-center gap-3 rounded-2xl border border-ok/30 bg-ok-tint px-5 py-4">
           <CheckCircle2 className="size-6 text-ok" aria-hidden />
           <div className="min-w-0 flex-1">
-            <p className="font-extrabold text-ok">Payment recorded</p>
+            <p className="font-extrabold text-ok">{again ? "Already recorded" : "Payment recorded"}</p>
             <p className="text-sm text-foreground/80">
+              {again ? `This form was already submitted, so no second payment was added. ` : ""}
               {formatINR(r.amountPaise)} received. Receipt {r.receiptLabel}.
             </p>
           </div>

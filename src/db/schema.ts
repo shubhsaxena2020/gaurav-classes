@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { boolean, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uuid, uniqueIndex } from "drizzle-orm/pg-core";
 
 export const roleEnum = pgEnum("role", ["super_admin", "branch_admin", "teacher", "student", "parent"]);
@@ -134,7 +135,7 @@ export const batches = pgTable(
     updatedAt: updated(),
     deletedAt: deleted(),
   },
-  (t) => [index("batches_branch_idx").on(t.branchId), uniqueIndex("batches_branch_name_uq").on(t.branchId, t.name)],
+  (t) => [index("batches_branch_idx").on(t.branchId), uniqueIndex("batches_branch_name_uq").on(t.branchId, t.name), index("batches_name_trgm_idx").using("gin", sql`${t.name} gin_trgm_ops`)],
 );
 
 export const batchTeachers = pgTable(
@@ -164,7 +165,16 @@ export const students = pgTable(
     updatedAt: updated(),
     deletedAt: deleted(),
   },
-  (t) => [index("students_branch_idx").on(t.branchId), index("students_phone_idx").on(t.phone)],
+  (t) => [
+    index("students_branch_idx").on(t.branchId),
+    index("students_phone_idx").on(t.phone),
+    // Phase A (scale): keyset order for the students list, and trigram indexes so "%text%" search does not scan the table.
+    index("students_branch_name_idx").on(t.branchId, t.name, t.id).where(sql`${t.deletedAt} is null`),
+    index("students_name_idx").on(t.name, t.id).where(sql`${t.deletedAt} is null`),
+    index("students_name_trgm_idx").using("gin", sql`${t.name} gin_trgm_ops`),
+    index("students_phone_trgm_idx").using("gin", sql`${t.phone} gin_trgm_ops`),
+    index("students_guardian_phone_trgm_idx").using("gin", sql`${t.guardianPhone} gin_trgm_ops`),
+  ],
 );
 
 export const enrolmentStatusEnum = pgEnum("enrolment_status", ["active", "completed", "dropped"]);
@@ -190,7 +200,7 @@ export const enrolments = pgTable(
     createdAt: ts(),
     updatedAt: updated(),
   },
-  (t) => [uniqueIndex("enrolments_student_batch_uq").on(t.studentId, t.batchId), index("enrolments_branch_idx").on(t.branchId), index("enrolments_batch_idx").on(t.batchId)],
+  (t) => [uniqueIndex("enrolments_student_batch_uq").on(t.studentId, t.batchId), index("enrolments_branch_idx").on(t.branchId), index("enrolments_batch_idx").on(t.batchId), index("enrolments_batch_status_idx").on(t.batchId, t.status), index("enrolments_branch_status_idx").on(t.branchId, t.status)],
 );
 
 export const requestStatusEnum = pgEnum("request_status", ["pending", "approved", "rejected"]);
@@ -284,9 +294,14 @@ export const payments = pgTable(
     note: text("note").notNull().default(""),
     receivedBy: uuid("received_by"),
     receivedByName: text("received_by_name").notNull().default(""),
+    /** Per-form token: the same form submitted twice (Back button, double tap) records one payment. Null for older rows. */
+    idempotencyKey: text("idempotency_key"),
     createdAt: ts(),
   },
   (t) => [
+    uniqueIndex("payments_idempotency_uq").on(t.idempotencyKey).where(sql`${t.idempotencyKey} is not null`),
+    index("payments_date_receipt_idx").on(t.receivedOn, t.receiptNo, t.id),
+    index("payments_branch_date_receipt_idx").on(t.branchId, t.receivedOn, t.receiptNo, t.id),
     uniqueIndex("payments_branch_receipt_uq").on(t.branchId, t.receiptNo),
     index("payments_enrolment_idx").on(t.enrolmentId),
     index("payments_branch_date_idx").on(t.branchId, t.receivedOn),
@@ -308,7 +323,7 @@ export const refunds = pgTable(
     refundedByName: text("refunded_by_name").notNull().default(""),
     createdAt: ts(),
   },
-  (t) => [index("refunds_payment_idx").on(t.paymentId), index("refunds_branch_date_idx").on(t.branchId, t.refundedOn)],
+  (t) => [index("refunds_payment_idx").on(t.paymentId), index("refunds_enrolment_idx").on(t.enrolmentId), index("refunds_branch_date_idx").on(t.branchId, t.refundedOn)],
 );
 
 export const cashCloses = pgTable(

@@ -27,9 +27,10 @@ export const dbMode = () => g.__gcMode ?? (appDbUrl() ? "postgres" : "demo");
 
 async function createPglite(): Promise<DB> {
   const { PGlite } = await import("@electric-sql/pglite");
+  const { pg_trgm } = await import("@electric-sql/pglite/contrib/pg_trgm");
   const { drizzle } = await import("drizzle-orm/pglite");
   const { migrations } = await import("./migrations.generated");
-  const client = new PGlite();
+  const client = new PGlite({ extensions: { pg_trgm } });
   for (const m of migrations) {
     for (const stmt of m.statements) await client.exec(stmt);
   }
@@ -147,9 +148,10 @@ export async function getDb(): Promise<DB> {
 /** For tests: a fresh isolated in-memory database. */
 export async function createTestDb(withSeed = true): Promise<DB> {
   const { PGlite } = await import("@electric-sql/pglite");
+  const { pg_trgm } = await import("@electric-sql/pglite/contrib/pg_trgm");
   const { drizzle } = await import("drizzle-orm/pglite");
   const { migrations } = await import("./migrations.generated");
-  const client = new PGlite();
+  const client = new PGlite({ extensions: { pg_trgm } });
   for (const m of migrations) for (const stmt of m.statements) await client.exec(stmt);
   const db = drizzle(client, { schema }) as unknown as DB;
   if (withSeed) {

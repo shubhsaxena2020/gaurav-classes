@@ -43,6 +43,13 @@
       "when": 1796220407738,
       "tag": "0005_phase8_9_comms_ai",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796237628767,
+      "tag": "0006_phase_a_scale",
+      "breakpoints": true
     }
   ]
 }

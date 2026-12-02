@@ -45,6 +45,7 @@ export default async function CollectPage({ searchParams }: { searchParams: Prom
               </div>
             ) : (
               <CollectForm
+                formToken={crypto.randomUUID()}
                 enrolmentId={l.enrolmentId}
                 balancePaise={l.balancePaise}
                 nextDuePaise={Math.min(nextDue, l.balancePaise)}

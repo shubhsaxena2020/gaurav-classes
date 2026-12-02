@@ -26,10 +26,11 @@ export async function recordPaymentAction(_: ActionState, fd: FormData): Promise
     if (!mode.success) return { error: "Pick how the money was received.", fieldErrors: { mode: "Pick one" } };
     const receivedOn = String(fd.get("receivedOn") ?? "") || todayIST();
     if (!DATE.test(receivedOn)) return { error: "Pick a valid date.", fieldErrors: { receivedOn: "Pick a date" } };
-    const row = await recordPayment(await getDb(), scopeOf(u), { enrolmentId, amountPaise, mode: mode.data, reference: String(fd.get("reference") ?? ""), receivedOn, note: String(fd.get("note") ?? "") }, await clientIp());
+    const row = await recordPayment(await getDb(), scopeOf(u), { enrolmentId, amountPaise, mode: mode.data, reference: String(fd.get("reference") ?? ""), receivedOn, note: String(fd.get("note") ?? ""), idempotencyKey: String(fd.get("formToken") ?? "") }, await clientIp());
     revalidatePath("/fees", "layout");
     revalidatePath("/students", "layout");
-    dest = `/receipts/${row.id}?new=1`;
+    // A repeat of a form that already went through opens the original receipt; nothing new was recorded.
+    dest = `/receipts/${row.id}?new=1${row.replayed ? "&again=1" : ""}`;
   } catch (e) {
     return toActionError(e);
   }
