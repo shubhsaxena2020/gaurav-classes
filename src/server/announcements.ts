@@ -4,6 +4,7 @@ import { announcements, batches, branches, enrolments, students } from "@/db/sch
 import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
 import { waLink } from "@/lib/whatsapp";
+import { notifyAnnouncement } from "./notifications";
 import { isUuid, workableBatch, workableBatches, type BatchLite, type StudentContext } from "./access";
 import { assertBranch, branchCond, type Scope } from "./scope";
 
@@ -33,12 +34,17 @@ export async function createAnnouncement(db: DB, scope: Scope, input: Announceme
     branchId = b.branchId;
     batchId = b.id;
   }
-  const [row] = await db
-    .insert(announcements)
-    .values({ branchId, batchId, title, body, pinned: !!input.pinned && scope.role !== "teacher", createdBy: scope.userId, createdByName: scope.userName })
-    .returning();
-  await audit(db, { userId: scope.userId, userName: scope.userName, branchId, action: "announcement.create", entity: "announcement", entityId: row.id, details: { target: input.target, batchId }, ip });
-  return row;
+  // The notice, its audit row and its notification event with every recipient row commit together or not at all.
+  return db.transaction(async (rawTx) => {
+    const tx = rawTx as unknown as DB;
+    const [row] = await tx
+      .insert(announcements)
+      .values({ branchId, batchId, title, body, pinned: !!input.pinned && scope.role !== "teacher", createdBy: scope.userId, createdByName: scope.userName })
+      .returning();
+    await audit(tx, { userId: scope.userId, userName: scope.userName, branchId, action: "announcement.create", entity: "announcement", entityId: row.id, details: { target: input.target, batchId }, ip });
+    await notifyAnnouncement(tx, scope, row);
+    return row;
+  });
 }
 
 export type AnnouncementRow = {

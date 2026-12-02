@@ -286,5 +286,26 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "-- 4. Monthly summary for every batch and month (same statement the app runs, without the batch/month filter).\nDELETE FROM \"attendance_monthly\";",
       "INSERT INTO \"attendance_monthly\" (\"batch_id\", \"student_id\", \"branch_id\", \"month\", \"classes\", \"present\", \"late\", \"absent\", \"leave\", \"medical\")\nSELECT sh.\"batch_id\", e.\"student_id\", sh.\"branch_id\", to_char(sh.\"sheet_date\", 'YYYY-MM'), count(*)::int,\n  (count(*) FILTER (WHERE x.\"code\" IS NULL))::int, (count(*) FILTER (WHERE x.\"code\" = 'late'))::int, (count(*) FILTER (WHERE x.\"code\" = 'absent'))::int,\n  (count(*) FILTER (WHERE x.\"code\" = 'leave'))::int, (count(*) FILTER (WHERE x.\"code\" = 'medical'))::int\nFROM \"attendance_sheets\" sh\nJOIN \"enrolments\" e ON e.\"batch_id\" = sh.\"batch_id\" AND e.\"status\" = 'active' AND e.\"joined_on\" <= sh.\"sheet_date\"\nJOIN \"students\" st ON st.\"id\" = e.\"student_id\" AND st.\"active\" AND st.\"deleted_at\" IS NULL\nLEFT JOIN \"attendance_exceptions\" x ON x.\"sheet_id\" = sh.\"id\" AND x.\"student_id\" = e.\"student_id\"\nWHERE sh.\"counts\"\nGROUP BY sh.\"batch_id\", e.\"student_id\", sh.\"branch_id\", to_char(sh.\"sheet_date\", 'YYYY-MM');"
     ]
+  },
+  {
+    "tag": "0009_phase_e_notifications",
+    "statements": [
+      "CREATE TYPE \"public\".\"notification_kind\" AS ENUM('class_cancelled', 'class_moved', 'class_extra', 'class_substitute', 'class_room', 'class_restored', 'announcement');",
+      "CREATE TYPE \"public\".\"notification_role\" AS ENUM('student', 'parent', 'teacher');",
+      "CREATE TABLE \"notification_events\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"kind\" \"notification_kind\" NOT NULL,\n\t\"branch_id\" uuid,\n\t\"batch_id\" uuid,\n\t\"exception_id\" uuid,\n\t\"announcement_id\" uuid,\n\t\"occurrence_id\" uuid,\n\t\"result_occurrence_id\" uuid,\n\t\"starts_on\" date,\n\t\"version\" integer DEFAULT 1 NOT NULL,\n\t\"title\" text NOT NULL,\n\t\"body\" text DEFAULT '' NOT NULL,\n\t\"created_by\" uuid,\n\t\"created_by_name\" text DEFAULT '' NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+      "CREATE TABLE \"notification_recipients\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"event_id\" uuid NOT NULL,\n\t\"role\" \"notification_role\" NOT NULL,\n\t\"user_id\" uuid,\n\t\"student_id\" uuid,\n\t\"branch_id\" uuid NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"read_at\" timestamp with time zone,\n\t\"family_seen_at\" timestamp with time zone,\n\t\"wa_sent_at\" timestamp with time zone,\n\t\"wa_sent_by\" uuid,\n\t\"wa_sent_by_name\" text DEFAULT '' NOT NULL,\n\tCONSTRAINT \"notification_recipients_once_uq\" UNIQUE NULLS NOT DISTINCT(\"event_id\",\"role\",\"user_id\",\"student_id\")\n);",
+      "ALTER TABLE \"notification_events\" ADD CONSTRAINT \"notification_events_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"notification_events\" ADD CONSTRAINT \"notification_events_batch_id_batches_id_fk\" FOREIGN KEY (\"batch_id\") REFERENCES \"public\".\"batches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"notification_events\" ADD CONSTRAINT \"notification_events_exception_id_timetable_exceptions_id_fk\" FOREIGN KEY (\"exception_id\") REFERENCES \"public\".\"timetable_exceptions\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"notification_events\" ADD CONSTRAINT \"notification_events_announcement_id_announcements_id_fk\" FOREIGN KEY (\"announcement_id\") REFERENCES \"public\".\"announcements\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"notification_recipients\" ADD CONSTRAINT \"notification_recipients_event_id_notification_events_id_fk\" FOREIGN KEY (\"event_id\") REFERENCES \"public\".\"notification_events\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+      "ALTER TABLE \"notification_recipients\" ADD CONSTRAINT \"notification_recipients_user_id_users_id_fk\" FOREIGN KEY (\"user_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"notification_recipients\" ADD CONSTRAINT \"notification_recipients_student_id_students_id_fk\" FOREIGN KEY (\"student_id\") REFERENCES \"public\".\"students\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"notification_recipients\" ADD CONSTRAINT \"notification_recipients_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "CREATE INDEX \"notification_events_branch_created_idx\" ON \"notification_events\" USING btree (\"branch_id\",\"created_at\",\"id\");",
+      "CREATE INDEX \"notification_events_batch_idx\" ON \"notification_events\" USING btree (\"batch_id\");",
+      "CREATE INDEX \"notification_recipients_inbox_idx\" ON \"notification_recipients\" USING btree (\"user_id\",\"created_at\" desc,\"id\" desc);",
+      "CREATE INDEX \"notification_recipients_unread_idx\" ON \"notification_recipients\" USING btree (\"user_id\") WHERE \"notification_recipients\".\"read_at\" is null;"
+    ]
   }
 ];

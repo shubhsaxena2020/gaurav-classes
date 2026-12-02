@@ -6,6 +6,7 @@ import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, formatDate, isRealDate, todayIST } from "@/lib/money";
 import { isScheduleReason, SCHEDULE_REASONS } from "@/lib/schedule-reasons";
 import { isUuid } from "./access";
+import { batchLabel, notifyClassChange, type EventInput } from "./notifications";
 import { branchCond, type Scope } from "./scope";
 import { formatHm, parseHm, placementClashes, WEEKDAYS, type Clash } from "./timetable";
 
@@ -442,6 +443,28 @@ async function record(tx: DB, ctx: Ctx, o: RecordInput) {
 const auditChange = (tx: DB, ctx: Ctx, action: string, e: { id: string; branchId: string }, details: Record<string, unknown>) =>
   audit(tx, { userId: ctx.scope.userId, userName: ctx.scope.userName, branchId: e.branchId, action, entity: "timetable_exception", entityId: e.id, details, ip: ctx.ip });
 
+/** Reason as a short sentence for a notification ("Reason: Teacher unwell."). */
+const reasonText = (r: { reasonCode: string; note?: string }) => {
+  const label = isScheduleReason(r.reasonCode) ? SCHEDULE_REASONS[r.reasonCode] : "";
+  const note = (r.note ?? "").trim();
+  return label || note ? ` Reason: ${[label, note].filter(Boolean).join(" - ")}.` : "";
+};
+
+/**
+ * Tells everyone affected, inside the transaction of the change: one event, a row per student on the batch, each parent and the teachers.
+ * `o` is the class as it stands after the change; `teacherIds` are the teachers who need to know.
+ */
+async function notify(tx: DB, ctx: Ctx, input: { kind: EventInput["kind"]; title: string; text: (what: string) => string; o: Occ; exceptionId: string; resultOccurrenceId?: string; version: number; teacherIds: (string | null)[]; startsOn?: string }) {
+  const name = await batchLabel(tx, input.o.batchId);
+  const what = `${input.o.subject ? `${input.o.subject}, ` : ""}${name}, ${dayLabel(input.o.date)} ${timeLabel(input.o.startMin, input.o.endMin)}`;
+  await notifyClassChange(
+    tx,
+    ctx.scope,
+    { kind: input.kind, branchId: input.o.branchId, batchId: input.o.batchId, exceptionId: input.exceptionId, occurrenceId: input.o.id, resultOccurrenceId: input.resultOccurrenceId, startsOn: input.startsOn ?? input.o.date, version: input.version, title: input.title, body: input.text(what) },
+    input.teacherIds.filter((t): t is string => !!t),
+  );
+}
+
 /** Cancels one class. A reason is required. The class stays on the timetable struck through; it gets no attendance sheet. */
 export async function cancelOccurrence(db: DB, scope: Scope, input: { occurrenceId: string } & Reason, ip = "") {
   const reason = cleanReason(input, true);
@@ -454,6 +477,7 @@ export async function cancelOccurrence(db: DB, scope: Scope, input: { occurrence
     const e = await record(tx, { scope, ip }, { branchId: o.branchId, kind: "cancel", occurrenceId: o.id, reason, before: snapshot(o), targetVersion: o.version + 1 });
     await tx.update(timetableOccurrences).set({ status: "cancelled", exceptionId: e.id, version: o.version + 1, updatedAt: new Date() }).where(eq(timetableOccurrences.id, o.id));
     await auditChange(tx, { scope, ip }, "timetable.cancel", e, { occurrenceId: o.id, batchId: o.batchId, date: o.date, reason: reason.reasonCode });
+    await notify(tx, { scope, ip }, { kind: "class_cancelled", title: "Class cancelled", text: (w) => `${w} is cancelled.${reasonText(reason)}`, o, exceptionId: e.id, version: o.version + 1, teacherIds: [o.teacherId] });
     return { exceptionId: e.id, occurrenceId: o.id };
   });
 }
@@ -480,6 +504,7 @@ export async function rescheduleOccurrence(db: DB, scope: Scope, input: { occurr
     await tx.update(timetableOccurrences).set({ status: "rescheduled", exceptionId: e.id, version: o.version + 1, updatedAt: new Date() }).where(eq(timetableOccurrences.id, o.id));
     await tx.update(timetableOccurrences).set({ exceptionId: e.id }).where(eq(timetableOccurrences.id, n.id));
     await auditChange(tx, { scope, ip }, "timetable.reschedule", e, { occurrenceId: o.id, newOccurrenceId: n.id, batchId: o.batchId, date: o.date, newDate: input.date, reason: reason.reasonCode });
+    await notify(tx, { scope, ip }, { kind: "class_moved", title: "Class moved", text: (w) => `${w} is moved to ${dayLabel(input.date)} ${timeLabel(startMin, endMin)}${room ? `, room ${room}` : ""}.${reasonText(reason)}`, o, exceptionId: e.id, resultOccurrenceId: n.id, version: o.version + 1, teacherIds: [o.teacherId] });
     return { exceptionId: e.id, occurrenceId: o.id, newOccurrenceId: n.id };
   });
 }
@@ -510,6 +535,7 @@ export async function addExtraClass(db: DB, scope: Scope, input: { batchId: stri
     const e = await record(tx, { scope, ip }, { branchId: batch.branchId, kind: "extra", occurrenceId: n.id, resultOccurrenceId: n.id, reason, before: {}, newDate: input.date, newStartMin: startMin, newEndMin: endMin, newRoom: room, newTeacherId: input.teacherId ?? null, targetVersion: 1, resultVersion: 1 });
     await tx.update(timetableOccurrences).set({ exceptionId: e.id }).where(eq(timetableOccurrences.id, n.id));
     await auditChange(tx, { scope, ip }, "timetable.extra", e, { occurrenceId: n.id, batchId: batch.id, date: input.date });
+    await notify(tx, { scope, ip }, { kind: "class_extra", title: "Extra class added", text: (w) => `Extra class: ${w}${n.room ? `, room ${n.room}` : ""}.${reasonText(reason)}`, o: n, exceptionId: e.id, version: 1, teacherIds: [n.teacherId] });
     return { exceptionId: e.id, occurrenceId: n.id };
   });
 }
@@ -536,6 +562,8 @@ export async function substituteTeacher(db: DB, scope: Scope, input: { occurrenc
     const e = await record(tx, { scope, ip }, { branchId: o.branchId, kind: "substitute", occurrenceId: o.id, reason, before: snapshot(o), newTeacherId: input.teacherId, targetVersion: o.version + 1 });
     await tx.update(timetableOccurrences).set({ teacherId: input.teacherId, exceptionId: e.id, version: o.version + 1, updatedAt: new Date() }).where(eq(timetableOccurrences.id, o.id));
     await auditChange(tx, { scope, ip }, "timetable.substitute", e, { occurrenceId: o.id, batchId: o.batchId, date: o.date, teacherId: input.teacherId, previousTeacherId: o.teacherId });
+    const names = new Map((await tx.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, [input.teacherId, ...(o.teacherId ? [o.teacherId] : [])]))).map((u) => [u.id, u.name]));
+    await notify(tx, { scope, ip }, { kind: "class_substitute", title: "Substitute teacher", text: (w) => `${w}: ${names.get(input.teacherId) ?? "another teacher"} will take this class${o.teacherId ? ` instead of ${names.get(o.teacherId) ?? "the usual teacher"}` : ""}.${reasonText(reason)}`, o: { ...o, teacherId: input.teacherId }, exceptionId: e.id, version: o.version + 1, teacherIds: [o.teacherId, input.teacherId] });
     return { exceptionId: e.id, occurrenceId: o.id };
   });
 }
@@ -556,6 +584,7 @@ export async function changeRoom(db: DB, scope: Scope, input: { occurrenceId: st
     const e = await record(tx, { scope, ip }, { branchId: o.branchId, kind: "room_change", occurrenceId: o.id, reason, before: snapshot(o), newRoom: room, targetVersion: o.version + 1 });
     await tx.update(timetableOccurrences).set({ room, exceptionId: e.id, version: o.version + 1, updatedAt: new Date() }).where(eq(timetableOccurrences.id, o.id));
     await auditChange(tx, { scope, ip }, "timetable.room", e, { occurrenceId: o.id, batchId: o.batchId, date: o.date });
+    await notify(tx, { scope, ip }, { kind: "class_room", title: "Room changed", text: (w) => `${w}: now in ${room}${o.room ? ` (was ${o.room})` : ""}.${reasonText(reason)}`, o: { ...o, room }, exceptionId: e.id, version: o.version + 1, teacherIds: [o.teacherId] });
     return { exceptionId: e.id, occurrenceId: o.id };
   });
 }
@@ -620,6 +649,15 @@ export async function revertException(db: DB, scope: Scope, exceptionId: string,
     }
     await tx.update(timetableExceptions).set({ status: "reverted", revertedBy: scope.userId, revertedByName: scope.userName, revertedAt: new Date() }).where(eq(timetableExceptions.id, e.id));
     await audit(tx, { userId: scope.userId, userName: scope.userName, branchId: e.branchId, action: "timetable.revert", entity: "timetable_exception", entityId: e.id, details: { kind: e.kind, occurrenceId: e.occurrenceId }, ip });
+    await notify(tx, { scope, ip }, {
+      kind: "class_restored",
+      title: e.kind === "extra" ? "Extra class called off" : "Schedule change undone",
+      text: (w) => (e.kind === "extra" ? `${w} will not take place.` : `${w} is back as originally scheduled.`),
+      o: target,
+      exceptionId: e.id,
+      version: target.version + 1,
+      teacherIds: [target.teacherId, e.newTeacherId, before.teacherId ?? null],
+    });
     return { exceptionId: e.id, kind: e.kind };
   });
 }

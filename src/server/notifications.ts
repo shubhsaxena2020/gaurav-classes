@@ -1,0 +1,394 @@
+import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import type { DB } from "@/db";
+import { batches, notificationEvents, notificationRecipients, students } from "@/db/schema";
+import { audit } from "@/lib/audit";
+import { UserError } from "@/lib/errors";
+import { normalizePhone } from "@/lib/phone";
+import { waLink } from "@/lib/whatsapp";
+import { isUuid } from "./access";
+import { afterCursor, decodeCursor, finishPage, pageSize, type Page } from "./paging";
+import { branchCond, type Scope } from "./scope";
+
+/**
+ * Notification centre (ERP-STUDY 3.5). Publishing a schedule change or an announcement writes ONE event and the recipient rows in the same
+ * transaction, set-based (INSERT ... SELECT, never a loop per student): one row per affected student (the family-level row, with or without a login),
+ * one per linked parent and one per teacher. Everything after that reads these rows: the in-app inbox, the unread badge on the home screen and the
+ * staff "not yet informed" WhatsApp list. Nothing is sent by the system; WhatsApp is a wa.me link a person presses.
+ */
+type Kind = (typeof notificationEvents.$inferInsert)["kind"];
+type Actor = { userId: string; userName: string };
+
+export type EventInput = {
+  kind: Kind;
+  branchId: string | null;
+  batchId?: string | null;
+  exceptionId?: string | null;
+  announcementId?: string | null;
+  occurrenceId?: string | null;
+  resultOccurrenceId?: string | null;
+  startsOn?: string | null;
+  version?: number;
+  title: string;
+  body: string;
+};
+
+const uuidList = (ids: string[]) => sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `);
+const MAX_BODY = 2000;
+
+/** The event row. Always called inside the transaction that makes the change. */
+async function insertEvent(tx: DB, actor: Actor, e: EventInput): Promise<string> {
+  const [row] = await tx
+    .insert(notificationEvents)
+    .values({
+      kind: e.kind,
+      branchId: e.branchId,
+      batchId: e.batchId ?? null,
+      exceptionId: e.exceptionId ?? null,
+      announcementId: e.announcementId ?? null,
+      occurrenceId: e.occurrenceId ?? null,
+      resultOccurrenceId: e.resultOccurrenceId ?? null,
+      startsOn: e.startsOn ?? null,
+      version: e.version ?? 1,
+      title: e.title.slice(0, 160),
+      body: e.body.slice(0, MAX_BODY),
+      createdBy: actor.userId,
+      createdByName: actor.userName,
+    })
+    .returning({ id: notificationEvents.id });
+  return row.id;
+}
+
+/**
+ * Student rows for `eventId`, then one parent row per parent link of those students. `students` is the audience as a SQL condition on `s`.
+ * Both statements are idempotent (the unique constraint swallows a repeat), so running a fan-out twice adds nothing.
+ */
+async function fanOutFamilies(tx: DB, eventId: string, audience: ReturnType<typeof sql>) {
+  await tx.execute(sql`
+    insert into notification_recipients (event_id, role, user_id, student_id, branch_id)
+    select ${eventId}::uuid, 'student', s.user_id, s.id, s.branch_id
+    from students s
+    where s.active and s.deleted_at is null and ${audience}
+    on conflict do nothing`);
+  await tx.execute(sql`
+    insert into notification_recipients (event_id, role, user_id, student_id, branch_id)
+    select r.event_id, 'parent', pl.parent_user_id, r.student_id, r.branch_id
+    from notification_recipients r
+    join parent_links pl on pl.student_id = r.student_id
+    join users u on u.id = pl.parent_user_id and u.active and u.deleted_at is null
+    where r.event_id = ${eventId}::uuid and r.role = 'student'
+    on conflict do nothing`);
+}
+
+/** Teacher rows for explicit teacher ids (the person who made the change already knows, so they get none). */
+async function fanOutTeachers(tx: DB, eventId: string, branchId: string | null, actor: Actor, teacherIds: string[]) {
+  const ids = [...new Set(teacherIds)].filter((id) => id !== actor.userId);
+  if (!ids.length) return;
+  await tx.execute(sql`
+    insert into notification_recipients (event_id, role, user_id, student_id, branch_id)
+    select ${eventId}::uuid, 'teacher', u.id, null,
+           coalesce(${branchId}::uuid, (select ub.branch_id from user_branches ub where ub.user_id = u.id order by ub.branch_id limit 1))
+    from users u
+    where u.id in (${uuidList(ids)}) and u.role = 'teacher' and u.active and u.deleted_at is null
+      and coalesce(${branchId}::uuid, (select ub.branch_id from user_branches ub where ub.user_id = u.id order by ub.branch_id limit 1)) is not null
+    on conflict do nothing`);
+}
+
+/**
+ * A published change to one class: one event, a row for every student on the batch roster that day, each linked parent, and the given teachers.
+ * Students who join after the class date are not told about it.
+ */
+export async function notifyClassChange(tx: DB, actor: Actor, e: EventInput & { batchId: string; startsOn: string }, teacherIds: string[]) {
+  const eventId = await insertEvent(tx, actor, e);
+  await fanOutFamilies(tx, eventId, sql`exists (select 1 from enrolments en where en.student_id = s.id and en.batch_id = ${e.batchId}::uuid and en.status = 'active' and en.joined_on <= ${e.startsOn}::date)`);
+  await fanOutTeachers(tx, eventId, e.branchId, actor, teacherIds);
+  return eventId;
+}
+
+/**
+ * A new announcement. Audience = the same people announcementsFor shows it to: every actively enrolled student of the target (a batch, a branch, or
+ * everyone), their parents, and the teachers of that batch / branch / everywhere.
+ */
+export async function notifyAnnouncement(tx: DB, actor: Actor, a: { id: string; branchId: string | null; batchId: string | null; title: string; body: string }) {
+  const eventId = await insertEvent(tx, actor, { kind: "announcement", branchId: a.branchId, batchId: a.batchId, announcementId: a.id, title: a.title, body: a.body });
+  await fanOutFamilies(
+    tx,
+    eventId,
+    sql`${a.branchId ? sql`s.branch_id = ${a.branchId}::uuid` : sql`true`} and exists (select 1 from enrolments en where en.student_id = s.id and en.status = 'active' ${a.batchId ? sql`and en.batch_id = ${a.batchId}::uuid` : sql``})`,
+  );
+  const teachers = a.batchId
+    ? sql`select bt.teacher_id as id from batch_teachers bt where bt.batch_id = ${a.batchId}::uuid`
+    : a.branchId
+      ? sql`select ub.user_id as id from user_branches ub where ub.branch_id = ${a.branchId}::uuid`
+      : sql`select u2.id from users u2 where u2.role = 'teacher'`;
+  await tx.execute(sql`
+    insert into notification_recipients (event_id, role, user_id, student_id, branch_id)
+    select ${eventId}::uuid, 'teacher', u.id, null,
+           coalesce(${a.branchId}::uuid, (select ub.branch_id from user_branches ub where ub.user_id = u.id order by ub.branch_id limit 1))
+    from users u
+    where u.id in (${teachers}) and u.role = 'teacher' and u.active and u.deleted_at is null and u.id <> ${actor.userId}::uuid
+      and coalesce(${a.branchId}::uuid, (select ub.branch_id from user_branches ub where ub.user_id = u.id order by ub.branch_id limit 1)) is not null
+    on conflict do nothing`);
+  return eventId;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The recipient's side: unread count, inbox, mark read
+// ---------------------------------------------------------------------------------------------
+/** Unread items for one login (for a parent, optionally one child). Capped at 100 so the badge never counts a long backlog. */
+export async function unreadCount(db: DB, userId: string, studentId?: string | null): Promise<number> {
+  const rows = await db.execute<{ n: number }>(
+    sql`select count(*)::int as n from (select 1 from notification_recipients r where r.user_id = ${userId}::uuid and r.read_at is null ${studentId ? sql`and r.student_id = ${studentId}::uuid` : sql``} limit 100) x`,
+  );
+  return Number(firstRow<{ n: number }>(rows)?.n ?? 0);
+}
+
+/** postgres.js returns the rows as the result, PGlite as { rows }: both are read through this. */
+export function rowsOf<T>(res: unknown): T[] {
+  return (Array.isArray(res) ? res : ((res as { rows?: T[] }).rows ?? [])) as T[];
+}
+const firstRow = <T>(res: unknown) => rowsOf<T>(res)[0];
+
+export type InboxRow = {
+  id: string;
+  kind: Kind;
+  title: string;
+  body: string;
+  startsOn: string | null;
+  createdAt: Date;
+  read: boolean;
+  /** The child this is about, for a parent (and the student's own name for a student). Empty for a teacher. */
+  studentName: string;
+};
+
+/** One login's inbox, newest first, keyset-paged on (created_at, id). Only this login's rows ever match. */
+export async function listInbox(db: DB, userId: string, opts: { cursor?: string | null; size?: number } = {}): Promise<Page<InboxRow>> {
+  const size = pageSize(opts.size ?? 20);
+  const cur = decodeCursor(opts.cursor, 2);
+  const r = notificationRecipients;
+  const rows = await db
+    .select({
+      id: r.id,
+      kind: notificationEvents.kind,
+      title: notificationEvents.title,
+      body: notificationEvents.body,
+      startsOn: notificationEvents.startsOn,
+      createdAt: r.createdAt,
+      createdText: sql<string>`${r.createdAt}::text`,
+      readAt: r.readAt,
+      studentName: sql<string>`coalesce(${students.name}, '')`,
+    })
+    .from(r)
+    .innerJoin(notificationEvents, eq(notificationEvents.id, r.eventId))
+    .leftJoin(students, eq(students.id, r.studentId))
+    .where(and(eq(r.userId, userId), afterCursor([sql`${r.createdAt}`, sql`${r.id}`], cur, "desc", ["timestamptz", "uuid"])))
+    .orderBy(desc(r.createdAt), desc(r.id))
+    .limit(size + 1);
+  const page = finishPage(rows, size, (x) => [x.createdText, x.id]);
+  return { ...page, rows: page.rows.map((x) => ({ id: x.id, kind: x.kind, title: x.title, body: x.body, startsOn: x.startsOn, createdAt: x.createdAt, read: !!x.readAt, studentName: x.studentName })) };
+}
+
+/**
+ * Marks this login's own rows read: the given ids, or all of them. Another login's ids simply match nothing. Opening an item also records on the
+ * family's student row that someone in the family has seen it, which is what takes the family off the staff "not yet informed" list.
+ */
+export async function markRead(db: DB, userId: string, ids: string[] | "all"): Promise<number> {
+  const valid = ids === "all" ? null : ids.filter(isUuid).slice(0, 200);
+  if (valid && !valid.length) return 0;
+  const res = await db.execute<{ n: number }>(sql`
+    with u as (
+      update notification_recipients set read_at = now()
+      where user_id = ${userId}::uuid and read_at is null ${valid ? sql`and id in (${uuidList(valid)})` : sql``}
+      returning event_id, student_id
+    ), f as (
+      update notification_recipients r set family_seen_at = now()
+      from u where r.event_id = u.event_id and r.role = 'student' and r.student_id = u.student_id and r.family_seen_at is null
+      returning 1
+    )
+    select count(*)::int as n from u`);
+  return Number(firstRow<{ n: number }>(res)?.n ?? 0);
+}
+
+/** Which of these classes have a change this login has not opened yet (for the "New" badge on schedule items). */
+export async function unreadOccurrenceIds(db: DB, userId: string, studentId: string | null, occurrenceIds: string[]): Promise<Set<string>> {
+  if (!occurrenceIds.length) return new Set();
+  const ids = uuidList(occurrenceIds);
+  const res = await db.execute<{ id: string }>(sql`
+    select e.occurrence_id as id from notification_recipients r join notification_events e on e.id = r.event_id
+    where r.user_id = ${userId}::uuid and r.read_at is null ${studentId ? sql`and r.student_id = ${studentId}::uuid` : sql``} and e.occurrence_id in (${ids})
+    union
+    select e.result_occurrence_id from notification_recipients r join notification_events e on e.id = r.event_id
+    where r.user_id = ${userId}::uuid and r.read_at is null ${studentId ? sql`and r.student_id = ${studentId}::uuid` : sql``} and e.result_occurrence_id in (${ids})`);
+  return new Set(rowsOf<{ id: string }>(res).map((x) => x.id));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Staff: events and the WhatsApp "not yet informed" list
+// ---------------------------------------------------------------------------------------------
+const STAFF = ["super_admin", "branch_admin", "teacher"];
+
+/** Staff see an event when it is in their branches (or is for every branch); a teacher only for batches they teach. */
+function eventVisible(scope: Scope) {
+  const e = notificationEvents;
+  return and(
+    or(isNull(e.branchId), branchCond(scope, e.branchId)),
+    scope.role === "teacher" ? sql`${e.batchId} in (select bt.batch_id from batch_teachers bt where bt.teacher_id = ${scope.userId})` : undefined,
+  );
+}
+
+export type EventRow = {
+  id: string;
+  kind: Kind;
+  title: string;
+  body: string;
+  startsOn: string | null;
+  createdAt: Date;
+  createdByName: string;
+  /** Families in the caller's branches. */
+  families: number;
+  /** Nobody told yet: no WhatsApp sent and nobody opened it in the app. */
+  pending: number;
+  seen: number;
+  sent: number;
+};
+
+/** Recent events with how many families are still not informed (newest first, keyset-paged). */
+export async function listEvents(db: DB, scope: Scope, opts: { cursor?: string | null; size?: number } = {}): Promise<Page<EventRow>> {
+  if (!STAFF.includes(scope.role)) return { rows: [], next: null, size: 0 };
+  const size = pageSize(opts.size ?? 20);
+  const cur = decodeCursor(opts.cursor, 2);
+  const e = notificationEvents;
+  const rows = await db
+    .select({ e, createdText: sql<string>`${e.createdAt}::text` })
+    .from(e)
+    .where(and(eventVisible(scope), afterCursor([sql`${e.createdAt}`, sql`${e.id}`], cur, "desc", ["timestamptz", "uuid"])))
+    .orderBy(desc(e.createdAt), desc(e.id))
+    .limit(size + 1);
+  const page = finishPage(rows, size, (x) => [x.createdText, x.e.id]);
+  const ids = page.rows.map((x) => x.e.id);
+  const counts = new Map<string, { families: number; pending: number; seen: number; sent: number }>();
+  if (ids.length) {
+    const r = notificationRecipients;
+    const c = await db
+      .select({
+        eventId: r.eventId,
+        families: sql<number>`count(*)::int`,
+        sent: sql<number>`(count(*) filter (where ${r.waSentAt} is not null))::int`,
+        seen: sql<number>`(count(*) filter (where ${r.waSentAt} is null and ${r.familySeenAt} is not null))::int`,
+        pending: sql<number>`(count(*) filter (where ${r.waSentAt} is null and ${r.familySeenAt} is null))::int`,
+      })
+      .from(r)
+      .where(and(inArray(r.eventId, ids), eq(r.role, "student"), branchCond(scope, r.branchId)))
+      .groupBy(r.eventId);
+    for (const x of c) counts.set(x.eventId, x);
+  }
+  return {
+    ...page,
+    rows: page.rows.map((x) => ({
+      id: x.e.id,
+      kind: x.e.kind,
+      title: x.e.title,
+      body: x.e.body,
+      startsOn: x.e.startsOn,
+      createdAt: x.e.createdAt,
+      createdByName: x.e.createdByName,
+      ...(counts.get(x.e.id) ?? { families: 0, pending: 0, seen: 0, sent: 0 }),
+    })),
+  };
+}
+
+async function loadEvent(db: DB, scope: Scope, eventId: string) {
+  if (!isUuid(eventId) || !STAFF.includes(scope.role)) return null;
+  const [e] = await db.select().from(notificationEvents).where(and(eq(notificationEvents.id, eventId), eventVisible(scope)));
+  return e ?? null;
+}
+
+export type FamilyShow = "pending" | "seen" | "sent";
+export type FamilyRow = { studentId: string; name: string; sendTo: "guardian" | "student" | null; phone: string; link: string | null; seen: boolean; sentAt: Date | null; sentByName: string };
+
+/** The WhatsApp text for an event (short, one template; a person reads it before pressing send). */
+export const waText = (e: { title: string; body: string }) => `${e.title}\n${e.body}`.trim().slice(0, 900) + "\n- Gaurav Classes";
+
+/**
+ * Families of one event for the staff list, by name: `pending` = not told yet, `seen` = opened in the app but no WhatsApp, `sent` = a staff member
+ * tapped the WhatsApp link. Keyset-paged. The wa.me link goes to the guardian's number, else the student's own.
+ */
+export async function listFamilies(db: DB, scope: Scope, eventId: string, opts: { show?: FamilyShow; cursor?: string | null; size?: number } = {}) {
+  const event = await loadEvent(db, scope, eventId);
+  if (!event) throw new UserError("Notification not found.");
+  const show = opts.show ?? "pending";
+  const size = pageSize(opts.size ?? 30);
+  const cur = decodeCursor(opts.cursor, 2);
+  const r = notificationRecipients;
+  const cond = show === "sent" ? sql`${r.waSentAt} is not null` : show === "seen" ? sql`${r.waSentAt} is null and ${r.familySeenAt} is not null` : sql`${r.waSentAt} is null and ${r.familySeenAt} is null`;
+  const rows = await db
+    .select({ studentId: r.studentId, name: students.name, phone: students.phone, guardianPhone: students.guardianPhone, seen: sql<boolean>`${r.familySeenAt} is not null`, sentAt: r.waSentAt, sentByName: r.waSentByName })
+    .from(r)
+    .innerJoin(students, eq(students.id, r.studentId))
+    .where(and(eq(r.eventId, event.id), eq(r.role, "student"), branchCond(scope, r.branchId), cond, afterCursor([sql`${students.name}`, sql`${r.studentId}`], cur, "asc", ["text", "uuid"])))
+    .orderBy(students.name, r.studentId)
+    .limit(size + 1);
+  const page = finishPage(rows, size, (x) => [x.name, x.studentId!]);
+  const text = waText(event);
+  const families = page.rows.map((x): FamilyRow => {
+    const g = normalizePhone(x.guardianPhone);
+    const s = normalizePhone(x.phone);
+    return { studentId: x.studentId!, name: x.name, sendTo: g ? "guardian" : s ? "student" : null, phone: g ?? s ?? "", link: g ? waLink(x.guardianPhone, text) : s ? waLink(x.phone, text) : null, seen: x.seen, sentAt: x.sentAt, sentByName: x.sentByName };
+  });
+  return { event, rows: families, next: page.next, size };
+}
+
+/**
+ * A person tapped "WhatsApp" for one family. Records who and when, so the family leaves the not-yet-informed list and cannot be messaged twice for
+ * this event; returns the wa.me link to open. Brothers and sisters on the same event with the same guardian number are marked too (one message
+ * covers them). A second tap for the same family is refused, which is the double-send guard.
+ */
+export async function markWhatsappSent(db: DB, scope: Scope, eventId: string, studentId: string, ip = ""): Promise<{ link: string; marked: number }> {
+  if (!isUuid(studentId)) throw new UserError("Family not found.");
+  return db.transaction(async (rawTx) => {
+    const tx = rawTx as unknown as DB;
+    const event = await loadEvent(tx, scope, eventId);
+    if (!event) throw new UserError("Notification not found.");
+    const r = notificationRecipients;
+    const [row] = await tx
+      .select({ id: r.id, branchId: r.branchId, waSentAt: r.waSentAt, waSentByName: r.waSentByName, phone: students.phone, guardianPhone: students.guardianPhone })
+      .from(r)
+      .innerJoin(students, eq(students.id, r.studentId))
+      .where(and(eq(r.eventId, event.id), eq(r.role, "student"), eq(r.studentId, studentId), branchCond(scope, r.branchId)));
+    if (!row) throw new UserError("Family not found.");
+    const link = waLink(row.guardianPhone, waText(event)) ?? waLink(row.phone, waText(event));
+    if (!link) throw new UserError("This family has no valid mobile number.");
+    if (row.waSentAt) throw new UserError(`Already messaged by ${row.waSentByName || "staff"}. Not sending twice.`);
+    // Compare-and-set, so two people tapping together cannot both win.
+    const won = await tx
+      .update(r)
+      .set({ waSentAt: new Date(), waSentBy: scope.userId, waSentByName: scope.userName })
+      .where(and(eq(r.id, row.id), isNull(r.waSentAt)))
+      .returning({ id: r.id });
+    if (!won.length) throw new UserError("Already messaged by someone else. Not sending twice.");
+    let marked = 1;
+    if (normalizePhone(row.guardianPhone)) {
+      const sibs = await tx
+        .update(r)
+        .set({ waSentAt: new Date(), waSentBy: scope.userId, waSentByName: scope.userName })
+        .where(
+          and(
+            eq(r.eventId, event.id),
+            eq(r.role, "student"),
+            isNull(r.waSentAt),
+            branchCond(scope, r.branchId),
+            sql`${r.studentId} in (select s2.id from students s2 where s2.guardian_phone = ${row.guardianPhone})`,
+          ),
+        )
+        .returning({ id: r.id });
+      marked += sibs.length;
+    }
+    await audit(tx, { userId: scope.userId, userName: scope.userName, branchId: row.branchId, action: "notification.whatsapp", entity: "notification_event", entityId: event.id, details: { studentId, families: marked }, ip });
+    return { link, marked };
+  });
+}
+
+/** Name of a batch for message text. */
+export async function batchLabel(db: DB, batchId: string): Promise<string> {
+  const [b] = await db.select({ name: batches.name }).from(batches).where(eq(batches.id, batchId));
+  return b?.name ?? "";
+}

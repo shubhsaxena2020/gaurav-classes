@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uuid, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uuid, uniqueIndex } from "drizzle-orm/pg-core";
 
 export const roleEnum = pgEnum("role", ["super_admin", "branch_admin", "teacher", "student", "parent"]);
 
@@ -841,4 +841,71 @@ export const attendanceMonthly = pgTable(
     medical: integer("medical").notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.batchId, t.studentId, t.month] }), index("attendance_monthly_student_idx").on(t.studentId, t.month), index("attendance_monthly_branch_idx").on(t.branchId, t.month)],
+);
+
+// ---------------------------------------------------------------------------------------------
+// Phase E: notification centre. One event per published change (or announcement); one recipient row per student, linked parent and teacher,
+// inserted set-based in the same transaction as the change. In-app inbox, unread counts and the staff WhatsApp "not yet informed" list read these.
+// ---------------------------------------------------------------------------------------------
+export const notificationKindEnum = pgEnum("notification_kind", ["class_cancelled", "class_moved", "class_extra", "class_substitute", "class_room", "class_restored", "announcement"]);
+export const notificationRoleEnum = pgEnum("notification_role", ["student", "parent", "teacher"]);
+
+export const notificationEvents = pgTable(
+  "notification_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: notificationKindEnum("kind").notNull(),
+    /** Null only for an announcement to every branch. */
+    branchId: uuid("branch_id").references(() => branches.id),
+    batchId: uuid("batch_id").references(() => batches.id),
+    exceptionId: uuid("exception_id").references(() => timetableExceptions.id),
+    announcementId: uuid("announcement_id").references(() => announcements.id),
+    /** The changed class and, for a move, the new one. Plain ids (an undone move deletes its new class), used for the "New" badge on schedule items. */
+    occurrenceId: uuid("occurrence_id"),
+    resultOccurrenceId: uuid("result_occurrence_id"),
+    /** Date of the affected class (same-day changes come first); null for an announcement. */
+    startsOn: date("starts_on", { mode: "string" }),
+    /** Version of the occurrence after the change, so a stale message cannot be mistaken for a newer one. */
+    version: integer("version").notNull().default(1),
+    title: text("title").notNull(),
+    body: text("body").notNull().default(""),
+    createdBy: uuid("created_by"),
+    createdByName: text("created_by_name").notNull().default(""),
+    createdAt: ts(),
+  },
+  (t) => [index("notification_events_branch_created_idx").on(t.branchId, t.createdAt, t.id), index("notification_events_batch_idx").on(t.batchId)],
+);
+
+/**
+ * student rows = the family-level row (one per affected student, with or without a login); it carries the WhatsApp sent state.
+ * parent rows = one per parent link; teacher rows = one per teacher. user_id is null only for a student without a login.
+ */
+export const notificationRecipients = pgTable(
+  "notification_recipients",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id").notNull().references(() => notificationEvents.id, { onDelete: "cascade" }),
+    role: notificationRoleEnum("role").notNull(),
+    userId: uuid("user_id").references(() => users.id),
+    studentId: uuid("student_id").references(() => students.id),
+    /** The student's branch (the teacher's for a teacher row), so scoped queries filter on one column. */
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    createdAt: ts(),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    /** Student rows only: set when anyone in the family opened it in the app. */
+    familySeenAt: timestamp("family_seen_at", { withTimezone: true }),
+    /** Student rows only: a staff member tapped the WhatsApp link for this family. */
+    waSentAt: timestamp("wa_sent_at", { withTimezone: true }),
+    waSentBy: uuid("wa_sent_by"),
+    waSentByName: text("wa_sent_by_name").notNull().default(""),
+  },
+  (t) => [
+    // The inbox: newest first for one login, keyset-paged on (created_at, id).
+    index("notification_recipients_inbox_idx").on(t.userId, sql`${t.createdAt} desc`, sql`${t.id} desc`),
+    // The unread badge only ever looks at unread rows.
+    index("notification_recipients_unread_idx").on(t.userId).where(sql`${t.readAt} is null`),
+    // Exactly one row per student, per (parent, student) and per teacher on an event (nulls count as equal); also what keeps a re-run idempotent,
+    // and its leading event_id column serves every per-event lookup and the cascade from the event.
+    unique("notification_recipients_once_uq").on(t.eventId, t.role, t.userId, t.studentId).nullsNotDistinct(),
+  ],
 );

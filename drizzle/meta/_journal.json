@@ -64,6 +64,13 @@
       "when": 1796241608095,
       "tag": "0008_phase_d_attendance",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796243929212,
+      "tag": "0009_phase_e_notifications",
+      "breakpoints": true
     }
   ]
 }
