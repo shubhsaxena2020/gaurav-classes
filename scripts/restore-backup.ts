@@ -17,7 +17,7 @@ async function main() {
   if (!file) throw new Error("Usage: npm run db:restore -- <backup.zip>");
   const url = migrateDbUrl();
   if (!url) throw new Error("Set MIGRATE_DATABASE_URL, POSTGRES_URL_NON_POOLING or DATABASE_URL");
-  const client = postgres(url, { max: 1, prepare: false, onnotice: () => {} });
+  const client = postgres(url, { max: 1, max_pipeline: 1, prepare: false, onnotice: () => {} });
   try {
     const db = drizzle(client, { schema }) as unknown as DB;
     const counts = await restoreBackup(db, readFileSync(file));

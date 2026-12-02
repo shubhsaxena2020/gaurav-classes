@@ -7,7 +7,7 @@ import { migrateDbUrl } from "../src/db/url";
 async function main() {
   const url = migrateDbUrl();
   if (!url) throw new Error("Set MIGRATE_DATABASE_URL, POSTGRES_URL_NON_POOLING or DATABASE_URL");
-  const client = postgres(url, { max: 1, prepare: false, onnotice: () => {} });
+  const client = postgres(url, { max: 1, max_pipeline: 1, prepare: false, onnotice: () => {} });
   await migrate(drizzle(client), { migrationsFolder: "drizzle" });
   console.log("migrations applied");
   // Supabase exposes the public schema through its REST Data API with the public anon key.

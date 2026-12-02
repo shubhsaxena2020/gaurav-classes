@@ -14,7 +14,7 @@ import { loadDemoData } from "../src/server/seed-demo";
 async function main() {
   const url = migrateDbUrl();
   if (!url) throw new Error("Set MIGRATE_DATABASE_URL, POSTGRES_URL_NON_POOLING or DATABASE_URL");
-  const client = postgres(url, { max: 1, prepare: false, onnotice: () => {} });
+  const client = postgres(url, { max: 1, max_pipeline: 1, prepare: false, onnotice: () => {} });
   try {
     const r = await loadDemoData(drizzle(client, { schema }) as unknown as DB);
     console.log(r === "seeded" ? "Demo data loaded. Sign in with 9000000001 / Demo@1234 (see README for the other demo logins)." : "Demo data is already loaded; nothing changed.");

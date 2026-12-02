@@ -15,7 +15,7 @@ async function main() {
   if (!url) throw new Error("Set MIGRATE_DATABASE_URL, POSTGRES_URL_NON_POOLING or DATABASE_URL");
   const { ADMIN_NAME = "", ADMIN_PHONE = "", ADMIN_PASSWORD = "", ADMIN_EMAIL = "" } = process.env;
   if (!ADMIN_PHONE || !ADMIN_PASSWORD) throw new Error("Set ADMIN_PHONE and ADMIN_PASSWORD (and ADMIN_NAME for a new owner)");
-  const client = postgres(url, { max: 1, prepare: false, onnotice: () => {} });
+  const client = postgres(url, { max: 1, max_pipeline: 1, prepare: false, onnotice: () => {} });
   try {
     const db = drizzle(client, { schema }) as unknown as DB;
     const r = await createOrResetSuperAdmin(db, { name: ADMIN_NAME, phone: ADMIN_PHONE, email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
