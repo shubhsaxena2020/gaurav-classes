@@ -284,8 +284,10 @@ function noticesFor(c: Clean, sort: Sort, items: Candidate[]): BulkNotice[] {
   });
 }
 
-const summaryOf = (c: Clean, n: number) =>
-  c.mode === "swap" ? `Teacher swap, ${n} classes, ${dayLabel(c.dateFrom)} to ${dayLabel(c.dateTo)}` : `Shift${c.dayOffset ? ` ${c.dayOffset > 0 ? "+" : ""}${c.dayOffset} days` : ""}${c.minuteOffset ? ` ${c.minuteOffset > 0 ? "+" : ""}${c.minuteOffset} min` : ""}${c.room ? ` room ${c.room}` : ""}, ${n} classes, ${dayLabel(c.dateFrom)} to ${dayLabel(c.dateTo)}`;
+const summaryOf = (c: Clean, rawN: number) => {
+  const n = `${rawN} ${rawN === 1 ? "class" : "classes"}`;
+  return c.mode === "swap" ? `Teacher swap, ${n}, ${dayLabel(c.dateFrom)} to ${dayLabel(c.dateTo)}` : `Shift${c.dayOffset ? ` ${c.dayOffset > 0 ? "+" : ""}${c.dayOffset} days` : ""}${c.minuteOffset ? ` ${c.minuteOffset > 0 ? "+" : ""}${c.minuteOffset} min` : ""}${c.room ? ` room ${c.room}` : ""}, ${n}, ${dayLabel(c.dateFrom)} to ${dayLabel(c.dateTo)}`;
+};
 
 /**
  * Applies a bulk change as ONE operation. It re-plans under the timetable lock, so what is written is what is true now. Refused (nothing written) when
@@ -303,7 +305,7 @@ export async function applyBulk(db: DB, scope: Scope, input: BulkInput & { expec
     let items = all;
     await evaluate(tx, c, items);
     if (items.some((i) => i.problems.length)) {
-      if (!input.skipClashes) refuseWith(`${items.filter((i) => i.problems.length).length} of ${items.length} classes cannot be changed as asked. Nothing was changed.`, items.flatMap((i) => i.problems));
+      if (!input.skipClashes) refuseWith(`${items.filter((i) => i.problems.length).length} of ${items.length} ${items.length === 1 ? "class" : "classes"} cannot be changed as asked. Nothing was changed.`, items.flatMap((i) => i.problems));
       // Leave the problem classes where they are and re-check the rest (a class that stays put can block one that was meant to move onto it).
       for (let pass = 0; pass < 8 && items.some((i) => i.problems.length); pass++) {
         items = items.filter((i) => !i.problems.length);
@@ -409,7 +411,7 @@ export async function revertBulk(db: DB, scope: Scope, bulkId: string, ip = "") 
         endMin: bf.endMin ?? i.o.endMin,
       };
     });
-    const clashes = await clashesFor(tx, placed, [...items.map((i) => i.o.id), ...resultIds]);
+    const clashes = await clashesFor(tx, placed, [...items.map((i) => i.o.id), ...resultIds], { mutual: false });
     if (clashes.size) refuseWith("The bulk change cannot be undone because a restored class would now clash.", [...clashes.values()].flat());
     for (const part of chunk(items, 300)) {
       const rows = part.map((i) => {

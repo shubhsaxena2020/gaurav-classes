@@ -218,7 +218,7 @@ export async function revertClosure(db: DB, scope: Scope, closureId: string, ip 
     }
     if (problems.length) refuseWith("The closure cannot be undone.", problems);
     const placed: Placed[] = items.map((i) => ({ key: i.o.id, date: i.o.date, branchId: i.o.branchId, batchId: i.o.batchId, batchName: i.batchName, teacherId: i.o.teacherId, teacherName: i.teacherName, room: i.o.room, startMin: i.o.startMin, endMin: i.o.endMin }));
-    const clashes = await clashesFor(tx, placed, items.map((i) => i.o.id));
+    const clashes = await clashesFor(tx, placed, items.map((i) => i.o.id), { mutual: false });
     if (clashes.size) refuseWith("The closure cannot be undone because a restored class would now clash.", [...clashes.values()].flat());
     for (const part of chunk(items, 400)) {
       await tx.execute(sql`

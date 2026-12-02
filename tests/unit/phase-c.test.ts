@@ -15,7 +15,7 @@ import { createBatch } from "@/server/academic";
 import { addSlot } from "@/server/timetable";
 import { linkParent } from "@/server/parents";
 import { issueStudentLogin } from "@/server/student-login";
-import { addExtraClass, cancelOccurrence, ensureOccurrences, listExceptions, listOccurrences, occurrencesForBatches, rescheduleOccurrence, revertException } from "@/server/occurrences";
+import { addExtraClass, cancelOccurrence, ensureOccurrences, listExceptions, listOccurrences, occurrencesForBatches, revertException } from "@/server/occurrences";
 import { listInbox, unreadOccurrenceIds } from "@/server/notifications";
 import { listClosures, previewClosure, publishClosure, revertClosure } from "@/server/closures";
 import { applyBulk, listBulkChanges, previewBulk, revertBulk } from "@/server/bulk";
@@ -373,6 +373,20 @@ describe("closures: undo", () => {
     expect((await occOne(g.batchId, d)).status).toBe("cancelled"); // nothing restored
     expect((await db.select().from(s.closures).where(eq(s.closures.id, r.closureId)))[0].status).toBe("published");
     expect((await db.select().from(s.timetableExceptions).where(eq(s.timetableExceptions.closureId, r.closureId))).every((e) => e.status === "published")).toBe(true);
+  });
+
+  it("an overlap that already existed before the closure does not block its undo", async () => {
+    // Two batches of one teacher that overlap in the timetable itself (the demo data has such cases; addSlot would refuse it today).
+    const t = await teacher(`PC Overlap Teacher ${++seq}`);
+    const x = await batchFixture({ teacherId: t, weekdays: [7], start: "11:00", end: "12:30", students: false });
+    const y = await batchFixture({ teacherId: t, weekdays: [1], start: "12:00", end: "13:00", students: false });
+    await db.update(s.timetableSlots).set({ weekday: 7 }).where(eq(s.timetableSlots.batchId, y.batchId));
+    const d = fresh();
+    const r = await publishClosure(db, adminGeeta, closureIn({ dateFrom: d, dateTo: d }));
+    expect((await occOne(x.batchId, d)).status).toBe("cancelled");
+    expect((await occOne(y.batchId, d)).status).toBe("cancelled");
+    expect((await revertClosure(db, adminGeeta, r.closureId)).restored).toBe(r.cancelled);
+    expect((await occOne(y.batchId, d)).status).toBe("scheduled");
   });
 
   it("is refused when attendance was taken on a class meanwhile, or when a class was changed again", async () => {

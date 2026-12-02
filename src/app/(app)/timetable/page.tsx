@@ -8,6 +8,7 @@ import { can } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { removeSlotAction } from "@/actions/attendance";
 import { listBatches } from "@/server/academic";
+import { CLOSURE_KINDS, closureRange, listClosures } from "@/server/closures";
 import { listExceptions, listOccurrences, type OccurrenceRow } from "@/server/occurrences";
 import { narrow } from "@/server/scope";
 import { loadTeachers } from "@/server/teachers";
@@ -33,11 +34,12 @@ export default async function TimetablePage({ searchParams }: { searchParams: Pr
   const batchFilter = sp.batch && /^[0-9a-f-]{36}$/i.test(sp.batch) ? sp.batch : undefined;
   const today = todayIST();
   const date = sp.date && isRealDate(sp.date) ? sp.date : today;
-  const [slots, batches, dayClasses, changes] = await Promise.all([
+  const [slots, batches, dayClasses, changes, closures] = await Promise.all([
     listSlots(db, scope, { batchId: batchFilter }),
     manage || change ? listBatches(db, scope, { includeInactive: false }) : Promise.resolve([]),
     listOccurrences(db, scope, { from: date, to: date, batchId: batchFilter, limit: 200 }),
     change ? listExceptions(db, scope, { limit: 15, sinceDays: 30 }) : Promise.resolve([]),
+    listClosures(db, scope, { limit: 8 }),
   ]);
   // Teachers who could cover a class: those attached to the class's branch (admins only).
   const teachers = isAdmin ? await loadTeachers(db, scope, [...new Set(dayClasses.map((c) => c.branchId))]) : [];
@@ -46,7 +48,41 @@ export default async function TimetablePage({ searchParams }: { searchParams: Pr
   const q = (d: string) => `/timetable?date=${d}${batchFilter ? `&batch=${batchFilter}` : ""}`;
   return (
     <>
-      <PageHeader title="Timetable" subtitle="Each day's classes, with one-off changes (cancel, move, extra class, room, substitute). The weekly timetable below is the template those classes come from." />
+      <PageHeader
+        title="Timetable"
+        subtitle="Each day's classes, with one-off changes (cancel, move, extra class, room, substitute). The weekly timetable below is the template those classes come from."
+        actions={
+          can(user.role, "schedule.bulk") ? (
+            <>
+              <LinkButton href="/timetable/closures" variant="secondary">
+                Closures and holidays
+              </LinkButton>
+              <LinkButton href="/timetable/bulk" variant="secondary">
+                Bulk changes
+              </LinkButton>
+            </>
+          ) : undefined
+        }
+      />
+
+      {closures.some((c) => c.status === "published") && (
+        <section aria-label="Closures" className="mb-6" data-testid="closure-calendar">
+          <h2 className="mb-2 text-base font-bold">Holidays and closures</h2>
+          <ul className="space-y-1 text-sm">
+            {closures
+              .filter((c) => c.status === "published")
+              .map((c) => (
+                <li key={c.id} className="flex flex-wrap items-center gap-x-2">
+                  <Badge tone="warn">{CLOSURE_KINDS[c.kind]}</Badge>
+                  <span className="font-semibold">{c.title}</span>
+                  <span className="text-muted">
+                    {closureRange(c)} &middot; {c.branchName}
+                  </span>
+                </li>
+              ))}
+          </ul>
+        </section>
+      )}
 
       <section aria-label="Classes on a day" className="mb-8">
         <div className="mb-3 flex flex-wrap items-end gap-2">
