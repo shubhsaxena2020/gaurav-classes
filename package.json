@@ -12,6 +12,7 @@
     "test:e2e": "playwright test",
     "db:generate": "drizzle-kit generate && tsx scripts/embed-migrations.ts",
     "db:migrate": "tsx scripts/migrate.ts",
+    "db:seed-demo": "tsx scripts/seed-demo.ts",
     "db:restore": "tsx scripts/restore-backup.ts",
     "admin:create": "tsx scripts/create-super-admin.ts"
   },

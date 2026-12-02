@@ -3,7 +3,7 @@ import { AuthzError, UserError } from "./errors";
 
 export { AuthzError, UserError };
 
-export type ActionState = { ok?: boolean; error?: string; fieldErrors?: Record<string, string>; message?: string; data?: unknown };
+export type ActionState = { ok?: boolean; error?: string; fieldErrors?: Record<string, string>; message?: string; data?: unknown; /** Values to put back in a form after an error (never passwords). */ fields?: Record<string, string> };
 
 /** Converts known errors into a form-friendly state, so no stack traces or personal data reach the client. */
 export function toActionError(e: unknown): ActionState {

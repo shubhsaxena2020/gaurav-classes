@@ -45,7 +45,13 @@ npx tsx --env-file=.env.production.local scripts/migrate.ts
 
 It prints `migrations applied` (and, on Supabase, a line about the data-API lock-down: row level security is switched on with no policies, so the public anon key cannot read anything). It is safe to run again after every release that adds a migration.
 
-Do **not** run the seed: demo data is never loaded into a real database.
+Demo data is never loaded automatically. If you want the fictional demo data and demo logins (password `Demo@1234`) in the real database, for example to try the system before real use, ask for it explicitly:
+
+```
+npx tsx --env-file=.env.production.local scripts/seed-demo.ts     # same as: npm run db:seed-demo
+```
+
+It is idempotent (a second run changes nothing) and refuses to run if the database has any real (non-demo) user, so run it **before** `admin:create`, and never on a database with real families. Demo users cannot be told apart from real ones afterwards except by their `@demo.gauravclasses.test` email, so use a separate database for demos.
 
 ### 2.4 Create the owner account
 

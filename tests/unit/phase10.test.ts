@@ -13,6 +13,7 @@ import { getStudentLogin, issueStudentLogin, resetStudentPassword } from "@/serv
 import { closeCashDay, getCashDay, recordPayment, reopenCashDay } from "@/server/fees";
 import { createQuestion, createTest, getTestForStaff, listBankSubjects, listQuestions, setTestPublished, updateQuestion, updateTest } from "@/server/tests";
 import { cronAuthorized, runKeepAlive } from "@/server/keepalive";
+import { loadDemoData } from "@/server/seed-demo";
 import { createOrResetSuperAdmin } from "@/server/admin-bootstrap";
 import { EXCLUDED_COLUMNS, EXCLUDED_TABLES, RESTORED_PASSWORD_HASH, BackupError, exportBackup, orderedTables, restoreBackup } from "@/server/backup";
 import { createZip, readZip } from "@/lib/zip";
@@ -322,5 +323,18 @@ describe("first super admin script logic", () => {
     await expect(createOrResetSuperAdmin(empty, { name: "A B", phone: "9876543210", password: "short" })).rejects.toThrow(/at least 8/);
     await expect(createOrResetSuperAdmin(empty, { name: "", phone: "9876543210", password: "Strong-pass-1" })).rejects.toThrow(/name/);
     await expect(createOrResetSuperAdmin(db, { name: "x", phone: "9000000002", password: "Strong-pass-1" })).rejects.toThrow(/not a super admin/);
+  });
+});
+
+describe("loading demo data into a real database on request", () => {
+  it("seeds an empty database once, does nothing the second time, and refuses a database with real users", async () => {
+    const empty = await createTestDb(false);
+    expect(await loadDemoData(empty)).toBe("seeded");
+    expect((await attemptLogin(empty, { identifier: "9000000001", password: "Demo@1234" })).ok).toBe(true);
+    expect(await loadDemoData(empty)).toBe("already");
+    const real = await createTestDb(false);
+    await createOrResetSuperAdmin(real, { name: "Real Owner", phone: "9222222222", password: "Real-pass-123" });
+    await expect(loadDemoData(real)).rejects.toThrow(/real \(non-demo\) users/);
+    expect((await real.select().from(s.users)).length).toBe(1);
   });
 });

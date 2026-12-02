@@ -41,6 +41,7 @@ npm run build        # embeds migrations, then next build
 npm run lint | typecheck | test | test:e2e
 npm run db:generate  # drizzle-kit generate + embed migrations
 npm run db:migrate   # apply drizzle/ to DATABASE_URL (or MIGRATE_DATABASE_URL)
+npm run db:seed-demo # on request only: load the fictional demo data and logins into a real database (idempotent; refuses if real users exist)
 npm run admin:create # first super admin in a real database (ADMIN_NAME, ADMIN_PHONE, ADMIN_PASSWORD env); run again to reset the owner's password
 npm run db:restore -- backup.zip   # restore a Backup zip into an empty, migrated database
 ```

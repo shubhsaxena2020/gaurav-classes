@@ -30,14 +30,14 @@ export async function loginAction(_: ActionState, fd: FormData): Promise<ActionS
   const rlIp = isLimited(ipKey, 20);
   const rlId = isLimited(idKey, 10);
   if (rlIp.limited || rlId.limited) {
-    return { error: `Too many failed sign-in attempts. Try again in ${Math.max(rlIp.retryAfterSec, rlId.retryAfterSec)} seconds.` };
+    return { error: `Too many failed sign-in attempts. Try again in ${Math.max(rlIp.retryAfterSec, rlId.retryAfterSec)} seconds.`, fields: { identifier } };
   }
   const db = await getDb();
   const res = await attemptLogin(db, { identifier, password, ip });
   if (!res.ok) {
     hit(ipKey, 10 * 60_000);
     hit(idKey, 15 * 60_000);
-    return { error: res.error };
+    return { error: res.error, fields: { identifier } };
   }
   resetRateLimit(idKey);
   const h = await headers();
