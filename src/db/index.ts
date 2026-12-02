@@ -16,6 +16,7 @@ const g = globalThis as unknown as {
   __gcMode?: "postgres" | "demo" | "demo-fallback";
   __gcPg?: { client: Pg; lastUsed: number };
   __gcEverConnected?: boolean;
+  __gcReal?: DB;
 };
 
 /** After this much idleness the pool is replaced rather than trusted (see getDb). */
@@ -38,19 +39,32 @@ async function createPglite(): Promise<DB> {
   return db;
 }
 
+function openPostgres(url: string) {
+  // max_pipeline 1: Supabase's transaction pooler (Supavisor, :6543) hangs when two queries are
+  // pipelined on one connection (measured 2 Dec 2026: Promise.all on a 1-connection pool never returns).
+  const client = postgres(url, { max: Number(process.env.DB_POOL_MAX ?? 5), prepare: false, idle_timeout: 60, max_lifetime: 600, connect_timeout: 8, max_pipeline: 1 });
+  g.__gcPg = { client, lastUsed: Date.now() };
+  g.__gcReal = drizzlePg(client, { schema });
+  return client;
+}
+
+async function pglite(): Promise<DB> {
+  g.__gcReal = await createPglite();
+  return g.__gcReal;
+}
+
 async function create(): Promise<DB> {
   const url = appDbUrl();
   if (url) {
-    // max_pipeline 1: Supabase's transaction pooler (Supavisor, :6543) hangs when two queries are
-    // pipelined on one connection (measured 2 Dec 2026: Promise.all on a 1-connection pool never returns).
-    const client = postgres(url, { max: Number(process.env.DB_POOL_MAX ?? 5), prepare: false, idle_timeout: 60, max_lifetime: 600, connect_timeout: 8, max_pipeline: 1 });
+    const client = openPostgres(url);
     try {
       await client`select 1`;
       g.__gcMode = "postgres";
       g.__gcEverConnected = true;
-      g.__gcPg = { client, lastUsed: Date.now() };
-      return drizzlePg(client, { schema });
+      return g.__gcReal!;
     } catch (e) {
+      g.__gcPg = undefined;
+      g.__gcReal = undefined;
       // After a successful connection, never silently switch a live instance to demo data.
       if (g.__gcEverConnected) {
         await client.end({ timeout: 1 }).catch(() => {});
@@ -60,11 +74,11 @@ async function create(): Promise<DB> {
       console.error("DATABASE_URL unreachable, falling back to demo mode:", (e as Error).name);
       await client.end({ timeout: 1 }).catch(() => {});
       g.__gcMode = "demo-fallback";
-      return createPglite();
+      return pglite();
     }
   }
   g.__gcMode = "demo";
-  return createPglite();
+  return pglite();
 }
 
 function connect(): Promise<DB> {
@@ -78,22 +92,39 @@ function connect(): Promise<DB> {
 }
 
 /**
+ * What callers hold. It always forwards to the CURRENT database object, so a handle taken before a pool
+ * recycle keeps working afterwards (Vercel Fluid compute runs several requests on one instance, and a slow
+ * request may still be using its handle when another request triggers the recycle).
+ */
+const facade = new Proxy({} as DB, {
+  get(_t, prop) {
+    const cur = g.__gcReal;
+    if (!cur) throw new Error("Database not connected");
+    const v = Reflect.get(cur, prop, cur);
+    return typeof v === "function" ? v.bind(cur) : v;
+  },
+});
+
+/**
  * Serverless instances are frozen between requests and pooled sockets can die while frozen;
  * a query on such a socket hangs until a TCP timeout (we measured ~10 s navigations, and a
  * single ping is not enough because parallel queries fan out to other dead sockets). So
  * after IDLE_RECYCLE_MS without use we replace the whole pool. A fresh connection costs
  * ~25 ms when the function runs in the same region as the database.
+ * The old pool is ended gracefully: queries and transactions already running on it finish (up to 30 s)
+ * and everything started afterwards goes to the new pool, so a recycle is never cut under a running request.
  */
 export async function getDb(): Promise<DB> {
   const pg = g.__gcPg;
-  if (pg && Date.now() - pg.lastUsed > IDLE_RECYCLE_MS) {
-    pg.client.end({ timeout: 0 }).catch(() => {});
-    g.__gcPg = undefined;
-    g.__gcDb = undefined;
+  const url = appDbUrl();
+  if (pg && url && g.__gcMode === "postgres" && Date.now() - pg.lastUsed > IDLE_RECYCLE_MS) {
+    pg.client.end({ timeout: 30 }).catch(() => {});
+    openPostgres(url);
+    g.__gcDb = Promise.resolve(g.__gcReal!);
   }
-  const db = await connect();
+  await connect();
   if (g.__gcPg) g.__gcPg.lastUsed = Date.now();
-  return db;
+  return facade;
 }
 
 /** For tests: a fresh isolated in-memory database. */

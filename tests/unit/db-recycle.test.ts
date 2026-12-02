@@ -1,0 +1,33 @@
+/**
+ * The idle-pool recycle in src/db/index.ts must never hurt a request that is still using the database
+ * (Vercel Fluid compute runs several requests on one instance). Needs a real Postgres: set TEST_PG_URL.
+ */
+import { afterAll, describe, expect, it } from "vitest";
+import { sql } from "drizzle-orm";
+
+const url = process.env.TEST_PG_URL;
+const g = globalThis as unknown as { __gcPg?: { client: { end: (o?: object) => Promise<void> }; lastUsed: number } };
+
+describe.skipIf(!url)("db idle recycle (real Postgres)", () => {
+  afterAll(async () => {
+    await g.__gcPg?.client.end({ timeout: 1 });
+  });
+
+  it("does not kill an in-flight query, and a handle obtained earlier keeps working after the recycle", async () => {
+    process.env.DATABASE_URL = url;
+    const { getDb } = await import("@/db");
+    const held = await getDb();
+    const slow = held.execute(sql`select pg_sleep(1.5), 7 as n`);
+    await new Promise((r) => setTimeout(r, 200));
+    // Pretend the instance sat idle for a long time: the next getDb() recycles the pool.
+    g.__gcPg!.lastUsed = 0;
+    const fresh = await getDb();
+    const res = (await slow) as unknown as { n: number }[];
+    expect(Number(res[0].n)).toBe(7);
+    // The handle a slow request took before the recycle must still work for its later queries.
+    const again = (await held.execute(sql`select 8 as n`)) as unknown as { n: number }[];
+    expect(Number(again[0].n)).toBe(8);
+    const viaFresh = (await fresh.execute(sql`select 9 as n`)) as unknown as { n: number }[];
+    expect(Number(viaFresh[0].n)).toBe(9);
+  }, 20_000);
+});
