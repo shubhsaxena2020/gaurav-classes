@@ -20,6 +20,8 @@ async function loginInNewContext(browser: Browser, who: string) {
 }
 
 test("teacher marks a 40-student sheet in 30 seconds or less @mobile", async ({ page }) => {
+  // It saves today's sheet for a seeded demo batch, so it can only run once against a database that keeps its data.
+  test.skip(deployed, "writes today's attendance for a seeded batch: not repeatable on a real database");
   await loginAs(page, ACCOUNTS.teacher);
   const started = Date.now();
   await page.goto(`/attendance/${FOUNDATION}`);
