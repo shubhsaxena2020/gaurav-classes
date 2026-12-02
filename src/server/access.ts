@@ -1,6 +1,6 @@
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { DB } from "@/db";
-import { batches, batchTeachers, branches, enrolments, programmes, students } from "@/db/schema";
+import { batches, batchTeachers, branches, enrolments, parentLinks, programmes, students } from "@/db/schema";
 import { branchCond, type Scope } from "./scope";
 
 export const isUuid = (s: unknown): s is string => typeof s === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
@@ -47,12 +47,11 @@ export async function workableBatch(db: DB, scope: Scope, batchId: string): Prom
 
 export type StudentContext = { studentId: string; branchId: string; name: string; phone: string; batchIds: string[] };
 
-/** The learner behind a student login, with the batches they are actively enrolled in. Null for any other role. */
-export async function studentContext(db: DB, userId: string): Promise<StudentContext | null> {
+async function contextOf(db: DB, studentWhere: ReturnType<typeof and>): Promise<StudentContext | null> {
   const [s] = await db
     .select({ id: students.id, branchId: students.branchId, name: students.name, phone: students.phone })
     .from(students)
-    .where(and(eq(students.userId, userId), eq(students.active, true), isNull(students.deletedAt)));
+    .where(and(studentWhere, eq(students.active, true), isNull(students.deletedAt)));
   if (!s) return null;
   const rows = await db
     .select({ batchId: enrolments.batchId })
@@ -60,4 +59,34 @@ export async function studentContext(db: DB, userId: string): Promise<StudentCon
     .innerJoin(batches, eq(batches.id, enrolments.batchId))
     .where(and(eq(enrolments.studentId, s.id), eq(enrolments.status, "active"), isNull(batches.deletedAt)));
   return { studentId: s.id, branchId: s.branchId, name: s.name, phone: s.phone, batchIds: rows.map((r) => r.batchId) };
+}
+
+/** The learner behind a student login, with the batches they are actively enrolled in. Null for any other role. */
+export async function studentContext(db: DB, userId: string): Promise<StudentContext | null> {
+  return contextOf(db, eq(students.userId, userId));
+}
+
+export type Child = { studentId: string; name: string; className: string; branchId: string; branchName: string };
+
+/** The students a parent login is linked to (active ones only), oldest link first. */
+export async function parentChildren(db: DB, parentUserId: string): Promise<Child[]> {
+  return db
+    .select({ studentId: students.id, name: students.name, className: students.className, branchId: students.branchId, branchName: branches.name })
+    .from(parentLinks)
+    .innerJoin(students, eq(students.id, parentLinks.studentId))
+    .innerJoin(branches, eq(branches.id, students.branchId))
+    .where(and(eq(parentLinks.parentUserId, parentUserId), eq(students.active, true), isNull(students.deletedAt)))
+    .orderBy(asc(parentLinks.createdAt), asc(students.name));
+}
+
+/**
+ * The single gate for the student and parent screens. A student always gets themselves; a parent gets the chosen child
+ * only if that child is linked to them (the first linked child when none is chosen). Anything else is null.
+ */
+export async function viewerContext(db: DB, user: { id: string; role: string }, childId?: string | null): Promise<StudentContext | null> {
+  if (user.role === "student") return studentContext(db, user.id);
+  if (user.role !== "parent") return null;
+  const kids = await parentChildren(db, user.id);
+  const pick = childId && isUuid(childId) ? kids.find((k) => k.studentId === childId) : kids[0];
+  return pick ? contextOf(db, eq(students.id, pick.studentId)) : null;
 }

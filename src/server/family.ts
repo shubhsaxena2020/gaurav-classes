@@ -1,0 +1,64 @@
+import { and, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import type { DB } from "@/db";
+import { batches, branches, chapters, contentItems } from "@/db/schema";
+import { todayIST } from "@/lib/money";
+import type { StudentContext } from "./access";
+import { getLedger, listStudentFees, type Ledger } from "./fees";
+import { listSlotsForBatches, type SlotRow } from "./timetable";
+import { makeScope, type Scope } from "./scope";
+
+/**
+ * Read models for the student home and the parent screens. Every function takes the StudentContext produced by
+ * viewerContext (the one gate that proves this login may see this student), never a bare id from a URL.
+ */
+
+/** A read-only scope for the fee queries: the student's own branch, student role (no staff powers). */
+const familyScope = (ctx: StudentContext, userId: string): Scope => makeScope({ id: userId, name: ctx.name, role: "student", branchIds: [ctx.branchId] });
+
+/** ISO weekday for a YYYY-MM-DD date: Monday = 1 ... Sunday = 7. */
+export const isoWeekday = (isoDate: string) => new Date(`${isoDate}T00:00:00Z`).getUTCDay() || 7;
+
+export async function todaysClasses(db: DB, ctx: StudentContext, now = new Date()): Promise<SlotRow[]> {
+  const wd = isoWeekday(todayIST(now));
+  return (await listSlotsForBatches(db, ctx.batchIds)).filter((s) => s.weekday === wd);
+}
+
+export type NewContent = { id: string; type: "video" | "notes" | "dpp" | "link"; title: string; chapter: string; batchName: string; at: Date };
+
+/** Newest published items (already live) across the student's batches. */
+export async function newContent(db: DB, ctx: StudentContext, now = new Date(), limit = 4): Promise<NewContent[]> {
+  if (!ctx.batchIds.length) return [];
+  const rows = await db
+    .select({ i: contentItems, chapter: chapters.title, batchName: batches.name })
+    .from(contentItems)
+    .innerJoin(chapters, eq(chapters.id, contentItems.chapterId))
+    .innerJoin(batches, eq(batches.id, contentItems.batchId))
+    .where(and(inArray(contentItems.batchId, ctx.batchIds), isNull(contentItems.deletedAt), eq(contentItems.status, "published"), or(isNull(contentItems.publishAt), lte(contentItems.publishAt, now))))
+    .orderBy(desc(sql`coalesce(${contentItems.publishAt}, ${contentItems.createdAt})`))
+    .limit(limit);
+  return rows.map((r) => ({ id: r.i.id, type: r.i.type, title: r.i.title, chapter: r.chapter, batchName: r.batchName, at: r.i.publishAt ?? r.i.createdAt }));
+}
+
+export type FeeView = { ledgers: Ledger[]; totalFeePaise: number; paidPaise: number; balancePaise: number; nextDue: { dueOn: string; amountPaise: number; overdue: boolean } | null; upi: { vpa: string; name: string } | null };
+
+/** Fees for one student: every active enrolment's ledger, the overall balance and the next instalment due. */
+export async function feeView(db: DB, ctx: StudentContext, userId: string, today = todayIST()): Promise<FeeView> {
+  const scope = familyScope(ctx, userId);
+  const rows = (await listStudentFees(db, scope, ctx.studentId)).filter((r) => r.status === "active");
+  const ledgers: Ledger[] = [];
+  for (const r of rows) {
+    const l = await getLedger(db, scope, r.enrolmentId, today);
+    if (l && l.studentId === ctx.studentId) ledgers.push(l);
+  }
+  const open = ledgers.flatMap((l) => l.instalments).filter((i) => i.status !== "paid").sort((a, b) => a.dueOn.localeCompare(b.dueOn));
+  const next = open[0];
+  const [b] = await db.select({ vpa: branches.upiVpa, name: branches.upiName }).from(branches).where(eq(branches.id, ctx.branchId));
+  return {
+    ledgers,
+    totalFeePaise: ledgers.reduce((s, l) => s + l.totalFeePaise, 0),
+    paidPaise: ledgers.reduce((s, l) => s + l.netPaidPaise, 0),
+    balancePaise: ledgers.reduce((s, l) => s + l.balancePaise, 0),
+    nextDue: next ? { dueOn: next.dueOn, amountPaise: next.amountPaise - next.paidPaise, overdue: next.status === "overdue" } : null,
+    upi: b?.vpa ? { vpa: b.vpa, name: b.name } : null,
+  };
+}

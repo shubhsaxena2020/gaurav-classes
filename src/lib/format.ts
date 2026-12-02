@@ -40,6 +40,19 @@ const ACTION_LABELS: Record<string, string> = {
   "payment.record": "Payment recorded",
   "payment.refund": "Refund recorded",
   "cash.close": "Cash day closed",
+  "question.create": "Question added",
+  "question.import": "Questions imported",
+  "question.remove": "Question removed",
+  "test.create": "Test created",
+  "test.publish": "Test published",
+  "test.unpublish": "Test hidden",
+  "test.remove": "Test deleted",
+  "test.results_publish": "Test results published",
+  "test.results_hide": "Test results hidden",
+  "attempt.start": "Test attempt started",
+  "attempt.submit": "Test attempt submitted",
+  "parent.link": "Parent linked to student",
+  "parent.unlink": "Parent unlinked from student",
 };
 
 export const actionLabel = (a: string) => ACTION_LABELS[a] ?? a;

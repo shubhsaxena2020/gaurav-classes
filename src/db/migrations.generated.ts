@@ -141,5 +141,46 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "CREATE INDEX \"timetable_slots_batch_idx\" ON \"timetable_slots\" USING btree (\"batch_id\");",
       "CREATE INDEX \"timetable_slots_teacher_idx\" ON \"timetable_slots\" USING btree (\"teacher_id\",\"weekday\");"
     ]
+  },
+  {
+    "tag": "0004_confused_star_brand",
+    "statements": [
+      "CREATE TYPE \"public\".\"difficulty\" AS ENUM('easy', 'medium', 'hard');",
+      "CREATE TYPE \"public\".\"question_type\" AS ENUM('mcq_single', 'mcq_multi', 'numeric');",
+      "CREATE TYPE \"public\".\"test_status\" AS ENUM('draft', 'published');",
+      "CREATE TABLE \"attempt_answers\" (\n\t\"attempt_id\" uuid NOT NULL,\n\t\"test_question_id\" uuid NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"response\" jsonb NOT NULL,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\tCONSTRAINT \"attempt_answers_attempt_id_test_question_id_pk\" PRIMARY KEY(\"attempt_id\",\"test_question_id\")\n);",
+      "CREATE TABLE \"attempts\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"test_id\" uuid NOT NULL,\n\t\"student_id\" uuid NOT NULL,\n\t\"batch_id\" uuid NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"started_at\" timestamp with time zone NOT NULL,\n\t\"deadline_at\" timestamp with time zone NOT NULL,\n\t\"submitted_at\" timestamp with time zone,\n\t\"auto_submitted\" boolean DEFAULT false NOT NULL,\n\t\"score_hundredths\" integer,\n\t\"correct\" integer,\n\t\"wrong\" integer,\n\t\"skipped\" integer\n);",
+      "CREATE TABLE \"parent_links\" (\n\t\"parent_user_id\" uuid NOT NULL,\n\t\"student_id\" uuid NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\tCONSTRAINT \"parent_links_parent_user_id_student_id_pk\" PRIMARY KEY(\"parent_user_id\",\"student_id\")\n);",
+      "CREATE TABLE \"questions\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"subject_id\" uuid NOT NULL,\n\t\"chapter\" text DEFAULT '' NOT NULL,\n\t\"type\" \"question_type\" NOT NULL,\n\t\"body\" text NOT NULL,\n\t\"options\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"answer\" jsonb NOT NULL,\n\t\"explanation\" text DEFAULT '' NOT NULL,\n\t\"difficulty\" \"difficulty\" DEFAULT 'medium' NOT NULL,\n\t\"created_by\" uuid,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"deleted_at\" timestamp with time zone\n);",
+      "CREATE TABLE \"test_questions\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"test_id\" uuid NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"ord\" integer NOT NULL,\n\t\"question_id\" uuid,\n\t\"subject_name\" text DEFAULT '' NOT NULL,\n\t\"chapter\" text DEFAULT '' NOT NULL,\n\t\"type\" \"question_type\" NOT NULL,\n\t\"body\" text NOT NULL,\n\t\"options\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"answer\" jsonb NOT NULL,\n\t\"explanation\" text DEFAULT '' NOT NULL,\n\t\"marks\" integer NOT NULL,\n\t\"negative\" integer DEFAULT 0 NOT NULL\n);",
+      "CREATE TABLE \"tests\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"batch_id\" uuid NOT NULL,\n\t\"title\" text NOT NULL,\n\t\"status\" \"test_status\" DEFAULT 'draft' NOT NULL,\n\t\"starts_at\" timestamp with time zone NOT NULL,\n\t\"ends_at\" timestamp with time zone NOT NULL,\n\t\"duration_min\" integer NOT NULL,\n\t\"results_published_at\" timestamp with time zone,\n\t\"created_by\" uuid,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"deleted_at\" timestamp with time zone\n);",
+      "ALTER TABLE \"attempt_answers\" ADD CONSTRAINT \"attempt_answers_attempt_id_attempts_id_fk\" FOREIGN KEY (\"attempt_id\") REFERENCES \"public\".\"attempts\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+      "ALTER TABLE \"attempt_answers\" ADD CONSTRAINT \"attempt_answers_test_question_id_test_questions_id_fk\" FOREIGN KEY (\"test_question_id\") REFERENCES \"public\".\"test_questions\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+      "ALTER TABLE \"attempt_answers\" ADD CONSTRAINT \"attempt_answers_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"attempts\" ADD CONSTRAINT \"attempts_test_id_tests_id_fk\" FOREIGN KEY (\"test_id\") REFERENCES \"public\".\"tests\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+      "ALTER TABLE \"attempts\" ADD CONSTRAINT \"attempts_student_id_students_id_fk\" FOREIGN KEY (\"student_id\") REFERENCES \"public\".\"students\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"attempts\" ADD CONSTRAINT \"attempts_batch_id_batches_id_fk\" FOREIGN KEY (\"batch_id\") REFERENCES \"public\".\"batches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"attempts\" ADD CONSTRAINT \"attempts_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"parent_links\" ADD CONSTRAINT \"parent_links_parent_user_id_users_id_fk\" FOREIGN KEY (\"parent_user_id\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+      "ALTER TABLE \"parent_links\" ADD CONSTRAINT \"parent_links_student_id_students_id_fk\" FOREIGN KEY (\"student_id\") REFERENCES \"public\".\"students\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"parent_links\" ADD CONSTRAINT \"parent_links_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"questions\" ADD CONSTRAINT \"questions_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"questions\" ADD CONSTRAINT \"questions_subject_id_subjects_id_fk\" FOREIGN KEY (\"subject_id\") REFERENCES \"public\".\"subjects\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"test_questions\" ADD CONSTRAINT \"test_questions_test_id_tests_id_fk\" FOREIGN KEY (\"test_id\") REFERENCES \"public\".\"tests\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+      "ALTER TABLE \"test_questions\" ADD CONSTRAINT \"test_questions_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"tests\" ADD CONSTRAINT \"tests_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"tests\" ADD CONSTRAINT \"tests_batch_id_batches_id_fk\" FOREIGN KEY (\"batch_id\") REFERENCES \"public\".\"batches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "CREATE INDEX \"attempt_answers_branch_idx\" ON \"attempt_answers\" USING btree (\"branch_id\");",
+      "CREATE UNIQUE INDEX \"attempts_test_student_uq\" ON \"attempts\" USING btree (\"test_id\",\"student_id\");",
+      "CREATE INDEX \"attempts_branch_idx\" ON \"attempts\" USING btree (\"branch_id\");",
+      "CREATE INDEX \"attempts_student_idx\" ON \"attempts\" USING btree (\"student_id\");",
+      "CREATE INDEX \"parent_links_student_idx\" ON \"parent_links\" USING btree (\"student_id\");",
+      "CREATE INDEX \"parent_links_branch_idx\" ON \"parent_links\" USING btree (\"branch_id\");",
+      "CREATE INDEX \"questions_branch_subject_idx\" ON \"questions\" USING btree (\"branch_id\",\"subject_id\");",
+      "CREATE INDEX \"test_questions_test_idx\" ON \"test_questions\" USING btree (\"test_id\",\"ord\");",
+      "CREATE INDEX \"test_questions_branch_idx\" ON \"test_questions\" USING btree (\"branch_id\");",
+      "CREATE INDEX \"tests_batch_idx\" ON \"tests\" USING btree (\"batch_id\");",
+      "CREATE INDEX \"tests_branch_idx\" ON \"tests\" USING btree (\"branch_id\");"
+    ]
   }
 ];

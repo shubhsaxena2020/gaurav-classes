@@ -454,3 +454,125 @@ export const contentAccessLog = pgTable(
   },
   (t) => [index("content_access_item_idx").on(t.itemId, t.at), index("content_access_branch_idx").on(t.branchId)],
 );
+
+// ---------------------------------------------------------------------------------------------
+// Phase 6: question bank, tests, attempts. Marks are stored in hundredths (4 marks = 400) so
+// fractional negative marking such as 0.25 or 1/3 rounded to 0.33 stays exact integer maths.
+// Phase 7: parent links.
+// ---------------------------------------------------------------------------------------------
+export const questionTypeEnum = pgEnum("question_type", ["mcq_single", "mcq_multi", "numeric"]);
+export const difficultyEnum = pgEnum("difficulty", ["easy", "medium", "hard"]);
+export const testStatusEnum = pgEnum("test_status", ["draft", "published"]);
+
+/** Question bank, per branch, filed under a subject and a free-text chapter. `answer`: {options:[i,...]} or {value,tolerance}. */
+export const questions = pgTable(
+  "questions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    subjectId: uuid("subject_id").notNull().references(() => subjects.id),
+    chapter: text("chapter").notNull().default(""),
+    type: questionTypeEnum("type").notNull(),
+    body: text("body").notNull(),
+    options: jsonb("options").notNull().default([]),
+    answer: jsonb("answer").notNull(),
+    explanation: text("explanation").notNull().default(""),
+    difficulty: difficultyEnum("difficulty").notNull().default("medium"),
+    createdBy: uuid("created_by"),
+    createdAt: ts(),
+    updatedAt: updated(),
+    deletedAt: deleted(),
+  },
+  (t) => [index("questions_branch_subject_idx").on(t.branchId, t.subjectId)],
+);
+
+export const tests = pgTable(
+  "tests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    batchId: uuid("batch_id").notNull().references(() => batches.id),
+    title: text("title").notNull(),
+    status: testStatusEnum("status").notNull().default("draft"),
+    /** Attempts may start inside [starts_at, ends_at). Each attempt also has its own duration. */
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    durationMin: integer("duration_min").notNull(),
+    /** Answers, scores and ranks stay hidden from students until this is set (only after the window closes). */
+    resultsPublishedAt: timestamp("results_published_at", { withTimezone: true }),
+    createdBy: uuid("created_by"),
+    createdAt: ts(),
+    updatedAt: updated(),
+    deletedAt: deleted(),
+  },
+  (t) => [index("tests_batch_idx").on(t.batchId), index("tests_branch_idx").on(t.branchId)],
+);
+
+/** A question as it was when added to a test: a snapshot, so later bank edits never change an existing test or its scores. */
+export const testQuestions = pgTable(
+  "test_questions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    testId: uuid("test_id").notNull().references(() => tests.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    ord: integer("ord").notNull(),
+    questionId: uuid("question_id"),
+    subjectName: text("subject_name").notNull().default(""),
+    chapter: text("chapter").notNull().default(""),
+    type: questionTypeEnum("type").notNull(),
+    body: text("body").notNull(),
+    options: jsonb("options").notNull().default([]),
+    answer: jsonb("answer").notNull(),
+    explanation: text("explanation").notNull().default(""),
+    marks: integer("marks").notNull(),
+    negative: integer("negative").notNull().default(0),
+  },
+  (t) => [index("test_questions_test_idx").on(t.testId, t.ord), index("test_questions_branch_idx").on(t.branchId)],
+);
+
+export const attempts = pgTable(
+  "attempts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    testId: uuid("test_id").notNull().references(() => tests.id, { onDelete: "cascade" }),
+    studentId: uuid("student_id").notNull().references(() => students.id),
+    batchId: uuid("batch_id").notNull().references(() => batches.id),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    /** min(started_at + duration, test window end). Enforced by the server on every save and submit. */
+    deadlineAt: timestamp("deadline_at", { withTimezone: true }).notNull(),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    autoSubmitted: boolean("auto_submitted").notNull().default(false),
+    scoreHundredths: integer("score_hundredths"),
+    correct: integer("correct"),
+    wrong: integer("wrong"),
+    skipped: integer("skipped"),
+  },
+  // One attempt per student per test: a submitted attempt can never be reopened or restarted.
+  (t) => [uniqueIndex("attempts_test_student_uq").on(t.testId, t.studentId), index("attempts_branch_idx").on(t.branchId), index("attempts_student_idx").on(t.studentId)],
+);
+
+export const attemptAnswers = pgTable(
+  "attempt_answers",
+  {
+    attemptId: uuid("attempt_id").notNull().references(() => attempts.id, { onDelete: "cascade" }),
+    testQuestionId: uuid("test_question_id").notNull().references(() => testQuestions.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    /** {options:[i,...]} for multiple choice, {value:"3.5"} for numeric. */
+    response: jsonb("response").notNull(),
+    updatedAt: updated(),
+  },
+  (t) => [primaryKey({ columns: [t.attemptId, t.testQuestionId] }), index("attempt_answers_branch_idx").on(t.branchId)],
+);
+
+/** Which students a parent login may see. The branch is the student's, so scoped queries filter on one column. */
+export const parentLinks = pgTable(
+  "parent_links",
+  {
+    parentUserId: uuid("parent_user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    studentId: uuid("student_id").notNull().references(() => students.id),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    createdAt: ts(),
+  },
+  (t) => [primaryKey({ columns: [t.parentUserId, t.studentId] }), index("parent_links_student_idx").on(t.studentId), index("parent_links_branch_idx").on(t.branchId)],
+);

@@ -1,4 +1,4 @@
-import { and, asc, between, eq, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, between, desc, eq, isNull, lte, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { attendanceMarks, attendanceSessions, enrolments, students } from "@/db/schema";
 import { audit } from "@/lib/audit";
@@ -138,10 +138,9 @@ export async function attendanceOverview(db: DB, scope: Scope, today = todayIST(
   return out;
 }
 
-/** A student's own attendance per batch for a month (their own rows only). */
-export async function myAttendance(db: DB, userId: string, month: string) {
-  const ctx = await studentContext(db, userId);
-  if (!ctx || !isMonth(month)) return [];
+/** Attendance per batch for a month for one student (the caller has already authorised who that student is). */
+export async function attendanceByStudent(db: DB, studentId: string, month: string) {
+  if (!isMonth(month)) return [];
   const { from, to } = monthRange(month);
   const rows = await db
     .select({
@@ -152,7 +151,24 @@ export async function myAttendance(db: DB, userId: string, month: string) {
     })
     .from(attendanceMarks)
     .innerJoin(attendanceSessions, eq(attendanceSessions.id, attendanceMarks.sessionId))
-    .where(and(eq(attendanceMarks.studentId, ctx.studentId), between(attendanceSessions.sessionDate, from, to)))
+    .where(and(eq(attendanceMarks.studentId, studentId), between(attendanceSessions.sessionDate, from, to)))
     .groupBy(attendanceSessions.batchId);
   return rows.map((r) => ({ ...r, percent: attendancePercent(r.present, r.late, r.absent) }));
+}
+
+/** A student's own attendance per batch for a month (their own rows only). */
+export async function myAttendance(db: DB, userId: string, month: string) {
+  const ctx = await studentContext(db, userId);
+  return ctx ? attendanceByStudent(db, ctx.studentId, month) : [];
+}
+
+/** The latest marked days for one student, newest first, with the batch they belong to. */
+export async function recentMarks(db: DB, studentId: string, limit = 14) {
+  return db
+    .select({ date: attendanceSessions.sessionDate, batchId: attendanceSessions.batchId, status: attendanceMarks.status })
+    .from(attendanceMarks)
+    .innerJoin(attendanceSessions, eq(attendanceSessions.id, attendanceMarks.sessionId))
+    .where(eq(attendanceMarks.studentId, studentId))
+    .orderBy(desc(attendanceSessions.sessionDate))
+    .limit(limit);
 }

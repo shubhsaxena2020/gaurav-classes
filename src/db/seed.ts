@@ -24,6 +24,7 @@ export const DEMO_IDS = {
   student: id(21),
   student2: id(22),
   parent: id(31),
+  parent2: id(32),
   progJunior: id(201),
   progCommerce: id(202),
   progScience: id(203),
@@ -106,6 +107,8 @@ export async function seed(db: DB) {
   const { seedSchedule, seedContent } = await import("./seed-phase45");
   await seedSchedule(db);
   await seedContent(db);
+  const { seedTests } = await import("./seed-phase67");
+  await seedTests(db);
 }
 
 /** Phase 2 demo content: programmes, batches, students, enrolments and two pending admission requests. */
