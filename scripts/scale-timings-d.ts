@@ -89,6 +89,9 @@ async function main() {
   }
   await measure("Monthly report, one batch", () => monthlyReport(db, owner, batchId, month).then((r) => r.rows), { explain: /from "attendance_monthly"/ });
   await measure("Reports, Attendance tab (all batches, students below 75%, first 200)", () => attendanceReport(db, owner, { month, lowOnly: true, limit: 200 }).then((r) => r.rows), { explain: /sum\(m\.present\)/ });
+  const prev = monthOf(addDays(`${month}-01`, -1));
+  await measure(`Reports, Attendance tab, ${prev} (the busy month, first 200 below 75%)`, () => attendanceReport(db, owner, { month: prev, lowOnly: true, limit: 200 }).then((r) => r.rows));
+  await measure(`Monthly report, one batch, ${prev}`, () => monthlyReport(db, owner, batchId, prev).then((r) => r.rows));
   await measure("Reports, Attendance CSV (every student row)", () => attendanceReport(db, owner, { month }).then((r) => r.rows), { runs: 3 });
   await measure("Student attendance page: month + recent days", async () => ({ rows: [await attendanceByStudent(db, pupil, month), await recentMarks(db, pupil)] }), { explain: /from "attendance_sheets"/ });
   await measure("Student/parent home: attendance card + today's classes", async () => ({ rows: [await attendanceByStudent(db, pupil, month), await todaysClasses(db, { studentId: pupil, branchId: DEMO_IDS.geeta, name: "", phone: "", batchIds: [batchId] })] }));
