@@ -1,0 +1,80 @@
+@import "tailwindcss";
+
+:root {
+  --ink: #0d1530;
+  --ink-2: #16214a;
+  --ink-soft: #aab4d6;
+  --brand: #3347c9;
+  --brand-hover: #2a3bad;
+  --brand-fg: #ffffff;
+  --brand-tint: #eef0fc;
+  --accent: #f2a516;
+  --accent-tint: #fff6e0;
+  --background: #f5f6fb;
+  --surface: #ffffff;
+  --foreground: #101935;
+  --muted: #5b6482;
+  --line: #e3e6f1;
+  --ok: #12805c;
+  --ok-tint: #e3f6ee;
+  --warn: #a15c07;
+  --warn-tint: #fdf0d9;
+  --bad: #b42318;
+  --bad-tint: #fdecea;
+}
+
+@theme inline {
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-soft: var(--ink-soft);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-fg: var(--brand-fg);
+  --color-brand-tint: var(--brand-tint);
+  --color-accent: var(--accent);
+  --color-accent-tint: var(--accent-tint);
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-ok: var(--ok);
+  --color-ok-tint: var(--ok-tint);
+  --color-warn: var(--warn);
+  --color-warn-tint: var(--warn-tint);
+  --color-bad: var(--bad);
+  --color-bad-tint: var(--bad-tint);
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --shadow-card: 0 1px 2px rgb(13 21 48 / 0.05), 0 4px 16px -6px rgb(13 21 48 / 0.08);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.tabular { font-variant-numeric: tabular-nums; }
+
+/* Subtle graph-paper texture used behind hero panels. */
+.grid-paper {
+  background-image:
+    linear-gradient(to right, rgb(255 255 255 / 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.06) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: #fff; }
+}

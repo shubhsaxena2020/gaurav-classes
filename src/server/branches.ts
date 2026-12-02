@@ -13,7 +13,7 @@ export async function listBranches(db: DB, scope: Scope, opts: { includeInactive
   const rows = await db
     .select({
       b: branches,
-      staffCount: sql<number>`(select count(*)::int from ${userBranches} ub join ${users} u on u.id = ub.user_id where ub.branch_id = ${branches.id} and u.deleted_at is null and u.role in ('branch_admin','teacher'))`,
+      staffCount: sql<number>`(select count(*)::int from ${userBranches} ub join ${users} u on u.id = ub.user_id where ub.branch_id = "branches"."id" and u.deleted_at is null and u.role in ('branch_admin','teacher'))`,
     })
     .from(branches)
     .where(and(isNull(branches.deletedAt), branchCond(scope, branches.id), opts.includeInactive === false ? eq(branches.active, true) : undefined))

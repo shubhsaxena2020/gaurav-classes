@@ -229,3 +229,14 @@ describe("phone normalisation", () => {
     expect(normalizePhone("5876543210")).toBeNull();
   });
 });
+
+describe("branch staff counts", () => {
+  it("counts admins and teachers per branch", async () => {
+    const fresh = await createTestDb(true);
+    const rows = await listBranches(fresh, owner);
+    const by = Object.fromEntries(rows.map((r) => [r.code, r.staffCount]));
+    expect(by.GN).toBe(3); // admin + maths + physics
+    expect(by.KP).toBe(2); // admin + commerce
+    expect(by.KD).toBe(2); // physics + english
+  });
+});

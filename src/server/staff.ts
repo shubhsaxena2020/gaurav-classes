@@ -16,7 +16,7 @@ export type StaffRow = {
   phone: string;
   email: string | null;
   active: boolean;
-  lockedUntil: Date | null;
+  locked: boolean;
   createdAt: Date;
   /** Only the branches the caller is allowed to see. */
   branches: { id: string; name: string }[];
@@ -50,7 +50,7 @@ export async function listStaff(db: DB, scope: Scope, opts: { branchId?: string 
     phone: u.phone,
     email: u.email,
     active: u.active,
-    lockedUntil: u.lockedUntil,
+    locked: !!u.lockedUntil && u.lockedUntil.getTime() > Date.now(),
     createdAt: u.createdAt,
     branches: mem.filter((m) => m.userId === u.id && visibleBranch(m.id)).map((m) => ({ id: m.id, name: m.name })),
   }));

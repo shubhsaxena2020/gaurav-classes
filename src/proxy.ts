@@ -1,0 +1,20 @@
+import { NextResponse, type NextRequest } from "next/server";
+
+/**
+ * Optimistic gate only (cookie present). Real authorisation is enforced server-side in every
+ * page, route handler and server action via requirePath/requirePerm.
+ */
+export function proxy(req: NextRequest) {
+  if (!req.cookies.has("gc_session")) {
+    const url = req.nextUrl.clone();
+    url.pathname = "/login";
+    url.search = "";
+    url.searchParams.set("next", req.nextUrl.pathname);
+    return NextResponse.redirect(url);
+  }
+  return NextResponse.next();
+}
+
+export const config = {
+  matcher: ["/dashboard/:path*", "/branches/:path*", "/staff/:path*", "/audit/:path*", "/portal/:path*"],
+};
