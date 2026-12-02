@@ -128,5 +128,5 @@ registerJob("retention", async (db, _job, ctx) => {
 /** The daily tick: today's retention job (once per day, whoever asks first) and nothing else; the caller drains. */
 export async function enqueueDailyJobs(db: DB, now = new Date()) {
   const day = now.toISOString().slice(0, 10);
-  await enqueue(db, { kind: "retention", key: `retention:${day}`, maxAttempts: 3 });
+  await enqueue(db, { kind: "retention", key: `retention:${day}`, maxAttempts: 3, runAfter: now });
 }
