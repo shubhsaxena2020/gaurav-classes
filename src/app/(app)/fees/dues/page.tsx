@@ -67,7 +67,7 @@ export default async function DuesPage({ searchParams }: { searchParams: Promise
                     {r.batchName} &middot; {r.branchName}
                   </p>
                 </div>
-                <div className="text-right">
+                <div className="ml-auto text-right">
                   <p className="tabular font-extrabold">{formatINR(r.balancePaise)}</p>
                   {r.overduePaise > 0 ? (
                     <p className="text-xs font-semibold text-bad">
