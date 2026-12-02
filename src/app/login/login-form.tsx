@@ -3,6 +3,7 @@
 import { useActionState, useRef } from "react";
 import { loginAction } from "@/actions/session";
 import type { ActionState } from "@/lib/action";
+import { keepForm } from "@/components/keep-form";
 import { Button, Field, FormMessage, Input } from "@/components/ui";
 
 const init: ActionState = {};
@@ -21,7 +22,7 @@ export function LoginForm({
   const pwRef = useRef<HTMLInputElement>(null);
   return (
     <>
-      <form action={action} className="mt-8 space-y-4">
+      <form {...keepForm(action)} className="mt-8 space-y-4">
         <input type="hidden" name="next" value={next} />
         <FormMessage state={state} />
         <Field label={labels.identifier}>

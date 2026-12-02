@@ -1,7 +1,8 @@
 "use client";
 
 import { useActionState, useMemo, useRef, useState } from "react";
-import { addQuestionAction, createTestAction, importQuestionsAction } from "@/actions/tests";
+import { addQuestionAction, createTestAction, importQuestionsAction, updateQuestionAction, updateTestAction } from "@/actions/tests";
+import Link from "next/link";
 import type { ActionState } from "@/lib/action";
 import { keepForm } from "@/components/keep-form";
 import { Button, Card, Field, FormMessage, Input, Select } from "@/components/ui";
@@ -11,14 +12,28 @@ const ta = "w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm pl
 
 type Opt = { id: string; label: string };
 
-export function AddQuestionForm({ branches, subjects }: { branches: Opt[]; subjects: Opt[] }) {
-  const [state, action, pending] = useActionState(addQuestionAction, init);
-  const [type, setType] = useState("mcq_single");
+export type EditableQuestion = {
+  id: string;
+  subjectId: string;
+  chapter: string;
+  difficulty: string;
+  type: string;
+  body: string;
+  options: string[];
+  answer: string;
+  tolerance: string;
+  explanation: string;
+};
+
+/** Adds a question, or edits one when `question` is given (the branch cannot change). */
+export function AddQuestionForm({ branches, subjects, question }: { branches: Opt[]; subjects: Opt[]; question?: EditableQuestion }) {
+  const [state, action, pending] = useActionState(question ? updateQuestionAction : addQuestionAction, init);
+  const [type, setType] = useState(question?.type ?? "mcq_single");
   const ref = useRef<HTMLFormElement>(null);
   const numeric = type === "numeric";
   return (
     <Card className="p-5">
-      <h2 className="mb-3 text-base font-bold">Add a question</h2>
+      <h2 className="mb-3 text-base font-bold">{question ? "Edit question" : "Add a question"}</h2>
       <form
         ref={ref}
         {...keepForm((fd) => {
@@ -26,8 +41,11 @@ export function AddQuestionForm({ branches, subjects }: { branches: Opt[]; subje
         })}
         className="grid gap-3 sm:grid-cols-2"
       >
-        <FormMessage state={state} />
-        {branches.length > 1 ? (
+        <div className="sm:col-span-2">
+          <FormMessage state={state} />
+        </div>
+        {question && <input type="hidden" name="id" value={question.id} />}
+        {question ? null : branches.length > 1 ? (
           <Field label="Branch">
             <Select name="branchId" required defaultValue={branches[0]?.id}>
               {branches.map((b) => (
@@ -41,7 +59,7 @@ export function AddQuestionForm({ branches, subjects }: { branches: Opt[]; subje
           <input type="hidden" name="branchId" value={branches[0]?.id ?? ""} />
         )}
         <Field label="Subject">
-          <Select name="subjectId" required defaultValue={subjects[0]?.id}>
+          <Select name="subjectId" required defaultValue={question?.subjectId ?? subjects[0]?.id}>
             {subjects.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.label}
@@ -50,10 +68,10 @@ export function AddQuestionForm({ branches, subjects }: { branches: Opt[]; subje
           </Select>
         </Field>
         <Field label="Chapter or topic">
-          <Input name="chapter" maxLength={120} placeholder="e.g. Quadratic equations" />
+          <Input name="chapter" maxLength={120} defaultValue={question?.chapter} placeholder="e.g. Quadratic equations" />
         </Field>
         <Field label="Difficulty">
-          <Select name="difficulty" defaultValue="medium">
+          <Select name="difficulty" defaultValue={question?.difficulty ?? "medium"}>
             <option value="easy">Easy</option>
             <option value="medium">Medium</option>
             <option value="hard">Hard</option>
@@ -67,28 +85,33 @@ export function AddQuestionForm({ branches, subjects }: { branches: Opt[]; subje
           </Select>
         </Field>
         <Field label="Question" className="sm:col-span-2" error={state.fieldErrors?.body}>
-          <textarea name="body" required rows={3} maxLength={2000} className={ta} placeholder="Type the question. Plain text." />
+          <textarea name="body" required rows={3} maxLength={2000} defaultValue={question?.body} className={ta} placeholder="Type the question. Plain text." />
         </Field>
         {!numeric && (
           <Field label="Options (one per line, 2 to 6)" className="sm:col-span-2" hint="Option A is the first line, B the second, and so on.">
-            <textarea name="options" rows={4} className={ta} placeholder={"2\n3\n4\n5"} />
+            <textarea name="options" rows={4} defaultValue={question?.options.join("\n")} className={ta} placeholder={"2\n3\n4\n5"} />
           </Field>
         )}
         <Field label={numeric ? "Correct number" : "Correct option letter(s)"} hint={numeric ? "For example 4 or 3.5" : type === "mcq_multi" ? "For example A,C" : "For example C"}>
-          <Input name="answer" required placeholder={numeric ? "4" : "C"} />
+          <Input name="answer" required defaultValue={question?.answer} placeholder={numeric ? "4" : "C"} />
         </Field>
         {numeric && (
           <Field label="Allowed difference (tolerance)" hint="0 means the number must match exactly.">
-            <Input name="tolerance" inputMode="decimal" placeholder="0" />
+            <Input name="tolerance" inputMode="decimal" defaultValue={question?.tolerance} placeholder="0" />
           </Field>
         )}
         <Field label="Explanation shown with the result (optional)" className="sm:col-span-2">
-          <textarea name="explanation" rows={2} maxLength={2000} className={ta} />
+          <textarea name="explanation" rows={2} maxLength={2000} defaultValue={question?.explanation} className={ta} />
         </Field>
         <div className="sm:col-span-2">
           <Button type="submit" disabled={pending}>
-            Add to bank
+            {question ? "Save question" : "Add to bank"}
           </Button>
+          {question && (
+            <Link href="/tests/bank" className="ml-2 inline-flex h-10 items-center rounded-lg border border-line px-4 text-sm font-semibold hover:bg-background">
+              Back to the bank
+            </Link>
+          )}
         </div>
       </form>
     </Card>
@@ -159,11 +182,14 @@ export function ImportQuestionsForm({ branches, subjects }: { branches: Opt[]; s
 export type BuilderBatch = { id: string; branchId: string; label: string };
 export type BuilderQuestion = { id: string; branchId: string; subject: string; chapter: string; difficulty: string; type: string; body: string };
 
-export function TestBuilder({ batches, questions, defaults }: { batches: BuilderBatch[]; questions: BuilderQuestion[]; defaults: { startsAt: string; endsAt: string } }) {
-  const [state, action, pending] = useActionState(createTestAction, init);
-  const [batchId, setBatchId] = useState(batches[0]?.id ?? "");
+export type EditableTest = { id: string; batchId: string; title: string; startsAt: string; endsAt: string; durationMin: number; marks: string; negative: string; pickedIds: string[] };
+
+/** Builds a new draft test, or edits a draft when `test` is given. */
+export function TestBuilder({ batches, questions, defaults, test }: { batches: BuilderBatch[]; questions: BuilderQuestion[]; defaults: { startsAt: string; endsAt: string }; test?: EditableTest }) {
+  const [state, action, pending] = useActionState(test ? updateTestAction : createTestAction, init);
+  const [batchId, setBatchId] = useState(test?.batchId ?? batches[0]?.id ?? "");
   const [chapter, setChapter] = useState("");
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [picked, setPicked] = useState<Set<string>>(new Set(test?.pickedIds ?? []));
   const branchId = batches.find((b) => b.id === batchId)?.branchId;
   const pool = useMemo(() => questions.filter((q) => q.branchId === branchId), [questions, branchId]);
   const chapters = useMemo(() => [...new Set(pool.map((q) => `${q.subject} / ${q.chapter || "General"}`))].sort(), [pool]);
@@ -180,6 +206,7 @@ export function TestBuilder({ batches, questions, defaults }: { batches: Builder
   const count = [...picked].filter((id) => visibleIds.has(id)).length;
   return (
     <form {...keepForm(action)} className="space-y-5">
+      {test && <input type="hidden" name="id" value={test.id} />}
       <Card className="grid gap-3 p-5 sm:grid-cols-2">
         <div className="sm:col-span-2">
           <FormMessage state={state} />
@@ -202,23 +229,23 @@ export function TestBuilder({ batches, questions, defaults }: { batches: Builder
           </Select>
         </Field>
         <Field label="Test title" className="sm:col-span-2" error={state.fieldErrors?.title}>
-          <Input name="title" required minLength={2} maxLength={160} placeholder="e.g. Algebra unit test 2" />
+          <Input name="title" required minLength={2} maxLength={160} defaultValue={test?.title} placeholder="e.g. Algebra unit test 2" />
         </Field>
         <Field label="Window opens (India time)" hint="Students can start from this time.">
-          <Input name="startsAt" type="datetime-local" required defaultValue={defaults.startsAt} />
+          <Input name="startsAt" type="datetime-local" required defaultValue={test?.startsAt ?? defaults.startsAt} />
         </Field>
         <Field label="Window closes (India time)" hint="Nobody can start after this, and every attempt ends by then.">
-          <Input name="endsAt" type="datetime-local" required defaultValue={defaults.endsAt} />
+          <Input name="endsAt" type="datetime-local" required defaultValue={test?.endsAt ?? defaults.endsAt} />
         </Field>
         <Field label="Time allowed (minutes)">
-          <Input name="durationMin" type="number" min={1} max={300} required defaultValue={30} />
+          <Input name="durationMin" type="number" min={1} max={300} required defaultValue={test?.durationMin ?? 30} />
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Marks, right answer">
-            <Input name="marks" inputMode="decimal" required defaultValue="4" />
+            <Input name="marks" inputMode="decimal" required defaultValue={test?.marks ?? "4"} />
           </Field>
           <Field label="Marks cut, wrong answer" hint="0 for none, or 1, 0.25...">
-            <Input name="negative" inputMode="decimal" defaultValue="1" />
+            <Input name="negative" inputMode="decimal" defaultValue={test?.negative ?? "1"} />
           </Field>
         </div>
       </Card>
@@ -272,7 +299,7 @@ export function TestBuilder({ batches, questions, defaults }: { batches: Builder
         <input key={id} type="hidden" name="q" value={id} />
       ))}
       <Button type="submit" size="lg" disabled={pending || count === 0}>
-        Create test (as a draft)
+        {test ? "Save changes" : "Create test (as a draft)"}
       </Button>
     </form>
   );

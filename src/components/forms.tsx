@@ -4,6 +4,7 @@ import { useActionState } from "react";
 import Link from "next/link";
 import { resetPasswordAction, saveBranchAction, saveStaffAction } from "@/actions/admin";
 import type { ActionState } from "@/lib/action";
+import { keepForm } from "@/components/keep-form";
 import { Button, Card, Field, FormMessage, Input, Select, buttonClass } from "@/components/ui";
 
 const init: ActionState = {};
@@ -13,7 +14,7 @@ export function BranchForm({ branch }: { branch?: { id: string; name: string; co
   const fe = state.fieldErrors ?? {};
   return (
     <Card className="max-w-2xl p-6">
-      <form action={action} className="space-y-4">
+      <form {...keepForm(action)} className="space-y-4">
         {branch && <input type="hidden" name="id" value={branch.id} />}
         <FormMessage state={state} />
         <div className="grid gap-4 sm:grid-cols-3">
@@ -69,7 +70,7 @@ export function StaffForm({
   const fe = state.fieldErrors ?? {};
   return (
     <Card className="max-w-2xl p-6">
-      <form action={action} className="space-y-4">
+      <form {...keepForm(action)} className="space-y-4">
         {member && <input type="hidden" name="id" value={member.id} />}
         <FormMessage state={state} />
         <div className="grid gap-4 sm:grid-cols-2">
@@ -124,7 +125,7 @@ export function PasswordResetForm({ id }: { id: string }) {
     <Card className="max-w-2xl p-6">
       <h2 className="text-base font-bold">Reset password</h2>
       <p className="mt-1 text-sm text-muted">Sets a new password, clears any lockout and signs the person out everywhere.</p>
-      <form action={action} className="mt-4 space-y-3">
+      <form {...keepForm(action)} className="mt-4 space-y-3">
         <input type="hidden" name="id" value={id} />
         <FormMessage state={state} />
         <Field label="New password">

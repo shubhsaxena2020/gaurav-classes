@@ -129,6 +129,32 @@ export async function createQuestion(db: DB, scope: Scope, input: QuestionInput,
   return row;
 }
 
+/** Edits a bank question in place. Tests already built keep their own copy, so past and scheduled tests never change. */
+export async function updateQuestion(db: DB, scope: Scope, id: string, input: Omit<QuestionInput, "branchId">, ip = "") {
+  requireStaff(scope);
+  if (!isUuid(id)) throw new UserError("Question not found.");
+  const [q] = await db.select().from(questions).where(and(eq(questions.id, id), isNull(questions.deletedAt)));
+  if (!q) throw new UserError("Question not found.");
+  assertBranch(scope, q.branchId);
+  if (!(await subjectExists(db, input.subjectId))) throw new UserError("Pick a subject.");
+  validateQuestion(input);
+  await db
+    .update(questions)
+    .set({
+      subjectId: input.subjectId,
+      chapter: input.chapter.trim().slice(0, 120),
+      type: input.type,
+      body: input.body.trim().slice(0, 2000),
+      options: input.type === "numeric" ? [] : input.options.map((o) => o.trim().slice(0, 500)),
+      answer: input.answer,
+      explanation: input.explanation.trim().slice(0, 2000),
+      difficulty: input.difficulty,
+      updatedAt: new Date(),
+    })
+    .where(eq(questions.id, id));
+  await audit(db, { userId: scope.userId, userName: scope.userName, branchId: q.branchId, action: "question.update", entity: "question", entityId: id, details: { type: input.type }, ip });
+}
+
 export async function removeQuestion(db: DB, scope: Scope, id: string, ip = "") {
   requireStaff(scope);
   if (!isUuid(id)) throw new UserError("Question not found.");
@@ -177,7 +203,8 @@ export type TestInput = {
   fixedIds?: { test: string; questions: string[] };
 };
 
-export async function createTest(db: DB, scope: Scope, input: TestInput, ip = "") {
+/** Checks a test definition and loads the bank questions it uses (they must come from the batch's own branch). */
+async function prepareTest(db: DB, scope: Scope, input: TestInput) {
   requireStaff(scope);
   const batch = await workableBatch(db, scope, input.batchId);
   if (!batch) throw new AuthzError("You can only build tests for batches you teach.");
@@ -199,21 +226,48 @@ export async function createTest(db: DB, scope: Scope, input: TestInput, ip = ""
     .innerJoin(subjects, eq(subjects.id, questions.subjectId))
     .where(and(inArray(questions.id, picks.map((p) => p.questionId)), eq(questions.branchId, batch.branchId), isNull(questions.deletedAt)));
   if (found.length !== picks.length) throw new UserError("Some picked questions are not available in this batch's branch.");
-  const byId = new Map(found.map((f) => [f.q.id, f]));
+  return { batch, title, picks, byId: new Map(found.map((f) => [f.q.id, f])) };
+}
+
+type Prepared = Awaited<ReturnType<typeof prepareTest>>;
+
+function questionRows(testId: string, p: Prepared, input: TestInput) {
+  return p.picks.map((pick, i) => {
+    const f = p.byId.get(pick.questionId)!;
+    return { ...(input.fixedIds?.questions[i] ? { id: input.fixedIds.questions[i] } : {}), testId, branchId: p.batch.branchId, ord: i + 1, questionId: f.q.id, subjectName: f.subjectName, chapter: f.q.chapter, type: f.q.type, body: f.q.body, options: f.q.options, answer: f.q.answer, explanation: f.q.explanation, marks: pick.marks ?? input.marks, negative: pick.negative ?? input.negative };
+  });
+}
+
+export async function createTest(db: DB, scope: Scope, input: TestInput, ip = "") {
+  const p = await prepareTest(db, scope, input);
   return db.transaction(async (tx) => {
     const t = tx as unknown as DB;
     const [test] = await t
       .insert(tests)
-      .values({ ...(input.fixedIds ? { id: input.fixedIds.test } : {}), branchId: batch.branchId, batchId: batch.id, title: title.slice(0, 160), startsAt: input.startsAt, endsAt: input.endsAt, durationMin: input.durationMin, createdBy: scope.userId })
+      .values({ ...(input.fixedIds ? { id: input.fixedIds.test } : {}), branchId: p.batch.branchId, batchId: p.batch.id, title: p.title.slice(0, 160), startsAt: input.startsAt, endsAt: input.endsAt, durationMin: input.durationMin, createdBy: scope.userId })
       .returning();
-    await t.insert(testQuestions).values(
-      picks.map((p, i) => {
-        const f = byId.get(p.questionId)!;
-        return { ...(input.fixedIds?.questions[i] ? { id: input.fixedIds.questions[i] } : {}), testId: test.id, branchId: batch.branchId, ord: i + 1, questionId: f.q.id, subjectName: f.subjectName, chapter: f.q.chapter, type: f.q.type, body: f.q.body, options: f.q.options, answer: f.q.answer, explanation: f.q.explanation, marks: p.marks ?? input.marks, negative: p.negative ?? input.negative };
-      }),
-    );
-    await audit(t, { userId: scope.userId, userName: scope.userName, branchId: batch.branchId, action: "test.create", entity: "test", entityId: test.id, details: { batchId: batch.id, questions: picks.length }, ip });
+    await t.insert(testQuestions).values(questionRows(test.id, p, input));
+    await audit(t, { userId: scope.userId, userName: scope.userName, branchId: p.batch.branchId, action: "test.create", entity: "test", entityId: test.id, details: { batchId: p.batch.id, questions: p.picks.length }, ip });
     return test;
+  });
+}
+
+/** Edits a test that is still a draft with no attempts: settings and the question list are replaced together. */
+export async function updateTest(db: DB, scope: Scope, testId: string, input: TestInput, ip = "") {
+  const { t } = await staffTest(db, scope, testId);
+  const p = await prepareTest(db, scope, input);
+  return db.transaction(async (tx) => {
+    const x = tx as unknown as DB;
+    // Lock the test row so a publish or a first attempt cannot slip in while the questions are replaced.
+    const [cur] = await tx.select().from(tests).where(eq(tests.id, t.id)).for("update");
+    if (!cur || cur.deletedAt) throw new UserError("Test not found.");
+    if (cur.status !== "draft") throw new UserError("Only a draft test can be edited. Hide it from students first.");
+    if ((await attemptCount(x, t.id)) > 0) throw new UserError("Students have attempted this test, so it cannot be edited.");
+    await x.update(tests).set({ branchId: p.batch.branchId, batchId: p.batch.id, title: p.title.slice(0, 160), startsAt: input.startsAt, endsAt: input.endsAt, durationMin: input.durationMin, updatedAt: new Date() }).where(eq(tests.id, t.id));
+    await x.delete(testQuestions).where(eq(testQuestions.testId, t.id));
+    await x.insert(testQuestions).values(questionRows(t.id, p, input));
+    await audit(x, { userId: scope.userId, userName: scope.userName, branchId: p.batch.branchId, action: "test.update", entity: "test", entityId: t.id, details: { batchId: p.batch.id, questions: p.picks.length }, ip });
+    return { id: t.id };
   });
 }
 

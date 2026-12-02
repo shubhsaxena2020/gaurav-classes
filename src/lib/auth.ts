@@ -5,6 +5,7 @@ import { SignJWT } from "jose";
 import { getDb } from "@/db";
 import { userSessions } from "@/db/schema";
 import { AuthzError } from "./errors";
+import { limitUser } from "./rate-limit";
 import { SESSION_HOURS } from "./security";
 import { can, canAccessPath, homeFor, type Permission } from "./permissions";
 import type { AuthedUser } from "@/server/auth-core";
@@ -66,6 +67,7 @@ export async function requirePerm(perm: Permission): Promise<SessionUser> {
   const u = await getUser();
   if (!u) throw new AuthzError("Your session has expired. Please sign in again.");
   if (!can(u.role, perm)) throw new AuthzError();
+  limitUser("actions", u.id);
   return u;
 }
 

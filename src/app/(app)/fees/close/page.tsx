@@ -6,7 +6,7 @@ import { formatDate, formatINR, todayIST } from "@/lib/money";
 import { listBranches } from "@/server/branches";
 import { getCashDay, listCashCloses, PAYMENT_MODES } from "@/server/fees";
 import { inScope } from "@/server/scope";
-import { CloseCashForm } from "@/components/fees-forms";
+import { CloseCashForm, ReopenCashForm } from "@/components/fees-forms";
 import { Badge, Button, Card, EmptyState, Field, Input, PageHeader, Select } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Cash close" };
@@ -98,6 +98,7 @@ export default async function ClosePage({ searchParams }: { searchParams: Promis
               </dl>
               <p className={`mt-3 text-sm font-bold ${diff === 0 ? "text-ok" : "text-warn"}`}>{diff === 0 ? "Matched exactly." : diff > 0 ? `${formatINR(diff)} over.` : `${formatINR(-diff)} short.`}</p>
               {day.close.note && <p className="mt-2 text-sm text-muted">{day.close.note}</p>}
+              {user.role === "super_admin" && <ReopenCashForm branchId={branch.id} date={date} />}
             </div>
           ) : (
             <div>

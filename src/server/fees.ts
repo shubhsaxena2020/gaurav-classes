@@ -2,7 +2,8 @@ import { and, asc, desc, eq, gte, ilike, inArray, isNull, lte, or, sql } from "d
 import type { DB } from "@/db";
 import { batches, branchCounters, branches, cashCloses, enrolments, feeInstalments, feePlans, payments, programmes, refunds, students } from "@/db/schema";
 import { audit } from "@/lib/audit";
-import { UserError } from "@/lib/errors";
+import { AuthzError, UserError } from "@/lib/errors";
+import { REOPEN_REASONS, type ReopenReason } from "@/lib/cash-reasons";
 import { addDays, formatINR, gstOn, receiptLabel, splitAmount, todayIST } from "@/lib/money";
 import { assertBranch, branchCond, type Scope } from "./scope";
 
@@ -639,4 +640,21 @@ export async function feeSummary(db: DB, scope: Scope, opts: { branchId?: string
 export async function totalDues(db: DB, scope: Scope, opts: { branchId?: string } = {}) {
   const rows = await listDues(db, scope, { branchId: opts.branchId });
   return { balancePaise: rows.reduce((a, r) => a + r.balancePaise, 0), overduePaise: rows.reduce((a, r) => a + r.overduePaise, 0), count: rows.length };
+}
+
+/**
+ * Reopens a closed cash day (owner only). The close row is deleted so the day can take payments again and be closed
+ * afresh; the audit entry keeps what the old close said and a coded reason (never free text, so no personal data).
+ */
+export async function reopenCashDay(db: DB, scope: Scope, input: { branchId: string; date: string; reason: ReopenReason }, ip = "") {
+  if (scope.role !== "super_admin") throw new AuthzError("Only the owner can reopen a closed day.");
+  if (!(input.reason in REOPEN_REASONS)) throw new UserError("Pick a reason.");
+  return db.transaction(async (rawTx) => {
+    const tx = rawTx as unknown as Tx;
+    await lockBranchLedger(tx, input.branchId);
+    const [row] = await tx.delete(cashCloses).where(and(eq(cashCloses.branchId, input.branchId), eq(cashCloses.closeDate, input.date))).returning();
+    if (!row) throw new UserError("That day is not closed.");
+    await audit(tx, { userId: scope.userId, userName: scope.userName, branchId: input.branchId, action: "cash.reopen", entity: "cash_close", entityId: row.id, details: { date: input.date, reason: input.reason, expectedPaise: row.expectedPaise, countedPaise: row.countedPaise }, ip });
+    return row;
+  });
 }

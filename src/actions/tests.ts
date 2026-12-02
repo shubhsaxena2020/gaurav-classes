@@ -6,8 +6,9 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { clientIp, getUser, requirePerm, scopeOf } from "@/lib/auth";
 import { AuthzError, toActionError, UserError, type ActionState } from "@/lib/action";
+import { limitUser } from "@/lib/rate-limit";
 import { viewerContext } from "@/server/access";
-import { createQuestion, createTest, importQuestions, publishResults, removeQuestion, removeTest, saveAnswer, setTestPublished, startAttempt, submitAttempt } from "@/server/tests";
+import { createQuestion, createTest, importQuestions, publishResults, removeQuestion, removeTest, saveAnswer, setTestPublished, startAttempt, submitAttempt, updateQuestion, updateTest } from "@/server/tests";
 import { parseMarks, parseNumber, type QuestionType, type StoredAnswer } from "@/server/tests-core";
 
 const uuid = z.string().uuid();
@@ -21,36 +22,47 @@ function istToDate(v: string): Date {
 // ---------------------------------------------------------------------------------------------
 // Staff: question bank
 // ---------------------------------------------------------------------------------------------
+function parseQuestionForm(fd: FormData) {
+  const type = z.enum(["mcq_single", "mcq_multi", "numeric"]).parse(fd.get("type")) as QuestionType;
+  const difficulty = z.enum(["easy", "medium", "hard"]).parse(fd.get("difficulty") ?? "medium");
+  const options = String(fd.get("options") ?? "")
+    .split(/\r?\n/)
+    .map((o) => o.trim())
+    .filter(Boolean);
+  const answerText = String(fd.get("answer") ?? "").trim();
+  let answer: StoredAnswer;
+  if (type === "numeric") {
+    const value = parseNumber(answerText);
+    const tol = String(fd.get("tolerance") ?? "").trim();
+    const tolerance = tol === "" ? 0 : parseNumber(tol);
+    if (value === null) throw new UserError("Enter the numeric answer as a number.");
+    if (tolerance === null || tolerance < 0) throw new UserError("Tolerance must be zero or a positive number.");
+    answer = { value, tolerance };
+  } else {
+    const letters = [...new Set(answerText.toUpperCase().match(/[A-F]/g) ?? [])];
+    answer = { options: letters.map((l) => "ABCDEF".indexOf(l)).sort((a, b) => a - b) };
+  }
+  return { subjectId: uuid.parse(fd.get("subjectId")), chapter: String(fd.get("chapter") ?? ""), type, body: String(fd.get("body") ?? ""), options, answer, explanation: String(fd.get("explanation") ?? ""), difficulty };
+}
+
 export async function addQuestionAction(_: ActionState, fd: FormData): Promise<ActionState> {
   try {
     const u = await requirePerm("tests.manage");
-    const type = z.enum(["mcq_single", "mcq_multi", "numeric"]).parse(fd.get("type")) as QuestionType;
-    const difficulty = z.enum(["easy", "medium", "hard"]).parse(fd.get("difficulty") ?? "medium");
-    const options = String(fd.get("options") ?? "")
-      .split(/\r?\n/)
-      .map((o) => o.trim())
-      .filter(Boolean);
-    const answerText = String(fd.get("answer") ?? "").trim();
-    let answer: StoredAnswer;
-    if (type === "numeric") {
-      const value = parseNumber(answerText);
-      const tol = String(fd.get("tolerance") ?? "").trim();
-      const tolerance = tol === "" ? 0 : parseNumber(tol);
-      if (value === null) throw new UserError("Enter the numeric answer as a number.");
-      if (tolerance === null || tolerance < 0) throw new UserError("Tolerance must be zero or a positive number.");
-      answer = { value, tolerance };
-    } else {
-      const letters = [...new Set(answerText.toUpperCase().match(/[A-F]/g) ?? [])];
-      answer = { options: letters.map((l) => "ABCDEF".indexOf(l)).sort((a, b) => a - b) };
-    }
-    await createQuestion(
-      await getDb(),
-      scopeOf(u),
-      { branchId: uuid.parse(fd.get("branchId")), subjectId: uuid.parse(fd.get("subjectId")), chapter: String(fd.get("chapter") ?? ""), type, body: String(fd.get("body") ?? ""), options, answer, explanation: String(fd.get("explanation") ?? ""), difficulty },
-      await clientIp(),
-    );
+    await createQuestion(await getDb(), scopeOf(u), { branchId: uuid.parse(fd.get("branchId")), ...parseQuestionForm(fd) }, await clientIp());
     revalidatePath("/tests/bank");
     return { ok: true, message: "Question added to the bank." };
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
+/** Edits a bank question; tests already built keep their own copy. */
+export async function updateQuestionAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("tests.manage");
+    await updateQuestion(await getDb(), scopeOf(u), String(fd.get("id") ?? ""), parseQuestionForm(fd), await clientIp());
+    revalidatePath("/tests/bank");
+    return { ok: true, message: "Question saved." };
   } catch (e) {
     return toActionError(e);
   }
@@ -65,6 +77,7 @@ export async function removeQuestionAction(fd: FormData) {
 export async function importQuestionsAction(_: ActionState, fd: FormData): Promise<ActionState> {
   try {
     const u = await requirePerm("tests.manage");
+    limitUser("uploads", u.id, "imports");
     const file = fd.get("file");
     if (!(file instanceof File) || file.size === 0) throw new UserError("Choose the CSV file.");
     const res = await importQuestions(await getDb(), scopeOf(u), { branchId: uuid.parse(fd.get("branchId")), subjectId: uuid.parse(fd.get("subjectId")), csv: await file.text() }, await clientIp());
@@ -79,35 +92,48 @@ export async function importQuestionsAction(_: ActionState, fd: FormData): Promi
 // ---------------------------------------------------------------------------------------------
 // Staff: tests
 // ---------------------------------------------------------------------------------------------
+function parseTestForm(fd: FormData) {
+  const marks = parseMarks(String(fd.get("marks") ?? ""));
+  const negative = parseMarks(String(fd.get("negative") || "0"));
+  if (marks === null || marks <= 0) throw new UserError("Enter the marks for a right answer, for example 4.");
+  if (negative === null) throw new UserError("Enter the marks cut for a wrong answer, for example 1 or 0.25 (0 for none).");
+  return {
+    batchId: uuid.parse(fd.get("batchId")),
+    title: String(fd.get("title") ?? ""),
+    startsAt: istToDate(String(fd.get("startsAt") ?? "")),
+    endsAt: istToDate(String(fd.get("endsAt") ?? "")),
+    durationMin: Number(fd.get("durationMin")),
+    marks,
+    negative,
+    picks: fd.getAll("q").map((questionId) => ({ questionId: String(questionId) })),
+  };
+}
+
 export async function createTestAction(_: ActionState, fd: FormData): Promise<ActionState> {
   let id = "";
   try {
     const u = await requirePerm("tests.manage");
-    const marks = parseMarks(String(fd.get("marks") ?? ""));
-    const negative = parseMarks(String(fd.get("negative") || "0"));
-    if (marks === null || marks <= 0) throw new UserError("Enter the marks for a right answer, for example 4.");
-    if (negative === null) throw new UserError("Enter the marks cut for a wrong answer, for example 1 or 0.25 (0 for none).");
-    const picks = fd.getAll("q").map(String);
-    const test = await createTest(
-      await getDb(),
-      scopeOf(u),
-      {
-        batchId: uuid.parse(fd.get("batchId")),
-        title: String(fd.get("title") ?? ""),
-        startsAt: istToDate(String(fd.get("startsAt") ?? "")),
-        endsAt: istToDate(String(fd.get("endsAt") ?? "")),
-        durationMin: Number(fd.get("durationMin")),
-        marks,
-        negative,
-        picks: picks.map((questionId) => ({ questionId })),
-      },
-      await clientIp(),
-    );
+    const test = await createTest(await getDb(), scopeOf(u), parseTestForm(fd), await clientIp());
     id = test.id;
   } catch (e) {
     return toActionError(e);
   }
   revalidatePath("/tests");
+  redirect(`/tests/${id}`);
+}
+
+/** Edits a draft test with no attempts (settings and question list). */
+export async function updateTestAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  let id = "";
+  try {
+    const u = await requirePerm("tests.manage");
+    id = String(fd.get("id") ?? "");
+    await updateTest(await getDb(), scopeOf(u), id, parseTestForm(fd), await clientIp());
+  } catch (e) {
+    return toActionError(e);
+  }
+  revalidatePath("/tests");
+  revalidatePath(`/tests/${id}`);
   redirect(`/tests/${id}`);
 }
 
@@ -140,6 +166,7 @@ export async function publishResultsAction(fd: FormData) {
 async function me() {
   const u = await getUser();
   if (!u || u.role !== "student") throw new AuthzError();
+  limitUser("student", u.id);
   const ctx = await viewerContext(await getDb(), u);
   if (!ctx) throw new AuthzError();
   return ctx;

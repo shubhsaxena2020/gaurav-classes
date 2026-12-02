@@ -11,6 +11,8 @@ import { listFeePlans, listStudentFees } from "@/server/fees";
 import { getStudent, listEnrolments } from "@/server/students";
 import { listParents } from "@/server/parents";
 import { unlinkParentAction } from "@/actions/parents";
+import { getStudentLogin } from "@/server/student-login";
+import { StudentLoginForm } from "@/components/student-login-form";
 import { ParentLinkForm } from "@/components/parent-link-form";
 import { enrolmentStatusAction, toggleStudentAction } from "@/actions/academic";
 import { EnrolForm } from "@/components/academic-forms";
@@ -28,12 +30,13 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
   if (!s) notFound();
   const manage = can(user.role, "students.manage");
   const canFees = can(user.role, "fees.view");
-  const [enrolments, fees, batches, plans, parents] = await Promise.all([
+  const [enrolments, fees, batches, plans, parents, login] = await Promise.all([
     listEnrolments(db, scope, { studentId: s.id }),
     listStudentFees(db, scope, s.id),
     listBatches(db, scope, { branchId: s.branchId, includeInactive: false }),
     listFeePlans(db, scope, { branchId: s.branchId }),
     manage ? listParents(db, scope, s.id) : Promise.resolve([]),
+    manage ? getStudentLogin(db, scope, s.id) : Promise.resolve(null),
   ]);
   const feeBy = new Map(fees.map((f) => [f.enrolmentId, f]));
   const taken = new Set(enrolments.filter((e) => e.status === "active").map((e) => e.batchId));
@@ -147,6 +150,25 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
               </div>
             );
           })}
+        </Card>
+      )}
+
+      {manage && login && (
+        <Card className="mt-6 p-5" data-testid="student-login-card">
+          <h2 className="mb-1 text-base font-bold">Student login</h2>
+          <p className="mb-4 text-sm text-muted">
+            {login.hasLogin ? (
+              <>
+                The student signs in with <span className="tabular font-semibold">{login.phone}</span> and sees only their own batches, tests, fees and attendance.
+                {login.locked && " The account is locked after wrong passwords; resetting the password unlocks it."}
+              </>
+            ) : (
+              <>
+                Give this student a sign-in (mobile number <span className="tabular font-semibold">{login.phone}</span>). They then see only their own batches, tests, fees and attendance.
+              </>
+            )}
+          </p>
+          <StudentLoginForm studentId={s.id} hasLogin={login.hasLogin} />
         </Card>
       )}
 

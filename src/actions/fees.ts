@@ -7,7 +7,8 @@ import { getDb } from "@/db";
 import { clientIp, requirePerm, scopeOf } from "@/lib/auth";
 import { toActionError, type ActionState } from "@/lib/action";
 import { parseRupees, todayIST } from "@/lib/money";
-import { closeCashDay, recordPayment, refundPayment, saveFeePlan, setEnrolmentFee, setFeePlanActive } from "@/server/fees";
+import { REOPEN_REASONS, type ReopenReason } from "@/lib/cash-reasons";
+import { closeCashDay, reopenCashDay, recordPayment, refundPayment, saveFeePlan, setEnrolmentFee, setFeePlanActive } from "@/server/fees";
 
 const uuid = z.string().uuid();
 const MODE = z.enum(["cash", "upi", "bank", "cheque"]);
@@ -111,6 +112,21 @@ export async function closeCashAction(_: ActionState, fd: FormData): Promise<Act
     await closeCashDay(await getDb(), scopeOf(u), { branchId: uuid.parse(fd.get("branchId")), date, countedPaise: counted, note: String(fd.get("note") ?? "") }, await clientIp());
     revalidatePath("/fees/close");
     return { ok: true, message: "Day closed." };
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
+export async function reopenCashAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("cash.close");
+    const date = String(fd.get("date") ?? "");
+    if (!DATE.test(date)) return { error: "Pick a valid date." };
+    const reason = String(fd.get("reason") ?? "");
+    if (!(reason in REOPEN_REASONS)) return { error: "Pick a reason for reopening." };
+    await reopenCashDay(await getDb(), scopeOf(u), { branchId: uuid.parse(fd.get("branchId")), date, reason: reason as ReopenReason }, await clientIp());
+    revalidatePath("/fees/close");
+    return { ok: true, message: "Day reopened. Payments can be dated on it again; close it again when it is counted." };
   } catch (e) {
     return toActionError(e);
   }

@@ -3,10 +3,11 @@
 import { useActionState, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
-import { assignFeeAction, closeCashAction, recordPaymentAction, refundAction, savePlanAction } from "@/actions/fees";
+import { assignFeeAction, closeCashAction, reopenCashAction, recordPaymentAction, refundAction, savePlanAction } from "@/actions/fees";
 import type { ActionState } from "@/lib/action";
 import { keepForm } from "@/components/keep-form";
 import { formatINR, parseRupees, upiLink } from "@/lib/money";
+import { REOPEN_REASONS } from "@/lib/cash-reasons";
 import { cn } from "@/lib/utils";
 import { Button, Card, Field, FormMessage, Input, Select, buttonClass } from "@/components/ui";
 
@@ -331,6 +332,36 @@ export function CloseCashForm({ branchId, date, expectedPaise }: { branchId: str
         {pending ? "Closing..." : "Close the day"}
       </Button>
       <p className="text-xs text-muted">After closing, no payment or refund can be dated on this day for this branch.</p>
+    </form>
+  );
+}
+
+/** Owner only: reopens a closed day so payments can be dated on it again. Needs a coded reason for the audit log. */
+export function ReopenCashForm({ branchId, date }: { branchId: string; date: string }) {
+  const [state, action, pending] = useActionState(reopenCashAction, init);
+  if (state.ok) return <p className="rounded-lg bg-ok-tint px-3 py-2 text-sm font-semibold text-ok">{state.message}</p>;
+  return (
+    <form {...keepForm(action)} className="mt-5 flex flex-wrap items-end gap-3 border-t border-line pt-4">
+      <input type="hidden" name="branchId" value={branchId} />
+      <input type="hidden" name="date" value={date} />
+      <div className="basis-full">
+        <FormMessage state={state} />
+      </div>
+      <Field label="Reopen this day (owner only)">
+        <Select name="reason" required defaultValue="">
+          <option value="" disabled>
+            Why?
+          </option>
+          {Object.entries(REOPEN_REASONS).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Button type="submit" variant="secondary" disabled={pending}>
+        {pending ? "Reopening..." : "Reopen day"}
+      </Button>
     </form>
   );
 }

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft, Trash2 } from "lucide-react";
+import { ArrowLeft, Pencil, Trash2 } from "lucide-react";
 import { getDb } from "@/db";
 import { requirePath, scopeOf } from "@/lib/auth";
 import { removeQuestionAction } from "@/actions/tests";
@@ -95,6 +95,9 @@ export default async function BankPage({ searchParams }: { searchParams: Promise
                   {branches.length > 1 && <span>&middot; {branchName.get(q.branchId)}</span>}
                 </p>
               </div>
+              <Link href={`/tests/bank/${q.id}/edit`} prefetch={false} aria-label="Edit question" className="inline-flex h-8 items-center rounded-lg px-3 text-muted hover:bg-brand-tint hover:text-brand">
+                <Pencil className="size-4" aria-hidden />
+              </Link>
               <form action={removeQuestionAction}>
                 <input type="hidden" name="id" value={q.id} />
                 <Button type="submit" size="sm" variant="ghost" aria-label="Remove question">

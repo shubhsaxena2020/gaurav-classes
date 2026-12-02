@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, BarChart3 } from "lucide-react";
+import { ArrowLeft, BarChart3, Pencil } from "lucide-react";
 import { getDb } from "@/db";
 import { requirePath, scopeOf } from "@/lib/auth";
 import { AuthzError, UserError } from "@/lib/errors";
@@ -38,6 +38,11 @@ export default async function TestPage({ params }: { params: Promise<{ id: strin
         subtitle={`${batch.name} (${batch.branchName}) · ${questions.length} questions · ${fmtMarks(max)} marks · ${test.durationMin} minutes`}
         actions={
           <>
+            {test.status === "draft" && attempts === 0 && (
+              <LinkButton href={`/tests/${test.id}/edit`} variant="secondary">
+                <Pencil className="size-4" aria-hidden /> Edit draft
+              </LinkButton>
+            )}
             {attempts > 0 && (
               <LinkButton href={`/tests/${test.id}/results`} variant="secondary">
                 <BarChart3 className="size-4" aria-hidden /> Results

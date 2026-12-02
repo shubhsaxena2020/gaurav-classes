@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { clientIp, getUser, requirePerm, scopeOf } from "@/lib/auth";
 import { AuthzError, toActionError, type ActionState } from "@/lib/action";
+import { limitUser } from "@/lib/rate-limit";
 import { addChapter, addItem, removeChapter, removeItem, saveProgress, setItemPublication } from "@/server/content";
 
 const uuid = z.string().uuid();
@@ -39,6 +40,7 @@ export async function addItemAction(_: ActionState, fd: FormData): Promise<Actio
     const type = z.enum(["video", "notes", "dpp", "link"]).parse(fd.get("type"));
     const publish = z.enum(["draft", "now", "schedule"]).parse(fd.get("publish"));
     const file = fd.get("file");
+    if (file instanceof File && file.size > 0) limitUser("uploads", u.id, "uploads");
     const bytes = file instanceof File && file.size > 0 ? Buffer.from(await file.arrayBuffer()) : undefined;
     await addItem(
       await getDb(),
@@ -81,5 +83,6 @@ export async function removeItemAction(fd: FormData) {
 export async function saveProgressAction(itemId: string, seconds: number, completed: boolean) {
   const u = await getUser();
   if (!u || u.role !== "student") throw new AuthzError();
+  limitUser("student", u.id);
   await saveProgress(await getDb(), u.id, itemId, seconds, completed);
 }

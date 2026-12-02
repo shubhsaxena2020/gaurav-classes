@@ -49,6 +49,7 @@ export const PERMISSIONS = {
   "notes.review": ["super_admin", "branch_admin", "teacher"],
   "reports.view": ADMINS,
   "ai.manage": ADMINS,
+  "backup.export": SUPER,
 } as const satisfies Record<string, Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -84,6 +85,7 @@ export const ROUTE_RULES: { prefix: string; perm: Permission }[] = [
   { prefix: "/notes", perm: "notes.review" },
   { prefix: "/reports", perm: "reports.view" },
   { prefix: "/ai", perm: "ai.manage" },
+  { prefix: "/backup", perm: "backup.export" },
 ];
 
 export function canAccessPath(role: Role | undefined | null, pathname: string): boolean {

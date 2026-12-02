@@ -11,7 +11,9 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "db:generate": "drizzle-kit generate && tsx scripts/embed-migrations.ts",
-    "db:migrate": "tsx scripts/migrate.ts"
+    "db:migrate": "tsx scripts/migrate.ts",
+    "db:restore": "tsx scripts/restore-backup.ts",
+    "admin:create": "tsx scripts/create-super-admin.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",

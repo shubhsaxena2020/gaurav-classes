@@ -6,6 +6,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { clientIp, requirePerm, scopeOf } from "@/lib/auth";
 import { toActionError, type ActionState } from "@/lib/action";
+import { limitUser } from "@/lib/rate-limit";
 import { createBranch, setBranchActive, updateBranch } from "@/server/branches";
 import { createStaff, resetStaffPassword, setStaffActive, updateStaff } from "@/server/staff";
 
@@ -54,6 +55,7 @@ const StaffSchema = z.object({
 export async function saveStaffAction(_: ActionState, fd: FormData): Promise<ActionState> {
   try {
     const u = await requirePerm("staff.manage");
+    limitUser("credentials", u.id, "staff changes");
     const parsed = StaffSchema.parse(obj(fd));
     const branchIds = fd.getAll("branchIds").map(String);
     if (parsed.email && !z.string().email().safeParse(parsed.email).success) {
@@ -80,6 +82,7 @@ export async function toggleStaffAction(fd: FormData) {
 export async function resetPasswordAction(_: ActionState, fd: FormData): Promise<ActionState> {
   try {
     const u = await requirePerm("staff.manage");
+    limitUser("credentials", u.id, "password resets");
     await resetStaffPassword(await getDb(), scopeOf(u), String(fd.get("id")), String(fd.get("password") ?? ""), await clientIp());
     revalidatePath("/staff");
     return { ok: true, message: "Password updated. The person was signed out everywhere." };

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { clientIp, getUser, requirePerm, scopeOf } from "@/lib/auth";
 import { AuthzError, toActionError, type ActionState } from "@/lib/action";
+import { limitUser } from "@/lib/rate-limit";
 import { getT } from "@/lib/locale";
 import { studentContext } from "@/server/access";
 import { createAnnouncement, removeAnnouncement } from "@/server/announcements";
@@ -57,6 +58,7 @@ export async function moderateNoteAction(fd: FormData) {
 async function studentOnly() {
   const u = await getUser();
   if (!u || u.role !== "student") throw new AuthzError();
+  limitUser("student", u.id);
   const db = await getDb();
   const ctx = await studentContext(db, u.id);
   if (!ctx) throw new AuthzError();
@@ -67,6 +69,7 @@ export async function uploadNoteAction(_: ActionState, fd: FormData): Promise<Ac
   const { t } = await getT();
   try {
     const { db, ctx } = await studentOnly();
+    limitUser("uploads", ctx.studentId, "uploads");
     const file = fd.get("file");
     if (!(file instanceof File) || file.size === 0) return { error: t("notes.err.empty") };
     if (file.size > 3 * 1024 * 1024) return { error: t("notes.err.size") };
