@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { batches, branches, enrolments, programmes, registrationRequests, students } from "@/db/schema";
 import { audit } from "@/lib/audit";
@@ -87,18 +87,15 @@ export async function listRequests(db: DB, scope: Scope, opts: { status?: "pendi
     .where(and(branchCond(scope, registrationRequests.branchId), opts.status ? eq(registrationRequests.status, opts.status) : undefined))
     .orderBy(desc(registrationRequests.createdAt))
     .limit(Math.min(opts.limit ?? 200, 500));
-  const out: RequestRow[] = [];
-  for (const r of rows) {
-    let duplicates: { id: string; name: string }[] = [];
-    if (r.r.status === "pending") {
-      duplicates = await db
-        .select({ id: students.id, name: students.name })
-        .from(students)
-        .where(and(eq(students.phone, r.r.phone), isNull(students.deletedAt), branchCond(scope, students.branchId)));
-    }
-    out.push({ ...r.r, branchName: r.branchName, batchName: r.batchName, duplicates });
-  }
-  return out;
+  // One query for every pending request's phone number (this used to run one query per row).
+  const phones = [...new Set(rows.filter((r) => r.r.status === "pending").map((r) => r.r.phone))];
+  const known = phones.length ? await db.select({ id: students.id, name: students.name, phone: students.phone }).from(students).where(and(inArray(students.phone, phones), isNull(students.deletedAt), branchCond(scope, students.branchId))) : [];
+  return rows.map((r) => ({
+    ...r.r,
+    branchName: r.branchName,
+    batchName: r.batchName,
+    duplicates: r.r.status === "pending" ? known.filter((k) => k.phone === r.r.phone).map((k) => ({ id: k.id, name: k.name })) : [],
+  }));
 }
 
 export async function countPendingRequests(db: DB, scope: Scope): Promise<number> {

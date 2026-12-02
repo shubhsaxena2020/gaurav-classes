@@ -84,3 +84,11 @@ describe("BH-7 a NUL character in a search box or URL is ignored, not a database
     await expect(listQuestions(db, teacherMath, { q: "x\u0000", chapter: "c\u0000" })).resolves.toBeDefined();
   });
 });
+
+describe("BH-9 post-login and 'back' redirects cannot be turned into an open redirect", () => {
+  it("safeBack refuses backslash and control-character tricks that browsers read as //host", async () => {
+    const { safeBack } = await import("@/lib/same-origin");
+    expect(safeBack("/students?x=1", "/home")).toBe("/students?x=1");
+    for (const evil of ["//evil.com", "/\\evil.com", "/\t/evil.com", "/\n/evil.com", "/\r/evil.com", "https://evil.com", "evil.com", "/ok\\path", "/\u0000x"]) expect(safeBack(evil, "/home"), JSON.stringify(evil)).toBe("/home");
+  });
+});

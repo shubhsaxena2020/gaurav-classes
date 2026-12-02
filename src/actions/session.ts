@@ -11,6 +11,7 @@ import { audit } from "@/lib/audit";
 import { BRANCH_COOKIE, clearSessionCookie, clientIp, createSessionCookie, getUser } from "@/lib/auth";
 import { hit, isLimited, resetRateLimit } from "@/lib/rate-limit";
 import { homeFor } from "@/lib/permissions";
+import { safePath } from "@/lib/same-origin";
 import { inScope, makeScope } from "@/server/scope";
 import type { ActionState } from "@/lib/action";
 
@@ -44,7 +45,7 @@ export async function loginAction(_: ActionState, fd: FormData): Promise<ActionS
   await createSessionCookie(res.user, { ip, userAgent: h.get("user-agent") ?? "" });
   await audit(db, { userId: res.user.id, userName: res.user.name, branchId: res.user.branchIds[0] ?? null, action: "auth.login", entity: "user", entityId: res.user.id, ip });
   const next = String(fd.get("next") ?? "");
-  redirect(next.startsWith("/") && !next.startsWith("//") ? next : homeFor(res.user.role));
+  redirect(safePath(next, homeFor(res.user.role)));
 }
 
 export async function logoutAction() {
@@ -70,7 +71,7 @@ export async function setBranchAction(fd: FormData) {
     jar.delete(BRANCH_COOKIE);
   }
   const back = String(fd.get("back") ?? "/dashboard");
-  redirect(back.startsWith("/") && !back.startsWith("//") ? back : "/dashboard");
+  redirect(safePath(back, "/dashboard"));
 }
 
 /** Parent screens: remember which child is being shown (only children linked to this parent are accepted when read). */
@@ -80,5 +81,5 @@ export async function setChildAction(fd: FormData) {
   const v = String(fd.get("child") ?? "");
   if (/^[0-9a-f-]{36}$/i.test(v)) (await cookies()).set("gc_child", v, { path: "/", maxAge: 60 * 60 * 24 * 30, sameSite: "lax", httpOnly: true });
   const back = String(fd.get("back") ?? "/portal");
-  redirect(back.startsWith("/") && !back.startsWith("//") ? back : "/portal");
+  redirect(safePath(back, "/portal"));
 }

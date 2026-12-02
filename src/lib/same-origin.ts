@@ -12,7 +12,10 @@ export function sameOrigin(req: NextRequest): boolean {
 }
 
 /** Only same-site paths are allowed as a place to go back to. */
-export const safeBack = (v: FormDataEntryValue | null, fallback: string) => {
-  const s = typeof v === "string" ? v : "";
-  return s.startsWith("/") && !s.startsWith("//") ? s : fallback;
-};
+export const safeBack = (v: FormDataEntryValue | null, fallback: string) => safePath(typeof v === "string" ? v : "", fallback);
+
+/**
+ * Same-site paths only. Browsers read a backslash after the first slash, or a tab or newline there, like a second slash
+ * ("/\evil.com" means "//evil.com", another site), so a second slash, any backslash and any control character are refused.
+ */
+export const safePath = (s: string, fallback: string) => (/^\/(?![/\\])[^\\\u0000-\u001f]*$/.test(s) ? s : fallback);
