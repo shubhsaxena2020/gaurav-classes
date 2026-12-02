@@ -3,12 +3,12 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, Building2, CalendarDays, ClipboardCheck, ClipboardList, Library, PlayCircle, GraduationCap, IndianRupee, Inbox, Layers, LayoutDashboard, LogOut, Menu, ScrollText, UserRound, Users, X, Activity, Megaphone, NotebookPen, ChartColumn, Sparkles, DatabaseBackup, type LucideIcon } from "lucide-react";
+import { BookOpen, Building2, CalendarDays, ClipboardCheck, ClipboardList, Library, PlayCircle, GraduationCap, IndianRupee, Inbox, Layers, LayoutDashboard, LogOut, Menu, ScrollText, UserRound, Users, X, Activity, Megaphone, NotebookPen, ChartColumn, Sparkles, DatabaseBackup, Upload, type LucideIcon } from "lucide-react";
 import { logoutAction, setBranchAction } from "@/actions/session";
 import { Brand } from "@/components/brand";
 import { cn } from "@/lib/utils";
 
-const ICONS: Record<string, LucideIcon> = { dashboard: LayoutDashboard, branches: Building2, staff: Users, audit: ScrollText, portal: GraduationCap, programmes: BookOpen, batches: Layers, students: UserRound, admissions: Inbox, fees: IndianRupee, attendance: ClipboardCheck, timetable: CalendarDays, content: Library, learn: PlayCircle, tests: ClipboardList, announcements: Megaphone, notes: NotebookPen, reports: ChartColumn, ai: Sparkles, backup: DatabaseBackup, system: Activity };
+const ICONS: Record<string, LucideIcon> = { dashboard: LayoutDashboard, branches: Building2, staff: Users, audit: ScrollText, portal: GraduationCap, programmes: BookOpen, batches: Layers, students: UserRound, admissions: Inbox, fees: IndianRupee, attendance: ClipboardCheck, timetable: CalendarDays, content: Library, learn: PlayCircle, tests: ClipboardList, announcements: Megaphone, notes: NotebookPen, reports: ChartColumn, ai: Sparkles, backup: DatabaseBackup, system: Activity, imports: Upload };
 
 export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; section: string; badge?: number };
 

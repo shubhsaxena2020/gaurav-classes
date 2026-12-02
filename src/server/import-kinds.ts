@@ -59,7 +59,6 @@ const num = (d: Data, k: string) => Number(d[k] ?? 0);
 const oneRow = (r: RawRow, status: Staged["status"], data: Data, errors: RowError[] = []): Staged => ({ line: r.line, status, data, errors });
 const bad = (r: RawRow, errors: RowError[]): Staged => oneRow(r, "error", r.v, errors);
 const chunksOf = <T>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
-const uuids = (ids: string[]) => sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `);
 
 /** Longest value each field may have (the same limits the forms enforce). */
 const MAX = { name: 80, guardianName: 80, className: 40, school: 120, timing: 120, subject: 60 };

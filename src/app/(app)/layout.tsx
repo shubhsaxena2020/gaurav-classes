@@ -57,6 +57,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (can(user.role, "timetable.view")) items.push({ href: "/timetable", label: t("nav.timetable"), icon: "timetable", section: t("nav.section.academic") });
   if (can(user.role, "content.manage")) items.push({ href: "/content", label: t("nav.content"), icon: "content", section: t("nav.section.academic") });
   if (can(user.role, "tests.manage")) items.push({ href: "/tests", label: t("nav.tests"), icon: "tests", section: t("nav.section.academic") });
+  if (can(user.role, "imports.manage")) items.push({ href: "/imports", label: t("nav.imports"), icon: "imports", section: t("nav.section.manage") });
   if (can(user.role, "fees.view")) items.push({ href: "/fees", label: t("nav.fees"), icon: "fees", section: t("nav.section.money") });
   if (can(user.role, "reports.view")) items.push({ href: "/reports", label: t("nav.reports"), icon: "reports", section: t("nav.section.money") });
   if (can(user.role, "announcements.manage")) items.push({ href: "/announcements", label: t("nav.announcements"), icon: "announcements", section: t("nav.section.communicate") });
