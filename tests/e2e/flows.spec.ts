@@ -84,5 +84,5 @@ test("dashboard has no horizontal scroll on a phone @mobile", async ({ page }) =
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
   await page.getByRole("button", { name: "Open menu" }).click();
-  await expect(page.getByRole("link", { name: "Branches" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Branches", exact: true })).toBeVisible();
 });

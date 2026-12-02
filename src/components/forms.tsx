@@ -8,7 +8,7 @@ import { Button, Card, Field, FormMessage, Input, Select, buttonClass } from "@/
 
 const init: ActionState = {};
 
-export function BranchForm({ branch }: { branch?: { id: string; name: string; code: string; address: string; phone: string; receiptPrefix: string } }) {
+export function BranchForm({ branch }: { branch?: { id: string; name: string; code: string; address: string; phone: string; receiptPrefix: string; upiVpa: string; upiName: string } }) {
   const [state, action, pending] = useActionState(saveBranchAction, init);
   const fe = state.fieldErrors ?? {};
   return (
@@ -33,6 +33,14 @@ export function BranchForm({ branch }: { branch?: { id: string; name: string; co
           </Field>
           <Field label="Receipt prefix" error={fe.receiptPrefix} hint="Used for per-branch receipt numbers">
             <Input name="receiptPrefix" defaultValue={branch?.receiptPrefix} maxLength={8} className="uppercase" />
+          </Field>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="UPI ID for fee payments" error={fe.upiVpa} hint="e.g. gauravclasses@okaxis. Used on receipts and the collect screen.">
+            <Input name="upiVpa" defaultValue={branch?.upiVpa} maxLength={80} autoCapitalize="none" spellCheck={false} />
+          </Field>
+          <Field label="Name shown in the UPI app" error={fe.upiName}>
+            <Input name="upiName" defaultValue={branch?.upiName} maxLength={80} />
           </Field>
         </div>
         <div className="flex items-center gap-2 pt-2">

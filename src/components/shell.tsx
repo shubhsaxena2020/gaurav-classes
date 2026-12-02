@@ -121,7 +121,7 @@ export function AppShell({
     .join("")
     .toUpperCase();
   return (
-    <div className="min-h-screen lg:grid lg:grid-cols-[17rem_1fr]">
+    <div className="min-h-screen lg:grid lg:grid-cols-[17rem_1fr] print:block">
       {/* Desktop sidebar */}
       <aside className="no-print sticky top-0 hidden h-screen flex-col bg-ink lg:flex">
         <div className="px-5 pb-5 pt-6">

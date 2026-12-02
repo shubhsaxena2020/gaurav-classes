@@ -6,6 +6,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { clientIp, requirePerm, scopeOf } from "@/lib/auth";
 import { toActionError, type ActionState } from "@/lib/action";
+import { parseRupees } from "@/lib/money";
 import { addSubject, createBatch, removeSubject, saveProgramme, setBatchActive, setProgrammeActive, updateBatch } from "@/server/academic";
 import { DuplicatePhoneError, createStudent, enrolStudent, setEnrolmentStatus, setStudentActive, updateStudent } from "@/server/students";
 import { approveRequest, rejectRequest } from "@/server/admissions";
@@ -143,7 +144,15 @@ export async function enrolAction(_: ActionState, fd: FormData): Promise<ActionS
     const u = await requirePerm("students.manage");
     const studentId = z.string().uuid("Pick a student").parse(fd.get("studentId"));
     const batchId = z.string().uuid("Pick a batch").parse(fd.get("batchId"));
-    await enrolStudent(await getDb(), scopeOf(u), { studentId, batchId }, await clientIp());
+    const feePlanId = String(fd.get("feePlanId") ?? "");
+    let fee: { feePlanId: string; discountPaise: number; discountReason: string } | undefined;
+    if (feePlanId) {
+      const raw = String(fd.get("discount") ?? "").trim();
+      const discountPaise = raw ? parseRupees(raw) : 0;
+      if (discountPaise === null) return { error: "Enter the discount in rupees, for example 500.", fieldErrors: { discount: "Enter a number" } };
+      fee = { feePlanId: z.string().uuid().parse(feePlanId), discountPaise, discountReason: String(fd.get("discountReason") ?? "") };
+    }
+    await enrolStudent(await getDb(), scopeOf(u), { studentId, batchId, fee }, await clientIp());
     revalidatePath("/students");
     revalidatePath("/batches");
     return { ok: true, message: "Enrolled." };

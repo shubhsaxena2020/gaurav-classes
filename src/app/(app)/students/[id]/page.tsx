@@ -1,0 +1,157 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Pencil, Phone, School, User } from "lucide-react";
+import { getDb } from "@/db";
+import { requirePath, scopeOf } from "@/lib/auth";
+import { can } from "@/lib/permissions";
+import { formatDate, formatINR } from "@/lib/money";
+import { listBatches } from "@/server/academic";
+import { listFeePlans, listStudentFees } from "@/server/fees";
+import { getStudent, listEnrolments } from "@/server/students";
+import { enrolmentStatusAction, toggleStudentAction } from "@/actions/academic";
+import { EnrolForm } from "@/components/academic-forms";
+import { Badge, Button, Card, LinkButton, PageHeader } from "@/components/ui";
+
+export const metadata: Metadata = { title: "Student" };
+export const dynamic = "force-dynamic";
+
+export default async function StudentPage({ params }: { params: Promise<{ id: string }> }) {
+  const user = await requirePath("/students");
+  const { id } = await params;
+  const scope = scopeOf(user);
+  const db = await getDb();
+  const s = await getStudent(db, scope, id);
+  if (!s) notFound();
+  const manage = can(user.role, "students.manage");
+  const canFees = can(user.role, "fees.view");
+  const [enrolments, fees, batches, plans] = await Promise.all([
+    listEnrolments(db, scope, { studentId: s.id }),
+    listStudentFees(db, scope, s.id),
+    listBatches(db, scope, { branchId: s.branchId, includeInactive: false }),
+    listFeePlans(db, scope, { branchId: s.branchId }),
+  ]);
+  const feeBy = new Map(fees.map((f) => [f.enrolmentId, f]));
+  const taken = new Set(enrolments.filter((e) => e.status === "active").map((e) => e.batchId));
+  const open = batches.filter((b) => !taken.has(b.id)).map((b) => ({ id: b.id, label: `${b.name} (${b.programmeName})`, feePlanId: b.feePlanId, full: b.enrolled >= b.capacity }));
+  const owing = fees.filter((f) => f.status === "active" && f.balancePaise > 0).reduce((a, f) => a + f.balancePaise, 0);
+  return (
+    <>
+      <PageHeader
+        title={s.name}
+        subtitle={`${s.branchName}${s.className ? ` · Class ${s.className}` : ""}`}
+        actions={
+          manage && (
+            <>
+              <LinkButton href={`/students/${s.id}/edit`} variant="secondary">
+                <Pencil className="size-4" aria-hidden /> Edit
+              </LinkButton>
+              <form action={toggleStudentAction}>
+                <input type="hidden" name="id" value={s.id} />
+                <input type="hidden" name="active" value={s.active ? "0" : "1"} />
+                <Button type="submit" variant="ghost">
+                  {s.active ? "Deactivate" : "Reactivate"}
+                </Button>
+              </form>
+            </>
+          )
+        }
+      />
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card className="space-y-3 p-5 text-sm">
+          <p className="flex items-center gap-2.5">
+            <Phone className="size-4 text-muted" aria-hidden />
+            <span className="tabular font-semibold">{s.phone}</span>
+          </p>
+          <p className="flex items-center gap-2.5">
+            <User className="size-4 text-muted" aria-hidden />
+            <span>
+              {s.guardianName || "Guardian not recorded"}
+              {s.guardianPhone && <span className="tabular text-muted"> ({s.guardianPhone})</span>}
+            </span>
+          </p>
+          <p className="flex items-center gap-2.5">
+            <School className="size-4 text-muted" aria-hidden />
+            <span>{s.school || "School not recorded"}</span>
+          </p>
+          <div className="pt-1">
+            <Badge tone={s.active ? "ok" : "neutral"}>{s.active ? "Active" : "Inactive"}</Badge>
+          </div>
+        </Card>
+        {canFees && (
+          <Card className="p-5 lg:col-span-2">
+            <p className="text-xs font-bold uppercase tracking-wide text-muted">Fees outstanding</p>
+            <p className="tabular mt-1 text-3xl font-extrabold">{formatINR(owing)}</p>
+            <p className="mt-1 text-xs text-muted">Across {fees.filter((f) => f.status === "active").length} active enrolment(s)</p>
+          </Card>
+        )}
+      </div>
+
+      <h2 className="mb-3 mt-8 text-base font-bold">Enrolments</h2>
+      {!enrolments.length ? (
+        <Card className="p-6 text-sm text-muted">Not enrolled in any batch yet.</Card>
+      ) : (
+        <Card className="divide-y divide-line overflow-hidden">
+          {enrolments.map((e) => {
+            const f = feeBy.get(e.id);
+            return (
+              <div key={e.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4">
+                <div className="min-w-0 flex-1 basis-48">
+                  <Link href={`/batches/${e.batchId}`} prefetch={false} className="font-bold hover:text-brand">
+                    {e.batchName}
+                  </Link>
+                  <p className="text-xs text-muted">
+                    {e.programmeName} &middot; joined {formatDate(e.joinedOn)}
+                  </p>
+                </div>
+                {canFees && f && (
+                  <div className="text-right text-sm">
+                    {f.totalFeePaise > 0 ? (
+                      <>
+                        <p className="tabular font-bold">
+                          {formatINR(f.netPaidPaise)} <span className="font-medium text-muted">of {formatINR(f.totalFeePaise)}</span>
+                        </p>
+                        <p className={f.balancePaise > 0 ? "text-xs font-semibold text-warn" : "text-xs font-semibold text-ok"}>{f.balancePaise > 0 ? `${formatINR(f.balancePaise)} due` : "Paid in full"}</p>
+                      </>
+                    ) : (
+                      <Badge tone="warn">No fee set</Badge>
+                    )}
+                  </div>
+                )}
+                <Badge tone={e.status === "active" ? "ok" : "neutral"}>{e.status}</Badge>
+                <div className="flex items-center gap-2">
+                  {canFees && e.status === "active" && f && f.totalFeePaise > 0 && f.balancePaise > 0 && (
+                    <LinkButton href={`/fees/collect?enrolment=${e.id}`} size="sm">
+                      Collect
+                    </LinkButton>
+                  )}
+                  {canFees && (
+                    <LinkButton href={`/fees/ledger/${e.id}`} variant="secondary" size="sm">
+                      Ledger
+                    </LinkButton>
+                  )}
+                  {manage && e.status === "active" && (
+                    <form action={enrolmentStatusAction}>
+                      <input type="hidden" name="id" value={e.id} />
+                      <input type="hidden" name="status" value="dropped" />
+                      <Button type="submit" variant="ghost" size="sm">
+                        Drop
+                      </Button>
+                    </form>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </Card>
+      )}
+
+      {manage && s.active && (
+        <Card className="mt-6 p-5">
+          <h2 className="mb-4 text-base font-bold">Enrol in a batch</h2>
+          <EnrolForm studentId={s.id} batches={open} plans={plans.filter((p) => p.active).map((p) => ({ id: p.id, label: `${p.name} (${formatINR(p.totalPaise)})` }))} />
+        </Card>
+      )}
+    </>
+  );
+}

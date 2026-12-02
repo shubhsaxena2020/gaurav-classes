@@ -5,7 +5,12 @@ import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
 import { branchCond, type Scope } from "./scope";
 
-export type BranchInput = { name: string; code: string; address: string; phone: string; receiptPrefix: string };
+export type BranchInput = { name: string; code: string; address: string; phone: string; receiptPrefix: string; upiVpa?: string; upiName?: string };
+
+const VPA = /^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9]{2,32}$/;
+function checkUpi(input: BranchInput) {
+  if (input.upiVpa && !VPA.test(input.upiVpa)) throw new UserError("Enter a valid UPI address like name@bank.");
+}
 export type BranchRow = typeof branches.$inferSelect & { staffCount: number };
 
 /** Branches the caller may see (super admin: all; others: only their own), with a staff headcount. */
@@ -42,6 +47,7 @@ async function assertUnique(db: DB, code: string, exceptId?: string) {
 
 export async function createBranch(db: DB, scope: Scope, input: BranchInput, ip = "") {
   requireSuper(scope);
+  checkUpi(input);
   await assertUnique(db, input.code);
   const [row] = await db.insert(branches).values(input).returning();
   await audit(db, { userId: scope.userId, userName: scope.userName, branchId: row.id, action: "branch.create", entity: "branch", entityId: row.id, ip });
@@ -50,6 +56,7 @@ export async function createBranch(db: DB, scope: Scope, input: BranchInput, ip 
 
 export async function updateBranch(db: DB, scope: Scope, id: string, input: BranchInput, ip = "") {
   requireSuper(scope);
+  checkUpi(input);
   const existing = await getBranch(db, scope, id);
   if (!existing) throw new UserError("Branch not found.");
   await assertUnique(db, input.code, id);

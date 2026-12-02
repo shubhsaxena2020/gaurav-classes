@@ -75,6 +75,10 @@ body {
 }
 
 @media print {
+  @page { size: A4; margin: 12mm; }
   .no-print { display: none !important; }
   body { background: #fff; }
+  main { max-width: none !important; padding: 0 !important; }
+  .print-sheet { border: 0 !important; box-shadow: none !important; padding: 0 !important; max-width: none !important; }
+  .print-sheet, .print-sheet * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }

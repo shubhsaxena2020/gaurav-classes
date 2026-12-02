@@ -1,19 +1,30 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { addSubjectAction, approveRequestAction, enrolAction, rejectRequestAction, saveBatchAction, saveProgrammeAction, saveStudentAction } from "@/actions/academic";
 import { requestAdmissionAction } from "@/actions/public";
 import type { ActionState } from "@/lib/action";
+import { keepForm } from "@/components/keep-form";
 import { Badge, Button, Card, Field, FormMessage, Input, Select, buttonClass } from "@/components/ui";
 
 const init: ActionState = {};
 
+/** Clears the form after a successful save (keepForm otherwise leaves the typed values in place). */
+function useResetOnSuccess(state: ActionState) {
+  const ref = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (state.ok) ref.current?.reset();
+  }, [state]);
+  return ref;
+}
+
 export function ProgrammeForm() {
   const [state, action, pending] = useActionState(saveProgrammeAction, init);
+  const ref = useResetOnSuccess(state);
   return (
     <Card className="p-5">
-      <form action={action} className="grid gap-3 sm:grid-cols-[1fr_1.4fr_auto] sm:items-end">
+      <form ref={ref} {...keepForm(action)} className="grid gap-3 sm:grid-cols-[1fr_1.4fr_auto] sm:items-end">
         <Field label="New programme" error={state.fieldErrors?.name}>
           <Input name="name" required maxLength={80} placeholder="e.g. Class 6-8 Foundation" />
         </Field>
@@ -33,8 +44,9 @@ export function ProgrammeForm() {
 
 export function AddSubjectForm({ programmeId }: { programmeId: string }) {
   const [state, action, pending] = useActionState(addSubjectAction, init);
+  const ref = useResetOnSuccess(state);
   return (
-    <form action={action} className="mt-3 flex items-start gap-2">
+    <form ref={ref} {...keepForm(action)} className="mt-3 flex items-start gap-2">
       <input type="hidden" name="programmeId" value={programmeId} />
       <div className="min-w-0 flex-1">
         <Input name="name" required maxLength={60} placeholder="Add a subject" aria-label="Subject name" className="h-9" />
@@ -71,7 +83,7 @@ export function BatchForm({
   const visiblePlans = plans.filter((p) => p.branchId === branchId);
   return (
     <Card className="max-w-3xl p-6">
-      <form action={action} className="space-y-4">
+      <form {...keepForm(action)} className="space-y-4">
         {batch && <input type="hidden" name="id" value={batch.id} />}
         <FormMessage state={state} />
         <div className="grid gap-4 sm:grid-cols-2">
@@ -179,7 +191,7 @@ export function StudentForm({
   const dups = (state.data as { duplicates?: { id: string; name: string; branchName: string }[] } | undefined)?.duplicates;
   return (
     <Card className="max-w-3xl p-6">
-      <form action={action} className="space-y-4">
+      <form {...keepForm(action)} className="space-y-4">
         {student && <input type="hidden" name="id" value={student.id} />}
         <FormMessage state={state} />
         {dups && (
@@ -270,7 +282,7 @@ export function EnrolForm({
   const pre = batches.find((b) => b.id === batchId)?.feePlanId ?? "";
   if (!batches.length) return <p className="text-sm text-muted">No open batches in this student&apos;s branch.</p>;
   return (
-    <form action={action} className="space-y-3">
+    <form {...keepForm(action)} className="space-y-3">
       <input type="hidden" name="studentId" value={studentId} />
       <FormMessage state={state} />
       <div className={plans.length ? "grid gap-3 sm:grid-cols-2" : ""}>
@@ -326,7 +338,7 @@ export function RequestActions({ id, duplicates, hasBatch }: { id: string; dupli
   return (
     <div className="space-y-3">
       <FormMessage state={state.error ? state : rejState} />
-      <form action={action} className="flex flex-wrap items-center gap-2">
+      <form {...keepForm(action)} className="flex flex-wrap items-center gap-2">
         <input type="hidden" name="id" value={id} />
         {duplicates.length > 0 && (
           <Select name="existingStudentId" defaultValue={duplicates[0].id} className="h-9 w-auto max-w-[16rem]" aria-label="Student to link">
@@ -347,7 +359,7 @@ export function RequestActions({ id, duplicates, hasBatch }: { id: string; dupli
         </Button>
       </form>
       {rejecting && (
-        <form action={rejAction} className="flex flex-wrap items-center gap-2">
+        <form {...keepForm(rejAction)} className="flex flex-wrap items-center gap-2">
           <input type="hidden" name="id" value={id} />
           <Input name="reason" maxLength={200} placeholder="Reason (optional)" aria-label="Reason" className="h-9 max-w-xs" />
           <Button type="submit" variant="danger" size="sm" disabled={rejPending}>
@@ -378,7 +390,7 @@ export function RegisterForm({
       </div>
     );
   return (
-    <form action={action} className="space-y-4">
+    <form {...keepForm(action)} className="space-y-4">
       <FormMessage state={state} />
       <div className="hidden" aria-hidden>
         <label>
@@ -434,6 +446,26 @@ export function RegisterForm({
       <Button type="submit" size="lg" className="w-full" disabled={pending}>
         {pending ? "Sending..." : "Request admission"}
       </Button>
+    </form>
+  );
+}
+
+/** Enrol one more student from the batch page (fee plan = the batch default, if it has one). */
+export function BatchEnrolForm({ batchId, feePlanId, candidates }: { batchId: string; feePlanId: string | null; candidates: { id: string; label: string }[] }) {
+  const [state, action, pending] = useActionState(enrolAction, init);
+  if (!candidates.length) return <p className="text-sm text-muted">Every student of this branch is already enrolled here. Add a new student first.</p>;
+  return (
+    <form {...keepForm(action)} className="flex flex-wrap items-end gap-3">
+      <input type="hidden" name="batchId" value={batchId} />
+      {feePlanId && <input type="hidden" name="feePlanId" value={feePlanId} />}
+      <Field label="Student" className="min-w-[14rem] flex-1">
+        <Select name="studentId" defaultValue="" required>
+          <option value="" disabled>Choose a student</option>
+          {candidates.map((c) => (<option key={c.id} value={c.id}>{c.label}</option>))}
+        </Select>
+      </Field>
+      <Button type="submit" disabled={pending}>{pending ? "Enrolling..." : "Enrol"}</Button>
+      <div className="w-full"><FormMessage state={state} /></div>
     </form>
   );
 }

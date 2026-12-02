@@ -1,0 +1,72 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { getDb } from "@/db";
+import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
+import { addDays, formatDate, formatINR, todayIST } from "@/lib/money";
+import { listPayments, type PaymentMode } from "@/server/fees";
+import { narrow } from "@/server/scope";
+import { Badge, Button, Card, EmptyState, Field, Input, Select } from "@/components/ui";
+
+export const metadata: Metadata = { title: "Payments" };
+export const dynamic = "force-dynamic";
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+export default async function PaymentsPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; mode?: string }> }) {
+  const user = await requirePath("/fees");
+  const sp = await searchParams;
+  const today = todayIST();
+  const from = sp.from && DATE.test(sp.from) ? sp.from : addDays(today, -30);
+  const to = sp.to && DATE.test(sp.to) ? sp.to : today;
+  const mode = (["cash", "upi", "bank", "cheque"] as const).find((m) => m === sp.mode) as PaymentMode | undefined;
+  const scope = narrow(scopeOf(user), await selectedBranchId());
+  const rows = await listPayments(await getDb(), scope, { from, to, mode, limit: 300 });
+  const total = rows.reduce((a, r) => a + r.amountPaise - r.refundedPaise, 0);
+  return (
+    <>
+      <form className="mb-4 flex flex-wrap items-end gap-3 rounded-2xl border border-line bg-surface p-4">
+        <Field label="From">
+          <Input type="date" name="from" defaultValue={from} max={today} />
+        </Field>
+        <Field label="To">
+          <Input type="date" name="to" defaultValue={to} max={today} />
+        </Field>
+        <Field label="Mode">
+          <Select name="mode" defaultValue={mode ?? ""}>
+            <option value="">All modes</option>
+            <option value="cash">Cash</option>
+            <option value="upi">UPI</option>
+            <option value="bank">Bank</option>
+            <option value="cheque">Cheque</option>
+          </Select>
+        </Field>
+        <Button type="submit" variant="secondary">
+          Apply
+        </Button>
+        <p className="tabular ml-auto text-sm text-muted">
+          {rows.length} receipts &middot; <span className="font-extrabold text-foreground">{formatINR(total)}</span> net
+        </p>
+      </form>
+      {!rows.length ? (
+        <EmptyState title="No payments in this period" />
+      ) : (
+        <Card className="divide-y divide-line overflow-hidden">
+          {rows.map((p) => (
+            <Link key={p.id} href={`/receipts/${p.id}`} prefetch={false} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-background/60 sm:px-5">
+              <span className="tabular w-24 shrink-0 text-xs font-bold text-muted">{p.receiptLabel}</span>
+              <div className="min-w-0 flex-1 basis-40">
+                <p className="truncate text-sm font-bold">{p.studentName}</p>
+                <p className="truncate text-xs text-muted">
+                  {p.batchName} &middot; {formatDate(p.receivedOn)} &middot; {p.branchName}
+                </p>
+              </div>
+              {p.refundedPaise > 0 && <Badge tone="warn">Refunded {formatINR(p.refundedPaise)}</Badge>}
+              <Badge className="uppercase">{p.mode}</Badge>
+              <span className="tabular w-24 text-right text-sm font-extrabold">{formatINR(p.amountPaise)}</span>
+            </Link>
+          ))}
+        </Card>
+      )}
+    </>
+  );
+}

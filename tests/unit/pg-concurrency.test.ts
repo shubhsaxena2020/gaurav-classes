@@ -62,7 +62,7 @@ describe.skipIf(!url)("real Postgres: concurrency guarantees", () => {
   });
 
   it("receipt numbers are unique and gap-free per branch across 60 simultaneous payments", async () => {
-    const enrs = [];
+    const enrs: string[] = [];
     for (let i = 0; i < 6; i++) enrs.push((await enrolment(100000)).enrolmentId);
     const [{ m }] = await db.select({ m: sql<number>`coalesce(max(${schema.payments.receiptNo}), 0)::int` }).from(schema.payments).where(eq(schema.payments.branchId, DEMO_IDS.geeta));
     const rows = await Promise.all(Array.from({ length: 60 }, (_, i) => recordPayment(db, gn, { enrolmentId: enrs[i % 6], amountPaise: 10000, mode: "cash" })));

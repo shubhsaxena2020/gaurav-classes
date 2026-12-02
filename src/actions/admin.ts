@@ -15,6 +15,8 @@ const BranchSchema = z.object({
   address: z.string().trim().max(300).default(""),
   phone: z.string().trim().max(20).default(""),
   receiptPrefix: z.string().trim().toUpperCase().max(8).default(""),
+  upiVpa: z.string().trim().max(80).regex(/^([a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9]{2,32})?$/, "Use the form name@bank").default(""),
+  upiName: z.string().trim().max(80).default(""),
 });
 
 const obj = (fd: FormData) => Object.fromEntries([...fd.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("$ACTION")));
