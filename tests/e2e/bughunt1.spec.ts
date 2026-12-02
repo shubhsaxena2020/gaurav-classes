@@ -1,0 +1,61 @@
+import { test, expect } from "@playwright/test";
+import { ACCOUNTS, loginAs } from "./helpers";
+
+/** Bug-hunt round 1 (docs/BUGHUNT-1.md). Stateful flows are skipped on demo deployments (data lives per instance). */
+const demoRemote = (process.env.E2E_BASE_URL ?? "").includes("vercel.app") && process.env.E2E_LIVE_DB !== "1";
+
+test("BH-5 a failed submit (network drop) can be retried; the button is not stuck disabled", async ({ page }) => {
+  test.skip(demoRemote, "stateful flow: needs a single server instance");
+  test.skip(!!process.env.E2E_LIVE_DB, "uses a seeded demo test that can be attempted once");
+  test.setTimeout(90_000);
+  await loginAs(page, "9000000022"); // Demo Student Two (Kalyanpur), open test "Partnership Accounts Test"
+  await page.goto("/learn/tests");
+  await page.getByTestId("test-card").filter({ hasText: "Partnership Accounts" }).click();
+  await page.getByTestId("start-test").click();
+  await expect(page.getByTestId("runner")).toBeVisible();
+  await page.locator("label:has(input[type=radio]), label:has(input[type=checkbox])").first().click();
+  await expect(page.getByTestId("save-state")).toHaveText("Saved");
+  // The network drops: server-action requests fail.
+  let offline = true;
+  await page.route("**/*", (route) => (offline && route.request().method() === "POST" && route.request().headers()["next-action"] ? route.abort() : route.continue()));
+  await page.getByTestId("submit").click();
+  await page.getByTestId("submit").click();
+  await expect(page.getByTestId("runner")).toBeVisible();
+  await expect(page.getByTestId("submit")).toBeEnabled({ timeout: 10_000 }); // BUG: stayed disabled forever
+  // The network is back: the retry goes through.
+  offline = false;
+  await page.getByTestId("submit").click();
+  await expect(page.getByTestId("waiting-results")).toBeVisible({ timeout: 20_000 });
+});
+
+test("BH-6 no form leaks typed values (a temporary password) into the URL, even before the page has hydrated", async ({ browser }) => {
+  const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  const page = await ctx.newPage();
+  await loginAs(page, ACCOUNTS.owner);
+  const state = await ctx.storageState();
+  await ctx.close();
+  for (const mode of ["nojs", "nohydrate"] as const) {
+    const c = await browser.newContext({ baseURL: test.info().project.use.baseURL, storageState: state, javaScriptEnabled: mode !== "nojs" });
+    if (mode === "nohydrate") await c.route("**/_next/static/**/*.js", (r) => r.abort());
+    const p = await c.newPage();
+    // On a live database only forms that the server will refuse (invalid phone) are submitted.
+    for (const path of process.env.E2E_LIVE_DB ? ["/staff/new"] : ["/staff/new", "/branches/new", "/students/new", "/fees/plans/new"]) {
+      await p.goto(path);
+      const secret = `BHsecret${Date.now()}`;
+      const forms = p.locator("main form");
+      const n = await forms.count();
+      for (let i = 0; i < n; i++) {
+        const f = forms.nth(i);
+        const inputs = f.locator("input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]), textarea");
+        const k = await inputs.count();
+        if (!k) continue;
+        for (let j = 0; j < k; j++) await inputs.nth(j).fill(j === 0 ? `BH-leak ${secret}` : secret.slice(0, 12)).catch(() => {});
+        await Promise.all([p.waitForLoadState("load").catch(() => {}), f.locator("button[type=submit]").first().click({ timeout: 5000 }).catch(() => {})]);
+        expect(p.url(), `${mode} ${path}`).not.toContain(secret);
+        expect(p.url(), `${mode} ${path}`).not.toContain("password=");
+        await p.goto(path);
+      }
+    }
+    await c.close();
+  }
+});

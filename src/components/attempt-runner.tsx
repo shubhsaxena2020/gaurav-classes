@@ -65,6 +65,7 @@ export function AttemptRunner({ attemptId, title, questions, saved, deadlineAt, 
   const inflight = useRef(0);
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const done = useRef(false);
+  const msLeft = useRef(deadlineAt - serverNow); // updated by the clock tick below
 
   const persist = useCallback(
     (qid: string, resp: Resp) => {
@@ -96,7 +97,12 @@ export function AttemptRunner({ attemptId, title, questions, saved, deadlineAt, 
     setSubmitting(true);
     Object.values(timers.current).forEach(clearTimeout);
     const r = await submitAttemptAction(attemptId, answersRef.current).catch(() => ({ ok: false, error: labels.saveFailed }));
-    if (!r.ok && r.error) setError(r.error);
+    setError(!r.ok && r.error ? r.error : "");
+    // A failed submit (network drop) must be retryable while time is left; after the deadline the server closes the attempt by itself.
+    if (!r.ok && msLeft.current > 0) {
+      done.current = false;
+      setSubmitting(false);
+    }
     router.refresh();
   }, [attemptId, labels.saveFailed, router]);
 
@@ -105,6 +111,7 @@ export function AttemptRunner({ attemptId, title, questions, saved, deadlineAt, 
     const tick = () => {
       const remaining = deadlineAt - (Date.now() + offset.current);
       setLeft(remaining);
+      msLeft.current = remaining;
       if (remaining <= 0) void submit();
     };
     tick();
