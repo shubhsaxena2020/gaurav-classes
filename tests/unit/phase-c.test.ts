@@ -320,6 +320,18 @@ describe("closures: one notice per family", () => {
     expect((await listEvents(db, adminKalyanpur, { size: 50 })).rows.some((e) => e.id === evs[0].id)).toBe(false);
   });
 
+  it("the owner sees every branch's notices in Sent notices and the announcement list (an or() with an undefined side used to hide them)", async () => {
+    const { listEvents } = await import("@/server/notifications");
+    const { listStaffAnnouncements } = await import("@/server/announcements");
+    const g = await batchFixture();
+    const d = fresh();
+    const r = await publishClosure(db, adminGeeta, closureIn({ dateFrom: d, dateTo: d, title: "Owner can see" }));
+    const evs = await events(eq(s.notificationEvents.closureId, r.closureId));
+    expect((await listEvents(db, owner, { size: 50 })).rows.map((e) => e.id)).toContain(evs[0].id);
+    await db.insert(s.announcements).values({ branchId: g.branchId, title: "Geeta only note", body: "x", createdBy: DEMO_IDS.adminGeeta, createdByName: "x" });
+    expect((await listStaffAnnouncements(db, owner)).some((a) => a.title === "Geeta only note")).toBe(true);
+  });
+
   it("a closure that cancels nothing writes the calendar row but no notice", async () => {
     // A date range with no classes for a branch with no timetable (Kakadeo has none in the demo data).
     const before = await total(s.notificationEvents);

@@ -94,7 +94,7 @@ export async function listStaffAnnouncements(db: DB, scope: Scope, limit = 50): 
     .where(
       and(
         isNull(announcements.deletedAt),
-        or(isNull(announcements.branchId), branchCond(scope, announcements.branchId)),
+        scope.all ? undefined : or(isNull(announcements.branchId), branchCond(scope, announcements.branchId)),
         mine ? or(isNull(announcements.batchId), mine.length ? inArray(announcements.batchId, mine) : sql`false`) : undefined,
       ),
     )

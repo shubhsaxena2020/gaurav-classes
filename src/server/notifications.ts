@@ -314,7 +314,8 @@ const STAFF = ["super_admin", "branch_admin", "teacher"];
 function eventVisible(scope: Scope) {
   const e = notificationEvents;
   return and(
-    or(isNull(e.branchId), branchCond(scope, e.branchId)),
+    // branchCond is undefined for a super admin, and or(a, undefined) would silently drop the branch-less side, hiding every branch notice from the owner.
+    scope.all ? undefined : or(isNull(e.branchId), branchCond(scope, e.branchId)),
     scope.role === "teacher" ? sql`${e.batchId} in (select bt.batch_id from batch_teachers bt where bt.teacher_id = ${scope.userId})` : undefined,
   );
 }
