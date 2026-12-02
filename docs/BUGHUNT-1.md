@@ -30,6 +30,7 @@ Every fix has a test that failed before the fix. Unit tests are in `tests/unit/b
 - **Empty branch.** A new branch with a new branch admin: 29 staff pages, no error.
 - **Back button after sign-out** lands on the login page; authenticated pages are `no-store`.
 - **Burst load.** 30 parallel requests to five heavy pages on the live site: all 200, median 405 ms, max 1.2 s. No pooler hang in transactions (payment with row locks, refund, admission approve, enrolment with fee, attendance save, timetable advisory lock) in the live lifecycle test.
+- The CI e2e failed once on the write-up commit (collections report CSV vs page total) only because it ran at 00:09 IST: the test built its CSV range from the UTC date, a day behind India's. Test fixed to use the IST day (`2bd0c68`); the app was right.
 - Two stalls of a `/login` load (30 s and 60 s) happened while my probe scripts were firing about 100 requests in a few seconds from one address; they did not reproduce in 8 sequential loads and left no error in the Vercel logs. Probably Vercel rate limiting of the probe, not the app. One 10 s student reload after a 20 s gap and one 21 s student sign-in right after a deploy were seen once each and not reproduced (10 samples with gaps from 0 to 60 s were 160 to 430 ms).
 
 ## Timings (live, from this laptop in India)
