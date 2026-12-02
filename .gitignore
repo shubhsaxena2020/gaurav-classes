@@ -47,3 +47,6 @@ next-env.d.ts
 /test-results/
 /playwright-report/
 lighthouse-out/
+
+# private ERP study screenshots
+.private/
