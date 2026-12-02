@@ -92,3 +92,11 @@ describe("BH-9 post-login and 'back' redirects cannot be turned into an open red
     for (const evil of ["//evil.com", "/\\evil.com", "/\t/evil.com", "/\n/evil.com", "/\r/evil.com", "https://evil.com", "evil.com", "/ok\\path", "/\u0000x"]) expect(safeBack(evil, "/home"), JSON.stringify(evil)).toBe("/home");
   });
 });
+
+describe("BH-10 dates shown to students use India's calendar day", () => {
+  it("a note created at 01:00 IST on 1 April is dated 1 April, not 31 March (UTC)", async () => {
+    const { todayIST } = await import("@/lib/money");
+    expect(todayIST(new Date("2026-03-31T19:30:00Z"))).toBe("2026-04-01");
+    expect(new Date("2026-03-31T19:30:00Z").toISOString().slice(0, 10)).toBe("2026-03-31"); // what the page used to show
+  });
+});

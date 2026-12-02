@@ -6,6 +6,7 @@ import { AuthzError } from "@/lib/errors";
 import { rateLimit } from "@/lib/rate-limit";
 import { sameOrigin } from "@/lib/same-origin";
 import { exportBackup } from "@/server/backup";
+import { todayIST } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -26,7 +27,7 @@ export async function POST(req: NextRequest) {
   const db = await getDb();
   const { zip, counts } = await exportBackup(db);
   await audit(db, { userId: user.id, userName: user.name, action: "backup.export", entity: "backup", details: { tables: Object.keys(counts).length, rows: Object.values(counts).reduce((a, b) => a + b, 0) }, ip: await clientIp() });
-  const day = new Date().toISOString().slice(0, 10);
+  const day = todayIST();
   return new Response(new Uint8Array(zip), {
     headers: { ...noStore, "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="gaurav-classes-backup-${day}.zip"`, "X-Content-Type-Options": "nosniff" },
   });

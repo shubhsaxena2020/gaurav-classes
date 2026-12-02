@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { todayIST } from "@/lib/money";
 import { redirect } from "next/navigation";
 import { FileImage, FileText } from "lucide-react";
 import { getDb } from "@/db";
@@ -54,7 +55,7 @@ export default async function StudentNotesPage() {
                           {n.title}
                         </a>
                         <p className="text-xs text-muted">
-                          {n.batchName} &middot; {fmtDate(n.createdAt.toISOString().slice(0, 10), locale)}
+                          {n.batchName} &middot; {fmtDate(todayIST(n.createdAt), locale)}
                         </p>
                         <p className="mt-1.5">
                           <Badge tone={TONE[n.status]}>{t(`notes.status.${n.status}` as "notes.status.private")}</Badge>
