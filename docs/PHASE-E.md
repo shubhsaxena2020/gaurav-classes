@@ -59,7 +59,7 @@ New `tests/e2e/phasee.spec.ts` (4): admin cancels a class, the student and the p
 - **Every-branch notice takes about 0.7 s** at 10,000 students (one transaction). A batch change takes about 50 ms. See SCALE-E for the option to chunk it through the phase F jobs table.
 - **Sent notices counts** are computed per page of 20 events (141 ms for the owner at 10,000 students with 20 big notices). A counter column would make it constant; not built.
 - **Acknowledgement ("Seen" button) and per-change read receipts for staff** (ERP-STUDY 3.5, point 8) are partly there: opening marks the family seen and the list shows it, but there is no separate Seen tap and no "who has not opened" list for staff beyond the Not yet informed tab. Same-day changes are not ordered first (the event stores `starts_on`, the list sorts by time sent).
-- **Closures and bulk changes (phase C)** will need one event for many occurrences; the event has one `occurrence_id`, so a bulk change will either write one event per class or get an events-to-occurrences link then.
+- **Closures and bulk changes (phase C)** needed one event for many occurrences. Decided in `docs/PHASE-C.md`: one event per closure, one event per affected batch for a bulk change, tagged with `closure_id` / `bulk_id` (migration 0010); no link table.
 - **Admins have no inbox.** If an owner wants to be told when a teacher cancels a class, that is a new recipient role.
 - **Teachers and the home page.** Teachers see changes in their inbox; they have no Today card with badges (the teacher "Today" view is `/portal`, not changed here).
 - **`/home` badge for a parent with several children** counts the chosen child; Mark all read marks every child's items (the button says "all").
