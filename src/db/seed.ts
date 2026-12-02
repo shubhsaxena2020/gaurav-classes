@@ -32,6 +32,7 @@ export const DEMO_IDS = {
   batchGnScience12: id(302),
   batchKpCommerce12: id(303),
   batchKdBank: id(304),
+  batchGnFoundation9: id(305),
   stuAarav: id(401),
   stuDiya: id(402),
   stuKabir: id(403),
@@ -102,6 +103,9 @@ export async function seed(db: DB) {
   ]);
   await seedAcademic(db);
   await seedFees(db);
+  const { seedSchedule, seedContent } = await import("./seed-phase45");
+  await seedSchedule(db);
+  await seedContent(db);
 }
 
 /** Phase 2 demo content: programmes, batches, students, enrolments and two pending admission requests. */

@@ -326,3 +326,131 @@ export const cashCloses = pgTable(
   },
   (t) => [uniqueIndex("cash_closes_branch_date_uq").on(t.branchId, t.closeDate)],
 );
+
+// ---------------------------------------------------------------------------------------------
+// Phase 4: attendance and timetable. Every row carries branch_id so scoped queries filter on one column.
+// ---------------------------------------------------------------------------------------------
+export const attendanceStatusEnum = pgEnum("attendance_status", ["present", "absent", "late"]);
+
+/** One marked class: a batch on a date. The (batch, date) pair is unique, so re-marking replaces the earlier sheet. */
+export const attendanceSessions = pgTable(
+  "attendance_sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    batchId: uuid("batch_id").notNull().references(() => batches.id),
+    sessionDate: date("session_date", { mode: "string" }).notNull(),
+    markedBy: uuid("marked_by"),
+    markedByName: text("marked_by_name").notNull().default(""),
+    createdAt: ts(),
+    updatedAt: updated(),
+  },
+  (t) => [uniqueIndex("attendance_sessions_batch_date_uq").on(t.batchId, t.sessionDate), index("attendance_sessions_branch_date_idx").on(t.branchId, t.sessionDate)],
+);
+
+export const attendanceMarks = pgTable(
+  "attendance_marks",
+  {
+    sessionId: uuid("session_id").notNull().references(() => attendanceSessions.id, { onDelete: "cascade" }),
+    studentId: uuid("student_id").notNull().references(() => students.id),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    status: attendanceStatusEnum("status").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.sessionId, t.studentId] }), index("attendance_marks_student_idx").on(t.studentId), index("attendance_marks_branch_idx").on(t.branchId)],
+);
+
+/** Weekly recurring class. weekday 1 = Monday ... 7 = Sunday; times are minutes after midnight. */
+export const timetableSlots = pgTable(
+  "timetable_slots",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    batchId: uuid("batch_id").notNull().references(() => batches.id),
+    weekday: integer("weekday").notNull(),
+    startMin: integer("start_min").notNull(),
+    endMin: integer("end_min").notNull(),
+    room: text("room").notNull().default(""),
+    teacherId: uuid("teacher_id").references(() => users.id),
+    subject: text("subject").notNull().default(""),
+    createdAt: ts(),
+    deletedAt: deleted(),
+  },
+  (t) => [index("timetable_slots_branch_idx").on(t.branchId), index("timetable_slots_batch_idx").on(t.batchId), index("timetable_slots_teacher_idx").on(t.teacherId, t.weekday)],
+);
+
+// ---------------------------------------------------------------------------------------------
+// Phase 5: content library. A student sees an item only through an active enrolment in its batch.
+// ---------------------------------------------------------------------------------------------
+export const contentTypeEnum = pgEnum("content_type", ["video", "notes", "dpp", "link"]);
+export const contentStatusEnum = pgEnum("content_status", ["draft", "published"]);
+export const accessKindEnum = pgEnum("access_kind", ["view", "download"]);
+
+export const chapters = pgTable(
+  "chapters",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    batchId: uuid("batch_id").notNull().references(() => batches.id),
+    title: text("title").notNull(),
+    ord: integer("ord").notNull().default(0),
+    createdAt: ts(),
+    deletedAt: deleted(),
+  },
+  (t) => [index("chapters_batch_idx").on(t.batchId), index("chapters_branch_idx").on(t.branchId)],
+);
+
+export const contentItems = pgTable(
+  "content_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    batchId: uuid("batch_id").notNull().references(() => batches.id),
+    chapterId: uuid("chapter_id").notNull().references(() => chapters.id),
+    type: contentTypeEnum("type").notNull(),
+    title: text("title").notNull(),
+    lang: text("lang").notNull().default("en"),
+    /** Draft items are staff-only. Published items with a future publish_at are "scheduled" and still hidden from students. */
+    status: contentStatusEnum("status").notNull().default("draft"),
+    publishAt: timestamp("publish_at", { withTimezone: true }),
+    /** youtube (storage_ref = video id) | r2 (object key) | demo (key in the demo file store) | link (storage_ref = https url) */
+    storageKind: text("storage_kind").notNull(),
+    storageRef: text("storage_ref").notNull(),
+    sizeBytes: integer("size_bytes").notNull().default(0),
+    allowDownload: boolean("allow_download").notNull().default(false),
+    ord: integer("ord").notNull().default(0),
+    createdBy: uuid("created_by"),
+    createdAt: ts(),
+    updatedAt: updated(),
+    deletedAt: deleted(),
+  },
+  (t) => [index("content_items_batch_idx").on(t.batchId, t.status), index("content_items_chapter_idx").on(t.chapterId), index("content_items_branch_idx").on(t.branchId)],
+);
+
+export const contentProgress = pgTable(
+  "content_progress",
+  {
+    studentId: uuid("student_id").notNull().references(() => students.id),
+    itemId: uuid("item_id").notNull().references(() => contentItems.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    seconds: integer("seconds").notNull().default(0),
+    completed: boolean("completed").notNull().default(false),
+    updatedAt: updated(),
+  },
+  (t) => [primaryKey({ columns: [t.studentId, t.itemId] }), index("content_progress_branch_idx").on(t.branchId)],
+);
+
+/** Who opened or downloaded what. Holds ids only (no names, no raw IP). */
+export const contentAccessLog = pgTable(
+  "content_access_log",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    batchId: uuid("batch_id").notNull().references(() => batches.id),
+    itemId: uuid("item_id").notNull().references(() => contentItems.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull(),
+    kind: accessKindEnum("kind").notNull(),
+    ipHash: text("ip_hash").notNull().default(""),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("content_access_item_idx").on(t.itemId, t.at), index("content_access_branch_idx").on(t.branchId)],
+);
