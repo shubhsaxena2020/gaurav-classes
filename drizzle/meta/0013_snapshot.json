@@ -1,5 +1,5 @@
 {
-  "id": "25cc7f76-37eb-41db-a9c6-ba7e0e0d75b1",
+  "id": "e79c17d5-854d-4370-8724-2412ae04aef0",
   "prevId": "e9f76495-90b5-48ae-964d-a31fa5185743",
   "version": "7",
   "dialect": "postgresql",
@@ -5994,6 +5994,28 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "service_requests_pending_idx": {
+          "name": "service_requests_pending_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"service_requests\".\"status\" = 'pending'",
           "concurrently": false,
           "method": "btree",
           "with": {}

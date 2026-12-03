@@ -383,7 +383,10 @@ const lockKey = (batchId: string, date: string) => `gc-attendance:${batchId}:${d
 /** The same per-class advisory lock `saveSheet` takes, in sorted order so two decisions touching the same classes cannot deadlock. */
 async function lockClasses(tx: DB, pairs: { batchId: string; date: string }[]) {
   const keys = [...new Set(pairs.map((p) => lockKey(p.batchId, p.date)))].sort();
-  for (const k of keys) await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${k}))`);
+  if (!keys.length) return;
+  // One statement for all of them (a month-long leave over two batches is 62 locks, and every round trip counts on the live database). The inner
+  // ORDER BY keeps a subquery from being flattened, so the locks are taken in key order.
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(x.k)) from (select v.k from (values ${sql.join(keys.map((k) => sql`(${k}::text)`), sql`, `)}) v(k) order by v.k) x`);
 }
 
 function assertTeacherMayEdit(scope: Scope, dates: string[], today: string) {

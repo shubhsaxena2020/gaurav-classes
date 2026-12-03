@@ -47,6 +47,7 @@ ALTER TABLE "service_requests" ADD CONSTRAINT "service_requests_sheet_id_attenda
 ALTER TABLE "service_requests" ADD CONSTRAINT "service_requests_requested_by_users_id_fk" FOREIGN KEY ("requested_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "attendance_premarks_request_idx" ON "attendance_premarks" USING btree ("request_id");--> statement-breakpoint
 CREATE INDEX "service_requests_branch_status_idx" ON "service_requests" USING btree ("branch_id","status","created_at" desc,"id" desc);--> statement-breakpoint
+CREATE INDEX "service_requests_pending_idx" ON "service_requests" USING btree ("created_at","id") WHERE "service_requests"."status" = 'pending';--> statement-breakpoint
 CREATE INDEX "service_requests_requester_idx" ON "service_requests" USING btree ("requested_by","created_at" desc,"id" desc);--> statement-breakpoint
 CREATE INDEX "service_requests_student_idx" ON "service_requests" USING btree ("student_id");--> statement-breakpoint
 CREATE INDEX "service_requests_batch_idx" ON "service_requests" USING btree ("batch_id") WHERE "service_requests"."batch_id" is not null;--> statement-breakpoint

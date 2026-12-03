@@ -1136,6 +1136,8 @@ export const serviceRequests = pgTable(
   (t) => [
     // The approval inbox: one branch, one status, newest first.
     index("service_requests_branch_status_idx").on(t.branchId, t.status, sql`${t.createdAt} desc`, sql`${t.id} desc`),
+    // Waiting requests in arrival order, whichever branch asks: the owner's inbox and the badge never have to look at decided rows.
+    index("service_requests_pending_idx").on(t.createdAt, t.id).where(sql`${t.status} = 'pending'`),
     index("service_requests_requester_idx").on(t.requestedBy, sql`${t.createdAt} desc`, sql`${t.id} desc`),
     index("service_requests_student_idx").on(t.studentId),
     index("service_requests_batch_idx").on(t.batchId).where(sql`${t.batchId} is not null`),
