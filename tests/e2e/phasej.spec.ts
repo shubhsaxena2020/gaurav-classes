@@ -69,7 +69,7 @@ test.describe("phase J: notices, feedback, syllabus", () => {
     await form.getByLabel(/Comment/).fill("Clear and quick");
     await form.getByRole("button", { name: "Send rating" }).click();
     await expect(s.page.getByTestId("home-flash")).toContainText("Thank you");
-    if (options > 1) await expect(s.page.getByTestId("home-rate").getByTestId("rate-class").locator("option")).toHaveCount(options - 1); // the rated class leaves the list
+    if (options > 1) await expect(s.page.getByTestId("home-rate").getByTestId("rate-class").locator("option")).toHaveCount(options >= 10 ? 10 : options - 1); // the rated class leaves the list (the picker shows at most 10)
     else await expect(s.page.getByTestId("home-rate")).toHaveCount(0);
     await s.ctx.close();
     await page.goto("/feedback");
