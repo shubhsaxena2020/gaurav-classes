@@ -426,5 +426,39 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "CREATE INDEX \"attendance_sheets_batch_created_idx\" ON \"attendance_sheets\" USING btree (\"batch_id\",\"created_at\");",
       "CREATE INDEX \"notification_events_announcement_idx\" ON \"notification_events\" USING btree (\"announcement_id\") WHERE \"notification_events\".\"announcement_id\" is not null;"
     ]
+  },
+  {
+    "tag": "0016_r3_erp_features",
+    "statements": [
+      "CREATE TYPE \"public\".\"document_status\" AS ENUM('pending', 'verified', 'rejected');",
+      "CREATE TABLE \"branch_contacts\" (\n\t\"branch_id\" uuid PRIMARY KEY NOT NULL,\n\t\"office_phone\" text DEFAULT '' NOT NULL,\n\t\"whatsapp\" text DEFAULT '' NOT NULL,\n\t\"email\" text DEFAULT '' NOT NULL,\n\t\"timings\" text DEFAULT '' NOT NULL,\n\t\"map_url\" text DEFAULT '' NOT NULL,\n\t\"updated_by\" uuid,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+      "CREATE TABLE \"branch_key_contacts\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"role\" text NOT NULL,\n\t\"name\" text NOT NULL,\n\t\"phone\" text DEFAULT '' NOT NULL,\n\t\"position\" integer DEFAULT 0 NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+      "CREATE TABLE \"homework\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"batch_id\" uuid NOT NULL,\n\t\"subject\" text DEFAULT '' NOT NULL,\n\t\"title\" text NOT NULL,\n\t\"details\" text DEFAULT '' NOT NULL,\n\t\"due_on\" date NOT NULL,\n\t\"link_url\" text DEFAULT '' NOT NULL,\n\t\"created_by\" uuid NOT NULL,\n\t\"created_by_name\" text DEFAULT '' NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"deleted_at\" timestamp with time zone\n);",
+      "CREATE TABLE \"homework_done\" (\n\t\"homework_id\" uuid NOT NULL,\n\t\"student_id\" uuid NOT NULL,\n\t\"done_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\tCONSTRAINT \"homework_done_homework_id_student_id_pk\" PRIMARY KEY(\"homework_id\",\"student_id\")\n);",
+      "CREATE TABLE \"student_documents\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"student_id\" uuid NOT NULL,\n\t\"category\" text NOT NULL,\n\t\"filename\" text NOT NULL,\n\t\"content_type\" text NOT NULL,\n\t\"size_bytes\" integer NOT NULL,\n\t\"storage_kind\" text NOT NULL,\n\t\"storage_key\" text NOT NULL,\n\t\"status\" \"document_status\" DEFAULT 'pending' NOT NULL,\n\t\"uploaded_by\" uuid NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"deleted_at\" timestamp with time zone\n);",
+      "CREATE TABLE \"teacher_remarks\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"student_id\" uuid NOT NULL,\n\t\"teacher_id\" uuid NOT NULL,\n\t\"teacher_name\" text DEFAULT '' NOT NULL,\n\t\"body\" text NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"deleted_at\" timestamp with time zone\n);",
+      "CREATE TABLE \"wins\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid,\n\t\"student_name\" text NOT NULL,\n\t\"show_name\" boolean DEFAULT false NOT NULL,\n\t\"exam\" text NOT NULL,\n\t\"result\" text NOT NULL,\n\t\"show_public\" boolean DEFAULT false NOT NULL,\n\t\"created_by\" uuid NOT NULL,\n\t\"created_by_name\" text DEFAULT '' NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"deleted_at\" timestamp with time zone\n);",
+      "ALTER TABLE \"branch_contacts\" ADD CONSTRAINT \"branch_contacts_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"branch_key_contacts\" ADD CONSTRAINT \"branch_key_contacts_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"homework\" ADD CONSTRAINT \"homework_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"homework\" ADD CONSTRAINT \"homework_batch_id_batches_id_fk\" FOREIGN KEY (\"batch_id\") REFERENCES \"public\".\"batches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"homework_done\" ADD CONSTRAINT \"homework_done_homework_id_homework_id_fk\" FOREIGN KEY (\"homework_id\") REFERENCES \"public\".\"homework\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+      "ALTER TABLE \"homework_done\" ADD CONSTRAINT \"homework_done_student_id_students_id_fk\" FOREIGN KEY (\"student_id\") REFERENCES \"public\".\"students\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"student_documents\" ADD CONSTRAINT \"student_documents_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"student_documents\" ADD CONSTRAINT \"student_documents_student_id_students_id_fk\" FOREIGN KEY (\"student_id\") REFERENCES \"public\".\"students\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"teacher_remarks\" ADD CONSTRAINT \"teacher_remarks_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"teacher_remarks\" ADD CONSTRAINT \"teacher_remarks_student_id_students_id_fk\" FOREIGN KEY (\"student_id\") REFERENCES \"public\".\"students\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"wins\" ADD CONSTRAINT \"wins_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "CREATE INDEX \"branch_key_contacts_branch_idx\" ON \"branch_key_contacts\" USING btree (\"branch_id\",\"position\");",
+      "CREATE INDEX \"homework_batch_due_idx\" ON \"homework\" USING btree (\"batch_id\",\"due_on\");",
+      "CREATE INDEX \"homework_branch_idx\" ON \"homework\" USING btree (\"branch_id\",\"created_at\");",
+      "CREATE INDEX \"homework_done_student_idx\" ON \"homework_done\" USING btree (\"student_id\");",
+      "CREATE INDEX \"student_documents_student_idx\" ON \"student_documents\" USING btree (\"student_id\",\"created_at\");",
+      "CREATE INDEX \"student_documents_branch_idx\" ON \"student_documents\" USING btree (\"branch_id\",\"created_at\");",
+      "CREATE INDEX \"teacher_remarks_student_idx\" ON \"teacher_remarks\" USING btree (\"student_id\",\"created_at\");",
+      "CREATE INDEX \"teacher_remarks_teacher_idx\" ON \"teacher_remarks\" USING btree (\"teacher_id\",\"created_at\");",
+      "CREATE INDEX \"teacher_remarks_branch_idx\" ON \"teacher_remarks\" USING btree (\"branch_id\",\"created_at\");",
+      "CREATE INDEX \"wins_branch_created_idx\" ON \"wins\" USING btree (\"branch_id\",\"created_at\");"
+    ]
   }
 ];

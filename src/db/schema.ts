@@ -1287,3 +1287,124 @@ export const syllabusUnits = pgTable(
   },
   (t) => [index("syllabus_units_batch_idx").on(t.batchId, t.subject, t.position), index("syllabus_units_branch_idx").on(t.branchId)],
 );
+
+// ---------------------------------------------------------------------------------------------
+// R3: contacts, teacher remarks, homework, wins wall, document locker (all additive)
+// ---------------------------------------------------------------------------------------------
+
+/** One helpline card per branch: office phone, WhatsApp, e-mail, opening hours and a map link. */
+export const branchContacts = pgTable("branch_contacts", {
+  branchId: uuid("branch_id").primaryKey().references(() => branches.id),
+  officePhone: text("office_phone").notNull().default(""),
+  whatsapp: text("whatsapp").notNull().default(""),
+  email: text("email").notNull().default(""),
+  timings: text("timings").notNull().default(""),
+  mapUrl: text("map_url").notNull().default(""),
+  updatedBy: uuid("updated_by"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Key people shown on the contact card, by role (front desk, accounts, coordinator...). */
+export const branchKeyContacts = pgTable(
+  "branch_key_contacts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    role: text("role").notNull(),
+    name: text("name").notNull(),
+    phone: text("phone").notNull().default(""),
+    position: integer("position").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("branch_key_contacts_branch_idx").on(t.branchId, t.position)],
+);
+
+/** A short remark from a teacher about a student. Seen by the author, the student's parent and the branch admins; never by the student. */
+export const teacherRemarks = pgTable(
+  "teacher_remarks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    studentId: uuid("student_id").notNull().references(() => students.id),
+    teacherId: uuid("teacher_id").notNull(),
+    teacherName: text("teacher_name").notNull().default(""),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (t) => [index("teacher_remarks_student_idx").on(t.studentId, t.createdAt), index("teacher_remarks_teacher_idx").on(t.teacherId, t.createdAt), index("teacher_remarks_branch_idx").on(t.branchId, t.createdAt)],
+);
+
+/** Homework or a DPP with a due date, assigned to one batch. */
+export const homework = pgTable(
+  "homework",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    batchId: uuid("batch_id").notNull().references(() => batches.id),
+    subject: text("subject").notNull().default(""),
+    title: text("title").notNull(),
+    details: text("details").notNull().default(""),
+    dueOn: date("due_on", { mode: "string" }).notNull(),
+    linkUrl: text("link_url").notNull().default(""),
+    createdBy: uuid("created_by").notNull(),
+    createdByName: text("created_by_name").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (t) => [index("homework_batch_due_idx").on(t.batchId, t.dueOn), index("homework_branch_idx").on(t.branchId, t.createdAt)],
+);
+
+/** A student marking a homework done. One row per student and homework. */
+export const homeworkDone = pgTable(
+  "homework_done",
+  {
+    homeworkId: uuid("homework_id").notNull().references(() => homework.id, { onDelete: "cascade" }),
+    studentId: uuid("student_id").notNull().references(() => students.id),
+    doneAt: timestamp("done_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.homeworkId, t.studentId] }), index("homework_done_student_idx").on(t.studentId)],
+);
+
+/** The wins wall: an achievement an admin posts. The student's name is shown only if `showName` (consent) is set. */
+export const wins = pgTable(
+  "wins",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Null = the whole centre. */
+    branchId: uuid("branch_id").references(() => branches.id),
+    studentName: text("student_name").notNull(),
+    showName: boolean("show_name").notNull().default(false),
+    exam: text("exam").notNull(),
+    result: text("result").notNull(),
+    showPublic: boolean("show_public").notNull().default(false),
+    createdBy: uuid("created_by").notNull(),
+    createdByName: text("created_by_name").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (t) => [index("wins_branch_created_idx").on(t.branchId, t.createdAt)],
+);
+
+export const documentStatusEnum = pgEnum("document_status", ["pending", "verified", "rejected"]);
+
+/** A document a student or parent uploaded (ID proof, marksheet...). The bytes live in the file store, never in this table. */
+export const studentDocuments = pgTable(
+  "student_documents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    studentId: uuid("student_id").notNull().references(() => students.id),
+    category: text("category").notNull(),
+    filename: text("filename").notNull(),
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    storageKind: text("storage_kind").notNull(),
+    storageKey: text("storage_key").notNull(),
+    status: documentStatusEnum("status").notNull().default("pending"),
+    uploadedBy: uuid("uploaded_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (t) => [index("student_documents_student_idx").on(t.studentId, t.createdAt), index("student_documents_branch_idx").on(t.branchId, t.createdAt)],
+);
