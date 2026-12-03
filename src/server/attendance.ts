@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import type { DB } from "@/db";
-import { attendanceExceptions, attendanceMonthly, attendanceSheets, enrolments, students, timetableOccurrences } from "@/db/schema";
+import { attendanceExceptions, attendanceMonthly, attendancePremarks, attendanceSheets, enrolments, students, timetableOccurrences } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { ATTENDANCE_CODES, LOW_ATTENDANCE_PERCENT, attendancePercent, type AttendanceCode } from "@/lib/attendance-rules";
 import { AuthzError, UserError } from "@/lib/errors";
@@ -86,6 +86,16 @@ async function resolveTarget(db: DB, batchId: string, date: string, wanted?: str
   return { occurrenceId: pick.id, counts: pick.counts, blocked: null, classes };
 }
 
+/** Students (of the given ids) with an approved leave on this date: they start an unsaved sheet as leave or medical. */
+export async function premarksFor(db: DB, date: string, studentIds: string[]): Promise<Map<string, "leave" | "medical">> {
+  if (!studentIds.length) return new Map();
+  const rows = await db
+    .select({ studentId: attendancePremarks.studentId, code: attendancePremarks.code })
+    .from(attendancePremarks)
+    .where(and(eq(attendancePremarks.date, date), inArray(attendancePremarks.studentId, studentIds)));
+  return new Map(rows.map((x) => [x.studentId, x.code === "medical" ? "medical" : "leave"]));
+}
+
 type SheetRecord = typeof attendanceSheets.$inferSelect;
 /** The saved sheet for a target: by class, or the unattached older sheet of that date when the class is the first live one of the day. */
 async function findSheet(db: DB, batchId: string, date: string, t: Target): Promise<SheetRecord | undefined> {
@@ -118,7 +128,9 @@ export async function getSheet(db: DB, scope: Scope, batchId: string, date: stri
   const people = await roster(db, batchId, date);
   const marks = sheet ? await db.select({ studentId: attendanceExceptions.studentId, code: attendanceExceptions.code }).from(attendanceExceptions).where(eq(attendanceExceptions.sheetId, sheet.id)) : [];
   const byStudent = new Map(marks.map((m) => [m.studentId, m.code as AttendanceCode]));
-  const rows: SheetRow[] = people.map((p) => ({ ...p, status: byStudent.get(p.studentId) ?? "present" }));
+  // A sheet nobody has saved yet starts a student with an approved leave (phase H) as leave or medical instead of present; a saved sheet is the truth.
+  const pre = sheet ? new Map<string, AttendanceCode>() : await premarksFor(db, date, people.map((p) => p.studentId));
+  const rows: SheetRow[] = people.map((p) => ({ ...p, status: byStudent.get(p.studentId) ?? pre.get(p.studentId) ?? "present" }));
   const blocked = sheet ? null : target.blocked;
   return { batch, date, saved: !!sheet, markedByName: sheet?.markedByName ?? "", rows: blocked ? [] : rows, blocked, occurrenceId: target.occurrenceId, counts: target.counts, classes: target.classes };
 }
@@ -186,6 +198,8 @@ export async function saveSheet(db: DB, scope: Scope, batchId: string, date: str
  */
 export async function rebuildMonthly(tx: DB, batchId: string, month: string) {
   const { from, to } = monthRange(month);
+  // One rebuild per batch-month at a time (a saved sheet and an approved leave can both rebuild the same month); taken after the per-class lock everywhere.
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`gc-attendance-month:${batchId}:${month}`}))`);
   await tx.delete(attendanceMonthly).where(and(eq(attendanceMonthly.batchId, batchId), eq(attendanceMonthly.month, month)));
   await tx.execute(sql`
     insert into attendance_monthly (batch_id, student_id, branch_id, month, classes, present, late, absent, leave, medical)

@@ -497,9 +497,8 @@ describe("idempotence and storage", () => {
 });
 
 describe("route access", () => {
-  it("inbox is for teacher, student and parent; the sent-notices pages are for staff only", () => {
-    for (const role of ["teacher", "student", "parent"] as const) expect(canAccessPath(role, "/inbox")).toBe(true);
-    for (const role of ["super_admin", "branch_admin"] as const) expect(canAccessPath(role, "/inbox")).toBe(false);
+  it("inbox is for everyone who is told something (admins since phase H, for requests); the sent-notices pages are for staff only", () => {
+    for (const role of ["super_admin", "branch_admin", "teacher", "student", "parent"] as const) expect(canAccessPath(role, "/inbox")).toBe(true);
     for (const role of ["super_admin", "branch_admin", "teacher"] as const) {
       expect(canAccessPath(role, "/notifications")).toBe(true);
       expect(canAccessPath(role, "/notifications/abc/open")).toBe(true);

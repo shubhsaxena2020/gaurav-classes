@@ -575,7 +575,7 @@ describe("system overview and access", () => {
   it("the System page and its endpoints are for the owner only", () => {
     expect(canAccessPath("super_admin", "/system")).toBe(true);
     for (const r of ["branch_admin", "teacher", "student", "parent"] as const) expect(canAccessPath(r, "/system"), r).toBe(false);
-    for (const r of ["teacher", "student", "parent"] as const) expect(canAccessPath(r, "/inbox/alerts"), r).toBe(true);
-    for (const r of ["super_admin", "branch_admin"] as const) expect(canAccessPath(r, "/inbox/alerts"), r).toBe(false);
+    // Phase H gave admins an inbox (new requests), so they can turn on phone alerts too.
+    for (const r of ["super_admin", "branch_admin", "teacher", "student", "parent"] as const) expect(canAccessPath(r, "/inbox/alerts"), r).toBe(true);
   });
 });

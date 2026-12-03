@@ -908,8 +908,8 @@ export const attendanceMonthly = pgTable(
 // Phase E: notification centre. One event per published change (or announcement); one recipient row per student, linked parent and teacher,
 // inserted set-based in the same transaction as the change. In-app inbox, unread counts and the staff WhatsApp "not yet informed" list read these.
 // ---------------------------------------------------------------------------------------------
-export const notificationKindEnum = pgEnum("notification_kind", ["class_cancelled", "class_moved", "class_extra", "class_substitute", "class_room", "class_restored", "announcement"]);
-export const notificationRoleEnum = pgEnum("notification_role", ["student", "parent", "teacher"]);
+export const notificationKindEnum = pgEnum("notification_kind", ["class_cancelled", "class_moved", "class_extra", "class_substitute", "class_room", "class_restored", "announcement", "request_new", "request_decided"]);
+export const notificationRoleEnum = pgEnum("notification_role", ["student", "parent", "teacher", "admin"]);
 
 export const notificationEvents = pgTable(
   "notification_events",
@@ -1090,4 +1090,69 @@ export const importRows = pgTable(
     errors: jsonb("errors").notNull().default([]),
   },
   (t) => [primaryKey({ columns: [t.jobId, t.line] }), index("import_rows_status_idx").on(t.jobId, t.status, t.line)],
+);
+
+// ---------------------------------------------------------------------------------------------
+// Phase H: leave, correction, certificate and grievance requests. One table for all four kinds (one inbox, one decision path, one concurrency
+// guard); the columns a kind does not use stay empty. `attendance_premarks` is what an approved leave leaves behind for classes that have no sheet yet.
+// ---------------------------------------------------------------------------------------------
+export const serviceRequestKindEnum = pgEnum("service_request_kind", ["leave", "correction", "certificate", "grievance"]);
+export const serviceRequestStatusEnum = pgEnum("service_request_status", ["pending", "approved", "rejected", "withdrawn", "closed"]);
+
+export const serviceRequests = pgTable(
+  "service_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: serviceRequestKindEnum("kind").notNull(),
+    status: serviceRequestStatusEnum("status").notNull().default("pending"),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    /** The learner the request is about (a parent asks for their own linked child). */
+    studentId: uuid("student_id").notNull().references(() => students.id),
+    /** Correction only: the class (batch and marked sheet) the mark is on. */
+    batchId: uuid("batch_id").references(() => batches.id),
+    sheetId: uuid("sheet_id").references(() => attendanceSheets.id),
+    requestedBy: uuid("requested_by").notNull().references(() => users.id),
+    requestedByName: text("requested_by_name").notNull().default(""),
+    /** leave: leave | medical. correction: the code asked for (present | absent | late | leave | medical). certificate: bonafide | attendance | fee_paid. grievance: its category. */
+    subtype: text("subtype").notNull().default(""),
+    /** Correction only: the mark when the request was made (present when the student had no row). */
+    fromCode: text("from_code").notNull().default(""),
+    /** leave: first and last day; correction: both are the class date. */
+    fromDate: date("from_date", { mode: "string" }),
+    toDate: date("to_date", { mode: "string" }),
+    /** The reason (leave, correction), the purpose (certificate) or the complaint text (grievance). */
+    reason: text("reason").notNull().default(""),
+    note: text("note").notNull().default(""),
+    decidedBy: uuid("decided_by"),
+    decidedByName: text("decided_by_name").notNull().default(""),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    /** The approver's note, or a grievance's staff reply. */
+    decisionNote: text("decision_note").notNull().default(""),
+    /** What approving did (classes changed, classes left alone, ...), for the requester and the audit trail. */
+    result: jsonb("result").notNull().default({}),
+    createdAt: ts(),
+    updatedAt: updated(),
+  },
+  (t) => [
+    // The approval inbox: one branch, one status, newest first.
+    index("service_requests_branch_status_idx").on(t.branchId, t.status, sql`${t.createdAt} desc`, sql`${t.id} desc`),
+    index("service_requests_requester_idx").on(t.requestedBy, sql`${t.createdAt} desc`, sql`${t.id} desc`),
+    index("service_requests_student_idx").on(t.studentId),
+    index("service_requests_batch_idx").on(t.batchId).where(sql`${t.batchId} is not null`),
+    // One open correction per student and class.
+    uniqueIndex("service_requests_one_correction_uq").on(t.studentId, t.sheetId).where(sql`${t.kind} = 'correction' and ${t.status} = 'pending'`),
+  ],
+);
+
+/** An approved leave for a day: the code a student is pre-marked with when a sheet for that day has not been saved yet. */
+export const attendancePremarks = pgTable(
+  "attendance_premarks",
+  {
+    studentId: uuid("student_id").notNull().references(() => students.id),
+    date: date("date", { mode: "string" }).notNull(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    code: text("code").notNull(),
+    requestId: uuid("request_id").notNull().references(() => serviceRequests.id),
+  },
+  (t) => [primaryKey({ columns: [t.studentId, t.date] }), index("attendance_premarks_request_idx").on(t.requestId)],
 );

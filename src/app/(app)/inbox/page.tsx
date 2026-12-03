@@ -11,8 +11,8 @@ import { Badge, Button, Card, EmptyState, LinkButton, PageHeader } from "@/compo
 export const metadata: Metadata = { title: "Inbox" };
 export const dynamic = "force-dynamic";
 
-const KIND_LABEL = { class_cancelled: "Cancelled", class_moved: "Moved", class_extra: "Extra class", class_substitute: "Substitute", class_room: "Room", class_restored: "Update", announcement: "Notice" } as const;
-const KIND_TONE = { class_cancelled: "bad", class_moved: "warn", class_extra: "brand", class_substitute: "warn", class_room: "warn", class_restored: "ok", announcement: "brand" } as const;
+const KIND_LABEL = { class_cancelled: "Cancelled", class_moved: "Moved", class_extra: "Extra class", class_substitute: "Substitute", class_room: "Room", class_restored: "Update", announcement: "Notice", request_new: "Request", request_decided: "Reply" } as const;
+const KIND_TONE = { class_cancelled: "bad", class_moved: "warn", class_extra: "brand", class_substitute: "warn", class_room: "warn", class_restored: "ok", announcement: "brand", request_new: "warn", request_decided: "ok" } as const;
 
 /** Everyone who is told about changes (teacher, student, parent) reads them here. Plain forms mark rows read, so it works without JavaScript. */
 export default async function InboxPage({ searchParams }: { searchParams: Promise<{ after?: string }> }) {
@@ -62,6 +62,16 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
                 <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-muted">{n.body}</p>
                 <div className="mt-2 flex flex-wrap items-center gap-x-3 text-xs text-muted">
                   <span>{formatDateTime(n.createdAt)}</span>
+                  {n.kind === "request_new" && (
+                    <a href="/approvals" className="font-bold text-brand hover:underline">
+                      Open requests
+                    </a>
+                  )}
+                  {n.kind === "request_decided" && (
+                    <a href="/requests" className="font-bold text-brand hover:underline">
+                      See my requests
+                    </a>
+                  )}
                   {!n.read && (
                     <form method="post" action="/api/notifications/read">
                       <input type="hidden" name="id" value={n.id} />

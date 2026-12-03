@@ -353,5 +353,31 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "CREATE INDEX \"import_jobs_status_idx\" ON \"import_jobs\" USING btree (\"status\",\"created_at\");",
       "CREATE INDEX \"import_rows_status_idx\" ON \"import_rows\" USING btree (\"job_id\",\"status\",\"line\");"
     ]
+  },
+  {
+    "tag": "0013_phase_h_requests",
+    "statements": [
+      "CREATE TYPE \"public\".\"service_request_kind\" AS ENUM('leave', 'correction', 'certificate', 'grievance');",
+      "CREATE TYPE \"public\".\"service_request_status\" AS ENUM('pending', 'approved', 'rejected', 'withdrawn', 'closed');",
+      "ALTER TYPE \"public\".\"notification_kind\" ADD VALUE 'request_new';",
+      "ALTER TYPE \"public\".\"notification_kind\" ADD VALUE 'request_decided';",
+      "ALTER TYPE \"public\".\"notification_role\" ADD VALUE 'admin';",
+      "CREATE TABLE \"attendance_premarks\" (\n\t\"student_id\" uuid NOT NULL,\n\t\"date\" date NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"code\" text NOT NULL,\n\t\"request_id\" uuid NOT NULL,\n\tCONSTRAINT \"attendance_premarks_student_id_date_pk\" PRIMARY KEY(\"student_id\",\"date\")\n);",
+      "CREATE TABLE \"service_requests\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"kind\" \"service_request_kind\" NOT NULL,\n\t\"status\" \"service_request_status\" DEFAULT 'pending' NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"student_id\" uuid NOT NULL,\n\t\"batch_id\" uuid,\n\t\"sheet_id\" uuid,\n\t\"requested_by\" uuid NOT NULL,\n\t\"requested_by_name\" text DEFAULT '' NOT NULL,\n\t\"subtype\" text DEFAULT '' NOT NULL,\n\t\"from_code\" text DEFAULT '' NOT NULL,\n\t\"from_date\" date,\n\t\"to_date\" date,\n\t\"reason\" text DEFAULT '' NOT NULL,\n\t\"note\" text DEFAULT '' NOT NULL,\n\t\"decided_by\" uuid,\n\t\"decided_by_name\" text DEFAULT '' NOT NULL,\n\t\"decided_at\" timestamp with time zone,\n\t\"decision_note\" text DEFAULT '' NOT NULL,\n\t\"result\" jsonb DEFAULT '{}'::jsonb NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+      "ALTER TABLE \"attendance_premarks\" ADD CONSTRAINT \"attendance_premarks_student_id_students_id_fk\" FOREIGN KEY (\"student_id\") REFERENCES \"public\".\"students\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"attendance_premarks\" ADD CONSTRAINT \"attendance_premarks_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"attendance_premarks\" ADD CONSTRAINT \"attendance_premarks_request_id_service_requests_id_fk\" FOREIGN KEY (\"request_id\") REFERENCES \"public\".\"service_requests\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"service_requests\" ADD CONSTRAINT \"service_requests_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"service_requests\" ADD CONSTRAINT \"service_requests_student_id_students_id_fk\" FOREIGN KEY (\"student_id\") REFERENCES \"public\".\"students\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"service_requests\" ADD CONSTRAINT \"service_requests_batch_id_batches_id_fk\" FOREIGN KEY (\"batch_id\") REFERENCES \"public\".\"batches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"service_requests\" ADD CONSTRAINT \"service_requests_sheet_id_attendance_sheets_id_fk\" FOREIGN KEY (\"sheet_id\") REFERENCES \"public\".\"attendance_sheets\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"service_requests\" ADD CONSTRAINT \"service_requests_requested_by_users_id_fk\" FOREIGN KEY (\"requested_by\") REFERENCES \"public\".\"users\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "CREATE INDEX \"attendance_premarks_request_idx\" ON \"attendance_premarks\" USING btree (\"request_id\");",
+      "CREATE INDEX \"service_requests_branch_status_idx\" ON \"service_requests\" USING btree (\"branch_id\",\"status\",\"created_at\" desc,\"id\" desc);",
+      "CREATE INDEX \"service_requests_requester_idx\" ON \"service_requests\" USING btree (\"requested_by\",\"created_at\" desc,\"id\" desc);",
+      "CREATE INDEX \"service_requests_student_idx\" ON \"service_requests\" USING btree (\"student_id\");",
+      "CREATE INDEX \"service_requests_batch_idx\" ON \"service_requests\" USING btree (\"batch_id\") WHERE \"service_requests\".\"batch_id\" is not null;",
+      "CREATE UNIQUE INDEX \"service_requests_one_correction_uq\" ON \"service_requests\" USING btree (\"student_id\",\"sheet_id\") WHERE \"service_requests\".\"kind\" = 'correction' and \"service_requests\".\"status\" = 'pending';"
+    ]
   }
 ];

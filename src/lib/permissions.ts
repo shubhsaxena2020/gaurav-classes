@@ -51,7 +51,11 @@ export const PERMISSIONS = {
   "parent.view": ["parent"],
   "announcements.manage": ["super_admin", "branch_admin", "teacher"],
   /** Your own notification inbox (schedule changes and notices that concern you). Admins have none; they send, see "Sent notices". */
-  "inbox.view": ["teacher", "student", "parent"],
+  "inbox.view": ["super_admin", "branch_admin", "teacher", "student", "parent"],
+  /** Phase H: a student or parent sends leave, correction, certificate and complaint requests (parents: only for their own linked child). */
+  "requests.make": ["student", "parent"],
+  /** Phase H: the approval inbox. Admins: their branches. Teachers: leave and correction requests of their batches. */
+  "requests.decide": ["super_admin", "branch_admin", "teacher"],
   /** Sent notices with the WhatsApp "not yet informed" list. Teachers: only their own batches' notices. */
   "notifications.view": ["super_admin", "branch_admin", "teacher"],
   "notes.review": ["super_admin", "branch_admin", "teacher"],
@@ -97,6 +101,8 @@ export const ROUTE_RULES: { prefix: string; perm: Permission }[] = [
   { prefix: "/parent", perm: "parent.view" },
   { prefix: "/announcements", perm: "announcements.manage" },
   { prefix: "/inbox", perm: "inbox.view" },
+  { prefix: "/requests", perm: "requests.make" },
+  { prefix: "/approvals", perm: "requests.decide" },
   { prefix: "/notifications", perm: "notifications.view" },
   { prefix: "/notes", perm: "notes.review" },
   { prefix: "/imports", perm: "imports.manage" },

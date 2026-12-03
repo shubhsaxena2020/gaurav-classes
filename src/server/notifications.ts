@@ -214,6 +214,37 @@ export async function notifyAnnouncement(tx: DB, actor: Actor, a: { id: string; 
   return eventId;
 }
 
+/**
+ * Phase H, a new leave / correction / certificate / complaint request: one event, one row for every admin of the branch and the owner (role "admin"),
+ * and one for each given teacher. The requester gets nothing (they just sent it). These events are not "notices" and never appear in Sent notices.
+ */
+export async function notifyRequestNew(tx: DB, actor: Actor, e: { branchId: string; title: string; body: string; teacherIds: string[] }) {
+  const eventId = await insertEvent(tx, actor, { kind: "request_new", branchId: e.branchId, title: e.title, body: e.body });
+  await tx.execute(sql`
+    insert into notification_recipients (event_id, role, user_id, student_id, branch_id)
+    select ${eventId}::uuid, 'admin', u.id, null, ${e.branchId}::uuid
+    from users u
+    where u.active and u.deleted_at is null
+      and (u.role = 'super_admin' or (u.role = 'branch_admin' and exists (select 1 from user_branches ub where ub.user_id = u.id and ub.branch_id = ${e.branchId}::uuid)))
+    on conflict do nothing`);
+  await fanOutTeachers(tx, eventId, e.branchId, actor, e.teacherIds);
+  await enqueuePush(tx, [eventId]);
+  return eventId;
+}
+
+/** Phase H, a decision: one event and one row, for the login that asked (a student for themselves, or a parent, labelled with the child). */
+export async function notifyRequestDecided(tx: DB, actor: Actor, e: { branchId: string; requesterId: string; studentId: string; title: string; body: string }) {
+  const eventId = await insertEvent(tx, actor, { kind: "request_decided", branchId: e.branchId, title: e.title, body: e.body });
+  await tx.execute(sql`
+    insert into notification_recipients (event_id, role, user_id, student_id, branch_id)
+    select ${eventId}::uuid, case when u.role = 'parent' then 'parent' else 'student' end::notification_role, u.id, ${e.studentId}::uuid, ${e.branchId}::uuid
+    from users u
+    where u.id = ${e.requesterId}::uuid and u.active and u.deleted_at is null
+    on conflict do nothing`);
+  await enqueuePush(tx, [eventId]);
+  return eventId;
+}
+
 // ---------------------------------------------------------------------------------------------
 // The recipient's side: unread count, inbox, mark read
 // ---------------------------------------------------------------------------------------------
@@ -319,6 +350,8 @@ const STAFF = ["super_admin", "branch_admin", "teacher"];
 function eventVisible(scope: Scope) {
   const e = notificationEvents;
   return and(
+    // Requests (phase H) are not notices: their events are read in the approvers' and requesters' inboxes only.
+    sql`${e.kind} not in ('request_new', 'request_decided')`,
     // branchCond is undefined for a super admin, and or(a, undefined) would silently drop the branch-less side, hiding every branch notice from the owner.
     scope.all ? undefined : or(isNull(e.branchId), branchCond(scope, e.branchId)),
     scope.role === "teacher" ? sql`${e.batchId} in (select bt.batch_id from batch_teachers bt where bt.teacher_id = ${scope.userId})` : undefined,

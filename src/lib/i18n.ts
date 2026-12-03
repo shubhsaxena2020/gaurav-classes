@@ -248,6 +248,8 @@ const en = {
   "home.newChange": "New",
   "nav.inbox": "Inbox",
   "nav.notifications": "Sent notices",
+  "nav.approvals": "Requests",
+  "home.requests": "Leave and requests",
   "home.myNotes": "My notes",
   "home.myNotesBody": "Keep your own notes here and share good ones with your batch.",
   "notes.title": "My notes",

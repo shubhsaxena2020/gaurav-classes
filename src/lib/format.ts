@@ -78,6 +78,11 @@ const ACTION_LABELS: Record<string, string> = {
   "ai.mcq_generate": "Question drafts generated",
   "ai.draft.approve": "AI question approved",
   "ai.draft.reject": "AI question rejected",
+  "service.create": "Leave, correction, certificate or complaint request sent",
+  "service.withdraw": "Request withdrawn",
+  "service.approve": "Request approved",
+  "service.reject": "Request not approved",
+  "service.close": "Complaint answered and closed",
 };
 
 export const actionLabel = (a: string) => ACTION_LABELS[a] ?? a;
