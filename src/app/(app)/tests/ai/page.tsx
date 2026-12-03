@@ -10,7 +10,7 @@ import { listSwitches } from "@/server/ai/service";
 import { narrow } from "@/server/scope";
 import { listBankSubjects } from "@/server/tests";
 import { McqGenerateForm } from "@/components/comms-forms";
-import { Badge, Button, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
+import { ActionForm, Badge, Button, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "AI question drafts" };
 export const dynamic = "force-dynamic";
@@ -67,18 +67,18 @@ export default async function AiDraftsPage() {
                       </ol>
                       {d.explanation && <p className="mt-2 text-xs text-muted">{d.explanation}</p>}
                       <div className="mt-3 flex gap-2">
-                        <form action={approveDraftAction}>
+                        <ActionForm action={approveDraftAction} success="Draft approved">
                           <input type="hidden" name="id" value={d.id} />
                           <Button type="submit" size="sm">
                             <Check className="size-3.5" aria-hidden /> Approve into the bank
                           </Button>
-                        </form>
-                        <form action={rejectDraftAction}>
+                        </ActionForm>
+                        <ActionForm action={rejectDraftAction} success="Draft rejected">
                           <input type="hidden" name="id" value={d.id} />
                           <Button type="submit" size="sm" variant="secondary">
                             <X className="size-3.5" aria-hidden /> Reject
                           </Button>
-                        </form>
+                        </ActionForm>
                       </div>
                     </Card>
                   </li>

@@ -6,7 +6,7 @@ import { addSubjectAction, approveRequestAction, enrolAction, rejectRequestActio
 import { requestAdmissionAction } from "@/actions/public";
 import type { ActionState } from "@/lib/action";
 import { keepForm } from "@/components/keep-form";
-import { Badge, Button, Card, Field, FormMessage, Input, Select, buttonClass } from "@/components/ui";
+import { Badge, Button, Card, Field, FormMessage, Input, Select, buttonClass, useResultToast } from "@/components/ui";
 
 const init: ActionState = {};
 
@@ -332,6 +332,8 @@ export function EnrolForm({
 export function RequestActions({ id, duplicates, hasBatch }: { id: string; duplicates: { id: string; name: string }[]; hasBatch: boolean }) {
   const [state, action, pending] = useActionState(approveRequestAction, init);
   const [rejState, rejAction, rejPending] = useActionState(rejectRequestAction, init);
+  useResultToast(state);
+  useResultToast(rejState);
   const [rejecting, setRejecting] = useState(false);
   const done = state.ok || rejState.ok;
   if (done) return <Badge tone={state.ok ? "ok" : "neutral"}>{state.ok ? state.message : rejState.message}</Badge>;
@@ -379,6 +381,7 @@ export function RegisterForm({
   batches: { id: string; branchId: string; label: string }[];
 }) {
   const [state, action, pending] = useActionState(requestAdmissionAction, init);
+  useResultToast(state);
   const fe = state.fieldErrors ?? {};
   const [branchId, setBranchId] = useState(branches.length === 1 ? branches[0].id : "");
   const options = batches.filter((b) => b.branchId === branchId);

@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getDb } from "@/db";
-import { addUnitAction, coverUnitAction, removeUnitAction, retargetUnitAction, uncoverUnitAction } from "@/actions/syllabus";
+import { addUnitAction } from "@/actions/syllabus";
 import { requirePath, scopeOf } from "@/lib/auth";
 import { fmtDate } from "@/lib/i18n";
 import { isUuid } from "@/server/access";
 import { getPlan, linkableClasses } from "@/server/syllabus";
 import { Bar } from "@/components/ui-parts";
-import { Badge, Button, Card, EmptyState, Input, PageHeader } from "@/components/ui";
+import { SyllabusUnitRow } from "@/components/syllabus-unit-row";
+import { ActionForm, Badge, Button, Card, EmptyState, Input, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Syllabus plan" };
 export const dynamic = "force-dynamic";
@@ -35,7 +36,7 @@ export default async function SyllabusBatchPage({ params, searchParams }: { para
       )}
       <Card className="mb-6 p-5">
         <h2 className="mb-3 text-base font-bold">Add a unit</h2>
-        <form action={addUnitAction} className="grid gap-3 sm:grid-cols-4">
+        <ActionForm action={addUnitAction} success="Unit added" className="grid gap-3 sm:grid-cols-4">
           <input type="hidden" name="batchId" value={id} />
           <Input name="subject" placeholder="Subject (e.g. Maths)" maxLength={80} aria-label="Subject" />
           <Input name="title" required minLength={2} maxLength={160} placeholder="Unit (e.g. Quadratic equations)" aria-label="Unit" className="sm:col-span-2" />
@@ -43,7 +44,7 @@ export default async function SyllabusBatchPage({ params, searchParams }: { para
           <Button type="submit" className="sm:col-span-4 sm:w-fit">
             Add unit
           </Button>
-        </form>
+        </ActionForm>
       </Card>
       {!plan.subjects.length ? (
         <EmptyState title="No units yet" body="Add the units of this batch's syllabus with the date each should be done by." />
@@ -63,56 +64,12 @@ export default async function SyllabusBatchPage({ params, searchParams }: { para
               </div>
               <Card className="divide-y divide-line overflow-hidden">
                 {sub.units.map((u) => (
-                  <div key={u.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3" data-testid="unit-row" data-covered={u.covered ? "1" : "0"}>
-                    <div className="min-w-0 flex-1 basis-56">
-                      <p className={`break-words text-sm font-bold ${u.covered ? "text-muted line-through" : ""}`}>{u.title}</p>
-                      <p className="text-xs text-muted">
-                        Target {fmtDate(u.targetDate, "en")}
-                        {u.covered && u.coveredAt ? ` · covered ${fmtDate(u.coveredAt.toISOString().slice(0, 10), "en")} by ${u.coveredByName}` : ""}
-                        {u.overdue ? " · overdue" : ""}
-                      </p>
-                    </div>
-                    {u.covered ? (
-                      <form action={uncoverUnitAction}>
-                        <input type="hidden" name="batchId" value={id} />
-                        <input type="hidden" name="id" value={u.id} />
-                        <Button type="submit" variant="ghost" size="sm">
-                          Undo
-                        </Button>
-                      </form>
-                    ) : (
-                      <form action={coverUnitAction} className="flex flex-wrap items-center gap-2">
-                        <input type="hidden" name="batchId" value={id} />
-                        <input type="hidden" name="id" value={u.id} />
-                        <select name="occurrenceId" aria-label="Class it was taught in" className="h-9 rounded-lg border border-line bg-surface px-2 text-xs">
-                          <option value="">No class link</option>
-                          {classes.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {fmtDate(c.date, "en")} {hm(c.startMin)} {c.subject}
-                            </option>
-                          ))}
-                        </select>
-                        <Button type="submit" size="sm">
-                          Mark covered
-                        </Button>
-                      </form>
-                    )}
-                    <form action={retargetUnitAction} className="flex items-center gap-1">
-                      <input type="hidden" name="batchId" value={id} />
-                      <input type="hidden" name="id" value={u.id} />
-                      <input name="targetDate" type="date" defaultValue={u.targetDate} aria-label={`New target date for ${u.title}`} className="h-9 rounded-lg border border-line bg-surface px-2 text-xs" />
-                      <Button type="submit" variant="ghost" size="sm">
-                        Move
-                      </Button>
-                    </form>
-                    <form action={removeUnitAction}>
-                      <input type="hidden" name="batchId" value={id} />
-                      <input type="hidden" name="id" value={u.id} />
-                      <Button type="submit" variant="ghost" size="sm" aria-label={`Remove ${u.title}`}>
-                        Remove
-                      </Button>
-                    </form>
-                  </div>
+                  <SyllabusUnitRow
+                    key={u.id}
+                    batchId={id}
+                    unit={{ id: u.id, title: u.title, targetDate: u.targetDate, targetLabel: fmtDate(u.targetDate, "en"), covered: u.covered, coveredNote: u.covered && u.coveredAt ? `covered ${fmtDate(u.coveredAt.toISOString().slice(0, 10), "en")} by ${u.coveredByName}` : "", overdue: u.overdue }}
+                    classes={classes.map((c) => ({ id: c.id, label: `${fmtDate(c.date, "en")} ${hm(c.startMin)} ${c.subject}` }))}
+                  />
                 ))}
               </Card>
             </section>

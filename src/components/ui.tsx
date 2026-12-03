@@ -5,7 +5,7 @@ import { buttonClass, type BtnSize, type BtnVariant } from "@/components/ui/butt
 
 // Client pieces live in src/components/ui/*; this file stays a server-safe barrel for the common ones.
 export { Button, IconButton, SubmitButton } from "@/components/ui/button";
-export { FormMessage } from "@/components/ui/form-message";
+export { FormMessage, useResultToast } from "@/components/ui/form-message";
 export { ActionForm } from "@/components/ui/action-form";
 export { buttonClass, type BtnVariant };
 

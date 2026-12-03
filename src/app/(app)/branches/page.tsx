@@ -5,7 +5,7 @@ import { requirePath, scopeOf } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { listBranches } from "@/server/branches";
 import { toggleBranchAction } from "@/actions/admin";
-import { Badge, Button, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
+import { ActionForm, Badge, Button, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Branches" };
 export const dynamic = "force-dynamic";
@@ -67,13 +67,13 @@ export default async function BranchesPage() {
                           <LinkButton href={`/branches/${b.id}`} variant="secondary" size="sm">
                             Edit
                           </LinkButton>
-                          <form action={toggleBranchAction}>
+                          <ActionForm action={toggleBranchAction} success="Branch updated">
                             <input type="hidden" name="id" value={b.id} />
                             <input type="hidden" name="active" value={b.active ? "0" : "1"} />
                             <Button type="submit" variant="ghost" size="sm">
                               {b.active ? "Deactivate" : "Activate"}
                             </Button>
-                          </form>
+                          </ActionForm>
                         </div>
                       </td>
                     )}

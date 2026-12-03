@@ -11,7 +11,7 @@ import { pageEnrolments, pageStudents } from "@/server/students";
 import { enrolmentStatusAction, toggleBatchAction } from "@/actions/academic";
 import { BatchEnrolForm } from "@/components/academic-forms";
 import { Pager } from "@/components/pager";
-import { Badge, Button, Card, EmptyState, Input, LinkButton, PageHeader } from "@/components/ui";
+import { ActionForm, Badge, Button, Card, EmptyState, Input, LinkButton, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Batch" };
 export const dynamic = "force-dynamic";
@@ -43,13 +43,13 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
               <LinkButton href={`/batches/${batch.id}/edit`} variant="secondary">
                 <Pencil className="size-4" aria-hidden /> Edit
               </LinkButton>
-              <form action={toggleBatchAction}>
+              <ActionForm action={toggleBatchAction} success="Batch updated">
                 <input type="hidden" name="id" value={batch.id} />
                 <input type="hidden" name="active" value={batch.active ? "0" : "1"} />
                 <Button type="submit" variant="ghost">
                   {batch.active ? "Close batch" : "Reopen batch"}
                 </Button>
-              </form>
+              </ActionForm>
             </>
           )
         }
@@ -133,13 +133,13 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
               </div>
               <Badge tone={e.status === "active" ? "ok" : "neutral"}>{e.status}</Badge>
               {manage && e.status === "active" && (
-                <form action={enrolmentStatusAction}>
+                <ActionForm action={enrolmentStatusAction} success="Enrolment updated">
                   <input type="hidden" name="id" value={e.id} />
                   <input type="hidden" name="status" value="dropped" />
                   <Button type="submit" variant="ghost" size="sm">
                     Drop
                   </Button>
-                </form>
+                </ActionForm>
               )}
             </div>
           ))}

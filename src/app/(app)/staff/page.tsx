@@ -6,7 +6,7 @@ import { can, ROLE_LABEL } from "@/lib/permissions";
 import { listStaff } from "@/server/staff";
 import { inScope } from "@/server/scope";
 import { toggleStaffAction } from "@/actions/admin";
-import { Badge, Button, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
+import { ActionForm, Badge, Button, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Staff" };
 export const dynamic = "force-dynamic";
@@ -77,13 +77,13 @@ export default async function StaffPage() {
                               Edit
                             </LinkButton>
                             {s.id !== user.id && (
-                              <form action={toggleStaffAction}>
+                              <ActionForm action={toggleStaffAction} success="Staff member updated">
                                 <input type="hidden" name="id" value={s.id} />
                                 <input type="hidden" name="active" value={s.active ? "0" : "1"} />
                                 <Button type="submit" variant="ghost" size="sm">
                                   {s.active ? "Deactivate" : "Activate"}
                                 </Button>
-                              </form>
+                              </ActionForm>
                             )}
                           </div>
                         )}

@@ -6,7 +6,7 @@ import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import { reviewQueue } from "@/server/notes";
 import { narrow } from "@/server/scope";
-import { Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
+import { ActionForm, Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Student notes" };
 export const dynamic = "force-dynamic";
@@ -37,7 +37,7 @@ export default async function NotesReviewPage() {
             </div>
             <div className="flex items-center gap-2">
               {withActions ? (
-                <form action={moderateNoteAction} className="flex gap-2">
+                <ActionForm action={moderateNoteAction} success="Note reviewed" className="flex gap-2">
                   <input type="hidden" name="id" value={n.id} />
                   <Button type="submit" name="decision" value="approve" size="sm">
                     Share with batch
@@ -45,14 +45,14 @@ export default async function NotesReviewPage() {
                   <Button type="submit" name="decision" value="reject" size="sm" variant="secondary">
                     Not approved
                   </Button>
-                </form>
+                </ActionForm>
               ) : (
-                <form action={moderateNoteAction}>
+                <ActionForm action={moderateNoteAction} success="Note reviewed">
                   <input type="hidden" name="id" value={n.id} />
                   <Button type="submit" name="decision" value="reject" size="sm" variant="ghost">
                     Stop sharing
                   </Button>
-                </form>
+                </ActionForm>
               )}
             </div>
           </div>

@@ -6,7 +6,7 @@ import { requirePath, scopeOf } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import { providerFromEnv } from "@/server/ai/provider";
 import { AI_FEATURES, listSwitches, recentCalls } from "@/server/ai/service";
-import { Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
+import { ActionForm, Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "AI settings" };
 export const dynamic = "force-dynamic";
@@ -58,14 +58,14 @@ export default async function AiSettingsPage() {
                         <p className="text-xs text-muted">{f.help}</p>
                       </div>
                       <Badge tone={on ? "ok" : "neutral"}>{on ? "On" : "Off"}</Badge>
-                      <form action={setAiSwitchAction}>
+                      <ActionForm action={setAiSwitchAction} success="AI setting saved">
                         <input type="hidden" name="branchId" value={b.branchId} />
                         <input type="hidden" name="feature" value={f.key} />
                         <input type="hidden" name="enabled" value={on ? "0" : "1"} />
                         <Button type="submit" size="sm" variant={on ? "secondary" : "primary"} aria-label={`${on ? "Switch off" : "Switch on"} ${f.label} for ${b.branchName}`}>
                           {on ? "Switch off" : "Switch on"}
                         </Button>
-                      </form>
+                      </ActionForm>
                     </li>
                   );
                 })}

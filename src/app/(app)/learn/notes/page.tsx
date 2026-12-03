@@ -11,7 +11,7 @@ import { studentContext } from "@/server/access";
 import { studentBatches } from "@/server/content";
 import { myNotes, sharedNotes } from "@/server/notes";
 import { NoteUploadForm } from "@/components/comms-forms";
-import { Badge, Button, Card, EmptyState } from "@/components/ui";
+import { ActionForm, Badge, Button, Card, EmptyState } from "@/components/ui";
 
 export const metadata: Metadata = { title: "My notes" };
 export const dynamic = "force-dynamic";
@@ -64,27 +64,27 @@ export default async function StudentNotesPage() {
                     </div>
                     <div className="mt-3 flex flex-wrap gap-2">
                       {(n.status === "private" || n.status === "rejected") && (
-                        <form action={shareNoteAction}>
+                        <ActionForm action={shareNoteAction} success="Note shared with the batch">
                           <input type="hidden" name="id" value={n.id} />
                           <Button type="submit" size="sm" variant="secondary" className="min-h-10">
                             {t("notes.share")}
                           </Button>
-                        </form>
+                        </ActionForm>
                       )}
                       {(n.status === "pending" || n.status === "shared") && (
-                        <form action={privateNoteAction}>
+                        <ActionForm action={privateNoteAction} success="Note kept private">
                           <input type="hidden" name="id" value={n.id} />
                           <Button type="submit" size="sm" variant="secondary" className="min-h-10">
                             {t("notes.makePrivate")}
                           </Button>
-                        </form>
+                        </ActionForm>
                       )}
-                      <form action={removeNoteAction}>
+                      <ActionForm action={removeNoteAction} success="Note removed">
                         <input type="hidden" name="id" value={n.id} />
                         <Button type="submit" size="sm" variant="ghost" className="min-h-10">
                           {t("notes.remove")}
                         </Button>
-                      </form>
+                      </ActionForm>
                     </div>
                   </Card>
                 </li>

@@ -5,7 +5,7 @@ import { cancelClassAction, extraClassAction, moveClassAction, revertChangeActio
 import type { ActionState } from "@/lib/action";
 import { SCHEDULE_REASONS } from "@/lib/schedule-reasons";
 import { keepForm } from "@/components/keep-form";
-import { Button, Field, FormMessage, Input, Select } from "@/components/ui";
+import { Button, Field, FormMessage, Input, Select, useResultToast } from "@/components/ui";
 
 const init: ActionState = {};
 
@@ -230,6 +230,7 @@ export function ExtraClassForm({ batches, today }: { batches: { id: string; labe
 
 export function RevertButton({ id }: { id: string }) {
   const [state, action, pending] = useActionState(revertChangeAction, init);
+  useResultToast(state, true);
   return (
     <form {...keepForm(action)} className="flex flex-col items-end gap-1">
       <input type="hidden" name="exceptionId" value={id} />

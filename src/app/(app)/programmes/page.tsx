@@ -6,7 +6,7 @@ import { can } from "@/lib/permissions";
 import { listProgrammes } from "@/server/academic";
 import { removeSubjectAction, toggleProgrammeAction } from "@/actions/academic";
 import { AddSubjectForm, ProgrammeForm } from "@/components/academic-forms";
-import { Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
+import { ActionForm, Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Programmes" };
 export const dynamic = "force-dynamic";
@@ -37,13 +37,13 @@ export default async function ProgrammesPage() {
                 <div className="flex shrink-0 items-center gap-2">
                   <Badge tone={p.active ? "ok" : "neutral"}>{p.active ? "Active" : "Inactive"}</Badge>
                   {manage && (
-                    <form action={toggleProgrammeAction}>
+                    <ActionForm action={toggleProgrammeAction} success="Programme updated">
                       <input type="hidden" name="id" value={p.id} />
                       <input type="hidden" name="active" value={p.active ? "0" : "1"} />
                       <Button type="submit" variant="ghost" size="sm">
                         {p.active ? "Deactivate" : "Activate"}
                       </Button>
-                    </form>
+                    </ActionForm>
                   )}
                 </div>
               </div>
@@ -52,12 +52,12 @@ export default async function ProgrammesPage() {
                   <span key={s.id} className="inline-flex items-center gap-1 rounded-lg bg-brand-tint py-1 pl-2.5 pr-1.5 text-xs font-semibold text-brand">
                     {s.name}
                     {manage && (
-                      <form action={removeSubjectAction} className="inline-flex">
+                      <ActionForm action={removeSubjectAction} success="Subject removed" className="inline-flex">
                         <input type="hidden" name="id" value={s.id} />
                         <button type="submit" aria-label={`Remove ${s.name}`} className="grid size-5 place-items-center rounded-md hover:bg-brand/10">
                           <X className="size-3" aria-hidden />
                         </button>
-                      </form>
+                      </ActionForm>
                     )}
                   </span>
                 ))}

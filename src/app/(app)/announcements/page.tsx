@@ -10,7 +10,7 @@ import { ANNOUNCEMENT_CATEGORIES, CATEGORY_LABEL, listStaffAnnouncements, readCo
 import { listProgrammes } from "@/server/academic";
 import { narrow } from "@/server/scope";
 import { AnnouncementForm } from "@/components/comms-forms";
-import { Badge, Button, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
+import { ActionForm, Badge, Button, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Announcements" };
 export const dynamic = "force-dynamic";
@@ -71,12 +71,12 @@ export default async function AnnouncementsPage({ searchParams }: { searchParams
                         Share on WhatsApp
                       </a>
                     )}
-                    <form action={removeAnnouncementAction} className="ml-auto">
+                    <ActionForm action={removeAnnouncementAction} success="Announcement removed" className="ml-auto">
                       <input type="hidden" name="id" value={a.id} />
                       <Button type="submit" variant="ghost" size="sm" aria-label={`Remove ${a.title}`}>
                         <Trash2 className="size-3.5" aria-hidden /> Remove
                       </Button>
-                    </form>
+                    </ActionForm>
                   </div>
                 </article>
               ))}

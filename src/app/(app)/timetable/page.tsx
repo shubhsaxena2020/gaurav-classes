@@ -15,7 +15,7 @@ import { loadTeachers } from "@/server/teachers";
 import { formatHm, listSlots, WEEKDAYS } from "@/server/timetable";
 import { AddSlotForm } from "@/components/timetable-forms";
 import { ClassActions, ExtraClassForm, RevertButton } from "@/components/schedule-forms";
-import { Badge, Button, Card, EmptyState, Input, LinkButton, PageHeader, Select } from "@/components/ui";
+import { ActionForm, Badge, Button, Card, EmptyState, Input, LinkButton, PageHeader, Select } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Timetable" };
 export const dynamic = "force-dynamic";
@@ -192,12 +192,12 @@ export default async function TimetablePage({ searchParams }: { searchParams: Pr
                           <Clock className="size-3.5 text-muted" aria-hidden /> {formatHm(s.startMin)} - {formatHm(s.endMin)}
                         </p>
                         {manage && (
-                          <form action={removeSlotAction}>
+                          <ActionForm action={removeSlotAction} success="Weekly class removed">
                             <input type="hidden" name="id" value={s.id} />
                             <button className="grid size-6 place-items-center rounded-md text-muted hover:bg-bad-tint hover:text-bad" aria-label={`Remove ${s.batchName} ${formatHm(s.startMin)}`}>
                               <X className="size-4" aria-hidden />
                             </button>
-                          </form>
+                          </ActionForm>
                         )}
                       </div>
                       <p className="mt-0.5 text-sm font-semibold">

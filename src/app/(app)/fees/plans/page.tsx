@@ -7,7 +7,7 @@ import { formatINR } from "@/lib/money";
 import { listFeePlans } from "@/server/fees";
 import { inScope } from "@/server/scope";
 import { togglePlanAction } from "@/actions/fees";
-import { Badge, Button, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
+import { ActionForm, Badge, Button, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Fee plans" };
 export const dynamic = "force-dynamic";
@@ -56,13 +56,13 @@ export default async function PlansPage() {
                   <LinkButton href={`/fees/plans/${p.id}`} variant="secondary" size="sm">
                     Edit
                   </LinkButton>
-                  <form action={togglePlanAction}>
+                  <ActionForm action={togglePlanAction} success="Fee plan updated">
                     <input type="hidden" name="id" value={p.id} />
                     <input type="hidden" name="active" value={p.active ? "0" : "1"} />
                     <Button type="submit" variant="ghost" size="sm">
                       {p.active ? "Switch off" : "Switch on"}
                     </Button>
-                  </form>
+                  </ActionForm>
                 </div>
               )}
             </Card>

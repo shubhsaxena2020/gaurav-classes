@@ -9,7 +9,7 @@ import { attemptPaper, markingOf, studentResult, studentTests } from "@/server/t
 import { fmtMarks } from "@/server/tests-core";
 import { AttemptRunner } from "@/components/attempt-runner";
 import { ResultView } from "@/components/family-views";
-import { Badge, Button, Card } from "@/components/ui";
+import { ActionForm, Badge, Button, Card } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Test" };
 export const dynamic = "force-dynamic";
@@ -120,12 +120,12 @@ export default async function StudentTestPage({ params }: { params: Promise<{ id
             <li>{t("tests.rule2")}</li>
             {marks && <li>{t("tests.rule3", marks)}</li>}
           </ul>
-          <form action={startAttemptAction} className="mt-5">
+          <ActionForm action={startAttemptAction} success="Starting the test" className="mt-5">
             <input type="hidden" name="testId" value={row.id} />
             <Button type="submit" size="lg" className="h-12 w-full" data-testid="start-test">
               {t("tests.start")}
             </Button>
-          </form>
+          </ActionForm>
         </Card>
       )}
     </>

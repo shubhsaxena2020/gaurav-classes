@@ -37,7 +37,7 @@ export function LoginForm({
 
       {demo && (
         <div className="mt-8 rounded-2xl border border-accent/40 bg-accent-tint p-4">
-          <p className="text-xs font-bold uppercase tracking-wide text-warn">{demo.note}</p>
+          <p className="text-xs font-bold text-warn">{demo.note}</p>
           <p className="mt-1 text-xs text-muted">
             Tap an account to fill the form. Shared password: <span className="font-mono font-semibold text-foreground">{demo.password}</span>
           </p>

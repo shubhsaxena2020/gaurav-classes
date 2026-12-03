@@ -142,6 +142,15 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
   background-size: 32px 32px;
 }
 
+/* Show-one-of-two helpers for script-free theme buttons: .dark-only appears in dark mode, .dark-hide in light mode. */
+.dark-only { display: none; }
+:root[data-theme="dark"] .dark-only { display: grid; }
+:root[data-theme="dark"] .dark-hide { display: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .dark-only { display: grid; }
+  :root:not([data-theme]) .dark-hide { display: none; }
+}
+
 /* Motion. All CSS, all switched off under prefers-reduced-motion. */
 @keyframes gc-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes gc-fade { from { opacity: 0; } to { opacity: 1; } }

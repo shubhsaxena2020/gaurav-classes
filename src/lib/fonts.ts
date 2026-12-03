@@ -1,6 +1,7 @@
-/**
- * Student and parent screens use the phone's own fonts instead of a web font. Loading and swapping a web font made the
- * first paint measurably slower on low-end phones (it dominated Lighthouse's main-thread time), and it saves a download
- * on mobile data. Devanagari uses Noto Sans Devanagari on Android, Nirmala UI on Windows and Devanagari Sangam MN on iOS.
- */
-export const PHONE_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Devanagari", "Nirmala UI", "Devanagari Sangam MN", sans-serif';
+import { Bricolage_Grotesque, Figtree } from "next/font/google";
+
+// Two self-hosted faces, one file each: Figtree (variable) for reading, Bricolage Grotesque (700 only) for headings and numbers.
+// Shared by the App Router layout and the Pages Router wrapper (/home) so both draw the same type.
+const body = Figtree({ variable: "--font-body", subsets: ["latin"], display: "swap" });
+const heading = Bricolage_Grotesque({ variable: "--font-heading", subsets: ["latin"], weight: ["700"], display: "swap" });
+export const fontClass = `${body.variable} ${heading.variable}`;

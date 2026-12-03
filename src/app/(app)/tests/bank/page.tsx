@@ -8,7 +8,7 @@ import { listBranches } from "@/server/branches";
 import { listBankSubjects, listQuestions } from "@/server/tests";
 import { TYPE_LABEL } from "@/server/tests-core";
 import { AddQuestionForm, ImportQuestionsForm } from "@/components/test-forms";
-import { Badge, Button, Card, EmptyState, PageHeader, Select } from "@/components/ui";
+import { ActionForm, Badge, Button, Card, EmptyState, PageHeader, Select } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Question bank" };
 export const dynamic = "force-dynamic";
@@ -98,12 +98,12 @@ export default async function BankPage({ searchParams }: { searchParams: Promise
               <Link href={`/tests/bank/${q.id}/edit`} prefetch={false} aria-label="Edit question" className="inline-flex h-8 items-center rounded-lg px-3 text-muted hover:bg-brand-tint hover:text-brand">
                 <Pencil className="size-4" aria-hidden />
               </Link>
-              <form action={removeQuestionAction}>
+              <ActionForm action={removeQuestionAction} success="Question removed">
                 <input type="hidden" name="id" value={q.id} />
                 <Button type="submit" size="sm" variant="ghost" aria-label="Remove question">
                   <Trash2 className="size-4" aria-hidden />
                 </Button>
-              </form>
+              </ActionForm>
             </div>
           ))}
         </Card>

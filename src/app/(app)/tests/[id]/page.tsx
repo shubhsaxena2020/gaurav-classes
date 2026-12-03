@@ -9,7 +9,7 @@ import { formatDateTime } from "@/lib/format";
 import { publishResultsAction, removeTestAction, testPublishAction } from "@/actions/tests";
 import { getTestForStaff } from "@/server/tests";
 import { fmtMarks, TYPE_LABEL } from "@/server/tests-core";
-import { Badge, Button, Card, LinkButton, PageHeader } from "@/components/ui";
+import { ActionForm, Badge, Button, Card, LinkButton, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Test" };
 export const dynamic = "force-dynamic";
@@ -61,41 +61,41 @@ export default async function TestPage({ params }: { params: Promise<{ id: strin
 
       <div className="mb-6 flex flex-wrap gap-2">
         {test.status === "draft" ? (
-          <form action={testPublishAction}>
+          <ActionForm action={testPublishAction} success="Test updated">
             <input type="hidden" name="id" value={test.id} />
             <input type="hidden" name="mode" value="publish" />
             <Button type="submit" data-testid="publish-test">
               Publish test to students
             </Button>
-          </form>
+          </ActionForm>
         ) : (
           attempts === 0 && (
-            <form action={testPublishAction}>
+            <ActionForm action={testPublishAction} success="Test updated">
               <input type="hidden" name="id" value={test.id} />
               <input type="hidden" name="mode" value="unpublish" />
               <Button type="submit" variant="secondary">
                 Hide from students
               </Button>
-            </form>
+            </ActionForm>
           )
         )}
         {test.status === "published" && phase === "closed" && (
-          <form action={publishResultsAction}>
+          <ActionForm action={publishResultsAction} success="Results published">
             <input type="hidden" name="id" value={test.id} />
             <input type="hidden" name="mode" value={test.resultsPublishedAt ? "hide" : "publish"} />
             <Button type="submit" variant={test.resultsPublishedAt ? "secondary" : "primary"} data-testid="publish-results">
               {test.resultsPublishedAt ? "Hide results" : "Publish results to students"}
             </Button>
-          </form>
+          </ActionForm>
         )}
         {test.status === "published" && phase !== "closed" && <p className="self-center text-sm text-muted">Results can be published after the window closes.</p>}
         {attempts === 0 && (
-          <form action={removeTestAction}>
+          <ActionForm action={removeTestAction} success="Test removed">
             <input type="hidden" name="id" value={test.id} />
             <Button type="submit" variant="ghost">
               Delete test
             </Button>
-          </form>
+          </ActionForm>
         )}
       </div>
 

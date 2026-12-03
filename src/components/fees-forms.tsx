@@ -9,7 +9,7 @@ import { keepForm } from "@/components/keep-form";
 import { formatINR, parseRupees, upiLink } from "@/lib/money";
 import { REOPEN_REASONS } from "@/lib/cash-reasons";
 import { cn } from "@/lib/utils";
-import { Button, Card, Field, FormMessage, Input, Select, buttonClass } from "@/components/ui";
+import { Button, Card, Field, FormMessage, Input, Select, buttonClass, useResultToast } from "@/components/ui";
 
 const init: ActionState = {};
 type Mode = "cash" | "upi" | "bank" | "cheque";
@@ -312,6 +312,7 @@ export function PlanForm({
 
 export function CloseCashForm({ branchId, date, expectedPaise }: { branchId: string; date: string; expectedPaise: number }) {
   const [state, action, pending] = useActionState(closeCashAction, init);
+  useResultToast(state);
   const [counted, setCounted] = useState("");
   const c = parseRupees(counted);
   const diff = c === null ? null : c - expectedPaise;
@@ -343,6 +344,7 @@ export function CloseCashForm({ branchId, date, expectedPaise }: { branchId: str
 /** Owner only: reopens a closed day so payments can be dated on it again. Needs a coded reason for the audit log. */
 export function ReopenCashForm({ branchId, date }: { branchId: string; date: string }) {
   const [state, action, pending] = useActionState(reopenCashAction, init);
+  useResultToast(state);
   if (state.ok) return <p className="rounded-lg bg-ok-tint px-3 py-2 text-sm font-semibold text-ok">{state.message}</p>;
   return (
     <form {...keepForm(action)} className="mt-5 flex flex-wrap items-end gap-3 border-t border-line pt-4">

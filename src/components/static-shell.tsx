@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BarChart3, ClipboardCheck, GraduationCap, Home, IndianRupee, LogOut, PlayCircle, type LucideIcon } from "lucide-react";
+import { BarChart3, ClipboardCheck, GraduationCap, Home, IndianRupee, LogOut, Moon, PlayCircle, Sun, type LucideIcon } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { cn } from "@/lib/utils";
 
@@ -14,11 +14,21 @@ export type StaticTab = { href: string; label: string; icon: keyof typeof ICONS;
 export function StaticShell({ tabs, labels, children }: { tabs: StaticTab[]; labels: { signOut: string; menu: string }; children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-30 border-b border-line bg-surface">
+      <header className="sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-4">
           <Link href="/home" className="min-w-0 flex-1">
             <Brand tagline="" onDark={false} />
           </Link>
+          {/* Both icons are in the HTML; CSS shows the one for the theme in effect, so no script is needed. The form posts the opposite choice. */}
+          <form method="post" action="/api/session/theme" className="contents">
+            <input type="hidden" name="back" value="/home" />
+            <button name="theme" value="dark" className="grid size-10 place-items-center rounded-xl border border-line bg-surface text-muted dark-hide" aria-label="Switch to dark mode" title="Dark mode">
+              <Moon className="size-4" aria-hidden />
+            </button>
+            <button name="theme" value="light" className="grid size-10 place-items-center rounded-xl border border-line bg-surface text-muted dark-only" aria-label="Switch to light mode" title="Light mode">
+              <Sun className="size-4" aria-hidden />
+            </button>
+          </form>
           <form method="post" action="/api/session/logout">
             <button className="grid size-10 place-items-center rounded-xl border border-line bg-surface text-muted" aria-label={labels.signOut} title={labels.signOut}>
               <LogOut className="size-4" aria-hidden />
@@ -26,7 +36,7 @@ export function StaticShell({ tabs, labels, children }: { tabs: StaticTab[]; lab
           </form>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-2xl px-4 pb-28 pt-5">{children}</main>
+      <main id="main" className="mx-auto w-full max-w-2xl px-4 pb-28 pt-5">{children}</main>
       <nav aria-label={labels.menu} className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]">
         <ul className="mx-auto flex max-w-2xl">
           {tabs.map((t) => {

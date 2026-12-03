@@ -9,7 +9,7 @@ import { removeChapterAction, removeItemAction, setPublicationAction } from "@/a
 import { getLibrary, type ItemRow } from "@/server/content";
 import { r2Config } from "@/server/storage";
 import { AddChapterForm, AddItemForm } from "@/components/content-forms";
-import { Badge, Button, Card, EmptyState, Input } from "@/components/ui";
+import { ActionForm, Badge, Button, Card, EmptyState, Input } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Batch content" };
 export const dynamic = "force-dynamic";
@@ -39,45 +39,45 @@ function Row({ item }: { item: ItemRow }) {
       {item.visibility === "scheduled" && item.publishAt && <Badge tone="warn">Scheduled {when(item.publishAt)}</Badge>}
       <div className="flex flex-wrap items-center gap-1.5">
         {item.visibility !== "live" ? (
-          <form action={setPublicationAction}>
+          <ActionForm action={setPublicationAction} success="Publication updated">
             <input type="hidden" name="id" value={item.id} />
             <input type="hidden" name="mode" value="now" />
             <Button type="submit" size="sm" variant="secondary">
               Publish now
             </Button>
-          </form>
+          </ActionForm>
         ) : (
-          <form action={setPublicationAction}>
+          <ActionForm action={setPublicationAction} success="Publication updated">
             <input type="hidden" name="id" value={item.id} />
             <input type="hidden" name="mode" value="draft" />
             <Button type="submit" size="sm" variant="secondary">
               Unpublish
             </Button>
-          </form>
+          </ActionForm>
         )}
         {item.visibility === "scheduled" && (
-          <form action={setPublicationAction}>
+          <ActionForm action={setPublicationAction} success="Publication updated">
             <input type="hidden" name="id" value={item.id} />
             <input type="hidden" name="mode" value="draft" />
             <Button type="submit" size="sm" variant="ghost">
               Cancel schedule
             </Button>
-          </form>
+          </ActionForm>
         )}
-        <form action={setPublicationAction} className="flex items-center gap-1">
+        <ActionForm action={setPublicationAction} success="Publication updated" className="flex items-center gap-1">
           <input type="hidden" name="id" value={item.id} />
           <input type="hidden" name="mode" value="schedule" />
           <Input type="datetime-local" name="publishAt" required aria-label={`Schedule ${item.title}`} className="h-8 w-44 text-xs" />
           <Button type="submit" size="sm" variant="ghost">
             Schedule
           </Button>
-        </form>
-        <form action={removeItemAction}>
+        </ActionForm>
+        <ActionForm action={removeItemAction} success="Item removed">
           <input type="hidden" name="id" value={item.id} />
           <Button type="submit" size="sm" variant="ghost" aria-label={`Delete ${item.title}`}>
             <Trash2 className="size-4 text-bad" aria-hidden />
           </Button>
-        </form>
+        </ActionForm>
       </div>
     </li>
   );
@@ -115,12 +115,12 @@ export default async function BatchContentPage({ params }: { params: Promise<{ b
                 <div className="flex items-center justify-between gap-2 border-b border-line bg-background/60 px-4 py-2.5">
                   <h2 className="font-bold">{c.title}</h2>
                   {!c.items.length && (
-                    <form action={removeChapterAction}>
+                    <ActionForm action={removeChapterAction} success="Chapter removed">
                       <input type="hidden" name="id" value={c.id} />
                       <Button type="submit" size="sm" variant="ghost">
                         Remove chapter
                       </Button>
-                    </form>
+                    </ActionForm>
                   )}
                 </div>
                 {c.items.length ? (

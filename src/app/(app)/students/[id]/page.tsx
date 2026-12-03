@@ -16,7 +16,7 @@ import { StudentLoginForm } from "@/components/student-login-form";
 import { ParentLinkForm } from "@/components/parent-link-form";
 import { enrolmentStatusAction, toggleStudentAction } from "@/actions/academic";
 import { EnrolForm } from "@/components/academic-forms";
-import { Badge, Button, Card, LinkButton, PageHeader } from "@/components/ui";
+import { ActionForm, Badge, Button, Card, LinkButton, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Student" };
 export const dynamic = "force-dynamic";
@@ -53,13 +53,13 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
               <LinkButton href={`/students/${s.id}/edit`} variant="secondary">
                 <Pencil className="size-4" aria-hidden /> Edit
               </LinkButton>
-              <form action={toggleStudentAction}>
+              <ActionForm action={toggleStudentAction} success="Student updated">
                 <input type="hidden" name="id" value={s.id} />
                 <input type="hidden" name="active" value={s.active ? "0" : "1"} />
                 <Button type="submit" variant="ghost">
                   {s.active ? "Deactivate" : "Reactivate"}
                 </Button>
-              </form>
+              </ActionForm>
             </>
           )
         }
@@ -138,13 +138,13 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
                     </LinkButton>
                   )}
                   {manage && e.status === "active" && (
-                    <form action={enrolmentStatusAction}>
+                    <ActionForm action={enrolmentStatusAction} success="Enrolment updated">
                       <input type="hidden" name="id" value={e.id} />
                       <input type="hidden" name="status" value="dropped" />
                       <Button type="submit" variant="ghost" size="sm">
                         Drop
                       </Button>
-                    </form>
+                    </ActionForm>
                   )}
                 </div>
               </div>
@@ -183,13 +183,13 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
                   <span className="min-w-0 flex-1">
                     <span className="font-semibold">{p.name}</span> <span className="tabular text-muted">{p.phone}</span>
                   </span>
-                  <form action={unlinkParentAction}>
+                  <ActionForm action={unlinkParentAction} success="Parent unlinked">
                     <input type="hidden" name="studentId" value={s.id} />
                     <input type="hidden" name="parentUserId" value={p.userId} />
                     <Button type="submit" variant="ghost" size="sm">
                       Unlink
                     </Button>
-                  </form>
+                  </ActionForm>
                 </li>
               ))}
             </ul>

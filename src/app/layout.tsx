@@ -1,15 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import { Bricolage_Grotesque, Figtree } from "next/font/google";
 import { cookies } from "next/headers";
 import { PwaRegister } from "@/components/pwa-register";
 import { Toaster } from "@/components/ui/toast";
 import { NavProgress } from "@/components/ui/nav-progress";
 import { THEME_COOKIE } from "@/lib/theme";
+import { fontClass } from "@/lib/fonts";
 import "./globals.css";
-
-// Two self-hosted faces, one file each: Figtree (variable) for reading, Bricolage Grotesque (700 only) for headings and numbers.
-const body = Figtree({ variable: "--font-body", subsets: ["latin"], display: "swap" });
-const heading = Bricolage_Grotesque({ variable: "--font-heading", subsets: ["latin"], weight: ["700"], display: "swap" });
 
 export const metadata: Metadata = {
   title: { default: "Gaurav Classes", template: "%s | Gaurav Classes" },
@@ -27,7 +23,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const choice = (await cookies()).get(THEME_COOKIE)?.value;
   const theme = choice === "light" || choice === "dark" ? choice : undefined;
   return (
-    <html lang="en" className={`${body.variable} ${heading.variable}`} data-theme={theme} suppressHydrationWarning>
+    <html lang="en" className={fontClass} data-theme={theme} suppressHydrationWarning>
       <body className="min-h-screen antialiased">
         <NavProgress />
         {children}
