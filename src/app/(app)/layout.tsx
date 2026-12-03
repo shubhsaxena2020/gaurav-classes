@@ -13,6 +13,7 @@ import { formatDateTime } from "@/lib/format";
 import { cookies } from "next/headers";
 import { AppShell, type NavItem } from "@/components/shell";
 import { MobileShell, type Tab } from "@/components/mobile-shell";
+import type { RailItem } from "@/components/family-rail";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requirePage();
@@ -35,8 +36,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             { href: "/parent/fees", label: t("tab.fees"), icon: "fees", match: ["/parent/fees"] },
             { href: "/parent/results", label: t("tab.results"), icon: "results", match: ["/parent/results"] },
           ];
+    // Desktop menu: the phone tabs plus the pages that a phone reaches from the home screen.
+    const rail: RailItem[] =
+      user.role === "student"
+        ? [...tabs.map((x) => ({ href: x.href, label: x.label, icon: x.icon })), { href: "/learn/notes", label: "My notes", icon: "notes" as const }, { href: "/requests", label: "Requests", icon: "requests" as const }, { href: "/inbox", label: "Inbox", icon: "inbox" as const }]
+        : [...tabs.map((x) => ({ href: x.href, label: x.label, icon: x.icon })), { href: "/requests", label: "Requests", icon: "requests" as const }, { href: "/inbox", label: "Inbox", icon: "inbox" as const }];
     return (
-      <MobileShell tabs={tabs} user={{ name: user.name, roleLabel: ROLE_LABEL[user.role] }} labels={{ tagline: t("app.tagline"), signOut: t("common.signOut"), menu: t("common.menu") }}>
+      <MobileShell tabs={tabs} rail={rail} user={{ name: user.name, roleLabel: ROLE_LABEL[user.role] }} labels={{ tagline: t("app.tagline"), signOut: t("common.signOut"), menu: t("common.menu") }}>
         {children}
       </MobileShell>
     );

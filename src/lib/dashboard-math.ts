@@ -38,3 +38,9 @@ export function lastMonths(today: string, n: number): string[] {
     return `${Math.floor(k / 12)}-${String((k % 12) + 1).padStart(2, "0")}`;
   });
 }
+
+/** Minutes since midnight in India right now. */
+export function nowMinIST(now = new Date()): number {
+  const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now);
+  return Number(p.find((x) => x.type === "hour")!.value) * 60 + Number(p.find((x) => x.type === "minute")!.value);
+}

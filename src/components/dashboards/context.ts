@@ -18,8 +18,4 @@ export const prepareToday = (c: DashCtx) => ensureToday(c.scope.all ? "*" : c.sc
 
 export { getDb };
 
-/** Minutes since midnight in India right now. */
-export function nowMinIST(now = new Date()): number {
-  const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now);
-  return Number(p.find((x) => x.type === "hour")!.value) * 60 + Number(p.find((x) => x.type === "minute")!.value);
-}
+export { nowMinIST } from "@/lib/dashboard-math";

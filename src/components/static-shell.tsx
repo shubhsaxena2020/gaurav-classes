@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { BarChart3, ClipboardCheck, GraduationCap, Home, IndianRupee, LogOut, Moon, PlayCircle, Sun, type LucideIcon } from "lucide-react";
 import { Brand } from "@/components/brand";
+import { FamilyRail, type RailItem } from "@/components/family-rail";
 import { cn } from "@/lib/utils";
 
 /**
@@ -11,11 +12,11 @@ import { cn } from "@/lib/utils";
 const ICONS: Record<string, LucideIcon> = { home: Home, learn: PlayCircle, tests: GraduationCap, fees: IndianRupee, attendance: ClipboardCheck, results: BarChart3 };
 export type StaticTab = { href: string; label: string; icon: keyof typeof ICONS; active?: boolean };
 
-export function StaticShell({ tabs, labels, children }: { tabs: StaticTab[]; labels: { signOut: string; menu: string }; children: React.ReactNode }) {
+export function StaticShell({ tabs, rail, labels, children }: { tabs: StaticTab[]; /** Desktop menu: the tabs plus the pages that sit under "More" on a phone. */ rail: RailItem[]; labels: { signOut: string; menu: string }; children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-background">
       <header className="sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-4">
+        <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-4 lg:max-w-none lg:px-6">
           <Link href="/home" className="min-w-0 flex-1">
             <Brand tagline="" onDark={false} />
           </Link>
@@ -36,8 +37,11 @@ export function StaticShell({ tabs, labels, children }: { tabs: StaticTab[]; lab
           </form>
         </div>
       </header>
-      <main id="main" className="mx-auto w-full max-w-2xl px-4 pb-28 pt-5">{children}</main>
-      <nav aria-label={labels.menu} className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]">
+      <div className="lg:grid lg:grid-cols-[14.5rem_1fr]">
+        <FamilyRail items={rail} label={labels.menu} />
+        <main id="main" className="mx-auto w-full min-w-0 max-w-2xl px-4 pb-28 pt-5 lg:max-w-6xl lg:px-8 lg:pb-12 lg:pt-8">{children}</main>
+      </div>
+      <nav aria-label={labels.menu} className="fixed inset-x-0 bottom-0 z-30 lg:hidden border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]">
         <ul className="mx-auto flex max-w-2xl">
           {tabs.map((t) => {
             const Icon = ICONS[t.icon];

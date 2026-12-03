@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { BarChart3, ClipboardCheck, GraduationCap, Home, IndianRupee, PlayCircle, type LucideIcon } from "lucide-react";
 import { Brand } from "@/components/brand";
+import { FamilyRail, type RailItem } from "@/components/family-rail";
 import { ProfileMenu } from "@/components/shell/profile-menu";
 import { cn } from "@/lib/utils";
 
@@ -19,13 +20,14 @@ export type Tab = { href: string; label: string; icon: keyof typeof ICONS; /** P
  * Student and parent layout: a slim top bar and a thumb-reach bottom tab bar. Built for 360 px phones;
  * on a wide screen it stays a centred column.
  */
-export function MobileShell({ tabs, labels, user, children }: { tabs: Tab[]; labels: { tagline: string; signOut: string; menu: string }; user: { name: string; roleLabel: string }; children: React.ReactNode }) {
+export function MobileShell({ tabs, rail, labels, user, children }: { tabs: Tab[]; rail: RailItem[]; labels: { tagline: string; signOut: string; menu: string }; user: { name: string; roleLabel: string }; children: React.ReactNode }) {
   const pathname = usePathname() ?? "";
   const active = [...tabs].sort((a, b) => Math.max(...b.match.map((m) => m.length)) - Math.max(...a.match.map((m) => m.length))).find((t) => t.match.some((m) => pathname === m || pathname.startsWith(m + "/")));
+  const railActive = [...rail].sort((a, b) => b.href.length - a.href.length).find((r) => pathname === r.href || pathname.startsWith(r.href + "/"))?.href;
   return (
     <div className="min-h-screen bg-background">
       <header className="sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-4">
+        <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-4 lg:max-w-none lg:px-6">
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- /home is a separate Pages Router page: a full page load is intended */}
           <a href="/home" className="min-w-0 flex-1">
             <Brand tagline="" onDark={false} />
@@ -33,10 +35,13 @@ export function MobileShell({ tabs, labels, user, children }: { tabs: Tab[]; lab
           <ProfileMenu name={user.name} roleLabel={user.roleLabel} />
         </div>
       </header>
-      <main id="main" className="mx-auto w-full max-w-2xl px-4 pb-28 pt-5">
-        {children}
-      </main>
-      <nav aria-label={labels.menu} className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
+      <div className="lg:grid lg:grid-cols-[14.5rem_1fr]">
+        <FamilyRail items={rail.map((r) => ({ ...r, active: r.href === railActive }))} label={labels.menu} />
+        <main id="main" className="mx-auto w-full min-w-0 max-w-2xl px-4 pb-28 pt-5 lg:max-w-5xl lg:px-8 lg:pb-12 lg:pt-8">
+          {children}
+        </main>
+      </div>
+      <nav aria-label={labels.menu} className="no-print fixed inset-x-0 bottom-0 z-30 lg:hidden border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
         <ul className="mx-auto flex max-w-2xl">
           {tabs.map((t) => {
             const Icon = ICONS[t.icon];

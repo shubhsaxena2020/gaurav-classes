@@ -72,13 +72,13 @@ function BranchSwitcher({ branches, selected, allLabel, label }: { branches: { i
         {label}
       </label>
       <div className="relative">
-        <Building2 className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-brand" aria-hidden />
+        <Building2 className="pointer-events-none absolute left-2.5 top-1/2 sm:left-3 size-4 -translate-y-1/2 text-brand" aria-hidden />
         <select
           id="branch-switcher"
           name="branch"
           defaultValue={selected ?? "all"}
           onChange={(e) => e.currentTarget.form?.requestSubmit()}
-          className="h-10 max-w-[8rem] cursor-pointer appearance-none rounded-xl border border-line bg-surface pl-9 pr-8 text-sm font-semibold text-foreground shadow-sm hover:border-brand/40 focus:border-brand focus:outline-none focus:shadow-[var(--ring)] sm:max-w-none"
+          className="h-10 max-w-[9.5rem] cursor-pointer appearance-none truncate rounded-xl border border-line bg-surface pl-8 pr-6 text-[13px] sm:pl-9 sm:pr-8 sm:text-sm font-semibold text-foreground shadow-sm hover:border-brand/40 focus:border-brand focus:outline-none focus:shadow-[var(--ring)] sm:max-w-none"
         >
           <option value="all">{allLabel}</option>
           {branches.map((b) => (
