@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uuid, uniqueIndex } from "drizzle-orm/pg-core";
+import { bigint, boolean, customType, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uuid, uniqueIndex } from "drizzle-orm/pg-core";
 
 export const roleEnum = pgEnum("role", ["super_admin", "branch_admin", "teacher", "student", "parent"]);
 
@@ -1157,4 +1157,66 @@ export const attendancePremarks = pgTable(
     requestId: uuid("request_id").notNull().references(() => serviceRequests.id),
   },
   (t) => [primaryKey({ columns: [t.studentId, t.date] }), index("attendance_premarks_request_idx").on(t.requestId)],
+);
+
+// ---------------------------------------------------------------------------------------------
+// Phase I: summary tables and report exports (ERP-STUDY 4.3 / 4.6). collections_daily and test_stats are written in the SAME transaction as the
+// payment, refund or attempt they summarise (src/server/summaries.ts), so reports read hundreds of rows, not the ledger. Both can be rebuilt
+// from the source rows at any time (scripts/backfill-summaries.ts) and are checked against them (scripts/reconcile-summaries.ts).
+// ---------------------------------------------------------------------------------------------
+const bytea = customType<{ data: Buffer; driverData: Buffer | Uint8Array }>({
+  dataType: () => "bytea",
+  fromDriver: (v) => Buffer.from(v),
+});
+
+/** One row per branch, day and payment mode: receipts counted on `received_on`, refunds on `refunded_on` (the same dating the collections report always used). */
+export const collectionsDaily = pgTable(
+  "collections_daily",
+  {
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    day: date("day", { mode: "string" }).notNull(),
+    mode: paymentModeEnum("mode").notNull(),
+    receipts: integer("receipts").notNull().default(0),
+    receivedPaise: bigint("received_paise", { mode: "number" }).notNull().default(0),
+    refunds: integer("refunds").notNull().default(0),
+    refundedPaise: bigint("refunded_paise", { mode: "number" }).notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.branchId, t.day, t.mode] }), index("collections_daily_day_idx").on(t.day)],
+);
+
+/** Per test: submitted attempts, marks (hundredths) summed and highest, how many reached the pass mark, and the test's total marks. Average = score_sum / attempts. */
+export const testStats = pgTable(
+  "test_stats",
+  {
+    testId: uuid("test_id").primaryKey().references(() => tests.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    batchId: uuid("batch_id").notNull().references(() => batches.id),
+    attempts: integer("attempts").notNull().default(0),
+    scoreSum: bigint("score_sum", { mode: "number" }).notNull().default(0),
+    highest: integer("highest").notNull().default(0),
+    passed: integer("passed").notNull().default(0),
+    maxMarks: integer("max_marks").notNull().default(0),
+  },
+  (t) => [index("test_stats_batch_idx").on(t.batchId), index("test_stats_branch_idx").on(t.branchId)],
+);
+
+/** A big report export built by the jobs queue: gzip-compressed CSV kept for a few days (purged by the retention job), downloadable only by whoever asked. */
+export const reportExports = pgTable(
+  "report_exports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    kind: text("kind").notNull(),
+    params: jsonb("params").notNull().default({}),
+    filename: text("filename").notNull().default(""),
+    /** queued, done or failed. */
+    status: text("status").notNull().default("queued"),
+    rows: integer("rows").notNull().default(0),
+    bytes: integer("bytes").notNull().default(0),
+    error: text("error").notNull().default(""),
+    data: bytea("data"),
+    createdAt: ts(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [index("report_exports_user_idx").on(t.userId, t.createdAt), index("report_exports_created_idx").on(t.createdAt)],
 );

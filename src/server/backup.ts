@@ -8,7 +8,8 @@ import { createZip, readZip } from "@/lib/zip";
 /** Columns never written to a backup (password hashes). Restored users get an unusable hash and need a password reset. */
 export const EXCLUDED_COLUMNS: Record<string, string[]> = { users: ["passwordHash"] };
 /** Tables never written to a backup: login sessions are secrets and are meaningless after a restore. */
-export const EXCLUDED_TABLES = ["user_sessions"];
+/** report_exports holds transient gzip files (rebuilt on request, purged after 3 days); the summary tables ARE backed up (they equal what the ledger would rebuild). */
+export const EXCLUDED_TABLES = ["user_sessions", "report_exports"];
 /** Stored in place of a password hash on restore. It is not a valid bcrypt hash, so nobody can sign in until a reset. */
 export const RESTORED_PASSWORD_HASH = "!restored-reset-required";
 export const BACKUP_FORMAT = 1;

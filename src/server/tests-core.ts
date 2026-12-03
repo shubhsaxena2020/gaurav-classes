@@ -223,3 +223,8 @@ export function parseQuestionCsv(text: string): { rows: ParsedQuestion[]; issues
   if (!rows.length && !issues.length) issues.push({ line: 1, message: "The file has no question rows. Use the template." });
   return { rows: issues.length ? [] : rows, issues };
 }
+
+/** A student "passed" a test with at least this share of its total marks. The app has no per-test pass mark, so the summary tables use one rule everywhere. */
+export const PASS_PERCENT = 40;
+/** True when `score` (hundredths) reaches PASS_PERCENT of `max` (hundredths). Integer maths so the SQL and the TypeScript rule agree exactly. */
+export const isPass = (score: number, max: number) => max > 0 && score * 100 >= max * PASS_PERCENT;

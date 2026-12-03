@@ -11,6 +11,7 @@ import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope, type Scope } from "@/server/scope";
 import { createStudent, enrolStudent, pageEnrolments, pageStudents } from "@/server/students";
 import { createBatch, pageBatches } from "@/server/academic";
+import { rebuildCollectionsDaily } from "@/server/summaries";
 import { duesSummary, feeSummary, listDues, pageDues, pagePayments, paymentsSummary, recordPayment, saveFeePlan, totalDues } from "@/server/fees";
 import { decodeCursor, encodeCursor, finishPage, pageSize } from "@/server/paging";
 import { todayIST } from "@/lib/money";
@@ -240,6 +241,8 @@ describe("money: feeSummary no longer overflows 32 bits", () => {
     for (const [i, no] of [900001, 900002].entries()) {
       await db.insert(s.payments).values({ branchId: DEMO_IDS.geeta, enrolmentId, studentId, amountPaise: 1_500_000_000 + i, mode: "bank", receivedOn: day, receiptNo: no });
     }
+    // Rows inserted behind the app's back are not in the daily summary until it is rebuilt (the backfill script does exactly this).
+    await rebuildCollectionsDaily(db);
     const r = await feeSummary(db, owner, { from: day, to: day });
     expect(r.receivedPaise - base).toBe(3_000_000_001);
     expect(typeof r.receivedPaise).toBe("number");

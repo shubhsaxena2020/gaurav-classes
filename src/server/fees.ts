@@ -1,12 +1,13 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql, type SQL } from "drizzle-orm";
 import type { DB } from "@/db";
-import { batches, branchCounters, branches, cashCloses, enrolments, feeInstalments, feePlans, payments, programmes, refunds, students } from "@/db/schema";
+import { batches, branchCounters, branches, cashCloses, collectionsDaily, enrolments, feeInstalments, feePlans, payments, programmes, refunds, students } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
 import { REOPEN_REASONS, type ReopenReason } from "@/lib/cash-reasons";
 import { addDays, formatINR, gstOn, receiptLabel, splitAmount, todayIST, isRealDate } from "@/lib/money";
 import { afterCursor, decodeCursor, finishPage, pageSize, searchText, studentSearchCond, type CursorValue, type Page } from "./paging";
 import { assertBranch, branchCond, type Scope } from "./scope";
+import { bumpCollections } from "./summaries";
 
 type Tx = DB;
 export type PaymentMode = "cash" | "upi" | "bank" | "cheque";
@@ -309,8 +310,8 @@ async function toDueRows(db: DB, rows: EnrolmentFeeRow[], today: string): Promis
 }
 
 /**
- * EVERY open due in scope, most overdue first. For reminders and exports of a small centre; with thousands of students use pageDues
- * (the Dues screen) and duesSummary (totals).
+ * EVERY open due in scope, most overdue first, loaded in one go. This is the plain-JavaScript REFERENCE the tests compare the SQL against; no screen,
+ * export or AI feature calls it any more (they page with pageDues / duesPage, which keep memory flat). Do not use it on a real centre's data.
  */
 export async function listDues(db: DB, scope: Scope, opts: DuesOpts = {}): Promise<DueRow[]> {
   const today = opts.today ?? todayIST();
@@ -351,11 +352,22 @@ function joinedDuesConds(parts: ReturnType<typeof duesParts>, opts: DuesOpts) {
   ];
 }
 
-/** One page of open dues, by student name then enrolment id. The overdue filter runs in SQL, so every page is one page of work. */
-export async function pageDues(db: DB, scope: Scope, opts: DuesOpts & { cursor?: string; size?: number } = {}): Promise<Page<DueRow>> {
+export type DuesPageOpts = DuesOpts & { cursor?: string; size?: number; /** "name" (default): student name; "overdue": most overdue first (then name). */ sort?: "name" | "overdue" };
+
+/** One page of open dues, by student name (or most overdue first) then enrolment id. The overdue filter runs in SQL, so every page is one page of work. At most MAX_PAGE rows. */
+export async function pageDues(db: DB, scope: Scope, opts: DuesPageOpts = {}): Promise<Page<DueRow>> {
+  return duesPage(db, scope, opts, pageSize(opts.size));
+}
+
+/** The same keyset page with the caller's own size: only for streamed exports and bounded reminder drafts, which read it in chunks of a fixed, reviewed size. */
+export async function duesPage(db: DB, scope: Scope, opts: DuesPageOpts, size: number): Promise<Page<DueRow>> {
   const today = opts.today ?? todayIST();
-  const size = pageSize(opts.size);
+  const byOverdue = opts.sort === "overdue";
   const parts = duesParts(db, scope, today);
+  // Keyset on a computed value: sorting by -overdue ascending is "most overdue first" with every column ascending, so one row comparison works.
+  const negOverdue = sql`-(${parts.overdue})`;
+  const cursor = decodeCursor(opts.cursor, byOverdue ? 3 : 2);
+  const keyCols = byOverdue ? [negOverdue, sql`${students.name}`, sql`${enrolments.id}`] : [sql`${students.name}`, sql`${enrolments.id}`];
   const rows = await db
     .select({
       e: enrolments,
@@ -367,6 +379,7 @@ export async function pageDues(db: DB, scope: Scope, opts: DuesOpts & { cursor?:
       branchName: branches.name,
       paid: sql<string>`${parts.paid}::text`,
       refunded: sql<string>`${parts.refunded}::text`,
+      sqlOverdue: sql<string>`${parts.overdue}::text`,
     })
     .from(enrolments)
     .innerJoin(students, eq(students.id, enrolments.studentId))
@@ -376,9 +389,10 @@ export async function pageDues(db: DB, scope: Scope, opts: DuesOpts & { cursor?:
     .leftJoin(parts.pa, eq(parts.pa.enrolmentId, enrolments.id))
     .leftJoin(parts.rf, eq(parts.rf.enrolmentId, enrolments.id))
     .leftJoin(parts.da, eq(parts.da.enrolmentId, enrolments.id))
-    .where(and(branchCond(scope, enrolments.branchId), ...joinedDuesConds(parts, opts), afterCursor([sql`${students.name}`, sql`${enrolments.id}`], decodeCursor(opts.cursor, 2))))
-    .orderBy(asc(students.name), asc(enrolments.id))
+    .where(and(branchCond(scope, enrolments.branchId), ...joinedDuesConds(parts, opts), afterCursor(keyCols, cursor, "asc", byOverdue ? ["bigint"] : [])))
+    .orderBy(...(byOverdue ? [asc(negOverdue), asc(students.name), asc(enrolments.id)] : [asc(students.name), asc(enrolments.id)]))
     .limit(size + 1);
+  const overdueOf = new Map(rows.map((r) => [r.e.id, Number(r.sqlOverdue)]));
   const fee: EnrolmentFeeRow[] = rows.map((r) => {
     const paid = Number(r.paid);
     const refunded = Number(r.refunded);
@@ -403,7 +417,7 @@ export async function pageDues(db: DB, scope: Scope, opts: DuesOpts & { cursor?:
     };
   });
   const dues = await toDueRows(db, fee, today);
-  return finishPage(dues, size, (r) => [r.studentName, r.enrolmentId]);
+  return finishPage(dues, size, (r) => (byOverdue ? [-(overdueOf.get(r.enrolmentId) ?? r.overduePaise), r.studentName, r.enrolmentId] : [r.studentName, r.enrolmentId]));
 }
 
 /** Totals for the whole filter (all pages): outstanding balance, overdue amount, and how many students. */
@@ -617,6 +631,7 @@ export async function recordPayment(db: DB, scope: Scope, input: PaymentInput, i
         idempotencyKey: key,
       })
       .returning();
+    await bumpCollections(tx, { branchId: row.branchId, day: row.receivedOn, mode: row.mode, receipts: 1, receivedPaise: row.amountPaise });
     await audit(tx, { userId: scope.userId, userName: scope.userName, branchId: enr.branchId, action: "payment.record", entity: "payment", entityId: row.id, details: { amountPaise: row.amountPaise, mode: row.mode, receiptNo: row.receiptNo, enrolmentId: enr.id }, ip });
     return { ...row, replayed: false };
   });
@@ -698,6 +713,9 @@ export async function refundPayment(db: DB, scope: Scope, input: RefundInput, ip
     const tx = rawTx as unknown as Tx;
     const [pay] = await tx.select().from(payments).where(and(eq(payments.id, input.paymentId), branchCond(scope, payments.branchId))).for("update");
     if (!pay) throw new UserError("Payment not found.");
+    // Same lock order as recordPayment (enrolment, then the branch counter). Without this a refund and a payment on one enrolment could deadlock: the refund holds the
+    // counter and its insert wants a key-share lock on the enrolment, while the payment holds the enrolment and wants the counter. Found by the phase I concurrency test.
+    await tx.select({ id: enrolments.id }).from(enrolments).where(eq(enrolments.id, pay.enrolmentId)).for("update");
     await lockBranchLedger(tx, pay.branchId);
     await assertDayOpen(tx, pay.branchId, refundedOn);
     const [{ done }] = await tx.select({ done: sql<number>`coalesce(sum(${refunds.amountPaise}), 0)::int` }).from(refunds).where(eq(refunds.paymentId, pay.id));
@@ -708,6 +726,7 @@ export async function refundPayment(db: DB, scope: Scope, input: RefundInput, ip
       .insert(refunds)
       .values({ branchId: pay.branchId, paymentId: pay.id, enrolmentId: pay.enrolmentId, amountPaise: input.amountPaise, mode, reason: reason.slice(0, 200), refundedOn, refundedBy: scope.userId, refundedByName: scope.userName })
       .returning();
+    await bumpCollections(tx, { branchId: row.branchId, day: row.refundedOn, mode: row.mode, refunds: 1, refundedPaise: row.amountPaise });
     if (input.dropEnrolment) await tx.update(enrolments).set({ status: "dropped", updatedAt: new Date() }).where(eq(enrolments.id, pay.enrolmentId));
     await audit(tx, { userId: scope.userId, userName: scope.userName, branchId: pay.branchId, action: "payment.refund", entity: "payment", entityId: pay.id, details: { amountPaise: row.amountPaise, mode, refundId: row.id, droppedEnrolment: !!input.dropEnrolment }, ip });
     return row;
@@ -793,20 +812,16 @@ export async function listCashCloses(db: DB, scope: Scope, opts: { branchId?: st
     .then((rows) => rows.map((r) => ({ ...r.c, branchName: r.branchName })));
 }
 
-/** Collections (payments minus refunds) between two dates, plus the outstanding dues total, for the caller's scope. */
+/** Collections (payments minus refunds) between two dates, plus the outstanding dues total, for the caller's scope. Reads the daily summary (phase I), never the ledger. */
 export async function feeSummary(db: DB, scope: Scope, opts: { branchId?: string; from: string; to: string }) {
   // Sums are cast to text and read as numbers: a month's takings across all branches can pass the 32-bit limit (about Rs 2.1 crore).
-  const [p] = await db
-    .select({ total: sql<string>`coalesce(sum(${payments.amountPaise}), 0)::text`, n: sql<number>`count(*)::int` })
-    .from(payments)
-    .where(and(branchCond(scope, payments.branchId), opts.branchId ? eq(payments.branchId, opts.branchId) : undefined, gte(payments.receivedOn, opts.from), lte(payments.receivedOn, opts.to)));
   const [r] = await db
-    .select({ total: sql<string>`coalesce(sum(${refunds.amountPaise}), 0)::text` })
-    .from(refunds)
-    .where(and(branchCond(scope, refunds.branchId), opts.branchId ? eq(refunds.branchId, opts.branchId) : undefined, gte(refunds.refundedOn, opts.from), lte(refunds.refundedOn, opts.to)));
-  const received = Number(p.total);
-  const refunded = Number(r.total);
-  return { collectedPaise: received - refunded, receivedPaise: received, refundedPaise: refunded, paymentCount: p.n };
+    .select({ received: sql<string>`coalesce(sum(${collectionsDaily.receivedPaise}), 0)::text`, refunded: sql<string>`coalesce(sum(${collectionsDaily.refundedPaise}), 0)::text`, n: sql<string>`coalesce(sum(${collectionsDaily.receipts}), 0)::text` })
+    .from(collectionsDaily)
+    .where(and(branchCond(scope, collectionsDaily.branchId), opts.branchId ? eq(collectionsDaily.branchId, opts.branchId) : undefined, gte(collectionsDaily.day, opts.from), lte(collectionsDaily.day, opts.to)));
+  const received = Number(r.received);
+  const refunded = Number(r.refunded);
+  return { collectedPaise: received - refunded, receivedPaise: received, refundedPaise: refunded, paymentCount: Number(r.n) };
 }
 
 /** Total outstanding fees across active enrolments in scope: sum of (fee - net paid) where positive. One aggregate query, no rows loaded. */

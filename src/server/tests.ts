@@ -6,6 +6,7 @@ import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
 import { isUuid, workableBatch, workableBatches, type StudentContext } from "./access";
 import { assertBranch, branchCond, type Scope } from "./scope";
+import { bumpTestStats } from "./summaries";
 import {
   MAX_OPTIONS,
   MIN_OPTIONS,
@@ -368,11 +369,16 @@ async function finalize(db: DB, attemptId: string, opts: { auto: boolean; at: Da
   if (a.submittedAt) return a;
   const qs = await db.select().from(testQuestions).where(eq(testQuestions.testId, a.testId));
   const res = scoreAttempt(qs.map(gradable), await loadResponses(db, attemptId));
-  const [done] = await db
-    .update(attempts)
-    .set({ submittedAt: opts.at, autoSubmitted: opts.auto, scoreHundredths: res.score, correct: res.correct, wrong: res.wrong, skipped: res.skipped })
-    .where(and(eq(attempts.id, attemptId), isNull(attempts.submittedAt)))
-    .returning();
+  // The attempt is closed and the test's summary row counted in ONE transaction: the conditional update lets exactly one caller win, and only the winner counts.
+  const done = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(attempts)
+      .set({ submittedAt: opts.at, autoSubmitted: opts.auto, scoreHundredths: res.score, correct: res.correct, wrong: res.wrong, skipped: res.skipped })
+      .where(and(eq(attempts.id, attemptId), isNull(attempts.submittedAt)))
+      .returning();
+    if (row) await bumpTestStats(tx as unknown as DB, { testId: a.testId, branchId: a.branchId, batchId: a.batchId, score: res.score, maxMarks: maxMarks(qs) });
+    return row;
+  });
   if (done) await audit(db, { userId: null, branchId: a.branchId, action: "attempt.submit", entity: "attempt", entityId: a.id, details: { auto: opts.auto, testId: a.testId } });
   return done ?? (await db.select().from(attempts).where(eq(attempts.id, attemptId)))[0];
 }

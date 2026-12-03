@@ -380,5 +380,22 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "CREATE INDEX \"service_requests_batch_idx\" ON \"service_requests\" USING btree (\"batch_id\") WHERE \"service_requests\".\"batch_id\" is not null;",
       "CREATE UNIQUE INDEX \"service_requests_one_correction_uq\" ON \"service_requests\" USING btree (\"student_id\",\"sheet_id\") WHERE \"service_requests\".\"kind\" = 'correction' and \"service_requests\".\"status\" = 'pending';"
     ]
+  },
+  {
+    "tag": "0014_phase_i_summaries",
+    "statements": [
+      "CREATE TABLE \"collections_daily\" (\n\t\"branch_id\" uuid NOT NULL,\n\t\"day\" date NOT NULL,\n\t\"mode\" \"payment_mode\" NOT NULL,\n\t\"receipts\" integer DEFAULT 0 NOT NULL,\n\t\"received_paise\" bigint DEFAULT 0 NOT NULL,\n\t\"refunds\" integer DEFAULT 0 NOT NULL,\n\t\"refunded_paise\" bigint DEFAULT 0 NOT NULL,\n\tCONSTRAINT \"collections_daily_branch_id_day_mode_pk\" PRIMARY KEY(\"branch_id\",\"day\",\"mode\")\n);",
+      "CREATE TABLE \"report_exports\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"user_id\" uuid NOT NULL,\n\t\"kind\" text NOT NULL,\n\t\"params\" jsonb DEFAULT '{}'::jsonb NOT NULL,\n\t\"filename\" text DEFAULT '' NOT NULL,\n\t\"status\" text DEFAULT 'queued' NOT NULL,\n\t\"rows\" integer DEFAULT 0 NOT NULL,\n\t\"bytes\" integer DEFAULT 0 NOT NULL,\n\t\"error\" text DEFAULT '' NOT NULL,\n\t\"data\" \"bytea\",\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"finished_at\" timestamp with time zone\n);",
+      "CREATE TABLE \"test_stats\" (\n\t\"test_id\" uuid PRIMARY KEY NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"batch_id\" uuid NOT NULL,\n\t\"attempts\" integer DEFAULT 0 NOT NULL,\n\t\"score_sum\" bigint DEFAULT 0 NOT NULL,\n\t\"highest\" integer DEFAULT 0 NOT NULL,\n\t\"passed\" integer DEFAULT 0 NOT NULL,\n\t\"max_marks\" integer DEFAULT 0 NOT NULL\n);",
+      "ALTER TABLE \"collections_daily\" ADD CONSTRAINT \"collections_daily_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"test_stats\" ADD CONSTRAINT \"test_stats_test_id_tests_id_fk\" FOREIGN KEY (\"test_id\") REFERENCES \"public\".\"tests\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+      "ALTER TABLE \"test_stats\" ADD CONSTRAINT \"test_stats_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"test_stats\" ADD CONSTRAINT \"test_stats_batch_id_batches_id_fk\" FOREIGN KEY (\"batch_id\") REFERENCES \"public\".\"batches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "CREATE INDEX \"collections_daily_day_idx\" ON \"collections_daily\" USING btree (\"day\");",
+      "CREATE INDEX \"report_exports_user_idx\" ON \"report_exports\" USING btree (\"user_id\",\"created_at\");",
+      "CREATE INDEX \"report_exports_created_idx\" ON \"report_exports\" USING btree (\"created_at\");",
+      "CREATE INDEX \"test_stats_batch_idx\" ON \"test_stats\" USING btree (\"batch_id\");",
+      "CREATE INDEX \"test_stats_branch_idx\" ON \"test_stats\" USING btree (\"branch_id\");"
+    ]
   }
 ];

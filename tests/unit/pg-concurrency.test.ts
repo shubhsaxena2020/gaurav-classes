@@ -27,6 +27,7 @@ import { issueStudentLogin } from "@/server/student-login";
 import { createCorrectionRequest, createLeaveRequest, decideRequest, withdrawRequest } from "@/server/requests";
 import { getTestForStaff, saveAnswer, startAttempt, submitAttempt } from "@/server/tests";
 import { DEMO_TEST_IDS } from "@/db/seed-phase67";
+import { rebuildCollectionsDaily, rebuildTestStats, reconcileSummaries } from "@/server/summaries";
 
 const url = process.env.TEST_PG_URL;
 
@@ -518,4 +519,24 @@ describe.skipIf(!url)("real Postgres: concurrency guarantees", () => {
     for (const x of made) if (x.status === "rejected") expect(String((x.reason as Error).message)).toMatch(/already have a waiting/);
   }, 240_000);
 
+  it("phase I: the summary tables stay exact under simultaneous payments, refunds, submits and even a rebuild running in the middle", async () => {
+    const e = await enrolment(1_000_000);
+    const pays = await Promise.all(Array.from({ length: 40 }, (_, i) => recordPayment(db, gn, { enrolmentId: e.enrolmentId, amountPaise: 1000 + i, mode: i % 2 ? "upi" : "cash", receivedOn: todayIST() })));
+    expect((await reconcileSummaries(db)).collections.differing).toBe(0);
+    // Refunds racing payments, and a rebuild started while they are in flight: nothing is lost or counted twice.
+    const work = [
+      ...pays.slice(0, 10).map((p) => refundPayment(db, gn, { paymentId: p.id, amountPaise: 500, reason: "pg race" })),
+      ...Array.from({ length: 10 }, (_, i) => recordPayment(db, gn, { enrolmentId: e.enrolmentId, amountPaise: 700 + i, mode: "bank", receivedOn: todayIST() })),
+      rebuildCollectionsDaily(db),
+      rebuildTestStats(db),
+    ];
+    const done = await Promise.allSettled(work);
+    expect(done.filter((d) => d.status === "rejected").map((d) => String(((d as PromiseRejectedResult).reason?.cause?.message ?? (d as PromiseRejectedResult).reason?.message)).slice(0, 150))).toEqual([]);
+    const rec = await reconcileSummaries(db);
+    expect(rec.collections.differing).toBe(0);
+    expect(rec.tests.differing).toBe(0);
+    expect(rec.ok).toBe(true);
+    const [cd] = await db.execute(sql`select coalesce(sum(received_paise), 0)::bigint as v from collections_daily where day = ${todayIST()}::date and branch_id = ${DEMO_IDS.geeta}::uuid and mode = 'bank'`).then((r) => r as unknown as { v: string }[]);
+    expect(Number(cd.v)).toBeGreaterThanOrEqual(10 * 700 + 45);
+  }, 120_000);
 });
