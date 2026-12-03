@@ -227,6 +227,17 @@ describe("approved leave", () => {
     expect((await getSheet(db, adminGeeta, f.batchId, addDays(today, 3))).rows.find((r) => r.studentId === f.a)?.status).toBe("present");
   });
 
+  it("a student with approved leave for the day cannot be saved as absent: the sheet records the leave, in whichever order it happens", async () => {
+    const f = await fixture();
+    const req = await createLeaveRequest(db, f.studentA, { from: today, to: today, kind: "medical", reason: "Doctor's appointment" });
+    await decideRequest(db, adminGeeta, req.id, { action: "approve" });
+    // A teacher whose page was opened before the approval saves the student as absent: the approved medical leave wins.
+    const r = await saveSheet(db, adminGeeta, f.batchId, today, { absentIds: [f.a, f.b], lateIds: [] });
+    expect(r).toMatchObject({ absent: 1, medical: 1 });
+    expect(await totals(f.a)).toMatchObject({ classes: 1, absent: 0, medical: 1, percent: 100 });
+    expect(await totals(f.b)).toMatchObject({ absent: 1, percent: 0 });
+  });
+
   it("a class the teacher marked present stays present (the student was there); a late student stays late; existing leave stays", async () => {
     const f = await fixture();
     const present = await klass(f, addDays(today, -2), {});

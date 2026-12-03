@@ -170,6 +170,10 @@ export async function saveSheet(db: DB, scope: Scope, batchId: string, date: str
   const sheetId = await db.transaction(async (rawTx) => {
     const tx = rawTx as unknown as DB;
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`gc-attendance:${batchId}:${date}`}))`);
+    // An approved leave (phase H) excuses the day: a student marked absent who has leave or medical approved for this date is recorded as that instead.
+    // Read under the same lock the approval takes, so an approval and a save in any order end in the same sheet.
+    const absentIds = [...codeOf].filter(([, c]) => c === "absent").map(([id]) => id);
+    for (const [id, code] of await premarksFor(tx, date, absentIds)) codeOf.set(id, code);
     const existing = await findSheet(tx, batchId, date, target);
     const values = { occurrenceId: target.occurrenceId, counts: target.counts, rosterSize: people.length, markedBy: scope.userId, markedByName: scope.userName, updatedAt: new Date() };
     let id: string;

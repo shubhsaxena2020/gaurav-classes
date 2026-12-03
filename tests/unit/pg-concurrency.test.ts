@@ -22,6 +22,9 @@ import { cancelOccurrence, ensureOccurrences, rescheduleOccurrence, revertExcept
 import { publishClosure, revertClosure } from "@/server/closures";
 import { applyBulk, previewBulk, revertBulk } from "@/server/bulk";
 import { getSheet, saveSheet } from "@/server/attendance";
+import { linkParent } from "@/server/parents";
+import { issueStudentLogin } from "@/server/student-login";
+import { createCorrectionRequest, createLeaveRequest, decideRequest, withdrawRequest } from "@/server/requests";
 import { getTestForStaff, saveAnswer, startAttempt, submitAttempt } from "@/server/tests";
 import { DEMO_TEST_IDS } from "@/db/seed-phase67";
 
@@ -419,5 +422,100 @@ describe.skipIf(!url)("real Postgres: concurrency guarantees", () => {
       }
     }
   }, 180_000);
+
+  it("phase H: two approvers deciding one request at once leave exactly one decision; a decision racing a withdrawal or a saved sheet ends consistent", async () => {
+    n++;
+    const teacherId = (await db.insert(schema.users).values({ role: "teacher", name: `PGH T${n}`, phone: `98${String(20000000 + n)}`, passwordHash: "x" }).returning())[0].id;
+    await db.insert(schema.userBranches).values({ userId: teacherId, branchId: DEMO_IDS.geeta });
+    const batch = await createBatch(db, gn, { branchId: DEMO_IDS.geeta, programmeId: DEMO_IDS.progJunior, name: `PGH batch ${n}`, timing: "", startDate: null, endDate: null, capacity: 50, teacherIds: [teacherId] });
+    const mk = async (tag: string) => {
+      const st = await createStudent(db, gn, { branchId: DEMO_IDS.geeta, name: `PGH ${n} ${tag}`, phone: `9${String(800000000 + n * 100 + tag.charCodeAt(0))}`, guardianName: "", guardianPhone: "", className: "", school: "" });
+      await enrolStudent(db, gn, { studentId: st.id, batchId: batch.id, joinedOn: addDays(todayIST(), -60) });
+      return st.id;
+    };
+    const stu = await mk("a");
+    await mk("b");
+    await issueStudentLogin(db, gn, stu, "Secret@123");
+    const userId = (await db.select({ u: schema.students.userId }).from(schema.students).where(eq(schema.students.id, stu)))[0].u!;
+    const me = { id: userId, name: "PGH student", role: "student" as const };
+    await linkParent(db, gn, stu, { name: "PGH parent", phone: `93${String(20000000 + n)}`, password: "Secret@123" });
+    const today = todayIST();
+    const klass = async (date: string, absent: string[]) => {
+      const [o] = await db.insert(schema.timetableOccurrences).values({ slotId: null, batchId: batch.id, branchId: DEMO_IDS.geeta, date, startMin: 600, endMin: 645, status: "scheduled" }).returning();
+      return saveSheet(db, gn, batch.id, date, { absentIds: absent, lateIds: [], occurrenceId: o.id });
+    };
+    const decisions = (id: string) => db.select().from(schema.auditLog).where(and(eq(schema.auditLog.entityId, id), sql`${schema.auditLog.action} in ('service.approve', 'service.reject', 'service.close')`));
+    const code = async (sheetId: string) => (await db.select().from(schema.attendanceExceptions).where(and(eq(schema.attendanceExceptions.sheetId, sheetId), eq(schema.attendanceExceptions.studentId, stu))))[0]?.code ?? "present";
+
+    // 1. Ten deciders (owner, branch admin, the teacher; a mix of approve and reject) race for one leave request: one winner.
+    const s1 = await klass(addDays(today, -2), [stu]);
+    const teacherScope = makeScope((await loadAuthedUser(db, teacherId))!);
+    for (let round = 0; round < 3; round++) {
+      const req = await createLeaveRequest(db, me, { from: addDays(today, -2), to: addDays(today, 1), kind: "medical", reason: `Race round ${round}` });
+      const who = [owner, gn, teacherScope];
+      const results = await Promise.allSettled(Array.from({ length: 10 }, (_, i) => decideRequest(db, who[i % 3], req.id, i % 4 === 0 ? { action: "reject", note: "No, sorry" } : { action: "approve", note: "Yes" })));
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      for (const r of results) if (r.status === "rejected") expect(String((r.reason as Error).message)).toMatch(/already decided/);
+      const row = (await db.select().from(schema.serviceRequests).where(eq(schema.serviceRequests.id, req.id)))[0];
+      expect(["approved", "rejected"]).toContain(row.status);
+      expect(await decisions(req.id)).toHaveLength(1);
+      // Exactly one "your request was decided" message per request, and the effect matches the single decision.
+      const evs = await db
+        .select()
+        .from(schema.notificationRecipients)
+        .innerJoin(schema.notificationEvents, eq(schema.notificationEvents.id, schema.notificationRecipients.eventId))
+        .where(and(eq(schema.notificationRecipients.userId, userId), eq(schema.notificationEvents.kind, "request_decided")));
+      expect(evs.length).toBe(round + 1);
+      if (row.status === "approved") {
+        expect(await code(s1.sheetId)).toBe("medical");
+        await db.update(schema.attendanceExceptions).set({ code: "absent" }).where(eq(schema.attendanceExceptions.sheetId, s1.sheetId)); // back to absent for the next round
+        await db.delete(schema.attendancePremarks).where(eq(schema.attendancePremarks.studentId, stu));
+      } else {
+        expect(await code(s1.sheetId)).toBe("absent");
+        expect(await db.select().from(schema.attendancePremarks).where(eq(schema.attendancePremarks.requestId, req.id))).toHaveLength(0);
+      }
+    }
+
+    // 2. Approve racing a withdrawal: whichever wins, the other is refused, and the effect exists only if the approval won.
+    for (let round = 0; round < 4; round++) {
+      await db.delete(schema.attendancePremarks).where(eq(schema.attendancePremarks.studentId, stu));
+      await db.update(schema.attendanceExceptions).set({ code: "absent" }).where(eq(schema.attendanceExceptions.sheetId, s1.sheetId));
+      const req = await createLeaveRequest(db, me, { from: addDays(today, -2), to: addDays(today, -2), kind: "leave", reason: `Withdraw race ${round}` });
+      const [a, w] = await Promise.allSettled([decideRequest(db, gn, req.id, { action: "approve" }), withdrawRequest(db, me, req.id)]);
+      expect([a.status, w.status].filter((x) => x === "fulfilled")).toHaveLength(1);
+      const status = (await db.select().from(schema.serviceRequests).where(eq(schema.serviceRequests.id, req.id)))[0].status;
+      expect(status).toBe(a.status === "fulfilled" ? "approved" : "withdrawn");
+      expect(await code(s1.sheetId)).toBe(a.status === "fulfilled" ? "leave" : "absent");
+    }
+
+    // 3. Approve racing the teacher saving the same class: the student ends on leave however they interleave, and the summary agrees with the sheet.
+    for (let round = 0; round < 4; round++) {
+      await db.delete(schema.attendancePremarks).where(eq(schema.attendancePremarks.studentId, stu));
+      const date = addDays(today, -10 - round);
+      const [occ] = await db.insert(schema.timetableOccurrences).values({ slotId: null, batchId: batch.id, branchId: DEMO_IDS.geeta, date, startMin: 600, endMin: 645, status: "scheduled" }).returning();
+      const req = await createLeaveRequest(db, me, { from: date, to: date, kind: "medical", reason: `Save race ${round}` });
+      const [d, sv] = await Promise.allSettled([decideRequest(db, gn, req.id, { action: "approve" }), saveSheet(db, gn, batch.id, date, { absentIds: [stu], lateIds: [], occurrenceId: occ.id })]);
+      expect(d.status).toBe("fulfilled");
+      expect(sv.status).toBe("fulfilled");
+      const [sheet] = await db.select().from(schema.attendanceSheets).where(and(eq(schema.attendanceSheets.batchId, batch.id), eq(schema.attendanceSheets.sheetDate, date)));
+      expect(await code(sheet.id)).toBe("medical");
+      const [m] = await db.select().from(schema.attendanceMonthly).where(and(eq(schema.attendanceMonthly.batchId, batch.id), eq(schema.attendanceMonthly.studentId, stu), eq(schema.attendanceMonthly.month, date.slice(0, 7))));
+      const sheetsOfMonth = await db.select().from(schema.attendanceSheets).where(and(eq(schema.attendanceSheets.batchId, batch.id), sql`to_char(${schema.attendanceSheets.sheetDate}, 'YYYY-MM') = ${date.slice(0, 7)}`));
+      expect(m.classes).toBe(sheetsOfMonth.length);
+      const exc = await db
+        .select()
+        .from(schema.attendanceExceptions)
+        .where(and(eq(schema.attendanceExceptions.studentId, stu), sql`${schema.attendanceExceptions.sheetId} in (${sql.join(sheetsOfMonth.map((x) => sql`${x.id}::uuid`), sql`, `)})`));
+      expect(m.absent).toBe(exc.filter((e) => e.code === "absent").length);
+      expect(m.medical).toBe(exc.filter((e) => e.code === "medical").length);
+    }
+
+    // 4. Six simultaneous correction requests for one class: the unique index leaves one open request.
+    await db.delete(schema.attendancePremarks).where(eq(schema.attendancePremarks.studentId, stu));
+    const sheet4 = await klass(addDays(today, -5), [stu]);
+    const made = await Promise.allSettled(Array.from({ length: 6 }, (_, i) => createCorrectionRequest(db, me, { sheetId: sheet4.sheetId, to: "present", reason: `Duplicate ${i} of the same ask` })));
+    expect(made.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    for (const x of made) if (x.status === "rejected") expect(String((x.reason as Error).message)).toMatch(/already have a waiting/);
+  }, 240_000);
 
 });
