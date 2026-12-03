@@ -557,7 +557,7 @@ export async function decideRequest(db: DB, scope: Scope, id: string, input: { a
   return decided;
 }
 
-function subjectLine(r: Req): string {
+function subjectLine(r: Pick<Req, "kind" | "subtype" | "fromDate" | "toDate" | "fromCode">): string {
   if (r.kind === "leave") return `${r.subtype === "medical" ? "Medical leave" : "Leave"}, ${r.fromDate === r.toDate ? fmt(r.fromDate!) : `${fmt(r.fromDate!)} to ${fmt(r.toDate!)}`}`;
   if (r.kind === "correction") return `Attendance on ${fmt(r.fromDate!)}: ${CODE_LABEL[r.fromCode] ?? r.fromCode} to ${CODE_LABEL[r.subtype] ?? r.subtype}`;
   if (r.kind === "certificate") return CERT_TYPES[r.subtype as keyof typeof CERT_TYPES] ?? "Certificate";

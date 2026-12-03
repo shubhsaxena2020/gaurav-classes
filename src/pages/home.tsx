@@ -155,6 +155,13 @@ export default function HomePage({ home }: { home: Home }) {
         ) : (
           <Body home={home} t={t} />
         )}
+        {home.hasChild && (
+          <p className="mt-4 text-center text-sm">
+            <a href="/requests" className="font-bold text-brand" data-testid="home-requests-link">
+              {t("home.requests")}
+            </a>
+          </p>
+        )}
         {home.alerts && (
           <p className="mt-4 text-center text-sm">
             <a href="/inbox/alerts" className="font-bold text-brand" data-testid="home-alerts-link">
