@@ -441,6 +441,25 @@ export async function duesSummary(db: DB, scope: Scope, opts: DuesOpts = {}) {
   return { balancePaise: Number(r.balance), overduePaise: Number(r.overdue), billedPaise: Number(r.billed), count: r.n, overdueCount: r.nOverdue };
 }
 
+/** Outstanding and overdue totals per branch in one grouped statement (the owner dashboard's branch comparison), inside the caller's scope. */
+export async function duesByBranch(db: DB, scope: Scope, today = todayIST()) {
+  const parts = duesParts(db, scope, today);
+  const rows = await db
+    .select({
+      branchId: enrolments.branchId,
+      balance: sql<string>`coalesce(sum(${parts.balance}), 0)::text`,
+      overdue: sql<string>`coalesce(sum(${parts.overdue}), 0)::text`,
+      nOverdue: sql<number>`(count(*) filter (where ${parts.overdue} > 0))::int`,
+    })
+    .from(enrolments)
+    .leftJoin(parts.pa, eq(parts.pa.enrolmentId, enrolments.id))
+    .leftJoin(parts.rf, eq(parts.rf.enrolmentId, enrolments.id))
+    .leftJoin(parts.da, eq(parts.da.enrolmentId, enrolments.id))
+    .where(and(branchCond(scope, enrolments.branchId), ...joinedDuesConds(parts, {})))
+    .groupBy(enrolments.branchId);
+  return new Map(rows.map((r) => [r.branchId, { balancePaise: Number(r.balance), overduePaise: Number(r.overdue), overdueCount: r.nOverdue }]));
+}
+
 /** Collect-screen search: active enrolments of students matching `q` (name or phone), with balances. At most `limit` rows are read. */
 export async function searchFeeEnrolments(db: DB, scope: Scope, q: string, opts: { branchId?: string; limit?: number } = {}): Promise<EnrolmentFeeRow[]> {
   if (!searchText(q).q) return [];
