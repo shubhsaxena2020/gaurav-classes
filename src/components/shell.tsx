@@ -172,10 +172,10 @@ export function AppShell({
           {demo && <span className="hidden rounded-full bg-accent-tint px-3 py-1 text-xs font-bold text-warn ring-1 ring-inset ring-accent/40 md:inline">Demo data</span>}
           <button type="button" onClick={openPalette} className="press hidden h-10 items-center gap-2 rounded-xl border border-line bg-surface px-3 text-sm text-muted hover:border-brand/40 sm:flex sm:w-44 lg:w-56" data-testid="palette-open">
             <Search className="size-4" aria-hidden />
-            <span className="flex-1 text-left">Search</span>
+            <span className="flex-1 text-left">Find anything</span>
             <kbd className="rounded border border-line bg-surface-2 px-1.5 text-[11px] font-semibold">Ctrl K</kbd>
           </button>
-          <IconButton label="Search" onClick={openPalette} className="sm:hidden" data-testid="palette-open-phone">
+          <IconButton label="Find anything" onClick={openPalette} className="sm:hidden" data-testid="palette-open-phone">
             <Search className="size-5" aria-hidden />
           </IconButton>
           {showSwitcher && <BranchSwitcher branches={branches} selected={selected} allLabel={labels.allBranches} label={labels.branch} />}

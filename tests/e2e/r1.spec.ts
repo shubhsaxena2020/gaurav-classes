@@ -9,6 +9,7 @@ test.describe("R1 feel", () => {
   test("a slow action shows a pending state at once and cannot be submitted twice", async ({ page }) => {
     await loginAs(page, ACCOUNTS.owner);
     await page.goto("/account");
+    await page.waitForLoadState("networkidle");
     let posts = 0;
     await page.route("**/account", async (route) => {
       if (route.request().headers()["next-action"]) {
@@ -18,9 +19,9 @@ test.describe("R1 feel", () => {
       await route.continue();
     });
     await page.getByLabel("Current password").fill("not-the-password");
-    await page.getByLabel("New password", { exact: true }).fill("Another@1234");
+    await page.getByLabel(/^New password(?! again)/).fill("Another@1234");
     await page.getByLabel("New password again").fill("Another@1234");
-    const btn = page.getByRole("button", { name: /Chang(e|ing) password/ });
+    const btn = page.locator("#main form button[type=submit]"); // its name changes while it works
     await btn.click();
     await expect(btn).toHaveAttribute("aria-busy", "true");
     await expect(btn).toBeDisabled();
@@ -67,6 +68,7 @@ test.describe("R1 shell", () => {
   test("the command palette opens with Ctrl+K, finds pages and students, and navigates", async ({ page }) => {
     await loginAs(page, ACCOUNTS.owner);
     await page.goto("/dashboard");
+    await page.waitForLoadState("networkidle"); // the shortcut is attached once the page has hydrated
     await page.keyboard.press("Control+k");
     const box = page.getByRole("combobox", { name: /Search pages/ });
     await expect(box).toBeFocused();

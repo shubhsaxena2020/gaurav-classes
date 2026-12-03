@@ -340,7 +340,7 @@ test("a teacher builds a one-minute test; the server closes it on time and resul
   await expect(row).toContainText("auto-submitted");
   await tp.goto(testUrl);
   await btn.click();
-  await expect(tp.getByText("Results published", { exact: true })).toBeVisible();
+  await expect(tp.locator("#main").getByText("Results published", { exact: true })).toBeVisible();
   await s.page.goto(`/learn/tests/${testId}`);
   await expect(s.page.getByTestId("result-score")).toBeVisible();
   await expect(s.page.getByTestId("result-rank")).toContainText("1 of 1");

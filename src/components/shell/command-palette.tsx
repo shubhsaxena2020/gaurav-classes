@@ -72,7 +72,7 @@ export function CommandPalette({ pages, canSearch }: { pages: PaletteItem[]; can
         <div className="flex items-center gap-3 border-b border-line px-5 pb-3">
           <Search className="size-5 text-muted" aria-hidden />
           <input
-            autoFocus
+            data-autofocus
             role="combobox"
             aria-expanded="true"
             aria-controls="palette-list"

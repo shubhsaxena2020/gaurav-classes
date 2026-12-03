@@ -30,17 +30,20 @@ export function Textarea({ className, ...p }: React.TextareaHTMLAttributes<HTMLT
 
 /** Label + control + hint/error. With an error the control gets a red border (via the has-selector) and the message is announced. */
 export function Field({ label, error, hint, children, className }: { label: string; error?: string; hint?: string; children: React.ReactNode; className?: string }) {
+  // The hint and error sit outside the <label> so they do not become part of the field's accessible name.
   return (
-    <label className={cn("block", error && "[&_input]:border-bad [&_select]:border-bad [&_textarea]:border-bad", className)}>
-      <span className="mb-1.5 block text-xs font-semibold text-foreground/80">{label}</span>
-      {children}
+    <div className={cn("block", error && "[&_input]:border-bad [&_select]:border-bad [&_textarea]:border-bad", className)}>
+      <label className="block">
+        <span className="mb-1.5 block text-xs font-semibold text-foreground/80">{label}</span>
+        {children}
+      </label>
       {hint && !error && <span className="mt-1 block text-xs text-muted">{hint}</span>}
       {error && (
         <span className="mt-1 block text-xs font-medium text-bad" role="alert">
           {error}
         </span>
       )}
-    </label>
+    </div>
   );
 }
 

@@ -52,7 +52,7 @@ test("full flow: admission, student login, content, test, results and fee dues",
   await expect(card).toBeVisible();
   await card.getByRole("button", { name: /Approve/ }).click();
   await expect(a.locator("li", { hasText: NAME })).toHaveCount(0);
-  await a.getByText(NAME).locator("..").getByRole("link", { name: "Open student and issue login" }).click();
+  await a.getByText(NAME).locator("..").getByRole("link", { name: "Open student and issue login" }).first().click();
   await expect(a.getByRole("heading", { name: NAME })).toBeVisible();
   const loginCard = a.getByTestId("student-login-card");
   await expect(loginCard).toContainText(PHONE);
@@ -132,7 +132,7 @@ test("full flow: admission, student login, content, test, results and fee dues",
   const lc = a.getByTestId("student-login-card");
   await lc.getByLabel("New password").fill("Second-pass-2026");
   await lc.getByRole("button", { name: "Reset password" }).click();
-  await expect(lc).toContainText("Password updated");
+  await expect(a.getByTestId("toast").filter({ hasText: "Password updated" })).toBeVisible(); // R1: success is a toast
   const again = await browser.newContext({ baseURL: test.info().project.use.baseURL });
   const ag = await again.newPage();
   await login(ag, PHONE, PASSWORD);

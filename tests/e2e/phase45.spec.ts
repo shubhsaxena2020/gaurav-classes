@@ -206,8 +206,8 @@ test("the dark sidebar runs the full page height and the mobile drawer still wor
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/attendance");
   await expect(page.locator("aside").first()).toBeHidden();
-  await page.getByRole("button", { name: "Open menu" }).click();
-  await expect(page.getByRole("dialog", { name: "Navigation" })).toBeVisible();
+  await page.getByTestId("tab-more").click(); // R1: the phone menu is the More sheet of the bottom tab bar
+  await expect(page.getByRole("dialog", { name: "All pages" })).toBeVisible();
   await page.getByRole("dialog").getByRole("link", { name: "Timetable" }).click();
   await expect(page).toHaveURL(/\/timetable/);
 });
