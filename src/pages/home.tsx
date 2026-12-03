@@ -155,9 +155,6 @@ const toView = (c: Awaited<ReturnType<(typeof import("@/server/family"))["todays
   badges: c.badges.map((b) => ({ kind: b.kind, text: b.text })),
   isNew,
 });
-
-/** The notes page is an App Router page, so a plain link (not next/link) is right from this zero-JS page. */
-const NOTES_HREF = "/learn/notes";
 const hm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 const typeIcon = { video: PlayCircle, notes: FileText, dpp: FileText, link: Link2 } as const;
 
@@ -194,7 +191,7 @@ export default function HomePage({ home }: { home: Home }) {
           <Body home={home} t={t} />
         )}
         {home.hasChild && (
-          <p className="mt-4 text-center text-sm lg:hidden">
+          <p className="mt-4 text-center text-sm">
             <a href="/requests" className="font-bold text-brand" data-testid="home-requests-link">
               {t("home.requests")}
             </a>
@@ -583,8 +580,8 @@ const BADGE_TONE: Record<string, "bad" | "warn" | "brand"> = { cancelled: "bad",
 /** One class: time, subject, batch/room/teacher and a badge for every change. A cancelled or moved-away class stays visible, struck through. */
 function ClassLine({ c, locale, showDate, t, state }: { c: ClassView; locale: Locale; showDate?: boolean; t: Translate; state: "done" | "now" | "next" | null }) {
   return (
-    <div className={`flex items-start gap-3 px-4 py-3 ${state === "done" ? "opacity-60" : ""} ${state === "now" ? "bg-brand-tint/60" : ""}`} data-status={c.live ? "live" : "off"} data-state={state ?? undefined}>
-      <p className={`tabular w-[7rem] shrink-0 whitespace-nowrap text-sm font-extrabold ${c.live ? "text-brand" : "text-muted line-through"}`}>
+    <div className={`flex items-start gap-3 px-4 py-3 ${state === "now" ? "bg-brand-tint/60" : ""}`} data-status={c.live ? "live" : "off"} data-state={state ?? undefined}>
+      <p className={`tabular w-[7rem] shrink-0 whitespace-nowrap text-sm font-extrabold ${c.live && state !== "done" ? "text-brand" : "text-muted"} ${c.live ? "" : "line-through"}`}>
         {hm(c.startMin)}
         <span className="font-semibold text-muted"> - </span>
         {hm(c.endMin)}

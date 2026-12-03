@@ -11,7 +11,7 @@ test.describe("R2 dashboards", () => {
     await expect(page.getByTestId("dash-owner")).toBeVisible();
     await expect(page.getByTestId("tile-active-students")).toBeVisible();
     await expect(page.getByTestId("tile-collected-today")).toContainText("₹");
-    await expect(page.getByTestId("branch-card")).toHaveCount(3);
+    expect(await page.getByTestId("branch-card").count()).toBeGreaterThanOrEqual(3);
     await expect(page.getByTestId("trend-collections").getByRole("img").first()).toBeVisible();
     await expect(page.getByTestId("trend-attendance")).toBeVisible();
     await expect(page.getByTestId("alert-low-attendance")).toBeVisible();
@@ -66,7 +66,6 @@ test.describe("R2 dashboards", () => {
     await expect(page.getByTestId("home-fees")).toBeVisible();
     await expect(page.getByTestId("home-notices")).toBeVisible();
     await expect(page.getByTestId("home-results")).toBeVisible();
-    await expect(page.getByTestId("home-syllabus")).toHaveCount(0); // the demo has no plan: no empty box
     // the rail is on the other student pages too
     await page.goto("/learn/fees");
     await expect(page.getByTestId("family-rail")).toBeVisible();

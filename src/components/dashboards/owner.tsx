@@ -59,7 +59,7 @@ export async function OwnerBranches({ ctx }: { ctx: DashCtx }) {
   const maxMoney = Math.max(...rows.map((r) => r.collectedMonthPaise), 1);
   const maxOver = Math.max(...rows.map((r) => r.overduePaise), 1);
   return (
-    <section aria-label="Branch comparison" className="stagger grid gap-4 md:grid-cols-2 xl:grid-cols-3" data-testid="branch-cards">
+    <section aria-label="Centres compared" className="stagger grid gap-4 md:grid-cols-2 xl:grid-cols-3" data-testid="branch-cards">
       {rows.map((b) => {
         const low = b.attendancePct !== null && b.attendancePct < LOW_ATTENDANCE_PERCENT;
         return (
@@ -74,32 +74,32 @@ export async function OwnerBranches({ ctx }: { ctx: DashCtx }) {
                 {b.attendancePct === null ? "-" : `${Math.round(b.attendancePct)}%`}
               </ProgressRing>
             </div>
-            <dl className="mt-4 space-y-3 text-sm">
+            <div className="mt-4 space-y-3 text-sm">
               <div>
                 <div className="mb-1 flex items-baseline justify-between gap-2">
-                  <dt className="text-xs font-semibold text-muted">Collected this month</dt>
-                  <dd className="tabular font-bold">{inrCompact(b.collectedMonthPaise)}</dd>
+                  <span className="text-xs font-semibold text-muted">Collected this month</span>
+                  <span className="tabular font-bold">{inrCompact(b.collectedMonthPaise)}</span>
                 </div>
                 <CompareBar value={b.collectedMonthPaise} max={maxMoney} tone="ok" label={`${b.name} collections this month ${formatINR(b.collectedMonthPaise)}`} />
               </div>
               <div>
                 <div className="mb-1 flex items-baseline justify-between gap-2">
-                  <dt className="text-xs font-semibold text-muted">Active students</dt>
-                  <dd className="tabular font-bold">{b.students.toLocaleString("en-IN")}</dd>
+                  <span className="text-xs font-semibold text-muted">Active students</span>
+                  <span className="tabular font-bold">{b.students.toLocaleString("en-IN")}</span>
                 </div>
                 <CompareBar value={b.students} max={maxStudents} tone="brand" label={`${b.name} students ${b.students}`} />
               </div>
               <div>
                 <div className="mb-1 flex items-baseline justify-between gap-2">
-                  <dt className="text-xs font-semibold text-muted">Overdue fees</dt>
-                  <dd className={`tabular font-bold ${b.overduePaise > 0 ? "text-bad" : "text-ok"}`}>
+                  <span className="text-xs font-semibold text-muted">Overdue fees</span>
+                  <span className={`tabular font-bold ${b.overduePaise > 0 ? "text-bad" : "text-ok"}`}>
                     {inrCompact(b.overduePaise)}
                     {b.overdueCount > 0 && <span className="font-medium text-muted"> · {b.overdueCount} student{b.overdueCount === 1 ? "" : "s"}</span>}
-                  </dd>
+                  </span>
                 </div>
                 <CompareBar value={b.overduePaise} max={maxOver} tone="bad" label={`${b.name} overdue ${formatINR(b.overduePaise)}`} />
               </div>
-            </dl>
+            </div>
             <p className="mt-3 flex items-center gap-2 text-xs text-muted">
               Today {inrCompact(b.collectedTodayPaise)}
               {low && <Badge tone="bad">Attendance low</Badge>}

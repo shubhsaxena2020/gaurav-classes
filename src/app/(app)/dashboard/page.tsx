@@ -3,6 +3,9 @@ import type { Metadata } from "next";
 import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
 import { formatDate, todayIST } from "@/lib/money";
 import { narrow } from "@/server/scope";
+import { getDb } from "@/db";
+import { eq } from "drizzle-orm";
+import { branches } from "@/db/schema";
 import { LinkButton, PageHeader } from "@/components/ui";
 import { BranchCollections, BranchDues, BranchKpis, BranchQueue, BranchToday } from "@/components/dashboards/branch";
 import { OwnerAlerts, OwnerBranches, OwnerKpis, OwnerTrends } from "@/components/dashboards/owner";
@@ -21,12 +24,13 @@ export default async function DashboardPage() {
   const selected = await selectedBranchId();
   const ctx: DashCtx = { scope: narrow(scopeOf(user), selected), today: todayIST(), nowMin: nowMinIST() };
   const owner = user.role === "super_admin";
+  const oneBranch = ctx.scope.branchIds.length === 1 ? (await (await getDb()).select({ name: branches.name }).from(branches).where(eq(branches.id, ctx.scope.branchIds[0])))[0]?.name : undefined;
   const first = user.name.split(" ")[0];
   return (
     <>
       <PageHeader
         title={`Good day, ${first}`}
-        subtitle={`${formatDate(ctx.today)} · ${ctx.scope.all ? "all branches" : ctx.scope.branchIds.length > 1 ? `${ctx.scope.branchIds.length} branches` : "your branch"}`}
+        subtitle={`Overview of ${ctx.scope.all ? "all branches" : (oneBranch ?? `${ctx.scope.branchIds.length} branches`)}. ${formatDate(ctx.today)}`}
         actions={
           <>
             <LinkButton href="/fees/collect" variant="primary" size="sm">Collect fee</LinkButton>
