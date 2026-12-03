@@ -84,6 +84,21 @@ const ACTION_LABELS: Record<string, string> = {
   "service.approve": "Request approved",
   "service.reject": "Request not approved",
   "service.close": "Complaint answered and closed",
+  "contact.save": "Branch contact details saved",
+  "contact.person.add": "Contact person added",
+  "contact.person.remove": "Contact person removed",
+  "remark.add": "Teacher remark added",
+  "remark.remove": "Teacher remark removed",
+  "homework.create": "Homework assigned",
+  "homework.remove": "Homework removed",
+  "win.post": "Win posted",
+  "win.remove": "Win removed",
+  "document.upload": "Document uploaded",
+  "document.remove": "Document removed",
+  "document.verified": "Document verified",
+  "document.rejected": "Document rejected",
+  "document.pending": "Document set back to pending",
+  "r3.export": "List exported as CSV",
 };
 
 export const actionLabel = (a: string) => ACTION_LABELS[a] ?? a;

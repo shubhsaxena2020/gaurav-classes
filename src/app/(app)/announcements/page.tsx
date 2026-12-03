@@ -15,14 +15,16 @@ import { ActionForm, Badge, Button, Card, EmptyState, LinkButton, PageHeader } f
 export const metadata: Metadata = { title: "Announcements" };
 export const dynamic = "force-dynamic";
 
-export default async function AnnouncementsPage({ searchParams }: { searchParams: Promise<{ category?: string; expired?: string }> }) {
+export default async function AnnouncementsPage({ searchParams }: { searchParams: Promise<{ category?: string; expired?: string; q?: string }> }) {
   const sp = await searchParams;
   const category = ANNOUNCEMENT_CATEGORIES.find((c) => c === sp.category) as AnnouncementCategory | undefined;
   const showExpired = sp.expired === "1";
+  const q = (sp.q ?? "").slice(0, 80).trim();
+  const qp = q ? `q=${encodeURIComponent(q)}&` : "";
   const user = await requirePath("/announcements");
   const db = await getDb();
   const scope = narrow(scopeOf(user), await selectedBranchId());
-  const [list, batches, branches, programmes] = await Promise.all([listStaffAnnouncements(db, scope, { category, includeExpired: showExpired }), workableBatches(db, scope), listBranches(db, scope, { includeInactive: false }), listProgrammes(db, scope, { includeInactive: false })]);
+  const [list, batches, branches, programmes] = await Promise.all([listStaffAnnouncements(db, scope, { category, includeExpired: showExpired, q: q || undefined }), workableBatches(db, scope), listBranches(db, scope, { includeInactive: false }), listProgrammes(db, scope, { includeInactive: false })]);
   const counts = await readCountsFor(db, list.map((a) => a.id));
   return (
     <>
@@ -34,14 +36,23 @@ export default async function AnnouncementsPage({ searchParams }: { searchParams
           <EmptyState title="No batches" body="You are not assigned to any batch yet." />
         )}
         <div>
+          <form method="get" role="search" className="mb-3 flex flex-wrap items-end gap-2">
+            {category && <input type="hidden" name="category" value={category} />}
+            {showExpired && <input type="hidden" name="expired" value="1" />}
+            <label className="min-w-48 flex-1 text-xs font-semibold text-muted">
+              Search notices
+              <input type="search" name="q" defaultValue={q} maxLength={80} placeholder="Title or text" className="mt-1 block h-10 w-full rounded-lg border border-line bg-surface px-3 text-sm text-foreground" />
+            </label>
+            <button type="submit" className="press h-10 rounded-lg bg-brand px-4 text-sm font-bold text-brand-fg">Search</button>
+          </form>
           <nav aria-label="Filter notices" className="mb-3 flex flex-wrap items-center gap-2 text-sm">
             {[{ v: "", label: "All" }, ...ANNOUNCEMENT_CATEGORIES.map((c) => ({ v: c as string, label: CATEGORY_LABEL[c] }))].map((c) => (
-              <a key={c.v} href={`/announcements?${c.v ? `category=${c.v}&` : ""}${showExpired ? "expired=1" : ""}`} aria-current={(category ?? "") === c.v ? "page" : undefined} className={`rounded-full border px-3 py-1 font-bold ${(category ?? "") === c.v ? "border-brand bg-brand text-brand-fg" : "border-line bg-surface text-muted"}`}>
+              <a key={c.v} href={`/announcements?${qp}${c.v ? `category=${c.v}&` : ""}${showExpired ? "expired=1" : ""}`} aria-current={(category ?? "") === c.v ? "page" : undefined} className={`rounded-full border px-3 py-1 font-bold ${(category ?? "") === c.v ? "border-brand bg-brand text-brand-fg" : "border-line bg-surface text-muted"}`}>
                 {c.label}
               </a>
             ))}
-            <a href={`/announcements?${category ? `category=${category}&` : ""}${showExpired ? "" : "expired=1"}`} className="ml-auto font-bold text-brand hover:underline" data-testid="toggle-expired">
-              {showExpired ? "Hide expired" : "Show expired"}
+            <a href={`/announcements?${qp}${category ? `category=${category}&` : ""}${showExpired ? "" : "expired=1"}`} className="ml-auto font-bold text-brand hover:underline" data-testid="toggle-expired">
+              {showExpired ? "Hide archive" : "Show archive (expired)"}
             </a>
           </nav>
           {!list.length ? (

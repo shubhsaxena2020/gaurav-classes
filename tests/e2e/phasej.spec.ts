@@ -61,14 +61,16 @@ test.describe("phase J: notices, feedback, syllabus", () => {
     await expect(page.getByText(/Saved: \d+ present/)).toBeVisible();
     const s = await jsFree(browser, ACCOUNTS.student);
     await s.page.goto("/home");
-    const form = s.page.getByTestId("rate-form").first();
+    const form = s.page.getByTestId("home-rate"); // one compact card: pick the class, tap 1-5
     await expect(form).toBeVisible();
-    const before = await s.page.getByTestId("rate-form").count();
+    await expect(s.page.getByTestId("rate-form")).toHaveCount(0);
+    const options = await form.getByTestId("rate-class").locator("option").count();
     await form.getByText("5", { exact: true }).click();
     await form.getByLabel(/Comment/).fill("Clear and quick");
     await form.getByRole("button", { name: "Send rating" }).click();
     await expect(s.page.getByTestId("home-flash")).toContainText("Thank you");
-    await expect(s.page.getByTestId("rate-form")).toHaveCount(before >= 3 ? 3 : before - 1); // the home screen shows at most three; the rated one is replaced by the next
+    if (options > 1) await expect(s.page.getByTestId("home-rate").getByTestId("rate-class").locator("option")).toHaveCount(options - 1); // the rated class leaves the list
+    else await expect(s.page.getByTestId("home-rate")).toHaveCount(0);
     await s.ctx.close();
     await page.goto("/feedback");
     await expect(page.getByTestId("feedback-batches")).toContainText("Class 10 Morning");
