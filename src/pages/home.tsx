@@ -42,6 +42,10 @@ type Home = {
   tests: { id: string; title: string; batchName: string; startsAt: string; endsAt: string; durationMin: number; questions: number; state: StudentTestRow["state"] }[];
   fresh: { id: string; type: "video" | "notes" | "dpp" | "link"; title: string; chapter: string; at: string }[];
   notices: { id: string; title: string; body: string; pinned: boolean; category: string; target: "all" | "branch" | "course" | "batch"; branchName: string; batchName: string; programmeName: string; at: string; /** This login's own read receipt: the row to mark read (null when the notice predates this student's enrolment). */ recipientId: string | null; read: boolean }[];
+  /** Student only: attended classes still open for a rating (48 hours), plus the message from the last rating. */
+  rate: { sheetId: string; date: string; subject: string; batchName: string; teacherName: string; closesAt: string }[];
+  flash: { kind: "notice" | "error"; text: string } | null;
+  syllabus: { batchId: string; batchName: string; total: number; covered: number; plannedPercent: number; percent: number }[];
   latest: { testId: string; title: string; batchName: string; endsAt: string; score: number; max: number; rank: number; participants: number } | null;
 };
 
@@ -50,7 +54,7 @@ const cookieOf = (header: string | undefined, name: string) => {
   return m ? decodeURIComponent(m[1]) : undefined;
 };
 
-export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = async ({ req, res }) => {
+export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = async ({ req, res, query }) => {
   res.setHeader("Cache-Control", "private, no-store");
   const user = await userFromToken(req.cookies[SESSION_COOKIE]);
   if (!user) return { redirect: { destination: "/login?next=/home", permanent: false } };
@@ -59,17 +63,18 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
     return { redirect: { destination: homeFor(user.role), permanent: false } };
   }
   const [{ getDb }, access, family, tests, attendance, announcements, notifications] = await Promise.all([import("@/db"), import("@/server/access"), import("@/server/family"), import("@/server/tests"), import("@/server/attendance"), import("@/server/announcements"), import("@/server/notifications")]);
+  const [feedback, syllabusLib] = await Promise.all([import("@/server/feedback"), import("@/server/syllabus")]);
   const db = await getDb();
   const locale = "en" as const;
   const kids = user.role === "parent" ? await access.parentChildren(db, user.id) : [];
   const remembered = kids.find((k) => k.studentId === cookieOf(req.headers.cookie, "gc_child"))?.studentId;
   const ctx = await access.viewerContext(db, user, remembered);
   const base = { role: user.role, locale, name: user.name, kids: kids.map((k) => ({ studentId: k.studentId, name: k.name })), selectedId: ctx?.studentId ?? null, alerts: (await import("@/server/push")).pushEnabled() };
-  const empty = { enrolled: false, hasChild: !!ctx, balancePaise: 0, nextDue: null, attPct: null, unread: 0, classes: [], changes: [], tests: [], fresh: [], notices: [], latest: null };
+  const empty = { enrolled: false, hasChild: !!ctx, balancePaise: 0, nextDue: null, attPct: null, unread: 0, classes: [], changes: [], tests: [], fresh: [], notices: [], rate: [], syllabus: [], latest: null, flash: null };
   if (!ctx) return { props: { home: { ...base, ...empty, name: user.name } } };
   const now = new Date();
   const student = user.role === "student";
-  const [classes, changes, fresh, list, fee, att, results, notices, unread] = await Promise.all([
+  const [classes, changes, fresh, list, fee, att, results, notices, unread, rate, plan] = await Promise.all([
     family.todaysClasses(db, ctx, now),
     family.upcomingChanges(db, ctx, now),
     student ? family.newContent(db, ctx, now) : Promise.resolve([]),
@@ -79,7 +84,11 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
     student ? Promise.resolve([]) : tests.resultsList(db, ctx, now),
     announcements.announcementsFor(db, ctx, 5, { userId: user.id, role: user.role }),
     notifications.unreadCount(db, user.id, user.role === "parent" ? ctx.studentId : null),
+    student ? feedback.feedbackDue(db, ctx, now) : Promise.resolve([]),
+    syllabusLib.syllabusForBatches(db, ctx.batchIds),
   ]);
+  const one = (v: string | string[] | undefined) => (typeof v === "string" ? v.slice(0, 240) : "");
+  const flash = one(query.error) ? { kind: "error" as const, text: one(query.error) } : one(query.notice) ? { kind: "notice" as const, text: one(query.notice) } : null;
   // Which of the shown classes have a change this login has not opened yet (a second, indexed query only when something is unread).
   const fresh_ = unread > 0 ? await notifications.unreadOccurrenceIds(db, user.id, user.role === "parent" ? ctx.studentId : null, [...classes, ...changes].map((c) => c.id)) : new Set<string>();
   const todo = list.filter((x) => x.state === "open" || x.state === "in_progress" || x.state === "upcoming").sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime()).slice(0, 3);
@@ -100,6 +109,9 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
         tests: todo.map((x) => ({ id: x.id, title: x.title, batchName: x.batchName, startsAt: x.startsAt.toISOString(), endsAt: x.endsAt.toISOString(), durationMin: x.durationMin, questions: x.questions, state: x.state })),
         fresh: fresh.map((c) => ({ id: c.id, type: c.type, title: c.title, chapter: c.chapter, at: c.at.toISOString() })),
         notices: notices.map((n) => ({ id: n.id, title: n.title, body: n.body, pinned: n.pinned, category: n.category, target: n.target, branchName: n.branchName, batchName: n.batchName, programmeName: n.programmeName, at: n.createdAt.toISOString(), recipientId: n.recipientId, read: n.read })),
+        rate: rate.map((r) => ({ sheetId: r.sheetId, date: r.date, subject: r.subject, batchName: r.batchName, teacherName: r.teacherName, closesAt: r.closesAt.toISOString() })),
+        flash,
+        syllabus: plan.map((p) => ({ batchId: p.batchId, batchName: p.batchName, total: p.total, covered: p.covered, plannedPercent: p.plannedPercent, percent: p.percent })),
         latest: latest ? { testId: latest.testId, title: latest.title, batchName: latest.batchName, endsAt: latest.endsAt.toISOString(), score: latest.score, max: latest.max, rank: latest.rank, participants: latest.participants } : null,
       },
     },
@@ -245,7 +257,7 @@ function Body({ home, t }: { home: Home; t: Translate }) {
                       <input type="hidden" name="id" value={n.recipientId} />
                       <input type="hidden" name="back" value="/home" />
                       <button type="submit" className="min-h-10 px-2 text-xs font-bold text-brand" data-testid="notice-mark-read">
-                        {t("home.markRead")}
+                        {t("notice.markRead")}
                       </button>
                     </form>
                   )}
@@ -255,6 +267,69 @@ function Body({ home, t }: { home: Home; t: Translate }) {
           </div>
         )}
       </Section>
+
+      {home.flash && (
+        <p role={home.flash.kind === "error" ? "alert" : "status"} className={`rounded-2xl px-4 py-3 text-sm font-bold ${home.flash.kind === "error" ? "bg-bad-tint text-bad" : "bg-ok-tint text-ok"}`} data-testid="home-flash">
+          {home.flash.text}
+        </p>
+      )}
+
+      {student && home.rate.length > 0 && (
+        <Section title="Rate your classes">
+          <div className="space-y-3" data-testid="home-rate">
+            {home.rate.map((r) => (
+              <form key={r.sheetId} method="post" action="/api/feedback" className="rounded-2xl border border-line bg-surface p-4 shadow-card" data-testid="rate-form">
+                <input type="hidden" name="sheetId" value={r.sheetId} />
+                <input type="hidden" name="back" value="/home" />
+                <p className="break-words text-sm font-extrabold">{r.subject || r.batchName}</p>
+                <p className="text-xs text-muted">
+                  {fmtDate(r.date, locale)} &middot; {r.batchName}
+                  {r.teacherName ? ` · ${r.teacherName}` : ""}
+                </p>
+                <fieldset className="mt-3">
+                  <legend className="sr-only">Rating from 1 to 5</legend>
+                  <div className="flex flex-wrap gap-2">
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <label key={n} className="relative">
+                        <input type="radio" name="rating" value={n} required className="peer sr-only" />
+                        <span className="grid size-11 cursor-pointer place-items-center rounded-full border border-line bg-surface text-sm font-bold text-muted peer-checked:border-brand peer-checked:bg-brand peer-checked:text-brand-fg peer-focus-visible:ring-4 peer-focus-visible:ring-brand/20">{n}</span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                <label className="mt-3 block text-xs font-bold text-muted">
+                  Comment (optional, kept anonymous)
+                  <input name="comment" maxLength={300} className="mt-1 h-11 w-full rounded-lg border border-line bg-surface px-3 text-sm font-normal text-foreground" />
+                </label>
+                <button type="submit" className="mt-3 min-h-11 rounded-lg bg-brand px-5 text-sm font-bold text-brand-fg">
+                  Send rating
+                </button>
+              </form>
+            ))}
+          </div>
+        </Section>
+      )}
+
+      {home.syllabus.length > 0 && (
+        <Section title="Syllabus">
+          <Card className="divide-y divide-line" data-testid="home-syllabus">
+            {home.syllabus.map((p) => (
+              <div key={p.batchId} className="px-4 py-3" data-testid="syllabus-line">
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="min-w-0 truncate text-sm font-semibold">{p.batchName}</p>
+                  <p className="tabular text-sm font-extrabold">{p.percent}%</p>
+                </div>
+                <div className="mt-2">
+                  <Bar percent={p.percent} tone="ok" label={`${p.batchName} syllabus covered`} />
+                </div>
+                <p className="mt-1 text-xs text-muted">
+                  {p.covered} of {p.total} units covered; the plan expects {p.plannedPercent}% by today.
+                </p>
+              </div>
+            ))}
+          </Card>
+        </Section>
+      )}
 
       <Section title={t("home.classesToday")} badge={home.unread > 0 ? { href: "/inbox", label: t("home.inboxUnread", { n: home.unread >= 100 ? "99+" : home.unread }) } : undefined}>
         {home.unread > 0 && (

@@ -228,3 +228,279 @@ describe("structured notices: read receipts", () => {
     expect((await titlesFor(f.ctxA)).includes(n.title)).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// Session feedback
+// ---------------------------------------------------------------------------------------------
+import { feedbackDue, FeedbackError, feedbackSummary, FEEDBACK_WINDOW_HOURS, MIN_RESPONSES, submitFeedback, teacherFeedback } from "@/server/feedback";
+
+type Fx = Awaited<ReturnType<typeof classFixture>>;
+/** A saved attendance sheet of the batch, `ageHours` old, attached to a class with the given status; `codes` are the non-present students. */
+async function sheetFor(f: Fx, opts: { ageHours?: number; status?: "scheduled" | "completed" | "cancelled" | "rescheduled"; codes?: Record<string, "absent" | "late" | "leave" | "medical">; teacherId?: string | null; subject?: string; noOccurrence?: boolean } = {}) {
+  seq++;
+  const date = today;
+  let occurrenceId: string | null = null;
+  if (!opts.noOccurrence) {
+    const [o] = await db.insert(s.timetableOccurrences).values({ slotId: null, batchId: f.batchId, branchId: f.branchId, date, startMin: 300 + seq, endMin: 345 + seq, status: opts.status ?? "completed", teacherId: opts.teacherId ?? null, subject: opts.subject ?? "Maths" }).returning();
+    occurrenceId = o.id;
+  }
+  const created = new Date(Date.now() - (opts.ageHours ?? 1) * 3600_000);
+  const [sh] = await db.insert(s.attendanceSheets).values({ occurrenceId, branchId: f.branchId, batchId: f.batchId, sheetDate: date, counts: true, rosterSize: 2, markedByName: "T", createdAt: created }).returning();
+  const codes = Object.entries(opts.codes ?? {});
+  if (codes.length) await db.insert(s.attendanceExceptions).values(codes.map(([studentId, code]) => ({ sheetId: sh.id, studentId, code })));
+  return sh.id;
+}
+const refusal = async (p: Promise<unknown>) => {
+  try {
+    await p;
+  } catch (e) {
+    if (e instanceof FeedbackError) return e.code;
+    throw e;
+  }
+  return "accepted";
+};
+
+describe("session feedback: the rules", () => {
+  it("a student who attended rates the class once; present and late both count", async () => {
+    const f = await classFixture();
+    const sheet = await sheetFor(f, { codes: { [f.b]: "late" } });
+    expect((await feedbackDue(db, f.ctxA)).map((d) => d.sheetId)).toContain(sheet);
+    expect(await refusal(submitFeedback(db, f.ctxA, { sheetId: sheet, rating: 5, comment: "  Clear explanation  " }))).toBe("accepted");
+    expect(await refusal(submitFeedback(db, f.ctxB, { sheetId: sheet, rating: 3 }))).toBe("accepted"); // b was late: still attended
+    const rows = await db.select().from(s.sessionFeedback).where(eq(s.sessionFeedback.sheetId, sheet));
+    expect(rows.map((r) => r.rating).sort()).toEqual([3, 5]);
+    expect(rows.find((r) => r.studentId === f.a)!.comment).toBe("Clear explanation");
+    expect((await feedbackDue(db, f.ctxA)).map((d) => d.sheetId)).not.toContain(sheet);
+  });
+
+  it("refused twice for the same class, even in a race", async () => {
+    const f = await classFixture();
+    const sheet = await sheetFor(f);
+    expect(await refusal(submitFeedback(db, f.ctxA, { sheetId: sheet, rating: 4 }))).toBe("accepted");
+    expect(await refusal(submitFeedback(db, f.ctxA, { sheetId: sheet, rating: 1 }))).toBe("duplicate");
+    const sheet2 = await sheetFor(f);
+    const results = await Promise.all([1, 2, 3].map((r) => refusal(submitFeedback(db, f.ctxA, { sheetId: sheet2, rating: r }))));
+    expect(results.filter((x) => x === "accepted")).toHaveLength(1);
+    expect((await db.select().from(s.sessionFeedback).where(eq(s.sessionFeedback.sheetId, sheet2))).length).toBe(1);
+  });
+
+  it("refused after 48 hours and accepted just inside the window", async () => {
+    const f = await classFixture();
+    const old = await sheetFor(f, { ageHours: FEEDBACK_WINDOW_HOURS + 1 });
+    const edge = await sheetFor(f, { ageHours: FEEDBACK_WINDOW_HOURS - 1 });
+    expect(await refusal(submitFeedback(db, f.ctxA, { sheetId: old, rating: 4 }))).toBe("closed");
+    expect((await feedbackDue(db, f.ctxA)).map((d) => d.sheetId)).not.toContain(old);
+    expect(await refusal(submitFeedback(db, f.ctxA, { sheetId: edge, rating: 4 }))).toBe("accepted");
+    // The window runs from when the sheet was saved, whichever clock asks: 47 hours later is still open, 49 is not.
+    const fresh = await sheetFor(f, { ageHours: 0 });
+    expect(await refusal(submitFeedback(db, f.ctxA, { sheetId: fresh, rating: 2 }, new Date(Date.now() + 49 * 3600_000)))).toBe("closed");
+    expect(await refusal(submitFeedback(db, f.ctxA, { sheetId: fresh, rating: 2 }, new Date(Date.now() + 47 * 3600_000)))).toBe("accepted");
+  });
+
+  it("refused for a class the student did not attend (absent, leave, medical), a cancelled class, another batch's class and a bad rating", async () => {
+    const f = await classFixture();
+    const other = await classFixture();
+    const absent = await sheetFor(f, { codes: { [f.a]: "absent" } });
+    const leave = await sheetFor(f, { codes: { [f.a]: "leave" } });
+    const medical = await sheetFor(f, { codes: { [f.a]: "medical" } });
+    const cancelled = await sheetFor(f, { status: "cancelled" });
+    const moved = await sheetFor(f, { status: "rescheduled" });
+    const theirs = await sheetFor(other);
+    const ok = await sheetFor(f);
+    for (const sheet of [absent, leave, medical]) expect(await refusal(submitFeedback(db, f.ctxA, { sheetId: sheet, rating: 5 }))).toBe("unattended");
+    for (const sheet of [cancelled, moved]) expect(await refusal(submitFeedback(db, f.ctxA, { sheetId: sheet, rating: 5 }))).toBe("cancelled");
+    expect(await refusal(submitFeedback(db, f.ctxA, { sheetId: theirs, rating: 5 }))).toBe("notyours");
+    expect(await refusal(submitFeedback(db, f.ctxA, { sheetId: "00000000-0000-4000-8000-000000000000", rating: 5 }))).toBe("notyours");
+    expect(await refusal(submitFeedback(db, f.ctxA, { sheetId: "not-a-uuid", rating: 5 }))).toBe("notyours");
+    for (const r of [0, 6, 2.5, NaN]) expect(await refusal(submitFeedback(db, f.ctxA, { sheetId: ok, rating: r }))).toBe("rating");
+    // None of the refused attempts left a row; b (who was present at the absent sheet) is unaffected.
+    expect((await db.select().from(s.sessionFeedback).where(eq(s.sessionFeedback.studentId, f.a))).length).toBe(0);
+    expect(await refusal(submitFeedback(db, f.ctxB, { sheetId: absent, rating: 5 }))).toBe("accepted");
+    const due = (await feedbackDue(db, f.ctxA)).map((d) => d.sheetId);
+    expect(due).toEqual([ok]);
+  });
+
+  it("a student who joined after the class date or was enrolled in it as 'dropped' cannot rate it", async () => {
+    const f = await classFixture();
+    const sheet = await sheetFor(f);
+    await db.update(s.enrolments).set({ joinedOn: addDays(today, 1) }).where(and(eq(s.enrolments.studentId, f.a), eq(s.enrolments.batchId, f.batchId)));
+    expect(await refusal(submitFeedback(db, f.ctxA, { sheetId: sheet, rating: 5 }))).toBe("notyours");
+    await db.update(s.enrolments).set({ joinedOn: addDays(today, -30), status: "dropped" }).where(and(eq(s.enrolments.studentId, f.a), eq(s.enrolments.batchId, f.batchId)));
+    expect(await refusal(submitFeedback(db, f.ctxA, { sheetId: sheet, rating: 5 }))).toBe("notyours");
+  });
+
+  it("an unscheduled sheet (no timetable class) can be rated and credits the person who marked it", async () => {
+    const t = await teacherUser("PJ Marker");
+    const f = await classFixture({ teacherId: t.id });
+    const sheet = await sheetFor(f, { noOccurrence: true });
+    await db.update(s.attendanceSheets).set({ markedBy: t.id }).where(eq(s.attendanceSheets.id, sheet));
+    expect(await refusal(submitFeedback(db, f.ctxA, { sheetId: sheet, rating: 4 }))).toBe("accepted");
+    expect((await db.select().from(s.sessionFeedback).where(eq(s.sessionFeedback.sheetId, sheet)))[0].teacherId).toBe(t.id);
+  });
+});
+
+describe("session feedback: who sees what", () => {
+  it("a teacher sees only their own aggregate; numbers and comments are held back below the minimum number of answers", async () => {
+    const t1 = await teacherUser("PJ FB Teacher 1");
+    const t2 = await teacherUser("PJ FB Teacher 2");
+    const f = await classFixture({ teacherId: t1.id });
+    // Three more students so there can be MIN_RESPONSES answers.
+    const extra: StudentContext[] = [];
+    for (let i = 0; i < 3; i++) {
+      const st = await createStudent(db, adminGeeta, { branchId: DEMO_IDS.geeta, name: `PJFB extra ${seq}-${i}`, phone: `9${String(720000000 + seq * 10 + i)}`, guardianName: "", guardianPhone: "", className: "", school: "" });
+      await enrolStudent(db, adminGeeta, { studentId: st.id, batchId: f.batchId, joinedOn: addDays(today, -30) });
+      await issueStudentLogin(db, adminGeeta, st.id, "Secret@123");
+      const [row] = await db.select({ u: s.students.userId }).from(s.students).where(eq(s.students.id, st.id));
+      extra.push((await studentContext(db, row.u!))!);
+    }
+    const s1 = await sheetFor(f, { teacherId: t1.id, subject: "Maths" });
+    const s2 = await sheetFor(f, { teacherId: t2.id, subject: "Physics" }); // same batch, other teacher
+    await submitFeedback(db, f.ctxA, { sheetId: s1, rating: 5, comment: "Great" });
+    await submitFeedback(db, f.ctxB, { sheetId: s1, rating: 4 });
+    let mine = await teacherFeedback(db, t1.id);
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ subject: "Maths", count: 2, held: true, average: null, distribution: null, comments: [] });
+    await submitFeedback(db, extra[0], { sheetId: s1, rating: 3, comment: "Too fast" });
+    expect(MIN_RESPONSES).toBe(3);
+    mine = await teacherFeedback(db, t1.id);
+    expect(mine[0]).toMatchObject({ count: 3, held: false, average: 4, distribution: [0, 0, 1, 1, 1] });
+    expect(mine[0].comments.sort()).toEqual(["Great", "Too fast"]);
+    // Nothing a teacher is handed can identify a student.
+    expect(JSON.stringify(mine)).not.toMatch(new RegExp(`${f.a}|${f.b}|${f.userA}|PJ${seq}`));
+    for (const g of mine) expect(Object.keys(g).sort()).toEqual(["average", "batchId", "batchName", "comments", "count", "distribution", "held", "subject"]);
+    // The other teacher's class is theirs alone.
+    await submitFeedback(db, f.ctxA, { sheetId: s2, rating: 1, comment: "Hard" });
+    expect((await teacherFeedback(db, t1.id)).map((g) => g.subject)).toEqual(["Maths"]);
+    const theirs = await teacherFeedback(db, t2.id);
+    expect(theirs.map((g) => [g.subject, g.count, g.held])).toEqual([["Physics", 1, true]]);
+    expect(await teacherFeedback(db, DEMO_IDS.teacherMath)).toEqual([]);
+  });
+
+  it("admins see per-batch and per-teacher summaries inside their branches, with no student and no comment text", async () => {
+    const t = await teacherUser("PJ Sum Teacher");
+    const g = await classFixture({ teacherId: t.id });
+    const kp = await classFixture({ branchId: DEMO_IDS.kalyanpur, sc: adminKalyanpur });
+    const a = await sheetFor(g, { teacherId: t.id });
+    const b = await sheetFor(kp, { teacherId: t.id });
+    await submitFeedback(db, g.ctxA, { sheetId: a, rating: 2, comment: "private words" });
+    await submitFeedback(db, g.ctxB, { sheetId: a, rating: 4 });
+    await submitFeedback(db, kp.ctxA, { sheetId: b, rating: 5 });
+    const geeta = await feedbackSummary(db, adminGeeta);
+    expect(geeta.batches.find((x) => x.id === g.batchId)).toMatchObject({ count: 2, average: 3, low: 1 });
+    expect(geeta.batches.find((x) => x.id === kp.batchId)).toBeUndefined();
+    expect(geeta.teachers.find((x) => x.id === t.id)).toMatchObject({ count: 2, average: 3 });
+    expect(JSON.stringify(geeta)).not.toMatch(/private words/);
+    const all = await feedbackSummary(db, owner);
+    expect(all.batches.find((x) => x.id === kp.batchId)).toMatchObject({ count: 1, average: 5 });
+    expect(all.teachers.find((x) => x.id === t.id)).toMatchObject({ count: 3, average: 3.7 });
+    expect(await feedbackSummary(db, t.scope)).toEqual({ batches: [], teachers: [] });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Syllabus plan
+// ---------------------------------------------------------------------------------------------
+import { addUnit, getPlan, linkableClasses, markCovered, planOverview, progressOf, removeUnit, setTargetDate, syllabusForBatches, unmarkCovered } from "@/server/syllabus";
+
+describe("syllabus plan", () => {
+  it("progress reconciles with the covered units, per subject and overall, and flags a batch that is behind plan", async () => {
+    const t = await teacherUser("PJ Syl Teacher");
+    const f = await classFixture({ teacherId: t.id });
+    const d = (n: number) => addDays(today, n);
+    const m1 = await addUnit(db, t.scope, { batchId: f.batchId, subject: "Maths", title: "Algebra", targetDate: d(-10) });
+    const m2 = await addUnit(db, t.scope, { batchId: f.batchId, subject: "Maths", title: "Geometry", targetDate: d(-3) });
+    const m3 = await addUnit(db, t.scope, { batchId: f.batchId, subject: "Maths", title: "Mensuration", targetDate: d(0) });
+    const m4 = await addUnit(db, t.scope, { batchId: f.batchId, subject: "Maths", title: "Statistics", targetDate: d(20) });
+    const p1 = await addUnit(db, adminGeeta, { batchId: f.batchId, subject: "Physics", title: "Motion", targetDate: d(5) });
+    expect([m1.position, m2.position, m3.position, m4.position, p1.position]).toEqual([1, 2, 3, 4, 1]);
+    let plan = (await getPlan(db, t.scope, f.batchId))!;
+    expect(plan.overall).toMatchObject({ total: 5, covered: 0, percent: 0, due: 3, plannedPercent: 60, overdue: 2, behind: true });
+    // Cover the two overdue-for-today units.
+    expect(await markCovered(db, t.scope, m1.id)).toBe(true);
+    expect(await markCovered(db, t.scope, m1.id)).toBe(false); // already covered: nothing changes
+    await markCovered(db, t.scope, m2.id);
+    plan = (await getPlan(db, t.scope, f.batchId))!;
+    const maths = plan.subjects.find((x) => x.subject === "Maths")!;
+    expect(maths).toMatchObject({ total: 4, covered: 2, percent: 50, behind: false });
+    expect(plan.overall).toMatchObject({ total: 5, covered: 2, percent: 40, plannedPercent: 60, behind: false });
+    // Independent recount from the raw rows equals the figures.
+    const rows = await db.select().from(s.syllabusUnits).where(and(eq(s.syllabusUnits.batchId, f.batchId), sql`deleted_at is null`));
+    expect(rows.filter((r) => r.coveredAt).length).toBe(plan.overall.covered);
+    expect(Math.round((rows.filter((r) => r.coveredAt).length * 100) / rows.length)).toBe(plan.overall.percent);
+    // Undo, remove and retarget move the figures the way they should.
+    await unmarkCovered(db, t.scope, m2.id);
+    expect((await getPlan(db, t.scope, f.batchId))!.overall).toMatchObject({ covered: 1, behind: true });
+    await removeUnit(db, t.scope, m2.id);
+    expect((await getPlan(db, t.scope, f.batchId))!.overall).toMatchObject({ total: 4, covered: 1, percent: 25, behind: false });
+    await setTargetDate(db, t.scope, m4.id, d(-1));
+    expect((await getPlan(db, t.scope, f.batchId))!.overall).toMatchObject({ behind: true, overdue: 1 });
+  });
+
+  it("the overview and the family view read the same numbers; a batch with no plan shows zero; behind-only filters", async () => {
+    const t = await teacherUser("PJ Ov Teacher");
+    const f = await classFixture({ teacherId: t.id });
+    const g = await classFixture({ teacherId: t.id });
+    await addUnit(db, t.scope, { batchId: f.batchId, subject: "", title: "One", targetDate: addDays(today, -5) });
+    const two = await addUnit(db, t.scope, { batchId: f.batchId, subject: "", title: "Two", targetDate: addDays(today, 5) });
+    await markCovered(db, t.scope, two.id);
+    const all = await planOverview(db, t.scope, { size: 50 });
+    const mine = all.rows.filter((r) => r.batchId === f.batchId || r.batchId === g.batchId);
+    expect(mine.find((r) => r.batchId === f.batchId)).toMatchObject({ total: 2, covered: 1, percent: 50, plannedPercent: 50, behind: true });
+    expect(mine.find((r) => r.batchId === g.batchId)).toMatchObject({ total: 0, percent: 0, behind: false });
+    expect(all.rows.every((r) => [f.batchId, g.batchId].includes(r.batchId))).toBe(true); // a teacher sees only their own batches
+    expect((await planOverview(db, t.scope, { behindOnly: true })).rows.map((r) => r.batchId)).toEqual([f.batchId]);
+    const fam = (await syllabusForBatches(db, f.ctxA.batchIds)).find((r) => r.batchId === f.batchId)!;
+    expect(fam).toMatchObject({ total: 2, covered: 1, percent: 50, plannedPercent: 50 });
+    expect(await syllabusForBatches(db, g.ctxA.batchIds)).toEqual([]);
+    // Paging by name returns every batch once.
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const p: Awaited<ReturnType<typeof planOverview>> = await planOverview(db, owner, { size: 7, cursor });
+      seen.push(...p.rows.map((r) => r.batchId));
+      cursor = p.next;
+    } while (cursor);
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(seen).toContain(f.batchId);
+  });
+
+  it("who may touch a plan: teachers of the batch and admins of its branch; not another teacher, not another branch's admin, not a student", async () => {
+    const t = await teacherUser("PJ Owner Teacher");
+    const other = await teacherUser("PJ Other Teacher");
+    const f = await classFixture({ teacherId: t.id });
+    const u = await addUnit(db, t.scope, { batchId: f.batchId, subject: "Maths", title: "Algebra", targetDate: today });
+    await expect(addUnit(db, other.scope, { batchId: f.batchId, subject: "Maths", title: "Nope", targetDate: today })).rejects.toBeInstanceOf(AuthzError);
+    await expect(markCovered(db, other.scope, u.id)).rejects.toBeInstanceOf(AuthzError);
+    await expect(markCovered(db, adminKalyanpur, u.id)).rejects.toBeInstanceOf(AuthzError);
+    expect(await getPlan(db, other.scope, f.batchId)).toBeNull();
+    expect(await markCovered(db, adminGeeta, u.id)).toBe(true);
+    await expect(addUnit(db, t.scope, { batchId: f.batchId, subject: "Maths", title: "x", targetDate: today })).rejects.toBeInstanceOf(UserError);
+    await expect(addUnit(db, t.scope, { batchId: f.batchId, subject: "Maths", title: "Fine", targetDate: "2026-13-40" })).rejects.toBeInstanceOf(UserError);
+    await expect(markCovered(db, t.scope, "nope")).rejects.toBeInstanceOf(UserError);
+    expect((await planOverview(db, { ...adminGeeta, role: "student" as never })).rows).toEqual([]);
+  });
+
+  it("a unit can be linked to a class of its own batch that has happened; not another batch's class, not a future one", async () => {
+    const t = await teacherUser("PJ Link Teacher");
+    const f = await classFixture({ teacherId: t.id });
+    const g = await classFixture({ teacherId: t.id });
+    const mk = async (batchId: string, branchId: string, date: string) => (await db.insert(s.timetableOccurrences).values({ slotId: null, batchId, branchId, date, startMin: 500 + (seq++ % 40), endMin: 560, status: "scheduled" }).returning())[0].id;
+    const past = await mk(f.batchId, f.branchId, addDays(today, -2));
+    const future = await mk(f.batchId, f.branchId, addDays(today, 3));
+    const foreign = await mk(g.batchId, g.branchId, addDays(today, -2));
+    const u1 = await addUnit(db, t.scope, { batchId: f.batchId, subject: "", title: "Linked", targetDate: today });
+    await expect(markCovered(db, t.scope, u1.id, foreign)).rejects.toBeInstanceOf(UserError);
+    await expect(markCovered(db, t.scope, u1.id, future)).rejects.toBeInstanceOf(UserError);
+    expect(await markCovered(db, t.scope, u1.id, past)).toBe(true);
+    const [row] = await db.select().from(s.syllabusUnits).where(eq(s.syllabusUnits.id, u1.id));
+    expect(row.coveredOccurrenceId).toBe(past);
+    expect(row.coveredByName).toBe(t.scope.userName);
+    expect((await linkableClasses(db, t.scope, f.batchId)).map((c) => c.id)).toEqual([past]);
+    expect(await linkableClasses(db, adminKalyanpur, f.batchId)).toEqual([]);
+  });
+
+  it("progressOf is the one formula", () => {
+    expect(progressOf({ total: 0, covered: 0, due: 0, overdue: 0 })).toMatchObject({ percent: 0, plannedPercent: 0, behind: false });
+    expect(progressOf({ total: 3, covered: 1, due: 2, overdue: 1 })).toMatchObject({ percent: 33, plannedPercent: 67, behind: true });
+  });
+});

@@ -232,6 +232,8 @@ const en = {
 
   "nav.announcements": "Announcements",
   "nav.notes": "Student notes",
+  "nav.feedback": "Class feedback",
+  "nav.syllabus": "Syllabus plan",
   "nav.reports": "Reports",
   "nav.ai": "AI settings",
   "nav.section.communicate": "Communicate",
@@ -241,6 +243,7 @@ const en = {
   "notice.forBranch": "Branch: {name}",
   "notice.forBatch": "Batch: {name}",
   "notice.pinned": "Important",
+  "notice.markRead": "Mark read",
   "home.inbox": "Notifications",
   "home.inboxUnread": "{n} new",
   "home.inboxNone": "No new notifications.",

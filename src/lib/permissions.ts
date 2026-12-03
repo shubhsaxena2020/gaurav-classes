@@ -59,6 +59,9 @@ export const PERMISSIONS = {
   /** Sent notices with the WhatsApp "not yet informed" list. Teachers: only their own batches' notices. */
   "notifications.view": ["super_admin", "branch_admin", "teacher"],
   "notes.review": ["super_admin", "branch_admin", "teacher"],
+  /** Phase J: aggregated session feedback (a teacher: their own classes; admins: per-batch and per-teacher summaries) and the syllabus plan. */
+  "feedback.view": ["super_admin", "branch_admin", "teacher"],
+  "syllabus.manage": ["super_admin", "branch_admin", "teacher"],
   /** Phase G: CSV bulk import of students, batches, enrolments and weekly timetable slots, into the admin's own branches. */
   "imports.manage": ADMINS,
   "reports.view": ADMINS,
@@ -105,6 +108,8 @@ export const ROUTE_RULES: { prefix: string; perm: Permission }[] = [
   { prefix: "/approvals", perm: "requests.decide" },
   { prefix: "/notifications", perm: "notifications.view" },
   { prefix: "/notes", perm: "notes.review" },
+  { prefix: "/feedback", perm: "feedback.view" },
+  { prefix: "/syllabus", perm: "syllabus.manage" },
   { prefix: "/imports", perm: "imports.manage" },
   { prefix: "/reports", perm: "reports.view" },
   { prefix: "/ai", perm: "ai.manage" },
