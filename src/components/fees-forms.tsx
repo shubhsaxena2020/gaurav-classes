@@ -193,7 +193,7 @@ export function RefundForm({ paymentId, maxPaise, defaultMode, allowDrop }: { pa
         </label>
       )}
       <div className="flex gap-2">
-        <Button type="submit" variant="danger" size="sm" disabled={pending}>
+        <Button type="submit" variant="danger" size="sm" loading={pending}>
           {pending ? "Saving..." : "Confirm refund"}
         </Button>
         <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)}>
@@ -231,7 +231,7 @@ export function AssignFeeForm({ enrolmentId, plans, current }: { enrolmentId: st
           <Input name="discountReason" maxLength={120} defaultValue={current.discountReason} />
         </Field>
       </div>
-      <Button type="submit" variant="secondary" disabled={pending}>
+      <Button type="submit" variant="secondary" loading={pending}>
         {pending ? "Saving..." : "Save fee"}
       </Button>
     </form>
@@ -298,7 +298,7 @@ export function PlanForm({
         </div>
         <p className="text-xs text-muted">Changing a plan later does not change fees already given to students.</p>
         <div className="flex items-center gap-2 pt-2">
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" loading={pending}>
             {pending ? "Saving..." : plan ? "Save changes" : "Create plan"}
           </Button>
           <Link href="/fees/plans" className={buttonClass("secondary")}>
@@ -363,7 +363,7 @@ export function ReopenCashForm({ branchId, date }: { branchId: string; date: str
           ))}
         </Select>
       </Field>
-      <Button type="submit" variant="secondary" disabled={pending}>
+      <Button type="submit" variant="secondary" loading={pending}>
         {pending ? "Reopening..." : "Reopen day"}
       </Button>
     </form>

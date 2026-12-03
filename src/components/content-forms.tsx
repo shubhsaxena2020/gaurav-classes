@@ -22,7 +22,7 @@ export function AddChapterForm({ batchId }: { batchId: string }) {
         <Input name="title" required maxLength={120} placeholder="New chapter, e.g. Quadratic equations" aria-label="Chapter title" />
         {state.error && <p className="mt-1 text-xs text-bad">{state.error}</p>}
       </div>
-      <Button type="submit" variant="secondary" disabled={pending}>
+      <Button type="submit" variant="secondary" loading={pending}>
         Add chapter
       </Button>
     </form>

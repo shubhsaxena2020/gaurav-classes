@@ -105,7 +105,7 @@ export function AddQuestionForm({ branches, subjects, question }: { branches: Op
           <textarea name="explanation" rows={2} maxLength={2000} defaultValue={question?.explanation} className={ta} />
         </Field>
         <div className="sm:col-span-2">
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" loading={pending}>
             {question ? "Save question" : "Add to bank"}
           </Button>
           {question && (
@@ -171,7 +171,7 @@ export function ImportQuestionsForm({ branches, subjects }: { branches: Opt[]; s
           </ul>
         )}
         <div className="sm:col-span-2">
-          <Button type="submit" variant="secondary" disabled={pending}>
+          <Button type="submit" variant="secondary" loading={pending}>
             Import
           </Button>
         </div>

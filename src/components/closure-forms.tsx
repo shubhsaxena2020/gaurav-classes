@@ -27,7 +27,7 @@ export function PublishClosureForm({ values, count }: { values: Record<string, s
       <FormMessage state={state} />
       {!state.ok && (
         <div>
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" loading={pending}>
             {pending ? "Publishing..." : count ? `Publish and cancel ${count} ${count === 1 ? "class" : "classes"}` : "Publish closure"}
           </Button>
         </div>
@@ -41,7 +41,7 @@ export function RevertClosureButton({ id }: { id: string }) {
   return (
     <form {...keepForm(action)} className="flex flex-col items-end gap-1">
       <input type="hidden" name="closureId" value={id} />
-      <Button type="submit" variant="secondary" size="sm" disabled={pending}>
+      <Button type="submit" variant="secondary" size="sm" loading={pending}>
         {pending ? "Undoing..." : "Undo closure"}
       </Button>
       {state.error && (
@@ -83,7 +83,7 @@ export function RevertBulkButton({ id }: { id: string }) {
   return (
     <form {...keepForm(action)} className="flex flex-col items-end gap-1">
       <input type="hidden" name="bulkId" value={id} />
-      <Button type="submit" variant="secondary" size="sm" disabled={pending}>
+      <Button type="submit" variant="secondary" size="sm" loading={pending}>
         {pending ? "Undoing..." : "Undo all"}
       </Button>
       {state.error && (

@@ -26,7 +26,7 @@ export function ParentLinkForm({ studentId }: { studentId: string }) {
         <Input name="password" type="text" autoComplete="off" />
       </Field>
       <div className="sm:col-span-3">
-        <Button type="submit" variant="secondary" disabled={pending}>
+        <Button type="submit" variant="secondary" loading={pending}>
           Link parent
         </Button>
       </div>

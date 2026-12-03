@@ -114,7 +114,7 @@ export function AnnouncementForm({ role, branches, batches, programmes = [] }: {
           </label>
         )}
         <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" loading={pending}>
             Post
           </Button>
           <FormMessage state={state} />
@@ -147,7 +147,7 @@ export function ReminderPanel({ branches, defaultBranch, providerName }: { branc
           <label className="flex h-10 items-center gap-2 text-sm">
             <input type="checkbox" name="overdue" value="1" className="size-4 accent-[var(--brand)]" /> Overdue only
           </label>
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" loading={pending}>
             {pending ? "Writing..." : "Write drafts"}
           </Button>
         </form>
@@ -254,7 +254,7 @@ export function McqGenerateForm({ batches, subjects, providerName }: { batches: 
           <textarea name="notes" required rows={7} className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/10" placeholder="Paste the text of the chapter or your notes here." />
         </Field>
         <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" loading={pending}>
             {pending ? "Drafting..." : "Draft questions"}
           </Button>
           <div data-testid="ai-message">
@@ -296,7 +296,7 @@ export function NoteUploadForm({ batches, labels }: { batches: { id: string; nam
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" name="share" value="1" className="mt-0.5 size-5 accent-[var(--brand)]" /> <span>{labels.share}</span>
       </label>
-      <Button type="submit" className="h-11 w-full" disabled={pending}>
+      <Button type="submit" className="h-11 w-full" loading={pending}>
         {labels.save}
       </Button>
       <FormMessage state={state} />

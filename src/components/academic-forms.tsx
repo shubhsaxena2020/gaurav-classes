@@ -31,7 +31,7 @@ export function ProgrammeForm() {
         <Field label="Description (optional)">
           <Input name="description" maxLength={300} />
         </Field>
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" loading={pending}>
           {pending ? "Adding..." : "Add programme"}
         </Button>
         <div className="sm:col-span-3">
@@ -52,7 +52,7 @@ export function AddSubjectForm({ programmeId }: { programmeId: string }) {
         <Input name="name" required maxLength={60} placeholder="Add a subject" aria-label="Subject name" className="h-9" />
         {state.error && <p className="mt-1 text-xs text-bad">{state.error}</p>}
       </div>
-      <Button type="submit" variant="secondary" size="sm" className="h-9" disabled={pending}>
+      <Button type="submit" variant="secondary" size="sm" className="h-9" loading={pending}>
         Add
       </Button>
     </form>
@@ -165,7 +165,7 @@ export function BatchForm({
           )}
         </fieldset>
         <div className="flex items-center gap-2 pt-2">
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" loading={pending}>
             {pending ? "Saving..." : batch ? "Save changes" : "Create batch"}
           </Button>
           <Link href={batch ? `/batches/${batch.id}` : "/batches"} className={buttonClass("secondary")}>
@@ -208,7 +208,7 @@ export function StudentForm({
               ))}
             </ul>
             <p className="mt-2 text-muted">Siblings often share a number. If this is a different student, save anyway.</p>
-            <Button type="submit" name="confirmDuplicate" value="1" variant="secondary" size="sm" className="mt-3" disabled={pending}>
+            <Button type="submit" name="confirmDuplicate" value="1" variant="secondary" size="sm" className="mt-3" loading={pending}>
               Save anyway
             </Button>
           </div>
@@ -256,7 +256,7 @@ export function StudentForm({
           </Field>
         </div>
         <div className="flex items-center gap-2 pt-2">
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" loading={pending}>
             {pending ? "Saving..." : student ? "Save changes" : "Add student"}
           </Button>
           <Link href={student ? `/students/${student.id}` : "/students"} className={buttonClass("secondary")}>
@@ -351,7 +351,7 @@ export function RequestActions({ id, duplicates, hasBatch }: { id: string; dupli
           </Select>
         )}
         {duplicates.length > 0 && <input type="hidden" name="confirmDuplicate" value="1" />}
-        <Button type="submit" size="sm" disabled={pending}>
+        <Button type="submit" size="sm" loading={pending}>
           {pending ? "Approving..." : hasBatch ? "Approve and enrol" : "Approve"}
         </Button>
         <Button type="button" variant="ghost" size="sm" onClick={() => setRejecting((v) => !v)}>
@@ -443,7 +443,7 @@ export function RegisterForm({
           <Input name="message" maxLength={500} />
         </Field>
       </div>
-      <Button type="submit" size="lg" className="w-full" disabled={pending}>
+      <Button type="submit" size="lg" className="w-full" loading={pending}>
         {pending ? "Sending..." : "Request admission"}
       </Button>
     </form>
@@ -464,7 +464,7 @@ export function BatchEnrolForm({ batchId, feePlanId, candidates }: { batchId: st
           {candidates.map((c) => (<option key={c.id} value={c.id}>{c.label}</option>))}
         </Select>
       </Field>
-      <Button type="submit" disabled={pending}>{pending ? "Enrolling..." : "Enrol"}</Button>
+      <Button type="submit" loading={pending}>{pending ? "Enrolling..." : "Enrol"}</Button>
       <div className="w-full"><FormMessage state={state} /></div>
     </form>
   );

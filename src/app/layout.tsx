@@ -1,10 +1,15 @@
 import type { Metadata, Viewport } from "next";
-import { Plus_Jakarta_Sans } from "next/font/google";
+import { Bricolage_Grotesque, Figtree } from "next/font/google";
+import { cookies } from "next/headers";
 import { PwaRegister } from "@/components/pwa-register";
+import { Toaster } from "@/components/ui/toast";
+import { NavProgress } from "@/components/ui/nav-progress";
+import { THEME_COOKIE } from "@/lib/theme";
 import "./globals.css";
 
-// preload: false: student and parent screens use system fonts (src/lib/fonts.ts), so the web font is fetched only when a staff or sign-in page actually draws it.
-const jakarta = Plus_Jakarta_Sans({ variable: "--font-jakarta", subsets: ["latin"], display: "swap", preload: false });
+// Two self-hosted faces, one file each: Figtree (variable) for reading, Bricolage Grotesque (700 only) for headings and numbers.
+const body = Figtree({ variable: "--font-body", subsets: ["latin"], display: "swap" });
+const heading = Bricolage_Grotesque({ variable: "--font-heading", subsets: ["latin"], weight: ["700"], display: "swap" });
 
 export const metadata: Metadata = {
   title: { default: "Gaurav Classes", template: "%s | Gaurav Classes" },
@@ -15,13 +20,18 @@ export const metadata: Metadata = {
   icons: { icon: [{ url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }], apple: "/icons/apple-touch-icon.png" },
 };
 
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#0d1530" };
+// No maximumScale / userScalable: people must always be able to zoom.
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#0b2e2a", colorScheme: "light dark" };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const choice = (await cookies()).get(THEME_COOKIE)?.value;
+  const theme = choice === "light" || choice === "dark" ? choice : undefined;
   return (
-    <html lang="en" className={jakarta.variable}>
+    <html lang="en" className={`${body.variable} ${heading.variable}`} data-theme={theme} suppressHydrationWarning>
       <body className="min-h-screen antialiased">
+        <NavProgress />
         {children}
+        <Toaster />
         <PwaRegister />
       </body>
     </html>

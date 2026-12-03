@@ -37,7 +37,7 @@ export function UploadImportForm({ kinds, branches, maxMb }: { kinds: { value: s
       <div className="grid gap-2 sm:col-span-2">
         <FormMessage state={state} />
         <div>
-          <Button type="submit" disabled={pending} data-testid="upload-submit">
+          <Button type="submit" loading={pending} data-testid="upload-submit">
             {pending ? "Checking the file..." : "Upload and check"}
           </Button>
         </div>
@@ -71,7 +71,7 @@ export function CancelImportButton({ id }: { id: string }) {
       <input type="hidden" name="id" value={id} />
       {state.error && <FormMessage state={state} />}
       <div>
-        <Button type="submit" variant="secondary" disabled={pending} data-testid="cancel-import">
+        <Button type="submit" variant="secondary" loading={pending} data-testid="cancel-import">
           {pending ? "Cancelling..." : "Cancel this import"}
         </Button>
       </div>

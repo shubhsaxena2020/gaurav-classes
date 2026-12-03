@@ -64,7 +64,7 @@ export function AddSlotForm({ batches }: { batches: { id: string; label: string;
         <div className="flex flex-col justify-end gap-2 sm:col-span-2 lg:col-span-4">
           <FormMessage state={state} />
           <div>
-            <Button type="submit" disabled={pending}>
+            <Button type="submit" loading={pending}>
               {pending ? "Checking..." : "Add class"}
             </Button>
           </div>

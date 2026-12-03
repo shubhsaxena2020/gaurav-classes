@@ -59,7 +59,7 @@ function CancelForm({ id }: { id: string }) {
       </Field>
       <FormMessage state={state} />
       <div>
-        <Button type="submit" variant="danger" size="sm" disabled={pending}>
+        <Button type="submit" variant="danger" size="sm" loading={pending}>
           {pending ? "Cancelling..." : "Cancel this class"}
         </Button>
       </div>
@@ -89,7 +89,7 @@ function MoveForm({ c }: { c: ChangeableClass }) {
       <ReasonField />
       <div className="sm:col-span-2">
         <FormMessage state={state} />
-        <Button type="submit" size="sm" disabled={pending}>
+        <Button type="submit" size="sm" loading={pending}>
           {pending ? "Checking..." : "Move class"}
         </Button>
       </div>
@@ -108,7 +108,7 @@ function RoomForm({ c }: { c: ChangeableClass }) {
       <ReasonField required={false} />
       <FormMessage state={state} />
       <div>
-        <Button type="submit" size="sm" disabled={pending}>
+        <Button type="submit" size="sm" loading={pending}>
           {pending ? "Checking..." : "Change room"}
         </Button>
       </div>
@@ -138,7 +138,7 @@ function SubstituteForm({ c }: { c: ChangeableClass }) {
       <ReasonField />
       <FormMessage state={state} />
       <div>
-        <Button type="submit" size="sm" disabled={pending}>
+        <Button type="submit" size="sm" loading={pending}>
           {pending ? "Checking..." : "Set substitute"}
         </Button>
       </div>
@@ -220,7 +220,7 @@ export function ExtraClassForm({ batches, today }: { batches: { id: string; labe
       </Field>
       <div className="sm:col-span-2 lg:col-span-4">
         <FormMessage state={state} />
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" loading={pending}>
           {pending ? "Checking..." : "Add extra class"}
         </Button>
       </div>
@@ -233,7 +233,7 @@ export function RevertButton({ id }: { id: string }) {
   return (
     <form {...keepForm(action)} className="flex flex-col items-end gap-1">
       <input type="hidden" name="exceptionId" value={id} />
-      <Button type="submit" variant="secondary" size="sm" disabled={pending}>
+      <Button type="submit" variant="secondary" size="sm" loading={pending}>
         {pending ? "Undoing..." : "Undo"}
       </Button>
       {state.error && (

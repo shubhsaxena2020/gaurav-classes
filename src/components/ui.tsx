@@ -1,32 +1,20 @@
 import * as React from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { buttonClass, type BtnSize, type BtnVariant } from "@/components/ui/button-class";
 
-const btnBase =
-  "inline-flex items-center justify-center gap-1.5 rounded-lg text-sm font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50 whitespace-nowrap";
-const btnVariants = {
-  primary: "bg-brand text-brand-fg hover:bg-brand-hover shadow-sm",
-  secondary: "bg-surface text-foreground border border-line hover:bg-background",
-  ghost: "text-muted hover:bg-brand-tint hover:text-brand",
-  danger: "bg-bad text-white hover:brightness-95",
-};
-const btnSizes = { sm: "h-8 px-3 text-xs", md: "h-10 px-4", lg: "h-11 px-5 text-base" };
-export type BtnVariant = keyof typeof btnVariants;
+// Client pieces live in src/components/ui/*; this file stays a server-safe barrel for the common ones.
+export { Button, IconButton, SubmitButton } from "@/components/ui/button";
+export { FormMessage } from "@/components/ui/form-message";
+export { ActionForm } from "@/components/ui/action-form";
+export { buttonClass, type BtnVariant };
 
-export function buttonClass(variant: BtnVariant = "primary", size: keyof typeof btnSizes = "md", className?: string) {
-  return cn(btnBase, btnVariants[variant], btnSizes[size], className);
-}
-
-export function Button({ variant = "primary", size = "md", className, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: BtnVariant; size?: keyof typeof btnSizes }) {
-  return <button className={buttonClass(variant, size, className)} {...props} />;
-}
-
-export function LinkButton({ variant = "primary", size = "md", className, ...props }: React.ComponentProps<typeof Link> & { variant?: BtnVariant; size?: keyof typeof btnSizes }) {
+export function LinkButton({ variant = "primary", size = "md", className, ...props }: React.ComponentProps<typeof Link> & { variant?: BtnVariant; size?: BtnSize }) {
   return <Link prefetch={false} className={buttonClass(variant, size, className)} {...props} />;
 }
 
 const fieldCls =
-  "w-full rounded-lg border border-line bg-surface px-3 text-sm text-foreground placeholder:text-muted/70 focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/10 disabled:bg-background";
+  "w-full rounded-xl border border-line bg-surface px-3 text-sm text-foreground placeholder:text-muted/70 transition-[border-color,box-shadow] duration-150 focus:border-brand focus:outline-none focus:shadow-[var(--ring)] disabled:bg-background disabled:opacity-70 aria-[invalid=true]:border-bad aria-[invalid=true]:focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--bad)_25%,transparent)]";
 
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(function Input({ className, ...p }, ref) {
   return <input ref={ref} className={cn(fieldCls, "h-10", className)} {...p} />;
@@ -36,14 +24,19 @@ export function Select({ className, ...p }: React.SelectHTMLAttributes<HTMLSelec
   return <select className={cn(fieldCls, "h-10 pr-8", className)} {...p} />;
 }
 
+export function Textarea({ className, ...p }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea className={cn(fieldCls, "min-h-20 py-2", className)} {...p} />;
+}
+
+/** Label + control + hint/error. With an error the control gets a red border (via the has-selector) and the message is announced. */
 export function Field({ label, error, hint, children, className }: { label: string; error?: string; hint?: string; children: React.ReactNode; className?: string }) {
   return (
-    <label className={cn("block", className)}>
+    <label className={cn("block", error && "[&_input]:border-bad [&_select]:border-bad [&_textarea]:border-bad", className)}>
       <span className="mb-1.5 block text-xs font-semibold text-foreground/80">{label}</span>
       {children}
       {hint && !error && <span className="mt-1 block text-xs text-muted">{hint}</span>}
       {error && (
-        <span className="mt-1 block text-xs text-bad" role="alert">
+        <span className="mt-1 block text-xs font-medium text-bad" role="alert">
           {error}
         </span>
       )}
@@ -54,9 +47,19 @@ export function Field({ label, error, hint, children, className }: { label: stri
 export function Card({ className, ...p }: React.HTMLAttributes<HTMLDivElement>) {
   return <div className={cn("rounded-2xl border border-line bg-surface shadow-card", className)} {...p} />;
 }
+/** A Card with a heading row and optional actions. */
+export const Panel = ({ title, actions, children, className }: { title: string; actions?: React.ReactNode; children: React.ReactNode; className?: string }) => (
+  <Card className={cn("p-5", className)}>
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-base font-bold">{title}</h2>
+      {actions}
+    </div>
+    {children}
+  </Card>
+);
 
 const badgeTones = {
-  neutral: "bg-background text-muted ring-line",
+  neutral: "bg-surface-2 text-muted ring-line",
   brand: "bg-brand-tint text-brand ring-brand/20",
   ok: "bg-ok-tint text-ok ring-ok/20",
   warn: "bg-warn-tint text-warn ring-warn/25",
@@ -65,15 +68,17 @@ const badgeTones = {
 export function Badge({ tone = "neutral", className, ...p }: React.HTMLAttributes<HTMLSpanElement> & { tone?: keyof typeof badgeTones }) {
   return <span className={cn("inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset", badgeTones[tone], className)} {...p} />;
 }
+export const Pill = Badge;
 
+/** Page title row. The title may wrap and the actions drop below it on a phone, so the two never overlap. */
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: React.ReactNode }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h1 className="text-2xl font-extrabold tracking-tight text-foreground">{title}</h1>
+    <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="min-w-0">
+        <h1 className="break-words text-2xl font-bold tracking-tight text-foreground sm:text-[1.75rem]">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
       </div>
-      {actions && <div className="flex items-center gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }
@@ -81,20 +86,14 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 export function EmptyState({ title, body, action }: { title: string; body?: string; action?: React.ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-line bg-surface px-6 py-14 text-center">
-      <p className="text-sm font-semibold text-foreground">{title}</p>
+      <svg aria-hidden width="44" height="44" viewBox="0 0 44 44" fill="none" className="mb-3 text-brand/70">
+        <rect x="8" y="6" width="28" height="32" rx="4" stroke="currentColor" strokeWidth="2" />
+        <path d="M15 16h14M15 23h14M15 30h8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+        <path d="M30 31l3 3 5-6" stroke="var(--accent)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <p className="text-sm font-bold text-foreground">{title}</p>
       {body && <p className="mt-1 max-w-sm text-sm text-muted">{body}</p>}
       {action && <div className="mt-4">{action}</div>}
     </div>
   );
-}
-
-export function FormMessage({ state }: { state: { error?: string; message?: string; ok?: boolean } }) {
-  if (state.error)
-    return (
-      <p role="alert" className="rounded-lg bg-bad-tint px-3 py-2 text-sm font-medium text-bad">
-        {state.error}
-      </p>
-    );
-  if (state.ok && state.message) return <p className="rounded-lg bg-ok-tint px-3 py-2 text-sm font-medium text-ok">{state.message}</p>;
-  return null;
 }

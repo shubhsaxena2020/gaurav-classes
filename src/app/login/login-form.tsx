@@ -30,7 +30,7 @@ export function LoginForm({
         <Field label={labels.password}>
           <Input ref={pwRef} name="password" type="password" autoComplete="current-password" required className="h-11" />
         </Field>
-        <Button type="submit" size="lg" className="w-full" disabled={pending}>
+        <Button type="submit" size="lg" className="w-full" loading={pending}>
           {pending ? labels.submitting : labels.submit}
         </Button>
       </form>

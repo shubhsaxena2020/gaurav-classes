@@ -20,7 +20,7 @@ export function StudentLoginForm({ studentId, hasLogin }: { studentId: string; h
       <Field label={hasLogin ? "New password" : "First password"} hint="8+ characters. Share it privately.">
         <Input name="password" type="text" required autoComplete="off" />
       </Field>
-      <Button type="submit" variant={hasLogin ? "secondary" : "primary"} disabled={pending}>
+      <Button type="submit" variant={hasLogin ? "secondary" : "primary"} loading={pending}>
         {pending ? "Saving..." : hasLogin ? "Reset password" : "Create student login"}
       </Button>
     </form>

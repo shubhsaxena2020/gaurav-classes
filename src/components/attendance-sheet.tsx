@@ -94,7 +94,7 @@ export function AttendanceSheet({ batchId, date, rows, saved, occurrenceId }: { 
           <Button type="button" variant="ghost" size="sm" onClick={() => setStatus(Object.fromEntries(rows.map((r) => [r.studentId, "present" as Status])))}>
             All present
           </Button>
-          <Button type="submit" size="lg" disabled={pending} className="ml-auto flex-1 sm:flex-none">
+          <Button type="submit" size="lg" loading={pending} className="ml-auto flex-1 sm:flex-none">
             {pending ? "Saving..." : "Save attendance"}
           </Button>
         </div>

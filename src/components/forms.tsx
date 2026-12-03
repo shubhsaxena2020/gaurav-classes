@@ -45,7 +45,7 @@ export function BranchForm({ branch }: { branch?: { id: string; name: string; co
           </Field>
         </div>
         <div className="flex items-center gap-2 pt-2">
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" loading={pending}>
             {pending ? "Saving..." : branch ? "Save changes" : "Create branch"}
           </Button>
           <Link href="/branches" className={buttonClass("secondary")}>
@@ -107,7 +107,7 @@ export function StaffForm({
           </div>
         </fieldset>
         <div className="flex items-center gap-2 pt-2">
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" loading={pending}>
             {pending ? "Saving..." : member ? "Save changes" : "Add staff member"}
           </Button>
           <Link href="/staff" className={buttonClass("secondary")}>
@@ -131,7 +131,7 @@ export function PasswordResetForm({ id }: { id: string }) {
         <Field label="New password">
           <Input name="password" type="password" required minLength={8} autoComplete="new-password" />
         </Field>
-        <Button type="submit" variant="secondary" disabled={pending}>
+        <Button type="submit" variant="secondary" loading={pending}>
           {pending ? "Updating..." : "Update password"}
         </Button>
       </form>

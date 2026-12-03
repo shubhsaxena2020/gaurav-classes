@@ -1,26 +1,94 @@
 @import "tailwindcss";
 
+/*
+ * Design tokens. Direction "Board and marigold": the deep green of a classroom board, a marigold chalk accent,
+ * and a red-pen colour for marks that need attention. See docs/DESIGN-SYSTEM.md for the reasoning.
+ * Token NAMES are the old ones (brand, ink, surface...) so every existing utility class re-themes at once.
+ * Dark mode: an explicit choice (data-theme on <html>, from the gc_theme cookie) wins; with no choice the OS decides.
+ */
 :root {
-  --ink: #0d1530;
-  --ink-2: #16214a;
-  --ink-soft: #aab4d6;
-  --brand: #3347c9;
-  --brand-hover: #2a3bad;
+  color-scheme: light;
+  --ink: #0b2e2a;
+  --ink-2: #12413b;
+  --ink-soft: #a9c7bf;
+  --brand: #0e6b5c;
+  --brand-hover: #0a5649;
   --brand-fg: #ffffff;
-  --brand-tint: #eef0fc;
-  --accent: #f2a516;
-  --accent-tint: #fff6e0;
-  --background: #f5f6fb;
+  --brand-tint: #e1f2ee;
+  --accent: #f5b301;
+  --accent-tint: #fff3cc;
+  --background: #f1f6f4;
   --surface: #ffffff;
-  --foreground: #101935;
-  --muted: #5b6482;
-  --line: #e3e6f1;
-  --ok: #0b6a4a;
-  --ok-tint: #e3f6ee;
-  --warn: #a15c07;
-  --warn-tint: #fdf0d9;
-  --bad: #b42318;
-  --bad-tint: #fdecea;
+  --surface-2: #f7faf9;
+  --foreground: #0f2420;
+  --muted: #4f655f;
+  --line: #d9e4df;
+  --ok: #17693d;
+  --ok-tint: #e1f4e8;
+  --warn: #8f5400;
+  --warn-tint: #fcefd0;
+  --bad: #bf2a2a;
+  --bad-tint: #fce9e9;
+  --shadow-card: 0 1px 2px rgb(11 46 42 / 0.05), 0 6px 20px -10px rgb(11 46 42 / 0.14);
+  --shadow-pop: 0 10px 40px -8px rgb(11 46 42 / 0.28), 0 2px 6px rgb(11 46 42 / 0.08);
+  --ring: 0 0 0 3px color-mix(in srgb, var(--brand) 28%, transparent);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #050f0e;
+  --ink-2: #0d1f1c;
+  --ink-soft: #8fb0a7;
+  --brand: #3fbfa5;
+  --brand-hover: #5ad0b8;
+  --brand-fg: #04201b;
+  --brand-tint: #123029;
+  --accent: #f5b301;
+  --accent-tint: #2c2410;
+  --background: #08130f;
+  --surface: #0f1f1b;
+  --surface-2: #132722;
+  --foreground: #e5f1ee;
+  --muted: #94afa7;
+  --line: #1f3832;
+  --ok: #52cc8c;
+  --ok-tint: #10291d;
+  --warn: #f1b24e;
+  --warn-tint: #2b2110;
+  --bad: #ff7d77;
+  --bad-tint: #341615;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 20px -10px rgb(0 0 0 / 0.5);
+  --shadow-pop: 0 10px 40px -8px rgb(0 0 0 / 0.7), 0 2px 6px rgb(0 0 0 / 0.4);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --ink: #050f0e;
+    --ink-2: #0d1f1c;
+    --ink-soft: #8fb0a7;
+    --brand: #3fbfa5;
+    --brand-hover: #5ad0b8;
+    --brand-fg: #04201b;
+    --brand-tint: #123029;
+    --accent-tint: #2c2410;
+    --background: #08130f;
+    --surface: #0f1f1b;
+    --surface-2: #132722;
+    --foreground: #e5f1ee;
+    --muted: #94afa7;
+    --line: #1f3832;
+    --ok: #52cc8c;
+    --ok-tint: #10291d;
+    --warn: #f1b24e;
+    --warn-tint: #2b2110;
+    --bad: #ff7d77;
+    --bad-tint: #341615;
+    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 20px -10px rgb(0 0 0 / 0.5);
+    --shadow-pop: 0 10px 40px -8px rgb(0 0 0 / 0.7), 0 2px 6px rgb(0 0 0 / 0.4);
+  }
 }
 
 @theme inline {
@@ -35,6 +103,7 @@
   --color-accent-tint: var(--accent-tint);
   --color-background: var(--background);
   --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
   --color-line: var(--line);
@@ -44,9 +113,10 @@
   --color-warn-tint: var(--warn-tint);
   --color-bad: var(--bad);
   --color-bad-tint: var(--bad-tint);
-  /* Devanagari uses the system face (Noto Sans Devanagari on Android, Nirmala UI on Windows, Devanagari Sangam MN on iOS): no 120 KB web font to download. */
-  --font-sans: var(--font-jakarta), "Noto Sans Devanagari", "Nirmala UI", "Devanagari Sangam MN", ui-sans-serif, system-ui, sans-serif;
-  --shadow-card: 0 1px 2px rgb(13 21 48 / 0.05), 0 4px 16px -6px rgb(13 21 48 / 0.08);
+  /* Figtree for reading, Bricolage Grotesque for headings and big numbers. Devanagari keeps the system face (no web font download). */
+  --font-sans: var(--font-body), "Noto Sans Devanagari", "Nirmala UI", "Devanagari Sangam MN", ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-heading), var(--font-body), ui-sans-serif, system-ui, sans-serif;
+  --shadow-card: 0 1px 2px rgb(11 46 42 / 0.05), 0 6px 20px -10px rgb(11 46 42 / 0.14);
 }
 
 body {
@@ -56,10 +126,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 2px;
-}
+h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.015em; text-wrap: balance; }
+
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+/* Form fields draw their own focus ring (see the field class in the UI kit); skip the outline there. */
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; }
 
 .tabular { font-variant-numeric: tabular-nums; }
 
@@ -71,8 +142,44 @@ body {
   background-size: 32px 32px;
 }
 
+/* Motion. All CSS, all switched off under prefers-reduced-motion. */
+@keyframes gc-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes gc-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes gc-pop { from { opacity: 0; transform: translateY(8px) scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes gc-slide-in { from { transform: translateX(-100%); } to { transform: none; } }
+@keyframes gc-slide-in-right { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes gc-sheet-up { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes gc-spin { to { transform: rotate(360deg); } }
+@keyframes gc-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes gc-bar { 0% { transform: scaleX(0.05); } 100% { transform: scaleX(0.92); } }
+@keyframes gc-draw { from { stroke-dashoffset: var(--len, 100); } to { stroke-dashoffset: 0; } }
+
+.page-enter { animation: gc-fade 180ms var(--ease-out); }
+.stagger > * { animation: gc-rise 360ms var(--ease-out) both; }
+.stagger > *:nth-child(2) { animation-delay: 40ms; }
+.stagger > *:nth-child(3) { animation-delay: 80ms; }
+.stagger > *:nth-child(4) { animation-delay: 120ms; }
+.stagger > *:nth-child(5) { animation-delay: 160ms; }
+.stagger > *:nth-child(6) { animation-delay: 200ms; }
+.stagger > *:nth-child(n+7) { animation-delay: 240ms; }
+.lift { transition: transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out), border-color 160ms; }
+.lift:hover { transform: translateY(-2px); box-shadow: var(--shadow-pop); }
+.press { transition: transform 120ms var(--ease-out), background-color 150ms, border-color 150ms, color 150ms; }
+.press:active:not(:disabled) { transform: scale(0.97); }
+.skeleton { background: linear-gradient(90deg, var(--line) 25%, color-mix(in srgb, var(--line) 40%, var(--surface)) 50%, var(--line) 75%); background-size: 200% 100%; animation: gc-shimmer 1.4s linear infinite; border-radius: 8px; }
+.spinner { animation: gc-spin 700ms linear infinite; }
+.nav-bar { transform-origin: left; animation: gc-bar 6s var(--ease-out) forwards; }
+.shadow-pop { box-shadow: var(--shadow-pop); }
+
+/* Full page loads (the student home) cross-fade where the browser supports cross-document view transitions. */
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 140ms; }
+
 @media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; animation: none !important; }
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
+  .skeleton { animation: none; }
+  .lift:hover { transform: none; }
+  @view-transition { navigation: none; }
 }
 
 @media print {
@@ -101,3 +208,14 @@ body {
 .wm-b { bottom: 12%; right: 4%; animation: wm-drift-b 34s ease-in-out infinite alternate; }
 @keyframes wm-drift-a { 0% { top: 8%; left: 4%; } 50% { top: 62%; left: 38%; } 100% { top: 30%; left: 62%; } }
 @keyframes wm-drift-b { 0% { bottom: 12%; right: 4%; } 50% { bottom: 55%; right: 40%; } 100% { bottom: 20%; right: 64%; } }
+
+/* Responsive table: on phones each row is a card and each cell carries its column name. */
+@media (max-width: 639px) {
+  .gc-table-wrap { overflow: visible; border: 0; background: transparent; box-shadow: none; }
+  .gc-table, .gc-table tbody, .gc-table tr, .gc-table td { display: block; width: 100%; }
+  .gc-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .gc-table tr { margin-bottom: 0.75rem; overflow: hidden; border: 1px solid var(--line); border-radius: 1rem; background: var(--surface); box-shadow: var(--shadow-card); }
+  .gc-table td { display: flex; justify-content: space-between; gap: 1rem; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); padding: 0.6rem 1rem; text-align: right; }
+  .gc-table td:last-child { border-bottom: 0; }
+  .gc-table td[data-label]::before { content: attr(data-label); flex-shrink: 0; font-size: 0.75rem; font-weight: 700; color: var(--muted); text-align: left; }
+}
