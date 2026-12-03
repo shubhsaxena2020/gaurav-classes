@@ -15,11 +15,19 @@ const init: ActionState = {};
 // ---------------------------------------------------------------------------------------------
 // Announcements
 // ---------------------------------------------------------------------------------------------
-export function AnnouncementForm({ role, branches, batches }: { role: string; branches: { id: string; name: string }[]; batches: { id: string; name: string; branchName: string }[] }) {
+const CATEGORY_OPTIONS = [
+  { v: "general", label: "General" },
+  { v: "exam", label: "Exam" },
+  { v: "fee", label: "Fee" },
+  { v: "holiday", label: "Holiday" },
+  { v: "event", label: "Event" },
+];
+
+export function AnnouncementForm({ role, branches, batches, programmes = [] }: { role: string; branches: { id: string; name: string }[]; batches: { id: string; name: string; branchName: string }[]; programmes?: { id: string; name: string }[] }) {
   const [state, action, pending] = useActionState(postAnnouncementAction, init);
   const targets = [
     ...(role === "super_admin" ? [{ v: "all", label: "Every branch" }] : []),
-    ...(role !== "teacher" ? [{ v: "branch", label: "One branch" }] : []),
+    ...(role !== "teacher" ? [{ v: "branch", label: "One branch" }, { v: "course", label: "One course" }] : []),
     { v: "batch", label: "One batch" },
   ];
   const [target, setTarget] = useState(targets[targets.length - 1].v);
@@ -36,12 +44,24 @@ export function AnnouncementForm({ role, branches, batches }: { role: string; br
             ))}
           </Select>
         </Field>
-        {target === "branch" && (
-          <Field label="Branch">
-            <Select name="branchId" required>
+        {(target === "branch" || target === "course") && (
+          <Field label={target === "course" && role === "super_admin" ? "Branch (optional)" : "Branch"}>
+            <Select name="branchId" required={target === "branch" || role !== "super_admin"}>
+              {target === "course" && role === "super_admin" && <option value="">Every branch</option>}
               {branches.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        {target === "course" && (
+          <Field label="Course">
+            <Select name="programmeId" required>
+              {programmes.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
                 </option>
               ))}
             </Select>
@@ -58,6 +78,30 @@ export function AnnouncementForm({ role, branches, batches }: { role: string; br
             </Select>
           </Field>
         )}
+        <Field label="Category">
+          <Select name="category" defaultValue="general">
+            {CATEGORY_OPTIONS.map((c) => (
+              <option key={c.v} value={c.v}>
+                {c.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Last day shown (optional)">
+          <Input name="expiresOn" type="date" />
+        </Field>
+        <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm sm:col-span-2">
+          <legend className="mb-1 text-sm font-semibold">Who is it for</legend>
+          {[
+            { n: "forStudents", label: "Students" },
+            { n: "forParents", label: "Parents" },
+            { n: "forTeachers", label: "Teachers" },
+          ].map((c) => (
+            <label key={c.n} className="flex items-center gap-2">
+              <input type="checkbox" name={c.n} value="1" defaultChecked className="size-4 accent-[var(--brand)]" /> {c.label}
+            </label>
+          ))}
+        </fieldset>
         <Field label="Title" className="sm:col-span-2" error={state.fieldErrors?.title}>
           <Input name="title" required minLength={2} maxLength={120} placeholder="e.g. Test on Friday" />
         </Field>

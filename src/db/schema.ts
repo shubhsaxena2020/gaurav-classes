@@ -598,6 +598,8 @@ export const parentLinks = pgTable(
 export const noteStatusEnum = pgEnum("note_status", ["private", "pending", "shared", "rejected"]);
 export const draftStatusEnum = pgEnum("draft_status", ["draft", "approved", "rejected"]);
 
+export const announcementCategoryEnum = pgEnum("announcement_category", ["general", "exam", "fee", "holiday", "event"]);
+
 /**
  * Scope is derived: batch_id set = one batch; else branch_id set = one branch; both null = all branches (super admin only).
  * A batch announcement always carries its batch's branch so every scoped query can filter on one column.
@@ -611,12 +613,22 @@ export const announcements = pgTable(
     title: text("title").notNull(),
     body: text("body").notNull(),
     pinned: boolean("pinned").notNull().default(false),
+    /** Phase J: what kind of notice this is (a filter and a badge). */
+    category: announcementCategoryEnum("category").notNull().default("general"),
+    /** Phase J: a course (programme) target. Set with no batch = every active student of that programme (in branch_id when set, else every branch). */
+    programmeId: uuid("programme_id").references(() => programmes.id),
+    /** Phase J: which logins it is for. A notice for parents only does not reach the student's own login, and the other way round. */
+    forStudents: boolean("for_students").notNull().default(true),
+    forParents: boolean("for_parents").notNull().default(true),
+    forTeachers: boolean("for_teachers").notNull().default(true),
+    /** Phase J: after this moment the notice drops off every list. Null = never. */
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
     createdBy: uuid("created_by"),
     createdByName: text("created_by_name").notNull().default(""),
     createdAt: ts(),
     deletedAt: deleted(),
   },
-  (t) => [index("announcements_branch_idx").on(t.branchId), index("announcements_batch_idx").on(t.batchId)],
+  (t) => [index("announcements_branch_idx").on(t.branchId), index("announcements_batch_idx").on(t.batchId), index("announcements_programme_idx").on(t.programmeId).where(sql`${t.programmeId} is not null`)],
 );
 
 /** A student's own note. Private to its owner until the teacher approves it for the batch. */
@@ -871,6 +883,8 @@ export const attendanceSheets = pgTable(
     uniqueIndex("attendance_sheets_unscheduled_uq").on(t.batchId, t.sheetDate).where(sql`${t.occurrenceId} is null`),
     index("attendance_sheets_batch_date_idx").on(t.batchId, t.sheetDate),
     index("attendance_sheets_branch_date_idx").on(t.branchId, t.sheetDate),
+    // Phase J: the 48-hour feedback window looks at a batch's recently saved sheets.
+    index("attendance_sheets_batch_created_idx").on(t.batchId, t.createdAt),
   ],
 );
 
@@ -937,7 +951,7 @@ export const notificationEvents = pgTable(
     closureId: uuid("closure_id"),
     bulkId: uuid("bulk_id"),
   },
-  (t) => [index("notification_events_branch_created_idx").on(t.branchId, t.createdAt, t.id), index("notification_events_batch_idx").on(t.batchId)],
+  (t) => [index("notification_events_branch_created_idx").on(t.branchId, t.createdAt, t.id), index("notification_events_batch_idx").on(t.batchId), index("notification_events_announcement_idx").on(t.announcementId).where(sql`${t.announcementId} is not null`)],
 );
 
 /**
@@ -1219,4 +1233,57 @@ export const reportExports = pgTable(
     finishedAt: timestamp("finished_at", { withTimezone: true }),
   },
   (t) => [index("report_exports_user_idx").on(t.userId, t.createdAt), index("report_exports_created_idx").on(t.createdAt)],
+);
+
+// ---------------------------------------------------------------------------------------------
+// Phase J: session feedback and the syllabus plan.
+// ---------------------------------------------------------------------------------------------
+/**
+ * One rating of one saved attendance sheet by one student who attended it (present or late), 1 to 5 plus an optional short comment. student_id exists
+ * only to make "once per class" a unique constraint; no teacher or admin query ever selects it. The teacher and subject are copied from the class at the
+ * time, so a later substitution or rename does not move old ratings.
+ */
+export const sessionFeedback = pgTable(
+  "session_feedback",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sheetId: uuid("sheet_id").notNull().references(() => attendanceSheets.id, { onDelete: "cascade" }),
+    studentId: uuid("student_id").notNull().references(() => students.id),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    batchId: uuid("batch_id").notNull().references(() => batches.id),
+    teacherId: uuid("teacher_id"),
+    subject: text("subject").notNull().default(""),
+    rating: integer("rating").notNull(),
+    comment: text("comment").notNull().default(""),
+    createdAt: ts(),
+  },
+  (t) => [
+    unique("session_feedback_once_uq").on(t.sheetId, t.studentId),
+    index("session_feedback_teacher_idx").on(t.teacherId, t.createdAt),
+    index("session_feedback_batch_idx").on(t.batchId, t.createdAt),
+    index("session_feedback_branch_idx").on(t.branchId, t.createdAt),
+  ],
+);
+
+/** A unit of a batch's syllabus for one subject with a target date. Covered units carry who marked them and, optionally, the class they were taught in. */
+export const syllabusUnits = pgTable(
+  "syllabus_units",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    batchId: uuid("batch_id").notNull().references(() => batches.id),
+    subject: text("subject").notNull().default(""),
+    title: text("title").notNull(),
+    position: integer("position").notNull().default(0),
+    targetDate: date("target_date", { mode: "string" }).notNull(),
+    coveredAt: timestamp("covered_at", { withTimezone: true }),
+    coveredBy: uuid("covered_by"),
+    coveredByName: text("covered_by_name").notNull().default(""),
+    /** The class it was taught in (a plain id: an undone move deletes its new class). */
+    coveredOccurrenceId: uuid("covered_occurrence_id"),
+    createdBy: uuid("created_by"),
+    createdAt: ts(),
+    deletedAt: deleted(),
+  },
+  (t) => [index("syllabus_units_batch_idx").on(t.batchId, t.subject, t.position), index("syllabus_units_branch_idx").on(t.branchId)],
 );

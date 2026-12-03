@@ -397,5 +397,34 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "CREATE INDEX \"test_stats_batch_idx\" ON \"test_stats\" USING btree (\"batch_id\");",
       "CREATE INDEX \"test_stats_branch_idx\" ON \"test_stats\" USING btree (\"branch_id\");"
     ]
+  },
+  {
+    "tag": "0015_phase_j_notices_feedback_syllabus",
+    "statements": [
+      "CREATE TYPE \"public\".\"announcement_category\" AS ENUM('general', 'exam', 'fee', 'holiday', 'event');",
+      "CREATE TABLE \"session_feedback\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"sheet_id\" uuid NOT NULL,\n\t\"student_id\" uuid NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"batch_id\" uuid NOT NULL,\n\t\"teacher_id\" uuid,\n\t\"subject\" text DEFAULT '' NOT NULL,\n\t\"rating\" integer NOT NULL,\n\t\"comment\" text DEFAULT '' NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\tCONSTRAINT \"session_feedback_once_uq\" UNIQUE(\"sheet_id\",\"student_id\")\n);",
+      "CREATE TABLE \"syllabus_units\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"batch_id\" uuid NOT NULL,\n\t\"subject\" text DEFAULT '' NOT NULL,\n\t\"title\" text NOT NULL,\n\t\"position\" integer DEFAULT 0 NOT NULL,\n\t\"target_date\" date NOT NULL,\n\t\"covered_at\" timestamp with time zone,\n\t\"covered_by\" uuid,\n\t\"covered_by_name\" text DEFAULT '' NOT NULL,\n\t\"covered_occurrence_id\" uuid,\n\t\"created_by\" uuid,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"deleted_at\" timestamp with time zone\n);",
+      "ALTER TABLE \"announcements\" ADD COLUMN \"category\" \"announcement_category\" DEFAULT 'general' NOT NULL;",
+      "ALTER TABLE \"announcements\" ADD COLUMN \"programme_id\" uuid;",
+      "ALTER TABLE \"announcements\" ADD COLUMN \"for_students\" boolean DEFAULT true NOT NULL;",
+      "ALTER TABLE \"announcements\" ADD COLUMN \"for_parents\" boolean DEFAULT true NOT NULL;",
+      "ALTER TABLE \"announcements\" ADD COLUMN \"for_teachers\" boolean DEFAULT true NOT NULL;",
+      "ALTER TABLE \"announcements\" ADD COLUMN \"expires_at\" timestamp with time zone;",
+      "ALTER TABLE \"session_feedback\" ADD CONSTRAINT \"session_feedback_sheet_id_attendance_sheets_id_fk\" FOREIGN KEY (\"sheet_id\") REFERENCES \"public\".\"attendance_sheets\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+      "ALTER TABLE \"session_feedback\" ADD CONSTRAINT \"session_feedback_student_id_students_id_fk\" FOREIGN KEY (\"student_id\") REFERENCES \"public\".\"students\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"session_feedback\" ADD CONSTRAINT \"session_feedback_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"session_feedback\" ADD CONSTRAINT \"session_feedback_batch_id_batches_id_fk\" FOREIGN KEY (\"batch_id\") REFERENCES \"public\".\"batches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"syllabus_units\" ADD CONSTRAINT \"syllabus_units_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"syllabus_units\" ADD CONSTRAINT \"syllabus_units_batch_id_batches_id_fk\" FOREIGN KEY (\"batch_id\") REFERENCES \"public\".\"batches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "CREATE INDEX \"session_feedback_teacher_idx\" ON \"session_feedback\" USING btree (\"teacher_id\",\"created_at\");",
+      "CREATE INDEX \"session_feedback_batch_idx\" ON \"session_feedback\" USING btree (\"batch_id\",\"created_at\");",
+      "CREATE INDEX \"session_feedback_branch_idx\" ON \"session_feedback\" USING btree (\"branch_id\",\"created_at\");",
+      "CREATE INDEX \"syllabus_units_batch_idx\" ON \"syllabus_units\" USING btree (\"batch_id\",\"subject\",\"position\");",
+      "CREATE INDEX \"syllabus_units_branch_idx\" ON \"syllabus_units\" USING btree (\"branch_id\");",
+      "ALTER TABLE \"announcements\" ADD CONSTRAINT \"announcements_programme_id_programmes_id_fk\" FOREIGN KEY (\"programme_id\") REFERENCES \"public\".\"programmes\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "CREATE INDEX \"announcements_programme_idx\" ON \"announcements\" USING btree (\"programme_id\") WHERE \"announcements\".\"programme_id\" is not null;",
+      "CREATE INDEX \"attendance_sheets_batch_created_idx\" ON \"attendance_sheets\" USING btree (\"batch_id\",\"created_at\");",
+      "CREATE INDEX \"notification_events_announcement_idx\" ON \"notification_events\" USING btree (\"announcement_id\") WHERE \"notification_events\".\"announcement_id\" is not null;"
+    ]
   }
 ];

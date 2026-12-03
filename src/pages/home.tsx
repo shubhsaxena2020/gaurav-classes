@@ -41,7 +41,7 @@ type Home = {
   changes: ClassView[];
   tests: { id: string; title: string; batchName: string; startsAt: string; endsAt: string; durationMin: number; questions: number; state: StudentTestRow["state"] }[];
   fresh: { id: string; type: "video" | "notes" | "dpp" | "link"; title: string; chapter: string; at: string }[];
-  notices: { id: string; title: string; body: string; pinned: boolean; target: "all" | "branch" | "batch"; branchName: string; batchName: string; at: string }[];
+  notices: { id: string; title: string; body: string; pinned: boolean; category: string; target: "all" | "branch" | "course" | "batch"; branchName: string; batchName: string; programmeName: string; at: string; /** This login's own read receipt: the row to mark read (null when the notice predates this student's enrolment). */ recipientId: string | null; read: boolean }[];
   latest: { testId: string; title: string; batchName: string; endsAt: string; score: number; max: number; rank: number; participants: number } | null;
 };
 
@@ -77,7 +77,7 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
     family.feeView(db, ctx, user.id),
     attendance.attendanceByStudent(db, ctx.studentId, attendance.monthOf(todayIST(now))),
     student ? Promise.resolve([]) : tests.resultsList(db, ctx, now),
-    announcements.announcementsFor(db, ctx, 5),
+    announcements.announcementsFor(db, ctx, 5, { userId: user.id, role: user.role }),
     notifications.unreadCount(db, user.id, user.role === "parent" ? ctx.studentId : null),
   ]);
   // Which of the shown classes have a change this login has not opened yet (a second, indexed query only when something is unread).
@@ -99,7 +99,7 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
         changes: changes.map((c) => toView(c, fresh_.has(c.id))),
         tests: todo.map((x) => ({ id: x.id, title: x.title, batchName: x.batchName, startsAt: x.startsAt.toISOString(), endsAt: x.endsAt.toISOString(), durationMin: x.durationMin, questions: x.questions, state: x.state })),
         fresh: fresh.map((c) => ({ id: c.id, type: c.type, title: c.title, chapter: c.chapter, at: c.at.toISOString() })),
-        notices: notices.map((n) => ({ id: n.id, title: n.title, body: n.body, pinned: n.pinned, target: n.target, branchName: n.branchName, batchName: n.batchName, at: n.createdAt.toISOString() })),
+        notices: notices.map((n) => ({ id: n.id, title: n.title, body: n.body, pinned: n.pinned, category: n.category, target: n.target, branchName: n.branchName, batchName: n.batchName, programmeName: n.programmeName, at: n.createdAt.toISOString(), recipientId: n.recipientId, read: n.read })),
         latest: latest ? { testId: latest.testId, title: latest.title, batchName: latest.batchName, endsAt: latest.endsAt.toISOString(), score: latest.score, max: latest.max, rank: latest.rank, participants: latest.participants } : null,
       },
     },
@@ -232,11 +232,24 @@ function Body({ home, t }: { home: Home; t: Translate }) {
               <article key={n.id} className="rounded-2xl border border-line bg-surface p-4 shadow-card">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   {n.pinned && <Badge tone="warn">{t("notice.pinned")}</Badge>}
-                  <Badge tone={n.target === "all" ? "brand" : "neutral"}>{n.target === "all" ? t("notice.all") : n.target === "branch" ? t("notice.forBranch", { name: n.branchName }) : t("notice.forBatch", { name: n.batchName })}</Badge>
+                  {n.recipientId && !n.read && <Badge tone="brand">New</Badge>}
+                  {n.category !== "general" && <Badge tone="neutral">{n.category.charAt(0).toUpperCase() + n.category.slice(1)}</Badge>}
+                  <Badge tone={n.target === "all" ? "brand" : "neutral"}>{n.target === "all" ? t("notice.all") : n.target === "branch" ? t("notice.forBranch", { name: n.branchName }) : n.target === "course" ? n.programmeName : t("notice.forBatch", { name: n.batchName })}</Badge>
                 </div>
                 <h3 className="mt-2 break-words text-sm font-extrabold">{n.title}</h3>
                 <p className="mt-1 whitespace-pre-wrap break-words text-sm text-muted">{n.body}</p>
-                <p className="mt-2 text-[11px] text-muted">{fmtDate(n.at.slice(0, 10), locale)}</p>
+                <div className="mt-2 flex items-center justify-between gap-3">
+                  <p className="text-[11px] text-muted">{fmtDate(n.at.slice(0, 10), locale)}</p>
+                  {n.recipientId && !n.read && (
+                    <form method="post" action="/api/notifications/read">
+                      <input type="hidden" name="id" value={n.recipientId} />
+                      <input type="hidden" name="back" value="/home" />
+                      <button type="submit" className="min-h-10 px-2 text-xs font-bold text-brand" data-testid="notice-mark-read">
+                        {t("home.markRead")}
+                      </button>
+                    </form>
+                  )}
+                </div>
               </article>
             ))}
           </div>

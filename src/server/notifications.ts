@@ -68,13 +68,16 @@ async function insertEvent(tx: DB, actor: Actor, e: EventInput): Promise<string>
  * Student rows for `eventId`, then one parent row per parent link of those students. `students` is the audience as a SQL condition on `s`.
  * Both statements are idempotent (the unique constraint swallows a repeat), so running a fan-out twice adds nothing.
  */
-async function fanOutFamilies(tx: DB, eventId: string, audience: ReturnType<typeof sql>) {
+async function fanOutFamilies(tx: DB, eventId: string, audience: ReturnType<typeof sql>, who: { students: boolean; parents: boolean } = { students: true, parents: true }) {
+  // The student row is the family-level row (it carries "seen" and the WhatsApp state) and always exists. When the notice is not for the student's own
+  // login the row has no user, exactly like a student who has no login, so it never shows in that student's inbox or unread count.
   await tx.execute(sql`
     insert into notification_recipients (event_id, role, user_id, student_id, branch_id)
-    select ${eventId}::uuid, 'student', s.user_id, s.id, s.branch_id
+    select ${eventId}::uuid, 'student', ${who.students ? sql`s.user_id` : sql`null::uuid`}, s.id, s.branch_id
     from students s
     where s.active and s.deleted_at is null and ${audience}
     on conflict do nothing`);
+  if (!who.parents) return;
   await tx.execute(sql`
     insert into notification_recipients (event_id, role, user_id, student_id, branch_id)
     select r.event_id, 'parent', pl.parent_user_id, r.student_id, r.branch_id
@@ -190,18 +193,35 @@ export async function notifyBulk(tx: DB, actor: Actor, b: { bulkId: string; bran
  * A new announcement. Audience = the same people announcementsFor shows it to: every actively enrolled student of the target (a batch, a branch, or
  * everyone), their parents, and the teachers of that batch / branch / everywhere.
  */
-export async function notifyAnnouncement(tx: DB, actor: Actor, a: { id: string; branchId: string | null; batchId: string | null; title: string; body: string }) {
+export async function notifyAnnouncement(
+  tx: DB,
+  actor: Actor,
+  a: { id: string; branchId: string | null; batchId: string | null; title: string; body: string; programmeId?: string | null; forStudents?: boolean; forParents?: boolean; forTeachers?: boolean },
+) {
+  const forStudents = a.forStudents ?? true;
+  const forParents = a.forParents ?? true;
+  const forTeachers = a.forTeachers ?? true;
+  const programmeId = a.programmeId ?? null;
   const eventId = await insertEvent(tx, actor, { kind: "announcement", branchId: a.branchId, batchId: a.batchId, announcementId: a.id, title: a.title, body: a.body });
-  await fanOutFamilies(
-    tx,
-    eventId,
-    sql`${a.branchId ? sql`s.branch_id = ${a.branchId}::uuid` : sql`true`} and exists (select 1 from enrolments en where en.student_id = s.id and en.status = 'active' ${a.batchId ? sql`and en.batch_id = ${a.batchId}::uuid` : sql``})`,
-  );
+  if (forStudents || forParents) {
+    await fanOutFamilies(
+      tx,
+      eventId,
+      sql`${a.branchId ? sql`s.branch_id = ${a.branchId}::uuid` : sql`true`} and exists (select 1 from enrolments en ${programmeId ? sql`join batches bb on bb.id = en.batch_id and bb.programme_id = ${programmeId}::uuid and bb.deleted_at is null` : sql``} where en.student_id = s.id and en.status = 'active' ${a.batchId ? sql`and en.batch_id = ${a.batchId}::uuid` : sql``})`,
+      { students: forStudents, parents: forParents },
+    );
+  }
+  if (!forTeachers) {
+    await enqueuePush(tx, [eventId]);
+    return eventId;
+  }
   const teachers = a.batchId
     ? sql`select bt.teacher_id as id from batch_teachers bt where bt.batch_id = ${a.batchId}::uuid`
-    : a.branchId
-      ? sql`select ub.user_id as id from user_branches ub where ub.branch_id = ${a.branchId}::uuid`
-      : sql`select u2.id from users u2 where u2.role = 'teacher'`;
+    : programmeId
+      ? sql`select bt.teacher_id as id from batch_teachers bt join batches b3 on b3.id = bt.batch_id and b3.programme_id = ${programmeId}::uuid and b3.deleted_at is null ${a.branchId ? sql`and b3.branch_id = ${a.branchId}::uuid` : sql``}`
+      : a.branchId
+        ? sql`select ub.user_id as id from user_branches ub where ub.branch_id = ${a.branchId}::uuid`
+        : sql`select u2.id from users u2 where u2.role = 'teacher'`;
   await tx.execute(sql`
     insert into notification_recipients (event_id, role, user_id, student_id, branch_id)
     select ${eventId}::uuid, 'teacher', u.id, null,
@@ -251,7 +271,7 @@ export async function notifyRequestDecided(tx: DB, actor: Actor, e: { branchId: 
 /** Unread items for one login (for a parent, optionally one child). Capped at 100 so the badge never counts a long backlog. */
 export async function unreadCount(db: DB, userId: string, studentId?: string | null): Promise<number> {
   const rows = await db.execute<{ n: number }>(
-    sql`select count(*)::int as n from (select 1 from notification_recipients r where r.user_id = ${userId}::uuid and r.read_at is null ${studentId ? sql`and r.student_id = ${studentId}::uuid` : sql``} limit 100) x`,
+    sql`select count(*)::int as n from (select 1 from notification_recipients r where r.user_id = ${userId}::uuid and r.read_at is null ${studentId ? sql`and r.student_id = ${studentId}::uuid` : sql``} and not exists (select 1 from notification_events ev join announcements an on an.id = ev.announcement_id where ev.id = r.event_id and an.expires_at is not null and an.expires_at <= now()) limit 100) x`,
   );
   return Number(firstRow<{ n: number }>(rows)?.n ?? 0);
 }
@@ -294,7 +314,14 @@ export async function listInbox(db: DB, userId: string, opts: { cursor?: string 
     .from(r)
     .innerJoin(notificationEvents, eq(notificationEvents.id, r.eventId))
     .leftJoin(students, eq(students.id, r.studentId))
-    .where(and(eq(r.userId, userId), afterCursor([sql`${r.createdAt}`, sql`${r.id}`], cur, "desc", ["timestamptz", "uuid"])))
+    .where(
+      and(
+        eq(r.userId, userId),
+        // An expired notice drops off the list (the read receipt row stays, so the staff counts do not change).
+        sql`not exists (select 1 from announcements an where an.id = ${notificationEvents.announcementId} and an.expires_at is not null and an.expires_at <= now())`,
+        afterCursor([sql`${r.createdAt}`, sql`${r.id}`], cur, "desc", ["timestamptz", "uuid"]),
+      ),
+    )
     .orderBy(desc(r.createdAt), desc(r.id))
     .limit(size + 1);
   const page = finishPage(rows, size, (x) => [x.createdText, x.id]);

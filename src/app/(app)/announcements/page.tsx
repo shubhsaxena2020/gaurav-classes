@@ -6,7 +6,8 @@ import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import { listBranches } from "@/server/branches";
 import { workableBatches } from "@/server/access";
-import { listStaffAnnouncements } from "@/server/announcements";
+import { ANNOUNCEMENT_CATEGORIES, CATEGORY_LABEL, listStaffAnnouncements, readCountsFor, type AnnouncementCategory, type ReadCounts } from "@/server/announcements";
+import { listProgrammes } from "@/server/academic";
 import { narrow } from "@/server/scope";
 import { AnnouncementForm } from "@/components/comms-forms";
 import { Badge, Button, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
@@ -14,21 +15,35 @@ import { Badge, Button, Card, EmptyState, LinkButton, PageHeader } from "@/compo
 export const metadata: Metadata = { title: "Announcements" };
 export const dynamic = "force-dynamic";
 
-export default async function AnnouncementsPage() {
+export default async function AnnouncementsPage({ searchParams }: { searchParams: Promise<{ category?: string; expired?: string }> }) {
+  const sp = await searchParams;
+  const category = ANNOUNCEMENT_CATEGORIES.find((c) => c === sp.category) as AnnouncementCategory | undefined;
+  const showExpired = sp.expired === "1";
   const user = await requirePath("/announcements");
   const db = await getDb();
   const scope = narrow(scopeOf(user), await selectedBranchId());
-  const [list, batches, branches] = await Promise.all([listStaffAnnouncements(db, scope), workableBatches(db, scope), listBranches(db, scope, { includeInactive: false })]);
+  const [list, batches, branches, programmes] = await Promise.all([listStaffAnnouncements(db, scope, { category, includeExpired: showExpired }), workableBatches(db, scope), listBranches(db, scope, { includeInactive: false }), listProgrammes(db, scope, { includeInactive: false })]);
+  const counts = await readCountsFor(db, list.map((a) => a.id));
   return (
     <>
       <PageHeader title="Announcements" subtitle="Notices for everyone, one branch or one batch. Students and parents see them on their home screen." actions={<LinkButton href="/announcements/whatsapp" variant="secondary"><MessageCircle className="size-4" aria-hidden /> WhatsApp lists</LinkButton>} />
       <div className="grid gap-6 xl:grid-cols-[minmax(0,26rem)_1fr]">
         {batches.length || user.role !== "teacher" ? (
-          <AnnouncementForm role={user.role} branches={branches.map((b) => ({ id: b.id, name: b.name }))} batches={batches.map((b) => ({ id: b.id, name: b.name, branchName: b.branchName }))} />
+          <AnnouncementForm role={user.role} branches={branches.map((b) => ({ id: b.id, name: b.name }))} batches={batches.map((b) => ({ id: b.id, name: b.name, branchName: b.branchName }))} programmes={programmes.map((p) => ({ id: p.id, name: p.name }))} />
         ) : (
           <EmptyState title="No batches" body="You are not assigned to any batch yet." />
         )}
         <div>
+          <nav aria-label="Filter notices" className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+            {[{ v: "", label: "All" }, ...ANNOUNCEMENT_CATEGORIES.map((c) => ({ v: c as string, label: CATEGORY_LABEL[c] }))].map((c) => (
+              <a key={c.v} href={`/announcements?${c.v ? `category=${c.v}&` : ""}${showExpired ? "expired=1" : ""}`} aria-current={(category ?? "") === c.v ? "page" : undefined} className={`rounded-full border px-3 py-1 font-bold ${(category ?? "") === c.v ? "border-brand bg-brand text-brand-fg" : "border-line bg-surface text-muted"}`}>
+                {c.label}
+              </a>
+            ))}
+            <a href={`/announcements?${category ? `category=${category}&` : ""}${showExpired ? "" : "expired=1"}`} className="ml-auto font-bold text-brand hover:underline" data-testid="toggle-expired">
+              {showExpired ? "Hide expired" : "Show expired"}
+            </a>
+          </nav>
           {!list.length ? (
             <EmptyState title="No announcements yet" body="Post the first one." />
           ) : (
@@ -40,13 +55,17 @@ export default async function AnnouncementsPage() {
                       {a.pinned && <Pin className="mr-1 inline size-4 text-warn" aria-label="Pinned" />}
                       {a.title}
                     </h2>
-                    <Badge tone={a.target === "all" ? "brand" : a.target === "branch" ? "ok" : "neutral"}>{a.target === "all" ? "Every branch" : a.target === "branch" ? a.branchName : `${a.batchName}`}</Badge>
+                    <Badge tone="neutral">{CATEGORY_LABEL[a.category]}</Badge>
+                    <Badge tone={a.target === "all" ? "brand" : a.target === "batch" ? "neutral" : "ok"}>{a.target === "all" ? "Every branch" : a.target === "branch" ? a.branchName : a.target === "course" ? `${a.programmeName}${a.branchName ? ` (${a.branchName})` : ""}` : `${a.batchName}`}</Badge>
+                    {a.expired && <Badge tone="bad">Expired</Badge>}
                   </div>
                   <p className="mt-1.5 whitespace-pre-wrap text-sm">{a.body}</p>
                   <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                     <span>
                       {a.createdByName} &middot; {formatDateTime(a.createdAt)}
                     </span>
+                    {a.expiresAt && !a.expired && <span>Shown until {a.expiresAt.toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" })}</span>}
+                    <span data-testid="read-counts">{readLine(a.audience, counts.get(a.id))}</span>
                     {a.batchId && (
                       <a className="font-semibold text-ok hover:underline" href={`/announcements/whatsapp?batch=${a.batchId}&a=${a.id}`}>
                         Share on WhatsApp
@@ -67,4 +86,15 @@ export default async function AnnouncementsPage() {
       </div>
     </>
   );
+}
+
+/** "Opened: students 12 of 40, parents 18 of 52, teachers 2 of 3" for the kinds of login the notice was made for. */
+function readLine(audience: { students: boolean; parents: boolean; teachers: boolean }, c: ReadCounts | undefined) {
+  if (!c) return "Opened: nobody was told";
+  const parts = [
+    audience.students ? `students ${c.students.opened} of ${c.students.recipients}` : "",
+    audience.parents ? `parents ${c.parents.opened} of ${c.parents.recipients}` : "",
+    audience.teachers ? `teachers ${c.teachers.opened} of ${c.teachers.recipients}` : "",
+  ].filter(Boolean);
+  return `Opened: ${parts.join(", ")}${audience.students && c.noLogin ? ` (${c.noLogin} students have no login)` : ""}`;
 }

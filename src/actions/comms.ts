@@ -8,7 +8,7 @@ import { AuthzError, toActionError, type ActionState } from "@/lib/action";
 import { limitUser } from "@/lib/rate-limit";
 import { getT } from "@/lib/locale";
 import { studentContext } from "@/server/access";
-import { createAnnouncement, removeAnnouncement } from "@/server/announcements";
+import { ANNOUNCEMENT_CATEGORIES, createAnnouncement, removeAnnouncement } from "@/server/announcements";
 import { kickDrain } from "@/server/kick";
 import { makePrivate, moderateNote, NoteUploadError, removeMyNote, requestShare, uploadNote } from "@/server/notes";
 import { draftFeeReminders } from "@/server/ai/fee-reminders";
@@ -23,11 +23,25 @@ const uuid = z.string().uuid();
 export async function postAnnouncementAction(_: ActionState, fd: FormData): Promise<ActionState> {
   try {
     const u = await requirePerm("announcements.manage");
-    const target = z.enum(["all", "branch", "batch"]).parse(fd.get("target"));
+    const target = z.enum(["all", "branch", "course", "batch"]).parse(fd.get("target"));
+    const category = z.enum(ANNOUNCEMENT_CATEGORIES).catch("general").parse(fd.get("category"));
+    // Checkboxes: a form that sends none of the three is refused by createAnnouncement ("pick who the notice is for").
+    const audience = { students: fd.get("forStudents") === "1", parents: fd.get("forParents") === "1", teachers: fd.get("forTeachers") === "1" };
     await createAnnouncement(
       await getDb(),
       scopeOf(u),
-      { target, branchId: String(fd.get("branchId") ?? ""), batchId: String(fd.get("batchId") ?? ""), title: String(fd.get("title") ?? ""), body: String(fd.get("body") ?? ""), pinned: fd.get("pinned") === "1" },
+      {
+        target,
+        branchId: String(fd.get("branchId") ?? ""),
+        batchId: String(fd.get("batchId") ?? ""),
+        programmeId: String(fd.get("programmeId") ?? ""),
+        title: String(fd.get("title") ?? ""),
+        body: String(fd.get("body") ?? ""),
+        pinned: fd.get("pinned") === "1",
+        category,
+        audience,
+        expiresOn: String(fd.get("expiresOn") ?? ""),
+      },
       await clientIp(),
     );
     revalidatePath("/announcements");
