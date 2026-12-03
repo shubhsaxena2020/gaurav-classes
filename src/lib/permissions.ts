@@ -71,6 +71,22 @@ export const PERMISSIONS = {
   "system.view": SUPER,
   /** R1: every signed-in person changes their own password and sees their own account. */
   "account.manage": ["super_admin", "branch_admin", "teacher", "student", "parent"],
+  /** R3: month calendar and week timetable (family: own classes; staff: the branch, a teacher: own batches), contact cards, wins wall, homework. */
+  "calendar.view": ["super_admin", "branch_admin", "teacher", "student", "parent"],
+  "contacts.view": ["super_admin", "branch_admin", "teacher", "student", "parent"],
+  "contacts.manage": ADMINS,
+  "wins.view": ["super_admin", "branch_admin", "teacher", "student", "parent"],
+  "wins.manage": ADMINS,
+  "homework.view": ["super_admin", "branch_admin", "teacher", "student", "parent"],
+  "homework.manage": ["super_admin", "branch_admin", "teacher"],
+  /** R3: the notice board with search and archive (students and parents; staff use /announcements). */
+  "notices.view": ["student", "parent"],
+  /** R3: fee statement (family: own; admins: any student of their branches), receipts for families, document locker (admins verify). */
+  "statement.view": ["super_admin", "branch_admin", "student", "parent"],
+  "documents.view": ["super_admin", "branch_admin", "student", "parent"],
+  /** R3: score progress (family: own; staff: a student they may see) and teacher remarks (teachers write, admins read; parents see them on Progress). */
+  "progress.view": ["super_admin", "branch_admin", "teacher", "student", "parent"],
+  "remarks.view": ["super_admin", "branch_admin", "teacher"],
 } as const satisfies Record<string, Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -118,6 +134,15 @@ export const ROUTE_RULES: { prefix: string; perm: Permission }[] = [
   { prefix: "/backup", perm: "backup.export" },
   { prefix: "/system", perm: "system.view" },
   { prefix: "/account", perm: "account.manage" },
+  { prefix: "/calendar", perm: "calendar.view" },
+  { prefix: "/contacts", perm: "contacts.view" },
+  { prefix: "/wins", perm: "wins.view" },
+  { prefix: "/homework", perm: "homework.view" },
+  { prefix: "/notices", perm: "notices.view" },
+  { prefix: "/statement", perm: "statement.view" },
+  { prefix: "/documents", perm: "documents.view" },
+  { prefix: "/progress", perm: "progress.view" },
+  { prefix: "/remarks", perm: "remarks.view" },
 ];
 
 export function canAccessPath(role: Role | undefined | null, pathname: string): boolean {

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { announcements, batches, branches, enrolments, notificationEvents, notificationRecipients, programmes, students } from "@/db/schema";
 import { audit } from "@/lib/audit";
@@ -8,6 +8,7 @@ import { waLink } from "@/lib/whatsapp";
 import { notifyAnnouncement } from "./notifications";
 import { isUuid, workableBatch, workableBatches, type BatchLite, type StudentContext } from "./access";
 import { assertBranch, branchCond, type Scope } from "./scope";
+import { afterCursor, decodeCursor, finishPage, likePattern, searchText, type Page } from "./paging";
 
 export type AnnouncementTarget = "all" | "branch" | "course" | "batch";
 export const ANNOUNCEMENT_CATEGORIES = ["general", "exam", "fee", "holiday", "event"] as const;
@@ -166,7 +167,7 @@ const mapRow = (r: { a: typeof announcements.$inferSelect; branchName: string; b
  * (a teacher does not see the other batches' notices, nor notices made for students and parents only by somebody else). Expired notices are left out
  * unless asked for; they stay in the database and keep their read counts.
  */
-export async function listStaffAnnouncements(db: DB, scope: Scope, opts: { limit?: number; includeExpired?: boolean; category?: AnnouncementCategory } | number = {}): Promise<AnnouncementRow[]> {
+export async function listStaffAnnouncements(db: DB, scope: Scope, opts: { limit?: number; includeExpired?: boolean; category?: AnnouncementCategory; q?: string } | number = {}): Promise<AnnouncementRow[]> {
   const o = typeof opts === "number" ? { limit: opts } : opts;
   const mine = scope.role === "teacher" ? (await workableBatches(db, scope)).map((b) => b.id) : null;
   const rows = await db
@@ -180,6 +181,7 @@ export async function listStaffAnnouncements(db: DB, scope: Scope, opts: { limit
         isNull(announcements.deletedAt),
         o.includeExpired ? undefined : or(isNull(announcements.expiresAt), sql`${announcements.expiresAt} > now()`),
         o.category ? eq(announcements.category, o.category) : undefined,
+        o.q ? or(ilike(announcements.title, likePattern(o.q)), ilike(announcements.body, likePattern(o.q))) : undefined,
         scope.all ? undefined : or(isNull(announcements.branchId), branchCond(scope, announcements.branchId)),
         mine
           ? and(
@@ -246,6 +248,22 @@ export async function removeAnnouncement(db: DB, scope: Scope, id: string, ip = 
   await audit(db, { userId: scope.userId, userName: scope.userName, branchId: a.branchId, action: "announcement.remove", entity: "announcement", entityId: id, ip });
 }
 
+/** The conditions that make a notice visible to one student or parent login: audience, branch, course and batch targeting. Expiry is separate (the archive wants the expired ones). */
+export function familyVisible(ctx: StudentContext, role: "student" | "parent") {
+  return and(
+    isNull(announcements.deletedAt),
+    role === "parent" ? eq(announcements.forParents, true) : eq(announcements.forStudents, true),
+    or(
+      and(isNull(announcements.branchId), isNull(announcements.batchId), isNull(announcements.programmeId)),
+      and(eq(announcements.branchId, ctx.branchId), isNull(announcements.batchId), isNull(announcements.programmeId)),
+      ctx.batchIds.length
+        ? and(isNull(announcements.batchId), isNotNull(announcements.programmeId), or(isNull(announcements.branchId), eq(announcements.branchId, ctx.branchId)), sql`${announcements.programmeId} in (select b2.programme_id from batches b2 where b2.id in (${sql.join(ctx.batchIds.map((id) => sql`${id}::uuid`), sql`, `)}))`)
+        : sql`false`,
+      ctx.batchIds.length ? inArray(announcements.batchId, ctx.batchIds) : sql`false`,
+    ),
+  );
+}
+
 /**
  * What one student (or their parent) sees: notices for all branches, for their branch, for a course they are enrolled in and for the batches they are
  * actively enrolled in, that are made for that kind of login (a notice for parents only is not shown to the student's own login) and have not expired.
@@ -261,24 +279,48 @@ export async function announcementsFor(db: DB, ctx: StudentContext, limit = 5, v
     .leftJoin(programmes, eq(programmes.id, announcements.programmeId))
     .leftJoin(notificationEvents, eq(notificationEvents.announcementId, announcements.id))
     .leftJoin(notificationRecipients, and(eq(notificationRecipients.eventId, notificationEvents.id), mineRow))
-    .where(
-      and(
-        isNull(announcements.deletedAt),
-        or(isNull(announcements.expiresAt), sql`${announcements.expiresAt} > now()`),
-        viewer.role === "parent" ? eq(announcements.forParents, true) : eq(announcements.forStudents, true),
-        or(
-          and(isNull(announcements.branchId), isNull(announcements.batchId), isNull(announcements.programmeId)),
-          and(eq(announcements.branchId, ctx.branchId), isNull(announcements.batchId), isNull(announcements.programmeId)),
-          ctx.batchIds.length
-            ? and(isNull(announcements.batchId), isNotNull(announcements.programmeId), or(isNull(announcements.branchId), eq(announcements.branchId, ctx.branchId)), sql`${announcements.programmeId} in (select b2.programme_id from batches b2 where b2.id in (${sql.join(ctx.batchIds.map((id) => sql`${id}::uuid`), sql`, `)}))`)
-            : sql`false`,
-          ctx.batchIds.length ? inArray(announcements.batchId, ctx.batchIds) : sql`false`,
-        ),
-      ),
-    )
+    .where(and(familyVisible(ctx, viewer.role), or(isNull(announcements.expiresAt), sql`${announcements.expiresAt} > now()`)))
     .orderBy(desc(announcements.pinned), desc(announcements.createdAt))
     .limit(limit);
   return rows.map(mapRow);
+}
+
+export type NoticeBoardOpts = { q?: string; category?: AnnouncementCategory; /** Expired notices instead of current ones. */ archive?: boolean; cursor?: string | null; size?: number };
+
+/**
+ * The notice board for one student or parent login: search over title and text, a category filter, and an archive of expired notices.
+ * Current notices come unread first, then pinned, then newest; the archive is newest first. Keyset-paged (never more than 50 rows), so a
+ * centre with years of notices costs the same on every page. The visibility rules are exactly those of the home screen (familyVisible).
+ */
+export async function noticeBoard(db: DB, ctx: StudentContext, viewer: { userId: string; role: "student" | "parent" }, opts: NoticeBoardOpts = {}): Promise<Page<AnnouncementRow>> {
+  const size = Math.max(1, Math.min(50, opts.size ?? 20));
+  const { q } = searchText(opts.q);
+  const mineRow = and(eq(notificationRecipients.userId, viewer.userId), eq(notificationRecipients.studentId, ctx.studentId));
+  const unread = sql<number>`(case when ${notificationRecipients.id} is not null and ${notificationRecipients.readAt} is null and not ${!!opts.archive} then 1 else 0 end)`;
+  const pinned = sql<number>`(case when ${announcements.pinned} and not ${!!opts.archive} then 1 else 0 end)`;
+  const created = sql`${announcements.createdAt}`;
+  const cur = decodeCursor(opts.cursor, 4);
+  const rows = await db
+    .select({ ...rowSelect, recipientId: notificationRecipients.id, readAt: notificationRecipients.readAt })
+    .from(announcements)
+    .leftJoin(branches, eq(branches.id, announcements.branchId))
+    .leftJoin(batches, eq(batches.id, announcements.batchId))
+    .leftJoin(programmes, eq(programmes.id, announcements.programmeId))
+    .leftJoin(notificationEvents, eq(notificationEvents.announcementId, announcements.id))
+    .leftJoin(notificationRecipients, and(eq(notificationRecipients.eventId, notificationEvents.id), mineRow))
+    .where(
+      and(
+        familyVisible(ctx, viewer.role),
+        opts.archive ? sql`${announcements.expiresAt} is not null and ${announcements.expiresAt} <= now()` : or(isNull(announcements.expiresAt), sql`${announcements.expiresAt} > now()`),
+        opts.category ? eq(announcements.category, opts.category) : undefined,
+        q ? or(ilike(announcements.title, likePattern(q)), ilike(announcements.body, likePattern(q))) : undefined,
+        afterCursor([unread, pinned, created, sql`${announcements.id}`], cur, "desc", ["int", "int", "timestamptz", "uuid"]),
+      ),
+    )
+    .orderBy(desc(unread), desc(pinned), desc(announcements.createdAt), desc(announcements.id))
+    .limit(size + 1);
+  const page = finishPage(rows.map((r) => ({ row: mapRow(r), u: r.recipientId && !r.readAt && !opts.archive ? 1 : 0 })), size, (m) => [m.u, m.row.pinned && !opts.archive ? 1 : 0, m.row.createdAt.toISOString(), m.row.id]);
+  return { ...page, rows: page.rows.map((m) => m.row) };
 }
 
 // ---------------------------------------------------------------------------------------------

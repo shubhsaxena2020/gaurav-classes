@@ -91,3 +91,8 @@ export async function viewerContext(db: DB, user: { id: string; role: string }, 
   const pick = childId && isUuid(childId) ? kids.find((k) => k.studentId === childId) : kids[0];
   return pick ? contextOf(db, eq(students.id, pick.studentId)) : null;
 }
+
+/** The context of a student by id. Only for callers that already proved access some other way (staffStudent for staff); family logins use viewerContext. */
+export async function studentContextById(db: DB, studentId: string): Promise<StudentContext | null> {
+  return isUuid(studentId) ? contextOf(db, eq(students.id, studentId)) : null;
+}
