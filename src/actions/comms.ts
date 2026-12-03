@@ -52,20 +52,30 @@ export async function postAnnouncementAction(_: ActionState, fd: FormData): Prom
   }
 }
 
-export async function removeAnnouncementAction(fd: FormData) {
-  const u = await requirePerm("announcements.manage");
-  await removeAnnouncement(await getDb(), scopeOf(u), String(fd.get("id")), await clientIp());
-  revalidatePath("/announcements");
+export async function removeAnnouncementAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("announcements.manage");
+    await removeAnnouncement(await getDb(), scopeOf(u), String(fd.get("id")), await clientIp());
+    revalidatePath("/announcements");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
 // Student notes: staff moderation
 // ---------------------------------------------------------------------------------------------
-export async function moderateNoteAction(fd: FormData) {
-  const u = await requirePerm("notes.review");
-  const decision = z.enum(["approve", "reject"]).parse(fd.get("decision"));
-  await moderateNote(await getDb(), scopeOf(u), String(fd.get("id")), decision, await clientIp());
-  revalidatePath("/notes");
+export async function moderateNoteAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("notes.review");
+    const decision = z.enum(["approve", "reject"]).parse(fd.get("decision"));
+    await moderateNote(await getDb(), scopeOf(u), String(fd.get("id")), decision, await clientIp());
+    revalidatePath("/notes");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -99,31 +109,51 @@ export async function uploadNoteAction(_: ActionState, fd: FormData): Promise<Ac
   }
 }
 
-export async function shareNoteAction(fd: FormData) {
-  const { db, ctx } = await studentOnly();
-  await requestShare(db, ctx, String(fd.get("id")), await clientIp());
-  revalidatePath("/learn/notes");
+export async function shareNoteAction(fd: FormData): Promise<ActionState> {
+  try {
+    const { db, ctx } = await studentOnly();
+    await requestShare(db, ctx, String(fd.get("id")), await clientIp());
+    revalidatePath("/learn/notes");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }
 
-export async function privateNoteAction(fd: FormData) {
-  const { db, ctx } = await studentOnly();
-  await makePrivate(db, ctx, String(fd.get("id")), await clientIp());
-  revalidatePath("/learn/notes");
+export async function privateNoteAction(fd: FormData): Promise<ActionState> {
+  try {
+    const { db, ctx } = await studentOnly();
+    await makePrivate(db, ctx, String(fd.get("id")), await clientIp());
+    revalidatePath("/learn/notes");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }
 
-export async function removeNoteAction(fd: FormData) {
-  const { db, ctx } = await studentOnly();
-  await removeMyNote(db, ctx, String(fd.get("id")), await clientIp());
-  revalidatePath("/learn/notes");
+export async function removeNoteAction(fd: FormData): Promise<ActionState> {
+  try {
+    const { db, ctx } = await studentOnly();
+    await removeMyNote(db, ctx, String(fd.get("id")), await clientIp());
+    revalidatePath("/learn/notes");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
 // AI: switches, fee-reminder drafts, MCQ drafts
 // ---------------------------------------------------------------------------------------------
-export async function setAiSwitchAction(fd: FormData) {
-  const u = await requirePerm("ai.manage");
-  await setSwitch(await getDb(), scopeOf(u), String(fd.get("branchId")), String(fd.get("feature")), fd.get("enabled") === "1", await clientIp());
-  revalidatePath("/ai");
+export async function setAiSwitchAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("ai.manage");
+    await setSwitch(await getDb(), scopeOf(u), String(fd.get("branchId")), String(fd.get("feature")), fd.get("enabled") === "1", await clientIp());
+    revalidatePath("/ai");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }
 
 export async function draftRemindersAction(_: ActionState, fd: FormData): Promise<ActionState> {
@@ -156,14 +186,24 @@ export async function generateMcqAction(_: ActionState, fd: FormData): Promise<A
   }
 }
 
-export async function approveDraftAction(fd: FormData) {
-  const u = await requirePerm("tests.manage");
-  await approveDraft(await getDb(), scopeOf(u), uuid.parse(fd.get("id")), await clientIp());
-  revalidatePath("/tests/ai");
+export async function approveDraftAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("tests.manage");
+    await approveDraft(await getDb(), scopeOf(u), uuid.parse(fd.get("id")), await clientIp());
+    revalidatePath("/tests/ai");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }
 
-export async function rejectDraftAction(fd: FormData) {
-  const u = await requirePerm("tests.manage");
-  await rejectDraft(await getDb(), scopeOf(u), uuid.parse(fd.get("id")), await clientIp());
-  revalidatePath("/tests/ai");
+export async function rejectDraftAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("tests.manage");
+    await rejectDraft(await getDb(), scopeOf(u), uuid.parse(fd.get("id")), await clientIp());
+    revalidatePath("/tests/ai");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }

@@ -27,10 +27,15 @@ export async function saveProgrammeAction(_: ActionState, fd: FormData): Promise
   }
 }
 
-export async function toggleProgrammeAction(fd: FormData) {
-  const u = await requirePerm("programmes.manage");
-  await setProgrammeActive(await getDb(), scopeOf(u), String(fd.get("id")), fd.get("active") === "1", await clientIp());
-  revalidatePath("/programmes");
+export async function toggleProgrammeAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("programmes.manage");
+    await setProgrammeActive(await getDb(), scopeOf(u), String(fd.get("id")), fd.get("active") === "1", await clientIp());
+    revalidatePath("/programmes");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }
 
 export async function addSubjectAction(_: ActionState, fd: FormData): Promise<ActionState> {
@@ -44,10 +49,15 @@ export async function addSubjectAction(_: ActionState, fd: FormData): Promise<Ac
   }
 }
 
-export async function removeSubjectAction(fd: FormData) {
-  const u = await requirePerm("programmes.manage");
-  await removeSubject(await getDb(), scopeOf(u), String(fd.get("id")), await clientIp());
-  revalidatePath("/programmes");
+export async function removeSubjectAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("programmes.manage");
+    await removeSubject(await getDb(), scopeOf(u), String(fd.get("id")), await clientIp());
+    revalidatePath("/programmes");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }
 
 // -- batches ----------------------------------------------------------------------------------
@@ -93,10 +103,15 @@ export async function saveBatchAction(_: ActionState, fd: FormData): Promise<Act
   redirect(dest);
 }
 
-export async function toggleBatchAction(fd: FormData) {
-  const u = await requirePerm("batches.manage");
-  await setBatchActive(await getDb(), scopeOf(u), String(fd.get("id")), fd.get("active") === "1", await clientIp());
-  revalidatePath("/batches");
+export async function toggleBatchAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("batches.manage");
+    await setBatchActive(await getDb(), scopeOf(u), String(fd.get("id")), fd.get("active") === "1", await clientIp());
+    revalidatePath("/batches");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }
 
 // -- students ---------------------------------------------------------------------------------
@@ -133,10 +148,15 @@ export async function saveStudentAction(_: ActionState, fd: FormData): Promise<A
   redirect(dest);
 }
 
-export async function toggleStudentAction(fd: FormData) {
-  const u = await requirePerm("students.manage");
-  await setStudentActive(await getDb(), scopeOf(u), String(fd.get("id")), fd.get("active") === "1", await clientIp());
-  revalidatePath("/students");
+export async function toggleStudentAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("students.manage");
+    await setStudentActive(await getDb(), scopeOf(u), String(fd.get("id")), fd.get("active") === "1", await clientIp());
+    revalidatePath("/students");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }
 
 export async function enrolAction(_: ActionState, fd: FormData): Promise<ActionState> {
@@ -161,12 +181,17 @@ export async function enrolAction(_: ActionState, fd: FormData): Promise<ActionS
   }
 }
 
-export async function enrolmentStatusAction(fd: FormData) {
-  const u = await requirePerm("students.manage");
-  const status = z.enum(["active", "completed", "dropped"]).parse(fd.get("status"));
-  await setEnrolmentStatus(await getDb(), scopeOf(u), String(fd.get("id")), status, await clientIp());
-  revalidatePath("/students");
-  revalidatePath("/batches");
+export async function enrolmentStatusAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("students.manage");
+    const status = z.enum(["active", "completed", "dropped"]).parse(fd.get("status"));
+    await setEnrolmentStatus(await getDb(), scopeOf(u), String(fd.get("id")), status, await clientIp());
+    revalidatePath("/students");
+    revalidatePath("/batches");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }
 
 // -- admissions inbox -------------------------------------------------------------------------

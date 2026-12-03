@@ -48,8 +48,13 @@ export async function addSlotAction(_: ActionState, fd: FormData): Promise<Actio
   }
 }
 
-export async function removeSlotAction(fd: FormData) {
-  const u = await requirePerm("timetable.manage");
-  await removeSlot(await getDb(), scopeOf(u), String(fd.get("id")), await clientIp());
-  revalidatePath("/timetable");
+export async function removeSlotAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("timetable.manage");
+    await removeSlot(await getDb(), scopeOf(u), String(fd.get("id")), await clientIp());
+    revalidatePath("/timetable");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }

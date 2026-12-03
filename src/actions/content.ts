@@ -27,10 +27,15 @@ export async function addChapterAction(_: ActionState, fd: FormData): Promise<Ac
   }
 }
 
-export async function removeChapterAction(fd: FormData) {
-  const u = await requirePerm("content.manage");
-  await removeChapter(await getDb(), scopeOf(u), String(fd.get("id")), await clientIp());
-  revalidatePath("/content");
+export async function removeChapterAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("content.manage");
+    await removeChapter(await getDb(), scopeOf(u), String(fd.get("id")), await clientIp());
+    revalidatePath("/content");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }
 
 export async function addItemAction(_: ActionState, fd: FormData): Promise<ActionState> {
@@ -65,17 +70,27 @@ export async function addItemAction(_: ActionState, fd: FormData): Promise<Actio
   }
 }
 
-export async function setPublicationAction(fd: FormData) {
-  const u = await requirePerm("content.manage");
-  const mode = z.enum(["draft", "now", "schedule"]).parse(fd.get("mode"));
-  await setItemPublication(await getDb(), scopeOf(u), String(fd.get("id")), { mode, at: istToDate(String(fd.get("publishAt") ?? "")) }, await clientIp());
-  revalidatePath("/content");
+export async function setPublicationAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("content.manage");
+    const mode = z.enum(["draft", "now", "schedule"]).parse(fd.get("mode"));
+    await setItemPublication(await getDb(), scopeOf(u), String(fd.get("id")), { mode, at: istToDate(String(fd.get("publishAt") ?? "")) }, await clientIp());
+    revalidatePath("/content");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }
 
-export async function removeItemAction(fd: FormData) {
-  const u = await requirePerm("content.manage");
-  await removeItem(await getDb(), scopeOf(u), String(fd.get("id")), await clientIp());
-  revalidatePath("/content");
+export async function removeItemAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("content.manage");
+    await removeItem(await getDb(), scopeOf(u), String(fd.get("id")), await clientIp());
+    revalidatePath("/content");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }
 
 /** Called by the player every few seconds; students only. Returns nothing the client needs. */

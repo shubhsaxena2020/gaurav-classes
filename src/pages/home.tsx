@@ -190,7 +190,7 @@ function Body({ home, t }: { home: Home; t: Translate }) {
   const student = home.role === "student";
   const locale = home.locale;
   return (
-    <div className="space-y-6">
+    <div className="stagger space-y-6">
       {!student && home.kids.length > 1 && (
         <form method="post" action="/api/session/child" aria-label={t("parent.child")}>
           <input type="hidden" name="back" value="/home" />

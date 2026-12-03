@@ -38,10 +38,15 @@ export async function saveBranchAction(_: ActionState, fd: FormData): Promise<Ac
   redirect("/branches");
 }
 
-export async function toggleBranchAction(fd: FormData) {
-  const u = await requirePerm("branches.manage");
-  await setBranchActive(await getDb(), scopeOf(u), String(fd.get("id")), fd.get("active") === "1", await clientIp());
-  revalidatePath("/branches");
+export async function toggleBranchAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("branches.manage");
+    await setBranchActive(await getDb(), scopeOf(u), String(fd.get("id")), fd.get("active") === "1", await clientIp());
+    revalidatePath("/branches");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }
 
 const StaffSchema = z.object({
@@ -73,10 +78,15 @@ export async function saveStaffAction(_: ActionState, fd: FormData): Promise<Act
   redirect("/staff");
 }
 
-export async function toggleStaffAction(fd: FormData) {
-  const u = await requirePerm("staff.manage");
-  await setStaffActive(await getDb(), scopeOf(u), String(fd.get("id")), fd.get("active") === "1", await clientIp());
-  revalidatePath("/staff");
+export async function toggleStaffAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("staff.manage");
+    await setStaffActive(await getDb(), scopeOf(u), String(fd.get("id")), fd.get("active") === "1", await clientIp());
+    revalidatePath("/staff");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }
 
 export async function resetPasswordAction(_: ActionState, fd: FormData): Promise<ActionState> {

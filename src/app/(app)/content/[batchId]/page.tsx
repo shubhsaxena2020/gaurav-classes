@@ -72,7 +72,7 @@ function Row({ item }: { item: ItemRow }) {
             Schedule
           </Button>
         </ActionForm>
-        <ActionForm action={removeItemAction} success="Item removed">
+        <ActionForm action={removeItemAction} success="Item removed" confirm={{ title: "Remove this item?", body: "Students will lose access to it." }}>
           <input type="hidden" name="id" value={item.id} />
           <Button type="submit" size="sm" variant="ghost" aria-label={`Delete ${item.title}`}>
             <Trash2 className="size-4 text-bad" aria-hidden />
@@ -115,7 +115,7 @@ export default async function BatchContentPage({ params }: { params: Promise<{ b
                 <div className="flex items-center justify-between gap-2 border-b border-line bg-background/60 px-4 py-2.5">
                   <h2 className="font-bold">{c.title}</h2>
                   {!c.items.length && (
-                    <ActionForm action={removeChapterAction} success="Chapter removed">
+                    <ActionForm action={removeChapterAction} success="Chapter removed" confirm={{ title: "Remove this chapter?" }}>
                       <input type="hidden" name="id" value={c.id} />
                       <Button type="submit" size="sm" variant="ghost">
                         Remove chapter

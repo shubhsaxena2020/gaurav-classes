@@ -176,6 +176,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .press { transition: transform 120ms var(--ease-out), background-color 150ms, border-color 150ms, color 150ms; }
 .press:active:not(:disabled) { transform: scale(0.97); }
 .skeleton { background: linear-gradient(90deg, var(--line) 25%, color-mix(in srgb, var(--line) 40%, var(--surface)) 50%, var(--line) 75%); background-size: 200% 100%; animation: gc-shimmer 1.4s linear infinite; border-radius: 8px; }
+/* A plain form post is on its way: the pressed button shows a small spinner (see nav-progress). */
+.gc-busy { position: relative; cursor: progress; opacity: 0.75; }
+.gc-busy::after { content: ""; display: inline-block; width: 0.9em; height: 0.9em; margin-left: 0.5em; vertical-align: -0.12em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: gc-spin 700ms linear infinite; }
 .spinner { animation: gc-spin 700ms linear infinite; }
 .nav-bar { transform-origin: left; animation: gc-bar 6s var(--ease-out) forwards; }
 .shadow-pop { box-shadow: var(--shadow-pop); }

@@ -62,7 +62,7 @@ test("full flow: admission, student login, content, test, results and fee dues",
   await expect(loginCard.getByLabel("First password")).toHaveValue("short"); // typed value kept after the error
   await loginCard.getByLabel("First password").fill(PASSWORD);
   await loginCard.getByRole("button", { name: "Create student login" }).click();
-  await expect(loginCard).toContainText("Login created");
+  await expect(a.getByTestId("toast").filter({ hasText: "Login created" })).toBeVisible(); // R1: success is a toast
   await a.reload();
   await expect(a.getByTestId("student-login-card").getByRole("button", { name: "Reset password" })).toBeVisible();
 

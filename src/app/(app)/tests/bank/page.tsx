@@ -98,7 +98,7 @@ export default async function BankPage({ searchParams }: { searchParams: Promise
               <Link href={`/tests/bank/${q.id}/edit`} prefetch={false} aria-label="Edit question" className="inline-flex h-8 items-center rounded-lg px-3 text-muted hover:bg-brand-tint hover:text-brand">
                 <Pencil className="size-4" aria-hidden />
               </Link>
-              <ActionForm action={removeQuestionAction} success="Question removed">
+              <ActionForm action={removeQuestionAction} success="Question removed" confirm={{ title: "Remove this question from the bank?" }}>
                 <input type="hidden" name="id" value={q.id} />
                 <Button type="submit" size="sm" variant="ghost" aria-label="Remove question">
                   <Trash2 className="size-4" aria-hidden />

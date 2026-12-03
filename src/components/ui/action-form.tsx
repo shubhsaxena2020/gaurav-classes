@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
+import { ConfirmDialog } from "./dialog";
 import { toast } from "./toast";
 
 type Result = { ok?: boolean; error?: string; message?: string } | void | undefined;
@@ -11,9 +12,26 @@ type Result = { ok?: boolean; error?: string; message?: string } | void | undefi
  * ignored, and the outcome is a toast: the action's own `{ ok, message }` / `{ error }` if it returns one, else `success`.
  * An action that redirects keeps working: Next handles the redirect, we only rethrow it.
  * Before the page has hydrated (or with JavaScript off) the form posts to the server action itself, so it still works as a plain form.
+ * `confirm` asks first in a dialog (use it for deletes).
  */
-export function ActionForm({ action, success = "Done", onStart, children, ...props }: Omit<React.FormHTMLAttributes<HTMLFormElement>, "action"> & { action: (fd: FormData) => Promise<Result> | Result; success?: string; /** Runs first, inside the transition: put a useOptimistic update here (never for money). */ onStart?: () => void }) {
+export function ActionForm({
+  action,
+  success = "Done",
+  onStart,
+  confirm,
+  children,
+  ...props
+}: Omit<React.FormHTMLAttributes<HTMLFormElement>, "action"> & {
+  action: (fd: FormData) => Promise<Result> | Result;
+  success?: string;
+  /** Runs first, inside the transition: put a useOptimistic update here (never for money). */
+  onStart?: () => void;
+  confirm?: { title: string; body?: string; label?: string };
+}) {
   const busy = useRef(false);
+  const form = useRef<HTMLFormElement>(null);
+  const confirmed = useRef(false);
+  const [asking, setAsking] = useState(false);
   const hydrated = useSyncExternalStore(
     () => () => {},
     () => true,
@@ -35,8 +53,36 @@ export function ActionForm({ action, success = "Done", onStart, children, ...pro
     }
   };
   return (
-    <form {...props} action={hydrated ? wrapped : (action as (fd: FormData) => void)}>
-      {children}
-    </form>
+    <>
+      <form
+        {...props}
+        ref={form}
+        action={hydrated ? wrapped : (action as (fd: FormData) => void)}
+        onSubmit={(e) => {
+          props.onSubmit?.(e);
+          if (confirm && hydrated && !confirmed.current) {
+            e.preventDefault();
+            setAsking(true);
+          }
+          confirmed.current = false;
+        }}
+      >
+        {children}
+      </form>
+      {confirm && (
+        <ConfirmDialog
+          open={asking}
+          onClose={() => setAsking(false)}
+          title={confirm.title}
+          body={confirm.body}
+          confirmLabel={confirm.label ?? "Delete"}
+          tone="danger"
+          onConfirm={() => {
+            confirmed.current = true;
+            form.current?.requestSubmit();
+          }}
+        />
+      )}
+    </>
   );
 }

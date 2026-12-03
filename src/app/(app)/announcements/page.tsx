@@ -71,7 +71,7 @@ export default async function AnnouncementsPage({ searchParams }: { searchParams
                         Share on WhatsApp
                       </a>
                     )}
-                    <ActionForm action={removeAnnouncementAction} success="Announcement removed" className="ml-auto">
+                    <ActionForm action={removeAnnouncementAction} success="Announcement removed" confirm={{ title: "Remove this announcement?", body: "People will no longer see it." }} className="ml-auto">
                       <input type="hidden" name="id" value={a.id} />
                       <Button type="submit" variant="ghost" size="sm" aria-label={`Remove ${a.title}`}>
                         <Trash2 className="size-3.5" aria-hidden /> Remove

@@ -70,10 +70,15 @@ export async function updateQuestionAction(_: ActionState, fd: FormData): Promis
   }
 }
 
-export async function removeQuestionAction(fd: FormData) {
-  const u = await requirePerm("tests.manage");
-  await removeQuestion(await getDb(), scopeOf(u), String(fd.get("id")), await clientIp());
-  revalidatePath("/tests/bank");
+export async function removeQuestionAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("tests.manage");
+    await removeQuestion(await getDb(), scopeOf(u), String(fd.get("id")), await clientIp());
+    revalidatePath("/tests/bank");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }
 
 export async function importQuestionsAction(_: ActionState, fd: FormData): Promise<ActionState> {
@@ -139,27 +144,42 @@ export async function updateTestAction(_: ActionState, fd: FormData): Promise<Ac
   redirect(`/tests/${id}`);
 }
 
-export async function testPublishAction(fd: FormData) {
-  const u = await requirePerm("tests.manage");
-  const id = String(fd.get("id"));
-  await setTestPublished(await getDb(), scopeOf(u), id, fd.get("mode") === "publish", await clientIp());
-  revalidatePath(`/tests/${id}`);
-  revalidatePath("/tests");
+export async function testPublishAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("tests.manage");
+    const id = String(fd.get("id"));
+    await setTestPublished(await getDb(), scopeOf(u), id, fd.get("mode") === "publish", await clientIp());
+    revalidatePath(`/tests/${id}`);
+    revalidatePath("/tests");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }
 
-export async function removeTestAction(fd: FormData) {
-  const u = await requirePerm("tests.manage");
-  await removeTest(await getDb(), scopeOf(u), String(fd.get("id")), await clientIp());
-  revalidatePath("/tests");
-  redirect("/tests");
+export async function removeTestAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("tests.manage");
+    await removeTest(await getDb(), scopeOf(u), String(fd.get("id")), await clientIp());
+    revalidatePath("/tests");
+    redirect("/tests");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }
 
-export async function publishResultsAction(fd: FormData) {
-  const u = await requirePerm("tests.manage");
-  const id = String(fd.get("id"));
-  await publishResults(await getDb(), scopeOf(u), id, fd.get("mode") === "publish", new Date(), await clientIp());
-  revalidatePath(`/tests/${id}`);
-  revalidatePath(`/tests/${id}/results`);
+export async function publishResultsAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("tests.manage");
+    const id = String(fd.get("id"));
+    await publishResults(await getDb(), scopeOf(u), id, fd.get("mode") === "publish", new Date(), await clientIp());
+    revalidatePath(`/tests/${id}`);
+    revalidatePath(`/tests/${id}/results`);
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -16,17 +16,16 @@ function requireSuper(scope: Scope) {
 }
 
 export async function listProgrammes(db: DB, _scope: Scope, opts: { includeInactive?: boolean } = {}): Promise<ProgrammeRow[]> {
-  const rows = await db
-    .select()
-    .from(programmes)
-    .where(and(isNull(programmes.deletedAt), opts.includeInactive === false ? eq(programmes.active, true) : undefined))
-    .orderBy(asc(programmes.name));
+  // Programmes and subjects are two small tables: read both at once (the catalogue is tiny) instead of one after the other.
+  const [rows, subs] = await Promise.all([
+    db
+      .select()
+      .from(programmes)
+      .where(and(isNull(programmes.deletedAt), opts.includeInactive === false ? eq(programmes.active, true) : undefined))
+      .orderBy(asc(programmes.name)),
+    db.select({ id: subjects.id, name: subjects.name, programmeId: subjects.programmeId }).from(subjects).where(isNull(subjects.deletedAt)).orderBy(asc(subjects.name)),
+  ]);
   if (!rows.length) return [];
-  const subs = await db
-    .select({ id: subjects.id, name: subjects.name, programmeId: subjects.programmeId })
-    .from(subjects)
-    .where(and(isNull(subjects.deletedAt), inArray(subjects.programmeId, rows.map((r) => r.id))))
-    .orderBy(asc(subjects.name));
   return rows.map((p) => ({ ...p, subjects: subs.filter((s) => s.programmeId === p.id).map((s) => ({ id: s.id, name: s.name })) }));
 }
 

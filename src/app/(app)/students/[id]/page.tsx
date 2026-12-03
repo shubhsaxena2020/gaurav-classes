@@ -183,7 +183,7 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
                   <span className="min-w-0 flex-1">
                     <span className="font-semibold">{p.name}</span> <span className="tabular text-muted">{p.phone}</span>
                   </span>
-                  <ActionForm action={unlinkParentAction} success="Parent unlinked">
+                  <ActionForm action={unlinkParentAction} success="Parent unlinked" confirm={{ title: "Unlink this parent?", body: "They will stop seeing this student.", label: "Unlink" }}>
                     <input type="hidden" name="studentId" value={s.id} />
                     <input type="hidden" name="parentUserId" value={p.userId} />
                     <Button type="submit" variant="ghost" size="sm">

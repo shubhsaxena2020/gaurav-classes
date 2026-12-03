@@ -24,9 +24,12 @@ let dummyHash: string | null = null;
 const getDummyHash = () => (dummyHash ??= bcrypt.hashSync("not-a-real-password", 10));
 
 export async function loadAuthedUser(db: DB, userId: string): Promise<AuthedUser | null> {
-  const u = await db.query.users.findFirst({ where: and(eq(users.id, userId), isNull(users.deletedAt)) });
+  // Both reads need only the id, so they go out together: one database round trip fewer on every request.
+  const [u, rows] = await Promise.all([
+    db.query.users.findFirst({ where: and(eq(users.id, userId), isNull(users.deletedAt)) }),
+    db.select({ b: userBranches.branchId }).from(userBranches).where(eq(userBranches.userId, userId)),
+  ]);
   if (!u || !u.active) return null;
-  const rows = await db.select({ b: userBranches.branchId }).from(userBranches).where(eq(userBranches.userId, u.id));
   return { id: u.id, name: u.name, role: u.role, phone: u.phone, email: u.email, sessionVersion: u.sessionVersion, branchIds: rows.map((r) => r.b) };
 }
 

@@ -5,7 +5,8 @@ import { inScope } from "@/server/scope";
 import { listAudit } from "@/server/audit-queries";
 import { listBranches } from "@/server/branches";
 import { actionLabel, formatDateTime } from "@/lib/format";
-import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
+import { Badge, EmptyState, PageHeader } from "@/components/ui";
+import { Table, Td, Th } from "@/components/ui/table";
 
 export const metadata: Metadata = { title: "Audit log" };
 export const dynamic = "force-dynamic";
@@ -24,30 +25,26 @@ export default async function AuditPage() {
       {!events.length ? (
         <EmptyState title="No events in this view" />
       ) : (
-        <Card className="overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[40rem] text-left text-sm">
-              <thead className="bg-background text-xs font-bold uppercase tracking-wide text-muted">
-                <tr>
-                  <th className="px-5 py-3">When</th>
-                  <th className="px-5 py-3">Event</th>
-                  <th className="px-5 py-3">By</th>
-                  <th className="px-5 py-3">Branch</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {events.map((e) => (
-                  <tr key={e.id} className="hover:bg-background/60">
-                    <td className="tabular whitespace-nowrap px-5 py-3 text-muted">{formatDateTime(e.createdAt)}</td>
-                    <td className="px-5 py-3 font-semibold">{actionLabel(e.action)}</td>
-                    <td className="px-5 py-3">{e.userName || <span className="text-muted">System</span>}</td>
-                    <td className="px-5 py-3">{e.branchId ? <Badge>{names.get(e.branchId) ?? "Branch"}</Badge> : <span className="text-muted">Global</span>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+        <Table>
+          <thead>
+            <tr>
+              <Th>When</Th>
+              <Th>Event</Th>
+              <Th>By</Th>
+              <Th>Branch</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {events.map((e) => (
+              <tr key={e.id} className="hover:bg-surface-2">
+                <Td label="When" className="tabular whitespace-nowrap text-muted">{formatDateTime(e.createdAt)}</Td>
+                <Td label="Event" className="font-semibold">{actionLabel(e.action)}</Td>
+                <Td label="By">{e.userName || <span className="text-muted">System</span>}</Td>
+                <Td label="Branch">{e.branchId ? <Badge>{names.get(e.branchId) ?? "Branch"}</Badge> : <span className="text-muted">Global</span>}</Td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
       )}
     </>
   );

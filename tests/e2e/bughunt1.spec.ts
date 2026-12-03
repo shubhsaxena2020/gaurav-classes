@@ -63,7 +63,7 @@ test("BH-6 no form leaks typed values (a temporary password) into the URL, even 
 const ist = (d: Date) =>
   new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d).replace(" ", "T");
 
-test("BH-8 a refused action (publishing a test whose window is already over) lands on a friendly error page with a way out", async ({ page }) => {
+test("BH-8 a refused action (publishing a test whose window is already over) shows the reason in a toast and the page stays usable", async ({ page }) => {
   test.skip(demoRemote, "stateful flow: needs a single server instance");
   await loginAs(page, ACCOUNTS.teacher);
   await page.goto("/tests/new");
@@ -77,13 +77,15 @@ test("BH-8 a refused action (publishing a test whose window is already over) lan
   await expect(page.getByText("Draft (students cannot see it)")).toBeVisible();
   const url = page.url();
   await page.getByTestId("publish-test").click();
-  // Our own page (not the framework's blank "Application error"), with a retry and a way back.
-  await expect(page.getByRole("heading", { name: "Something went wrong" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Back to home" })).toBeVisible();
+  // R1: the refusal comes back as a toast with the reason (never the framework's blank "Application error"), and the page stays usable.
+  const err = page.getByTestId("toast").filter({ has: page.locator("xpath=self::*[@data-kind='error']") });
+  await expect(err).toBeVisible();
+  await expect(page.getByText("Application error")).toHaveCount(0);
+  await expect(page.getByTestId("publish-test")).toBeVisible();
   // Clean up: the draft can be deleted from its own page.
   await page.goto(url);
   await page.getByRole("button", { name: "Delete test" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete test" }).click(); // R1: deleting asks first
 });
 
 test("BH-9 a file over the size limit is stopped in the form with a message (no crash page, no 4 MB upload first)", async ({ page }) => {

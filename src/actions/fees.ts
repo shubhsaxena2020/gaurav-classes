@@ -82,10 +82,15 @@ export async function savePlanAction(_: ActionState, fd: FormData): Promise<Acti
   redirect("/fees/plans");
 }
 
-export async function togglePlanAction(fd: FormData) {
-  const u = await requirePerm("fees.manage");
-  await setFeePlanActive(await getDb(), scopeOf(u), String(fd.get("id")), fd.get("active") === "1", await clientIp());
-  revalidatePath("/fees/plans");
+export async function togglePlanAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("fees.manage");
+    await setFeePlanActive(await getDb(), scopeOf(u), String(fd.get("id")), fd.get("active") === "1", await clientIp());
+    revalidatePath("/fees/plans");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }
 
 export async function assignFeeAction(_: ActionState, fd: FormData): Promise<ActionState> {

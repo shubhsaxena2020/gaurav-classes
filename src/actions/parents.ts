@@ -23,9 +23,14 @@ export async function linkParentAction(_: ActionState, fd: FormData): Promise<Ac
   }
 }
 
-export async function unlinkParentAction(fd: FormData) {
-  const u = await requirePerm("students.manage");
-  const studentId = uuid.parse(fd.get("studentId"));
-  await unlinkParent(await getDb(), scopeOf(u), studentId, String(fd.get("parentUserId")), await clientIp());
-  revalidatePath(`/students/${studentId}`);
+export async function unlinkParentAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("students.manage");
+    const studentId = uuid.parse(fd.get("studentId"));
+    await unlinkParent(await getDb(), scopeOf(u), studentId, String(fd.get("parentUserId")), await clientIp());
+    revalidatePath(`/students/${studentId}`);
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
 }

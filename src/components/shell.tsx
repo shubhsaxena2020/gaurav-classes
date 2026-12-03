@@ -28,7 +28,7 @@ function NavList({ items, rail, onNavigate }: { items: NavItem[]; rail?: boolean
     <nav aria-label="Main" className="flex-1 space-y-5 overflow-y-auto overflow-x-hidden px-3 py-2">
       {sections.map((sec) => (
         <div key={sec}>
-          <p className={cn("px-3 pb-1.5 text-xs font-semibold text-ink-soft/70", rail && "sr-only")}>{sec}</p>
+          <p className={cn("px-3 pb-1.5 text-xs font-semibold text-ink-soft/85", rail && "sr-only")}>{sec}</p>
           {rail && <div className="mx-3 mb-2 h-px bg-white/10" aria-hidden />}
           <ul className="space-y-0.5">
             {items
@@ -44,7 +44,7 @@ function NavList({ items, rail, onNavigate }: { items: NavItem[]; rail?: boolean
                       aria-current={active ? "page" : undefined}
                       title={rail ? i.label : undefined}
                       className={cn(
-                        "press group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold",
+                        "press group relative flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold",
                         active ? "bg-white/12 text-white" : "text-ink-soft hover:bg-white/6 hover:text-white",
                       )}
                     >
@@ -78,7 +78,7 @@ function BranchSwitcher({ branches, selected, allLabel, label }: { branches: { i
           name="branch"
           defaultValue={selected ?? "all"}
           onChange={(e) => e.currentTarget.form?.requestSubmit()}
-          className="h-10 max-w-[9.5rem] cursor-pointer appearance-none rounded-xl border border-line bg-surface pl-9 pr-8 text-sm font-semibold text-foreground shadow-sm hover:border-brand/40 focus:border-brand focus:outline-none focus:shadow-[var(--ring)] sm:max-w-none"
+          className="h-10 max-w-[8rem] cursor-pointer appearance-none rounded-xl border border-line bg-surface pl-9 pr-8 text-sm font-semibold text-foreground shadow-sm hover:border-brand/40 focus:border-brand focus:outline-none focus:shadow-[var(--ring)] sm:max-w-none"
         >
           <option value="all">{allLabel}</option>
           {branches.map((b) => (
@@ -163,14 +163,14 @@ export function AppShell({
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-2 lg:hidden">
               <Brand tagline="" iconOnly onDark={false} />
-              <p className="truncate font-[family-name:var(--font-display)] text-base font-bold">{current?.label ?? "Gaurav Classes"}</p>
+              <p className="hidden truncate font-[family-name:var(--font-display)] text-base font-bold min-[480px]:block">{current?.label ?? "Gaurav Classes"}</p>
             </div>
             <p className="hidden truncate font-[family-name:var(--font-display)] text-lg font-bold lg:block" data-testid="topbar-title">
               {current?.label ?? "Gaurav Classes"}
             </p>
           </div>
           {demo && <span className="hidden rounded-full bg-accent-tint px-3 py-1 text-xs font-bold text-warn ring-1 ring-inset ring-accent/40 md:inline">Demo data</span>}
-          <button type="button" onClick={openPalette} className="press hidden h-10 items-center gap-2 rounded-xl border border-line bg-surface px-3 text-sm text-muted hover:border-brand/40 sm:flex sm:w-44 lg:w-56" aria-label="Search" data-testid="palette-open">
+          <button type="button" onClick={openPalette} className="press hidden h-10 items-center gap-2 rounded-xl border border-line bg-surface px-3 text-sm text-muted hover:border-brand/40 sm:flex sm:w-44 lg:w-56" data-testid="palette-open">
             <Search className="size-4" aria-hidden />
             <span className="flex-1 text-left">Search</span>
             <kbd className="rounded border border-line bg-surface-2 px-1.5 text-[11px] font-semibold">Ctrl K</kbd>

@@ -44,13 +44,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   const scope = scopeOf(user);
   const db = await getDb();
-  const branches = await listBranches(db, scope);
   const picked = await selectedBranchId();
   const selected = picked && inScope(scope, picked) ? picked : null;
 
   // One round of queries in parallel (the pool has several connections): the shell is on every page, so it must stay cheap.
   const narrowed = narrow(scope, selected);
-  const [pending, pendingNotes, unreadInbox, pendingRequests, feed] = await Promise.all([
+  const [branches, pending, pendingNotes, unreadInbox, pendingRequests, feed] = await Promise.all([
+    listBranches(db, scope),
     can(user.role, "admissions.manage") ? countPendingRequests(db, narrowed) : 0,
     can(user.role, "notes.review") ? pendingNoteCount(db, narrowed) : 0,
     can(user.role, "inbox.view") ? unreadCount(db, user.id) : 0,

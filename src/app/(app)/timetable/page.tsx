@@ -192,7 +192,7 @@ export default async function TimetablePage({ searchParams }: { searchParams: Pr
                           <Clock className="size-3.5 text-muted" aria-hidden /> {formatHm(s.startMin)} - {formatHm(s.endMin)}
                         </p>
                         {manage && (
-                          <ActionForm action={removeSlotAction} success="Weekly class removed">
+                          <ActionForm action={removeSlotAction} success="Weekly class removed" confirm={{ title: "Remove this weekly class?", body: "Future classes from it are removed too." }}>
                             <input type="hidden" name="id" value={s.id} />
                             <button className="grid size-6 place-items-center rounded-md text-muted hover:bg-bad-tint hover:text-bad" aria-label={`Remove ${s.batchName} ${formatHm(s.startMin)}`}>
                               <X className="size-4" aria-hidden />

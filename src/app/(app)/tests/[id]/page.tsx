@@ -90,7 +90,7 @@ export default async function TestPage({ params }: { params: Promise<{ id: strin
         )}
         {test.status === "published" && phase !== "closed" && <p className="self-center text-sm text-muted">Results can be published after the window closes.</p>}
         {attempts === 0 && (
-          <ActionForm action={removeTestAction} success="Test removed">
+          <ActionForm action={removeTestAction} success="Test removed" confirm={{ title: "Delete this test?", body: "It has no attempts yet. This cannot be undone.", label: "Delete test" }}>
             <input type="hidden" name="id" value={test.id} />
             <Button type="submit" variant="ghost">
               Delete test

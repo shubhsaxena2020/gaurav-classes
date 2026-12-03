@@ -73,7 +73,8 @@ test("super admin creates a branch and a teacher", async ({ page }) => {
 
 test("sign out returns to login", async ({ page }) => {
   await loginAs(page, ACCOUNTS.owner);
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByTestId("profile-menu").click(); // R1: sign out lives in the profile menu
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/login/);
 });
 

@@ -26,8 +26,38 @@ function Bar() {
       if (url.pathname === location.pathname && url.search === location.search) return;
       setFrom(location.pathname + "?" + location.search.slice(1));
     }
+    // Plain <form method="post"> (route handlers, uploads): the browser leaves the page, so show the bar and mark the pressed
+    // button busy. React-driven forms call preventDefault first, so they are left to Button / ActionForm.
+    const marked: HTMLElement[] = [];
+    function onSubmit(e: SubmitEvent) {
+      if (e.defaultPrevented) return;
+      setFrom(location.pathname + "?" + location.search.slice(1));
+      const b = e.submitter as HTMLElement | null;
+      if (!b) return;
+      setTimeout(() => {
+        b.setAttribute("aria-busy", "true");
+        b.classList.add("gc-busy");
+        (b as HTMLButtonElement).disabled = true;
+        marked.push(b);
+      }, 0);
+    }
+    function onShow(e: PageTransitionEvent) {
+      if (!e.persisted) return;
+      for (const b of marked.splice(0)) {
+        b.removeAttribute("aria-busy");
+        b.classList.remove("gc-busy");
+        (b as HTMLButtonElement).disabled = false;
+      }
+      setFrom(null);
+    }
     document.addEventListener("click", onClick);
-    return () => document.removeEventListener("click", onClick);
+    document.addEventListener("submit", onSubmit);
+    window.addEventListener("pageshow", onShow);
+    return () => {
+      document.removeEventListener("click", onClick);
+      document.removeEventListener("submit", onSubmit);
+      window.removeEventListener("pageshow", onShow);
+    };
   }, []);
 
   if (!active) return null;

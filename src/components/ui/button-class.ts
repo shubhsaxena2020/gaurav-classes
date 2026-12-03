@@ -7,7 +7,7 @@ const variants = {
   accent: "bg-accent text-ink hover:brightness-95 shadow-sm",
   secondary: "bg-surface text-foreground border border-line hover:bg-brand-tint hover:border-brand/30",
   ghost: "text-muted hover:bg-brand-tint hover:text-brand",
-  danger: "bg-bad text-white hover:brightness-95 shadow-sm",
+  danger: "bg-bad text-brand-fg hover:brightness-95 shadow-sm",
 };
 const sizes = { sm: "h-8 px-3 text-xs", md: "h-10 px-4", lg: "h-11 px-5 text-base" };
 
