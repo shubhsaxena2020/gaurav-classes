@@ -9,7 +9,7 @@ import { rowsOf } from "./rows";
  * so running it twice (or two drains racing) removes nothing the second time.
  *
  * NEVER purged, on purpose: payments, refunds, fee plans and instalments, cash closes, enrolments, students, users, attendance (sheets, exceptions,
- * monthly summary, and the old attendance_sessions / attendance_marks), timetable occurrences, exceptions, closures and bulk changes (attendance and
+ * monthly summary, the collections_daily and test_stats summaries, and the old attendance_sessions / attendance_marks), timetable occurrences, exceptions, closures and bulk changes (attendance and
  * the audit trail point at them), announcements, questions, tests and attempts, content, and every audit_log row except the explicit allowlist
  * below. The audit log is the record behind fee and refund questions, so the rule is an allowlist of noise, not a blanket age.
  */
@@ -37,6 +37,8 @@ export const RETENTION = {
   importRowsDays: 30,
   /** An uploaded file nobody confirmed is cancelled (and its rows removed) after this many days. */
   importReviewDays: 7,
+  /** Phase I: a finished big-report export (gzipped CSV, may hold student names) is kept this long, then deleted; the person can ask again. */
+  reportExportDays: 3,
 } as const;
 
 const CHUNK = 20_000;
@@ -116,6 +118,10 @@ export async function runRetention(db: DB, opts: { now?: Date; chunk?: number } 
             where j.status = 'cancelled' or (j.status in ('done', 'failed') and j.finished_at < ${cutoff(now, RETENTION.importRowsDays)})
             limit ${chunk}) returning 1)
         select count(*)::int as n from d`,
+  );
+  await run(
+    "report_exports",
+    sql`with d as (delete from report_exports where id in (select id from report_exports where created_at < ${cutoff(now, RETENTION.reportExportDays)} limit ${chunk}) returning 1) select count(*)::int as n from d`,
   );
   return { removed, again: Object.values(removed).some((n) => n >= chunk) };
 }

@@ -5,6 +5,7 @@ import { enqueueDailyJobs } from "./retention";
 import "./push";
 import "./retention";
 import "./imports";
+import "./report-export";
 
 /** Drain with every handler loaded. Used by the cron endpoint, the admin "Run jobs now" button and the post-request kick. */
 export const drainAll = (db: DB, opts: Parameters<typeof drain>[1] = {}): Promise<DrainSummary> => drain(db, opts);

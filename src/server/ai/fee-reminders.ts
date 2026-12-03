@@ -5,7 +5,7 @@ import { fmtDate } from "@/lib/i18n";
 import { formatINR, todayIST } from "@/lib/money";
 import { waLink } from "@/lib/whatsapp";
 import { isUuid } from "../access";
-import { listDues } from "../fees";
+import { duesPage } from "../fees";
 import { assertBranch, type Scope } from "../scope";
 import { Pseudonymiser } from "./pseudonym";
 import type { AiProvider } from "./provider";
@@ -31,7 +31,8 @@ export async function draftFeeReminders(db: DB, scope: Scope, opts: { branchId: 
   if (!isUuid(opts.branchId)) throw new UserError("Pick a branch.");
   assertBranch(scope, opts.branchId);
   const today = opts.today ?? todayIST();
-  const dues = (await listDues(db, scope, { branchId: opts.branchId, onlyOverdue: !!opts.onlyOverdue, today })).slice(0, MAX_REMINDERS);
+  // One bounded page, most overdue first: the drafts cover the MAX_REMINDERS students who most need a reminder, and nothing else is read.
+  const dues = (await duesPage(db, scope, { branchId: opts.branchId, onlyOverdue: !!opts.onlyOverdue, today, sort: "overdue" }, MAX_REMINDERS)).rows;
   if (!dues.length) throw new UserError("Nobody has a balance in this view, so there is nothing to remind.");
   const sample = dues[0];
   const pseudo = new Pseudonymiser(dues.map((d) => d.studentName));

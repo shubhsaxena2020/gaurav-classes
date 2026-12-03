@@ -11,3 +11,6 @@ export function toCsv(header: string[], rows: (string | number | null | undefine
 
 /** Rupees with two decimals for a CSV column (spreadsheets sum these). */
 export const rupeesCsv = (paise: number) => (paise / 100).toFixed(2);
+
+/** Data rows only (no header), each ending in CRLF: what a streamed export writes for one chunk. */
+export const csvRows = (rows: (string | number | null | undefined)[][]): string => rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + (rows.length ? "\r\n" : "");
