@@ -27,6 +27,8 @@ import { issueStudentLogin } from "@/server/student-login";
 import { createCorrectionRequest, createLeaveRequest, decideRequest, withdrawRequest } from "@/server/requests";
 import { getTestForStaff, saveAnswer, startAttempt, submitAttempt } from "@/server/tests";
 import { DEMO_TEST_IDS } from "@/db/seed-phase67";
+import { submitFeedback } from "@/server/feedback";
+import { addUnit } from "@/server/syllabus";
 import { rebuildCollectionsDaily, rebuildTestStats, reconcileSummaries } from "@/server/summaries";
 
 const url = process.env.TEST_PG_URL;
@@ -539,4 +541,19 @@ describe.skipIf(!url)("real Postgres: concurrency guarantees", () => {
     const [cd] = await db.execute(sql`select coalesce(sum(received_paise), 0)::bigint as v from collections_daily where day = ${todayIST()}::date and branch_id = ${DEMO_IDS.geeta}::uuid and mode = 'bank'`).then((r) => r as unknown as { v: string }[]);
     expect(Number(cd.v)).toBeGreaterThanOrEqual(10 * 700 + 45);
   }, 120_000);
+
+  it("phase J: one rating per student and class under 12 simultaneous submits, and units added at once get distinct positions", async () => {
+    n++;
+    const batch = await createBatch(db, gn, { branchId: DEMO_IDS.geeta, programmeId: DEMO_IDS.progJunior, name: `PG J batch ${n}`, timing: "", startDate: null, endDate: null, capacity: 100, teacherIds: [] });
+    const st = await createStudent(db, gn, { branchId: DEMO_IDS.geeta, name: `PG J Student ${n}`, phone: `9${String(800000000 + n)}`, guardianName: "", guardianPhone: "", className: "", school: "" });
+    await enrolStudent(db, gn, { studentId: st.id, batchId: batch.id, joinedOn: addDays(todayIST(), -10) });
+    const [sh] = await db.insert(schema.attendanceSheets).values({ branchId: DEMO_IDS.geeta, batchId: batch.id, sheetDate: todayIST(), counts: true, rosterSize: 1, markedByName: "T" }).returning();
+    const ctx = { studentId: st.id, branchId: DEMO_IDS.geeta, name: st.name, phone: "", batchIds: [batch.id] };
+    const tries = await Promise.allSettled(Array.from({ length: 12 }, (_, i) => submitFeedback(db, ctx, { sheetId: sh.id, rating: 1 + (i % 5) })));
+    expect(tries.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    for (const x of tries) if (x.status === "rejected") expect((x.reason as Error).message).toMatch(/already rated/);
+    expect(await db.select().from(schema.sessionFeedback).where(eq(schema.sessionFeedback.sheetId, sh.id))).toHaveLength(1);
+    const units = await Promise.all(Array.from({ length: 10 }, (_, i) => addUnit(db, gn, { batchId: batch.id, subject: "Maths", title: `Unit ${i}`, targetDate: todayIST() })));
+    expect(new Set(units.map((u) => u.position)).size).toBe(10);
+  }, 60_000);
 });
