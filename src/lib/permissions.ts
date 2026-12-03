@@ -69,6 +69,8 @@ export const PERMISSIONS = {
   "backup.export": SUPER,
   /** Phase F: job queue, push state and database size against the free-tier budget. */
   "system.view": SUPER,
+  /** R1: every signed-in person changes their own password and sees their own account. */
+  "account.manage": ["super_admin", "branch_admin", "teacher", "student", "parent"],
 } as const satisfies Record<string, Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -115,6 +117,7 @@ export const ROUTE_RULES: { prefix: string; perm: Permission }[] = [
   { prefix: "/ai", perm: "ai.manage" },
   { prefix: "/backup", perm: "backup.export" },
   { prefix: "/system", perm: "system.view" },
+  { prefix: "/account", perm: "account.manage" },
 ];
 
 export function canAccessPath(role: Role | undefined | null, pathname: string): boolean {

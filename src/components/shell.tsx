@@ -3,44 +3,55 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, Building2, CalendarDays, ClipboardCheck, ClipboardList, Library, PlayCircle, GraduationCap, IndianRupee, Inbox, Layers, LayoutDashboard, LogOut, Menu, ScrollText, UserRound, Users, X, Activity, Megaphone, NotebookPen, ChartColumn, Sparkles, DatabaseBackup, Upload, type LucideIcon } from "lucide-react";
-import { logoutAction, setBranchAction } from "@/actions/session";
+import { BookOpen, Building2, CalendarDays, ClipboardCheck, ClipboardList, Library, GraduationCap, IndianRupee, Inbox, Layers, LayoutDashboard, ScrollText, UserRound, Users, Activity, Megaphone, NotebookPen, ChartColumn, Sparkles, DatabaseBackup, Upload, PanelLeftClose, PanelLeftOpen, Search, Ellipsis, MessageSquareText, CheckCheck, BellRing, ListChecks, type LucideIcon } from "lucide-react";
+import { setBranchAction } from "@/actions/session";
 import { Brand } from "@/components/brand";
+import { Dialog } from "@/components/ui/dialog";
+import { IconButton } from "@/components/ui/button";
+import { CommandPalette, openPalette } from "@/components/shell/command-palette";
+import { NotificationBell, type BellItem } from "@/components/shell/notification-bell";
+import { ProfileMenu } from "@/components/shell/profile-menu";
 import { cn } from "@/lib/utils";
 
-const ICONS: Record<string, LucideIcon> = { dashboard: LayoutDashboard, branches: Building2, staff: Users, audit: ScrollText, portal: GraduationCap, programmes: BookOpen, batches: Layers, students: UserRound, admissions: Inbox, fees: IndianRupee, attendance: ClipboardCheck, timetable: CalendarDays, content: Library, learn: PlayCircle, tests: ClipboardList, announcements: Megaphone, notes: NotebookPen, reports: ChartColumn, ai: Sparkles, backup: DatabaseBackup, system: Activity, imports: Upload };
+const ICONS: Record<string, LucideIcon> = {
+  dashboard: LayoutDashboard, branches: Building2, staff: Users, audit: ScrollText, portal: GraduationCap, programmes: BookOpen, batches: Layers, students: UserRound, admissions: Inbox, fees: IndianRupee, attendance: ClipboardCheck, timetable: CalendarDays, content: Library, tests: ClipboardList, announcements: Megaphone, notes: NotebookPen, reports: ChartColumn, ai: Sparkles, backup: DatabaseBackup, system: Activity, imports: Upload, inbox: BellRing, approvals: CheckCheck, notifications: Megaphone, syllabus: ListChecks, feedback: MessageSquareText,
+};
 
 export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; section: string; badge?: number };
 
-function NavList({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => void }) {
+const isActive = (pathname: string, href: string) => pathname === href || pathname.startsWith(href + "/");
+
+function NavList({ items, rail, onNavigate }: { items: NavItem[]; rail?: boolean; onNavigate?: () => void }) {
   const pathname = usePathname() ?? "";
   const sections = [...new Set(items.map((i) => i.section))];
   return (
-    <nav aria-label="Main" className="flex-1 space-y-6 overflow-y-auto px-3 py-2">
+    <nav aria-label="Main" className="flex-1 space-y-5 overflow-y-auto overflow-x-hidden px-3 py-2">
       {sections.map((sec) => (
         <div key={sec}>
-          <p className="px-3 pb-2 text-[11px] font-bold uppercase tracking-[0.12em] text-ink-soft/70">{sec}</p>
-          <ul className="space-y-1">
+          <p className={cn("px-3 pb-1.5 text-xs font-semibold text-ink-soft/70", rail && "sr-only")}>{sec}</p>
+          {rail && <div className="mx-3 mb-2 h-px bg-white/10" aria-hidden />}
+          <ul className="space-y-0.5">
             {items
               .filter((i) => i.section === sec)
               .map((i) => {
                 const Icon = ICONS[i.icon];
-                const active = pathname === i.href || pathname.startsWith(i.href + "/");
+                const active = isActive(pathname, i.href);
                 return (
                   <li key={i.href}>
                     <Link
                       href={i.href}
-                      prefetch={false}
                       onClick={onNavigate}
                       aria-current={active ? "page" : undefined}
+                      title={rail ? i.label : undefined}
                       className={cn(
-                        "group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors",
-                        active ? "bg-white/10 text-white shadow-[inset_3px_0_0_0_var(--accent)]" : "text-ink-soft hover:bg-white/5 hover:text-white",
+                        "press group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold",
+                        active ? "bg-white/12 text-white" : "text-ink-soft hover:bg-white/6 hover:text-white",
                       )}
                     >
-                      <Icon className={cn("size-[18px]", active ? "text-accent" : "text-ink-soft group-hover:text-white")} aria-hidden />
-                      {i.label}
-                      {!!i.badge && <span className="ml-auto grid min-w-5 place-items-center rounded-full bg-accent px-1.5 text-[11px] font-extrabold text-ink">{i.badge}</span>}
+                      {active && <span aria-hidden className="absolute inset-y-2 left-0 w-1 rounded-r-full bg-accent" />}
+                      <Icon className={cn("size-[18px] shrink-0 transition-transform group-hover:scale-110", active ? "text-accent" : "")} aria-hidden />
+                      <span className={cn("truncate", rail && "sr-only")}>{i.label}</span>
+                      {!!i.badge && (rail ? <span aria-label={`${i.badge} waiting`} className="absolute right-2 top-1.5 size-2.5 rounded-full bg-accent" /> : <span className="ml-auto grid min-w-5 place-items-center rounded-full bg-accent px-1.5 text-[11px] font-extrabold text-ink">{i.badge}</span>)}
                     </Link>
                   </li>
                 );
@@ -67,7 +78,7 @@ function BranchSwitcher({ branches, selected, allLabel, label }: { branches: { i
           name="branch"
           defaultValue={selected ?? "all"}
           onChange={(e) => e.currentTarget.form?.requestSubmit()}
-          className="h-10 max-w-[10.5rem] cursor-pointer appearance-none rounded-xl border border-line bg-surface pl-9 pr-8 text-sm font-semibold text-foreground shadow-sm hover:border-brand/40 focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/10 sm:max-w-none"
+          className="h-10 max-w-[9.5rem] cursor-pointer appearance-none rounded-xl border border-line bg-surface pl-9 pr-8 text-sm font-semibold text-foreground shadow-sm hover:border-brand/40 focus:border-brand focus:outline-none focus:shadow-[var(--ring)] sm:max-w-none"
         >
           <option value="all">{allLabel}</option>
           {branches.map((b) => (
@@ -81,91 +92,131 @@ function BranchSwitcher({ branches, selected, allLabel, label }: { branches: { i
   );
 }
 
+export type PhoneTab = { href: string; label: string; icon: keyof typeof ICONS };
+
 export function AppShell({
   items,
+  tabs,
   user,
   branches,
   selected,
   showSwitcher,
   demo,
+  canSearch,
+  bell,
+  defaultRail,
   labels,
   children,
 }: {
   items: NavItem[];
+  tabs: PhoneTab[];
   user: { name: string; roleLabel: string };
   branches: { id: string; name: string }[];
   selected: string | null;
   showSwitcher: boolean;
   demo: boolean;
+  canSearch: boolean;
+  bell: { items: BellItem[]; unread: number } | null;
+  defaultRail: boolean;
   labels: { tagline: string; allBranches: string; signOut: string; openMenu: string; closeMenu: string; branch: string };
   children: React.ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
-  const initials = user.name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((p) => p[0])
-    .join("")
-    .toUpperCase();
+  const [more, setMore] = useState(false);
+  const [rail, setRail] = useState(defaultRail);
+  const pathname = usePathname() ?? "";
+  const current = [...items].sort((a, b) => b.href.length - a.href.length).find((i) => isActive(pathname, i.href));
+  const setRailAndRemember = (v: boolean) => {
+    setRail(v);
+    document.cookie = `gc_nav=${v ? "rail" : "full"}; path=/; max-age=31536000; samesite=lax`;
+  };
+  const badgeTotal = items.reduce((n, i) => n + (i.badge ?? 0), 0);
   return (
-    <div className="min-h-screen lg:grid lg:grid-cols-[17rem_1fr] print:block">
-      {/* Desktop sidebar */}
-      {/* The grid cell is dark for the full page height; the sticky aside inside keeps the menu in view while scrolling. */}
+    <div className="min-h-screen transition-[grid-template-columns] duration-300 ease-[var(--ease-out)] lg:grid lg:grid-cols-[17rem_1fr] lg:data-[rail=true]:grid-cols-[4.75rem_1fr] print:block" data-rail={rail}>
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[90] focus:rounded-lg focus:bg-accent focus:px-4 focus:py-2 focus:font-bold focus:text-ink">
+        Skip to content
+      </a>
+      {/* Desktop sidebar: dark for the full page height; the sticky aside keeps the menu in view while the page scrolls. */}
       <div className="no-print hidden bg-ink lg:block">
-      <aside className="sticky top-0 flex h-screen flex-col">
-        <div className="px-5 pb-5 pt-6">
-          <Brand tagline={labels.tagline} />
-        </div>
-        <NavList items={items} />
-        <div className="m-3 rounded-xl bg-white/5 p-3">
-          <div className="flex items-center gap-3">
-            <div className="grid size-9 place-items-center rounded-full bg-brand text-xs font-bold text-white">{initials}</div>
-            <div className="min-w-0 leading-tight">
-              <p className="truncate text-sm font-semibold text-white">{user.name}</p>
-              <p className="text-xs text-ink-soft">{user.roleLabel}</p>
-            </div>
+        <aside className="sticky top-0 flex h-screen flex-col">
+          <div className={cn("flex items-center px-4 pb-4 pt-5", rail ? "justify-center" : "justify-between")}>
+            {rail ? <Brand tagline="" compact iconOnly /> : <Brand tagline={labels.tagline} />}
           </div>
-        </div>
-      </aside>
+          <NavList items={items} rail={rail} />
+          <div className="p-3">
+            <button type="button" onClick={() => setRailAndRemember(!rail)} aria-pressed={rail} aria-label={rail ? "Expand menu" : "Collapse menu"} title={rail ? "Expand menu" : "Collapse menu"} className="press flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-ink-soft hover:bg-white/6 hover:text-white" data-testid="rail-toggle">
+              {rail ? <PanelLeftOpen className="size-[18px] shrink-0" aria-hidden /> : <PanelLeftClose className="size-[18px] shrink-0" aria-hidden />}
+              <span className={cn(rail && "sr-only")}>Collapse menu</span>
+            </button>
+          </div>
+        </aside>
       </div>
 
-      {/* Mobile drawer */}
-      {open && (
-        <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
-          <button className="absolute inset-0 bg-ink/60" aria-label={labels.closeMenu} onClick={() => setOpen(false)} />
-          <aside className="relative flex h-full w-72 max-w-[85vw] flex-col bg-ink shadow-2xl">
-            <div className="flex items-center justify-between px-5 pb-4 pt-5">
-              <Brand tagline={labels.tagline} />
-              <button className="grid size-9 place-items-center rounded-lg text-ink-soft hover:bg-white/10" aria-label={labels.closeMenu} onClick={() => setOpen(false)}>
-                <X className="size-5" />
-              </button>
-            </div>
-            <NavList items={items} onNavigate={() => setOpen(false)} />
-          </aside>
+      {/* Phone "More": the full menu in a bottom sheet. */}
+      <Dialog open={more} onClose={() => setMore(false)} title="All pages" side="bottom" className="lg:hidden">
+        <div className="-mx-5 -mb-5 bg-ink px-2 pb-4 pt-2">
+          <NavList items={items} onNavigate={() => setMore(false)} />
         </div>
-      )}
+      </Dialog>
 
       <div className="flex min-w-0 flex-col">
-        <header className="no-print sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-line bg-background/85 px-4 backdrop-blur sm:px-6 lg:px-8">
-          <button className="grid size-10 place-items-center rounded-xl border border-line bg-surface text-foreground lg:hidden" aria-label={labels.openMenu} onClick={() => setOpen(true)}>
-            <Menu className="size-5" />
+        <header className="no-print sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-line bg-background/85 px-3 backdrop-blur sm:gap-3 sm:px-6 lg:px-8">
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 items-center gap-2 lg:hidden">
+              <Brand tagline="" iconOnly onDark={false} />
+              <p className="truncate font-[family-name:var(--font-display)] text-base font-bold">{current?.label ?? "Gaurav Classes"}</p>
+            </div>
+            <p className="hidden truncate font-[family-name:var(--font-display)] text-lg font-bold lg:block" data-testid="topbar-title">
+              {current?.label ?? "Gaurav Classes"}
+            </p>
+          </div>
+          {demo && <span className="hidden rounded-full bg-accent-tint px-3 py-1 text-xs font-bold text-warn ring-1 ring-inset ring-accent/40 md:inline">Demo data</span>}
+          <button type="button" onClick={openPalette} className="press hidden h-10 items-center gap-2 rounded-xl border border-line bg-surface px-3 text-sm text-muted hover:border-brand/40 sm:flex sm:w-44 lg:w-56" aria-label="Search" data-testid="palette-open">
+            <Search className="size-4" aria-hidden />
+            <span className="flex-1 text-left">Search</span>
+            <kbd className="rounded border border-line bg-surface-2 px-1.5 text-[11px] font-semibold">Ctrl K</kbd>
           </button>
-          <div className="lg:hidden">
-            <Brand tagline="" onDark={false} compact />
-          </div>
-          <div className="ml-auto flex items-center gap-2 sm:gap-3">
-            {demo && <span className="hidden rounded-full bg-accent-tint px-3 py-1 text-xs font-bold text-warn ring-1 ring-inset ring-accent/40 sm:inline">DEMO DATA</span>}
-            {showSwitcher && <BranchSwitcher branches={branches} selected={selected} allLabel={labels.allBranches} label={labels.branch} />}
-            <form action={logoutAction}>
-              <button className="inline-flex h-10 items-center gap-2 rounded-xl border border-line bg-surface px-3 text-sm font-semibold text-muted hover:text-bad" aria-label={labels.signOut}>
-                <LogOut className="size-4" aria-hidden />
-                <span className="hidden sm:inline">{labels.signOut}</span>
-              </button>
-            </form>
-          </div>
+          <IconButton label="Search" onClick={openPalette} className="sm:hidden" data-testid="palette-open-phone">
+            <Search className="size-5" aria-hidden />
+          </IconButton>
+          {showSwitcher && <BranchSwitcher branches={branches} selected={selected} allLabel={labels.allBranches} label={labels.branch} />}
+          {bell && <NotificationBell items={bell.items} unread={bell.unread} />}
+          <ProfileMenu name={user.name} roleLabel={user.roleLabel} />
         </header>
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
+        <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:py-8">
+          {children}
+        </main>
       </div>
+
+      <CommandPalette pages={items.map((i) => ({ href: i.href, label: i.label, section: i.section }))} canSearch={canSearch} />
+
+      {/* Phone tab bar: the four pages this role uses most, then "More" for everything else. */}
+      <nav aria-label="Quick tabs" className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden" data-testid="tabbar">
+        <ul className="mx-auto flex max-w-xl">
+          {tabs.map((t) => {
+            const Icon = ICONS[t.icon];
+            const on = isActive(pathname, t.href);
+            return (
+              <li key={t.href} className="min-w-0 flex-1">
+                <Link href={t.href} aria-current={on ? "page" : undefined} className={cn("press flex h-16 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-bold", on ? "text-brand" : "text-muted")}>
+                  <span className={cn("grid h-7 w-12 place-items-center rounded-full transition-colors", on && "bg-brand-tint")}>
+                    <Icon className="size-5" aria-hidden />
+                  </span>
+                  <span className="max-w-full truncate">{t.label}</span>
+                </Link>
+              </li>
+            );
+          })}
+          <li className="min-w-0 flex-1">
+            <button type="button" onClick={() => setMore(true)} aria-haspopup="dialog" className="press relative flex h-16 w-full flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-bold text-muted" data-testid="tab-more">
+              <span className="relative grid h-7 w-12 place-items-center rounded-full">
+                <Ellipsis className="size-5" aria-hidden />
+                {badgeTotal > 0 && <span className="absolute right-2 top-0 size-2.5 rounded-full bg-accent" aria-hidden />}
+              </span>
+              More
+            </button>
+          </li>
+        </ul>
+      </nav>
     </div>
   );
 }

@@ -11,11 +11,10 @@ import { Suspense } from "react";
 function Bar() {
   const pathname = usePathname();
   const search = useSearchParams()?.toString() ?? "";
-  const [active, setActive] = useState(false);
-
-  useEffect(() => {
-    setActive(false);
-  }, [pathname, search]);
+  // The bar belongs to the page it was started on; once the route changes it is simply no longer "current".
+  const here = pathname + "?" + search;
+  const [from, setFrom] = useState<string | null>(null);
+  const active = from === here;
 
   useEffect(() => {
     function onClick(e: MouseEvent) {
@@ -25,7 +24,7 @@ function Bar() {
       const url = new URL(a.href, location.href);
       if (url.origin !== location.origin) return;
       if (url.pathname === location.pathname && url.search === location.search) return;
-      setActive(true);
+      setFrom(location.pathname + "?" + location.search.replace(/^?/, ""));
     }
     document.addEventListener("click", onClick);
     return () => document.removeEventListener("click", onClick);

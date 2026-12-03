@@ -8,6 +8,9 @@ import { countPendingRequests } from "@/server/admissions";
 import { pendingNoteCount } from "@/server/notes";
 import { unreadCount } from "@/server/notifications";
 import { pendingRequestCount } from "@/server/requests";
+import { listInbox } from "@/server/notifications";
+import { formatDateTime } from "@/lib/format";
+import { cookies } from "next/headers";
 import { AppShell, type NavItem } from "@/components/shell";
 import { MobileShell, type Tab } from "@/components/mobile-shell";
 
@@ -33,7 +36,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             { href: "/parent/results", label: t("tab.results"), icon: "results", match: ["/parent/results"] },
           ];
     return (
-      <MobileShell tabs={tabs} labels={{ tagline: t("app.tagline"), signOut: t("common.signOut"), menu: t("common.menu") }}>
+      <MobileShell tabs={tabs} user={{ name: user.name, roleLabel: ROLE_LABEL[user.role] }} labels={{ tagline: t("app.tagline"), signOut: t("common.signOut"), menu: t("common.menu") }}>
         {children}
       </MobileShell>
     );
@@ -45,10 +48,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const picked = await selectedBranchId();
   const selected = picked && inScope(scope, picked) ? picked : null;
 
-  const pending = can(user.role, "admissions.manage") ? await countPendingRequests(db, narrow(scope, selected)) : 0;
-  const pendingNotes = can(user.role, "notes.review") ? await pendingNoteCount(db, narrow(scope, selected)) : 0;
-  const unreadInbox = can(user.role, "inbox.view") ? await unreadCount(db, user.id) : 0;
-  const pendingRequests = can(user.role, "requests.decide") ? await pendingRequestCount(db, narrow(scope, selected)) : 0;
+  // One round of queries in parallel (the pool has several connections): the shell is on every page, so it must stay cheap.
+  const narrowed = narrow(scope, selected);
+  const [pending, pendingNotes, unreadInbox, pendingRequests, feed] = await Promise.all([
+    can(user.role, "admissions.manage") ? countPendingRequests(db, narrowed) : 0,
+    can(user.role, "notes.review") ? pendingNoteCount(db, narrowed) : 0,
+    can(user.role, "inbox.view") ? unreadCount(db, user.id) : 0,
+    can(user.role, "requests.decide") ? pendingRequestCount(db, narrowed) : 0,
+    can(user.role, "inbox.view") ? listInbox(db, user.id, { size: 5 }) : null,
+  ]);
+  const defaultRail = (await cookies()).get("gc_nav")?.value === "rail";
   const items: NavItem[] = [];
   if (can(user.role, "dashboard.view")) items.push({ href: "/dashboard", label: t("nav.dashboard"), icon: "dashboard", section: t("nav.section.manage") });
   if (can(user.role, "admissions.manage")) items.push({ href: "/admissions", label: t("nav.admissions"), icon: "admissions", section: t("nav.section.manage"), badge: pending });
@@ -63,12 +72,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (can(user.role, "fees.view")) items.push({ href: "/fees", label: t("nav.fees"), icon: "fees", section: t("nav.section.money") });
   if (can(user.role, "reports.view")) items.push({ href: "/reports", label: t("nav.reports"), icon: "reports", section: t("nav.section.money") });
   if (can(user.role, "announcements.manage")) items.push({ href: "/announcements", label: t("nav.announcements"), icon: "announcements", section: t("nav.section.communicate") });
-  if (can(user.role, "inbox.view")) items.push({ href: "/inbox", label: t("nav.inbox"), icon: "announcements", section: t("nav.section.communicate"), badge: unreadInbox });
-  if (can(user.role, "requests.decide")) items.push({ href: "/approvals", label: t("nav.approvals"), icon: "admissions", section: t("nav.section.communicate"), badge: pendingRequests });
-  if (can(user.role, "notifications.view")) items.push({ href: "/notifications", label: t("nav.notifications"), icon: "announcements", section: t("nav.section.communicate") });
+  if (can(user.role, "inbox.view")) items.push({ href: "/inbox", label: t("nav.inbox"), icon: "inbox", section: t("nav.section.communicate"), badge: unreadInbox });
+  if (can(user.role, "requests.decide")) items.push({ href: "/approvals", label: t("nav.approvals"), icon: "approvals", section: t("nav.section.communicate"), badge: pendingRequests });
+  if (can(user.role, "notifications.view")) items.push({ href: "/notifications", label: t("nav.notifications"), icon: "notifications", section: t("nav.section.communicate") });
   if (can(user.role, "notes.review")) items.push({ href: "/notes", label: t("nav.notes"), icon: "notes", section: t("nav.section.communicate"), badge: pendingNotes });
-  if (can(user.role, "syllabus.manage")) items.push({ href: "/syllabus", label: t("nav.syllabus"), icon: "content", section: t("nav.section.academic") });
-  if (can(user.role, "feedback.view")) items.push({ href: "/feedback", label: t("nav.feedback"), icon: "tests", section: t("nav.section.communicate") });
+  if (can(user.role, "syllabus.manage")) items.push({ href: "/syllabus", label: t("nav.syllabus"), icon: "syllabus", section: t("nav.section.academic") });
+  if (can(user.role, "feedback.view")) items.push({ href: "/feedback", label: t("nav.feedback"), icon: "feedback", section: t("nav.section.communicate") });
   if (can(user.role, "ai.manage")) items.push({ href: "/ai", label: t("nav.ai"), icon: "ai", section: t("nav.section.system") });
   if (can(user.role, "branches.view")) items.push({ href: "/branches", label: t("nav.branches"), icon: "branches", section: t("nav.section.system") });
   if (can(user.role, "staff.view")) items.push({ href: "/staff", label: t("nav.staff"), icon: "staff", section: t("nav.section.system") });
@@ -77,9 +86,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (can(user.role, "audit.view")) items.push({ href: "/audit", label: t("nav.audit"), icon: "audit", section: t("nav.section.system") });
   if (can(user.role, "portal.view")) items.push({ href: "/portal", label: t("nav.portal"), icon: "portal", section: t("nav.section.manage") });
 
+  // Phone tab bar: the pages this role opens most; everything else is under "More".
+  const favourites = can(user.role, "dashboard.view") ? ["/dashboard", "/students", "/fees", "/timetable"] : ["/portal", "/attendance", "/timetable", "/inbox"];
+  const tabs = favourites.map((h) => items.find((i) => i.href === h)).filter((i): i is NavItem => !!i).map((i) => ({ href: i.href, label: i.label, icon: i.icon }));
   return (
     <AppShell
       items={items}
+      tabs={tabs}
+      canSearch={can(user.role, "students.view") || can(user.role, "batches.view")}
+      defaultRail={defaultRail}
+      bell={feed ? { unread: unreadInbox, items: feed.rows.map((r) => ({ id: r.id, title: r.title, body: r.body, kind: r.kind, read: r.read, when: formatDateTime(r.createdAt) })) } : null}
       user={{ name: user.name, roleLabel: ROLE_LABEL[user.role] }}
       branches={branches.filter((b) => b.active).map((b) => ({ id: b.id, name: b.name }))}
       selected={selected}

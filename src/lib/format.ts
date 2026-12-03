@@ -1,6 +1,7 @@
 const ACTION_LABELS: Record<string, string> = {
   "auth.login": "Signed in",
   "auth.logout": "Signed out",
+  "auth.password_change": "Password changed",
   "auth.login_failed": "Failed sign-in",
   "auth.login_locked": "Sign-in blocked (locked)",
   "auth.account_locked": "Account locked",
