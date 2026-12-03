@@ -24,7 +24,7 @@ function Bar() {
       const url = new URL(a.href, location.href);
       if (url.origin !== location.origin) return;
       if (url.pathname === location.pathname && url.search === location.search) return;
-      setFrom(location.pathname + "?" + location.search.replace(/^?/, ""));
+      setFrom(location.pathname + "?" + location.search.slice(1));
     }
     document.addEventListener("click", onClick);
     return () => document.removeEventListener("click", onClick);
