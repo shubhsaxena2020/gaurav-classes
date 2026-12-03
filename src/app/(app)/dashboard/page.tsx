@@ -56,12 +56,12 @@ export default async function DashboardPage() {
             <BranchKpis ctx={ctx} />
           </Suspense>
           <div className="grid gap-4 xl:grid-cols-5">
-            <div className="xl:col-span-2">
+            <div className="min-w-0 xl:col-span-2">
               <Suspense fallback={<CardSkeleton rows={5} label="Loading today's classes" />}>
                 <BranchToday ctx={ctx} />
               </Suspense>
             </div>
-            <div className="xl:col-span-3">
+            <div className="min-w-0 xl:col-span-3">
               <Suspense fallback={<CardSkeleton rows={5} label="Loading overdue fees" />}>
                 <BranchDues ctx={ctx} />
               </Suspense>

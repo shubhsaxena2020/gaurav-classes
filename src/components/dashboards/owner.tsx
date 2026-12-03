@@ -94,7 +94,7 @@ export async function OwnerBranches({ ctx }: { ctx: DashCtx }) {
                   <dt className="text-xs font-semibold text-muted">Overdue fees</dt>
                   <dd className={`tabular font-bold ${b.overduePaise > 0 ? "text-bad" : "text-ok"}`}>
                     {inrCompact(b.overduePaise)}
-                    {b.overdueCount > 0 && <span className="font-medium text-muted"> · {b.overdueCount} students</span>}
+                    {b.overdueCount > 0 && <span className="font-medium text-muted"> · {b.overdueCount} student{b.overdueCount === 1 ? "" : "s"}</span>}
                   </dd>
                 </div>
                 <CompareBar value={b.overduePaise} max={maxOver} tone="bad" label={`${b.name} overdue ${formatINR(b.overduePaise)}`} />

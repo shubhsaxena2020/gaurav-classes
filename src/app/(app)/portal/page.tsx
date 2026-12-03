@@ -34,12 +34,12 @@ export default async function PortalPage() {
           <TeacherKpis ctx={ctx} />
         </Suspense>
         <div className="stagger grid gap-4 xl:grid-cols-5">
-          <div className="xl:col-span-3">
+          <div className="min-w-0 xl:col-span-3">
             <Suspense fallback={<CardSkeleton rows={4} label="Loading today's classes" />}>
               <TeacherToday ctx={ctx} />
             </Suspense>
           </div>
-          <div className="xl:col-span-2">
+          <div className="min-w-0 xl:col-span-2">
             <Suspense fallback={<CardSkeleton rows={4} label="Loading pending work" />}>
               <TeacherPending ctx={ctx} />
             </Suspense>

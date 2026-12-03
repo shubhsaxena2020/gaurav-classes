@@ -131,6 +131,7 @@ test.describe("R2 phone @mobile", () => {
       await loginAs(page, who);
       await page.goto(path);
       await expect(page.getByTestId(id)).toBeVisible();
+      await page.waitForLoadState("networkidle"); // every streamed section is in
       await page.waitForTimeout(800);
       await expectNoHorizontalScroll(page);
       await expect(page.getByTestId("family-rail")).toBeHidden();
