@@ -78,21 +78,21 @@ export async function GET(req: NextRequest) {
   if (u.role === "student" || u.role === "parent") return NextResponse.json({ error: "Not allowed" }, { status: 403, headers: noStore });
   const scope = narrow(scopeOf(u), await selectedBranchId());
   if (kind === "homework" && can(u.role, "homework.manage")) {
-    await log(null, "homework");
+    await log(scope.branchIds[0] ?? null, "homework");
     return stream(["Title", "Batch", "Subject", "Due on", "Done", "Enrolled", "Overdue", "Assigned by"], "homework.csv", async (cursor) => {
       const p = await listStaffHomework(db, scope, { cursor, size: 50 });
       return { rows: p.rows.map((h) => [h.title, h.batchName, h.subject, h.dueOn, h.done, h.total, h.overdue ? "yes" : "no", h.createdByName]), next: p.next };
     });
   }
   if (kind === "remarks" && can(u.role, "remarks.view")) {
-    await log(null, "remarks");
+    await log(scope.branchIds[0] ?? null, "remarks");
     return stream(["Date", "Student", "Teacher", "Remark"], "remarks.csv", async (cursor) => {
       const p = await listRemarks(db, scope, { cursor, size: 50 });
       return { rows: p.rows.map((r) => [r.createdAt.toISOString().slice(0, 10), r.studentName, r.teacherName, r.body]), next: p.next };
     });
   }
   if (kind === "wins" && can(u.role, "wins.manage")) {
-    await log(null, "wins");
+    await log(scope.branchIds[0] ?? null, "wins");
     return stream(["Date", "Student", "Exam", "Result", "Branch", "Name shown", "Public"], "wins.csv", async (cursor) => {
       const p = await staffWins(db, scope, cursor, 50);
       return { rows: p.rows.map((w) => [w.createdAt.toISOString().slice(0, 10), w.studentName, w.exam, w.result, w.branchName, w.showName ? "yes" : "no", w.showPublic ? "yes" : "no"]), next: p.next };
