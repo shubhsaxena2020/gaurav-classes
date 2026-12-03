@@ -130,7 +130,7 @@ export async function OwnerTrends({ ctx }: { ctx: DashCtx }) {
         <p className="tabular -mt-1 mb-2 font-[family-name:var(--font-display)] text-2xl font-bold">
           {avg === null ? "-" : `${avg}%`} <span className="font-[family-name:var(--font-sans)] text-xs font-medium text-muted">average over {days.length} days with classes</span>
         </p>
-        <TrendChart points={att} label="Attendance percentage per day, last 30 days" format={(v) => `${v}%`} domain={[Math.max(0, Math.floor(Math.min(...days, 90) / 10) * 10 - 10), 100]} color="var(--brand)" />
+        <TrendChart points={att.filter((p) => p.value !== null)} label="Attendance percentage per day, last 30 days (days without classes are skipped)" format={(v) => `${v}%`} domain={[Math.max(0, Math.floor(Math.min(...days, 90) / 10) * 10 - 10), 100]} color="var(--brand)" />
       </DashCard>
     </section>
   );

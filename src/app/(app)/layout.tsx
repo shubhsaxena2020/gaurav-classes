@@ -13,7 +13,7 @@ import { formatDateTime } from "@/lib/format";
 import { cookies } from "next/headers";
 import { AppShell, type NavItem } from "@/components/shell";
 import { MobileShell, type Tab } from "@/components/mobile-shell";
-import type { RailItem } from "@/components/family-rail";
+import { R3_FAMILY_LINKS, type RailItem } from "@/components/family-rail";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requirePage();
@@ -39,8 +39,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     // Desktop menu: the phone tabs plus the pages that a phone reaches from the home screen.
     const rail: RailItem[] =
       user.role === "student"
-        ? [...tabs.map((x) => ({ href: x.href, label: x.label, icon: x.icon })), { href: "/learn/notes", label: "My notes", icon: "notes" as const }, { href: "/requests", label: "Requests", icon: "requests" as const }, { href: "/inbox", label: "Inbox", icon: "inbox" as const }]
-        : [...tabs.map((x) => ({ href: x.href, label: x.label, icon: x.icon })), { href: "/requests", label: "Requests", icon: "requests" as const }, { href: "/inbox", label: "Inbox", icon: "inbox" as const }];
+        ? [...tabs.map((x) => ({ href: x.href, label: x.label, icon: x.icon })), { href: "/learn/notes", label: "My notes", icon: "notes" as const }, { href: "/requests", label: "Requests", icon: "requests" as const }, { href: "/inbox", label: "Inbox", icon: "inbox" as const }, ...R3_FAMILY_LINKS]
+        : [...tabs.map((x) => ({ href: x.href, label: x.label, icon: x.icon })), { href: "/requests", label: "Requests", icon: "requests" as const }, { href: "/inbox", label: "Inbox", icon: "inbox" as const }, ...R3_FAMILY_LINKS];
     return (
       <MobileShell tabs={tabs} rail={rail} user={{ name: user.name, roleLabel: ROLE_LABEL[user.role] }} labels={{ tagline: t("app.tagline"), signOut: t("common.signOut"), menu: t("common.menu") }}>
         {children}
@@ -90,6 +90,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (can(user.role, "backup.export")) items.push({ href: "/backup", label: t("nav.backup"), icon: "backup", section: t("nav.section.system") });
   if (can(user.role, "system.view")) items.push({ href: "/system", label: t("nav.system"), icon: "system", section: t("nav.section.system") });
   if (can(user.role, "audit.view")) items.push({ href: "/audit", label: t("nav.audit"), icon: "audit", section: t("nav.section.system") });
+  if (can(user.role, "calendar.view")) items.push({ href: "/calendar", label: "Calendar", icon: "calendar", section: t("nav.section.academic") });
+  if (can(user.role, "homework.view")) items.push({ href: "/homework", label: "Homework", icon: "homework", section: t("nav.section.academic") });
+  if (can(user.role, "remarks.view")) items.push({ href: "/remarks", label: "Remarks", icon: "remarks", section: t("nav.section.academic") });
+  if (can(user.role, "documents.view")) items.push({ href: "/documents", label: "Documents", icon: "documents", section: t("nav.section.manage") });
+  if (can(user.role, "wins.view")) items.push({ href: "/wins", label: "Wins", icon: "wins", section: t("nav.section.communicate") });
+  if (can(user.role, "contacts.view")) items.push({ href: "/contacts", label: "Contacts", icon: "contacts", section: t("nav.section.communicate") });
   if (can(user.role, "portal.view")) items.push({ href: "/portal", label: t("nav.portal"), icon: "portal", section: t("nav.section.manage") });
 
   // Phone tab bar: the pages this role opens most; everything else is under "More".

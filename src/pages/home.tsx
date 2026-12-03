@@ -9,7 +9,7 @@ import { SESSION_COOKIE, userFromToken } from "@/server/session-user";
 import { Bar, TestCard } from "@/components/ui-parts";
 import { ProgressRing } from "@/components/ui/progress-ring";
 import { classBuffer, nowMinIST } from "@/lib/dashboard-math";
-import type { RailItem } from "@/components/family-rail";
+import { R3_FAMILY_LINKS, type RailItem } from "@/components/family-rail";
 import { StaticShell } from "@/components/static-shell";
 import { Badge, Card, EmptyState } from "@/components/ui";
 import type { StudentTestRow } from "@/server/tests";
@@ -48,6 +48,10 @@ type Home = {
   /** Student only: attended classes still open for a rating (48 hours), plus the message from the last rating. */
   /** Classes beyond the three shown that are still open for a rating. */
   rateMore: number;
+  /** Newest wins of the wall (names only with the family's consent). */
+  wins: { id: string; name: string; result: string; exam: string }[];
+  /** Homework still to finish and how much of it is overdue (student only). */
+  hw: { open: number; overdue: number };
   rate: { sheetId: string; date: string; subject: string; batchName: string; teacherName: string; closesAt: string }[];
   flash: { kind: "notice" | "error"; text: string } | null;
   syllabus: { batchId: string; batchName: string; total: number; covered: number; plannedPercent: number; percent: number }[];
@@ -78,7 +82,7 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
     return { redirect: { destination: homeFor(user.role), permanent: false } };
   }
   const [{ getDb }, access, family, tests, attendance, announcements, notifications] = await Promise.all([import("@/db"), import("@/server/access"), import("@/server/family"), import("@/server/tests"), import("@/server/attendance"), import("@/server/announcements"), import("@/server/notifications")]);
-  const [feedback, syllabusLib] = await Promise.all([import("@/server/feedback"), import("@/server/syllabus")]);
+  const [feedback, syllabusLib, winsLib, hwLib] = await Promise.all([import("@/server/feedback"), import("@/server/syllabus"), import("@/server/wins"), import("@/server/homework")]);
   const db = await getDb();
   const locale = "en" as const;
   const kids = user.role === "parent" ? await access.parentChildren(db, user.id) : [];
@@ -86,11 +90,11 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
   const ctx = await access.viewerContext(db, user, remembered);
   const base = { role: user.role, locale, name: user.name, kids: kids.map((k) => ({ studentId: k.studentId, name: k.name })), selectedId: ctx?.studentId ?? null, alerts: (await import("@/server/push")).pushEnabled() };
   const dash = await import("@/server/dashboards");
-  const empty = { enrolled: false, hasChild: !!ctx, balancePaise: 0, nextDue: null, attPct: null, unread: 0, classes: [], changes: [], tests: [], fresh: [], notices: [], rate: [], rateMore: 0, syllabus: [], subjects: [], latest: [], trend: [], buffer: null, today: todayIST(), nowMin: nowMinIST(), flash: null };
+  const empty = { enrolled: false, hasChild: !!ctx, balancePaise: 0, nextDue: null, attPct: null, unread: 0, classes: [], changes: [], tests: [], fresh: [], notices: [], rate: [], rateMore: 0, wins: [], hw: { open: 0, overdue: 0 }, syllabus: [], subjects: [], latest: [], trend: [], buffer: null, today: todayIST(), nowMin: nowMinIST(), flash: null };
   if (!ctx) return { props: { home: { ...base, ...empty, name: user.name } } };
   const now = new Date();
   const student = user.role === "student";
-  const [classes, changes, fresh, list, fee, att, results, notices, unread, rate, plan, trend, subjects] = await Promise.all([
+  const [classes, changes, fresh, list, fee, att, results, notices, unread, rate, plan, trend, subjects, wins, hwList] = await Promise.all([
     family.todaysClasses(db, ctx, now),
     family.upcomingChanges(db, ctx, now),
     student ? family.newContent(db, ctx, now) : Promise.resolve([]),
@@ -104,6 +108,8 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
     syllabusLib.syllabusForBatches(db, ctx.batchIds),
     dash.studentAttendanceTrend(db, ctx, todayIST(now), 6),
     dash.syllabusBySubject(db, ctx.batchIds),
+    winsLib.familyWins(db, ctx.branchId, null, 3),
+    student ? hwLib.familyHomework(db, ctx, todayIST(now), 100) : Promise.resolve([]),
   ]);
   const one = (v: string | string[] | undefined) => (typeof v === "string" ? v.slice(0, 240) : "");
   const flash = one(query.error) ? { kind: "error" as const, text: one(query.error) } : one(query.notice) ? { kind: "notice" as const, text: one(query.notice) } : null;
@@ -127,8 +133,10 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
         tests: todo.map((x) => ({ id: x.id, title: x.title, batchName: x.batchName, startsAt: x.startsAt.toISOString(), endsAt: x.endsAt.toISOString(), durationMin: x.durationMin, questions: x.questions, state: x.state })),
         fresh: fresh.map((c) => ({ id: c.id, type: c.type, title: c.title, chapter: c.chapter, at: c.at.toISOString() })),
         notices: notices.map((n) => ({ id: n.id, title: n.title, body: n.body, pinned: n.pinned, category: n.category, target: n.target, branchName: n.branchName, batchName: n.batchName, programmeName: n.programmeName, at: n.createdAt.toISOString(), recipientId: n.recipientId, read: n.read })),
-        rateMore: Math.max(0, rate.length - 3),
-        rate: rate.slice(0, 3).map((r) => ({ sheetId: r.sheetId, date: r.date, subject: r.subject, batchName: r.batchName, teacherName: r.teacherName, closesAt: r.closesAt.toISOString() })),
+        wins: wins.rows.map((w) => ({ id: w.id, name: w.shownName, result: w.result, exam: w.exam })),
+        hw: { open: hwList.filter((h) => !h.done).length, overdue: hwList.filter((h) => h.overdue).length },
+        rateMore: Math.max(0, rate.length - 1),
+        rate: rate.slice(0, 10).map((r) => ({ sheetId: r.sheetId, date: r.date, subject: r.subject, batchName: r.batchName, teacherName: r.teacherName, closesAt: r.closesAt.toISOString() })),
         flash,
         syllabus: plan.map((p) => ({ batchId: p.batchId, batchName: p.batchName, total: p.total, covered: p.covered, plannedPercent: p.plannedPercent, percent: p.percent })),
         subjects,
@@ -176,7 +184,7 @@ export default function HomePage({ home }: { home: Home }) {
         { href: "/parent/results", label: t("tab.results"), icon: "results" as const },
       ];
   // Desktop menu: the phone tabs plus the pages a phone reaches from the home screen.
-  const rail: RailItem[] = [...tabs, ...(student ? [{ href: "/learn/notes", label: "My notes", icon: "notes" as const }] : []), { href: "/requests", label: "Requests", icon: "requests" as const }, { href: "/inbox", label: "Inbox", icon: "inbox" as const }];
+  const rail: RailItem[] = [...tabs, ...(student ? [{ href: "/learn/notes", label: "My notes", icon: "notes" as const }] : []), { href: "/requests", label: "Requests", icon: "requests" as const }, { href: "/inbox", label: "Inbox", icon: "inbox" as const }, ...R3_FAMILY_LINKS];
   return (
     <>
       <Head>
@@ -419,43 +427,67 @@ function Body({ home, t }: { home: Home; t: Translate }) {
 
           {student && home.rate.length > 0 && (
             <Section title="Rate your classes">
-              <div className="space-y-3" data-testid="home-rate">
-                {home.rate.map((r) => (
-                  <form key={r.sheetId} method="post" action="/api/feedback" className="rounded-2xl border border-line bg-surface p-4 shadow-card" data-testid="rate-form">
-                    <input type="hidden" name="sheetId" value={r.sheetId} />
-                    <input type="hidden" name="back" value="/home" />
-                    <p className="break-words text-sm font-extrabold">{r.subject || r.batchName}</p>
-                    <p className="text-xs text-muted">
-                      {fmtDate(r.date, locale)} &middot; {r.batchName}
-                      {r.teacherName ? ` · ${r.teacherName}` : ""}
-                    </p>
-                    <fieldset className="mt-3">
-                      <legend className="sr-only">Rating from 1 to 5</legend>
-                      <div className="flex flex-wrap gap-2">
-                        {[1, 2, 3, 4, 5].map((n) => (
-                          <label key={n} className="relative">
-                            <input type="radio" name="rating" value={n} required className="peer sr-only" />
-                            <span className="grid size-11 cursor-pointer place-items-center rounded-full border border-line bg-surface text-sm font-bold text-muted peer-checked:border-brand peer-checked:bg-brand peer-checked:text-brand-fg peer-focus-visible:ring-4 peer-focus-visible:ring-brand/20">{n}</span>
-                          </label>
-                        ))}
-                      </div>
-                    </fieldset>
-                    <label className="mt-3 block text-xs font-bold text-muted">
-                      Comment (optional, kept anonymous)
-                      <input name="comment" maxLength={300} className="mt-1 h-11 w-full rounded-lg border border-line bg-surface px-3 text-sm font-normal text-foreground" />
-                    </label>
-                    <button type="submit" className="press mt-3 min-h-11 rounded-lg bg-brand px-5 text-sm font-bold text-brand-fg">
-                      Send rating
-                    </button>
-                  </form>
-                ))}
-                {home.rateMore > 0 && <p className="text-xs text-muted">{home.rateMore} more class{home.rateMore === 1 ? "" : "es"} to rate after these.</p>}
-              </div>
+              <form method="post" action="/api/feedback" className="rounded-2xl border border-line bg-surface p-4 shadow-card" data-testid="home-rate">
+                <input type="hidden" name="back" value="/home" />
+                <label className="block text-xs font-bold text-muted">
+                  Class
+                  <select name="sheetId" className="mt-1 h-11 w-full rounded-lg border border-line bg-surface px-3 text-sm font-semibold text-foreground" data-testid="rate-class">
+                    {home.rate.map((r) => (
+                      <option key={r.sheetId} value={r.sheetId}>
+                        {r.subject || r.batchName} · {fmtDate(r.date, locale)}{r.teacherName ? ` · ${r.teacherName}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <fieldset className="mt-3">
+                  <legend className="sr-only">Rating from 1 to 5</legend>
+                  <div className="flex flex-wrap gap-2">
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <label key={n} className="relative">
+                        <input type="radio" name="rating" value={n} required className="peer sr-only" />
+                        <span className="grid size-11 cursor-pointer place-items-center rounded-full border border-line bg-surface text-sm font-bold text-muted peer-checked:border-brand peer-checked:bg-brand peer-checked:text-brand-fg peer-focus-visible:ring-2 peer-focus-visible:ring-brand">{n}</span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                <label className="mt-3 block text-xs font-bold text-muted">
+                  Comment (optional, kept anonymous)
+                  <input name="comment" maxLength={300} className="mt-1 h-11 w-full rounded-lg border border-line bg-surface px-3 text-sm font-normal text-foreground" />
+                </label>
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  <button type="submit" className="press min-h-11 rounded-lg bg-brand px-5 text-sm font-bold text-brand-fg">
+                    Send rating
+                  </button>
+                  {home.rateMore > 0 && <p className="text-xs text-muted" data-testid="rate-more">{home.rateMore} more to rate after this one</p>}
+                </div>
+              </form>
             </Section>
           )}
         </div>
 
         <div className="min-w-0 space-y-6">
+          {student && home.hw.open > 0 && (
+            <a href="/homework" className={`lift block rounded-2xl border bg-surface p-4 shadow-card ${home.hw.overdue ? "border-bad/50" : "border-line"}`} data-testid="home-homework">
+              <p className="text-xs font-bold text-muted">Homework</p>
+              <p className="tabular mt-1 font-[family-name:var(--font-display)] text-2xl font-bold">{home.hw.open} to finish</p>
+              {home.hw.overdue > 0 && <p className="text-xs font-bold text-bad">{home.hw.overdue} overdue</p>}
+            </a>
+          )}
+          {home.wins.length > 0 && (
+            <Section title="Wins" more={{ href: "/wins", label: t("home.seeAll") }}>
+              <ul className="space-y-2" data-testid="home-wins">
+                {home.wins.map((w) => (
+                  <li key={w.id} className="flex items-center gap-3 rounded-2xl border border-line bg-surface p-3 shadow-card">
+                    <Trophy className="size-5 shrink-0 text-warn" aria-hidden />
+                    <p className="min-w-0 break-words text-sm">
+                      <b>{w.name}</b> <span className="text-brand font-semibold">{w.result}</span>
+                      <span className="block text-xs text-muted">{w.exam}</span>
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
           {student && (
             <Section title={t("home.tests")} more={{ href: "/learn/tests", label: t("home.seeAll") }}>
               {home.tests.length === 0 ? (
