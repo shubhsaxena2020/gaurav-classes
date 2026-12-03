@@ -183,7 +183,7 @@ async function main() {
   await timeDecisions("Reply to and close a complaint: owner", owner, grv, { action: "close", note: "Fixed, thank you." });
   await timeDecisions("Reject a leave request: owner", owner, await mkLeave(sids.slice(100, 110), addDays(today, 1), addDays(today, 2)), { action: "reject", note: "Not this week, sorry" });
 
-  console.log("\n### Deciding\n\n| Action | Runs | Median ms | p95 ms | Max ms | Example result |\n|---|---|---|---|---|---|");
+  console.log("\n### Deciding\n\n| Action | Runs | Median ms | p95 ms | Max ms | SQL statements | Example result |\n|---|---|---|---|---|---|---|");
   console.log(decideRows.join("\n"));
   const [after] = await sqlc`select (select count(*) from attendance_premarks)::int premarks, (select count(*) from notification_events where kind in ('request_new','request_decided'))::int events, (select count(*) from notification_recipients r join notification_events e on e.id = r.event_id where e.kind in ('request_new','request_decided'))::int recipients, (select count(*) from audit_log where action like 'service.%')::int audits`;
   console.log(`\nAfter: ${JSON.stringify(after)}`);
