@@ -78,7 +78,7 @@ export default async function AnnouncementsPage({ searchParams }: { searchParams
                     {a.expiresAt && !a.expired && <span>Shown until {a.expiresAt.toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" })}</span>}
                     <span data-testid="read-counts">{readLine(a.audience, counts.get(a.id))}</span>
                     {a.batchId && (
-                      <a className="font-semibold text-ok hover:underline" href={`/announcements/whatsapp?batch=${a.batchId}&a=${a.id}`}>
+                      <a className="inline-flex min-h-[24px] items-center font-semibold text-ok hover:underline" href={`/announcements/whatsapp?batch=${a.batchId}&a=${a.id}`}>
                         Share on WhatsApp
                       </a>
                     )}

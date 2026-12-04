@@ -28,9 +28,9 @@ test("teacher marks a 40-student sheet in 30 seconds or less @mobile", async ({ 
   await expect(page.getByTestId("roster").getByRole("button")).toHaveCount(40);
   // Everyone defaults to present.
   await expect(page.getByTestId("attendance-summary")).toContainText("40 present");
-  for (const n of ["04", "11", "12", "27", "33"]) await page.getByRole("button", { name: new RegExp(`Demo Pupil ${n},`) }).click(); // absent
+  for (const n of ["04", "11", "12", "27", "33"]) await page.getByRole("button", { name: new RegExp(`Demo Pupil ${n} `) }).click(); // absent
   for (const n of ["08", "21"]) {
-    const b = page.getByRole("button", { name: new RegExp(`Demo Pupil ${n},`) });
+    const b = page.getByRole("button", { name: new RegExp(`Demo Pupil ${n} `) });
     await b.click();
     await b.click(); // absent then late
   }

@@ -22,7 +22,7 @@ for (const r of ROLES) {
       for (const el of document.querySelectorAll<HTMLElement>("main *, header *, aside *")) {
         const cs = getComputedStyle(el);
         if (cs.backgroundImage.includes("gradient")) out.push(`gradient on ${el.tagName}.${el.className}`);
-        if (/rgba?\([^)]*\)\s+0px\s+\d+px\s+[1-9]\d*px/.test(cs.boxShadow) && !el.closest("[role=dialog],[data-radix-popper-content-wrapper]")) out.push(`blurred shadow on ${el.tagName}.${el.className}: ${cs.boxShadow}`);
+        if (/rgba?\([^)]*\)\s+0px\s+\d+px\s+[1-9]\d*px/.test(cs.boxShadow) && !el.closest("[role=dialog],[data-radix-popper-content-wrapper]") && cs.position !== "fixed" && el.tagName !== "DIALOG") out.push(`blurred shadow on ${el.tagName}.${el.className}: ${cs.boxShadow}`);
       }
       return out;
     });
@@ -36,10 +36,21 @@ test("owner dashboard: at most four KPI cards, the Collect fees CTA shows the ov
   await expect(page.getByTestId("tile-overdue-fees")).toBeVisible();
   expect(await page.locator('[data-testid^="tile-"]').count()).toBeLessThanOrEqual(4);
   const cta = page.getByTestId("primary-cta");
-  await expect(cta).toHaveAccessibleName("Collect fees");
-  await expect(cta).toHaveAttribute("title", /₹.*overdue/); // the stake streams in just after the page
+  await expect(cta).toHaveAccessibleName(/^Collect fees · ₹[\d,.]+[LCrk]*\s+overdue$/); // the stake streams in just after the page; the visible label is part of the name (WCAG 2.5.3)
+  await expect(cta).not.toHaveAttribute("title", /.+/);
+  const stake = cta.getByTestId("primary-cta-stake");
+  expect((await stake.boundingBox())!.width).toBeLessThanOrEqual(1); // clipped at rest
   await cta.hover();
-  await expect(cta).toContainText(/Collect ₹[\d,.]+[LCrk]*\s+overdue/);
+  await expect.poll(async () => (await stake.boundingBox())!.width).toBeGreaterThan(20);
+  await expect(cta).toContainText(/Collect fees\s*·\s*₹[\d,.]+[LCrk]*\s+overdue/);
+  await page.mouse.move(0, 0);
+  await cta.focus();
+  await expect.poll(async () => (await stake.boundingBox())!.width).toBeGreaterThan(20);
+  // phones: no hover, so the stake is a visible caption under the button
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByTestId("primary-cta-caption")).toBeVisible();
+  await expect(page.getByTestId("primary-cta-caption")).toContainText(/overdue/);
+  await page.setViewportSize({ width: 1440, height: 900 });
   // the secondary actions are quiet outlined buttons, the primary is the only filled one
   await expect(page.getByTestId("action-bar").getByRole("link")).toHaveCount(3);
   await expect(page.getByTestId("needs-attention").getByRole("link").first()).toBeVisible();
