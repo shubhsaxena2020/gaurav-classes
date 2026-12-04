@@ -351,7 +351,7 @@ test("a teacher builds a one-minute test; the server closes it on time and resul
 test("an admin links a parent login to a student and that parent signs in to see the child", async ({ browser }) => {
   test.skip(deployed, "stateful flow: needs a single server instance");
   const a = await inNewContext(browser, ACCOUNTS.adminGeeta);
-  await a.page.goto("/students");
+  await a.page.goto("/students?q=Aarav"); // newest first since R4a: search instead of relying on position
   await a.page.getByRole("link", { name: /Aarav Demo Sharma/ }).click();
   await a.page.getByTestId("parent-card").waitFor();
   await a.page.getByTestId("parent-card").getByLabel("Parent's name").fill("Demo Sharma Senior");

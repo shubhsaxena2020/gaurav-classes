@@ -53,6 +53,7 @@ test("students list with a freshly added lowercase student, admissions, reports,
   await page.goto("/fees");
   await settle(page);
   await page.screenshot({ path: `${dir}/fees.png` });
+  await page.context().clearCookies();
   await loginAs(page, ACCOUNTS.owner);
   await page.goto("/reports");
   await settle(page);

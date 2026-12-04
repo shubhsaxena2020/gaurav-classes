@@ -11,6 +11,7 @@ import { IconButton } from "@/components/ui/button";
 import { CommandPalette, openPalette } from "@/components/shell/command-palette";
 import { NotificationBell, type BellItem } from "@/components/shell/notification-bell";
 import { ProfileMenu } from "@/components/shell/profile-menu";
+import { PendingPage } from "@/components/ui/nav-pending";
 import { cn } from "@/lib/utils";
 
 const ICONS: Record<string, LucideIcon> = {
@@ -211,7 +212,7 @@ export function AppShell({
           <ProfileMenu name={user.name} roleLabel={user.roleLabel} />
         </header>
         <main id="main" className="mx-auto w-full max-w-[88rem] flex-1 px-4 pb-28 pt-5 sm:px-6 lg:px-6 lg:pb-6 lg:pt-4">
-          {children}
+          <PendingPage>{children}</PendingPage>
         </main>
       </div>
 

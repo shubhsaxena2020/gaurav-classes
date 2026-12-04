@@ -79,7 +79,8 @@ test.describe("R2 dashboards", () => {
     test.skip(deployed, "creates a login");
     await loginAs(page, ACCOUNTS.adminGeeta);
     for (const name of [/Aarav Demo Sharma/, /Demo Pupil 01/]) {
-      await page.goto("/students");
+      // The list is newest first since R4a, so find the student by search rather than by position.
+      await page.goto(`/students?q=${name.source.includes("Aarav") ? "Aarav" : "Demo Pupil 01"}`);
       await page.getByRole("link", { name }).click();
       const card = page.getByTestId("parent-card");
       await card.waitFor();

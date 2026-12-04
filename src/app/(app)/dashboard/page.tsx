@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * Owner and branch-admin dashboards. The page itself does no queries: every section is its own async component behind its own Suspense boundary, so the
- * header and skeletons paint at once and each block streams in as its own queries (all run in parallel) finish. A route-level loading.tsx shows a skeleton before the page itself starts (auth and branch lookups), and these boundaries then stream each block.
+ * header and skeletons paint at once and each block streams in as its own queries (all run in parallel) finish. No route-level loading.tsx on purpose (it would make the response stream with status 200 before notFound()/redirect() can run); the menu shows a client skeleton instead, see ui/nav-pending.tsx.
  */
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ range?: string }> }) {
   const range = parseRange((await searchParams).range);

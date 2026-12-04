@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
+import { markNavPending } from "@/components/ui/nav-pending";
 
 /**
  * Thin progress bar along the top edge: starts the moment an in-app link is clicked (so a slow page never feels dead)
@@ -25,6 +26,8 @@ function Bar() {
       if (url.origin !== location.origin) return;
       if (url.pathname === location.pathname && url.search === location.search) return;
       setFrom(location.pathname + "?" + location.search.slice(1));
+      // Menu clicks (sidebar, phone tabs) also swap the page for a skeleton at once; see nav-pending.tsx.
+      if (a.closest("nav") && url.pathname !== location.pathname && !url.pathname.startsWith("/api/") && url.pathname !== "/home") markNavPending(url.pathname);
     }
     // Plain <form method="post"> (route handlers, uploads): the browser leaves the page, so show the bar and mark the pressed
     // button busy. React-driven forms call preventDefault first, so they are left to Button / ActionForm.

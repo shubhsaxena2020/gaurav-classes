@@ -30,6 +30,7 @@ test("clicking a sidebar link shows feedback at once while a slow page loads", a
   });
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Fees", exact: true }).click();
   await expect(page.getByTestId("nav-progress")).toBeVisible({ timeout: 500 });
+  await expect(page.getByTestId("page-skeleton")).toBeVisible({ timeout: 1000 });
   await expect(page.getByRole("heading", { name: "Fees", exact: true }).first()).toBeVisible({ timeout: 15_000 });
 });
 
@@ -46,7 +47,7 @@ test("a student added from the dashboard lands on the profile with a toast, is f
   await expect(page.getByTestId("toast").first()).toContainText("was added");
   await expect(page.getByRole("heading", { name })).toBeVisible();
   await page.goto("/students");
-  const first = page.locator("main a[href^='/students/']").first();
+  const first = page.locator("main a[href^='/students/']:not([href='/students/new'])").first();
   await expect(first).toContainText(name);
   await expect(first.getByTestId("new-badge")).toBeVisible();
   // A-Z sorts ignoring case: a lowercase name is not thrown to the end.
@@ -100,9 +101,10 @@ test("dashboard charts are real, interactive and range-aware", async ({ page }) 
   for (const id of ["chart-collections", "chart-attendance"]) await expect(page.getByTestId(id).locator("svg.recharts-surface")).toBeVisible({ timeout: 20_000 });
   for (const id of ["chart-ageing", "chart-admissions", "chart-fill", "chart-scores"]) await expect(page.getByTestId(id)).toBeVisible({ timeout: 20_000 });
   // tooltip on hover
-  const box = (await page.getByTestId("chart-attendance").boundingBox())!;
-  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.5);
-  await expect(page.locator(".recharts-tooltip-wrapper").first()).toBeVisible();
+  const box = (await page.getByTestId("chart-collections").boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.5);
+  for (const f of [0.5, 0.6, 0.7]) await page.mouse.move(box.x + box.width * f, box.y + box.height * 0.5, { steps: 6 });
+  await expect(page.getByTestId("chart-collections").locator(".recharts-tooltip-wrapper")).toContainText("Collected");
   // range picker
   await page.getByTestId("range-picker").getByRole("link", { name: "90 days" }).click();
   await expect(page).toHaveURL(/range=90/);
