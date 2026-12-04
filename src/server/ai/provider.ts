@@ -2,7 +2,8 @@
  * The one seam between the app and a language model. The app only ever calls AiProvider.complete(); which model
  * answers is configuration:
  *  - AI_BASE_URL + AI_API_KEY + AI_MODEL all set: any OpenAI-compatible chat-completions server.
- *  - none set: the deterministic demo provider (canned, realistic drafts) so the deployed demo works with no key.
+ *  - none set: the deterministic demo provider (canned, realistic drafts), but only outside production or with AI_PROVIDER=demo;
+ *    a production process that lost its variables fails with a clear message instead of handing out canned drafts.
  *  - only some set: "misconfigured", which fails with a clear message instead of guessing.
  * No key lives in the repository; it is read from the environment only.
  * Every request sends "stream": false: the 9Router gateway answers an unspecified stream flag with an empty or SSE body.
@@ -27,6 +28,18 @@ export interface AiProvider {
 
 /** A failure with a short, safe label (no response bodies, no prompt text). */
 export class AiProviderError extends Error {}
+
+/** The API key travels in a header, so the endpoint must be https. Plain http is allowed only for the machine itself (localhost, 127.0.0.1, [::1]). */
+export function isSafeBaseUrl(raw: string | undefined): boolean {
+  if (!raw) return false;
+  try {
+    const u = new URL(raw);
+    if (u.protocol === "https:") return true;
+    return u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+  } catch {
+    return false;
+  }
+}
 
 export function openAiCompatible(cfg: { baseUrl: string; apiKey: string; model: string }, fetchImpl: typeof fetch = fetch): AiProvider {
   const url = `${cfg.baseUrl.replace(/\/+$/, "")}/chat/completions`;
@@ -60,17 +73,17 @@ export function openAiCompatible(cfg: { baseUrl: string; apiKey: string; model: 
 
 export function providerFromEnv(env: NodeJS.ProcessEnv = process.env): AiProvider {
   const { AI_BASE_URL: baseUrl, AI_API_KEY: apiKey, AI_MODEL: model } = env;
-  if (baseUrl && apiKey && model) return openAiCompatible({ baseUrl, apiKey, model });
-  if (baseUrl || apiKey || model) {
-    return {
-      name: "misconfigured",
-      model: "",
-      async complete() {
-        throw new AiProviderError("AI_BASE_URL, AI_API_KEY and AI_MODEL must all be set");
-      },
-    };
-  }
-  return demoProvider;
+  const broken = (name: string, why: string): AiProvider => ({
+    name,
+    model: "",
+    async complete() {
+      throw new AiProviderError(why);
+    },
+  });
+  if (env.AI_PROVIDER === "demo") return demoProvider;
+  if (baseUrl && apiKey && model) return isSafeBaseUrl(baseUrl) ? openAiCompatible({ baseUrl, apiKey, model }) : broken("misconfigured", "AI_BASE_URL must be https (http is only allowed for localhost)");
+  if (baseUrl || apiKey || model) return broken("misconfigured", "AI_BASE_URL, AI_API_KEY and AI_MODEL must all be set");
+  return env.NODE_ENV === "production" ? broken("unconfigured", "AI is not configured on this server") : demoProvider;
 }
 
 // ---------------------------------------------------------------------------------------------

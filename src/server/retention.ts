@@ -25,6 +25,9 @@ export const RETENTION = {
   contentAccessLogDays: 90,
   /** AI request log (pseudonymised prompts). The hourly rate limit only looks back one hour. */
   aiCallDays: 365,
+  /** AI assistant chat history (cards can show student details) and stored previews. The docs promise 30 days; this enforces it for people who stopped chatting. */
+  aiChatDays: 30,
+  aiPendingDays: 30,
   /** Login session rows. The signed cookie expires after 12 hours, so a row this old can never be used again. */
   sessionDays: 30,
   /** Push delivery records, sent or not. */
@@ -91,6 +94,21 @@ export async function runRetention(db: DB, opts: { now?: Date; chunk?: number } 
   await run(
     "ai_calls",
     sql`with d as (delete from ai_calls where id in (select id from ai_calls where created_at < ${cutoff(now, RETENTION.aiCallDays)} limit ${chunk}) returning 1) select count(*)::int as n from d`,
+  );
+  await run(
+    "ai_chat_messages",
+    sql`with d as (delete from ai_chat_messages where id in (select id from ai_chat_messages where created_at < ${cutoff(now, RETENTION.aiChatDays)} limit ${chunk}) returning 1) select count(*)::int as n from d`,
+  );
+  await run(
+    "ai_pending_actions",
+    sql`with d as (delete from ai_pending_actions where id in (select id from ai_pending_actions where created_at < ${cutoff(now, RETENTION.aiPendingDays)} limit ${chunk}) returning 1) select count(*)::int as n from d`,
+  );
+  // A preview that was never confirmed or cancelled expires after 10 minutes and can no longer run: its payload (phone numbers) goes now, not in 30 days.
+  await run(
+    "ai_pending_scrub",
+    sql`with d as (update ai_pending_actions set status = case when status = 'pending' then 'cancelled' else status end, payload = '{}'::jsonb, preview = '{}'::jsonb
+          where id in (select id from ai_pending_actions where payload <> '{}'::jsonb and (status <> 'pending' or expires_at < ${now.toISOString()}::timestamptz) limit ${chunk}) returning 1)
+        select count(*)::int as n from d`,
   );
   await run(
     "user_sessions",

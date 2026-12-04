@@ -10,7 +10,7 @@ import { workableBatch } from "../../access";
 import { createQuestion, createTest } from "../../tests";
 import { matchRank } from "../agent/resolve";
 import { assertAiAllowed, callModel, type AgentCtx } from "../agent/call";
-import { agentConfigFromEnv, openAiChat, type ChatLlm } from "../agent/llm";
+import { agentConfigFromEnv, openAiChat, scriptedAllowed, type ChatLlm } from "../agent/llm";
 import { addSourceDocument } from "./bank";
 import { capTolerance, copyOf, parseJsonArray, parseSolver, reviewFlags, similarity, validateGenerated, type GeneratedQuestion, type SolverVerdict } from "./checks";
 import { fingerprintOf } from "./paper-parse";
@@ -124,7 +124,7 @@ function solverCtx(ctx: GenCtx): GenCtx {
   if (ctx.solver) return { ...ctx, llm: ctx.solver };
   const model = process.env.AI_SOLVER_MODEL;
   const cfg = agentConfigFromEnv();
-  if (model && cfg && process.env.AI_TEST_PROVIDER !== "scripted") return { ...ctx, llm: openAiChat({ ...cfg, model }) };
+  if (model && cfg && !scriptedAllowed()) return { ...ctx, llm: openAiChat({ ...cfg, model }) };
   return ctx;
 }
 
