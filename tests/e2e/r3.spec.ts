@@ -304,6 +304,7 @@ test.describe("R3 desktop", () => {
   test("owner attendance chart skips days without classes", async ({ browser }) => {
     const o = await as(browser, ACCOUNTS.owner);
     await o.page.goto("/dashboard");
+    await o.page.getByTestId("more-charts").locator("summary").click();
     await expect(o.page.getByTestId("trend-attendance").getByRole("img").first()).toHaveAttribute("aria-label", /Attendance percentage over time/);
     await o.ctx.close();
   });

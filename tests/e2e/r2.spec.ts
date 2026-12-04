@@ -10,12 +10,15 @@ test.describe("R2 dashboards", () => {
     await page.goto("/dashboard");
     await expect(page.getByTestId("dash-owner")).toBeVisible();
     await expect(page.getByTestId("tile-active-students")).toBeVisible();
-    await expect(page.getByTestId("tile-collected-today")).toContainText("₹");
-    expect(await page.getByTestId("branch-card").count()).toBeGreaterThanOrEqual(3);
+    await expect(page.getByTestId("tile-collected-this-month")).toContainText("₹");
     await expect(page.getByTestId("trend-collections").getByRole("img").first()).toBeVisible();
+    await expect(page.getByTestId("needs-attention")).toBeVisible();
+    // R4a de-slop: the attendance chart and the branch table sit in collapsed sections
+    await page.getByTestId("more-charts").locator("summary").click();
     await expect(page.getByTestId("trend-attendance")).toBeVisible();
+    await page.getByTestId("branches-compared").locator("summary").click();
+    expect(await page.getByTestId("branch-card").count()).toBeGreaterThanOrEqual(3);
     await expect(page.getByTestId("alert-low-attendance")).toBeVisible();
-    await expect(page.getByTestId("alert-unmarked")).toBeVisible();
     await expect(page.getByTestId("alert-dues")).toBeVisible();
     await page.getByTestId("branch-card").first().click();
     await expect(page).toHaveURL(/\/branches\//);
@@ -26,6 +29,7 @@ test.describe("R2 dashboards", () => {
     await page.goto("/dashboard");
     const d = page.getByTestId("dash-branch");
     await expect(d).toBeVisible();
+    for (const id of ["branch-today-section", "branch-dues-section"]) await page.getByTestId(id).locator("summary").click();
     await expect(page.getByTestId("branch-today")).toBeVisible();
     await expect(page.getByTestId("dues-row").first()).toBeVisible();
     await expect(page.getByTestId("dues-row").first().getByRole("link", { name: "Collect" })).toBeVisible();
@@ -39,6 +43,7 @@ test.describe("R2 dashboards", () => {
     await loginAs(page, ACCOUNTS.teacher);
     await page.goto("/portal");
     await expect(page.getByTestId("dash-teacher")).toBeVisible();
+    await page.getByTestId("teacher-batches-section").locator("summary").click();
     await expect(page.getByTestId("teacher-batches")).toBeVisible();
     const before = await page.getByTestId("mark-attendance").count();
     expect(before).toBeGreaterThan(0);
@@ -112,8 +117,8 @@ test.describe("R2 dashboards", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await loginAs(page, ACCOUNTS.owner);
     await page.goto("/dashboard");
-    await expect(page.getByTestId("branch-card").first()).toBeVisible();
-    const ms = await page.getByTestId("branch-card").first().evaluate((el) => parseFloat(getComputedStyle(el.parentElement!.firstElementChild!).animationDuration) * 1000);
+    await expect(page.getByTestId("tile-active-students")).toBeVisible();
+    const ms = await page.getByTestId("tile-active-students").evaluate((el) => parseFloat(getComputedStyle(el.parentElement!.firstElementChild!).animationDuration) * 1000);
     expect(ms).toBeLessThan(5);
   });
 });

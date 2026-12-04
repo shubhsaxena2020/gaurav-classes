@@ -31,18 +31,18 @@ export function CountUp({ value, format, inr }: { value: number; format?: (n: nu
   );
 }
 
-const tones = { brand: "bg-brand-tint text-brand", accent: "bg-warn-tint text-warn", ok: "bg-ok-tint text-ok", bad: "bg-bad-tint text-bad" };
+const hintTone = { brand: "text-muted", accent: "text-muted", ok: "text-ok", bad: "text-bad" };
 
-/** A headline number with a label. `value` may be a number (counts up) or already-formatted text (shown as is). */
-export function StatTile({ label, value, hint, icon, tone = "brand", format, inr, className, children }: { label: string; value: number | string; hint?: string; icon?: React.ReactNode; tone?: keyof typeof tones; format?: (n: number) => string; inr?: boolean; className?: string; children?: React.ReactNode }) {
+/** A headline number: label top-left, small muted icon top-right, the number, one context line (green good, red bad, muted otherwise). `value` may be a number (counts up) or text. */
+export function StatTile({ label, value, hint, icon, tone = "brand", format, inr, className, children }: { label: string; value: number | string; hint?: string; icon?: React.ReactNode; tone?: keyof typeof hintTone; format?: (n: number) => string; inr?: boolean; className?: string; children?: React.ReactNode }) {
   return (
-    <div className={cn("lift rounded-2xl border border-line bg-surface p-4 shadow-card lg:p-3", className)}>
-      <div className="flex items-center gap-2">
-        {icon && <span className={cn("grid size-8 place-items-center rounded-lg", tones[tone])}>{icon}</span>}
-        <p className="text-sm font-semibold text-muted">{label}</p>
+    <div className={cn("lift rounded-xl border border-line bg-surface p-4 shadow-card", className)}>
+      <div className="flex items-center justify-between gap-2">
+        <p className="t-label truncate">{label}</p>
+        {icon && <span className="shrink-0 text-muted [&>svg]:size-4">{icon}</span>}
       </div>
-      <p className="tabular mt-1.5 font-[family-name:var(--font-display)] text-3xl lg:text-2xl font-bold tracking-tight text-foreground">{typeof value === "number" ? <CountUp value={value} format={format} inr={inr} /> : value}</p>
-      {hint && <p className="mt-0.5 text-xs text-muted">{hint}</p>}
+      <p className="t-kpi mt-2 text-foreground">{typeof value === "number" ? <CountUp value={value} format={format} inr={inr} /> : value}</p>
+      {hint && <p className={cn("mt-1 text-[13px]", hintTone[tone])}>{hint}</p>}
       {children}
     </div>
   );

@@ -1,7 +1,7 @@
 "use client";
 
 /** The Recharts charts (client side, loaded lazily through analytics-lazy.tsx). Each takes plain, already-aggregated data from src/server/analytics.ts. */
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ReferenceLine, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ReferenceDot, ReferenceLine, XAxis, YAxis } from "recharts";
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 
 const inr = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
@@ -14,8 +14,10 @@ function Empty({ text, height = H }: { text: string; height?: string }) {
 }
 
 type P = { key: string; label: string; value: number | null };
-export function CollectionsChart({ points, granularity }: { points: P[]; granularity: "day" | "month" }) {
-  if (!points.some((p) => (p.value ?? 0) !== 0)) return <Empty text="No collections in this period yet." />;
+export function CollectionsChart({ points, granularity, tall }: { points: P[]; granularity: "day" | "month"; tall?: boolean }) {
+  const h = tall ? "h-[12.5rem] w-full lg:h-[13.5rem]" : H;
+  if (!points.some((p) => (p.value ?? 0) !== 0)) return <Empty text="No collections in this period yet." height={h.split(" ")[0]} />;
+  const last = points[points.length - 1];
   const config = { value: { label: "Collected", color: "var(--chart-1)" } } satisfies ChartConfig;
   const common = { data: points, margin: { left: 0, right: 8, top: 6, bottom: 0 } };
   const axes = (
@@ -27,7 +29,7 @@ export function CollectionsChart({ points, granularity }: { points: P[]; granula
     </>
   );
   return (
-    <ChartContainer config={config} label={`Collections per ${granularity}`} className={H} data-testid="chart-collections">
+    <ChartContainer config={config} label={`Collections per ${granularity}`} className={h} data-testid="chart-collections">
       {granularity === "month" ? (
         <BarChart {...common}>
           {axes}
@@ -37,6 +39,7 @@ export function CollectionsChart({ points, granularity }: { points: P[]; granula
         <AreaChart {...common}>
           {axes}
           <Area dataKey="value" type="monotone" stroke="var(--color-value)" strokeWidth={2} fill="var(--color-value)" fillOpacity={0.1} dot={false} isAnimationActive={false} />
+          {last && last.value !== null && <ReferenceDot x={last.label} y={last.value} r={4} fill="var(--chart-1)" stroke="var(--surface)" strokeWidth={2} ifOverflow="visible" />}
         </AreaChart>
       )}
     </ChartContainer>

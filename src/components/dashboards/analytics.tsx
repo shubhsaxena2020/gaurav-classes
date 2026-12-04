@@ -28,28 +28,61 @@ export function RangePicker({ path, range, keep = {} }: { path: string; range: R
   );
 }
 
-/** The two headline charts: collections trend and attendance trend. */
+const CollectionsCard = ({ coll, total, range, tall }: { coll: Awaited<ReturnType<typeof collectionsSeries>>; total: number; range: Range; tall?: boolean }) => (
+  <DashCard title={`Collections, ${coll.granularity === "month" ? "by month" : "by day"}`} href="/reports" linkLabel="Reports" testId="trend-collections">
+    <p className="t-kpi -mt-1 mb-1">
+      {formatINR(Math.round(total * 100))} <span className="text-[13px] font-normal text-muted">net, last {RANGE_LABEL[range]}</span>
+    </p>
+    <CollectionsChart points={coll.points} granularity={coll.granularity} tall={tall} />
+  </DashCard>
+);
+
+const AttendanceCard = ({ att, range }: { att: Awaited<ReturnType<typeof attendanceSeries>>; range: Range }) => {
+  const vals = att.points.flatMap((p) => (p.value === null ? [] : [p.value]));
+  const avg = vals.length ? Math.round((vals.reduce((a, v) => a + v, 0) / vals.length) * 10) / 10 : null;
+  return (
+    <DashCard title="Attendance" href="/attendance" linkLabel="Attendance" testId="trend-attendance">
+      <p className="t-kpi -mt-1 mb-1">
+        {avg === null ? "-" : `${avg}%`} <span className="text-[13px] font-normal text-muted">average, last {RANGE_LABEL[range]}</span>
+      </p>
+      <AttendanceChart points={att.points} />
+    </DashCard>
+  );
+};
+
+/** The two headline charts side by side (the Reports page). */
 export async function AnalyticsTop({ scope, range }: { scope: Scope; range: Range }) {
   const db = await getDb();
   const [coll, att] = await Promise.all([collectionsSeries(db, scope, { range }), attendanceSeries(db, scope, { range })]);
   const total = coll.points.reduce((a, p) => a + (p.value ?? 0), 0);
-  const vals = att.points.flatMap((p) => (p.value === null ? [] : [p.value]));
-  const avg = vals.length ? Math.round((vals.reduce((a, v) => a + v, 0) / vals.length) * 10) / 10 : null;
   return (
     <section aria-label="Trends" className="grid gap-3 lg:grid-cols-2">
-      <DashCard title={`Collections, ${coll.granularity === "month" ? "by month" : "by day"}`} href="/reports" linkLabel="Reports" testId="trend-collections">
-        <p className="tabular -mt-1 mb-1 font-[family-name:var(--font-display)] text-xl font-bold">
-          {formatINR(Math.round(total * 100))} <span className="font-[family-name:var(--font-sans)] text-xs font-medium text-muted">net, last {RANGE_LABEL[range]}</span>
-        </p>
-        <CollectionsChart points={coll.points} granularity={coll.granularity} />
-      </DashCard>
-      <DashCard title="Attendance" href="/attendance" linkLabel="Attendance" testId="trend-attendance">
-        <p className="tabular -mt-1 mb-1 font-[family-name:var(--font-display)] text-xl font-bold">
-          {avg === null ? "-" : `${avg}%`} <span className="font-[family-name:var(--font-sans)] text-xs font-medium text-muted">average, last {RANGE_LABEL[range]}</span>
-        </p>
-        <AttendanceChart points={att.points} />
-      </DashCard>
+      <CollectionsCard coll={coll} total={total} range={range} />
+      <AttendanceCard att={att} range={range} />
     </section>
+  );
+}
+
+/** The dashboard's one main chart: collections, full width, with axes, gridlines and the latest point marked. */
+export async function AnalyticsMain({ scope, range }: { scope: Scope; range: Range }) {
+  const coll = await collectionsSeries(await getDb(), scope, { range });
+  return (
+    <section aria-label="Collections trend">
+      <CollectionsCard coll={coll} total={coll.points.reduce((a, p) => a + (p.value ?? 0), 0)} range={range} tall />
+    </section>
+  );
+}
+
+/** The other five charts, for the collapsed "More charts" section of the dashboard: attendance, dues ageing, admissions, batch fill, scores. */
+export async function AnalyticsRest({ scope, range }: { scope: Scope; range: Range }) {
+  const att = await attendanceSeries(await getDb(), scope, { range });
+  return (
+    <>
+      <section aria-label="Attendance trend">
+        <AttendanceCard att={att} range={range} />
+      </section>
+      <AnalyticsMore scope={scope} range={range} />
+    </>
   );
 }
 

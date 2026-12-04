@@ -22,10 +22,11 @@ test("wrong password shows an error and stays on login", async ({ page }) => {
 test("super admin sees every branch and the switcher scopes the dashboard", async ({ page }) => {
   await loginAs(page, ACCOUNTS.owner);
   await expect(page).toHaveURL(/\/dashboard/);
-  await expect(page.getByRole("heading", { name: /Good day, Demo/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeAttached();
+  await page.getByTestId("branches-compared").locator("summary").click(); // R4a de-slop: the branch table is a collapsed section
   for (const b of ["Geeta Nagar", "Kalyanpur", "Kakadeo"]) await expect(page.getByRole("main").getByText(b, { exact: true }).first()).toBeVisible();
   await page.getByLabel("Branch").selectOption({ label: "Kakadeo" });
-  await expect(page.getByText("Overview of Kakadeo.")).toBeVisible();
+  await expect(page.getByTestId("branch-card")).toHaveCount(1);
 });
 
 test("branch admin only sees their own branch and cannot manage branches", async ({ page }) => {
@@ -81,7 +82,7 @@ test("sign out returns to login", async ({ page }) => {
 test("dashboard has no horizontal scroll on a phone @mobile", async ({ page }) => {
   await loginAs(page, ACCOUNTS.owner);
   await page.goto("/dashboard");
-  await expect(page.getByRole("heading", { name: /Good day/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeAttached();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
   await page.getByTestId("tab-more").click(); // R1: the phone menu is the More sheet

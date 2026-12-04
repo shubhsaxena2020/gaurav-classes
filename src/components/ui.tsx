@@ -49,7 +49,7 @@ export function Field({ label, error, hint, children, className }: { label: stri
 }
 
 export function Card({ className, ...p }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("rounded-2xl border border-line bg-surface shadow-card", className)} {...p} />;
+  return <div className={cn("rounded-xl border border-line bg-surface shadow-card", className)} {...p} />;
 }
 /** A Card with a heading row and optional actions. */
 export const Panel = ({ title, actions, children, className }: { title: string; actions?: React.ReactNode; children: React.ReactNode; className?: string }) => (
@@ -85,7 +85,7 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   return (
     <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between lg:mb-4">
       <div className="min-w-0">
-        <h1 className="break-words text-2xl font-bold tracking-tight text-foreground sm:text-[1.75rem] lg:text-2xl">{title}</h1>
+        <h1 className="t-page break-words text-foreground">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}

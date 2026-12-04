@@ -35,13 +35,13 @@ export async function TeacherKpis({ ctx }: { ctx: DashCtx }) {
   return (
     <section aria-label="Key numbers" className="stagger grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
       <StatTile label="Classes today" value={live.length} hint={`${live.filter((c) => c.marked).length} marked`} icon={<ClipboardCheck className="size-[18px]" aria-hidden />} tone="brand" />
-      <Link href="/attendance" prefetch={false} className="block rounded-2xl">
+      <Link href="/attendance" prefetch={false} className="block rounded-xl">
         <StatTile label="Still to mark" value={unmarked.total} hint={unmarked.total ? "Finished classes without attendance" : "You are all caught up"} icon={<ClipboardList className="size-[18px]" aria-hidden />} tone={unmarked.total ? "bad" : "ok"} className="h-full" />
       </Link>
-      <Link href="/approvals" prefetch={false} className="block rounded-2xl">
+      <Link href="/approvals" prefetch={false} className="block rounded-xl">
         <StatTile label="Requests waiting" value={requests} hint={requests ? "Leave and correction requests" : "Nothing waiting"} icon={<Inbox className="size-[18px]" aria-hidden />} tone="accent" className="h-full" />
       </Link>
-      <Link href="/feedback" prefetch={false} className="block rounded-2xl">
+      <Link href="/feedback" prefetch={false} className="block rounded-xl">
         <StatTile label="Class rating" value={avg === null ? "-" : `${avg} / 5`} hint={avg === null ? "Not enough ratings yet" : `${responses} ratings, last 30 days`} icon={<Star className="size-[18px]" aria-hidden />} tone="ok" className="h-full" />
       </Link>
     </section>
@@ -73,7 +73,7 @@ export async function TeacherToday({ ctx }: { ctx: DashCtx }) {
           })}
         </ul>
       ) : (
-        <div className="px-5 pb-5">
+        <div className="px-4 pb-4">
           <SoftEmpty text="No classes on your timetable today." action={{ href: "/timetable", label: "See your week" }} />
         </div>
       )}
@@ -93,7 +93,7 @@ export async function TeacherPending({ ctx }: { ctx: DashCtx }) {
   ]);
   const empty = !unmarked.total && !tests.length && !requests;
   return (
-    <DashCard title="Pending work" testId="teacher-pending">
+    <DashCard title="Needs attention" testId="teacher-pending">
       {empty ? (
         <SoftEmpty text="Nothing is waiting on you." />
       ) : (
@@ -188,7 +188,7 @@ export async function TeacherBatches({ ctx }: { ctx: DashCtx }) {
                         <Link href="/syllabus" prefetch={false} className="text-xs font-bold text-brand">Add a plan</Link>
                       )}
                     </Td>
-                    <Td label="Today">{b.markedToday ? <Badge tone="ok">Marked</Badge> : <span className="text-muted">-</span>}</Td>
+                    <Td label="Today">{b.markedToday ? <span className="text-muted">Marked</span> : <span className="text-muted">-</span>}</Td>
                   </tr>
                 );
               })}
@@ -196,7 +196,7 @@ export async function TeacherBatches({ ctx }: { ctx: DashCtx }) {
           </Table>
         </div>
       ) : (
-        <div className="px-5 pb-5">
+        <div className="px-4 pb-4">
           <SoftEmpty text="You are not assigned to a batch yet. Ask your branch admin to add you." />
         </div>
       )}

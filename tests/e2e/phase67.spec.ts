@@ -97,7 +97,7 @@ test("the app is English only: no language switch, English text for students, pa
 
 test("the student and parent home ship no JavaScript and still work: sign-out is a plain form", async ({ browser }) => {
   for (const [who, heading] of [
-    [ACCOUNTS.student, /Hello, Demo/],
+    [ACCOUNTS.student, /^Home$/],
     [ACCOUNTS.parent, /Demo Student's progress/],
   ] as const) {
     const s = await inNewContext(browser, who);

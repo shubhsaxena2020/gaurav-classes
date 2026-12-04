@@ -4,11 +4,11 @@ Branch `r4a` (based on origin/main 583e62d, phase K merged in). One additive mig
 
 ## 1. "Clicked Fees, 5 s later still not switched"
 
-Causes found: (a) every `next/link` prefetched its route on load, so one page view fired ~30-40 server renders and real clicks queued behind them; (b) there was no `loading.tsx` anywhere in `(app)`, so a slow route showed nothing; (c) a bug in `nav-progress`: its click listener ran in the bubble phase on `document`, after `next/link` had already called `preventDefault()`, and it ignores defaulted events, so **the top progress bar never appeared for any in-app link**.
+Causes found: (a) every `next/link` prefetched its route on load, so one page view fired ~30-40 server renders and real clicks queued behind them; (b) nothing was shown while a slow route rendered; (c) a bug in `nav-progress`: its click listener ran in the bubble phase on `document`, after `next/link` had already called `preventDefault()`, and it ignores defaulted events, so **the top progress bar never appeared for any in-app link**.
 
 Fixes:
-- `src/components/ui/link.tsx`: a thin wrapper over `next/link` with `prefetch={false}` by default; every import of `next/link` in `src/` now uses it (66 files, mechanical). Choice: no prefetch anywhere, plus **hover/focus-intent prefetch only in the sidebar** (120 ms rest of the pointer, or keyboard focus, one route at a time, never on touch). Reason: with `loading.tsx` in place a prefetch is cheap, but the owner's complaint is the queue; intent prefetch gives the instant feel for the link about to be clicked without any storm.
-- `loading.tsx` skeletons: `(app)` (generic) and `students`, `fees`, `reports`, `dashboard`, `attendance` (stat tiles / chart blocks shaped like the page), via `PageSkeleton` in `ui/skeleton.tsx`.
+- `src/components/ui/link.tsx`: a thin wrapper over `next/link` with `prefetch={false}` by default; every import of `next/link` in `src/` now uses it (66 files, mechanical). Choice: no prefetch anywhere, plus **hover/focus-intent prefetch only in the sidebar** (120 ms rest of the pointer, or keyboard focus, one route at a time, never on touch). Reason: the owner's complaint is the queue; intent prefetch gives the instant feel for the link about to be clicked without any storm.
+- Client-side pending skeleton (`ui/nav-pending.tsx`): a click on a sidebar link shows a `PageSkeleton` (stat tiles / chart blocks / rows shaped like the target page) at once, until the new route renders. Route `loading.tsx` files were tried and removed: they make Next stream the response with HTTP 200 before `notFound()` / `redirect()` can run (wrong status codes) and break the JS-free pages.
 - `nav-progress` now listens in the capture phase; the bar shows on the click itself. Its glow was removed (theme).
 
 Measured on a production build (`next build && next start`), Chromium, 1366x768, CDP CPU 4x + Fast 3G (1.6 Mbit/s, 562 ms RTT) applied from page load, demo database, script in the round's scratch dir (`measure-nav`): one `/dashboard` load, then click each of 5 sidebar links 1.2 s after load.
@@ -54,7 +54,7 @@ Range picker (7 / 30 / 90 / 365 days) is plain links (`?range=`); the branch fil
 
 ## 5. "The dashboard is too big on a laptop"
 
-From 1024 px the root font is 14.5 px (every rem size and space shrinks ~9%), sidebar 14 rem (was 17), collapsed rail 4 rem, top bar 3 rem (was 4), page padding and gaps smaller, stat tiles tighter, content width up to 88 rem, owner KPI tiles in one row of six at >=1280 px. `r4a.spec.ts` asserts that at 1366x768 and 1440x900 the "Active students" and "Overdue fees" tiles and both headline charts end above the fold. Phones (390 px) keep the full size; there is a no-horizontal-scroll check on the student home.
+From 1024 px the root font is 14.5 px (every rem size and space shrinks ~9%), sidebar 14 rem (was 17), collapsed rail 4 rem, top bar 3 rem (was 4), page padding and gaps smaller, stat tiles tighter, content width up to 88 rem, owner KPI tiles in one row (four after the de-slop pass below). `r4a.spec.ts` asserts that at 1366x768 and 1440x900 the "Active students" and "Overdue fees" tiles and the main collections chart end above the fold. Phones (390 px) keep the full size; there is a no-horizontal-scroll check on the student home.
 
 ## 6. "Enable document uploads and the other features"
 
@@ -75,6 +75,17 @@ The content "Add item" PDF picker is now enabled whenever any store exists (`upl
 | Database | `DATABASE_URL` / `POSTGRES_URL` (+ `POSTGRES_URL_NON_POOLING` or `MIGRATE_DATABASE_URL` for migrations, `DB_POOL_MAX` optional) | Already set |
 | Email / SMS | not implemented (WhatsApp is click-to-chat links, no API) | n/a |
 | Demo data banner and in-memory database | no `DATABASE_URL` | n/a |
+
+## 7. De-slop pass (spec: `Projects/DESLOP-DASHBOARD.md`), folded into the same redesign
+
+Applied to every role: owner, branch admin (`/dashboard`), teacher (`/portal`), student and parent (`/home`).
+- **Removed**: the "Good day, <name>" / "Welcome, <name>" / "Hello, <name>" banners and their "Overview of... / Here is what is happening" subtitles (the page title is the top bar; the page `h1` is screen-reader only on the staff dashboards). No glows, gradients, coloured shadows or hover lift (a card hover only tints its border). Badge soup: "Marked" is plain muted text, a status colour only appears where it signals a problem (overdue, unmarked, low attendance).
+- **One type scale** (`globals.css`: `.t-label` 11px uppercase 0.06em, `.t-section` 15px, `.t-kpi` 26px tabular, `.t-page` 20px; body 13-14px) and **one card style** (1px border, 12px radius, hairline shadow, 16px padding, no card-in-card: the collapsible sections are plain rows, not boxed).
+- **Hierarchy, top to bottom**: action bar (quiet outlined buttons left, ONE primary CTA right; "Collect fees" for owner and branch admin with the overdue amount shown on hover/focus, "Mark attendance" with the unmarked-class count for a teacher, "Study material" / "Fees" with the balance for student / parent), 4 KPI cards (label top-left, small muted icon top-right, number, one context line: green good, red bad, muted otherwise), one real chart (collections with axes, gridlines, the last point marked, 7/30/90/365 picker), a "Needs attention" list (checkbox-style rows, right-aligned muted metadata), one compact quick-links strip (role-aware), then collapsed rows: "More charts" (attendance, dues ageing, admissions, batch fill, scores), "Branches compared" (owner), and for the branch admin Today's classes / Overdue fees / Queue and closures / Recent collections. The teacher has no chart (her scope has no analytics); her main block is today's classes.
+- **Sidebar**: section labels Overview / Academics / Money / People, small monochrome icons, active item a subtle tint (no accent bar), rarely used pages under "More (n)" (opens by itself when you are on one of them, and is open in the phone sheet), Settings and Help pinned at the bottom (Help opens the palette; there is no separate help page).
+- **Ctrl/Cmd+K palette** rebuilt on `cmdk` (new dependency, the library behind shadcn's Command): role-aware Quick actions (the first one is highlighted so Enter runs it; N = new student, P = post a notice, T = new test, A = review admissions, only while the search box is empty), every page the role may open, students/batches by name or phone, theme switch. The wide header search bar is now a small "Ctrl K" button.
+- Skipped on purpose: frosted glass.
+Tests: `tests/e2e/r4a-deslop.spec.ts` (no banner/gradient/blurred shadow for all five logins, one primary CTA, at most 4 KPI tiles, hover shows the overdue amount, grouped sidebar and More, palette Enter/N and role gating). Before/after screenshots at 1440x900 and 390x844 for every role: `docs/screenshots/r4a/before/` and `docs/screenshots/r4a/after/` (`SHOTS=1 SHOTS_PHASE=before|after npx playwright test r4a-deslop-shots`).
 
 ## Tests
 

@@ -98,8 +98,9 @@ test("AA contrast with charts in light and in dark", async ({ page, context }) =
 test("dashboard charts are real, interactive and range-aware", async ({ page }) => {
   await loginAs(page, ACCOUNTS.owner);
   await page.goto("/dashboard");
-  for (const id of ["chart-collections", "chart-attendance"]) await expect(page.getByTestId(id).locator("svg.recharts-surface")).toBeVisible({ timeout: 20_000 });
-  for (const id of ["chart-ageing", "chart-admissions", "chart-fill", "chart-scores"]) await expect(page.getByTestId(id)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("chart-collections").locator("svg.recharts-surface")).toBeVisible({ timeout: 20_000 });
+  await page.getByTestId("more-charts").locator("summary").click(); // de-slop: one main chart, the other five are collapsed
+  for (const id of ["chart-attendance", "chart-ageing", "chart-admissions", "chart-fill", "chart-scores"]) await expect(page.getByTestId(id)).toBeVisible({ timeout: 20_000 });
   // tooltip on hover
   const box = (await page.getByTestId("chart-collections").boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.5);
@@ -119,17 +120,18 @@ test("branch admin sees charts for their own branch only", async ({ page }) => {
   await loginAs(page, ACCOUNTS.adminGeeta);
   await page.goto("/dashboard");
   await expect(page.getByTestId("chart-collections")).toBeVisible({ timeout: 20_000 });
+  await page.getByTestId("more-charts").locator("summary").click();
   await expect(page.getByTestId("chart-card-fill")).toBeVisible();
 });
 
 for (const [w, h] of [[1366, 768], [1440, 900]] as const) {
-  test(`owner dashboard: key numbers and two charts fit above the fold at ${w}x${h}`, async ({ page }) => {
+  test(`owner dashboard: key numbers and the main chart fit above the fold at ${w}x${h}`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: h });
     await loginAs(page, ACCOUNTS.owner);
     await page.goto("/dashboard");
-    await expect(page.getByTestId("chart-attendance")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("chart-collections")).toBeVisible({ timeout: 20_000 });
     await page.waitForTimeout(600);
-    for (const id of ["tile-active-students", "tile-overdue-fees", "chart-collections", "chart-attendance"]) {
+    for (const id of ["tile-active-students", "tile-overdue-fees", "chart-collections"]) {
       const b = (await page.getByTestId(id).boundingBox())!;
       expect(b.y + b.height, `${id} bottom at ${b.y + b.height}`).toBeLessThanOrEqual(h);
     }

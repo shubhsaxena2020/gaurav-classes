@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { requirePath, scopeOf } from "@/lib/auth";
-import { formatDate, todayIST } from "@/lib/money";
-import { LinkButton, PageHeader } from "@/components/ui";
-import { CardSkeleton, TilesSkeleton } from "@/components/dashboards/parts";
+import { todayIST } from "@/lib/money";
+import { ActionBar, MarkAttendanceCta, PrimaryAction, RoleQuickLinks } from "@/components/dashboards/action-bar";
+import { CardSkeleton, Collapsible, TilesSkeleton } from "@/components/dashboards/parts";
 import { TeacherBatches, TeacherKpis, TeacherPending, TeacherToday, TeacherVoices } from "@/components/dashboards/teacher";
 import { nowMinIST, type DashCtx } from "@/components/dashboards/context";
 
@@ -18,18 +18,15 @@ export default async function PortalPage() {
   const ctx: DashCtx = { scope: scopeOf(user), today: todayIST(), nowMin: nowMinIST() };
   return (
     <>
-      <PageHeader
-        title={`Welcome, ${user.name.split(" ")[0]}`}
-        subtitle={formatDate(ctx.today)}
-        actions={
-          <>
-            <LinkButton href="/attendance" variant="primary" size="sm">Attendance</LinkButton>
-            <LinkButton href="/tests/new" variant="secondary" size="sm">New test</LinkButton>
-            <LinkButton href="/announcements" variant="secondary" size="sm">Post a notice</LinkButton>
-          </>
+      <ActionBar
+        secondary={[{ href: "/tests/new", label: "New test" }, { href: "/announcements", label: "Post a notice" }]}
+        primary={
+          <Suspense fallback={<PrimaryAction href="/attendance" label="Mark attendance" />}>
+            <MarkAttendanceCta ctx={ctx} />
+          </Suspense>
         }
       />
-      <div className="space-y-6" data-testid="dash-teacher">
+      <div className="space-y-4" data-testid="dash-teacher">
         <Suspense fallback={<TilesSkeleton n={4} />}>
           <TeacherKpis ctx={ctx} />
         </Suspense>
@@ -45,12 +42,19 @@ export default async function PortalPage() {
             </Suspense>
           </div>
         </div>
-        <Suspense fallback={<CardSkeleton rows={4} label="Loading batches" />}>
-          <TeacherBatches ctx={ctx} />
-        </Suspense>
-        <Suspense fallback={<div className="grid gap-4 lg:grid-cols-2"><CardSkeleton rows={3} label="Loading ratings" /><CardSkeleton rows={3} className="max-lg:hidden" /></div>}>
-          <TeacherVoices ctx={ctx} />
-        </Suspense>
+        <RoleQuickLinks role={user.role} />
+        <div className="space-y-2">
+          <Collapsible summary="My batches" testId="teacher-batches-section">
+            <Suspense fallback={<CardSkeleton rows={4} label="Loading batches" />}>
+              <TeacherBatches ctx={ctx} />
+            </Suspense>
+          </Collapsible>
+          <Collapsible summary="Student ratings and notice reach" testId="teacher-voices-section">
+            <Suspense fallback={<div className="grid gap-4 lg:grid-cols-2"><CardSkeleton rows={3} label="Loading ratings" /><CardSkeleton rows={3} className="max-lg:hidden" /></div>}>
+              <TeacherVoices ctx={ctx} />
+            </Suspense>
+          </Collapsible>
+        </div>
       </div>
     </>
   );
