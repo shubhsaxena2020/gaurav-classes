@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { addDays, formatDate, formatINR } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import type { CalEvent, CalKind } from "@/server/calendar";

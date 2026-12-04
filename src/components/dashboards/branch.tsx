@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { CalendarCheck, CalendarOff, ClipboardCheck, ClipboardX, Inbox, IndianRupee, MessageCircle, Wallet } from "lucide-react";
 import { Badge } from "@/components/ui";
 import { buttonClass } from "@/components/ui/button-class";

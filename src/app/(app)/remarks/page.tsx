@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { addRemarkAction } from "@/actions/r3";
 import { SimpleForm } from "@/components/r3-forms";
 import { RemarkList } from "@/components/r3-lists";

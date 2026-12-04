@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { Trash2, Trophy } from "lucide-react";
 import { postWinAction, removeWinAction } from "@/actions/r3";
 import { SimpleForm } from "@/components/r3-forms";

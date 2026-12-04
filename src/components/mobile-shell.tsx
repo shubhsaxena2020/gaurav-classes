@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { usePathname } from "next/navigation";
 import { BarChart3, ClipboardCheck, GraduationCap, Home, IndianRupee, PlayCircle, type LucideIcon } from "lucide-react";
 import { Brand } from "@/components/brand";

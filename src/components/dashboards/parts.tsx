@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import { Badge, Card } from "@/components/ui";
 import { Skeleton } from "@/components/ui/skeleton";

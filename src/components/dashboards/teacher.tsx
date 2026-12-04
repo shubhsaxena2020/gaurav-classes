@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { ClipboardCheck, ClipboardList, Inbox, MessageSquareText, Star } from "lucide-react";
 import { Badge } from "@/components/ui";
 import { buttonClass } from "@/components/ui/button-class";

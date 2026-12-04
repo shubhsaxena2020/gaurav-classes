@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { useRef, useState } from "react";
+import Link from "@/components/ui/link";
+import { usePathname, useRouter } from "next/navigation";
 import { BookOpen, Building2, CalendarDays, ClipboardCheck, ClipboardList, Library, GraduationCap, IndianRupee, Inbox, Layers, LayoutDashboard, ScrollText, UserRound, Users, Activity, Megaphone, NotebookPen, ChartColumn, Sparkles, DatabaseBackup, Upload, PanelLeftClose, PanelLeftOpen, Search, Ellipsis, MessageSquareText, CheckCheck, BellRing, ListChecks, Phone, Trophy, FolderOpen, TrendingUp, type LucideIcon } from "lucide-react";
 import { setBranchAction } from "@/actions/session";
 import { Brand } from "@/components/brand";
@@ -21,8 +21,33 @@ export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; s
 
 const isActive = (pathname: string, href: string) => pathname === href || pathname.startsWith(href + "/");
 
+/**
+ * Sidebar links do not prefetch on load (that used to fire ~40 server renders per page view and queue real clicks behind them).
+ * Instead a route is prefetched when the pointer rests on its link for 120 ms or the link takes keyboard focus: intent, one at a time.
+ */
+function useIntentPrefetch() {
+  const router = useRouter();
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const done = useRef(new Set<string>());
+  const go = (href: string) => {
+    if (done.current.has(href)) return;
+    done.current.add(href);
+    router.prefetch(href);
+  };
+  return {
+    onPointerEnter: (href: string) => (e: React.PointerEvent) => {
+      if (e.pointerType === "touch") return;
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => go(href), 120);
+    },
+    onPointerLeave: () => clearTimeout(timer.current),
+    onFocus: (href: string) => () => go(href),
+  };
+}
+
 function NavList({ items, rail, onNavigate }: { items: NavItem[]; rail?: boolean; onNavigate?: () => void }) {
   const pathname = usePathname() ?? "";
+  const intent = useIntentPrefetch();
   const sections = [...new Set(items.map((i) => i.section))];
   return (
     <nav aria-label="Main" className="flex-1 space-y-5 overflow-y-auto overflow-x-hidden px-3 py-2">
@@ -41,6 +66,9 @@ function NavList({ items, rail, onNavigate }: { items: NavItem[]; rail?: boolean
                     <Link
                       href={i.href}
                       onClick={onNavigate}
+                      onPointerEnter={intent.onPointerEnter(i.href)}
+                      onPointerLeave={intent.onPointerLeave}
+                      onFocus={intent.onFocus(i.href)}
                       aria-current={active ? "page" : undefined}
                       title={rail ? i.label : undefined}
                       className={cn(

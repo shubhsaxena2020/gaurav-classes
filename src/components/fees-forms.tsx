@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import QRCode from "qrcode";
 import { assignFeeAction, closeCashAction, reopenCashAction, recordPaymentAction, refundAction, savePlanAction } from "@/actions/fees";
 import type { ActionState } from "@/lib/action";

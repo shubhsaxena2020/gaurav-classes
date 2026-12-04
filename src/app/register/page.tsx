@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { getDb } from "@/db";
 import { getT } from "@/lib/locale";
 import { listPublicBatches, listPublicBranches } from "@/server/admissions";

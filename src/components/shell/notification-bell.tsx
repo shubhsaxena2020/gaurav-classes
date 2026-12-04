@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { Bell } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { IconButton } from "@/components/ui/button";

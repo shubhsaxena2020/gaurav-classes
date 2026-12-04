@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { buttonClass } from "@/components/ui";
 
 /** Shown when a page or an action fails in a way the app did not expect (a database blip, a refused action without its own form message). */

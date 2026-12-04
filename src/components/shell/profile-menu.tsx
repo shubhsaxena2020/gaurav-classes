@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { KeyRound, LogOut } from "lucide-react";
 import { logoutAction } from "@/actions/session";
 import { Avatar } from "@/components/ui/avatar";

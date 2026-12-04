@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { FileText, Trash2 } from "lucide-react";
 import { removeDocumentAction, setDocumentStatusAction, uploadDocumentAction } from "@/actions/r3";
 import { ChildSwitcher } from "@/components/child-switcher";

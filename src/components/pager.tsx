@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 /** Keyset pager for list screens: plain links (works without JavaScript). Page 1 has no cursor; "Next" carries the cursor in ?after=. */

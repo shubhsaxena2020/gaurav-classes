@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { CheckCircle2, CircleX, MinusCircle } from "lucide-react";
 import { fmtDate, fmtDateTime, fmtMonth, fmtWeekday, type Locale, type Translate } from "@/lib/i18n";
 import { formatINR } from "@/lib/money";

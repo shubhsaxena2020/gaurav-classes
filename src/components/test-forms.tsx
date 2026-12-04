@@ -2,7 +2,7 @@
 
 import { useActionState, useMemo, useRef, useState } from "react";
 import { addQuestionAction, createTestAction, importQuestionsAction, updateQuestionAction, updateTestAction } from "@/actions/tests";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import type { ActionState } from "@/lib/action";
 import { keepForm } from "@/components/keep-form";
 import { fileLimit } from "@/components/file-limit";

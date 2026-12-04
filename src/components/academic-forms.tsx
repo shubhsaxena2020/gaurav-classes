@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { addSubjectAction, approveRequestAction, enrolAction, rejectRequestAction, saveBatchAction, saveProgrammeAction, saveStudentAction } from "@/actions/academic";
 import { requestAdmissionAction } from "@/actions/public";
 import type { ActionState } from "@/lib/action";

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { getUser } from "@/lib/auth";
 import { homeFor } from "@/lib/permissions";
 import { getT } from "@/lib/locale";

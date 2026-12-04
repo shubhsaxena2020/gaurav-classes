@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { AlertTriangle, Building2, CalendarCheck, ClipboardX, GraduationCap, IndianRupee, Inbox, TrendingUp, Wallet } from "lucide-react";
 import { Badge } from "@/components/ui";
 import { StatTile } from "@/components/ui/stat-tile";
