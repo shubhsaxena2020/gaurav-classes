@@ -23,7 +23,7 @@ export type Prepared =
   | { kind: "error"; message: string }
   | { kind: "preview"; payload: Record<string, unknown>; preview: PreviewLines };
 export type ExecResult = { message: string; link?: { href: string; label: string }; kick?: boolean };
-export type ToolCtx = { db: DB; scope: Scope; ip: string; now: Date; /** the pending action id, used as an idempotency key */ actionId?: string; llm?: ChatLlm; calls?: { n: number } };
+export type ToolCtx = { /** the user's own message, used to catch a model completing a half-typed name */ userText?: string; /** set by the loop when the model reached for a tool or action this account does not hold */ denied?: boolean; db: DB; scope: Scope; ip: string; now: Date; /** the pending action id, used as an idempotency key */ actionId?: string; llm?: ChatLlm; calls?: { n: number } };
 
 export type ToolDefn<S extends z.ZodType = z.ZodType> = {
   name: string;
@@ -75,7 +75,7 @@ const findStudents = defineTool({
   async prepare(ctx, a) {
     let batchId: string | undefined;
     if (clear(a.batch)) {
-      const b = await resolveBatch(ctx.db, ctx.scope, a.batch!);
+      const b = await resolveBatch(ctx.db, ctx.scope, a.batch!, ctx.userText);
       if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
       if (!b.ok) return err(b.error);
       batchId = b.value.id;
@@ -95,7 +95,7 @@ const duesTool = defineTool({
   schema: z.object({ branch: z.string().optional().describe("Branch name; leave out for every branch the user can see"), student: z.string().optional().describe("Student name, to see one student's fees") }),
   async prepare(ctx, a) {
     if (clear(a.student)) {
-      const s = await resolveStudent(ctx.db, ctx.scope, a.student!);
+      const s = await resolveStudent(ctx.db, ctx.scope, a.student!, { userText: ctx.userText });
       if ("clarify" in s) return { kind: "clarify", question: s.question, options: s.options };
       if (!s.ok) return err(s.error);
       const rows = (await listStudentFees(ctx.db, ctx.scope, s.value.id)).filter((r) => r.status === "active");
@@ -122,7 +122,7 @@ const attendanceStatus = defineTool({
   kind: "read",
   schema: z.object({ batch: z.string().min(1), date: date.optional() }),
   async prepare(ctx, a) {
-    const b = await resolveBatch(ctx.db, ctx.scope, a.batch);
+    const b = await resolveBatch(ctx.db, ctx.scope, a.batch, ctx.userText);
     if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
     if (!b.ok) return err(b.error);
     const day = toDate(a.date, ctx.now);
@@ -143,7 +143,7 @@ const listTestsTool = defineTool({
   async prepare(ctx, a) {
     let rows = await listTests(ctx.db, ctx.scope, ctx.now);
     if (clear(a.batch)) {
-      const b = await resolveBatch(ctx.db, ctx.scope, a.batch!);
+      const b = await resolveBatch(ctx.db, ctx.scope, a.batch!, ctx.userText);
       if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
       if (!b.ok) return err(b.error);
       rows = rows.filter((r) => r.batchId === b.value.id);
@@ -193,7 +193,7 @@ const addStudent = defineTool({
     let batchName = "";
     let feePlanId: string | null = null;
     if (clear(a.batch)) {
-      const b = await resolveBatch(ctx.db, ctx.scope, a.batch!);
+      const b = await resolveBatch(ctx.db, ctx.scope, a.batch!, ctx.userText);
       if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
       if (!b.ok) return err(b.error);
       batchId = b.value.id;
@@ -263,12 +263,12 @@ const recordFee = defineTool({
   async prepare(ctx, a) {
     const paise = Math.round(a.amountRupees * 100);
     if (Math.abs(paise - a.amountRupees * 100) > 1e-6 || paise <= 0) return err("The amount must be a positive rupee value with at most 2 decimals.");
-    const st = await resolveStudent(ctx.db, ctx.scope, a.student);
+    const st = await resolveStudent(ctx.db, ctx.scope, a.student, { userText: ctx.userText });
     if ("clarify" in st) return { kind: "clarify", question: st.question, options: st.options };
     if (!st.ok) return err(st.error);
     let rows = (await listStudentFees(ctx.db, ctx.scope, st.value.id)).filter((r) => r.status === "active");
     if (clear(a.batch)) {
-      const b = await resolveBatch(ctx.db, ctx.scope, a.batch!);
+      const b = await resolveBatch(ctx.db, ctx.scope, a.batch!, ctx.userText);
       if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
       if (!b.ok) return err(b.error);
       rows = rows.filter((r) => r.batchId === b.value.id);
@@ -312,7 +312,7 @@ const markAttendance = defineTool({
     present: z.array(z.string()).optional().describe("Students to put back to present"),
   }),
   async prepare(ctx, a) {
-    const b = await resolveBatch(ctx.db, ctx.scope, a.batch);
+    const b = await resolveBatch(ctx.db, ctx.scope, a.batch, ctx.userText);
     if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
     if (!b.ok) return err(b.error);
     const day = toDate(a.date, ctx.now);
@@ -323,7 +323,7 @@ const markAttendance = defineTool({
     const groups: [string, string[]][] = [["absent", a.absent ?? []], ["late", a.late ?? []], ["leave", a.leave ?? []], ["medical", a.medical ?? []], ["present", a.present ?? []]];
     const names = groups.flatMap(([, n]) => n);
     if (!names.length) return err("Say which students to mark (absent, late, leave or medical).");
-    const r = await resolveRoster(ctx.db, ctx.scope, b.value.id, day, names);
+    const r = await resolveRoster(ctx.db, ctx.scope, b.value.id, day, names, ctx.userText);
     if (r.sheet.blocked) return err(r.sheet.blocked);
     if (r.problems.length) return { kind: "clarify", question: r.problems[0].question, options: r.problems[0].options };
     if (r.missing.length) return err(`Not in ${b.value.name} on that date: ${r.missing.join(", ")}.`);
@@ -368,7 +368,7 @@ const postNotice = defineTool({
     let batchId = "";
     let where = "Every branch";
     if (a.target === "batch") {
-      const b = await resolveBatch(ctx.db, ctx.scope, a.batch ?? "");
+      const b = await resolveBatch(ctx.db, ctx.scope, a.batch ?? "", ctx.userText);
       if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
       if (!b.ok) return err(b.error);
       batchId = b.value.id;
@@ -416,7 +416,19 @@ const publishTest = defineTool({
   },
 });
 
-const BASE_TOOLS: ToolDefn[] = [listBatches, findStudents, duesTool, attendanceStatus, listTestsTool, sourcesTool, addStudent, recordFee, markAttendance, postNotice, publishTest];
+/** The one way to ask the user something. A question asked this way is a structured clarification (never judged by its wording). */
+const askUser = defineTool({
+  name: "ask_user",
+  description: "Ask the user ONE short question when a needed detail is missing or a name could mean more than one thing. Use this instead of guessing and instead of asking in plain text. Give the likely answers as options when there are a few.",
+  perm: "assistant.use",
+  kind: "read",
+  schema: z.object({ question: z.string().min(2).max(300), options: z.array(z.string().max(120)).max(6).optional() }),
+  async prepare(_ctx, a) {
+    return { kind: "clarify", question: a.question, options: a.options ?? [] };
+  },
+});
+
+const BASE_TOOLS: ToolDefn[] = [askUser, listBatches, findStudents, duesTool, attendanceStatus, listTestsTool, sourcesTool, addStudent, recordFee, markAttendance, postNotice, publishTest];
 const extra: ToolDefn[] = [];
 /** Other modules (the test generator) register their tools here, so this file does not import them. */
 export const registerTool = (t: ToolDefn) => {
@@ -428,10 +440,10 @@ export const allTools = (): ToolDefn[] => [...BASE_TOOLS, ...extra];
 export const toolsFor = (role: string): ToolDefn[] => allTools().filter((t) => can(role as never, t.perm));
 export const toolByName = (name: string) => allTools().find((t) => t.name === name);
 
-export function toolDefs(tools: ToolDefn[]): ToolDef[] {
+export function toolDefs(tools: ToolDefn[], cfg?: { toolDescriptions: Record<string, string> }): ToolDef[] {
   return tools.map((t) => {
     const js = z.toJSONSchema(t.schema, { target: "draft-7" }) as Record<string, unknown>;
     delete js.$schema;
-    return { type: "function", function: { name: t.name, description: `${t.description}${t.kind === "write" ? " This does not change anything until the user confirms the preview." : ""}`, parameters: js } };
+    return { type: "function", function: { name: t.name, description: `${cfg?.toolDescriptions[t.name] ?? t.description}${t.kind === "write" ? " This does not change anything until the user confirms the preview." : ""}`, parameters: js } };
   });
 }

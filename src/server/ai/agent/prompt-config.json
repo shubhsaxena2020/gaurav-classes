@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "promptRules": [],
+  "toolDescriptions": {},
+  "loop": { "maxSteps": 6, "maxToolCallsPerStep": 4 }
+}
