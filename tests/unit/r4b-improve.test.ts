@@ -63,11 +63,11 @@ describe("never guess between matches (enforced in code)", () => {
 describe("one change per message, and structured outcomes", () => {
   it("a second write in the same turn is refused so two confirmations never stack", async () => {
     const llm = stub(
-      { content: null, toolCalls: [call("post_notice", { title: "A", body: "First", target: "branch", branch: "Geeta Nagar" }).toolCalls[0], call("post_notice", { title: "B", body: "Second", target: "branch", branch: "Geeta Nagar" }).toolCalls[0]] },
+      { content: null, toolCalls: [call("post_notice", { title: "Notice one", body: "First notice", target: "branch", branch: "Geeta Nagar" }).toolCalls[0], call("post_notice", { title: "Notice two", body: "Second notice", target: "branch", branch: "Geeta Nagar" }).toolCalls[0]] },
     );
     const before = await previews();
     const r = await runTurn({ db, scope: adminGeeta, ip: "", llm, branchNames: "Geeta Nagar" }, "post two notices");
-    expect(r.cards.filter((c) => c.type === "preview")).toHaveLength(1);
+    expect(r.cards.filter((c) => c.type === "preview"), r.text).toHaveLength(1);
     expect(await previews()).toBe(before + 1);
     expect(r.outcome).toBe("preview");
   });
