@@ -10,6 +10,8 @@ import { AiProviderError, providerFromEnv, type AiFeature, type AiProvider } fro
 export const AI_FEATURES: { key: AiFeature; label: string; help: string }[] = [
   { key: "fee_reminder", label: "Fee-reminder drafts", help: "Polite English wording for the dues list. A person sends each one by WhatsApp." },
   { key: "mcq_generator", label: "MCQ draft generator", help: "Drafts questions from chapter notes. A teacher approves each one; nothing goes live by itself." },
+  { key: "assistant", label: "AI assistant (chat)", help: "A chat panel (Ctrl+J) that looks things up and prepares changes for staff. Every change is shown as a preview and only saved after a person confirms." },
+  { key: "test_generator", label: "AI test-paper generator", help: "Builds a hidden draft test from the uploaded past papers. Doubtful questions are flagged; a person reviews and publishes." },
 ];
 const isFeature = (f: string): f is AiFeature => AI_FEATURES.some((x) => x.key === f);
 

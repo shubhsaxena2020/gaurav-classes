@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, lte, sql, ilike } from "drizzle-orm";
 import type { DB } from "@/db";
-import { attemptAnswers, attempts, batches, enrolments, programmes, questions, students, subjects, testQuestions, tests } from "@/db/schema";
+import { aiQuestionMeta, attemptAnswers, attempts, batches, enrolments, programmes, questions, students, subjects, testQuestions, tests } from "@/db/schema";
 import { noNul } from "@/lib/utils";
 import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
@@ -292,6 +292,11 @@ export async function setTestPublished(db: DB, scope: Scope, testId: string, pub
   const { t, batch } = await staffTest(db, scope, testId);
   if (!publish && (await attemptCount(db, t.id)) > 0) throw new UserError("Students have already started this test, so it cannot be hidden.");
   if (publish && t.endsAt.getTime() <= Date.now()) throw new UserError("The test window is already over.");
+  if (publish) {
+    // AI-generated questions whose independent check disagreed stay unpublished until a person has reviewed or edited each one.
+    const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(aiQuestionMeta).innerJoin(testQuestions, eq(testQuestions.questionId, aiQuestionMeta.questionId)).where(and(eq(testQuestions.testId, t.id), eq(aiQuestionMeta.flagged, true)));
+    if (n > 0) throw new UserError(`${n} AI-flagged question(s) in this test have not been reviewed. Open each flagged question, fix it or mark it reviewed, then publish.`);
+  }
   await db.update(tests).set({ status: publish ? "published" : "draft", updatedAt: new Date() }).where(eq(tests.id, t.id));
   await audit(db, { userId: scope.userId, userName: scope.userName, branchId: batch.branchId, action: publish ? "test.publish" : "test.unpublish", entity: "test", entityId: t.id, ip });
 }

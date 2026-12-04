@@ -1,0 +1,89 @@
+import { and, asc, eq, isNull } from "drizzle-orm";
+import type { DB } from "@/db";
+import { branches } from "@/db/schema";
+import { isUuid, workableBatches, type BatchLite } from "../../access";
+import { getSheet } from "../../attendance";
+import { listStudents } from "../../students";
+import { branchCond, type Scope } from "../../scope";
+
+/** A lookup that could not be settled by the code: ask the person, never guess. */
+export type Clarify = { clarify: true; question: string; options: string[] };
+export type Found<T> = { ok: true; value: T } | Clarify | { ok: false; error: string };
+
+const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+const tokens = (s: string) => norm(s).split(" ").filter(Boolean);
+
+/** Every query word must start a word of the haystack (or appear inside it for 3+ letters). Exact normalised equality ranks first. */
+export function matchRank(query: string, hay: string): number {
+  const q = tokens(query);
+  const h = tokens(hay);
+  if (!q.length) return 0;
+  if (norm(query) === norm(hay)) return 3;
+  const all = q.every((w) => h.some((x) => x.startsWith(w)) || (w.length >= 3 && norm(hay).includes(w)));
+  if (!all) return 0;
+  return q.every((w) => h.some((x) => x === w)) ? 2 : 1;
+}
+
+function pick<T>(items: T[], query: string, label: (t: T) => string, hay: (t: T) => string, what: string): Found<T> {
+  const scored = items.map((t) => ({ t, r: matchRank(query, hay(t)) })).filter((x) => x.r > 0);
+  if (!scored.length) return { ok: false, error: `No ${what} matches "${query}".` };
+  const best = Math.max(...scored.map((x) => x.r));
+  const top = scored.filter((x) => x.r === best);
+  if (top.length === 1) return { ok: true, value: top[0].t };
+  return { clarify: true, question: `Which ${what} do you mean by "${query}"?`, options: top.slice(0, 6).map((x) => label(x.t)) };
+}
+
+export async function resolveBatch(db: DB, scope: Scope, text: string): Promise<Found<BatchLite>> {
+  const all = await workableBatches(db, scope);
+  if (isUuid(text)) {
+    const b = all.find((x) => x.id === text);
+    return b ? { ok: true, value: b } : { ok: false, error: "That batch is outside your access." };
+  }
+  const active = all.filter((b) => b.active);
+  const r = pick(active, text, (b) => `${b.name} (${b.branchName})`, (b) => `${b.name} ${b.programmeName} ${b.branchName}`, "batch");
+  if ("ok" in r && !r.ok) return { ok: false, error: `${r.error} Your batches: ${active.slice(0, 8).map((b) => b.name).join(", ") || "none"}.` };
+  return r;
+}
+
+export type BranchLite = { id: string; name: string };
+export async function resolveBranch(db: DB, scope: Scope, text: string | undefined): Promise<Found<BranchLite>> {
+  const rows = await db.select({ id: branches.id, name: branches.name }).from(branches).where(and(branchCond(scope, branches.id), eq(branches.active, true), isNull(branches.deletedAt))).orderBy(asc(branches.name));
+  if (!text?.trim()) {
+    if (rows.length === 1) return { ok: true, value: rows[0] };
+    if (!rows.length) return { ok: false, error: "You have no branch." };
+    return { clarify: true, question: "Which branch?", options: rows.map((b) => b.name) };
+  }
+  return pick(rows, text, (b) => b.name, (b) => b.name, "branch");
+}
+
+export type StudentLite = { id: string; name: string; branchId: string; branchName: string; className: string; phoneLast4: string };
+
+/** Students of the caller's branches whose name matches. More than one match is a question, not a guess. */
+export async function resolveStudent(db: DB, scope: Scope, text: string, opts: { batchId?: string; branchId?: string } = {}): Promise<Found<StudentLite>> {
+  if (isUuid(text)) {
+    const rows = await listStudents(db, scope, { limit: 500 });
+    const s = rows.find((x) => x.id === text);
+    return s ? { ok: true, value: lite(s) } : { ok: false, error: "That student is outside your access." };
+  }
+  const q = tokens(text);
+  const longest = [...q].sort((a, b) => b.length - a.length)[0] ?? text;
+  const rows = await listStudents(db, scope, { q: longest, batchId: opts.batchId, branchId: opts.branchId, limit: 300 });
+  const r = pick(rows, text, (s) => `${s.name}${s.className ? `, ${s.className}` : ""}, ${s.branchName}, phone ending ${s.phone.slice(-4)}`, (s) => s.name, "student");
+  return "ok" in r && r.ok ? { ok: true, value: lite(r.value) } : (r as Found<StudentLite>);
+}
+const lite = (s: { id: string; name: string; branchId: string; branchName: string; className: string; phone: string }): StudentLite => ({ id: s.id, name: s.name, branchId: s.branchId, branchName: s.branchName, className: s.className, phoneLast4: s.phone.slice(-4) });
+
+/** Names typed by a teacher or receptionist, matched against that batch's roster for the day. */
+export async function resolveRoster(db: DB, scope: Scope, batchId: string, date: string, names: string[]) {
+  const sheet = await getSheet(db, scope, batchId, date);
+  const out: { typed: string; id: string; name: string; was: string }[] = [];
+  const problems: Clarify[] = [];
+  const missing: string[] = [];
+  for (const n of names) {
+    const r = pick(sheet.rows, n, (s) => s.name, (s) => s.name, "student");
+    if ("clarify" in r) problems.push({ ...r, question: `Which student do you mean by "${n}" in ${sheet.batch.name}?` });
+    else if (!r.ok) missing.push(n);
+    else out.push({ typed: n, id: r.value.studentId, name: r.value.name, was: r.value.status });
+  }
+  return { sheet, found: out, problems, missing };
+}

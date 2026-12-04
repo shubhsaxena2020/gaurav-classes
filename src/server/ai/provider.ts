@@ -5,8 +5,9 @@
  *  - none set: the deterministic demo provider (canned, realistic drafts) so the deployed demo works with no key.
  *  - only some set: "misconfigured", which fails with a clear message instead of guessing.
  * No key lives in the repository; it is read from the environment only.
+ * Every request sends "stream": false: the 9Router gateway answers an unspecified stream flag with an empty or SSE body.
  */
-export type AiFeature = "fee_reminder" | "mcq_generator";
+export type AiFeature = "fee_reminder" | "mcq_generator" | "assistant" | "test_generator";
 
 export type AiRequest = {
   feature: AiFeature;
@@ -39,7 +40,7 @@ export function openAiCompatible(cfg: { baseUrl: string; apiKey: string; model: 
         const res = await fetchImpl(url, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` },
-          body: JSON.stringify({ model: cfg.model, temperature: 0.4, messages: [{ role: "system", content: req.system }, { role: "user", content: req.prompt }] }),
+          body: JSON.stringify({ model: cfg.model, stream: false, temperature: 0.4, messages: [{ role: "system", content: req.system }, { role: "user", content: req.prompt }] }),
           signal: ctl.signal,
         });
         if (!res.ok) throw new AiProviderError(`HTTP ${res.status}`);
