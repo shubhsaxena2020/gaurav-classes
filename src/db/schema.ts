@@ -1332,7 +1332,7 @@ export const teacherRemarks = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
   },
-  (t) => [index("teacher_remarks_student_idx").on(t.studentId, t.createdAt), index("teacher_remarks_teacher_idx").on(t.teacherId, t.createdAt), index("teacher_remarks_branch_idx").on(t.branchId, t.createdAt)],
+  (t) => [index("teacher_remarks_created_idx").on(t.createdAt.desc(), t.id.desc()).where(sql`${t.deletedAt} is null`), index("teacher_remarks_student_idx").on(t.studentId, t.createdAt), index("teacher_remarks_teacher_idx").on(t.teacherId, t.createdAt), index("teacher_remarks_branch_idx").on(t.branchId, t.createdAt)],
 );
 
 /** Homework or a DPP with a due date, assigned to one batch. */
@@ -1352,7 +1352,7 @@ export const homework = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
   },
-  (t) => [index("homework_batch_due_idx").on(t.batchId, t.dueOn), index("homework_branch_idx").on(t.branchId, t.createdAt)],
+  (t) => [index("homework_due_idx").on(t.dueOn.desc(), t.id.desc()).where(sql`${t.deletedAt} is null`), index("homework_batch_due_idx").on(t.batchId, t.dueOn), index("homework_branch_idx").on(t.branchId, t.createdAt)],
 );
 
 /** A student marking a homework done. One row per student and homework. */

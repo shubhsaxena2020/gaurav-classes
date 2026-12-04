@@ -94,14 +94,15 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
   if (!ctx) return { props: { home: { ...base, ...empty, name: user.name } } };
   const now = new Date();
   const student = user.role === "student";
-  const [classes, changes, fresh, list, fee, att, results, notices, unread, rate, plan, trend, subjects, wins, hwList] = await Promise.all([
-    family.todaysClasses(db, ctx, now),
-    family.upcomingChanges(db, ctx, now),
+  // The tests list is read once and shared: the "to do" cards and the latest results both need it.
+  const testsP = tests.studentTests(db, ctx, now);
+  const [{ classes, changes }, fresh, list, fee, att, results, notices, unread, rate, plan, trend, subjects, wins, hwList] = await Promise.all([
+    family.homeClasses(db, ctx, now),
     student ? family.newContent(db, ctx, now) : Promise.resolve([]),
-    student ? tests.studentTests(db, ctx, now) : Promise.resolve([]),
+    student ? testsP : Promise.resolve([]),
     family.feeView(db, ctx, user.id),
     attendance.attendanceByStudent(db, ctx.studentId, attendance.monthOf(todayIST(now))),
-    dash.latestResults(db, ctx, now, 3),
+    dash.latestResults(db, ctx, now, 3, testsP),
     announcements.announcementsFor(db, ctx, 5, { userId: user.id, role: user.role }),
     notifications.unreadCount(db, user.id, user.role === "parent" ? ctx.studentId : null),
     student ? feedback.feedbackDue(db, ctx, now) : Promise.resolve([]),
@@ -150,7 +151,7 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
   };
 };
 
-const toView = (c: Awaited<ReturnType<(typeof import("@/server/family"))["todaysClasses"]>>[number], isNew: boolean): ClassView => ({
+const toView = (c: Awaited<ReturnType<(typeof import("@/server/family"))["homeClasses"]>>["classes"][number], isNew: boolean): ClassView => ({
   id: c.id,
   date: c.date,
   startMin: c.startMin,

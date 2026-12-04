@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { sql, type SQL } from "drizzle-orm";
 import type { DB } from "@/db";
 import { addDays, todayIST } from "@/lib/money";
@@ -79,6 +80,23 @@ export async function unmarkedClasses(db: DB, scope: Scope, opts: { from: string
 
 export type BranchCompare = { branchId: string; name: string; code: string; students: number; collectedMonthPaise: number; collectedTodayPaise: number; attendancePct: number | null; overduePaise: number; overdueCount: number; balancePaise: number };
 
+/**
+ * Outstanding and overdue dues per branch, read once per request: the owner's key numbers (a total) and the branch cards (per branch) are two streamed
+ * sections of one page, and each used to run its own scan of every enrolment, payment and refund (about 130 ms at 36,000 enrolments). Sections that
+ * receive the same db handle, scope and day share one statement; the total is the sum of the branch rows.
+ */
+export const duesByBranchOnce = cache((db: DB, scope: Scope, today: string) => import("./fees").then((f) => f.duesByBranch(db, scope, today)));
+export async function duesTotalOnce(db: DB, scope: Scope, today: string) {
+  const by = await duesByBranchOnce(db, scope, today);
+  let balancePaise = 0;
+  let overduePaise = 0;
+  for (const v of by.values()) {
+    balancePaise += v.balancePaise;
+    overduePaise += v.overduePaise;
+  }
+  return { balancePaise, overduePaise };
+}
+
 /** Owner: one row per branch in scope, from four grouped statements (students, collections, attendance, dues), however many branches there are. */
 export async function branchComparison(db: DB, scope: Scope, today = todayIST()): Promise<BranchCompare[]> {
   if (!isStaff(scope)) return [];
@@ -91,7 +109,7 @@ export async function branchComparison(db: DB, scope: Scope, today = todayIST())
       select branch_id, (coalesce(sum(received_paise - refunded_paise), 0))::text as month, (coalesce(sum(received_paise - refunded_paise) filter (where day = ${today}::date), 0))::text as today
       from collections_daily where day between ${monthStart}::date and ${today}::date and ${inBranches(scope, "branch_id")} group by branch_id`),
     db.execute(sql`select branch_id, sum(classes)::int as classes, sum(absent)::int as absent from attendance_monthly where month = ${month} and ${inBranches(scope, "branch_id")} group by branch_id`),
-    import("./fees").then((f) => f.duesByBranch(db, scope, today)),
+    duesByBranchOnce(db, scope, today),
   ]);
   const by = <T extends { branch_id: string }>(res: unknown) => new Map(rowsOf<T>(res).map((r) => [r.branch_id, r]));
   const st = by<{ branch_id: string; n: number }>(students);
@@ -265,8 +283,8 @@ export async function syllabusBySubject(db: DB, batchIds: string[]): Promise<Sub
 export type LatestResult = { testId: string; title: string; batchName: string; endsAt: Date; score: number; max: number; rank: number; participants: number };
 
 /** The student's newest published results (at most `limit`): only those few results are opened, not every test they ever took. */
-export async function latestResults(db: DB, ctx: StudentContext, now = new Date(), limit = 3): Promise<LatestResult[]> {
-  const done = (await studentTests(db, ctx, now)).filter((t) => t.state === "results").sort((a, b) => b.endsAt.getTime() - a.endsAt.getTime()).slice(0, limit);
+export async function latestResults(db: DB, ctx: StudentContext, now = new Date(), limit = 3, preloaded?: Promise<Awaited<ReturnType<typeof studentTests>>>): Promise<LatestResult[]> {
+  const done = (await (preloaded ?? studentTests(db, ctx, now))).filter((t) => t.state === "results").sort((a, b) => b.endsAt.getTime() - a.endsAt.getTime()).slice(0, limit);
   const out = await Promise.all(done.map(async (t) => ({ t, r: await studentResult(db, ctx, t.id, now) })));
   return out.flatMap(({ t, r }) => (r ? [{ testId: t.id, title: t.title, batchName: t.batchName, endsAt: t.endsAt, score: r.score, max: r.max, rank: r.rank, participants: r.participants }] : []));
 }

@@ -5,7 +5,7 @@ import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
 import { noNul } from "@/lib/utils";
 import { isUuid, type StudentContext } from "./access";
-import { afterCursor, decodeCursor, finishPage, likePattern, searchText, type Page } from "./paging";
+import { afterCursor, decodeCursor, finishPage, likePattern, MAX_EXPORT_PAGE, searchText, type Page } from "./paging";
 import { branchCond, type Scope } from "./scope";
 import { staffStudent } from "./student-access";
 
@@ -42,7 +42,7 @@ const rowOf = (scope: Scope) => (r: { r: typeof teacherRemarks.$inferSelect; stu
  * Pass `studentId` to see one student's timeline (the student must pass staffStudent).
  */
 export async function listRemarks(db: DB, scope: Scope, opts: { studentId?: string; q?: string; cursor?: string | null; size?: number } = {}): Promise<Page<Remark>> {
-  const size = Math.max(1, Math.min(50, opts.size ?? 25));
+  const size = Math.max(1, Math.min(MAX_EXPORT_PAGE, opts.size ?? 25));
   if (opts.studentId && !(await staffStudent(db, scope, opts.studentId))) return { rows: [], next: null, size };
   const { q } = searchText(opts.q);
   const t = teacherRemarks;

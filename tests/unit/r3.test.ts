@@ -336,3 +336,28 @@ describe("document locker", () => {
     await db.delete(s.studentDocuments).where(inArray(s.studentDocuments.id, [d.id]));
   });
 });
+
+describe("list page sizes (phase K: the CSV export reads in bigger chunks than the screens)", () => {
+  it("homework and remarks pages default to the screen size, honour a larger request up to 250, and keep the cursor chain complete", async () => {
+    const rows = Array.from({ length: 130 }, (_, i) => ({ branchId: DEMO_IDS.geeta, batchId: DEMO_IDS.batchGnMaths10, title: `K page ${String(i).padStart(3, "0")}`, dueOn: addDays(today, 5 + i), createdBy: DEMO_IDS.teacherMath, createdByName: "Demo Teacher Maths" }));
+    await db.insert(s.homework).values(rows);
+    const screen = await listStaffHomework(db, math, { today });
+    expect(screen.rows).toHaveLength(20);
+    expect(screen.next).not.toBeNull();
+    const big = await listStaffHomework(db, math, { today, size: 100000 });
+    expect(big.size).toBe(250);
+    expect(big.rows.length).toBeGreaterThanOrEqual(130);
+    // walking in chunks of 100 visits every row exactly once, newest due date first
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const p: Awaited<ReturnType<typeof listStaffHomework>> = await listStaffHomework(db, math, { today, size: 100, cursor });
+      seen.push(...p.rows.map((h) => h.id));
+      cursor = p.next;
+    } while (cursor);
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(seen).toEqual(big.rows.map((h) => h.id));
+    const rem = await listRemarks(db, gnAdmin, { size: 100000 });
+    expect(rem.size).toBe(250);
+  });
+});
