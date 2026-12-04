@@ -40,7 +40,9 @@ export async function resolveBatch(db: DB, scope: Scope, text: string): Promise<
     return b ? { ok: true, value: b } : { ok: false, error: "That batch is outside your access." };
   }
   const active = all.filter((b) => b.active);
-  const r = pick(active, text, (b) => `${b.name} (${b.branchName})`, (b) => `${b.name} ${b.programmeName} ${b.branchName}`, "batch");
+  // The batch's own name decides first; the course and branch words are only a fallback ("SSC batch", "Kakadeo bank").
+  const byName = active.filter((b) => matchRank(text, b.name) > 0);
+  const r = pick(byName.length ? byName : active, text, (b) => `${b.name} (${b.branchName})`, (b) => (byName.length ? b.name : `${b.name} ${b.programmeName} ${b.branchName}`), "batch");
   if ("ok" in r && !r.ok) return { ok: false, error: `${r.error} Your batches: ${active.slice(0, 8).map((b) => b.name).join(", ") || "none"}.` };
   return r;
 }

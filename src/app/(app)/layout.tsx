@@ -13,7 +13,11 @@ import { formatDateTime } from "@/lib/format";
 import { cookies } from "next/headers";
 import { AppShell, type NavItem } from "@/components/shell";
 import { MobileShell, type Tab } from "@/components/mobile-shell";
+import { AssistantDock } from "@/components/assistant";
 import { R3_FAMILY_LINKS, type RailItem } from "@/components/family-rail";
+
+/** Confirming a generated test runs the AI for a minute or two inside one request. */
+export const maxDuration = 300;
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requirePage();
@@ -84,6 +88,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (can(user.role, "notes.review")) items.push({ href: "/notes", label: t("nav.notes"), icon: "notes", section: t("nav.section.communicate"), badge: pendingNotes });
   if (can(user.role, "syllabus.manage")) items.push({ href: "/syllabus", label: t("nav.syllabus"), icon: "syllabus", section: t("nav.section.academic") });
   if (can(user.role, "feedback.view")) items.push({ href: "/feedback", label: t("nav.feedback"), icon: "feedback", section: t("nav.section.communicate") });
+  if (can(user.role, "assistant.use")) items.push({ href: "/assistant", label: "AI assistant", icon: "ai", section: t("nav.section.communicate") });
   if (can(user.role, "ai.manage")) items.push({ href: "/ai", label: t("nav.ai"), icon: "ai", section: t("nav.section.system") });
   if (can(user.role, "branches.view")) items.push({ href: "/branches", label: t("nav.branches"), icon: "branches", section: t("nav.section.system") });
   if (can(user.role, "staff.view")) items.push({ href: "/staff", label: t("nav.staff"), icon: "staff", section: t("nav.section.system") });
@@ -116,6 +121,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       labels={{ tagline: t("app.tagline"), allBranches: t("header.allBranches"), signOut: t("header.signOut"), openMenu: t("header.openMenu"), closeMenu: t("header.closeMenu"), branch: t("header.branch") }}
     >
       {children}
+      {can(user.role, "assistant.use") && <AssistantDock />}
     </AppShell>
   );
 }
