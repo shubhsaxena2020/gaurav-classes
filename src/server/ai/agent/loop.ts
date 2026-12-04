@@ -5,6 +5,7 @@ import { aiChatMessages } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
 import { todayIST } from "@/lib/money";
 import { ROLE_LABEL } from "@/lib/permissions";
+import { listStudents } from "../../students";
 import { callModel, AssistantOffline, type AgentCtx } from "./call";
 import type { ChatMessage, ToolCall } from "./llm";
 import { AGENT_CONFIG, applyOverrides, type AgentConfig } from "./config";
@@ -91,6 +92,9 @@ export async function runTurn(ctx: AgentCtx & { branchNames?: string; config?: P
   const defs = toolDefs(tools, cfg);
   const toolCtx: ToolCtx = { userText: text, db: ctx.db, scope: ctx.scope, ip: ctx.ip, now, llm: ctx.llm, calls: ctx.calls };
   const history = await loadHistory(ctx.db, ctx.scope.userId);
+  // Student names of the caller's scope: the logged copy of every prompt has them replaced by tokens (what the model sees is unchanged).
+  const names = ctx.names ?? new Set((await listStudents(ctx.db, ctx.scope, { limit: 1000 })).map((r) => r.name));
+  const mctx = { ...ctx, names };
   const messages: ChatMessage[] = [{ role: "system", content: systemPrompt(ctx.scope.role, ctx.scope.userName, ctx.branchNames ?? "your branches", now, cfg) }, ...history, { role: "user", content: text }];
   const cards: ChatCard[] = [];
   let final = "";
@@ -101,7 +105,7 @@ export async function runTurn(ctx: AgentCtx & { branchNames?: string; config?: P
         final = "That took too long, so I stopped. Nothing was changed. Please try again with a shorter request.";
         break;
       }
-      const out = await callModel(ctx, "assistant", messages, { tools: defs, maxTokens: 1500 });
+      const out = await callModel(mctx, "assistant", messages, { tools: defs, maxTokens: 1500 });
       let calls = out.toolCalls;
       if (!calls.length) {
         const fb = jsonActionFallback(out.content);
@@ -165,7 +169,13 @@ async function runTool(ctx: ToolCtx, tools: ReturnType<typeof toolsFor>, call: T
     case "preview": {
       // One change per turn: a second write in the same message would stack two confirmations the person has not read yet.
       if (cards.some((c) => c.type === "preview")) return JSON.stringify({ error: "Only one change can be prepared per message. Tell the user to confirm the first one, then ask for this one." });
-      const card = await createPending(ctx.db, ctx.scope, tool.name, prep.payload, prep.preview, ctx.now);
+      let card;
+      try {
+        card = await createPending(ctx.db, ctx.scope, tool.name, prep.payload, prep.preview, ctx.now);
+      } catch (e) {
+        if (e instanceof UserError) return JSON.stringify({ error: e.message });
+        throw e;
+      }
       cards.push(card);
       stop.push(`I have prepared this: ${prep.preview.title}. Please check the details below and press Confirm. Nothing is saved until you do.`);
       return JSON.stringify({ status: "preview_created_awaiting_user_confirmation" });

@@ -45,6 +45,8 @@ const generateTestTool: ToolDefn = {
           { label: "Questions", value: String(parsed.data.count) },
           { label: "Difficulty", value: `${parsed.data.difficulty} (${mix.easy}% easy, ${mix.medium}% medium, ${mix.hard}% hard)` },
           { label: "Marking", value: `${parsed.data.marks} per right answer, ${parsed.data.negative} cut per wrong answer` },
+          { label: "Online search", value: parsed.data.useWeb ? "Yes: looks for past papers on the web and adds them to the branch's source library" : "No" },
+          { label: "Duration and language", value: `${parsed.data.durationMin ? `${parsed.data.durationMin} min` : "default time"}, ${parsed.data.language}` },
           ...(parsed.data.instructions ? [{ label: "Your instructions", value: parsed.data.instructions }] : []),
         ],
         warnings: ["This takes a minute or two. The test is created as a hidden draft; you review it before publishing."],

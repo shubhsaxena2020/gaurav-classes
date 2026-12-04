@@ -9,10 +9,10 @@ import { addDays, todayIST } from "@/lib/money";
 import { workableBatch } from "../../access";
 import { createQuestion, createTest } from "../../tests";
 import { matchRank } from "../agent/resolve";
-import { callModel, type AgentCtx } from "../agent/call";
+import { assertAiAllowed, callModel, type AgentCtx } from "../agent/call";
 import { agentConfigFromEnv, openAiChat, type ChatLlm } from "../agent/llm";
 import { addSourceDocument } from "./bank";
-import { copyOf, parseJsonArray, parseSolver, reviewFlags, similarity, validateGenerated, type GeneratedQuestion, type SolverVerdict } from "./checks";
+import { capTolerance, copyOf, parseJsonArray, parseSolver, reviewFlags, similarity, validateGenerated, type GeneratedQuestion, type SolverVerdict } from "./checks";
 import { fingerprintOf } from "./paper-parse";
 import type { SearchProvider } from "./web";
 
@@ -148,11 +148,13 @@ export async function generateTest(ctx: GenCtx, raw: GenerateParams): Promise<Ge
   const sections = (p.sections?.length ? p.sections : [{ name: p.subject || "Questions", subject: p.subject, count: p.count }]).map((s) => ({ name: s.name, count: s.count, subj: pickSubject(s.subject || p.subject) }));
   const total = sections.reduce((a, s) => a + s.count, 0);
   if (total > MAX_QUESTIONS) throw new UserError(`At most ${MAX_QUESTIONS} questions at a time.`);
+  // Before any paid or stored side effect (web search, source library): kill switch, this batch's branch switch, hourly cap.
+  await assertAiAllowed(db, scope, "test_generator", { branchId: batch.branchId, now: ctx.now });
   const notes: string[] = [];
   const mix = mixOf(p);
   const stats: GenStats = { requested: total, accepted: 0, rejected: { invalid: 0, duplicate: 0, copy: 0 }, flagged: 0, flagRate: 0, calls: 0, sourceDocs: 0, sourceQuestions: 0, webUsed: false, ms: 0 };
   const counter = { n: 0 };
-  const gctx: GenCtx = { ...ctx, calls: counter };
+  const gctx: GenCtx = { ...ctx, calls: counter, branchId: batch.branchId };
 
   // 1. Online research (optional)
   const search = ctx.search ?? null;
@@ -271,7 +273,7 @@ export async function generateTest(ctx: GenCtx, raw: GenerateParams): Promise<Ge
   for (let i = 0; i < accepted.length; i++) {
     const a = accepted[i];
     const q = a.q;
-    const row = await createQuestion(db, scope, { branchId: batch.branchId, subjectId: a.section.subjectId, chapter: q.topic || a.section.name, type: q.type, body: q.body, options: q.options, answer: q.type === "numeric" ? { value: q.numericAnswer!, tolerance: q.tolerance ?? 0 } : { options: [q.answer!] }, explanation: q.explanation, difficulty: q.difficulty }, ctx.ip);
+    const row = await createQuestion(db, scope, { branchId: batch.branchId, subjectId: a.section.subjectId, chapter: q.topic || a.section.name, type: q.type, body: q.body, options: q.options, answer: q.type === "numeric" ? { value: q.numericAnswer!, tolerance: capTolerance(q.numericAnswer, q.tolerance) } : { options: [q.answer!] }, explanation: q.explanation, difficulty: q.difficulty }, ctx.ip);
     created.push(row.id);
     await db.insert(aiQuestionMeta).values({ questionId: row.id, runId, aiGenerated: true, flagged: flags[i].length > 0, flagReasons: flags[i], difficultyNote: q.difficultyReason, sources: a.sources });
   }

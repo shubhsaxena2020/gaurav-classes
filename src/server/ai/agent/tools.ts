@@ -236,13 +236,17 @@ const addStudent = defineTool({
     return { kind: "preview", payload: { ...c, branchId, batchId: batchId ?? null, feePlanId, confirmDuplicate: dups.length > 0 }, preview: { title: "Add student", lines, warnings: dups.length ? ["This phone number is already used by another student."] : [] } };
   },
   async execute(ctx, p) {
-    const s = await createStudent(ctx.db, ctx.scope, { branchId: String(p.branchId), name: String(p.name), phone: String(p.phone), guardianName: String(p.guardianName ?? ""), guardianPhone: String(p.guardianPhone ?? ""), className: String(p.className ?? ""), school: String(p.school ?? "") }, { confirmDuplicate: !!p.confirmDuplicate, ip: ctx.ip });
+    // The student and the enrolment commit together or not at all (a nested transaction inside enrolStudent is a savepoint).
+    return ctx.db.transaction(async (rawTx) => {
+    const tx = rawTx as unknown as DB;
+    const s = await createStudent(tx, ctx.scope, { branchId: String(p.branchId), name: String(p.name), phone: String(p.phone), guardianName: String(p.guardianName ?? ""), guardianPhone: String(p.guardianPhone ?? ""), className: String(p.className ?? ""), school: String(p.school ?? "") }, { confirmDuplicate: !!p.confirmDuplicate, ip: ctx.ip });
     let extra = "";
     if (p.batchId) {
-      await enrolStudent(ctx.db, ctx.scope, { studentId: s.id, batchId: String(p.batchId), fee: p.feePlanId ? { feePlanId: String(p.feePlanId), discountPaise: 0, discountReason: "" } : undefined }, ctx.ip);
+      await enrolStudent(tx, ctx.scope, { studentId: s.id, batchId: String(p.batchId), fee: p.feePlanId ? { feePlanId: String(p.feePlanId), discountPaise: 0, discountReason: "" } : undefined }, ctx.ip);
       extra = " and enrolled in the batch";
     }
     return { message: `Student ${s.name} added${extra}.`, link: { href: `/students/${s.id}`, label: "Open student" } };
+    });
   },
 });
 
@@ -287,7 +291,7 @@ const recordFee = defineTool({
     return {
       kind: "preview",
       payload: { enrolmentId: target.enrolmentId, studentName: st.value.name, batchName: target.batchName, amountPaise: paise, mode: a.mode, receivedOn: on, reference: a.reference ?? "", note: a.note ?? "" },
-      preview: { title: "Record fee payment", lines: [{ label: "Student", value: `${st.value.name}${st.value.className ? `, class ${st.value.className}` : ""}` }, { label: "Batch", value: target.batchName }, { label: "Amount", value: rupees(paise) }, { label: "Paid by", value: a.mode }, { label: "Date", value: formatDate(on) }, { label: "Balance after", value: rupees(target.balancePaise - paise) }] },
+      preview: { title: "Record fee payment", lines: [{ label: "Student", value: `${st.value.name}${st.value.className ? `, class ${st.value.className}` : ""}` }, { label: "Batch", value: target.batchName }, { label: "Amount", value: rupees(paise) }, { label: "Paid by", value: a.mode }, { label: "Date", value: formatDate(on) }, { label: "Balance after", value: rupees(target.balancePaise - paise) }, ...(clear(a.reference) ? [{ label: "Reference", value: clear(a.reference) }] : []), ...(clear(a.note) ? [{ label: "Note on receipt", value: clear(a.note) }] : [])] },
     };
   },
   async execute(ctx, p) {
@@ -340,12 +344,20 @@ const markAttendance = defineTool({
     const counts = { present: ids("present").length, absent: ids("absent").length, late: ids("late").length, leave: ids("leave").length, medical: ids("medical").length };
     return {
       kind: "preview",
-      payload: { batchId: b.value.id, batchName: b.value.name, date: day, absentIds: ids("absent"), lateIds: ids("late"), leaveIds: ids("leave"), medicalIds: ids("medical"), changes },
-      preview: { title: "Mark attendance", lines: [{ label: "Batch", value: b.value.name }, { label: "Date", value: formatDate(day) }, ...changes.map((c) => ({ label: c.name, value: c.from === c.to ? `${c.to} (no change)` : `${c.from} to ${c.to}` })), { label: "Sheet after saving", value: `${counts.present} present, ${counts.absent} absent, ${counts.late} late, ${counts.leave} leave, ${counts.medical} medical` }], warnings: r.sheet.saved ? ["This replaces the sheet already saved for that day; students you did not name keep their current status."] : [] },
+      payload: { batchId: b.value.id, batchName: b.value.name, date: day, changes },
+      preview: { title: "Mark attendance", lines: [{ label: "Batch", value: b.value.name }, { label: "Date", value: formatDate(day) }, ...changes.map((c) => ({ label: c.name, value: c.from === c.to ? `${c.to} (no change)` : `${c.from} to ${c.to}` })), { label: "Sheet after saving", value: `${counts.present} present, ${counts.absent} absent, ${counts.late} late, ${counts.leave} leave, ${counts.medical} medical` }], warnings: r.sheet.saved ? ["Only the students named above change; everyone else keeps the status on the sheet when you press Confirm."] : [] },
     };
   },
   async execute(ctx, p) {
-    const res = await saveSheet(ctx.db, ctx.scope, String(p.batchId), String(p.date), { absentIds: p.absentIds as string[], lateIds: p.lateIds as string[], leaveIds: p.leaveIds as string[], medicalIds: p.medicalIds as string[] }, ctx.ip);
+    // Merge the named changes into the sheet as it is NOW (a colleague may have saved since the preview), never into the preview-time copy.
+    const batchId = String(p.batchId);
+    const date = String(p.date);
+    const live = await getSheet(ctx.db, ctx.scope, batchId, date);
+    if (live.blocked) throw new UserError(live.blocked);
+    const status = new Map(live.rows.map((x) => [x.studentId, x.status as string]));
+    for (const c of p.changes as { id: string; to: string }[]) if (status.has(c.id)) status.set(c.id, c.to);
+    const ids = (c: string) => [...status].filter(([, st]) => st === c).map(([id]) => id);
+    const res = await saveSheet(ctx.db, ctx.scope, batchId, date, { absentIds: ids("absent"), lateIds: ids("late"), leaveIds: ids("leave"), medicalIds: ids("medical") }, ctx.ip);
     return { message: `Attendance saved for ${p.batchName}: ${res.present} present, ${res.absent} absent, ${res.late} late.` };
   },
 });
@@ -380,7 +392,7 @@ const postNotice = defineTool({
       branchId = b.value.id;
       where = b.value.name;
     } else if (ctx.scope.role !== "super_admin") return err("Only the owner can post to every branch.");
-    return { kind: "preview", payload: { target: a.target, branchId, batchId, title: a.title.trim(), body: a.body.trim(), category: a.category ?? "general" }, preview: { title: "Post notice", lines: [{ label: "To", value: `${where}: students, parents and teachers` }, { label: "Title", value: a.title.trim() }, { label: "Message", value: a.body.trim() }] } };
+    return { kind: "preview", payload: { target: a.target, branchId, batchId, title: a.title.trim(), body: a.body.trim(), category: a.category ?? "general" }, preview: { title: "Post notice", lines: [{ label: "To", value: `${where}: students, parents and teachers` }, { label: "Category", value: a.category ?? "general" }, { label: "Title", value: a.title.trim() }, { label: "Message", value: a.body.trim() }] } };
   },
   async execute(ctx, p) {
     await createAnnouncement(ctx.db, ctx.scope, { target: p.target as "all" | "branch" | "batch", branchId: String(p.branchId), batchId: String(p.batchId), title: String(p.title), body: String(p.body), category: p.category as (typeof ANNOUNCEMENT_CATEGORIES)[number] }, ctx.ip);

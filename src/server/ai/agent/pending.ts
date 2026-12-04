@@ -5,9 +5,11 @@ import { aiPendingActions } from "@/db/schema";
 import { audit, runVia } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
+import { AI_OFF_MESSAGE, isAiEnabled } from "../service";
 import { isUuid } from "../../access";
 import type { Scope } from "../../scope";
 import "../testgen/tool";
+import { assertAiAllowed } from "./call";
 import { toolByName, type ExecResult, type PreviewLines, type ToolCtx } from "./tools";
 
 /** A confirmation token lives this long. */
@@ -26,6 +28,8 @@ export type PendingCard = { type: "preview"; actionId: string; tool: string; pre
 /** Stores a proposed write. Nothing is executed. */
 export async function createPending(db: DB, scope: Scope, tool: string, payload: Record<string, unknown>, preview: PreviewLines, now = new Date()): Promise<PendingCard> {
   const expiresAt = new Date(now.getTime() + CONFIRM_TTL_MS);
+  // A write that names a branch can only be prepared where the owner switched the assistant on for that branch.
+  if (typeof payload.branchId === "string" && payload.branchId && !(await isAiEnabled(db, payload.branchId, "assistant"))) throw new UserError(AI_OFF_MESSAGE);
   const [row] = await db.insert(aiPendingActions).values({ userId: scope.userId, tool, payload, payloadHash: payloadHash(scope.userId, tool, payload), preview, expiresAt }).returning({ id: aiPendingActions.id });
   return { type: "preview", actionId: row.id, tool, preview, expiresAt: expiresAt.toISOString() };
 }
@@ -52,6 +56,14 @@ export async function confirmPending(db: DB, scope: Scope, id: string, opts: { i
   const tool = toolByName(row.tool);
   if (!tool || tool.kind !== "write" || !tool.execute) return { ok: false, error: "This action is no longer available." };
   if (!can(scope.role, tool.perm)) return { ok: false, error: new AuthzError().message };
+  // The kill switch and the branch switch stop a card that was prepared before they were thrown. The token stays pending.
+  try {
+    const payloadBranch = typeof (row.payload as Record<string, unknown>)?.branchId === "string" ? String((row.payload as Record<string, unknown>).branchId) : "";
+    await assertAiAllowed(db, scope, "assistant", { branchId: payloadBranch || undefined, now });
+  } catch (e) {
+    if (e instanceof UserError) return { ok: false, error: e.message };
+    throw e;
+  }
   // Claim the token: only one caller can move it from pending to confirmed.
   const claimed = await db.update(aiPendingActions).set({ status: "confirmed" }).where(and(eq(aiPendingActions.id, id), eq(aiPendingActions.userId, scope.userId), eq(aiPendingActions.status, "pending"))).returning({ id: aiPendingActions.id });
   if (!claimed.length) return { ok: false, error: "This was already done. Nothing was repeated." };

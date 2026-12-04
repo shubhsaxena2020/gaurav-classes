@@ -139,26 +139,30 @@ export function evalExpr(src: string): number | null {
       i++;
       return v;
     }
-    if (peek() === "-") {
-      i++;
-      return -atom();
-    }
-    if (peek() === "+") {
-      i++;
-      return atom();
-    }
     return num();
   }
+  // A sign binds looser than ^ (-2^2 = -4), so it is read above the power level; 2^-3 still works (sign in the exponent).
   function pow(): number {
     const b = atom();
     if (peek() === "^") {
       i++;
-      return Math.pow(b, pow());
+      return Math.pow(b, signed());
     }
     return b;
   }
+  function signed(): number {
+    if (peek() === "-") {
+      i++;
+      return -signed();
+    }
+    if (peek() === "+") {
+      i++;
+      return signed();
+    }
+    return pow();
+  }
   function pct(): number {
-    let v = pow();
+    let v = signed();
     while (peek() === "%") {
       i++;
       v /= 100;
@@ -197,6 +201,9 @@ export function numberIn(text: string): number | null {
   return m && m.length === 1 ? Number(m[0]) : null;
 }
 
+/** The most a numeric key may be off and still count as right: 1% of the answer (at least 0.01). A model-set tolerance above this is capped and flagged. */
+export const capTolerance = (answer: number | undefined, tol: number | undefined) => Math.min(tol ?? 0, Math.max(0.01 * Math.abs(answer ?? 0), 0.01));
+const tolFlag = (q: GeneratedQuestion) => (q.type === "numeric" && q.numericAnswer !== undefined && (q.tolerance ?? 0) > capTolerance(q.numericAnswer, q.tolerance) + 1e-12 ? [`Tolerance ${q.tolerance} is wider than 1% of the answer; it was capped to ${capTolerance(q.numericAnswer, q.tolerance)}.`] : []);
 const close = (a: number, b: number, tol: number) => Math.abs(a - b) <= Math.max(tol, 1e-6 * Math.max(1, Math.abs(b)));
 
 /** Flags from recomputing a calculation with code. Empty when it agrees or cannot be checked. */
@@ -204,7 +211,7 @@ export function calcFlags(q: GeneratedQuestion): string[] {
   if (!q.calc) return [];
   const v = evalExpr(q.calc);
   if (v === null) return [];
-  if (q.type === "numeric") return q.numericAnswer !== undefined && !close(v, q.numericAnswer, q.tolerance ?? 0) ? [`Recomputed ${q.calc} = ${round(v)}, but the key says ${q.numericAnswer}.`] : [];
+  if (q.type === "numeric") return q.numericAnswer !== undefined && !close(v, q.numericAnswer, capTolerance(q.numericAnswer, q.tolerance)) ? [`Recomputed ${q.calc} = ${round(v)}, but the key says ${q.numericAnswer}.`] : [];
   const opt = q.answer !== undefined ? numberIn(q.options[q.answer] ?? "") : null;
   if (opt === null) return [];
   return close(v, opt, 0.005 * Math.abs(v)) ? [] : [`Recomputed ${q.calc} = ${round(v)}, but the marked option is ${opt}.`];
@@ -230,7 +237,7 @@ export function parseSolver(raw: string): SolverVerdict[] {
 
 /** Every reason a person must look at this question before it is used. Empty = the independent solver agreed with the key. */
 export function reviewFlags(q: GeneratedQuestion, verdict: SolverVerdict | undefined): string[] {
-  const flags: string[] = [...calcFlags(q)];
+  const flags: string[] = [...tolFlag(q), ...calcFlags(q)];
   if (q.difficultyReason.length < 12) flags.push("Difficulty label has no justification.");
   if (!verdict) {
     flags.push("The independent solver did not answer this question.");
@@ -240,7 +247,7 @@ export function reviewFlags(q: GeneratedQuestion, verdict: SolverVerdict | undef
   if (verdict.multiple) flags.push("Solver found more than one correct option.");
   if (q.type === "numeric") {
     if (verdict.value === null || verdict.value === undefined) flags.push("Solver could not decide an answer.");
-    else if (q.numericAnswer !== undefined && !close(verdict.value, q.numericAnswer, q.tolerance ?? 0)) flags.push(`Solver got ${verdict.value} but the key is ${q.numericAnswer}.`);
+    else if (q.numericAnswer !== undefined && !close(verdict.value, q.numericAnswer, capTolerance(q.numericAnswer, q.tolerance))) flags.push(`Solver got ${verdict.value} but the key is ${q.numericAnswer}.`);
   } else if (verdict.choice === null) flags.push("Solver could not decide an answer.");
   else if (q.type === "mcq_single" && verdict.choice !== q.answer) flags.push(`Solver chose option ${String.fromCharCode(65 + verdict.choice)} but the key is ${String.fromCharCode(65 + (q.answer ?? 0))}.`);
   return flags;
