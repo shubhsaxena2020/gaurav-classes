@@ -1,0 +1,11 @@
+{
+  "description": "always use ask_user for a missing detail, never plain text",
+  "overrides": {
+    "promptRules": [
+      "When a detail a tool needs is missing, or you are unsure what the user means, your next action is the ask_user tool with one short question in the user's language. Do not write the question as ordinary text, and do not guess a value to avoid asking."
+    ],
+    "toolDescriptions": {
+      "ask_user": "The ONLY way to ask the user a question. Use it whenever a required detail (amount, payment mode, phone number, which batch or student) is missing or a name could mean more than one thing. One short question in the user's language; add the likely answers as options."
+    }
+  }
+}

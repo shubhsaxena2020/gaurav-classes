@@ -1,0 +1,8 @@
+{
+  "description": "multi-part request rule",
+  "overrides": {
+    "promptRules": [
+      "If one message asks for several things, deal with every part. Call a tool for each part that needs one before you write the answer, and mention every part in the answer. If it asks for more than one change, prepare only the first and tell the user to confirm it, then ask for the next."
+    ]
+  }
+}
