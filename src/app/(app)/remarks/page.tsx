@@ -51,7 +51,7 @@ export default async function RemarksPage({ searchParams }: { searchParams: Prom
           <button type="submit" className="press h-10 rounded-lg bg-brand px-4 text-sm font-bold text-brand-fg">Search</button>
         </form>
       )}
-      <RemarkList remarks={page.rows} showStudent canRemove={teacher ? "own" : true} empty="No remarks yet." />
+      <RemarkList remarks={page.rows} showStudent canRemove={teacher ? "own" : true} canEdit={teacher} empty="No remarks yet." />
       {page.next && <p className="mt-4 text-center"><Link href={`/remarks?cursor=${page.next}${sp.q ? `&q=${encodeURIComponent(sp.q)}` : ""}`} prefetch={false} className="press inline-flex min-h-10 items-center rounded-lg border border-line bg-surface px-4 text-sm font-bold text-brand hover:bg-surface-2">Older remarks</Link></p>}
     </>
   );

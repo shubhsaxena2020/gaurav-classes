@@ -11,9 +11,9 @@ import type { Permission } from "@/lib/permissions";
 import { AuthzError } from "@/lib/errors";
 import { parentChildren, viewerContext } from "@/server/access";
 import { addKeyContact, removeKeyContact, saveBranchContact } from "@/server/contacts";
-import { addRemark, removeRemark } from "@/server/remarks";
-import { createHomework, removeHomework, setHomeworkDone } from "@/server/homework";
-import { postWin, removeWin } from "@/server/wins";
+import { addRemark, editRemark, removeRemark } from "@/server/remarks";
+import { createHomework, removeHomework, setHomeworkDone, setHomeworkLock } from "@/server/homework";
+import { MAX_WIN_PHOTO_BYTES, postWin, removeWin } from "@/server/wins";
 import { removeFamilyDocument, setDocumentStatus, uploadDocument, MAX_DOCUMENT_BYTES, type DocumentStatus } from "@/server/documents";
 import { selectedBranchId } from "@/lib/auth";
 import { narrow } from "@/server/scope";
@@ -64,16 +64,23 @@ export async function removeKeyContactAction(fd: FormData) {
 export async function addRemarkAction(_: ActionState, fd: FormData) {
   return staffRun("remarks.view", ["/remarks"], "Remark saved", (sc, ip, db) => addRemark(db, sc, { studentId: s(fd, "studentId"), body: s(fd, "body") }, ip));
 }
+export async function editRemarkAction(_: ActionState, fd: FormData) {
+  return staffRun("remarks.view", ["/remarks", "/progress"], "Remark updated", (sc, ip, db) => editRemark(db, sc, { id: s(fd, "id"), body: s(fd, "body") }, ip));
+}
 export async function removeRemarkAction(fd: FormData) {
   return staffRun("remarks.view", ["/remarks", "/progress"], "Remark removed", (sc, ip, db) => removeRemark(db, sc, s(fd, "id"), ip));
 }
 
 // Homework
 export async function createHomeworkAction(_: ActionState, fd: FormData) {
-  return staffRun("homework.manage", ["/homework"], "Homework assigned", (sc, ip, db) => createHomework(db, sc, { batchId: s(fd, "batchId"), subject: s(fd, "subject"), title: s(fd, "title"), details: s(fd, "details"), dueOn: s(fd, "dueOn"), linkUrl: s(fd, "linkUrl") }, ip));
+  return staffRun("homework.manage", ["/homework"], "Homework assigned", (sc, ip, db) => createHomework(db, sc, { batchId: s(fd, "batchId"), subject: s(fd, "subject"), title: s(fd, "title"), details: s(fd, "details"), dueOn: s(fd, "dueOn"), linkUrl: s(fd, "linkUrl"), lockAfterDue: s(fd, "lockAfterDue") === "on" }, ip));
 }
 export async function removeHomeworkAction(fd: FormData) {
   return staffRun("homework.manage", ["/homework"], "Homework removed", (sc, ip, db) => removeHomework(db, sc, s(fd, "id"), ip));
+}
+export async function setHomeworkLockAction(fd: FormData) {
+  const locked = s(fd, "locked") === "1";
+  return staffRun("homework.manage", ["/homework"], locked ? "Submissions closed" : "Submissions reopened", (sc, ip, db) => setHomeworkLock(db, sc, s(fd, "id"), locked, ip));
 }
 export async function setHomeworkDoneAction(fd: FormData) {
   const done = s(fd, "done") === "1";
@@ -82,10 +89,14 @@ export async function setHomeworkDoneAction(fd: FormData) {
 
 // Wins (admins)
 export async function postWinAction(_: ActionState, fd: FormData) {
-  return staffRun("wins.manage", ["/wins", "/home"], "Win posted", (sc, ip, db) => postWin(db, sc, { branchId: s(fd, "branchId") || null, studentName: s(fd, "studentName"), showName: s(fd, "showName") === "on", exam: s(fd, "exam"), result: s(fd, "result"), showPublic: s(fd, "showPublic") === "on" }, ip));
+  const file = fd.get("photo");
+  const hasPhoto = file instanceof File && file.size > 0;
+  if (hasPhoto && file.size > MAX_WIN_PHOTO_BYTES) return { error: `The photo is larger than ${MAX_WIN_PHOTO_BYTES / 1024 / 1024} MB.` };
+  const photo = hasPhoto ? { bytes: Buffer.from(await file.arrayBuffer()), name: file.name } : null;
+  return staffRun("wins.manage", ["/wins", "/home", "/results"], "Win posted", (sc, ip, db) => postWin(db, sc, { branchId: s(fd, "branchId") || null, studentName: s(fd, "studentName"), showName: s(fd, "showName") === "on", exam: s(fd, "exam"), result: s(fd, "result"), showPublic: s(fd, "showPublic") === "on", photo }, ip));
 }
 export async function removeWinAction(fd: FormData) {
-  return staffRun("wins.manage", ["/wins", "/home"], "Win removed", (sc, ip, db) => removeWin(db, sc, s(fd, "id"), ip));
+  return staffRun("wins.manage", ["/wins", "/home", "/results"], "Win removed", (sc, ip, db) => removeWin(db, sc, s(fd, "id"), ip));
 }
 
 // Documents

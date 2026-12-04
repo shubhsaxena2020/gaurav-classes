@@ -153,4 +153,6 @@ registerJob("retention", async (db, _job, ctx) => {
 export async function enqueueDailyJobs(db: DB, now = new Date()) {
   const day = now.toISOString().slice(0, 10);
   await enqueue(db, { kind: "retention", key: `retention:${day}`, maxAttempts: 3, runAfter: now });
+  // R6: homework due-date reminders. No key on purpose: every tick (the daily cron, or "Run jobs now") looks again, and the reminder is claimed per homework, so a second tick sends nothing twice.
+  await enqueue(db, { kind: "homework_reminders", maxAttempts: 3, runAfter: now });
 }

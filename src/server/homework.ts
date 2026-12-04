@@ -9,7 +9,10 @@ import { isUuid, workableBatch, workableBatches, type StudentContext } from "./a
 import { afterCursor, decodeCursor, finishPage, MAX_EXPORT_PAGE, type Page } from "./paging";
 import { branchCond, type Scope } from "./scope";
 
-export type HomeworkInput = { batchId: string; subject: string; title: string; details: string; dueOn: string; linkUrl: string };
+export type HomeworkInput = { batchId: string; subject: string; title: string; details: string; dueOn: string; linkUrl: string; /** Close submissions the day after the due date. */ lockAfterDue?: boolean };
+
+/** Submissions are closed when a teacher locked the homework by hand, or when it locks itself after its due date and that date has passed. */
+export const isHomeworkClosed = (h: { lockedAt: Date | null; lockAfterDue: boolean; dueOn: string }, today = todayIST()) => !!h.lockedAt || (h.lockAfterDue && h.dueOn < today);
 
 /** A teacher assigns homework to one of their batches (an admin to any batch of their branches). */
 export async function createHomework(db: DB, scope: Scope, input: HomeworkInput, ip = "") {
@@ -26,9 +29,9 @@ export async function createHomework(db: DB, scope: Scope, input: HomeworkInput,
   if (input.dueOn < todayIST()) throw new UserError("The due date is in the past.");
   const [row] = await db
     .insert(homework)
-    .values({ branchId: b.branchId, batchId: b.id, subject: noNul(input.subject).trim().slice(0, 60), title, details, dueOn: input.dueOn, linkUrl: link, createdBy: scope.userId, createdByName: scope.userName })
+    .values({ branchId: b.branchId, batchId: b.id, subject: noNul(input.subject).trim().slice(0, 60), title, details, dueOn: input.dueOn, linkUrl: link, lockAfterDue: !!input.lockAfterDue, createdBy: scope.userId, createdByName: scope.userName })
     .returning();
-  await audit(db, { userId: scope.userId, userName: scope.userName, branchId: b.branchId, action: "homework.create", entity: "homework", entityId: row.id, details: { batchId: b.id, dueOn: row.dueOn }, ip });
+  await audit(db, { userId: scope.userId, userName: scope.userName, branchId: b.branchId, action: "homework.create", entity: "homework", entityId: row.id, details: { batchId: b.id, dueOn: row.dueOn, lockAfterDue: row.lockAfterDue }, ip });
   return row;
 }
 
@@ -41,7 +44,17 @@ export async function removeHomework(db: DB, scope: Scope, id: string, ip = "") 
   await audit(db, { userId: scope.userId, userName: scope.userName, branchId: h.branchId, action: "homework.remove", entity: "homework", entityId: id, ip });
 }
 
-export type StaffHomework = { id: string; batchId: string; batchName: string; subject: string; title: string; details: string; dueOn: string; linkUrl: string; createdByName: string; done: number; total: number; overdue: boolean; mine: boolean };
+/** A teacher closes (or reopens) submissions for a homework. Same reach as removing it: a teacher's own homework, any homework of an admin's branches. */
+export async function setHomeworkLock(db: DB, scope: Scope, id: string, locked: boolean, ip = "") {
+  if (!isUuid(id)) throw new UserError("Homework not found.");
+  const [h] = await db.select().from(homework).where(and(eq(homework.id, id), isNull(homework.deletedAt), branchCond(scope, homework.branchId)));
+  if (!h || !(await workableBatch(db, scope, h.batchId))) throw new UserError("Homework not found.");
+  if (scope.role === "teacher" && h.createdBy !== scope.userId) throw new AuthzError("You can lock only homework you assigned.");
+  await db.update(homework).set({ lockedAt: locked ? new Date() : null }).where(eq(homework.id, id));
+  await audit(db, { userId: scope.userId, userName: scope.userName, branchId: h.branchId, action: locked ? "homework.lock" : "homework.unlock", entity: "homework", entityId: id, ip });
+}
+
+export type StaffHomework = { id: string; batchId: string; batchName: string; subject: string; title: string; details: string; dueOn: string; linkUrl: string; createdByName: string; done: number; total: number; overdue: boolean; mine: boolean; closed: boolean; lockAfterDue: boolean; lockedByHand: boolean };
 
 /** Homework for staff with completion counts (done of enrolled). Newest due date first, keyset-paged. A teacher sees only their batches. */
 export async function listStaffHomework(db: DB, scope: Scope, opts: { batchId?: string; cursor?: string | null; size?: number; today?: string } = {}): Promise<Page<StaffHomework>> {
@@ -74,10 +87,10 @@ export async function listStaffHomework(db: DB, scope: Scope, opts: { batchId?: 
       .groupBy(enrolments.batchId);
     for (const x of t) totals.set(x.batchId, x.n);
   }
-  return { ...page, rows: page.rows.map((r0) => ({ ...r0, total: totals.get(r0.h.batchId) ?? 0 })).map((r) => ({ id: r.h.id, batchId: r.h.batchId, batchName: r.batchName, subject: r.h.subject, title: r.h.title, details: r.h.details, dueOn: r.h.dueOn, linkUrl: r.h.linkUrl, createdByName: r.h.createdByName, done: r.done, total: r.total, overdue: r.h.dueOn < today && r.done < r.total, mine: r.h.createdBy === scope.userId })) };
+  return { ...page, rows: page.rows.map((r0) => ({ ...r0, total: totals.get(r0.h.batchId) ?? 0 })).map((r) => ({ id: r.h.id, batchId: r.h.batchId, batchName: r.batchName, subject: r.h.subject, title: r.h.title, details: r.h.details, dueOn: r.h.dueOn, linkUrl: r.h.linkUrl, createdByName: r.h.createdByName, done: r.done, total: r.total, overdue: r.h.dueOn < today && r.done < r.total, mine: r.h.createdBy === scope.userId, closed: isHomeworkClosed(r.h, today), lockAfterDue: r.h.lockAfterDue, lockedByHand: !!r.h.lockedAt })) };
 }
 
-export type FamilyHomework = { id: string; batchName: string; subject: string; title: string; details: string; dueOn: string; linkUrl: string; done: boolean; overdue: boolean };
+export type FamilyHomework = { id: string; batchName: string; subject: string; title: string; details: string; dueOn: string; linkUrl: string; done: boolean; overdue: boolean; /** Submissions are closed: the student can no longer change "done". */ closed: boolean };
 
 /** Homework of the student's batches from the last 60 days on (and anything still to come). Open and overdue first, nearest due date first; done ones last. */
 export async function familyHomework(db: DB, ctx: StudentContext, today = todayIST(), limit = 60): Promise<FamilyHomework[]> {
@@ -90,15 +103,16 @@ export async function familyHomework(db: DB, ctx: StudentContext, today = todayI
     .where(and(inArray(homework.batchId, ctx.batchIds), isNull(homework.deletedAt), gte(homework.dueOn, addDays(today, -60))))
     .orderBy(sql`(${homeworkDone.doneAt} is not null)`, homework.dueOn, homework.id)
     .limit(Math.min(limit, 100));
-  return rows.map((r) => ({ id: r.h.id, batchName: r.batchName, subject: r.h.subject, title: r.h.title, details: r.h.details, dueOn: r.h.dueOn, linkUrl: r.h.linkUrl, done: !!r.doneAt, overdue: !r.doneAt && r.h.dueOn < today }));
+  return rows.map((r) => ({ id: r.h.id, batchName: r.batchName, subject: r.h.subject, title: r.h.title, details: r.h.details, dueOn: r.h.dueOn, linkUrl: r.h.linkUrl, done: !!r.doneAt, overdue: !r.doneAt && r.h.dueOn < today, closed: isHomeworkClosed(r.h, today) }));
 }
 
 /** A student marks a homework of their own batch done (or not done). Parents only look: the child does the marking. */
-export async function setHomeworkDone(db: DB, ctx: StudentContext, role: string, homeworkId: string, done: boolean) {
+export async function setHomeworkDone(db: DB, ctx: StudentContext, role: string, homeworkId: string, done: boolean, today = todayIST()) {
   if (role !== "student") throw new AuthzError("Your child marks homework done from their own login.");
   if (!isUuid(homeworkId)) throw new UserError("Homework not found.");
-  const [h] = await db.select({ id: homework.id, batchId: homework.batchId }).from(homework).where(and(eq(homework.id, homeworkId), isNull(homework.deletedAt)));
+  const [h] = await db.select().from(homework).where(and(eq(homework.id, homeworkId), isNull(homework.deletedAt)));
   if (!h || !ctx.batchIds.includes(h.batchId)) throw new UserError("Homework not found.");
+  if (isHomeworkClosed(h, today)) throw new UserError("Submissions for this homework are closed.");
   if (done) await db.insert(homeworkDone).values({ homeworkId, studentId: ctx.studentId }).onConflictDoNothing();
   else await db.delete(homeworkDone).where(and(eq(homeworkDone.homeworkId, homeworkId), eq(homeworkDone.studentId, ctx.studentId)));
 }

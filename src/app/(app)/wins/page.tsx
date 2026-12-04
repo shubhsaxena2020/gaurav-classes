@@ -7,7 +7,7 @@ import { ActionForm, Badge, Button, Card, EmptyState, LinkButton, PageHeader } f
 import { formatDate } from "@/lib/money";
 import { requireViewer } from "@/lib/viewer";
 import { listBranches } from "@/server/branches";
-import { familyWins, staffWins } from "@/server/wins";
+import { MAX_WIN_PHOTO_BYTES, familyWins, staffWins } from "@/server/wins";
 
 export const metadata: Metadata = { title: "Wins" };
 export const dynamic = "force-dynamic";
@@ -35,7 +35,8 @@ export default async function WinsPage({ searchParams }: { searchParams: Promise
               { name: "exam", label: "Exam", required: true, max: 80, placeholder: "JEE Main 2026" },
               { name: "result", label: "Rank or score", required: true, max: 80, placeholder: "AIR 412" },
               { name: "showName", label: "The family agreed to show the student's name", hint: "Without it, others see only \"A student\"." , type: "checkbox" },
-              { name: "showPublic", label: "Also show on the public page", hint: "Needs the name consent.", type: "checkbox" },
+              { name: "photo", label: "Photo (optional)", type: "file", accept: ".png,.jpg,.jpeg", maxBytes: MAX_WIN_PHOTO_BYTES, hint: "PNG or JPEG, up to 2 MB. Shown to families only when the name is shown.", wide: true },
+              { name: "showPublic", label: "Also show on the public results page", hint: "Needs the name consent. Strangers see only the first name, the result, the branch and the photo (if any).", type: "checkbox" },
             ]}
           />
         )}
@@ -46,7 +47,12 @@ export default async function WinsPage({ searchParams }: { searchParams: Promise
             <div className="grid gap-3 sm:grid-cols-2" data-testid="wins-list">
               {page.rows.map((w) => (
                 <Card key={w.id} className="flex gap-3 p-4" data-testid="win">
-                  <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-warn-tint text-warn"><Trophy className="size-5" aria-hidden /></span>
+                  {w.hasPhoto ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- served by our own route; sizes are fixed so there is no layout shift
+                    <img src={`/api/wins/${w.id}/photo`} alt={`Photo of ${admin ? w.studentName : w.shownName}`} width={44} height={44} loading="lazy" className="size-11 shrink-0 rounded-xl object-cover" data-testid="win-photo" />
+                  ) : (
+                    <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-warn-tint text-warn"><Trophy className="size-5" aria-hidden /></span>
+                  )}
                   <div className="min-w-0 flex-1">
                     <p className="break-words text-base font-extrabold">{admin ? w.studentName : w.shownName}</p>
                     <p className="break-words text-sm font-semibold text-brand">{w.result}</p>
@@ -55,6 +61,7 @@ export default async function WinsPage({ searchParams }: { searchParams: Promise
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <Badge tone={w.showName ? "ok" : "neutral"}>{w.showName ? "Name shown" : "Name hidden"}</Badge>
                         {w.showPublic && <Badge tone="brand">Public</Badge>}
+                        {w.hasPhoto && <Badge tone="neutral">Photo</Badge>}
                         <ActionForm action={removeWinAction} success="Win removed" confirm={{ title: "Remove this win?", body: "It leaves the wall for everyone." }} className="ml-auto">
                           <input type="hidden" name="id" value={w.id} />
                           <Button type="submit" variant="ghost" size="sm" aria-label={`Remove win of ${w.studentName}`}><Trash2 className="size-3.5" aria-hidden /></Button>

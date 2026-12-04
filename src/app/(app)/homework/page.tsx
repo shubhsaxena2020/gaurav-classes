@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "@/components/ui/link";
-import { CheckCircle2, ExternalLink, Trash2 } from "lucide-react";
-import { createHomeworkAction, removeHomeworkAction, setHomeworkDoneAction } from "@/actions/r3";
+import { CheckCircle2, ExternalLink, Lock, Trash2, Unlock } from "lucide-react";
+import { createHomeworkAction, removeHomeworkAction, setHomeworkDoneAction, setHomeworkLockAction } from "@/actions/r3";
 import { ChildSwitcher } from "@/components/child-switcher";
 import { SimpleForm } from "@/components/r3-forms";
 import { ActionForm, Badge, Button, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
@@ -35,13 +35,14 @@ export default async function HomeworkPage({ searchParams }: { searchParams: Pro
               <Card key={h.id} className={`p-4 ${h.overdue ? "border-bad/50" : ""}`} data-testid={h.overdue ? "homework-overdue" : "homework"}>
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="min-w-0 flex-1 basis-48 break-words text-base font-bold">{h.title}</h2>
-                  {h.done ? <Badge tone="ok">Done</Badge> : h.overdue ? <Badge tone="bad">Overdue</Badge> : h.dueOn === today ? <Badge tone="warn">Due today</Badge> : <Badge tone="neutral">Due {formatDate(h.dueOn)}</Badge>}
+                  {h.done ? <Badge tone="ok">Done</Badge> : h.closed ? <Badge tone="neutral">Closed</Badge> : h.overdue ? <Badge tone="bad">Overdue</Badge> : h.dueOn === today ? <Badge tone="warn">Due today</Badge> : <Badge tone="neutral">Due {formatDate(h.dueOn)}</Badge>}
                 </div>
                 <p className="mt-0.5 text-xs text-muted">{h.subject ? `${h.subject} · ` : ""}{h.batchName} · due {formatDate(h.dueOn)}</p>
                 {h.details && <p className="mt-2 whitespace-pre-wrap break-words text-sm">{h.details}</p>}
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   {h.linkUrl && <a href={h.linkUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-line bg-surface px-3 text-sm font-semibold text-brand hover:bg-surface-2"><ExternalLink className="size-4" aria-hidden /> Open attachment</a>}
-                  {student && (
+                  {student && h.closed && !h.done && <p className="text-xs font-semibold text-muted" data-testid="homework-closed">Submissions are closed.</p>}
+                  {student && !h.closed && (
                     <ActionForm action={setHomeworkDoneAction} success={h.done ? "Marked as not done" : "Marked as done"}>
                       <input type="hidden" name="id" value={h.id} />
                       <input type="hidden" name="done" value={h.done ? "0" : "1"} />
@@ -76,6 +77,7 @@ export default async function HomeworkPage({ searchParams }: { searchParams: Pro
               { name: "title", label: "Title", required: true, max: 120, wide: true, placeholder: "Chapter 4 DPP" },
               { name: "details", label: "Details (optional)", type: "textarea", max: 1000 },
               { name: "linkUrl", label: "Attachment link (optional, https://)", type: "url", max: 400, wide: true },
+              { name: "lockAfterDue", label: "Close submissions after the due date", hint: "Students can no longer mark it done once the due date has passed. You can also close or reopen it yourself at any time.", type: "checkbox" },
             ]}
           />
         ) : (
@@ -91,6 +93,7 @@ export default async function HomeworkPage({ searchParams }: { searchParams: Pro
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="min-w-0 flex-1 basis-48 break-words text-base font-bold">{h.title}</h2>
                     <Badge tone={h.overdue ? "bad" : "neutral"}>{h.overdue ? "Overdue" : `Due ${formatDate(h.dueOn)}`}</Badge>
+                    {h.closed ? <Badge tone="neutral"><span data-testid="homework-locked">Closed</span></Badge> : h.lockAfterDue ? <Badge tone="neutral">Closes after due date</Badge> : null}
                     <Badge tone={h.total > 0 && h.done === h.total ? "ok" : "brand"}><span data-testid="completion">{h.done} of {h.total} done</span></Badge>
                   </div>
                   <p className="mt-0.5 text-xs text-muted">{h.subject ? `${h.subject} · ` : ""}{h.batchName} · {h.createdByName} · due {formatDate(h.dueOn)}</p>
@@ -98,7 +101,14 @@ export default async function HomeworkPage({ searchParams }: { searchParams: Pro
                   <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
                     {h.linkUrl && <a href={h.linkUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand hover:underline">Attachment</a>}
                     {(h.mine || user.role !== "teacher") && (
-                      <ActionForm action={removeHomeworkAction} success="Homework removed" confirm={{ title: "Remove this homework?", body: "Students will no longer see it." }} className="ml-auto">
+                      <ActionForm action={setHomeworkLockAction} success={h.lockedByHand ? "Submissions reopened" : "Submissions closed"} className="ml-auto">
+                        <input type="hidden" name="id" value={h.id} />
+                        <input type="hidden" name="locked" value={h.lockedByHand ? "0" : "1"} />
+                        <Button type="submit" variant="secondary" size="sm" data-testid="homework-lock-toggle">{h.lockedByHand ? <><Unlock className="size-3.5" aria-hidden /> Reopen</> : <><Lock className="size-3.5" aria-hidden /> Close submissions</>}</Button>
+                      </ActionForm>
+                    )}
+                    {(h.mine || user.role !== "teacher") && (
+                      <ActionForm action={removeHomeworkAction} success="Homework removed" confirm={{ title: "Remove this homework?", body: "Students will no longer see it." }}>
                         <input type="hidden" name="id" value={h.id} />
                         <Button type="submit" variant="ghost" size="sm" aria-label={`Remove ${h.title}`}><Trash2 className="size-3.5" aria-hidden /> Remove</Button>
                       </ActionForm>

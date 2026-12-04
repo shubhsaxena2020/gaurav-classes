@@ -30,7 +30,7 @@ export default async function StaffProgressPage({ params }: { params: Promise<{ 
       <section className="mt-6 space-y-3" aria-label="Remarks">
         <h2 className="text-base font-extrabold">Remarks</h2>
         {user.role === "teacher" && <SimpleForm action={addRemarkAction} submit="Save remark" hidden={{ studentId: stu.id }} fields={[{ name: "body", label: "New remark (visible to the parent and the admins)", type: "textarea", required: true, max: 500 }]} />}
-        <RemarkList remarks={remarks.rows} showStudent={false} canRemove={user.role === "teacher" ? "own" : true} empty="No remarks yet." />
+        <RemarkList remarks={remarks.rows} showStudent={false} canRemove={user.role === "teacher" ? "own" : true} canEdit={user.role === "teacher"} empty="No remarks yet." />
       </section>
     </>
   );

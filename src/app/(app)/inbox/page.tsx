@@ -12,8 +12,8 @@ import { Badge, Button, Card, EmptyState, LinkButton, PageHeader } from "@/compo
 export const metadata: Metadata = { title: "Inbox" };
 export const dynamic = "force-dynamic";
 
-const KIND_LABEL = { class_cancelled: "Cancelled", class_moved: "Moved", class_extra: "Extra class", class_substitute: "Substitute", class_room: "Room", class_restored: "Update", announcement: "Notice", request_new: "Request", request_decided: "Reply" } as const;
-const KIND_TONE = { class_cancelled: "bad", class_moved: "warn", class_extra: "brand", class_substitute: "warn", class_room: "warn", class_restored: "ok", announcement: "brand", request_new: "warn", request_decided: "ok" } as const;
+const KIND_LABEL = { class_cancelled: "Cancelled", class_moved: "Moved", class_extra: "Extra class", class_substitute: "Substitute", class_room: "Room", class_restored: "Update", announcement: "Notice", request_new: "Request", request_decided: "Reply", homework_reminder: "Homework" } as const;
+const KIND_TONE = { class_cancelled: "bad", class_moved: "warn", class_extra: "brand", class_substitute: "warn", class_room: "warn", class_restored: "ok", announcement: "brand", request_new: "warn", request_decided: "ok", homework_reminder: "warn" } as const;
 
 /** Everyone who is told about changes (teacher, student, parent) reads them here. Plain forms mark rows read, so it works without JavaScript. */
 export default async function InboxPage({ searchParams }: { searchParams: Promise<{ after?: string }> }) {
@@ -72,6 +72,11 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
                     <a href="/requests" className="font-bold text-brand hover:underline">
                       See my requests
                     </a>
+                  )}
+                  {n.kind === "homework_reminder" && (
+                    <Link href="/homework" className="font-bold text-brand hover:underline">
+                      Open homework
+                    </Link>
                   )}
                   {!n.read && (
                     <form method="post" action="/api/notifications/read">

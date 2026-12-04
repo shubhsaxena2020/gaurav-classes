@@ -57,6 +57,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <h1 className="text-3xl font-bold tracking-tight">{t("login.title")}</h1>
           <p className="mt-2 text-sm text-muted">{t("login.subtitle")}</p>
           <LoginForm next={next ?? ""} labels={{ identifier: t("login.identifier"), password: t("login.password"), submit: t("login.submit"), submitting: t("login.submitting") }} demo={demo ? { accounts: DEMO_LOGINS.map((d) => ({ role: d.role, phone: d.phone })), password: DEMO_PASSWORD, note: t("login.demoNote") } : null} />
+          <p className="mt-8 text-sm text-muted"><a href="/results" className="font-semibold text-brand hover:underline">See our students&apos; results</a></p>
         </div>
       </section>
     </main>

@@ -9,7 +9,7 @@ import { afterCursor, decodeCursor, finishPage, likePattern, MAX_EXPORT_PAGE, se
 import { branchCond, type Scope } from "./scope";
 import { staffStudent } from "./student-access";
 
-export type Remark = { id: string; studentId: string; studentName: string; teacherName: string; mine: boolean; body: string; createdAt: Date };
+export type Remark = { id: string; studentId: string; studentName: string; teacherName: string; mine: boolean; body: string; createdAt: Date; editedAt: Date | null };
 
 /** A teacher adds a short remark about a student of one of their batches. Admins read remarks; they do not write them in the teacher's name. */
 export async function addRemark(db: DB, scope: Scope, input: { studentId: string; body: string }, ip = "") {
@@ -24,6 +24,27 @@ export async function addRemark(db: DB, scope: Scope, input: { studentId: string
   return row;
 }
 
+/**
+ * The author edits their own remark (nobody else: an admin may read and remove a remark but never rewrites a teacher's words). The remark keeps its place
+ * in the timeline and shows "edited"; the audit log records who edited it and when, with the length before and after, never the text.
+ */
+export async function editRemark(db: DB, scope: Scope, input: { id: string; body: string }, ip = "") {
+  if (scope.role !== "teacher") throw new AuthzError("Only the teacher who wrote a remark can edit it.");
+  if (!isUuid(input.id)) throw new UserError("Remark not found.");
+  const body = noNul(input.body).trim();
+  if (body.length < 3) throw new UserError("Write a short remark.");
+  if (body.length > 500) throw new UserError("Keep the remark under 500 characters.");
+  const [r] = await db.select().from(teacherRemarks).where(and(eq(teacherRemarks.id, input.id), isNull(teacherRemarks.deletedAt), branchCond(scope, teacherRemarks.branchId)));
+  if (!r) throw new UserError("Remark not found.");
+  if (r.teacherId !== scope.userId) throw new AuthzError("You can edit only your own remarks.");
+  // The teacher must still teach the student (a batch change since writing it takes the student out of reach).
+  if (!(await staffStudent(db, scope, r.studentId))) throw new AuthzError("You can edit remarks only for students of your batches.");
+  if (body === r.body) return { changed: false };
+  await db.update(teacherRemarks).set({ body, editedAt: new Date() }).where(eq(teacherRemarks.id, r.id));
+  await audit(db, { userId: scope.userId, userName: scope.userName, branchId: r.branchId, action: "remark.edit", entity: "teacher_remark", entityId: r.id, details: { studentId: r.studentId, lengthBefore: r.body.length, lengthAfter: body.length }, ip });
+  return { changed: true };
+}
+
 /** The author removes their own remark; a branch admin can remove any remark of their branch. */
 export async function removeRemark(db: DB, scope: Scope, id: string, ip = "") {
   if (!isUuid(id)) throw new UserError("Remark not found.");
@@ -35,7 +56,7 @@ export async function removeRemark(db: DB, scope: Scope, id: string, ip = "") {
   await audit(db, { userId: scope.userId, userName: scope.userName, branchId: r.branchId, action: "remark.remove", entity: "teacher_remark", entityId: id, ip });
 }
 
-const rowOf = (scope: Scope) => (r: { r: typeof teacherRemarks.$inferSelect; studentName: string }): Remark => ({ id: r.r.id, studentId: r.r.studentId, studentName: r.studentName, teacherName: r.r.teacherName, mine: r.r.teacherId === scope.userId, body: r.r.body, createdAt: r.r.createdAt });
+const rowOf = (scope: Scope) => (r: { r: typeof teacherRemarks.$inferSelect; studentName: string }): Remark => ({ id: r.r.id, studentId: r.r.studentId, studentName: r.studentName, teacherName: r.r.teacherName, mine: r.r.teacherId === scope.userId, body: r.r.body, createdAt: r.r.createdAt, editedAt: r.r.editedAt });
 
 /**
  * Remarks staff may read. A teacher: only the ones they wrote. Admins: every remark of their branches. Newest first, keyset-paged, with a student-name search.
@@ -77,5 +98,5 @@ export async function familyRemarks(db: DB, ctx: StudentContext, role: "student"
     .where(and(eq(teacherRemarks.studentId, ctx.studentId), isNull(teacherRemarks.deletedAt)))
     .orderBy(desc(teacherRemarks.createdAt), desc(teacherRemarks.id))
     .limit(Math.min(limit, 50));
-  return rows.map((x) => ({ id: x.r.id, studentId: x.r.studentId, studentName: x.studentName, teacherName: x.r.teacherName, mine: false, body: x.r.body, createdAt: x.r.createdAt }));
+  return rows.map((x) => ({ id: x.r.id, studentId: x.r.studentId, studentName: x.studentName, teacherName: x.r.teacherName, mine: false, body: x.r.body, createdAt: x.r.createdAt, editedAt: x.r.editedAt }));
 }

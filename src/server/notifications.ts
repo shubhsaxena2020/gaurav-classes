@@ -265,6 +265,21 @@ export async function notifyRequestDecided(tx: DB, actor: Actor, e: { branchId: 
   return eventId;
 }
 
+/**
+ * R6, a homework due-date reminder: one event, a row for every active student of the batch who has not marked it done, and each of their linked parents.
+ * Not a notice (it never shows in Sent notices); it lands in the inbox and, where push is on, on the phone.
+ */
+export async function notifyHomeworkReminder(tx: DB, actor: Actor, e: { homeworkId: string; branchId: string; batchId: string; dueOn: string; title: string; body: string }) {
+  const eventId = await insertEvent(tx, actor, { kind: "homework_reminder", branchId: e.branchId, batchId: e.batchId, startsOn: e.dueOn, title: e.title, body: e.body });
+  await fanOutFamilies(
+    tx,
+    eventId,
+    sql`exists (select 1 from enrolments en where en.student_id = s.id and en.batch_id = ${e.batchId}::uuid and en.status = 'active') and not exists (select 1 from homework_done d where d.homework_id = ${e.homeworkId}::uuid and d.student_id = s.id)`,
+  );
+  await enqueuePush(tx, [eventId]);
+  return eventId;
+}
+
 // ---------------------------------------------------------------------------------------------
 // The recipient's side: unread count, inbox, mark read
 // ---------------------------------------------------------------------------------------------
@@ -378,7 +393,7 @@ function eventVisible(scope: Scope) {
   const e = notificationEvents;
   return and(
     // Requests (phase H) are not notices: their events are read in the approvers' and requesters' inboxes only.
-    sql`${e.kind} not in ('request_new', 'request_decided')`,
+    sql`${e.kind} not in ('request_new', 'request_decided', 'homework_reminder')`,
     // branchCond is undefined for a super admin, and or(a, undefined) would silently drop the branch-less side, hiding every branch notice from the owner.
     scope.all ? undefined : or(isNull(e.branchId), branchCond(scope, e.branchId)),
     scope.role === "teacher" ? sql`${e.batchId} in (select bt.batch_id from batch_teachers bt where bt.teacher_id = ${scope.userId})` : undefined,
