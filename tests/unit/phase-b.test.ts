@@ -27,7 +27,7 @@ import {
   revertException,
   substituteTeacher,
 } from "@/server/occurrences";
-import { todaysClasses } from "@/server/family";
+import { homeClasses, todaysClasses, upcomingChanges } from "@/server/family";
 import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, todayIST } from "@/lib/money";
 
@@ -485,6 +485,19 @@ describe("what students and parents see", () => {
     expect(after).toHaveLength(1);
     expect(after[0].live).toBe(false);
     expect(after[0].badges[0].kind).toBe("cancelled");
+  });
+
+  it("homeClasses (one read) returns exactly what todaysClasses and upcomingChanges return separately", async () => {
+    const kid = { studentId: DEMO_IDS.stuDemo, branchId: DEMO_IDS.geeta, name: "x", phone: "x", batchIds: [DEMO_IDS.batchGnMaths10] };
+    const monday = (() => { let d = addDays(today, 14); while ((new Date(`${d}T00:00:00Z`).getUTCDay() || 7) !== 1) d = addDays(d, 1); return d; })();
+    const at = new Date(`${monday}T05:00:00Z`);
+    // a cancelled class later in the week, so the "changes" list is not empty
+    const wed = await one(DEMO_IDS.batchGnMaths10, addDays(monday, 2));
+    await cancelOccurrence(db, adminGeeta, { occurrenceId: wed.id, reasonCode: "weather" });
+    const one_ = await homeClasses(db, kid, at);
+    expect(one_.classes.map((c) => c.id)).toEqual((await todaysClasses(db, kid, at)).map((c) => c.id));
+    expect(one_.changes.map((c) => c.id)).toEqual((await upcomingChanges(db, kid, at)).map((c) => c.id));
+    expect(one_.changes.map((c) => c.id)).toContain(wed.id);
   });
 });
 

@@ -6,7 +6,7 @@ import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, isRealDate, todayIST } from "@/lib/money";
 import { noNul } from "@/lib/utils";
 import { isUuid, workableBatch, workableBatches, type StudentContext } from "./access";
-import { afterCursor, decodeCursor, finishPage, type Page } from "./paging";
+import { afterCursor, decodeCursor, finishPage, MAX_EXPORT_PAGE, type Page } from "./paging";
 import { branchCond, type Scope } from "./scope";
 
 export type HomeworkInput = { batchId: string; subject: string; title: string; details: string; dueOn: string; linkUrl: string };
@@ -45,7 +45,7 @@ export type StaffHomework = { id: string; batchId: string; batchName: string; su
 
 /** Homework for staff with completion counts (done of enrolled). Newest due date first, keyset-paged. A teacher sees only their batches. */
 export async function listStaffHomework(db: DB, scope: Scope, opts: { batchId?: string; cursor?: string | null; size?: number; today?: string } = {}): Promise<Page<StaffHomework>> {
-  const size = Math.max(1, Math.min(50, opts.size ?? 20));
+  const size = Math.max(1, Math.min(MAX_EXPORT_PAGE, opts.size ?? 20));
   const today = opts.today ?? todayIST();
   const mine = (await workableBatches(db, scope)).map((b) => b.id);
   if (!mine.length || (opts.batchId && !mine.includes(opts.batchId))) return { rows: [], next: null, size };
@@ -55,7 +55,6 @@ export async function listStaffHomework(db: DB, scope: Scope, opts: { batchId?: 
       h,
       batchName: batches.name,
       done: sql<number>`(select count(*)::int from ${homeworkDone} d join ${enrolments} e on e.student_id = d.student_id and e.batch_id = ${h.batchId} and e.status = 'active' where d.homework_id = ${h.id})`,
-      total: sql<number>`(select count(*)::int from ${enrolments} e join ${students} s on s.id = e.student_id where e.batch_id = ${h.batchId} and e.status = 'active' and s.active and s.deleted_at is null)`,
     })
     .from(h)
     .innerJoin(batches, eq(batches.id, h.batchId))
@@ -63,7 +62,19 @@ export async function listStaffHomework(db: DB, scope: Scope, opts: { batchId?: 
     .orderBy(desc(h.dueOn), desc(h.id))
     .limit(size + 1);
   const page = finishPage(rows, size, (r) => [r.h.dueOn, r.h.id]);
-  return { ...page, rows: page.rows.map((r) => ({ id: r.h.id, batchId: r.h.batchId, batchName: r.batchName, subject: r.h.subject, title: r.h.title, details: r.h.details, dueOn: r.h.dueOn, linkUrl: r.h.linkUrl, createdByName: r.h.createdByName, done: r.done, total: r.total, overdue: r.h.dueOn < today && r.done < r.total, mine: r.h.createdBy === scope.userId })) };
+  // Enrolled students per batch, counted once for the batches on this page (a page has few batches; a count per row cost 0.3 ms each, 80 ms for an export chunk).
+  const batchIds = [...new Set(page.rows.map((r) => r.h.batchId))];
+  const totals = new Map<string, number>();
+  if (batchIds.length) {
+    const t = await db
+      .select({ batchId: enrolments.batchId, n: sql<number>`count(*)::int` })
+      .from(enrolments)
+      .innerJoin(students, eq(students.id, enrolments.studentId))
+      .where(and(inArray(enrolments.batchId, batchIds), eq(enrolments.status, "active"), eq(students.active, true), isNull(students.deletedAt)))
+      .groupBy(enrolments.batchId);
+    for (const x of t) totals.set(x.batchId, x.n);
+  }
+  return { ...page, rows: page.rows.map((r0) => ({ ...r0, total: totals.get(r0.h.batchId) ?? 0 })).map((r) => ({ id: r.h.id, batchId: r.h.batchId, batchName: r.batchName, subject: r.h.subject, title: r.h.title, details: r.h.details, dueOn: r.h.dueOn, linkUrl: r.h.linkUrl, createdByName: r.h.createdByName, done: r.done, total: r.total, overdue: r.h.dueOn < today && r.done < r.total, mine: r.h.createdBy === scope.userId })) };
 }
 
 export type FamilyHomework = { id: string; batchName: string; subject: string; title: string; details: string; dueOn: string; linkUrl: string; done: boolean; overdue: boolean };

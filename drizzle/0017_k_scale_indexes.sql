@@ -1,0 +1,2 @@
+CREATE INDEX "homework_due_idx" ON "homework" USING btree ("due_on" DESC,"id" DESC) WHERE "homework"."deleted_at" is null;--> statement-breakpoint
+CREATE INDEX "teacher_remarks_created_idx" ON "teacher_remarks" USING btree ("created_at" DESC,"id" DESC) WHERE "teacher_remarks"."deleted_at" is null;

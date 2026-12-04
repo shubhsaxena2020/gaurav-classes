@@ -10,6 +10,8 @@ import { noNul } from "@/lib/utils";
  */
 export const PAGE_SIZE = 30;
 export const MAX_PAGE = 50;
+/** The CSV export reads whole lists in fewer, larger chunks than a screen shows (the screens still page by 20 to 30). */
+export const MAX_EXPORT_PAGE = 250;
 
 export type CursorValue = string | number;
 export type Page<T> = { rows: T[]; /** Opaque cursor for the next page, null on the last page. */ next: string | null; size: number };

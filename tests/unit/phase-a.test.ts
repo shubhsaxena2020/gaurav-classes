@@ -13,6 +13,7 @@ import { createStudent, enrolStudent, pageEnrolments, pageStudents } from "@/ser
 import { createBatch, pageBatches } from "@/server/academic";
 import { rebuildCollectionsDaily } from "@/server/summaries";
 import { duesSummary, feeSummary, listDues, pageDues, pagePayments, paymentsSummary, recordPayment, saveFeePlan, totalDues } from "@/server/fees";
+import { duesByBranchOnce, duesTotalOnce } from "@/server/dashboards";
 import { decodeCursor, encodeCursor, finishPage, pageSize } from "@/server/paging";
 import { todayIST } from "@/lib/money";
 
@@ -212,6 +213,13 @@ describe("payments list and dues list", () => {
     expect(sum.count).toBe(full.count);
     expect(sum.overdueCount).toBe(everything.filter((r) => r.overduePaise > 0).length);
     expect(await totalDues(db, adminGeeta)).toEqual({ balancePaise: sum.balancePaise, overduePaise: sum.overduePaise, count: sum.count });
+    // phase K: the dashboard reads the per-branch statement once and sums it; that sum is the same number as the separate total, for the owner and for a branch admin
+    for (const sc of [owner, adminGeeta]) {
+      const t = await totalDues(db, sc, {});
+      const shared = await duesTotalOnce(db, sc, todayIST());
+      expect(shared).toEqual({ balancePaise: t.balancePaise, overduePaise: t.overduePaise });
+      expect([...(await duesByBranchOnce(db, sc, todayIST())).keys()].length).toBeGreaterThan(0);
+    }
     const future = "2999-01-01";
     const evFuture = await listDues(db, adminGeeta, { today: future });
     expect((await duesSummary(db, adminGeeta, { today: future })).overduePaise).toBe(evFuture.reduce((a, r) => a + r.overduePaise, 0));

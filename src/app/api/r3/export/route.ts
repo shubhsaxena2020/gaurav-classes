@@ -10,6 +10,7 @@ import { parentChildren, viewerContext } from "@/server/access";
 import { listStaffHomework } from "@/server/homework";
 import { familyScopeOf, studentStatement } from "@/server/ledger";
 import { listRemarks } from "@/server/remarks";
+import { MAX_EXPORT_PAGE } from "@/server/paging";
 import { narrow } from "@/server/scope";
 import { staffWins } from "@/server/wins";
 
@@ -80,14 +81,14 @@ export async function GET(req: NextRequest) {
   if (kind === "homework" && can(u.role, "homework.manage")) {
     await log(scope.branchIds[0] ?? null, "homework");
     return stream(["Title", "Batch", "Subject", "Due on", "Done", "Enrolled", "Overdue", "Assigned by"], "homework.csv", async (cursor) => {
-      const p = await listStaffHomework(db, scope, { cursor, size: 50 });
+      const p = await listStaffHomework(db, scope, { cursor, size: MAX_EXPORT_PAGE });
       return { rows: p.rows.map((h) => [h.title, h.batchName, h.subject, h.dueOn, h.done, h.total, h.overdue ? "yes" : "no", h.createdByName]), next: p.next };
     });
   }
   if (kind === "remarks" && can(u.role, "remarks.view")) {
     await log(scope.branchIds[0] ?? null, "remarks");
     return stream(["Date", "Student", "Teacher", "Remark"], "remarks.csv", async (cursor) => {
-      const p = await listRemarks(db, scope, { cursor, size: 50 });
+      const p = await listRemarks(db, scope, { cursor, size: MAX_EXPORT_PAGE });
       return { rows: p.rows.map((r) => [r.createdAt.toISOString().slice(0, 10), r.studentName, r.teacherName, r.body]), next: p.next };
     });
   }

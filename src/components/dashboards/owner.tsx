@@ -6,8 +6,8 @@ import { ProgressRing } from "@/components/ui/progress-ring";
 import { formatDate, formatINR, addDays } from "@/lib/money";
 import { LOW_ATTENDANCE_PERCENT } from "@/lib/attendance-rules";
 import { countPendingRequests } from "@/server/admissions";
-import { collectionsTrend, attendanceTrend, branchComparison, dayOps, lowAttendanceBatches, unmarkedClasses } from "@/server/dashboards";
-import { feeSummary, totalDues } from "@/server/fees";
+import { collectionsTrend, attendanceTrend, branchComparison, dayOps, duesTotalOnce, lowAttendanceBatches, unmarkedClasses } from "@/server/dashboards";
+import { feeSummary } from "@/server/fees";
 import { pendingRequestCount } from "@/server/requests";
 import { countStudents } from "@/server/stats";
 import { formatHm } from "@/server/timetable";
@@ -32,7 +32,7 @@ export async function OwnerKpis({ ctx }: { ctx: DashCtx }) {
     countStudents(db, scope),
     feeSummary(db, scope, { from: today, to: today }),
     feeSummary(db, scope, { from: `${today.slice(0, 7)}-01`, to: today }),
-    totalDues(db, scope),
+    duesTotalOnce(db, scope, today),
     dayOps(db, scope, today),
     countPendingRequests(db, scope),
     pendingRequestCount(db, scope),

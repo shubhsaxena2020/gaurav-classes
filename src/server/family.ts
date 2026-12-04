@@ -31,6 +31,16 @@ export async function upcomingChanges(db: DB, ctx: StudentContext, now = new Dat
   return rows.filter((r) => r.badges.length > 0);
 }
 
+/**
+ * The home screen's two class lists from ONE read of today and the next `days` days: today's classes (cancelled ones kept, with their badge) and the
+ * changed ones after today. Same rows as todaysClasses plus upcomingChanges, one occurrence generation and one query instead of two of each.
+ */
+export async function homeClasses(db: DB, ctx: StudentContext, now = new Date(), days = 7): Promise<{ classes: OccurrenceRow[]; changes: OccurrenceRow[] }> {
+  const today = todayIST(now);
+  const rows = await occurrencesForBatches(db, ctx.batchIds, today, addDays(today, days));
+  return { classes: rows.filter((r) => r.date === today), changes: rows.filter((r) => r.date > today && r.badges.length > 0) };
+}
+
 export type NewContent = { id: string; type: "video" | "notes" | "dpp" | "link"; title: string; chapter: string; batchName: string; at: Date };
 
 /** Newest published items (already live) across the student's batches. */
