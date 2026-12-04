@@ -14,6 +14,8 @@ export const RETENTION_RULES: { table: string; rule: string }[] = [
   { table: "audit_log", rule: `Sign-ins, sign-outs, attendance saves, quiz starts and WhatsApp taps after ${RETENTION.auditNoiseDays} days. Every other row (all money, student, fee and schedule actions) is kept forever.` },
   { table: "content_access_log", rule: `${RETENTION.contentAccessLogDays} days (the view counts on the content screen are a rolling window).` },
   { table: "ai_calls", rule: `${RETENTION.aiCallDays} days.` },
+  { table: "ai_chat_messages", rule: `${RETENTION.aiChatDays} days.` },
+  { table: "ai_pending_actions", rule: `${RETENTION.aiPendingDays} days; the payload (phone numbers) is emptied as soon as a preview is confirmed, cancelled or expired.` },
   { table: "user_sessions", rule: `${RETENTION.sessionDays} days (a sign-in lasts 12 hours).` },
   { table: "push_deliveries", rule: `${RETENTION.pushDeliveryDays} days.` },
   { table: "push_subscriptions", rule: `Removed when the browser says the device is gone, or after ${RETENTION.deadDeviceFailures} failed pushes in a row.` },
