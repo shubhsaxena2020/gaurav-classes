@@ -89,8 +89,13 @@ Tests: `tests/e2e/r4a-deslop.spec.ts` (no banner/gradient/blurred shadow for all
 
 ## Tests
 
-- Unit (Vitest): `tests/unit/r4a.test.ts` (17 tests). Existing suites unchanged and green.
-- E2E: `tests/e2e/r4a.spec.ts`; the existing specs were run unmodified except as listed in the final report. Screenshots from `tests/e2e/r4a-shots.spec.ts` (`SHOTS=1`), demo data only, in `docs/screenshots/r4a/`.
+Heavy runs were done on laptop 2 (committed HEAD), screenshots locally.
+- typecheck clean; `eslint` exits 0 (12 pre-existing warnings, no errors).
+- Unit (Vitest): 533 passed, 18 skipped (24 files; `tests/unit/r4a.test.ts` has 17 of them).
+- E2E desktop: full suite 123 passed / 8 failed before the last fixes (axe name-in-label on the palette button, sidebar "More" in two specs, a `Search` button name clash); after the fixes the affected specs (phase10, phasea, phasef, phaseg, r1, r2, r4a) 131 passed, 0 failed, and r1, r2, r4a-deslop, phaseh, phasef, phaseg again on the final commit 34 passed, 0 failed.
+- E2E mobile: 20 passed, 1 skipped.
+- New: `tests/e2e/r4a.spec.ts`, `r4a-deslop.spec.ts`. Specs changed because behaviour legitimately changed: r2, r3, flows, phase67, phasef, phaseg, screenshots (collapsed sections, no greeting, sidebar More). Screenshots: `r4a-shots.spec.ts`, `r4a-deslop-shots.spec.ts` (`SHOTS=1`), demo data only, in `docs/screenshots/r4a/`.
+- Local runs: `PW_GPU=1` (or `E2E_GPU=1`) adds GPU launch args; `PW_PORT` picks the port.
 
 ## Left / not done
 
