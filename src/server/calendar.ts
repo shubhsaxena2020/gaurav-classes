@@ -9,7 +9,7 @@ import { ensureOccurrences, listOccurrences, occurrencesForBatches, type Occurre
 import { branchCond, type Scope } from "./scope";
 
 export type CalKind = "class" | "test" | "closure" | "notice" | "homework";
-export type CalEvent = { date: string; kind: CalKind; title: string; detail: string; /** Cancelled, moved and the like: shown struck through. */ off?: boolean; startMin?: number; href?: string };
+export type CalEvent = { date: string; kind: CalKind; title: string; detail: string; /** Cancelled, moved and the like: shown struck through. */ off?: boolean; startMin?: number; endMin?: number; href?: string };
 
 export const monthBounds = (month: string) => {
   const from = `${month}-01`;
@@ -29,6 +29,7 @@ const classEvent = (o: OccurrenceRow): CalEvent => ({
   detail: `${hm(o.startMin)}-${hm(o.endMin)}${o.room ? ` · ${o.room}` : ""} · ${o.batchName}${o.badges.length ? ` · ${o.badges.map((b) => b.text).join(", ")}` : ""}`,
   off: !o.live,
   startMin: o.startMin,
+  endMin: o.endMin,
 });
 
 /** What one student (or their parent) has in a month: their classes (cancelled ones struck through), tests, holidays, notice deadlines and homework due dates. */
@@ -81,6 +82,12 @@ export async function staffCalendar(db: DB, scope: Scope, month: string): Promis
   for (const c of clo) for (let d = c.dateFrom < from ? from : c.dateFrom; d <= (c.dateTo > to ? to : c.dateTo); d = addDays(d, 1)) events.push({ date: d, kind: "closure", title: c.title, detail: c.kind === "holiday" ? "Holiday" : "Centre notice" });
   for (const h of hw) events.push({ date: h.dueOn, kind: "homework", title: h.title, detail: `Homework due · ${h.batchName}`, href: "/homework" });
   return { days: [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date)), events: events.sort((a, b) => a.date.localeCompare(b.date)) };
+}
+
+/** The staff month as the page shows it: the events plus one "N classes" line per day (and "N cancelled or moved" where there are any). */
+export async function staffMonthEvents(db: DB, scope: Scope, month: string): Promise<CalEvent[]> {
+  const r = await staffCalendar(db, scope, month);
+  return [...r.events, ...r.days.flatMap((d): CalEvent[] => [{ date: d.date, kind: "class", title: `${d.classes} class${d.classes === 1 ? "" : "es"}`, detail: "" }, ...(d.cancelled ? [{ date: d.date, kind: "class" as const, title: `${d.cancelled} cancelled or moved`, detail: "", off: true }] : [])])].sort((a, b) => a.date.localeCompare(b.date));
 }
 
 /** Monday of the week containing `date`. */
