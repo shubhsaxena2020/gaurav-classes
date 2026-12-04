@@ -1,9 +1,10 @@
-import { AiProviderError } from "../provider";
+import { AiProviderError, isSafeBaseUrl } from "../provider";
 
 /**
  * The chat-with-tools seam for the assistant and the test generator. OpenAI-compatible (9Router in production):
  * AI_BASE_URL + AI_API_KEY + (AI_AGENT_MODEL or AI_MODEL). Every body sends "stream": false (9Router returns an empty
- * or SSE body otherwise). AI_TEST_PROVIDER=scripted selects the deterministic scripted model used by CI.
+ * or SSE body otherwise). AI_TEST_PROVIDER=scripted selects the deterministic scripted model used by CI; in a production build it is
+ * ignored unless AI_E2E_SCRIPTED=1 is also set (the Playwright run starts `next start`, which is a production build).
  */
 export type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 export type ChatMessage =
@@ -36,8 +37,11 @@ export function agentConfigFromEnv(env: NodeJS.ProcessEnv = process.env): LlmCon
   const baseUrl = env.AI_BASE_URL;
   const apiKey = env.AI_API_KEY;
   const model = env.AI_AGENT_MODEL || env.AI_MODEL;
-  return baseUrl && apiKey && model ? { baseUrl, apiKey, model } : null;
+  return baseUrl && apiKey && model && isSafeBaseUrl(baseUrl) ? { baseUrl, apiKey, model } : null;
 }
+
+/** The scripted stand-in model: never in production, unless the E2E flag is explicitly set too. */
+export const scriptedAllowed = (env: NodeJS.ProcessEnv = process.env) => env.AI_TEST_PROVIDER === "scripted" && (env.NODE_ENV !== "production" || env.AI_E2E_SCRIPTED === "1");
 
 const probeCache = new Map<string, { ok: boolean; at: number }>();
 
@@ -97,7 +101,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch): Cha
 
 /** The model for this process, or null when the assistant is not configured at all (treated as offline). */
 export async function chatLlmFromEnv(env: NodeJS.ProcessEnv = process.env): Promise<ChatLlm | null> {
-  if (env.AI_TEST_PROVIDER === "scripted") {
+  if (scriptedAllowed(env)) {
     const { scriptedLlm } = await import("./scripted");
     return scriptedLlm();
   }
