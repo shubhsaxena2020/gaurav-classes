@@ -498,5 +498,18 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "CREATE INDEX \"ai_chat_messages_user_idx\" ON \"ai_chat_messages\" USING btree (\"user_id\",\"created_at\");",
       "CREATE INDEX \"ai_pending_actions_user_idx\" ON \"ai_pending_actions\" USING btree (\"user_id\",\"created_at\");"
     ]
+  },
+  {
+    "tag": "0020_r6_wins_photo_homework_lock_remark_edit",
+    "statements": [
+      "ALTER TYPE \"public\".\"notification_kind\" ADD VALUE 'homework_reminder';",
+      "ALTER TABLE \"homework\" ADD COLUMN \"lock_after_due\" boolean DEFAULT false NOT NULL;",
+      "ALTER TABLE \"homework\" ADD COLUMN \"locked_at\" timestamp with time zone;",
+      "ALTER TABLE \"homework\" ADD COLUMN \"reminded_at\" timestamp with time zone;",
+      "ALTER TABLE \"teacher_remarks\" ADD COLUMN \"edited_at\" timestamp with time zone;",
+      "ALTER TABLE \"wins\" ADD COLUMN \"photo_storage_kind\" text DEFAULT '' NOT NULL;",
+      "ALTER TABLE \"wins\" ADD COLUMN \"photo_storage_key\" text DEFAULT '' NOT NULL;",
+      "ALTER TABLE \"wins\" ADD COLUMN \"photo_content_type\" text DEFAULT '' NOT NULL;"
+    ]
   }
 ];

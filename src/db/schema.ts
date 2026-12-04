@@ -925,7 +925,7 @@ export const attendanceMonthly = pgTable(
 // Phase E: notification centre. One event per published change (or announcement); one recipient row per student, linked parent and teacher,
 // inserted set-based in the same transaction as the change. In-app inbox, unread counts and the staff WhatsApp "not yet informed" list read these.
 // ---------------------------------------------------------------------------------------------
-export const notificationKindEnum = pgEnum("notification_kind", ["class_cancelled", "class_moved", "class_extra", "class_substitute", "class_room", "class_restored", "announcement", "request_new", "request_decided"]);
+export const notificationKindEnum = pgEnum("notification_kind", ["class_cancelled", "class_moved", "class_extra", "class_substitute", "class_room", "class_restored", "announcement", "request_new", "request_decided", "homework_reminder"]);
 export const notificationRoleEnum = pgEnum("notification_role", ["student", "parent", "teacher", "admin"]);
 
 export const notificationEvents = pgTable(
@@ -1333,6 +1333,8 @@ export const teacherRemarks = pgTable(
     teacherName: text("teacher_name").notNull().default(""),
     body: text("body").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** R6: set when the author edits the remark (the audit log holds who and when, never the text). */
+    editedAt: timestamp("edited_at", { withTimezone: true }),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
   },
   (t) => [index("teacher_remarks_created_idx").on(t.createdAt.desc(), t.id.desc()).where(sql`${t.deletedAt} is null`), index("teacher_remarks_student_idx").on(t.studentId, t.createdAt), index("teacher_remarks_teacher_idx").on(t.teacherId, t.createdAt), index("teacher_remarks_branch_idx").on(t.branchId, t.createdAt)],
@@ -1350,6 +1352,12 @@ export const homework = pgTable(
     details: text("details").notNull().default(""),
     dueOn: date("due_on", { mode: "string" }).notNull(),
     linkUrl: text("link_url").notNull().default(""),
+    /** R6: submissions (marking done) close on their own the day after `dueOn`. */
+    lockAfterDue: boolean("lock_after_due").notNull().default(false),
+    /** R6: a teacher closed submissions by hand (and can reopen them). */
+    lockedAt: timestamp("locked_at", { withTimezone: true }),
+    /** R6: the due-date reminder has gone out (once per homework). */
+    remindedAt: timestamp("reminded_at", { withTimezone: true }),
     createdBy: uuid("created_by").notNull(),
     createdByName: text("created_by_name").notNull().default(""),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -1381,6 +1389,10 @@ export const wins = pgTable(
     exam: text("exam").notNull(),
     result: text("result").notNull(),
     showPublic: boolean("show_public").notNull().default(false),
+    /** R6: optional photo, held in the file store (never in this table). Empty = no photo. */
+    photoStorageKind: text("photo_storage_kind").notNull().default(""),
+    photoStorageKey: text("photo_storage_key").notNull().default(""),
+    photoContentType: text("photo_content_type").notNull().default(""),
     createdBy: uuid("created_by").notNull(),
     createdByName: text("created_by_name").notNull().default(""),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

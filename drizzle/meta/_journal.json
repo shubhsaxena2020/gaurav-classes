@@ -141,6 +141,13 @@
       "when": 1796400000000,
       "tag": "0019_r4b_ai_agent",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796402758111,
+      "tag": "0020_r6_wins_photo_homework_lock_remark_edit",
+      "breakpoints": true
     }
   ]
 }
