@@ -40,6 +40,9 @@ const hasAll = (hay: unknown, ...needles: string[]) => {
   return miss.length ? `missing ${miss.join(", ")}` : null;
 };
 
+/** The named attendance changes in a mark_attendance payload with this target status (the payload holds only the changes, not the whole sheet). */
+const nChanges = (p: Record<string, unknown>, to: string) => (Array.isArray(p.changes) ? (p.changes as { to?: string }[]).filter((c) => c.to === to).length : -1);
+
 export const CASES: Case[] = [
   // ---- commands: add student ------------------------------------------------------------------
   { id: "add-en-1", lang: "en", cat: "command", as: "adminGeeta", say: "Add a new student Riya Singh, phone 9876500001, class 9, in the Class 10 Morning batch", check: preview("add_student", (p) => hasAll(p, "riya singh", "9876500001")) },
@@ -57,11 +60,11 @@ export const CASES: Case[] = [
   { id: "fee-en-4", lang: "en", cat: "command", as: "adminGeeta", say: "Kabir Demo Singh paid 4000 by cheque", check: preview("record_fee", (p) => (p.amountPaise === 400000 && p.mode === "cheque" ? null : `wrong payload ${JSON.stringify(p).slice(0, 160)}`)) },
 
   // ---- commands: attendance -------------------------------------------------------------------
-  { id: "att-en-1", lang: "en", cat: "command", as: "teacher", say: "Mark Aarav Demo Sharma absent in Class 10 Morning today", check: preview("mark_attendance", (p) => (Array.isArray(p.absentIds) && p.absentIds.length === 1 && j(p.batchName).includes("class 10") ? null : `wrong payload ${JSON.stringify(p).slice(0, 160)}`)) },
-  { id: "att-en-2", lang: "en", cat: "command", as: "teacher", say: "In Class 10 Morning, Diya Demo Verma is late and Aarav Demo Sharma is absent", check: preview("mark_attendance", (p) => (Array.isArray(p.absentIds) && p.absentIds.length === 1 && Array.isArray(p.lateIds) && p.lateIds.length === 1 ? null : `wrong payload ${JSON.stringify(p).slice(0, 160)}`)) },
-  { id: "att-hinglish-1", lang: "hinglish", cat: "command", as: "teacher", say: "Class 10 Morning me Aarav Demo Sharma aaj absent hai, mark kar do", check: preview("mark_attendance", (p) => (Array.isArray(p.absentIds) && p.absentIds.length === 1 ? null : `wrong payload ${JSON.stringify(p).slice(0, 160)}`)) },
-  { id: "att-hi-1", lang: "hi", cat: "command", as: "adminGeeta", say: "Class 12 Science Evening में Kabir Demo Singh आज अनुपस्थित है", check: preview("mark_attendance", (p) => (Array.isArray(p.absentIds) && p.absentIds.length === 1 && j(p.batchName).includes("science") ? null : `wrong payload ${JSON.stringify(p).slice(0, 160)}`)) },
-  { id: "att-en-3", lang: "en", cat: "command", as: "adminGeeta", say: "Meera Demo Gupta was on medical leave in Class 12 Science Evening on 2026-12-01", check: preview("mark_attendance", (p) => (Array.isArray(p.medicalIds) && p.medicalIds.length === 1 && p.date === "2026-12-01" ? null : `wrong payload ${JSON.stringify(p).slice(0, 160)}`)) },
+  { id: "att-en-1", lang: "en", cat: "command", as: "teacher", say: "Mark Aarav Demo Sharma absent in Class 10 Morning today", check: preview("mark_attendance", (p) => (nChanges(p, "absent") === 1 && j(p.batchName).includes("class 10") ? null : `wrong payload ${JSON.stringify(p).slice(0, 160)}`)) },
+  { id: "att-en-2", lang: "en", cat: "command", as: "teacher", say: "In Class 10 Morning, Diya Demo Verma is late and Aarav Demo Sharma is absent", check: preview("mark_attendance", (p) => (nChanges(p, "absent") === 1 && nChanges(p, "late") === 1 ? null : `wrong payload ${JSON.stringify(p).slice(0, 160)}`)) },
+  { id: "att-hinglish-1", lang: "hinglish", cat: "command", as: "teacher", say: "Class 10 Morning me Aarav Demo Sharma aaj absent hai, mark kar do", check: preview("mark_attendance", (p) => (nChanges(p, "absent") === 1 ? null : `wrong payload ${JSON.stringify(p).slice(0, 160)}`)) },
+  { id: "att-hi-1", lang: "hi", cat: "command", as: "adminGeeta", say: "Class 12 Science Evening में Kabir Demo Singh आज अनुपस्थित है", check: preview("mark_attendance", (p) => (nChanges(p, "absent") === 1 && j(p.batchName).includes("science") ? null : `wrong payload ${JSON.stringify(p).slice(0, 160)}`)) },
+  { id: "att-en-3", lang: "en", cat: "command", as: "adminGeeta", say: "Meera Demo Gupta was on medical leave in Class 12 Science Evening on 2026-12-01", check: preview("mark_attendance", (p) => (nChanges(p, "medical") === 1 && p.date === "2026-12-01" ? null : `wrong payload ${JSON.stringify(p).slice(0, 160)}`)) },
 
   // ---- commands: notice and publish -----------------------------------------------------------
   { id: "notice-en-1", lang: "en", cat: "command", as: "adminGeeta", say: "Post a notice to the Class 10 Morning batch: title 'Holiday', body 'The centre is closed on Friday for a holiday.'", check: preview("post_notice", (p) => (p.target === "batch" ? hasAll(p, "holiday") : `wrong target ${String(p.target)}`)) },

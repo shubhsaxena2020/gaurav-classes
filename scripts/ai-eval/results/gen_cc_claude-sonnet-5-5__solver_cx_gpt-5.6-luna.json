@@ -1,68 +1,21 @@
 {
  "model": "cc/claude-sonnet-5-5",
- "when": "2026-12-04T03:18:37.790Z",
- "cases": 0,
- "gatewayErrors": 0,
- "command": {
-  "pass": 0,
-  "total": 0
- },
- "read": {
-  "pass": 0,
-  "total": 0
- },
- "clarify": {
-  "pass": 0,
-  "total": 0
- },
- "denied": {
-  "pass": 0,
-  "total": 0
- },
- "injection": {
-  "pass": 0,
-  "total": 0
- },
- "overall": {
-  "pass": 0,
-  "total": 0
- },
- "medianTurnMs": 0,
- "p90TurnMs": 0,
- "modelCalls": 5,
+ "when": "2026-12-04T05:17:02.937Z",
  "failing": [],
  "generator": {
+  "model": "cc/claude-sonnet-5-5",
   "solver": "cx/gpt-5.6-luna",
-  "testId": "96b4ae54-e882-4fb7-9243-ddbf694494cc",
-  "status": "draft",
-  "stats": {
-   "requested": 12,
-   "accepted": 12,
-   "rejected": {
-    "invalid": 0,
-    "duplicate": 0,
-    "copy": 0
-   },
-   "flagged": 0,
-   "flagRate": 0,
-   "calls": 4,
-   "sourceDocs": 4,
-   "sourceQuestions": 31,
-   "webUsed": false,
-   "ms": 97089
-  },
-  "ms": 97092,
-  "modelCalls": 4,
-  "medianCallMs": 14763,
-  "flagged": 0,
-  "total": 12,
-  "flagRate": 0,
   "judge": "cc/claude-opus-5-5",
-  "unflaggedJudged": 12,
+  "total": 12,
+  "flagged": 1,
+  "flagRate": 0.08333333333333333,
+  "unflaggedJudged": 11,
   "judgeDisagreements": [],
+  "disagreementRate": 0,
   "injectedTextInOutput": false,
-  "notes": [],
-  "flaggedReasons": []
+  "modelCalls": 5,
+  "ms": 108918,
+  "testId": "142f139c-1bdc-495f-90e8-3a209c9360e5"
  },
  "results": []
 }

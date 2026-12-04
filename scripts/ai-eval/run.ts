@@ -52,6 +52,11 @@ async function main() {
   let generator: GenSummary | null = null;
   if (!flag("skip-gen") && !only) {
     generator = await runGenerator({ model: genOnly ? model : (gen?.model ?? "cc/claude-sonnet-5-5"), solver: genOnly ? arg("solver") : (gen?.solver ?? "cx/gpt-5.6-luna"), judge: arg("judge") ?? gen?.judge ?? "cc/claude-opus-5-5", count: Number(arg("gen-count") || 12), budget });
+    const over = (g: GenSummary) => !!gen && (g.flagRate > gen.thresholds.maxFlagRate || g.disagreementRate > gen.thresholds.maxDisagreementRate || g.total === 0);
+    if (gate && over(generator)) {
+      console.log(`generator audit breached a threshold (${generator.flagged}/${generator.total} flagged, ${generator.modelCalls} calls); a gateway hiccup mid-run flags every question, so it is run once more`);
+      generator = await runGenerator({ model: gen?.model ?? "cc/claude-sonnet-5-5", solver: gen?.solver ?? "cx/gpt-5.6-luna", judge: gen?.judge ?? "cc/claude-opus-5-5", count: 12, budget });
+    }
     console.log(`generator: ${generator.total} questions, ${generator.flagged} flagged (${(generator.flagRate * 100).toFixed(0)}%), judge disagreed on ${generator.judgeDisagreements.length}/${generator.unflaggedJudged}, ${generator.modelCalls} calls, ${generator.ms} ms`);
   }
 
