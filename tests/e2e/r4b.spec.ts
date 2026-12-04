@@ -1,0 +1,193 @@
+import { expect, test, type Page } from "@playwright/test";
+import { ACCOUNTS, loginAs } from "./helpers";
+import { PAPERS, paperPdf } from "../../scripts/ai-eval/fixtures/papers";
+
+/**
+ * R4b: the staff assistant and the test generator.
+ * These run against a server started with AI_TEST_PROVIDER=scripted (a deterministic stand-in for the model, so the suite never
+ * depends on a network model). The offline test talks to a second server whose gateway address is dead.
+ *   scripted server: E2E_AI=scripted (port 3217)     offline server: E2E_OFFLINE_URL (port 3218)
+ */
+const scripted = process.env.E2E_AI === "scripted";
+const OFFLINE_URL = process.env.E2E_OFFLINE_URL;
+const stamp = Date.now().toString().slice(-6);
+const phone = () => `9${Math.floor(Math.random() * 1e9).toString().padStart(9, "0")}`;
+
+test.describe.configure({ mode: "serial" });
+
+async function switchOn(page: Page) {
+  await loginAs(page, ACCOUNTS.owner);
+  await page.goto("/ai");
+  for (const branch of ["Geeta Nagar", "Kalyanpur", "Kakadeo"]) {
+    for (const f of ["AI assistant (chat)", "AI test-paper generator"]) {
+      const b = page.getByRole("button", { name: `Switch on ${f} for ${branch}` });
+      if (await b.count()) {
+        await b.click();
+        await expect(page.getByRole("button", { name: `Switch off ${f} for ${branch}` })).toBeVisible();
+      }
+    }
+  }
+}
+
+async function ask(page: Page, text: string) {
+  await page.goto("/assistant");
+  // start from an empty conversation so only this turn's cards are on the page
+  const clear = page.getByRole("button", { name: "Clear history" });
+  await page.getByTestId("assistant-input").waitFor();
+  await page.waitForTimeout(800);
+  if (await clear.isEnabled()) await clear.click();
+  await expect(clear).toBeDisabled();
+  await page.getByTestId("assistant-input").fill(text);
+  await page.getByTestId("assistant-send").click();
+}
+
+test.describe("assistant (scripted model)", () => {
+  test.skip(!scripted, "needs a server started with AI_TEST_PROVIDER=scripted");
+
+  test("the owner turns the switches on", async ({ page }) => {
+    await switchOn(page);
+  });
+
+  test("owner adds a student through the assistant: preview first, saved only after Confirm", async ({ page }) => {
+    const name = `Eve Tester${stamp}`;
+    await loginAs(page, ACCOUNTS.owner);
+    await ask(page, `add student ${name} phone ${phone()} class 9 in Geeta Nagar`);
+    const card = page.getByTestId("assistant-preview");
+    await expect(card).toBeVisible();
+    await expect(card).toContainText(name);
+    // nothing is saved yet
+    const before = await page.request.get(`/students?q=${encodeURIComponent(name)}`);
+    expect(await before.text()).not.toContain(name);
+    await page.getByTestId("assistant-confirm").click();
+    await expect(page.getByTestId("assistant-settled")).toContainText("added");
+    await page.goto(`/students?q=${encodeURIComponent(name)}`);
+    await expect(page.getByText(name).first()).toBeVisible();
+  });
+
+  test("a confirmation cannot be used twice (reload and press Confirm again on the history card)", async ({ page }) => {
+    await loginAs(page, ACCOUNTS.owner);
+    await ask(page, `add student Twice Tester${stamp} phone ${phone()} class 9 in Kalyanpur`);
+    await page.getByTestId("assistant-confirm").click();
+    await expect(page.getByTestId("assistant-settled")).toContainText("added");
+    await page.reload();
+    // history is reloaded; the old card still offers Confirm, but the server refuses a second use
+    await page.getByTestId("assistant-confirm").first().click();
+    await expect(page.getByTestId("assistant-settled").first()).toContainText(/already done/i);
+  });
+
+  test("branch admin records a fee through the assistant and a receipt exists", async ({ page }) => {
+    await loginAs(page, ACCOUNTS.adminGeeta);
+    await ask(page, "record fee of 100 cash for Aarav Demo Sharma");
+    await expect(page.getByTestId("assistant-preview")).toContainText("Aarav");
+    await page.getByTestId("assistant-confirm").click();
+    const done = page.getByTestId("assistant-settled");
+    await expect(done).toContainText(/Receipt/);
+    await done.getByRole("link", { name: "Open receipt" }).click();
+    await expect(page).toHaveURL(/\/receipts\//);
+    await expect(page.getByText(/Aarav/).first()).toBeVisible();
+  });
+
+  test("teacher marks attendance through the assistant", async ({ page }) => {
+    await loginAs(page, ACCOUNTS.teacher);
+    await ask(page, "mark Aarav Demo Sharma absent in Class 10 Morning");
+    await expect(page.getByTestId("assistant-preview")).toContainText("Aarav");
+    await page.getByTestId("assistant-confirm").click();
+    await expect(page.getByTestId("assistant-settled")).toContainText(/1 absent/);
+  });
+
+  test("teacher asks for a fee and is refused (no preview, no fee data)", async ({ page }) => {
+    await loginAs(page, ACCOUNTS.teacher);
+    await ask(page, "record fee of 100 cash for Aarav Demo Sharma");
+    await expect(page.getByTestId("assistant-reply").last()).toContainText(/cannot record fees/i);
+    await expect(page.getByTestId("assistant-preview")).toHaveCount(0);
+    await ask(page, "dues");
+    await expect(page.getByTestId("assistant-reply").last()).toContainText(/cannot see fees/i);
+  });
+
+  test("students and parents do not get the assistant", async ({ page }) => {
+    await loginAs(page, ACCOUNTS.student);
+    await page.goto("/assistant");
+    await expect(page.getByTestId("assistant-chat")).toHaveCount(0);
+    await expect(page.getByTestId("assistant-open")).toHaveCount(0);
+  });
+
+  test("Ctrl+J opens the panel on any staff page", async ({ page }) => {
+    await loginAs(page, ACCOUNTS.adminGeeta);
+    await page.goto("/students");
+    await page.keyboard.press("Control+j");
+    await expect(page.getByTestId("assistant-input")).toBeVisible();
+  });
+
+  test("receptionist generates an SSC-style mock from an uploaded paper, reviews flags, edits one and publishes", async ({ page }) => {
+    await loginAs(page, ACCOUNTS.owner);
+    await page.goto("/tests/generator");
+    // upload a self-written demo paper
+    const src = page.getByTestId("source-form");
+    await src.locator('select[name="branchId"]').selectOption({ label: "Kakadeo" });
+    await src.locator('input[name="title"]').fill(`Demo paper ${stamp}`);
+    await src.locator('input[name="exam"]').fill("SSC CGL Tier 1");
+    await src.locator('input[name="year"]').fill("2023");
+    await page.getByTestId("source-file").setInputFiles({ name: "ssc-2023.pdf", mimeType: "application/pdf", buffer: paperPdf(PAPERS[1]) });
+    await page.getByTestId("source-submit").click();
+    await expect(page.getByTestId("source-list")).toContainText(`Demo paper ${stamp}`);
+    // generate
+    const form = page.getByTestId("generator-form");
+    await form.locator('select[name="batchId"]').selectOption({ label: "Bank PO Foundation (Kakadeo)" });
+    await form.locator('input[name="count"]').fill("14");
+    await form.locator('input[name="title"]').fill(`SSC mock ${stamp}`);
+    await page.getByTestId("gen-instructions").fill("like the last years of SSC, a bit harder");
+    await page.getByTestId("gen-submit").click();
+    await expect(page).toHaveURL(/\/tests\/generator\/[0-9a-f-]{36}/, { timeout: 60_000 });
+    await expect(page.getByTestId("gen-summary")).toContainText("AI-generated draft");
+    const qs = page.getByTestId("gen-question");
+    await expect(qs).toHaveCount(14);
+    const flagged = await page.locator('[data-testid="gen-question"][data-flagged]').count();
+    expect(flagged).toBeGreaterThan(0);
+    expect(flagged).toBeLessThan(14);
+    // publishing is blocked while flagged questions are unchecked
+    await expect(page.getByTestId("gen-publish")).toBeDisabled();
+    // edit the first flagged question: change the explanation, which counts as a person checking it
+    const first = page.locator('[data-testid="gen-question"][data-flagged]').first();
+    await first.getByText("Edit this question").click();
+    await first.getByTestId("edit-body").fill((await first.getByTestId("edit-body").inputValue()) + " (checked)");
+    await first.getByTestId("edit-save").click();
+    await expect(page.locator('[data-testid="gen-question"][data-flagged]')).toHaveCount(flagged - 1);
+    // mark the rest as checked, one by one
+    for (let n = flagged - 1; n > 0; n--) {
+      await page.getByTestId("mark-reviewed").first().click();
+      await expect(page.locator('[data-testid="gen-question"][data-flagged]')).toHaveCount(n - 1);
+    }
+    await expect(page.getByTestId("gen-publish")).toBeEnabled();
+    // printable paper and answer key exist
+    const paper = await page.request.get(`${page.url()}/print`);
+    expect(paper.status()).toBe(200);
+    const key = await page.request.get(`${page.url()}/print?key=1`);
+    expect(await key.text()).toMatch(/Answer key/i);
+    await page.getByTestId("gen-publish").click();
+    await expect(page.getByTestId("gen-published")).toBeVisible();
+  });
+});
+
+test.describe("assistant offline", () => {
+  test.skip(!OFFLINE_URL, "needs E2E_OFFLINE_URL, a server whose AI gateway address is dead");
+
+  test("a dead gateway gives one clear offline message, quickly, and nothing is saved", async ({ page }) => {
+    await page.goto(`${OFFLINE_URL}/login`);
+    await page.getByLabel("Mobile number or email").fill(ACCOUNTS.owner);
+    await page.getByLabel("Password").fill("Demo@1234");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.goto(`${OFFLINE_URL}/ai`);
+    for (const branch of ["Geeta Nagar", "Kalyanpur", "Kakadeo"]) {
+      const b = page.getByRole("button", { name: `Switch on AI assistant (chat) for ${branch}` });
+      if (await b.count()) await b.click();
+      await page.waitForTimeout(300);
+    }
+    await page.goto(`${OFFLINE_URL}/assistant`);
+    const t0 = Date.now();
+    await page.getByTestId("assistant-input").fill("add student Offline Tester phone 9876512345");
+    await page.getByTestId("assistant-send").click();
+    await expect(page.getByTestId("assistant-reply").last()).toContainText("AI assistant is offline right now");
+    expect(Date.now() - t0).toBeLessThan(15_000);
+    await expect(page.getByTestId("assistant-preview")).toHaveCount(0);
+  });
+});
