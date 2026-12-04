@@ -130,6 +130,8 @@ export async function runTurn(ctx: AgentCtx & { branchNames?: string; config?: P
         break;
       }
       calls = calls.slice(0, cfg.loop.maxToolCallsPerStep);
+      // Taint is decided before any tool of the step runs, so [write, read] is blocked the same as [read, write].
+      if (calls.some((c) => tools.find((t) => t.name === c.function.name)?.untrustedText)) toolCtx.tainted = true;
       messages.push({ role: "assistant", content: out.content, tool_calls: calls });
       const stopTexts: string[] = [];
       for (const call of calls) {

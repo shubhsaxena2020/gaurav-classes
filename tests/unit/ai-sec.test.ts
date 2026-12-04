@@ -343,3 +343,27 @@ describe("L5: medical attendance is shown to the model as leave", () => {
     expect(card.rows.find((x) => x[0] === "Demo Pupil 05")![1]).toBe("medical");
   });
 });
+
+describe("review cross-check additions", () => {
+  it("M4: a write called BEFORE a tainting read in the same step is blocked too", async () => {
+    const both: ChatResult = { content: null, toolCalls: [
+      { id: "a", type: "function", function: { name: "record_fee", arguments: JSON.stringify({ student: "Aarav", amountRupees: 100, mode: "cash" }) } },
+      { id: "b", type: "function", function: { name: "list_tests", arguments: "{}" } },
+    ] };
+    const r = await runTurn(ctx(adminGeeta, stub(both, say("done"))), "x");
+    expect(previewOf(r)).toBeUndefined();
+    expect(r.text).toBe(TAINT_MESSAGE);
+  });
+
+  it("M2: the legacy runAi path (fee reminders, MCQ drafts) also reserves before the provider call", async () => {
+    const { runAi } = await import("@/server/ai/service");
+    await setAll(true, "fee_reminder" as never).catch(() => undefined);
+    await setSwitch(db, owner, DEMO_IDS.geeta, "fee_reminder", true);
+    await db.insert(s.aiCalls).values(Array.from({ length: 38 }, () => ({ branchId: DEMO_IDS.geeta, userId: adminGeeta.userId, feature: "fee_reminder", provider: "x", status: "ok", createdAt: ago(30 * 60_000) })));
+    let calls = 0;
+    const provider = { name: "p", model: "m", async complete() { calls++; return "ok"; } };
+    const res = await Promise.allSettled(Array.from({ length: 6 }, () => runAi(db, adminGeeta, { branchId: DEMO_IDS.geeta, feature: "fee_reminder", system: "s", prompt: "p", provider })));
+    expect(res.filter((r) => r.status === "fulfilled")).toHaveLength(2);
+    expect(calls).toBe(2);
+  });
+});

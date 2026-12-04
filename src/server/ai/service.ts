@@ -63,20 +63,24 @@ export async function runAi(
   assertBranch(scope, opts.branchId);
   if (!(await isAiEnabled(db, opts.branchId, opts.feature))) throw new UserError(AI_OFF_MESSAGE);
   const now = opts.now ?? new Date();
-  const [{ n }] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(aiCalls)
-    .where(and(eq(aiCalls.userId, scope.userId), gte(aiCalls.createdAt, new Date(now.getTime() - 3600_000))));
-  if (n >= AI_LIMIT) throw new UserError(`You have used the limit of ${AI_LIMIT} AI requests this hour. Please try again later.`);
   const provider = opts.provider ?? providerFromEnv();
   const started = Date.now();
   const base = { branchId: opts.branchId, userId: scope.userId, feature: opts.feature, provider: provider.name, model: provider.model, prompt: `${opts.system}\n\n${opts.prompt}`, promptChars: opts.system.length + opts.prompt.length };
+  // Reserve before the provider call: the cap check and the row insert happen under a per-user lock, so parallel requests cannot all pass.
+  const callId = await db.transaction(async (rawTx) => {
+    const tx = rawTx as unknown as DB;
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`gc-ai-cap:${scope.userId}:legacy`}))`);
+    const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(aiCalls).where(and(eq(aiCalls.userId, scope.userId), gte(aiCalls.createdAt, new Date(now.getTime() - 3600_000))));
+    if (n >= AI_LIMIT) throw new UserError(`You have used the limit of ${AI_LIMIT} AI requests this hour. Please try again later.`);
+    const [r] = await tx.insert(aiCalls).values({ ...base, status: "pending" }).returning({ id: aiCalls.id });
+    return r.id;
+  });
   try {
     const text = await provider.complete({ feature: opts.feature, system: opts.system, prompt: opts.prompt, payload: opts.payload });
-    const [row] = await db.insert(aiCalls).values({ ...base, status: "ok", responseChars: text.length, latencyMs: Date.now() - started }).returning({ id: aiCalls.id });
-    return { text, callId: row.id, provider: provider.name };
+    await db.update(aiCalls).set({ status: "ok", responseChars: text.length, latencyMs: Date.now() - started }).where(eq(aiCalls.id, callId));
+    return { text, callId, provider: provider.name };
   } catch (e) {
-    await db.insert(aiCalls).values({ ...base, status: "error", latencyMs: Date.now() - started, error: e instanceof AiProviderError ? e.message.slice(0, 120) : "unexpected error" });
+    await db.update(aiCalls).set({ status: "error", latencyMs: Date.now() - started, error: e instanceof AiProviderError ? e.message.slice(0, 120) : "unexpected error" }).where(eq(aiCalls.id, callId));
     throw new UserError(AI_FAILED_MESSAGE);
   }
 }
