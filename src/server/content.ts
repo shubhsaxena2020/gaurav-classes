@@ -317,7 +317,7 @@ export async function fileLinkFor(db: DB, viewer: Viewer, scope: Scope, itemId: 
   if (!r || (r.item.type !== "notes" && r.item.type !== "dpp")) return null;
   if (disposition === "attachment" && r.mode === "student" && !r.item.allowDownload) return null;
   if (r.mode === "student") await logAccess(db, viewer.id, r.item, disposition === "attachment" ? "download" : "view", ip);
-  const url = storeFor(r.item.storageKind).signedGetUrl(r.item.storageRef, { userId: viewer.id, disposition, filename: `${r.item.title}.pdf`, now });
+  const url = await storeFor(r.item.storageKind).signedGetUrl(r.item.storageRef, { userId: viewer.id, disposition, filename: `${r.item.title}.pdf`, now });
   return { url };
 }
 

@@ -72,7 +72,7 @@ export function AddItemForm({ batchId, chapters, canUpload }: { batchId: string;
           <Input name="title" required minLength={2} maxLength={160} placeholder="e.g. Completing the square" />
         </Field>
         {isFile ? (
-          <Field label="PDF file" hint={canUpload ? "Up to 3 MB. Checked to be a real PDF." : "Uploads need Cloudflare R2 (not set up). Add a link instead."} className="sm:col-span-2">
+          <Field label="PDF file" hint={canUpload ? "Up to 3 MB. Checked to be a real PDF." : "File storage is not set up. Add a link instead."} className="sm:col-span-2">
             <input name="file" type="file" onChange={fileLimit(3 * 1024 * 1024, "The PDF is larger than 3 MB.")} accept="application/pdf,.pdf" disabled={!canUpload} className="block w-full text-sm file:mr-3 file:h-10 file:rounded-lg file:border-0 file:bg-brand-tint file:px-4 file:text-sm file:font-semibold file:text-brand" />
           </Field>
         ) : (
