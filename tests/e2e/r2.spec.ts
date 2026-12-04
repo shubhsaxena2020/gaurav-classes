@@ -20,7 +20,7 @@ test.describe("R2 dashboards", () => {
     expect(await page.getByTestId("branch-card").count()).toBeGreaterThanOrEqual(3);
     await expect(page.getByTestId("alert-low-attendance")).toBeVisible();
     await expect(page.getByTestId("alert-dues")).toBeVisible();
-    await page.getByTestId("branch-card").first().click();
+    await page.getByTestId("branch-card").first().getByRole("link").click();
     await expect(page).toHaveURL(/\/branches\//);
   });
 

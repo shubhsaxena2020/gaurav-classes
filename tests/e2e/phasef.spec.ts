@@ -11,6 +11,7 @@ test.describe("phase F: System page", () => {
 
   test("the owner sees queue state, database size and the retention rules, and can run the jobs", async ({ page }) => {
     await loginAs(page, ACCOUNTS.owner);
+    await page.getByText(/^More \(\d+\)$/).click(); // R4a: System is under "More"
     await page.getByRole("link", { name: "System" }).first().click();
     await expect(page).toHaveURL(/\/system$/);
     await expect(page.getByRole("heading", { name: "System", level: 1 })).toBeVisible();

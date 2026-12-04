@@ -228,7 +228,7 @@ export function AppShell({
           </div>
           {demo && <span className="hidden rounded-full bg-warn-tint px-3 py-1 text-xs font-bold text-warn ring-1 ring-inset ring-warn/30 md:inline">Demo data</span>}
           <PaletteButton className="max-sm:hidden" />
-          <IconButton label="Search and quick actions" onClick={openPalette} className="sm:hidden" data-testid="palette-open-phone">
+          <IconButton label="Find anything" onClick={openPalette} className="sm:hidden" data-testid="palette-open-phone">
             <Search className="size-5" aria-hidden />
           </IconButton>
           {showSwitcher && <BranchSwitcher branches={branches} selected={selected} allLabel={labels.allBranches} label={labels.branch} />}
