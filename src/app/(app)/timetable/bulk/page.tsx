@@ -67,14 +67,14 @@ export default async function BulkPage({ searchParams }: { searchParams: Promise
         subtitle="Shift a batch's or a teacher's classes over a date range, or hand a teacher's classes to someone else. You always see every affected class and every clash first; applying is one step and one undo."
         actions={<LinkButton href="/timetable" variant="secondary">Timetable</LinkButton>}
       />
-      <div className="mb-4 flex gap-2" role="tablist" aria-label="Kind of change">
-        <Link href={tab("shift")} prefetch={false} className={cn("rounded-lg border px-3 py-1.5 text-sm font-semibold", mode === "shift" ? "border-brand bg-brand-tint text-brand" : "border-line bg-surface")}>
+      <nav className="mb-4 flex gap-2" aria-label="Kind of change">
+        <Link href={tab("shift")} prefetch={false} aria-current={mode === "shift" ? "page" : undefined} className={cn("rounded-lg border px-3 py-1.5 text-sm font-semibold", mode === "shift" ? "border-brand bg-brand-tint text-brand" : "border-line bg-surface")}>
           Shift days, time or room
         </Link>
-        <Link href={tab("swap")} prefetch={false} className={cn("rounded-lg border px-3 py-1.5 text-sm font-semibold", mode === "swap" ? "border-brand bg-brand-tint text-brand" : "border-line bg-surface")}>
+        <Link href={tab("swap")} prefetch={false} aria-current={mode === "swap" ? "page" : undefined} className={cn("rounded-lg border px-3 py-1.5 text-sm font-semibold", mode === "swap" ? "border-brand bg-brand-tint text-brand" : "border-line bg-surface")}>
           Swap a teacher
         </Link>
-      </div>
+      </nav>
 
       <Card className="mb-6 p-5">
         <form method="get" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

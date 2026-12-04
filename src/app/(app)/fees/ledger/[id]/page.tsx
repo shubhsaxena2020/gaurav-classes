@@ -76,7 +76,7 @@ export default async function LedgerPage({ params }: { params: Promise<{ id: str
           {l.payments.map((p) => (
             <div key={p.id} className="px-5 py-3">
               <div className="flex flex-wrap items-center gap-3 text-sm">
-                <Link href={`/receipts/${p.id}`} prefetch={false} className="tabular font-bold text-brand hover:underline">
+                <Link href={`/receipts/${p.id}`} prefetch={false} className="tabular inline-flex min-h-[24px] items-center font-bold text-brand hover:underline">
                   {p.receiptLabel}
                 </Link>
                 <span className="flex-1 text-muted">{formatDate(p.receivedOn)}</span>

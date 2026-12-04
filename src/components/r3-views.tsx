@@ -30,11 +30,11 @@ const shiftMonth = (m: string, n: number) => {
 
 function Chip({ e }: { e: CalEvent }) {
   const body = (
-    <span className={cn("block truncate rounded-md px-1.5 py-0.5 text-[11px] font-semibold leading-tight", KIND[e.kind].chip, e.off && "line-through opacity-70")} title={`${e.title}. ${e.detail}`}>
+    <span className={cn("block truncate rounded-md px-1.5 py-0.5 text-[11px] font-semibold leading-tight", e.href && "min-h-[24px] leading-5", KIND[e.kind].chip, e.off && "line-through opacity-70")} title={`${e.title}. ${e.detail}`}>
       {e.title}
     </span>
   );
-  return e.href ? <Link href={e.href} prefetch={false}>{body}</Link> : body;
+  return e.href ? <Link href={e.href} prefetch={false} className="block">{body}</Link> : body;
 }
 
 export function MonthCalendar({ month, today, events, basePath = "/calendar", extra = "" }: { month: string; today: string; events: CalEvent[]; basePath?: string; extra?: string }) {
@@ -75,12 +75,11 @@ export function MonthCalendar({ month, today, events, basePath = "/calendar", ex
                   key={i}
                   role="gridcell"
                   tabIndex={d ? 0 : -1}
-                  aria-label={d ? `${dayName(d, { weekday: "long", day: "numeric", month: "long" })}: ${ev.length ? ev.map((e) => `${KIND[e.kind].label} ${e.title}`).join(", ") : "nothing scheduled"}` : undefined}
                   className={cn("min-h-28 border-b border-r border-line/70 p-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand", !d && "bg-surface-2/50", d === today && "bg-brand-tint/50")}
                 >
                   {d && (
                     <>
-                      <p className={cn("mb-1 text-xs font-bold", d === today ? "text-brand" : "text-muted")}>{Number(d.slice(8))}</p>
+                      <p className={cn("mb-1 text-xs font-bold", d === today ? "text-brand" : "text-muted")}>{Number(d.slice(8))}<span className="sr-only"> {dayName(d, { weekday: "long", month: "long" })}{ev.length ? "" : ", nothing scheduled"}</span></p>
                       <div className="space-y-1">
                         {ev.slice(0, 3).map((e, k) => (
                           <Chip key={k} e={e} />
