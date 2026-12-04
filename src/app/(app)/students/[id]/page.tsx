@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { Pencil, Phone, School, User } from "lucide-react";
 import { getDb } from "@/db";
@@ -16,14 +16,16 @@ import { StudentLoginForm } from "@/components/student-login-form";
 import { ParentLinkForm } from "@/components/parent-link-form";
 import { enrolmentStatusAction, toggleStudentAction } from "@/actions/academic";
 import { EnrolForm } from "@/components/academic-forms";
+import { FlashToast } from "@/components/ui/flash-toast";
 import { ActionForm, Badge, Button, Card, LinkButton, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Student" };
 export const dynamic = "force-dynamic";
 
-export default async function StudentPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function StudentPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ added?: string }> }) {
   const user = await requirePath("/students");
   const { id } = await params;
+  const { added } = await searchParams;
   const scope = scopeOf(user);
   const db = await getDb();
   const s = await getStudent(db, scope, id);
@@ -44,6 +46,7 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
   const owing = fees.filter((f) => f.status === "active" && f.balancePaise > 0).reduce((a, f) => a + f.balancePaise, 0);
   return (
     <>
+      {added === "1" && <FlashToast message={`${s.name} was added. Their profile is below.`} />}
       <PageHeader
         title={s.name}
         subtitle={`${s.branchName}${s.className ? ` · Class ${s.className}` : ""}`}

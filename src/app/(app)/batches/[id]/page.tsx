@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { Clock, MapPin, Pencil } from "lucide-react";
 import { getDb } from "@/db";
@@ -28,7 +28,7 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
   // The roster is one page; the "enrol a student" picker only lists students matching what was typed (never the whole branch).
   const [{ rows: enrolments, next }, found] = await Promise.all([
     pageEnrolments(db, scope, { batchId: batch.id, q, cursor: after }),
-    manage && sq.trim() ? pageStudents(db, scope, { branchId: batch.branchId, notInBatchId: batch.id, q: sq, size: 20 }) : Promise.resolve(null),
+    manage && sq.trim() ? pageStudents(db, scope, { branchId: batch.branchId, notInBatchId: batch.id, q: sq, size: 20, sort: "az" }) : Promise.resolve(null),
   ]);
   const candidates = (found?.rows ?? []).map((s) => ({ id: s.id, label: `${s.name} (${s.phone})` }));
   const full = batch.enrolled >= batch.capacity;

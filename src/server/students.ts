@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { afterCursor, decodeCursor, finishPage, pageSize, studentSearchCond, type Page } from "./paging";
 import type { DB } from "@/db";
-import { batches, branches, enrolments, programmes, students, users } from "@/db/schema";
+import { batches, branches, enrolments, programmes, registrationRequests, students, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { UserError } from "@/lib/errors";
 import { normalizePhone } from "@/lib/phone";
@@ -19,7 +19,7 @@ export type StudentInput = {
   school: string;
 };
 
-export type StudentRow = typeof students.$inferSelect & { branchName: string; activeEnrolments: number };
+export type StudentRow = typeof students.$inferSelect & { branchName: string; activeEnrolments: number; /** created_at at full microsecond precision, as text: the keyset cursor for "newest first" (a JS Date would lose digits and skip rows). */ createdKey: string };
 
 /** Thrown when another student in the caller's scope already uses this phone number. The UI shows the matches and lets the admin confirm. */
 export class DuplicatePhoneError extends UserError {
@@ -38,14 +38,20 @@ export async function findDuplicatePhone(db: DB, scope: Scope, phone: string, ex
   return rows.filter((r) => r.id !== exceptId);
 }
 
-type StudentListOpts = { q?: string; branchId?: string; batchId?: string; /** Only students with no active enrolment in this batch (the "enrol a student" picker). */ notInBatchId?: string; includeInactive?: boolean };
+/** "new" = newest first (the default for the staff list: a student just added is on page 1); "az" = A to Z ignoring case. */
+export type StudentSort = "new" | "az";
+
+type StudentListOpts = { sort?: StudentSort; q?: string; branchId?: string; batchId?: string; /** Only students with no active enrolment in this batch (the "enrol a student" picker). */ notInBatchId?: string; includeInactive?: boolean };
 
 async function studentRows(db: DB, scope: Scope, opts: StudentListOpts, cursor: ReturnType<typeof decodeCursor>, limit: number): Promise<StudentRow[]> {
+  const newest = (opts.sort ?? "az") === "new";
+  const lname = sql`lower(${students.name})`;
   const rows = await db
     .select({
       s: students,
       branchName: branches.name,
       activeEnrolments: sql<number>`(select count(*)::int from ${enrolments} e where e.student_id = ${students.id} and e.status = 'active')`,
+      createdKey: sql<string>`${students.createdAt}::text`,
     })
     .from(students)
     .innerJoin(branches, eq(branches.id, students.branchId))
@@ -58,19 +64,31 @@ async function studentRows(db: DB, scope: Scope, opts: StudentListOpts, cursor: 
         studentSearchCond(opts.q),
         opts.batchId ? sql`exists (select 1 from ${enrolments} e where e.student_id = ${students.id} and e.batch_id = ${opts.batchId} and e.status = 'active')` : undefined,
         opts.notInBatchId ? sql`not exists (select 1 from ${enrolments} e where e.student_id = ${students.id} and e.batch_id = ${opts.notInBatchId} and e.status = 'active')` : undefined,
-        afterCursor([sql`${students.name}`, sql`${students.id}`], cursor),
+        newest ? afterCursor([sql`${students.createdAt}`, sql`${students.id}`], cursor, "desc", ["timestamptz", "uuid"]) : afterCursor([lname, sql`${students.id}`], cursor),
       ),
     )
-    .orderBy(asc(students.name), asc(students.id))
+    .orderBy(...(newest ? [desc(students.createdAt), desc(students.id)] : [asc(lname), asc(students.id)]))
     .limit(limit);
-  return rows.map((r) => ({ ...r.s, branchName: r.branchName, activeEnrolments: r.activeEnrolments }));
+  return rows.map((r) => ({ ...r.s, branchName: r.branchName, activeEnrolments: r.activeEnrolments, createdKey: r.createdKey }));
 }
 
-/** One page of students, ordered by name then id (a stable total order), with an opaque cursor for the next page. */
+/** One page of students (newest first by default, or A to Z ignoring case), id as tie-breaker, with an opaque cursor for the next page. */
 export async function pageStudents(db: DB, scope: Scope, opts: StudentListOpts & { cursor?: string; size?: number } = {}): Promise<Page<StudentRow>> {
   const size = pageSize(opts.size);
-  const rows = await studentRows(db, scope, opts, decodeCursor(opts.cursor, 2), size + 1);
-  return finishPage(rows, size, (r) => [r.name, r.id]);
+  const sort = opts.sort ?? "new";
+  const rows = await studentRows(db, scope, { ...opts, sort }, decodeCursor(opts.cursor, 2), size + 1);
+  return finishPage(rows, size, (r) => [sort === "new" ? r.createdKey : r.name.toLowerCase(), r.id]);
+}
+
+/** The newest students that were NOT created from a public admission request (added by staff, or imported): the "Recently added by staff" strip on /admissions. */
+export async function recentStaffAdded(db: DB, scope: Scope, limit = 10) {
+  return db
+    .select({ id: students.id, name: students.name, phone: students.phone, className: students.className, createdAt: students.createdAt, branchName: branches.name })
+    .from(students)
+    .innerJoin(branches, eq(branches.id, students.branchId))
+    .where(and(isNull(students.deletedAt), branchCond(scope, students.branchId), sql`not exists (select 1 from ${registrationRequests} r where r.student_id = ${students.id})`))
+    .orderBy(desc(students.createdAt), desc(students.id))
+    .limit(Math.min(limit, 20));
 }
 
 /** Up to `limit` students (for callers that need a plain list, such as tests); screens use pageStudents. */
@@ -86,13 +104,14 @@ export async function getStudent(db: DB, scope: Scope, id: string): Promise<Stud
       s: students,
       branchName: branches.name,
       activeEnrolments: sql<number>`(select count(*)::int from ${enrolments} e where e.student_id = ${students.id} and e.status = 'active')`,
+      createdKey: sql<string>`${students.createdAt}::text`,
     })
     .from(students)
     .innerJoin(branches, eq(branches.id, students.branchId))
     .where(and(eq(students.id, id), isNull(students.deletedAt), branchCond(scope, students.branchId)))
     .limit(1);
   const r = rows[0];
-  return r ? { ...r.s, branchName: r.branchName, activeEnrolments: r.activeEnrolments } : null;
+  return r ? { ...r.s, branchName: r.branchName, activeEnrolments: r.activeEnrolments, createdKey: r.createdKey } : null;
 }
 
 export function clean(input: StudentInput) {

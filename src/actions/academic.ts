@@ -138,9 +138,10 @@ export async function saveStudentAction(_: ActionState, fd: FormData): Promise<A
       dest = `/students/${id}`;
     } else {
       const row = await createStudent(db, scopeOf(u), input, opts);
-      dest = `/students/${row.id}`;
+      dest = `/students/${row.id}?added=1`;
     }
     revalidatePath("/students");
+    revalidatePath("/admissions");
   } catch (e) {
     if (e instanceof DuplicatePhoneError) return { error: e.message, data: { duplicates: e.matches } };
     return toActionError(e);

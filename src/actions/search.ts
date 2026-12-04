@@ -18,7 +18,7 @@ export async function paletteSearchAction(raw: string): Promise<SearchHit[]> {
   const db = await getDb();
   const scope = scopeOf(u);
   const [stu, bat] = await Promise.all([
-    can(u.role, "students.view") ? pageStudents(db, scope, { q, size: 5 }) : null,
+    can(u.role, "students.view") ? pageStudents(db, scope, { q, size: 5, sort: "az" }) : null,
     can(u.role, "batches.view") ? pageBatches(db, scope, { q, size: 5 }) : null,
   ]);
   return [
