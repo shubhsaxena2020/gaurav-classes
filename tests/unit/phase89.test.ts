@@ -419,8 +419,8 @@ describe("AI switches and the 'AI is off' behaviour", () => {
     await expect(setSwitch(db, adminGeeta, DEMO_IDS.geeta, "doubt_assistant", true)).rejects.toThrow(/Unknown/);
     expect((await listSwitches(db, adminKalyanpur)).map((r) => r.branchId)).toEqual([DEMO_IDS.kalyanpur]);
     const all = await listSwitches(db, owner);
-    expect(all.find((r) => r.branchId === DEMO_IDS.geeta)?.features).toEqual({ fee_reminder: true, mcq_generator: true });
-    expect(all.find((r) => r.branchId === DEMO_IDS.kalyanpur)?.features).toEqual({ fee_reminder: false, mcq_generator: false });
+    expect(all.find((r) => r.branchId === DEMO_IDS.geeta)?.features).toEqual({ fee_reminder: true, mcq_generator: true, assistant: false, test_generator: false });
+    expect(all.find((r) => r.branchId === DEMO_IDS.kalyanpur)?.features).toEqual({ fee_reminder: false, mcq_generator: false, assistant: false, test_generator: false });
     await setSwitch(db, adminKalyanpur, DEMO_IDS.kalyanpur, "fee_reminder", true);
     expect((await listSwitches(db, owner)).find((r) => r.branchId === DEMO_IDS.kalyanpur)?.features.fee_reminder).toBe(true);
     await setSwitch(db, adminKalyanpur, DEMO_IDS.kalyanpur, "fee_reminder", false);

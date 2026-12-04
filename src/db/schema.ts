@@ -1411,3 +1411,127 @@ export const studentDocuments = pgTable(
   },
   (t) => [index("student_documents_student_idx").on(t.studentId, t.createdAt), index("student_documents_branch_idx").on(t.branchId, t.createdAt)],
 );
+
+// ---------------------------------------------------------------------------------------------
+// R4b: AI assistant (chat + confirm-before-write) and the AI test-paper generator. All additive.
+// ---------------------------------------------------------------------------------------------
+/** A past paper, notes file or web page the generator may learn from. `text` is what was extracted (never invented). */
+export const aiSourceDocs = pgTable(
+  "ai_source_docs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    title: text("title").notNull(),
+    /** past_paper | notes | web */
+    kind: text("kind").notNull().default("past_paper"),
+    exam: text("exam").notNull().default(""),
+    year: integer("year"),
+    subjectName: text("subject_name").notNull().default(""),
+    filename: text("filename").notNull().default(""),
+    sourceUrl: text("source_url").notNull().default(""),
+    storageKind: text("storage_kind").notNull().default(""),
+    storageKey: text("storage_key").notNull().default(""),
+    sizeBytes: integer("size_bytes").notNull().default(0),
+    pageCount: integer("page_count").notNull().default(0),
+    /** pages with a text layer; a scanned page has none and is reported as such */
+    textPages: integer("text_pages").notNull().default(0),
+    /** ready | no_text | failed */
+    status: text("status").notNull().default("ready"),
+    text: text("text").notNull().default(""),
+    createdBy: uuid("created_by"),
+    createdAt: ts(),
+    deletedAt: deleted(),
+  },
+  (t) => [index("ai_source_docs_branch_idx").on(t.branchId, t.createdAt)],
+);
+
+/** Reusable, tagged questions extracted from source documents. De-duplicated per branch on a normalised fingerprint. */
+export const aiBankQuestions = pgTable(
+  "ai_bank_questions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    sourceDocId: uuid("source_doc_id").notNull().references(() => aiSourceDocs.id, { onDelete: "cascade" }),
+    exam: text("exam").notNull().default(""),
+    year: integer("year"),
+    subjectName: text("subject_name").notNull().default(""),
+    topic: text("topic").notNull().default(""),
+    difficulty: text("difficulty").notNull().default("medium"),
+    body: text("body").notNull(),
+    options: jsonb("options").notNull().default([]),
+    /** the key printed in the paper, when it had one; null when unknown */
+    answerIndex: integer("answer_index"),
+    page: integer("page"),
+    fingerprint: text("fingerprint").notNull(),
+    createdAt: ts(),
+  },
+  (t) => [uniqueIndex("ai_bank_questions_fp_uq").on(t.branchId, t.fingerprint), index("ai_bank_questions_doc_idx").on(t.sourceDocId)],
+);
+
+/** Provenance and review state of a bank question the generator created. */
+export const aiQuestionMeta = pgTable(
+  "ai_question_meta",
+  {
+    questionId: uuid("question_id").primaryKey().references(() => questions.id, { onDelete: "cascade" }),
+    testId: uuid("test_id"),
+    runId: uuid("run_id"),
+    aiGenerated: boolean("ai_generated").notNull().default(true),
+    /** 1 = needs a human look before use */
+    flagged: boolean("flagged").notNull().default(false),
+    flagReasons: jsonb("flag_reasons").notNull().default([]),
+    difficultyNote: text("difficulty_note").notNull().default(""),
+    sources: jsonb("sources").notNull().default([]),
+    createdAt: ts(),
+  },
+  (t) => [index("ai_question_meta_test_idx").on(t.testId)],
+);
+
+export const aiGenerationRuns = pgTable(
+  "ai_generation_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    batchId: uuid("batch_id").notNull().references(() => batches.id),
+    testId: uuid("test_id"),
+    userId: uuid("user_id"),
+    params: jsonb("params").notNull().default({}),
+    stats: jsonb("stats").notNull().default({}),
+    createdAt: ts(),
+  },
+  (t) => [index("ai_generation_runs_branch_idx").on(t.branchId, t.createdAt)],
+);
+
+/** Chat history of the assistant, one thread per user. Pruned after the retention window. */
+export const aiChatMessages = pgTable(
+  "ai_chat_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    /** user | assistant */
+    role: text("role").notNull(),
+    content: text("content").notNull().default(""),
+    /** result cards and preview cards shown under the message */
+    cards: jsonb("cards").notNull().default([]),
+    createdAt: ts(),
+  },
+  (t) => [index("ai_chat_messages_user_idx").on(t.userId, t.createdAt)],
+);
+
+/** A write the assistant proposed. Nothing runs until its owner confirms; the token is single-use, bound to user + payload, and expires. */
+export const aiPendingActions = pgTable(
+  "ai_pending_actions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    tool: text("tool").notNull(),
+    payload: jsonb("payload").notNull(),
+    payloadHash: text("payload_hash").notNull(),
+    preview: jsonb("preview").notNull().default({}),
+    /** pending | confirmed | cancelled | failed */
+    status: text("status").notNull().default("pending"),
+    result: jsonb("result").notNull().default({}),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: ts(),
+  },
+  (t) => [index("ai_pending_actions_user_idx").on(t.userId, t.createdAt)],
+);

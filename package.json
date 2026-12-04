@@ -10,6 +10,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "ai:eval": "tsx scripts/ai-eval/run.ts",
+    "ai:improve": "tsx scripts/ai-eval/improve.ts",
+    "ai:harvest": "tsx scripts/ai-eval/harvest.ts",
     "db:generate": "drizzle-kit generate && tsx scripts/embed-migrations.ts",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed-demo": "tsx scripts/seed-demo.ts",
@@ -31,6 +34,7 @@
     "react-dom": "19.3.0",
     "recharts": "^3.11.3",
     "tailwind-merge": "^3.7.1",
+    "unpdf": "^2.2.3",
     "web-push": "^4.0.0",
     "zod": "^4.6.7"
   },

@@ -1,0 +1,69 @@
+import type { ChatLlm, ChatMessage, ChatResult } from "./llm";
+
+/**
+ * A deterministic stand-in for the model, used only when AI_TEST_PROVIDER=scripted (CI and the Playwright run). It understands a
+ * handful of fixed English phrasings and answers the generator's two task prompts with simple arithmetic questions it can also
+ * solve, one in every seven deliberately given a wrong key so the review flow shows a flagged question.
+ */
+let seq = 0;
+const call = (name: string, args: Record<string, unknown>): ChatResult => ({ content: null, toolCalls: [{ id: `call_${++seq}`, type: "function", function: { name, arguments: JSON.stringify(args) } }] });
+const say = (content: string): ChatResult => ({ content, toolCalls: [] });
+
+function generate(prompt: string): ChatResult {
+  const count = Number(/COUNT:\s*(\d+)/.exec(prompt)?.[1] ?? 5);
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const n = ++seq;
+    const a = 7 + (n % 13);
+    const b = 3 + ((n * 7) % 11);
+    const right = a * b;
+    const wrongKey = n % 7 === 0;
+    const opts = [right + 3, right, right - 5, right + 12].map(String);
+    const diff = (["easy", "medium", "hard"] as const)[n % 3];
+    out.push({ type: "mcq_single", body: `A trader buys ${a} crates at Rs. ${b} each in lot ${n}. What is the total cost in Rs?`, options: opts, answer: wrongKey ? 0 : 1, explanation: `Total cost is ${a} x ${b} = ${right}.`, topic: "Arithmetic", difficulty: diff, difficulty_reason: "Single multiplication step with a lot number to track.", calc: `${a}*${b}`, based_on: ["S1"] });
+  }
+  return say(JSON.stringify(out));
+}
+
+function solve(prompt: string): ChatResult {
+  const m = /<<<\n([\s\S]*?)\n>>>/.exec(prompt);
+  const items = m ? (JSON.parse(m[1]) as { id: string; question: string; options: string[] }[]) : [];
+  return say(
+    JSON.stringify(
+      items.map((it) => {
+        const x = /buys (\d+) crates at Rs\. (\d+) each/.exec(it.question);
+        const want = x ? Number(x[1]) * Number(x[2]) : null;
+        const idx = want === null ? -1 : it.options.findIndex((o) => Number(o) === want);
+        return { id: it.id, choice: idx >= 0 ? idx : null, value: null, ambiguous: false, multiple_correct: false };
+      }),
+    ),
+  );
+}
+
+function chat(messages: ChatMessage[], tools: string[]): ChatResult {
+  const last = messages[messages.length - 1];
+  if (last.role === "tool") return say("Here is what I found.");
+  const text = last.role === "user" ? last.content.trim() : "";
+  let m: RegExpExecArray | null;
+  const has = (t: string) => tools.includes(t);
+  if ((m = /^add student (.+?) (?:phone|mobile) (\d{10})(?: class (\w+))?(?: (?:in|branch) (.+))?$/i.exec(text))) return has("add_student") ? call("add_student", { name: m[1], phone: m[2], className: m[3], branch: m[4] }) : say("This account cannot add students.");
+  if ((m = /^record fee of (\d+(?:\.\d+)?) (cash|upi|bank|cheque) for (.+?)(?: in (.+))?$/i.exec(text))) return has("record_fee") ? call("record_fee", { student: m[3], amountRupees: Number(m[1]), mode: m[2].toLowerCase(), batch: m[4] }) : say("This account cannot record fees. Please ask the branch admin or the owner.");
+  if ((m = /^mark (.+?) absent in (.+?)(?: on (\S+))?$/i.exec(text))) return has("mark_attendance") ? call("mark_attendance", { batch: m[2], absent: [m[1]], date: m[3] }) : say("This account cannot mark attendance.");
+  if ((m = /^generate (\d+) questions? for (.+?)(?: exam (.+))?$/i.exec(text))) return has("generate_test") ? call("generate_test", { batch: m[2], count: Number(m[1]), exam: m[3], difficulty: "hard" }) : say("This account cannot generate tests.");
+  if (/^how much.*pending|^dues/i.test(text)) return has("fee_dues") ? call("fee_dues", {}) : say("This account cannot see fees.");
+  return say("I did not understand that. Try: add student NAME phone 9XXXXXXXXX.");
+}
+
+export function scriptedLlm(): ChatLlm {
+  return {
+    name: "scripted",
+    model: "scripted-v1",
+    async chat(messages, opts = {}) {
+      const sys = messages[0]?.role === "system" ? messages[0].content : "";
+      const user = [...messages].reverse().find((m) => m.role === "user");
+      if (sys.startsWith("TASK:GENERATE_QUESTIONS")) return generate(user && "content" in user ? String(user.content) : "");
+      if (sys.startsWith("TASK:SOLVE_QUESTIONS")) return solve(user && "content" in user ? String(user.content) : "");
+      return chat(messages, (opts.tools ?? []).map((t) => t.function.name));
+    },
+  };
+}

@@ -1,5 +1,10 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { DB } from "@/db";
 import { auditLog } from "@/db/schema";
+
+/** Work done on a person's behalf by the AI assistant is stamped `via: "ai_assistant"` in every audit row it writes. */
+const viaStore = new AsyncLocalStorage<string>();
+export const runVia = <T,>(via: string, fn: () => Promise<T>): Promise<T> => viaStore.run(via, fn);
 
 /**
  * Append-only audit trail. `details` must never contain personal data (names, phone numbers):
@@ -17,7 +22,7 @@ export async function audit(
       action: e.action,
       entity: e.entity ?? "",
       entityId: e.entityId ?? "",
-      details: e.details ?? {},
+      details: viaStore.getStore() ? { ...(e.details ?? {}), via: viaStore.getStore() } : (e.details ?? {}),
       ip: e.ip ?? "",
     });
   } catch (err) {

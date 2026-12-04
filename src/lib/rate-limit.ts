@@ -64,6 +64,8 @@ export const USER_LIMITS = {
   student: { limit: 600, windowMs: 60_000 },
   /** File-open routes. */
   files: { limit: 120, windowMs: 60_000 },
+  /** R4b: messages to the AI assistant (each can be several model calls, which ai_calls also caps per hour). */
+  assistant: { limit: 20, windowMs: 60_000 },
 } as const;
 
 export function limitUser(kind: keyof typeof USER_LIMITS, userId: string, what?: string) {

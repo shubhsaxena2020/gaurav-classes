@@ -474,5 +474,29 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "CREATE INDEX IF NOT EXISTS \"students_created_idx\" ON \"students\" USING btree (\"created_at\" desc,\"id\" desc) WHERE \"students\".\"deleted_at\" is null;",
       "CREATE INDEX IF NOT EXISTS \"students_lname_idx\" ON \"students\" USING btree (lower(\"name\"),\"id\") WHERE \"students\".\"deleted_at\" is null;"
     ]
+  },
+  {
+    "tag": "0019_r4b_ai_agent",
+    "statements": [
+      "CREATE TABLE \"ai_source_docs\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"title\" text NOT NULL,\n\t\"kind\" text DEFAULT 'past_paper' NOT NULL,\n\t\"exam\" text DEFAULT '' NOT NULL,\n\t\"year\" integer,\n\t\"subject_name\" text DEFAULT '' NOT NULL,\n\t\"filename\" text DEFAULT '' NOT NULL,\n\t\"source_url\" text DEFAULT '' NOT NULL,\n\t\"storage_kind\" text DEFAULT '' NOT NULL,\n\t\"storage_key\" text DEFAULT '' NOT NULL,\n\t\"size_bytes\" integer DEFAULT 0 NOT NULL,\n\t\"page_count\" integer DEFAULT 0 NOT NULL,\n\t\"text_pages\" integer DEFAULT 0 NOT NULL,\n\t\"status\" text DEFAULT 'ready' NOT NULL,\n\t\"text\" text DEFAULT '' NOT NULL,\n\t\"created_by\" uuid,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL,\n\t\"deleted_at\" timestamp with time zone\n);",
+      "CREATE TABLE \"ai_bank_questions\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"source_doc_id\" uuid NOT NULL,\n\t\"exam\" text DEFAULT '' NOT NULL,\n\t\"year\" integer,\n\t\"subject_name\" text DEFAULT '' NOT NULL,\n\t\"topic\" text DEFAULT '' NOT NULL,\n\t\"difficulty\" text DEFAULT 'medium' NOT NULL,\n\t\"body\" text NOT NULL,\n\t\"options\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"answer_index\" integer,\n\t\"page\" integer,\n\t\"fingerprint\" text NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+      "CREATE TABLE \"ai_question_meta\" (\n\t\"question_id\" uuid PRIMARY KEY NOT NULL,\n\t\"test_id\" uuid,\n\t\"run_id\" uuid,\n\t\"ai_generated\" boolean DEFAULT true NOT NULL,\n\t\"flagged\" boolean DEFAULT false NOT NULL,\n\t\"flag_reasons\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"difficulty_note\" text DEFAULT '' NOT NULL,\n\t\"sources\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+      "CREATE TABLE \"ai_generation_runs\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"branch_id\" uuid NOT NULL,\n\t\"batch_id\" uuid NOT NULL,\n\t\"test_id\" uuid,\n\t\"user_id\" uuid,\n\t\"params\" jsonb DEFAULT '{}'::jsonb NOT NULL,\n\t\"stats\" jsonb DEFAULT '{}'::jsonb NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+      "CREATE TABLE \"ai_chat_messages\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"user_id\" uuid NOT NULL,\n\t\"role\" text NOT NULL,\n\t\"content\" text DEFAULT '' NOT NULL,\n\t\"cards\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+      "CREATE TABLE \"ai_pending_actions\" (\n\t\"id\" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,\n\t\"user_id\" uuid NOT NULL,\n\t\"tool\" text NOT NULL,\n\t\"payload\" jsonb NOT NULL,\n\t\"payload_hash\" text NOT NULL,\n\t\"preview\" jsonb DEFAULT '{}'::jsonb NOT NULL,\n\t\"status\" text DEFAULT 'pending' NOT NULL,\n\t\"result\" jsonb DEFAULT '{}'::jsonb NOT NULL,\n\t\"expires_at\" timestamp with time zone NOT NULL,\n\t\"created_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+      "ALTER TABLE \"ai_source_docs\" ADD CONSTRAINT \"ai_source_docs_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"ai_bank_questions\" ADD CONSTRAINT \"ai_bank_questions_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"ai_bank_questions\" ADD CONSTRAINT \"ai_bank_questions_source_doc_id_ai_source_docs_id_fk\" FOREIGN KEY (\"source_doc_id\") REFERENCES \"public\".\"ai_source_docs\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+      "ALTER TABLE \"ai_question_meta\" ADD CONSTRAINT \"ai_question_meta_question_id_questions_id_fk\" FOREIGN KEY (\"question_id\") REFERENCES \"public\".\"questions\"(\"id\") ON DELETE cascade ON UPDATE no action;",
+      "ALTER TABLE \"ai_generation_runs\" ADD CONSTRAINT \"ai_generation_runs_branch_id_branches_id_fk\" FOREIGN KEY (\"branch_id\") REFERENCES \"public\".\"branches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "ALTER TABLE \"ai_generation_runs\" ADD CONSTRAINT \"ai_generation_runs_batch_id_batches_id_fk\" FOREIGN KEY (\"batch_id\") REFERENCES \"public\".\"batches\"(\"id\") ON DELETE no action ON UPDATE no action;",
+      "CREATE INDEX \"ai_source_docs_branch_idx\" ON \"ai_source_docs\" USING btree (\"branch_id\",\"created_at\");",
+      "CREATE UNIQUE INDEX \"ai_bank_questions_fp_uq\" ON \"ai_bank_questions\" USING btree (\"branch_id\",\"fingerprint\");",
+      "CREATE INDEX \"ai_bank_questions_doc_idx\" ON \"ai_bank_questions\" USING btree (\"source_doc_id\");",
+      "CREATE INDEX \"ai_question_meta_test_idx\" ON \"ai_question_meta\" USING btree (\"test_id\");",
+      "CREATE INDEX \"ai_generation_runs_branch_idx\" ON \"ai_generation_runs\" USING btree (\"branch_id\",\"created_at\");",
+      "CREATE INDEX \"ai_chat_messages_user_idx\" ON \"ai_chat_messages\" USING btree (\"user_id\",\"created_at\");",
+      "CREATE INDEX \"ai_pending_actions_user_idx\" ON \"ai_pending_actions\" USING btree (\"user_id\",\"created_at\");"
+    ]
   }
 ];
