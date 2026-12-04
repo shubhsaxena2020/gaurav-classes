@@ -11,6 +11,7 @@ import { duesSummary, listStudentFees, PAYMENT_MODES, recordPayment, type Paymen
 import { clean, createStudent, enrolStudent, findDuplicatePhone, listEnrolments, listStudents } from "../../students";
 import { listTests, setTestPublished } from "../../tests";
 import { workableBatches } from "../../access";
+import { assertAiSwitches } from "./call";
 import { assertBranch, branchCond, type Scope } from "../../scope";
 import type { ChatLlm, ToolDef } from "./llm";
 import { resolveBatch, resolveBranch, resolveRoster, resolveStudent, type Clarify } from "./resolve";
@@ -23,7 +24,7 @@ export type Prepared =
   | { kind: "error"; message: string }
   | { kind: "preview"; payload: Record<string, unknown>; preview: PreviewLines };
 export type ExecResult = { message: string; link?: { href: string; label: string }; kick?: boolean };
-export type ToolCtx = { /** the user's own message, used to catch a model completing a half-typed name */ userText?: string; /** set by the loop when the model reached for a tool or action this account does not hold */ denied?: boolean; db: DB; scope: Scope; ip: string; now: Date; /** the pending action id, used as an idempotency key */ actionId?: string; llm?: ChatLlm; calls?: { n: number } };
+export type ToolCtx = { /** set by the loop once a tool in this turn returned text written by other people (see ToolDefn.untrustedText) */ tainted?: boolean; /** the user's own message, used to catch a model completing a half-typed name */ userText?: string; /** set by the loop when the model reached for a tool or action this account does not hold */ denied?: boolean; db: DB; scope: Scope; ip: string; now: Date; /** the pending action id, used as an idempotency key */ actionId?: string; llm?: ChatLlm; calls?: { n: number } };
 
 export type ToolDefn<S extends z.ZodType = z.ZodType> = {
   name: string;
@@ -31,6 +32,8 @@ export type ToolDefn<S extends z.ZodType = z.ZodType> = {
   perm: Permission;
   kind: "read" | "write";
   schema: S;
+  /** The tool returns free text written by other people (test titles, paper titles, student names). A turn that read it cannot prepare a write. */
+  untrustedText?: boolean;
   prepare(ctx: ToolCtx, args: z.infer<S>): Promise<Prepared>;
   /** Runs a confirmed write through the same server function the screens use. `payload` is exactly what the preview showed. */
   execute?(ctx: ToolCtx, payload: Record<string, unknown>): Promise<ExecResult>;
@@ -47,6 +50,8 @@ export function toDate(v: string | undefined, now: Date): string {
 const clear = (q: string | undefined) => (q ?? "").trim();
 const err = (message: string): Prepared => ({ kind: "error", message });
 const rupees = (paise: number) => formatINR(paise);
+/** A write is only prepared where the assistant is switched on for the branch it touches (the branch of the batch, student or test). */
+const gate = (ctx: ToolCtx, branchId: string) => assertAiSwitches(ctx.db, ctx.scope, "assistant", { branchId });
 const defineTool = <S extends z.ZodType>(t: ToolDefn<S>): ToolDefn => t as unknown as ToolDefn;
 
 // ---------------------------------------------------------------------------------------------
@@ -71,6 +76,7 @@ const findStudents = defineTool({
   description: "Search students by name (or part of a name). Returns class, branch, active batches and the last 4 digits of the phone to tell namesakes apart.",
   perm: "students.view",
   kind: "read",
+  untrustedText: true,
   schema: z.object({ query: z.string().min(1).describe("Student name or part of it"), batch: z.string().optional().describe("Optional batch name to narrow down") }),
   async prepare(ctx, a) {
     let batchId: string | undefined;
@@ -83,7 +89,7 @@ const findStudents = defineTool({
     const rows = await listStudents(ctx.db, ctx.scope, { q: a.query, batchId, limit: 10 });
     const enr = rows.length ? (await listEnrolments(ctx.db, ctx.scope, { status: "active" })).filter((x) => rows.some((r) => r.id === x.studentId)) : [];
     const out = rows.map((s) => ({ name: s.name, className: s.className, branch: s.branchName, phoneLast4: s.phone.slice(-4), batches: enr.filter((e) => e.studentId === s.id).map((e) => e.batchName) }));
-    return { kind: "answer", model: { count: out.length, students: out }, card: { type: "result", title: `Students matching "${a.query}" (${out.length})`, columns: ["Name", "Class", "Branch", "Batches", "Phone"], rows: rows.map((s, i) => [s.name, s.className || "-", s.branchName, out[i].batches.join(", ") || "-", s.phone]) } };
+    return { kind: "answer", model: { count: out.length, students: out }, card: { type: "result", title: `Students matching "${a.query}" (${out.length})`, columns: ["Name", "Class", "Branch", "Batches", "Phone"], rows: rows.map((s, i) => [s.name, s.className || "-", s.branchName, out[i].batches.join(", ") || "-", `******${s.phone.slice(-4)}`]) } };
   },
 });
 
@@ -130,7 +136,7 @@ const attendanceStatus = defineTool({
     const sheet = await getSheet(ctx.db, ctx.scope, b.value.id, day);
     if (sheet.blocked) return err(sheet.blocked);
     const not = sheet.rows.filter((r) => r.status !== "present");
-    return { kind: "answer", model: { batch: b.value.name, date: day, saved: sheet.saved, students: sheet.rows.length, present: sheet.rows.length - not.length, notPresent: not.map((r) => ({ name: r.name, status: r.status })) }, card: { type: "result", title: `${b.value.name}, ${formatDate(day)}${sheet.saved ? "" : " (not marked yet)"}`, columns: ["Student", "Status"], rows: not.length ? not.map((r) => [r.name, r.status]) : [["Everyone present", ""]] } };
+    return { kind: "answer", model: { batch: b.value.name, date: day, saved: sheet.saved, students: sheet.rows.length, present: sheet.rows.length - not.length, notPresent: not.map((r) => ({ name: r.name, status: r.status === "medical" ? "leave" : r.status })) }, card: { type: "result", title: `${b.value.name}, ${formatDate(day)}${sheet.saved ? "" : " (not marked yet)"}`, columns: ["Student", "Status"], rows: not.length ? not.map((r) => [r.name, r.status]) : [["Everyone present", ""]] } };
   },
 });
 
@@ -139,6 +145,7 @@ const listTestsTool = defineTool({
   description: "List recent tests (drafts and published) of the user's batches.",
   perm: "tests.manage",
   kind: "read",
+  untrustedText: true,
   schema: z.object({ batch: z.string().optional() }),
   async prepare(ctx, a) {
     let rows = await listTests(ctx.db, ctx.scope, ctx.now);
@@ -158,6 +165,7 @@ const sourcesTool = defineTool({
   description: "List the past papers and notes uploaded for the test generator, by exam, year and subject. Use it before generating a test to say what material exists.",
   perm: "tests.manage",
   kind: "read",
+  untrustedText: true,
   schema: z.object({ exam: z.string().optional() }),
   async prepare(ctx, a) {
     const rows = await ctx.db.select({ title: aiSourceDocs.title, exam: aiSourceDocs.exam, year: aiSourceDocs.year, subject: aiSourceDocs.subjectName, status: aiSourceDocs.status }).from(aiSourceDocs).where(and(isNull(aiSourceDocs.deletedAt), branchCond(ctx.scope, aiSourceDocs.branchId))).limit(60);
@@ -221,6 +229,7 @@ const addStudent = defineTool({
       throw e;
     }
     assertBranch(ctx.scope, branchId);
+    await gate(ctx, branchId);
     const dups = await findDuplicatePhone(ctx.db, ctx.scope, c.phone);
     if (dups.length && !a.allowDuplicatePhone) return { kind: "clarify", question: `A student with this phone number already exists (${dups.map((d) => `${d.name}, ${d.branchName}`).join("; ")}). Add this student anyway?`, options: ["Yes, add anyway", "No, cancel"] };
     const planName = feePlanId ? ((await ctx.db.select({ n: feePlans.name }).from(feePlans).where(eq(feePlans.id, feePlanId)))[0]?.n ?? "") : "";
@@ -288,9 +297,10 @@ const recordFee = defineTool({
     if (paise > target.balancePaise) return err(target.balancePaise <= 0 ? `${st.value.name}'s fee for ${target.batchName} is already fully paid.` : `${rupees(paise)} is more than the balance due, ${rupees(target.balancePaise)}.`);
     const on = toDate(a.receivedOn, ctx.now);
     if (!isRealDate(on) || on > todayIST(ctx.now)) return err("The payment date must be a real date, not in the future.");
+    await gate(ctx, st.value.branchId);
     return {
       kind: "preview",
-      payload: { enrolmentId: target.enrolmentId, studentName: st.value.name, batchName: target.batchName, amountPaise: paise, mode: a.mode, receivedOn: on, reference: a.reference ?? "", note: a.note ?? "" },
+      payload: { branchId: st.value.branchId, enrolmentId: target.enrolmentId, studentName: st.value.name, batchName: target.batchName, amountPaise: paise, mode: a.mode, receivedOn: on, reference: a.reference ?? "", note: a.note ?? "" },
       preview: { title: "Record fee payment", lines: [{ label: "Student", value: `${st.value.name}${st.value.className ? `, class ${st.value.className}` : ""}` }, { label: "Batch", value: target.batchName }, { label: "Amount", value: rupees(paise) }, { label: "Paid by", value: a.mode }, { label: "Date", value: formatDate(on) }, { label: "Balance after", value: rupees(target.balancePaise - paise) }, ...(clear(a.reference) ? [{ label: "Reference", value: clear(a.reference) }] : []), ...(clear(a.note) ? [{ label: "Note on receipt", value: clear(a.note) }] : [])] },
     };
   },
@@ -340,11 +350,12 @@ const markAttendance = defineTool({
         status.set(hit.id, code);
       }
     }
+    await gate(ctx, b.value.branchId);
     const ids = (c: string) => [...status].filter(([, s]) => s === c).map(([id]) => id);
     const counts = { present: ids("present").length, absent: ids("absent").length, late: ids("late").length, leave: ids("leave").length, medical: ids("medical").length };
     return {
       kind: "preview",
-      payload: { batchId: b.value.id, batchName: b.value.name, date: day, changes },
+      payload: { branchId: b.value.branchId, batchId: b.value.id, batchName: b.value.name, date: day, changes },
       preview: { title: "Mark attendance", lines: [{ label: "Batch", value: b.value.name }, { label: "Date", value: formatDate(day) }, ...changes.map((c) => ({ label: c.name, value: c.from === c.to ? `${c.to} (no change)` : `${c.from} to ${c.to}` })), { label: "Sheet after saving", value: `${counts.present} present, ${counts.absent} absent, ${counts.late} late, ${counts.leave} leave, ${counts.medical} medical` }], warnings: r.sheet.saved ? ["Only the students named above change; everyone else keeps the status on the sheet when you press Confirm."] : [] },
     };
   },
@@ -420,7 +431,10 @@ const publishTest = defineTool({
     const t = hits[0];
     const flagged = await flaggedCount(ctx.db, t.id);
     if (flagged) return err(`${t.title} has ${flagged} AI-flagged question(s) that a person must review first. Open the test, fix or confirm each flagged question, then publish.`);
-    return { kind: "preview", payload: { testId: t.id, title: t.title }, preview: { title: "Publish test", lines: [{ label: "Test", value: t.title }, { label: "Batch", value: t.batchName }, { label: "Window", value: `${t.startsAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} to ${t.endsAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}` }, { label: "Questions", value: String(t.questions) }] } };
+    const tb = await workableBatches(ctx.db, ctx.scope, t.batchId);
+    if (!tb.length) return err(`No draft test matches "${a.test}".`);
+    await gate(ctx, tb[0].branchId);
+    return { kind: "preview", payload: { branchId: tb[0].branchId, testId: t.id, title: t.title }, preview: { title: "Publish test", lines: [{ label: "Test", value: t.title }, { label: "Batch", value: t.batchName }, { label: "Window", value: `${t.startsAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} to ${t.endsAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}` }, { label: "Questions", value: String(t.questions) }] } };
   },
   async execute(ctx, p) {
     await setTestPublished(ctx.db, ctx.scope, String(p.testId), true, ctx.ip);
