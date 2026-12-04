@@ -49,9 +49,8 @@ function useIntentPrefetch() {
 
 const GROUPS = ["Overview", "Academics", "Money", "People"];
 
-function NavLink({ i, rail, onNavigate, pathname, intent }: { i: NavItem; rail?: boolean; onNavigate?: () => void; pathname: string; intent: ReturnType<typeof useIntentPrefetch> }) {
+function NavLink({ i, rail, onNavigate, active, intent }: { i: NavItem; rail?: boolean; onNavigate?: () => void; active: boolean; intent: ReturnType<typeof useIntentPrefetch> }) {
   const Icon = ICONS[i.icon];
-  const active = isActive(pathname, i.href);
   return (
     <li>
       <Link
@@ -79,7 +78,9 @@ function NavList({ items, rail, onNavigate, moreOpen }: { items: NavItem[]; rail
   const main = items.filter((i) => i.section !== MORE);
   const more = items.filter((i) => i.section === MORE);
   const sections = [...GROUPS.filter((g) => main.some((i) => i.section === g)), ...new Set(main.map((i) => i.section).filter((s) => !GROUPS.includes(s)))];
-  const moreActive = more.some((i) => isActive(pathname, i.href));
+  // Only the most specific match is active ("/tests/generator" must not light up "Tests" as well).
+  const currentHref = [...items].sort((a, b) => b.href.length - a.href.length).find((i) => isActive(pathname, i.href))?.href;
+  const moreActive = more.some((i) => i.href === currentHref);
   return (
     <nav aria-label="Main" className="flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-2.5 py-1">
       {sections.map((sec) => (
@@ -88,7 +89,7 @@ function NavList({ items, rail, onNavigate, moreOpen }: { items: NavItem[]; rail
           {rail && <div className="mx-3 mb-2 h-px bg-line" aria-hidden />}
           <ul className="space-y-0.5">
             {main.filter((i) => i.section === sec).map((i) => (
-              <NavLink key={i.href} i={i} rail={rail} onNavigate={onNavigate} pathname={pathname} intent={intent} />
+              <NavLink key={i.href} i={i} rail={rail} onNavigate={onNavigate} active={i.href === currentHref} intent={intent} />
             ))}
           </ul>
         </div>
@@ -101,7 +102,7 @@ function NavList({ items, rail, onNavigate, moreOpen }: { items: NavItem[]; rail
           </summary>
           <ul className="mt-0.5 space-y-0.5">
             {more.map((i) => (
-              <NavLink key={i.href} i={i} rail={rail} onNavigate={onNavigate} pathname={pathname} intent={intent} />
+              <NavLink key={i.href} i={i} rail={rail} onNavigate={onNavigate} active={i.href === currentHref} intent={intent} />
             ))}
           </ul>
         </details>

@@ -13,8 +13,8 @@ export default defineConfig({
   workers: 1,
   retries: process.env.CI ? 1 : 0,
   reporter: [["list"]],
-  // PW_GPU=1 (local only): render on the GPU instead of the SwiftShader CPU rasteriser, so a run does not load the CPU.
-  use: { baseURL, trace: "retain-on-failure", actionTimeout: 20_000, navigationTimeout: 45_000, launchOptions: process.env.PW_GPU ? { args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] } : undefined },
+  // PW_GPU=1 or E2E_GPU=1 (local only): render on the GPU instead of the SwiftShader CPU rasteriser, so a run does not load the CPU.
+  use: { baseURL, trace: "retain-on-failure", actionTimeout: 20_000, navigationTimeout: 45_000, launchOptions: (process.env.PW_GPU || process.env.E2E_GPU) ? { args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] } : undefined },
   // Against a deployed URL there is nothing to start; locally run the production build.
   webServer: external
     ? undefined

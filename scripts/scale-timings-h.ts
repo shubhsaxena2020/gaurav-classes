@@ -83,7 +83,7 @@ async function main() {
   console.log(`Dataset: ${students} students.\n`);
 
   // ---- the backlog: 3,000 leave + 800 correction + 100 certificate + 100 grievance pending, 2,000 decided -------------------------------------------
-  let t0 = performance.now();
+  const t0 = performance.now();
   await sqlc`
     insert into service_requests (kind, status, branch_id, student_id, requested_by, requested_by_name, subtype, from_date, to_date, reason, created_at)
     select 'leave', 'pending', s.branch_id, s.id, ${DEMO_IDS.owner}, 'Scale Parent', (array['leave','medical'])[1 + (abs(hashtext(s.id::text)) % 2)], current_date - 2, current_date + 2, 'Scale backlog leave',

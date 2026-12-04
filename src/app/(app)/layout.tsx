@@ -100,7 +100,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (can(user.role, "portal.view")) items.push({ href: "/portal", label: t("nav.portal"), icon: "portal", section: t("nav.section.manage") });
 
   // Sidebar groups (Overview / Academics / Money / People); anything not listed here folds under "More (n)". Order inside a group follows this list.
-  const GROUP: [string, string][] = [["/dashboard", "Overview"], ["/portal", "Overview"], ["/batches", "Academics"], ["/attendance", "Academics"], ["/timetable", "Academics"], ["/tests", "Academics"], ["/homework", "Academics"], ["/fees", "Money"], ["/reports", "Money"], ["/students", "People"], ["/admissions", "People"], ["/approvals", "People"], ["/announcements", "People"], ["/inbox", "People"], ["/staff", "People"]];
+  const GROUP: [string, string][] = [["/dashboard", "Overview"], ["/portal", "Overview"], ["/assistant", "Overview"], ["/batches", "Academics"], ["/attendance", "Academics"], ["/timetable", "Academics"], ["/tests", "Academics"], ["/tests/generator", "Academics"], ["/homework", "Academics"], ["/fees", "Money"], ["/reports", "Money"], ["/students", "People"], ["/admissions", "People"], ["/approvals", "People"], ["/announcements", "People"], ["/inbox", "People"], ["/staff", "People"]];
   const rank = (h: string) => { const i = GROUP.findIndex(([x]) => x === h); return i < 0 ? 999 : i; };
   items.forEach((i) => { i.section = GROUP.find(([h]) => h === i.href)?.[1] ?? "More"; });
   items.sort((a, b) => rank(a.href) - rank(b.href));

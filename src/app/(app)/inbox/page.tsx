@@ -1,3 +1,4 @@
+import Link from "@/components/ui/link";
 import type { Metadata } from "next";
 import { Bell } from "lucide-react";
 import { getDb } from "@/db";
@@ -63,9 +64,9 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
                 <div className="mt-2 flex flex-wrap items-center gap-x-3 text-xs text-muted">
                   <span>{formatDateTime(n.createdAt)}</span>
                   {n.kind === "request_new" && (
-                    <a href="/approvals" className="font-bold text-brand hover:underline">
+                    <Link href="/approvals" className="font-bold text-brand hover:underline">
                       Open requests
-                    </a>
+                    </Link>
                   )}
                   {n.kind === "request_decided" && (
                     <a href="/requests" className="font-bold text-brand hover:underline">

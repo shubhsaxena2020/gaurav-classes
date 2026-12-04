@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "@/components/ui/link";
+import { nowMs } from "@/lib/money";
 import { Plus, Search } from "lucide-react";
 import { getDb } from "@/db";
 import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
@@ -21,7 +22,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
   const branchId = picked && inScope(scope, picked) ? picked : undefined;
   const { rows, next } = await pageStudents(await getDb(), scope, { q, branchId, includeInactive: all === "1", cursor: after, sort });
   const manage = can(user.role, "students.manage");
-  const now = Date.now();
+  const now = nowMs();
   return (
     <>
       <PageHeader

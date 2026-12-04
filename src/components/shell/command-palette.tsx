@@ -146,8 +146,11 @@ export const openPalette = () => document.dispatchEvent(new Event("gc:palette"))
 
 /** The small header button that opens the palette; shows the shortcut for the platform (Ctrl K, or the command key on a Mac). */
 export function PaletteButton({ className }: { className?: string }) {
-  const [mac, setMac] = React.useState(false);
-  React.useEffect(() => setMac(/Mac|iPhone|iPad/i.test(navigator.platform)), []);
+  const mac = React.useSyncExternalStore(
+    () => () => {},
+    () => /Mac|iPhone|iPad/i.test(navigator.platform),
+    () => false,
+  );
   return (
     <button type="button" onClick={openPalette} aria-label={`${mac ? "⌘K" : "Ctrl K"}: quick actions and find`} className={cn("press inline-flex h-9 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-muted hover:border-brand/40 hover:text-foreground", className)} data-testid="palette-open">
       <Search className="size-4" aria-hidden />
