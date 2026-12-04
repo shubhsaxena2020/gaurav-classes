@@ -2,21 +2,24 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { CornerDownLeft, FileText, Layers, Moon, Search, UserRound } from "lucide-react";
+import { Command } from "cmdk";
+import { FileText, Layers, Moon, Search, UserRound, Zap } from "lucide-react";
 import { paletteSearchAction, type SearchHit } from "@/actions/search";
-import { Dialog } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { toggleTheme } from "./theme-toggle";
 
 export type PaletteItem = { href: string; label: string; section: string };
-type Row = { key: string; label: string; sub: string; icon: React.ReactNode; run: () => void };
+/** A role-aware quick action. The first one in the list is the primary call to action: it is highlighted when the palette opens, so Enter runs it. `key` is an optional single-letter shortcut that works while the search box is empty. */
+export type PaletteAction = { href: string; label: string; key?: string };
 
-/** Ctrl+K (or the Search button): jump to any page you may open; type 2+ letters to find students and batches by name or phone. */
-export function CommandPalette({ pages, canSearch }: { pages: PaletteItem[]; canSearch: boolean }) {
+const item = "flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm data-[selected=true]:bg-brand-tint";
+const group = "px-1 pb-1 [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-[0.06em] [&_[cmdk-group-heading]]:text-muted";
+
+/** Ctrl/Cmd+K (or the small header button): quick actions for the role, every page it may open, and, from 2 letters, students and batches by name or phone. Built on cmdk. */
+export function CommandPalette({ pages, actions, canSearch }: { pages: PaletteItem[]; actions: PaletteAction[]; canSearch: boolean }) {
   const [open, setOpen] = React.useState(false);
   const [q, setQ] = React.useState("");
   const [res, setRes] = React.useState<{ q: string; hits: SearchHit[] }>({ q: "", hits: [] });
-  const [sel, setSel] = React.useState(0);
   const router = useRouter();
   const seq = React.useRef(0);
 
@@ -48,67 +51,107 @@ export function CommandPalette({ pages, canSearch }: { pages: PaletteItem[]; can
 
   const wanted = open && canSearch && q.trim().length >= 2;
   const busy = wanted && res.q !== q;
-  const hits = res.q === q ? res.hits : [];
+  const hits = wanted && res.q === q ? res.hits : [];
   const close = () => {
     setOpen(false);
     setQ("");
-    setSel(0);
   };
   const go = (href: string) => {
     close();
     router.push(href);
   };
-  const needle = q.trim().toLowerCase();
-  const rows: Row[] = [
-    ...pages.filter((p) => !needle || p.label.toLowerCase().includes(needle)).map((p) => ({ key: `p${p.href}`, label: p.label, sub: p.section, icon: <FileText className="size-4" aria-hidden />, run: () => go(p.href) })),
-    ...(q.trim().length >= 2 ? hits : []).map((h) => ({ key: `${h.kind}${h.id}`, label: h.title, sub: h.sub, icon: h.kind === "student" ? <UserRound className="size-4" aria-hidden /> : <Layers className="size-4" aria-hidden />, run: () => go(h.href) })),
-    ...(!needle || "dark light theme".includes(needle) ? [{ key: "theme", label: "Switch between light and dark", sub: "Appearance", icon: <Moon className="size-4" aria-hidden />, run: () => { toggleTheme(); close(); } }] : []),
-  ];
-  const active = Math.min(sel, rows.length - 1);
 
   return (
-    <Dialog open={open} onClose={close} title="Search" hideTitle className="!mt-[10vh] !mb-auto w-[min(36rem,calc(100vw-1.5rem))]">
-      <div className="-mx-5 -mb-5">
-        <div className="flex items-center gap-3 border-b border-line px-5 pb-3">
-          <Search className="size-5 text-muted" aria-hidden />
-          <input
-            data-autofocus
-            role="combobox"
-            aria-expanded="true"
-            aria-controls="palette-list"
-            aria-activedescendant={rows[active] ? `pal-${rows[active].key}` : undefined}
-            aria-label="Search pages, students and batches"
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              setSel(0);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "ArrowDown") (e.preventDefault(), setSel((active + 1) % Math.max(rows.length, 1)));
-              else if (e.key === "ArrowUp") (e.preventDefault(), setSel((active - 1 + rows.length) % Math.max(rows.length, 1)));
-              else if (e.key === "Enter" && rows[active]) (e.preventDefault(), rows[active].run());
-            }}
-            placeholder={canSearch ? "Jump to a page, or find a student or batch" : "Jump to a page"}
-            className="h-9 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted"
-          />
-          {busy && <span className="spinner size-4 rounded-full border-2 border-line border-t-brand" aria-hidden />}
-        </div>
-        <ul id="palette-list" role="listbox" aria-label="Results" className="max-h-[50vh] overflow-y-auto p-2">
-          {rows.length === 0 && <li className="px-3 py-8 text-center text-sm text-muted">{busy ? "Searching..." : "No match. Try a name or phone number."}</li>}
-          {rows.map((r, i) => (
-            <li key={r.key} id={`pal-${r.key}`} role="option" aria-selected={i === active} onMouseMove={() => setSel(i)} onClick={r.run} className={cn("flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5", i === active && "bg-brand-tint")}>
-              <span className="grid size-8 place-items-center rounded-lg bg-surface-2 text-brand">{r.icon}</span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold">{r.label}</span>
-                <span className="block truncate text-xs text-muted">{r.sub}</span>
-              </span>
-              {i === active && <CornerDownLeft className="size-4 text-muted" aria-hidden />}
-            </li>
-          ))}
-        </ul>
+    <Command.Dialog
+      open={open}
+      onOpenChange={(o) => (o ? setOpen(true) : close())}
+      label="Search pages, students and batches"
+      overlayClassName="fixed inset-0 z-[80] bg-black/40"
+      contentClassName="fixed left-1/2 top-[10vh] z-[81] w-[min(36rem,calc(100vw-1.5rem))] -translate-x-1/2 overflow-hidden rounded-xl border border-line bg-surface shadow-pop"
+      onKeyDown={(e) => {
+        // Single-key shortcuts only while the search box is empty (so typing a name is never hijacked mid-word).
+        if (q || e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
+        const a = actions.find((x) => x.key && x.key.toLowerCase() === e.key.toLowerCase());
+        if (a) {
+          e.preventDefault();
+          go(a.href);
+        }
+      }}
+    >
+      <div className="flex items-center gap-3 border-b border-line px-4">
+        <Search className="size-4 shrink-0 text-muted" aria-hidden />
+        <Command.Input
+          autoFocus
+          value={q}
+          onValueChange={setQ}
+          aria-label="Search pages, students and batches"
+          placeholder={canSearch ? "Jump to a page, or find a student or batch" : "Jump to a page"}
+          className="h-12 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted"
+        />
+        {busy && <span className="spinner size-4 rounded-full border-2 border-line border-t-brand" aria-hidden />}
       </div>
-    </Dialog>
+      <Command.List className="max-h-[50vh] overflow-y-auto p-2" aria-label="Results">
+        <Command.Empty className="px-3 py-8 text-center text-sm text-muted">{busy ? "Searching..." : "No match. Try a name or phone number."}</Command.Empty>
+        {actions.length > 0 && (
+          <Command.Group heading="Quick actions" className={group}>
+            {actions.map((a, i) => (
+              <Command.Item key={a.href} value={`${a.label} quick action`} keywords={[a.label]} onSelect={() => go(a.href)} className={item}>
+                <span className="grid size-7 place-items-center rounded-md bg-surface-2 text-muted">
+                  <Zap className="size-3.5" aria-hidden />
+                </span>
+                <span className="min-w-0 flex-1 truncate font-medium">{a.label}</span>
+                {i === 0 && !q ? <kbd className="rounded border border-line bg-surface-2 px-1.5 text-[11px] font-semibold text-muted">Enter</kbd> : a.key ? <kbd className="rounded border border-line bg-surface-2 px-1.5 text-[11px] font-semibold uppercase text-muted">{a.key}</kbd> : null}
+              </Command.Item>
+            ))}
+          </Command.Group>
+        )}
+        {hits.length > 0 && (
+          <Command.Group heading="Students and batches" forceMount className={group}>
+            {hits.map((h) => (
+              <Command.Item key={`${h.kind}${h.id}`} value={`${h.kind}-${h.id}`} forceMount onSelect={() => go(h.href)} className={item}>
+                <span className="grid size-7 place-items-center rounded-md bg-surface-2 text-muted">{h.kind === "student" ? <UserRound className="size-3.5" aria-hidden /> : <Layers className="size-3.5" aria-hidden />}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{h.title}</span>
+                  <span className="block truncate text-xs text-muted">{h.sub}</span>
+                </span>
+              </Command.Item>
+            ))}
+          </Command.Group>
+        )}
+        <Command.Group heading="Pages" className={group}>
+          {pages.map((p) => (
+            <Command.Item key={p.href} value={`${p.label} ${p.section}`} onSelect={() => go(p.href)} className={item}>
+              <span className="grid size-7 place-items-center rounded-md bg-surface-2 text-muted">
+                <FileText className="size-3.5" aria-hidden />
+              </span>
+              <span className="min-w-0 flex-1 truncate font-medium">{p.label}</span>
+              <span className="text-xs text-muted">{p.section}</span>
+            </Command.Item>
+          ))}
+        </Command.Group>
+        <Command.Group heading="Appearance" className={group}>
+          <Command.Item value="Switch between light and dark theme appearance" onSelect={() => { toggleTheme(); close(); }} className={item}>
+            <span className="grid size-7 place-items-center rounded-md bg-surface-2 text-muted">
+              <Moon className="size-3.5" aria-hidden />
+            </span>
+            <span className="min-w-0 flex-1 truncate font-medium">Switch between light and dark</span>
+          </Command.Item>
+        </Command.Group>
+      </Command.List>
+    </Command.Dialog>
   );
 }
 
 export const openPalette = () => document.dispatchEvent(new Event("gc:palette"));
+
+/** The small header button that opens the palette; shows the shortcut for the platform (Ctrl K, or the command key on a Mac). */
+export function PaletteButton({ className }: { className?: string }) {
+  const [mac, setMac] = React.useState(false);
+  React.useEffect(() => setMac(/Mac|iPhone|iPad/i.test(navigator.platform)), []);
+  return (
+    <button type="button" onClick={openPalette} aria-label="Search and quick actions" className={cn("press inline-flex h-9 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 text-[13px] text-muted hover:border-brand/40 hover:text-foreground", className)} data-testid="palette-open">
+      <Search className="size-4" aria-hidden />
+      <kbd className="font-sans text-[11px] font-semibold">{mac ? "⌘K" : "Ctrl K"}</kbd>
+    </button>
+  );
+}

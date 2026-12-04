@@ -3,12 +3,12 @@
 import { useRef, useState } from "react";
 import Link from "@/components/ui/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BookOpen, Building2, CalendarDays, ClipboardCheck, ClipboardList, Library, GraduationCap, IndianRupee, Inbox, Layers, LayoutDashboard, ScrollText, UserRound, Users, Activity, Megaphone, NotebookPen, ChartColumn, Sparkles, DatabaseBackup, Upload, PanelLeftClose, PanelLeftOpen, Search, Ellipsis, MessageSquareText, CheckCheck, BellRing, ListChecks, Phone, Trophy, FolderOpen, TrendingUp, type LucideIcon } from "lucide-react";
+import { BookOpen, Building2, CalendarDays, ClipboardCheck, ClipboardList, Library, GraduationCap, IndianRupee, Inbox, Layers, LayoutDashboard, ScrollText, UserRound, Users, Activity, Megaphone, NotebookPen, ChartColumn, Sparkles, DatabaseBackup, Upload, PanelLeftClose, PanelLeftOpen, Search, Ellipsis, Settings, CircleHelp, ChevronRight, MessageSquareText, CheckCheck, BellRing, ListChecks, Phone, Trophy, FolderOpen, TrendingUp, type LucideIcon } from "lucide-react";
 import { setBranchAction } from "@/actions/session";
 import { Brand } from "@/components/brand";
 import { Dialog } from "@/components/ui/dialog";
 import { IconButton } from "@/components/ui/button";
-import { CommandPalette, openPalette } from "@/components/shell/command-palette";
+import { CommandPalette, PaletteButton, openPalette, type PaletteAction } from "@/components/shell/command-palette";
 import { NotificationBell, type BellItem } from "@/components/shell/notification-bell";
 import { ProfileMenu } from "@/components/shell/profile-menu";
 import { PendingPage } from "@/components/ui/nav-pending";
@@ -18,6 +18,7 @@ const ICONS: Record<string, LucideIcon> = {
   dashboard: LayoutDashboard, branches: Building2, staff: Users, audit: ScrollText, portal: GraduationCap, programmes: BookOpen, batches: Layers, students: UserRound, admissions: Inbox, fees: IndianRupee, attendance: ClipboardCheck, timetable: CalendarDays, content: Library, tests: ClipboardList, announcements: Megaphone, notes: NotebookPen, reports: ChartColumn, ai: Sparkles, backup: DatabaseBackup, system: Activity, imports: Upload, inbox: BellRing, approvals: CheckCheck, notifications: Megaphone, syllabus: ListChecks, feedback: MessageSquareText, calendar: CalendarDays, contacts: Phone, wins: Trophy, homework: ClipboardList, remarks: MessageSquareText, documents: FolderOpen, progress: TrendingUp,
 };
 
+const MORE = "More";
 export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; section: string; badge?: number };
 
 const isActive = (pathname: string, href: string) => pathname === href || pathname.startsWith(href + "/");
@@ -46,48 +47,65 @@ function useIntentPrefetch() {
   };
 }
 
-function NavList({ items, rail, onNavigate }: { items: NavItem[]; rail?: boolean; onNavigate?: () => void }) {
+const GROUPS = ["Overview", "Academics", "Money", "People"];
+
+function NavLink({ i, rail, onNavigate, pathname, intent }: { i: NavItem; rail?: boolean; onNavigate?: () => void; pathname: string; intent: ReturnType<typeof useIntentPrefetch> }) {
+  const Icon = ICONS[i.icon];
+  const active = isActive(pathname, i.href);
+  return (
+    <li>
+      <Link
+        href={i.href}
+        onClick={onNavigate}
+        onPointerEnter={intent.onPointerEnter(i.href)}
+        onPointerLeave={intent.onPointerLeave}
+        onFocus={intent.onFocus(i.href)}
+        aria-current={active ? "page" : undefined}
+        title={rail ? i.label : undefined}
+        className={cn("press group relative flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-[13px] font-medium", active ? "bg-brand-tint font-semibold text-brand" : "text-foreground/80 hover:bg-surface-2 hover:text-foreground")}
+      >
+        <Icon className={cn("size-4 shrink-0", active ? "text-brand" : "text-muted")} aria-hidden />
+        <span className={cn("truncate", rail && "sr-only")}>{i.label}</span>
+        {!!i.badge && (rail ? <span aria-label={`${i.badge} waiting`} className="absolute right-2 top-1.5 size-2 rounded-full bg-brand" /> : <span className="ml-auto grid min-w-5 place-items-center rounded-full bg-brand px-1.5 text-[11px] font-semibold text-brand-fg">{i.badge}</span>)}
+      </Link>
+    </li>
+  );
+}
+
+/** Grouped menu: small uppercase section labels, the everyday pages up front, rarely used ones folded under "More (n)" (open when you are on one of them). */
+function NavList({ items, rail, onNavigate, moreOpen }: { items: NavItem[]; rail?: boolean; onNavigate?: () => void; moreOpen?: boolean }) {
   const pathname = usePathname() ?? "";
   const intent = useIntentPrefetch();
-  const sections = [...new Set(items.map((i) => i.section))];
+  const main = items.filter((i) => i.section !== MORE);
+  const more = items.filter((i) => i.section === MORE);
+  const sections = [...GROUPS.filter((g) => main.some((i) => i.section === g)), ...new Set(main.map((i) => i.section).filter((s) => !GROUPS.includes(s)))];
+  const moreActive = more.some((i) => isActive(pathname, i.href));
   return (
     <nav aria-label="Main" className="flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-2.5 py-1">
       {sections.map((sec) => (
         <div key={sec}>
-          <p className={cn("px-3 pb-1 text-xs font-semibold text-muted", rail && "sr-only")}>{sec}</p>
+          <p className={cn("t-label px-3 pb-1", rail && "sr-only")}>{sec}</p>
           {rail && <div className="mx-3 mb-2 h-px bg-line" aria-hidden />}
           <ul className="space-y-0.5">
-            {items
-              .filter((i) => i.section === sec)
-              .map((i) => {
-                const Icon = ICONS[i.icon];
-                const active = isActive(pathname, i.href);
-                return (
-                  <li key={i.href}>
-                    <Link
-                      href={i.href}
-                      onClick={onNavigate}
-                      onPointerEnter={intent.onPointerEnter(i.href)}
-                      onPointerLeave={intent.onPointerLeave}
-                      onFocus={intent.onFocus(i.href)}
-                      aria-current={active ? "page" : undefined}
-                      title={rail ? i.label : undefined}
-                      className={cn(
-                        "press group relative flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm font-semibold",
-                        active ? "bg-brand-tint text-brand" : "text-foreground/80 hover:bg-surface-2 hover:text-foreground",
-                      )}
-                    >
-                      {active && <span aria-hidden className="absolute inset-y-2 left-0 w-1 rounded-r-full bg-brand" />}
-                      <Icon className={cn("size-[18px] shrink-0 transition-transform group-hover:scale-110", active ? "text-brand" : "text-muted")} aria-hidden />
-                      <span className={cn("truncate", rail && "sr-only")}>{i.label}</span>
-                      {!!i.badge && (rail ? <span aria-label={`${i.badge} waiting`} className="absolute right-2 top-1.5 size-2.5 rounded-full bg-brand" /> : <span className="ml-auto grid min-w-5 place-items-center rounded-full bg-brand px-1.5 text-[11px] font-extrabold text-brand-fg">{i.badge}</span>)}
-                    </Link>
-                  </li>
-                );
-              })}
+            {main.filter((i) => i.section === sec).map((i) => (
+              <NavLink key={i.href} i={i} rail={rail} onNavigate={onNavigate} pathname={pathname} intent={intent} />
+            ))}
           </ul>
         </div>
       ))}
+      {more.length > 0 && (
+        <details open={moreOpen || moreActive || rail} className="group" data-testid="nav-more">
+          <summary className={cn("t-label flex cursor-pointer list-none items-center gap-1 rounded-lg px-3 py-1.5 hover:bg-surface-2 [&::-webkit-details-marker]:hidden", rail && "sr-only")}>
+            <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" aria-hidden />
+            More ({more.length})
+          </summary>
+          <ul className="mt-0.5 space-y-0.5">
+            {more.map((i) => (
+              <NavLink key={i.href} i={i} rail={rail} onNavigate={onNavigate} pathname={pathname} intent={intent} />
+            ))}
+          </ul>
+        </details>
+      )}
     </nav>
   );
 }
@@ -107,7 +125,7 @@ function BranchSwitcher({ branches, selected, allLabel, label }: { branches: { i
           name="branch"
           defaultValue={selected ?? "all"}
           onChange={(e) => e.currentTarget.form?.requestSubmit()}
-          className="h-10 max-w-[9.5rem] cursor-pointer appearance-none truncate rounded-xl border border-line bg-surface pl-8 pr-6 text-[13px] sm:pl-9 sm:pr-8 sm:text-sm font-semibold text-foreground shadow-sm hover:border-brand/40 focus:border-brand focus:outline-none focus:shadow-[var(--ring)] sm:max-w-none"
+          className="h-10 max-w-[9.5rem] cursor-pointer appearance-none truncate rounded-xl border border-line bg-surface pl-8 pr-6 text-[13px] sm:pl-9 sm:pr-8 sm:text-sm font-semibold text-foreground hover:border-brand/40 focus:border-brand focus:outline-none focus:shadow-[var(--ring)] sm:max-w-none"
         >
           <option value="all">{allLabel}</option>
           {branches.map((b) => (
@@ -132,6 +150,7 @@ export function AppShell({
   showSwitcher,
   demo,
   canSearch,
+  actions,
   bell,
   defaultRail,
   labels,
@@ -145,6 +164,7 @@ export function AppShell({
   showSwitcher: boolean;
   demo: boolean;
   canSearch: boolean;
+  actions: PaletteAction[];
   bell: { items: BellItem[]; unread: number } | null;
   defaultRail: boolean;
   labels: { tagline: string; allBranches: string; signOut: string; openMenu: string; closeMenu: string; branch: string };
@@ -171,9 +191,17 @@ export function AppShell({
             {rail ? <Brand tagline="" compact iconOnly /> : <Brand tagline={labels.tagline} />}
           </div>
           <NavList items={items} rail={rail} />
-          <div className="p-3">
-            <button type="button" onClick={() => setRailAndRemember(!rail)} aria-pressed={rail} aria-label={rail ? "Expand menu" : "Collapse menu"} title={rail ? "Expand menu" : "Collapse menu"} className="press flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-muted hover:bg-surface-2 hover:text-foreground" data-testid="rail-toggle">
-              {rail ? <PanelLeftOpen className="size-[18px] shrink-0" aria-hidden /> : <PanelLeftClose className="size-[18px] shrink-0" aria-hidden />}
+          <div className="space-y-0.5 border-t border-line p-2.5">
+            <Link href="/account" aria-current={isActive(pathname, "/account") ? "page" : undefined} title={rail ? "Settings" : undefined} className={cn("press flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-[13px] font-medium hover:bg-surface-2", isActive(pathname, "/account") ? "bg-brand-tint font-semibold text-brand" : "text-foreground/80")} data-testid="nav-settings">
+              <Settings className="size-4 shrink-0 text-muted" aria-hidden />
+              <span className={cn(rail && "sr-only")}>Settings</span>
+            </Link>
+            <button type="button" onClick={openPalette} title={rail ? "Help" : undefined} className="press flex w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-left text-[13px] font-medium text-foreground/80 hover:bg-surface-2" data-testid="nav-help">
+              <CircleHelp className="size-4 shrink-0 text-muted" aria-hidden />
+              <span className={cn(rail && "sr-only")}>Help and shortcuts</span>
+            </button>
+            <button type="button" onClick={() => setRailAndRemember(!rail)} aria-pressed={rail} aria-label={rail ? "Expand menu" : "Collapse menu"} title={rail ? "Expand menu" : "Collapse menu"} className="press flex w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-left text-[13px] font-medium text-muted hover:bg-surface-2 hover:text-foreground" data-testid="rail-toggle">
+              {rail ? <PanelLeftOpen className="size-4 shrink-0" aria-hidden /> : <PanelLeftClose className="size-4 shrink-0" aria-hidden />}
               <span className={cn(rail && "sr-only")}>Collapse menu</span>
             </button>
           </div>
@@ -183,7 +211,7 @@ export function AppShell({
       {/* Phone "More": the full menu in a bottom sheet. */}
       <Dialog open={more} onClose={() => setMore(false)} title="All pages" side="bottom" className="lg:hidden">
         <div className="-mx-5 -mb-5 bg-surface px-2 pb-4 pt-2">
-          <NavList items={items} onNavigate={() => setMore(false)} />
+          <NavList items={items} onNavigate={() => setMore(false)} moreOpen />
         </div>
       </Dialog>
 
@@ -199,12 +227,8 @@ export function AppShell({
             </p>
           </div>
           {demo && <span className="hidden rounded-full bg-warn-tint px-3 py-1 text-xs font-bold text-warn ring-1 ring-inset ring-warn/30 md:inline">Demo data</span>}
-          <button type="button" onClick={openPalette} className="press hidden h-10 items-center gap-2 rounded-xl border border-line bg-surface px-3 text-sm text-muted hover:border-brand/40 sm:flex sm:w-44 lg:w-56" data-testid="palette-open">
-            <Search className="size-4" aria-hidden />
-            <span className="flex-1 text-left">Find anything</span>
-            <kbd className="rounded border border-line bg-surface-2 px-1.5 text-[11px] font-semibold">Ctrl K</kbd>
-          </button>
-          <IconButton label="Find anything" onClick={openPalette} className="sm:hidden" data-testid="palette-open-phone">
+          <PaletteButton className="max-sm:hidden" />
+          <IconButton label="Search and quick actions" onClick={openPalette} className="sm:hidden" data-testid="palette-open-phone">
             <Search className="size-5" aria-hidden />
           </IconButton>
           {showSwitcher && <BranchSwitcher branches={branches} selected={selected} allLabel={labels.allBranches} label={labels.branch} />}
@@ -216,7 +240,7 @@ export function AppShell({
         </main>
       </div>
 
-      <CommandPalette pages={items.map((i) => ({ href: i.href, label: i.label, section: i.section }))} canSearch={canSearch} />
+      <CommandPalette pages={items.map((i) => ({ href: i.href, label: i.label, section: i.section === MORE ? "More" : i.section }))} actions={actions} canSearch={canSearch} />
 
       {/* Phone tab bar: the four pages this role uses most, then "More" for everything else. */}
       <nav aria-label="Quick tabs" className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden" data-testid="tabbar">
