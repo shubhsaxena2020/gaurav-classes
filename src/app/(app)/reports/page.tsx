@@ -10,6 +10,10 @@ import { listMyExports, EXPORT_KEEP_DAYS, type ExportRow } from "@/server/report
 import { fmtMarks } from "@/server/tests-core";
 import { formatDateTime } from "@/lib/format";
 import { narrow } from "@/server/scope";
+import { Suspense } from "react";
+import { AnalyticsMore, AnalyticsTop, RangePicker } from "@/components/dashboards/analytics";
+import { CardSkeleton } from "@/components/dashboards/parts";
+import { parseRange } from "@/server/analytics";
 import { Pager } from "@/components/pager";
 import { Badge, Button, Card, EmptyState, Field, Input, LinkButton, PageHeader } from "@/components/ui";
 import { cn } from "@/lib/utils";
@@ -17,7 +21,7 @@ import { cn } from "@/lib/utils";
 export const metadata: Metadata = { title: "Reports" };
 export const dynamic = "force-dynamic";
 
-type Params = { r?: string; from?: string; to?: string; month?: string; after?: string; sort?: string; queued?: string };
+type Params = { range?: string; r?: string; from?: string; to?: string; month?: string; after?: string; sort?: string; queued?: string };
 const TABS = [
   { r: "collections", label: "Collections" },
   { r: "dues", label: "Dues" },
@@ -38,11 +42,24 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const from = isDate(p.from) ? p.from : `${today.slice(0, 8)}01`;
   const to = isDate(p.to) && p.to >= from ? p.to : today;
   const month = isMonth(p.month) ? p.month : today.slice(0, 7);
+  const range = parseRange(p.range);
   const branchQ = branch ? `&branch=${branch}` : "";
   const exportHref = `/reports/export?kind=${kind}${kind === "collections" || kind === "tests" ? `&from=${from}&to=${to}` : kind === "attendance" ? `&month=${month}` : ""}${branchQ}`;
   return (
     <>
       <PageHeader title="Reports" subtitle="Collections, dues, attendance and test results for the branch you picked at the top. The numbers come from daily summaries that are updated every time a payment, a refund, an attendance sheet or a test submission is saved." actions={<div className="flex flex-wrap gap-2"><LinkButton href={exportHref} prefetch={false} variant="secondary" data-testid="export-csv"><Download className="size-4" aria-hidden /> Download CSV</LinkButton><LinkButton href={`${exportHref}&background=1`} prefetch={false} variant="ghost" data-testid="export-background">Prepare in background</LinkButton></div>} />
+      <section aria-label="Analytics" className="mb-6 space-y-3" data-testid="reports-analytics">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-[family-name:var(--font-display)] text-base font-bold">Analytics</h2>
+          <RangePicker path="/reports" range={range} keep={{ r: p.r && kind !== "collections" ? kind : undefined }} />
+        </div>
+        <Suspense fallback={<div className="grid gap-3 lg:grid-cols-2"><CardSkeleton rows={3} label="Loading trends" /><CardSkeleton rows={3} className="max-lg:hidden" /></div>}>
+          <AnalyticsTop scope={scope} range={range} />
+        </Suspense>
+        <Suspense fallback={<div className="grid gap-3 lg:grid-cols-2"><CardSkeleton rows={3} label="Loading charts" /><CardSkeleton rows={3} className="max-lg:hidden" /></div>}>
+          <AnalyticsMore scope={scope} range={range} />
+        </Suspense>
+      </section>
       <nav aria-label="Reports" className="mb-6 overflow-x-auto">
         <ul className="flex min-w-max gap-1 rounded-xl border border-line bg-surface p-1 shadow-card">
           {TABS.map((t) => (

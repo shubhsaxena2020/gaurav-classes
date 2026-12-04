@@ -6,12 +6,12 @@ import { ProgressRing } from "@/components/ui/progress-ring";
 import { formatDate, formatINR, addDays } from "@/lib/money";
 import { LOW_ATTENDANCE_PERCENT } from "@/lib/attendance-rules";
 import { countPendingRequests } from "@/server/admissions";
-import { collectionsTrend, attendanceTrend, branchComparison, dayOps, duesTotalOnce, lowAttendanceBatches, unmarkedClasses } from "@/server/dashboards";
+import { branchComparison, dayOps, duesTotalOnce, lowAttendanceBatches, unmarkedClasses } from "@/server/dashboards";
 import { feeSummary } from "@/server/fees";
 import { pendingRequestCount } from "@/server/requests";
 import { countStudents } from "@/server/stats";
 import { formatHm } from "@/server/timetable";
-import { CompareBar, TrendChart } from "./charts";
+import { CompareBar } from "./charts";
 import { DashCard, SoftEmpty, inrCompact } from "./parts";
 import { getDb, prepareToday, type DashCtx } from "./context";
 
@@ -39,7 +39,7 @@ export async function OwnerKpis({ ctx }: { ctx: DashCtx }) {
   ]);
   const waiting = admissions + requests;
   return (
-    <section aria-label="Key numbers" className="stagger grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
+    <section aria-label="Key numbers" className="stagger grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
       <Tile href="/students" label="Active students" value={students} hint="On file across the centre" icon={<GraduationCap className="size-[18px]" aria-hidden />} tone="brand" />
       <Tile href="/fees/payments" label="Collected today" value={Math.round(todayFees.collectedPaise / 100)} inr hint={`${todayFees.paymentCount} receipt${todayFees.paymentCount === 1 ? "" : "s"}`} icon={<IndianRupee className="size-[18px]" aria-hidden />} tone="ok" />
       <Tile href="/reports" label="This month" value={Math.round(monthFees.collectedPaise / 100)} inr hint={`${monthFees.paymentCount} receipts so far`} icon={<TrendingUp className="size-[18px]" aria-hidden />} tone="ok" />
@@ -65,7 +65,7 @@ export async function OwnerBranches({ ctx }: { ctx: DashCtx }) {
         return (
           <Link key={b.branchId} href={`/branches/${b.branchId}`} prefetch={false} className="lift block rounded-2xl border border-line bg-surface p-5 shadow-card" data-testid="branch-card">
             <div className="flex items-center gap-3">
-              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-ink text-sm font-bold text-accent">{b.code}</span>
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-tint text-sm font-bold text-brand">{b.code}</span>
               <div className="min-w-0 flex-1">
                 <p className="truncate font-[family-name:var(--font-display)] text-base font-bold">{b.name}</p>
                 <p className="text-xs text-muted">{b.students.toLocaleString("en-IN")} active students</p>
@@ -107,31 +107,6 @@ export async function OwnerBranches({ ctx }: { ctx: DashCtx }) {
           </Link>
         );
       })}
-    </section>
-  );
-}
-
-/** Two light charts: collections per day and attendance per day, last 30 days. */
-export async function OwnerTrends({ ctx }: { ctx: DashCtx }) {
-  const db = await getDb();
-  const [coll, att] = await Promise.all([collectionsTrend(db, ctx.scope, ctx.today, 30), attendanceTrend(db, ctx.scope, ctx.today, 30)]);
-  const total = coll.reduce((a, p) => a + p.value, 0);
-  const days = att.flatMap((p) => (p.value === null ? [] : [p.value]));
-  const avg = days.length ? Math.round((days.reduce((a, v) => a + v, 0) / days.length) * 10) / 10 : null;
-  return (
-    <section aria-label="Trends" className="stagger grid gap-4 lg:grid-cols-2">
-      <DashCard title="Collections, last 30 days" href="/reports" linkLabel="Reports" testId="trend-collections">
-        <p className="tabular -mt-1 mb-2 font-[family-name:var(--font-display)] text-2xl font-bold">
-          {formatINR(total)} <span className="font-[family-name:var(--font-sans)] text-xs font-medium text-muted">received minus refunds</span>
-        </p>
-        <TrendChart points={coll} label="Collections per day, last 30 days" format={(v) => formatINR(v)} color="var(--ok)" />
-      </DashCard>
-      <DashCard title="Attendance, last 30 days" href="/attendance" linkLabel="Attendance" testId="trend-attendance">
-        <p className="tabular -mt-1 mb-2 font-[family-name:var(--font-display)] text-2xl font-bold">
-          {avg === null ? "-" : `${avg}%`} <span className="font-[family-name:var(--font-sans)] text-xs font-medium text-muted">average over {days.length} days with classes</span>
-        </p>
-        <TrendChart points={att.filter((p) => p.value !== null)} label="Attendance percentage per day, last 30 days (days without classes are skipped)" format={(v) => `${v}%`} domain={[Math.max(0, Math.floor(Math.min(...days, 90) / 10) * 10 - 10), 100]} color="var(--brand)" />
-      </DashCard>
     </section>
   );
 }
