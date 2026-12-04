@@ -12,6 +12,7 @@ import { listInbox } from "@/server/notifications";
 import { formatDateTime } from "@/lib/format";
 import { cookies } from "next/headers";
 import { AppShell, type NavItem } from "@/components/shell";
+import type { PaletteAction } from "@/components/shell/command-palette";
 import { MobileShell, type Tab } from "@/components/mobile-shell";
 import { R3_FAMILY_LINKS, type RailItem } from "@/components/family-rail";
 
@@ -98,6 +99,22 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (can(user.role, "contacts.view")) items.push({ href: "/contacts", label: "Contacts", icon: "contacts", section: t("nav.section.communicate") });
   if (can(user.role, "portal.view")) items.push({ href: "/portal", label: t("nav.portal"), icon: "portal", section: t("nav.section.manage") });
 
+  // Sidebar groups (Overview / Academics / Money / People); anything not listed here folds under "More (n)". Order inside a group follows this list.
+  const GROUP: [string, string][] = [["/dashboard", "Overview"], ["/portal", "Overview"], ["/assistant", "Overview"], ["/batches", "Academics"], ["/attendance", "Academics"], ["/timetable", "Academics"], ["/tests", "Academics"], ["/tests/generator", "Academics"], ["/homework", "Academics"], ["/fees", "Money"], ["/reports", "Money"], ["/students", "People"], ["/admissions", "People"], ["/approvals", "People"], ["/announcements", "People"], ["/inbox", "People"], ["/staff", "People"]];
+  const rank = (h: string) => { const i = GROUP.findIndex(([x]) => x === h); return i < 0 ? 999 : i; };
+  items.forEach((i) => { i.section = GROUP.find(([h]) => h === i.href)?.[1] ?? "More"; });
+  items.sort((a, b) => rank(a.href) - rank(b.href));
+
+  // Command palette quick actions for this role. The first is the primary one (Enter runs it); N makes a new student.
+  const actions: PaletteAction[] = [
+    ...(can(user.role, "fees.collect") ? [{ href: "/fees/collect", label: "Collect fees" }] : []),
+    ...(can(user.role, "attendance.mark") ? [{ href: "/attendance", label: "Mark attendance" }] : []),
+    ...(can(user.role, "students.manage") ? [{ href: "/students/new", label: "New student", key: "n" }] : []),
+    ...(can(user.role, "announcements.manage") ? [{ href: "/announcements", label: "Post a notice", key: "p" }] : []),
+    ...(can(user.role, "tests.manage") ? [{ href: "/tests/new", label: "New test", key: "t" }] : []),
+    ...(can(user.role, "admissions.manage") ? [{ href: "/admissions", label: "Review admissions", key: "a" }] : []),
+  ];
+
   // Phone tab bar: the pages this role opens most; everything else is under "More".
   const favourites = can(user.role, "dashboard.view") ? ["/dashboard", "/students", "/fees", "/timetable"] : ["/portal", "/attendance", "/timetable", "/inbox"];
   const tabs = favourites.map((h) => items.find((i) => i.href === h)).filter((i): i is NavItem => !!i).map((i) => ({ href: i.href, label: i.label, icon: i.icon }));
@@ -106,6 +123,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       items={items}
       tabs={tabs}
       canSearch={can(user.role, "students.view") || can(user.role, "batches.view")}
+      actions={actions}
       defaultRail={defaultRail}
       bell={feed ? { unread: unreadInbox, items: feed.rows.map((r) => ({ id: r.id, title: r.title, body: r.body, kind: r.kind, read: r.read, when: formatDateTime(r.createdAt) })) } : null}
       user={{ name: user.name, roleLabel: ROLE_LABEL[user.role] }}

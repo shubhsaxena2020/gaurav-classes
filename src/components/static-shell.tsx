@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { BarChart3, ClipboardCheck, GraduationCap, Home, IndianRupee, LogOut, Moon, PlayCircle, Sun, type LucideIcon } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { FamilyRail, type RailItem } from "@/components/family-rail";

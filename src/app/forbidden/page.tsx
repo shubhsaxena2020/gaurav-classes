@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { getUser } from "@/lib/auth";
 import { homeFor } from "@/lib/permissions";
 import { getT } from "@/lib/locale";
@@ -12,7 +12,7 @@ export default async function ForbiddenPage() {
   return (
     <main className="grid min-h-screen place-items-center px-6">
       <div className="max-w-md text-center">
-        <p className="text-sm font-bold uppercase tracking-widest text-accent">403</p>
+        <p className="text-sm font-bold uppercase tracking-widest text-brand">403</p>
         <h1 className="mt-2 text-2xl font-extrabold tracking-tight">{t("forbidden.title")}</h1>
         <p className="mt-2 text-sm text-muted">{t("forbidden.body")}</p>
         <Link href={user ? homeFor(user.role) : "/login"} className={buttonClass("primary", "md", "mt-6")}>

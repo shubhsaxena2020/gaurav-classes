@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { Trash2, Trophy } from "lucide-react";
 import { postWinAction, removeWinAction } from "@/actions/r3";
 import { SimpleForm } from "@/components/r3-forms";
@@ -46,7 +46,7 @@ export default async function WinsPage({ searchParams }: { searchParams: Promise
             <div className="grid gap-3 sm:grid-cols-2" data-testid="wins-list">
               {page.rows.map((w) => (
                 <Card key={w.id} className="flex gap-3 p-4" data-testid="win">
-                  <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-accent-tint text-warn"><Trophy className="size-5" aria-hidden /></span>
+                  <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-warn-tint text-warn"><Trophy className="size-5" aria-hidden /></span>
                   <div className="min-w-0 flex-1">
                     <p className="break-words text-base font-extrabold">{admin ? w.studentName : w.shownName}</p>
                     <p className="break-words text-sm font-semibold text-brand">{w.result}</p>

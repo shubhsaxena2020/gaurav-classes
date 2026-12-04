@@ -1,5 +1,8 @@
 /** Money is stored as integer paise. These helpers are the only place rupee text is parsed or shown. */
 
+/** The current time in ms; a function so pages that need "now" do not call Date.now() inline during render. */
+export const nowMs = () => Date.now();
+
 export const rupeesToPaise = (r: number) => Math.round(r * 100);
 
 /** Parses "1,500", "1500.50" or "Rs 1500" into paise; null when not a non-negative amount with at most 2 decimals. */

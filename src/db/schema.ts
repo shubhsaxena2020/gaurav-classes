@@ -171,6 +171,9 @@ export const students = pgTable(
     // Phase A (scale): keyset order for the students list, and trigram indexes so "%text%" search does not scan the table.
     index("students_branch_name_idx").on(t.branchId, t.name, t.id).where(sql`${t.deletedAt} is null`),
     index("students_name_idx").on(t.name, t.id).where(sql`${t.deletedAt} is null`),
+    // R4a: the staff list is newest first (default) or A-Z ignoring case; both keyset orders are served by these two partial indexes.
+    index("students_created_idx").on(sql`${t.createdAt} desc`, sql`${t.id} desc`).where(sql`${t.deletedAt} is null`),
+    index("students_lname_idx").on(sql`lower(${t.name})`, t.id).where(sql`${t.deletedAt} is null`),
     index("students_name_trgm_idx").using("gin", sql`${t.name} gin_trgm_ops`),
     index("students_phone_trgm_idx").using("gin", sql`${t.phone} gin_trgm_ops`),
     index("students_guardian_phone_trgm_idx").using("gin", sql`${t.guardianPhone} gin_trgm_ops`),

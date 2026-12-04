@@ -1,0 +1,2 @@
+CREATE INDEX IF NOT EXISTS "students_created_idx" ON "students" USING btree ("created_at" desc,"id" desc) WHERE "students"."deleted_at" is null;--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "students_lname_idx" ON "students" USING btree (lower("name"),"id") WHERE "students"."deleted_at" is null;

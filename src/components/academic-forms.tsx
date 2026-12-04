@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { addSubjectAction, approveRequestAction, enrolAction, rejectRequestAction, saveBatchAction, saveProgrammeAction, saveStudentAction } from "@/actions/academic";
 import { requestAdmissionAction } from "@/actions/public";
 import type { ActionState } from "@/lib/action";
@@ -195,7 +195,7 @@ export function StudentForm({
         {student && <input type="hidden" name="id" value={student.id} />}
         <FormMessage state={state} />
         {dups && (
-          <div role="alert" className="rounded-xl border border-accent/50 bg-accent-tint p-4 text-sm">
+          <div role="alert" className="rounded-xl border border-warn/40 bg-warn-tint p-4 text-sm">
             <p className="font-bold text-warn">This phone number is already on file</p>
             <ul className="mt-1 list-disc pl-5 text-foreground/80">
               {dups.map((d) => (

@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Eye, FileText, Link2, PlayCircle, Trash2 } from "lucide-react";
-import { getDb, isDemoMode } from "@/db";
+import { getDb } from "@/db";
 import { requirePath, scopeOf } from "@/lib/auth";
 import { AuthzError } from "@/lib/errors";
 import { removeChapterAction, removeItemAction, setPublicationAction } from "@/actions/content";
 import { getLibrary, type ItemRow } from "@/server/content";
-import { r2Config } from "@/server/storage";
+import { uploadsAvailable } from "@/server/storage";
 import { AddChapterForm, AddItemForm } from "@/components/content-forms";
 import { ActionForm, Badge, Button, Card, EmptyState, Input } from "@/components/ui";
 
@@ -93,7 +93,7 @@ export default async function BatchContentPage({ params }: { params: Promise<{ b
     if (e instanceof AuthzError) notFound();
     throw e;
   }
-  const canUpload = !!r2Config() || isDemoMode();
+  const canUpload = uploadsAvailable();
   return (
     <>
       <Link href="/content" className="mb-3 inline-flex items-center gap-1 text-sm font-semibold text-muted hover:text-brand">

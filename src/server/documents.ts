@@ -102,5 +102,5 @@ export async function documentLink(db: DB, viewer: { id: string; role: string },
   else if (viewer.role === "parent") ok = (await parentChildren(db, viewer.id)).some((k) => k.studentId === d.studentId);
   else ok = isAdmin(scope) && (scope.all || scope.branchIds.includes(d.branchId));
   if (!ok) return null;
-  return { url: storeFor(d.storageKind).signedGetUrl(d.storageKey, { userId: viewer.id, disposition, filename: d.filename, now }) };
+  return { url: await storeFor(d.storageKind).signedGetUrl(d.storageKey, { userId: viewer.id, disposition, filename: d.filename, now }) };
 }

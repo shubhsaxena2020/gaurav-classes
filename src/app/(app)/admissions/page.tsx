@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { getDb } from "@/db";
 import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
 import { listRequests } from "@/server/admissions";
+import { recentStaffAdded } from "@/server/students";
 import { narrow } from "@/server/scope";
 import { timeAgo } from "@/lib/format";
 import { RequestActions } from "@/components/academic-forms";
@@ -15,11 +16,18 @@ export default async function AdmissionsPage() {
   const user = await requirePath("/admissions");
   const scope = narrow(scopeOf(user), await selectedBranchId());
   const db = await getDb();
-  const [pending, recent] = await Promise.all([listRequests(db, scope, { status: "pending" }), listRequests(db, scope, { limit: 40 })]);
+  const [pending, recent, staffAdded] = await Promise.all([listRequests(db, scope, { status: "pending" }), listRequests(db, scope, { limit: 40 }), recentStaffAdded(db, scope, 10)]);
   const handled = recent.filter((x) => x.status !== "pending").slice(0, 10);
   return (
     <>
       <PageHeader title="Admission requests" subtitle="People who asked to join through the public form. Nothing is created until you approve." />
+      <p className="mb-5 rounded-xl border border-line bg-surface px-4 py-3 text-sm" data-testid="admissions-note">
+        Students added directly by staff are not requests, so they are not listed here; they are in{" "}
+        <Link href="/students" className="font-bold text-brand underline">
+          Students
+        </Link>
+        .
+      </p>
       {!pending.length ? (
         <EmptyState title="Inbox is clear" body="New requests from the public admission form will appear here." />
       ) : (
@@ -49,7 +57,7 @@ export default async function AdmissionsPage() {
                 )}
                 {r.message && <p className="mt-2 rounded-lg bg-background px-3 py-2 text-sm text-foreground/80">&ldquo;{r.message}&rdquo;</p>}
                 {r.duplicates.length > 0 && (
-                  <p role="status" className="mt-3 rounded-lg bg-accent-tint px-3 py-2 text-sm font-semibold text-warn">
+                  <p role="status" className="mt-3 rounded-lg bg-warn-tint px-3 py-2 text-sm font-semibold text-warn">
                     This phone number already belongs to {r.duplicates.map((d) => d.name).join(", ")}. Link the request to them instead of creating a duplicate.
                   </p>
                 )}
@@ -60,6 +68,22 @@ export default async function AdmissionsPage() {
             </li>
           ))}
         </ul>
+      )}
+      {staffAdded.length > 0 && (
+        <section aria-labelledby="staff-added" data-testid="staff-added">
+          <h2 id="staff-added" className="mb-3 mt-10 text-base font-bold">
+            Recently added by staff
+          </h2>
+          <Card className="divide-y divide-line">
+            {staffAdded.map((r) => (
+              <Link key={r.id} href={`/students/${r.id}`} className="flex items-center justify-between gap-3 px-5 py-3 text-sm hover:bg-background/60">
+                <span className="font-semibold">{r.name}</span>
+                <span className="text-muted">{r.branchName}</span>
+                <span className="text-xs text-muted">{timeAgo(r.createdAt)}</span>
+              </Link>
+            ))}
+          </Card>
+        </section>
       )}
       {handled.length > 0 && (
         <>

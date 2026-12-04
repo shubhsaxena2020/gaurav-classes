@@ -18,3 +18,37 @@ export function SkeletonPanel({ rows = 4, label = "Loading" }: { rows?: number; 
     </div>
   );
 }
+
+/**
+ * Whole-page loading state for `loading.tsx`: a title row, optional stat tiles, optional chart panels and a list.
+ * It is the first thing painted when a sidebar link is clicked, so the click always gets visible feedback.
+ */
+export function PageSkeleton({ stats = 0, charts = 0, rows = 6, label = "Loading page" }: { stats?: number; charts?: number; rows?: number; label?: string }) {
+  return (
+    <div role="status" aria-label={label} aria-busy="true" data-testid="page-skeleton">
+      <div className="mb-5 space-y-2">
+        <Skeleton className="h-7 w-48" />
+        <Skeleton className="h-4 w-72 max-w-full" />
+      </div>
+      {stats > 0 && (
+        <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {Array.from({ length: stats }, (_, i) => (
+            <Skeleton key={i} className="h-20 rounded-xl" />
+          ))}
+        </div>
+      )}
+      {charts > 0 && (
+        <div className="mb-4 grid gap-3 lg:grid-cols-2">
+          {Array.from({ length: charts }, (_, i) => (
+            <Skeleton key={i} className="h-56 rounded-xl" />
+          ))}
+        </div>
+      )}
+      <div className="space-y-2">
+        {Array.from({ length: rows }, (_, i) => (
+          <Skeleton key={i} className="h-12 rounded-xl" />
+        ))}
+      </div>
+    </div>
+  );
+}

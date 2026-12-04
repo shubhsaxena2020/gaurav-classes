@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, CheckCircle2, FileText, Link2, PlayCircle } from "lucide-react";
 import { getDb } from "@/db";

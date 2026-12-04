@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { BarChart3, Bell, CalendarDays, ClipboardCheck, ClipboardList, FolderOpen, GraduationCap, Home, IndianRupee, Megaphone, NotebookPen, Phone, PlayCircle, Receipt, TrendingUp, Trophy, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 

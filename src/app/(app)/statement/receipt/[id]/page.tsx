@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { PrintButton } from "@/components/fees-nav";
+import Link from "@/components/ui/link";
 import { formatDate, formatINR } from "@/lib/money";
 import { requireViewer } from "@/lib/viewer";
 import { familyReceipt } from "@/server/ledger";
@@ -22,7 +23,7 @@ export default async function FamilyReceiptPage({ params }: { params: Promise<{ 
     <>
       <div className="no-print mx-auto mb-4 flex max-w-2xl items-center gap-2">
         <PrintButton />
-        <a href="/statement" className="ml-auto text-sm font-semibold text-brand hover:underline">Back to statement</a>
+        <Link href="/statement" className="ml-auto text-sm font-semibold text-brand hover:underline">Back to statement</Link>
       </div>
       <article className="print-sheet mx-auto max-w-2xl rounded-2xl border border-line bg-white p-6 text-[15px] text-foreground shadow-card sm:p-10" aria-label={`Receipt ${r.receiptLabel}`} data-testid="family-receipt">
         <header className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-ink pb-5">

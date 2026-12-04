@@ -255,7 +255,6 @@ function Body({ home, t }: { home: Home; t: Translate }) {
   const unreadFirst = [...home.notices].sort((a, b) => Number(!!b.recipientId && !b.read) - Number(!!a.recipientId && !a.read));
   const links = student
     ? [
-        { href: "/learn", label: "Study material", Icon: PlayCircle },
         { href: "/learn/tests", label: "Tests", Icon: GraduationCap },
         { href: "/learn/notes", label: "My notes", Icon: NotebookPen },
         { href: "/requests", label: "Requests", Icon: ClipboardList },
@@ -263,15 +262,25 @@ function Body({ home, t }: { home: Home; t: Translate }) {
     : [
         { href: "/parent/attendance", label: "Attendance", Icon: ClipboardList },
         { href: "/parent/results", label: "Results", Icon: Trophy },
-        { href: "/parent/fees", label: "Fees", Icon: GraduationCap },
         { href: "/requests", label: "Requests", Icon: ClipboardList },
       ];
+  const primaryCta: { href: string; label: string; stake?: string } = student ? { href: "/learn", label: "Study material" } : { href: feesHref, label: "Fees", stake: home.balancePaise > 0 ? `Fees ${formatINR(home.balancePaise)} due` : undefined };
   return (
     <div className="stagger space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <h1 className="break-words font-[family-name:var(--font-display)] text-2xl font-bold tracking-tight lg:text-[1.75rem]">{student ? t("home.greeting", { name: home.name.split(" ")[0] }) : t("parent.title", { name: home.name })}</h1>
-          <p className="mt-1 text-sm text-muted">{student ? t("home.sub") : fmtDate(home.today, locale)}</p>
+          <h1 className="t-page break-words">{student ? t("home.title") : t("parent.title", { name: home.name })}</h1>
+        </div>
+        <div className="flex flex-wrap items-center gap-2" data-testid="home-actions">
+          {links.slice(0, 2).map((l) => (
+            <a key={l.href + l.label} href={l.href} className="press inline-flex h-8 items-center rounded-xl border border-line bg-surface px-3 text-xs font-semibold hover:border-brand/30 hover:bg-brand-tint" data-testid={l.href === "/learn/notes" ? "home-notes" : undefined}>
+              {l.label}
+            </a>
+          ))}
+          <a href={primaryCta.href} aria-label={primaryCta.label} className="press group inline-flex h-8 min-w-28 items-center justify-center rounded-xl bg-brand px-3 text-xs font-semibold text-brand-fg hover:bg-brand-hover" data-testid="home-primary-cta">
+            <span className={primaryCta.stake ? "group-hover:hidden group-focus-visible:hidden" : undefined}>{primaryCta.label}</span>
+            {primaryCta.stake && <span className="hidden group-hover:inline group-focus-visible:inline">{primaryCta.stake}</span>}
+          </a>
         </div>
         {!student && home.kids.length > 1 && (
           <form method="post" action="/api/session/child" aria-label={t("parent.child")} data-testid="child-switcher">
@@ -288,20 +297,20 @@ function Body({ home, t }: { home: Home; t: Translate }) {
       </div>
 
       {home.flash && (
-        <p role={home.flash.kind === "error" ? "alert" : "status"} className={`rounded-2xl px-4 py-3 text-sm font-bold ${home.flash.kind === "error" ? "bg-bad-tint text-bad" : "bg-ok-tint text-ok"}`} data-testid="home-flash">
+        <p role={home.flash.kind === "error" ? "alert" : "status"} className={`rounded-xl px-4 py-3 text-sm font-bold ${home.flash.kind === "error" ? "bg-bad-tint text-bad" : "bg-ok-tint text-ok"}`} data-testid="home-flash">
           {home.flash.text}
         </p>
       )}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
-        <a href={student ? "/learn/attendance" : "/parent/attendance"} className="lift block min-w-0 rounded-2xl border border-line bg-surface p-4 shadow-card" data-testid="home-attendance">
-          <p className="text-xs font-bold text-muted">{t("home.attendance")}</p>
+        <a href={student ? "/learn/attendance" : "/parent/attendance"} className="lift block min-w-0 rounded-xl border border-line bg-surface p-4 shadow-card" data-testid="home-attendance">
+          <p className="t-label">{t("home.attendance")}</p>
           <div className="mt-2 flex items-center gap-3">
             <ProgressRing percent={home.attPct ?? 0} size={56} stroke={6} tone={home.attPct === null ? "brand" : low ? "bad" : "ok"} label={t("home.attendance")}>
               <span className="text-xs">{home.attPct === null ? "-" : `${Math.round(home.attPct)}%`}</span>
             </ProgressRing>
             <div className="min-w-0">
-              <p className={`tabular font-[family-name:var(--font-display)] text-2xl font-bold ${home.attPct === null ? "" : low ? "text-bad" : "text-ok"}`}>{home.attPct === null ? "-" : `${home.attPct}%`}</p>
+              <p className={`tabular t-kpi ${home.attPct === null ? "" : low ? "text-bad" : "text-ok"}`}>{home.attPct === null ? "-" : `${home.attPct}%`}</p>
               <p className="text-[11px] text-muted">this month</p>
             </div>
           </div>
@@ -310,17 +319,17 @@ function Body({ home, t }: { home: Home; t: Translate }) {
           </p>
         </a>
 
-        <a href={feesHref} className="lift block min-w-0 rounded-2xl border border-line bg-surface p-4 shadow-card" data-testid="home-fees">
-          <p className="text-xs font-bold text-muted">{t("home.fees")}</p>
+        <a href={feesHref} className="lift block min-w-0 rounded-xl border border-line bg-surface p-4 shadow-card" data-testid="home-fees">
+          <p className="t-label">{t("home.fees")}</p>
           {home.balancePaise <= 0 ? (
             <>
-              <p className="mt-2 font-[family-name:var(--font-display)] text-2xl font-bold text-ok">{t("home.feesClear")}</p>
+              <p className="mt-2 t-kpi text-ok">{t("home.feesClear")}</p>
               <p className="mt-2 text-xs text-muted">Nothing is due. Receipts are on the fees page.</p>
             </>
           ) : (
             <>
               <p className="mt-2 text-[11px] text-muted">{t("home.balance")}</p>
-              <p className={`tabular break-words font-[family-name:var(--font-display)] text-2xl font-bold ${home.nextDue?.overdue ? "text-bad" : "text-warn"}`}>{formatINR(home.balancePaise)}</p>
+              <p className={`tabular break-words t-kpi ${home.nextDue?.overdue ? "text-bad" : "text-warn"}`}>{formatINR(home.balancePaise)}</p>
               {home.nextDue && (
                 <p className="mt-1 break-words text-xs text-muted">
                   {home.nextDue.overdue && <span className="font-bold text-bad">{t("home.overdue")}. </span>}
@@ -331,9 +340,9 @@ function Body({ home, t }: { home: Home; t: Translate }) {
           )}
         </a>
 
-        <div className="lift col-span-2 min-w-0 rounded-2xl border border-line bg-surface p-4 shadow-card lg:col-span-1" data-testid="home-nextclass">
-          <p className="text-xs font-bold text-muted">Classes today</p>
-          <p className="tabular mt-2 font-[family-name:var(--font-display)] text-2xl font-bold">{home.classes.filter((c) => c.live).length}</p>
+        <div className="lift col-span-2 min-w-0 rounded-xl border border-line bg-surface p-4 shadow-card lg:col-span-1" data-testid="home-nextclass">
+          <p className="t-label">Classes today</p>
+          <p className="tabular mt-2 t-kpi">{home.classes.filter((c) => c.live).length}</p>
           <p className="mt-1 break-words text-xs text-muted">
             {liveNow ? (
               <>
@@ -351,18 +360,28 @@ function Body({ home, t }: { home: Home; t: Translate }) {
           </p>
         </div>
 
-        <div className="lift col-span-2 min-w-0 rounded-2xl border border-line bg-surface p-4 shadow-card lg:col-span-1">
-          <p className="text-xs font-bold text-muted">Attendance, 6 months</p>
+        <div className="lift col-span-2 min-w-0 rounded-xl border border-line bg-surface p-4 shadow-card lg:col-span-1">
+          <p className="t-label">Attendance, 6 months</p>
           <div className="mt-2">{home.trend.some((p) => p.percent !== null) ? <MonthBars trend={home.trend} /> : <p className="text-xs text-muted">Shows up once classes are marked.</p>}</div>
           {monthly?.percent !== null && monthly !== undefined && <p className="sr-only">This month {monthly.percent}%.</p>}
         </div>
       </div>
 
+      <nav aria-label="Quick links" className="flex flex-wrap items-center gap-2" data-testid="home-quick-links">
+        <span className="t-label mr-1">Go to</span>
+        {links.slice(2).map(({ href, label }) => (
+          <a key={href + label} href={href} className="press inline-flex h-8 items-center rounded-lg border border-line bg-surface px-3 text-[13px] font-medium hover:border-brand/40 hover:text-brand">
+            {label}
+          </a>
+        ))}
+        <a href="/wins" className="press inline-flex h-8 items-center rounded-lg border border-line bg-surface px-3 text-[13px] font-medium hover:border-brand/40 hover:text-brand">Wins</a>
+      </nav>
+
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-6 lg:col-span-2">
           <Section title={t("home.classesToday")} badge={home.unread > 0 ? { href: "/inbox", label: t("home.inboxUnread", { n: home.unread >= 100 ? "99+" : home.unread }) } : undefined}>
             {home.unread > 0 && (
-              <form method="post" action="/api/notifications/read" className="mb-2 flex items-center justify-between gap-3 rounded-2xl border border-brand/30 bg-brand-tint px-4 py-3" data-testid="home-inbox">
+              <form method="post" action="/api/notifications/read" className="mb-2 flex items-center justify-between gap-3 rounded-xl border border-brand/30 bg-brand-tint px-4 py-3" data-testid="home-inbox">
                 <a href="/inbox" className="text-sm font-bold text-brand">
                   {t("home.inbox")}
                 </a>
@@ -399,7 +418,7 @@ function Body({ home, t }: { home: Home; t: Translate }) {
             ) : (
               <div className="space-y-3" data-testid="home-notices">
                 {unreadFirst.map((n) => (
-                  <article key={n.id} className={`rounded-2xl border bg-surface p-4 shadow-card ${n.recipientId && !n.read ? "border-brand/40" : "border-line"}`}>
+                  <article key={n.id} className={`rounded-xl border bg-surface p-4 shadow-card ${n.recipientId && !n.read ? "border-brand/40" : "border-line"}`}>
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       {n.pinned && <Badge tone="warn">{t("notice.pinned")}</Badge>}
                       {n.recipientId && !n.read && <Badge tone="brand">New</Badge>}
@@ -428,7 +447,7 @@ function Body({ home, t }: { home: Home; t: Translate }) {
 
           {student && home.rate.length > 0 && (
             <Section title="Rate your classes">
-              <form method="post" action="/api/feedback" className="rounded-2xl border border-line bg-surface p-4 shadow-card" data-testid="home-rate">
+              <form method="post" action="/api/feedback" className="rounded-xl border border-line bg-surface p-4 shadow-card" data-testid="home-rate">
                 <input type="hidden" name="back" value="/home" />
                 <label className="block text-xs font-bold text-muted">
                   Class
@@ -468,9 +487,9 @@ function Body({ home, t }: { home: Home; t: Translate }) {
 
         <div className="min-w-0 space-y-6">
           {student && home.hw.open > 0 && (
-            <a href="/homework" className={`lift block rounded-2xl border bg-surface p-4 shadow-card ${home.hw.overdue ? "border-bad/50" : "border-line"}`} data-testid="home-homework">
-              <p className="text-xs font-bold text-muted">Homework</p>
-              <p className="tabular mt-1 font-[family-name:var(--font-display)] text-2xl font-bold">{home.hw.open} to finish</p>
+            <a href="/homework" className={`lift block rounded-xl border bg-surface p-4 shadow-card ${home.hw.overdue ? "border-bad/50" : "border-line"}`} data-testid="home-homework">
+              <p className="t-label">Homework</p>
+              <p className="tabular mt-1 t-kpi">{home.hw.open} to finish</p>
               {home.hw.overdue > 0 && <p className="text-xs font-bold text-bad">{home.hw.overdue} overdue</p>}
             </a>
           )}
@@ -478,7 +497,7 @@ function Body({ home, t }: { home: Home; t: Translate }) {
             <Section title="Wins" more={{ href: "/wins", label: t("home.seeAll") }}>
               <ul className="space-y-2" data-testid="home-wins">
                 {home.wins.map((w) => (
-                  <li key={w.id} className="flex items-center gap-3 rounded-2xl border border-line bg-surface p-3 shadow-card">
+                  <li key={w.id} className="flex items-center gap-3 rounded-xl border border-line bg-surface p-3 shadow-card">
                     <Trophy className="size-5 shrink-0 text-warn" aria-hidden />
                     <p className="min-w-0 break-words text-sm">
                       <b>{w.name}</b> <span className="text-brand font-semibold">{w.result}</span>
@@ -590,18 +609,6 @@ function Body({ home, t }: { home: Home; t: Translate }) {
             </Section>
           )}
 
-          <Section title="Quick links">
-            <div className="grid grid-cols-2 gap-3">
-              {links.map(({ href, label, Icon }) => (
-                <a key={href + label} href={href} className="lift press flex min-h-14 items-center gap-2.5 rounded-2xl border border-line bg-surface px-3.5 text-sm font-bold shadow-card" data-testid={href === "/learn/notes" ? "home-notes" : undefined}>
-                  <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand-tint text-brand">
-                    <Icon className="size-4" aria-hidden />
-                  </span>
-                  <span className="min-w-0 leading-tight">{label}</span>
-                </a>
-              ))}
-            </div>
-          </Section>
         </div>
       </div>
     </div>
@@ -649,7 +656,7 @@ function ClassLine({ c, locale, showDate, t, state }: { c: ClassView; locale: Lo
 }
 
 const Empty = ({ text, href, link }: { text: string; href?: string; link?: string }) => (
-  <div className="rounded-2xl border border-dashed border-line bg-surface px-4 py-5 text-sm text-muted">
+  <div className="rounded-xl border border-dashed border-line bg-surface px-4 py-5 text-sm text-muted">
     <p>{text}</p>
     {href && link && (
       <a href={href} className="mt-2 inline-flex min-h-10 items-center gap-1 font-bold text-brand">

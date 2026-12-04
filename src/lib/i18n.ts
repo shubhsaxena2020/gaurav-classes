@@ -62,8 +62,7 @@ const en = {
   "forbidden.title": "You do not have access to this page",
   "forbidden.body": "Your role does not include this area. Go back to your home page.",
 
-  "home.greeting": "Hello, {name}",
-  "home.sub": "Here is what is happening today.",
+  "home.title": "Home",
   "home.classesToday": "Today's classes",
   "home.noClasses": "No class today.",
   "home.changesTitle": "Schedule changes this week",

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
+import { markNavPending } from "@/components/ui/nav-pending";
 
 /**
  * Thin progress bar along the top edge: starts the moment an in-app link is clicked (so a slow page never feels dead)
@@ -25,6 +26,8 @@ function Bar() {
       if (url.origin !== location.origin) return;
       if (url.pathname === location.pathname && url.search === location.search) return;
       setFrom(location.pathname + "?" + location.search.slice(1));
+      // Menu clicks (sidebar, phone tabs) also swap the page for a skeleton at once; see nav-pending.tsx.
+      if (a.closest("nav") && url.pathname !== location.pathname && !url.pathname.startsWith("/api/") && url.pathname !== "/home") markNavPending(url.pathname);
     }
     // Plain <form method="post"> (route handlers, uploads): the browser leaves the page, so show the bar and mark the pressed
     // button busy. React-driven forms call preventDefault first, so they are left to Button / ActionForm.
@@ -50,11 +53,13 @@ function Bar() {
       }
       setFrom(null);
     }
-    document.addEventListener("click", onClick);
+    // Capture phase: next/link calls preventDefault() in React's handler, which runs before a bubbling listener on document,
+    // so a bubbling listener always saw defaultPrevented and the bar never showed for in-app links (found in R4a).
+    document.addEventListener("click", onClick, true);
     document.addEventListener("submit", onSubmit);
     window.addEventListener("pageshow", onShow);
     return () => {
-      document.removeEventListener("click", onClick);
+      document.removeEventListener("click", onClick, true);
       document.removeEventListener("submit", onSubmit);
       window.removeEventListener("pageshow", onShow);
     };
@@ -63,7 +68,7 @@ function Bar() {
   if (!active) return null;
   return (
     <div role="presentation" className="no-print pointer-events-none fixed inset-x-0 top-0 z-[80] h-[3px]" data-testid="nav-progress">
-      <div className="nav-bar h-full w-full bg-accent shadow-[0_0_8px_var(--accent)]" />
+      <div className="nav-bar h-full w-full bg-brand" />
     </div>
   );
 }

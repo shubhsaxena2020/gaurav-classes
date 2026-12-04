@@ -67,7 +67,7 @@ export function VideoPlayer({ itemId, videoId, start, watermark, track, labels =
 
   return (
     <div>
-      <div ref={box} className="relative aspect-video w-full overflow-hidden rounded-2xl bg-ink shadow-card" data-testid="player-box">
+      <div ref={box} className="relative aspect-video w-full overflow-hidden rounded-2xl bg-black shadow-card" data-testid="player-box">
         {
           <iframe
             ref={frame}

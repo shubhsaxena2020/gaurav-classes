@@ -1,6 +1,5 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { CalendarCheck, CalendarOff, ClipboardCheck, ClipboardX, Inbox, IndianRupee, MessageCircle, Wallet } from "lucide-react";
-import { Badge } from "@/components/ui";
 import { buttonClass } from "@/components/ui/button-class";
 import { StatTile } from "@/components/ui/stat-tile";
 import { Table, Td, Th } from "@/components/ui/table";
@@ -17,13 +16,13 @@ import { getDb, prepareToday, type DashCtx } from "./context";
 
 function Tile({ href, ...p }: { href: string } & React.ComponentProps<typeof StatTile>) {
   return (
-    <Link href={href} prefetch={false} className="block rounded-2xl focus-visible:outline-2" data-testid={`tile-${p.label.toLowerCase().replace(/[^a-z]+/g, "-")}`}>
+    <Link href={href} prefetch={false} className="block rounded-xl focus-visible:outline-2" data-testid={`tile-${p.label.toLowerCase().replace(/[^a-z]+/g, "-")}`}>
       <StatTile {...p} className="h-full" />
     </Link>
   );
 }
 
-/** Branch admin: the day in five numbers. */
+/** Branch admin: the day in four numbers. */
 export async function BranchKpis({ ctx }: { ctx: DashCtx }) {
   const db = await getDb();
   const { scope, today } = ctx;
@@ -37,12 +36,11 @@ export async function BranchKpis({ ctx }: { ctx: DashCtx }) {
     pendingRequestCount(db, scope),
   ]);
   return (
-    <section aria-label="Key numbers" className="stagger grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5">
-      <Tile href="/timetable" label="Classes today" value={ops.running} hint={ops.cancelled || ops.moved ? `${ops.cancelled} cancelled, ${ops.moved} moved` : ops.running ? "All running" : "No classes scheduled"} icon={<CalendarCheck className="size-[18px]" aria-hidden />} tone="brand" />
-      <Tile href="/attendance" label="Attendance marked" value={ops.marked} hint={ops.running ? (ops.pending ? `${ops.pending} of ${ops.running} still to mark` : `all ${ops.running} classes marked`) : "Nothing to mark today"} icon={<ClipboardCheck className="size-[18px]" aria-hidden />} tone={ops.pending ? "accent" : "ok"} />
-      <Tile href="/fees/payments" label="Collected today" value={Math.round(todayFees.collectedPaise / 100)} inr hint={`${inrCompact(monthFees.collectedPaise)} this month`} icon={<IndianRupee className="size-[18px]" aria-hidden />} tone="ok" />
-      <Tile href="/fees/dues" label="Overdue fees" value={Math.round(dues.overduePaise / 100)} inr hint={`${inrCompact(dues.balancePaise)} outstanding in all`} icon={<Wallet className="size-[18px]" aria-hidden />} tone="bad" />
-      <Tile href={admissions ? "/admissions" : "/approvals"} label="Waiting for you" value={admissions + requests} hint={`${admissions} admission${admissions === 1 ? "" : "s"}, ${requests} request${requests === 1 ? "" : "s"}`} icon={<Inbox className="size-[18px]" aria-hidden />} tone="accent" />
+    <section aria-label="Key numbers" className="stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <Tile href="/fees/payments" label="Collected today" value={Math.round(todayFees.collectedPaise / 100)} inr hint={`${inrCompact(monthFees.collectedPaise)} this month`} icon={<IndianRupee aria-hidden />} tone="ok" />
+      <Tile href="/fees/dues" label="Overdue fees" value={Math.round(dues.overduePaise / 100)} inr hint={`${inrCompact(dues.balancePaise)} outstanding in all`} icon={<Wallet aria-hidden />} tone={dues.overduePaise > 0 ? "bad" : "ok"} />
+      <Tile href="/attendance" label="Classes marked" value={`${ops.marked} of ${ops.running}`} hint={ops.running ? (ops.pending ? `${ops.pending} still to mark${ops.cancelled || ops.moved ? `, ${ops.cancelled} cancelled, ${ops.moved} moved` : ""}` : "All marked") : "No classes today"} icon={<ClipboardCheck aria-hidden />} tone={ops.pending ? "bad" : "ok"} />
+      <Tile href={admissions ? "/admissions" : "/approvals"} label="Waiting for you" value={admissions + requests} hint={`${admissions} admission${admissions === 1 ? "" : "s"}, ${requests} request${requests === 1 ? "" : "s"}`} icon={<Inbox aria-hidden />} tone="brand" />
     </section>
   );
 }
@@ -62,10 +60,10 @@ export async function BranchToday({ ctx }: { ctx: DashCtx }) {
               <ClassItem key={c.id} c={c} showBranch={ctx.scope.all || ctx.scope.branchIds.length > 1} action={<Link href={`/attendance/${c.batchId}?date=${ctx.today}&class=${c.id}`} prefetch={false} className={buttonClass("secondary", "sm")}>Mark</Link>} />
             ))}
           </ul>
-          {rows.length > shown.length && <p className="border-t border-line px-5 py-3 text-xs text-muted">{rows.length - shown.length} more on the timetable.</p>}
+          {rows.length > shown.length && <p className="border-t border-line px-4 py-3 text-[13px] text-muted">{rows.length - shown.length} more on the timetable.</p>}
         </>
       ) : (
-        <div className="px-5 pb-5">
+        <div className="px-4 pb-4">
           <SoftEmpty text="No classes today. Weekly slots on the timetable show up here each morning." action={{ href: "/timetable", label: "Open the timetable" }} />
         </div>
       )}
@@ -119,7 +117,7 @@ export async function BranchDues({ ctx }: { ctx: DashCtx }) {
           </Table>
         </div>
       ) : (
-        <div className="px-5 pb-5">
+        <div className="px-4 pb-4">
           <SoftEmpty text="No overdue fees in this branch." action={{ href: "/fees/collect", label: "Collect a payment" }} />
         </div>
       )}
@@ -145,13 +143,13 @@ export async function BranchQueue({ ctx }: { ctx: DashCtx }) {
           <li>
             <Link href="/admissions" prefetch={false} className="flex min-h-12 items-center justify-between gap-3 py-2.5 text-sm font-semibold hover:text-brand">
               <span className="flex items-center gap-2"><Inbox className="size-4 text-muted" aria-hidden /> Admission requests</span>
-              <Badge tone={admissions ? "warn" : "ok"}>{admissions || "None"}</Badge>
+              <span className={admissions ? "text-[13px] text-foreground" : "text-[13px] text-muted"}>{admissions || "None"}</span>
             </Link>
           </li>
           <li>
             <Link href="/approvals" prefetch={false} className="flex min-h-12 items-center justify-between gap-3 py-2.5 text-sm font-semibold hover:text-brand">
               <span className="flex items-center gap-2"><ClipboardCheck className="size-4 text-muted" aria-hidden /> Leave, certificate and other requests</span>
-              <Badge tone={requests ? "warn" : "ok"}>{requests || "None"}</Badge>
+              <span className={requests ? "text-[13px] text-foreground" : "text-[13px] text-muted"}>{requests || "None"}</span>
             </Link>
           </li>
         </ul>

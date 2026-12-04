@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { CheckCircle2, ExternalLink, Trash2 } from "lucide-react";
 import { createHomeworkAction, removeHomeworkAction, setHomeworkDoneAction } from "@/actions/r3";
 import { ChildSwitcher } from "@/components/child-switcher";

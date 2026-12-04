@@ -16,7 +16,7 @@ for (const [name, width, height] of [
     await page.setViewportSize({ width, height });
     await loginAs(page, ACCOUNTS.owner);
     await page.goto("/dashboard");
-    await page.getByRole("heading", { name: /Good day/ }).waitFor();
+    await page.getByTestId("action-bar").waitFor();
     await page.waitForTimeout(500);
     await page.screenshot({ path: `${dir}/dashboard-${name}.png`, fullPage: false });
     if (name === "1280") {

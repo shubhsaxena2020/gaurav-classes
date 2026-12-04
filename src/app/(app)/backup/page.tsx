@@ -16,7 +16,7 @@ export default async function BackupPage() {
         </p>
         <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
           <li>Password hashes and login sessions are left out on purpose. After a restore, people need their passwords set again.</li>
-          <li>Uploaded files (notes, DPPs) live in Cloudflare R2 and are not inside the zip.</li>
+          <li>Uploaded files (notes, DPPs) live in the file store (Supabase Storage or R2) and are not inside the zip.</li>
           <li>The file contains personal details of students and parents. Store it somewhere private and do not share it.</li>
           <li>Each download is recorded in the audit log.</li>
         </ul>

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { CheckCircle2, MessageCircle } from "lucide-react";
 import QRCode from "qrcode";
@@ -56,7 +56,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
       <article className="print-sheet mx-auto max-w-2xl rounded-2xl border border-line bg-white p-6 text-[15px] text-foreground shadow-card sm:p-10" aria-label={`Receipt ${r.receiptLabel}`}>
         <header className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-ink pb-5">
           <div className="flex items-center gap-3">
-            <div className="grid size-12 place-items-center rounded-xl bg-ink text-xl font-extrabold text-accent" aria-hidden>
+            <div className="grid size-12 place-items-center rounded-xl bg-brand text-xl font-extrabold text-brand-fg" aria-hidden>
               G
             </div>
             <div className="leading-tight">
@@ -118,10 +118,10 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
           </tbody>
         </table>
 
-        <div className="mt-2 flex items-center justify-between rounded-xl bg-ink px-5 py-4 text-white">
+        <div className="mt-2 flex items-center justify-between rounded-xl border border-line bg-surface-2 px-5 py-4 text-foreground">
           <div>
-            <p className="text-xs font-bold uppercase tracking-wide text-ink-soft">Amount received</p>
-            <p className="text-sm text-ink-soft">
+            <p className="text-xs font-bold uppercase tracking-wide text-muted">Amount received</p>
+            <p className="text-sm text-muted">
               {MODE[r.mode]}
               {r.reference ? ` · Ref ${r.reference}` : ""}
             </p>

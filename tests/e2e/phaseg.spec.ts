@@ -22,6 +22,7 @@ test.describe("phase G: CSV import", () => {
 
   test("students: dry run with row numbers, error download, confirm, progress, result, re-import adds nothing", async ({ page }) => {
     await loginAs(page, ACCOUNTS.adminGeeta);
+    await page.getByText(/^More \(\d+\)$/).click(); // R4a: Import is under "More"
     await page.getByRole("link", { name: "Import from CSV" }).first().click();
     await expect(page).toHaveURL(/\/imports$/);
     await expect(page.getByTestId("import-limits")).toContainText("4 MB");

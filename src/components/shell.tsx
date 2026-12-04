@@ -1,64 +1,112 @@
 "use client";
 
-import { useState } from "react";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { BookOpen, Building2, CalendarDays, ClipboardCheck, ClipboardList, Library, GraduationCap, IndianRupee, Inbox, Layers, LayoutDashboard, ScrollText, UserRound, Users, Activity, Megaphone, NotebookPen, ChartColumn, Sparkles, DatabaseBackup, Upload, PanelLeftClose, PanelLeftOpen, Search, Ellipsis, MessageSquareText, CheckCheck, BellRing, ListChecks, Phone, Trophy, FolderOpen, TrendingUp, type LucideIcon } from "lucide-react";
+import { useRef, useState } from "react";
+import Link from "@/components/ui/link";
+import { usePathname, useRouter } from "next/navigation";
+import { BookOpen, Building2, CalendarDays, ClipboardCheck, ClipboardList, Library, GraduationCap, IndianRupee, Inbox, Layers, LayoutDashboard, ScrollText, UserRound, Users, Activity, Megaphone, NotebookPen, ChartColumn, Sparkles, DatabaseBackup, Upload, PanelLeftClose, PanelLeftOpen, Search, Ellipsis, Settings, CircleHelp, ChevronRight, MessageSquareText, CheckCheck, BellRing, ListChecks, Phone, Trophy, FolderOpen, TrendingUp, type LucideIcon } from "lucide-react";
 import { setBranchAction } from "@/actions/session";
 import { Brand } from "@/components/brand";
 import { Dialog } from "@/components/ui/dialog";
 import { IconButton } from "@/components/ui/button";
-import { CommandPalette, openPalette } from "@/components/shell/command-palette";
+import { CommandPalette, PaletteButton, openPalette, type PaletteAction } from "@/components/shell/command-palette";
 import { NotificationBell, type BellItem } from "@/components/shell/notification-bell";
 import { ProfileMenu } from "@/components/shell/profile-menu";
+import { PendingPage } from "@/components/ui/nav-pending";
 import { cn } from "@/lib/utils";
 
 const ICONS: Record<string, LucideIcon> = {
   dashboard: LayoutDashboard, branches: Building2, staff: Users, audit: ScrollText, portal: GraduationCap, programmes: BookOpen, batches: Layers, students: UserRound, admissions: Inbox, fees: IndianRupee, attendance: ClipboardCheck, timetable: CalendarDays, content: Library, tests: ClipboardList, announcements: Megaphone, notes: NotebookPen, reports: ChartColumn, ai: Sparkles, backup: DatabaseBackup, system: Activity, imports: Upload, inbox: BellRing, approvals: CheckCheck, notifications: Megaphone, syllabus: ListChecks, feedback: MessageSquareText, calendar: CalendarDays, contacts: Phone, wins: Trophy, homework: ClipboardList, remarks: MessageSquareText, documents: FolderOpen, progress: TrendingUp,
 };
 
+const MORE = "More";
 export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; section: string; badge?: number };
 
 const isActive = (pathname: string, href: string) => pathname === href || pathname.startsWith(href + "/");
 
-function NavList({ items, rail, onNavigate }: { items: NavItem[]; rail?: boolean; onNavigate?: () => void }) {
-  const pathname = usePathname() ?? "";
-  const sections = [...new Set(items.map((i) => i.section))];
+/**
+ * Sidebar links do not prefetch on load (that used to fire ~40 server renders per page view and queue real clicks behind them).
+ * Instead a route is prefetched when the pointer rests on its link for 120 ms or the link takes keyboard focus: intent, one at a time.
+ */
+function useIntentPrefetch() {
+  const router = useRouter();
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const done = useRef(new Set<string>());
+  const go = (href: string) => {
+    if (done.current.has(href)) return;
+    done.current.add(href);
+    router.prefetch(href);
+  };
+  return {
+    onPointerEnter: (href: string) => (e: React.PointerEvent) => {
+      if (e.pointerType === "touch") return;
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => go(href), 120);
+    },
+    onPointerLeave: () => clearTimeout(timer.current),
+    onFocus: (href: string) => () => go(href),
+  };
+}
+
+const GROUPS = ["Overview", "Academics", "Money", "People"];
+
+function NavLink({ i, rail, onNavigate, active, intent }: { i: NavItem; rail?: boolean; onNavigate?: () => void; active: boolean; intent: ReturnType<typeof useIntentPrefetch> }) {
+  const Icon = ICONS[i.icon];
   return (
-    <nav aria-label="Main" className="flex-1 space-y-5 overflow-y-auto overflow-x-hidden px-3 py-2">
+    <li>
+      <Link
+        href={i.href}
+        onClick={onNavigate}
+        onPointerEnter={intent.onPointerEnter(i.href)}
+        onPointerLeave={intent.onPointerLeave}
+        onFocus={intent.onFocus(i.href)}
+        aria-current={active ? "page" : undefined}
+        title={rail ? i.label : undefined}
+        className={cn("press group relative flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-[13px] font-medium", active ? "bg-brand-tint font-semibold text-brand" : "text-foreground/80 hover:bg-surface-2 hover:text-foreground")}
+      >
+        <Icon className={cn("size-4 shrink-0", active ? "text-brand" : "text-muted")} aria-hidden />
+        <span className={cn("truncate", rail && "sr-only")}>{i.label}</span>
+        {!!i.badge && (rail ? <span aria-label={`${i.badge} waiting`} className="absolute right-2 top-1.5 size-2 rounded-full bg-brand" /> : <span className="ml-auto grid min-w-5 place-items-center rounded-full bg-brand px-1.5 text-[11px] font-semibold text-brand-fg">{i.badge}</span>)}
+      </Link>
+    </li>
+  );
+}
+
+/** Grouped menu: small uppercase section labels, the everyday pages up front, rarely used ones folded under "More (n)" (open when you are on one of them). */
+function NavList({ items, rail, onNavigate, moreOpen }: { items: NavItem[]; rail?: boolean; onNavigate?: () => void; moreOpen?: boolean }) {
+  const pathname = usePathname() ?? "";
+  const intent = useIntentPrefetch();
+  const main = items.filter((i) => i.section !== MORE);
+  const more = items.filter((i) => i.section === MORE);
+  const sections = [...GROUPS.filter((g) => main.some((i) => i.section === g)), ...new Set(main.map((i) => i.section).filter((s) => !GROUPS.includes(s)))];
+  // Only the most specific match is active ("/tests/generator" must not light up "Tests" as well).
+  const currentHref = [...items].sort((a, b) => b.href.length - a.href.length).find((i) => isActive(pathname, i.href))?.href;
+  const moreActive = more.some((i) => i.href === currentHref);
+  return (
+    <nav aria-label="Main" className="flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-2.5 py-1">
       {sections.map((sec) => (
         <div key={sec}>
-          <p className={cn("px-3 pb-1.5 text-xs font-semibold text-ink-soft/85", rail && "sr-only")}>{sec}</p>
-          {rail && <div className="mx-3 mb-2 h-px bg-white/10" aria-hidden />}
+          <p className={cn("t-label px-3 pb-1", rail && "sr-only")}>{sec}</p>
+          {rail && <div className="mx-3 mb-2 h-px bg-line" aria-hidden />}
           <ul className="space-y-0.5">
-            {items
-              .filter((i) => i.section === sec)
-              .map((i) => {
-                const Icon = ICONS[i.icon];
-                const active = isActive(pathname, i.href);
-                return (
-                  <li key={i.href}>
-                    <Link
-                      href={i.href}
-                      onClick={onNavigate}
-                      aria-current={active ? "page" : undefined}
-                      title={rail ? i.label : undefined}
-                      className={cn(
-                        "press group relative flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold",
-                        active ? "bg-white/12 text-white" : "text-ink-soft hover:bg-white/6 hover:text-white",
-                      )}
-                    >
-                      {active && <span aria-hidden className="absolute inset-y-2 left-0 w-1 rounded-r-full bg-accent" />}
-                      <Icon className={cn("size-[18px] shrink-0 transition-transform group-hover:scale-110", active ? "text-accent" : "")} aria-hidden />
-                      <span className={cn("truncate", rail && "sr-only")}>{i.label}</span>
-                      {!!i.badge && (rail ? <span aria-label={`${i.badge} waiting`} className="absolute right-2 top-1.5 size-2.5 rounded-full bg-accent" /> : <span className="ml-auto grid min-w-5 place-items-center rounded-full bg-accent px-1.5 text-[11px] font-extrabold text-ink">{i.badge}</span>)}
-                    </Link>
-                  </li>
-                );
-              })}
+            {main.filter((i) => i.section === sec).map((i) => (
+              <NavLink key={i.href} i={i} rail={rail} onNavigate={onNavigate} active={i.href === currentHref} intent={intent} />
+            ))}
           </ul>
         </div>
       ))}
+      {more.length > 0 && (
+        <details open={moreOpen || moreActive || rail} className="group" data-testid="nav-more">
+          <summary className={cn("t-label flex cursor-pointer list-none items-center gap-1 rounded-lg px-3 py-1.5 hover:bg-surface-2 [&::-webkit-details-marker]:hidden", rail && "sr-only")}>
+            <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" aria-hidden />
+            More ({more.length})
+          </summary>
+          <ul className="mt-0.5 space-y-0.5">
+            {more.map((i) => (
+              <NavLink key={i.href} i={i} rail={rail} onNavigate={onNavigate} active={i.href === currentHref} intent={intent} />
+            ))}
+          </ul>
+        </details>
+      )}
     </nav>
   );
 }
@@ -78,7 +126,7 @@ function BranchSwitcher({ branches, selected, allLabel, label }: { branches: { i
           name="branch"
           defaultValue={selected ?? "all"}
           onChange={(e) => e.currentTarget.form?.requestSubmit()}
-          className="h-10 max-w-[9.5rem] cursor-pointer appearance-none truncate rounded-xl border border-line bg-surface pl-8 pr-6 text-[13px] sm:pl-9 sm:pr-8 sm:text-sm font-semibold text-foreground shadow-sm hover:border-brand/40 focus:border-brand focus:outline-none focus:shadow-[var(--ring)] sm:max-w-none"
+          className="h-10 max-w-[9.5rem] cursor-pointer appearance-none truncate rounded-xl border border-line bg-surface pl-8 pr-6 text-[13px] sm:pl-9 sm:pr-8 sm:text-sm font-semibold text-foreground hover:border-brand/40 focus:border-brand focus:outline-none focus:shadow-[var(--ring)] sm:max-w-none"
         >
           <option value="all">{allLabel}</option>
           {branches.map((b) => (
@@ -103,6 +151,7 @@ export function AppShell({
   showSwitcher,
   demo,
   canSearch,
+  actions,
   bell,
   defaultRail,
   labels,
@@ -116,6 +165,7 @@ export function AppShell({
   showSwitcher: boolean;
   demo: boolean;
   canSearch: boolean;
+  actions: PaletteAction[];
   bell: { items: BellItem[]; unread: number } | null;
   defaultRail: boolean;
   labels: { tagline: string; allBranches: string; signOut: string; openMenu: string; closeMenu: string; branch: string };
@@ -131,20 +181,28 @@ export function AppShell({
   };
   const badgeTotal = items.reduce((n, i) => n + (i.badge ?? 0), 0);
   return (
-    <div className="min-h-screen transition-[grid-template-columns] duration-300 ease-[var(--ease-out)] lg:grid lg:grid-cols-[17rem_1fr] lg:data-[rail=true]:grid-cols-[4.75rem_1fr] print:block" data-rail={rail}>
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[90] focus:rounded-lg focus:bg-accent focus:px-4 focus:py-2 focus:font-bold focus:text-ink">
+    <div className="min-h-screen transition-[grid-template-columns] duration-300 ease-[var(--ease-out)] lg:grid lg:grid-cols-[14rem_1fr] lg:data-[rail=true]:grid-cols-[4rem_1fr] print:block" data-rail={rail}>
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[90] focus:rounded-lg focus:bg-brand focus:px-4 focus:py-2 focus:font-bold focus:text-brand-fg">
         Skip to content
       </a>
       {/* Desktop sidebar: dark for the full page height; the sticky aside keeps the menu in view while the page scrolls. */}
-      <div className="no-print hidden bg-ink lg:block">
+      <div className="no-print hidden border-r border-line bg-surface lg:block">
         <aside className="sticky top-0 flex h-screen flex-col">
-          <div className={cn("flex items-center px-4 pb-4 pt-5", rail ? "justify-center" : "justify-between")}>
+          <div className={cn("flex items-center px-3 pb-3 pt-3.5", rail ? "justify-center" : "justify-between")}>
             {rail ? <Brand tagline="" compact iconOnly /> : <Brand tagline={labels.tagline} />}
           </div>
           <NavList items={items} rail={rail} />
-          <div className="p-3">
-            <button type="button" onClick={() => setRailAndRemember(!rail)} aria-pressed={rail} aria-label={rail ? "Expand menu" : "Collapse menu"} title={rail ? "Expand menu" : "Collapse menu"} className="press flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-ink-soft hover:bg-white/6 hover:text-white" data-testid="rail-toggle">
-              {rail ? <PanelLeftOpen className="size-[18px] shrink-0" aria-hidden /> : <PanelLeftClose className="size-[18px] shrink-0" aria-hidden />}
+          <div className="space-y-0.5 border-t border-line p-2.5">
+            <Link href="/account" aria-current={isActive(pathname, "/account") ? "page" : undefined} title={rail ? "Settings" : undefined} className={cn("press flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-[13px] font-medium hover:bg-surface-2", isActive(pathname, "/account") ? "bg-brand-tint font-semibold text-brand" : "text-foreground/80")} data-testid="nav-settings">
+              <Settings className="size-4 shrink-0 text-muted" aria-hidden />
+              <span className={cn(rail && "sr-only")}>Settings</span>
+            </Link>
+            <button type="button" onClick={openPalette} title={rail ? "Help" : undefined} className="press flex w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-left text-[13px] font-medium text-foreground/80 hover:bg-surface-2" data-testid="nav-help">
+              <CircleHelp className="size-4 shrink-0 text-muted" aria-hidden />
+              <span className={cn(rail && "sr-only")}>Help and shortcuts</span>
+            </button>
+            <button type="button" onClick={() => setRailAndRemember(!rail)} aria-pressed={rail} aria-label={rail ? "Expand menu" : "Collapse menu"} title={rail ? "Expand menu" : "Collapse menu"} className="press flex w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-left text-[13px] font-medium text-muted hover:bg-surface-2 hover:text-foreground" data-testid="rail-toggle">
+              {rail ? <PanelLeftOpen className="size-4 shrink-0" aria-hidden /> : <PanelLeftClose className="size-4 shrink-0" aria-hidden />}
               <span className={cn(rail && "sr-only")}>Collapse menu</span>
             </button>
           </div>
@@ -153,13 +211,13 @@ export function AppShell({
 
       {/* Phone "More": the full menu in a bottom sheet. */}
       <Dialog open={more} onClose={() => setMore(false)} title="All pages" side="bottom" className="lg:hidden">
-        <div className="-mx-5 -mb-5 bg-ink px-2 pb-4 pt-2">
-          <NavList items={items} onNavigate={() => setMore(false)} />
+        <div className="-mx-5 -mb-5 bg-surface px-2 pb-4 pt-2">
+          <NavList items={items} onNavigate={() => setMore(false)} moreOpen />
         </div>
       </Dialog>
 
       <div className="flex min-w-0 flex-col">
-        <header className="no-print sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-line bg-background/85 px-3 backdrop-blur sm:gap-3 sm:px-6 lg:px-8">
+        <header className="no-print sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-line bg-background/90 px-3 backdrop-blur sm:gap-3 sm:px-6 lg:h-12 lg:px-6">
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-2 lg:hidden">
               <Brand tagline="" iconOnly onDark={false} />
@@ -169,12 +227,8 @@ export function AppShell({
               {current?.label ?? "Gaurav Classes"}
             </p>
           </div>
-          {demo && <span className="hidden rounded-full bg-accent-tint px-3 py-1 text-xs font-bold text-warn ring-1 ring-inset ring-accent/40 md:inline">Demo data</span>}
-          <button type="button" onClick={openPalette} className="press hidden h-10 items-center gap-2 rounded-xl border border-line bg-surface px-3 text-sm text-muted hover:border-brand/40 sm:flex sm:w-44 lg:w-56" data-testid="palette-open">
-            <Search className="size-4" aria-hidden />
-            <span className="flex-1 text-left">Find anything</span>
-            <kbd className="rounded border border-line bg-surface-2 px-1.5 text-[11px] font-semibold">Ctrl K</kbd>
-          </button>
+          {demo && <span className="hidden rounded-full bg-warn-tint px-3 py-1 text-xs font-bold text-warn ring-1 ring-inset ring-warn/30 md:inline">Demo data</span>}
+          <PaletteButton className="max-sm:hidden" />
           <IconButton label="Find anything" onClick={openPalette} className="sm:hidden" data-testid="palette-open-phone">
             <Search className="size-5" aria-hidden />
           </IconButton>
@@ -182,12 +236,12 @@ export function AppShell({
           {bell && <NotificationBell items={bell.items} unread={bell.unread} />}
           <ProfileMenu name={user.name} roleLabel={user.roleLabel} />
         </header>
-        <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:py-8">
-          {children}
+        <main id="main" className="mx-auto w-full max-w-[88rem] flex-1 px-4 pb-28 pt-5 sm:px-6 lg:px-6 lg:pb-6 lg:pt-4">
+          <PendingPage>{children}</PendingPage>
         </main>
       </div>
 
-      <CommandPalette pages={items.map((i) => ({ href: i.href, label: i.label, section: i.section }))} canSearch={canSearch} />
+      <CommandPalette pages={items.map((i) => ({ href: i.href, label: i.label, section: i.section === MORE ? "More" : i.section }))} actions={actions} canSearch={canSearch} />
 
       {/* Phone tab bar: the four pages this role uses most, then "More" for everything else. */}
       <nav aria-label="Quick tabs" className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden" data-testid="tabbar">
@@ -210,7 +264,7 @@ export function AppShell({
             <button type="button" onClick={() => setMore(true)} aria-haspopup="dialog" className="press relative flex h-16 w-full flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-bold text-muted" data-testid="tab-more">
               <span className="relative grid h-7 w-12 place-items-center rounded-full">
                 <Ellipsis className="size-5" aria-hidden />
-                {badgeTotal > 0 && <span className="absolute right-2 top-0 size-2.5 rounded-full bg-accent" aria-hidden />}
+                {badgeTotal > 0 && <span className="absolute right-2 top-0 size-2.5 rounded-full bg-brand" aria-hidden />}
               </span>
               More
             </button>

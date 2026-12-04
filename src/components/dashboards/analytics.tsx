@@ -1,0 +1,109 @@
+import Link from "@/components/ui/link";
+import { getDb } from "@/db";
+import { formatINR } from "@/lib/money";
+import { admissionsByMonth, attendanceSeries, batchFill, collectionsSeries, duesAgeing, RANGES, scoreDistribution, type Range } from "@/server/analytics";
+import type { Scope } from "@/server/scope";
+import { cn } from "@/lib/utils";
+import { DashCard } from "./parts";
+import { AdmissionsChart, AgeingChart, AttendanceChart, CollectionsChart, FillChart, ScoreChart } from "./analytics-lazy";
+
+const RANGE_LABEL: Record<Range, string> = { 7: "7 days", 30: "30 days", 90: "90 days", 365: "12 months" };
+
+/** 7 / 30 / 90 / 365 day picker: plain links (`?range=`), so it works without scripts and the choice is a shareable URL. */
+export function RangePicker({ path, range, keep = {} }: { path: string; range: Range; keep?: Record<string, string | undefined> }) {
+  const href = (r: Range) => {
+    const sp = new URLSearchParams();
+    for (const [k, v] of Object.entries(keep)) if (v) sp.set(k, v);
+    sp.set("range", String(r));
+    return `${path}?${sp.toString()}`;
+  };
+  return (
+    <nav aria-label="Chart period" className="flex gap-1 rounded-lg border border-line bg-surface p-0.5" data-testid="range-picker">
+      {RANGES.map((r) => (
+        <Link key={r} href={href(r)} replace aria-current={r === range ? "true" : undefined} className={cn("rounded-md px-2.5 py-1 text-xs font-semibold", r === range ? "bg-brand text-brand-fg" : "text-muted hover:bg-brand-tint hover:text-brand")}>
+          {RANGE_LABEL[r]}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+const CollectionsCard = ({ coll, total, range, tall }: { coll: Awaited<ReturnType<typeof collectionsSeries>>; total: number; range: Range; tall?: boolean }) => (
+  <DashCard title={`Collections, ${coll.granularity === "month" ? "by month" : "by day"}`} href="/reports" linkLabel="Reports" testId="trend-collections">
+    <p className="t-kpi -mt-1 mb-1">
+      {formatINR(Math.round(total * 100))} <span className="text-[13px] font-normal text-muted">net, last {RANGE_LABEL[range]}</span>
+    </p>
+    <CollectionsChart points={coll.points} granularity={coll.granularity} tall={tall} />
+  </DashCard>
+);
+
+const AttendanceCard = ({ att, range }: { att: Awaited<ReturnType<typeof attendanceSeries>>; range: Range }) => {
+  const vals = att.points.flatMap((p) => (p.value === null ? [] : [p.value]));
+  const avg = vals.length ? Math.round((vals.reduce((a, v) => a + v, 0) / vals.length) * 10) / 10 : null;
+  return (
+    <DashCard title="Attendance" href="/attendance" linkLabel="Attendance" testId="trend-attendance">
+      <p className="t-kpi -mt-1 mb-1">
+        {avg === null ? "-" : `${avg}%`} <span className="text-[13px] font-normal text-muted">average, last {RANGE_LABEL[range]}</span>
+      </p>
+      <AttendanceChart points={att.points} />
+    </DashCard>
+  );
+};
+
+/** The two headline charts side by side (the Reports page). */
+export async function AnalyticsTop({ scope, range }: { scope: Scope; range: Range }) {
+  const db = await getDb();
+  const [coll, att] = await Promise.all([collectionsSeries(db, scope, { range }), attendanceSeries(db, scope, { range })]);
+  const total = coll.points.reduce((a, p) => a + (p.value ?? 0), 0);
+  return (
+    <section aria-label="Trends" className="grid gap-3 lg:grid-cols-2">
+      <CollectionsCard coll={coll} total={total} range={range} />
+      <AttendanceCard att={att} range={range} />
+    </section>
+  );
+}
+
+/** The dashboard's one main chart: collections, full width, with axes, gridlines and the latest point marked. */
+export async function AnalyticsMain({ scope, range }: { scope: Scope; range: Range }) {
+  const coll = await collectionsSeries(await getDb(), scope, { range });
+  return (
+    <section aria-label="Collections trend">
+      <CollectionsCard coll={coll} total={coll.points.reduce((a, p) => a + (p.value ?? 0), 0)} range={range} tall />
+    </section>
+  );
+}
+
+/** The other five charts, for the collapsed "More charts" section of the dashboard: attendance, dues ageing, admissions, batch fill, scores. */
+export async function AnalyticsRest({ scope, range }: { scope: Scope; range: Range }) {
+  const att = await attendanceSeries(await getDb(), scope, { range });
+  return (
+    <>
+      <section aria-label="Attendance trend">
+        <AttendanceCard att={att} range={range} />
+      </section>
+      <AnalyticsMore scope={scope} range={range} />
+    </>
+  );
+}
+
+/** The four supporting charts: dues ageing, admissions, batch fill rate, test score distribution. */
+export async function AnalyticsMore({ scope, range }: { scope: Scope; range: Range }) {
+  const db = await getDb();
+  const [ageing, adm, fill, bands] = await Promise.all([duesAgeing(db, scope), admissionsByMonth(db, scope), batchFill(db, scope), scoreDistribution(db, scope, { range })]);
+  return (
+    <section aria-label="More analytics" className="grid gap-3 lg:grid-cols-2" data-testid="analytics-more">
+      <DashCard title="Dues ageing" href="/fees/dues" linkLabel="All dues" testId="chart-card-ageing">
+        <AgeingChart buckets={ageing.map((b) => ({ key: b.key, label: b.label, rupees: b.paise / 100, students: b.students }))} />
+      </DashCard>
+      <DashCard title="Admissions by month" href="/students" linkLabel="Students" testId="chart-card-admissions">
+        <AdmissionsChart points={adm} />
+      </DashCard>
+      <DashCard title="Batch fill rate" href="/batches" linkLabel="Batches" testId="chart-card-fill">
+        <FillChart rows={fill} />
+      </DashCard>
+      <DashCard title={`Test scores, tests closed in the last ${RANGE_LABEL[range]}`} href="/reports?r=tests" linkLabel="Test report" testId="chart-card-scores">
+        <ScoreChart bands={bands} />
+      </DashCard>
+    </section>
+  );
+}

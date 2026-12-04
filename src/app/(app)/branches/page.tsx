@@ -48,7 +48,7 @@ export default async function BranchesPage() {
                   <tr key={b.id} className="hover:bg-background/60">
                     <td className="px-5 py-4">
                       <div className="flex items-center gap-3">
-                        <span className="grid size-9 place-items-center rounded-lg bg-ink text-xs font-bold text-accent">{b.code}</span>
+                        <span className="grid size-9 place-items-center rounded-lg bg-brand-tint text-xs font-bold text-brand">{b.code}</span>
                         <div>
                           <p className="font-bold">{b.name}</p>
                           <p className="max-w-xs truncate text-xs text-muted">{b.address || "No address yet"}</p>

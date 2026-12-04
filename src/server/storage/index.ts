@@ -4,22 +4,25 @@ import { UserError } from "@/lib/errors";
 import { presignGet, signPut } from "./sigv4";
 import { SIGNED_URL_TTL_SECONDS, signFileToken, verifyFileToken } from "./token";
 import { demoSeedFile } from "./demo-files";
+import { supabaseConfig, supabaseStore } from "./supabase";
 
 /**
  * File storage behind one interface. Items remember which adapter holds them (`storage_kind`), so moving a
  * single item to another store is a data change:
  *  - r2:   Cloudflare R2 over its S3 API (presigned GET links, 10 minute expiry). Needs the R2_* env vars.
+ *  - supabase: Supabase Storage (private bucket, short-lived signed links). Used when SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY are set and R2 is not.
  *  - demo: in-memory store for the demo deployment (no R2 account). Links are HMAC-signed, expire after
  *          10 minutes and are bound to the signed-in user, served by /api/files/<token>.
  */
-export type FileKind = "r2" | "demo";
+export type FileKind = "r2" | "supabase" | "demo";
 export type Disposition = "inline" | "attachment";
 export type SignOpts = { userId: string; disposition: Disposition; filename: string; now?: number };
 
 export interface FileStore {
   kind: FileKind;
   put(key: string, bytes: Buffer, contentType: string): Promise<void>;
-  signedGetUrl(key: string, o: SignOpts): string;
+  /** Async for stores that must ask a service to sign (Supabase); the others compute the link locally. */
+  signedGetUrl(key: string, o: SignOpts): string | Promise<string>;
 }
 
 export type R2Config = { accountId: string; accessKeyId: string; secretAccessKey: string; bucket: string };
@@ -75,16 +78,26 @@ export function storeFor(kind: string): FileStore {
     if (!c) throw new UserError("File storage is not configured.");
     return r2Store(c);
   }
+  if (kind === "supabase") {
+    const c = supabaseConfig();
+    if (!c) throw new UserError("File storage is not configured.");
+    return supabaseStore(c);
+  }
   throw new UserError("This item has no downloadable file.");
 }
 
-/** Store for new uploads: R2 when configured, else the demo store (demo mode only). */
+/** Store for new uploads: R2 when configured, else Supabase Storage when configured, else the demo store (demo mode only). */
 export function uploadStore(): FileStore {
   const c = r2Config();
   if (c) return r2Store(c);
+  const s = supabaseConfig();
+  if (s) return supabaseStore(s);
   if (isDemoMode()) return demoStore;
-  throw new UserError("File uploads need Cloudflare R2. Set the R2_* environment variables, or add a link instead.");
+  throw new UserError("File uploads need a file store. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (or the R2_* variables), or add a link instead.");
 }
+
+/** Whether uploads can work right now (used to enable or disable file pickers). */
+export const uploadsAvailable = () => !!r2Config() || !!supabaseConfig() || isDemoMode();
 
 export const newFileKey = (batchId: string, ext: string) => `batch/${batchId}/${randomUUID()}.${ext}`;
 

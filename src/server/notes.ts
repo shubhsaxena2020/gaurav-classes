@@ -160,5 +160,5 @@ export async function noteFileLink(db: DB, viewer: { id: string; role: string },
   }
   if (!allowed) return null;
   const disposition: Disposition = "inline";
-  return { url: storeFor(n.storageKind).signedGetUrl(n.storageRef, { userId: viewer.id, disposition, filename: `${n.title}.${n.fileType}`, now }), contentType: NOTE_MIME[n.fileType as NoteFileType] };
+  return { url: await storeFor(n.storageKind).signedGetUrl(n.storageRef, { userId: viewer.id, disposition, filename: `${n.title}.${n.fileType}`, now }), contentType: NOTE_MIME[n.fileType as NoteFileType] };
 }

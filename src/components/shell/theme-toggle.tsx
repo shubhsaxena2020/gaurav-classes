@@ -8,24 +8,19 @@ const listeners = new Set<() => void>();
 function currentTheme(): "light" | "dark" {
   const set = document.documentElement.dataset.theme;
   if (set === "light" || set === "dark") return set;
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  return "light"; // no choice made: the red and white light theme is the default (the OS setting is not followed)
 }
 const subscribe = (l: () => void) => {
   listeners.add(l);
-  const mq = window.matchMedia("(prefers-color-scheme: dark)");
-  mq.addEventListener("change", l);
-  return () => {
-    listeners.delete(l);
-    mq.removeEventListener("change", l);
-  };
+  return () => void listeners.delete(l);
 };
 
-/** Flips light/dark. The choice is kept in a cookie for a year on this device; with no choice the operating system decides. */
+/** Flips light/dark. The choice is kept in a cookie for a year on this device; with no choice the light theme is used. */
 export function toggleTheme() {
   const next = currentTheme() === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = next;
   document.cookie = `${THEME_COOKIE}=${next}; path=/; max-age=31536000; samesite=lax`;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", next === "dark" ? "#050f0e" : "#0b2e2a");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", next === "dark" ? "#111113" : "#ffffff");
   listeners.forEach((l) => l());
 }
 

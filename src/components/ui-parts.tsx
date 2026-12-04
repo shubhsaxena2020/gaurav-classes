@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/ui/link";
 import { ChevronRight } from "lucide-react";
 import { fmtDateTime, type Locale, type Translate } from "@/lib/i18n";
 import { cn } from "@/lib/utils";

@@ -37,7 +37,7 @@ test.describe("phase H: leave, correction, certificate and complaint requests", 
 
   test("a student sends a leave request with no JavaScript; the teacher approves it; the student reads the reply", async ({ browser }) => {
     const s = await jsFree(browser, ACCOUNTS.student);
-    let f = await open(s.page, "leave");
+    const f = await open(s.page, "leave");
     await f.locator('input[name="from"]').fill(day(3));
     await f.locator('input[name="to"]').fill(day(4));
     await f.locator('select[name="leaveKind"]').selectOption("medical");
