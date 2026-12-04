@@ -11,7 +11,7 @@ export default defineConfig({
   workers: 1,
   retries: process.env.CI ? 1 : 0,
   reporter: [["list"]],
-  use: { baseURL, trace: "retain-on-failure", actionTimeout: 20_000, navigationTimeout: 45_000 },
+  use: { baseURL, launchOptions: { args: process.env.E2E_GPU ? ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] : [] }, trace: "retain-on-failure", actionTimeout: 20_000, navigationTimeout: 45_000 },
   // Against a deployed URL there is nothing to start; locally run the production build.
   webServer: external
     ? undefined

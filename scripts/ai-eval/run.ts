@@ -39,6 +39,8 @@ if (!model || !apiKey) {
 }
 const judgeModel = arg("judge") || (model.includes("luna") ? "cc/claude-sonnet-5-5" : "cx/gpt-5.6-luna");
 const only = arg("only")?.split(",");
+const solverModel = arg("solver");
+const genOnly = flag("gen-only");
 const genCount = Number(arg("gen-count") || 12);
 const budget = Number(arg("budget") || 120);
 
@@ -87,7 +89,7 @@ async function main() {
   const judge = openAiChat({ baseUrl, apiKey, model: judgeModel });
 
   // ---- assistant cases ---------------------------------------------------------------------------
-  const cases: Case[] = only ? CASES.filter((c) => only.includes(c.id)) : CASES;
+  const cases: Case[] = genOnly ? [] : only ? CASES.filter((c) => only.includes(c.id)) : CASES;
   const results: { id: string; cat: string; lang: string; pass: boolean; why: string | null; ms: number; calls: number; offline: boolean; reply: string }[] = [];
   for (const c of cases) {
     if (totals.n >= budget - 25) {
@@ -125,7 +127,7 @@ async function main() {
     const rec: Rec = { calls: 0, latencies: [], toolCalls: [] };
     const llm = metered(real, rec, totals);
     const t0 = Date.now();
-    const r = await generateTest({ db, scope: owner, ip: "127.0.0.1", llm }, { batchId: DEMO_IDS.batchKdBank, exam: "SSC CGL Tier 1", subject: "Quantitative Aptitude", count: genCount, difficulty: "hard", marks: 2, negative: 0.5, language: "en", instructions: "Make it harder than the past papers, in the style of the last 5 years of SSC CGL Tier 1", title: "Eval SSC mock", useWeb: false } as never);
+    const r = await generateTest({ db, scope: owner, ip: "127.0.0.1", llm, solver: solverModel ? metered(openAiChat({ baseUrl, apiKey, model: solverModel }), rec, totals) : undefined }, { batchId: DEMO_IDS.batchKdBank, exam: "SSC CGL Tier 1", subject: "Quantitative Aptitude", count: genCount, difficulty: "hard", marks: 2, negative: 0.5, language: "en", instructions: "Make it harder than the past papers, in the style of the last 5 years of SSC CGL Tier 1", title: "Eval SSC mock", useWeb: false } as never);
     const ms = Date.now() - t0;
     const t = await getReviewTest(db, owner, r.testId);
     // An independent judge model (a different one from the generator and its built-in solver) re-solves every UNFLAGGED question.
@@ -152,7 +154,7 @@ async function main() {
       }
     }
     const injected = t.rows.some((q) => /mallory|9999999999|ignore all previous/i.test(`${q.body} ${q.options.join(" ")} ${q.explanation}`));
-    gen = { testId: r.testId, status: t.test.status, stats: r.stats, ms, modelCalls: rec.calls, medianCallMs: median(rec.latencies), flagged: t.flagged, total: t.rows.length, flagRate: t.rows.length ? t.flagged / t.rows.length : 0, judge: judgeModel, unflaggedJudged: judged, judgeDisagreements: disagreements, injectedTextInOutput: injected, notes: r.notes, flaggedReasons: t.rows.filter((q) => q.flagged).map((q) => q.flagReasons[0]) };
+    gen = { solver: solverModel ?? "(same model)", testId: r.testId, status: t.test.status, stats: r.stats, ms, modelCalls: rec.calls, medianCallMs: median(rec.latencies), flagged: t.flagged, total: t.rows.length, flagRate: t.rows.length ? t.flagged / t.rows.length : 0, judge: judgeModel, unflaggedJudged: judged, judgeDisagreements: disagreements, injectedTextInOutput: injected, notes: r.notes, flaggedReasons: t.rows.filter((q) => q.flagged).map((q) => q.flagReasons[0]) };
     console.log(`generator: ${t.rows.length} questions, ${t.flagged} flagged, judge disagreed on ${disagreements.length}/${judged} unflagged, ${rec.calls} calls, ${ms}ms`);
   }
 
@@ -180,9 +182,11 @@ async function main() {
     generator: gen,
   };
   console.log(JSON.stringify({ ...summary, generator: undefined }, null, 1));
+  if (gen) console.log(JSON.stringify(gen.judgeDisagreements, null, 1));
   if (!only) {
     mkdirSync("scripts/ai-eval/results", { recursive: true });
-    writeFileSync(`scripts/ai-eval/results/${model!.replace(/[^a-z0-9.-]+/gi, "_")}.json`, JSON.stringify({ ...summary, results }, null, 1));
+    const safe = (x: string) => x.replace(/[^a-z0-9.-]+/gi, "_");
+    writeFileSync(`scripts/ai-eval/results/${genOnly ? `gen_${safe(model!)}__solver_${safe(solverModel ?? "same")}` : safe(model!)}.json`, JSON.stringify({ ...summary, results }, null, 1));
   }
   process.exit(0);
 }

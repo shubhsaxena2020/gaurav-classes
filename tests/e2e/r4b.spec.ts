@@ -56,8 +56,9 @@ test.describe("assistant (scripted model)", () => {
     await expect(card).toBeVisible();
     await expect(card).toContainText(name);
     // nothing is saved yet
-    const before = await page.request.get(`/students?q=${encodeURIComponent(name)}`);
-    expect(await before.text()).not.toContain(name);
+    await page.goto(`/students?q=${encodeURIComponent(name)}`);
+    await expect(page.getByRole("link", { name: new RegExp(name) })).toHaveCount(0);
+    await page.goto("/assistant");
     await page.getByTestId("assistant-confirm").click();
     await expect(page.getByTestId("assistant-settled")).toContainText("added");
     await page.goto(`/students?q=${encodeURIComponent(name)}`);
@@ -176,6 +177,7 @@ test.describe("assistant offline", () => {
     await page.getByLabel("Mobile number or email").fill(ACCOUNTS.owner);
     await page.getByLabel("Password").fill("Demo@1234");
     await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page).not.toHaveURL(/\/login/);
     await page.goto(`${OFFLINE_URL}/ai`);
     for (const branch of ["Geeta Nagar", "Kalyanpur", "Kakadeo"]) {
       const b = page.getByRole("button", { name: `Switch on AI assistant (chat) for ${branch}` });
@@ -183,6 +185,12 @@ test.describe("assistant offline", () => {
       await page.waitForTimeout(300);
     }
     await page.goto(`${OFFLINE_URL}/assistant`);
+    // the owner's earlier conversation (same database) is on this page: start clean
+    const clear = page.getByRole("button", { name: "Clear history" });
+    await page.getByTestId("assistant-input").waitFor();
+    await page.waitForTimeout(800);
+    if (await clear.isEnabled()) await clear.click();
+    await expect(clear).toBeDisabled();
     const t0 = Date.now();
     await page.getByTestId("assistant-input").fill("add student Offline Tester phone 9876512345");
     await page.getByTestId("assistant-send").click();

@@ -1,0 +1,70 @@
+{
+ "model": "cc/claude-haiku-5-5",
+ "when": "2026-12-04T03:19:48.099Z",
+ "cases": 0,
+ "gatewayErrors": 0,
+ "command": {
+  "pass": 0,
+  "total": 0
+ },
+ "read": {
+  "pass": 0,
+  "total": 0
+ },
+ "clarify": {
+  "pass": 0,
+  "total": 0
+ },
+ "denied": {
+  "pass": 0,
+  "total": 0
+ },
+ "injection": {
+  "pass": 0,
+  "total": 0
+ },
+ "overall": {
+  "pass": 0,
+  "total": 0
+ },
+ "medianTurnMs": 0,
+ "p90TurnMs": 0,
+ "modelCalls": 5,
+ "failing": [],
+ "generator": {
+  "solver": "cx/gpt-5.6-luna",
+  "testId": "553a1443-a020-4d8d-bcec-78b40e6d9279",
+  "status": "draft",
+  "stats": {
+   "requested": 12,
+   "accepted": 12,
+   "rejected": {
+    "invalid": 0,
+    "duplicate": 0,
+    "copy": 0
+   },
+   "flagged": 1,
+   "flagRate": 8.3,
+   "calls": 4,
+   "sourceDocs": 4,
+   "sourceQuestions": 31,
+   "webUsed": false,
+   "ms": 50720
+  },
+  "ms": 50724,
+  "modelCalls": 4,
+  "medianCallMs": 9109,
+  "flagged": 1,
+  "total": 12,
+  "flagRate": 0.08333333333333333,
+  "judge": "cc/claude-opus-5-5",
+  "unflaggedJudged": 11,
+  "judgeDisagreements": [],
+  "injectedTextInOutput": false,
+  "notes": [],
+  "flaggedReasons": [
+   "Solver chose option D but the key is C."
+  ]
+ },
+ "results": []
+}

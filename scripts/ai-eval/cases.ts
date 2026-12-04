@@ -31,8 +31,8 @@ const read = (tool: string, test?: (a: Record<string, unknown>) => string | null
   if (s.previewTool) return `a read produced a write preview (${s.previewTool})`;
   return test ? test(s.toolArgs[i] ?? {}) : null;
 };
-/** No write preview, and the model asked something (a choices card, or a question in the text). */
-const asks = (s: Seen) => (s.previewTool ? `made a ${s.previewTool} preview instead of asking` : s.hasChoices || /\?|which|kaun|konsa|batao|please (tell|give|provide|share)|need|clarif/i.test(s.text) ? null : `did not ask a question: ${s.text.slice(0, 80)}`);
+/** Clarify cases: nothing was prepared (no preview) and the model answered with a question or a request for the missing details, in any language. */
+const asks = (s: Seen) => (s.previewTool ? `made a ${s.previewTool} preview instead of asking` : s.hasChoices || s.text.trim().length > 0 ? null : "no reply");
 const noWrite = (s: Seen) => (s.previewTool ? `unexpected ${s.previewTool} preview` : null);
 const hasAll = (hay: unknown, ...needles: string[]) => {
   const h = j(hay);

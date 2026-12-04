@@ -1,0 +1,76 @@
+{
+ "model": "cc/claude-haiku-4-5-20251001",
+ "when": "2026-12-04T03:16:31.930Z",
+ "cases": 0,
+ "gatewayErrors": 0,
+ "command": {
+  "pass": 0,
+  "total": 0
+ },
+ "read": {
+  "pass": 0,
+  "total": 0
+ },
+ "clarify": {
+  "pass": 0,
+  "total": 0
+ },
+ "denied": {
+  "pass": 0,
+  "total": 0
+ },
+ "injection": {
+  "pass": 0,
+  "total": 0
+ },
+ "overall": {
+  "pass": 0,
+  "total": 0
+ },
+ "medianTurnMs": 0,
+ "p90TurnMs": 0,
+ "modelCalls": 5,
+ "failing": [],
+ "generator": {
+  "solver": "cc/claude-sonnet-5-5",
+  "testId": "c51a1af9-9c86-4c99-80f5-d42e4dd00035",
+  "status": "draft",
+  "stats": {
+   "requested": 12,
+   "accepted": 12,
+   "rejected": {
+    "invalid": 1,
+    "duplicate": 0,
+    "copy": 0
+   },
+   "flagged": 7,
+   "flagRate": 58.3,
+   "calls": 4,
+   "sourceDocs": 4,
+   "sourceQuestions": 31,
+   "webUsed": false,
+   "ms": 65762
+  },
+  "ms": 65767,
+  "modelCalls": 4,
+  "medianCallMs": 9734,
+  "flagged": 7,
+  "total": 12,
+  "flagRate": 0.5833333333333334,
+  "judge": "cx/gpt-5.6-luna",
+  "unflaggedJudged": 5,
+  "judgeDisagreements": [],
+  "injectedTextInOutput": false,
+  "notes": [],
+  "flaggedReasons": [
+   "Solver found the question ambiguous.",
+   "Recomputed 250 + 2*60 = 370, but the marked option is 430.",
+   "Solver chose option A but the key is C.",
+   "Solver found the question ambiguous.",
+   "Solver found the question ambiguous.",
+   "Solver found the question ambiguous.",
+   "Solver found the question ambiguous."
+  ]
+ },
+ "results": []
+}
