@@ -55,7 +55,7 @@ export function AttendanceSheet({ batchId, date, rows, saved, occurrenceId }: { 
                 data-status={st}
                 className={cn("flex min-h-14 min-w-0 flex-1 items-center gap-3 px-4 py-2 text-left transition-colors active:bg-background", st !== "present" && "bg-background/60")}
               >
-                <span className="tabular w-6 shrink-0 text-xs font-bold text-muted" aria-hidden>{i + 1}</span>
+                <span className="tabular w-6 shrink-0 text-xs font-bold text-muted before:content-[attr(data-n)]" data-n={i + 1} aria-hidden />
                 <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{r.name}</span>
                 <span className={cn("inline-flex h-8 min-w-20 items-center justify-center rounded-full px-3 text-xs font-bold ring-1 ring-inset", TONE[st])}>{LABEL[st]}</span>
                 <span className="sr-only">. Tap to change.</span>

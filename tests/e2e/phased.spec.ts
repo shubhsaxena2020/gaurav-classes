@@ -26,9 +26,9 @@ test.describe("phase D: session attendance", () => {
     await page.goto(`/attendance/${MATHS10}`);
     await expect(page.getByTestId("roster").getByRole("button").first()).toBeVisible();
     // Tap once: absent. The menu on a marked row switches it to leave or medical.
-    await page.getByRole("button", { name: /^Demo Student,/ }).click();
+    await page.getByRole("button", { name: /^Demo Student (Present|Absent|Late)/ }).click();
     await page.getByLabel("Reason for Demo Student").selectOption("medical");
-    await page.getByRole("button", { name: /^Aarav Demo Sharma,/ }).click();
+    await page.getByRole("button", { name: /^Aarav Demo Sharma (Present|Absent|Late)/ }).click();
     await page.getByLabel("Reason for Aarav Demo Sharma").selectOption("leave");
     await expect(page.getByTestId("attendance-summary")).toContainText("1 leave");
     await expect(page.getByTestId("attendance-summary")).toContainText("1 medical");
@@ -36,8 +36,8 @@ test.describe("phase D: session attendance", () => {
     await expect(page.getByText(/Saved: \d+ present, 0 absent, 0 late, 1 leave, 1 medical\./)).toBeVisible();
     // The sheet reads back with the codes.
     await page.reload();
-    await expect(page.getByRole("button", { name: /^Demo Student, Medical/ })).toBeVisible();
-    await expect(page.getByRole("button", { name: /^Aarav Demo Sharma, Leave/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Demo Student Medical/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Aarav Demo Sharma Leave/ })).toBeVisible();
     // Monthly report: new columns, and excused days do not lower the percentage.
     await page.goto(`/attendance/${MATHS10}/report`);
     const row = page.locator("tr", { hasText: "Demo Student" }).first();

@@ -124,8 +124,8 @@ for (const [name, width, height] of [
     await shot("attendance-batches");
     await page.goto(`/attendance/${id(305)}`);
     await page.getByTestId("roster").waitFor();
-    for (const n of ["04", "11"]) await page.getByRole("button", { name: new RegExp(`Demo Pupil ${n},`) }).click();
-    const late = page.getByRole("button", { name: /Demo Pupil 08,/ });
+    for (const n of ["04", "11"]) await page.getByRole("button", { name: new RegExp(`Demo Pupil ${n} `) }).click();
+    const late = page.getByRole("button", { name: /Demo Pupil 08 / });
     await late.click();
     await late.click();
     await page.evaluate(() => window.scrollTo(0, 0));

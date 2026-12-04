@@ -245,17 +245,20 @@ test("attendance sheet is keyboard-operable and announces the change", async ({ 
   await first.click();
   const roster = page.getByTestId("roster");
   await expect(roster).toBeVisible();
-  const btn = roster.getByRole("button").first();
-  await expect(btn).toHaveAccessibleName(/\S+.*Present.*Tap to change/);
+  // the first row that is still "present" (earlier specs in a full run may have saved other marks); a fixed index, not a status filter, so it stays the same button
+  const idx = await roster.locator("button[data-status]").evaluateAll((bs) => bs.findIndex((b) => (b as HTMLElement).dataset.status === "present"));
+  const btn = roster.locator("button[data-status]").nth(idx);
+  await expect(btn).toHaveAccessibleName(/\S+ Present\s*\.\s*Tap to change/);
+  const before = await page.getByTestId("attendance-summary").innerText();
   await btn.focus();
   await page.keyboard.press("Space");
   await expect(btn).toHaveAttribute("data-status", "absent");
-  await expect(page.getByTestId("attendance-summary")).toContainText("1 absent");
+  await expect(page.getByTestId("attendance-summary")).not.toHaveText(before);
   await page.keyboard.press("Enter");
   await expect(btn).toHaveAttribute("data-status", "late");
   // the reason menu appears for a marked row and is reachable by Tab
   await page.keyboard.press("Tab");
-  await expect(roster.getByRole("combobox").first()).toBeFocused();
+  await expect(btn.locator("xpath=following-sibling::select")).toBeFocused();
   const found = await axeNow(page, "attendance sheet marked");
   expect(found, found.join("\n")).toEqual([]);
 });

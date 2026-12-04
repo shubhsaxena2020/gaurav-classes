@@ -24,20 +24,32 @@ export function ActionBar({ secondary, primary }: { secondary: { href: string; l
   );
 }
 
-/** The primary button. With a `stake` it swaps its label on hover or keyboard focus to the concrete amount ("Collect ₹42,300"); the accessible name stays the plain label. */
+/** The primary button. A `stake` (just the suffix, e.g. "₹42,300 overdue") is part of the accessible name ("Collect fees · ₹42,300 overdue"), shown beside the label on hover or keyboard focus on desktop, and as a small caption under the button on phones. */
 export function PrimaryAction({ href, label, stake, testId = "primary-cta" }: { href: string; label: string; stake?: string; testId?: string }) {
   return (
-    <Link href={href} prefetch={false} aria-label={label} title={stake} className={buttonClass("primary", "sm", "group min-w-28")} data-testid={testId}>
-      <span className={stake ? "group-hover:hidden group-focus-visible:hidden" : undefined}>{label}</span>
-      {stake && <span className="hidden group-hover:inline group-focus-visible:inline">{stake}</span>}
-    </Link>
+    <div className="flex flex-col items-end gap-1 max-lg:items-stretch">
+      <Link href={href} prefetch={false} className={buttonClass("primary", "sm", "group min-w-28")} data-testid={testId}>
+        <span>{label}</span>
+        {stake && (
+          <span data-testid="primary-cta-stake" className="sr-only whitespace-pre lg:group-hover:not-sr-only lg:group-focus-visible:not-sr-only">
+            {" · "}
+            {stake}
+          </span>
+        )}
+      </Link>
+      {stake && (
+        <span aria-hidden data-testid="primary-cta-caption" className="text-center text-[11px] text-muted lg:hidden">
+          {stake}
+        </span>
+      )}
+    </div>
   );
 }
 
 /** "Collect fees", with the overdue amount shown on hover. Streams in after the rest of the page; until then the button works without the amount. */
 export async function CollectFeesCta({ ctx }: { ctx: DashCtx }) {
   const dues = await duesTotalOnce(await getDb(), ctx.scope, ctx.today);
-  return <PrimaryAction href="/fees/collect" label="Collect fees" stake={dues.overduePaise > 0 ? `Collect ${inrCompact(dues.overduePaise)} overdue` : undefined} />;
+  return <PrimaryAction href="/fees/collect" label="Collect fees" stake={dues.overduePaise > 0 ? `${inrCompact(dues.overduePaise)} overdue` : undefined} />;
 }
 
 /** The teacher's version: "Mark attendance", with the number of finished classes still unmarked on hover. */
@@ -45,7 +57,7 @@ export async function MarkAttendanceCta({ ctx }: { ctx: DashCtx }) {
   const { scope, today, nowMin } = ctx;
   await prepareToday(ctx);
   const un = await unmarkedClasses(await getDb(), scope, { from: addDays(today, -7), to: today, today, nowMin, limit: 1 });
-  return <PrimaryAction href="/attendance" label="Mark attendance" stake={un.total ? `Mark ${un.total} class${un.total === 1 ? "" : "es"}` : undefined} />;
+  return <PrimaryAction href="/attendance" label="Mark attendance" stake={un.total ? `${un.total} class${un.total === 1 ? "" : "es"} unmarked` : undefined} />;
 }
 
 const LINKS: { perm: Permission; href: string; label: string }[] = [

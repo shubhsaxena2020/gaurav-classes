@@ -264,7 +264,7 @@ function Body({ home, t }: { home: Home; t: Translate }) {
         { href: "/parent/results", label: "Results", Icon: Trophy },
         { href: "/requests", label: "Requests", Icon: ClipboardList },
       ];
-  const primaryCta: { href: string; label: string; stake?: string } = student ? { href: "/learn", label: "Study material" } : { href: feesHref, label: "Fees", stake: home.balancePaise > 0 ? `Fees ${formatINR(home.balancePaise)} due` : undefined };
+  const primaryCta: { href: string; label: string; stake?: string } = student ? { href: "/learn", label: "Study material" } : { href: feesHref, label: "Fees", stake: home.balancePaise > 0 ? `${formatINR(home.balancePaise)} due` : undefined };
   return (
     <div className="stagger space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -277,10 +277,22 @@ function Body({ home, t }: { home: Home; t: Translate }) {
               {l.label}
             </a>
           ))}
-          <a href={primaryCta.href} aria-label={primaryCta.label} className="press group inline-flex h-8 min-w-28 items-center justify-center rounded-xl bg-brand px-3 text-xs font-semibold text-brand-fg hover:bg-brand-hover" data-testid="home-primary-cta">
-            <span className={primaryCta.stake ? "group-hover:hidden group-focus-visible:hidden" : undefined}>{primaryCta.label}</span>
-            {primaryCta.stake && <span className="hidden group-hover:inline group-focus-visible:inline">{primaryCta.stake}</span>}
-          </a>
+          <div className="flex flex-col items-end gap-1 max-lg:items-stretch">
+            <a href={primaryCta.href} className="press group inline-flex h-8 min-w-28 items-center justify-center rounded-xl bg-brand px-3 text-xs font-semibold text-brand-fg hover:bg-brand-hover" data-testid="home-primary-cta">
+              <span>{primaryCta.label}</span>
+              {primaryCta.stake && (
+                <span data-testid="primary-cta-stake" className="sr-only whitespace-pre lg:group-hover:not-sr-only lg:group-focus-visible:not-sr-only">
+                  {" · "}
+                  {primaryCta.stake}
+                </span>
+              )}
+            </a>
+            {primaryCta.stake && (
+              <span aria-hidden data-testid="primary-cta-caption" className="text-center text-[11px] text-muted lg:hidden">
+                {primaryCta.stake}
+              </span>
+            )}
+          </div>
         </div>
         {!student && home.kids.length > 1 && (
           <form method="post" action="/api/session/child" aria-label={t("parent.child")} data-testid="child-switcher">
