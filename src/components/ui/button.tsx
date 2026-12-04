@@ -43,7 +43,7 @@ export const IconButton = React.forwardRef<HTMLButtonElement, Omit<ButtonProps, 
   return (
     <Button ref={ref} variant={variant} loading={loading} aria-label={label} title={label} className={cn("relative size-10 shrink-0 px-0", className)} {...props}>
       {!loading && children}
-      {!!badge && <span className="absolute -right-0.5 -top-0.5 grid min-w-[18px] place-items-center rounded-full bg-accent px-1 text-[10px] font-extrabold leading-[18px] text-ink">{badge > 99 ? "99+" : badge}</span>}
+      {!!badge && <span className="absolute -right-0.5 -top-0.5 grid min-w-[18px] place-items-center rounded-full bg-brand px-1 text-[10px] font-extrabold leading-[18px] text-brand-fg">{badge > 99 ? "99+" : badge}</span>}
     </Button>
   );
 });

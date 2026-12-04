@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 
-const TINTS = ["bg-brand-tint text-brand", "bg-accent-tint text-warn", "bg-ok-tint text-ok", "bg-bad-tint text-bad"];
+const TINTS = ["bg-brand-tint text-brand", "bg-warn-tint text-warn", "bg-ok-tint text-ok", "bg-bad-tint text-bad"];
 
 /** Initials in a coloured circle; the colour is stable for a given name. */
 export function Avatar({ name, size = 36, className }: { name: string; size?: number; className?: string }) {

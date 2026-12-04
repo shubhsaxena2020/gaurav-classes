@@ -50,11 +50,13 @@ function Bar() {
       }
       setFrom(null);
     }
-    document.addEventListener("click", onClick);
+    // Capture phase: next/link calls preventDefault() in React's handler, which runs before a bubbling listener on document,
+    // so a bubbling listener always saw defaultPrevented and the bar never showed for in-app links (found in R4a).
+    document.addEventListener("click", onClick, true);
     document.addEventListener("submit", onSubmit);
     window.addEventListener("pageshow", onShow);
     return () => {
-      document.removeEventListener("click", onClick);
+      document.removeEventListener("click", onClick, true);
       document.removeEventListener("submit", onSubmit);
       window.removeEventListener("pageshow", onShow);
     };
@@ -63,7 +65,7 @@ function Bar() {
   if (!active) return null;
   return (
     <div role="presentation" className="no-print pointer-events-none fixed inset-x-0 top-0 z-[80] h-[3px]" data-testid="nav-progress">
-      <div className="nav-bar h-full w-full bg-accent shadow-[0_0_8px_var(--accent)]" />
+      <div className="nav-bar h-full w-full bg-brand" />
     </div>
   );
 }

@@ -35,7 +35,7 @@ export function NotificationBell({ items, unread }: { items: BellItem[]; unread:
               {items.map((n) => (
                 <li key={n.id}>
                   <Link href="/inbox" onClick={close} className="flex gap-3 px-4 py-3 hover:bg-brand-tint/60">
-                    <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", n.read ? "bg-line" : "bg-accent")} aria-hidden />
+                    <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", n.read ? "bg-line" : "bg-brand")} aria-hidden />
                     <span className="min-w-0">
                       <span className={cn("block truncate text-sm", n.read ? "font-medium" : "font-bold")}>{n.title}</span>
                       <span className="block truncate text-xs text-muted">{n.body}</span>

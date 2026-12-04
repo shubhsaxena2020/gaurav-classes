@@ -1,94 +1,77 @@
 @import "tailwindcss";
 
 /*
- * Design tokens. Direction "Board and marigold": the deep green of a classroom board, a marigold chalk accent,
- * and a red-pen colour for marks that need attention. See docs/DESIGN-SYSTEM.md for the reasoning.
- * Token NAMES are the old ones (brand, ink, surface...) so every existing utility class re-themes at once.
- * Dark mode: an explicit choice (data-theme on <html>, from the gc_theme cookie) wins; with no choice the OS decides.
+ * Design tokens. Direction "Red and white" (R4a): near-white surfaces, neutral greys for text and borders, one brand red
+ * for primary actions, the active menu item and key accents. Red is never a large background. Danger is a darker maroon
+ * (always shown with an icon) so an error is not mistaken for the brand colour. See docs/DESIGN-SYSTEM.md and docs/REDESIGN-R4A.md.
+ * Token NAMES are unchanged (brand, ink, surface...) so every utility class re-themed at once.
+ * Dark mode: an explicit choice (data-theme on <html>, from the gc_theme cookie) wins; with no choice the default is LIGHT.
  */
 :root {
   color-scheme: light;
-  --ink: #0b2e2a;
-  --ink-2: #12413b;
-  --ink-soft: #a9c7bf;
-  --brand: #0e6b5c;
-  --brand-hover: #0a5649;
+  --ink: #1f2024;
+  --ink-2: #2b2c31;
+  --ink-soft: #5c5f66;
+  --brand: #c62828;
+  --brand-hover: #a61f1f;
   --brand-fg: #ffffff;
-  --brand-tint: #e1f2ee;
-  --accent: #f5b301;
-  --accent-tint: #fff3cc;
-  --background: #f1f6f4;
+  --brand-tint: #fdeded;
+  --accent: #c62828;
+  --accent-tint: #fcefd0;
+  --background: #f8f8f9;
   --surface: #ffffff;
-  --surface-2: #f7faf9;
-  --foreground: #0f2420;
-  --muted: #4f655f;
-  --line: #d9e4df;
+  --surface-2: #f4f4f5;
+  --foreground: #1a1a1d;
+  --muted: #595c63;
+  --line: #e3e3e6;
   --ok: #17693d;
   --ok-tint: #e1f4e8;
-  --warn: #8f5400;
+  --warn: #8a5100;
   --warn-tint: #fcefd0;
-  --bad: #bf2a2a;
-  --bad-tint: #fce9e9;
-  --shadow-card: 0 1px 2px rgb(11 46 42 / 0.05), 0 6px 20px -10px rgb(11 46 42 / 0.14);
-  --shadow-pop: 0 10px 40px -8px rgb(11 46 42 / 0.28), 0 2px 6px rgb(11 46 42 / 0.08);
-  --ring: 0 0 0 3px color-mix(in srgb, var(--brand) 28%, transparent);
+  --bad: #7a1414;
+  --bad-tint: #f6e6e6;
+  --chart-1: #c62828;
+  --chart-2: #44474f;
+  --chart-3: #d98a8a;
+  --chart-4: #9ea1a8;
+  --chart-5: #8a1c1c;
+  --shadow-card: 0 1px 2px rgb(26 26 29 / 0.05), 0 2px 8px -4px rgb(26 26 29 / 0.08);
+  --shadow-pop: 0 8px 24px -8px rgb(26 26 29 / 0.22), 0 1px 4px rgb(26 26 29 / 0.08);
+  --ring: 0 0 0 3px color-mix(in srgb, var(--brand) 22%, transparent);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --ink: #050f0e;
-  --ink-2: #0d1f1c;
-  --ink-soft: #8fb0a7;
-  --brand: #3fbfa5;
-  --brand-hover: #5ad0b8;
-  --brand-fg: #04201b;
-  --brand-tint: #123029;
-  --accent: #f5b301;
-  --accent-tint: #2c2410;
-  --background: #08130f;
-  --surface: #0f1f1b;
-  --surface-2: #132722;
-  --foreground: #e5f1ee;
-  --muted: #94afa7;
-  --line: #1f3832;
+  --ink: #0d0d0f;
+  --ink-2: #17171a;
+  --ink-soft: #a3a6ad;
+  --brand: #ef6b6b;
+  --brand-hover: #f58b8b;
+  --brand-fg: #1a0b0b;
+  --brand-tint: #3a1d1f;
+  --accent: #ef6b6b;
+  --accent-tint: #2b2110;
+  --background: #111113;
+  --surface: #1a1a1d;
+  --surface-2: #212125;
+  --foreground: #f2f2f3;
+  --muted: #a3a6ad;
+  --line: #2e2f35;
   --ok: #52cc8c;
   --ok-tint: #10291d;
   --warn: #f1b24e;
   --warn-tint: #2b2110;
-  --bad: #ff7d77;
-  --bad-tint: #341615;
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 20px -10px rgb(0 0 0 / 0.5);
-  --shadow-pop: 0 10px 40px -8px rgb(0 0 0 / 0.7), 0 2px 6px rgb(0 0 0 / 0.4);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) {
-    color-scheme: dark;
-    --ink: #050f0e;
-    --ink-2: #0d1f1c;
-    --ink-soft: #8fb0a7;
-    --brand: #3fbfa5;
-    --brand-hover: #5ad0b8;
-    --brand-fg: #04201b;
-    --brand-tint: #123029;
-    --accent-tint: #2c2410;
-    --background: #08130f;
-    --surface: #0f1f1b;
-    --surface-2: #132722;
-    --foreground: #e5f1ee;
-    --muted: #94afa7;
-    --line: #1f3832;
-    --ok: #52cc8c;
-    --ok-tint: #10291d;
-    --warn: #f1b24e;
-    --warn-tint: #2b2110;
-    --bad: #ff7d77;
-    --bad-tint: #341615;
-    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 20px -10px rgb(0 0 0 / 0.5);
-    --shadow-pop: 0 10px 40px -8px rgb(0 0 0 / 0.7), 0 2px 6px rgb(0 0 0 / 0.4);
-  }
+  --bad: #ffb0a0;
+  --bad-tint: #3b1c18;
+  --chart-1: #ef6b6b;
+  --chart-2: #b4b7be;
+  --chart-3: #a65555;
+  --chart-4: #6c6f77;
+  --chart-5: #ffb0a0;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3), 0 2px 8px -4px rgb(0 0 0 / 0.5);
+  --shadow-pop: 0 8px 24px -8px rgb(0 0 0 / 0.7), 0 1px 4px rgb(0 0 0 / 0.4);
 }
 
 @theme inline {
@@ -113,10 +96,20 @@
   --color-warn-tint: var(--warn-tint);
   --color-bad: var(--bad);
   --color-bad-tint: var(--bad-tint);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
   /* Figtree for reading, Bricolage Grotesque for headings and big numbers. Devanagari keeps the system face (no web font download). */
   --font-sans: var(--font-body), "Noto Sans Devanagari", "Nirmala UI", "Devanagari Sangam MN", ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-heading), var(--font-body), ui-sans-serif, system-ui, sans-serif;
-  --shadow-card: 0 1px 2px rgb(11 46 42 / 0.05), 0 6px 20px -10px rgb(11 46 42 / 0.14);
+  --shadow-card: var(--shadow-card);
+}
+
+/* Compact density on laptops and desktops: every rem-based size and spacing shrinks together. Phones keep the full size. */
+@media (min-width: 1024px) {
+  html { font-size: 14.5px; }
 }
 
 body {
@@ -134,22 +127,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 
 .tabular { font-variant-numeric: tabular-nums; }
 
-/* Subtle graph-paper texture used behind hero panels. */
-.grid-paper {
-  background-image:
-    linear-gradient(to right, rgb(255 255 255 / 0.06) 1px, transparent 1px),
-    linear-gradient(to bottom, rgb(255 255 255 / 0.06) 1px, transparent 1px);
-  background-size: 32px 32px;
-}
-
 /* Show-one-of-two helpers for script-free theme buttons: .dark-only appears in dark mode, .dark-hide in light mode. */
 .dark-only { display: none; }
 :root[data-theme="dark"] .dark-only { display: grid; }
 :root[data-theme="dark"] .dark-hide { display: none; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) .dark-only { display: grid; }
-  :root:not([data-theme]) .dark-hide { display: none; }
-}
 
 /* Motion. All CSS, all switched off under prefers-reduced-motion. */
 @keyframes gc-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
@@ -159,7 +140,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 @keyframes gc-slide-in-right { from { transform: translateX(100%); } to { transform: none; } }
 @keyframes gc-sheet-up { from { transform: translateY(100%); } to { transform: none; } }
 @keyframes gc-spin { to { transform: rotate(360deg); } }
-@keyframes gc-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes gc-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
 @keyframes gc-bar { 0% { transform: scaleX(0.05); } 100% { transform: scaleX(0.92); } }
 @keyframes gc-grow-y { from { transform: scaleY(0); } to { transform: none; } }
 .gc-grow-y { transform-origin: bottom; animation: gc-grow-y 600ms var(--ease-out) both; }
@@ -178,7 +159,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .lift:hover { transform: translateY(-2px); box-shadow: var(--shadow-pop); }
 .press { transition: transform 120ms var(--ease-out), background-color 150ms, border-color 150ms, color 150ms; }
 .press:active:not(:disabled) { transform: scale(0.97); }
-.skeleton { background: linear-gradient(90deg, var(--line) 25%, color-mix(in srgb, var(--line) 40%, var(--surface)) 50%, var(--line) 75%); background-size: 200% 100%; animation: gc-shimmer 1.4s linear infinite; border-radius: 8px; }
+.skeleton { background: var(--line); animation: gc-pulse 1.4s ease-in-out infinite; border-radius: 8px; }
 /* A plain form post is on its way: the pressed button shows a small spinner (see nav-progress). */
 .gc-busy { position: relative; cursor: progress; opacity: 0.75; }
 .gc-busy::after { content: ""; display: inline-block; width: 0.9em; height: 0.9em; margin-left: 0.5em; vertical-align: -0.12em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: gc-spin 700ms linear infinite; }

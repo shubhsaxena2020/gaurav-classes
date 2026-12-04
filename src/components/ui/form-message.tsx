@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { TriangleAlert } from "lucide-react";
 import { toast } from "./toast";
 
 type State = { error?: string; message?: string; ok?: boolean };
@@ -24,8 +25,9 @@ export function FormMessage({ state }: { state: State }) {
   useResultToast(state);
   if (state.error)
     return (
-      <p role="alert" className="rounded-lg border border-bad/25 bg-bad-tint px-3 py-2 text-sm font-medium text-bad">
-        {state.error}
+      <p role="alert" className="flex items-start gap-2 rounded-lg border border-bad/25 bg-bad-tint px-3 py-2 text-sm font-medium text-bad">
+        <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+        <span>{state.error}</span>
       </p>
     );
   return null;

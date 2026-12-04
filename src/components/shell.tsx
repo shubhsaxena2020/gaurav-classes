@@ -50,11 +50,11 @@ function NavList({ items, rail, onNavigate }: { items: NavItem[]; rail?: boolean
   const intent = useIntentPrefetch();
   const sections = [...new Set(items.map((i) => i.section))];
   return (
-    <nav aria-label="Main" className="flex-1 space-y-5 overflow-y-auto overflow-x-hidden px-3 py-2">
+    <nav aria-label="Main" className="flex-1 space-y-3 overflow-y-auto overflow-x-hidden px-2.5 py-1">
       {sections.map((sec) => (
         <div key={sec}>
-          <p className={cn("px-3 pb-1.5 text-xs font-semibold text-ink-soft/85", rail && "sr-only")}>{sec}</p>
-          {rail && <div className="mx-3 mb-2 h-px bg-white/10" aria-hidden />}
+          <p className={cn("px-3 pb-1 text-xs font-semibold text-muted", rail && "sr-only")}>{sec}</p>
+          {rail && <div className="mx-3 mb-2 h-px bg-line" aria-hidden />}
           <ul className="space-y-0.5">
             {items
               .filter((i) => i.section === sec)
@@ -72,14 +72,14 @@ function NavList({ items, rail, onNavigate }: { items: NavItem[]; rail?: boolean
                       aria-current={active ? "page" : undefined}
                       title={rail ? i.label : undefined}
                       className={cn(
-                        "press group relative flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold",
-                        active ? "bg-white/12 text-white" : "text-ink-soft hover:bg-white/6 hover:text-white",
+                        "press group relative flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm font-semibold",
+                        active ? "bg-brand-tint text-brand" : "text-foreground/80 hover:bg-surface-2 hover:text-foreground",
                       )}
                     >
-                      {active && <span aria-hidden className="absolute inset-y-2 left-0 w-1 rounded-r-full bg-accent" />}
-                      <Icon className={cn("size-[18px] shrink-0 transition-transform group-hover:scale-110", active ? "text-accent" : "")} aria-hidden />
+                      {active && <span aria-hidden className="absolute inset-y-2 left-0 w-1 rounded-r-full bg-brand" />}
+                      <Icon className={cn("size-[18px] shrink-0 transition-transform group-hover:scale-110", active ? "text-brand" : "text-muted")} aria-hidden />
                       <span className={cn("truncate", rail && "sr-only")}>{i.label}</span>
-                      {!!i.badge && (rail ? <span aria-label={`${i.badge} waiting`} className="absolute right-2 top-1.5 size-2.5 rounded-full bg-accent" /> : <span className="ml-auto grid min-w-5 place-items-center rounded-full bg-accent px-1.5 text-[11px] font-extrabold text-ink">{i.badge}</span>)}
+                      {!!i.badge && (rail ? <span aria-label={`${i.badge} waiting`} className="absolute right-2 top-1.5 size-2.5 rounded-full bg-brand" /> : <span className="ml-auto grid min-w-5 place-items-center rounded-full bg-brand px-1.5 text-[11px] font-extrabold text-brand-fg">{i.badge}</span>)}
                     </Link>
                   </li>
                 );
@@ -159,19 +159,19 @@ export function AppShell({
   };
   const badgeTotal = items.reduce((n, i) => n + (i.badge ?? 0), 0);
   return (
-    <div className="min-h-screen transition-[grid-template-columns] duration-300 ease-[var(--ease-out)] lg:grid lg:grid-cols-[17rem_1fr] lg:data-[rail=true]:grid-cols-[4.75rem_1fr] print:block" data-rail={rail}>
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[90] focus:rounded-lg focus:bg-accent focus:px-4 focus:py-2 focus:font-bold focus:text-ink">
+    <div className="min-h-screen transition-[grid-template-columns] duration-300 ease-[var(--ease-out)] lg:grid lg:grid-cols-[14rem_1fr] lg:data-[rail=true]:grid-cols-[4rem_1fr] print:block" data-rail={rail}>
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[90] focus:rounded-lg focus:bg-brand focus:px-4 focus:py-2 focus:font-bold focus:text-brand-fg">
         Skip to content
       </a>
       {/* Desktop sidebar: dark for the full page height; the sticky aside keeps the menu in view while the page scrolls. */}
-      <div className="no-print hidden bg-ink lg:block">
+      <div className="no-print hidden border-r border-line bg-surface lg:block">
         <aside className="sticky top-0 flex h-screen flex-col">
-          <div className={cn("flex items-center px-4 pb-4 pt-5", rail ? "justify-center" : "justify-between")}>
+          <div className={cn("flex items-center px-3 pb-3 pt-3.5", rail ? "justify-center" : "justify-between")}>
             {rail ? <Brand tagline="" compact iconOnly /> : <Brand tagline={labels.tagline} />}
           </div>
           <NavList items={items} rail={rail} />
           <div className="p-3">
-            <button type="button" onClick={() => setRailAndRemember(!rail)} aria-pressed={rail} aria-label={rail ? "Expand menu" : "Collapse menu"} title={rail ? "Expand menu" : "Collapse menu"} className="press flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-ink-soft hover:bg-white/6 hover:text-white" data-testid="rail-toggle">
+            <button type="button" onClick={() => setRailAndRemember(!rail)} aria-pressed={rail} aria-label={rail ? "Expand menu" : "Collapse menu"} title={rail ? "Expand menu" : "Collapse menu"} className="press flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-muted hover:bg-surface-2 hover:text-foreground" data-testid="rail-toggle">
               {rail ? <PanelLeftOpen className="size-[18px] shrink-0" aria-hidden /> : <PanelLeftClose className="size-[18px] shrink-0" aria-hidden />}
               <span className={cn(rail && "sr-only")}>Collapse menu</span>
             </button>
@@ -181,13 +181,13 @@ export function AppShell({
 
       {/* Phone "More": the full menu in a bottom sheet. */}
       <Dialog open={more} onClose={() => setMore(false)} title="All pages" side="bottom" className="lg:hidden">
-        <div className="-mx-5 -mb-5 bg-ink px-2 pb-4 pt-2">
+        <div className="-mx-5 -mb-5 bg-surface px-2 pb-4 pt-2">
           <NavList items={items} onNavigate={() => setMore(false)} />
         </div>
       </Dialog>
 
       <div className="flex min-w-0 flex-col">
-        <header className="no-print sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-line bg-background/85 px-3 backdrop-blur sm:gap-3 sm:px-6 lg:px-8">
+        <header className="no-print sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-line bg-background/90 px-3 backdrop-blur sm:gap-3 sm:px-6 lg:h-12 lg:px-6">
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-2 lg:hidden">
               <Brand tagline="" iconOnly onDark={false} />
@@ -197,7 +197,7 @@ export function AppShell({
               {current?.label ?? "Gaurav Classes"}
             </p>
           </div>
-          {demo && <span className="hidden rounded-full bg-accent-tint px-3 py-1 text-xs font-bold text-warn ring-1 ring-inset ring-accent/40 md:inline">Demo data</span>}
+          {demo && <span className="hidden rounded-full bg-warn-tint px-3 py-1 text-xs font-bold text-warn ring-1 ring-inset ring-warn/30 md:inline">Demo data</span>}
           <button type="button" onClick={openPalette} className="press hidden h-10 items-center gap-2 rounded-xl border border-line bg-surface px-3 text-sm text-muted hover:border-brand/40 sm:flex sm:w-44 lg:w-56" data-testid="palette-open">
             <Search className="size-4" aria-hidden />
             <span className="flex-1 text-left">Find anything</span>
@@ -210,7 +210,7 @@ export function AppShell({
           {bell && <NotificationBell items={bell.items} unread={bell.unread} />}
           <ProfileMenu name={user.name} roleLabel={user.roleLabel} />
         </header>
-        <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:py-8">
+        <main id="main" className="mx-auto w-full max-w-[88rem] flex-1 px-4 pb-28 pt-5 sm:px-6 lg:px-6 lg:pb-6 lg:pt-4">
           {children}
         </main>
       </div>
@@ -238,7 +238,7 @@ export function AppShell({
             <button type="button" onClick={() => setMore(true)} aria-haspopup="dialog" className="press relative flex h-16 w-full flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-bold text-muted" data-testid="tab-more">
               <span className="relative grid h-7 w-12 place-items-center rounded-full">
                 <Ellipsis className="size-5" aria-hidden />
-                {badgeTotal > 0 && <span className="absolute right-2 top-0 size-2.5 rounded-full bg-accent" aria-hidden />}
+                {badgeTotal > 0 && <span className="absolute right-2 top-0 size-2.5 rounded-full bg-brand" aria-hidden />}
               </span>
               More
             </button>

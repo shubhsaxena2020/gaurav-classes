@@ -137,7 +137,7 @@ export function CollectForm({
           <p className="mt-3 text-center text-xs text-muted">Record the payment only after the money shows in the UPI app or bank.</p>
         </div>
       )}
-      {mode === "upi" && !upi && <p className="rounded-lg bg-accent-tint px-3 py-2 text-sm text-warn">This branch has no UPI address yet. Ask the owner to add it under Branches.</p>}
+      {mode === "upi" && !upi && <p className="rounded-lg bg-warn-tint px-3 py-2 text-sm text-warn">This branch has no UPI address yet. Ask the owner to add it under Branches.</p>}
 
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Received on" error={fe.receivedOn}>

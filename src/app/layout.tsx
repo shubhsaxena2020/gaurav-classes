@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 };
 
 // No maximumScale / userScalable: people must always be able to zoom.
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#0b2e2a", colorScheme: "light dark" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#ffffff", colorScheme: "light" };
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const choice = (await cookies()).get(THEME_COOKIE)?.value;

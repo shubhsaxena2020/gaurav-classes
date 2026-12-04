@@ -57,7 +57,7 @@ export default async function AdmissionsPage() {
                 )}
                 {r.message && <p className="mt-2 rounded-lg bg-background px-3 py-2 text-sm text-foreground/80">&ldquo;{r.message}&rdquo;</p>}
                 {r.duplicates.length > 0 && (
-                  <p role="status" className="mt-3 rounded-lg bg-accent-tint px-3 py-2 text-sm font-semibold text-warn">
+                  <p role="status" className="mt-3 rounded-lg bg-warn-tint px-3 py-2 text-sm font-semibold text-warn">
                     This phone number already belongs to {r.duplicates.map((d) => d.name).join(", ")}. Link the request to them instead of creating a duplicate.
                   </p>
                 )}

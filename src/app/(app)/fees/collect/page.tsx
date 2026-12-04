@@ -38,7 +38,7 @@ export default async function CollectPage({ searchParams }: { searchParams: Prom
           <Card className="p-5 sm:p-6 lg:col-span-3">
             {blocked ? (
               <div>
-                <p className="rounded-lg bg-accent-tint px-3 py-2 text-sm font-semibold text-warn">{blocked}</p>
+                <p className="rounded-lg bg-warn-tint px-3 py-2 text-sm font-semibold text-warn">{blocked}</p>
                 <LinkButton href={`/fees/ledger/${l.enrolmentId}`} variant="secondary" className="mt-4">
                   Open ledger
                 </LinkButton>

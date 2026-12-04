@@ -60,7 +60,7 @@ export default async function FeesHome() {
       <section aria-label="Key numbers" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat icon={IndianRupee} label="Collected today" value={formatINR(day.collectedPaise)} hint={`${day.paymentCount} receipt${day.paymentCount === 1 ? "" : "s"}`} tone="bg-ok-tint text-ok" href="/fees/payments" />
         <Stat icon={CalendarDays} label="This month" value={formatINR(month.collectedPaise)} hint={`${month.paymentCount} receipts, ${formatINR(month.refundedPaise)} refunded`} tone="bg-brand-tint text-brand" href="/fees/payments" />
-        <Stat icon={Wallet} label="Outstanding" value={formatINR(dues.balancePaise)} hint={`${dues.count} students with a balance`} tone="bg-accent-tint text-warn" href="/fees/dues" />
+        <Stat icon={Wallet} label="Outstanding" value={formatINR(dues.balancePaise)} hint={`${dues.count} students with a balance`} tone="bg-warn-tint text-warn" href="/fees/dues" />
         <Stat icon={AlertTriangle} label="Overdue" value={formatINR(dues.overduePaise)} hint="Past the instalment due date" tone="bg-bad-tint text-bad" href="/fees/dues?overdue=1" />
       </section>
 

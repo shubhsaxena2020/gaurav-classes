@@ -1,4 +1,5 @@
 import * as React from "react";
+import { TriangleAlert } from "lucide-react";
 import Link from "@/components/ui/link";
 import { cn } from "@/lib/utils";
 import { buttonClass, type BtnSize, type BtnVariant } from "@/components/ui/button-class";
@@ -68,17 +69,23 @@ const badgeTones = {
   warn: "bg-warn-tint text-warn ring-warn/25",
   bad: "bg-bad-tint text-bad ring-bad/20",
 };
-export function Badge({ tone = "neutral", className, ...p }: React.HTMLAttributes<HTMLSpanElement> & { tone?: keyof typeof badgeTones }) {
-  return <span className={cn("inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset", badgeTones[tone], className)} {...p} />;
+/** The "bad" tone is a dark maroon, not the brand red, and always carries a warning icon so an error never reads as a brand accent. */
+export function Badge({ tone = "neutral", className, children, ...p }: React.HTMLAttributes<HTMLSpanElement> & { tone?: keyof typeof badgeTones }) {
+  return (
+    <span className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset", badgeTones[tone], className)} {...p}>
+      {tone === "bad" && <TriangleAlert className="size-3 shrink-0" aria-hidden />}
+      {children}
+    </span>
+  );
 }
 export const Pill = Badge;
 
 /** Page title row. The title may wrap and the actions drop below it on a phone, so the two never overlap. */
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: React.ReactNode }) {
   return (
-    <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between lg:mb-4">
       <div className="min-w-0">
-        <h1 className="break-words text-2xl font-bold tracking-tight text-foreground sm:text-[1.75rem]">{title}</h1>
+        <h1 className="break-words text-2xl font-bold tracking-tight text-foreground sm:text-[1.75rem] lg:text-2xl">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}

@@ -12,7 +12,7 @@ export default class AppDocument extends Document<{ theme?: string }> {
     return (
       <Html lang="en" data-theme={this.props.theme}>
         <Head>
-          <meta name="theme-color" content="#0b2e2a" />
+          <meta name="theme-color" content="#ffffff" />
           <meta name="application-name" content="Gaurav Classes" />
           <meta name="robots" content="noindex,nofollow" />
           <meta name="color-scheme" content="light dark" />

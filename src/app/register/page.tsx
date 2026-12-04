@@ -14,10 +14,10 @@ export default async function RegisterPage() {
   const [branches, batches] = await Promise.all([listPublicBranches(db), listPublicBatches(db)]);
   return (
     <main className="min-h-screen bg-background">
-      <header className="bg-ink px-4 py-5 sm:px-8">
+      <header className="border-b border-line bg-surface px-4 py-5 sm:px-8">
         <div className="mx-auto flex max-w-3xl items-center justify-between">
           <Brand tagline={t("app.tagline")} />
-          <Link href="/login" className="text-sm font-semibold text-ink-soft hover:text-white">
+          <Link href="/login" className="text-sm font-semibold text-muted hover:text-foreground">
             {t("register.back")}
           </Link>
         </div>

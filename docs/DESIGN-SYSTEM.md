@@ -1,3 +1,25 @@
+# Design system (R4a update, 4 Dec 2026): red and white
+
+Owner feedback: "The theme is flashy. Use red and white." R4a replaces the R1 "board and marigold" palette; token NAMES are unchanged, only values (`src/app/globals.css`). The R1 text below is kept for the structure (type, shape, motion rules, components) and is superseded for colour.
+
+| Token | Light (default) | Dark (toggle) | Use |
+|---|---|---|---|
+| `background` / `surface` / `surface-2` | #f8f8f9 / #fff / #f4f4f5 | #111113 / #1a1a1d / #212125 | page, cards, table header |
+| `foreground` / `muted` / `line` | #1a1a1d / #595c63 / #e3e3e6 | #f2f2f3 / #a3a6ad / #2e2f35 | text, secondary text, borders |
+| `brand` / `brand-hover` / `brand-tint` / `brand-fg` | #c62828 / #a61f1f / #fdeded / #fff | #ef6b6b / #f58b8b / #3a1d1f / #1a0b0b | primary buttons, active menu item, links, focus, key numbers |
+| `accent` | = brand | = brand | (the marigold is gone; one red) |
+| `ok` / `warn` | #17693d / #8a5100 | #52cc8c / #f1b24e | status (unchanged idea) |
+| `bad` / `bad-tint` | #7a1414 / #f6e6e6 | #ffb0a0 / #3b1c18 | errors and overdue: a dark maroon, always with a warning icon (Badge and FormMessage add it), so a problem never reads as a brand accent |
+| `chart-1..5` | red, charcoal, rose, grey, maroon | tuned for dark | Recharts series |
+
+- Red is never a large background: only buttons, the active menu item and its marker, small tiles (brand tint), links and chart series. Surfaces are white and near-white; the sidebar is white with a hairline border (it used to be a dark panel), the login panel is near-white.
+- No gradients, glows, blur blobs or grid texture (the skeleton is a plain opacity pulse; the nav bar and brand tile lost their glow and shadow). Motion stays subtle and off under `prefers-reduced-motion`.
+- Light is the default for everyone: the OS dark setting is no longer followed; the profile-menu toggle (cookie `gc_theme`) still switches to dark.
+- Contrast (WCAG AA, 4.5:1) is checked with axe in `tests/e2e/r4a.spec.ts` on the dashboard, reports, students, fees and admissions in light, and dashboard, reports, students in dark. White on brand is 5.6:1; brand on its tint 5.0:1.
+- Density: from 1024 px up the root font size is 14.5 px (every rem size and space shrinks about 9%), the sidebar is 14 rem (4 rem collapsed), the top bar 3 rem, page padding 1.5 rem, stat tiles tighter. Phones keep the full size.
+
+---
+
 # Design system (R1, 3 Dec 2026)
 
 Owner feedback: "very static and AI-slop. Choose an appropriate theme, animations, buttons and motion; make it interactive and lively." This file records what was chosen and why. Code lives in `src/app/globals.css` (tokens, motion) and `src/components/ui/*` (the kit).

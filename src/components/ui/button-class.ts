@@ -4,7 +4,7 @@ const base =
   "press inline-flex items-center justify-center gap-1.5 rounded-xl text-sm font-semibold whitespace-nowrap select-none disabled:pointer-events-none disabled:opacity-50 aria-busy:cursor-progress aria-busy:opacity-90";
 const variants = {
   primary: "bg-brand text-brand-fg hover:bg-brand-hover shadow-sm",
-  accent: "bg-accent text-ink hover:brightness-95 shadow-sm",
+  accent: "bg-brand text-brand-fg hover:bg-brand-hover",
   secondary: "bg-surface text-foreground border border-line hover:bg-brand-tint hover:border-brand/30",
   ghost: "text-muted hover:bg-brand-tint hover:text-brand",
   danger: "bg-bad text-brand-fg hover:brightness-95 shadow-sm",
