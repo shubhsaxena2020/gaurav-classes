@@ -49,6 +49,10 @@ jobs:
         env:
           AUTH_SECRET: ci-only-secret-0123456789-0123456789-abcdef
           E2E_BASE_URL: http://localhost:3000
+          # next start is a production build: the demo AI writer and the scripted chat model need an explicit opt-in
+          AI_PROVIDER: demo
+          AI_TEST_PROVIDER: scripted
+          AI_E2E_SCRIPTED: "1"
         run: |
           npx playwright install --with-deps chromium
           (npx next start -p 3000 > server.log 2>&1 &)

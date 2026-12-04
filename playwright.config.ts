@@ -18,7 +18,14 @@ export default defineConfig({
   // Against a deployed URL there is nothing to start; locally run the production build.
   webServer: external
     ? undefined
-    : { command: `npx next start -p ${port}`, url: `http://localhost:${port}/api/health`, reuseExistingServer: true, timeout: 120_000 },
+    : {
+        command: `npx next start -p ${port}`,
+        url: `http://localhost:${port}/api/health`,
+        reuseExistingServer: true,
+        timeout: 120_000,
+        // `next start` is a production build, where the AI demo writer and the scripted chat model are off unless asked for (AI security L2-L4).
+        env: { AI_PROVIDER: "demo", AI_TEST_PROVIDER: "scripted", AI_E2E_SCRIPTED: "1" },
+      },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] }, grepInvert: /@mobile/ },
     { name: "mobile", use: { ...devices["Pixel 7"] }, grep: /@mobile/ },
