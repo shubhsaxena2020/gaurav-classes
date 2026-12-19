@@ -12,7 +12,7 @@ export const publicResolver: Resolver = async () => [{ address: "93.184.216.34",
 export const RUN_ID = "run_00000000-0000-4000-8000-0000000000aa";
 export const CBSE_URL = "https://cbseacademic.nic.in/web_material/CurriculumMain26/Sec/Maths_Sec_2025-26.pdf";
 export const NCERT_URL = "https://ncert.nic.in/textbook/pdf/jemh104.pdf";
-export const OLD_URL = "https://oldcoaching.example.org/class10-maths-syllabus-2019";
+export const OLD_URL = "https://cbse.gov.in/archive/class10-maths-syllabus-2019";
 
 export type Call = { url: string; method: string; body: Record<string, unknown> | null; headers: Record<string, string> };
 const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
@@ -40,6 +40,6 @@ export function makeDeps(over: Partial<ResearchDeps> & { fetchOpts?: Parameters<
   const store = memoryStore();
   const search: SearchProvider[] = over.search ? [...over.search] : over.withJina ? [fc, jn] : [fc];
   const read: ReaderProvider[] = over.read ? [...over.read] : over.withJina ? [fc, jn] : [fc];
-  const deps: ResearchDeps = { runId: RUN_ID, search, read, store, spend, resolver: publicResolver, now: () => new Date("2026-12-20T06:30:00.000Z"), ...over };
+  const deps: ResearchDeps = { runId: RUN_ID, search, read, store, spend, modelSpend: memorySpend(50), resolver: publicResolver, now: () => new Date("2026-12-20T06:30:00.000Z"), ...over };
   return { deps, spend, store, calls: ff.calls };
 }

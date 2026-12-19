@@ -17,31 +17,33 @@ export default defineHarnessTool({
   taint: { produces: true },
   cost: { webCalls: 2, estSeconds: 40 },
   concurrency: "serial",
-  idempotent: true,
+  idempotent: false, // retries are safe (deterministic row ids) but each attempt can spend; rely on the ledger, not tool retries
   async run(ctx, input) {
     const empty = { pagesRead: 0, webCalls: 0, citations: [], dropped: 0 };
     const g = await researchGuard(ctx);
     if (!g.ok) return { status: g.status, reason: g.reason, ...empty };
     const urls = input.urls?.length ? input.urls : await firstReturned(g.deps, input.fromSearch ?? 2);
-    const question = input.question ?? String((ctx.actor.inputRefs[0] ?? "topic")).slice(0, 160);
+    const question = input.question ?? "syllabus"; // public wording only: the reader re-classifies it and refuses anything else
     let pagesRead = 0;
     let webCalls = 0;
     let dropped = 0;
+    let readerError: string | undefined;
     const reasons: string[] = [];
     const citations: z.infer<typeof Cite>[] = [];
     for (const u of urls) {
       const r = await readPage(g.deps, u);
+      webCalls += r.webCalls;
       if (r.status !== "ok") {
         reasons.push(r.reason);
         continue;
       }
       pagesRead += 1;
-      webCalls += r.webCalls;
       const ex = await extractCitations(g.deps, r.source, question);
       dropped += ex.rejected.length;
+      readerError ??= ex.readerError;
       for (const c of ex.citations) citations.push({ citationId: c.id, sourceId: c.sourceId, claim: c.claim, quote: c.quote, conflict: c.conflict });
     }
-    return { status: pagesRead ? ("ok" as const) : ("refused" as const), reason: reasons.join("; ").slice(0, 600) || undefined, pagesRead, webCalls, citations: citations.slice(0, 24), dropped };
+    return { status: pagesRead ? ("ok" as const) : ("refused" as const), reason: [...reasons, ...(readerError ? [`reader:${readerError}`] : [])].join("; ").slice(0, 600) || undefined, pagesRead, webCalls, citations: citations.slice(0, 24), dropped };
   },
 });
 

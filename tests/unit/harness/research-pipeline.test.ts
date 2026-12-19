@@ -130,7 +130,7 @@ describe("WP-04 budget, cache, fallback, no-key", () => {
   it("no provider key: says it cannot search and offers uploaded sources", async () => {
     const { deps } = makeDeps({ search: [], read: [] });
     const r = await searchWeb(deps, TOPIC);
-    expect(r).toEqual({ status: "unavailable", reason: NO_KEY_MESSAGE });
+    expect(r).toEqual({ status: "unavailable", reason: NO_KEY_MESSAGE, webCalls: 0 });
     expect(NO_KEY_MESSAGE).toContain("uploading");
   });
   it("API keys are sent only as Authorization headers and never appear in the stored text or brief", async () => {
@@ -239,14 +239,15 @@ describe("WP-04 tools: contract, flag, guard", () => {
         }
         expect(calls).toHaveLength(0);
       }));
-    it("refuses when the run budget has no web calls left", () =>
+    it("zero web budget still allows cache hits and the brief (H4-24); only paid calls are refused by the ledger", () =>
       withFlag(async () => {
-        const { deps, calls } = makeDeps();
+        const { deps } = makeDeps({ cap: 1 });
         registerResearchRuntime(async () => deps);
         const ctx = fakeCtx();
         ctx.budget = { ...ctx.budget, webCalls: 0 };
-        expect(await webSearch.run(ctx, { topic: "quadratic equations" })).toMatchObject({ status: "refused" });
-        expect(calls).toHaveLength(0);
+        expect(await webSearch.run(ctx, { topic: "quadratic equations" })).toMatchObject({ status: "ok", cached: false });
+        expect(await webSearch.run(ctx, { topic: "quadratic equations" })).toMatchObject({ status: "ok", cached: true, webCalls: 0 });
+        expect(await brief.run(ctx, { topic: "quadratic equations" })).toMatchObject({ status: "needs_review" });
       }));
     it("is 'not wired' until a runtime is registered", () =>
       withFlag(async () => {

@@ -8,4 +8,6 @@ export * from "./pipeline";
 export * from "./spend";
 export * from "./store";
 export * from "./plan";
-export { registerResearchRuntime, researchGuard } from "./runtime";
+export * from "./review";
+export * from "./vocabulary";
+export { registerResearchRuntime, researchGuard, validateResearchPlan, RESEARCH_TOOLS } from "./runtime";

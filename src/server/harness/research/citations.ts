@@ -21,6 +21,8 @@ export type StoredSource = {
   provider: string;
   /** Canonical URL exactly as the tool returned it (fragment removed). */
   url: string;
+  /** Identity the provider reported for the page it fetched; compared with `url` at fetch time. */
+  finalUrl?: string;
   host: string;
   title: string;
   text: string;
@@ -56,47 +58,54 @@ export type Citation = {
 export type Rejected = { claim: string; quote: string; sourceId: string; reason: CitationStatus };
 
 // -- normalisation with an index map back to the raw text ---------------------------------------
+// Everything is indexed in UTF-16 code units, the same unit as indexOf, string length and slice (H4-14).
 const FOLD: Record<string, string> = { "\u2018": "'", "\u2019": "'", "\u201a": "'", "\u201b": "'", "\u201c": '"', "\u201d": '"', "\u201e": '"', "\u2013": "-", "\u2014": "-", "\u2212": "-", "\u00a0": " " };
-function fold(s: string): { text: string; map: number[] } {
+type Folded = { text: string; start: number[]; end: number[] };
+function fold(s: string): Folded {
   let out = "";
-  const map: number[] = [];
+  const start: number[] = [];
+  const end: number[] = [];
   let lastSpace = true;
-  let i = 0;
-  for (const ch of s) {
-    const n = (FOLD[ch] ?? ch).normalize("NFKC");
-    for (const c of n) {
-      if (/\s/.test(c)) {
-        if (!lastSpace) {
-          out += " ";
-          map.push(i);
-          lastSpace = true;
-        }
-      } else {
-        out += c;
-        map.push(i);
-        lastSpace = false;
+  // Chunks are a base character plus its combining marks, so canonically equivalent sequences normalise together.
+  for (const m of s.matchAll(/[^\p{M}][\p{M}]*|[\p{M}]+/gu)) {
+    const raw = m[0];
+    const i = m.index ?? 0;
+    const piece = [...raw].map((c) => FOLD[c] ?? c).join("").normalize("NFKC");
+    if (/^\s+$/.test(piece)) {
+      if (!lastSpace) {
+        out += " ";
+        start.push(i);
+        end.push(i + raw.length);
+        lastSpace = true;
       }
+      continue;
     }
-    i += ch.length;
+    for (let k = 0; k < piece.length; k++) {
+      start.push(i);
+      end.push(i + raw.length);
+    }
+    out += piece;
+    lastSpace = false;
   }
   if (out.endsWith(" ")) {
     out = out.slice(0, -1);
-    map.pop();
+    start.pop();
+    end.pop();
   }
-  return { text: out, map };
+  return { text: out, start, end };
 }
 
-/** Finds `quote` as a contiguous span of `text`, tolerant only of whitespace, smart quotes and dash variants. Returns raw offsets. */
+/** Finds `quote` as a contiguous span of `text`, tolerant only of whitespace, smart quotes, dash variants and Unicode normalisation. Returns raw UTF-16 offsets. */
 export function findQuoteSpan(text: string, quote: string): { start: number; end: number } | null {
   const q = fold(quote).text;
   if (!q) return null;
   const t = fold(text);
   const at = t.text.indexOf(q);
   if (at < 0) return null;
-  const start = t.map[at];
-  const lastRaw = t.map[at + q.length - 1];
-  const end = lastRaw + (text.codePointAt(lastRaw)! > 0xffff ? 2 : 1);
-  return { start, end };
+  const start = t.start[at];
+  const end = t.end[at + q.length - 1];
+  // Boundary check: the raw slice must fold back to exactly the candidate.
+  return fold(text.slice(start, end)).text === q ? { start, end } : null;
 }
 
 export const yearQualifiers = (s: string): string[] => [...new Set(s.match(/\b(?:19|20)\d{2}(?:\s?[-/]\s?(?:\d{2}|\d{4}))?\b/g) ?? [])].map((x) => x.replace(/\s/g, ""));
@@ -115,19 +124,28 @@ export function verifyCitation(input: VerifyInput, sources: ReadonlyMap<string, 
   const span = findQuoteSpan(src.text, q);
   if (!span) return { ok: false, reason: "quote_not_in_source" };
   const exact = src.text.slice(span.start, span.end);
-  return { ok: true, citation: { runId: input.runId, sourceId: src.id, claim: input.claim, quote: exact, start: span.start, end: span.end, quoteSha256: sha256Hex(exact), sourceSha256: src.textSha256, key: input.key, value: input.value, qualifiers: yearQualifiers(exact), conflict: false, review: "pending" } };
+  if (exact.length > QUOTE_MAX_CHARS) return { ok: false, reason: "quote_too_long" }; // bound the RAW span that will be stored (H4-14)
+  const ann = boundAnnotations(exact, input.key, input.value);
+  return { ok: true, citation: { runId: input.runId, sourceId: src.id, claim: input.claim, quote: exact, start: span.start, end: span.end, quoteSha256: sha256Hex(exact), sourceSha256: src.textSha256, key: ann.key, value: ann.value, qualifiers: yearQualifiers(exact), conflict: false, review: "pending" } };
+}
+
+/** Key/value are model annotations. They count only if the key fits the fixed schema and the value literally appears in the quote (H4-15). */
+const KEY_RE = /^[a-z][a-z0-9_]{2,40}$/;
+export function boundAnnotations(quote: string, key?: string, value?: string): { key?: string; value?: string } {
+  if (!key || !value || !KEY_RE.test(key)) return {};
+  return fold(quote).text.toLowerCase().includes(fold(value).text.toLowerCase()) ? { key, value } : {};
 }
 
 const normValue = (v: string): string => fold(v).text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 /** Same `key`, different `value`, from different sources: flag every citation involved. Returns the keys in conflict. */
-export function markConflicts(citations: Citation[]): string[] {
+export function markConflicts(citations: Citation[], sourceKey: (c: Citation) => string = (c) => c.sourceId): string[] {
   const byKey = new Map<string, Citation[]>();
   for (const c of citations) if (c.key && c.value) byKey.set(c.key, [...(byKey.get(c.key) ?? []), c]);
   const conflicting: string[] = [];
   for (const [key, list] of byKey) {
     const values = new Set(list.map((c) => normValue(c.value!)));
-    const sources = new Set(list.map((c) => c.sourceId));
+    const sources = new Set(list.map(sourceKey));
     if (values.size > 1 && sources.size > 1) {
       conflicting.push(key);
       for (const c of list) c.conflict = true;
@@ -159,25 +177,27 @@ export type Brief = {
   banner: string;
   markdown: string;
   items: { citationId: string; sourceLabel: string; claim: string; quote: string; conflict: boolean }[];
-  sources: { label: string; sourceId: string; url: string; host: string; fetchedAt: string; sha256: string; warnings: string[] }[];
+  sources: { label: string; sourceId: string; url: string; host: string; fetchedAt: string; sha256: string; warnings: string[]; years: string[] }[];
   conflicts: string[];
   unverifiedDropped: number;
 };
 
-const oneLine = (s: string, n: number): string => s.replace(/[\r\n`]+/g, " ").replace(/\s+/g, " ").slice(0, n);
+const oneLine = (s: string, n: number): string => s.replace(/\s+/g, " ").slice(0, n);
+/** Literal text for a Markdown consumer: every syntax character is backslash-escaped (H4-25). Verbatim text stays in the structured items. */
+export const mdEscape = (s: string): string => s.replace(/[\\`*_{}\[\]()<>#+!|~]/g, (c) => `\\${c}`);
 
 export function buildBrief(topic: string, sources: readonly StoredSource[], citations: readonly Citation[], conflictKeys: readonly string[], dropped: number): Brief {
   const label = new Map(sources.map((s, i) => [s.id, `S${i + 1}`]));
-  const items = citations.map((c) => ({ citationId: c.id, sourceLabel: label.get(c.sourceId) ?? "S?", claim: oneLine(c.claim, 300), quote: oneLine(c.quote, QUOTE_MAX_CHARS), conflict: c.conflict }));
-  const srcs = sources.map((s) => ({ label: label.get(s.id)!, sourceId: s.id, url: s.url, host: s.host, fetchedAt: s.fetchedAt, sha256: s.textSha256, warnings: s.injectionSignals }));
-  const md: string[] = [`# Research notes: ${oneLine(topic, 160)}`, "", `> ${BRIEF_BANNER}`, ""];
-  if (conflictKeys.length) md.push(`**Sources disagree on:** ${conflictKeys.map((k) => oneLine(k, 60)).join(", ")}. Compare the passages marked CONFLICT before relying on either.`, "");
+  const items = citations.map((c) => ({ citationId: c.id, sourceLabel: label.get(c.sourceId) ?? "S?", claim: c.claim.slice(0, 300), quote: c.quote, conflict: c.conflict }));
+  const srcs = sources.map((s) => ({ label: label.get(s.id)!, sourceId: s.id, url: s.url, host: s.host, fetchedAt: s.fetchedAt, sha256: s.textSha256, warnings: s.injectionSignals, years: yearQualifiers(`${s.title} ${s.text.slice(0, 400)}`) }));
+  const md: string[] = [`# Research notes: ${mdEscape(oneLine(topic, 160))}`, "", `> ${BRIEF_BANNER}`, ""];
+  if (conflictKeys.length) md.push(`**Sources disagree on:** ${conflictKeys.map((k) => mdEscape(oneLine(k, 60))).join(", ")}. Compare the passages marked CONFLICT before relying on either.`, "");
   if (!items.length) md.push("No passage could be quoted and verified from the pages read. Nothing to review.", "");
   for (const it of items) {
     const c = citations.find((x) => x.id === it.citationId)!;
-    md.push(`- Quoted from source ${it.sourceLabel}${it.conflict ? " [CONFLICT]" : ""}${c.qualifiers.length ? ` (years in quote: ${c.qualifiers.join(", ")})` : ""}: "${it.quote}"`, `  - Why it was picked: ${it.claim}`, `  - Review: ${c.review}`);
+    md.push(`- Quoted from source ${it.sourceLabel}${it.conflict ? " [CONFLICT]" : ""}${c.qualifiers.length ? ` (years in quote: ${c.qualifiers.join(", ")})` : ""}: "${mdEscape(oneLine(it.quote, QUOTE_MAX_CHARS))}"`, `  - Why it was picked: ${mdEscape(oneLine(it.claim, 300))}`, `  - Review: ${c.review}`);
   }
   md.push("", "## Sources");
-  for (const s of srcs) md.push(`- ${s.label}: ${s.host} (${s.url}), fetched ${s.fetchedAt}, text sha256 ${s.sha256.slice(0, 12)}${s.warnings.length ? `. WARNING: page ${s.warnings.join("; ")}` : ""}`);
+  for (const s of srcs) md.push(`- ${s.label}: ${mdEscape(s.host)} (${mdEscape(s.url)}), fetched ${s.fetchedAt}, text sha256 ${s.sha256.slice(0, 12)}${s.warnings.length ? `. WARNING: page ${s.warnings.join("; ")}` : ""}${s.years.length ? `. Years near the page start: ${s.years.join(", ")}` : ""}`);
   return { banner: BRIEF_BANNER, markdown: md.join("\n"), items, sources: srcs, conflicts: [...conflictKeys], unverifiedDropped: dropped };
 }

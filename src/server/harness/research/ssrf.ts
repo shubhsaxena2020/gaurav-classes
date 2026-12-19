@@ -172,11 +172,22 @@ export function checkUrlSyntax(raw: string, rules: UrlRules = {}): URL {
 export type Resolver = (host: string) => Promise<{ address: string; family: 4 | 6 }[]>;
 export const systemResolver: Resolver = async (host) => (await dnsLookup(host, { all: true, verbatim: true })).map((r) => ({ address: r.address, family: r.family === 6 ? 6 : 4 }));
 
+/** Rejects when the run deadline/cancellation fires, so a slow lookup cannot overrun the unit (H4-11). */
+export function raceAbort<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return p;
+  if (signal.aborted) return Promise.reject(new SsrfError("timeout"));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new SsrfError("timeout"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    p.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
 /** Resolves and returns the addresses; throws when there are none or ANY is non-public (one bad A/AAAA record poisons the host). */
-export async function resolvePublic(host: string, resolver: Resolver = systemResolver): Promise<{ address: string; family: 4 | 6 }[]> {
+export async function resolvePublic(host: string, resolver: Resolver = systemResolver, signal?: AbortSignal): Promise<{ address: string; family: 4 | 6 }[]> {
   let addrs: { address: string; family: 4 | 6 }[];
   try {
-    addrs = await resolver(host);
+    addrs = await raceAbort(resolver(host), signal);
   } catch {
     throw new SsrfError("dns_failed", host);
   }
@@ -204,9 +215,10 @@ export type Transport = (req: TransportRequest) => Promise<TransportResponse>;
 export const nodeTransport: Transport = (req) =>
   new Promise((resolve, reject) => {
     const mod = req.url.protocol === "https:" ? https : http;
-    const lookup = ((_h: string, _o: unknown, cb: (e: Error | null, a: string, f: number) => void) => cb(null, req.address, req.family)) as never;
+    // Node may call lookup with { all: true } (autoSelectFamily): answer in the shape it asked for, always with the CHECKED address.
+    const lookup = ((_h: string, o: { all?: boolean }, cb: (e: Error | null, a: unknown, f?: number) => void) => (o?.all ? cb(null, [{ address: req.address, family: req.family }]) : cb(null, req.address, req.family))) as never;
     const r = mod.request(
-      { protocol: req.url.protocol, host: req.url.hostname, servername: req.url.hostname, port: req.url.port || undefined, path: `${req.url.pathname}${req.url.search}`, method: "GET", headers: { ...req.headers, Host: req.url.host, "Accept-Encoding": "identity" }, lookup, timeout: req.timeoutMs, signal: req.signal },
+      { protocol: req.url.protocol, host: req.url.hostname, servername: req.url.hostname, port: req.url.port || undefined, path: `${req.url.pathname}${req.url.search}`, method: "GET", headers: { ...req.headers, Host: req.url.host, "Accept-Encoding": "identity" }, lookup, timeout: req.timeoutMs, signal: req.signal, agent: false },
       (res) => {
         const status = res.statusCode ?? 0;
         const headers: Record<string, string> = {};

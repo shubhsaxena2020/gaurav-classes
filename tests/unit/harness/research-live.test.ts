@@ -20,10 +20,12 @@ describe.skipIf(!wanted || !hasKey)("WP-04 live smoke (max 3 web calls)", () => 
     const store = memoryStore();
     const r = await research({ runId: RUN_ID, search: p.search, read: p.read, store, spend }, { topic: "CBSE class 10 quadratic equations syllabus", maxReads: 1, limit: 3 });
     expect(spend.used).toBeLessThanOrEqual(3);
-    expect(["needs_review", "unavailable"]).toContain(r.status);
+    expect(r.status).toBe("needs_review");
     if (r.status === "needs_review") {
       const sources = new Map((await store.listSources(RUN_ID)).map((s) => [s.id, s]));
-      for (const c of await store.listCitations(RUN_ID)) expect(sources.get(c.sourceId)!.text.slice(c.start, c.end)).toBe(c.quote);
+      const cites = await store.listCitations(RUN_ID);
+      expect(cites.length).toBeGreaterThan(0);
+      for (const c of cites) expect(sources.get(c.sourceId)!.text.slice(c.start, c.end)).toBe(c.quote);
       expect(r.brief.markdown).toContain("UNTRUSTED WEB CONTENT");
     }
   }, 120_000);

@@ -1,5 +1,5 @@
 /** WP-04 research tables. Mirrors drizzle/harness/h04_sources.sql (the SQL file is what is applied). */
-import { boolean, index, integer, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 const tz = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -10,6 +10,7 @@ export const harnessSources = pgTable(
     runId: text("run_id").notNull(),
     provider: text("provider").notNull(),
     url: text("url").notNull(),
+    finalUrl: text("final_url"),
     host: text("host").notNull(),
     title: text("title").notNull(),
     body: text("body").notNull(),
@@ -51,3 +52,5 @@ export const harnessWebCache = pgTable(
   { cacheKey: text("cache_key").primaryKey(), value: jsonb("value").notNull(), expiresAt: tz("expires_at").notNull(), createdAt: tz("created_at").notNull().defaultNow() },
   (t) => [index("harness_web_cache_exp_idx").on(t.expiresAt)],
 );
+
+export const harnessRunUrls = pgTable("harness_run_urls", { runId: text("run_id").notNull(), url: text("url").notNull(), seq: integer("seq").notNull() }, (t) => [primaryKey({ columns: [t.runId, t.url] })]);
