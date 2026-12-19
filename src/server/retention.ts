@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { enqueue, registerJob } from "./jobs";
 import { rowsOf } from "./rows";
+import { purgeDeletedSourceObjects } from "./ai/testgen/bank";
 
 /**
  * Retention (ERP-STUDY 4.1: notification rows and access logs are what break a 500 MB free database). One daily job, `retention`, removes rows
@@ -25,6 +26,8 @@ export const RETENTION = {
   contentAccessLogDays: 90,
   /** AI request log (pseudonymised prompts). The hourly rate limit only looks back one hour. */
   aiCallDays: 365,
+  /** R9: test-generation job rows (budget bookkeeping). The budgets only look back one hour. */
+  aiJobDays: 30,
   /** AI assistant chat history (cards can show student details) and stored previews. The docs promise 30 days; this enforces it for people who stopped chatting. */
   aiChatDays: 30,
   aiPendingDays: 30,
@@ -141,6 +144,9 @@ export async function runRetention(db: DB, opts: { now?: Date; chunk?: number } 
     "report_exports",
     sql`with d as (delete from report_exports where id in (select id from report_exports where created_at < ${cutoff(now, RETENTION.reportExportDays)} limit ${chunk}) returning 1) select count(*)::int as n from d`,
   );
+  await run("ai_jobs", sql`with d as (delete from ai_jobs where id in (select id from ai_jobs where created_at < ${cutoff(now, RETENTION.aiJobDays)} limit ${chunk}) returning 1) select count(*)::int as n from d`);
+  // R9: stored originals of removed paper sources whose deletion failed at the time (the store was down) are retried here, a few per run.
+  removed.ai_source_objects = await purgeDeletedSourceObjects(db, 25).catch(() => 0);
   return { removed, again: Object.values(removed).some((n) => n >= chunk) };
 }
 

@@ -52,6 +52,14 @@ export function supabaseStore(c: SupabaseConfig, f: typeof fetch = fetch): FileS
       }
       if (!res.ok) throw new UserError("The file store did not accept the upload. Please try again.");
     },
+    async remove(key) {
+      const res = await f(`${c.url}/storage/v1/object/${encodeURIComponent(c.bucket)}/${encodeKey(key)}`, { method: "DELETE", headers: auth });
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        if (res.status === 404 || /not.?found/i.test(text)) return; // already gone: a retry succeeds
+        throw new UserError("The file store did not delete the file.");
+      }
+    },
     async signedGetUrl(key, o) {
       const res = await f(`${c.url}/storage/v1/object/sign/${encodeURIComponent(c.bucket)}/${encodeKey(key)}`, {
         method: "POST",

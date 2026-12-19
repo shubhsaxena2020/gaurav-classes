@@ -50,7 +50,7 @@ export default async function GeneratorPage() {
                         {[s.exam, s.year, s.subjectName].filter(Boolean).join(" · ") || s.kind} &middot; {s.pageCount} pages &middot; {s.questions} questions found &middot; {formatDateTime(s.createdAt)}
                       </p>
                     </div>
-                    {s.status === "ready" ? <Badge tone="ok">Ready</Badge> : <Badge tone="warn">{s.status === "no_text" ? "No text (scanned)" : "Failed"}</Badge>}
+                    {s.status === "ready" ? <Badge tone="ok">Ready</Badge> : <Badge tone="warn">{s.status === "no_text" ? "No text (scanned)" : s.status === "no_questions" ? "No questions found" : "Failed"}</Badge>}
                     <ActionForm action={removeSourceAction} success="Removed" confirm={{ title: "Remove this paper?", body: "Tests already made from it are not affected.", label: "Remove" }}>
                       <input type="hidden" name="id" value={s.id} />
                       <Button size="sm" variant="ghost" type="submit">

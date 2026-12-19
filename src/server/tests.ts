@@ -7,6 +7,7 @@ import { AuthzError, UserError } from "@/lib/errors";
 import { isUuid, workableBatch, workableBatches, type StudentContext } from "./access";
 import { assertBranch, branchCond, type Scope } from "./scope";
 import { bumpTestStats } from "./summaries";
+import { needsReview, reviewDigest } from "./review-digest";
 import {
   MAX_OPTIONS,
   MIN_OPTIONS,
@@ -205,6 +206,14 @@ export type TestInput = {
   fixedIds?: { test: string; questions: string[] };
 };
 
+/** The schedule rules of a test, shared by the builder and the generator (which checks them before any paid work). */
+export function assertTestWindow(startsAt: Date, endsAt: Date, durationMin: number) {
+  if ([startsAt, endsAt].some((d) => Number.isNaN(d.getTime()))) throw new UserError("Pick the start and end of the test window.");
+  if (endsAt.getTime() <= startsAt.getTime()) throw new UserError("The window must end after it starts.");
+  if (!Number.isInteger(durationMin) || durationMin < 1 || durationMin > 300) throw new UserError("Duration must be between 1 and 300 minutes.");
+  if (durationMin * 60_000 > endsAt.getTime() - startsAt.getTime()) throw new UserError("The window is shorter than the duration. Widen the window.");
+}
+
 /** Checks a test definition and loads the bank questions it uses (they must come from the batch's own branch). */
 async function prepareTest(db: DB, scope: Scope, input: TestInput) {
   requireStaff(scope);
@@ -212,10 +221,7 @@ async function prepareTest(db: DB, scope: Scope, input: TestInput) {
   if (!batch) throw new AuthzError("You can only build tests for batches you teach.");
   const title = input.title.trim();
   if (title.length < 2) throw new UserError("Enter the test title.");
-  if ([input.startsAt, input.endsAt].some((d) => Number.isNaN(d.getTime()))) throw new UserError("Pick the start and end of the test window.");
-  if (input.endsAt.getTime() <= input.startsAt.getTime()) throw new UserError("The window must end after it starts.");
-  if (!Number.isInteger(input.durationMin) || input.durationMin < 1 || input.durationMin > 300) throw new UserError("Duration must be between 1 and 300 minutes.");
-  if (input.durationMin * 60_000 > input.endsAt.getTime() - input.startsAt.getTime()) throw new UserError("The window is shorter than the duration. Widen the window.");
+  assertTestWindow(input.startsAt, input.endsAt, input.durationMin);
   if (!(input.marks > 0)) throw new UserError("Marks per question must be more than zero.");
   if (input.negative < 0) throw new UserError("Negative marking cannot be below zero.");
   const picks = [...new Map(input.picks.filter((p) => isUuid(p.questionId)).map((p) => [p.questionId, p])).values()];
@@ -228,7 +234,8 @@ async function prepareTest(db: DB, scope: Scope, input: TestInput) {
     .innerJoin(subjects, eq(subjects.id, questions.subjectId))
     .where(and(inArray(questions.id, picks.map((p) => p.questionId)), eq(questions.branchId, batch.branchId), isNull(questions.deletedAt)));
   if (found.length !== picks.length) throw new UserError("Some picked questions are not available in this batch's branch.");
-  return { batch, title, picks, byId: new Map(found.map((f) => [f.q.id, f])) };
+  const meta = await db.select().from(aiQuestionMeta).where(inArray(aiQuestionMeta.questionId, picks.map((p) => p.questionId)));
+  return { batch, title, picks, byId: new Map(found.map((f) => [f.q.id, f])), meta: new Map(meta.map((m) => [m.questionId, m])) };
 }
 
 type Prepared = Awaited<ReturnType<typeof prepareTest>>;
@@ -236,7 +243,13 @@ type Prepared = Awaited<ReturnType<typeof prepareTest>>;
 function questionRows(testId: string, p: Prepared, input: TestInput) {
   return p.picks.map((pick, i) => {
     const f = p.byId.get(pick.questionId)!;
-    return { ...(input.fixedIds?.questions[i] ? { id: input.fixedIds.questions[i] } : {}), testId, branchId: p.batch.branchId, ord: i + 1, questionId: f.q.id, subjectName: f.subjectName, chapter: f.q.chapter, type: f.q.type, body: f.q.body, options: f.q.options, answer: f.q.answer, explanation: f.q.explanation, marks: pick.marks ?? input.marks, negative: pick.negative ?? input.negative };
+    // R9: the AI review state belongs to this snapshot. It is flagged when the generator ever doubted the question, and is approved only if
+    // a person already approved exactly this content (same type, text, options, answer and explanation).
+    const m = p.meta.get(f.q.id);
+    const aiFlagged = !!m && (m.flagged || ((m.flagReasons as unknown[]) ?? []).length > 0);
+    const digest = reviewDigest(f.q);
+    const reviewedDigest = aiFlagged && m?.reviewedDigest === digest ? digest : null;
+    return { aiFlagged, reviewedDigest, ...(input.fixedIds?.questions[i] ? { id: input.fixedIds.questions[i] } : {}), testId, branchId: p.batch.branchId, ord: i + 1, questionId: f.q.id, subjectName: f.subjectName, chapter: f.q.chapter, type: f.q.type, body: f.q.body, options: f.q.options, answer: f.q.answer, explanation: f.q.explanation, marks: pick.marks ?? input.marks, negative: pick.negative ?? input.negative };
   });
 }
 
@@ -288,16 +301,34 @@ async function attemptCount(db: DB, testId: string) {
   return n;
 }
 
+/** Locks the test row (draft edits, review, publish/hide and the first attempt all serialise on it) and returns it. */
+export async function lockTest(tx: DB, testId: string, mode: "update" | "share" = "update") {
+  const [cur] = await tx.select().from(tests).where(eq(tests.id, testId)).for(mode);
+  if (!cur || cur.deletedAt) throw new UserError("Test not found.");
+  return cur;
+}
+
+/** How many of a test's AI-flagged question snapshots have no approval for their current content. Reads the given handle (pass the transaction holding the test lock). */
+export async function unreviewedCount(db: DB, testId: string): Promise<number> {
+  const qs = await db.select().from(testQuestions).where(eq(testQuestions.testId, testId));
+  return qs.filter((q) => needsReview(q)).length;
+}
+
 export async function setTestPublished(db: DB, scope: Scope, testId: string, publish: boolean, ip = "") {
   const { t, batch } = await staffTest(db, scope, testId);
-  if (!publish && (await attemptCount(db, t.id)) > 0) throw new UserError("Students have already started this test, so it cannot be hidden.");
-  if (publish && t.endsAt.getTime() <= Date.now()) throw new UserError("The test window is already over.");
-  if (publish) {
-    // AI-generated questions whose independent check disagreed stay unpublished until a person has reviewed or edited each one.
-    const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(aiQuestionMeta).innerJoin(testQuestions, eq(testQuestions.questionId, aiQuestionMeta.questionId)).where(and(eq(testQuestions.testId, t.id), eq(aiQuestionMeta.flagged, true)));
-    if (n > 0) throw new UserError(`${n} AI-flagged question(s) in this test have not been reviewed. Open each flagged question, fix it or mark it reviewed, then publish.`);
-  }
-  await db.update(tests).set({ status: publish ? "published" : "draft", updatedAt: new Date() }).where(eq(tests.id, t.id));
+  await db.transaction(async (tx) => {
+    const x = tx as unknown as DB;
+    // One lock protocol: while this runs, no first attempt starts and no draft edit or review lands, so what is checked is what is published.
+    const cur = await lockTest(x, t.id);
+    if (!publish && (await attemptCount(x, t.id)) > 0) throw new UserError("Students have already started this test, so it cannot be hidden.");
+    if (publish) {
+      if (cur.endsAt.getTime() <= Date.now()) throw new UserError("The test window is already over.");
+      // AI-generated questions whose independent check disagreed stay unpublished until a person has approved each one's current content.
+      const n = await unreviewedCount(x, t.id);
+      if (n > 0) throw new UserError(`${n} AI-flagged question(s) in this test have not been reviewed. Open each flagged question, fix it or mark it reviewed, then publish.`);
+    }
+    await x.update(tests).set({ status: publish ? "published" : "draft", updatedAt: new Date() }).where(eq(tests.id, t.id));
+  });
   await audit(db, { userId: scope.userId, userName: scope.userName, branchId: batch.branchId, action: publish ? "test.publish" : "test.unpublish", entity: "test", entityId: t.id, ip });
 }
 
@@ -364,28 +395,45 @@ async function loadResponses(db: DB, attemptId: string) {
   return new Map(rows.map((r) => [r.testQuestionId, r.response as unknown]));
 }
 
+type AttemptRow = typeof attempts.$inferSelect;
+
+/** Locks one attempt row. Autosave, final submit and auto-submit all serialise on this lock, so a score is always computed from the answers it is stored with. */
+async function lockAttempt(x: DB, attemptId: string): Promise<AttemptRow | undefined> {
+  const [a] = await x.select().from(attempts).where(eq(attempts.id, attemptId)).for("update");
+  return a;
+}
+
 /**
- * Scores the saved answers and closes the attempt. The conditional update (submitted_at is null) makes it happen once even
- * when a submit and an auto-submit race: the loser changes nothing and gets the stored result.
+ * Scores the saved answers and closes the attempt. The caller holds the attempt row lock inside a transaction, so no answer can change
+ * between reading the responses and storing the score, and the test's summary row is counted in the same transaction.
  */
+async function finalizeLocked(x: DB, a: AttemptRow, opts: { auto: boolean; at: Date }): Promise<{ row: AttemptRow; closed: boolean }> {
+  if (a.submittedAt) return { row: a, closed: false };
+  const qs = await x.select().from(testQuestions).where(eq(testQuestions.testId, a.testId));
+  const res = scoreAttempt(qs.map(gradable), await loadResponses(x, a.id));
+  const [row] = await x
+    .update(attempts)
+    .set({ submittedAt: opts.at, autoSubmitted: opts.auto, scoreHundredths: res.score, correct: res.correct, wrong: res.wrong, skipped: res.skipped })
+    .where(and(eq(attempts.id, a.id), isNull(attempts.submittedAt)))
+    .returning();
+  if (!row) return { row: a, closed: false };
+  await bumpTestStats(x, { testId: a.testId, branchId: a.branchId, batchId: a.batchId, score: res.score, maxMarks: maxMarks(qs) });
+  return { row, closed: true };
+}
+
+async function auditSubmit(db: DB, a: AttemptRow, auto: boolean) {
+  await audit(db, { userId: null, branchId: a.branchId, action: "attempt.submit", entity: "attempt", entityId: a.id, details: { auto, testId: a.testId } });
+}
+
 async function finalize(db: DB, attemptId: string, opts: { auto: boolean; at: Date }) {
-  const [a] = await db.select().from(attempts).where(eq(attempts.id, attemptId));
-  if (!a) throw new UserError("Attempt not found.");
-  if (a.submittedAt) return a;
-  const qs = await db.select().from(testQuestions).where(eq(testQuestions.testId, a.testId));
-  const res = scoreAttempt(qs.map(gradable), await loadResponses(db, attemptId));
-  // The attempt is closed and the test's summary row counted in ONE transaction: the conditional update lets exactly one caller win, and only the winner counts.
-  const done = await db.transaction(async (tx) => {
-    const [row] = await tx
-      .update(attempts)
-      .set({ submittedAt: opts.at, autoSubmitted: opts.auto, scoreHundredths: res.score, correct: res.correct, wrong: res.wrong, skipped: res.skipped })
-      .where(and(eq(attempts.id, attemptId), isNull(attempts.submittedAt)))
-      .returning();
-    if (row) await bumpTestStats(tx as unknown as DB, { testId: a.testId, branchId: a.branchId, batchId: a.batchId, score: res.score, maxMarks: maxMarks(qs) });
-    return row;
+  const out = await db.transaction(async (tx) => {
+    const x = tx as unknown as DB;
+    const a = await lockAttempt(x, attemptId);
+    if (!a) throw new UserError("Attempt not found.");
+    return finalizeLocked(x, a, opts);
   });
-  if (done) await audit(db, { userId: null, branchId: a.branchId, action: "attempt.submit", entity: "attempt", entityId: a.id, details: { auto: opts.auto, testId: a.testId } });
-  return done ?? (await db.select().from(attempts).where(eq(attempts.id, attemptId)))[0];
+  if (out.closed) await auditSubmit(db, out.row, opts.auto);
+  return out.row;
 }
 
 /** Closes every attempt of a test whose time has run out, using the answers saved so far. */
@@ -508,11 +556,15 @@ export async function startAttempt(db: DB, ctx: StudentContext, testId: string, 
   if (now < t.startsAt) throw new UserError("This test has not started yet.");
   if (now >= t.endsAt) throw new UserError("The window for this test is over.");
   const deadline = new Date(Math.min(now.getTime() + t.durationMin * 60_000, t.endsAt.getTime()));
-  const [row] = await db
-    .insert(attempts)
-    .values({ testId: t.id, studentId: ctx.studentId, batchId: t.batchId, branchId: t.branchId, startedAt: now, deadlineAt: deadline })
-    .onConflictDoNothing()
-    .returning();
+  // The first attempt shares the test-row lock protocol: publish/hide, draft edits and review take it exclusively, so an attempt can only start
+  // on a test that is still published at that moment, and a test that has an attempt can no longer be hidden or edited.
+  const row = await db.transaction(async (tx) => {
+    const x = tx as unknown as DB;
+    const cur = await lockTest(x, t.id, "share").catch(() => null);
+    if (!cur || cur.status !== "published") throw new AuthzError("This test is not available to you.");
+    const [r] = await x.insert(attempts).values({ testId: t.id, studentId: ctx.studentId, batchId: t.batchId, branchId: t.branchId, startedAt: now, deadlineAt: deadline }).onConflictDoNothing().returning();
+    return r;
+  });
   if (row) {
     await audit(db, { branchId: t.branchId, action: "attempt.start", entity: "attempt", entityId: row.id, details: { testId: t.id } });
     return row;
@@ -562,45 +614,56 @@ export async function attemptPaper(db: DB, ctx: StudentContext, testId: string, 
   };
 }
 
-/** Autosave of one answer. Refused once the attempt is submitted or its deadline has passed. */
-export async function saveAnswer(db: DB, ctx: StudentContext, attemptId: string, testQuestionId: string, raw: unknown, now = new Date()) {
-  const a = await ownAttempt(db, ctx, attemptId);
+/** Writes one answer. The caller holds the attempt row lock; a closed or late attempt changes nothing. */
+async function writeAnswerLocked(x: DB, a: AttemptRow, testQuestionId: string, raw: unknown, now: Date) {
   if (a.submittedAt || now > a.deadlineAt) throw new UserError("This attempt is closed. Your earlier saved answers were kept.");
-  const [q] = isUuid(testQuestionId) ? await db.select().from(testQuestions).where(and(eq(testQuestions.id, testQuestionId), eq(testQuestions.testId, a.testId))) : [];
+  const [q] = isUuid(testQuestionId) ? await x.select().from(testQuestions).where(and(eq(testQuestions.id, testQuestionId), eq(testQuestions.testId, a.testId))) : [];
   if (!q) throw new UserError("Question not found.");
   const clean = cleanResponse(q.type, (q.options as unknown[]).length, raw);
   if (!clean) {
-    await db.delete(attemptAnswers).where(and(eq(attemptAnswers.attemptId, a.id), eq(attemptAnswers.testQuestionId, q.id)));
+    await x.delete(attemptAnswers).where(and(eq(attemptAnswers.attemptId, a.id), eq(attemptAnswers.testQuestionId, q.id)));
     return;
   }
-  await db
+  await x
     .insert(attemptAnswers)
     .values({ attemptId: a.id, testQuestionId: q.id, branchId: a.branchId, response: clean })
     .onConflictDoUpdate({ target: [attemptAnswers.attemptId, attemptAnswers.testQuestionId], set: { response: clean, updatedAt: now } });
 }
 
+/** Autosave of one answer, under the attempt lock. Refused once the attempt is submitted or its deadline has passed. */
+export async function saveAnswer(db: DB, ctx: StudentContext, attemptId: string, testQuestionId: string, raw: unknown, now = new Date()) {
+  await ownAttempt(db, ctx, attemptId);
+  await db.transaction(async (tx) => {
+    const x = tx as unknown as DB;
+    const a = await lockAttempt(x, attemptId);
+    if (!a || a.studentId !== ctx.studentId) throw new AuthzError();
+    await writeAnswerLocked(x, a, testQuestionId, raw, now);
+  });
+}
+
 /**
- * Final submit. On time: the answers sent with it are saved, then the attempt is scored. After the deadline the request is
- * rejected and nothing it carries is used; the attempt is closed from the answers autosaved before the deadline.
- * Submitting twice is harmless and returns the same stored result.
+ * Final submit, in ONE transaction under the attempt lock: eligibility and deadline are checked, the answers sent with it are written
+ * (all or none) and the score is computed from exactly those rows and stored. After the deadline the request is rejected and nothing it
+ * carries is used; the attempt is closed from the answers autosaved before the deadline. Submitting twice returns the same stored result.
  */
 export async function submitAttempt(db: DB, ctx: StudentContext, attemptId: string, answers: Record<string, unknown> | undefined, now = new Date()) {
-  const a = await ownAttempt(db, ctx, attemptId);
-  if (a.submittedAt) return { attempt: a, already: true };
-  if (now > a.deadlineAt) {
-    await finalize(db, a.id, { auto: true, at: a.deadlineAt });
-    throw new UserError("Time was over, so this submission was not accepted. The answers saved before time ran out have been submitted.");
-  }
-  try {
-    if (answers) for (const [qid, raw] of Object.entries(answers)) await saveAnswer(db, ctx, a.id, qid, raw, now);
-  } catch (e) {
-    // A duplicate submit that lost the race: the attempt was closed meanwhile, which is exactly what was asked for.
-    const [cur] = await db.select().from(attempts).where(eq(attempts.id, a.id));
-    if (cur?.submittedAt) return { attempt: cur, already: true };
-    throw e;
-  }
-  const done = await finalize(db, a.id, { auto: false, at: now });
-  return { attempt: done, already: false };
+  await ownAttempt(db, ctx, attemptId);
+  const out = await db.transaction(async (tx) => {
+    const x = tx as unknown as DB;
+    const a = await lockAttempt(x, attemptId);
+    if (!a || a.studentId !== ctx.studentId) throw new AuthzError();
+    if (a.submittedAt) return { kind: "already" as const, attempt: a, closed: false };
+    if (now > a.deadlineAt) {
+      const f = await finalizeLocked(x, a, { auto: true, at: a.deadlineAt });
+      return { kind: "late" as const, attempt: f.row, closed: f.closed };
+    }
+    if (answers) for (const [qid, raw] of Object.entries(answers)) await writeAnswerLocked(x, a, qid, raw, now);
+    const f = await finalizeLocked(x, a, { auto: false, at: now });
+    return { kind: "done" as const, attempt: f.row, closed: f.closed };
+  });
+  if (out.closed) await auditSubmit(db, out.attempt, out.kind === "late");
+  if (out.kind === "late") throw new UserError("Time was over, so this submission was not accepted. The answers saved before time ran out have been submitted.");
+  return { attempt: out.attempt, already: out.kind === "already" };
 }
 
 export type QuestionReview = { ord: number; body: string; options: string[]; type: QuestionType; chapter: string; verdict: Verdict; delta: number; marks: number; yourAnswer: string; correctAnswer: string; explanation: string };

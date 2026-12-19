@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isDemoMode } from "@/db";
 import { UserError } from "@/lib/errors";
-import { presignGet, signPut } from "./sigv4";
+import { presignGet, signDelete, signPut } from "./sigv4";
 import { SIGNED_URL_TTL_SECONDS, signFileToken, verifyFileToken } from "./token";
 import { demoSeedFile } from "./demo-files";
 import { supabaseConfig, supabaseStore } from "./supabase";
@@ -21,6 +21,8 @@ export type SignOpts = { userId: string; disposition: Disposition; filename: str
 export interface FileStore {
   kind: FileKind;
   put(key: string, bytes: Buffer, contentType: string): Promise<void>;
+  /** Deletes one object. Deleting an object that is already gone succeeds, so a retry is always safe. */
+  remove(key: string): Promise<void>;
   /** Async for stores that must ask a service to sign (Supabase); the others compute the link locally. */
   signedGetUrl(key: string, o: SignOpts): string | Promise<string>;
 }
@@ -43,6 +45,11 @@ export function r2Store(c: R2Config): FileStore {
       const res = await fetch(s.url, { method: "PUT", headers: s.headers, body: new Uint8Array(bytes) });
       if (!res.ok) throw new UserError("The file store did not accept the upload. Please try again.");
     },
+    async remove(key) {
+      const s = signDelete({ ...creds, host, path: path(key) });
+      const res = await fetch(s.url, { method: "DELETE", headers: s.headers });
+      if (!res.ok && res.status !== 404) throw new UserError("The file store did not delete the file.");
+    },
     signedGetUrl(key, o) {
       const cd = `${o.disposition}; filename="${o.filename.replace(/[^\w.\- ]/g, "_")}"`;
       return presignGet({ ...creds, host, path: path(key), expiresSeconds: SIGNED_URL_TTL_SECONDS, now: o.now ? new Date(o.now) : undefined, extra: { "response-content-disposition": cd } });
@@ -58,6 +65,9 @@ export const demoStore: FileStore = {
   kind: "demo",
   async put(key, bytes, contentType) {
     files().set(key, { bytes, contentType });
+  },
+  async remove(key) {
+    files().delete(key);
   },
   signedGetUrl(key, o) {
     return `/api/files/${signFileToken({ key, userId: o.userId, disposition: o.disposition, now: o.now })}`;
