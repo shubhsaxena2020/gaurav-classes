@@ -33,7 +33,7 @@ describe("skill launcher catalogue", () => {
     const ok = parseValues(s, { questions: "12", subject: "english", level: "hard", extra: "x" });
     expect(ok).toEqual({ ok: true, values: { subject: "english", questions: 12, level: "hard" } });
   });
-  const LOCAL = { HARNESS_DEMO_EXECUTOR: "1", HARNESS_DEMO_LOCAL: "1", DATABASE_URL: "postgres://u:p@127.0.0.1:55449/db" };
+  const LOCAL = { HARNESS_DEMO_EXECUTOR: "1", HARNESS_DEMO_LOCAL: "1", DATABASE_URL: "postgres://u:p@127.0.0.1:55449/gc_demo_local" };
   it("H9-05: the demo executor needs BOTH flags and a local database, and is never on in preview or production", () => {
     expect(demoExecutorEnabled({})).toBe(false);
     expect(demoExecutorEnabled({ HARNESS_DEMO_EXECUTOR: "1" })).toBe(false);
@@ -49,6 +49,16 @@ describe("skill launcher catalogue", () => {
     expect(demoExecutorEnabled({ ...LOCAL, DATABASE_URL: "postgres://u:p@db.example.supabase.co:5432/postgres" })).toBe(false);
     expect(demoExecutorEnabled({ ...LOCAL, DATABASE_URL: undefined })).toBe(false);
     expect(demoExecutorEnabled({ ...LOCAL, DATABASE_URL: "not a url" })).toBe(false);
+  });
+  it("item 4: a loopback database that is not an isolated gc_demo* database keeps the demo executor off", () => {
+    for (const name of ["postgres", "gc", "gc_prod", "demo", "gc_demo/../x", ""]) expect(demoExecutorEnabled({ ...LOCAL, DATABASE_URL: `postgres://u:p@127.0.0.1:55449/${name}` })).toBe(false);
+    expect(demoExecutorEnabled({ ...LOCAL, DATABASE_URL: "postgres://u:p@localhost:5432/gc_demo" })).toBe(true);
+  });
+  it("item 4: with no executor available, both launch entry points (action and route) go through launchSkill and it refuses with 503", async () => {
+    const { launchSkill } = await import("@/server/harness/workspace/launch");
+    expect(await launchSkill("00000000-0000-0000-0000-000000000000", "weekly_test", {})).toMatchObject({ ok: false, status: 503 });
+    const { readFileSync } = await import("node:fs");
+    for (const f of ["src/actions/harness.ts", "src/app/api/harness/runs/route.ts"]) expect(readFileSync(f, "utf8")).toMatch(/launchSkill\(/);
   });
   it("H9-18: report steps are filtered by scope", () => {
     const s = skillById("fee_attendance_report")!;

@@ -31,9 +31,18 @@ The browser also calls `advance` (and `resume` after a pause) for the run it is 
 
 ## Review round r10 (H9-01..H9-26): what changed
 
-Environment: the demo executor needs `HARNESS_DEMO_EXECUTOR=1` AND `HARNESS_DEMO_LOCAL=1`, no Vercel variables, and a `DATABASE_URL` on localhost. Without it the Workspace shows an unavailable state, the nav item is hidden and the start route returns 503. The demo is a simulation: nothing is written to centre data. Run the e2e with `H09_E2E=1 PW_PORT=<port> PW_GPU=1 --workers=1`.
+Environment: the demo executor needs `HARNESS_DEMO_EXECUTOR=1` AND `HARNESS_DEMO_LOCAL=1`, no Vercel variables, and a `DATABASE_URL` on localhost whose database name starts with `gc_demo` (an isolated demo database, never the app's own). Without it the Workspace shows an unavailable state, the nav item is hidden and the start route returns 503. The demo is a simulation: nothing is written to centre data. Run the e2e with `H09_E2E=1 PW_PORT=<port> PW_GPU=1 --workers=1`.
 
 - Start route accepts only `{skillId, values}`. A posted plan is refused (400 `plan_not_admitted`); the skill's permission is re-checked on fresh authority.
 - Approvals: `confirm.required` carries typed `changes: {label,value}[]` and a DB-clock `expiresAt` (10 min). The `pendingId` is a hash of run, step and changes. Resume must send exactly `{confirm:true, pendingId}`; anything else is `invalid_answer` with no state change; an expired approval ends the run (`approval_expired`).
 - Runtime contract changes (WP-02): `Outcome.needs_confirm.changes?`, `confirm.required.data.changes?`, `ResumeResult` reasons `invalid_answer`/`expired`, `ctx.checkpoint(perm?)`, effect `perm?`, gate-first lock order in guarded/finish/begin, `AI_AGENT_DISABLED` counts as engaged, `pollRuns` option `canView`, `retireOverdue` on start, unique step ids in `StartRunSchema`.
 - Polling: single in-flight poll with abort and deadline, stable backoff, no auto-resume of paused runs (Resume is a person's click), views break on gap or invalid events and can be reloaded, 401/403 wipes the page.
+
+## Merge-gate round r17: what changed
+- N1: a second advance or a start-time sweep never touches a run whose lease is live; approval expiry is not applied once the step has crossed an effect boundary (a receipt exists), so a committed effect's outcome is finalised. Accepted-but-abandoned approvals (queued, expired, no receipt) are retired by the sweep.
+- N2: every worker-driven termination (authority stop, StopSignal stop) is conditional on the lease fence; a stale worker ends nothing. The post-executor authority read was replaced by a read inside the finalisation transaction.
+- Approvals: each issuance gets a revision (suffix on the id the browser sees) and records the authority it was issued under; acceptance is single use (same-id repeat acknowledged, anything else refused), checks wall deadline, expiry (legacy approvals without one are void) and a non-empty preview under the run lock with the clock read after the lock; the TTL is checked again at the step's first effect boundary.
+- Authority is read inside the fenced apply and finalisation transactions (optional `Deps.txLoader` reuses the transaction's connection).
+- Stop is re-checked at external-effect and paid dispatch (after the intent receipt / reservation); a stopped paid call refunds its reservation.
+- Demo executor requires an isolated `gc_demo*` loopback database.
+- Deferred: durable acceptance record after completion, object-scope (branch/object) checks beyond role+branch authority, eviction of an open cached view on same-account demotion, invalidating outstanding approvals across stop and reopen, reconciliation policy for already-dispatched work.

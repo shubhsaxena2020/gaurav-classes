@@ -12,13 +12,13 @@ import { ActorRefSchema, type Authority, type AuthorityLoader, type Deadline, ty
 import { authorise, RUN_PERM } from "./authority";
 import { getRun, rows, TERMINAL_SQL, toJsonb, type Q, type RunRow, type Tx } from "./db";
 import { runEffect, type EffectSpec } from "./effects";
-import { AuthorityError, FencedError, StopSignal } from "./errors";
+import { AuthorityError, FencedError, NotSentError, StopSignal } from "./errors";
 import { emit, terminalEvent } from "./events";
 import { gateEngaged } from "./gate";
 import { reserve, settle, sweepStaleReservations, type PaidKind } from "./ledger";
 import { APPROVAL_TTL_MS, isTerminalStatus, LIMITS, StartRunSchema, type Limits, type PlanStep, type RunStatus, type StartRunInput } from "./state";
 
-export type Deps = { loader: AuthorityLoader; executor: StepExecutor; limits?: Partial<Limits>; now?: () => number; workerId?: string };
+export type Deps = { loader: AuthorityLoader; /** Optional: a loader bound to an open transaction, so the authority check inside a fenced transaction takes no second connection. */ txLoader?: (tx: Tx) => AuthorityLoader; executor: StepExecutor; limits?: Partial<Limits>; now?: () => number; workerId?: string };
 const lim = (d: { limits?: Partial<Limits> }): Limits => ({ ...LIMITS, ...d.limits });
 
 type Lease = { runId: string; gen: number; owner: string };
@@ -113,13 +113,14 @@ async function claim(db: DB, runId: string, actorId: string, L: Limits, owner: s
       await terminate(tx, runId, "killed", "kill_switch");
       return { kind: "stopped" as const, status: "killed" as RunStatus, reason: "kill_switch" };
     }
-    if (run.pending?.answered && run.pending.expiresAt && Date.parse(run.pending.expiresAt) <= run.nowMs) {
-      // An approval that expired before the step ran is void: the write must not happen on a stale decision.
+    if (run.status !== "queued" && run.status !== "running") return { kind: "not_runnable" as const, status: run.status };
+    // A live lease is never touched by a second caller: the worker holding it finishes (or loses) its own work (N1).
+    if (run.leaseUntilMs !== null && run.leaseUntilMs > run.nowMs && run.status === "running") return { kind: "busy" as const };
+    if (run.pending?.answered && run.pending.expiresAt && Date.parse(run.pending.expiresAt) <= run.nowMs && !(await effectBoundaryCrossed(tx, runId, run.cursor))) {
+      // An approval that expired before the step's first effect is void: the write must not happen on a stale decision.
       await terminate(tx, runId, "deadline", "approval_expired");
       return { kind: "stopped" as const, status: "deadline" as RunStatus, reason: "approval_expired" };
     }
-    if (run.status !== "queued" && run.status !== "running") return { kind: "not_runnable" as const, status: run.status };
-    if (run.leaseUntilMs !== null && run.leaseUntilMs > run.nowMs && run.status === "running") return { kind: "busy" as const };
     if (run.deadlineMs <= run.nowMs) {
       await terminate(tx, runId, "deadline", "wall_clock");
       return { kind: "stopped" as const, status: "deadline" as RunStatus, reason: "wall_clock" };
@@ -135,12 +136,25 @@ async function claim(db: DB, runId: string, actorId: string, L: Limits, owner: s
   });
 }
 
-async function stopForAuthority(db: DB, lease: Lease): Promise<void> {
-  await db.transaction(async (tx) => {
-    await fence(tx, lease).catch(() => null);
-    await terminate(tx, lease.runId, "denied", "authority_revoked");
+/** Worker-driven termination: only while this worker still holds the lease. A stale worker (fence fails) ends nothing, so it can never kill its replacement. */
+async function stopFenced(db: DB, lease: Lease, status: RunStatus, reason: string): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    try {
+      await fence(tx, lease);
+    } catch (e) {
+      if (e instanceof FencedError) return false;
+      throw e;
+    }
+    return terminate(tx, lease.runId, status, reason);
   });
 }
+/** Authority re-read on the transaction that holds the run lock, so the answer cannot be older than the lock. */
+async function authorisedIn(tx: Tx, deps: Deps, actorId: string): Promise<Authority | null> {
+  return authorise(deps.txLoader ? deps.txLoader(tx) : deps.loader, actorId);
+}
+const authKey = (a: Authority): string => `${a.role}|${[...a.branchIds].sort().join(",")}`;
+/** True when this step already crossed an effect boundary (a receipt exists): from then on its committed outcome must be finished, never voided by expiry. */
+const effectBoundaryCrossed = async (q: Q, runId: string, stepIdx: number): Promise<boolean> => (await rows(q, sql`select 1 from harness_effects where run_id = ${runId} and step_idx = ${stepIdx} limit 1`)).length > 0;
 
 /** One bounded unit of work. Safe to call concurrently: exactly one caller claims the lease. */
 export async function advance(db: DB, deps: Deps, actorId: string, runId: string): Promise<AdvanceResult> {
@@ -208,8 +222,7 @@ export async function advance(db: DB, deps: Deps, actorId: string, runId: string
 
       const { run, step, attempt } = begun;
       const out = await executeStep(db, deps, L, lease, run, step, attempt, authority, Math.min(unitEnd - L.finalizeMs, run.deadlineMs - run.nowMs + clock()), actorId);
-      if (!(await authorise(deps.loader, actorId))) throw new AuthorityError();
-      const fin = await finishStep(db, lease, run, step, attempt, out.outcome, out.ms, L);
+      const fin = await finishStep(db, deps, lease, actorId, run, step, attempt, out.outcome, out.ms, L);
       executed++;
       if (fin !== "continue") return fin === "yield" ? await release(db, lease, executed) : { ok: true, status: (await getRun(db, runId))!.status, executed, stopReason: (await getRun(db, runId))?.stopReason };
     }
@@ -220,8 +233,9 @@ export async function advance(db: DB, deps: Deps, actorId: string, runId: string
       return { ok: true, status: now?.status ?? "failed", executed, stopReason: now?.stopReason ?? "fenced" };
     }
     if (e instanceof AuthorityError) {
-      await stopForAuthority(db, lease);
-      return { ok: true, status: "denied", executed, stopReason: "authority_revoked" };
+      await stopFenced(db, lease, "denied", "authority_revoked");
+      const now = await getRun(db, runId);
+      return { ok: true, status: now?.status ?? "denied", executed, stopReason: now?.stopReason ?? "authority_revoked" };
     }
     if (e instanceof StopSignal) return stopFrom(db, lease, e, executed);
     throw e;
@@ -230,16 +244,14 @@ export async function advance(db: DB, deps: Deps, actorId: string, runId: string
 
 async function stopFrom(db: DB, lease: Lease, e: StopSignal, executed: number): Promise<AdvanceResult> {
   const map: Partial<Record<StopSignal["code"], [RunStatus, string]>> = {
-    budget: ["budget_exceeded", String((e.detail as string[] | undefined)?.join(",") ?? "budget")],
+    budget: ["budget_exceeded", Array.isArray(e.detail) ? e.detail.join(",") : "budget"],
     killed: ["killed", "kill_switch"],
-    deadline: ["deadline", "wall_clock"],
+    deadline: ["deadline", e.detail === "approval_expired" ? "approval_expired" : "wall_clock"],
     cancelled: ["cancelled", "cancelled"],
     effect_unknown: ["failed", "effect_unknown"],
   };
   const [status, reason] = map[e.code] ?? ["failed", e.code];
-  await db.transaction(async (tx) => {
-    await terminate(tx, lease.runId, status, reason);
-  });
+  await stopFenced(db, lease, status, reason);
   const now = await getRun(db, lease.runId);
   return { ok: true, status: now?.status ?? status, executed, stopReason: now?.stopReason ?? reason };
 }
@@ -263,14 +275,16 @@ async function executeStep(db: DB, deps: Deps, L: Limits, lease: Lease, run: Run
 
   /** Transaction that re-checks fence, gate and authority first: every effect and paid call goes through here. */
   const guarded = async <R>(fn: (tx: Tx) => Promise<R>, perm?: string): Promise<R> => {
-    if (!(await authorise(deps.loader, actorId))) throw new AuthorityError();
-    // The declared domain permission is re-checked on freshly loaded authority at the effect itself, not taken from the step-entry snapshot.
-    if (perm && perm !== RUN_PERM && !(await authorise(deps.loader, actorId, perm))) throw new AuthorityError();
     return db.transaction(async (tx) => {
       const killedNow = await gateEngaged(tx, true);
       const r = await fence(tx, lease);
       if (killedNow) throw new StopSignal("killed", "kill switch engaged");
       if (r.deadlineMs <= r.nowMs) throw new StopSignal("deadline", "wall clock");
+      // Authority (and the declared domain permission) is read AFTER the run lock is held, on this transaction, not from the step-entry snapshot (H9-07).
+      if (!(await authorisedIn(tx, deps, actorId))) throw new AuthorityError();
+      if (perm && perm !== RUN_PERM && !(await authorise(deps.txLoader ? deps.txLoader(tx) : deps.loader, actorId, perm))) throw new AuthorityError();
+      // The approval TTL is enforced at the first effect boundary of the step (a second check after acceptance and claim).
+      if (r.pending?.answered && r.pending.expiresAt && Date.parse(r.pending.expiresAt) <= r.nowMs && !(await effectBoundaryCrossed(tx, run.id, stepIdx))) throw new StopSignal("deadline", "approval expired", "approval_expired");
       return fn(tx);
     });
   };
@@ -285,13 +299,21 @@ async function executeStep(db: DB, deps: Deps, L: Limits, lease: Lease, run: Run
     authority,
     scope: makeScope({ id: authority.actorId, name: "harness", role: authority.role, branchIds: authority.branchIds }),
     deadline,
-    answer: run.pending?.answered ? run.pending.answer : undefined,
+    // The executor sees its own approval id; the revision suffix is an engine-level detail already checked at acceptance.
+    answer: run.pending?.answered ? (run.pending.execId && run.pending.answer && typeof run.pending.answer === "object" ? { ...(run.pending.answer as object), pendingId: run.pending.execId } : run.pending.answer) : undefined,
     async checkpoint(perm?: string) {
       await guarded(async () => undefined, perm);
     },
     effect: (spec) => runEffect({ guarded, runId: run.id, stepIdx, gen: lease.gen, maxAttempts: L.maxEffectAttempts }, spec),
     async paid(kind, units, call) {
       const usageId = await guarded((tx) => reserve(tx, run.id, stepIdx, lease.gen, kind, units, new Date(clock()), L));
+      // Stop, fence and authority are checked again at the moment of dispatch: a stop committed after the reservation means the call is never sent, and the reservation is refunded.
+      try {
+        await guarded(async () => undefined);
+      } catch (e) {
+        await settle(db, run.id, usageId, kind, units, new Date(clock()), "failed", new NotSentError());
+        throw e;
+      }
       try {
         const v = await call();
         await settle(db, run.id, usageId, kind, units, new Date(clock()), "ok");
@@ -314,12 +336,15 @@ async function executeStep(db: DB, deps: Deps, L: Limits, lease: Lease, run: Run
 }
 
 type Fin = "continue" | "yield" | "stop";
-async function finishStep(db: DB, lease: Lease, run: RunRow, step: PlanStep, attempt: number, o: StepOutcome, ms: number, L: Limits): Promise<Fin> {
+async function finishStep(db: DB, deps: Deps, lease: Lease, actorId: string, run: RunRow, step: PlanStep, attempt: number, o: StepOutcome, ms: number, L: Limits): Promise<Fin> {
   const idx = run.cursor;
   return db.transaction(async (tx): Promise<Fin> => {
     const killedNow = await gateEngaged(tx, true);
     await fence(tx, lease);
     if (killedNow) throw new StopSignal("killed", "kill switch engaged");
+    // Current authority at the finalisation boundary, read under the run lock (a worker that lost the fence never reaches this line).
+    const authNow = await authorisedIn(tx, deps, actorId);
+    if (!authNow) throw new AuthorityError();
     const finished = (st: string) => emit(tx, run.id, "tool.finished", { stepId: step.id, tool: step.name.slice(0, 48), status: st, ms: Math.round(ms) });
     switch (o.status) {
       case "ok": {
@@ -344,11 +369,14 @@ async function finishStep(db: DB, lease: Lease, run: RunRow, step: PlanStep, att
         // The approval carries its own typed preview and a DB-clock expiry, written atomically with the wait transition (H9-03, H9-04).
         const exp = o.status === "needs_confirm" ? (await rows<{ e: string }>(tx, sql`select to_char((now() + ${APPROVAL_TTL_MS} * interval '1 millisecond') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as e`))[0].e : "";
         const changes = o.status === "needs_confirm" ? (o.changes ?? []).slice(0, 12).map((c) => ({ label: c.label.slice(0, 80), value: c.value.slice(0, 300) })) : [];
-        const pending = o.status === "needs_input" ? { question: o.question.slice(0, 500), options: o.options.slice(0, 10) } : { pendingId: o.pendingId.slice(0, 64), changes, expiresAt: exp };
+        // Every issuance gets its own revision (appended to the id the browser sees) and records the authority it was issued under; acceptance must match both.
+        const execId = o.status === "needs_confirm" ? o.pendingId.slice(0, 53) : "";
+        const pendingId = `${execId}.${randomUUID().replace(/-/g, "").slice(0, 10)}`;
+        const pending = o.status === "needs_input" ? { question: o.question.slice(0, 500), options: o.options.slice(0, 10) } : { pendingId, execId, changes, expiresAt: exp, authKey: authKey(authNow) };
         await tx.execute(sql`update harness_runs set status = 'awaiting_input', pending = ${toJsonb(pending)}, lease_owner = null, lease_until = null, updated_at = now() where id = ${run.id}`);
         await finished(o.status);
         if (o.status === "needs_input") await emit(tx, run.id, "input.required", { question: o.question.slice(0, 500), options: o.options.slice(0, 10).map((x) => x.slice(0, 120)) });
-        else await emit(tx, run.id, "confirm.required", { pendingId: o.pendingId.slice(0, 64), title: step.title.slice(0, 500), expiresAt: exp, changes });
+        else await emit(tx, run.id, "confirm.required", { pendingId, title: step.title.slice(0, 500), expiresAt: exp, changes });
         return "stop";
       }
       case "error": {
@@ -379,21 +407,38 @@ async function finishStep(db: DB, lease: Lease, run: RunRow, step: PlanStep, att
 export type ResumeResult = { ok: true; status: RunStatus } | { ok: false; reason: "denied" | "not_found" | "gate" | "terminal" | "invalid_answer" | "expired"; status?: RunStatus };
 
 export async function resumeRun(db: DB, deps: Deps, actorId: string, runId: string, answer?: unknown): Promise<ResumeResult> {
-  const a = await authorise(deps.loader, actorId);
-  if (!a) return { ok: false, reason: "denied" };
+  const auth = await authorise(deps.loader, actorId);
+  if (!auth) return { ok: false, reason: "denied" };
   return db.transaction(async (tx) => {
     if (await gateEngaged(tx, true)) return { ok: false as const, reason: "gate" as const };
     const run = await getRun(tx, runId, true);
     if (!run || run.actorId !== actorId) return { ok: false as const, reason: "not_found" as const };
     if (isTerminalStatus(run.status)) return { ok: false as const, reason: "terminal" as const, status: run.status };
+    // Single use: once accepted, only a repeat of the SAME approval id is acknowledged (without a second transition); anything else is refused.
+    if (run.pending?.pendingId && run.pending.answered) {
+      const prior = run.pending.answer as { pendingId?: unknown } | undefined;
+      const again = answer as { confirm?: unknown; pendingId?: unknown } | undefined;
+      return again?.confirm === true && again.pendingId === prior?.pendingId ? { ok: true as const, status: run.status } : { ok: false as const, reason: "invalid_answer" as const, status: run.status };
+    }
     if (run.status === "awaiting_input" && run.pending?.pendingId) {
       // A Confirm card: the answer must be the exact approval for THIS pending request, once, and not past its expiry.
       if (run.pending.expiresAt && Date.parse(run.pending.expiresAt) <= run.nowMs) {
         await terminate(tx, runId, "deadline", "approval_expired");
         return { ok: false as const, reason: "expired" as const, status: "deadline" as RunStatus };
       }
+      // Wall deadline and a missing expiry (legacy approval) are decided here too, under the same lock and clock.
+      if (!run.pending.expiresAt || run.deadlineMs <= run.nowMs) {
+        await terminate(tx, runId, "deadline", run.pending.expiresAt ? "wall_clock" : "approval_expired");
+        return { ok: false as const, reason: "expired" as const, status: "deadline" as RunStatus };
+      }
       const a = answer as { confirm?: unknown; pendingId?: unknown } | undefined;
-      if (!a || a.confirm !== true || a.pendingId !== run.pending.pendingId) return { ok: false as const, reason: "invalid_answer" as const, status: run.status };
+      // Fail closed: an approval that carries no typed preview cannot be accepted.
+      if (!a || a.confirm !== true || a.pendingId !== run.pending.pendingId || !run.pending.changes?.length) return { ok: false as const, reason: "invalid_answer" as const, status: run.status };
+      // The authority the approval was issued under must still be the caller's authority.
+      if (run.pending.authKey && run.pending.authKey !== authKey(auth)) {
+        await terminate(tx, runId, "denied", "approval_authority_changed");
+        return { ok: false as const, reason: "denied" as const, status: "denied" as RunStatus };
+      }
       await tx.execute(sql`update harness_runs set status = 'queued', resume_count = resume_count + 1, pending = ${toJsonb({ ...run.pending, answered: true, answer: { confirm: true, pendingId: a.pendingId } })}, updated_at = now() where id = ${runId}`);
       return { ok: true as const, status: "queued" as RunStatus };
     }
@@ -431,8 +476,11 @@ export async function purgeFinishedRuns(db: DB, olderThanDays: number): Promise<
 async function retireOverdue(tx: Q): Promise<void> {
   const base = sql`update harness_runs set status = 'deadline', stop_reason = `;
   const tail = sql`, lease_owner = null, lease_until = null, pending = null, finished_at = now(), updated_at = now() where status not in (${TERMINAL_SQL})`;
-  const a = await rows<{ id: string }>(tx, sql`${base} 'approval_expired' ${tail} and status = 'awaiting_input' and (pending->>'expiresAt')::timestamptz < now() returning id`);
-  const b = await rows<{ id: string }>(tx, sql`${base} 'wall_clock' ${tail} and deadline_at < now() returning id`);
+  // Never a run whose lease is live (its worker finishes or loses its own work, N1), and never a step that already crossed an effect boundary.
+  const idle = sql`not (status = 'running' and lease_until > now())`;
+  const a = await rows<{ id: string }>(tx, sql`${base} 'approval_expired' ${tail} and ${idle} and (pending->>'expiresAt')::timestamptz < now()
+    and (status = 'awaiting_input' or (status = 'queued' and pending->>'answered' = 'true' and not exists (select 1 from harness_effects e where e.run_id = harness_runs.id and e.step_idx = harness_runs.cursor))) returning id`);
+  const b = await rows<{ id: string }>(tx, sql`${base} 'wall_clock' ${tail} and ${idle} and deadline_at < now() returning id`);
   for (const r of [...a, ...b]) {
     const e = terminalEvent("deadline", a.some((x) => x.id === r.id) ? "approval_expired" : "wall_clock");
     await emit(tx, r.id, e.type, e.data);

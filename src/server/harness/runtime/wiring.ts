@@ -14,5 +14,5 @@ export const registerStepExecutor = (ex: StepExecutor) => {
 export const executorAvailable = (): boolean => Boolean(g.__gcHarnessExecutor) || demoExecutorEnabled();
 export async function runtimeDeps(): Promise<{ db: Awaited<ReturnType<typeof getDb>>; deps: Deps }> {
   const db = await getDb();
-  return { db, deps: { loader: dbAuthorityLoader(db), executor: g.__gcHarnessExecutor ?? (demoExecutorEnabled() ? demoExecutor : unwired) } };
+  return { db, deps: { loader: dbAuthorityLoader(db), txLoader: (tx) => dbAuthorityLoader(tx as unknown as typeof db), executor: g.__gcHarnessExecutor ?? (demoExecutorEnabled() ? demoExecutor : unwired) } };
 }

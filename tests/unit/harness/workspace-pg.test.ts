@@ -88,7 +88,7 @@ describe.skipIf(!url)("WP-09 workspace on real Postgres", () => {
     let v = await view(OWNER, id);
     expect(v.steps.map((s) => s.state)).toEqual(["done", "done", "done", "waiting"]);
     const pid = v.confirm!.pendingId;
-    expect(pid).toMatch(/^ap_[0-9a-f]{40}$/);
+    expect(pid).toMatch(/^ap_[0-9a-f]{40}\.[0-9a-f]{10}$/);
     // H9-04: typed changes carried by the event itself, not parsed out of message text.
     expect(v.confirm?.changes).toEqual(savePreview({ subject: "english", questions: 12 }));
     expect(v.confirm?.changes.map((c) => c.label)).toEqual(["Simulation", "Would create draft test", "Questions", "Visible to students", "Existing tests"]);

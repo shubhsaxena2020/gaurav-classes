@@ -13,7 +13,7 @@ import type { StepCtx, StepExecutor, StepOutcome } from "../runtime/engine";
 import { skillById } from "@/components/harness/workspace/skills";
 
 /**
- * Fails closed: needs BOTH explicit flags, no Vercel metadata at all (Vercel sets VERCEL on production AND preview), and a database on this machine.
+ * Fails closed: needs BOTH explicit flags, no Vercel metadata at all (Vercel sets VERCEL on production AND preview), and a loopback database whose name starts with gc_demo (an isolated demo database, never the app's own).
  * An inherited flag on a preview, or a deployment whose metadata is missing but whose database is remote, never enables it (H9-05).
  */
 export const demoExecutorEnabled = (env: Record<string, string | undefined> = process.env): boolean => {
@@ -22,7 +22,9 @@ export const demoExecutorEnabled = (env: Record<string, string | undefined> = pr
   const url = env.DATABASE_URL || env.POSTGRES_URL;
   if (!url) return false;
   try {
-    return ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL(url).hostname);
+    const u = new URL(url);
+    // Loopback alone is not isolation (it can be the everyday app database): the demo only runs on a database created for it, named gc_demo*.
+    return ["localhost", "127.0.0.1", "::1", "[::1]"].includes(u.hostname) && /^gc_demo[a-z0-9_]*$/.test(decodeURIComponent(u.pathname.replace(/^\//, "")));
   } catch {
     return false;
   }

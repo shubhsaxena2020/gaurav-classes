@@ -93,7 +93,8 @@ export async function runEffect<T>(rt: EffectRuntime, spec: EffectSpec<T>): Prom
       return markUnknown();
     }
   }
-  // 3. the effect itself, outside any transaction, then 4. the receipt
+  // 3. the effect itself, outside any transaction, then 4. the receipt. Stop, fence and authority are checked again at dispatch: a stop committed after the intent receipt means the call is never made (the receipt stays `started` for reconcile).
+  await rt.guarded(async () => undefined, spec.perm);
   const result = roundTrip(await spec.apply(key));
   return commit(result);
 }
