@@ -34,7 +34,8 @@ export async function listSwitches(db: DB, scope: Scope): Promise<SwitchRow[]> {
 }
 
 export async function isAiEnabled(db: DB, branchId: string, feature: AiFeature): Promise<boolean> {
-  const [r] = await db.select({ enabled: aiSwitches.enabled }).from(aiSwitches).where(and(eq(aiSwitches.branchId, branchId), eq(aiSwitches.feature, feature)));
+  // The switch counts only on a branch that is still active (an archived branch's leftover switch is not a permission).
+  const [r] = await db.select({ enabled: aiSwitches.enabled }).from(aiSwitches).innerJoin(branches, eq(branches.id, aiSwitches.branchId)).where(and(eq(aiSwitches.branchId, branchId), eq(aiSwitches.feature, feature), eq(branches.active, true)));
   return !!r?.enabled;
 }
 

@@ -9,7 +9,8 @@ import { Boundary, rosterNames } from "../boundary";
 import { aiScope, callModel, AssistantOffline, type AgentCtx } from "./call";
 import type { ChatMessage, ToolCall } from "./llm";
 import { AGENT_CONFIG, applyOverrides, type AgentConfig } from "./config";
-import { createPending, scrubPending, type PendingCard } from "./pending";
+import { createPending, type PendingCard } from "./pending";
+import { cancelAllPending, ensureAssistantRev } from "./lifecycle";
 import "../testgen/tool";
 import { allTools, toolByName, toolDefs, toolsFor, type Card, type ToolCtx } from "./tools";
 
@@ -83,6 +84,7 @@ async function loadHistory(db: DB, userId: string): Promise<ChatMessage[]> {
 }
 
 export async function chatHistory(db: DB, userId: string, limit = 40) {
+  await ensureAssistantRev(db, userId);
   const rows = await db.select().from(aiChatMessages).where(eq(aiChatMessages.userId, userId)).orderBy(desc(aiChatMessages.createdAt)).limit(limit);
   return rows.reverse().map((r) => ({ id: r.id, role: r.role as "user" | "assistant", content: r.content, cards: r.cards as ChatCard[], createdAt: r.createdAt }));
 }
@@ -92,12 +94,9 @@ export async function chatHistory(db: DB, userId: string, limit = 40) {
  * (cancelled, its payload and shown details removed) and the stored prompt text of their model calls. Counts of calls stay (they are the cost record).
  */
 export async function clearHistory(db: DB, userId: string) {
+  // The cards in the cleared chat can no longer be seen, so they can no longer be confirmed from another tab either.
+  await cancelAllPending(db, userId);
   await db.delete(aiChatMessages).where(eq(aiChatMessages.userId, userId));
-  const open = await db.select({ id: aiPendingActions.id }).from(aiPendingActions).where(and(eq(aiPendingActions.userId, userId), eq(aiPendingActions.status, "pending")));
-  for (const o of open) {
-    await db.update(aiPendingActions).set({ status: "cancelled" }).where(and(eq(aiPendingActions.id, o.id), eq(aiPendingActions.status, "pending")));
-    await scrubPending(db, userId, o.id);
-  }
   await db.execute(sql`update ai_pending_actions set preview = '{}'::jsonb, payload = '{}'::jsonb, result = '{}'::jsonb where user_id = ${userId} and status <> 'pending'`);
   await db.update(aiCalls).set({ prompt: "" }).where(eq(aiCalls.userId, userId));
 }
@@ -119,6 +118,7 @@ export async function runTurn(ctx: AgentCtx & { branchNames?: string; config?: P
   // Everything the tools read or resolve is limited to the branches where the assistant is switched on (the owner and multi-branch admins included).
   const scope = await aiScope(ctx.db, ctx.scope, "assistant");
   const toolCtx: ToolCtx = { userText: text, db: ctx.db, scope, ip: ctx.ip, now, llm: ctx.llm, calls: ctx.calls };
+  await ensureAssistantRev(ctx.db, ctx.scope.userId);
   const history = await loadHistory(ctx.db, ctx.scope.userId);
   // The data boundary of this turn: the whole roster of the caller's scope (not a page of it) is hidden behind per-turn opaque references on every
   // outbound message, and what the model answers is made real again here. One Boundary for the whole turn, so a reference means the same thing in every step.

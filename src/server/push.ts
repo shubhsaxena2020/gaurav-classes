@@ -31,6 +31,8 @@ export type PushOutcome = { ok: true } | { ok: false; status: number; message: s
 export type PushTransport = (target: PushTarget, payload: string) => Promise<PushOutcome>;
 
 const webPushTransport: PushTransport = async (t, payload) => {
+  // Checked again at send time (a stored row is not trusted): only the exact push services are ever contacted.
+  if (!validEndpoint(t.endpoint)) return { ok: false, status: 0, message: "endpoint not allowed" };
   const mod = await import("web-push");
   const wp = (mod as unknown as { default?: typeof mod.default }).default ?? mod; // CommonJS package: the API is on `default` or on the namespace, depending on the loader
   wp.setVapidDetails(process.env.VAPID_SUBJECT!, process.env.VAPID_PUBLIC_KEY!, process.env.VAPID_PRIVATE_KEY!);
@@ -55,11 +57,16 @@ export function setPushTransport(t?: PushTransport) {
  * The browsers' push services. A subscription endpoint is a URL our server will POST to, so an arbitrary one would let a signed-in user aim the
  * server at any address. Only https endpoints on the known services are accepted.
  */
-const PUSH_HOST = /(^|\.)(googleapis\.com|mozilla\.com|mozaws\.net|windows\.com|apple\.com)$/i;
+const PUSH_SERVICES: { host: RegExp; path: RegExp }[] = [
+  { host: /^fcm\.googleapis\.com$/i, path: /^\/(fcm\/send|wp)\// },
+  { host: /^updates\.push\.services\.mozilla\.com$/i, path: /^\/wpush\/v[12]\// },
+  { host: /^web\.push\.apple\.com$/i, path: /^\/./ },
+  { host: /^[a-z0-9-]+\.notify\.windows\.com$/i, path: /^\// },
+];
 export function validEndpoint(endpoint: string): boolean {
   try {
     const u = new URL(endpoint);
-    return endpoint.length <= 1000 && u.protocol === "https:" && !u.username && !u.password && !u.port && PUSH_HOST.test(u.hostname);
+    return endpoint.length <= 1000 && u.protocol === "https:" && !u.username && !u.password && !u.port && PUSH_SERVICES.some((s) => s.host.test(u.hostname) && s.path.test(u.pathname));
   } catch {
     return false;
   }

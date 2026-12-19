@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { getDb } from "@/db";
 import { userSessions } from "@/db/schema";
 import { attemptLogin } from "@/server/auth-core";
+import { cancelAllPending } from "@/server/ai/agent/lifecycle";
 import { audit } from "@/lib/audit";
 import { clearSessionCookie, clientIp, createSessionCookie, getUser } from "@/lib/auth";
 import { hit, isLimited, resetRateLimit } from "@/lib/rate-limit";
@@ -52,6 +53,7 @@ export async function logoutAction() {
   if (u) {
     const db = await getDb();
     await db.update(userSessions).set({ revokedAt: new Date() }).where(eq(userSessions.id, u.sessionId));
+    await cancelAllPending(db, u.id); // open assistant cards do not outlive the sign-out
     await audit(db, { userId: u.id, userName: u.name, branchId: u.branchIds[0] ?? null, action: "auth.logout", entity: "user", entityId: u.id });
   }
   await clearSessionCookie();

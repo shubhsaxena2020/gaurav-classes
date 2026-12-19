@@ -386,15 +386,11 @@ const markAttendance = defineTool({
     };
   },
   async execute(ctx, p) {
-    // Merge the named changes into the sheet as it is NOW (a colleague may have saved since the preview), never into the preview-time copy.
+    // Only the named students change, applied inside the class lock on the sheet as it is at that moment (a colleague's save is never overwritten).
     const batchId = String(p.batchId);
     const date = String(p.date);
-    const live = await getSheet(ctx.db, ctx.scope, batchId, date);
-    if (live.blocked) throw new UserError(live.blocked);
-    const status = new Map(live.rows.map((x) => [x.studentId, x.status as string]));
-    for (const c of p.changes as { id: string; to: string }[]) if (status.has(c.id)) status.set(c.id, c.to);
-    const ids = (c: string) => [...status].filter(([, st]) => st === c).map(([id]) => id);
-    const res = await saveSheet(ctx.db, ctx.scope, batchId, date, { absentIds: ids("absent"), lateIds: ids("late"), leaveIds: ids("leave"), medicalIds: ids("medical") }, ctx.ip);
+    const patch = (p.changes as { id: string; to: string }[]).map((c) => ({ studentId: c.id, to: c.to as "present" | "absent" | "late" | "leave" | "medical" }));
+    const res = await saveSheet(ctx.db, ctx.scope, batchId, date, { absentIds: [], lateIds: [], patch }, ctx.ip);
     return { message: `Attendance saved for ${p.batchName}: ${res.present} present, ${res.absent} absent, ${res.late} late.` };
   },
 });

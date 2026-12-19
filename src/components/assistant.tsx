@@ -54,6 +54,7 @@ function ResultCard({ c }: { c: Extract<ChatCard, { type: "result" }> }) {
 
 function PreviewCard({ c, settled, onSettled }: { c: Extract<ChatCard, { type: "preview" }>; settled?: Settled; onSettled: (id: string, s: Settled) => void }) {
   const [busy, setBusy] = useState(false);
+  const [live, setLive] = useState(c.preview); // rebuilt from the live state when the server says what it showed has changed
   const act = async (kind: "confirm" | "cancel") => {
     if (busy) return;
     setBusy(true);
@@ -63,6 +64,10 @@ function PreviewCard({ c, settled, onSettled }: { c: Extract<ChatCard, { type: "
         onSettled(c.actionId, { ok: false, text: "Cancelled. Nothing was changed." });
       } else {
         const r = await confirmAssistantAction(c.actionId);
+        if (r.refreshed) {
+          setLive(r.refreshed.preview);
+          return;
+        }
         onSettled(c.actionId, r.ok ? { ok: true, text: r.message ?? "Done.", link: r.link } : { ok: false, text: r.error ?? "That did not go through." });
       }
     } catch {
@@ -75,17 +80,17 @@ function PreviewCard({ c, settled, onSettled }: { c: Extract<ChatCard, { type: "
     <Card className="mt-2 overflow-hidden border-brand" data-testid="assistant-preview" data-tool={c.tool}>
       <div className="flex items-center gap-2 border-b border-line bg-brand-tint px-3 py-2">
         <Badge tone="brand">Preview</Badge>
-        <span className="text-sm font-bold">{c.preview.title}</span>
+        <span className="text-sm font-bold">{live.title}</span>
       </div>
       <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-1 px-3 py-2 text-sm">
-        {c.preview.lines.map((l, i) => (
+        {live.lines.map((l, i) => (
           <div key={i} className="contents">
             <dt className="text-muted">{l.label}</dt>
             <dd className="font-medium">{l.value}</dd>
           </div>
         ))}
       </dl>
-      {c.preview.warnings?.map((w, i) => (
+      {live.warnings?.map((w, i) => (
         <p key={i} className="mx-3 mb-2 rounded-lg bg-warn-tint px-3 py-1.5 text-xs font-medium text-warn">
           {w}
         </p>

@@ -300,11 +300,12 @@ describe("preview, then confirm (real code paths)", () => {
     const m = stub(call("add_student", { name: "Once Twice", phone: "9000008881", branch: "Geeta Nagar" }));
     const card = (await pendingOf(await runTurn(ctx(adminGeeta, m), "add student Once Twice")))!;
     const [a, b] = await Promise.all([confirmPending(db, adminGeeta, card.actionId), confirmPending(db, adminGeeta, card.actionId)]);
-    expect([a.ok, b.ok].filter(Boolean)).toHaveLength(1);
+    // Both callers get the same answer (the loser waits for the winner and receives its stored result), and the write happens once.
+    expect([a.ok, b.ok]).toEqual([true, true]);
+    expect([a, b].filter((x) => x.ok && x.replayed)).toHaveLength(1);
     expect(await db.select().from(s.students).where(eq(s.students.name, "Once Twice"))).toHaveLength(1);
     const again = await confirmPending(db, adminGeeta, card.actionId);
-    expect(again).toMatchObject({ ok: false });
-    expect((again as { error: string }).error).toMatch(/already done/);
+    expect(again).toMatchObject({ ok: true, replayed: true });
   });
 
   it("a token expires after 10 minutes", async () => {

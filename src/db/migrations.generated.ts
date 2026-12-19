@@ -523,5 +523,19 @@ export const migrations: { tag: string; statements: string[] }[] = [
     "statements": [
       "-- R9a: provenance of assistant answers (M1/L2). Idempotent and non-destructive: one new column with a safe default.\n-- Existing rows stay false (they were written before the flag existed; the conversation lifecycle already deletes them after 30 days).\nALTER TABLE \"ai_chat_messages\" ADD COLUMN IF NOT EXISTS \"tainted\" boolean NOT NULL DEFAULT false;"
     ]
+  },
+  {
+    "tag": "0023_r9b_assistant_integrity",
+    "statements": [
+      "-- R9b: assistant confirmation integrity (H5, M2, M4) and durable sign-in throttling (M9). Idempotent and non-destructive.\n\n-- Each pending card remembers the access it was prepared under (role, branches, credential version) and the state of the object it showed.\nALTER TABLE \"ai_pending_actions\" ADD COLUMN IF NOT EXISTS \"auth_rev\" text DEFAULT '' NOT NULL;",
+      "ALTER TABLE \"ai_pending_actions\" ADD COLUMN IF NOT EXISTS \"binding\" text DEFAULT '' NOT NULL;",
+      "-- The access each user's stored assistant chat belongs to. A change in it ends the chat and its open cards (M4).\nCREATE TABLE IF NOT EXISTS \"ai_user_state\" (\n\t\"user_id\" uuid PRIMARY KEY NOT NULL,\n\t\"auth_rev\" text NOT NULL,\n\t\"updated_at\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+      "-- Durable failed-sign-in counters per normalised account and per IP (M9). One atomic upsert per failure.\nCREATE TABLE IF NOT EXISTS \"auth_throttle\" (\n\t\"key\" text PRIMARY KEY NOT NULL,\n\t\"failures\" integer DEFAULT 0 NOT NULL,\n\t\"window_start\" timestamp with time zone DEFAULT now() NOT NULL\n);",
+      "-- Cutover: cards prepared before this migration carry no access revision and may name an archived branch. They are cancelled and their payload emptied\n-- (a card lives ten minutes; the person asks again). The stored chat is cleared once, by ai_user_state having no row for anyone yet.\nUPDATE \"ai_pending_actions\" SET \"status\" = 'cancelled', \"payload\" = '{}'::jsonb WHERE \"status\" = 'pending' AND \"auth_rev\" = '';",
+      "-- An AI switch left on for an archived branch is switched off (kept as a row, so history and a later un-archive still make sense).\nUPDATE \"ai_switches\" SET \"enabled\" = false WHERE \"enabled\" = true AND \"branch_id\" IN (SELECT \"id\" FROM \"branches\" WHERE \"active\" = false);",
+      "-- Supabase Data API lockdown for the two new tables: RLS on with no policies (deny-all) and anon/authenticated revoked, in this same migration.\nALTER TABLE \"ai_user_state\" ENABLE ROW LEVEL SECURITY;",
+      "ALTER TABLE \"auth_throttle\" ENABLE ROW LEVEL SECURITY;",
+      "DO $$ BEGIN\n  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN\n    EXECUTE 'REVOKE ALL ON TABLE public.ai_user_state, public.auth_throttle FROM anon, authenticated';\n  END IF;\nEND $$;"
+    ]
   }
 ];

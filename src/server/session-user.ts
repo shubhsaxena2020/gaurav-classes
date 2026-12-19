@@ -4,6 +4,7 @@ import { getDb, isDemoMode } from "@/db";
 import { userSessions } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { loadAuthedUser, type AuthedUser } from "./auth-core";
+import { cancelAllPending } from "./ai/agent/lifecycle";
 
 /** Session logic with no dependency on next/headers, so both the App Router (cookies()) and Pages Router (req.cookies) can use it. */
 export type SessionUser = AuthedUser & { sessionId: string };
@@ -58,5 +59,6 @@ export async function userFromToken(token: string | undefined | null): Promise<S
 export async function revokeSession(u: SessionUser) {
   const db = await getDb();
   await db.update(userSessions).set({ revokedAt: new Date() }).where(eq(userSessions.id, u.sessionId));
+  await cancelAllPending(db, u.id);
   await audit(db, { userId: u.id, userName: u.name, branchId: u.branchIds[0] ?? null, action: "auth.logout", entity: "user", entityId: u.id });
 }
