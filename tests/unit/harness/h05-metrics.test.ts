@@ -6,8 +6,8 @@ import { absenceStreaks, attendanceRate, batchFill, collections, feesDue, feesOv
 import { logFeeReminder, needsAttention } from "@/server/harness/analysis/exceptions";
 import { attendanceReport, collectionReport } from "@/server/harness/analysis/reports";
 import { monthWindow, run, type MetricEnv } from "@/server/harness/analysis/types";
-import { reportEnvelope, toDocSpec, verifyReportEnvelope } from "@/server/harness/analysis/reports";
-import { assertDisposableTarget } from "./h05-pg-guard";
+import { authorizeReportDelivery, canonicalProblems, cellText, reportEnvelope, toDocSpec, verifyReportEnvelope } from "@/server/harness/analysis/reports";
+import { assertDisposableTarget, assertOnlyDisposableDatabases, safeConnection, ScratchDb } from "./h05-pg-guard";
 import metricFeesTool from "@/server/harness/tools/metric-fees.tool";
 import metricClassTool from "@/server/harness/tools/metric-class.tool";
 import metricAttentionTool from "@/server/harness/tools/metric-attention.tool";
@@ -174,7 +174,7 @@ describe("needs attention (M-01)", () => {
     expect(by.absent_streak.items.map((i) => i.studentName)).toEqual(["Asha"]);
     expect(by.low_scores.items.map((i) => i.studentName)).toEqual(["Bilal", "Dev"]);
     expect(r.denied).toEqual([]);
-    expect(by.unclosed_cash.items.map((i) => [i.amountPaise, i.reason])).toEqual([[7000, "2026-12-12: Rs 70 cash received, day not closed"]]);
+    expect(by.unclosed_cash.items.map((i) => [i.amountPaise, i.reason])).toEqual([[7000, "2026-12-12: Rs 70 net cash expected, day not closed"], [-1000, "2026-12-06: Rs -10 net cash expected, day not closed"]]);
     expect(by.pending_admissions.total).toBe(0);
     expect(r.unavailable).toEqual(["timetable_conflicts", "certificate_and_correction_requests", "draft_reviews"]);
     for (const l of r.lists) expect(l.provenance.asOf).toBe(TODAY);
@@ -345,11 +345,19 @@ describe("Codex r8 regressions (H5-03 .. H5-17)", () => {
   });
 
   it("H5-07: collections read payments and refunds in ONE statement (one snapshot)", async () => {
-    let transactions = 0;
-    const counting = new Proxy(db as object, { get: (t, k) => (k === "transaction" ? (...a: unknown[]) => { transactions += 1; return (db.transaction as (...x: unknown[]) => unknown)(...a); } : (t as Record<string | symbol, unknown>)[k]) }) as unknown as DB;
+    // Count MATERIAL statements (everything except the timeout setter) executed through the transaction: two statements in one READ COMMITTED
+    // transaction would still be two snapshots, so counting the wrapper alone is not enough. A two-query implementation makes this 2 and fails.
+    const material: string[] = [];
+    const counting = new Proxy(db as object, {
+      get: (t, k) => k === "transaction"
+        ? (cb: (tx: unknown) => unknown, ...rest: unknown[]) => (db.transaction as (...x: unknown[]) => unknown)((tx: object) => cb(new Proxy(tx, { get: (tt, kk) => kk === "execute" ? (q: unknown) => { const text = JSON.stringify(q); if (!text.includes("statement_timeout")) material.push(text); return (tt as { execute: (x: unknown) => unknown }).execute(q); } : (tt as Record<string | symbol, unknown>)[kk] })), ...rest)
+        : (t as Record<string | symbol, unknown>)[k],
+    }) as unknown as DB;
     const r = await collections(env(P.admin1, counting), { from: "2026-12-01", to: "2026-12-31" });
     expect(ok(r)).toMatchObject({ netPaise: 11000 });
-    expect(transactions).toBe(1);
+    expect(material).toHaveLength(1);
+    expect(material[0]).toContain("payments");
+    expect(material[0]).toContain("refunds");
   });
 
   it("H5-08: the perf test refuses anything that is not a loopback database named gc_h05_*", () => {
@@ -452,11 +460,11 @@ describe("Codex r8 regressions (H5-03 .. H5-17)", () => {
     expect(day && day.type === "table" && day.rows[1]).toEqual(["2026-12-06", 0, 10, -10]);
     expect(JSON.stringify(spec)).not.toContain("align");
     const env1 = reportEnvelope(r);
-    expect(env1.rights).toMatchObject({ category: "fees", requires: "fees.view", role: "branch_admin", asOf: TODAY, sensitivity: "private" });
+    expect(env1.rights).toMatchObject({ category: "fees", permission: "fees.view", role: "branch_admin", actorId: ID.admin1, requires: [`branch:${ID.b1}`], asOf: TODAY, sensitivity: "private" });
     expect(verifyReportEnvelope(env1)).toBe(true);
     expect(verifyReportEnvelope({ ...env1, doc: { ...env1.doc, title: "Tampered" } })).toBe(false);
     const att = reportEnvelope(ok(await attendanceReport(env(P.teacherA), { month: "2026-12" })));
-    expect(att.rights).toMatchObject({ category: "attendance", requires: "attendance.mark", role: "teacher" });
+    expect(att.rights).toMatchObject({ category: "attendance", permission: "attendance.mark", role: "teacher", actorId: ID.teacherA, requires: [`branch:${ID.b1}`, `batch:${ID.M1}`], batchIdsComplete: true });
   });
 });
 
@@ -502,10 +510,10 @@ describe("harness tools (model-facing, private, minimal)", () => {
       expect(j).not.toMatch(uuidRe);
       expect(j).not.toMatch(/Asha|Bilal|Chitra|Dev|Math 10|Physics 10|Other 10|stu_|studentName/);
     }
-    // class metrics use server-owned labels
+    // class metrics are TOTALS only: no per-batch rows (not even labels), so a one-student batch can never be singled out (H5N-02)
     const a = (await metricClassTool.run(ctxFor(P.owner), { metric: "batch_fill" })) as never;
     metricClassTool.output.parse(a);
-    expect(a).toMatchObject({ ok: true, value: { batches: [{ label: "Batch 1" }, { label: "Batch 2" }, { label: "Batch 3" }] } });
+    expect(Object.keys((a as { value: object }).value).sort()).toEqual(["fillPercent", "totalCapacity", "totalEnrolled"]);
   });
   it("teacher scope through the tool: own batch only, other batch denied", async () => {
     const own = (await metricClassTool.run(ctxFor(P.teacherA), { metric: "attendance_rate", from: "2026-12-01", to: "2026-12-31" })) as never;
@@ -530,5 +538,236 @@ describe("harness tools (model-facing, private, minimal)", () => {
     expect(JSON.stringify(rep)).not.toContain("Math");
     const ref = reportEnvelope(ok(await attendanceReport(env(P.admin1), { month: "2026-12" })));
     expect((rep as { digest: string }).digest).toBe(ref.digest);
+  });
+});
+
+describe("Codex r11 regressions (H5N-01 .. H5N-11 and the H5 partials)", () => {
+  const ctxFor = (p: MetricEnv["principal"]) => fakeCtx({ db, authority: { actorId: p.userId, role: p.role as never, active: p.active, branchIds: p.branchIds, all: p.all, loadedAt: FIXED_NOW.getTime() } });
+  const authOf = (p: MetricEnv["principal"], active = true) => ({ actorId: p.userId, role: p.role as never, active, branchIds: p.branchIds, all: p.all, loadedAt: FIXED_NOW.getTime() });
+  const timeoutError = () => new Error("Failed query", { cause: Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" }) });
+
+  it("H5N-01: a suppressed answer carries NO row count anywhere (provenance sources empty, lineage only names the metric), for metrics and for the panel", async () => {
+    const small = (await metricFeesTool.run(ctxFor(P.admin1), { metric: "fees_overdue" })) as { suppressed: boolean; provenance: { sources: unknown[] }; lineage: { from: string[] } };
+    expect(small.suppressed).toBe(true);
+    expect(small.provenance.sources).toEqual([]);
+    expect(small.lineage.from).toEqual(["metric:fees_overdue@2"]);
+    expect(JSON.stringify(small)).not.toMatch(/rows|enrolments:/);
+    const panel = (await metricAttentionTool.run(ctxFor(P.admin1), {})) as { ok: true; lists: { kind: string; suppressed: boolean; total: number | null; provenance: { sources: unknown[] }; lineage: { from: string[] } }[] };
+    const hidden = panel.lists.filter((l) => l.suppressed);
+    expect(hidden.map((l) => l.kind)).toContain("overdue_fees"); // 2 overdue enrolments
+    for (const l of hidden) { expect(l.total).toBeNull(); expect(l.provenance.sources).toEqual([]); expect(l.lineage.from).toHaveLength(1); }
+    expect(JSON.stringify(hidden)).not.toMatch(/rows/);
+  });
+
+  it("H5N-02: collections hide when either leg is small (3 payments + 1 refund is hidden), and a shown answer is totals only (no per-day or per-mode rows)", async () => {
+    const pay = (n: number) => ({ id: id(860 + n), branchId: ID.b1, enrolmentId: ID.eS3, studentId: ID.S3, amountPaise: 100, mode: "cash" as const, receivedOn: "2026-07-10", receiptNo: 60 + n });
+    await db.insert(s.payments).values([pay(0), pay(1), pay(2)]);
+    try {
+      const shown = (await metricFeesTool.run(ctxFor(P.owner), { metric: "collections", from: "2026-07-01", to: "2026-07-31" })) as { suppressed: boolean; value: object };
+      expect(shown.suppressed).toBe(false);
+      expect(Object.keys(shown.value).sort()).toEqual(["netPaise", "paymentCount", "receivedPaise", "refundCount", "refundedPaise"]);
+      expect(shown.value).toEqual({ receivedPaise: 300, refundedPaise: 0, netPaise: 300, paymentCount: 3, refundCount: 0 });
+      await db.insert(s.refunds).values({ id: id(863), branchId: ID.b1, paymentId: id(860), enrolmentId: ID.eS3, amountPaise: 50, mode: "cash", reason: "adjustment", refundedOn: "2026-07-11" });
+      const hidden = (await metricFeesTool.run(ctxFor(P.owner), { metric: "collections", from: "2026-07-01", to: "2026-07-31" })) as { suppressed: boolean; value?: unknown };
+      expect(hidden.suppressed).toBe(true); // one refund would otherwise be identifiable
+      expect(hidden.value).toBeUndefined();
+    } finally {
+      await db.execute(sql`delete from refunds where id = ${id(863)}::uuid`);
+      await db.execute(sql`delete from payments where id in (${id(860)}::uuid, ${id(861)}::uuid, ${id(862)}::uuid)`);
+    }
+    // students and enrolments are both judged: 2 students with 3 enrolments is still small
+    const fd = (await metricFeesTool.run(ctxFor(P.admin1), { metric: "fees_due" })) as { suppressed: boolean };
+    expect(fd.suppressed).toBe(false); // 3 students, 3 enrolments
+  });
+
+  it("H5-18: the output schema requires a value when shown, forbids one (and any count) when suppressed, and binds the metric and report kind", async () => {
+    const good = (await metricFeesTool.run(ctxFor(P.owner), { metric: "fees_overdue" })) as { ok: true; suppressed: false; value: object; provenance: object; lineage: object };
+    expect(metricFeesTool.output.safeParse(good).success).toBe(true);
+    const { value: _v, ...noValue } = good;
+    expect(metricFeesTool.output.safeParse(noValue).success).toBe(false);
+    const sup = (await metricFeesTool.run(ctxFor(P.admin1), { metric: "fees_overdue" })) as Record<string, unknown>;
+    expect(metricFeesTool.output.safeParse(sup).success).toBe(true);
+    expect(metricFeesTool.output.safeParse({ ...sup, value: good.value }).success).toBe(false);
+    expect(metricFeesTool.output.safeParse({ ...sup, provenance: { ...(sup.provenance as object), sources: [{ table: "enrolments", rows: 2 }] } }).success).toBe(false);
+    expect(metricFeesTool.output.safeParse({ ...good, metric: "fees_due" }).success).toBe(false); // value shape of another metric
+    expect(metricFeesTool.output.safeParse({ ok: false, metric: "something_else", code: "denied", reason: "x" }).success).toBe(false);
+    const rep = (await metricReportAttendanceTool.run(ctxFor(P.owner), { month: "2026-12" })) as Record<string, unknown>;
+    expect(metricReportAttendanceTool.output.safeParse(rep).success).toBe(true);
+    expect(metricReportAttendanceTool.output.safeParse({ ...rep, kind: "collection_report" }).success).toBe(false);
+    expect(metricReportAttendanceTool.output.safeParse({ ...rep, metric: "metric_report_collection" }).success).toBe(false);
+  });
+
+  it("H5-04: a student, batch or test from a different branch than the enrolment is excluded (same-branch equality across joins), even for the all-branches owner", async () => {
+    await db.insert(s.students).values({ id: id(870), branchId: ID.b2, name: "Mismatch", phone: "8000000870" });
+    await db.insert(s.enrolments).values({ id: id(871), studentId: id(870), batchId: ID.M1, branchId: ID.b1, joinedOn: "2026-10-01", totalFeePaise: 50000, status: "active" });
+    try {
+      expect(ok(await feesDue(env(P.owner)))).toMatchObject({ outstandingPaise: 175900, enrolmentsWithBalance: 4 }); // unchanged: no +50000
+      expect(ok(await batchFill(env(P.owner), { batchId: ID.M1 }))).toMatchObject({ totalEnrolled: 3 });
+    } finally {
+      await db.execute(sql`delete from enrolments where id = ${id(871)}::uuid`);
+      await db.execute(sql`delete from students where id = ${id(870)}::uuid`);
+    }
+  });
+
+  it("H5-14: every statement, including the named-batch access check, runs inside the timeout-guarded transaction (a direct db.execute would throw here)", async () => {
+    const direct = new Proxy(db as object, { get: (t, k) => (k === "execute" ? () => { throw new Error("direct db.execute is not allowed"); } : (t as Record<string | symbol, unknown>)[k]) }) as unknown as DB;
+    expect(ok(await feesOverdue(env(P.admin1, direct), { batchId: ID.M1 }))).toEqual({ overduePaise: 6000, studentsOverdue: 1, enrolmentsOverdue: 1 });
+    expect(await feesOverdue(env(P.teacherB, direct), { batchId: ID.M1 })).toMatchObject({ ok: false, code: "denied" });
+  });
+
+  it("H5N-11: a cancelled statement becomes a typed 'unavailable' outcome, the panel keeps its other sections, and the next call works", async () => {
+    const failing = new Proxy(db as object, { get: (t, k) => (k === "transaction" ? async () => { throw timeoutError(); } : (t as Record<string | symbol, unknown>)[k]) }) as unknown as DB;
+    expect(await feesOverdue(env(P.admin1, failing))).toEqual({ ok: false, code: "unavailable", reason: "The data store took too long to answer; try again in a moment." });
+    const tool = (await metricFeesTool.run(fakeCtx({ db: failing, authority: authOf(P.admin1) }), { metric: "fees_due" })) as { ok: boolean; code?: string };
+    expect(tool).toMatchObject({ ok: false, code: "unavailable" });
+    expect(metricFeesTool.output.safeParse(tool).success).toBe(true);
+    // only the unmarked-classes query is cancelled
+    const partial = new Proxy(db as object, {
+      get: (t, k) => k === "transaction"
+        ? (cb: (tx: unknown) => unknown, ...rest: unknown[]) => (db.transaction as (...x: unknown[]) => unknown)((tx: object) => cb(new Proxy(tx, { get: (tt, kk) => kk === "execute" ? (q: unknown) => { if (JSON.stringify(q).includes("timetable_occurrences")) throw timeoutError(); return (tt as { execute: (x: unknown) => unknown }).execute(q); } : (tt as Record<string | symbol, unknown>)[kk] })), ...rest)
+        : (t as Record<string | symbol, unknown>)[k],
+    }) as unknown as DB;
+    const panel = await needsAttention(env(P.admin1, partial));
+    expect(panel.timedOut).toEqual(["unmarked_attendance"]);
+    expect(panel.lists.map((l) => l.kind)).toEqual(["overdue_fees", "unpaid_after_reminder", "pending_admissions", "unclosed_cash", "absent_streak", "low_scores"]);
+    expect(ok(await feesDue(env(P.admin1)))).toMatchObject({ outstandingPaise: 76000 }); // the connection pool is still usable
+  });
+
+  it("H5N-07: a refund-only day counts as an unclosed cash day and the amount is NET cash (payments minus cash refunds)", async () => {
+    const by = Object.fromEntries((await needsAttention(env(P.admin1))).lists.map((l) => [l.kind, l]));
+    expect(by.unclosed_cash.items.map((i) => i.amountPaise)).toEqual([7000, -1000]);
+    await db.insert(s.refunds).values({ id: id(880), branchId: ID.b1, paymentId: id(202), enrolmentId: ID.eS1, amountPaise: 2000, mode: "cash", reason: "adjustment", refundedOn: "2026-12-12" });
+    try {
+      const mixed = Object.fromEntries((await needsAttention(env(P.admin1))).lists.map((l) => [l.kind, l]));
+      expect(mixed.unclosed_cash.items.map((i) => [i.reason.slice(0, 10), i.amountPaise])).toEqual([["2026-12-12", 5000], ["2026-12-06", -1000]]); // 7000 - 2000
+      await db.execute(sql`insert into cash_closes (branch_id, close_date, expected_paise, counted_paise, closed_by) values (${ID.b1}::uuid, '2026-12-06', -1000, -1000, ${ID.admin1}::uuid)`);
+      const closed = Object.fromEntries((await needsAttention(env(P.admin1))).lists.map((l) => [l.kind, l]));
+      expect(closed.unclosed_cash.items.map((i) => i.reason.slice(0, 10))).toEqual(["2026-12-12"]);
+    } finally {
+      await db.execute(sql`delete from cash_closes where branch_id = ${ID.b1}::uuid and close_date = '2026-12-06'`);
+      await db.execute(sql`delete from refunds where id = ${id(880)}::uuid`);
+    }
+  });
+
+  it("H5N-08: a counted extra class with no sheet is an unmarked class (same status rule as the dashboard)", async () => {
+    await db.insert(s.timetableOccurrences).values({ id: id(881), batchId: ID.M1, branchId: ID.b1, date: "2026-12-18", startMin: 700, endMin: 760, subject: "Extra", status: "extra" });
+    try {
+      const a = Object.fromEntries((await needsAttention(env(P.teacherA))).lists.map((l) => [l.kind, l]));
+      expect(a.unmarked_attendance.items.map((i) => i.reason)).toEqual(["Math 10, Extra on 2026-12-18: attendance not marked"]);
+    } finally {
+      await db.execute(sql`delete from timetable_occurrences where id = ${id(881)}::uuid`);
+    }
+  });
+
+  it("H5N-09: a reminder backfilled to 12-01 stores the balance AS OF 12-01 (20000: only the 11-15 instalment was due), not today's 40000", async () => {
+    expect(ok(await feesOverdue(env(P.admin1), { batchId: ID.P1 }))).toMatchObject({ overduePaise: 40000 });
+    expect(await logFeeReminder(env(P.admin1), { enrolmentId: ID.eS4, sentOn: "2026-12-01", channel: "call" })).toEqual({ ok: true });
+    try {
+      const [row] = rowsOf<{ overdue_paise: number }>(await db.execute(sql`select overdue_paise from harness_fee_reminders where enrolment_id = ${ID.eS4}::uuid and sent_on = '2026-12-01' and channel = 'call'`));
+      expect(row.overdue_paise).toBe(20000);
+    } finally {
+      await db.execute(sql`delete from harness_fee_reminders where enrolment_id = ${ID.eS4}::uuid and channel = 'call'`);
+    }
+  });
+
+  it("H5N-10 / H5-16: the packet upgrades a database that already holds duplicate and mismatched reminders, and the reverse branch invariant holds", async () => {
+    const old = await createTestDb(false);
+    await seedFixture(old);
+    await old.execute(sql`create table harness_fee_reminders (id uuid primary key default gen_random_uuid(), enrolment_id uuid not null references enrolments(id), branch_id uuid not null references branches(id), sent_on date not null, channel text not null default 'whatsapp', overdue_paise integer not null default 0, recorded_by uuid, created_at timestamptz not null default now())`);
+    await old.execute(sql`insert into harness_fee_reminders (enrolment_id, branch_id, sent_on, channel, overdue_paise, created_at) values
+      (${ID.eS1}::uuid, ${ID.b1}::uuid, '2026-12-01', 'whatsapp', 100, '2026-12-01 05:00+00'), (${ID.eS1}::uuid, ${ID.b1}::uuid, '2026-12-01', 'whatsapp', 200, '2026-12-01 06:00+00'),
+      (${ID.eS1}::uuid, ${ID.b1}::uuid, '2026-12-01', 'call', 300, '2026-12-01 07:00+00'), (${ID.eS4}::uuid, ${ID.b2}::uuid, '2026-12-02', 'whatsapp', 400, '2026-12-02 05:00+00')`);
+    await applyH05Migration(old); // would fail with 23505 on the unique index before the upgrade step existed
+    const rows = rowsOf<{ eid: string; branch: string; ch: string; paise: number }>(await old.execute(sql`select enrolment_id::text as eid, branch_id::text as branch, channel as ch, overdue_paise as paise from harness_fee_reminders order by sent_on, channel, overdue_paise`));
+    expect(rows).toEqual([
+      { eid: ID.eS1, branch: ID.b1, ch: "call", paise: 300 },
+      { eid: ID.eS1, branch: ID.b1, ch: "whatsapp", paise: 100 }, // the EARLIEST of the two identical contacts is kept
+      { eid: ID.eS4, branch: ID.b1, ch: "whatsapp", paise: 400 }, // branch repaired to the enrolment's branch
+    ]);
+    await applyH05Migration(old); // idempotent
+    // reverse direction: moving the enrolment moves its reminders with it
+    await old.execute(sql`update enrolments set branch_id = ${ID.b2}::uuid where id = ${ID.eS4}::uuid`);
+    const [moved] = rowsOf<{ branch: string }>(await old.execute(sql`select branch_id::text as branch from harness_fee_reminders where enrolment_id = ${ID.eS4}::uuid`));
+    expect(moved.branch).toBe(ID.b2);
+  }, 280_000);
+
+  it("H5-05 / H5N-05: the digest survives a JSONB round-trip (key order), covers the source provenance, and cannot be reused for a different snapshot", async () => {
+    const e = reportEnvelope(ok(await attendanceReport(env(P.teacherA), { month: "2026-12" })));
+    const [row] = rowsOf<{ j: unknown }>(await db.execute(sql`select ${JSON.stringify(e)}::jsonb as j`));
+    const back = (typeof row.j === "string" ? JSON.parse(row.j) : row.j) as typeof e;
+    expect(JSON.stringify(back)).not.toBe(JSON.stringify(e)); // jsonb really did reorder keys, so a naive JSON digest would fail here
+    expect(verifyReportEnvelope(back)).toBe(true);
+    expect(verifyReportEnvelope({ ...e, source: { ...e.source, version: e.source.version + 1 } })).toBe(false);
+    expect(verifyReportEnvelope({ ...e, source: { ...e.source, sources: e.source.sources.map((x) => ({ ...x, rows: x.rows + 1 })) } })).toBe(false);
+    expect(verifyReportEnvelope({ ...e, rights: { ...e.rights, actorId: ID.teacherB } })).toBe(false);
+  });
+
+  it("H5-05 / H5-04: delivery re-checks the live source rights, so an old teacher snapshot stops downloading when the batch is revoked, the branch is switched off, or the account changes", async () => {
+    const e = reportEnvelope(ok(await attendanceReport(env(P.teacherA), { month: "2026-12" })));
+    expect(await authorizeReportDelivery(db, e, authOf(P.teacherA))).toEqual({ ok: true });
+    expect(await authorizeReportDelivery(db, e, null)).toEqual({ ok: false, why: "no_authority" });
+    expect(await authorizeReportDelivery(db, e, authOf(P.teacherA, false))).toEqual({ ok: false, why: "inactive" });
+    expect(await authorizeReportDelivery(db, e, authOf(P.teacherB))).toEqual({ ok: false, why: "other_actor" });
+    expect(await authorizeReportDelivery(db, { ...e, doc: { ...e.doc, title: "Changed" } }, authOf(P.teacherA))).toEqual({ ok: false, why: "tampered" });
+    await db.execute(sql`delete from batch_teachers where batch_id = ${ID.M1}::uuid and teacher_id = ${ID.teacherA}::uuid`);
+    try {
+      expect(await authorizeReportDelivery(db, e, authOf(P.teacherA))).toEqual({ ok: false, why: "right_revoked" });
+    } finally {
+      await db.execute(sql`insert into batch_teachers (batch_id, teacher_id) values (${ID.M1}::uuid, ${ID.teacherA}::uuid) on conflict do nothing`);
+    }
+    await db.execute(sql`update branches set active = false where id = ${ID.b1}::uuid`);
+    try {
+      expect(await authorizeReportDelivery(db, e, authOf(P.teacherA))).toEqual({ ok: false, why: "right_revoked" });
+    } finally {
+      await db.execute(sql`update branches set active = true where id = ${ID.b1}::uuid`);
+    }
+    expect(await authorizeReportDelivery(db, e, authOf(P.teacherA))).toEqual({ ok: true });
+    // an all-branches report is not deliverable once the actor lost all-branch scope; a fee report needs fees.view
+    const all = reportEnvelope(ok(await collectionReport(env(P.owner), { month: "2026-12" })));
+    expect(await authorizeReportDelivery(db, all, authOf(P.owner))).toEqual({ ok: true });
+    expect(await authorizeReportDelivery(db, all, authOf({ ...P.owner, all: false, branchIds: [ID.b1] }))).toEqual({ ok: false, why: "right_revoked" });
+    const asTeacher = { ...authOf(P.teacherA), actorId: ID.owner };
+    expect(await authorizeReportDelivery(db, all, asTeacher)).toEqual({ ok: false, why: "permission" });
+  });
+
+  it("H5N-06: a 301-character or control-character batch name still produces a document the DocSpec limits accept (cells are clipped and cleaned)", async () => {
+    await db.execute(sql`update batches set name = ${"B".repeat(290) + "\u0007\u0001" + "Z".repeat(30)} where id = ${ID.M1}::uuid`);
+    try {
+      const r = ok(await attendanceReport(env(P.admin1), { month: "2026-12" }));
+      const spec = toDocSpec(r);
+      expect(canonicalProblems(spec)).toEqual([]);
+      const table = spec.blocks.find((b) => b.type === "table");
+      const cell = table && table.type === "table" ? table.rows[0][0] : null;
+      expect(typeof cell === "string" && cell.length <= 120 && !/[\u0000-\u001f]/.test(cell)).toBe(true);
+    } finally {
+      await db.execute(sql`update batches set name = 'Math 10' where id = ${ID.M1}::uuid`);
+    }
+    // the checker itself is not vacuous
+    expect(canonicalProblems({ v: 1, title: "t", confidentiality: "c", blocks: [{ type: "table", columns: ["a"], rows: [["x".repeat(301)]] }] })).toEqual(["block 0 rows"]);
+    expect(cellText("a\tb\u0000c")).toBe("a b c");
+  });
+
+  it("H5-08 / H5N-03 / H5N-04: the perf harness can only ever touch a loopback gc_h05_* database it created itself", async () => {
+    // the URL is reduced to plain fields; anything the driver could use to redirect is refused
+    expect(safeConnection("postgres://u:p@127.0.0.1:55445/gc_h05_perf")).toEqual({ host: "127.0.0.1", port: 55445, user: "u", password: "p", database: "gc_h05_perf" });
+    for (const bad of ["postgres://u:p@127.0.0.1:55445/gc_h05_perf?host=db.example.com", "postgres://u:p@127.0.0.1:55445/gc_h05_perf?sslmode=require", "postgres://u:p@127.0.0.1:55445/gc_h05_perf#x", "postgres://u:p@127.0.0.1/gc_h05_perf", "postgres://u:p@db.example.com:5432/gc_h05_perf", "postgres://u:p@127.0.0.1:55445/postgres", "http://127.0.0.1:55445/gc_h05_perf"]) {
+      expect(() => safeConnection(bad), bad).toThrow();
+    }
+    expect(() => assertOnlyDisposableDatabases(["postgres", "template0", "template1", "gc_h05_perf", "gc_h05_perf_ab12"])).not.toThrow();
+    expect(() => assertOnlyDisposableDatabases(["postgres", "template0", "template1", "gc_h05_perf", "production_app"])).toThrow(/not a disposable cluster/);
+    // a scratch database is dropped only when this instance's own CREATE succeeded
+    const calls: string[] = [];
+    const failing = new ScratchDb(async (q) => { calls.push(q); if (q.startsWith("create")) throw new Error('database already exists'); });
+    await expect(failing.create()).rejects.toThrow(/already exists/);
+    await failing.drop();
+    expect(calls).toEqual([`create database ${failing.name}`]); // no drop was issued
+    const calls2: string[] = [];
+    const good = new ScratchDb(async (q) => { calls2.push(q); });
+    await good.create();
+    await good.drop();
+    await good.drop();
+    expect(calls2).toEqual([`create database ${good.name}`, `drop database ${good.name}`]); // exactly its own name, once, no force
+    expect(good.name).toMatch(/^gc_h05_perf_[0-9a-f]{16}$/);
+    expect(new ScratchDb(async () => {}).name).not.toBe(good.name);
   });
 });

@@ -21,11 +21,12 @@ export type Provenance = {
   version: number;
   asOf: string;
   window: Window | null;
-  scope: { branchIds: string[] | "all"; batchIds: string[] | null; role: string };
+  scope: { branchIds: string[] | "all"; batchIds: string[] | null; role: string; actorId: string };
   sources: SourceRows[];
   definition: string;
 };
-export type MetricOutcome<T> = { ok: true; value: T; provenance: Provenance } | { ok: false; code: "denied" | "invalid"; reason: string };
+export type FailCode = "denied" | "invalid" | "unavailable";
+export type MetricOutcome<T> = { ok: true; value: T; provenance: Provenance } | { ok: false; code: FailCode; reason: string };
 export type MetricEnv = {
   db: DB;
   principal: Principal;
@@ -74,14 +75,32 @@ export function sample(table: string, rows: number, ids: readonly string[] | nul
 }
 
 export function provenance(env: MetricEnv, audience: Audience, p: { metric: string; version: number; window: Window | null; sources: SourceRows[]; definition: string }): Provenance {
-  return { metric: p.metric, version: p.version, asOf: `${env.today}`, window: p.window, scope: { branchIds: audience.branchIds, batchIds: audience.batchIds, role: env.principal.role }, sources: p.sources, definition: p.definition };
+  return { metric: p.metric, version: p.version, asOf: `${env.today}`, window: p.window, scope: { branchIds: audience.branchIds, batchIds: audience.batchIds, role: env.principal.role, actorId: env.principal.userId }, sources: p.sources, definition: p.definition };
 }
 
-/** One statement, one snapshot, with a transaction-local statement timeout (H5-14). */
-export const run = async <T>(db: DB, q: SQL): Promise<T[]> =>
-  db.transaction(async (tx) => {
-    await tx.execute(sql`set local statement_timeout = ${sql.raw(String(STATEMENT_TIMEOUT_MS))}`);
-    return rowsOf<T>(await tx.execute(q));
-  });
+/** Thrown by `run` when the database cancelled a statement (timeout); the read boundary turns it into a typed "unavailable" outcome (H5N-11). */
+export class MetricUnavailable extends Error {
+  constructor() { super("The data store took too long to answer; try again in a moment."); }
+}
+const isTimeout = (e: unknown): boolean => {
+  for (let x: unknown = e, i = 0; x && i < 5; i++, x = (x as { cause?: unknown }).cause) {
+    const o = x as { code?: string; message?: string };
+    if (o.code === "57014" || /statement timeout|canceling statement/i.test(o.message ?? "")) return true;
+  }
+  return false;
+};
+/** One statement, one snapshot, with a transaction-local statement timeout (H5-14). A cancelled statement becomes `MetricUnavailable`. */
+export const run = async <T>(db: DB, q: SQL): Promise<T[]> => {
+  try {
+    return await db.transaction(async (tx) => {
+      await tx.execute(sql`set local statement_timeout = ${sql.raw(String(STATEMENT_TIMEOUT_MS))}`);
+      return rowsOf<T>(await tx.execute(q));
+    });
+  } catch (e) {
+    if (isTimeout(e)) throw new MetricUnavailable();
+    throw e;
+  }
+};
+export const unavailable = (reason: string): { ok: false; code: "unavailable"; reason: string } => ({ ok: false, code: "unavailable", reason });
 export const invalid = (reason: string): { ok: false; code: "invalid"; reason: string } => ({ ok: false, code: "invalid", reason });
 export const denied = (reason: string): { ok: false; code: "denied"; reason: string } => ({ ok: false, code: "denied", reason });

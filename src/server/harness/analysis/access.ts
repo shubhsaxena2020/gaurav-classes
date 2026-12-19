@@ -9,7 +9,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { DB } from "@/db";
 import { authorizePerm } from "../core/contract";
-import { rowsOf } from "@/server/rows";
+import { run } from "./types";
 
 export type Principal = { userId: string; role: string; active: boolean; branchIds: string[]; all: boolean };
 export type Category = "fees" | "attendance" | "tests" | "batches";
@@ -36,9 +36,7 @@ export async function resolveAudience(db: DB, p: Principal, category: Category, 
   if (branchIds !== "all" && branchIds.length === 0) return { ok: true, audience };
   if (!batchId) return { ok: true, audience };
   // A named batch must be visible to this caller right now (live branch, in scope, and for a teacher assigned to them).
-  const rows = rowsOf<{ id: string }>(
-    await db.execute(sql`select b.id from batches b where b.id = ${batchId}::uuid and b.deleted_at is null and ${audienceCond(audience, "b.branch_id", "b.id")}`),
-  );
+  const rows = await run<{ id: string }>(db, sql`select b.id from batches b where b.id = ${batchId}::uuid and b.deleted_at is null and ${audienceCond(audience, "b.branch_id", "b.id")}`);
   if (!rows.length) return { ok: false, reason: p.role === "teacher" ? "That batch is not one of yours." : "That batch is outside your access." };
   return { ok: true, audience };
 }

@@ -12,7 +12,7 @@ import { migrations } from "@/db/migrations.generated";
 import { feesOverdue } from "@/server/harness/analysis/metrics";
 import { needsAttention } from "@/server/harness/analysis/exceptions";
 import { applyH05Migration } from "./h05-fixture";
-import { assertDisposableTarget } from "./h05-pg-guard";
+import { assertOnlyDisposableDatabases, safeConnection, ScratchDb, type SafeConnection } from "./h05-pg-guard";
 
 const url = process.env.H05_PG_URL;
 const N = 500;
@@ -20,20 +20,27 @@ const N = 500;
 describe.skipIf(!url)("needs-attention panel performance (500 students, local postgres)", () => {
   let client: ReturnType<typeof postgres>;
   let db: DB;
-  let dbName = "";
+  let conn: SafeConnection;
+  let scratch: ScratchDb | undefined;
+  let adminOpen: (() => ReturnType<typeof postgres>) | undefined;
   const u = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
   beforeAll(async () => {
-    assertDisposableTarget(url);
-    // The migrations create types in "public", so isolation is a private throwaway DATABASE, not a schema.
-    dbName = `gc_h05_perf_${Date.now().toString(36)}`;
-    const admin = postgres(url!, { max: 1, onnotice: () => {} });
-    await admin.unsafe(`create database ${dbName}`);
-    await admin.end();
-    const u2 = new URL(url!);
-    u2.pathname = `/${dbName}`;
-    assertDisposableTarget(u2.toString());
-    client = postgres(u2.toString(), { max: 4, onnotice: () => {}, prepare: false });
+    conn = safeConnection(url);
+    // Plain fields, never the URL: nothing in the string can redirect the driver. One short-lived admin connection per step, always closed.
+    const admin = () => postgres({ host: conn.host, port: conn.port, user: conn.user, password: conn.password, database: conn.database, max: 1, onnotice: () => {} });
+    const a1 = admin();
+    try {
+      const [cur] = await a1`select current_database() as name`;
+      if (cur.name !== conn.database) throw new Error("connected to an unexpected database");
+      assertOnlyDisposableDatabases((await a1`select datname from pg_database`).map((r) => r.datname as string));
+      scratch = new ScratchDb((s) => a1.unsafe(s));
+      await scratch.create();
+    } finally { await a1.end(); }
+    adminOpen = admin;
+    client = postgres({ host: conn.host, port: conn.port, user: conn.user, password: conn.password, database: scratch.name, max: 4, onnotice: () => {}, prepare: false });
+    const [here] = await client`select current_database() as name`;
+    if (here.name !== scratch.name) throw new Error("scratch connection points at the wrong database");
     for (const m of migrations) for (const stmt of m.statements) await client.unsafe(stmt);
     db = drizzle(client, { schema }) as unknown as DB;
     await applyH05Migration(db);
@@ -75,10 +82,13 @@ describe.skipIf(!url)("needs-attention panel performance (500 students, local po
   }, 240_000);
   afterAll(async () => {
     await client?.end();
-    if (dbName) {
-      const admin = postgres(url!, { max: 1, onnotice: () => {} });
-      await admin.unsafe(`drop database if exists ${dbName} with (force)`);
-      await admin.end();
+    // Drop only the database THIS run created (scratch.created is set only after its own CREATE succeeded); never on a failed or foreign name.
+    if (scratch?.created && adminOpen) {
+      const a2 = adminOpen();
+      try {
+        scratch.exec = (q) => a2.unsafe(q);
+        await scratch.drop();
+      } finally { await a2.end(); }
     }
   });
 

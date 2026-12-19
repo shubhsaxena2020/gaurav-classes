@@ -10,6 +10,12 @@ create table if not exists harness_fee_reminders (
   recorded_by uuid,
   created_at timestamptz not null default now()
 );
+-- UPGRADE PATH (H5N-10): an earlier packet had no unique key. Collapse repeated records of the SAME contact (same enrolment, day and channel) to the
+-- earliest one, and repair a branch that disagrees with its enrolment, BEFORE the unique index and the branch trigger are created. Distinct days or
+-- channels are different contacts and are never touched. A no-op on a clean install.
+delete from harness_fee_reminders a using harness_fee_reminders b
+  where a.enrolment_id = b.enrolment_id and a.sent_on = b.sent_on and a.channel = b.channel and (a.created_at, a.id) > (b.created_at, b.id);
+update harness_fee_reminders r set branch_id = e.branch_id from enrolments e where e.id = r.enrolment_id and e.branch_id <> r.branch_id;
 create unique index if not exists harness_fee_reminders_once_uq on harness_fee_reminders (enrolment_id, sent_on, channel);
 create index if not exists harness_fee_reminders_enrolment_idx on harness_fee_reminders (enrolment_id, sent_on desc);
 create index if not exists harness_fee_reminders_branch_idx on harness_fee_reminders (branch_id, sent_on);
@@ -24,6 +30,17 @@ begin
 end $$;
 drop trigger if exists harness_fee_reminders_branch_trg on harness_fee_reminders;
 create trigger harness_fee_reminders_branch_trg before insert or update on harness_fee_reminders for each row execute function harness_fee_reminders_check_branch();
+
+-- The reverse direction (H5-16): when an enrolment moves branch, its reminder rows follow, so the invariant cannot be broken from the parent side.
+create or replace function harness_fee_reminders_follow_enrolment() returns trigger language plpgsql as $$
+begin
+  if new.branch_id is distinct from old.branch_id then
+    update harness_fee_reminders set branch_id = new.branch_id where enrolment_id = new.id;
+  end if;
+  return new;
+end $$;
+drop trigger if exists harness_fee_reminders_follow_trg on enrolments;
+create trigger harness_fee_reminders_follow_trg after update of branch_id on enrolments for each row execute function harness_fee_reminders_follow_enrolment();
 
 alter table harness_fee_reminders enable row level security;
 drop policy if exists harness_fee_reminders_deny_all on harness_fee_reminders;

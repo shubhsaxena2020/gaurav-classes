@@ -8,7 +8,7 @@ import { sql } from "drizzle-orm";
 import { addDays, isRealDate } from "@/lib/money";
 import { audienceCond, resolveAudience, type Audience } from "./access";
 import { feeCte, OVERDUE_REMINDER_GRACE_DAYS, LIST_CAP, absenceStreaks, lowScores, ABSENCE_STREAK_DAYS } from "./metrics";
-import { num, provenance, run, sample, type MetricEnv, type Provenance } from "./types";
+import { MetricUnavailable, num, provenance, run, sample, type MetricEnv, type Provenance } from "./types";
 
 export type ExceptionKind = "overdue_fees" | "unpaid_after_reminder" | "absent_streak" | "low_scores" | "pending_admissions" | "unclosed_cash" | "unmarked_attendance";
 export type ActionKind = "open_student" | "draft_fee_reminder" | "follow_up_absence" | "review_scores" | "review_admission" | "close_cash" | "mark_attendance";
@@ -22,7 +22,8 @@ export type ExceptionItem = {
 export type ExceptionList = { kind: ExceptionKind; title: string; total: number; items: ExceptionItem[]; provenance: Provenance };
 /** Release 1 signals that have no data source on this branch yet; listed so the panel never silently omits them. */
 export const UNAVAILABLE_SIGNALS = ["timetable_conflicts", "certificate_and_correction_requests", "draft_reviews"] as const;
-export type NeedsAttention = { asOf: string; lists: ExceptionList[]; denied: ExceptionKind[]; unavailable: readonly string[] };
+/** `timedOut`: sections whose query was cancelled by the statement timeout; the other sections are still returned (H5N-11). */
+export type NeedsAttention = { asOf: string; lists: ExceptionList[]; denied: ExceptionKind[]; timedOut: ExceptionKind[]; unavailable: readonly string[] };
 
 const rupees = (paise: number) => `Rs ${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const LOOKBACK = 14;
@@ -76,12 +77,17 @@ async function adminLists(env: MetricEnv, a: Audience, limit: number): Promise<E
     sql`select r.id::text, r.name, (${env.today}::date - (r.created_at at time zone 'Asia/Kolkata')::date)::int as waiting, (count(*) over ())::int as total
       from registration_requests r where r.status = 'pending' and ${audienceCond(a, "r.branch_id", null)} order by r.created_at, r.id limit ${limit}`,
   );
+  // Net cash expected for the day = cash payments minus cash refunds (the rule of getCashDay in src/server/fees.ts); a refund-only day counts too (H5N-07).
   const cash = await run<{ branch_id: string; day: string; cash: number; total: number }>(
     env.db,
     sql`select g.branch_id::text, g.day::text, g.cash, (count(*) over ())::int as total from (
-        select p.branch_id, p.received_on as day, sum(case when p.mode = 'cash' then p.amount_paise else 0 end)::float8 as cash from payments p
-        where p.received_on between ${since}::date and ${yesterday}::date and ${audienceCond(a, "p.branch_id", null)}
-          and not exists (select 1 from cash_closes cc where cc.branch_id = p.branch_id and cc.close_date = p.received_on) group by 1, 2
+        select l.branch_id, l.day, sum(l.signed)::float8 as cash from (
+          select p.branch_id, p.received_on as day, case when p.mode = 'cash' then p.amount_paise else 0 end as signed from payments p
+            where p.received_on between ${since}::date and ${yesterday}::date and ${audienceCond(a, "p.branch_id", null)}
+          union all
+          select r.branch_id, r.refunded_on, case when r.mode = 'cash' then -r.amount_paise else 0 end from refunds r
+            where r.refunded_on between ${since}::date and ${yesterday}::date and ${audienceCond(a, "r.branch_id", null)}
+        ) l where not exists (select 1 from cash_closes cc where cc.branch_id = l.branch_id and cc.close_date = l.day) group by 1, 2
       ) g order by g.day desc, g.branch_id limit ${limit}`,
   );
   return [
@@ -92,8 +98,8 @@ async function adminLists(env: MetricEnv, a: Audience, limit: number): Promise<E
     },
     {
       kind: "unclosed_cash", title: "Days with payments but no cash close", total: cash[0]?.total ?? 0,
-      items: cash.map((r) => ({ reason: `${r.day}: ${rupees(num(r.cash))} cash received, day not closed`, action: { kind: "close_cash" as const }, amountPaise: num(r.cash) })),
-      provenance: provenance(env, a, { metric: "needs_attention.unclosed_cash", version: 1, window: { from: since, to: yesterday, tz: "Asia/Kolkata" }, sources: [{ table: "payments", rows: cash[0]?.total ?? 0, ids: [], truncated: false }], definition: `Past days (last ${LOOKBACK}) with a payment or refund and no cash_closes row for that branch.` }),
+      items: cash.map((r) => ({ reason: `${r.day}: ${rupees(num(r.cash))} net cash expected, day not closed`, action: { kind: "close_cash" as const }, amountPaise: num(r.cash) })),
+      provenance: provenance(env, a, { metric: "needs_attention.unclosed_cash", version: 2, window: { from: since, to: yesterday, tz: "Asia/Kolkata" }, sources: [{ table: "payments", rows: cash[0]?.total ?? 0, ids: [], truncated: false }], definition: `Past days (last ${LOOKBACK}) with a payment or refund and no cash_closes row for that branch; the amount is cash payments minus cash refunds.` }),
     },
   ];
 }
@@ -102,10 +108,17 @@ export async function needsAttention(env: MetricEnv, o: { limit?: number; minAbs
   const limit = Math.min(Math.max(o.limit ?? LIST_CAP, 1), 100);
   const lists: ExceptionList[] = [];
   const denied: ExceptionKind[] = [];
+  const timedOut: ExceptionKind[] = [];
+  /** Runs one section; a cancelled statement marks only that section as timed out and the rest still load. */
+  const section = async (kinds: ExceptionKind[], fn: () => Promise<void>) => {
+    try { await fn(); } catch (e) { if (e instanceof MetricUnavailable) timedOut.push(...kinds); else throw e; }
+  };
 
-  const fees = await resolveAudience(env.db, env.principal, "fees");
-  if (fees.ok) lists.push(...(await feeLists(env, fees.audience, limit)), ...(await adminLists(env, fees.audience, limit)));
-  else denied.push("overdue_fees", "unpaid_after_reminder", "pending_admissions", "unclosed_cash");
+  await section(["overdue_fees", "unpaid_after_reminder", "pending_admissions", "unclosed_cash"], async () => {
+    const fees = await resolveAudience(env.db, env.principal, "fees");
+    if (fees.ok) lists.push(...(await feeLists(env, fees.audience, limit)), ...(await adminLists(env, fees.audience, limit)));
+    else denied.push("overdue_fees", "unpaid_after_reminder", "pending_admissions", "unclosed_cash");
+  });
 
   const streak = await absenceStreaks(env, { limit, minDays: o.minAbsentDays ?? ABSENCE_STREAK_DAYS });
   if (streak.ok) {
@@ -114,26 +127,28 @@ export async function needsAttention(env: MetricEnv, o: { limit?: number; minAbs
       items: streak.value.rows.map((r) => ({ studentId: r.studentId, studentName: r.studentName, batchId: r.batchId, batchName: r.batchName, reason: `Absent the last ${r.streakDays} class days (last class ${r.lastClassOn})`, action: { kind: "follow_up_absence" as const, studentId: r.studentId }, days: r.streakDays })),
       provenance: streak.provenance,
     });
-  } else denied.push("absent_streak");
+  } else if (streak.code === "unavailable") timedOut.push("absent_streak");
+  else denied.push("absent_streak");
 
-  const att = await resolveAudience(env.db, env.principal, "attendance");
-  if (att.ok) {
+  await section(["unmarked_attendance"], async () => {
+    const att = await resolveAudience(env.db, env.principal, "attendance");
+    if (!att.ok) { denied.push("unmarked_attendance"); return; }
     const a = att.audience;
     const since = addDays(env.today, -LOOKBACK), yesterday = addDays(env.today, -1);
     const um = await run<{ id: string; batch_id: string; batch_name: string; day: string; subject: string; total: number }>(
       env.db,
       sql`select o.id::text, o.batch_id::text, b.name as batch_name, o.date::text as day, o.subject, (count(*) over ())::int as total
         from timetable_occurrences o join batches b on b.id = o.batch_id and b.deleted_at is null and b.active and ${audienceCond(a, "b.branch_id", "b.id")}
-        where o.date between ${since}::date and ${yesterday}::date and o.status = 'scheduled' and o.counts_for_attendance and ${audienceCond(a, "o.branch_id", "o.batch_id")}
+        where o.date between ${since}::date and ${yesterday}::date and o.status in ('scheduled', 'extra') and o.counts_for_attendance and ${audienceCond(a, "o.branch_id", "o.batch_id")}
           and not exists (select 1 from attendance_sheets sh where sh.occurrence_id = o.id)
         order by o.date desc, o.id limit ${limit}`,
     );
     lists.push({
       kind: "unmarked_attendance", title: "Classes with attendance not marked", total: um[0]?.total ?? 0,
       items: um.map((r) => ({ batchId: r.batch_id, batchName: r.batch_name, reason: `${r.batch_name}${r.subject ? `, ${r.subject}` : ""} on ${r.day}: attendance not marked`, action: { kind: "mark_attendance" as const } })),
-      provenance: provenance(env, a, { metric: "needs_attention.unmarked_attendance", version: 1, window: { from: since, to: yesterday, tz: "Asia/Kolkata" }, sources: [sample("timetable_occurrences", um[0]?.total ?? 0, um.map((r) => r.id))], definition: `Scheduled classes in the last ${LOOKBACK} days that count for attendance and have no saved sheet.` }),
+      provenance: provenance(env, a, { metric: "needs_attention.unmarked_attendance", version: 2, window: { from: since, to: yesterday, tz: "Asia/Kolkata" }, sources: [sample("timetable_occurrences", um[0]?.total ?? 0, um.map((r) => r.id))], definition: `Scheduled and extra classes in the last ${LOOKBACK} days that count for attendance and have no saved sheet.` }),
     });
-  } else denied.push("unmarked_attendance");
+  });
 
   const low = await lowScores(env, { limit });
   if (low.ok) {
@@ -142,9 +157,10 @@ export async function needsAttention(env: MetricEnv, o: { limit?: number; minAbs
       items: low.value.rows.map((r) => ({ studentId: r.studentId, studentName: r.studentName, batchId: r.batchId, batchName: r.batchName, reason: `${r.percent}% on "${r.testTitle}" (${r.submittedOn})`, action: { kind: "review_scores" as const, studentId: r.studentId } })),
       provenance: low.provenance,
     });
-  } else denied.push("low_scores");
+  } else if (low.code === "unavailable") timedOut.push("low_scores");
+  else denied.push("low_scores");
 
-  return { asOf: env.today, lists, denied, unavailable: UNAVAILABLE_SIGNALS };
+  return { asOf: env.today, lists, denied, timedOut, unavailable: UNAVAILABLE_SIGNALS };
 }
 
 /**
@@ -156,16 +172,23 @@ export async function logFeeReminder(env: MetricEnv, o: { enrolmentId: string; s
   if (!isRealDate(sentOn) || sentOn > env.today) return { ok: false, reason: "The reminder date must be a real date, not in the future." };
   const acc = await resolveAudience(env.db, env.principal, "fees");
   if (!acc.ok) return { ok: false, reason: acc.reason };
-  const rows = await run<{ id: string | null }>(
+  let rows: { id: string | null; found: number }[];
+  try {
+  rows = await run<{ id: string | null }>(
     env.db,
-    sql`with ${feeCte(acc.audience, env.today)}, ins as (
+    // The captured balance is the overdue amount AS OF the contact day (a backfilled reminder must not store today's balance, H5N-09).
+    sql`with ${feeCte(acc.audience, sentOn)}, ins as (
         insert into harness_fee_reminders (enrolment_id, branch_id, sent_on, channel, overdue_paise, recorded_by)
         select c.enrolment_id, c.branch_id, ${sentOn}::date, ${o.channel ?? "whatsapp"}, c.overdue::int, ${env.principal.userId}::uuid from calc c where c.enrolment_id = ${o.enrolmentId}::uuid
         on conflict (enrolment_id, sent_on, channel) do nothing returning id
       )
       select (select id::text from ins) as id, (select count(*)::int from calc where enrolment_id = ${o.enrolmentId}::uuid) as found`,
   ).then((r) => r as unknown as { id: string | null; found: number }[]);
-  const r0 = rows[0] as { id: string | null; found: number } | undefined;
+  } catch (e) {
+    if (e instanceof MetricUnavailable) return { ok: false, reason: e.message };
+    throw e;
+  }
+  const r0 = rows[0];
   if (!r0 || !r0.found) return { ok: false, reason: "That enrolment is outside your access or has no fee." };
   return r0.id ? { ok: true } : { ok: true, duplicate: true };
 }

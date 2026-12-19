@@ -12,7 +12,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { attendancePercent } from "@/lib/attendance-rules";
 import { addDays } from "@/lib/money";
 import { audienceCond, resolveAudience, type Audience, type Category } from "./access";
-import { denied, effectiveWindow, invalid, MAX_BATCH_ROWS, num, provenance, round1, run, sample, windowOf, type MetricEnv, type MetricOutcome, type Window } from "./types";
+import { denied, effectiveWindow, invalid, MAX_BATCH_ROWS, MetricUnavailable, num, provenance, round1, run, sample, windowOf, type MetricEnv, type MetricOutcome, type Window } from "./types";
 
 export const OVERDUE_REMINDER_GRACE_DAYS = 3;
 export const LOW_SCORE_PERCENT = 40;
@@ -23,8 +23,8 @@ export const LIST_CAP = 20;
 /** Active, in-audience enrolments of active students in live batches. Aliases: e (enrolments), s (students), b (batches). */
 export const eligible = (a: Audience, o: { activeBatch?: boolean } = {}): SQL => sql`
   from enrolments e
-  join students s on s.id = e.student_id and s.active and s.deleted_at is null and ${audienceCond(a, "s.branch_id", null)}
-  join batches b on b.id = e.batch_id and b.deleted_at is null ${o.activeBatch ? sql`and b.active` : sql``} and ${audienceCond(a, "b.branch_id", "b.id")}
+  join students s on s.id = e.student_id and s.branch_id = e.branch_id and s.active and s.deleted_at is null and ${audienceCond(a, "s.branch_id", null)}
+  join batches b on b.id = e.batch_id and b.branch_id = e.branch_id and b.deleted_at is null ${o.activeBatch ? sql`and b.active` : sql``} and ${audienceCond(a, "b.branch_id", "b.id")}
   where e.status = 'active' and ${audienceCond(a, "e.branch_id", "e.batch_id")}`;
 
 /** Per-enrolment money position using the rules of src/server/fees.ts (payments fill instalments oldest-first), cut off at `today`. */
@@ -40,10 +40,15 @@ export const feeCte = (a: Audience, today: string): SQL => sql`
   )`;
 
 async function gate<T>(env: MetricEnv, category: Category, batchId: string | undefined, fn: (a: Audience) => Promise<MetricOutcome<T>>): Promise<MetricOutcome<T>> {
-  const acc = await resolveAudience(env.db, env.principal, category, batchId);
-  if (!acc.ok) return denied(acc.reason);
-  if (env.afterAudience) await env.afterAudience();
-  return fn(acc.audience);
+  try {
+    const acc = await resolveAudience(env.db, env.principal, category, batchId);
+    if (!acc.ok) return denied(acc.reason);
+    if (env.afterAudience) await env.afterAudience();
+    return await fn(acc.audience);
+  } catch (e) {
+    if (e instanceof MetricUnavailable) return { ok: false, code: "unavailable", reason: e.message };
+    throw e;
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -151,8 +156,8 @@ export function attendanceRate(env: MetricEnv, o: { from: string; to: string; ba
           count(*) filter (where ex.code = 'late')::int as late, count(*) filter (where ex.code = 'leave')::int as "leave", count(*) filter (where ex.code = 'medical')::int as medical,
           count(distinct e.student_id)::int as students, count(distinct sh.id)::int as sheets, (array_agg(distinct sh.id::text))[1:50] as ids
         from enrolments e
-          join students s on s.id = e.student_id and s.active and s.deleted_at is null and ${audienceCond(a, "s.branch_id", null)}
-          join batches b on b.id = e.batch_id and b.deleted_at is null and b.active and ${audienceCond(a, "b.branch_id", "b.id")}
+          join students s on s.id = e.student_id and s.branch_id = e.branch_id and s.active and s.deleted_at is null and ${audienceCond(a, "s.branch_id", null)}
+          join batches b on b.id = e.batch_id and b.branch_id = e.branch_id and b.deleted_at is null and b.active and ${audienceCond(a, "b.branch_id", "b.id")}
           join attendance_sheets sh on sh.batch_id = e.batch_id and sh.branch_id = e.branch_id and sh.counts and sh.sheet_date between ${win.from}::date and ${win.to}::date and sh.sheet_date >= e.joined_on
           left join attendance_exceptions ex on ex.sheet_id = sh.id and ex.student_id = e.student_id
         where e.status = 'active' and ${audienceCond(a, "e.branch_id", "e.batch_id")}
@@ -193,8 +198,8 @@ export function absenceStreaks(env: MetricEnv, o: { minDays?: number; batchId?: 
           select e.id as enrolment_id, e.student_id, e.batch_id, b.name as batch_name, s.name as student_name, sh.sheet_date,
             bool_and(coalesce(ex.code = 'absent', false)) as all_absent
           from enrolments e
-          join students s on s.id = e.student_id and s.active and s.deleted_at is null and ${audienceCond(a, "s.branch_id", null)}
-          join batches b on b.id = e.batch_id and b.deleted_at is null and b.active and ${audienceCond(a, "b.branch_id", "b.id")}
+          join students s on s.id = e.student_id and s.branch_id = e.branch_id and s.active and s.deleted_at is null and ${audienceCond(a, "s.branch_id", null)}
+          join batches b on b.id = e.batch_id and b.branch_id = e.branch_id and b.deleted_at is null and b.active and ${audienceCond(a, "b.branch_id", "b.id")}
           join attendance_sheets sh on sh.batch_id = e.batch_id and sh.branch_id = e.branch_id and sh.counts and sh.sheet_date between ${since}::date and ${env.today}::date and sh.sheet_date >= e.joined_on
           left join attendance_exceptions ex on ex.sheet_id = sh.id and ex.student_id = e.student_id
           where e.status = 'active' and ${audienceCond(a, "e.branch_id", "e.batch_id")}
@@ -230,10 +235,10 @@ const attemptCte = (a: Audience, from: string, to: string): SQL => sql`
       (at.score_hundredths / 100.0) * 100.0 / nullif((select sum(tq.marks) from test_questions tq where tq.test_id = at.test_id), 0) as pct,
       s.name as student_name, b.name as batch_name, t.title as test_title
     from attempts at
-    join tests t on t.id = at.test_id and t.batch_id = at.batch_id and t.status = 'published' and t.deleted_at is null and ${audienceCond(a, "t.branch_id", "t.batch_id")}
-    join enrolments e on e.student_id = at.student_id and e.batch_id = at.batch_id and e.status = 'active' and e.joined_on <= (at.submitted_at at time zone 'Asia/Kolkata')::date and ${audienceCond(a, "e.branch_id", "e.batch_id")}
-    join students s on s.id = at.student_id and s.active and s.deleted_at is null and ${audienceCond(a, "s.branch_id", null)}
-    join batches b on b.id = at.batch_id and b.deleted_at is null and b.active and ${audienceCond(a, "b.branch_id", "b.id")}
+    join tests t on t.id = at.test_id and t.batch_id = at.batch_id and t.branch_id = at.branch_id and t.status = 'published' and t.deleted_at is null and ${audienceCond(a, "t.branch_id", "t.batch_id")}
+    join enrolments e on e.student_id = at.student_id and e.batch_id = at.batch_id and e.branch_id = at.branch_id and e.status = 'active' and e.joined_on <= (at.submitted_at at time zone 'Asia/Kolkata')::date and ${audienceCond(a, "e.branch_id", "e.batch_id")}
+    join students s on s.id = at.student_id and s.branch_id = at.branch_id and s.active and s.deleted_at is null and ${audienceCond(a, "s.branch_id", null)}
+    join batches b on b.id = at.batch_id and b.branch_id = at.branch_id and b.deleted_at is null and b.active and ${audienceCond(a, "b.branch_id", "b.id")}
     where at.submitted_at is not null and at.score_hundredths is not null and ${audienceCond(a, "at.branch_id", "at.batch_id")}
       and (at.submitted_at at time zone 'Asia/Kolkata')::date between ${from}::date and ${to}::date
   )`;
@@ -308,7 +313,7 @@ export const batchFill = (env: MetricEnv, o: { batchId?: string } = {}): Promise
       env.db,
       sql`select b.id::text, b.name, b.capacity, x.enrolled, (count(*) over ())::int as n_all, (sum(b.capacity) over ())::float8 as cap_all, (sum(x.enrolled) over ())::float8 as enr_all
         from batches b
-        cross join lateral (select count(*)::int as enrolled from enrolments e join students s on s.id = e.student_id and s.active and s.deleted_at is null where e.batch_id = b.id and e.status = 'active') x
+        cross join lateral (select count(*)::int as enrolled from enrolments e join students s on s.id = e.student_id and s.branch_id = e.branch_id and s.active and s.deleted_at is null where e.batch_id = b.id and e.branch_id = b.branch_id and e.status = 'active') x
         where b.deleted_at is null and b.active and ${audienceCond(a, "b.branch_id", "b.id")} order by b.name, b.id limit ${MAX_BATCH_ROWS}`,
     );
     const batches = rows.map((r) => ({ batchId: r.id, batchName: r.name, capacity: r.capacity, enrolled: r.enrolled, fillPercent: r.capacity > 0 ? round1((r.enrolled * 100) / r.capacity) : null }));
