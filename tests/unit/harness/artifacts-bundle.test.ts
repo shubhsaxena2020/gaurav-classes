@@ -39,8 +39,6 @@ describe("bundle isolation (H-11): no renderer on non-artifact paths", () => {
     ["acl", art("acl.ts")],
     ["stage", art("stage.ts")],
     ["delivery", art("delivery.ts")],
-    ["bucket", art("bucket.ts")],
-    ["runtime", art("runtime.ts")],
     ["download route", join(root, "app/api/harness/artifacts/[id]/route.ts")],
     ["service (create path) reaches only the lazy render index", art("service.ts")],
     ["artifact tool (statically imported by the tool manifest)", join(root, "server/harness/tools/artifact-create.tool.ts")],
@@ -52,9 +50,9 @@ describe("bundle isolation (H-11): no renderer on non-artifact paths", () => {
 
   it("each renderer is reachable only through a dynamic import in render/index.ts", () => {
     const src = readFileSync(art("render/index.ts"), "utf8");
-    for (const r of ["csv", "html", "pdf"]) expect(src).toMatch(new RegExp(`await import\\("\\./${r}"\\)`));
-    expect(src).not.toMatch(/^import .*from "\.\/(csv|html|pdf)"/m);
+    for (const r of ["csv", "pdf"]) expect(src).toMatch(new RegExp(`await import\\("\\./${r}"\\)`));
+    expect(src).not.toMatch(/^import .*from "\.\/(csv|pdf)"/m);
     const files = readdirSync(art("render"));
-    expect(files.sort()).toEqual(["common.ts", "csv.ts", "html.ts", "index.ts", "pdf.ts"]);
+    expect(files.sort()).toEqual(["common.ts", "csv.ts", "index.ts", "pdf.ts"]);
   });
 });

@@ -59,7 +59,6 @@ export async function renderDocSpec(rawSpec: unknown, kind: ArtifactKind, audien
     renderStats.started += 1;
     const work = (async (): Promise<Buffer> => {
       if (kind === "csv") return (await import("./csv")).renderCsv(spec, audience, opts.marking);
-      if (kind === "html") return (await import("./html")).renderHtml(spec, audience, opts.marking);
       if (kind === "pdf") return (await import("./pdf")).renderPdf(spec, audience, opts.marking, guarded);
       throw new RenderFailed("unsupported", `unsupported artifact kind: ${String(kind)}`);
     })();

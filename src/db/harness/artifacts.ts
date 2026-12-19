@@ -1,6 +1,17 @@
 /** WP-03 tables. The matching additive SQL is drizzle/harness/h03_artifacts.sql (coordinator integrates the journal). */
-import { bigint, boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, customType, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
+/** Postgres bytea as a Node Buffer (postgres.js returns Buffer, PGlite returns Uint8Array). */
+const bytea = customType<{ data: Buffer; driverData: Uint8Array }>({
+  dataType: () => "bytea",
+  toDriver: (v) => v,
+  fromDriver: (v) => Buffer.from(v),
+});
+
+/**
+ * Release 1 keeps artifact bytes IN this table (<= LIMITS.artifactBytes each), so there is no object store, no storage privacy to prove,
+ * and no uncertain write: a file exists if and only if its row committed. Status is `ready` or `deleted` (a tombstone with no content).
+ */
 export const harnessArtifacts = pgTable(
   "harness_artifacts",
   {
@@ -17,29 +28,19 @@ export const harnessArtifacts = pgTable(
     name: text("name").notNull(),
     bytes: integer("bytes").notNull(),
     sha256: text("sha256").notNull().default(""),
-    bucket: text("bucket").notNull(),
-    storageKey: text("storage_key").notNull(),
-    /** reserved -> ready -> purge_pending -> deleted. Bytes count against the budget until `deleted`. */
-    status: text("status").notNull().default("reserved"),
-    pinned: boolean("pinned").notNull().default(false),
-    /** Pins end here (they extend expiry, never beyond LIMITS.pinMaxDays) and count against a separate quota. */
-    pinnedUntil: timestamp("pinned_until", { withTimezone: true }),
-    /** Typed source binding (H3-01): the permission the reader must STILL hold, and what kind of content this is. */
+    /** The file itself. Empty on a tombstone. */
+    content: bytea("content").notNull(),
+    /** ready -> deleted. Bytes count against the budget until `deleted`. */
+    status: text("status").notNull().default("ready"),
+    /** Typed source binding: `tests.manage` is the only source permission, `paper` or `key` the only content kinds. */
     sourcePerm: text("source_perm").notNull().default(""),
-    contentKind: text("content_kind").notNull().default("report"),
-    /** Projection source (papers and keys): the test id and the digest of the server-built body, rechecked at every download. */
+    contentKind: text("content_kind").notNull().default("paper"),
+    /** The test this file was built from and the digest of its projection (rows + status), rechecked at every save and download. */
     sourceKind: text("source_kind"),
     sourceId: text("source_id"),
     sourceStamp: text("source_stamp"),
-    /** Set when the upload was confirmed and the row became ready. A never-finalised row needs two delete passes before its bytes are released. */
-    finalisedAt: timestamp("finalised_at", { withTimezone: true }),
-    /** First delete pass of an uncertain upload; the second pass (after the settle window) is what releases the charge. */
-    sweptAt: timestamp("swept_at", { withTimezone: true }),
-    /** Stable key for one effect (run + input digest): a retry returns the same artifact instead of charging again (H3-08). */
+    /** Stable key for one effect (run + input digest): a retry returns the same artifact instead of charging again. */
     effectKey: text("effect_key"),
-    /** Purge lease: only the holder of this token may complete the delete (H3-04). */
-    leaseToken: text("lease_token"),
-    leaseUntil: timestamp("lease_until", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
@@ -47,7 +48,7 @@ export const harnessArtifacts = pgTable(
   (t) => [index("harness_artifacts_owner_idx").on(t.ownerActorId, t.status), index("harness_artifacts_purge_idx").on(t.status, t.expiresAt), uniqueIndex("harness_artifacts_effect_key").on(t.effectKey)],
 );
 
-/** Row 'global': retained and egress counters. Rows 'm:YYYY-MM': one per accounting month (month_bytes against cap_bytes). Separate counters (H-10). */
+/** Row 'global': the retained counter. Rows 'm:YYYY-MM': one per accounting month (month_bytes against cap_bytes). Separate counters. */
 export const harnessArtifactBudget = pgTable("harness_artifact_budget", {
   id: text("id").primaryKey(),
   retainedBytes: bigint("retained_bytes", { mode: "number" }).notNull().default(0),
@@ -55,6 +56,5 @@ export const harnessArtifactBudget = pgTable("harness_artifact_budget", {
   monthKey: text("month_key").notNull().default(""),
   monthBytes: bigint("month_bytes", { mode: "number" }).notNull().default(0),
   monthCapBytes: bigint("month_cap_bytes", { mode: "number" }).notNull(),
-  egressBytes: bigint("egress_bytes", { mode: "number" }).notNull().default(0),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

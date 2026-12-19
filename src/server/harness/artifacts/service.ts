@@ -1,10 +1,11 @@
 /**
- * createArtifact: DocSpec in, private artifact out. Order: cancellation -> existing effect -> cheap budget gate -> size checks and
- * serialised render (deadline-aware) -> atomic reservation -> object write -> finalise. The manifest must come from `stageManifest`.
+ * createArtifact: staged test document in, private artifact out. Order: cancellation -> existing effect -> cheap budget gate -> serialised
+ * render (deadline-aware) of the SERVER projection -> one save transaction. The manifest must come from `stageTestDocument`; the body is
+ * the projection that manifest carries, so no caller text is ever rendered.
  */
 import type { DB } from "@/db";
 import type { ArtifactRef } from "../core/contract";
-import type { ArtifactBucket } from "./bucket";
+import type { AuthorityFor, HarnessEnabled } from "./acl";
 import type { ArtifactKind } from "./limits";
 import { renderDocSpec } from "./render";
 import { audienceFor, projectionOf, type StagedManifest } from "./stage";
@@ -19,17 +20,19 @@ export function markingFor(m: Pick<StagedManifest, "sensitivity" | "contentKind"
 
 export async function createArtifact(
   db: DB,
-  bucket: ArtifactBucket,
-  args: { /** Ignored for projection-sourced manifests (papers and keys): their body is built by the server. */ spec?: unknown; kind: ArtifactKind; name: string; manifest: StagedManifest; effectKey?: string; pinDays?: number; signal?: AbortSignal; deadlineAt?: number },
+  authorityFor: AuthorityFor,
+  args: { kind: ArtifactKind; name: string; manifest: StagedManifest; effectKey?: string; signal?: AbortSignal; deadlineAt?: number; enabled?: HarnessEnabled },
   now = new Date(),
 ): Promise<ArtifactRef> {
   if (args.signal?.aborted || (args.deadlineAt !== undefined && Date.now() >= args.deadlineAt)) throw new ArtifactCancelled("cancelled before render");
+  const projection = projectionOf(args.manifest);
+  if (!projection) throw new Error("manifest must come from stageTestDocument");
   if (args.effectKey) {
     const done = await findByEffect(db, args.effectKey, args.manifest.ownerActorId);
     if (done) return done;
   }
   await assertRoom(db, args.manifest.ownerActorId);
-  const { bytes } = await renderDocSpec(projectionOf(args.manifest) ?? args.spec, args.kind, audienceFor(args.manifest.contentKind), { marking: markingFor(args.manifest), signal: args.signal, deadlineAt: args.deadlineAt });
+  const { bytes } = await renderDocSpec(projection.spec, args.kind, audienceFor(args.manifest.contentKind), { marking: markingFor(args.manifest), signal: args.signal, deadlineAt: args.deadlineAt });
   if (args.signal?.aborted || (args.deadlineAt !== undefined && Date.now() >= args.deadlineAt)) throw new ArtifactCancelled("cancelled after render");
-  return saveArtifact(db, bucket, { kind: args.kind, bytes, name: args.name, manifest: args.manifest, effectKey: args.effectKey, pinDays: args.pinDays, signal: args.signal, deadlineAt: args.deadlineAt }, now);
+  return saveArtifact(db, authorityFor, { kind: args.kind, bytes, name: args.name, manifest: args.manifest, effectKey: args.effectKey, signal: args.signal, deadlineAt: args.deadlineAt, enabled: args.enabled }, now);
 }
