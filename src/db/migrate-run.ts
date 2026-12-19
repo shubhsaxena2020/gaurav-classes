@@ -14,7 +14,7 @@ import type postgres from "postgres";
 export const MIGRATE_DEFAULTS = { lockTimeoutMs: 5_000, statementTimeoutMs: 120_000 } as const;
 const num = (v: string | undefined, d: number) => (v && Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : d);
 
-export type MigrateOptions = { folder?: string; lockTimeoutMs?: number; statementTimeoutMs?: number; log?: (m: string) => void };
+export type MigrateOptions = { folder?: string; lockTimeoutMs?: number; statementTimeoutMs?: number; log?: (m: string) => void; /** Runs after the last migration while the advisory lock is still held (the final lockdown and its check). */ whileLocked?: () => Promise<void> };
 
 /** The journal cut after entry `i` (inclusive): what a "migrate up to this one" run needs. */
 export function journalUpTo(journal: { entries: { idx: number }[] }, i: number) {
@@ -55,6 +55,7 @@ export async function runMigrations(client: postgres.Sql, opts: MigrateOptions =
         rmSync(tmp, { recursive: true, force: true });
       }
     }
+    await opts.whileLocked?.();
   } finally {
     await client.unsafe(`select pg_advisory_unlock(hashtext('gc-migrate'))`).catch(() => undefined);
   }

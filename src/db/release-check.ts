@@ -66,3 +66,29 @@ export function aiProblems(env: NodeJS.ProcessEnv, requireAi = false): { problem
   if (!problems.length && !agentConfigFromEnv(e)) problems.push("the chat model configuration is not accepted (check AI_BASE_URL, AI_API_KEY, model and headers)");
   return { problems, warnings };
 }
+
+export type DbIdentity = { db: string; role: string; addr: string; port: string; sid: string | null };
+
+/**
+ * Both URLs must reach the same server (system_identifier) and database, before any other check. A name and a ledger head are not enough: independently migrated
+ * copies share both. When the system identifier cannot be read, the check fails closed unless an expected id is pinned and both sides can be matched.
+ * `expected` is RELEASE_EXPECTED_DB_ID: "<system_identifier>" or "<system_identifier>/<database>".
+ */
+export function identityProblems(runtime: DbIdentity, migration: DbIdentity, expected?: string): string[] {
+  const out: string[] = [];
+  if (!runtime.sid || !migration.sid) out.push("cannot read the server identity (pg_control_system) on one of the URLs, so the runtime and migration URLs cannot be proven to be the same database");
+  else if (runtime.sid !== migration.sid) out.push(`the runtime and migration URLs reach different servers (system identifier ${runtime.sid} vs ${migration.sid})`);
+  if (runtime.db !== migration.db) out.push(`the runtime and migration URLs use different databases (${runtime.db} vs ${migration.db})`);
+  const want = (expected ?? "").trim();
+  if (want) {
+    const [sid, db] = want.split("/");
+    if (runtime.sid !== sid || (db && runtime.db !== db)) out.push(`the runtime database (${runtime.sid ?? "unknown"}/${runtime.db}) is not the pinned RELEASE_EXPECTED_DB_ID (${want})`);
+  }
+  return out;
+}
+
+/** Rows for every public table and every privilege the app needs that the CURRENT role lacks, or where row level security would apply to it. Each privilege is tested alone. */
+export const runtimePrivilegeSql = () => `select c.relname::text t, p.priv, not has_table_privilege(current_user, c.oid, p.priv) missing, row_security_active(c.oid) rls
+  from pg_class c cross join unnest(array['SELECT','INSERT','UPDATE','DELETE']) as p(priv)
+  where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and (not has_table_privilege(current_user, c.oid, p.priv) or row_security_active(c.oid))
+  order by 1, 2`;

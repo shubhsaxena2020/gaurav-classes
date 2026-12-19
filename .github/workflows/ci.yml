@@ -41,10 +41,10 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          psql -h localhost -U postgres -d gaurav -v ON_ERROR_STOP=1 -c "create role anon nologin; create role authenticated nologin; grant usage on schema public to anon, authenticated; alter default privileges in schema public grant all on tables to anon, authenticated; alter default privileges in schema public grant all on sequences to anon, authenticated;"
+          psql -h localhost -U postgres -d gaurav -v ON_ERROR_STOP=1 -c "do \$\$ begin if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon nologin; end if; if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated nologin; end if; end \$\$; grant usage on schema public to anon, authenticated; alter default privileges in schema public grant all on tables to anon, authenticated; alter default privileges in schema public grant all on sequences to anon, authenticated;"
       - name: Migrations apply to a real Postgres (and the Data API lockdown check passes)
         env:
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432/gaurav
+          MIGRATE_DATABASE_URL: postgres://postgres:postgres@localhost:5432/gaurav
         run: npm run db:migrate
       - name: Data API release gate (read-only)
         env:
@@ -59,6 +59,7 @@ jobs:
           psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "create role gc_owner login password 'gc_owner'" -c "create database gaurav_owner owner gc_owner"
           psql -h localhost -U postgres -d gaurav_owner -v ON_ERROR_STOP=1 -c "create extension if not exists pg_trgm; alter schema public owner to gc_owner; grant usage on schema public to anon, authenticated; alter default privileges for role gc_owner in schema public grant all on tables to anon, authenticated; alter default privileges for role gc_owner in schema public grant all on sequences to anon, authenticated;"
           export DATABASE_URL=postgres://gc_owner:gc_owner@localhost:5432/gaurav_owner
+          export MIGRATE_DATABASE_URL=$DATABASE_URL
           npm run db:migrate
           npm run db:migrate
           npm run db:check-api

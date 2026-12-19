@@ -79,10 +79,9 @@ export async function attemptLogin(db: DB, input: { identifier: string; password
   const where = phone && email ? or(eq(users.phone, phone), eq(users.email, email)) : phone ? eq(users.phone, phone) : eq(users.email, email!);
   const u = await db.query.users.findFirst({ where: and(where, isNull(users.deletedAt)) });
   const ok = await bcrypt.compare(input.password, u?.passwordHash ?? getDummyHash());
-  // The account's own throttle always blocks. The shared per-IP threshold (families behind one connection) blocks failures and unknown accounts, but a
-  // correct password for an active account that is not locked is still checked by the normal lockout path below, so one noisy connection cannot lock everyone out.
-  if (await throttled(db, keys.filter((k) => k.startsWith("acct:")))) return { ok: false, locked: true, error: LOGIN_FAILED };
-  if (keys.length > 1 && (!u || !ok || !u.active) && (await throttled(db, keys.filter((k) => k.startsWith("ip:"))))) return { ok: false, locked: true, error: LOGIN_FAILED };
+  // Durable admission gate: a saturated account or IP blocks before any password result is used, so every password check that goes ahead (right or wrong)
+  // is counted by the durable account counter and the user-row lockout below.
+  if (await throttled(db, keys)) return { ok: false, locked: true, error: LOGIN_FAILED };
   const fail = async (locked = false): Promise<LoginResult> => {
     await countFailure(db, keys);
     await audit(db, { action: "auth.login_failed", entity: "user", entityId: u?.id ?? "", ip });

@@ -10,8 +10,8 @@
  */
 import postgres from "postgres";
 import { checkDataApi, formatReport } from "../src/db/data-api-lockdown";
-import { aiProblems, expectedMigrations, ledgerProblems, type LedgerRow } from "../src/db/release-check";
-import { appDbUrl, migrateDbUrl } from "../src/db/url";
+import { aiProblems, expectedMigrations, identityProblems, ledgerProblems, runtimePrivilegeSql, type LedgerRow } from "../src/db/release-check";
+import { appDbUrl, strictMigrateUrl } from "../src/db/url";
 
 const problems: string[] = [];
 const warnings: string[] = [];
@@ -22,11 +22,36 @@ else if (process.env.CRON_SECRET.length < 16) problems.push("CRON_SECRET is shor
 type Row = Record<string, unknown>;
 const open = (url: string) => postgres(url, { max: 1, prepare: false, onnotice: () => {} });
 
+const identify = async (c: postgres.Sql) => {
+  const [base] = (await c.unsafe(`select current_database()::text db, current_user::text role, coalesce(inet_server_addr()::text, '') addr, coalesce(inet_server_port()::text, '') port`)) as unknown as Row[];
+  const sid = (await c.unsafe(`select system_identifier::text sid from pg_control_system()`).catch(() => null)) as unknown as Row[] | null;
+  return { db: String(base.db), role: String(base.role), addr: String(base.addr), port: String(base.port), sid: sid?.[0]?.sid ? String(sid[0].sid) : null };
+};
+
 async function main() {
   const runtimeUrl = appDbUrl();
-  const migUrl = migrateDbUrl();
+  const picked = strictMigrateUrl();
+  const migUrl = "url" in picked ? picked.url : undefined;
   if (!runtimeUrl) problems.push("no runtime database URL (DATABASE_URL or POSTGRES_URL): the app would have no database in production");
-  if (!migUrl) problems.push("no migration database URL (MIGRATE_DATABASE_URL, POSTGRES_URL_NON_POOLING, DATABASE_URL or POSTGRES_URL)");
+  if ("error" in picked) problems.push(`migration URL: ${picked.error}`);
+
+  // 1. Before anything else: both URLs must reach the SAME server and database (and the pinned one, when RELEASE_EXPECTED_DB_ID is set).
+  if (runtimeUrl && migUrl) {
+    const rt0 = open(runtimeUrl);
+    const mg0 = open(migUrl);
+    try {
+      const ip = identityProblems(await identify(rt0), await identify(mg0), process.env.RELEASE_EXPECTED_DB_ID);
+      problems.push(...ip);
+      if (ip.length) {
+        for (const p of problems) console.error(`FAIL ${p}`);
+        console.log(`release check FAILED (${problems.length}): stopped before any other check`);
+        process.exit(1);
+      }
+    } finally {
+      await rt0.end();
+      await mg0.end();
+    }
+  }
 
   if (runtimeUrl) {
     const rt = open(runtimeUrl);
@@ -37,29 +62,23 @@ async function main() {
       const ledger = (await rt.unsafe(`select hash, created_at from drizzle.__drizzle_migrations`).catch(() => null)) as unknown as LedgerRow[] | null;
       if (!ledger) problems.push("the runtime database has no migration ledger (drizzle.__drizzle_migrations): wrong database, or the role cannot read it");
       else for (const p of ledgerProblems(expectedMigrations(), ledger)) problems.push(p);
-      // The role the app signs in with must really reach every application table: privileges, and row level security that is not applied to it.
-      const blocked = (await rt.unsafe(`select c.relname::text t, has_table_privilege(current_user, c.oid, 'SELECT,INSERT,UPDATE,DELETE') priv, row_security_active(c.oid) rls
-          from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and (not has_table_privilege(current_user, c.oid, 'SELECT,INSERT,UPDATE,DELETE') or row_security_active(c.oid)) order by 1`)) as unknown as Row[];
-      for (const b of blocked) problems.push(`runtime role ${who.role} cannot use ${b.t} freely (${b.priv ? "row level security applies to it, and no policy lets it through" : "missing privileges"})`);
-      for (const t of ["auth_throttle", "ai_user_state", "ai_jobs"]) {
+      // On the RUNTIME connection: every privilege the app needs, one by one (a comma list passes when ANY one is held), and no row level security applied to the role.
+      for (const b of (await rt.unsafe(runtimePrivilegeSql())) as unknown as Row[]) problems.push(`runtime role ${who.role} ${b.missing ? `lacks ${b.priv} on ${b.t}` : `is subject to row level security on ${b.t} (no policy lets it through)`}`);
+      // The operations the app really does, each rolled back.
+      const probes: [string, (tx: postgres.TransactionSql) => Promise<void>][] = [
+        ["auth_throttle insert/update/delete", async (tx) => { await tx.unsafe(`insert into auth_throttle (key, failures, window_start) values ('release-check', 1, now())`); await tx.unsafe(`update auth_throttle set failures = 2 where key = 'release-check'`); await tx.unsafe(`delete from auth_throttle where key = 'release-check'`); }],
+        ["session insert", async (tx) => { await tx.unsafe(`insert into user_sessions (user_id, ip, user_agent) select id, 'release-check', 'release-check' from users limit 1`); }],
+        ["ai_user_state upsert", async (tx) => { await tx.unsafe(`insert into ai_user_state (user_id, auth_rev) select id, 'release-check' from users limit 1 on conflict (user_id) do update set auth_rev = excluded.auth_rev`); }],
+        ["ai_jobs read", async (tx) => { await tx.unsafe(`select 1 from ai_jobs limit 1`); }],
+      ];
+      for (const [name, fn] of probes) {
         try {
           await rt.begin(async (tx) => {
-            await tx.unsafe(`select 1 from ${t} limit 1`);
-            if (t === "auth_throttle") await tx.unsafe(`insert into auth_throttle (key, failures, window_start) values ('release-check', 0, now())`);
+            await fn(tx);
             throw new Error("rollback");
           });
         } catch (e) {
-          if ((e as Error).message !== "rollback") problems.push(`runtime role cannot use ${t}: ${(e as Error).message}`);
-        }
-      }
-      if (migUrl) {
-        const mg = open(migUrl);
-        try {
-          const [m] = (await mg.unsafe(`select current_database()::text db, (select max(created_at) from drizzle.__drizzle_migrations)::text head`)) as unknown as Row[];
-          const [r] = (await rt.unsafe(`select (select max(created_at) from drizzle.__drizzle_migrations)::text head`)) as unknown as Row[];
-          if (m.db !== who.db || m.head !== r.head) problems.push(`the runtime and migration URLs point at different databases (${who.db} vs ${m.db}) or ledgers`);
-        } finally {
-          await mg.end();
+          if ((e as Error).message !== "rollback") problems.push(`runtime role cannot do "${name}": ${(e as Error).message}`);
         }
       }
     } finally {

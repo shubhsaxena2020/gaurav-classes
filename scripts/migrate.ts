@@ -2,22 +2,29 @@
 import postgres from "postgres";
 import { checkDataApi, formatReport, LOCKDOWN_SQL } from "../src/db/data-api-lockdown";
 import { runMigrations } from "../src/db/migrate-run";
-import { migrateDbUrl } from "../src/db/url";
+import { strictMigrateUrl } from "../src/db/url";
 
 async function main() {
-  const url = migrateDbUrl();
-  if (!url) throw new Error("Set MIGRATE_DATABASE_URL, POSTGRES_URL_NON_POOLING or DATABASE_URL");
+  const picked = strictMigrateUrl();
+  if ("error" in picked) throw new Error(picked.error);
+  const url = picked.url;
   const client = postgres(url, { max: 1, max_pipeline: 1, prepare: false, onnotice: () => {} });
-  await runMigrations(client, { log: (m) => console.log(m) });
-  console.log("migrations applied");
-  // Supabase exposes the public schema through its REST Data API with the public anon key. Migration 0024 locks that path down and this
-  // re-applies the same idempotent SQL after every run, so a table added by a later migration is covered too. The app connects as the table
-  // owner, which is not subject to these restrictions. The run then FAILS (exit 1) if anything is still open: the release must not go live.
-  await client.unsafe(LOCKDOWN_SQL);
-  const rep = await checkDataApi(async (q) => (await client.unsafe(q)) as unknown as Record<string, unknown>[]);
-  console.log(formatReport(rep));
+  let violations = 0;
+  // The lockdown re-apply and its check run while the migration advisory lock is still held, so no second runner can interleave with them.
+  await runMigrations(client, {
+    log: (m) => console.log(m),
+    whileLocked: async () => {
+      console.log("migrations applied");
+      // Supabase exposes the public schema through its REST Data API with the public anon key. Migration 0024 locks that path down and this
+      // re-applies the same idempotent SQL after every run, so a table added by a later migration is covered too. The run FAILS (exit 1) if anything is still open.
+      await client.unsafe(LOCKDOWN_SQL);
+      const rep = await checkDataApi(async (q) => (await client.unsafe(q)) as unknown as Record<string, unknown>[]);
+      console.log(formatReport(rep));
+      violations = rep.violations.length;
+    },
+  });
   await client.end();
-  if (rep.violations.length) {
+  if (violations) {
     console.error("Data API lockdown check FAILED: do not deploy until it passes.");
     process.exit(1);
   }

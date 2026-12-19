@@ -12,7 +12,8 @@ import * as s from "@/db/schema";
 import { DEMO_IDS, DEMO_PASSWORD } from "@/db/seed";
 import { LOCKDOWN_SQL, checkDataApi } from "@/db/data-api-lockdown";
 import { journalUpTo, MIGRATE_DEFAULTS, runMigrations } from "@/db/migrate-run";
-import { aiProblems, expectedMigrations, ledgerProblems } from "@/db/release-check";
+import { aiProblems, expectedMigrations, identityProblems, ledgerProblems, runtimePrivilegeSql } from "@/db/release-check";
+import { strictMigrateUrl } from "@/db/url";
 import { attemptLogin, loadAuthedUser } from "@/server/auth-core";
 import { makeScope, type Scope } from "@/server/scope";
 import { resetStaffPassword } from "@/server/staff";
@@ -93,12 +94,29 @@ describe("RI-09 staff reset clears the account's sign-in throttle", () => {
     const ok = await attemptLogin(db, { identifier: "9000000002", password: "Fresh@12345", ip: "7.7.7.7" });
     expect(ok.ok).toBe(true);
   });
-  it("one noisy address does not block a correct sign-in, but still blocks wrong attempts", async () => {
-    await db.insert(s.authThrottle).values({ key: "ip:8.8.8.8", failures: 70, windowStart: new Date() });
-    const good = await attemptLogin(db, { identifier: "9000000002", password: "Fresh@12345", ip: "8.8.8.8" });
-    expect(good.ok).toBe(true);
-    const bad = await attemptLogin(db, { identifier: "9000000002", password: "nope-nope-1", ip: "8.8.8.8" });
-    expect(bad).toMatchObject({ ok: false, locked: true });
+  it("a saturated IP blocks before any password check: a correct password is refused too", async () => {
+    await db.insert(s.authThrottle).values({ key: "ip:8.8.8.8", failures: 70, windowStart: new Date() }).onConflictDoNothing();
+    expect(await attemptLogin(db, { identifier: "9000000002", password: "Fresh@12345", ip: "8.8.8.8" })).toMatchObject({ ok: false, locked: true });
+    expect(await attemptLogin(db, { identifier: "9000000002", password: "nope-nope-1", ip: "8.8.8.8" })).toMatchObject({ ok: false, locked: true });
+    // a different address is unaffected
+    expect((await attemptLogin(db, { identifier: "9000000002", password: "Fresh@12345", ip: "8.8.4.4" })).ok).toBe(true);
+  });
+  it("every password check that goes ahead is counted: the account counter and the row lockout trigger, and a reset clears both", async () => {
+    const phone = "9000000011";
+    for (let i = 0; i < 5; i++) expect((await attemptLogin(db, { identifier: phone, password: `wrong-pass-${i}`, ip: "5.5.5.5" })).ok).toBe(false);
+    const [row] = await db.select({ failed: s.users.failedLogins, lockedUntil: s.users.lockedUntil }).from(s.users).where(eq(s.users.phone, phone));
+    expect(row.lockedUntil && row.lockedUntil.getTime() > Date.now()).toBe(true);
+    const [thr] = await db.select().from(s.authThrottle).where(eq(s.authThrottle.key, `acct:${phone}`));
+    expect(thr.failures).toBe(5);
+    expect(await attemptLogin(db, { identifier: phone, password: DEMO_PASSWORD, ip: "5.5.5.5" })).toMatchObject({ ok: false, locked: true });
+    // push the account counter to its threshold as well
+    await db.update(s.authThrottle).set({ failures: 20 }).where(eq(s.authThrottle.key, `acct:${phone}`));
+    expect((await attemptLogin(db, { identifier: phone, password: DEMO_PASSWORD, ip: "5.5.5.6" })).ok).toBe(false);
+    await resetStaffPassword(db, owner, DEMO_IDS.teacherMath, "Fresh@12345");
+    expect((await db.select().from(s.authThrottle).where(eq(s.authThrottle.key, `acct:${phone}`))).length).toBe(0);
+    const [after] = await db.select({ lockedUntil: s.users.lockedUntil, failed: s.users.failedLogins }).from(s.users).where(eq(s.users.phone, phone));
+    expect(after).toEqual({ lockedUntil: null, failed: 0 });
+    expect((await attemptLogin(db, { identifier: phone, password: "Fresh@12345", ip: "5.5.5.7" })).ok).toBe(true);
   });
 });
 
@@ -200,6 +218,55 @@ describe("RI-02 release gate", () => {
   });
 });
 
+describe("RI-02 identity and per-privilege checks", () => {
+  const id = (o: Partial<import("@/db/release-check").DbIdentity> = {}) => ({ db: "postgres", role: "postgres", addr: "", port: "", sid: "7000000000000000001", ...o });
+  it("both URLs must be the same server and database, and the pinned one when set", () => {
+    expect(identityProblems(id(), id())).toEqual([]);
+    expect(identityProblems(id(), id({ sid: "7000000000000000002" }))[0]).toMatch(/different servers/);
+    expect(identityProblems(id(), id({ db: "other" }))[0]).toMatch(/different databases/);
+    expect(identityProblems(id({ sid: null }), id())[0]).toMatch(/cannot read the server identity/);
+    expect(identityProblems(id(), id(), "7000000000000000001/postgres")).toEqual([]);
+    expect(identityProblems(id(), id(), "7000000000000000009")[0]).toMatch(/not the pinned/);
+    expect(identityProblems(id(), id(), "7000000000000000001/other")[0]).toMatch(/not the pinned/);
+  });
+  it("each privilege is tested alone, never as a comma list", () => {
+    const q = runtimePrivilegeSql();
+    expect(q).not.toMatch(/'SELECT,INSERT/);
+    for (const p of ["SELECT", "INSERT", "UPDATE", "DELETE"]) expect(q).toContain(`'${p}'`);
+  });
+  it("the gate script probes throttle delete and session insert on the runtime connection", () => {
+    const t = readFileSync("scripts/check-release.ts", "utf8");
+    expect(t).toMatch(/delete from auth_throttle/);
+    expect(t).toMatch(/insert into user_sessions/);
+    expect(t).toContain("identityProblems");
+    expect(t.indexOf("identityProblems")).toBeLessThan(t.indexOf("runtimePrivilegeSql"));
+  });
+});
+
+describe("RI-10 the migration URL must be direct or session-pooled", () => {
+  it("refuses transaction poolers and never falls back to the app URL", () => {
+    expect(strictMigrateUrl({ DATABASE_URL: "postgres://u:p@h:5432/db", POSTGRES_URL: "postgres://u:p@h:5432/db" } as unknown as NodeJS.ProcessEnv)).toHaveProperty("error");
+    expect(strictMigrateUrl({ MIGRATE_DATABASE_URL: "postgres://u:p@aws-0-x.pooler.supabase.com:6543/postgres" } as unknown as NodeJS.ProcessEnv)).toMatchObject({ error: expect.stringMatching(/transaction pooler/) });
+    expect(strictMigrateUrl({ MIGRATE_DATABASE_URL: "postgres://u:p@h:5432/db?pgbouncer=true" } as unknown as NodeJS.ProcessEnv)).toHaveProperty("error");
+    expect(strictMigrateUrl({ POSTGRES_URL_NON_POOLING: "postgres://u:p@aws-0-x.pooler.supabase.com:5432/postgres" } as unknown as NodeJS.ProcessEnv)).toHaveProperty("url");
+    expect(strictMigrateUrl({ MIGRATE_DATABASE_URL: "postgres://u:p@localhost:5432/db" } as unknown as NodeJS.ProcessEnv)).toHaveProperty("url");
+  });
+  it("the migrate script uses the strict URL and runs the lockdown while the lock is held", () => {
+    const t = readFileSync("scripts/migrate.ts", "utf8");
+    expect(t).toContain("strictMigrateUrl");
+    expect(t).not.toContain("migrateDbUrl");
+    expect(t.indexOf("whileLocked")).toBeLessThan(t.indexOf("LOCKDOWN_SQL);"));
+  });
+});
+
+describe("CI provisions the API roles idempotently", () => {
+  it("never a bare create role anon", () => {
+    const ci = readFileSync(".github/workflows/ci.yml", "utf8");
+    expect(ci).not.toMatch(/-c "create role anon/);
+    expect(ci).toMatch(/if not exists \(select 1 from pg_roles where rolname = 'anon'\)/);
+  });
+});
+
 describe("RI-03 recovery runbook", () => {
   it("tells the operator to restore into a clean target and lists the R9-only objects", () => {
     const t = readFileSync("docs/RUNBOOK.md", "utf8");
@@ -280,6 +347,30 @@ describe.skipIf(!pgUrl)("R14 on real Postgres (roles, sessions, locks)", () => {
     const rep2 = await checkDataApi(async (q) => (await c2.unsafe(q)) as unknown as Record<string, unknown>[]);
     expect(rep2.violations.map((v) => v.detail).join()).toMatch(/foreign_t|owned by r14_foreign, not r14_owner/);
     await c2.end();
+  }, 120_000);
+
+  it("RI-02: a role with only some privileges is reported per privilege; RI-10: the final step runs under the lock", async () => {
+    const u = await mkDb("r14_priv");
+    const c = postgres(u.toString(), { max: 1, prepare: false, onnotice: () => {} });
+    await c.unsafe(`create extension if not exists pg_trgm`);
+    let heldDuring: boolean | null = null;
+    await runMigrations(c, {
+      whileLocked: async () => {
+        const o = postgres(u.toString(), { max: 1, prepare: false, onnotice: () => {} });
+        heldDuring = !((await o.unsafe(`select pg_try_advisory_lock(hashtext('gc-migrate')) got`)) as unknown as { got: boolean }[])[0].got;
+        await o.end();
+      },
+    });
+    expect(heldDuring).toBe(true);
+    await c.unsafe(`do $$ begin if not exists (select 1 from pg_roles where rolname='r14_partial') then create role r14_partial login password 'x'; end if; end $$`);
+    await c.unsafe(`grant usage on schema public to r14_partial; grant select, insert, update on public.auth_throttle to r14_partial`);
+    const pu = new URL(u); pu.username = "r14_partial"; pu.password = "x";
+    const p = postgres(pu.toString(), { max: 1, prepare: false, onnotice: () => {} });
+    const rows = (await p.unsafe(runtimePrivilegeSql())) as unknown as { t: string; priv: string; missing: boolean }[];
+    expect(rows.find((r) => r.t === "auth_throttle" && r.priv === "DELETE")?.missing).toBe(true);
+    expect(rows.find((r) => r.t === "auth_throttle" && r.priv === "INSERT")?.missing).toBe(false);
+    await p.end();
+    await c.end();
   }, 120_000);
 
   it("RI-10: a second runner is refused while the first holds the lock, and a lock wait times out cleanly", async () => {
