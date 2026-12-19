@@ -10,6 +10,7 @@ import { aiScope, callModel, AssistantOffline, type AgentCtx } from "./call";
 import type { ChatMessage, ToolCall } from "./llm";
 import { AGENT_CONFIG, applyOverrides, type AgentConfig } from "./config";
 import { createPending, type PendingCard } from "./pending";
+import { cancelAllPending, ensureAssistantRev } from "./lifecycle";
 import "../testgen/tool";
 import { allTools, toolByName, toolDefs, toolsFor, type Card, type ToolCtx } from "./tools";
 
@@ -80,11 +81,14 @@ async function loadHistory(db: DB, userId: string): Promise<ChatMessage[]> {
 }
 
 export async function chatHistory(db: DB, userId: string, limit = 40) {
+  await ensureAssistantRev(db, userId);
   const rows = await db.select().from(aiChatMessages).where(eq(aiChatMessages.userId, userId)).orderBy(desc(aiChatMessages.createdAt)).limit(limit);
   return rows.reverse().map((r) => ({ id: r.id, role: r.role as "user" | "assistant", content: r.content, cards: r.cards as ChatCard[], createdAt: r.createdAt }));
 }
 
 export async function clearHistory(db: DB, userId: string) {
+  // The cards in the cleared chat can no longer be seen, so they can no longer be confirmed from another tab either.
+  await cancelAllPending(db, userId);
   await db.delete(aiChatMessages).where(eq(aiChatMessages.userId, userId));
 }
 
@@ -105,6 +109,7 @@ export async function runTurn(ctx: AgentCtx & { branchNames?: string; config?: P
   // Everything the tools read or resolve is limited to the branches where the assistant is switched on (the owner and multi-branch admins included).
   const scope = await aiScope(ctx.db, ctx.scope, "assistant");
   const toolCtx: ToolCtx = { userText: text, db: ctx.db, scope, ip: ctx.ip, now, llm: ctx.llm, calls: ctx.calls };
+  await ensureAssistantRev(ctx.db, ctx.scope.userId);
   const history = await loadHistory(ctx.db, ctx.scope.userId);
   // Student names of the caller's scope: the logged copy of every prompt has them replaced by tokens (what the model sees is unchanged).
   const names = ctx.names ?? new Set((await listStudents(ctx.db, scope, { limit: 1000 })).map((r) => r.name));

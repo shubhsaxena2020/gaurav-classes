@@ -31,22 +31,37 @@ export interface AiProvider {
 export class AiProviderError extends Error {}
 
 /** The API key travels in a header, so the endpoint must be https. Plain http is allowed only for the machine itself (localhost, 127.0.0.1, [::1]). */
-export function isSafeBaseUrl(raw: string | undefined): boolean {
+const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];
+/** Literal private, link-local, loopback or metadata addresses, which a public AI gateway never is. */
+const PRIVATE_HOST = /^(localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.|\[::1\]|\[f[cd]|\[fe80)/i;
+/**
+ * In production the endpoint must be one of the exact origins listed in AI_ALLOWED_ORIGINS (comma separated, e.g. "https://gw.example.com"), with no
+ * credentials, query or fragment in the URL, and never a private or loopback address. Without that list production has no AI endpoint at all.
+ * Outside production any https URL works, and plain http only for the machine itself (development).
+ */
+export function isSafeBaseUrl(raw: string | undefined, env: NodeJS.ProcessEnv = process.env): boolean {
   if (!raw) return false;
   try {
     const u = new URL(raw);
+    if (env.NODE_ENV === "production") {
+      const allowed = (env.AI_ALLOWED_ORIGINS ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+      return u.protocol === "https:" && !u.username && !u.password && !u.search && !u.hash && !PRIVATE_HOST.test(u.hostname) && allowed.includes(u.origin);
+    }
     if (u.protocol === "https:") return true;
-    return u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+    return u.protocol === "http:" && LOOPBACK.includes(u.hostname);
   } catch {
     return false;
   }
 }
 
+/** A redirect from the AI endpoint is never followed (it could carry the key and the prompt to another host): it is an error. */
+export const isRedirect = (res: { status: number }) => res.status >= 300 && res.status < 400;
+
 /**
  * AI_EXTRA_HEADERS: optional JSON object of extra request headers (e.g. {"x-opencode-session":"gaurav-classes"} for OpenCode Go).
  * Values must be short strings; names that would override authentication or framing are refused. Never logged.
  */
-const FORBIDDEN_HEADERS = new Set(["authorization", "content-type", "content-length", "host", "cookie", "transfer-encoding", "connection"]);
+const ALLOWED_HEADERS = new Set(["x-opencode-session", "x-session-id", "x-title", "http-referer", "openai-organization", "openai-project"]);
 export function parseExtraHeaders(raw: string | undefined): Record<string, string> | null {
   if (!raw || !raw.trim()) return {};
   try {
@@ -54,7 +69,7 @@ export function parseExtraHeaders(raw: string | undefined): Record<string, strin
     if (!o || typeof o !== "object" || Array.isArray(o)) return null;
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(o)) {
-      if (!/^[A-Za-z0-9-]{1,64}$/.test(k) || FORBIDDEN_HEADERS.has(k.toLowerCase())) return null;
+      if (!/^[A-Za-z0-9-]{1,64}$/.test(k) || !ALLOWED_HEADERS.has(k.toLowerCase())) return null;
       if (typeof v !== "string" || !v || v.length > 200 || /[\r\n]/.test(v)) return null;
       out[k] = v;
     }
@@ -82,7 +97,9 @@ export function openAiCompatible(cfg: { baseUrl: string; apiKey: string; model: 
           headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(cfg.extraHeaders, req.feature), "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` },
           body: JSON.stringify({ model: cfg.model, stream: false, temperature: 0.4, messages: [{ role: "system", content: req.system }, { role: "user", content: req.prompt }] }),
           signal: ctl.signal,
+          redirect: "manual",
         });
+        if (isRedirect(res)) throw new AiProviderError("redirect refused");
         if (!res.ok) throw new AiProviderError(`HTTP ${res.status}`);
         const data = (await res.json()) as { choices?: { message?: { content?: unknown } }[] };
         const text = data.choices?.[0]?.message?.content;

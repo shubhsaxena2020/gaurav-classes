@@ -1,7 +1,7 @@
-import { and, eq, isNull, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import type { DB } from "@/db";
-import { userBranches, users } from "@/db/schema";
+import { authThrottle, userBranches, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { normalizePhone } from "@/lib/phone";
 import { LOCKOUT_MINUTES, LOCKOUT_THRESHOLD } from "@/lib/security";
@@ -33,35 +33,75 @@ export async function loadAuthedUser(db: DB, userId: string): Promise<AuthedUser
   return { id: u.id, name: u.name, role: u.role, phone: u.phone, email: u.email, sessionVersion: u.sessionVersion, branchIds: rows.map((r) => r.b) };
 }
 
-/** Password check + DB-backed lockout. Rate limiting by IP lives in the action layer. */
+/** One answer for a wrong password, an unknown account, an inactive account and a locked or throttled one, so the response says nothing about which accounts exist. */
+export const LOGIN_FAILED = "Incorrect phone/email or password. If this keeps happening your account may be temporarily locked: wait about 15 minutes or ask an admin.";
+const THROTTLE_WINDOW_MIN = 15;
+const THROTTLE_ACCOUNT = 20;
+const THROTTLE_IP = 60;
+
+/** Failed attempts per normalised account and per IP, counted in the database so they hold across serverless instances. */
+async function throttled(db: DB, keys: string[]): Promise<boolean> {
+  const rows = await db.select({ key: authThrottle.key, n: authThrottle.failures }).from(authThrottle).where(and(inArray(authThrottle.key, keys), sql`${authThrottle.windowStart} > now() - make_interval(mins => ${THROTTLE_WINDOW_MIN})`));
+  return rows.some((r) => r.n >= (r.key.startsWith("ip:") ? THROTTLE_IP : THROTTLE_ACCOUNT));
+}
+async function countFailure(db: DB, keys: string[]) {
+  for (const key of keys) {
+    await db.execute(sql`insert into auth_throttle (key, failures, window_start) values (${key}, 1, now())
+      on conflict (key) do update set
+        failures = case when auth_throttle.window_start <= now() - make_interval(mins => ${THROTTLE_WINDOW_MIN}) then 1 else auth_throttle.failures + 1 end,
+        window_start = case when auth_throttle.window_start <= now() - make_interval(mins => ${THROTTLE_WINDOW_MIN}) then now() else auth_throttle.window_start end`);
+  }
+}
+
+/**
+ * Password check + DB-backed lockout. Rate limiting by IP also lives in the action layer.
+ * The session that follows is only ever issued for the credential that was actually checked: after the password verifies, the user row is locked and
+ * must still hold the same password hash and credential version (a reset that lands in between makes this sign-in fail), and the user returned to the
+ * caller is read in that same locked transaction. Failures are counted with one atomic UPDATE, so parallel wrong attempts cannot undercount.
+ */
 export async function attemptLogin(db: DB, input: { identifier: string; password: string; ip?: string }): Promise<LoginResult> {
   const id = input.identifier.trim();
   const phone = normalizePhone(id);
   const email = id.includes("@") ? id.toLowerCase() : null;
   if (!phone && !email) return { ok: false, error: "Enter your 10-digit mobile number or email." };
+  const ip = input.ip ?? "";
+  const keys = [`acct:${phone ?? email}`, ...(ip && ip !== "unknown" ? [`ip:${ip}`] : [])];
   const where = phone && email ? or(eq(users.phone, phone), eq(users.email, email)) : phone ? eq(users.phone, phone) : eq(users.email, email!);
   const u = await db.query.users.findFirst({ where: and(where, isNull(users.deletedAt)) });
   const ok = await bcrypt.compare(input.password, u?.passwordHash ?? getDummyHash());
-  const ip = input.ip ?? "";
-  if (u?.lockedUntil && u.lockedUntil.getTime() > Date.now()) {
-    await audit(db, { action: "auth.login_locked", entity: "user", entityId: u.id, ip });
-    return { ok: false, locked: true, error: "This account is temporarily locked after repeated failed sign-ins. Try again later or ask an admin to unlock it." };
-  }
+  if (await throttled(db, keys)) return { ok: false, locked: true, error: LOGIN_FAILED };
+  const fail = async (locked = false): Promise<LoginResult> => {
+    await countFailure(db, keys);
+    await audit(db, { action: "auth.login_failed", entity: "user", entityId: u?.id ?? "", ip });
+    return { ok: false, error: LOGIN_FAILED, ...(locked ? { locked: true } : {}) };
+  };
   if (!u || !ok || !u.active) {
     if (u) {
-      const fails = u.failedLogins + 1;
-      const lock = fails >= LOCKOUT_THRESHOLD;
-      await db
+      // One statement: increment, and lock when the count reaches the threshold. A locked account is left as it is (its lock is not extended).
+      const reached = sql`${users.failedLogins} + 1 >= ${LOCKOUT_THRESHOLD}`;
+      const [after] = await db
         .update(users)
-        .set(lock ? { failedLogins: 0, lockedUntil: new Date(Date.now() + LOCKOUT_MINUTES * 60_000) } : { failedLogins: fails })
-        .where(eq(users.id, u.id));
-      if (lock) await audit(db, { action: "auth.account_locked", entity: "user", entityId: u.id, ip, details: { minutes: LOCKOUT_MINUTES } });
+        .set({ failedLogins: sql`case when ${reached} then 0 else ${users.failedLogins} + 1 end`, lockedUntil: sql`case when ${reached} then now() + make_interval(mins => ${LOCKOUT_MINUTES}) else ${users.lockedUntil} end` })
+        .where(and(eq(users.id, u.id), or(isNull(users.lockedUntil), sql`${users.lockedUntil} <= now()`)))
+        .returning({ failed: users.failedLogins, lockedUntil: users.lockedUntil });
+      if (after && after.failed === 0 && after.lockedUntil && after.lockedUntil.getTime() > Date.now()) await audit(db, { action: "auth.account_locked", entity: "user", entityId: u.id, ip, details: { minutes: LOCKOUT_MINUTES } });
     }
-    await audit(db, { action: "auth.login_failed", entity: "user", entityId: u?.id ?? "", ip });
-    return { ok: false, error: "Incorrect phone/email or password." };
+    return fail();
   }
-  if (u.failedLogins || u.lockedUntil) await db.update(users).set({ failedLogins: 0, lockedUntil: null }).where(eq(users.id, u.id));
-  const authed = await loadAuthedUser(db, u.id);
-  if (!authed) return { ok: false, error: "Incorrect phone/email or password." };
-  return { ok: true, user: authed };
+  const outcome = await db.transaction(async (rawTx) => {
+    const tx = rawTx as unknown as DB;
+    const [cur] = await tx.select().from(users).where(and(eq(users.id, u.id), isNull(users.deletedAt))).for("update");
+    if (!cur || !cur.active || cur.passwordHash !== u.passwordHash || cur.sessionVersion !== u.sessionVersion) return { kind: "changed" as const };
+    if (cur.lockedUntil && cur.lockedUntil.getTime() > Date.now()) return { kind: "locked" as const, id: cur.id };
+    if (cur.failedLogins || cur.lockedUntil) await tx.update(users).set({ failedLogins: 0, lockedUntil: null }).where(eq(users.id, cur.id));
+    const authed = await loadAuthedUser(tx, cur.id);
+    return authed ? { kind: "ok" as const, user: authed } : { kind: "changed" as const };
+  });
+  if (outcome.kind === "locked") {
+    await audit(db, { action: "auth.login_locked", entity: "user", entityId: outcome.id, ip });
+    return { ok: false, locked: true, error: LOGIN_FAILED };
+  }
+  if (outcome.kind === "changed") return fail();
+  await db.delete(authThrottle).where(eq(authThrottle.key, keys[0]));
+  return { ok: true, user: outcome.user };
 }

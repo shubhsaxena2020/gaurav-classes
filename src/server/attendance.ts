@@ -135,7 +135,8 @@ export async function getSheet(db: DB, scope: Scope, batchId: string, date: stri
   return { batch, date, saved: !!sheet, markedByName: sheet?.markedByName ?? "", rows: blocked ? [] : rows, blocked, occurrenceId: target.occurrenceId, counts: target.counts, classes: target.classes };
 }
 
-export type SaveInput = { absentIds: string[]; lateIds: string[]; leaveIds?: string[]; medicalIds?: string[]; occurrenceId?: string | null };
+/** `patch` changes only the named students on the sheet as it is when the class lock is held (the assistant uses it); the four id lists are then empty. */
+export type SaveInput = { absentIds: string[]; lateIds: string[]; leaveIds?: string[]; medicalIds?: string[]; occurrenceId?: string | null; patch?: { studentId: string; to: AttendanceCode }[] };
 
 /**
  * Saves a sheet in one transaction: the sheet row, one exception row per student who was not present, and the monthly summary for that batch and month.
@@ -149,9 +150,9 @@ export async function saveSheet(db: DB, scope: Scope, batchId: string, date: str
   if (scope.role === "teacher" && date < addDays(today, -TEACHER_EDIT_DAYS)) throw new AuthzError(`Teachers can mark or correct attendance only for the last ${TEACHER_EDIT_DAYS} days. Ask an admin.`);
   const target = await resolveTarget(db, batchId, date, input.occurrenceId);
   if (target.blocked) throw new UserError(target.blocked);
-  const people = await roster(db, batchId, date);
+  let people = await roster(db, batchId, date);
   if (!people.length) throw new UserError("No active students in this batch on that date.");
-  const ids = new Set(people.map((p) => p.studentId));
+  let ids = new Set(people.map((p) => p.studentId));
   const lists: [Exclude<AttendanceCode, "present">, string[]][] = [
     ["absent", input.absentIds],
     ["late", input.lateIds],
@@ -172,9 +173,22 @@ export async function saveSheet(db: DB, scope: Scope, batchId: string, date: str
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`gc-attendance:${batchId}:${date}`}))`);
     // An approved leave (phase H) excuses the day: a student marked absent who has leave or medical approved for this date is recorded as that instead.
     // Read under the same lock the approval takes, so an approval and a save in any order end in the same sheet.
+    const existing = await findSheet(tx, batchId, date, target);
+    if (input.patch) {
+      // Roster and saved exceptions are read only now, under the class lock: a colleague's save that committed first is kept, and a student who left is caught.
+      people = await roster(tx, batchId, date);
+      ids = new Set(people.map((p) => p.studentId));
+      codeOf.clear();
+      if (existing) for (const m of await tx.select({ studentId: attendanceExceptions.studentId, code: attendanceExceptions.code }).from(attendanceExceptions).where(eq(attendanceExceptions.sheetId, existing.id))) codeOf.set(m.studentId, m.code as Exclude<AttendanceCode, "present">);
+      else for (const [sid, code] of await premarksFor(tx, date, people.map((p) => p.studentId))) codeOf.set(sid, code as Exclude<AttendanceCode, "present">); // an unsaved sheet starts from the approved leaves, as the screen shows it
+      for (const c of input.patch) {
+        if (!ids.has(c.studentId)) throw new UserError("A student you named is no longer in this batch on that date, so nothing was saved. Ask the assistant again.");
+        if (c.to === "present") codeOf.delete(c.studentId);
+        else codeOf.set(c.studentId, c.to);
+      }
+    }
     const absentIds = [...codeOf].filter(([, c]) => c === "absent").map(([id]) => id);
     for (const [id, code] of await premarksFor(tx, date, absentIds)) codeOf.set(id, code);
-    const existing = await findSheet(tx, batchId, date, target);
     const values = { occurrenceId: target.occurrenceId, counts: target.counts, rosterSize: people.length, markedBy: scope.userId, markedByName: scope.userName, updatedAt: new Date() };
     let id: string;
     if (existing) {

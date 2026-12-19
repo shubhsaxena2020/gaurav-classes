@@ -1543,7 +1543,25 @@ export const aiPendingActions = pgTable(
     status: text("status").notNull().default("pending"),
     result: jsonb("result").notNull().default({}),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    /** The access (role, branches, credential version) the card was prepared under; a change cancels it. */
+    authRev: text("auth_rev").notNull().default(""),
+    /** Fingerprint of the live object state the preview showed; rechecked under the write lock at Confirm. */
+    binding: text("binding").notNull().default(""),
     createdAt: ts(),
   },
   (t) => [index("ai_pending_actions_user_idx").on(t.userId, t.createdAt)],
 );
+
+/** The access each user's stored assistant chat belongs to. */
+export const aiUserState = pgTable("ai_user_state", {
+  userId: uuid("user_id").primaryKey(),
+  authRev: text("auth_rev").notNull(),
+  updatedAt: updated(),
+});
+
+/** Durable failed-sign-in counters per normalised account and per IP. */
+export const authThrottle = pgTable("auth_throttle", {
+  key: text("key").primaryKey(),
+  failures: integer("failures").notNull().default(0),
+  windowStart: timestamp("window_start", { withTimezone: true }).notNull().defaultNow(),
+});

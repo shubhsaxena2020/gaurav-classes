@@ -12,7 +12,7 @@ import { UserError } from "@/lib/errors";
 import { limitUser } from "@/lib/rate-limit";
 import { branchCond } from "@/server/scope";
 import { chatHistory, clearHistory, runTurn, type ChatCard } from "@/server/ai/agent/loop";
-import { cancelPending, confirmPending } from "@/server/ai/agent/pending";
+import { cancelPending, confirmPending, type PendingCard } from "@/server/ai/agent/pending";
 import { kickDrain } from "@/server/kick";
 import { addSourceDocument, removeSourceDoc } from "@/server/ai/testgen/bank";
 import { generateTest, GenerateParams } from "@/server/ai/testgen/generate";
@@ -21,7 +21,7 @@ import { searchProviderFromEnv } from "@/server/ai/testgen/web";
 import { parseNumber } from "@/server/tests-core";
 
 export type AssistantReply = { text: string; cards: ChatCard[]; offline?: boolean; error?: string };
-export type ConfirmReply = { ok: boolean; message?: string; link?: { href: string; label: string }; error?: string };
+export type ConfirmReply = { ok: boolean; message?: string; link?: { href: string; label: string }; error?: string; /** the card rebuilt from the live state, when what it showed changed */ refreshed?: PendingCard };
 
 /** One message to the assistant. Never throws to the client: failures come back as text. */
 export async function sendAssistantMessage(text: string): Promise<AssistantReply> {
@@ -43,7 +43,7 @@ export async function confirmAssistantAction(id: string): Promise<ConfirmReply> 
   try {
     const u = await requirePerm("assistant.use");
     const out = await confirmPending(await getDb(), scopeOf(u), String(id), { ip: await clientIp() });
-    if (!out.ok) return { ok: false, error: out.error };
+    if (!out.ok) return { ok: false, error: out.error, refreshed: out.refreshed };
     for (const p of ["/students", "/batches", "/attendance", "/announcements", "/tests", "/dashboard"]) revalidatePath(p);
     revalidatePath("/fees", "layout");
     if (out.result.kick) {

@@ -1,4 +1,4 @@
-import { AiProviderError, expandHeaders, isSafeBaseUrl, parseExtraHeaders } from "../provider";
+import { AiProviderError, expandHeaders, isRedirect, isSafeBaseUrl, parseExtraHeaders } from "../provider";
 
 /**
  * The chat-with-tools seam for the assistant and the test generator. OpenAI-compatible (9Router in production):
@@ -52,8 +52,8 @@ export async function gatewayUp(baseUrl: string, apiKey: string, fetchImpl: type
   if (hit && now - hit.at < (hit.ok ? 20_000 : 5_000)) return hit.ok;
   let ok = false;
   try {
-    const res = await fetchImpl(`${baseUrl.replace(/\/+$/, "")}/models`, { headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(extraHeaders, "assistant"), Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(3_000) });
-    ok = res.status < 500 || res.status === 503; // any answer at all means the gateway is reachable; 502/504 from a dead tunnel are not
+    const res = await fetchImpl(`${baseUrl.replace(/\/+$/, "")}/models`, { headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(extraHeaders, "assistant"), Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(3_000), redirect: "manual" });
+    ok = !isRedirect(res) && res.status < 500 || res.status === 503; // any answer at all means the gateway is reachable; 502/504 from a dead tunnel are not
   } catch {
     ok = false;
   }
@@ -77,7 +77,11 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch): Cha
           body.tools = opts.tools;
           body.tool_choice = "auto";
         }
-        const res = await fetchImpl(`${base}/chat/completions`, { method: "POST", headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(cfg.extraHeaders, "assistant"), "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` }, body: JSON.stringify(body), signal: ctl.signal });
+        const res = await fetchImpl(`${base}/chat/completions`, { method: "POST", headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(cfg.extraHeaders, "assistant"), "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` }, body: JSON.stringify(body), signal: ctl.signal, redirect: "manual" });
+        if (isRedirect(res)) {
+          probeCache.delete(base);
+          throw new AiProviderError("redirect refused");
+        }
         if (!res.ok) {
           probeCache.delete(base);
           throw new AiProviderError(`HTTP ${res.status}`);
