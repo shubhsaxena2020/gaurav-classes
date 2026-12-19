@@ -39,7 +39,7 @@ test("BH-6 no form leaks typed values (a temporary password) into the URL, even 
     if (mode === "nohydrate") await c.route("**/_next/static/**/*.js", (r) => r.abort());
     const p = await c.newPage();
     // On a live database only forms that the server will refuse (invalid phone) are submitted.
-    for (const path of process.env.E2E_LIVE_DB ? ["/staff/new"] : ["/staff/new", "/branches/new", "/students/new", "/fees/plans/new"]) {
+    for (const path of process.env.E2E_LIVE_DB ? ["/staff/new"] : ["/staff/new", "/students/new", "/fees/plans/new"]) {
       await p.goto(path);
       const secret = `BHsecret${Date.now()}`;
       const forms = p.locator("main form");

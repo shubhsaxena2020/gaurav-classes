@@ -68,7 +68,7 @@ test("timetable: clashing classes are refused (batch and teacher)", async ({ pag
   await loginAs(page, ACCOUNTS.adminGeeta);
   await page.goto("/timetable");
   await expect(page.getByTestId("week")).toBeVisible();
-  await page.locator("select[name=batchId]").selectOption({ label: "Class 10 Morning (Geeta Nagar)" });
+  await page.locator("select[name=batchId]").selectOption({ label: "Class 10 Morning" });
   await page.locator("select[name=weekday]").selectOption("1");
   await page.locator("input[name=start]").fill("08:00");
   await page.locator("input[name=end]").fill("09:30");
@@ -76,7 +76,7 @@ test("timetable: clashing classes are refused (batch and teacher)", async ({ pag
   await expect(page.locator("p[role=alert]")).toContainText("Clash:");
   await expect(page.locator("p[role=alert]")).toContainText("already has a class");
   // Teacher clash: same teacher, another batch, overlapping Monday 17:00-18:30.
-  await page.locator("select[name=batchId]").selectOption({ label: "Class 9 Foundation (Geeta Nagar)" });
+  await page.locator("select[name=batchId]").selectOption({ label: "Class 9 Foundation" });
   await page.locator("select[name=teacherId]").selectOption({ label: "Demo Teacher Maths" });
   await page.locator("input[name=start]").fill("17:30");
   await page.locator("input[name=end]").fill("18:00");

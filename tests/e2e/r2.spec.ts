@@ -5,7 +5,7 @@ import { ACCOUNTS, expectNoHorizontalScroll, login, loginAs } from "./helpers";
 const deployed = (process.env.E2E_BASE_URL ?? "").includes("vercel.app");
 
 test.describe("R2 dashboards", () => {
-  test("owner: key numbers, branch cards, trends and alerts stream in", async ({ page }) => {
+  test("owner: key numbers, trends and alerts stream in", async ({ page }) => {
     await loginAs(page, ACCOUNTS.owner);
     await page.goto("/dashboard");
     await expect(page.getByTestId("dash-owner")).toBeVisible();
@@ -13,18 +13,15 @@ test.describe("R2 dashboards", () => {
     await expect(page.getByTestId("tile-collected-this-month")).toContainText("₹");
     await expect(page.getByTestId("trend-collections").getByRole("img").first()).toBeVisible();
     await expect(page.getByTestId("needs-attention")).toBeVisible();
-    // R4a de-slop: the attendance chart and the branch table sit in collapsed sections
+    // R4a de-slop: the attendance chart sits in a collapsed section
     await page.getByTestId("more-charts").locator("summary").click();
     await expect(page.getByTestId("trend-attendance")).toBeVisible();
-    await page.getByTestId("branches-compared").locator("summary").click();
-    expect(await page.getByTestId("branch-card").count()).toBeGreaterThanOrEqual(3);
+    await expect(page.getByTestId("branches-compared")).toHaveCount(0); // R7: one centre, nothing to compare
     await expect(page.getByTestId("alert-low-attendance")).toBeVisible();
     await expect(page.getByTestId("alert-dues")).toBeVisible();
-    await page.getByTestId("branch-card").first().getByRole("link").click();
-    await expect(page).toHaveURL(/\/branches\//);
   });
 
-  test("branch admin: own branch only, overdue list with follow-up", async ({ page }) => {
+  test("centre admin: whole centre, overdue list with follow-up", async ({ page }) => {
     await loginAs(page, ACCOUNTS.adminGeeta);
     await page.goto("/dashboard");
     const d = page.getByTestId("dash-branch");
@@ -142,13 +139,11 @@ test.describe("R2 phone @mobile", () => {
       await expect(page.getByTestId("family-rail")).toBeHidden();
     });
   }
-  test("the branch switcher label is not cut off at 390 px", async ({ page }) => {
+  test("R7: no branch switcher on the owner dashboard at 390 px", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await loginAs(page, ACCOUNTS.owner);
     await page.goto("/dashboard");
-    const sel = page.locator("#branch-switcher");
-    await expect(sel).toBeVisible();
-    const fits = await sel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
-    expect(fits).toBe(true);
+    await expect(page.locator("#branch-switcher")).toHaveCount(0);
+    await expectNoHorizontalScroll(page);
   });
 });

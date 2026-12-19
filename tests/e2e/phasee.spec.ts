@@ -128,12 +128,10 @@ test.describe("phase E: notification centre", () => {
     expect(res.headers()["location"]).not.toContain("wa.me");
   });
 
-  test("another branch cannot open the notice; a student cannot open the staff pages; then the admin undoes the cancel", async ({ page, browser }) => {
+  test("the second admin login can open the notice; a student cannot open the staff pages; then the admin undoes the cancel", async ({ page, browser }) => {
     const k = await inNewContext(browser, ACCOUNTS.adminKalyanpur);
-    await k.page.goto("/notifications");
-    await expect(k.page.getByText("Class 10 Morning")).toHaveCount(0);
     const res = await k.page.goto(eventHref);
-    expect(res?.status()).toBe(404);
+    expect(res?.status()).toBe(200); // R7: one centre
     await k.ctx.close();
 
     const s = await inNewContext(browser, ACCOUNTS.student);

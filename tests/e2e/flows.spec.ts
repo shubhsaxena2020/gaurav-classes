@@ -19,51 +19,50 @@ test("wrong password shows an error and stays on login", async ({ page }) => {
   await expect(page).toHaveURL(/\/login/);
 });
 
-test("super admin sees every branch and the switcher scopes the dashboard", async ({ page }) => {
+test("owner sees one centre: no branch switcher, no branch comparison", async ({ page }) => {
   await loginAs(page, ACCOUNTS.owner);
   await expect(page).toHaveURL(/\/dashboard/);
   await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeAttached();
-  await page.getByTestId("branches-compared").locator("summary").click(); // R4a de-slop: the branch table is a collapsed section
-  for (const b of ["Geeta Nagar", "Kalyanpur", "Kakadeo"]) await expect(page.getByRole("main").getByText(b, { exact: true }).first()).toBeVisible();
-  await page.getByLabel("Branch").selectOption({ label: "Kakadeo" });
-  await expect(page.getByTestId("branch-card")).toHaveCount(1);
+  await expect(page.getByLabel("Branch")).toHaveCount(0);
+  await expect(page.getByTestId("branches-compared")).toHaveCount(0);
+  await expect(page.getByTestId("branch-card")).toHaveCount(0);
+  await expect(page.getByText("Geeta Nagar")).toHaveCount(0);
+  await expect(page.getByText("Kalyanpur")).toHaveCount(0);
 });
 
-test("branch admin only sees their own branch and cannot manage branches", async ({ page }) => {
-  await loginAs(page, ACCOUNTS.adminKalyanpur);
-  await page.goto("/branches");
-  await expect(page.getByText("Kalyanpur", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("Geeta Nagar")).toHaveCount(0);
+test("centre page: the owner edits the one centre, an admin only reads it", async ({ page, browser }) => {
+  await loginAs(page, ACCOUNTS.owner);
+  await page.goto("/centre");
+  await expect(page.getByLabel("Centre name")).toHaveValue("Namak Factory");
   await expect(page.getByRole("link", { name: "New branch" })).toHaveCount(0);
-  await page.goto("/branches/new");
-  await expect(page).toHaveURL(/\/forbidden/);
+  await page.goto("/branches");
+  await expect(page).toHaveURL(/\/centre$/);
+  const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  const kp = await ctx.newPage();
+  await loginAs(kp, ACCOUNTS.adminKalyanpur);
+  await kp.goto("/centre");
+  await expect(kp.getByText("Namak Factory").first()).toBeVisible();
+  await expect(kp.getByLabel("Centre name")).toHaveCount(0);
+  await ctx.close();
 });
 
 test("student is kept out of every admin route", async ({ page }) => {
   await loginAs(page, ACCOUNTS.student);
   await expect(page).toHaveURL(/\/(portal|home)/);
-  for (const p of ["/dashboard", "/branches", "/staff", "/audit"]) {
+  for (const p of ["/dashboard", "/centre", "/staff", "/audit"]) {
     await page.goto(p);
     await expect(page).toHaveURL(/\/(portal|home)/);
   }
 });
 
-test("super admin creates a branch and a teacher", async ({ page }) => {
+test("super admin creates a teacher", async ({ page }) => {
   // Demo mode keeps data in memory per serverless instance, so write-then-read is only reliable on one instance.
   test.skip((process.env.E2E_BASE_URL ?? "").includes("vercel.app"), "stateful flow: needs a single server instance");
   await loginAs(page, ACCOUNTS.owner);
-  await page.goto("/branches/new");
-  await page.getByLabel("Branch name").fill("Swaroop Nagar");
-  await page.getByLabel("Code").fill("sn");
-  await page.getByRole("button", { name: "Create branch" }).click();
-  await expect(page).toHaveURL(/\/branches$/);
-  await expect(page.getByRole("main").getByText("Swaroop Nagar")).toBeVisible();
-
   await page.goto("/staff/new");
   await page.getByLabel("Full name").fill("Demo Teacher Chemistry");
   await page.getByLabel("Mobile number").fill("9000000099");
   await page.getByLabel("Temporary password").fill("Temp@12345");
-  await page.getByLabel("Swaroop Nagar").check();
   await page.getByRole("button", { name: "Add staff member" }).click();
   await expect(page).toHaveURL(/\/staff$/);
   await expect(page.getByText("Demo Teacher Chemistry")).toBeVisible();
@@ -86,5 +85,5 @@ test("dashboard has no horizontal scroll on a phone @mobile", async ({ page }) =
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
   await page.getByTestId("tab-more").click(); // R1: the phone menu is the More sheet
-  await expect(page.getByRole("link", { name: "Branches", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Centre", exact: true })).toBeVisible();
 });

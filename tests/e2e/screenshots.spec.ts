@@ -146,7 +146,7 @@ for (const [name, width, height] of [
     await loginAs(page, ACCOUNTS.adminGeeta);
     await page.goto("/timetable");
     await page.getByTestId("week").waitFor();
-    await page.locator("select[name=batchId]").selectOption({ label: "Class 10 Morning (Geeta Nagar)" });
+    await page.locator("select[name=batchId]").selectOption({ label: "Class 10 Morning" });
     await page.locator("input[name=start]").fill("08:00");
     await page.locator("input[name=end]").fill("09:30");
     await page.getByRole("button", { name: "Add class" }).click();

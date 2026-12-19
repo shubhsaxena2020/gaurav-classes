@@ -18,13 +18,11 @@ test.describe.configure({ mode: "serial" });
 async function switchOn(page: Page) {
   await loginAs(page, ACCOUNTS.owner);
   await page.goto("/ai");
-  for (const branch of ["Geeta Nagar", "Kalyanpur", "Kakadeo"]) {
-    for (const f of ["AI assistant (chat)", "AI test-paper generator"]) {
-      const b = page.getByRole("button", { name: `Switch on ${f} for ${branch}` });
-      if (await b.count()) {
-        await b.click();
-        await expect(page.getByRole("button", { name: `Switch off ${f} for ${branch}` })).toBeVisible();
-      }
+  for (const f of ["AI assistant (chat)", "AI test-paper generator"]) {
+    const b = page.getByRole("button", { name: `Switch on ${f}` });
+    if (await b.count()) {
+      await b.click();
+      await expect(page.getByRole("button", { name: `Switch off ${f}` })).toBeVisible();
     }
   }
 }
@@ -51,7 +49,7 @@ test.describe("assistant (scripted model)", () => {
   test("owner adds a student through the assistant: preview first, saved only after Confirm", async ({ page }) => {
     const name = `Eve Tester${stamp}`;
     await loginAs(page, ACCOUNTS.owner);
-    await ask(page, `add student ${name} phone ${phone()} class 9 in Geeta Nagar`);
+    await ask(page, `add student ${name} phone ${phone()} class 9`);
     const card = page.getByTestId("assistant-preview");
     await expect(card).toBeVisible();
     await expect(card).toContainText(name);
@@ -67,7 +65,7 @@ test.describe("assistant (scripted model)", () => {
 
   test("a confirmation cannot be used twice (reload and press Confirm again on the history card)", async ({ page }) => {
     await loginAs(page, ACCOUNTS.owner);
-    await ask(page, `add student Twice Tester${stamp} phone ${phone()} class 9 in Kalyanpur`);
+    await ask(page, `add student Twice Tester${stamp} phone ${phone()} class 9`);
     await page.getByTestId("assistant-confirm").click();
     await expect(page.getByTestId("assistant-settled")).toContainText("added");
     await page.reload();
@@ -124,7 +122,6 @@ test.describe("assistant (scripted model)", () => {
     await page.goto("/tests/generator");
     // upload a self-written demo paper
     const src = page.getByTestId("source-form");
-    await src.locator('select[name="branchId"]').selectOption({ label: "Kakadeo" });
     await src.locator('input[name="title"]').fill(`Demo paper ${stamp}`);
     await src.locator('input[name="exam"]').fill("SSC CGL Tier 1");
     await src.locator('input[name="year"]').fill("2023");
@@ -133,7 +130,7 @@ test.describe("assistant (scripted model)", () => {
     await expect(page.getByTestId("source-list")).toContainText(`Demo paper ${stamp}`);
     // generate
     const form = page.getByTestId("generator-form");
-    await form.locator('select[name="batchId"]').selectOption({ label: "Bank PO Foundation (Kakadeo)" });
+    await form.locator('select[name="batchId"]').selectOption({ label: "Bank PO Foundation" });
     await form.locator('input[name="count"]').fill("14");
     await form.locator('input[name="title"]').fill(`SSC mock ${stamp}`);
     await page.getByTestId("gen-instructions").fill("like the last years of SSC, a bit harder");
@@ -179,8 +176,8 @@ test.describe("assistant offline", () => {
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page).not.toHaveURL(/\/login/);
     await page.goto(`${OFFLINE_URL}/ai`);
-    for (const branch of ["Geeta Nagar", "Kalyanpur", "Kakadeo"]) {
-      const b = page.getByRole("button", { name: `Switch on AI assistant (chat) for ${branch}` });
+    {
+      const b = page.getByRole("button", { name: "Switch on AI assistant (chat)" });
       if (await b.count()) await b.click();
       await page.waitForTimeout(300);
     }

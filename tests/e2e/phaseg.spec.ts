@@ -12,7 +12,6 @@ const file = (name: string, text: string) => ({ name, mimeType: "text/csv", buff
 async function upload(page: Page, kind: string, branch: string, f: ReturnType<typeof file>) {
   await page.goto("/imports");
   await page.getByTestId("import-kind").selectOption(kind);
-  await page.getByTestId("import-branch").selectOption({ label: branch });
   await page.getByTestId("import-file").setInputFiles(f);
   await page.getByTestId("upload-submit").click();
 }
@@ -44,7 +43,7 @@ test.describe("phase G: CSV import", () => {
       `Priya ${run},${ph(5)},,,,`,
       "",
     ].join("\r\n");
-    await upload(page, "students", "Geeta Nagar", file("students.csv", csvText));
+    await upload(page, "students", "", file("students.csv", csvText));
     await expect(page).toHaveURL(/\/imports\/[0-9a-f-]{36}$/);
     const url = page.url();
     await expect(page.getByTestId("dry-run-note")).toContainText("nothing has been saved");
@@ -79,7 +78,7 @@ test.describe("phase G: CSV import", () => {
     await expect(page.getByText(`Gupta, Riya ${run}`).first()).toBeVisible();
 
     // The same file again: everything good is "already there", nothing can be confirmed.
-    await upload(page, "students", "Geeta Nagar", file("students.csv", csvText));
+    await upload(page, "students", "", file("students.csv", csvText));
     await expect(page.getByTestId("stat-new")).toContainText("0");
     await expect(page.getByTestId("stat-exists")).toContainText("3");
     await expect(page.getByTestId("confirm-import")).toBeDisabled();
@@ -88,7 +87,7 @@ test.describe("phase G: CSV import", () => {
 
   test("a bad file is refused with a message, nothing is created", async ({ page }) => {
     await loginAs(page, ACCOUNTS.adminGeeta);
-    await upload(page, "students", "Geeta Nagar", file("nophone.csv", "name,school\r\nSomeone,DAV\r\n"));
+    await upload(page, "students", "", file("nophone.csv", "name,school\r\nSomeone,DAV\r\n"));
     await expect(page.locator("p[role=alert]")).toContainText('no "phone" column');
     await expect(page).toHaveURL(/\/imports$/);
   });
@@ -96,7 +95,7 @@ test.describe("phase G: CSV import", () => {
   test("timetable: clashes are rejected, the file cannot be confirmed, nothing is applied", async ({ page }) => {
     await loginAs(page, ACCOUNTS.adminGeeta);
     // "Class 10 Morning" already meets Mon 07:00-09:00 in Room A with the demo maths teacher.
-    await upload(page, "timetable", "Geeta Nagar", file("tt.csv", ["batch,day,start,end,room,teacher_phone", "Class 10 Morning,Mon,08:00,09:00,,", "Class 10 Morning,Sun,10:00,11:00,,", "Class 9 Foundation,Mon,17:30,18:30,Room B,"].join("\r\n")));
+    await upload(page, "timetable", "", file("tt.csv", ["batch,day,start,end,room,teacher_phone", "Class 10 Morning,Mon,08:00,09:00,,", "Class 10 Morning,Sun,10:00,11:00,,", "Class 9 Foundation,Mon,17:30,18:30,Room B,"].join("\r\n")));
     await expect(page.getByTestId("stat-new")).toContainText("1");
     await expect(page.getByTestId("stat-error")).toContainText("2");
     await expect(page.getByTestId("problem-table")).toContainText("Clash");
@@ -107,24 +106,17 @@ test.describe("phase G: CSV import", () => {
     await expect(page).toHaveURL(/\/imports$/);
   });
 
-  test("branch isolation and permissions", async ({ page, browser }) => {
+  test("centre-wide access and permissions", async ({ page, browser }) => {
     await loginAs(page, ACCOUNTS.adminGeeta);
-    await upload(page, "students", "Geeta Nagar", file("iso.csv", `name,phone\r\nIsolated ${run},${ph(20)}\r\n`));
+    await upload(page, "students", "", file("iso.csv", `name,phone\r\nIsolated ${run},${ph(20)}\r\n`));
     const url = page.url();
     const id = url.split("/").pop()!;
-    // The branch picker of a branch admin lists only their own branch.
-    await page.goto("/imports");
-    await expect(page.getByTestId("import-branch").locator("option")).toHaveCount(1);
 
     const other = await browser.newContext({ baseURL: test.info().project.use.baseURL });
     const k = await other.newPage();
     await loginAs(k, ACCOUNTS.adminKalyanpur);
     const res = await k.goto(`/imports/${id}`);
-    expect(res?.status()).toBe(404);
-    expect((await k.request.get(`/api/imports/${id}/errors`)).status()).toBe(404);
-    await k.goto("/imports");
-    await expect(k.getByTestId("import-branch").locator("option")).toHaveCount(1);
-    await expect(k.getByTestId("import-branch")).toContainText("Kalyanpur");
+    expect(res?.status()).toBe(200); // R7: one centre, so the second admin login sees the same imports
     await other.close();
 
     for (const who of [ACCOUNTS.teacher, ACCOUNTS.student, ACCOUNTS.parent]) {

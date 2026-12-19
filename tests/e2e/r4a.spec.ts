@@ -116,7 +116,7 @@ test("dashboard charts are real, interactive and range-aware", async ({ page }) 
   for (const id of ["chart-collections", "chart-attendance", "chart-ageing", "chart-admissions", "chart-fill", "chart-scores"]) await expect(page.getByTestId("reports-analytics").getByTestId(id)).toBeVisible({ timeout: 20_000 });
 });
 
-test("branch admin sees charts for their own branch only", async ({ page }) => {
+test("centre admin sees the centre charts", async ({ page }) => {
   await loginAs(page, ACCOUNTS.adminGeeta);
   await page.goto("/dashboard");
   await expect(page.getByTestId("chart-collections")).toBeVisible({ timeout: 20_000 });

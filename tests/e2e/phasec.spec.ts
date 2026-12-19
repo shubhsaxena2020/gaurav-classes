@@ -66,12 +66,10 @@ test.describe("phase C: closures and bulk changes", () => {
       await s.ctx.close();
     }
 
-    // Another branch's admin sees nothing of it.
+    // R7: one centre, so the second admin login sees the closure too.
     const k = await inNewContext(browser, ACCOUNTS.adminKalyanpur);
     await k.page.goto("/timetable/closures");
-    await expect(k.page.getByText("E2E Founders Day")).toHaveCount(0);
-    await k.page.goto(`/timetable?date=${closed}`);
-    await expect(k.page.getByText("E2E Founders Day")).toHaveCount(0);
+    await expect(k.page.getByText("E2E Founders Day").first()).toBeVisible();
     await k.ctx.close();
 
     // Undo restores the class and tells people.

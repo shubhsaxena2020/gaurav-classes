@@ -111,7 +111,7 @@ test.describe("phase H: leave, correction, certificate and complaint requests", 
     await expect(p.page.getByTestId("flash-notice")).toContainText("complaint was sent");
     const demoChild = await p.page.locator('input[name="child"]').first().inputValue();
 
-    // Parent two (another family, another branch) forges a post for the first parent's child: refused, nothing created.
+    // Parent two (another family) forges a post for the first parent's child: refused, nothing created.
     const q = await jsFree(browser, ACCOUNTS.parent2);
     const forged = await q.ctx.request.post("/api/requests/create", { form: { kind: "grievance", child: demoChild, category: "other", text: "I am not this child's parent", back: "/requests" }, maxRedirects: 0 });
     expect(forged.status()).toBe(303);
@@ -120,7 +120,7 @@ test.describe("phase H: leave, correction, certificate and complaint requests", 
     await expect(q.page.getByTestId("my-request")).toHaveCount(0);
     await q.ctx.close();
 
-    // The complaint is for admins: the branch admin answers it, the teacher never sees it, the other branch's admin gets nothing.
+    // The complaint is for admins: the centre admin answers it, the teacher never sees it.
     const t = await staff(browser, ACCOUNTS.teacher);
     await t.page.goto("/approvals?kind=grievance");
     await expect(t.page.getByTestId("approval-item")).toHaveCount(0);
@@ -130,10 +130,8 @@ test.describe("phase H: leave, correction, certificate and complaint requests", 
     const href = await a.page.getByTestId("approval-item").filter({ hasText: "wrong amount" }).getByRole("link", { name: "Review" }).getAttribute("href");
     expect(href).toMatch(/^\/approvals\//);
     const k = await staff(browser, ACCOUNTS.adminKalyanpur);
-    await k.page.goto("/approvals");
-    await expect(k.page.getByText("wrong amount")).toHaveCount(0);
     const direct = await k.page.goto(href!);
-    expect(direct?.status()).toBe(404);
+    expect(direct?.status()).toBe(200); // R7: one centre, the second admin login can open it too
     await k.ctx.close();
     await a.page.goto(href!);
     await a.page.locator('textarea[name="note"]').fill("Corrected the receipt, sorry for the mix-up");

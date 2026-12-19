@@ -56,7 +56,7 @@ test("owner dashboard: at most four KPI cards, the Collect fees CTA shows the ov
   await expect(page.getByTestId("needs-attention").getByRole("link").first()).toBeVisible();
   await expect(page.getByTestId("quick-links")).toBeVisible();
   // secondary sections are collapsed by default
-  for (const id of ["more-charts", "branches-compared"]) await expect(page.getByTestId(id)).not.toHaveAttribute("open", "");
+  for (const id of ["more-charts"]) await expect(page.getByTestId(id)).not.toHaveAttribute("open", "");
 });
 
 test("sidebar: grouped with section labels, rarely used pages under More (n), Settings and Help pinned", async ({ page }) => {

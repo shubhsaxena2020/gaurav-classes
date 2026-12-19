@@ -16,7 +16,7 @@ const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const SKIP = /^\/(api|logout|login|register|_next)(\/|$)|\.(pdf|csv|png|jpg|ics|xlsx|zip)$|\/print$|\/open$|\/export$/;
 
 const SEEDS: Record<string, string[]> = {
-  owner: ["/dashboard", "/students", "/students/new", "/batches", "/batches/new", "/attendance", "/timetable", "/timetable/bulk", "/timetable/closures", "/tests", "/tests/new", "/tests/generator", "/tests/bank", "/tests/ai", "/homework", "/fees", "/fees/collect", "/fees/dues", "/fees/payments", "/fees/plans", "/fees/plans/new", "/fees/reminders", "/fees/close", "/reports", "/admissions", "/requests", "/announcements", "/announcements/whatsapp", "/inbox", "/inbox/alerts", "/staff", "/staff/new", "/ai", "/assistant", "/content", "/notes", "/documents", "/calendar", "/calendar/week", "/branches", "/branches/new", "/audit", "/backup", "/system", "/imports", "/approvals", "/account", "/contacts", "/feedback", "/notices", "/notifications", "/programmes", "/progress", "/remarks", "/syllabus", "/wins"],
+  owner: ["/dashboard", "/students", "/students/new", "/batches", "/batches/new", "/attendance", "/timetable", "/timetable/bulk", "/timetable/closures", "/tests", "/tests/new", "/tests/generator", "/tests/bank", "/tests/ai", "/homework", "/fees", "/fees/collect", "/fees/dues", "/fees/payments", "/fees/plans", "/fees/plans/new", "/fees/reminders", "/fees/close", "/reports", "/admissions", "/requests", "/announcements", "/announcements/whatsapp", "/inbox", "/inbox/alerts", "/staff", "/staff/new", "/ai", "/assistant", "/content", "/notes", "/documents", "/calendar", "/calendar/week", "/centre", "/audit", "/backup", "/system", "/imports", "/approvals", "/account", "/contacts", "/feedback", "/notices", "/notifications", "/programmes", "/progress", "/remarks", "/syllabus", "/wins"],
   admin: ["/dashboard", "/students", "/batches", "/attendance", "/timetable", "/tests", "/homework", "/fees", "/fees/collect", "/fees/dues", "/reports", "/admissions", "/requests", "/announcements", "/inbox", "/staff", "/ai", "/content", "/documents", "/calendar"],
   teacher: ["/dashboard", "/students", "/batches", "/attendance", "/timetable", "/tests", "/tests/new", "/tests/generator", "/homework", "/announcements", "/inbox", "/ai", "/content", "/notes", "/calendar", "/syllabus", "/requests"],
   student: ["/home", "/learn", "/learn/tests", "/learn/fees", "/learn/attendance", "/learn/notes", "/requests", "/inbox", "/calendar", "/documents", "/ai", "/assistant", "/statement"],
@@ -182,7 +182,7 @@ test("dialogs trap and return focus: assistant (AI off), phone More menu, delete
   // a delete confirmation: the first "delete/remove" button on one of these pages
   await page.setViewportSize({ width: 1440, height: 900 });
   let tried = false;
-  for (const p of ["/announcements", "/documents", "/homework", "/branches", "/fees/plans", "/contacts", "/content", "/notices"]) {
+  for (const p of ["/announcements", "/documents", "/homework", "/centre", "/fees/plans", "/contacts", "/content", "/notices"]) {
     await page.goto(p);
     const del = page.getByRole("button", { name: /^(delete|remove)/i }).first();
     if (!(await del.count())) continue;
@@ -221,7 +221,7 @@ test("login errors are announced, and form fields are labelled with errors annou
   const found = await axeNow(page, "login with error");
   await loginAs(page, ACCOUNTS.owner);
   await page.setViewportSize({ width: 1440, height: 900 });
-  for (const p of ["/students/new", "/staff/new", "/batches/new", "/branches/new", "/fees/plans/new", "/tests/new"]) {
+  for (const p of ["/students/new", "/staff/new", "/batches/new", "/fees/plans/new", "/tests/new"]) {
     await page.goto(p);
     const form = page.locator("main form").first();
     if (!(await form.count())) continue;

@@ -36,7 +36,6 @@ test("full flow: admission, student login, content, test, results and fee dues",
   const anon = await browser.newContext({ baseURL: test.info().project.use.baseURL });
   const ap = await anon.newPage();
   await ap.goto("/register");
-  await ap.getByLabel("Branch").selectOption({ label: "Geeta Nagar" });
   await ap.getByLabel("Student name").fill(NAME);
   await ap.getByLabel("Student mobile").fill(PHONE);
   await ap.getByLabel("Batch (optional)").selectOption(MATHS10);
@@ -200,8 +199,6 @@ test("only the owner can reopen a closed cash day, and it is audited", async ({ 
   const owner = await inNewContext(browser, ACCOUNTS.owner);
   const o = owner.page;
   await o.goto("/fees/close");
-  await o.locator("main select[name=branch]").selectOption({ label: "Kalyanpur" });
-  await o.getByRole("button", { name: "Show" }).click();
   await expect(o.getByRole("heading", { name: "Day closed" })).toBeVisible();
   await o.getByLabel("Reopen this day (owner only)").selectOption("closed_by_mistake");
   await o.getByRole("button", { name: "Reopen day" }).click();
@@ -232,18 +229,16 @@ test("phase 1 forms keep what was typed after a server error", async ({ page }) 
   await expect(page.locator("p[role=alert]")).toContainText("already registered");
   await expect(page.getByLabel("Full name")).toHaveValue("E2E Kept Teacher");
   await expect(page.getByLabel("Mobile number")).toHaveValue("9000000011");
-  await expect(page.getByRole("checkbox").first()).toBeChecked();
 });
 
-test("branch form keeps typed values after an error", async ({ page }) => {
+test("centre form keeps typed values after an error", async ({ page }) => {
   await loginAs(page, ACCOUNTS.owner);
-  await page.goto("/branches/new");
-  await page.getByLabel("Branch name").fill("E2E Kept Branch");
-  await page.getByLabel("Code").fill("x"); // too short
+  await page.goto("/centre");
+  await page.getByLabel("Centre name").fill("x"); // too short
   await page.getByLabel("Address").fill("12 Some Road");
-  await page.getByRole("button", { name: "Create branch" }).click();
+  await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("Please fix the highlighted fields.")).toBeVisible();
-  await expect(page.getByLabel("Branch name")).toHaveValue("E2E Kept Branch");
+  await expect(page.getByLabel("Centre name")).toHaveValue("x");
   await expect(page.getByLabel("Address")).toHaveValue("12 Some Road");
 });
 
@@ -289,7 +284,7 @@ test("the keep-alive route reads the database", async ({ request }) => {
   expect(res.status()).toBe(200);
   const body = await res.json();
   expect(body.ok).toBe(true);
-  expect(body.branches).toBeGreaterThanOrEqual(3);
+  expect(body.branches).toBeGreaterThanOrEqual(1);
 });
 
 test("repeated wrong passwords hit the sign-in limit", async ({ browser }) => {
@@ -330,7 +325,7 @@ test.describe("accessibility (axe)", () => {
     test.setTimeout(240_000);
     await loginAs(page, ACCOUNTS.owner);
     const found: string[] = [];
-    for (const p of ["/dashboard", "/students", "/admissions", "/fees", "/fees/dues", "/fees/collect", "/fees/close", "/attendance", "/timetable", "/content", `/content/${MATHS10}`, "/tests", "/tests/bank", "/tests/new", `/tests/${T.algebra}`, `/tests/${T.algebra}/results`, "/reports", "/announcements", "/notes", "/ai", "/branches", "/staff", "/audit", "/backup", "/programmes", "/batches", `/students/${id(401)}`]) {
+    for (const p of ["/dashboard", "/students", "/admissions", "/fees", "/fees/dues", "/fees/collect", "/fees/close", "/attendance", "/timetable", "/content", `/content/${MATHS10}`, "/tests", "/tests/bank", "/tests/new", `/tests/${T.algebra}`, `/tests/${T.algebra}/results`, "/reports", "/announcements", "/notes", "/ai", "/centre", "/staff", "/audit", "/backup", "/programmes", "/batches", `/students/${id(401)}`]) {
       found.push(...(await axeCheck(page, p)));
     }
     expect(found, found.join("\n")).toEqual([]);

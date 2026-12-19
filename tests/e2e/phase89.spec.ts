@@ -25,11 +25,11 @@ test.describe("announcements by scope", () => {
     const gn = await inNewContext(browser, ACCOUNTS.student);
     await gn.page.goto("/home");
     const box = gn.page.getByTestId("home-notices");
-    await expect(box).toContainText("Centre closed on Sunday"); // all branches
-    await expect(box).toContainText("Geeta Nagar: parent meeting on Saturday"); // own branch
+    await expect(box).toContainText("Centre closed on Sunday"); // everyone
+    await expect(box).toContainText("Geeta Nagar: parent meeting on Saturday"); // whole centre
     await expect(box).toContainText("Class 10 Morning: bring your geometry box"); // own batch
     await expect(box).not.toContainText("Class 12 Science: lab record due"); // same branch, other batch
-    await expect(box).not.toContainText("Kalyanpur: new commerce test series"); // other branch
+    await expect(box).toContainText("Kalyanpur: new commerce test series"); // R7: the old Kalyanpur notice is now a whole-centre notice
     // No client JavaScript was shipped for the page.
     expect(await gn.page.evaluate(() => document.querySelectorAll("script[src]").length)).toBe(0);
     await gn.ctx.close();
@@ -39,14 +39,13 @@ test.describe("announcements by scope", () => {
     const kbox = kp.page.getByTestId("home-notices");
     await expect(kbox).toContainText("Centre closed on Sunday");
     await expect(kbox).toContainText("Kalyanpur: new commerce test series");
-    await expect(kbox).not.toContainText("Geeta Nagar: parent meeting");
+    await expect(kbox).toContainText("Geeta Nagar: parent meeting");
     await expect(kbox).not.toContainText("Class 10 Morning");
     await kp.ctx.close();
 
     const parent = await inNewContext(browser, ACCOUNTS.parent);
     await parent.page.goto("/home");
     await expect(parent.page.getByTestId("home-notices")).toContainText("Class 10 Morning: bring your geometry box");
-    await expect(parent.page.getByTestId("home-notices")).not.toContainText("Kalyanpur: new commerce test series");
     await parent.ctx.close();
   });
 
@@ -104,7 +103,7 @@ test.describe("student notes", () => {
     // The owner can open it ...
     const own = await s.page.request.get(href!, { maxRedirects: 0 });
     expect(own.status()).toBe(302);
-    // ... a student of another branch gets a plain 404, and so does a teacher (private notes are not in any staff view).
+    // ... a student of another batch gets a plain 404, and so does a teacher (private notes are not in any staff view).
     const other = await inNewContext(browser, "9000000022");
     expect((await other.page.request.get(href!, { maxRedirects: 0 })).status()).toBe(404);
     await other.ctx.close();
@@ -145,7 +144,7 @@ test.describe("student notes", () => {
 
 // ---------------------------------------------------------------------------------------------
 test.describe("reports", () => {
-  test("collections report shows totals and the CSV matches; branch admin is limited to their branch", async ({ browser }) => {
+  test("collections report shows totals and the CSV matches", async ({ browser }) => {
     const o = await inNewContext(browser, ACCOUNTS.owner);
     await o.page.goto("/reports?r=collections");
     await expect(o.page.getByTestId("rep-net")).toBeVisible();
@@ -156,10 +155,10 @@ test.describe("reports", () => {
     expect(csv.headers()["content-type"]).toContain("text/csv");
     expect(csv.headers()["content-disposition"]).toContain("attachment");
     const text = (await csv.text()).replace(/^﻿/, "").trim().split("\r\n");
-    expect(text[0]).toBe("Date,Branch,Mode,Receipts,Received (INR),Refunded (INR),Net (INR)");
+    expect(text[0]).toBe("Date,Mode,Receipts,Received (INR),Refunded (INR),Net (INR)");
     const total = text.at(-1)!.split(",");
     expect(total[0]).toBe("Total");
-    const rupees = Number(total[6]);
+    const rupees = Number(total[5]);
     expect(shownNet.replace(/[₹,\s]/g, "")).toBe(String(rupees));
     await o.page.goto("/reports?r=dues");
     await expect(o.page.getByTestId("rep-dues-total")).toBeVisible();
@@ -170,10 +169,9 @@ test.describe("reports", () => {
     const kp = await inNewContext(browser, ACCOUNTS.adminKalyanpur);
     await kp.page.goto("/reports?r=attendance");
     await expect(kp.page.getByTestId("attendance-table")).toContainText("Class 12 Commerce A");
-    await expect(kp.page.getByTestId("attendance-table")).not.toContainText("Class 10 Morning");
+    await expect(kp.page.getByTestId("attendance-table")).toContainText("Class 10 Morning"); // R7: one centre, so both old branches' batches
     const dues = await kp.page.request.get("/reports/export?kind=dues");
     expect(dues.status()).toBe(200);
-    expect(await dues.text()).not.toContain("Aarav Demo Sharma");
     await kp.ctx.close();
 
     // Teachers, students and parents cannot reach reports or the export.
@@ -188,20 +186,21 @@ test.describe("reports", () => {
 // ---------------------------------------------------------------------------------------------
 test.describe("AI helpers", () => {
   test("with AI switched off the screen says so clearly and nothing is drafted", async ({ browser }) => {
+    test.skip(deployed, "write-then-read needs a single server instance");
+    const o = await inNewContext(browser, ACCOUNTS.owner);
+    await o.page.goto("/ai");
+    await o.page.getByRole("button", { name: "Switch off Fee-reminder drafts" }).click();
+    await expect(o.page.getByRole("button", { name: "Switch on Fee-reminder drafts" })).toBeVisible();
     const kp = await inNewContext(browser, ACCOUNTS.adminKalyanpur);
     await kp.page.goto("/fees/reminders");
     await expect(kp.page.getByTestId("ai-off-notice")).toContainText("switched off");
     await kp.page.getByRole("button", { name: "Write drafts" }).click();
-    await expect(kp.page.getByTestId("ai-message")).toContainText("AI helpers are switched off for this branch");
+    await expect(kp.page.getByTestId("ai-message")).toContainText("AI helpers are switched off");
     await expect(kp.page.getByTestId("reminder-drafts")).toHaveCount(0);
     await kp.ctx.close();
-    const kt = await inNewContext(browser, "9000000013"); // Kalyanpur teacher
-    await kt.page.goto("/tests/ai");
-    await expect(kt.page.getByTestId("ai-off-notice")).toBeVisible();
-    await kt.page.locator("textarea[name=notes]").fill("x".repeat(300));
-    await kt.page.getByRole("button", { name: "Draft questions" }).click();
-    await expect(kt.page.getByTestId("ai-message")).toContainText("switched off");
-    await kt.ctx.close();
+    await o.page.getByRole("button", { name: "Switch on Fee-reminder drafts" }).click();
+    await expect(o.page.getByRole("button", { name: "Switch off Fee-reminder drafts" })).toBeVisible();
+    await o.ctx.close();
   });
 
   test("fee-reminder drafts in English with WhatsApp links (demo writer)", async ({ browser }) => {
@@ -246,11 +245,10 @@ test.describe("AI helpers", () => {
     const o = await inNewContext(browser, ACCOUNTS.owner);
     await o.page.goto("/ai");
     await expect(o.page.getByTestId("ai-provider")).toContainText("Demo writer");
-    const sw = o.page.getByRole("button", { name: "Switch on Fee-reminder drafts for Kakadeo" });
-    await sw.click();
-    await expect(o.page.getByRole("button", { name: "Switch off Fee-reminder drafts for Kakadeo" })).toBeVisible();
-    await o.page.getByRole("button", { name: "Switch off Fee-reminder drafts for Kakadeo" }).click();
-    await expect(o.page.getByRole("button", { name: "Switch on Fee-reminder drafts for Kakadeo" })).toBeVisible();
+    await o.page.getByRole("button", { name: "Switch off Fee-reminder drafts" }).click();
+    await expect(o.page.getByRole("button", { name: "Switch on Fee-reminder drafts" })).toBeVisible();
+    await o.page.getByRole("button", { name: "Switch on Fee-reminder drafts" }).click();
+    await expect(o.page.getByRole("button", { name: "Switch off Fee-reminder drafts" })).toBeVisible();
     await o.ctx.close();
     const t = await inNewContext(browser, ACCOUNTS.teacher);
     await t.page.goto("/ai");

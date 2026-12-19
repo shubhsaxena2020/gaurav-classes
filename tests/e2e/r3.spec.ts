@@ -48,7 +48,7 @@ test.describe("R3 desktop", () => {
   test("contacts: the admin edits the card, the student and parent read it with tap-to-call", async ({ browser }) => {
     const admin = await as(browser, ACCOUNTS.adminGeeta);
     await admin.page.goto("/contacts");
-    await expect(admin.page.getByTestId("contact-card")).toHaveCount(1); // own branch only
+    await expect(admin.page.getByTestId("contact-card")).toHaveCount(1); // the one centre
     await admin.page.getByText("Edit contact details").click();
     await admin.page.getByLabel("Office phone").fill("9810012345");
     await admin.page.getByLabel("WhatsApp number").fill("9810012346");
@@ -134,9 +134,9 @@ test.describe("R3 desktop", () => {
       await other.ctx.close();
     }
     const admin = await as(browser, ACCOUNTS.adminGeeta);
-    await admin.page.goto("/statement/00000000-0000-4000-8000-000000000410"); // a Kalyanpur student
-    await expect(admin.page.getByText(/not found|404/i).first()).toBeVisible();
-    await admin.page.goto("/statement/00000000-0000-4000-8000-000000000409"); // own branch
+    await admin.page.goto("/statement/00000000-0000-4000-8000-000000000410"); // a student of the old Kalyanpur branch: same centre now
+    await expect(admin.page.getByTestId("statement")).toBeVisible();
+    await admin.page.goto("/statement/00000000-0000-4000-8000-000000000409");
     await expect(admin.page.getByTestId("statement")).toBeVisible();
     await admin.ctx.close();
     const teacher = await as(browser, ACCOUNTS.teacher);
@@ -181,7 +181,7 @@ test.describe("R3 desktop", () => {
     await a.ctx.close();
     const k = await as(browser, ACCOUNTS.adminKalyanpur);
     await k.page.goto("/remarks");
-    await expect(k.page.getByText(`Great focus in class ${stamp}`)).toHaveCount(0);
+    await expect(k.page.getByTestId("remark-list")).toContainText(`Great focus in class ${stamp}`); // one centre: the second admin login sees it too
     await k.ctx.close();
   });
 
@@ -266,9 +266,9 @@ test.describe("R3 desktop", () => {
     expect((await other.page.request.get(href, { maxRedirects: 0 })).status()).toBe(404);
     await other.ctx.close();
     const kp = await as(browser, ACCOUNTS.adminKalyanpur);
-    expect((await kp.page.request.get(href, { maxRedirects: 0 })).status()).toBe(404);
+    expect((await kp.page.request.get(href, { maxRedirects: 0 })).status()).not.toBe(404); // one centre: the second admin login can open it
     await kp.page.goto("/documents");
-    await expect(kp.page.getByText(`marks-${stamp}.pdf`)).toHaveCount(0);
+    await expect(kp.page.getByText(`marks-${stamp}.pdf`).first()).toBeVisible();
     await kp.ctx.close();
 
     const a = await as(browser, ACCOUNTS.adminGeeta);

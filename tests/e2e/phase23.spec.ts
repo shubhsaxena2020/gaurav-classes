@@ -20,7 +20,6 @@ test("phase 2 acceptance: create batch, request admission, approve, student appe
 
   // The public form, as a parent would see it (no sign-in).
   await page.goto("/register");
-  await page.getByLabel("Branch").selectOption({ label: "Geeta Nagar" });
   await page.getByLabel("Batch (optional)").selectOption({ label: "E2E Class 9 Evening (Class 9-10 (Board foundation), Mon-Fri 5 PM)" });
   await page.getByLabel("Student name").fill("E2E Pooja Demo");
   await page.getByLabel("Student mobile").fill("9000007001");
@@ -100,17 +99,17 @@ test("daily cash close shows expected cash and can be closed", async ({ page }) 
   await expect(page.getByRole("heading", { name: "Day closed" })).toBeVisible();
 });
 
-test("a branch admin cannot open another branch's student, batch or fee screens", async ({ page }) => {
+test("R7: both admin logins see the whole centre's students, batches and fee screens", async ({ page }) => {
   await loginAs(page, ACCOUNTS.adminKalyanpur);
   const student = await page.goto(`/students/${GEETA_STUDENT_ID}`);
-  expect(student?.status()).toBe(404);
+  expect(student?.status()).toBe(200);
   const batch = await page.goto(`/batches/${GEETA_BATCH_ID}`);
-  expect(batch?.status()).toBe(404);
+  expect(batch?.status()).toBe(200);
   await page.goto("/students");
-  await expect(page.getByText("Aarav Demo Sharma")).toHaveCount(0);
+  await expect(page.getByText("Aarav Demo Sharma").first()).toBeVisible();
   await page.goto("/fees/dues");
-  await expect(page.getByText("Aarav Demo Sharma")).toHaveCount(0);
-  await expect(page.getByText("Rohan Demo Mishra")).toBeVisible();
+  await expect(page.getByText("Aarav Demo Sharma").first()).toBeVisible();
+  await expect(page.getByText("Rohan Demo Mishra").first()).toBeVisible();
 });
 
 test("students and teachers cannot reach admissions, students or fees", async ({ page }) => {

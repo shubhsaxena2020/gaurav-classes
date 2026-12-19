@@ -32,7 +32,6 @@ test.describe("BH live lifecycle on the real database", () => {
     const anon = await browser.newContext({ baseURL: test.info().project.use.baseURL });
     const ap = await anon.newPage();
     await ap.goto("/register");
-    await ap.getByLabel("Branch").selectOption({ label: "Geeta Nagar" });
     const value = await ap.locator("select[name=batchId] option", { hasText: BATCH }).getAttribute("value");
     await ap.getByLabel("Batch (optional)").selectOption(value!);
     await ap.getByLabel("Student name").fill(NAME);
@@ -90,7 +89,7 @@ test.describe("BH live lifecycle on the real database", () => {
     await expect(page.getByRole("heading").first()).toBeVisible();
     // Timetable: add then remove a Sunday 06:00 slot for the BH batch (takes the advisory lock inside a transaction).
     await page.goto("/timetable");
-    await page.locator("select[name=batchId]").selectOption({ label: `${BATCH} (Geeta Nagar)` });
+    await page.locator("select[name=batchId]").selectOption({ label: `${BATCH}` });
     await page.locator("select[name=weekday]").selectOption("7");
     await page.locator("input[name=start]").fill("06:00");
     await page.locator("input[name=end]").fill("06:30");
