@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { addDays, todayIST } from "@/lib/money";
 import { dailyTick } from "@/server/drain";
-import { cronAuthorized, cronAuthorizedStrict } from "@/server/keepalive";
+import { cronAuthorized } from "@/server/keepalive";
 import { ensureOccurrences } from "@/server/occurrences";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +19,7 @@ export async function GET(req: Request) {
     const db = await getDb();
     await ensureOccurrences(db, { from, to: addDays(from, 28) });
     // Failures here must not fail the class generation above; the next kick or tick retries.
-    const jobs = cronAuthorizedStrict(req.headers.get("authorization")) ? await dailyTick(db, { budgetMs: 30_000 }).catch(() => null) : null;
+    const jobs = await dailyTick(db, { budgetMs: 30_000 }).catch(() => null);
     return NextResponse.json({ ok: true, from, to: addDays(from, 28), jobs });
   } catch {
     return NextResponse.json({ ok: false }, { status: 503 });

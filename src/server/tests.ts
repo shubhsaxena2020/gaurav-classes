@@ -5,6 +5,7 @@ import { noNul } from "@/lib/utils";
 import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
 import { isUuid, workableBatch, workableBatches, type StudentContext } from "./access";
+import { assertLiveBranch } from "./live-branch";
 import { assertBranch, branchCond, type Scope } from "./scope";
 import { bumpTestStats } from "./summaries";
 import {
@@ -120,7 +121,7 @@ async function subjectExists(db: DB, subjectId: string) {
 
 export async function createQuestion(db: DB, scope: Scope, input: QuestionInput, ip = "") {
   requireStaff(scope);
-  assertBranch(scope, input.branchId);
+  await assertLiveBranch(db, scope, input.branchId);
   if (!(await subjectExists(db, input.subjectId))) throw new UserError("Pick a subject.");
   validateQuestion(input);
   const [row] = await db

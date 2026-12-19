@@ -4,7 +4,8 @@ import { batches, batchTeachers, branches, enrolments, programmes, subjects, use
 import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
 import { afterCursor, decodeCursor, finishPage, likePattern, pageSize, searchText, type Page } from "./paging";
-import { assertBranch, branchCond, type Scope } from "./scope";
+import { assertLiveBranch } from "./live-branch";
+import { branchCond, type Scope } from "./scope";
 
 // ---------------------------------------------------------------------------------------------
 // Programmes and subjects: a global catalogue. Every admin reads it; only the super admin writes.
@@ -186,7 +187,7 @@ export async function listBranchTeachers(db: DB, scope: Scope, branchId: string)
 }
 
 async function validateBatch(db: DB, scope: Scope, input: BatchInput, exceptId?: string) {
-  assertBranch(scope, input.branchId);
+  await assertLiveBranch(db, scope, input.branchId);
   const name = input.name.trim();
   if (name.length < 2) throw new UserError("Enter the batch name.");
   if (!Number.isInteger(input.capacity) || input.capacity < 1 || input.capacity > 500) throw new UserError("Capacity must be between 1 and 500.");

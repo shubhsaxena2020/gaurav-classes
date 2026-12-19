@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "@/components/ui/link";
 import { Trash2, Trophy } from "lucide-react";
-import { postWinAction, removeWinAction } from "@/actions/r3";
+import { postWinAction, removeWinAction, republishWinAction } from "@/actions/r3";
 import { SimpleForm } from "@/components/r3-forms";
 import { ActionForm, Badge, Button, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
 import { formatDate } from "@/lib/money";
@@ -62,6 +62,15 @@ export default async function WinsPage({ searchParams }: { searchParams: Promise
                         <Badge tone={w.showName ? "ok" : "neutral"}>{w.showName ? "Name shown" : "Name hidden"}</Badge>
                         {w.showPublic && <Badge tone="brand">Public</Badge>}
                         {w.hasPhoto && <Badge tone="neutral">Photo</Badge>}
+                        {w.audienceFrozen && (
+                          <>
+                            <Badge tone="warn">Staff only (from before the merge)</Badge>
+                            <ActionForm action={republishWinAction} success="Win republished" confirm={{ title: "Show this win to families?", body: "It was posted before the centres were merged and nothing records which families saw it. Republishing shows it to every family of the centre." }}>
+                              <input type="hidden" name="id" value={w.id} />
+                              <Button type="submit" variant="secondary" size="sm">Republish</Button>
+                            </ActionForm>
+                          </>
+                        )}
                         <ActionForm action={removeWinAction} success="Win removed" confirm={{ title: "Remove this win?", body: "It leaves the wall for everyone." }} className="ml-auto">
                           <input type="hidden" name="id" value={w.id} />
                           <Button type="submit" variant="ghost" size="sm" aria-label={`Remove win of ${w.studentName}`}><Trash2 className="size-3.5" aria-hidden /></Button>

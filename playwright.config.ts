@@ -24,7 +24,7 @@ export default defineConfig({
         reuseExistingServer: true,
         timeout: 120_000,
         // `next start` is a production build, where the AI demo writer and the scripted chat model are off unless asked for (AI security L2-L4).
-        env: { AI_PROVIDER: "demo", AI_TEST_PROVIDER: "scripted", AI_E2E_SCRIPTED: "1" },
+        env: { AI_PROVIDER: "demo", AI_TEST_PROVIDER: "scripted", AI_E2E_SCRIPTED: "1", CRON_SECRET: "e2e-cron-secret" },
       },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] }, grepInvert: /@mobile/ },

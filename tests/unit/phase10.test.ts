@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import { eq, getTableName } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { readFileSync } from "node:fs";
@@ -196,13 +196,31 @@ describe("keep-alive cron", () => {
     expect(cronAuthorized(null, "s3cret")).toBe(false);
     expect(cronAuthorized("Bearer wrong", "s3cret")).toBe(false);
     expect(cronAuthorized("Bearer s3cret", "s3cret")).toBe(true);
-    expect(cronAuthorized(null, undefined)).toBe(true);
+    // R9 M11: fail closed when the secret is missing on a deployed / production-mode server; only local non-production runs are open.
+    expect(cronAuthorized(null, undefined, true)).toBe(false);
+    expect(cronAuthorized("Bearer ", "", true)).toBe(false);
+    expect(cronAuthorized(null, undefined, false)).toBe(true);
     process.env.CRON_SECRET = "route-secret";
     try {
       expect((await keepAliveRoute(new Request("http://localhost/api/cron/keepalive"))).status).toBe(401);
       expect((await keepAliveRoute(new Request("http://localhost/api/cron/keepalive", { headers: { authorization: "Bearer route-secret" } }))).status).toBe(200);
     } finally {
       delete process.env.CRON_SECRET;
+    }
+  });
+
+  it("every cron route refuses the call in production mode when CRON_SECRET is missing", async () => {
+    const { GET: occ } = await import("@/app/api/cron/occurrences/route");
+    const { GET: jobs } = await import("@/app/api/cron/jobs/route");
+    delete process.env.CRON_SECRET;
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      for (const [name, h] of [["keepalive", keepAliveRoute], ["occurrences", occ], ["jobs", jobs]] as const) {
+        expect((await h(new Request("http://localhost/api/cron/" + name))).status, name).toBe(401);
+        expect((await h(new Request("http://localhost/api/cron/" + name, { headers: { authorization: "Bearer " } }))).status, name).toBe(401);
+      }
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 

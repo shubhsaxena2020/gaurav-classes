@@ -169,6 +169,13 @@
       "when": 1796600000200,
       "tag": "0023_r9b_assistant_integrity",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796600000300,
+      "tag": "0024_r9c_receipts_audiences_lockdown",
+      "breakpoints": true
     }
   ]
 }

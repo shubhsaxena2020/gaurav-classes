@@ -158,6 +158,8 @@ export function CollectForm({
 export function RefundForm({ paymentId, maxPaise, defaultMode, allowDrop }: { paymentId: string; maxPaise: number; defaultMode: Mode; allowDrop: boolean }) {
   const [state, action, pending] = useActionState(refundAction, init);
   const [open, setOpen] = useState(false);
+  // One token per rendered form: a retry of a lost response carries the same token and gets the first refund back. A new result gives the next refund a new token.
+  const formToken = useMemo(() => crypto.randomUUID(), [state]); // eslint-disable-line react-hooks/exhaustive-deps
   if (maxPaise <= 0) return null;
   if (!open)
     return (
@@ -168,6 +170,7 @@ export function RefundForm({ paymentId, maxPaise, defaultMode, allowDrop }: { pa
   return (
     <form {...keepForm(action)} className="mt-3 w-full space-y-3 rounded-xl border border-line bg-background p-4">
       <input type="hidden" name="paymentId" value={paymentId} />
+      <input type="hidden" name="formToken" value={formToken} />
       <FormMessage state={state} />
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label={`Amount (max ${formatINR(maxPaise)})`} error={state.fieldErrors?.amount}>

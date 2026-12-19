@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNull, lte, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import type { DB } from "@/db";
 import { batches, branchCounters, branches, cashCloses, collectionsDaily, enrolments, feeInstalments, feePlans, payments, programmes, refunds, students } from "@/db/schema";
 import { audit } from "@/lib/audit";
@@ -6,6 +6,7 @@ import { AuthzError, UserError } from "@/lib/errors";
 import { REOPEN_REASONS, type ReopenReason } from "@/lib/cash-reasons";
 import { addDays, formatINR, gstOn, receiptLabel, splitAmount, todayIST, isRealDate } from "@/lib/money";
 import { afterCursor, decodeCursor, finishPage, pageSize, searchText, studentSearchCond, type CursorValue, type Page } from "./paging";
+import { assertLiveBranch } from "./live-branch";
 import { assertBranch, branchCond, type Scope } from "./scope";
 import { bumpCollections } from "./summaries";
 
@@ -49,7 +50,7 @@ function checkPlan(input: FeePlanInput) {
 }
 
 export async function saveFeePlan(db: DB, scope: Scope, input: FeePlanInput & { id?: string }, ip = "") {
-  assertBranch(scope, input.branchId);
+  await assertLiveBranch(db, scope, input.branchId);
   const name = checkPlan(input);
   const values = { name, totalPaise: input.totalPaise, gstPercent: input.gstPercent, instalments: input.instalments, firstDueDays: input.firstDueDays, gapDays: input.gapDays };
   const dup = await db.select({ id: feePlans.id }).from(feePlans).where(and(eq(feePlans.branchId, input.branchId), sql`lower(${feePlans.name}) = ${name.toLowerCase()}`, isNull(feePlans.deletedAt)));
@@ -473,7 +474,10 @@ export type PaymentRow = {
   branchName: string;
   receiptPrefix: string;
   receiptNo: number;
+  /** The label as first issued and printed (never changes). */
   receiptLabel: string;
+  /** The centre's current sequence label (live prefix + number); differs from receiptLabel for receipts renumbered by the R7 merge or issued before a prefix edit. */
+  sequenceLabel: string;
   enrolmentId: string;
   studentId: string;
   studentName: string;
@@ -488,7 +492,19 @@ export type PaymentRow = {
   createdAt: Date;
 };
 
-type PaymentListOpts = { branchId?: string; enrolmentId?: string; studentId?: string; from?: string; to?: string; mode?: PaymentMode };
+type PaymentListOpts = { branchId?: string; enrolmentId?: string; studentId?: string; from?: string; to?: string; mode?: PaymentMode; /** A receipt label or number as printed (old or current), e.g. "GN-00012" or "12". */ receipt?: string };
+
+/** Matches a payment by the label it was issued with or by the centre's current sequence label (or a bare number matching either). Unparseable text matches nothing. */
+export function receiptCond(text: string) {
+  const m = /^(?:([A-Z0-9]{1,8})-)?0*(\d{1,9})$/.exec(text.trim().toUpperCase());
+  if (!m) return sql`false`;
+  const no = Number(m[2]);
+  const pfx = m[1];
+  const live = sql`(select coalesce(nullif(b.receipt_prefix, ''), 'RC') from branches b where b.id = ${payments.branchId})`;
+  return pfx
+    ? or(and(eq(payments.issuedPrefix, pfx), eq(payments.issuedNo, no)), and(sql`${live} = ${pfx}`, eq(payments.receiptNo, no)))
+    : or(eq(payments.issuedNo, no), eq(payments.receiptNo, no));
+}
 
 function paymentConds(scope: Scope, opts: PaymentListOpts) {
   return [
@@ -499,6 +515,7 @@ function paymentConds(scope: Scope, opts: PaymentListOpts) {
     opts.from ? gte(payments.receivedOn, opts.from) : undefined,
     opts.to ? lte(payments.receivedOn, opts.to) : undefined,
     opts.mode ? eq(payments.mode, opts.mode) : undefined,
+    opts.receipt?.trim() ? receiptCond(opts.receipt) : undefined,
   ];
 }
 
@@ -527,7 +544,8 @@ async function paymentRows(db: DB, scope: Scope, opts: PaymentListOpts, cursor: 
     branchName: r.branchName,
     receiptPrefix: r.prefix,
     receiptNo: r.p.receiptNo,
-    receiptLabel: receiptLabel(r.prefix, r.p.receiptNo),
+    receiptLabel: r.p.issuedLabel || receiptLabel(r.prefix, r.p.receiptNo),
+    sequenceLabel: receiptLabel(r.prefix, r.p.receiptNo),
     enrolmentId: r.p.enrolmentId,
     studentId: r.p.studentId,
     studentName: r.studentName,
@@ -587,8 +605,8 @@ async function lockBranchLedger(tx: Tx, branchId: string) {
 }
 
 async function assertDayOpen(tx: Tx, branchId: string, day: string) {
-  const [c] = await tx.select({ id: cashCloses.id }).from(cashCloses).where(and(eq(cashCloses.branchId, branchId), eq(cashCloses.closeDate, day)));
-  if (c) throw new UserError(`The cash for ${day} is already closed for this branch. Record this on today's date instead.`);
+  const [c] = await tx.select({ id: cashCloses.id, coverage: cashCloses.coverage }).from(cashCloses).where(and(eq(cashCloses.branchId, branchId), eq(cashCloses.closeDate, day)));
+  if (c) throw new UserError(`The cash for ${day} is already closed${c.coverage === "centre" ? " for this centre" : " (closed before the centres were merged, for a former branch)"}. Record this on today's date instead, or ask the owner to reopen the day.`);
 }
 
 /**
@@ -632,6 +650,8 @@ export async function recordPayment(db: DB, scope: Scope, input: PaymentInput, i
     if (input.amountPaise > balance) {
       throw new UserError(balance <= 0 ? "This enrolment is already fully paid." : `That is more than the balance due (${formatINR(balance)}). Enter ${formatINR(balance)} or less.`);
     }
+    // The receipt identity is fixed now (R9): the branch's prefix as it is at this moment, and the fee and balance this receipt leaves behind.
+    const [{ prefix }] = await tx.select({ prefix: branches.receiptPrefix }).from(branches).where(eq(branches.id, enr.branchId));
     const [row] = await tx
       .insert(payments)
       .values({
@@ -644,6 +664,12 @@ export async function recordPayment(db: DB, scope: Scope, input: PaymentInput, i
         reference: (input.reference ?? "").trim().slice(0, 60),
         receivedOn,
         receiptNo: counter.value,
+        issuedBranchId: enr.branchId,
+        issuedPrefix: prefix || "RC",
+        issuedNo: counter.value,
+        issuedLabel: receiptLabel(prefix, counter.value),
+        issuedFeePaise: enr.totalFeePaise,
+        issuedBalancePaise: balance - input.amountPaise,
         note: (input.note ?? "").trim().slice(0, 200),
         receivedBy: scope.userId,
         receivedByName: scope.userName,
@@ -678,7 +704,7 @@ export type Receipt = PaymentRow & {
 
 export async function getReceipt(db: DB, scope: Scope, paymentId: string): Promise<Receipt | null> {
   if (!/^[0-9a-f-]{36}$/i.test(paymentId)) return null;
-  const [pay] = (await db.select({ id: payments.id }).from(payments).where(and(eq(payments.id, paymentId), branchCond(scope, payments.branchId))));
+  const [pay] = (await db.select({ id: payments.id, issuedBalancePaise: payments.issuedBalancePaise, issuedFeePaise: payments.issuedFeePaise, createdAt: payments.createdAt }).from(payments).where(and(eq(payments.id, paymentId), branchCond(scope, payments.branchId))));
   if (!pay) return null;
   const [row] = await listPaymentsById(db, scope, paymentId);
   if (!row) return null;
@@ -686,10 +712,21 @@ export async function getReceipt(db: DB, scope: Scope, paymentId: string): Promi
   const [stu] = await db.select().from(students).where(eq(students.id, row.studentId));
   const [bat] = await db.select({ programmeName: programmes.name }).from(batches).innerJoin(programmes, eq(programmes.id, batches.programmeId)).where(eq(batches.id, enr.batchId));
   const [br] = await db.select().from(branches).where(eq(branches.id, row.branchId));
-  const [{ upTo }] = await db
-    .select({ upTo: sql<number>`coalesce(sum(${payments.amountPaise}), 0)::int` })
-    .from(payments)
-    .where(and(eq(payments.enrolmentId, row.enrolmentId), lte(payments.receiptNo, row.receiptNo), eq(payments.branchId, row.branchId)));
+  // What was still due right after this receipt. Receipts issued since R9 carry their own snapshot. Older ones are rebuilt from one documented order of events:
+  // payments up to and including this one, minus refunds recorded before this receipt was issued (a refund made later does not rewrite what this receipt said).
+  let upTo: number;
+  if (pay.issuedBalancePaise !== null && pay.issuedFeePaise !== null) upTo = pay.issuedFeePaise - pay.issuedBalancePaise;
+  else {
+    const [g] = await db
+      .select({ gross: sql<number>`coalesce(sum(${payments.amountPaise}), 0)::int` })
+      .from(payments)
+      .where(and(eq(payments.enrolmentId, row.enrolmentId), lte(payments.receiptNo, row.receiptNo), eq(payments.branchId, row.branchId)));
+    const [r0] = await db
+      .select({ before: sql<number>`coalesce(sum(${refunds.amountPaise}), 0)::int` })
+      .from(refunds)
+      .where(and(eq(refunds.enrolmentId, row.enrolmentId), lte(refunds.createdAt, pay.createdAt)));
+    upTo = g.gross - r0.before;
+  }
   const refs = await db.select().from(refunds).where(eq(refunds.paymentId, paymentId)).orderBy(asc(refunds.createdAt));
   return {
     ...row,
@@ -704,7 +741,7 @@ export async function getReceipt(db: DB, scope: Scope, paymentId: string): Promi
     gstPercent: enr.gstPercent,
     gstPaise: enr.gstPaise,
     paidToDatePaise: upTo,
-    balanceAfterPaise: enr.totalFeePaise - upTo,
+    balanceAfterPaise: (pay.issuedFeePaise ?? enr.totalFeePaise) - upTo,
     refunds: refs.map((r) => ({ amountPaise: r.amountPaise, refundedOn: r.refundedOn, reason: r.reason })),
   };
 }
@@ -718,7 +755,16 @@ async function listPaymentsById(db: DB, scope: Scope, paymentId: string) {
 // ---------------------------------------------------------------------------------------------
 // Refunds
 // ---------------------------------------------------------------------------------------------
-export type RefundInput = { paymentId: string; amountPaise: number; reason: string; mode?: PaymentMode; refundedOn?: string; dropEnrolment?: boolean };
+export type RefundInput = {
+  paymentId: string;
+  amountPaise: number;
+  reason: string;
+  mode?: PaymentMode;
+  refundedOn?: string;
+  dropEnrolment?: boolean;
+  /** One token per rendered refund form. Sending the same form again (lost response, double tap) returns the first refund instead of recording another. */
+  idempotencyKey?: string;
+};
 
 /** Returns money against one payment (never more than was paid and not yet refunded). Optionally drops the enrolment so the unpaid rest stops showing as dues. */
 export async function refundPayment(db: DB, scope: Scope, input: RefundInput, ip = "") {
@@ -727,15 +773,27 @@ export async function refundPayment(db: DB, scope: Scope, input: RefundInput, ip
   if (reason.length < 3) throw new UserError("Give a reason for the refund.");
   const today = todayIST();
   const refundedOn = input.refundedOn || today;
+  if (!isRealDate(refundedOn)) throw new UserError("Pick a valid date.");
   if (refundedOn > today) throw new UserError("The refund date cannot be in the future.");
+  const key = (input.idempotencyKey ?? "").trim().slice(0, 64) || null;
   return db.transaction(async (rawTx) => {
     const tx = rawTx as unknown as Tx;
     const [pay] = await tx.select().from(payments).where(and(eq(payments.id, input.paymentId), branchCond(scope, payments.branchId))).for("update");
     if (!pay) throw new UserError("Payment not found.");
+    if (refundedOn < pay.receivedOn) throw new UserError(`A refund cannot be dated before the payment it returns (received ${pay.receivedOn}).`);
     // Same lock order as recordPayment (enrolment, then the branch counter). Without this a refund and a payment on one enrolment could deadlock: the refund holds the
     // counter and its insert wants a key-share lock on the enrolment, while the payment holds the enrolment and wants the counter. Found by the phase I concurrency test.
     await tx.select({ id: enrolments.id }).from(enrolments).where(eq(enrolments.id, pay.enrolmentId)).for("update");
     await lockBranchLedger(tx, pay.branchId);
+    if (key) {
+      // Checked under the payment lock: a repeat of a form that already went through gets the original refund back. A token used for anything
+      // else (another payment, amount or reason) is refused, never replayed as if it were this request.
+      const [seen] = await tx.select().from(refunds).where(eq(refunds.idempotencyKey, key));
+      if (seen) {
+        if (seen.paymentId !== pay.id || seen.amountPaise !== input.amountPaise || seen.reason !== reason.slice(0, 200)) throw new UserError("This refund form was already used. Reload the page to start a new one.");
+        return Object.assign(seen, { replayed: true });
+      }
+    }
     await assertDayOpen(tx, pay.branchId, refundedOn);
     const [{ done }] = await tx.select({ done: sql<number>`coalesce(sum(${refunds.amountPaise}), 0)::int` }).from(refunds).where(eq(refunds.paymentId, pay.id));
     const left = pay.amountPaise - done;
@@ -743,12 +801,12 @@ export async function refundPayment(db: DB, scope: Scope, input: RefundInput, ip
     const mode = input.mode ?? pay.mode;
     const [row] = await tx
       .insert(refunds)
-      .values({ branchId: pay.branchId, paymentId: pay.id, enrolmentId: pay.enrolmentId, amountPaise: input.amountPaise, mode, reason: reason.slice(0, 200), refundedOn, refundedBy: scope.userId, refundedByName: scope.userName })
+      .values({ branchId: pay.branchId, paymentId: pay.id, enrolmentId: pay.enrolmentId, amountPaise: input.amountPaise, mode, reason: reason.slice(0, 200), refundedOn, refundedBy: scope.userId, refundedByName: scope.userName, idempotencyKey: key })
       .returning();
     await bumpCollections(tx, { branchId: row.branchId, day: row.refundedOn, mode: row.mode, refunds: 1, refundedPaise: row.amountPaise });
     if (input.dropEnrolment) await tx.update(enrolments).set({ status: "dropped", updatedAt: new Date() }).where(eq(enrolments.id, pay.enrolmentId));
     await audit(tx, { userId: scope.userId, userName: scope.userName, branchId: pay.branchId, action: "payment.refund", entity: "payment", entityId: pay.id, details: { amountPaise: row.amountPaise, mode, refundId: row.id, droppedEnrolment: !!input.dropEnrolment }, ip });
-    return row;
+    return Object.assign(row, { replayed: false });
   });
 }
 

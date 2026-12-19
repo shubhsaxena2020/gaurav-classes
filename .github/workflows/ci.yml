@@ -37,10 +37,19 @@ jobs:
         env:
           TEST_PG_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: npm test
-      - name: Migrations apply to a real Postgres
+      - name: Simulate the Supabase Data API roles (open default grants, as on a fresh Supabase project)
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d gaurav -v ON_ERROR_STOP=1 -c "create role anon nologin; create role authenticated nologin; grant usage on schema public to anon, authenticated; alter default privileges in schema public grant all on tables to anon, authenticated; alter default privileges in schema public grant all on sequences to anon, authenticated;"
+      - name: Migrations apply to a real Postgres (and the Data API lockdown check passes)
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/gaurav
         run: npm run db:migrate
+      - name: Data API release gate (read-only)
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/gaurav
+        run: npm run db:check-api
       - name: Build
         env:
           AUTH_SECRET: ci-only-secret-0123456789-0123456789-abcdef

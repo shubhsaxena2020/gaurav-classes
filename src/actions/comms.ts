@@ -8,7 +8,7 @@ import { AuthzError, toActionError, type ActionState } from "@/lib/action";
 import { limitUser } from "@/lib/rate-limit";
 import { getT } from "@/lib/locale";
 import { studentContext } from "@/server/access";
-import { ANNOUNCEMENT_CATEGORIES, createAnnouncement, removeAnnouncement } from "@/server/announcements";
+import { ANNOUNCEMENT_CATEGORIES, createAnnouncement, removeAnnouncement, republishAnnouncement } from "@/server/announcements";
 import { kickDrain } from "@/server/kick";
 import { makePrivate, moderateNote, NoteUploadError, removeMyNote, requestShare, uploadNote } from "@/server/notes";
 import { draftFeeReminders } from "@/server/ai/fee-reminders";
@@ -57,6 +57,18 @@ export async function removeAnnouncementAction(fd: FormData): Promise<ActionStat
     const u = await requirePerm("announcements.manage");
     await removeAnnouncement(await getDb(), scopeOf(u), String(fd.get("id")), await clientIp());
     revalidatePath("/announcements");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
+export async function republishAnnouncementAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("announcements.manage");
+    await republishAnnouncement(await getDb(), scopeOf(u), String(fd.get("id")), await clientIp());
+    revalidatePath("/announcements");
+    revalidatePath("/notices");
     return { ok: true };
   } catch (e) {
     return toActionError(e);

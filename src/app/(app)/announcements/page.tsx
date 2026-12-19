@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { MessageCircle, Pin, Trash2 } from "lucide-react";
 import { getDb } from "@/db";
-import { removeAnnouncementAction } from "@/actions/comms";
+import { removeAnnouncementAction, republishAnnouncementAction } from "@/actions/comms";
 import { requirePath, scopeOf } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import { listBranches } from "@/server/branches";
@@ -68,6 +68,7 @@ export default async function AnnouncementsPage({ searchParams }: { searchParams
                     <Badge tone="neutral">{CATEGORY_LABEL[a.category]}</Badge>
                     <Badge tone={a.target === "all" ? "brand" : a.target === "batch" ? "neutral" : "ok"}>{a.target === "all" || a.target === "branch" ? "Everyone" : a.target === "course" ? `${a.programmeName}` : `${a.batchName}`}</Badge>
                     {a.expired && <Badge tone="bad">Expired</Badge>}
+                    {a.audienceFrozen && <Badge tone="warn">Kept for its original audience</Badge>}
                   </div>
                   <p className="mt-1.5 whitespace-pre-wrap text-sm">{a.body}</p>
                   <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
@@ -80,6 +81,12 @@ export default async function AnnouncementsPage({ searchParams }: { searchParams
                       <a className="inline-flex min-h-[24px] items-center font-semibold text-ok hover:underline" href={`/announcements/whatsapp?batch=${a.batchId}&a=${a.id}`}>
                         Share on WhatsApp
                       </a>
+                    )}
+                    {a.audienceFrozen && user.role !== "teacher" && (
+                      <ActionForm action={republishAnnouncementAction} success="Republished" confirm={{ title: "Republish this notice?", body: "It was sent to one branch before the centres were merged, so only the families it was sent to can see it. Republishing shows it to everyone it is addressed to today." }}>
+                        <input type="hidden" name="id" value={a.id} />
+                        <Button type="submit" variant="secondary" size="sm">Republish to today&apos;s audience</Button>
+                      </ActionForm>
                     )}
                     <ActionForm action={removeAnnouncementAction} success="Announcement removed" confirm={{ title: "Remove this announcement?", body: "People will no longer see it." }} className="ml-auto">
                       <input type="hidden" name="id" value={a.id} />

@@ -299,9 +299,21 @@ export const payments = pgTable(
     receivedByName: text("received_by_name").notNull().default(""),
     /** Per-form token: the same form submitted twice (Back button, double tap) records one payment. Null for older rows. */
     idempotencyKey: text("idempotency_key"),
+    /**
+     * R9: the receipt identity exactly as it was first issued (issuing branch, prefix, number, printed label). Never changes: a later prefix edit or the R7
+     * merge renumbering moves receipt_no and the live label, not this. Empty only on a row inserted by something that bypasses the trigger (none do).
+     */
+    issuedBranchId: uuid("issued_branch_id"),
+    issuedPrefix: text("issued_prefix").notNull().default(""),
+    issuedNo: integer("issued_no"),
+    issuedLabel: text("issued_label").notNull().default(""),
+    /** R9: the enrolment fee and what was still due right after this receipt, as they stood when it was issued (null on rows from before R9). */
+    issuedFeePaise: integer("issued_fee_paise"),
+    issuedBalancePaise: integer("issued_balance_paise"),
     createdAt: ts(),
   },
   (t) => [
+    index("payments_issued_label_idx").on(t.issuedLabel).where(sql`${t.issuedLabel} <> ''`),
     uniqueIndex("payments_idempotency_uq").on(t.idempotencyKey).where(sql`${t.idempotencyKey} is not null`),
     index("payments_date_receipt_idx").on(t.receivedOn, t.receiptNo, t.id),
     index("payments_branch_date_receipt_idx").on(t.branchId, t.receivedOn, t.receiptNo, t.id),
@@ -324,9 +336,11 @@ export const refunds = pgTable(
     refundedOn: date("refunded_on", { mode: "string" }).notNull(),
     refundedBy: uuid("refunded_by"),
     refundedByName: text("refunded_by_name").notNull().default(""),
+    /** R9: one token per rendered refund form; the same form sent again returns this refund instead of recording another. */
+    idempotencyKey: text("idempotency_key"),
     createdAt: ts(),
   },
-  (t) => [index("refunds_payment_idx").on(t.paymentId), index("refunds_enrolment_idx").on(t.enrolmentId), index("refunds_branch_date_idx").on(t.branchId, t.refundedOn)],
+  (t) => [uniqueIndex("refunds_idempotency_uq").on(t.idempotencyKey).where(sql`${t.idempotencyKey} is not null`), index("refunds_payment_idx").on(t.paymentId), index("refunds_enrolment_idx").on(t.enrolmentId), index("refunds_branch_date_idx").on(t.branchId, t.refundedOn)],
 );
 
 export const cashCloses = pgTable(
@@ -340,6 +354,9 @@ export const cashCloses = pgTable(
     note: text("note").notNull().default(""),
     closedBy: uuid("closed_by"),
     closedByName: text("closed_by_name").notNull().default(""),
+    /** R9: centre = the whole centre's day; legacy_branch / legacy_merged = closed before the R7 merge for one former branch / the sum of two. They still lock the day. */
+    coverage: text("coverage").notNull().default("centre"),
+    coverageBranchId: uuid("coverage_branch_id"),
     createdAt: ts(),
   },
   (t) => [uniqueIndex("cash_closes_branch_date_uq").on(t.branchId, t.closeDate)],
@@ -626,6 +643,12 @@ export const announcements = pgTable(
     forTeachers: boolean("for_teachers").notNull().default(true),
     /** Phase J: after this moment the notice drops off every list. Null = never. */
     expiresAt: timestamp("expires_at", { withTimezone: true }),
+    /**
+     * R9: a branch notice written before the R7 merge keeps the audience it was sent to. Families see it only if they hold a notification row for it
+     * (those rows are the original recipients); with none it is staff only until an admin republishes it. frozen_branch_id = the branch it was posted to.
+     */
+    audienceFrozen: boolean("audience_frozen").notNull().default(false),
+    frozenBranchId: uuid("frozen_branch_id"),
     createdBy: uuid("created_by"),
     createdByName: text("created_by_name").notNull().default(""),
     createdAt: ts(),
@@ -1232,6 +1255,8 @@ export const reportExports = pgTable(
     bytes: integer("bytes").notNull().default(0),
     error: text("error").notNull().default(""),
     data: bytea("data"),
+    /** R9: the role and branches the requester had when asking; a download needs at least that access today. */
+    scopeSnapshot: jsonb("scope_snapshot"),
     createdAt: ts(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
   },
@@ -1393,6 +1418,9 @@ export const wins = pgTable(
     photoStorageKind: text("photo_storage_kind").notNull().default(""),
     photoStorageKey: text("photo_storage_key").notNull().default(""),
     photoContentType: text("photo_content_type").notNull().default(""),
+    /** R9: a private win written before the R7 merge is staff only until an admin republishes it (nothing records which families saw it). */
+    audienceFrozen: boolean("audience_frozen").notNull().default(false),
+    frozenBranchId: uuid("frozen_branch_id"),
     createdBy: uuid("created_by").notNull(),
     createdByName: text("created_by_name").notNull().default(""),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
