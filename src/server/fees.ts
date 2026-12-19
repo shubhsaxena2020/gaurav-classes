@@ -860,7 +860,7 @@ export async function getCashDay(db: DB, scope: Scope, branchId: string, date: s
 }
 
 export async function closeCashDay(db: DB, scope: Scope, input: { branchId: string; date: string; countedPaise: number; note?: string }, ip = "") {
-  assertBranch(scope, input.branchId);
+  await assertLiveBranch(db, scope, input.branchId);
   if (!isRealDate(input.date)) throw new UserError("Pick a valid date.");
   if (input.date > todayIST()) throw new UserError("You cannot close a day that has not happened yet.");
   if (!Number.isInteger(input.countedPaise) || input.countedPaise < 0 || input.countedPaise > MAX_CASH_PAISE) throw new UserError("Enter the cash you counted.");

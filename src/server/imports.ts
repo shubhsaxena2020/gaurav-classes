@@ -9,6 +9,7 @@ import { enqueue, registerJob } from "./jobs";
 import { loadAuthedUser } from "./auth-core";
 import { isUuid } from "./access";
 import { ImportAbort, KINDS, isImportKind, type Col, type ImportKind, type Outcome, type RawRow, type RowError } from "./import-kinds";
+import { assertLiveBranch } from "./live-branch";
 import { assertBranch, branchCond, makeScope, type Scope } from "./scope";
 
 /**
@@ -58,9 +59,7 @@ export async function createImport(db: DB, scope: Scope, input: CreateImportInpu
   if (!isImportKind(input.kind)) throw new UserError("Pick what you are importing.");
   const def = KINDS[input.kind];
   if (!isUuid(input.branchId)) throw new UserError("Pick the branch to import into.");
-  assertBranch(scope, input.branchId);
-  const [branch] = await db.select({ id: branches.id, active: branches.active }).from(branches).where(and(eq(branches.id, input.branchId), sql`${branches.deletedAt} is null`));
-  if (!branch) throw new UserError("Branch not found.");
+  await assertLiveBranch(db, scope, input.branchId);
   if (input.bytes.length === 0) throw new UserError("The file is empty.");
   if (input.bytes.length > IMPORT_MAX_BYTES) throw new UserError(`The file is ${(input.bytes.length / 1024 / 1024).toFixed(1)} MB. The limit is ${IMPORT_MAX_BYTES / 1024 / 1024} MB; split it into smaller files.`);
   const notes: string[] = [];

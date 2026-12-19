@@ -63,7 +63,7 @@ export async function saveBranchContact(db: DB, scope: Scope, input: ContactInpu
 export async function addKeyContact(db: DB, scope: Scope, input: { branchId: string; role: string; name: string; phone: string }, ip = "") {
   if (!isAdmin(scope)) throw new AuthzError();
   if (!isUuid(input.branchId)) throw new UserError("Pick a branch.");
-  assertBranch(scope, input.branchId);
+  await assertLiveBranch(db, scope, input.branchId);
   const role = clean(input.role, 40);
   const name = clean(input.name, 80);
   if (role.length < 2) throw new UserError("Enter the role, for example Front desk.");

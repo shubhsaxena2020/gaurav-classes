@@ -172,7 +172,7 @@ export async function removeQuestion(db: DB, scope: Scope, id: string, ip = "") 
 /** All-or-nothing: any bad row means nothing is imported and every problem is reported with its line number. */
 export async function importQuestions(db: DB, scope: Scope, input: { branchId: string; subjectId: string; csv: string }, ip = ""): Promise<{ imported: number; issues: CsvIssue[] }> {
   requireStaff(scope);
-  assertBranch(scope, input.branchId);
+  await assertLiveBranch(db, scope, input.branchId);
   if (!(await subjectExists(db, input.subjectId))) throw new UserError("Pick a subject.");
   if (Buffer.byteLength(input.csv) > MAX_CSV_BYTES) throw new UserError(`The file is larger than ${MAX_CSV_BYTES / 1024} KB.`);
   const { rows, issues } = parseQuestionCsv(input.csv);

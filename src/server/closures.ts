@@ -8,6 +8,7 @@ import { formatDate, isRealDate, todayIST } from "@/lib/money";
 import { isUuid } from "./access";
 import { notifyClosure } from "./notifications";
 import { dayLabel, daysBetween, ensureOccurrences, LOCK, MAX_WINDOW_DAYS, snapshot, timeLabel } from "./occurrences";
+import { assertLiveBranch } from "./live-branch";
 import { assertBranch, branchCond, inScope, type Scope } from "./scope";
 import { chunk, clashesFor, refuseWith, rowsOf, valuesRows, withAttendance, type Placed } from "./schedule-group";
 
@@ -87,6 +88,7 @@ const toRow = (f: Found): ClosureClass => ({ id: f.o.id, batchName: f.batchName,
 /** Dry run: what a closure would cancel and who would be told. Writes nothing (apart from generating the classes of the range, which is idempotent). */
 export async function previewClosure(db: DB, scope: Scope, input: ClosureInput): Promise<ClosurePreview> {
   const c = clean(scope, input);
+  if (c.branchId) await assertLiveBranch(db, scope, c.branchId);
   return db.transaction(async (rawTx) => {
     const tx = rawTx as unknown as DB;
     await ensureOccurrences(tx, { from: c.dateFrom, to: c.dateTo, branchIds: c.branchId ? [c.branchId] : undefined });
@@ -119,6 +121,7 @@ const rangeText = (from: string, to: string) => (from === to ? dayLabel(from) : 
  */
 export async function publishClosure(db: DB, scope: Scope, input: ClosureInput, ip = "") {
   const c = clean(scope, input);
+  if (c.branchId) await assertLiveBranch(db, scope, c.branchId);
   return db.transaction(async (rawTx) => {
     const tx = rawTx as unknown as DB;
     await tx.execute(LOCK);
