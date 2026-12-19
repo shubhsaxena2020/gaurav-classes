@@ -30,7 +30,7 @@ In Vercel > Settings > Environment Variables (Production):
 | Variable | Value |
 |---|---|
 | `AUTH_SECRET` | Required. 32+ random characters. Generate with `node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"`. Changing it signs everyone out. |
-| `CRON_SECRET` | Recommended. Any long random string. Vercel then sends it with the daily keep-alive call and the route refuses everyone else. |
+| `CRON_SECRET` | **Required in production.** Any long random string (16+ characters). Vercel sends it as a Bearer token on every cron call. All three cron routes (`/api/cron/keepalive`, `/occurrences`, `/jobs`) refuse every call when it is missing, so without it class generation, retention and push retries silently stop. `npm run release:check` fails when it is not set. |
 
 Never put real secrets in the repository.
 
@@ -43,7 +43,16 @@ vercel env pull .env.production.local --environment=production
 npx tsx --env-file=.env.production.local scripts/migrate.ts
 ```
 
-It prints `migrations applied` (and, on Supabase, a line about the data-API lock-down: row level security is switched on with no policies, so the public anon key cannot read anything). It is safe to run again after every release that adds a migration.
+It prints `migrations applied`, then re-applies the Supabase Data API lock-down and verifies it. The lock-down is part of the versioned migrations (0022) and is re-applied after every run, so tables added by later migrations are covered too: row level security is on for every table, and `anon` / `authenticated` hold no table, sequence or function privileges and no default privileges. **The command exits with an error if anything is still open: do not deploy until it passes.** It is safe to run again after every release.
+
+Read-only checks an operator can run any time (against production, after a restore, after a Supabase dashboard change). They change nothing:
+
+```
+npx tsx --env-file=.env.production.local scripts/check-data-api.ts   # npm run db:check-api: exit 1 when anon/authenticated can reach anything or RLS is off
+npx tsx --env-file=.env.production.local scripts/check-release.ts    # npm run release:check: the above plus AUTH_SECRET and CRON_SECRET
+```
+
+Also, in Supabase > Project Settings > API, remove `public` from the exposed schemas (or turn the Data API off): the app talks to Postgres directly and never needs it.
 
 Demo data is never loaded automatically. If you want the fictional demo data and demo logins (password `Demo@1234`) in the real database, for example to try the system before real use, ask for it explicitly:
 
@@ -124,6 +133,17 @@ Also use Supabase's own dashboard backups if your plan has them; this export is 
 5. Redeploy with the new database variables and check `/api/health`.
 
 This restore path is covered by an automated test (export, restore into an empty database, row-for-row comparison) and was also run against a real Postgres.
+
+### Rolling back the R7 single-centre merge (and any other migration)
+
+The app zip above is **not** enough to roll back: it has no password hashes or sessions (credentials need reissuing), no uploaded files, and each table is read separately, so a copy taken while people are working can disagree with itself (ledger vs summaries). Recovery is built on a database dump:
+
+1. Before the migration, stop writes (put the site in maintenance or pause the Vercel project) and take `pg_dump` of the direct URL: `pg_dump --format=custom --no-owner --file=pre-migration.dump "$MIGRATE_DATABASE_URL"`. Also keep the Supabase point-in-time backup if your plan has it, and a copy of the R2 bucket (files are not in the dump).
+2. Rehearse once: restore the dump into a scratch database (`pg_restore --no-owner --dbname=<scratch> pre-migration.dump`), run the migration there, and open the app against it.
+3. To roll back: stop writes, restore the dump into the target database (`pg_restore --clean --if-exists --no-owner`), redeploy the previous commit (Vercel Instant Rollback), run `npm run db:check-api`, and check `/api/health`. Passwords and sessions come back with the dump; nothing needs reissuing.
+4. Anything written after the dump is lost: that is why writes are stopped first. The app zip is only an additional portable copy.
+
+Migration 0021 (single centre) keeps every old branch as an inactive row and writes a `centre.merge` audit row per merge, and 0022 keeps each receipt's issued label and the audience of pre-merge notices, but neither can un-merge branch ownership by itself: use the dump.
 
 ## 5. When something breaks
 

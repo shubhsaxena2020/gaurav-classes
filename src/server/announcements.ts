@@ -7,7 +7,8 @@ import { isRealDate, todayIST } from "@/lib/money";
 import { waLink } from "@/lib/whatsapp";
 import { notifyAnnouncement } from "./notifications";
 import { isUuid, workableBatch, workableBatches, type BatchLite, type StudentContext } from "./access";
-import { assertBranch, branchCond, type Scope } from "./scope";
+import { assertLiveBranch } from "./live-branch";
+import { branchCond, type Scope } from "./scope";
 import { afterCursor, decodeCursor, finishPage, likePattern, searchText, type Page } from "./paging";
 
 export type AnnouncementTarget = "all" | "branch" | "course" | "batch";
@@ -62,7 +63,7 @@ export async function createAnnouncement(db: DB, scope: Scope, input: Announceme
   } else if (input.target === "branch") {
     if (scope.role === "teacher") throw new AuthzError("Teachers post to their batches.");
     if (!input.branchId || !isUuid(input.branchId)) throw new UserError("Pick a branch.");
-    assertBranch(scope, input.branchId);
+    await assertLiveBranch(db, scope, input.branchId);
     branchId = input.branchId;
   } else if (input.target === "course") {
     if (scope.role === "teacher") throw new AuthzError("Teachers post to their batches.");
@@ -72,7 +73,7 @@ export async function createAnnouncement(db: DB, scope: Scope, input: Announceme
     programmeId = p.id;
     if (input.branchId) {
       if (!isUuid(input.branchId)) throw new UserError("Pick a branch.");
-      assertBranch(scope, input.branchId);
+      await assertLiveBranch(db, scope, input.branchId);
       branchId = input.branchId;
     } else if (scope.role !== "super_admin") {
       throw new UserError("Pick a branch for this course notice.");
@@ -131,6 +132,8 @@ export type AnnouncementRow = {
   /** The viewing login's own notification row for this notice (family screens only): the read receipt it can mark. */
   recipientId: string | null;
   read: boolean;
+  /** R9: a branch notice from before the centres were merged: families see it only if it was sent to them; staff can republish it to today's audience. */
+  audienceFrozen: boolean;
 };
 
 const rowSelect = {
@@ -160,6 +163,7 @@ const mapRow = (r: { a: typeof announcements.$inferSelect; branchName: string; b
   createdAt: r.a.createdAt,
   recipientId: r.recipientId ?? null,
   read: !!r.readAt,
+  audienceFrozen: r.a.audienceFrozen,
 });
 
 /**
@@ -248,11 +252,29 @@ export async function removeAnnouncement(db: DB, scope: Scope, id: string, ip = 
   await audit(db, { userId: scope.userId, userName: scope.userName, branchId: a.branchId, action: "announcement.remove", entity: "announcement", entityId: id, ip });
 }
 
+/** Hands a frozen (pre-merge) notice to today's audience under the normal branch, course and batch rules. Admins only; the audit row says who and when. */
+export async function republishAnnouncement(db: DB, scope: Scope, id: string, ip = "") {
+  if (!isUuid(id)) throw new UserError("Announcement not found.");
+  if (scope.role !== "super_admin" && scope.role !== "branch_admin") throw new AuthzError();
+  const [a] = await db.select().from(announcements).where(and(eq(announcements.id, id), isNull(announcements.deletedAt)));
+  if (!a) throw new UserError("Announcement not found.");
+  if (!a.audienceFrozen) throw new UserError("This announcement is already shown to its normal audience.");
+  if (a.branchId && !scope.all && !scope.branchIds.includes(a.branchId)) throw new AuthzError();
+  await db.update(announcements).set({ audienceFrozen: false }).where(eq(announcements.id, id));
+  await audit(db, { userId: scope.userId, userName: scope.userName, branchId: a.branchId, action: "announcement.republish", entity: "announcement", entityId: id, details: { was: "frozen to its original recipients", frozenBranchId: a.frozenBranchId }, ip });
+}
+
 /** The conditions that make a notice visible to one student or parent login: audience, branch, course and batch targeting. Expiry is separate (the archive wants the expired ones). */
 export function familyVisible(ctx: StudentContext, role: "student" | "parent") {
   return and(
     isNull(announcements.deletedAt),
     role === "parent" ? eq(announcements.forParents, true) : eq(announcements.forStudents, true),
+    // R9: a frozen notice (posted to one branch before the R7 merge) reaches only the families that got a notification row when it was posted; those rows are
+    // its original audience. With none it stays staff only until republished, so the archive, the home screen and the inbox always agree.
+    or(
+      eq(announcements.audienceFrozen, false),
+      sql`exists (select 1 from notification_events fe join notification_recipients fr on fr.event_id = fe.id where fe.announcement_id = ${announcements.id} and fr.student_id = ${ctx.studentId}::uuid)`,
+    ),
     or(
       and(isNull(announcements.branchId), isNull(announcements.batchId), isNull(announcements.programmeId)),
       and(eq(announcements.branchId, ctx.branchId), isNull(announcements.batchId), isNull(announcements.programmeId)),

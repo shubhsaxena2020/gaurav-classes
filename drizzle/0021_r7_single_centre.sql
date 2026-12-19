@@ -34,7 +34,8 @@ BEGIN
       IF EXISTS (SELECT 1 FROM batches WHERE branch_id = survivor AND name = r.name) THEN
         cand := r.name || ' (' || b.code || ')';
         k := 1;
-        WHILE EXISTS (SELECT 1 FROM batches WHERE branch_id = survivor AND name = cand) LOOP
+        -- R9: the new name must be free in the kept branch AND in the branch being moved (it may already hold a batch called e.g. "X (KP)").
+        WHILE EXISTS (SELECT 1 FROM batches WHERE branch_id IN (survivor, b.id) AND name = cand AND id <> r.id) LOOP
           k := k + 1;
           cand := r.name || ' (' || b.code || ' ' || k || ')';
         END LOOP;

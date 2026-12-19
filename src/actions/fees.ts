@@ -46,7 +46,7 @@ export async function refundAction(_: ActionState, fd: FormData): Promise<Action
     await refundPayment(
       await getDb(),
       scopeOf(u),
-      { paymentId: uuid.parse(fd.get("paymentId")), amountPaise, reason: String(fd.get("reason") ?? ""), mode: mode.success ? mode.data : undefined, dropEnrolment: fd.get("dropEnrolment") === "1" },
+      { paymentId: uuid.parse(fd.get("paymentId")), amountPaise, reason: String(fd.get("reason") ?? ""), mode: mode.success ? mode.data : undefined, dropEnrolment: fd.get("dropEnrolment") === "1", idempotencyKey: String(fd.get("formToken") ?? "") },
       await clientIp(),
     );
     revalidatePath("/fees", "layout");

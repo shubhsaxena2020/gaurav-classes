@@ -83,6 +83,11 @@ export default async function ClosePage({ searchParams }: { searchParams: Promis
                 </div>
               </dl>
               <p className={`mt-3 text-sm font-bold ${diff === 0 ? "text-ok" : "text-warn"}`}>{diff === 0 ? "Matched exactly." : diff > 0 ? `${formatINR(diff)} over.` : `${formatINR(-diff)} short.`}</p>
+              {day.close.coverage !== "centre" && (
+                <p className="mt-2 rounded-lg bg-warn/10 p-2 text-xs text-warn" data-testid="legacy-close-note">
+                  {day.close.coverage === "legacy_merged" ? "Closed before the centres were merged: this is the sum of two former branches' counts, not the whole day." : "Closed before the centres were merged, for one former branch only: it may not cover the whole day."} It still locks this date; the owner can reopen it.
+                </p>
+              )}
               {day.close.note && <p className="mt-2 text-sm text-muted">{day.close.note}</p>}
               {user.role === "super_admin" && <ReopenCashForm branchId={branch.id} date={date} />}
             </div>

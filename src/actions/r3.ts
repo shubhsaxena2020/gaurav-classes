@@ -13,7 +13,7 @@ import { parentChildren, viewerContext } from "@/server/access";
 import { addKeyContact, removeKeyContact, saveBranchContact } from "@/server/contacts";
 import { addRemark, editRemark, removeRemark } from "@/server/remarks";
 import { createHomework, removeHomework, setHomeworkDone, setHomeworkLock } from "@/server/homework";
-import { MAX_WIN_PHOTO_BYTES, postWin, removeWin } from "@/server/wins";
+import { MAX_WIN_PHOTO_BYTES, postWin, removeWin, republishWin } from "@/server/wins";
 import { removeFamilyDocument, setDocumentStatus, uploadDocument, MAX_DOCUMENT_BYTES, type DocumentStatus } from "@/server/documents";
 
 const s = (fd: FormData, k: string) => (typeof fd.get(k) === "string" ? (fd.get(k) as string) : "");
@@ -95,6 +95,10 @@ export async function postWinAction(_: ActionState, fd: FormData) {
 }
 export async function removeWinAction(fd: FormData) {
   return staffRun("wins.manage", ["/wins", "/home", "/results"], "Win removed", (sc, ip, db) => removeWin(db, sc, s(fd, "id"), ip));
+}
+
+export async function republishWinAction(fd: FormData) {
+  return staffRun("wins.manage", ["/wins", "/home", "/results"], "Win republished", (sc, ip, db) => republishWin(db, sc, s(fd, "id"), ip));
 }
 
 // Documents

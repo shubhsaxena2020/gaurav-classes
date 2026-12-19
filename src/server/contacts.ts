@@ -6,6 +6,7 @@ import { AuthzError, UserError } from "@/lib/errors";
 import { normalizePhone } from "@/lib/phone";
 import { noNul } from "@/lib/utils";
 import { isUuid } from "./access";
+import { assertLiveBranch } from "./live-branch";
 import { assertBranch, branchCond, type Scope } from "./scope";
 
 export type KeyContact = { id: string; role: string; name: string; phone: string };
@@ -49,7 +50,7 @@ export type ContactInput = { branchId: string; officePhone: string; whatsapp: st
 export async function saveBranchContact(db: DB, scope: Scope, input: ContactInput, ip = "") {
   if (!isAdmin(scope)) throw new AuthzError();
   if (!isUuid(input.branchId)) throw new UserError("Pick a branch.");
-  assertBranch(scope, input.branchId);
+  await assertLiveBranch(db, scope, input.branchId);
   const email = clean(input.email, 120);
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new UserError("Enter a valid e-mail address.");
   const mapUrl = clean(input.mapUrl, 400);

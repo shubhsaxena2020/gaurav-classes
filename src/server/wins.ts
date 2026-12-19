@@ -8,7 +8,8 @@ import { NOTE_EXT, NOTE_MIME, sniffNoteFile } from "@/lib/file-sniff";
 import { noNul } from "@/lib/utils";
 import { isUuid, parentChildren, studentContext } from "./access";
 import { afterCursor, decodeCursor, finishPage, type Page } from "./paging";
-import { assertBranch, branchCond, type Scope } from "./scope";
+import { assertLiveBranch } from "./live-branch";
+import { branchCond, type Scope } from "./scope";
 import { newFileKey, storeFor, uploadStore } from "./storage";
 
 export type WinInput = { branchId: string | null; studentName: string; showName: boolean; exam: string; result: string; showPublic: boolean; /** Optional photo (PNG or JPEG). */ photo?: { bytes: Buffer; name: string } | null };
@@ -16,10 +17,10 @@ export type WinInput = { branchId: string | null; studentName: string; showName:
 /** A win photo is a small picture, not a document: a smaller ceiling than the 3 MB locker. */
 export const MAX_WIN_PHOTO_BYTES = 2 * 1024 * 1024;
 
-export type Win = { id: string; branchName: string; /** What the family sees: the real name only with consent, otherwise "A student". */ shownName: string; studentName: string; showName: boolean; showPublic: boolean; exam: string; result: string; createdAt: Date; hasPhoto: boolean };
+export type Win = { id: string; branchName: string; /** What the family sees: the real name only with consent, otherwise "A student". */ shownName: string; studentName: string; showName: boolean; showPublic: boolean; exam: string; result: string; createdAt: Date; hasPhoto: boolean; /** R9: a private win from before the centres were merged: staff only until republished. */ audienceFrozen: boolean };
 
 const isAdmin = (s: Scope) => s.role === "super_admin" || s.role === "branch_admin";
-const toWin = (r: { w: typeof wins.$inferSelect; branchName: string | null }): Win => ({ id: r.w.id, branchName: r.branchName ?? "All branches", shownName: r.w.showName ? r.w.studentName : "A student", studentName: r.w.studentName, showName: r.w.showName, showPublic: r.w.showPublic, exam: r.w.exam, result: r.w.result, createdAt: r.w.createdAt, hasPhoto: !!r.w.photoStorageKey });
+const toWin = (r: { w: typeof wins.$inferSelect; branchName: string | null }): Win => ({ id: r.w.id, branchName: r.branchName ?? "All branches", shownName: r.w.showName ? r.w.studentName : "A student", studentName: r.w.studentName, showName: r.w.showName, showPublic: r.w.showPublic, exam: r.w.exam, result: r.w.result, createdAt: r.w.createdAt, hasPhoto: !!r.w.photoStorageKey, audienceFrozen: r.w.audienceFrozen });
 
 /** An admin posts an achievement. The name is shown to others only if `showName` (the family's consent) is set. A win for every branch is the owner's to post. */
 export async function postWin(db: DB, scope: Scope, input: WinInput, ip = "") {
@@ -33,7 +34,7 @@ export async function postWin(db: DB, scope: Scope, input: WinInput, ip = "") {
   let branchId: string | null = null;
   if (input.branchId) {
     if (!isUuid(input.branchId)) throw new UserError("Pick a branch.");
-    assertBranch(scope, input.branchId);
+    await assertLiveBranch(db, scope, input.branchId);
     branchId = input.branchId;
   } else if (scope.role !== "super_admin") throw new UserError("Pick a branch.");
   // The photo is checked before anything is written: PNG or JPEG by its bytes (a name that disagrees is refused), at most 2 MB.
@@ -55,6 +56,18 @@ export async function postWin(db: DB, scope: Scope, input: WinInput, ip = "") {
   const [row] = await db.insert(wins).values({ id, branchId, studentName, showName: input.showName, exam, result, showPublic: input.showPublic && input.showName, photoStorageKind: photo?.kind ?? "", photoStorageKey: photo?.key ?? "", photoContentType: photo?.type ?? "", createdBy: scope.userId, createdByName: scope.userName }).returning({ id: wins.id });
   await audit(db, { userId: scope.userId, userName: scope.userName, branchId, action: "win.post", entity: "win", entityId: row.id, details: { showName: input.showName, showPublic: input.showPublic && input.showName, photo: !!photo }, ip });
   return row;
+}
+
+/** Shows a frozen (pre-merge, private) win to its branch's families again. Admins only, audited. */
+export async function republishWin(db: DB, scope: Scope, id: string, ip = "") {
+  if (!isAdmin(scope)) throw new AuthzError();
+  if (!isUuid(id)) throw new UserError("Win not found.");
+  const [w] = await db.select().from(wins).where(and(eq(wins.id, id), isNull(wins.deletedAt)));
+  if (!w) throw new UserError("Win not found.");
+  if (!w.audienceFrozen) throw new UserError("This win is already shown to its normal audience.");
+  if (w.branchId ? !scope.all && !scope.branchIds.includes(w.branchId) : scope.role !== "super_admin") throw new AuthzError();
+  await db.update(wins).set({ audienceFrozen: false }).where(eq(wins.id, id));
+  await audit(db, { userId: scope.userId, userName: scope.userName, branchId: w.branchId, action: "win.republish", entity: "win", entityId: id, details: { frozenBranchId: w.frozenBranchId }, ip });
 }
 
 export async function removeWin(db: DB, scope: Scope, id: string, ip = "") {
@@ -84,7 +97,7 @@ async function page(db: DB, where: ReturnType<typeof and>, cursor: string | null
 export const staffWins = (db: DB, scope: Scope, cursor?: string | null, size = 20) => page(db, scope.all ? undefined : or(isNull(wins.branchId), branchCond(scope, wins.branchId)), cursor, size);
 /** A student or parent: wins of their branch and of the whole centre; names only with consent. */
 export async function familyWins(db: DB, branchId: string, cursor?: string | null, size = 20): Promise<Page<Win>> {
-  const p = await page(db, or(isNull(wins.branchId), eq(wins.branchId, branchId)), cursor, size);
+  const p = await page(db, and(or(isNull(wins.branchId), eq(wins.branchId, branchId)), eq(wins.audienceFrozen, false)), cursor, size);
   // The real name never leaves the server for a family login unless the family agreed to show it.
   return { ...p, rows: p.rows.map((w) => ({ ...w, studentName: w.shownName, hasPhoto: w.hasPhoto && w.showName })) };
 }
@@ -112,7 +125,7 @@ export async function winPhoto(db: DB, viewer: { id: string; role: string } | nu
   if (w.showPublic && w.showName) return { ...file, isPublic: true };
   if (!viewer) return null;
   if (viewer.role === "student" || viewer.role === "parent") {
-    if (!w.showName) return null;
+    if (!w.showName || w.audienceFrozen) return null;
     const branches = viewer.role === "student" ? [(await studentContext(db, viewer.id))?.branchId] : (await parentChildren(db, viewer.id)).map((k) => k.branchId);
     return (w.branchId === null && branches.some(Boolean)) || branches.includes(w.branchId ?? "") ? { ...file, isPublic: false } : null;
   }

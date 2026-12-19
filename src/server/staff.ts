@@ -7,6 +7,7 @@ import { AuthzError, UserError } from "@/lib/errors";
 import { normalizePhone } from "@/lib/phone";
 import { MIN_PASSWORD_LENGTH } from "@/lib/security";
 import type { Role } from "@/lib/permissions";
+import { assertLiveBranches } from "./live-branch";
 import { inScope, type Scope } from "./scope";
 
 export type StaffRow = {
@@ -86,6 +87,7 @@ function checkPassword(pw: string) {
 
 export async function createStaff(db: DB, scope: Scope, input: StaffInput, ip = "") {
   validate(scope, input);
+  await assertLiveBranches(db, scope, input.branchIds);
   const phone = normalizePhone(input.phone);
   if (!phone) throw new UserError("Enter a valid 10-digit mobile number.");
   const email = input.email.trim().toLowerCase() || null;
@@ -103,6 +105,9 @@ export async function updateStaff(db: DB, scope: Scope, id: string, input: Staff
   if (!target) throw new UserError("Staff member not found.");
   if (!scope.all && target.role !== "teacher") throw new AuthzError("Branch admins can only manage teachers.");
   validate(scope, input);
+  // A branch the person is not yet in must be a live one (a stale id of a merged branch is refused before anything is written).
+  const held = new Set((await db.select({ b: userBranches.branchId }).from(userBranches).where(eq(userBranches.userId, id))).map((c) => c.b));
+  await assertLiveBranches(db, scope, input.branchIds.filter((b) => !held.has(b)));
   const phone = normalizePhone(input.phone);
   if (!phone) throw new UserError("Enter a valid 10-digit mobile number.");
   const email = input.email.trim().toLowerCase() || null;

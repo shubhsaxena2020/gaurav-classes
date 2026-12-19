@@ -12,6 +12,7 @@ import { loadAuthedUser } from "./auth-core";
 import { duesPage, duesSummary } from "./fees";
 import { enqueue, registerJob } from "./jobs";
 import { afterCursor, type CursorValue } from "./paging";
+import { assertLiveBranch } from "./live-branch";
 import { rowsOf } from "./rows";
 import { makeScope, type Scope } from "./scope";
 import { attendancePercent, LOW_ATTENDANCE_PERCENT } from "./attendance";
@@ -192,6 +193,8 @@ async function testsPlan(db: DB, scope: Scope, p: ExportParams, size: number): P
 
 export async function planExport(db: DB, scope: Scope, p: ExportParams, size = CHUNK): Promise<ExportPlan> {
   if (p.testId && !/^[0-9a-f-]{36}$/i.test(p.testId)) throw new UserError("Unknown test.");
+  // R9: a branch filter naming a merged (archived) branch would build an empty or partial file; refuse it, queued or not.
+  if (p.branchId) await assertLiveBranch(db, scope, p.branchId);
   if (p.kind === "collections") return collectionsPlan(db, scope, p, size);
   if (p.kind === "dues") return duesExportPlan(db, scope, p, size);
   if (p.kind === "attendance") return attendancePlan(db, scope, p, size);
@@ -253,7 +256,7 @@ const withExpiry = (r: Omit<ExportRow, "expiresAt">): ExportRow => ({ ...r, expi
 export async function requestExport(db: DB, scope: Scope, p: ExportParams, planned: { rows: number; filename: string }, ip = ""): Promise<ExportRow> {
   const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(reportExports).where(and(eq(reportExports.userId, scope.userId), eq(reportExports.status, "queued")));
   if (n >= MAX_WAITING_EXPORTS) throw new UserError(`You already have ${MAX_WAITING_EXPORTS} reports being prepared. Wait for one to finish.`);
-  const [row] = await db.insert(reportExports).values({ userId: scope.userId, kind: p.kind, params: p, filename: planned.filename, rows: planned.rows }).returning(EXPORT_COLS);
+  const [row] = await db.insert(reportExports).values({ userId: scope.userId, kind: p.kind, params: p, scopeSnapshot: { role: scope.role, all: scope.all, branchIds: scope.branchIds }, filename: planned.filename, rows: planned.rows }).returning(EXPORT_COLS);
   await enqueue(db, { kind: "report_export", key: `report_export:${row.id}`, payload: { exportId: row.id }, maxAttempts: 2 });
   await auditExport(db, scope, p, planned.rows, ip, { queued: true });
   return withExpiry(row);
@@ -264,17 +267,28 @@ export async function listMyExports(db: DB, userId: string, limit = 8): Promise<
   return rows.map(withExpiry);
 }
 
-/** The finished export, only for the person who asked. */
-export async function getExportFile(db: DB, userId: string, id: string): Promise<{ filename: string; data: Buffer } | null> {
+/**
+ * The finished export, only for the person who asked, only until it expires, and only while they still have at least the access they had when they asked
+ * (R9: a file built for the owner's whole-centre scope is not handed to someone who has since lost it). Pass the caller's current scope to check that.
+ */
+export async function getExportFile(db: DB, userId: string, id: string, scope?: Scope): Promise<{ filename: string; data: Buffer } | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-  const [r] = await db.select({ filename: reportExports.filename, data: reportExports.data, status: reportExports.status }).from(reportExports).where(and(eq(reportExports.id, id), eq(reportExports.userId, userId)));
-  return r && r.status === "done" && r.data ? { filename: r.filename, data: r.data } : null;
+  const [r] = await db
+    .select({ filename: reportExports.filename, data: reportExports.data, status: reportExports.status, createdAt: reportExports.createdAt, snap: reportExports.scopeSnapshot })
+    .from(reportExports)
+    .where(and(eq(reportExports.id, id), eq(reportExports.userId, userId)));
+  if (!r || r.status !== "done" || !r.data) return null;
+  if (r.createdAt.getTime() + EXPORT_KEEP_DAYS * 86_400_000 <= Date.now()) return null;
+  const snap = r.snap as { all?: boolean; branchIds?: string[] } | null;
+  if (scope && snap && !(scope.all || (!snap.all && (snap.branchIds ?? []).every((b) => scope.branchIds.includes(b))))) return null;
+  return { filename: r.filename, data: r.data };
 }
 
 /** Builds one queued export: streams the plan through gzip, so only the compressed bytes are ever held in memory. */
 export async function buildExport(db: DB, exportId: string): Promise<void> {
   const [row] = await db.select({ userId: reportExports.userId, params: reportExports.params, status: reportExports.status }).from(reportExports).where(eq(reportExports.id, exportId));
-  if (!row || row.status === "done") return;
+  // Only a queued export is built: a done one is finished, a failed one (including one the R9 migration invalidated across the centre merge) stays failed.
+  if (!row || row.status !== "queued") return;
   const u = await loadAuthedUser(db, row.userId);
   if (!u) throw new UserError("The person who asked is no longer active.");
   const scope = makeScope(u);
