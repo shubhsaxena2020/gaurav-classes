@@ -4,8 +4,8 @@ import type { DB } from "@/db";
 import { harnessArtifactBudget, harnessArtifacts } from "@/db/harness/artifacts";
 import { checkDocSpecSize, DocSpecTooLarge, parseDocSpec, type DocSpec } from "@/server/harness/artifacts/docspec";
 import { LIMITS } from "@/server/harness/artifacts/limits";
-import { createArtifact, markingFor } from "@/server/harness/artifacts/service";
-import { ArtifactCancelled, BudgetExhausted, purgeArtifacts, saveArtifact } from "@/server/harness/artifacts/store";
+import { createArtifact, markingFor } from "@/server/harness/artifacts/store";
+import { ArtifactCancelled, BudgetExhausted, purgeArtifacts } from "@/server/harness/artifacts/store";
 import { StagingDenied } from "@/server/harness/artifacts/stage";
 import { renderDocSpec, renderStats } from "@/server/harness/artifacts/render";
 import { neutralise } from "@/server/harness/artifacts/render/csv";
@@ -172,27 +172,31 @@ describe("byte budget and lifecycle (H-10, H3-03, H3-08, H3-13)", () => {
     await db.update(harnessArtifactBudget).set({ capBytes: LIMITS.retainedCapBytes }).where(eq(harnessArtifactBudget.id, "global"));
   });
   it("concurrent saves cannot both pass a budget that fits one", async () => {
+    const probe = await make("csv"); // learn one file's size
     const g = (await db.select().from(harnessArtifactBudget).where(eq(harnessArtifactBudget.id, "global")))[0];
-    await db.update(harnessArtifactBudget).set({ capBytes: g.retainedBytes + csvBytes.length + 2 }).where(eq(harnessArtifactBudget.id, "global"));
-    const res = await Promise.allSettled([1, 2, 3].map(async () => saveArtifact(db, authorityFor, { kind: "csv", bytes: csvBytes, name: "c", manifest: await stage(db) })));
+    await db.update(harnessArtifactBudget).set({ capBytes: g.retainedBytes + probe.bytes + 2 }).where(eq(harnessArtifactBudget.id, "global"));
+    const res = await Promise.allSettled([1, 2, 3].map(async () => make("csv")));
     expect(res.filter((r) => r.status === "fulfilled")).toHaveLength(1);
-    await db.update(harnessArtifactBudget).set({ capBytes: LIMITS.retainedCapBytes }).where(eq(harnessArtifactBudget.id, "global"));
-  });
-  it("H3-03: simultaneous saves at the ACTOR quota cannot both pass", async () => {
-    const o = { actor: ids.teacherCommerce, batch: ids.batchKpCommerce12 };
-    await db.update(harnessArtifactBudget).set({ capBytes: LIMITS.retainedCapBytes * 10 }).where(eq(harnessArtifactBudget.id, "global"));
-    const big = Buffer.alloc(LIMITS.artifactBytes - 10, 97);
-    const n = Math.floor(LIMITS.perActorBytes / big.length);
-    for (let i = 0; i < n; i++) await saveArtifact(db, authorityFor, { kind: "csv", bytes: big, name: "big", manifest: await stage(db, o) });
-    const res = await Promise.allSettled([1, 2].map(async () => saveArtifact(db, authorityFor, { kind: "csv", bytes: big, name: "big", manifest: await stage(db, o) })));
-    expect(res.filter((r) => r.status === "fulfilled").length).toBeLessThanOrEqual(1);
-    expect(res.filter((r) => r.status === "rejected").every((r) => (r as PromiseRejectedResult).reason?.which === "actor")).toBe(true);
     await db.update(harnessArtifactBudget).set({ capBytes: LIMITS.retainedCapBytes }).where(eq(harnessArtifactBudget.id, "global"));
     await purgeArtifacts(db, FAR(), 200);
   });
-  it("the database refuses a file over the per-file cap or a row whose bytes do not match its length", async () => {
-    const m = await stage(db);
-    await expect(saveArtifact(db, authorityFor, { kind: "csv", bytes: Buffer.alloc(LIMITS.artifactBytes + 1, 97), name: "x", manifest: m })).rejects.toBeInstanceOf(BudgetExhausted);
+  it("H3-03: simultaneous saves at the ACTOR quota cannot both pass", async () => {
+    const o = { actor: ids.teacherCommerce, batch: ids.batchKpCommerce12 };
+    const one = await make("csv", o);
+    const limits = LIMITS as { perActorBytes: number };
+    const saved = limits.perActorBytes;
+    limits.perActorBytes = one.bytes * 2 + 1; // room for exactly one more
+    try {
+      await make("csv", o);
+      const res = await Promise.allSettled([1, 2, 3].map(async () => make("csv", o)));
+      expect(res.filter((r) => r.status === "fulfilled")).toHaveLength(0);
+      expect(res.every((r) => (r as PromiseRejectedResult).reason?.which === "actor")).toBe(true);
+    } finally {
+      limits.perActorBytes = saved;
+    }
+    await purgeArtifacts(db, FAR(), 200);
+  });
+  it("the database refuses a row whose bytes do not match its length or that exceeds the per-file cap", async () => {
     const a = await make("csv");
     await expect(db.update(harnessArtifacts).set({ bytes: a.bytes + 1 }).where(eq(harnessArtifacts.id, a.artifactId))).rejects.toThrow();
     await expect(db.update(harnessArtifacts).set({ content: Buffer.alloc(LIMITS.artifactBytes + 1), bytes: LIMITS.artifactBytes + 1 }).where(eq(harnessArtifacts.id, a.artifactId))).rejects.toThrow();
@@ -214,16 +218,24 @@ describe("byte budget and lifecycle (H-10, H3-03, H3-08, H3-13)", () => {
     const b = await make("csv", {}, { effectKey: key });
     expect(b.artifactId).toBe(a.artifactId);
     expect((await ledger(db)).retained - r0).toBe(a.bytes);
-    await saveArtifact(db, authorityFor, { kind: "csv", bytes: Buffer.from("x\r\n"), name: "o", manifest: await stage(db) }, new Date("2024-01-15T00:00:00Z")).catch(() => {});
+    await createArtifact(db, authorityFor, { kind: "csv", name: "o", manifest: await stage(db) }, new Date("2024-01-15T00:00:00Z")).catch(() => {});
     const periods = (await db.select().from(harnessArtifactBudget)).map((r) => r.id).filter((i) => i.startsWith("m:"));
     expect(periods).toEqual([`m:${new Date().toISOString().slice(0, 7)}`]);
   });
 });
 
 describe("source-bound manifests (H3-01, H3-06)", () => {
-  it("a manifest cannot be hand-built: saveArtifact refuses anything not produced by stageTestDocument", async () => {
+  it("a manifest cannot be hand-built, and no exported function accepts caller bytes: the only write path renders the staged projection itself", async () => {
     const forged = { artifactId: "art_00000000-0000-4000-8000-000000000000", ownerActorId: teacherMath, runId: "run_00000000-0000-4000-8000-000000000000", purpose: "x", sensitivity: "D0", acl: { kind: "role", role: "teacher" }, tainted: false, requires: [], expiresAt: new Date(Date.now() + 3600_000).toISOString(), sourcePerm: "assistant.use", contentKind: "paper" };
-    await expect(saveArtifact(db, authorityFor, { kind: "csv", bytes: Buffer.from("a\r\n"), name: "x", manifest: forged as never })).rejects.toThrow(/stageTestDocument/);
+    await expect(createArtifact(db, authorityFor, { kind: "csv", name: "x", manifest: forged as never })).rejects.toThrow(/stageTestDocument/);
+    const store = (await import("@/server/harness/artifacts/store")) as Record<string, unknown>;
+    expect(store.saveArtifact).toBeUndefined();
+    expect(Object.keys(store).filter((k) => /save|insert/i.test(k))).toEqual([]);
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const src = readFileSync(resolve(__dirname, "../../../src/server/harness/artifacts/store.ts"), "utf8");
+    expect(src).not.toMatch(/export (async )?function insertReady/);
+    expect(src).not.toMatch(/export type SaveInput = \{[^}]*bytes/);
   });
   it("staging checks the author's CURRENT permission and the test's batch, and refuses unprintable tests", async () => {
     const other = await seedTest(db, ids.batchKdBank);

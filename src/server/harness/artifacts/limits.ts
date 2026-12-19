@@ -16,8 +16,8 @@ export const LIMITS = {
   totalChars: 150_000,
   /** One rendered artifact: also the database CHECK on the row. Release 1 buffers replies, so stay under 3 MiB (Vercel 4.5 MB body cap, plan A.2 transport). */
   artifactBytes: 3 * 1024 * 1024,
-  /** Retained-artifact cap. The files live in the shared database, so this is 100 MiB (plan A.2 said 200 MB for an object store) plus the soft alert fraction. */
-  retainedCapBytes: 100 * 1024 * 1024,
+  /** Retained-artifact cap. The files live in the shared database, so this is 50 MiB (plan A.2 said 200 MB for an object store; the free database is about 500 MB) plus the soft alert fraction. */
+  retainedCapBytes: 50 * 1024 * 1024,
   alertFraction: 0.8,
   /** Generated per calendar month (separate counter from retained). */
   monthlyCapBytes: 600 * 1024 * 1024,

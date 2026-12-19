@@ -40,7 +40,7 @@ export default defineHarnessTool({
   idempotent: false,
   async run(ctx, input) {
     // Heavy modules are imported here, at execution time only.
-    const [{ createArtifact }, { stageTestDocument }, { loadAuthorityFromDb }] = await Promise.all([import("../artifacts/service"), import("../artifacts/stage"), import("../artifacts/acl")]);
+    const [{ createArtifact }, { stageTestDocument }, { loadAuthorityFromDb }] = await Promise.all([import("../artifacts/store"), import("../artifacts/stage"), import("../artifacts/acl")]);
     if (!ctx.runId) throw new Error("artifact_create_document needs a run id");
     if (ctx.deadline.signal.aborted || Date.now() >= ctx.deadline.at) throw new Error("run cancelled or past its deadline");
     const db = await getDb();

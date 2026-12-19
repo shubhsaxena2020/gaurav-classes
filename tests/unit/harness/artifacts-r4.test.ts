@@ -11,13 +11,13 @@ import { auditLog, batches, testQuestions, tests } from "@/db/schema";
 import { harnessArtifacts } from "@/db/harness/artifacts";
 import { loadAuthorityFromDb, type AuthorityFor, type HarnessEnabled } from "@/server/harness/artifacts/acl";
 import { deliverArtifact } from "@/server/harness/artifacts/delivery";
-import { createArtifact } from "@/server/harness/artifacts/service";
 import { answerText, loadTestProjection } from "@/server/harness/artifacts/source";
 import { stageTestDocument } from "@/server/harness/artifacts/stage";
-import { ArtifactCancelled, saveArtifact, SourceChanged } from "@/server/harness/artifacts/store";
+import { ArtifactCancelled, createArtifact, readForDownload, SourceChanged } from "@/server/harness/artifacts/store";
 import { ARTIFACT_KINDS } from "@/server/harness/artifacts/limits";
 import tool from "@/server/harness/tools/artifact-create.tool";
 import { newRunId } from "@/server/harness/core/ids";
+import { LIMITS } from "@/server/harness/artifacts/limits";
 import { authorityFor, freshDb, ids, ledger, pdfText, seedTest, SQL_FILE, stage, STABLE_BATCH } from "./artifacts-helpers";
 
 let db: DB;
@@ -84,12 +84,11 @@ describe("H3N-01 / H3N-02: the file is bound to its source and the staged data c
   it("saving re-verifies the source in the same transaction: a revised test, a status change, a lost batch or a closed gate writes nothing", async () => {
     const before = await ledger(db);
     const rows = (await db.select().from(harnessArtifacts)).length;
-    const bytes = Buffer.from("a\r\n");
     const attempt = async (mutate: (tid: string) => Promise<void>, undo: (tid: string) => Promise<void>, enabled?: HarnessEnabled) => {
       const tid = await seedTest(db);
       const m = await stage(db, { testId: tid });
       await mutate(tid);
-      const r = await saveArtifact(db, authorityFor, { kind: "csv", bytes, name: "n", manifest: m, enabled }).then(() => null, (e) => e);
+      const r = await createArtifact(db, authorityFor, { kind: "csv", name: "n", manifest: m, enabled }).then(() => null, (e) => e);
       await undo(tid);
       return r;
     };
@@ -130,12 +129,12 @@ describe("H3N-06 / H3N-07: nothing is uploaded, so nothing can be uncertain; the
     const rows = (await db.select().from(harnessArtifacts)).length;
     const ac = new AbortController();
     const abortingAuthority: AuthorityFor = (d) => async (id) => { const a = await loadAuthorityFromDb(d)(id); ac.abort(); return a; }; // cancelled while the save transaction is open
-    await expect(saveArtifact(db, abortingAuthority, { kind: "csv", bytes: Buffer.from("a\r\n"), name: "n", manifest: await stage(db), signal: ac.signal })).rejects.toBeInstanceOf(ArtifactCancelled);
+    await expect(createArtifact(db, abortingAuthority, { kind: "csv", name: "n", manifest: await stage(db), signal: ac.signal })).rejects.toBeInstanceOf(ArtifactCancelled);
     expect((await db.select().from(harnessArtifacts)).length).toBe(rows);
     expect(await ledger(db)).toEqual(before);
     let late = false;
     const slowAuthority: AuthorityFor = (d) => async (id) => { const a = await loadAuthorityFromDb(d)(id); await new Promise((r) => setTimeout(r, 40)); late = true; return a; };
-    await expect(saveArtifact(db, slowAuthority, { kind: "csv", bytes: Buffer.from("a\r\n"), name: "n", manifest: await stage(db), deadlineAt: Date.now() + 15 })).rejects.toBeInstanceOf(ArtifactCancelled);
+    await expect(createArtifact(db, slowAuthority, { kind: "csv", name: "n", manifest: await stage(db), deadlineAt: Date.now() + 15 })).rejects.toBeInstanceOf(ArtifactCancelled);
     expect(late).toBe(true);
     expect((await db.select().from(harnessArtifacts)).length).toBe(rows);
     expect(await ledger(db)).toEqual(before);
@@ -150,25 +149,64 @@ describe("H3N-06 / H3N-07: nothing is uploaded, so nothing can be uncertain; the
   });
 });
 
-describe("H3N-12: the SQL packet revokes direct AND delegated privileges and verifies the effective result", () => {
+describe("R4-01: expiry is decided on the database clock, inside the release transaction", () => {
+  const expireIn = (id: string, ms: number) => db.update(harnessArtifacts).set({ expiresAt: new Date(Date.now() + ms) }).where(eq(harnessArtifacts.id, id));
+  it("a download that reaches the database after the expiry is refused, and nothing is audited", async () => {
+    const a = await createArtifact(db, authorityFor, { kind: "csv", name: "n", manifest: await stage(db) });
+    await expireIn(a.artifactId, -1000);
+    expect(await readForDownload(db, authorityFor, ids.teacherMath, a.artifactId)).toEqual({ ok: false, why: "expired" });
+  });
+  it("a download whose transaction starts before the expiry but would read the bytes after it is refused (re-checked in the byte-read statement)", async () => {
+    const a = await createArtifact(db, authorityFor, { kind: "csv", name: "n", manifest: await stage(db) });
+    await expireIn(a.artifactId, 400);
+    const slow: AuthorityFor = (d) => async (id) => { const r = await loadAuthorityFromDb(d)(id); await new Promise((r2) => setTimeout(r2, 700)); return r; };
+    const released: unknown[] = [];
+    const r = await readForDownload(db, slow, ids.teacherMath, a.artifactId, { release: async (_t, info) => { released.push(info); } });
+    expect(r.ok).toBe(false);
+    expect(released).toEqual([]); // no bytes, no success audit
+  });
+  it("the revocation boundary: a revocation committed BEFORE the request is denied; one committed after the snapshot began is ordered after this release and the next request is denied", async () => {
+    const { batchTeachers } = await import("@/db/schema");
+    const { and } = await import("drizzle-orm");
+    const a = await createArtifact(db, authorityFor, { kind: "csv", name: "n", manifest: await stage(db, { batch: ids.batchGnMaths10 }) });
+    const del = () => db.delete(batchTeachers).where(and(eq(batchTeachers.batchId, ids.batchGnMaths10), eq(batchTeachers.teacherId, ids.teacherMath)));
+    await del();
+    expect((await readForDownload(db, authorityFor, ids.teacherMath, a.artifactId)).ok).toBe(false);
+    await db.insert(batchTeachers).values({ batchId: ids.batchGnMaths10, teacherId: ids.teacherMath });
+    expect((await readForDownload(db, authorityFor, ids.teacherMath, a.artifactId)).ok).toBe(true);
+    // (A revocation that commits from ANOTHER connection mid-request needs real concurrency: see artifacts-pg.test.ts.)
+  });
+});
+
+describe("the SQL packet: fresh install only", () => {
   type C = { exec(s: string): Promise<unknown>; query(s: string): Promise<{ rows: Record<string, unknown>[] }> };
   const client = (d: DB) => (d as unknown as { $client: C }).$client;
-  const LEGACY = readFileSync(resolve(__dirname, "h03_legacy_1c658ae.sql.txt"), "utf8");
   const TABLES = ["harness_artifacts", "harness_artifact_budget"];
 
-  it("from the legacy packet: drops permissive policies, revokes table, column, PUBLIC and delegated (grant option) privileges, keeps the owner, seeds the month, is idempotent", async () => {
+  it("installs with a 50 MiB retained cap, is re-runnable on its own output, and refuses a table in any other shape", async () => {
+    const c = client(await createTestDb(false));
+    await c.exec(SQL_FILE);
+    expect(Number((await c.query("SELECT cap_bytes FROM harness_artifact_budget WHERE id = 'global'")).rows[0].cap_bytes)).toBe(50 * 1024 * 1024);
+    expect(LIMITS.retainedCapBytes).toBe(50 * 1024 * 1024);
+    await c.exec(SQL_FILE);
+    await c.exec("INSERT INTO harness_artifacts (id, owner_actor_id, run_id, purpose, sensitivity, acl, kind, name, bytes, content, expires_at) VALUES ('art_x','00000000-0000-4000-8000-000000000001','run_x','p','D1','{}','csv','n',3,'\\x616263', now())");
+    await expect(c.exec("UPDATE harness_artifacts SET bytes = 4 WHERE id = 'art_x'")).rejects.toThrow(/harness_artifacts_content_chk/);
+    for (const [name, ddl] of [["an earlier object-store draft", "CREATE TABLE harness_artifacts (id text PRIMARY KEY, bucket text, storage_key text)"], ["a hand-made budget table", "CREATE TABLE harness_artifacts (id text PRIMARY KEY); CREATE TABLE harness_artifact_budget (id text PRIMARY KEY, egress_bytes bigint)"]] as const) {
+      const d = client(await createTestDb(false));
+      await d.exec(ddl);
+      await expect(d.exec(SQL_FILE), name).rejects.toThrow(/unexpected shape|fresh install/);
+    }
+  });
+  it("re-running over foreign policies and grants (direct, PUBLIC, delegated with grant option, column-level) leaves no effective access for any role and keeps the owner", async () => {
     const c = client(await createTestDb(false));
     await c.exec("CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE other_reader NOLOGIN; CREATE ROLE grantor_b NOLOGIN; CREATE ROLE reader_c NOLOGIN; CREATE ROLE member_of_c NOLOGIN IN ROLE reader_c;");
-    await c.exec(LEGACY);
-    const month = new Date().toISOString().slice(0, 7);
-    await c.exec(`UPDATE harness_artifact_budget SET month_key = '${month}', month_bytes = 1234 WHERE id = 'global'`);
-    await c.exec("CREATE POLICY legacy_open ON harness_artifacts FOR ALL USING (true) WITH CHECK (true); CREATE POLICY legacy_open2 ON harness_artifact_budget FOR SELECT USING (true);");
+    await c.exec(SQL_FILE);
+    await c.exec("CREATE POLICY open_all ON harness_artifacts FOR ALL USING (true) WITH CHECK (true); CREATE POLICY open2 ON harness_artifact_budget FOR SELECT USING (true);");
     await c.exec("GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON harness_artifacts TO anon, other_reader; GRANT SELECT (id) ON harness_artifact_budget TO authenticated; GRANT ALL ON harness_artifact_budget TO PUBLIC;");
-    // Delegated chain: the owner grants to grantor_b WITH GRANT OPTION, grantor_b grants on to reader_c (a grant the owner did not make).
     await c.exec("GRANT SELECT, INSERT ON harness_artifacts TO grantor_b WITH GRANT OPTION; GRANT SELECT (id) ON harness_artifact_budget TO grantor_b WITH GRANT OPTION;");
     await c.exec("SET ROLE grantor_b; GRANT SELECT, INSERT ON harness_artifacts TO reader_c; GRANT SELECT (id) ON harness_artifact_budget TO reader_c; RESET ROLE;");
     await c.exec(SQL_FILE);
-    const pol = await c.query("SELECT tablename, policyname, permissive FROM pg_policies WHERE tablename LIKE 'harness_artifact%'");
+    const pol = await c.query("SELECT policyname, permissive FROM pg_policies WHERE tablename LIKE 'harness_artifact%'");
     expect(pol.rows.every((r) => r.permissive === "RESTRICTIVE")).toBe(true);
     expect(pol.rows.map((r) => r.policyname).sort()).toEqual(["harness_artifact_budget_deny_all", "harness_artifacts_deny_all"]);
     for (const role of ["anon", "authenticated", "other_reader", "grantor_b", "reader_c", "member_of_c", "public"]) {
@@ -177,32 +215,10 @@ describe("H3N-12: the SQL packet revokes direct AND delegated privileges and ver
         expect(r.rows[0], `${role} on ${t}`).toEqual({ tbl: false, col: false });
       }
     }
-    // Effective denial through the roles an API would use, and unchanged access for the server's own (owner) role.
     for (const role of ["anon", "authenticated", "reader_c", "member_of_c"]) {
       await c.exec(`SET ROLE ${role}`);
       await expect(c.query("SELECT * FROM harness_artifacts")).rejects.toThrow(/permission denied/i);
-      await expect(c.query("SELECT id FROM harness_artifact_budget")).rejects.toThrow(/permission denied/i);
       await c.exec("RESET ROLE");
     }
-    await c.exec("INSERT INTO harness_artifacts (id, owner_actor_id, run_id, purpose, sensitivity, acl, kind, name, bytes, content, expires_at) VALUES ('art_x','00000000-0000-4000-8000-000000000001','run_x','p','D1','{}','csv','n',3,'\\x616263', now())");
-    expect(Number((await c.query("SELECT count(*) AS n FROM harness_artifacts")).rows[0].n)).toBe(1);
-    expect(Number((await c.query(`SELECT month_bytes FROM harness_artifact_budget WHERE id = 'm:${month}'`)).rows[0]?.month_bytes)).toBe(1234);
-    await c.exec(SQL_FILE); // idempotent
-    expect(Number((await c.query("SELECT count(*) AS n FROM harness_artifacts")).rows[0].n)).toBe(1);
-    // The row-level rules: a ready file must hold exactly `bytes` bytes.
-    await expect(c.exec("UPDATE harness_artifacts SET bytes = 4 WHERE id = 'art_x'")).rejects.toThrow(/harness_artifacts_content_chk/);
-  });
-  it("a legacy object-store file blocks the upgrade (it cannot be carried over); a legacy tombstone does not", async () => {
-    const live = client(await createTestDb(false));
-    await live.exec(LEGACY);
-    await live.exec("INSERT INTO harness_artifacts (id, owner_actor_id, run_id, purpose, sensitivity, acl, kind, name, bytes, bucket, storage_key, status, expires_at) VALUES ('art_l','00000000-0000-4000-8000-000000000001','run_x','p','D1','{}','csv','n',1,'b','k','ready', now())");
-    await expect(live.exec(SQL_FILE)).rejects.toThrow(/object-store files/);
-    const dead = client(await createTestDb(false));
-    await dead.exec(LEGACY);
-    await dead.exec("INSERT INTO harness_artifacts (id, owner_actor_id, run_id, purpose, sensitivity, acl, kind, name, bytes, bucket, storage_key, status, expires_at) VALUES ('art_d','00000000-0000-4000-8000-000000000001','','','D1','{}','csv','',1,'b','k','deleted', now())");
-    await dead.exec(SQL_FILE);
-    expect((await dead.query("SELECT status, octet_length(content) AS n FROM harness_artifacts")).rows[0]).toEqual({ status: "deleted", n: 0 });
-    expect((await dead.query("SELECT 1 FROM information_schema.columns WHERE table_name = 'harness_artifacts' AND column_name IN ('bucket','storage_key')")).rows).toHaveLength(0);
   });
 });
-

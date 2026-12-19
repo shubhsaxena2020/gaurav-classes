@@ -40,7 +40,6 @@ describe("bundle isolation (H-11): no renderer on non-artifact paths", () => {
     ["stage", art("stage.ts")],
     ["delivery", art("delivery.ts")],
     ["download route", join(root, "app/api/harness/artifacts/[id]/route.ts")],
-    ["service (create path) reaches only the lazy render index", art("service.ts")],
     ["artifact tool (statically imported by the tool manifest)", join(root, "server/harness/tools/artifact-create.tool.ts")],
   ])("%s statically reaches no renderer module and no heavy library", (_n, entry) => {
     const { seen, pkgs } = reach(entry);

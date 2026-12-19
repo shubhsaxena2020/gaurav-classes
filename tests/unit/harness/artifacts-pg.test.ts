@@ -13,8 +13,7 @@ import { harnessArtifactBudget, harnessArtifacts } from "@/db/harness/artifacts"
 import { auditLog, batchTeachers } from "@/db/schema";
 import { loadAuthorityFromDb, type HarnessEnabled } from "@/server/harness/artifacts/acl";
 import { deliverArtifact } from "@/server/harness/artifacts/delivery";
-import { createArtifact } from "@/server/harness/artifacts/service";
-import { ArtifactCancelled, saveArtifact } from "@/server/harness/artifacts/store";
+import { ArtifactCancelled, createArtifact } from "@/server/harness/artifacts/store";
 import { ids, pdfText, REVOKE_BATCH, SQL_FILE, stage } from "./artifacts-helpers";
 
 const URL = process.env.H03_PG_URL;
@@ -87,7 +86,7 @@ describe.skipIf(!URL)("WP-03 on real Postgres", () => {
       await held;
     });
     await new Promise((r) => setTimeout(r, 100));
-    const save = saveArtifact(db, loadAuthorityFromDb, { kind: "csv", bytes: Buffer.from("a\r\n"), name: "n", manifest: m, deadlineAt: Date.now() + 150 }).then(() => null, (e) => e);
+    const save = createArtifact(db, loadAuthorityFromDb, { kind: "csv", name: "n", manifest: m, deadlineAt: Date.now() + 150 }).then(() => null, (e: unknown) => e);
     await new Promise((r) => setTimeout(r, 400)); // the deadline passes while the save is blocked
     release();
     await holder;
@@ -111,5 +110,34 @@ describe.skipIf(!URL)("WP-03 on real Postgres", () => {
     await expect(admin.unsafe(`SELECT * FROM ${S}.harness_artifacts`)).rejects.toThrow(/permission denied/i);
     await admin.unsafe("RESET ROLE");
     expect((await db.select().from(harnessArtifacts)).length).toBeGreaterThan(0); // the server's own role is unaffected
+  });
+
+  it("effective access for the intended roles: the app runtime role (table owner) reads and writes; anon, authenticated and PUBLIC cannot, even with Supabase-style default privileges", async () => {
+    const owner = `h03_owner_${sfx}`, nobody = `h03_nobody_${sfx}`, sch = `h03_roles_${sfx}`;
+    // anon / authenticated are created only if missing (idempotent; they may already exist on a Supabase-like cluster).
+    await admin.unsafe(`DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
+    END $$`);
+    await admin.unsafe(`CREATE ROLE ${owner} NOLOGIN; CREATE ROLE ${nobody} NOLOGIN; CREATE SCHEMA ${sch} AUTHORIZATION ${owner}; GRANT USAGE ON SCHEMA ${sch} TO anon, authenticated, ${nobody}`);
+    const one = postgres(URL!, { max: 1, onnotice: () => {}, connection: { search_path: sch } });
+    try {
+      await one.unsafe(`ALTER DEFAULT PRIVILEGES FOR ROLE ${owner} IN SCHEMA ${sch} GRANT ALL ON TABLES TO anon, authenticated, PUBLIC`);
+      await one.unsafe(`SET ROLE ${owner}`);
+      await one.unsafe(SQL_FILE); // the migration runs as the app's own (owner) role
+      await one.unsafe("INSERT INTO harness_artifacts (id, owner_actor_id, run_id, purpose, sensitivity, acl, kind, name, bytes, content, expires_at) VALUES ('art_x','00000000-0000-4000-8000-000000000001','r','p','D1','{}','csv','n',3,'\\x616263', now())");
+      expect(Number((await one.unsafe("SELECT count(*) AS n FROM harness_artifacts"))[0].n)).toBe(1);
+      await one.unsafe("UPDATE harness_artifact_budget SET retained_bytes = retained_bytes + 3 WHERE id = 'global'");
+      for (const role of ["anon", "authenticated", nobody]) {
+        await one.unsafe(`SET ROLE ${role}`);
+        await expect(one.unsafe("SELECT * FROM harness_artifacts")).rejects.toThrow(/permission denied/i);
+        await expect(one.unsafe("INSERT INTO harness_artifact_budget (id, cap_bytes, month_cap_bytes) VALUES ('x', 1, 1)")).rejects.toThrow(/permission denied/i);
+        await one.unsafe("RESET ROLE");
+        await one.unsafe(`SET ROLE ${owner}`);
+      }
+    } finally {
+      await one.end();
+      await admin.unsafe(`DROP SCHEMA IF EXISTS ${sch} CASCADE; DROP ROLE IF EXISTS ${owner}; DROP ROLE IF EXISTS ${nobody}`).catch(() => {});
+    }
   });
 });

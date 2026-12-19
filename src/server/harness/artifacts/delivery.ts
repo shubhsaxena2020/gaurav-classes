@@ -8,7 +8,7 @@ import { auditLog } from "@/db/schema";
 import type { AuthorityFor, HarnessEnabled } from "./acl";
 import { readForDownload } from "./store";
 
-export type DeliveryDeps = { db: DB; authorityFor: AuthorityFor; user: { id: string; name: string }; ip: string; session?: { id: string; userId: string; version: number }; enabled?: HarnessEnabled; now?: Date };
+export type DeliveryDeps = { db: DB; authorityFor: AuthorityFor; user: { id: string; name: string }; ip: string; session?: { id: string; userId: string; version: number }; enabled?: HarnessEnabled };
 export type DeliveryResult =
   | { status: 200; bytes: Buffer; contentType: string; filename: string }
   | { status: 401 | 404 | 503; body: { error: string } };
@@ -23,7 +23,7 @@ async function audit(db: DB, user: { id: string; name: string }, action: string,
 
 export async function deliverArtifact(d: DeliveryDeps, id: string): Promise<DeliveryResult> {
   if (!ARTIFACT_ID_RE.test(id)) return NOT_AVAILABLE;
-  const r = await readForDownload(d.db, d.authorityFor, d.user.id, id, { now: d.now, enabled: d.enabled, session: d.session, release: (tx, info) => audit(tx, d.user, "harness.artifact.download", id, d.ip, info) });
+  const r = await readForDownload(d.db, d.authorityFor, d.user.id, id, { enabled: d.enabled, session: d.session, release: (tx, info) => audit(tx, d.user, "harness.artifact.download", id, d.ip, info) });
   if (!r.ok) {
     if (r.why === "unavailable") return UNAVAILABLE;
     if (r.why === "session") return { status: 401, body: { error: "Sign in required" } };

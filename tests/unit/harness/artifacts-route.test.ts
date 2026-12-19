@@ -8,7 +8,7 @@ import { and, eq } from "drizzle-orm";
 import type { DB } from "@/db";
 import { auditLog, batches, batchTeachers, branches, testQuestions, tests, userSessions, users } from "@/db/schema";
 import { harnessArtifacts } from "@/db/harness/artifacts";
-import { createArtifact } from "@/server/harness/artifacts/service";
+import { createArtifact } from "@/server/harness/artifacts/store";
 import { purgeArtifacts } from "@/server/harness/artifacts/store";
 import { authorityFor, freshDb, ids, REVOKE_BATCH, seedTest, stage, STABLE_BATCH } from "./artifacts-helpers";
 

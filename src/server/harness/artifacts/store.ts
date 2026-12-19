@@ -1,6 +1,6 @@
 /**
  * Artifact store (Release 1: bytes live in Postgres). A file exists if and only if its row committed, so there is no upload to reconcile.
- *  - saveArtifact: ONE transaction under the budget lock: deadline check, source recheck (fresh authority + live projection digest),
+ *  - createArtifact (the ONLY way a file is written): renders the staged projection itself, then ONE transaction under the budget lock: deadline check, source recheck (fresh authority + live projection digest),
  *    quota checks, row insert with the bytes, counters, and a last deadline check before commit.
  *  - readForDownload: ONE repeatable-read transaction: session, authority, gate, row, decision, bytes, integrity and the audit write
  *    all see one snapshot and commit together.
@@ -14,7 +14,8 @@ import { newArtifactId } from "../core/ids";
 import { ArtifactManifestSchema, manifestProblems, type ArtifactRef } from "../core/contract";
 import { decideDownload, envHarnessEnabled, sessionStillValid, type AuthorityFor, type DenyWhy, type HarnessEnabled } from "./acl";
 import { CONTENT_TYPES, LIMITS, type ArtifactKind } from "./limits";
-import { isStaged, type ContentKind, type StagedManifest, type StoredManifest } from "./stage";
+import { renderDocSpec } from "./render";
+import { audienceFor, isStaged, projectionOf, type ContentKind, type StagedManifest, type StoredManifest } from "./stage";
 
 export class BudgetExhausted extends Error {
   constructor(readonly which: "retained" | "monthly" | "actor", msg: string) {
@@ -31,7 +32,6 @@ export class SourceChanged extends Error {
 
 export type SaveInput = {
   kind: ArtifactKind;
-  bytes: Buffer;
   /** Display name kept server-side only; scrubbed from the tombstone on purge. */
   name: string;
   /** Produced by `stageTestDocument` only. A hand-built object is refused at runtime. */
@@ -43,6 +43,13 @@ export type SaveInput = {
   deadlineAt?: number;
   enabled?: HarnessEnabled;
 };
+/** Code-owned marking printed in every format. Callers cannot change or remove it. */
+export function markingFor(m: Pick<StagedManifest, "sensitivity" | "contentKind">): string {
+  const level = m.sensitivity === "D0" || m.sensitivity === "D1" ? "Internal" : "Private and confidential";
+  const kind = m.contentKind === "key" ? " Answer key: teachers only." : "";
+  return `Gaurav Classes. ${level}. Prepared by the assistant for authorised staff only; do not forward.${kind}`;
+}
+
 const pastDeadline = (i: Pick<SaveInput, "signal" | "deadlineAt">) => !!i.signal?.aborted || (i.deadlineAt !== undefined && Date.now() >= i.deadlineAt);
 
 const periodKey = (d: Date) => `m:${d.toISOString().slice(0, 7)}`;
@@ -71,19 +78,35 @@ export async function budgetStatus(db: DB): Promise<{ retainedBytes: number; cap
 const toRef = (r: Pick<Meta, "id" | "kind" | "bytes" | "name">): ArtifactRef => ({ artifactId: r.id, kind: r.kind as ArtifactKind, bytes: r.bytes, name: r.name });
 
 /**
- * Save rendered bytes as a private artifact. Order: size cap -> staged-manifest check -> ONE transaction (lock, deadline, effect key,
- * source recheck, quota, insert, counters, deadline) -> done. Any failure rolls everything back: no row, no charge.
+ * The only write path. Order: cancellation -> existing effect -> cheap budget gate -> serialised render of the SERVER projection the staged
+ * manifest carries (no caller bytes or text are ever accepted) -> ONE transaction (lock, deadline, effect key, source recheck, quota,
+ * insert, counters, deadline). Any failure rolls everything back: no row, no charge.
  */
-export async function saveArtifact(db: DB, authorityFor: AuthorityFor, input: SaveInput, now = new Date()): Promise<ArtifactRef> {
+export async function createArtifact(db: DB, authorityFor: AuthorityFor, input: SaveInput, now = new Date()): Promise<ArtifactRef> {
   if (!isStaged(input.manifest)) throw new Error("manifest must come from stageTestDocument");
-  if (input.bytes.length === 0 || input.bytes.length > LIMITS.artifactBytes) throw new BudgetExhausted("retained", `artifact must be 1..${LIMITS.artifactBytes} bytes`);
+  const projection = projectionOf(input.manifest);
+  if (!projection) throw new Error("manifest must come from stageTestDocument");
+  if (pastDeadline(input)) throw new ArtifactCancelled("cancelled before render");
+  if (input.effectKey) {
+    const done = await findByEffect(db, input.effectKey, input.manifest.ownerActorId);
+    if (done) return done;
+  }
+  await assertRoom(db, input.manifest.ownerActorId);
+  const { bytes } = await renderDocSpec(projection.spec, input.kind, audienceFor(input.manifest.contentKind), { marking: markingFor(input.manifest), signal: input.signal, deadlineAt: input.deadlineAt });
+  if (pastDeadline(input)) throw new ArtifactCancelled("cancelled after render");
+  return insertReady(db, authorityFor, input, bytes, now);
+}
+
+/** Module-private: bytes reach it only from the render above. */
+async function insertReady(db: DB, authorityFor: AuthorityFor, input: SaveInput, bytes: Buffer, now: Date): Promise<ArtifactRef> {
+  if (bytes.length === 0 || bytes.length > LIMITS.artifactBytes) throw new BudgetExhausted("retained", `artifact must be 1..${LIMITS.artifactBytes} bytes`);
   const id = newArtifactId();
   const m: StoredManifest = { ...input.manifest, artifactId: id };
   ArtifactManifestSchema.parse(m);
   const problems = manifestProblems(m, now.getTime());
   if (problems.length) throw new Error(`invalid manifest: ${problems.join("; ")}`);
   if (pastDeadline(input)) throw new ArtifactCancelled("cancelled before reservation");
-  const n = input.bytes.length;
+  const n = bytes.length;
   const enabled = input.enabled ?? envHarnessEnabled;
   return db.transaction(async (t) => {
     const tx = t as unknown as DB;
@@ -113,7 +136,7 @@ export async function saveArtifact(db: DB, authorityFor: AuthorityFor, input: Sa
       .insert(harnessArtifacts)
       .values({
         id, ownerActorId: m.ownerActorId, runId: m.runId, purpose: m.purpose, sensitivity: m.sensitivity, acl: m.acl, tainted: m.tainted, requires: m.requires,
-        kind: input.kind, name: input.name.slice(0, 120), bytes: n, sha256: createHash("sha256").update(input.bytes).digest("hex"), content: input.bytes,
+        kind: input.kind, name: input.name.slice(0, 120), bytes: n, sha256: createHash("sha256").update(bytes).digest("hex"), content: bytes,
         status: "ready", sourcePerm: m.sourcePerm, contentKind: m.contentKind, sourceKind: m.sourceKind, sourceId: m.sourceId, sourceStamp: m.sourceStamp,
         effectKey: input.effectKey ?? null, createdAt: now, expiresAt: new Date(m.expiresAt),
       })
@@ -137,7 +160,6 @@ export function manifestOf(row: Meta): StoredManifest {
 }
 
 export type ReadOptions = {
-  now?: Date;
   enabled?: HarnessEnabled;
   /** The signed-in session that made the request. Validated on the release transaction itself. */
   session?: { id: string; userId: string; version: number };
@@ -151,10 +173,11 @@ export type ReadOptions = {
  * "unavailable", never an exception.
  */
 export async function readForDownload(db: DB, authorityFor: AuthorityFor, actorId: string, artifactId: string, o: ReadOptions = {}): Promise<Delivery> {
-  const now = o.now ?? new Date();
   try {
     return await db.transaction(async (t): Promise<Delivery> => {
       const tx = t as unknown as DB;
+      // The expiry clock is the DATABASE's, read after this transaction owns a connection (a request that waited for one cannot decide on a stale clock).
+      const [{ t: dbNow }] = await tx.select({ t: sql<Date>`clock_timestamp()` }).from(sql`(select 1) as one`);
       if (o.session && !(await sessionStillValid(tx, o.session))) return { ok: false, why: "session" };
       const auth = await authorityFor(tx)(actorId);
       const [row] = await tx.select(META).from(harnessArtifacts).where(eq(harnessArtifacts.id, artifactId));
@@ -165,10 +188,12 @@ export async function readForDownload(db: DB, authorityFor: AuthorityFor, actorI
       } catch {
         return { ok: false, why: "bad_manifest" };
       }
-      const d = await decideDownload(tx, auth, manifest, row.status, now.getTime(), o.enabled ?? envHarnessEnabled);
+      const d = await decideDownload(tx, auth, manifest, row.status, new Date(dbNow).getTime(), o.enabled ?? envHarnessEnabled);
       if (!d.ok) return { ok: false, why: d.why };
-      const [c] = await tx.select({ content: harnessArtifacts.content }).from(harnessArtifacts).where(eq(harnessArtifacts.id, artifactId));
-      const bytes = c?.content;
+      // Expiry is re-checked in the SAME statement that reads the bytes, against the database clock at that instant.
+      const [c] = await tx.select({ content: harnessArtifacts.content }).from(harnessArtifacts).where(and(eq(harnessArtifacts.id, artifactId), eq(harnessArtifacts.status, "ready"), sql`${harnessArtifacts.expiresAt} > clock_timestamp()`));
+      if (!c) return { ok: false, why: "expired" };
+      const bytes = c.content;
       if (!bytes || bytes.length !== row.bytes || createHash("sha256").update(bytes).digest("hex") !== row.sha256) return { ok: false, why: "unavailable" };
       const kind = row.kind as ArtifactKind;
       if (o.release) await o.release(tx, { kind, bytes: bytes.length });

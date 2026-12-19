@@ -1,4 +1,5 @@
--- WP-03 artifacts. Additive and idempotent (safe on a clean DB and on a re-run). Not in the drizzle journal: the coordinator integrates it.
+-- WP-03 artifacts. FRESH INSTALL ONLY: no harness table has ever been deployed, so there is nothing to upgrade. The packet is safe to re-run
+-- on its own output, and it refuses (raises) if it finds either table in any other shape. Not in the drizzle journal: the coordinator integrates it.
 -- Release 1 stores the file bytes in this table (bytea, hard-capped per row below). There is no object store.
 CREATE TABLE IF NOT EXISTS harness_artifacts (
   id text PRIMARY KEY,
@@ -13,7 +14,7 @@ CREATE TABLE IF NOT EXISTS harness_artifacts (
   name text NOT NULL,
   bytes integer NOT NULL,
   sha256 text NOT NULL DEFAULT '',
-  content bytea,
+  content bytea NOT NULL,
   status text NOT NULL DEFAULT 'ready',
   source_perm text NOT NULL DEFAULT '',
   content_kind text NOT NULL DEFAULT 'paper',
@@ -23,38 +24,11 @@ CREATE TABLE IF NOT EXISTS harness_artifacts (
   effect_key text,
   created_at timestamptz NOT NULL DEFAULT now(),
   expires_at timestamptz NOT NULL,
-  deleted_at timestamptz
-);
--- An earlier draft of this packet (object-store backed) may already exist. Bring it to the current shape, or refuse if it holds live files.
-ALTER TABLE harness_artifacts ADD COLUMN IF NOT EXISTS content bytea;
-ALTER TABLE harness_artifacts ADD COLUMN IF NOT EXISTS source_perm text NOT NULL DEFAULT '';
-ALTER TABLE harness_artifacts ADD COLUMN IF NOT EXISTS content_kind text NOT NULL DEFAULT 'paper';
-ALTER TABLE harness_artifacts ADD COLUMN IF NOT EXISTS source_kind text;
-ALTER TABLE harness_artifacts ADD COLUMN IF NOT EXISTS source_id text;
-ALTER TABLE harness_artifacts ADD COLUMN IF NOT EXISTS source_stamp text;
-ALTER TABLE harness_artifacts ADD COLUMN IF NOT EXISTS effect_key text;
-DO $$
-BEGIN
-  IF EXISTS (SELECT 1 FROM harness_artifacts WHERE content IS NULL AND status <> 'deleted') THEN
-    RAISE EXCEPTION 'harness_artifacts holds object-store files that cannot be carried over; purge them with the previous build first';
-  END IF;
-END $$;
-UPDATE harness_artifacts SET content = ''::bytea WHERE content IS NULL;
-ALTER TABLE harness_artifacts ALTER COLUMN content SET NOT NULL;
-ALTER TABLE harness_artifacts ALTER COLUMN status SET DEFAULT 'ready';
-ALTER TABLE harness_artifacts DROP COLUMN IF EXISTS bucket, DROP COLUMN IF EXISTS storage_key, DROP COLUMN IF EXISTS pinned, DROP COLUMN IF EXISTS pinned_until,
-  DROP COLUMN IF EXISTS finalised_at, DROP COLUMN IF EXISTS swept_at, DROP COLUMN IF EXISTS lease_token, DROP COLUMN IF EXISTS lease_until;
-DO $$
-BEGIN
+  deleted_at timestamptz,
   -- A ready row always holds exactly `bytes` bytes (1..3 MiB); a tombstone holds none. The database refuses anything else.
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'harness_artifacts_content_chk' AND conrelid = 'harness_artifacts'::regclass) THEN
-    ALTER TABLE harness_artifacts ADD CONSTRAINT harness_artifacts_content_chk CHECK (
-      (status = 'ready' AND bytes BETWEEN 1 AND 3145728 AND octet_length(content) = bytes) OR (status = 'deleted' AND octet_length(content) = 0));
-  END IF;
-END $$;
-CREATE INDEX IF NOT EXISTS harness_artifacts_owner_idx ON harness_artifacts (owner_actor_id, status);
-CREATE INDEX IF NOT EXISTS harness_artifacts_purge_idx ON harness_artifacts (status, expires_at);
-CREATE UNIQUE INDEX IF NOT EXISTS harness_artifacts_effect_key ON harness_artifacts (effect_key);
+  CONSTRAINT harness_artifacts_content_chk CHECK (
+    (status = 'ready' AND bytes BETWEEN 1 AND 3145728 AND octet_length(content) = bytes) OR (status = 'deleted' AND octet_length(content) = 0))
+);
 
 CREATE TABLE IF NOT EXISTS harness_artifact_budget (
   id text PRIMARY KEY,
@@ -65,16 +39,28 @@ CREATE TABLE IF NOT EXISTS harness_artifact_budget (
   month_cap_bytes bigint NOT NULL,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
--- Only the retained cap is seeded (100 MiB: the files now live in the shared database). Monthly period rows ('m:YYYY-MM') are created on demand.
+
+-- Fail clearly on any pre-existing table that is not exactly this shape (an earlier draft, a hand-made table).
+DO $$
+DECLARE
+  art text[] := ARRAY['acl','bytes','content','content_kind','created_at','deleted_at','effect_key','expires_at','id','kind','name','owner_actor_id','purpose','requires','run_id','sensitivity','sha256','source_id','source_kind','source_perm','source_stamp','status','tainted'];
+  bud text[] := ARRAY['cap_bytes','id','month_bytes','month_cap_bytes','month_key','retained_bytes','updated_at'];
+BEGIN
+  IF (SELECT array_agg(attname::text ORDER BY attname::text) FROM pg_attribute WHERE attrelid = 'harness_artifacts'::regclass AND attnum > 0 AND NOT attisdropped) IS DISTINCT FROM art
+     OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'harness_artifacts_content_chk' AND conrelid = 'harness_artifacts'::regclass) THEN
+    RAISE EXCEPTION 'harness_artifacts exists with an unexpected shape; this packet is for a fresh install only';
+  END IF;
+  IF (SELECT array_agg(attname::text ORDER BY attname::text) FROM pg_attribute WHERE attrelid = 'harness_artifact_budget'::regclass AND attnum > 0 AND NOT attisdropped) IS DISTINCT FROM bud THEN
+    RAISE EXCEPTION 'harness_artifact_budget exists with an unexpected shape; this packet is for a fresh install only';
+  END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS harness_artifacts_owner_idx ON harness_artifacts (owner_actor_id, status);
+CREATE INDEX IF NOT EXISTS harness_artifacts_purge_idx ON harness_artifacts (status, expires_at);
+CREATE UNIQUE INDEX IF NOT EXISTS harness_artifacts_effect_key ON harness_artifacts (effect_key);
+-- Retained cap 50 MiB: the files live in the shared database (about 500 MB on the free plan). Monthly period rows ('m:YYYY-MM') are created on demand.
 INSERT INTO harness_artifact_budget (id, cap_bytes, month_cap_bytes)
-VALUES ('global', 104857600, 0)
+VALUES ('global', 52428800, 0)
 ON CONFLICT (id) DO NOTHING;
--- A mid-month upgrade keeps the usage already counted on the legacy global row: seed the current period row from it (once).
-INSERT INTO harness_artifact_budget (id, cap_bytes, month_cap_bytes, month_bytes, month_key)
-SELECT 'm:' || to_char(now(), 'YYYY-MM'), 629145600, 629145600, month_bytes, to_char(now(), 'YYYY-MM')
-FROM harness_artifact_budget WHERE id = 'global' AND month_bytes > 0 AND month_key = to_char(now(), 'YYYY-MM')
-ON CONFLICT (id) DO NOTHING;
-ALTER TABLE harness_artifact_budget DROP COLUMN IF EXISTS egress_bytes;
 
 -- The files are private rows: only the server's own (owner) database role may touch them. Drop EVERY existing policy, add one RESTRICTIVE
 -- deny-all, revoke PUBLIC and every other role's table privileges (CASCADE also removes privileges those roles delegated to others; revoking a
