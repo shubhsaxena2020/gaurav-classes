@@ -14,7 +14,6 @@ const schema = z.object({
   durationMin: z.number().int().min(1).max(300).optional(),
   marks: z.number().positive().optional().describe("Marks per question"),
   negative: z.number().min(0).optional().describe("Negative marks per wrong answer"),
-  language: z.enum(["en", "hi", "hinglish"]).optional(),
   useWeb: z.boolean().optional().describe("Also look for past papers online"),
 });
 
@@ -29,7 +28,7 @@ const generateTestTool: ToolDefn = {
     const b = await resolveBatch(ctx.db, ctx.scope, a.batch, ctx.userText);
     if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
     if (!b.ok) return { kind: "error", message: b.error };
-    const params = { batchId: b.value.id, exam: a.exam ?? "", subject: a.subject ?? "", count: a.count ?? 20, difficulty: a.difficulty ?? "mixed", instructions: a.instructions ?? "", durationMin: a.durationMin, marks: a.marks ?? 1, negative: a.negative ?? 0, language: a.language ?? "en", useWeb: a.useWeb ?? false };
+    const params = { batchId: b.value.id, exam: a.exam ?? "", subject: a.subject ?? "", count: a.count ?? 20, difficulty: a.difficulty ?? "mixed", instructions: a.instructions ?? "", durationMin: a.durationMin, marks: a.marks ?? 1, negative: a.negative ?? 0, useWeb: a.useWeb ?? false };
     const parsed = GenerateParams.safeParse(params);
     if (!parsed.success) return { kind: "error", message: parsed.error.issues[0]?.message ?? "Those test settings are not valid." };
     const mix = DIFFICULTY_MIX[parsed.data.difficulty];
@@ -46,7 +45,7 @@ const generateTestTool: ToolDefn = {
           { label: "Difficulty", value: `${parsed.data.difficulty} (${mix.easy}% easy, ${mix.medium}% medium, ${mix.hard}% hard)` },
           { label: "Marking", value: `${parsed.data.marks} per right answer, ${parsed.data.negative} cut per wrong answer` },
           { label: "Online search", value: parsed.data.useWeb ? "Yes: looks for past papers on the web and adds them to the branch's source library" : "No" },
-          { label: "Duration and language", value: `${parsed.data.durationMin ? `${parsed.data.durationMin} min` : "default time"}, ${parsed.data.language}` },
+          { label: "Duration", value: parsed.data.durationMin ? `${parsed.data.durationMin} min` : "default time" },
           ...(parsed.data.instructions ? [{ label: "Your instructions", value: parsed.data.instructions }] : []),
         ],
         warnings: ["This takes a minute or two. The test is created as a hidden draft; you review it before publishing."],

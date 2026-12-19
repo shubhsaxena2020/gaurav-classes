@@ -146,7 +146,6 @@ export async function generateTestAction(_: ActionState, fd: FormData): Promise<
       marks: num("marks") ?? 1,
       negative: num("negative") ?? 0,
       durationMin: num("durationMin"),
-      language: String(fd.get("language") ?? "en"),
       instructions: String(fd.get("instructions") ?? ""),
       useWeb: fd.get("useWeb") === "1",
     });

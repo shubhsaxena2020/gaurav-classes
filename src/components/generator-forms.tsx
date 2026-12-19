@@ -61,13 +61,6 @@ export function GeneratorForm({ batches, defaultExam }: { batches: BatchOpt[]; d
             <Input name="durationMin" type="number" min={1} max={300} />
           </Field>
         </div>
-        <Field label="Language">
-          <Select name="language" defaultValue="en">
-            <option value="en">English</option>
-            <option value="hi">Hindi</option>
-            <option value="hinglish">Hinglish</option>
-          </Select>
-        </Field>
         <label className="flex items-center gap-2 self-end pb-2 text-sm">
           <input type="checkbox" name="useWeb" value="1" className="size-4" /> Also look at the web (needs a search key)
         </label>

@@ -1524,6 +1524,8 @@ export const aiChatMessages = pgTable(
     content: text("content").notNull().default(""),
     /** result cards and preview cards shown under the message */
     cards: jsonb("cards").notNull().default([]),
+    /** R9: the answer quoted text other people wrote (student names from forms or imports). It is shown to the person but never handed back to the model. */
+    tainted: boolean("tainted").notNull().default(false),
     createdAt: ts(),
   },
   (t) => [index("ai_chat_messages_user_idx").on(t.userId, t.createdAt)],

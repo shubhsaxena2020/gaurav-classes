@@ -1,13 +1,12 @@
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { DB } from "@/db";
-import { aiQuestionDrafts, batches, students, subjects } from "@/db/schema";
+import { aiQuestionDrafts, batches, subjects } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
 import { isUuid, workableBatch, workableBatches } from "../access";
 import { createQuestion, validateQuestion } from "../tests";
 import type { Difficulty, QuestionType, StoredAnswer } from "../tests-core";
 import type { Scope } from "../scope";
-import { Pseudonymiser } from "./pseudonym";
 import type { AiProvider } from "./provider";
 import { markCallUnusable, runAi } from "./service";
 
@@ -67,13 +66,8 @@ export async function generateMcqDrafts(db: DB, scope: Scope, input: GenerateInp
   const count = Math.min(Math.max(Math.floor(input.count) || 5, 1), MAX_DRAFTS_PER_RUN);
   const chapter = input.chapter.trim().slice(0, 120);
 
-  // Anything in the notes that looks like a student's name or contact detail is removed before the notes leave the server.
-  const roster = await db
-    .select({ name: students.name })
-    .from(students)
-    .where(and(eq(students.branchId, batch.branchId), isNull(students.deletedAt)));
-  const pseudo = new Pseudonymiser(roster.map((r) => r.name));
-  const cleanNotes = pseudo.scrub(notes);
+  // Student names, phone numbers and e-mail addresses in the notes are replaced by opaque references inside runAi (the data boundary), before anything is sent.
+  const cleanNotes = notes;
   const prompt = [
     `Write ${count} multiple-choice questions (${input.difficulty} difficulty) from the chapter notes below.`,
     "Each question has 4 options and exactly one correct option. Use only facts in the notes.",

@@ -5,6 +5,7 @@ import { audit } from "@/lib/audit";
 import { UserError } from "@/lib/errors";
 import { isUuid } from "../access";
 import { assertBranch, branchCond, type Scope } from "../scope";
+import { Boundary, DataBoundaryError, loggedPrompt, outboundText, rosterNames } from "./boundary";
 import { AiProviderError, providerFromEnv, type AiFeature, type AiProvider } from "./provider";
 
 export const AI_FEATURES: { key: AiFeature; label: string; help: string }[] = [
@@ -65,7 +66,16 @@ export async function runAi(
   const now = opts.now ?? new Date();
   const provider = opts.provider ?? providerFromEnv();
   const started = Date.now();
-  const base = { branchId: opts.branchId, userId: scope.userId, feature: opts.feature, provider: provider.name, model: provider.model, prompt: `${opts.system}\n\n${opts.prompt}`, promptChars: opts.system.length + opts.prompt.length };
+  // The data boundary: roster names, phone numbers and e-mail addresses never leave as themselves. Generated text comes back with neutral words, not names.
+  const boundary = new Boundary({ names: await rosterNames(db, scope), inbound: "neutral" });
+  let sent;
+  try {
+    sent = outboundText(boundary, { system: opts.system, prompt: opts.prompt, payload: opts.payload });
+  } catch (e) {
+    if (e instanceof DataBoundaryError) throw new UserError(AI_FAILED_MESSAGE);
+    throw e;
+  }
+  const base = { branchId: opts.branchId, userId: scope.userId, feature: opts.feature, provider: provider.name, model: provider.model, prompt: loggedPrompt(`${sent.system}\n\n${sent.prompt}`), promptChars: sent.system.length + sent.prompt.length };
   // Reserve before the provider call: the cap check and the row insert happen under a per-user lock, so parallel requests cannot all pass.
   const callId = await db.transaction(async (rawTx) => {
     const tx = rawTx as unknown as DB;
@@ -76,7 +86,7 @@ export async function runAi(
     return r.id;
   });
   try {
-    const text = await provider.complete({ feature: opts.feature, system: opts.system, prompt: opts.prompt, payload: opts.payload });
+    const text = boundary.in(await provider.complete({ feature: opts.feature, system: sent.system, prompt: sent.prompt, payload: sent.payload }));
     await db.update(aiCalls).set({ status: "ok", responseChars: text.length, latencyMs: Date.now() - started }).where(eq(aiCalls.id, callId));
     return { text, callId, provider: provider.name };
   } catch (e) {

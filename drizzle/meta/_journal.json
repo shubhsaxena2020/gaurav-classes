@@ -155,6 +155,13 @@
       "when": 1796500000000,
       "tag": "0021_r7_single_centre",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796600000100,
+      "tag": "0022_r9a_ai_chat_tainted",
+      "breakpoints": true
     }
   ]
 }
