@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { resolveBatch } from "../agent/resolve";
 import { registerTool, type ToolDefn } from "../agent/tools";
@@ -28,7 +29,7 @@ const generateTestTool: ToolDefn = {
     const b = await resolveBatch(ctx.db, ctx.scope, a.batch, ctx.userText);
     if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
     if (!b.ok) return { kind: "error", message: b.error };
-    const params = { batchId: b.value.id, exam: a.exam ?? "", subject: a.subject ?? "", count: a.count ?? 20, difficulty: a.difficulty ?? "mixed", instructions: a.instructions ?? "", durationMin: a.durationMin, marks: a.marks ?? 1, negative: a.negative ?? 0, useWeb: a.useWeb ?? false };
+    const params = { batchId: b.value.id, exam: a.exam ?? "", subject: a.subject ?? "", count: a.count ?? 20, difficulty: a.difficulty ?? "mixed", instructions: a.instructions ?? "", durationMin: a.durationMin, marks: a.marks ?? 1, negative: a.negative ?? 0, useWeb: a.useWeb ?? false, workId: randomUUID() };
     const parsed = GenerateParams.safeParse(params);
     if (!parsed.success) return { kind: "error", message: parsed.error.issues[0]?.message ?? "Those test settings are not valid." };
     const mix = DIFFICULTY_MIX[parsed.data.difficulty];

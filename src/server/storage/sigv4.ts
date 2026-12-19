@@ -55,3 +55,19 @@ export function signPut(o: S3Creds & { host: string; path: string; body: Buffer;
     headers: { ...send, authorization: `AWS4-HMAC-SHA256 Credential=${o.accessKeyId}/${scope}, SignedHeaders=${names.join(";")}, Signature=${sig}` },
   };
 }
+
+/** Headers for a server-side DELETE of one object (header auth, empty body). */
+export function signDelete(o: S3Creds & { host: string; path: string; now?: Date }): { url: string; headers: Record<string, string> } {
+  const t = stamp(o.now ?? new Date());
+  const date = t.slice(0, 8);
+  const scope = `${date}/${o.region}/s3/aws4_request`;
+  const payloadHash = sha256hex("");
+  const headers: Record<string, string> = { host: o.host, "x-amz-content-sha256": payloadHash, "x-amz-date": t };
+  const names = Object.keys(headers).sort();
+  const canonical = ["DELETE", encPath(o.path), "", names.map((n) => `${n}:${headers[n]}\n`).join(""), names.join(";"), payloadHash].join("\n");
+  const toSign = ["AWS4-HMAC-SHA256", t, scope, sha256hex(canonical)].join("\n");
+  const sig = createHmac("sha256", signingKey(o.secretAccessKey, date, o.region)).update(toSign).digest("hex");
+  const { host: _h, ...send } = headers;
+  void _h;
+  return { url: `https://${o.host}${encPath(o.path)}`, headers: { ...send, authorization: `AWS4-HMAC-SHA256 Credential=${o.accessKeyId}/${scope}, SignedHeaders=${names.join(";")}, Signature=${sig}` } };
+}

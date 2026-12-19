@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useRef, useEffect } from "react";
+import { useActionState, useRef, useEffect, useState } from "react";
 import { addSourceAction, editGeneratedQuestionAction, generateTestAction } from "@/actions/assistant";
 import type { ActionState } from "@/lib/action";
 import { keepForm } from "@/components/keep-form";
@@ -12,6 +12,8 @@ type BatchOpt = { id: string; name: string; branchName: string; aiOn: boolean };
 
 export function GeneratorForm({ batches, defaultExam }: { batches: BatchOpt[]; defaultExam?: string }) {
   const [state, action, pending] = useActionState(generateTestAction, init);
+  // One work id per form: submitting the same form again after a failure resumes that job instead of starting (and paying for) a second one.
+  const [workId] = useState(() => crypto.randomUUID());
   return (
     <Card className="p-5">
       <h2 className="mb-1 text-base font-bold">Generate a test</h2>
@@ -19,6 +21,7 @@ export function GeneratorForm({ batches, defaultExam }: { batches: BatchOpt[]; d
         Describe the test. The AI builds a draft from the papers and notes you uploaded below (and the web, if you tick it). You review every question before anything goes to students. It takes a minute or two.
       </p>
       <form {...keepForm(action)} className="grid gap-3 sm:grid-cols-2" data-testid="generator-form">
+        <input type="hidden" name="workId" value={workId} />
         <Field label="Batch">
           <Select name="batchId" required data-testid="gen-batch">
             {batches.map((b) => (

@@ -176,6 +176,13 @@
       "when": 1796600000300,
       "tag": "0024_r9c_receipts_audiences_lockdown",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796600000400,
+      "tag": "0025_r9d_review_snapshots_and_ai_jobs",
+      "breakpoints": true
     }
   ]
 }

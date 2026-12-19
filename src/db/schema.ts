@@ -561,6 +561,10 @@ export const testQuestions = pgTable(
     explanation: text("explanation").notNull().default(""),
     marks: integer("marks").notNull(),
     negative: integer("negative").notNull().default(0),
+    /** R9: the AI generator's check doubted this question, so this snapshot needs a person's approval before the test is published. */
+    aiFlagged: boolean("ai_flagged").notNull().default(false),
+    /** R9: digest of the exact content (type, body, options, answer, explanation) a person approved. Any later change makes it stale. */
+    reviewedDigest: text("reviewed_digest"),
   },
   (t) => [index("test_questions_test_idx").on(t.testId, t.ord), index("test_questions_branch_idx").on(t.branchId)],
 );
@@ -1475,7 +1479,7 @@ export const aiSourceDocs = pgTable(
     pageCount: integer("page_count").notNull().default(0),
     /** pages with a text layer; a scanned page has none and is reported as such */
     textPages: integer("text_pages").notNull().default(0),
-    /** ready | no_text | failed */
+    /** ready | no_text | no_questions | failed */
     status: text("status").notNull().default("ready"),
     text: text("text").notNull().default(""),
     createdBy: uuid("created_by"),
@@ -1521,6 +1525,8 @@ export const aiQuestionMeta = pgTable(
     flagReasons: jsonb("flag_reasons").notNull().default([]),
     difficultyNote: text("difficulty_note").notNull().default(""),
     sources: jsonb("sources").notNull().default([]),
+    /** R9: digest of the bank row's content when a person approved it (copied onto a new test snapshot only if the content still matches). */
+    reviewedDigest: text("reviewed_digest"),
     createdAt: ts(),
   },
   (t) => [index("ai_question_meta_test_idx").on(t.testId)],
@@ -1539,6 +1545,26 @@ export const aiGenerationRuns = pgTable(
     createdAt: ts(),
   },
   (t) => [index("ai_generation_runs_branch_idx").on(t.branchId, t.createdAt)],
+);
+
+/** R9: one row per test-generation job. Reserved atomically (per-user and centre-wide budgets) before any paid or durable work; `work_id` makes a retry reuse the job. */
+export const aiJobs = pgTable(
+  "ai_jobs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    branchId: uuid("branch_id").notNull().references(() => branches.id),
+    userId: uuid("user_id").notNull(),
+    kind: text("kind").notNull().default("generate_test"),
+    workId: uuid("work_id"),
+    /** running | done | failed */
+    status: text("status").notNull().default("running"),
+    usedWeb: boolean("used_web").notNull().default(false),
+    runId: uuid("run_id"),
+    testId: uuid("test_id"),
+    createdAt: ts(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [index("ai_jobs_created_idx").on(t.createdAt), index("ai_jobs_user_idx").on(t.userId, t.createdAt), uniqueIndex("ai_jobs_work_uq").on(t.userId, t.workId)],
 );
 
 /** Chat history of the assistant, one thread per user. Pruned after the retention window. */

@@ -23,7 +23,7 @@ async function main() {
   cpSync("drizzle", tmp, { recursive: true });
   const jp = join(tmp, "meta", "_journal.json");
   const j = JSON.parse(readFileSync(jp, "utf8"));
-  j.entries = j.entries.filter((e: { tag: string }) => !e.tag.startsWith("0022_"));
+  j.entries = j.entries.filter((e: { tag: string }) => e.tag < "0022_");
   writeFileSync(jp, JSON.stringify(j));
   await migrate(drizzle(client), { migrationsFolder: tmp });
   rmSync(tmp, { recursive: true, force: true });

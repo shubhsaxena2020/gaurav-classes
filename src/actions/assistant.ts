@@ -148,6 +148,7 @@ export async function generateTestAction(_: ActionState, fd: FormData): Promise<
       durationMin: num("durationMin"),
       instructions: String(fd.get("instructions") ?? ""),
       useWeb: fd.get("useWeb") === "1",
+      workId: String(fd.get("workId") ?? "") || undefined,
     });
     const r = await generateTest({ db: await getDb(), scope: scopeOf(u), ip: await clientIp(), search: searchProviderFromEnv() }, params);
     revalidatePath("/tests");

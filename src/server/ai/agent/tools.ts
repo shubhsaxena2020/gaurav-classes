@@ -1,7 +1,7 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db";
-import { aiQuestionMeta, aiSourceDocs, batches, feePlans, testQuestions } from "@/db/schema";
+import { aiSourceDocs, batches, feePlans } from "@/db/schema";
 import { UserError } from "@/lib/errors";
 import { addDays, formatDate, formatINR, isRealDate, todayIST } from "@/lib/money";
 import { can, type Permission } from "@/lib/permissions";
@@ -9,7 +9,7 @@ import { ANNOUNCEMENT_CATEGORIES, createAnnouncement } from "../../announcements
 import { getSheet, saveSheet, TEACHER_EDIT_DAYS } from "../../attendance";
 import { duesSummary, listStudentFees, pageDues, PAYMENT_MODES, recordPayment, type PaymentMode } from "../../fees";
 import { clean, createStudent, enrolStudent, findDuplicatePhone, listEnrolments, listStudents } from "../../students";
-import { listTests, setTestPublished } from "../../tests";
+import { listTests, setTestPublished, unreviewedCount } from "../../tests";
 import { workableBatches } from "../../access";
 import { assertAiSwitches } from "./call";
 import { assertBranch, branchCond, type Scope } from "../../scope";
@@ -433,10 +433,7 @@ const postNotice = defineTool({
   },
 });
 
-export async function flaggedCount(db: DB, testId: string): Promise<number> {
-  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(aiQuestionMeta).innerJoin(testQuestions, eq(testQuestions.questionId, aiQuestionMeta.questionId)).where(and(eq(testQuestions.testId, testId), eq(aiQuestionMeta.flagged, true)));
-  return r?.n ?? 0;
-}
+export const flaggedCount = (db: DB, testId: string): Promise<number> => unreviewedCount(db, testId);
 
 const publishTest = defineTool({
   name: "publish_test",

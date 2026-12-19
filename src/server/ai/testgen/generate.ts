@@ -6,12 +6,14 @@ import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, todayIST } from "@/lib/money";
 import { workableBatch } from "../../access";
-import { createQuestion, createTest } from "../../tests";
+import type { DB } from "@/db";
+import { assertTestWindow, createQuestion, createTest } from "../../tests";
 import { matchRank } from "../agent/resolve";
 import { Boundary, rosterNames } from "../boundary";
 import { assertAiAllowed, callModel, type AgentCtx } from "../agent/call";
 import { agentConfigFromEnv, openAiChat, scriptedAllowed, type ChatLlm } from "../agent/llm";
 import { addSourceDocument } from "./bank";
+import { finishGenerationJob, reserveGenerationJob } from "./jobs";
 import { capTolerance, copyOf, parseJsonArray, parseSolver, reviewFlags, similarity, validateGenerated, type GeneratedQuestion, type SolverVerdict } from "./checks";
 import { fingerprintOf } from "./paper-parse";
 import type { SearchProvider } from "./web";
@@ -39,6 +41,8 @@ export const GenerateParams = z.object({
   language: z.literal("en").default("en"),
   instructions: z.string().trim().max(1500).default(""),
   useWeb: z.boolean().default(false),
+  /** Idempotency key for a retry: the same work id returns the test the first attempt made, or resumes a failed attempt, never a second copy. */
+  workId: z.string().uuid().optional(),
   startsAt: z.string().optional(),
   endsAt: z.string().optional(),
 });
@@ -147,8 +151,48 @@ export async function generateTest(ctx: GenCtx, raw: GenerateParams): Promise<Ge
   const sections = (p.sections?.length ? p.sections : [{ name: p.subject || "Questions", subject: p.subject, count: p.count }]).map((s) => ({ name: s.name, count: s.count, subj: pickSubject(s.subject || p.subject) }));
   const total = sections.reduce((a, s) => a + s.count, 0);
   if (total > MAX_QUESTIONS) throw new UserError(`At most ${MAX_QUESTIONS} questions at a time.`);
+  // Every deterministic form and schedule rule is checked now, before any paid or stored side effect. The longest default duration (from the
+  // requested count) is the one checked: fewer accepted questions only shorten it.
+  const startsAt = p.startsAt ? new Date(p.startsAt) : new Date(`${addDays(todayIST(ctx.now ?? new Date()), 1)}T09:00:00+05:30`);
+  const maxDuration = p.durationMin ?? Math.max(10, Math.round(total * 1.2));
+  const endsAt = p.endsAt ? new Date(p.endsAt) : new Date(startsAt.getTime() + Math.max(maxDuration + 60, 24 * 60) * 60_000);
+  assertTestWindow(startsAt, endsAt, maxDuration);
   // Before any paid or stored side effect (web search, source library): kill switch, this batch's branch switch, hourly cap.
   await assertAiAllowed(db, scope, "test_generator", { branchId: batch.branchId, now: ctx.now });
+  // Reserve the job (per-user and centre-wide budgets, atomically) before any paid work or durable write. A retry with the same work id returns the earlier result.
+  const job = await reserveGenerationJob(db, { branchId: batch.branchId, userId: scope.userId, workId: p.workId, useWeb: p.useWeb && !!(ctx.search ?? null), now: ctx.now });
+  if (job.existing?.runId) {
+    const [run] = await db.select().from(aiGenerationRuns).where(eq(aiGenerationRuns.id, job.existing.runId));
+    if (run?.testId) {
+      const st = run.stats as GenStats & { notes?: string[] };
+      return { testId: run.testId, runId: run.id, stats: st, notes: st.notes ?? [] };
+    }
+  }
+  try {
+    return await buildAndSave(ctx, { t0, p, batch, sections, total, startsAt, endsAt, maxDuration }, job.jobId);
+  } catch (e) {
+    await finishGenerationJob(db, job.jobId, { status: "failed" }).catch(() => undefined);
+    throw e;
+  }
+}
+
+type Plan = {
+  t0: number;
+  p: GenerateParams;
+  batch: NonNullable<Awaited<ReturnType<typeof workableBatch>>>;
+  sections: { name: string; count: number; subj: { id: string; name: string } }[];
+  total: number;
+  startsAt: Date;
+  endsAt: Date;
+  maxDuration: number;
+};
+
+/** Total wall-clock budget of one generation run (model rounds and verification). Past it the run stops adding and flags what it has. */
+export const RUN_BUDGET_MS = 4 * 60_000;
+
+async function buildAndSave(ctx: GenCtx, plan: Plan, jobId: string): Promise<GenerateResult> {
+  const { db, scope } = ctx;
+  const { t0, p, batch, sections, total } = plan;
   const notes: string[] = [];
   const mix = mixOf(p);
   const stats: GenStats = { requested: total, accepted: 0, rejected: { invalid: 0, duplicate: 0, copy: 0 }, flagged: 0, flagRate: 0, calls: 0, sourceDocs: 0, sourceQuestions: 0, webUsed: false, ms: 0 };
@@ -166,12 +210,20 @@ export async function generateTest(ctx: GenCtx, raw: GenerateParams): Promise<Ge
       try {
         // The search engine is a third party too: the query goes through the same boundary.
         const hits = await search.search(boundary.out(`${p.exam || ""} ${p.subject || ""} previous year question paper with answers`.trim()), { limit: 3 });
+        let webDocs = 0;
         for (const h of hits) {
           if (h.text.length < 200) continue;
-          await addSourceDocument(db, scope, { branchId: batch.branchId, title: h.title.slice(0, 150), kind: "web", exam: p.exam, subjectName: p.subject, text: h.text, sourceUrl: h.url }, ctx.ip);
-          stats.webUsed = true;
+          // A page already imported (an earlier run or a retry) is not imported again.
+          const [seen] = await db.select({ id: aiSourceDocs.id }).from(aiSourceDocs).where(and(eq(aiSourceDocs.sourceUrl, h.url.slice(0, 500)), eq(aiSourceDocs.branchId, batch.branchId), isNull(aiSourceDocs.deletedAt)));
+          if (seen) {
+            webDocs++;
+            continue;
+          }
+          const r = await addSourceDocument(db, scope, { branchId: batch.branchId, title: h.title.slice(0, 150), kind: "web", exam: p.exam, subjectName: p.subject, text: h.text, sourceUrl: h.url }, ctx.ip);
+          if (r.questionsFound > 0) webDocs++;
         }
-        if (!stats.webUsed) notes.push("Online search found nothing usable.");
+        stats.webUsed = webDocs > 0;
+        if (!stats.webUsed) notes.push("Online search found no pages with numbered questions, so only the uploaded documents were used.");
       } catch {
         notes.push("Online search failed, so only the uploaded documents were used.");
       }
@@ -208,6 +260,11 @@ export async function generateTest(ctx: GenCtx, raw: GenerateParams): Promise<Ge
     const alloc = allocate(sec.count, mix);
     const left = { ...alloc };
     for (let round = 0; round < MAX_ROUNDS && have < sec.count; round++) {
+      if (Date.now() - t0 > RUN_BUDGET_MS) {
+        if (!accepted.length) throw new UserError("Generating took too long, so no test was made. Please try again with fewer questions.");
+        notes.push("The time budget ran out; the draft has fewer questions than asked.");
+        break;
+      }
       need = sec.count - have;
       const ask = Math.min(need + (round === 0 ? 0 : 1), CHUNK);
       const want = allocate(ask, { easy: left.easy / (left.easy + left.medium + left.hard || 1), medium: left.medium / (left.easy + left.medium + left.hard || 1), hard: left.hard / (left.easy + left.medium + left.hard || 1) });
@@ -255,6 +312,10 @@ export async function generateTest(ctx: GenCtx, raw: GenerateParams): Promise<Ge
   const sctx = solverCtx(gctx);
   const ids = accepted.map((_, i) => `q${i + 1}`);
   for (let i = 0; i < accepted.length; i += CHUNK) {
+    if (Date.now() - t0 > RUN_BUDGET_MS) {
+      notes.push("The verification pass ran out of time for some questions; they are flagged for review.");
+      break;
+    }
     const slice = accepted.slice(i, i + CHUNK).map((a, j) => ({ id: ids[i + j], q: a.q }));
     const { system, prompt } = buildSolvePrompt(slice);
     try {
@@ -270,25 +331,31 @@ export async function generateTest(ctx: GenCtx, raw: GenerateParams): Promise<Ge
   stats.flagged = flags.filter((f) => f.length).length;
   stats.flagRate = Math.round((stats.flagged / accepted.length) * 1000) / 10;
 
-  // 5. Save: bank questions, provenance, then a DRAFT test
-  const runId = (await db.insert(aiGenerationRuns).values({ branchId: batch.branchId, batchId: batch.id, userId: scope.userId, params: p }).returning({ id: aiGenerationRuns.id }))[0].id;
-  const created: string[] = [];
-  for (let i = 0; i < accepted.length; i++) {
-    const a = accepted[i];
-    const q = a.q;
-    const row = await createQuestion(db, scope, { branchId: batch.branchId, subjectId: a.section.subjectId, chapter: q.topic || a.section.name, type: q.type, body: q.body, options: q.options, answer: q.type === "numeric" ? { value: q.numericAnswer!, tolerance: capTolerance(q.numericAnswer, q.tolerance) } : { options: [q.answer!] }, explanation: q.explanation, difficulty: q.difficulty }, ctx.ip);
-    created.push(row.id);
-    await db.insert(aiQuestionMeta).values({ questionId: row.id, runId, aiGenerated: true, flagged: flags[i].length > 0, flagReasons: flags[i], difficultyNote: q.difficultyReason, sources: a.sources });
-  }
-  const startsAt = p.startsAt ? new Date(p.startsAt) : new Date(`${addDays(todayIST(ctx.now ?? new Date()), 1)}T09:00:00+05:30`);
+  // 5. Save in ONE transaction: the run, the bank questions with their review flags, then the DRAFT test. Nothing is visible before the commit, and a
+  // failure at any step leaves none of it behind (a question can never exist in the bank without its flag).
   const duration = p.durationMin ?? Math.max(10, Math.round(accepted.length * 1.2));
-  const endsAt = p.endsAt ? new Date(p.endsAt) : new Date(startsAt.getTime() + Math.max(duration + 60, 24 * 60) * 60_000);
   const title = p.title || `${p.exam || "Mock"} ${p.subject || batch.name} test (AI draft)`.replace(/\s+/g, " ").trim();
-  const test = await createTest(db, scope, { batchId: batch.id, title, startsAt, endsAt, durationMin: duration, marks: Math.round(p.marks * 100), negative: Math.round(p.negative * 100), picks: created.map((questionId) => ({ questionId })) }, ctx.ip);
-  for (const id of created) await db.update(aiQuestionMeta).set({ testId: test.id }).where(eq(aiQuestionMeta.questionId, id));
   stats.calls = counter.n;
   stats.ms = Date.now() - t0;
-  await db.update(aiGenerationRuns).set({ testId: test.id, stats: { ...stats, notes } }).where(eq(aiGenerationRuns.id, runId));
+  const saved = await db.transaction(async (tx) => {
+    const x = tx as unknown as DB;
+    const runId = (await x.insert(aiGenerationRuns).values({ branchId: batch.branchId, batchId: batch.id, userId: scope.userId, params: p }).returning({ id: aiGenerationRuns.id }))[0].id;
+    const created: string[] = [];
+    for (let i = 0; i < accepted.length; i++) {
+      const a = accepted[i];
+      const q = a.q;
+      const row = await createQuestion(x, scope, { branchId: batch.branchId, subjectId: a.section.subjectId, chapter: q.topic || a.section.name, type: q.type, body: q.body, options: q.options, answer: q.type === "numeric" ? { value: q.numericAnswer!, tolerance: capTolerance(q.numericAnswer, q.tolerance) } : { options: [q.answer!] }, explanation: q.explanation, difficulty: q.difficulty }, ctx.ip);
+      created.push(row.id);
+      await x.insert(aiQuestionMeta).values({ questionId: row.id, runId, aiGenerated: true, flagged: flags[i].length > 0, flagReasons: flags[i], difficultyNote: q.difficultyReason, sources: a.sources });
+    }
+    const test = await createTest(x, scope, { batchId: batch.id, title, startsAt: plan.startsAt, endsAt: plan.endsAt, durationMin: duration, marks: Math.round(p.marks * 100), negative: Math.round(p.negative * 100), picks: created.map((questionId) => ({ questionId })) }, ctx.ip);
+    for (const id of created) await x.update(aiQuestionMeta).set({ testId: test.id }).where(eq(aiQuestionMeta.questionId, id));
+    await x.update(aiGenerationRuns).set({ testId: test.id, stats: { ...stats, notes } }).where(eq(aiGenerationRuns.id, runId));
+    await finishGenerationJob(x, jobId, { status: "done", runId, testId: test.id });
+    return { testId: test.id, runId };
+  });
+  const test = { id: saved.testId };
+  const runId = saved.runId;
   await audit(db, { userId: scope.userId, userName: scope.userName, branchId: batch.branchId, action: "ai.test_generate", entity: "test", entityId: test.id, details: { runId, questions: accepted.length, flagged: stats.flagged, calls: stats.calls }, ip: ctx.ip });
   return { testId: test.id, runId, stats, notes };
 }
