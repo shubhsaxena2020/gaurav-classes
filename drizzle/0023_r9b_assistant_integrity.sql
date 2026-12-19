@@ -33,6 +33,9 @@ ALTER TABLE "auth_throttle" ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-    EXECUTE 'REVOKE ALL ON TABLE public.ai_user_state, public.auth_throttle FROM anon, authenticated';
+    EXECUTE 'REVOKE ALL ON TABLE public.ai_user_state, public.auth_throttle FROM anon';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    EXECUTE 'REVOKE ALL ON TABLE public.ai_user_state, public.auth_throttle FROM authenticated';
   END IF;
 END $$;

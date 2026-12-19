@@ -535,7 +535,7 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "-- An AI switch left on for an archived branch is switched off (kept as a row, so history and a later un-archive still make sense).\nUPDATE \"ai_switches\" SET \"enabled\" = false WHERE \"enabled\" = true AND \"branch_id\" IN (SELECT \"id\" FROM \"branches\" WHERE \"active\" = false);",
       "-- Supabase Data API lockdown for the two new tables: RLS on with no policies (deny-all) and anon/authenticated revoked, in this same migration.\nALTER TABLE \"ai_user_state\" ENABLE ROW LEVEL SECURITY;",
       "ALTER TABLE \"auth_throttle\" ENABLE ROW LEVEL SECURITY;",
-      "DO $$ BEGIN\n  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN\n    EXECUTE 'REVOKE ALL ON TABLE public.ai_user_state, public.auth_throttle FROM anon, authenticated';\n  END IF;\nEND $$;"
+      "DO $$ BEGIN\n  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN\n    EXECUTE 'REVOKE ALL ON TABLE public.ai_user_state, public.auth_throttle FROM anon';\n  END IF;\n  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN\n    EXECUTE 'REVOKE ALL ON TABLE public.ai_user_state, public.auth_throttle FROM authenticated';\n  END IF;\nEND $$;"
     ]
   },
   {

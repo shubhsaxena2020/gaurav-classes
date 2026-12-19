@@ -10,7 +10,7 @@ export const EXCLUDED_COLUMNS: Record<string, string[]> = { users: ["passwordHas
 /** Tables never written to a backup: login sessions are secrets and are meaningless after a restore. */
 /** report_exports holds transient gzip files (rebuilt on request, purged after 3 days); the summary tables ARE backed up (they equal what the ledger would rebuild). */
 /** R9: the assistant's chat history and previews (names, amounts, free text) are working state with their own 30-day lifecycle, not records to keep; a backup does not carry them. */
-export const EXCLUDED_TABLES = ["user_sessions", "report_exports", "ai_chat_messages", "ai_pending_actions"];
+export const EXCLUDED_TABLES = ["user_sessions", "report_exports", "ai_chat_messages", "ai_pending_actions", "ai_user_state", "auth_throttle", "ai_jobs"];
 /** Stored in place of a password hash on restore. It is not a valid bcrypt hash, so nobody can sign in until a reset. */
 export const RESTORED_PASSWORD_HASH = "!restored-reset-required";
 export const BACKUP_FORMAT = 1;

@@ -1,7 +1,7 @@
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { DB } from "@/db";
-import { aiCalls, aiChatMessages, aiPendingActions } from "@/db/schema";
+import { aiCalls, aiChatMessages } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
 import { todayIST } from "@/lib/money";
 import { ROLE_LABEL } from "@/lib/permissions";
