@@ -1,4 +1,4 @@
-﻿import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { and, eq } from "drizzle-orm";
@@ -15,6 +15,9 @@ import { memoryBucket } from "@/server/harness/artifacts/bucket";
 import { createArtifact } from "@/server/harness/artifacts/service";
 import { BudgetExhausted, purgeArtifacts, readForDownload, saveArtifact } from "@/server/harness/artifacts/store";
 import { loadAuthorityFromDb } from "@/server/harness/artifacts/acl";
+import tool from "@/server/harness/tools/artifact-create.tool";
+import { validateTool } from "@/server/harness/core/registry";
+import { fakeCtx } from "@/server/harness/test-kit";
 import { neutralise } from "@/server/harness/artifacts/render/csv";
 
 const SQL = readFileSync(resolve(__dirname, "../../../drizzle/harness/h03_artifacts.sql"), "utf8");
@@ -116,7 +119,7 @@ describe("rendering round-trip", () => {
   });
 
   it("neutralise handles lookalike and padded triggers", () => {
-    for (const s of ["=1+1", "+1", "-1+2", "@SUM(A1)", "\t=x", "\r=x", "ï¼1", " =1", "\u200b=1"]) expect(neutralise(s).startsWith("'")).toBe(true);
+    for (const s of ["=1+1", "+1", "-1+2", "@SUM(A1)", "\t=x", "\r=x", "\uff1d1", " =1", "\u200b=1"]) expect(neutralise(s).startsWith("'")).toBe(true);
     expect(neutralise("Plain text")).toBe("Plain text");
   });
 
@@ -129,8 +132,10 @@ describe("rendering round-trip", () => {
       ],
     };
     const bucket = memoryBucket();
+    const t0 = Date.now();
     await createArtifact(db, bucket, { spec, kind: "pdf", name: "Stress", manifest: manifest({ ownerActorId: teacherEnglish, acl: { kind: "actors", actorIds: [teacherEnglish] } }) });
     const { pageCount, pages } = await pdfText([...bucket.objects.values()][0]);
+    expect(Date.now() - t0).toBeLessThan(10_000);
     expect(pageCount).toBeGreaterThan(3);
     expect(pages.join("\n")).toContain("Question 60");
   });
@@ -312,6 +317,7 @@ describe("bundle isolation (H-11): no renderer on non-artifact paths", () => {
     ["acl", art("acl.ts")],
     ["download route", join(root, "app/api/harness/artifacts/[id]/route.ts")],
     ["service (create path) reaches only the lazy render index", art("service.ts")],
+    ["artifact tool (statically imported by the tool manifest)", join(root, "server/harness/tools/artifact-create.tool.ts")],
   ])("%s statically reaches no renderer module and no heavy library", (_n, entry) => {
     const { seen, pkgs } = reach(entry);
     expect([...seen].filter(render)).toEqual([]);
@@ -324,5 +330,21 @@ describe("bundle isolation (H-11): no renderer on non-artifact paths", () => {
     expect(src).not.toMatch(/^import .*from "\.\/(csv|html|pdf)"/m);
     const files = readdirSync(art("render"));
     expect(files.sort()).toEqual(["common.ts", "csv.ts", "html.ts", "index.ts", "pdf.ts"]);
+  });
+});
+
+describe("artifact_create_document tool", () => {
+  it("passes the registry lint (bounded outputs, known permission, declared effects)", () => {
+    expect(validateTool(tool)).toEqual([]);
+    expect(tool.capability).toBe("write_artifact");
+  });
+  it("rejects an oversized spec at the input schema, before run", () => {
+    const big = { v: 1, title: "t", blocks: Array.from({ length: LIMITS.blocks + 1 }, () => ({ type: "page_break" })) };
+    expect(tool.input.safeParse({ spec: big, kind: "pdf", name: "x" }).success).toBe(false);
+    expect(tool.input.safeParse({ spec: demoSpec(), kind: "pdf", name: "x" }).success).toBe(true);
+    expect(tool.input.safeParse({ spec: demoSpec(), kind: "docx", name: "x" }).success).toBe(false);
+  });
+  it("needs a run id", async () => {
+    await expect(Promise.resolve(tool.run(fakeCtx(), tool.input.parse({ spec: demoSpec(), kind: "csv", name: "x" })))).rejects.toThrow(/run id/);
   });
 });
