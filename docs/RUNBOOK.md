@@ -72,7 +72,7 @@ Redeploy from Vercel (or push to `main`). Then:
 
 - `/api/health` answers `{"ok":true,"db":"postgres"}`. If it says `"db":"demo"` or `"demo-fallback"` the app is not talking to your database; see section 5.
 - Sign in as the owner. The red **DEMO DATA** badge must not appear.
-- Create the branches (Branches), the programmes and subjects, then staff, batches, fee plans. Set each branch's UPI ID so receipts and the collect screen show a working QR.
+- Open the Centre page and fill in the centre's details (R7: the system runs one centre, Namak Factory), then create the programmes and subjects, then staff, batches, fee plans. Set the centre's UPI ID so receipts and the collect screen show a working QR.
 - Vercel > Settings > Cron Jobs shows `/api/cron/keepalive` and `/api/cron/occurrences`, each once a day (the second generates the next four weeks of classes; pages also generate what they need, so a missed run loses nothing).
 
 ### 2.6 Files on Cloudflare R2 (optional)
@@ -85,9 +85,11 @@ All four must be set. Students then open files through 10-minute signed links. N
 
 ### 2.7 AI helpers (optional)
 
-They are off per branch until an admin switches them on (AI settings). To connect a real model set all three:
+They are off until the owner or a centre admin switches them on (AI settings). To connect a real model set all three:
 
 `AI_BASE_URL` (an OpenAI-compatible `/chat/completions` base), `AI_API_KEY`, `AI_MODEL`
+
+Optional: `AI_EXTRA_HEADERS`, a JSON object of extra request headers. OpenCode Go (`https://opencode.ai/zen/go/v1`, model `deepseek-v4.1-flash`) needs `{"x-opencode-session":"gaurav-classes-{feature}"}`; `{feature}` is replaced by the AI feature name. Names that would replace authentication (Authorization, Cookie, Content-Type, Host and similar) are refused, and values are never logged.
 
 With none set the demo provider answers with canned text. If only some are set, the AI screens show a clear error. A person is limited to 40 AI requests per hour.
 
@@ -135,7 +137,7 @@ This restore path is covered by an automated test (export, restore into an empty
 | "Too many requests" messages | Rate limits (sign-in 10 wrong tries per account and 20 per address, admission form 6 an hour per address, uploads 20 per 10 minutes, ordinary staff actions 240 a minute) | Wait the number of seconds shown. Limits are per server instance and reset on a restart. |
 | A PDF will not open | R2 variables missing or wrong, or the link expired (10 minutes) | Open the item again for a fresh link; check the four `R2_*` variables. |
 | A test shows no results to students | By design: results appear only after the teacher publishes them, and only once the window has closed | Teacher: test page > Publish results. |
-| Attendance, fees or reports look wrong after a restore | Restore copies rows exactly; check the branch switcher and the date | Compare with the CSVs in the backup zip. |
+| Attendance, fees or reports look wrong after a restore | Restore copies rows exactly; check the date | Compare with the CSVs in the backup zip. |
 | A deploy fails in CI | Lint, type, unit, migration, build or e2e step | `gh run list` then `gh run view <id> --log-failed`. Production is only updated from `main`, so a red CI run on a branch never reaches users. |
 
 Useful commands:

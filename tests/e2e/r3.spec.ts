@@ -18,6 +18,7 @@ test.describe("R3 desktop", () => {
     await admin.page.goto("/announcements");
     await admin.page.getByLabel("Title").fill(`Zebra notice ${stamp}`);
     await admin.page.getByLabel("Message").fill("Bring your id card");
+    await admin.page.getByLabel("Who should see it").selectOption("branch"); // R7: "Everyone" (the whole centre); the default is one batch, which depends on list order
     await admin.page.getByLabel("Category").selectOption("exam");
     await admin.page.getByRole("button", { name: /Post/ }).first().click();
     await expect(admin.page.getByTestId("announcement-list")).toContainText(`Zebra notice ${stamp}`);

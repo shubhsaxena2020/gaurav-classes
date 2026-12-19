@@ -26,10 +26,10 @@ test.describe("announcements by scope", () => {
     await gn.page.goto("/home");
     const box = gn.page.getByTestId("home-notices");
     await expect(box).toContainText("Centre closed on Sunday"); // everyone
-    await expect(box).toContainText("Geeta Nagar: parent meeting on Saturday"); // whole centre
+    await expect(box).toContainText("Parent meeting on Saturday"); // whole centre
     await expect(box).toContainText("Class 10 Morning: bring your geometry box"); // own batch
     await expect(box).not.toContainText("Class 12 Science: lab record due"); // same branch, other batch
-    await expect(box).toContainText("Kalyanpur: new commerce test series"); // R7: the old Kalyanpur notice is now a whole-centre notice
+    await expect(box).toContainText("New commerce test series"); // R7: the old Kalyanpur notice is now a whole-centre notice
     // No client JavaScript was shipped for the page.
     expect(await gn.page.evaluate(() => document.querySelectorAll("script[src]").length)).toBe(0);
     await gn.ctx.close();
@@ -38,8 +38,8 @@ test.describe("announcements by scope", () => {
     await kp.page.goto("/home");
     const kbox = kp.page.getByTestId("home-notices");
     await expect(kbox).toContainText("Centre closed on Sunday");
-    await expect(kbox).toContainText("Kalyanpur: new commerce test series");
-    await expect(kbox).toContainText("Geeta Nagar: parent meeting");
+    await expect(kbox).toContainText("New commerce test series");
+    await expect(kbox).toContainText("Parent meeting");
     await expect(kbox).not.toContainText("Class 10 Morning");
     await kp.ctx.close();
 

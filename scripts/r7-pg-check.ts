@@ -10,7 +10,6 @@ import { join } from "node:path";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
-import { sql } from "drizzle-orm";
 import * as schema from "../src/db/schema";
 import type { DB } from "../src/db";
 

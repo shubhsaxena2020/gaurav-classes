@@ -224,7 +224,6 @@ test("phase 1 forms keep what was typed after a server error", async ({ page }) 
   await page.getByLabel("Full name").fill("E2E Kept Teacher");
   await page.getByLabel("Mobile number").fill("9000000011"); // the demo maths teacher
   await page.getByLabel("Temporary password").fill("Kept-pass-123");
-  await page.getByRole("checkbox").first().check();
   await page.getByRole("button", { name: "Add staff member" }).click();
   await expect(page.locator("p[role=alert]")).toContainText("already registered");
   await expect(page.getByLabel("Full name")).toHaveValue("E2E Kept Teacher");

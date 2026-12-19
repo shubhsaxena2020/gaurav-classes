@@ -58,7 +58,7 @@ test.describe("BH live lifecycle on the real database", () => {
     await page.getByRole("link", { name: "Collect fee" }).click();
     await page.getByLabel("Amount received (Rs)").fill("100");
     await page.getByRole("button", { name: /Record/ }).click();
-    await expect(page.getByRole("article", { name: /Receipt GN-/ })).toBeVisible();
+    await expect(page.getByRole("article", { name: /Receipt NF-/ })).toBeVisible();
 
     // Attendance for the new batch: one student, marked absent and saved (a transaction on the real pooler).
     await page.goto(`/attendance/${batchId}`);

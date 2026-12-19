@@ -27,7 +27,8 @@ test.describe("phase F: System page", () => {
     await expect(page.getByTestId("run-result")).toContainText(/Ran \d+ jobs?/);
     // Pressing it again changes nothing that matters: today's retention job already ran.
     await page.getByTestId("run-jobs").click();
-    await expect(page.getByTestId("run-result")).toContainText("Ran 0 jobs");
+    // R6 added the keyless homework-reminder job, which every tick looks at again: a second press runs at most that one (retention already ran).
+    await expect(page.getByTestId("run-result")).toContainText(/Ran [01] jobs?/);
     await expect(page.getByTestId("jobs-failed")).toHaveText("0");
   });
 

@@ -109,6 +109,7 @@ test.describe("phase G: CSV import", () => {
   test("centre-wide access and permissions", async ({ page, browser }) => {
     await loginAs(page, ACCOUNTS.adminGeeta);
     await upload(page, "students", "", file("iso.csv", `name,phone\r\nIsolated ${run},${ph(20)}\r\n`));
+    await page.waitForURL(/\/imports\/[0-9a-f-]{36}/);
     const url = page.url();
     const id = url.split("/").pop()!;
 

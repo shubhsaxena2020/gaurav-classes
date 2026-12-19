@@ -75,7 +75,7 @@ test("front desk collects a fee, over-payment is stopped, receipt prints with a 
   await page.getByLabel("UTR / transaction id").fill("E2E123456");
   await page.getByRole("button", { name: /Record/ }).click();
   await expect(page.getByText("Payment recorded")).toBeVisible();
-  await expect(page.getByRole("article", { name: /Receipt GN-/ })).toBeVisible();
+  await expect(page.getByRole("article", { name: /Receipt NF-/ })).toBeVisible();
   await expect(page.getByRole("article").getByText("E2E123456")).toBeVisible();
   await expect(page.getByRole("button", { name: "Print or save as PDF" })).toBeVisible();
 });
@@ -97,6 +97,15 @@ test("daily cash close shows expected cash and can be closed", async ({ page }) 
   await page.getByLabel("Cash counted in the drawer (Rs)").fill("0");
   await page.getByRole("button", { name: "Close the day" }).click();
   await expect(page.getByRole("heading", { name: "Day closed" })).toBeVisible();
+  // R7: one centre means one cash drawer, so a closed day would refuse every later cash payment of the run: the owner reopens it.
+  const octx = await page.context().browser()!.newContext({ baseURL: test.info().project.use.baseURL });
+  const o = await octx.newPage();
+  await loginAs(o, ACCOUNTS.owner);
+  await o.goto("/fees/close");
+  await o.getByLabel("Reopen this day (owner only)").selectOption("closed_by_mistake");
+  await o.getByRole("button", { name: "Reopen day" }).click();
+  await expect(o.getByRole("heading", { name: "Close this day" })).toBeVisible();
+  await octx.close();
 });
 
 test("R7: both admin logins see the whole centre's students, batches and fee screens", async ({ page }) => {
@@ -105,7 +114,7 @@ test("R7: both admin logins see the whole centre's students, batches and fee scr
   expect(student?.status()).toBe(200);
   const batch = await page.goto(`/batches/${GEETA_BATCH_ID}`);
   expect(batch?.status()).toBe(200);
-  await page.goto("/students");
+  await page.goto("/students?q=Aarav");
   await expect(page.getByText("Aarav Demo Sharma").first()).toBeVisible();
   await page.goto("/fees/dues");
   await expect(page.getByText("Aarav Demo Sharma").first()).toBeVisible();

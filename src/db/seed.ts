@@ -69,6 +69,10 @@ export async function seed(db: DB, opts: { multiBranch?: boolean } = {}) {
   if (!m) throw new Error("migration 0021 is missing");
   for (const stmt of m.statements) await db.execute(sql.raw(stmt));
   await db.update(branches).set({ code: "NF", receiptPrefix: "NF", address: "Demo address, Namak Factory, Kanpur", upiVpa: "demo.namakfactory@upi", upiName: "Gaurav Classes Namak Factory (demo)" }).where(eq(branches.id, DEMO_IDS.geeta));
+  // The sample notices were written for three branches; in the one-centre demo they are plain centre notices.
+  await db.execute(sql`update announcements set title = 'Parent meeting on Saturday', body = 'Parents are invited to a short meeting at 5 PM on Saturday to discuss the term plan.' where title = 'Geeta Nagar: parent meeting on Saturday'`);
+  await db.execute(sql`update announcements set title = 'New commerce test series' where title = 'Kalyanpur: new commerce test series'`);
+  await db.execute(sql`update announcements set body = replace(body, 'All branches stay closed', 'The centre stays closed') where body like 'All branches stay closed%'`);
 }
 
 async function seedMultiBranch(db: DB) {

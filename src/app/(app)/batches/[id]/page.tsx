@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
-import { Clock, MapPin, Pencil } from "lucide-react";
+import { Clock, Pencil } from "lucide-react";
 import { getDb } from "@/db";
 import { requirePath, scopeOf } from "@/lib/auth";
 import { can } from "@/lib/permissions";

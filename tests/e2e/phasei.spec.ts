@@ -38,7 +38,7 @@ test.describe("phase I: reports from summary tables, streamed CSV, background ex
     expect(res.status()).toBe(200);
     expect(res.headers()["content-type"]).toContain("text/csv");
     const lines = strip(await res.text()).trim().split("\r\n");
-    expect(lines[0]).toBe("Test,Batch,Branch,Student,Score,Out of,Percent,Correct,Wrong,Skipped,Submitted at (IST),Auto-submitted");
+    expect(lines[0]).toBe("Test,Batch,Student,Score,Out of,Percent,Correct,Wrong,Skipped,Submitted at (IST),Auto-submitted");
     const shown = Number((await o.page.getByTestId("rep-tests-attempts").innerText().catch(() => "0")).replace(/\D/g, "") || 0);
     expect(lines.length - 1).toBe(shown);
     await o.ctx.close();
