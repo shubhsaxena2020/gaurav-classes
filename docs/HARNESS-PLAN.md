@@ -8,7 +8,7 @@ Constraints that shape everything: Vercel Hobby, Supabase free (500 MB DB, 1 GB 
 
 What exists (all in `src/server/ai/**`, 2.7k lines):
 - `agent/loop.ts`: bounded tool loop (6 steps, 4 tools/step, 120 s), `wrapToolResult` delimiters, per-turn taint (`ToolDefn.untrustedText` -> no write prepared in a tainted turn), one preview per turn, JSON-action fallback, 10-message history (30 days).
-- `agent/tools.ts` (498 lines): `ToolDefn {name, perm, kind: read|write, schema, untrustedText, prepare(), execute()}`; 11 tools (`list_batches`, `find_students`, `fee_dues`, `top_dues`, `attendance_status`, `list_tests`, `list_paper_sources`, `add_student`, `record_fee`, `mark_attendance`, `post_notice`, `publish_test`, `ask_user`) plus `generate_test` registered from `testgen/tool.ts` by a side-effect import. `toolsFor(role)` filters by `can(role, perm)`.
+- `agent/tools.ts` (498 lines): `ToolDefn {name, perm, kind: read|write, schema, untrustedText, prepare(), execute()}`; 14 tools (`list_batches`, `find_students`, `fee_dues`, `top_dues`, `attendance_status`, `list_tests`, `list_paper_sources`, `add_student`, `record_fee`, `mark_attendance`, `post_notice`, `publish_test`, `ask_user`) including `generate_test`, registered from `testgen/tool.ts` by a side-effect import. `toolsFor(role)` filters by `can(role, perm)`.
 - `agent/pending.ts`: single-use confirmation token bound to user + SHA-256(payload), 10 min, claimed by conditional UPDATE.
 - `agent/call.ts`: `callModel` = kill switch, per-branch `ai_switches`, per-user caps (80/h, 40/min assistant) under an advisory lock, `ai_calls` row with a pseudonymised prompt copy.
 - `agent/llm.ts`: `ChatLlm` seam (OpenAI tools format, 3 s gateway probe, scripted provider for CI).
@@ -129,7 +129,7 @@ HarnessTool<I, O> {
   render?(output): Card[]           // UI cards, no model involved
 }
 ```
-Rules: (a) every tool has a zod `output` schema; results are validated before they enter the context. (b) `capability` drives policy (section 3), not the tool author's discretion. (c) Tools register by file: `scripts/gen-tool-manifest.ts` (like `embed-migrations.ts`) globs `src/server/harness/tools/**/*.tool.ts` into `tools.generated.ts`, so no two packages edit one barrel file. (d) An adapter (`core/legacy-adapter.ts`) exposes the 11 existing `ToolDefn`s as `HarnessTool`s without editing `agent/tools.ts`. (e) The offered tool list is per role AND per run mode (chat, scheduled, research quarantine) and capped at about 24 tools per model call (DeepSeek tool selection degrades with many tools); beyond that use a router tool group ("research", "documents", "analytics", "studio") chosen by a cheap first step.
+Rules: (a) every tool has a zod `output` schema; results are validated before they enter the context. (b) `capability` drives policy (section 3), not the tool author's discretion. (c) Tools register by file: `scripts/gen-tool-manifest.ts` (like `embed-migrations.ts`) globs `src/server/harness/tools/**/*.tool.ts` into `tools.generated.ts`, so no two packages edit one barrel file. (d) An adapter (`core/legacy-adapter.ts`) exposes the 14 existing `ToolDefn`s as `HarnessTool`s without editing `agent/tools.ts`. (e) The offered tool list is per role AND per run mode (chat, scheduled, research quarantine) and capped at about 24 tools per model call (DeepSeek tool selection degrades with many tools); beyond that use a router tool group ("research", "documents", "analytics", "studio") chosen by a cheap first step.
 
 ### 2.2 Planner / executor loop
 - Two modes in one engine. Reactive (today's loop): think, call tools, answer; max 8 steps. Plan-execute (new, for multi-step goals): step 0 produces a typed plan `[{id, goal, tool_group, depends_on, expected_artifact}]` validated by zod and shown to the user as a collapsible plan; the executor runs ready steps (parallel where `depends_on` allows, cap 4), each step is a small reactive sub-loop with its own budget; a final "assemble" step produces artifacts. Replan at most twice on step failure.
@@ -290,7 +290,7 @@ Each package ends with a Codex review packet (5.5) before it merges to the integ
 Format: scope; owns; touches (shared); depends; wave; acceptance (U = unit, E = e2e scripted, L = live DeepSeek eval); Codex focus.
 
 **WP-01 Harness core: contract, registry, adapter, config** (Wave 0/1)
-- Scope: `HarnessTool` type, capability/data-class enums, registry + `gen-tool-manifest.ts`, legacy adapter exposing the 11 current tools, model routing function, `harness-config.json`, scripted-plan provider and test kit, D0 deps and schema glob.
+- Scope: `HarnessTool` type, capability/data-class enums, registry + `gen-tool-manifest.ts`, legacy adapter exposing the 14 current tools, model routing function, `harness-config.json`, scripted-plan provider and test kit, D0 deps and schema glob.
 - Owns: `src/server/harness/core/**`, `src/server/harness/runtime/route.ts`, `src/server/harness/test-kit/**`, `src/server/harness/harness-config.json`, `scripts/gen-tool-manifest.ts`, `drizzle.config.ts`, `package.json` D0 commit.
 - Touches: `agent/tools.ts` (export seam only, after r9; Wave 1 uses it read-only through the adapter).
 - Depends: none.
