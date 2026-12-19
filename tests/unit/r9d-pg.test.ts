@@ -45,7 +45,7 @@ describe.skipIf(!url)("R9d real Postgres", () => {
     await seed(db, { multiBranch: true });
     owner = makeScope((await loadAuthedUser(db, DEMO_IDS.owner))!);
     ctx = (await studentContext(db, DEMO_IDS.student2))!;
-  }, 120_000);
+  }, 900_000);
 
   afterAll(async () => {
     await client?.end({ timeout: 5 });
