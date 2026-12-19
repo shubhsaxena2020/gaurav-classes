@@ -92,6 +92,7 @@ export const harnessUsage = pgTable(
     gen: integer("gen").notNull(),
     createdAt: tz("created_at").notNull().defaultNow(),
     settledAt: tz("settled_at"),
+    day: text("day"),
   },
   (t) => [index("harness_usage_run_idx").on(t.runId)],
 );

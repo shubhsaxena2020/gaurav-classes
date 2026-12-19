@@ -12,13 +12,20 @@ export const registerStepExecutor = (ex: StepExecutor) => {
 };
 /** True when some executor can run steps here (a registered one, or the local-only demo). Launching is refused otherwise. */
 export const executorAvailable = (): boolean => Boolean(g.__gcHarnessExecutor) || demoExecutorEnabled();
-/** Like executorAvailable, but the demo also needs the designated fixture database (checked on the live connection). */
-export async function executorReady(): Promise<boolean> {
-  if (g.__gcHarnessExecutor) return true;
-  return demoExecutorEnabled() && (await demoFixtureVerified(await getDb()));
-}
-export async function runtimeDeps(): Promise<{ db: Awaited<ReturnType<typeof getDb>>; deps: Deps }> {
+/** `ready` is false when the only executor would be the demo and the connected database is not the marked fixture (checked now, on this connection). */
+export async function runtimeDeps(): Promise<{ db: Awaited<ReturnType<typeof getDb>>; deps: Deps; ready: boolean }> {
   const db = await getDb();
-  const demo = !g.__gcHarnessExecutor && demoExecutorEnabled() && (await demoFixtureVerified(db));
-  return { db, deps: { loader: dbAuthorityLoader(db), txLoader: (tx) => dbAuthorityLoader(tx as unknown as typeof db), executor: g.__gcHarnessExecutor ?? (demo ? demoExecutor : unwired) } };
+  const demo = !g.__gcHarnessExecutor && demoExecutorEnabled();
+  const ready = Boolean(g.__gcHarnessExecutor) || (demo && (await demoFixtureVerified(db)));
+  return {
+    db,
+    ready,
+    deps: {
+      loader: dbAuthorityLoader(db),
+      txLoader: (tx) => dbAuthorityLoader(tx as unknown as typeof db),
+      // Admission re-verifies the fixture on the start transaction itself.
+      admit: demo ? (tx) => demoFixtureVerified(tx) : undefined,
+      executor: g.__gcHarnessExecutor ?? (ready ? demoExecutor : unwired),
+    },
+  };
 }
