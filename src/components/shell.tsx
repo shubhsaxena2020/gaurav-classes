@@ -4,7 +4,6 @@ import { useRef, useState } from "react";
 import Link from "@/components/ui/link";
 import { usePathname, useRouter } from "next/navigation";
 import { BookOpen, Building2, CalendarDays, ClipboardCheck, ClipboardList, Library, GraduationCap, IndianRupee, Inbox, Layers, LayoutDashboard, ScrollText, UserRound, Users, Activity, Megaphone, NotebookPen, ChartColumn, Sparkles, DatabaseBackup, Upload, PanelLeftClose, PanelLeftOpen, Search, Ellipsis, Settings, CircleHelp, ChevronRight, MessageSquareText, CheckCheck, BellRing, ListChecks, Phone, Trophy, FolderOpen, TrendingUp, type LucideIcon } from "lucide-react";
-import { setBranchAction } from "@/actions/session";
 import { Brand } from "@/components/brand";
 import { Dialog } from "@/components/ui/dialog";
 import { IconButton } from "@/components/ui/button";
@@ -111,44 +110,12 @@ function NavList({ items, rail, onNavigate, moreOpen }: { items: NavItem[]; rail
   );
 }
 
-function BranchSwitcher({ branches, selected, allLabel, label }: { branches: { id: string; name: string }[]; selected: string | null; allLabel: string; label: string }) {
-  const pathname = usePathname() ?? "";
-  return (
-    <form action={setBranchAction} className="flex items-center gap-2">
-      <input type="hidden" name="back" value={pathname} />
-      <label className="sr-only" htmlFor="branch-switcher">
-        {label}
-      </label>
-      <div className="relative">
-        <Building2 className="pointer-events-none absolute left-2.5 top-1/2 sm:left-3 size-4 -translate-y-1/2 text-brand" aria-hidden />
-        <select
-          id="branch-switcher"
-          name="branch"
-          defaultValue={selected ?? "all"}
-          onChange={(e) => e.currentTarget.form?.requestSubmit()}
-          className="h-10 max-w-[9.5rem] cursor-pointer appearance-none truncate rounded-xl border border-line bg-surface pl-8 pr-6 text-[13px] sm:pl-9 sm:pr-8 sm:text-sm font-semibold text-foreground hover:border-brand/40 focus:border-brand focus:outline-none focus:shadow-[var(--ring)] sm:max-w-none"
-        >
-          <option value="all">{allLabel}</option>
-          {branches.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </select>
-      </div>
-    </form>
-  );
-}
-
 export type PhoneTab = { href: string; label: string; icon: keyof typeof ICONS };
 
 export function AppShell({
   items,
   tabs,
   user,
-  branches,
-  selected,
-  showSwitcher,
   demo,
   canSearch,
   actions,
@@ -160,15 +127,12 @@ export function AppShell({
   items: NavItem[];
   tabs: PhoneTab[];
   user: { name: string; roleLabel: string };
-  branches: { id: string; name: string }[];
-  selected: string | null;
-  showSwitcher: boolean;
   demo: boolean;
   canSearch: boolean;
   actions: PaletteAction[];
   bell: { items: BellItem[]; unread: number } | null;
   defaultRail: boolean;
-  labels: { tagline: string; allBranches: string; signOut: string; openMenu: string; closeMenu: string; branch: string };
+  labels: { tagline: string; signOut: string; openMenu: string; closeMenu: string };
   children: React.ReactNode;
 }) {
   const [more, setMore] = useState(false);
@@ -232,7 +196,6 @@ export function AppShell({
           <IconButton label="Find anything" onClick={openPalette} className="sm:hidden" data-testid="palette-open-phone">
             <Search className="size-5" aria-hidden />
           </IconButton>
-          {showSwitcher && <BranchSwitcher branches={branches} selected={selected} allLabel={labels.allBranches} label={labels.branch} />}
           {bell && <NotificationBell items={bell.items} unread={bell.unread} />}
           <ProfileMenu name={user.name} roleLabel={user.roleLabel} />
         </header>

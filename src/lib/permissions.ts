@@ -3,7 +3,7 @@ export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABEL: Record<Role, string> = {
   super_admin: "Super admin",
-  branch_admin: "Branch admin",
+  branch_admin: "Centre admin",
   teacher: "Teacher",
   student: "Student",
   parent: "Parent",
@@ -104,6 +104,7 @@ export function can(role: Role | undefined | null, perm: Permission): boolean {
  */
 export const ROUTE_RULES: { prefix: string; perm: Permission }[] = [
   { prefix: "/dashboard", perm: "dashboard.view" },
+  { prefix: "/centre", perm: "branches.view" },
   { prefix: "/branches", perm: "branches.view" },
   { prefix: "/staff", perm: "staff.view" },
   { prefix: "/audit", perm: "audit.view" },

@@ -23,7 +23,7 @@ export function GeneratorForm({ batches, defaultExam }: { batches: BatchOpt[]; d
           <Select name="batchId" required data-testid="gen-batch">
             {batches.map((b) => (
               <option key={b.id} value={b.id}>
-                {b.name} ({b.branchName}){b.aiOn ? "" : " - AI off"}
+                {b.name}{b.aiOn ? "" : " - AI off"}
               </option>
             ))}
           </Select>
@@ -99,15 +99,7 @@ export function SourceForm({ branches }: { branches: { id: string; name: string 
       <h2 className="mb-1 text-base font-bold">Add a past paper or notes</h2>
       <p className="mb-3 text-xs text-muted">Upload a text PDF (up to 3 MB), or paste the text. Scanned pages are not read: the page will say so and no questions are made up.</p>
       <form ref={ref} {...keepForm(action)} className="grid gap-3 sm:grid-cols-2" data-testid="source-form">
-        <Field label="Branch">
-          <Select name="branchId" required>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        <input type="hidden" name="branchId" value={branches[0]?.id ?? ""} />
         <Field label="Title">
           <Input name="title" required maxLength={160} placeholder="e.g. SSC CGL 2023 Tier 1" />
         </Field>

@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import { MessageCircle } from "lucide-react";
 import { getDb } from "@/db";
-import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
+import { requirePath, scopeOf } from "@/lib/auth";
 import { isUuid, workableBatches } from "@/server/access";
 import { listStaffAnnouncements, whatsappList } from "@/server/announcements";
-import { narrow } from "@/server/scope";
 import { Badge, Button, Card, EmptyState, Field, LinkButton, PageHeader, Select } from "@/components/ui";
 
 export const metadata: Metadata = { title: "WhatsApp lists" };
@@ -14,7 +13,7 @@ export default async function WhatsAppListsPage({ searchParams }: { searchParams
   const user = await requirePath("/announcements");
   const { batch: batchParam, a, m } = await searchParams;
   const db = await getDb();
-  const scope = narrow(scopeOf(user), await selectedBranchId());
+  const scope = scopeOf(user);
   const batches = await workableBatches(db, scope);
   const batchId = batchParam && isUuid(batchParam) && batches.some((b) => b.id === batchParam) ? batchParam : batches[0]?.id;
   // The message is a notice the staff member picked (only ones they may see) or free text they typed.

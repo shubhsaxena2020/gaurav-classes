@@ -2,10 +2,9 @@ import type { Metadata } from "next";
 import { FileText, Image as ImageIcon } from "lucide-react";
 import { getDb } from "@/db";
 import { moderateNoteAction } from "@/actions/comms";
-import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
+import { requirePath, scopeOf } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import { reviewQueue } from "@/server/notes";
-import { narrow } from "@/server/scope";
 import { ActionForm, Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Student notes" };
@@ -15,7 +14,7 @@ const kb = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} M
 
 export default async function NotesReviewPage() {
   const user = await requirePath("/notes");
-  const rows = await reviewQueue(await getDb(), narrow(scopeOf(user), await selectedBranchId()));
+  const rows = await reviewQueue(await getDb(), scopeOf(user));
   const pending = rows.filter((r) => r.status === "pending");
   const shared = rows.filter((r) => r.status === "shared");
   const list = (items: typeof rows, withActions: boolean) => (

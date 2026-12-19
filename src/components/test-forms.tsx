@@ -46,19 +46,7 @@ export function AddQuestionForm({ branches, subjects, question }: { branches: Op
           <FormMessage state={state} />
         </div>
         {question && <input type="hidden" name="id" value={question.id} />}
-        {question ? null : branches.length > 1 ? (
-          <Field label="Branch">
-            <Select name="branchId" required defaultValue={branches[0]?.id}>
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        ) : (
-          <input type="hidden" name="branchId" value={branches[0]?.id ?? ""} />
-        )}
+        {question ? null : <input type="hidden" name="branchId" value={branches[0]?.id ?? ""} />}
         <Field label="Subject">
           <Select name="subjectId" required defaultValue={question?.subjectId ?? subjects[0]?.id}>
             {subjects.map((s) => (
@@ -136,19 +124,7 @@ export function ImportQuestionsForm({ branches, subjects }: { branches: Opt[]; s
       </p>
       <form {...keepForm(action)} className="grid gap-3 sm:grid-cols-2">
         <FormMessage state={state} />
-        {branches.length > 1 ? (
-          <Field label="Branch">
-            <Select name="branchId" required>
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        ) : (
-          <input type="hidden" name="branchId" value={branches[0]?.id ?? ""} />
-        )}
+        <input type="hidden" name="branchId" value={branches[0]?.id ?? ""} />
         <Field label="Subject for all rows">
           <Select name="subjectId" required>
             {subjects.map((s) => (
@@ -256,7 +232,7 @@ export function TestBuilder({ batches, questions, defaults, test }: { batches: B
           <div>
             <h2 className="text-base font-bold">Pick questions</h2>
             <p className="text-sm text-muted" data-testid="picked-count">
-              {count} selected from {pool.length} in this branch&apos;s bank
+              {count} selected from {pool.length} in the bank
             </p>
           </div>
           <div className="flex items-end gap-2">
@@ -277,7 +253,7 @@ export function TestBuilder({ batches, questions, defaults, test }: { batches: B
           </div>
         </div>
         {pool.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-line p-6 text-center text-sm text-muted">This branch has no questions yet. Add some in the question bank first.</p>
+          <p className="rounded-lg border border-dashed border-line p-6 text-center text-sm text-muted">There are no questions yet. Add some in the question bank first.</p>
         ) : (
           <ul className="max-h-[28rem] divide-y divide-line overflow-y-auto rounded-xl border border-line">
             {shown.map((q) => (

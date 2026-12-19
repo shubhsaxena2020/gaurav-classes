@@ -3,12 +3,11 @@ import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { MessageCircle } from "lucide-react";
 import { getDb } from "@/db";
-import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
+import { requirePath, scopeOf } from "@/lib/auth";
 import { UserError } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
 import { isUuid } from "@/server/access";
 import { eventCounts, listFamilies, type FamilyShow } from "@/server/notifications";
-import { narrow } from "@/server/scope";
 import { Pager } from "@/components/pager";
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
 
@@ -32,7 +31,7 @@ export default async function NotificationPage({ params, searchParams }: { param
   const user = await requirePath("/notifications");
   const show: FamilyShow = sp.show === "seen" || sp.show === "sent" ? sp.show : "pending";
   const db = await getDb();
-  const scope = narrow(scopeOf(user), await selectedBranchId());
+  const scope = scopeOf(user);
   const data = await listFamilies(db, scope, id, { show, cursor: sp.after }).catch((e) => {
     if (e instanceof UserError) return null;
     throw e;

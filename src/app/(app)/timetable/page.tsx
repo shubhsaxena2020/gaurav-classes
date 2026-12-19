@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "@/components/ui/link";
 import { ChevronLeft, ChevronRight, Clock, DoorOpen, UserRound, X } from "lucide-react";
 import { getDb } from "@/db";
-import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
+import { requirePath, scopeOf } from "@/lib/auth";
 import { addDays, formatDate, isRealDate, todayIST } from "@/lib/money";
 import { can } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
@@ -10,7 +10,6 @@ import { removeSlotAction } from "@/actions/attendance";
 import { listBatches } from "@/server/academic";
 import { CLOSURE_KINDS, closureRange, listClosures } from "@/server/closures";
 import { listExceptions, listOccurrences, type OccurrenceRow } from "@/server/occurrences";
-import { narrow } from "@/server/scope";
 import { loadTeachers } from "@/server/teachers";
 import { formatHm, listSlots, WEEKDAYS } from "@/server/timetable";
 import { AddSlotForm } from "@/components/timetable-forms";
@@ -25,7 +24,7 @@ const BADGE_TONE = { cancelled: "bad", moved_away: "warn", moved: "brand", extra
 
 export default async function TimetablePage({ searchParams }: { searchParams: Promise<{ batch?: string; date?: string }> }) {
   const user = await requirePath("/timetable");
-  const scope = narrow(scopeOf(user), await selectedBranchId());
+  const scope = scopeOf(user);
   const db = await getDb();
   const manage = can(user.role, "timetable.manage");
   const change = can(user.role, "timetable.change");

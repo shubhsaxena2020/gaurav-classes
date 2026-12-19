@@ -7,11 +7,11 @@ import { getDb } from "@/db";
 import { clientIp, requirePerm, scopeOf } from "@/lib/auth";
 import { toActionError, type ActionState } from "@/lib/action";
 import { limitUser } from "@/lib/rate-limit";
-import { createBranch, setBranchActive, updateBranch } from "@/server/branches";
+import { updateBranch } from "@/server/branches";
 import { createStaff, resetStaffPassword, setStaffActive, updateStaff } from "@/server/staff";
 
 const BranchSchema = z.object({
-  name: z.string().trim().min(2, "Enter the branch name").max(80),
+  name: z.string().trim().min(2, "Enter the centre name").max(80),
   code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{2,6}$/, "2-6 letters or digits"),
   address: z.string().trim().max(300).default(""),
   phone: z.string().trim().max(20).default(""),
@@ -22,31 +22,18 @@ const BranchSchema = z.object({
 
 const obj = (fd: FormData) => Object.fromEntries([...fd.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("$ACTION")));
 
-export async function saveBranchAction(_: ActionState, fd: FormData): Promise<ActionState> {
+/** The one centre's details (name, address, phone, receipt prefix, UPI). Owner only. There is no way to add a second branch from the app. */
+export async function saveCentreAction(_: ActionState, fd: FormData): Promise<ActionState> {
   try {
     const u = await requirePerm("branches.manage");
     const input = BranchSchema.parse(obj(fd));
-    const db = await getDb();
     const id = String(fd.get("id") ?? "");
-    const ip = await clientIp();
-    if (id) await updateBranch(db, scopeOf(u), id, input, ip);
-    else await createBranch(db, scopeOf(u), input, ip);
-    revalidatePath("/branches");
+    await updateBranch(await getDb(), scopeOf(u), id, input, await clientIp());
+    revalidatePath("/centre");
   } catch (e) {
     return toActionError(e);
   }
-  redirect("/branches");
-}
-
-export async function toggleBranchAction(fd: FormData): Promise<ActionState> {
-  try {
-    const u = await requirePerm("branches.manage");
-    await setBranchActive(await getDb(), scopeOf(u), String(fd.get("id")), fd.get("active") === "1", await clientIp());
-    revalidatePath("/branches");
-    return { ok: true };
-  } catch (e) {
-    return toActionError(e);
-  }
+  redirect("/centre");
 }
 
 const StaffSchema = z.object({

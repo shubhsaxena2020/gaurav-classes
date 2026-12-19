@@ -2,12 +2,11 @@ import type { Metadata } from "next";
 import { Check, X } from "lucide-react";
 import { getDb } from "@/db";
 import { approveDraftAction, rejectDraftAction } from "@/actions/comms";
-import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
+import { requirePath, scopeOf } from "@/lib/auth";
 import { workableBatches } from "@/server/access";
 import { listDrafts } from "@/server/ai/mcq";
 import { providerFromEnv } from "@/server/ai/provider";
 import { listSwitches } from "@/server/ai/service";
-import { narrow } from "@/server/scope";
 import { listBankSubjects } from "@/server/tests";
 import { McqGenerateForm } from "@/components/comms-forms";
 import { ActionForm, Badge, Button, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
@@ -17,7 +16,7 @@ export const dynamic = "force-dynamic";
 
 export default async function AiDraftsPage() {
   const user = await requirePath("/tests");
-  const scope = narrow(scopeOf(user), await selectedBranchId());
+  const scope = scopeOf(user);
   const db = await getDb();
   const [batches, subjects, switches, drafts, history] = await Promise.all([workableBatches(db, scope), listBankSubjects(db), listSwitches(db, scope), listDrafts(db, scope, { status: "draft" }), listDrafts(db, scope, { limit: 10 })]);
   const on = (branchId: string) => !!switches.find((s) => s.branchId === branchId)?.features.mcq_generator;

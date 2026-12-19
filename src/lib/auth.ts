@@ -13,6 +13,7 @@ import { SESSION_COOKIE, secret, userFromToken, type SessionUser } from "@/serve
 import { makeScope, type Scope } from "@/server/scope";
 
 export { SESSION_COOKIE };
+/** The old header branch switcher cookie; no longer set, only cleared at sign-out so a stale one does not linger. */
 export const BRANCH_COOKIE = "gc_branch";
 export { AuthzError };
 export type { SessionUser };
@@ -72,11 +73,6 @@ export async function requirePerm(perm: Permission): Promise<SessionUser> {
 }
 
 export const scopeOf = (u: SessionUser): Scope => makeScope(u);
-
-export async function selectedBranchId(): Promise<string | null> {
-  const v = (await cookies()).get(BRANCH_COOKIE)?.value;
-  return v && /^[0-9a-f-]{36}$/i.test(v) ? v : null;
-}
 
 export async function clientIp(): Promise<string> {
   const h = await headers();

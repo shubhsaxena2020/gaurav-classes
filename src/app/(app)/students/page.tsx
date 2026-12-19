@@ -3,10 +3,9 @@ import Link from "@/components/ui/link";
 import { nowMs } from "@/lib/money";
 import { Plus, Search } from "lucide-react";
 import { getDb } from "@/db";
-import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
+import { requirePath, scopeOf } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { pageStudents } from "@/server/students";
-import { inScope } from "@/server/scope";
 import { Pager } from "@/components/pager";
 import { Badge, Button, Card, EmptyState, Input, LinkButton, PageHeader } from "@/components/ui";
 
@@ -18,9 +17,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
   const { q = "", all, after, sort: sortRaw } = await searchParams;
   const sort = sortRaw === "az" ? "az" : "new";
   const scope = scopeOf(user);
-  const picked = await selectedBranchId();
-  const branchId = picked && inScope(scope, picked) ? picked : undefined;
-  const { rows, next } = await pageStudents(await getDb(), scope, { q, branchId, includeInactive: all === "1", cursor: after, sort });
+  const { rows, next } = await pageStudents(await getDb(), scope, { q, includeInactive: all === "1", cursor: after, sort });
   const manage = can(user.role, "students.manage");
   const now = nowMs();
   return (
@@ -84,7 +81,6 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
                   {s.school ? ` · ${s.school}` : ""}
                 </p>
               </div>
-              <p className="hidden text-xs font-semibold text-muted sm:block">{s.branchName}</p>
               <Badge tone={!s.active ? "neutral" : s.activeEnrolments ? "ok" : "warn"} className="shrink-0">
                 {!s.active ? "Inactive" : s.activeEnrolments ? `${s.activeEnrolments} batch${s.activeEnrolments > 1 ? "es" : ""}` : "Not enrolled"}
               </Badge>

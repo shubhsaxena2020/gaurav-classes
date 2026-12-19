@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import Link from "@/components/ui/link";
 import { getDb } from "@/db";
-import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
+import { requirePath, scopeOf } from "@/lib/auth";
 import { addDays, formatDate, formatINR, todayIST, isRealDate } from "@/lib/money";
 import { pagePayments, paymentsSummary, type PaymentMode } from "@/server/fees";
-import { narrow } from "@/server/scope";
 import { Pager } from "@/components/pager";
 import { Badge, Button, Card, EmptyState, Field, Input, Select } from "@/components/ui";
 
@@ -20,7 +19,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const from = sp.from && DATE.test(sp.from) ? sp.from : addDays(today, -30);
   const to = sp.to && DATE.test(sp.to) ? sp.to : today;
   const mode = (["cash", "upi", "bank", "cheque"] as const).find((m) => m === sp.mode) as PaymentMode | undefined;
-  const scope = narrow(scopeOf(user), await selectedBranchId());
+  const scope = scopeOf(user);
   const db = await getDb();
   // Receipt count and net total cover every page of the filter; the list below is one page.
   const [{ rows, next }, sum] = await Promise.all([pagePayments(db, scope, { from, to, mode, cursor: sp.after }), paymentsSummary(db, scope, { from, to, mode })]);

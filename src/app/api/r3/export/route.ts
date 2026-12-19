@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import { getDb } from "@/db";
 import { audit } from "@/lib/audit";
-import { clientIp, getUser, scopeOf, selectedBranchId } from "@/lib/auth";
+import { clientIp, getUser, scopeOf } from "@/lib/auth";
 import { csvRows, rupeesCsv, toCsv } from "@/lib/csv";
 import { CHILD_COOKIE } from "@/lib/family";
 import { can } from "@/lib/permissions";
@@ -11,7 +11,6 @@ import { listStaffHomework } from "@/server/homework";
 import { familyScopeOf, studentStatement } from "@/server/ledger";
 import { listRemarks } from "@/server/remarks";
 import { MAX_EXPORT_PAGE } from "@/server/paging";
-import { narrow } from "@/server/scope";
 import { staffWins } from "@/server/wins";
 
 export const dynamic = "force-dynamic";
@@ -77,7 +76,7 @@ export async function GET(req: NextRequest) {
     return stream(["Date", "Entry", "Batch", "Charge", "Paid or credit", "Balance", "Receipt"], "fee-statement.csv", once(s.lines.map((l) => [l.date, l.label, l.batchName, rupeesCsv(l.debitPaise), rupeesCsv(l.creditPaise), rupeesCsv(l.balancePaise), l.receipt])));
   }
   if (u.role === "student" || u.role === "parent") return NextResponse.json({ error: "Not allowed" }, { status: 403, headers: noStore });
-  const scope = narrow(scopeOf(u), await selectedBranchId());
+  const scope = scopeOf(u);
   if (kind === "homework" && can(u.role, "homework.manage")) {
     await log(scope.branchIds[0] ?? null, "homework");
     return stream(["Title", "Batch", "Subject", "Due on", "Done", "Enrolled", "Overdue", "Assigned by"], "homework.csv", async (cursor) => {

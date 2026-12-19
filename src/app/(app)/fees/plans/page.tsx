@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
 import { Plus } from "lucide-react";
 import { getDb } from "@/db";
-import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
+import { requirePath, scopeOf } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { formatINR } from "@/lib/money";
 import { listFeePlans } from "@/server/fees";
-import { inScope } from "@/server/scope";
 import { togglePlanAction } from "@/actions/fees";
 import { ActionForm, Badge, Button, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
 
@@ -15,9 +14,7 @@ export const dynamic = "force-dynamic";
 export default async function PlansPage() {
   const user = await requirePath("/fees");
   const scope = scopeOf(user);
-  const picked = await selectedBranchId();
-  const branchId = picked && inScope(scope, picked) ? picked : undefined;
-  const plans = await listFeePlans(await getDb(), scope, { branchId });
+  const plans = await listFeePlans(await getDb(), scope);
   const manage = can(user.role, "fees.manage");
   return (
     <>

@@ -1,7 +1,7 @@
 import { getDb } from "@/db";
 import { requireFamily } from "@/lib/family";
-import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
-import { narrow, type Scope } from "@/server/scope";
+import { requirePath, scopeOf } from "@/lib/auth";
+import { type Scope } from "@/server/scope";
 
 /**
  * One guard for the R3 screens that serve every role. A student or parent comes back with `family` (resolved through viewerContext: themselves, or the
@@ -13,5 +13,5 @@ export async function requireViewer(path: string) {
     const f = await requireFamily(path);
     return { user, db: f.db, family: { ctx: f.ctx, kids: f.kids, t: f.t, locale: f.locale }, scope: null as Scope | null };
   }
-  return { user, db: await getDb(), family: null, scope: narrow(scopeOf(user), await selectedBranchId()) };
+  return { user, db: await getDb(), family: null, scope: scopeOf(user) };
 }

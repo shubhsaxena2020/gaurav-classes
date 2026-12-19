@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { attendanceExceptions, attendanceSheets, batches, batchTeachers, branches, enrolments, serviceRequests, students } from "@/db/schema";
 import { audit } from "@/lib/audit";

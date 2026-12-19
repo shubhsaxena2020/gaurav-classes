@@ -137,7 +137,7 @@ export function CollectForm({
           <p className="mt-3 text-center text-xs text-muted">Record the payment only after the money shows in the UPI app or bank.</p>
         </div>
       )}
-      {mode === "upi" && !upi && <p className="rounded-lg bg-warn-tint px-3 py-2 text-sm text-warn">This branch has no UPI address yet. Ask the owner to add it under Branches.</p>}
+      {mode === "upi" && !upi && <p className="rounded-lg bg-warn-tint px-3 py-2 text-sm text-warn">The centre has no UPI address yet. Ask the owner to add it under Centre.</p>}
 
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Received on" error={fe.receivedOn}>
@@ -206,7 +206,7 @@ export function RefundForm({ paymentId, maxPaise, defaultMode, allowDrop }: { pa
 
 export function AssignFeeForm({ enrolmentId, plans, current }: { enrolmentId: string; plans: { id: string; label: string }[]; current: { feePlanId: string | null; discountRupees: string; discountReason: string } }) {
   const [state, action, pending] = useActionState(assignFeeAction, init);
-  if (!plans.length) return <p className="text-sm text-muted">No fee plans exist for this branch yet. Create one under Fees, then assign it here.</p>;
+  if (!plans.length) return <p className="text-sm text-muted">No fee plans exist yet. Create one under Fees, then assign it here.</p>;
   return (
     <form {...keepForm(action)} className="space-y-3">
       <input type="hidden" name="enrolmentId" value={enrolmentId} />
@@ -255,28 +255,7 @@ export function PlanForm({
         {plan && <input type="hidden" name="id" value={plan.id} />}
         <FormMessage state={state} />
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Branch" error={fe.branchId}>
-            {plan ? (
-              <>
-                <input type="hidden" name="branchId" value={plan.branchId} />
-                <Select value={plan.branchId} disabled>
-                  {branches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </Select>
-              </>
-            ) : (
-              <Select name="branchId" defaultValue={defaultBranchId ?? branches[0]?.id} required>
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
+          <input type="hidden" name="branchId" value={plan?.branchId ?? defaultBranchId ?? branches[0]?.id ?? ""} />
           <Field label="Plan name" error={fe.name}>
             <Input name="name" defaultValue={plan?.name} required maxLength={80} placeholder="e.g. Class 10 Annual" />
           </Field>
@@ -336,7 +315,7 @@ export function CloseCashForm({ branchId, date, expectedPaise }: { branchId: str
       <Button type="submit" disabled={pending || c === null}>
         {pending ? "Closing..." : "Close the day"}
       </Button>
-      <p className="text-xs text-muted">After closing, no payment or refund can be dated on this day for this branch.</p>
+      <p className="text-xs text-muted">After closing, no payment or refund can be dated on this day.</p>
     </form>
   );
 }

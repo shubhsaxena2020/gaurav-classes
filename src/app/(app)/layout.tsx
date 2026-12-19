@@ -1,9 +1,7 @@
 import { getDb, isDemoMode } from "@/db";
-import { requirePage, scopeOf, selectedBranchId } from "@/lib/auth";
+import { requirePage, scopeOf } from "@/lib/auth";
 import { can, ROLE_LABEL } from "@/lib/permissions";
 import { getT } from "@/lib/locale";
-import { listBranches } from "@/server/branches";
-import { inScope, narrow } from "@/server/scope";
 import { countPendingRequests } from "@/server/admissions";
 import { pendingNoteCount } from "@/server/notes";
 import { unreadCount } from "@/server/notifications";
@@ -55,13 +53,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   const scope = scopeOf(user);
   const db = await getDb();
-  const picked = await selectedBranchId();
-  const selected = picked && inScope(scope, picked) ? picked : null;
 
   // One round of queries in parallel (the pool has several connections): the shell is on every page, so it must stay cheap.
-  const narrowed = narrow(scope, selected);
-  const [branches, pending, pendingNotes, unreadInbox, pendingRequests, feed] = await Promise.all([
-    listBranches(db, scope),
+  const narrowed = scope;
+  const [pending, pendingNotes, unreadInbox, pendingRequests, feed] = await Promise.all([
     can(user.role, "admissions.manage") ? countPendingRequests(db, narrowed) : 0,
     can(user.role, "notes.review") ? pendingNoteCount(db, narrowed) : 0,
     can(user.role, "inbox.view") ? unreadCount(db, user.id) : 0,
@@ -91,7 +86,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (can(user.role, "feedback.view")) items.push({ href: "/feedback", label: t("nav.feedback"), icon: "feedback", section: t("nav.section.communicate") });
   if (can(user.role, "assistant.use")) items.push({ href: "/assistant", label: "AI assistant", icon: "ai", section: t("nav.section.communicate") });
   if (can(user.role, "ai.manage")) items.push({ href: "/ai", label: t("nav.ai"), icon: "ai", section: t("nav.section.system") });
-  if (can(user.role, "branches.view")) items.push({ href: "/branches", label: t("nav.branches"), icon: "branches", section: t("nav.section.system") });
+  if (can(user.role, "branches.view")) items.push({ href: "/centre", label: t("nav.centre"), icon: "branches", section: t("nav.section.system") });
   if (can(user.role, "staff.view")) items.push({ href: "/staff", label: t("nav.staff"), icon: "staff", section: t("nav.section.system") });
   if (can(user.role, "backup.export")) items.push({ href: "/backup", label: t("nav.backup"), icon: "backup", section: t("nav.section.system") });
   if (can(user.role, "system.view")) items.push({ href: "/system", label: t("nav.system"), icon: "system", section: t("nav.section.system") });
@@ -132,11 +127,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       defaultRail={defaultRail}
       bell={feed ? { unread: unreadInbox, items: feed.rows.map((r) => ({ id: r.id, title: r.title, body: r.body, kind: r.kind, read: r.read, when: formatDateTime(r.createdAt) })) } : null}
       user={{ name: user.name, roleLabel: ROLE_LABEL[user.role] }}
-      branches={branches.filter((b) => b.active).map((b) => ({ id: b.id, name: b.name }))}
-      selected={selected}
-      showSwitcher={can(user.role, "dashboard.view") && branches.length > 1}
       demo={isDemoMode()}
-      labels={{ tagline: t("app.tagline"), allBranches: t("header.allBranches"), signOut: t("header.signOut"), openMenu: t("header.openMenu"), closeMenu: t("header.closeMenu"), branch: t("header.branch") }}
+      labels={{ tagline: t("app.tagline"), signOut: t("header.signOut"), openMenu: t("header.openMenu"), closeMenu: t("header.closeMenu") }}
     >
       {children}
       {can(user.role, "assistant.use") && <AssistantDock />}

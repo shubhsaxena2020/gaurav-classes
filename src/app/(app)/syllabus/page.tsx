@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { getDb } from "@/db";
-import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
+import { requirePath, scopeOf } from "@/lib/auth";
 import { planOverview } from "@/server/syllabus";
-import { narrow } from "@/server/scope";
 import { Pager } from "@/components/pager";
 import { Bar } from "@/components/ui-parts";
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
@@ -14,7 +13,7 @@ export default async function SyllabusPage({ searchParams }: { searchParams: Pro
   const user = await requirePath("/syllabus");
   const sp = await searchParams;
   const behindOnly = sp.behind === "1";
-  const page = await planOverview(await getDb(), narrow(scopeOf(user), await selectedBranchId()), { cursor: sp.after, behindOnly });
+  const page = await planOverview(await getDb(), scopeOf(user), { cursor: sp.after, behindOnly });
   return (
     <>
       <PageHeader

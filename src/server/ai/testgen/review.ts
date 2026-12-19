@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import type { DB } from "@/db";
 import { aiGenerationRuns, aiQuestionMeta, questions, testQuestions } from "@/db/schema";
 import { audit } from "@/lib/audit";

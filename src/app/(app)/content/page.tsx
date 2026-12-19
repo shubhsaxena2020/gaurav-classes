@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 import { ChevronRight } from "lucide-react";
 import { getDb } from "@/db";
-import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
+import { requirePath, scopeOf } from "@/lib/auth";
 import { contentOverview } from "@/server/content";
-import { narrow } from "@/server/scope";
 import { Badge, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Content library" };
@@ -11,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 export default async function ContentPage() {
   const user = await requirePath("/content");
-  const rows = await contentOverview(await getDb(), narrow(scopeOf(user), await selectedBranchId()));
+  const rows = await contentOverview(await getDb(), scopeOf(user));
   return (
     <>
       <PageHeader title="Content library" subtitle={user.role === "teacher" ? "Videos, notes and DPPs for the batches you teach." : "Videos, notes and DPPs per batch."} />

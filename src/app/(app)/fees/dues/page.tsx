@@ -2,10 +2,9 @@ import type { Metadata } from "next";
 import Link from "@/components/ui/link";
 import { MessageCircle, Search } from "lucide-react";
 import { getDb } from "@/db";
-import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
+import { requirePath, scopeOf } from "@/lib/auth";
 import { formatDate, formatINR, todayIST } from "@/lib/money";
 import { duesSummary, pageDues } from "@/server/fees";
-import { narrow } from "@/server/scope";
 import { Pager } from "@/components/pager";
 import { Badge, Button, Card, EmptyState, Input, LinkButton } from "@/components/ui";
 
@@ -19,7 +18,7 @@ function reminder(name: string, batch: string, amountPaise: number) {
 export default async function DuesPage({ searchParams }: { searchParams: Promise<{ q?: string; overdue?: string; after?: string }> }) {
   const user = await requirePath("/fees");
   const { q = "", overdue, after } = await searchParams;
-  const scope = narrow(scopeOf(user), await selectedBranchId());
+  const scope = scopeOf(user);
   const db = await getDb();
   const filter = { q, onlyOverdue: overdue === "1", today: todayIST() };
   // The totals cover every page of the filter; the list below is one page.

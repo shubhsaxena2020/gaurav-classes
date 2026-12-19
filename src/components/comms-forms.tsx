@@ -26,8 +26,7 @@ const CATEGORY_OPTIONS = [
 export function AnnouncementForm({ role, branches, batches, programmes = [] }: { role: string; branches: { id: string; name: string }[]; batches: { id: string; name: string; branchName: string }[]; programmes?: { id: string; name: string }[] }) {
   const [state, action, pending] = useActionState(postAnnouncementAction, init);
   const targets = [
-    ...(role === "super_admin" ? [{ v: "all", label: "Every branch" }] : []),
-    ...(role !== "teacher" ? [{ v: "branch", label: "One branch" }, { v: "course", label: "One course" }] : []),
+    ...(role !== "teacher" ? [{ v: "branch", label: "Everyone" }, { v: "course", label: "One course" }] : []),
     { v: "batch", label: "One batch" },
   ];
   const [target, setTarget] = useState(targets[targets.length - 1].v);
@@ -44,18 +43,7 @@ export function AnnouncementForm({ role, branches, batches, programmes = [] }: {
             ))}
           </Select>
         </Field>
-        {(target === "branch" || target === "course") && (
-          <Field label={target === "course" && role === "super_admin" ? "Branch (optional)" : "Branch"}>
-            <Select name="branchId" required={target === "branch" || role !== "super_admin"}>
-              {target === "course" && role === "super_admin" && <option value="">Every branch</option>}
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        )}
+        {(target === "branch" || target === "course") && <input type="hidden" name="branchId" value={branches[0]?.id ?? ""} />}
         {target === "course" && (
           <Field label="Course">
             <Select name="programmeId" required>
@@ -72,7 +60,7 @@ export function AnnouncementForm({ role, branches, batches, programmes = [] }: {
             <Select name="batchId" required>
               {batches.map((b) => (
                 <option key={b.id} value={b.id}>
-                  {b.name} ({b.branchName})
+                  {b.name}
                 </option>
               ))}
             </Select>
@@ -127,23 +115,14 @@ export function AnnouncementForm({ role, branches, batches, programmes = [] }: {
 // ---------------------------------------------------------------------------------------------
 // Fee-reminder drafts
 // ---------------------------------------------------------------------------------------------
-export function ReminderPanel({ branches, defaultBranch, providerName }: { branches: { id: string; name: string; aiOn: boolean }[]; defaultBranch: string; providerName: string }) {
+export function ReminderPanel({ defaultBranch, providerName }: { defaultBranch: string; providerName: string }) {
   const [state, action, pending] = useActionState(draftRemindersAction, init);
   const result = state.data as ReminderResult | undefined;
   return (
     <div className="space-y-4">
       <Card className="p-5">
         <form {...keepForm(action)} className="flex flex-wrap items-end gap-3">
-          <Field label="Branch" className="min-w-44">
-            <Select name="branchId" defaultValue={defaultBranch}>
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                  {b.aiOn ? "" : " (AI off)"}
-                </option>
-              ))}
-            </Select>
-          </Field>
+          <input type="hidden" name="branchId" value={defaultBranch} />
           <label className="flex h-10 items-center gap-2 text-sm">
             <input type="checkbox" name="overdue" value="1" className="size-4 accent-[var(--brand)]" /> Overdue only
           </label>
@@ -215,7 +194,7 @@ export function McqGenerateForm({ batches, subjects, providerName }: { batches: 
           <Select name="batchId" required>
             {batches.map((b) => (
               <option key={b.id} value={b.id}>
-                {b.name} ({b.branchName}){b.aiOn ? "" : " - AI off"}
+                {b.name}{b.aiOn ? "" : " - AI off"}
               </option>
             ))}
           </Select>

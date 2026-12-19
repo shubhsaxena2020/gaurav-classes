@@ -1,11 +1,10 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
+import { requirePath, scopeOf } from "@/lib/auth";
 import { todayIST } from "@/lib/money";
-import { narrow } from "@/server/scope";
 import { can } from "@/lib/permissions";
 import { BranchCollections, BranchDues, BranchKpis, BranchQueue, BranchToday } from "@/components/dashboards/branch";
-import { OwnerBranches, OwnerKpis } from "@/components/dashboards/owner";
+import { OwnerKpis } from "@/components/dashboards/owner";
 import { ActionBar, CollectFeesCta, PrimaryAction, RoleQuickLinks } from "@/components/dashboards/action-bar";
 import { NeedsAttentionList } from "@/components/dashboards/attention";
 import { CardSkeleton, Collapsible, TilesSkeleton } from "@/components/dashboards/parts";
@@ -24,8 +23,7 @@ export const dynamic = "force-dynamic";
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ range?: string }> }) {
   const range = parseRange((await searchParams).range);
   const user = await requirePath("/dashboard");
-  const selected = await selectedBranchId();
-  const ctx: DashCtx = { scope: narrow(scopeOf(user), selected), today: todayIST(), nowMin: nowMinIST() };
+  const ctx: DashCtx = { scope: scopeOf(user), today: todayIST(), nowMin: nowMinIST() };
   const owner = user.role === "super_admin";
   const secondary = [
     ...(can(user.role, "students.manage") ? [{ href: "/students/new", label: "Add student" }] : []),
@@ -58,14 +56,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               <AnalyticsRest scope={ctx.scope} range={range} />
             </Suspense>
           </Collapsible>
-          {owner ? (
-            <Collapsible summary="Branches compared" testId="branches-compared">
-              <Suspense fallback={<CardSkeleton rows={3} label="Loading branches" />}>
-                <OwnerBranches ctx={ctx} />
-              </Suspense>
-            </Collapsible>
-          ) : (
-            <>
+          <>
               <Collapsible summary="Today's classes" testId="branch-today-section">
                 <Suspense fallback={<CardSkeleton rows={5} label="Loading today's classes" />}>
                   <BranchToday ctx={ctx} />
@@ -86,8 +77,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                   <BranchCollections ctx={ctx} />
                 </Suspense>
               </Collapsible>
-            </>
-          )}
+          </>
         </div>
       </div>
     </>

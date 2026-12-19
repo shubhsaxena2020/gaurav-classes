@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import Link from "@/components/ui/link";
 import { getDb } from "@/db";
-import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
-import { narrow } from "@/server/scope";
+import { requirePath, scopeOf } from "@/lib/auth";
 import { KIND_LABEL, listApprovalQueue, pendingRequestCount, type RequestKind } from "@/server/requests";
 import { Flash, RequestSummary } from "@/components/request-views";
 import { Pager } from "@/components/pager";
@@ -21,7 +20,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
   const status = sp.status === "decided" ? "decided" : "pending";
   const kind = KINDS.find((k) => k === sp.kind) ?? null;
   const db = await getDb();
-  const scope = narrow(scopeOf(user), await selectedBranchId());
+  const scope = scopeOf(user);
   const [page, pending] = await Promise.all([listApprovalQueue(db, scope, { status, kind, cursor: sp.after }), pendingRequestCount(db, scope)]);
   const href = (over: { status?: string; kind?: string | null }) => {
     const q = new URLSearchParams();

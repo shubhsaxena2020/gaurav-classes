@@ -2,9 +2,8 @@ import type { Metadata } from "next";
 import Link from "@/components/ui/link";
 import { AlertTriangle, CheckCircle2, ChevronRight } from "lucide-react";
 import { getDb } from "@/db";
-import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
+import { requirePath, scopeOf } from "@/lib/auth";
 import { attendanceOverviewPage, LOW_ATTENDANCE_PERCENT } from "@/server/attendance";
-import { narrow } from "@/server/scope";
 import { Badge, Button, Card, EmptyState, Input, LinkButton, PageHeader } from "@/components/ui";
 
 const PAGE_SIZE = 40;
@@ -15,7 +14,7 @@ export const dynamic = "force-dynamic";
 export default async function AttendancePage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const q = ((await searchParams).q ?? "").trim().slice(0, 60);
   const user = await requirePath("/attendance");
-  const { rows, total } = await attendanceOverviewPage(await getDb(), narrow(scopeOf(user), await selectedBranchId()), undefined, { q, limit: PAGE_SIZE });
+  const { rows, total } = await attendanceOverviewPage(await getDb(), scopeOf(user), undefined, { q, limit: PAGE_SIZE });
   return (
     <>
       <PageHeader title="Attendance" subtitle="Pick a batch and mark today's class. Everyone starts as present." />

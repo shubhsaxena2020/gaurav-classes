@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "@/components/ui/link";
 import { Download } from "lucide-react";
 import { getDb } from "@/db";
-import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
+import { requirePath, scopeOf } from "@/lib/auth";
 import { addDays, formatDate, formatINR, todayIST, isRealDate } from "@/lib/money";
 import { duesSummary, pageDues } from "@/server/fees";
 import { attendanceReport, collectionsReport, testsReport } from "@/server/reports";
@@ -35,19 +35,17 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const user = await requirePath("/reports");
   const p = await searchParams;
   const kind = TABS.some((t) => t.r === p.r) ? (p.r as (typeof TABS)[number]["r"]) : "collections";
-  const branch = await selectedBranchId();
-  const scope = narrow(scopeOf(user), branch);
+  const scope = scopeOf(user);
   const db = await getDb();
   const today = todayIST();
   const from = isDate(p.from) ? p.from : `${today.slice(0, 8)}01`;
   const to = isDate(p.to) && p.to >= from ? p.to : today;
   const month = isMonth(p.month) ? p.month : today.slice(0, 7);
   const range = parseRange(p.range);
-  const branchQ = branch ? `&branch=${branch}` : "";
-  const exportHref = `/reports/export?kind=${kind}${kind === "collections" || kind === "tests" ? `&from=${from}&to=${to}` : kind === "attendance" ? `&month=${month}` : ""}${branchQ}`;
+  const exportHref = `/reports/export?kind=${kind}${kind === "collections" || kind === "tests" ? `&from=${from}&to=${to}` : kind === "attendance" ? `&month=${month}` : ""}`;
   return (
     <>
-      <PageHeader title="Reports" subtitle="Collections, dues, attendance and test results for the branch you picked at the top. The numbers come from daily summaries that are updated every time a payment, a refund, an attendance sheet or a test submission is saved." actions={<div className="flex flex-wrap gap-2"><LinkButton href={exportHref} prefetch={false} variant="secondary" data-testid="export-csv"><Download className="size-4" aria-hidden /> Download CSV</LinkButton><LinkButton href={`${exportHref}&background=1`} prefetch={false} variant="ghost" data-testid="export-background">Prepare in background</LinkButton></div>} />
+      <PageHeader title="Reports" subtitle="Collections, dues, attendance and test results for the centre. The numbers come from daily summaries that are updated every time a payment, a refund, an attendance sheet or a test submission is saved." actions={<div className="flex flex-wrap gap-2"><LinkButton href={exportHref} prefetch={false} variant="secondary" data-testid="export-csv"><Download className="size-4" aria-hidden /> Download CSV</LinkButton><LinkButton href={`${exportHref}&background=1`} prefetch={false} variant="ghost" data-testid="export-background">Prepare in background</LinkButton></div>} />
       <section aria-label="Analytics" className="mb-6 space-y-3" data-testid="reports-analytics">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-[family-name:var(--font-display)] text-base font-bold">Analytics</h2>
@@ -115,16 +113,6 @@ async function Collections({ db, scope, from, to, today }: Ctx & { from: string;
         <Stat label="Refunded" value={formatINR(rep.totals.refundedPaise)} hint="Money paid back" id="rep-refunded" />
         <Stat label="By mode" value={rep.byMode.length ? rep.byMode.map((m) => `${m.mode.toUpperCase()} ${formatINR(m.netPaise)}`).join(" · ") : "-"} hint="Net of refunds" small />
       </section>
-      {rep.byBranch.length > 1 && (
-        <Card className="mb-5 divide-y divide-line">
-          {rep.byBranch.map((b) => (
-            <div key={b.branchId} className="flex items-center justify-between px-5 py-3 text-sm">
-              <span className="font-semibold">{b.branchName}</span>
-              <span className="tabular font-bold">{formatINR(b.netPaise)}</span>
-            </div>
-          ))}
-        </Card>
-      )}
       {!rep.rows.length ? (
         <EmptyState title="No payments in this period" body="Pick another date range." />
       ) : (
@@ -133,7 +121,6 @@ async function Collections({ db, scope, from, to, today }: Ctx & { from: string;
             <thead>
               <tr className="border-b border-line text-left text-xs font-bold uppercase tracking-wide text-muted">
                 <th className="px-4 py-2.5">Date</th>
-                <th className="px-4 py-2.5">Branch</th>
                 <th className="px-4 py-2.5">Mode</th>
                 <th className="px-4 py-2.5 text-right">Receipts</th>
                 <th className="px-4 py-2.5 text-right">Received</th>
@@ -145,7 +132,6 @@ async function Collections({ db, scope, from, to, today }: Ctx & { from: string;
               {rep.rows.map((r) => (
                 <tr key={`${r.date}${r.branchId}${r.mode}`}>
                   <td className="tabular px-4 py-2">{formatDate(r.date)}</td>
-                  <td className="px-4 py-2">{r.branchName}</td>
                   <td className="px-4 py-2 uppercase">{r.mode}</td>
                   <td className="tabular px-4 py-2 text-right">{r.payments}</td>
                   <td className="tabular px-4 py-2 text-right">{formatINR(r.receivedPaise)}</td>
@@ -259,7 +245,7 @@ async function AttendanceTab({ db, scope, month }: Ctx & { month: string }) {
                 {rep.batches.map((b) => (
                   <tr key={b.batchId}>
                     <td className="px-4 py-2">
-                      <span className="font-semibold">{b.batchName}</span> <span className="text-xs text-muted">{b.branchName}</span>
+                      <span className="font-semibold">{b.batchName}</span>
                     </td>
                     <td className="tabular px-4 py-2 text-right">{b.sessions}</td>
                     <td className="tabular px-4 py-2 text-right">{b.students}</td>

@@ -3,11 +3,10 @@ import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { Search } from "lucide-react";
 import { getDb } from "@/db";
-import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
+import { requirePath, scopeOf } from "@/lib/auth";
 import { formatDate, formatINR, todayIST } from "@/lib/money";
 import { getBranch } from "@/server/branches";
 import { getLedger, searchFeeEnrolments } from "@/server/fees";
-import { narrow } from "@/server/scope";
 import { CollectForm } from "@/components/fees-forms";
 import { Badge, Button, Card, EmptyState, Input, LinkButton, PageHeader } from "@/components/ui";
 
@@ -20,7 +19,7 @@ export default async function CollectPage({ searchParams }: { searchParams: Prom
   const user = await requirePath("/fees");
   const { q = "", enrolment } = await searchParams;
   const full = scopeOf(user);
-  const scope = narrow(full, await selectedBranchId());
+  const scope = full;
   const db = await getDb();
   const today = todayIST();
 

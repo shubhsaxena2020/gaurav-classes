@@ -3,10 +3,9 @@ import Link from "@/components/ui/link";
 import { redirect } from "next/navigation";
 import { MessageCircle } from "lucide-react";
 import { getDb } from "@/db";
-import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
+import { requirePath, scopeOf } from "@/lib/auth";
 import { isUuid } from "@/server/access";
 import { sentWhatsappLink } from "@/server/notifications";
-import { narrow } from "@/server/scope";
 import { PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Opening WhatsApp" };
@@ -23,7 +22,7 @@ export default async function OpenWhatsappPage({ params, searchParams }: { param
   const back = `/notifications/${id}`;
   if (!isUuid(id) || !student || !isUuid(student)) redirect("/notifications");
   const db = await getDb();
-  const found = await sentWhatsappLink(db, narrow(scopeOf(user), await selectedBranchId()), id, student);
+  const found = await sentWhatsappLink(db, scopeOf(user), id, student);
   if (!found) redirect(back);
   return (
     <>

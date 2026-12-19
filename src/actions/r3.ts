@@ -15,8 +15,6 @@ import { addRemark, editRemark, removeRemark } from "@/server/remarks";
 import { createHomework, removeHomework, setHomeworkDone, setHomeworkLock } from "@/server/homework";
 import { MAX_WIN_PHOTO_BYTES, postWin, removeWin } from "@/server/wins";
 import { removeFamilyDocument, setDocumentStatus, uploadDocument, MAX_DOCUMENT_BYTES, type DocumentStatus } from "@/server/documents";
-import { selectedBranchId } from "@/lib/auth";
-import { narrow } from "@/server/scope";
 
 const s = (fd: FormData, k: string) => (typeof fd.get(k) === "string" ? (fd.get(k) as string) : "");
 
@@ -24,7 +22,7 @@ const s = (fd: FormData, k: string) => (typeof fd.get(k) === "string" ? (fd.get(
 async function staffRun(perm: Permission, paths: string[], message: string, fn: (scope: ReturnType<typeof scopeOf>, ip: string, db: Awaited<ReturnType<typeof getDb>>) => Promise<unknown>): Promise<ActionState> {
   try {
     const u = await requirePerm(perm);
-    await fn(narrow(scopeOf(u), await selectedBranchId()), await clientIp(), await getDb());
+    await fn(scopeOf(u), await clientIp(), await getDb());
     for (const p of paths) revalidatePath(p);
     return { ok: true, message };
   } catch (e) {

@@ -22,15 +22,7 @@ export function UploadImportForm({ kinds, branches, maxMb }: { kinds: { value: s
           ))}
         </Select>
       </Field>
-      <Field label="Into which branch?" hint="Every row goes into this one branch.">
-        <Select name="branchId" defaultValue={branches[0]?.id} data-testid="import-branch">
-          {branches.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </Select>
-      </Field>
+      <input type="hidden" name="branchId" value={branches[0]?.id ?? ""} />
       <Field label="CSV file" hint={`.csv, up to ${maxMb} MB. Excel: File > Save As > CSV UTF-8.`} className="sm:col-span-2">
         <Input name="file" type="file" accept=".csv,text/csv" required data-testid="import-file" className="h-auto py-2" />
       </Field>

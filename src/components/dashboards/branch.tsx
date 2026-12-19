@@ -1,5 +1,5 @@
 import Link from "@/components/ui/link";
-import { CalendarCheck, CalendarOff, ClipboardCheck, ClipboardX, Inbox, IndianRupee, MessageCircle, Wallet } from "lucide-react";
+import { CalendarOff, ClipboardCheck, ClipboardX, Inbox, IndianRupee, MessageCircle, Wallet } from "lucide-react";
 import { buttonClass } from "@/components/ui/button-class";
 import { StatTile } from "@/components/ui/stat-tile";
 import { Table, Td, Th } from "@/components/ui/table";

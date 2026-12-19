@@ -1,14 +1,13 @@
 import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import { getDb } from "@/db";
-import { getUser, scopeOf, selectedBranchId } from "@/lib/auth";
+import { getUser, scopeOf } from "@/lib/auth";
 import { CHILD_COOKIE } from "@/lib/family";
 import { buildIcs, type IcsEvent } from "@/lib/ics";
 import { can } from "@/lib/permissions";
 import { rateLimit } from "@/lib/rate-limit";
 import { parentChildren, viewerContext } from "@/server/access";
 import { familyCalendar, isMonth, staffMonthEvents, type CalEvent } from "@/server/calendar";
-import { narrow } from "@/server/scope";
 import { todayIST } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
@@ -52,7 +51,7 @@ export async function GET(req: NextRequest) {
     // The first name only: the file lives on a phone and may be shared by mistake.
     name = `Gaurav Classes, ${ctx.name.trim().split(/\s+/)[0]}`;
   } else {
-    const scope = narrow(scopeOf(u), await selectedBranchId());
+    const scope = scopeOf(u);
     for (const m of list) events.push(...(await staffMonthEvents(db, scope, m)));
   }
   const body = buildIcs(events.map(toIcs), { name });

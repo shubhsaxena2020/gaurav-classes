@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import Link from "@/components/ui/link";
 import { getDb } from "@/db";
-import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
+import { requirePath, scopeOf } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import { listEvents } from "@/server/notifications";
-import { narrow } from "@/server/scope";
 import { Pager } from "@/components/pager";
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
 
@@ -16,7 +15,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
   const user = await requirePath("/notifications");
   const { after } = await searchParams;
   const db = await getDb();
-  const scope = narrow(scopeOf(user), await selectedBranchId());
+  const scope = scopeOf(user);
   const page = await listEvents(db, scope, { cursor: after });
   return (
     <>

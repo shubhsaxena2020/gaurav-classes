@@ -2,10 +2,9 @@ import type { Metadata } from "next";
 import Link from "@/components/ui/link";
 import { AlertTriangle, CalendarDays, IndianRupee, Search, Wallet } from "lucide-react";
 import { getDb } from "@/db";
-import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
+import { requirePath, scopeOf } from "@/lib/auth";
 import { addDays, formatINR, todayIST } from "@/lib/money";
 import { feeSummary, listPayments, totalDues } from "@/server/fees";
-import { narrow } from "@/server/scope";
 import { Badge, Button, Card, Input, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Fees" };
@@ -35,7 +34,7 @@ function Stat({ icon: Icon, label, value, hint, tone, href }: { icon: typeof Wal
 
 export default async function FeesHome() {
   const user = await requirePath("/fees");
-  const scope = narrow(scopeOf(user), await selectedBranchId());
+  const scope = scopeOf(user);
   const db = await getDb();
   const today = todayIST();
   const monthStart = `${today.slice(0, 8)}01`;

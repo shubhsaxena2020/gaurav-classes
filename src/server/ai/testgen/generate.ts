@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
-import type { DB } from "@/db";
 import { aiBankQuestions, aiGenerationRuns, aiQuestionMeta, aiSourceDocs, batches, questions, subjects } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";

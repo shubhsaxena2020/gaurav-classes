@@ -8,11 +8,10 @@ import { getDb } from "@/db";
 import { userSessions } from "@/db/schema";
 import { attemptLogin } from "@/server/auth-core";
 import { audit } from "@/lib/audit";
-import { BRANCH_COOKIE, clearSessionCookie, clientIp, createSessionCookie, getUser } from "@/lib/auth";
+import { clearSessionCookie, clientIp, createSessionCookie, getUser } from "@/lib/auth";
 import { hit, isLimited, resetRateLimit } from "@/lib/rate-limit";
 import { homeFor } from "@/lib/permissions";
 import { safePath } from "@/lib/same-origin";
-import { inScope, makeScope } from "@/server/scope";
 import type { ActionState } from "@/lib/action";
 
 const LoginSchema = z.object({
@@ -57,21 +56,6 @@ export async function logoutAction() {
   }
   await clearSessionCookie();
   redirect("/login");
-}
-
-/** Header branch switcher: remembers the chosen branch (or "all") if the caller may see it. */
-export async function setBranchAction(fd: FormData) {
-  const u = await getUser();
-  if (!u) redirect("/login");
-  const v = String(fd.get("branch") ?? "");
-  const jar = await cookies();
-  if (v && v !== "all" && inScope(makeScope(u), v)) {
-    jar.set(BRANCH_COOKIE, v, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 30 });
-  } else {
-    jar.delete(BRANCH_COOKIE);
-  }
-  const back = String(fd.get("back") ?? "/dashboard");
-  redirect(safePath(back, "/dashboard"));
 }
 
 /** Parent screens: remember which child is being shown (only children linked to this parent are accepted when read). */

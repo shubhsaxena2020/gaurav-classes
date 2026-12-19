@@ -2,10 +2,9 @@ import type { Metadata } from "next";
 import Link from "@/components/ui/link";
 import { Clock, Plus, Search, Users } from "lucide-react";
 import { getDb } from "@/db";
-import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
+import { requirePath, scopeOf } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { pageBatches } from "@/server/academic";
-import { inScope } from "@/server/scope";
 import { Pager } from "@/components/pager";
 import { Badge, Button, Card, EmptyState, Input, LinkButton, PageHeader } from "@/components/ui";
 
@@ -16,15 +15,13 @@ export default async function BatchesPage({ searchParams }: { searchParams: Prom
   const { q = "", after } = await searchParams;
   const user = await requirePath("/batches");
   const scope = scopeOf(user);
-  const picked = await selectedBranchId();
-  const branchId = picked && inScope(scope, picked) ? picked : undefined;
-  const { rows: batches, next } = await pageBatches(await getDb(), scope, { branchId, q, cursor: after });
+  const { rows: batches, next } = await pageBatches(await getDb(), scope, { q, cursor: after });
   const manage = can(user.role, "batches.manage");
   return (
     <>
       <PageHeader
         title="Batches"
-        subtitle="Every batch belongs to one branch. Seats fill as students are enrolled."
+        subtitle="Seats fill as students are enrolled."
         actions={
           manage && (
             <LinkButton href="/batches/new">

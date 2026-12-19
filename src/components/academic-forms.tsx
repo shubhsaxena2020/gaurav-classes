@@ -78,7 +78,7 @@ export function BatchForm({
 }) {
   const [state, action, pending] = useActionState(saveBatchAction, init);
   const fe = state.fieldErrors ?? {};
-  const [branchId, setBranchId] = useState(batch?.branchId ?? defaultBranchId ?? branches[0]?.id ?? "");
+  const branchId = batch?.branchId ?? defaultBranchId ?? branches[0]?.id ?? "";
   const visibleTeachers = useMemo(() => teachers.filter((t) => t.branchIds.includes(branchId)), [teachers, branchId]);
   const visiblePlans = plans.filter((p) => p.branchId === branchId);
   return (
@@ -87,28 +87,7 @@ export function BatchForm({
         {batch && <input type="hidden" name="id" value={batch.id} />}
         <FormMessage state={state} />
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Branch" error={fe.branchId}>
-            {batch ? (
-              <>
-                <input type="hidden" name="branchId" value={batch.branchId} />
-                <Select value={batch.branchId} disabled>
-                  {branches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </Select>
-              </>
-            ) : (
-              <Select name="branchId" value={branchId} onChange={(e) => setBranchId(e.target.value)} required>
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
+          <input type="hidden" name="branchId" value={batch?.branchId ?? branchId} />
           <Field label="Programme" error={fe.programmeId}>
             <Select name="programmeId" defaultValue={batch?.programmeId ?? ""} required>
               <option value="" disabled>
@@ -161,7 +140,7 @@ export function BatchForm({
               ))}
             </div>
           ) : (
-            <p className="text-sm text-muted">No teachers are attached to this branch yet. Add them under Staff.</p>
+            <p className="text-sm text-muted">No teachers have been added yet. Add them under Staff.</p>
           )}
         </fieldset>
         <div className="flex items-center gap-2 pt-2">
@@ -203,7 +182,6 @@ export function StudentForm({
                   <Link className="font-semibold underline" href={`/students/${d.id}`} target="_blank">
                     {d.name}
                   </Link>{" "}
-                  ({d.branchName})
                 </li>
               ))}
             </ul>
@@ -214,28 +192,7 @@ export function StudentForm({
           </div>
         )}
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Branch" error={fe.branchId}>
-            {student ? (
-              <>
-                <input type="hidden" name="branchId" value={student.branchId} />
-                <Select value={student.branchId} disabled>
-                  {branches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </Select>
-              </>
-            ) : (
-              <Select name="branchId" defaultValue={defaultBranchId ?? branches[0]?.id} required>
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
+          <input type="hidden" name="branchId" value={student?.branchId ?? defaultBranchId ?? branches[0]?.id ?? ""} />
           <Field label="Student name" error={fe.name}>
             <Input name="name" defaultValue={student?.name} required maxLength={80} autoComplete="off" />
           </Field>
@@ -280,7 +237,7 @@ export function EnrolForm({
   const [state, action, pending] = useActionState(enrolAction, init);
   const [batchId, setBatchId] = useState("");
   const pre = batches.find((b) => b.id === batchId)?.feePlanId ?? "";
-  if (!batches.length) return <p className="text-sm text-muted">No open batches in this student&apos;s branch.</p>;
+  if (!batches.length) return <p className="text-sm text-muted">No open batches yet.</p>;
   return (
     <form {...keepForm(action)} className="space-y-3">
       <input type="hidden" name="studentId" value={studentId} />
@@ -383,7 +340,7 @@ export function RegisterForm({
   const [state, action, pending] = useActionState(requestAdmissionAction, init);
   useResultToast(state);
   const fe = state.fieldErrors ?? {};
-  const [branchId, setBranchId] = useState(branches.length === 1 ? branches[0].id : "");
+  const branchId = branches[0]?.id ?? "";
   const options = batches.filter((b) => b.branchId === branchId);
   if (state.ok)
     return (
@@ -402,18 +359,7 @@ export function RegisterForm({
         </label>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Branch" error={fe.branchId}>
-          <Select name="branchId" value={branchId} onChange={(e) => setBranchId(e.target.value)} required>
-            <option value="" disabled>
-              Choose a branch
-            </option>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        <input type="hidden" name="branchId" value={branchId} />
         <Field label="Batch (optional)" error={fe.batchId}>
           <Select name="batchId" key={branchId} defaultValue="">
             <option value="">Not sure yet</option>
@@ -456,7 +402,7 @@ export function RegisterForm({
 /** Enrol one more student from the batch page (fee plan = the batch default, if it has one). */
 export function BatchEnrolForm({ batchId, feePlanId, candidates }: { batchId: string; feePlanId: string | null; candidates: { id: string; label: string }[] }) {
   const [state, action, pending] = useActionState(enrolAction, init);
-  if (!candidates.length) return <p className="text-sm text-muted">Every student of this branch is already enrolled here. Add a new student first.</p>;
+  if (!candidates.length) return <p className="text-sm text-muted">Every student is already enrolled here. Add a new student first.</p>;
   return (
     <form {...keepForm(action)} className="flex flex-wrap items-end gap-3">
       <input type="hidden" name="batchId" value={batchId} />

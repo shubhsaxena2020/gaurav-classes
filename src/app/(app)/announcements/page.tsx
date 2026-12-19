@@ -2,13 +2,12 @@ import type { Metadata } from "next";
 import { MessageCircle, Pin, Trash2 } from "lucide-react";
 import { getDb } from "@/db";
 import { removeAnnouncementAction } from "@/actions/comms";
-import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
+import { requirePath, scopeOf } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import { listBranches } from "@/server/branches";
 import { workableBatches } from "@/server/access";
 import { ANNOUNCEMENT_CATEGORIES, CATEGORY_LABEL, listStaffAnnouncements, readCountsFor, type AnnouncementCategory, type ReadCounts } from "@/server/announcements";
 import { listProgrammes } from "@/server/academic";
-import { narrow } from "@/server/scope";
 import { AnnouncementForm } from "@/components/comms-forms";
 import { ActionForm, Badge, Button, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
 
@@ -23,12 +22,12 @@ export default async function AnnouncementsPage({ searchParams }: { searchParams
   const qp = q ? `q=${encodeURIComponent(q)}&` : "";
   const user = await requirePath("/announcements");
   const db = await getDb();
-  const scope = narrow(scopeOf(user), await selectedBranchId());
+  const scope = scopeOf(user);
   const [list, batches, branches, programmes] = await Promise.all([listStaffAnnouncements(db, scope, { category, includeExpired: showExpired, q: q || undefined }), workableBatches(db, scope), listBranches(db, scope, { includeInactive: false }), listProgrammes(db, scope, { includeInactive: false })]);
   const counts = await readCountsFor(db, list.map((a) => a.id));
   return (
     <>
-      <PageHeader title="Announcements" subtitle="Notices for everyone, one branch or one batch. Students and parents see them on their home screen." actions={<LinkButton href="/announcements/whatsapp" variant="secondary"><MessageCircle className="size-4" aria-hidden /> WhatsApp lists</LinkButton>} />
+      <PageHeader title="Announcements" subtitle="Notices for everyone, one course or one batch. Students and parents see them on their home screen." actions={<LinkButton href="/announcements/whatsapp" variant="secondary"><MessageCircle className="size-4" aria-hidden /> WhatsApp lists</LinkButton>} />
       <div className="grid gap-6 xl:grid-cols-[minmax(0,26rem)_1fr]">
         {batches.length || user.role !== "teacher" ? (
           <AnnouncementForm role={user.role} branches={branches.map((b) => ({ id: b.id, name: b.name }))} batches={batches.map((b) => ({ id: b.id, name: b.name, branchName: b.branchName }))} programmes={programmes.map((p) => ({ id: p.id, name: p.name }))} />
@@ -67,7 +66,7 @@ export default async function AnnouncementsPage({ searchParams }: { searchParams
                       {a.title}
                     </h2>
                     <Badge tone="neutral">{CATEGORY_LABEL[a.category]}</Badge>
-                    <Badge tone={a.target === "all" ? "brand" : a.target === "batch" ? "neutral" : "ok"}>{a.target === "all" ? "Every branch" : a.target === "branch" ? a.branchName : a.target === "course" ? `${a.programmeName}${a.branchName ? ` (${a.branchName})` : ""}` : `${a.batchName}`}</Badge>
+                    <Badge tone={a.target === "all" ? "brand" : a.target === "batch" ? "neutral" : "ok"}>{a.target === "all" || a.target === "branch" ? "Everyone" : a.target === "course" ? `${a.programmeName}` : `${a.batchName}`}</Badge>
                     {a.expired && <Badge tone="bad">Expired</Badge>}
                   </div>
                   <p className="mt-1.5 whitespace-pre-wrap text-sm">{a.body}</p>

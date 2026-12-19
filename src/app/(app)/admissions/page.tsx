@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import Link from "@/components/ui/link";
 import { getDb } from "@/db";
-import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
+import { requirePath, scopeOf } from "@/lib/auth";
 import { listRequests } from "@/server/admissions";
 import { recentStaffAdded } from "@/server/students";
-import { narrow } from "@/server/scope";
 import { timeAgo } from "@/lib/format";
 import { RequestActions } from "@/components/academic-forms";
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
@@ -14,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 export default async function AdmissionsPage() {
   const user = await requirePath("/admissions");
-  const scope = narrow(scopeOf(user), await selectedBranchId());
+  const scope = scopeOf(user);
   const db = await getDb();
   const [pending, recent, staffAdded] = await Promise.all([listRequests(db, scope, { status: "pending" }), listRequests(db, scope, { limit: 40 }), recentStaffAdded(db, scope, 10)]);
   const handled = recent.filter((x) => x.status !== "pending").slice(0, 10);

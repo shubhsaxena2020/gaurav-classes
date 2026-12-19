@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { getDb } from "@/db";
-import { requirePath, scopeOf, selectedBranchId } from "@/lib/auth";
+import { requirePath, scopeOf } from "@/lib/auth";
 import { feedbackSummary, FEEDBACK_WINDOW_HOURS, MIN_RESPONSES, teacherFeedback, type FeedbackSummaryRow } from "@/server/feedback";
-import { narrow } from "@/server/scope";
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Class feedback" };
@@ -61,7 +60,7 @@ export default async function FeedbackPage() {
       </>
     );
   }
-  const sum = await feedbackSummary(db, narrow(scopeOf(user), await selectedBranchId()), DAYS);
+  const sum = await feedbackSummary(db, scopeOf(user), DAYS);
   return (
     <>
       <PageHeader title="Class feedback" subtitle={`Averages from the last ${DAYS} days, lowest first. No student names and no comments here.`} />
