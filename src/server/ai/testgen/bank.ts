@@ -6,7 +6,8 @@ import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
 import { sniffNoteFile } from "@/lib/file-sniff";
 import { isUuid } from "../../access";
-import { assertBranch, branchCond, type Scope } from "../../scope";
+import { assertLiveBranch } from "../../live-branch";
+import { branchCond, type Scope } from "../../scope";
 import { newFileKey, uploadStore } from "../../storage";
 import { extractPdfText, joinPages } from "./extract";
 import { fingerprintOf, parsePaperText } from "./paper-parse";
@@ -25,7 +26,7 @@ const fp = (body: string, options: string[]) => createHash("sha1").update(finger
 /** Adds a past paper / notes file (PDF with a text layer) or pasted text to the generator's library and indexes its questions. */
 export async function addSourceDocument(db: DB, scope: Scope, input: SourceInput, ip = ""): Promise<SourceResult> {
   if (!STAFF.includes(scope.role)) throw new AuthzError();
-  assertBranch(scope, input.branchId);
+  await assertLiveBranch(db, scope, input.branchId);
   const title = input.title.trim().slice(0, 160);
   if (title.length < 2) throw new UserError("Give the document a title.");
   const year = input.year && Number.isInteger(input.year) && input.year >= 1990 && input.year <= 2100 ? input.year : null;

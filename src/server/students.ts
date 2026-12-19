@@ -7,7 +7,8 @@ import { UserError } from "@/lib/errors";
 import { normalizePhone } from "@/lib/phone";
 import { todayIST } from "@/lib/money";
 import { applyFeePlanTx, type FeeAssignment } from "./fees";
-import { assertBranch, branchCond, type Scope } from "./scope";
+import { assertLiveBranch } from "./live-branch";
+import { branchCond, type Scope } from "./scope";
 
 export type StudentInput = {
   branchId: string;
@@ -133,10 +134,8 @@ export function clean(input: StudentInput) {
  * DuplicatePhoneError (a warning, not a hard block) unless `confirmDuplicate` is true.
  */
 export async function createStudent(db: DB, scope: Scope, input: StudentInput, opts: { confirmDuplicate?: boolean; ip?: string } = {}) {
-  assertBranch(scope, input.branchId);
+  await assertLiveBranch(db, scope, input.branchId);
   const c = clean(input);
-  const [b] = await db.select({ id: branches.id, active: branches.active }).from(branches).where(and(eq(branches.id, input.branchId), isNull(branches.deletedAt)));
-  if (!b) throw new UserError("Branch not found.");
   if (!opts.confirmDuplicate) {
     const dups = await findDuplicatePhone(db, scope, c.phone);
     if (dups.length) throw new DuplicatePhoneError(dups);

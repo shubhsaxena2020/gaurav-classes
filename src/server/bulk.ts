@@ -9,6 +9,7 @@ import { isScheduleReason, SCHEDULE_REASONS } from "@/lib/schedule-reasons";
 import { isUuid } from "./access";
 import { notifyBulk, type BulkNotice } from "./notifications";
 import { dayLabel, daysBetween, LOCK, MAX_WINDOW_DAYS, snapshot, type Occ } from "./occurrences";
+import { assertLiveBranch } from "./live-branch";
 import { assertBranch, branchCond, inScope, type Scope } from "./scope";
 import { chunk, clashesFor, ensureRange, refuseWith, rowsOf, valuesRows, withAttendance, type Placed } from "./schedule-group";
 import { formatHm } from "./timetable";
@@ -238,6 +239,7 @@ const toItem = ({ o: _o, branchId: _b, ...item }: Candidate): BulkItem => item;
 /** Dry run: every class the change would touch, every problem it would meet, how many families would be told. Writes nothing but the (idempotent) generated classes. */
 export async function previewBulk(db: DB, scope: Scope, input: BulkInput): Promise<BulkPreview> {
   const c = clean(scope, input);
+  await assertLiveBranch(db, scope, c.branchId);
   return db.transaction(async (rawTx) => {
     const tx = rawTx as unknown as DB;
     const { list, kept, unchanged } = await candidates(tx, c, false);
@@ -301,6 +303,7 @@ const summaryOf = (c: Clean, rawN: number) => {
  */
 export async function applyBulk(db: DB, scope: Scope, input: BulkInput & { expectedCount?: number; expectedDigest?: string; skipClashes?: boolean }, ip = "") {
   const c = clean(scope, input);
+  await assertLiveBranch(db, scope, c.branchId);
   return db.transaction(async (rawTx) => {
     const tx = rawTx as unknown as DB;
     await tx.execute(LOCK);
