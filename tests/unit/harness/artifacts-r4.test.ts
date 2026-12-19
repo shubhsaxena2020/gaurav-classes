@@ -102,6 +102,28 @@ describe("H3N-01 / H3N-02: the file is bound to its source and the staged data c
   });
 });
 
+describe("save-input snapshot (Codex r23)", () => {
+  it("replacing the manifest and other fields on the caller's object while createArtifact runs changes nothing that is rendered, authorised or stored", async () => {
+    const tidA = await seedTest(db, STABLE_BATCH, [{ body: "ORIGINAL question", options: ["a", "b"], answer: [0], marks: 1 }], "Original test");
+    const tidB = await seedTest(db, ids.batchGnMaths10, [{ body: "SWAPPED question", options: ["a", "b"], answer: [1], marks: 1 }], "Swapped test");
+    const original = await stage(db, { testId: tidA, contentKind: "paper" });
+    const swapped = await stage(db, { testId: tidB, contentKind: "key", batch: ids.batchGnMaths10 });
+    const wrapper: Parameters<typeof createArtifact>[2] = { kind: "csv", name: "original name", manifest: original, effectKey: "run_snap:orig" };
+    const p = createArtifact(db, authorityFor, wrapper);
+    // The caller keeps the wrapper and edits it while the budget check, the render and the transaction are in flight.
+    Object.assign(wrapper, { manifest: swapped, kind: "pdf", name: "swapped name", effectKey: "run_snap:swapped" });
+    const ref = await p;
+    const [row] = await db.select().from(harnessArtifacts).where(eq(harnessArtifacts.id, ref.artifactId));
+    expect(row).toMatchObject({ sourceId: tidA, contentKind: "paper", kind: "csv", name: "original name", effectKey: "run_snap:orig", ownerActorId: original.ownerActorId });
+    expect(row.requires).toEqual(original.requires);
+    expect(row.sourceStamp).toBe(original.sourceStamp);
+    const csv = row.content.toString("utf8");
+    expect(csv).toContain("ORIGINAL question");
+    expect(csv).not.toContain("SWAPPED");
+    expect(csv).not.toContain("Answer"); // a paper, not the swapped key
+  });
+});
+
 describe("H3N-03: the release decision uses one consistent view", () => {
   it("the gate, the authority loader and the audit write all run on the SAME transaction, never the root handle", async () => {
     const a = await createArtifact(db, authorityFor, { kind: "csv", name: "n", manifest: await stage(db) });

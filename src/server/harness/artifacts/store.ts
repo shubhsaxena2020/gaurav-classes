@@ -82,7 +82,10 @@ const toRef = (r: Pick<Meta, "id" | "kind" | "bytes" | "name">): ArtifactRef => 
  * manifest carries (no caller bytes or text are ever accepted) -> ONE transaction (lock, deadline, effect key, source recheck, quota,
  * insert, counters, deadline). Any failure rolls everything back: no row, no charge.
  */
-export async function createArtifact(db: DB, authorityFor: AuthorityFor, input: SaveInput, now = new Date()): Promise<ArtifactRef> {
+export async function createArtifact(db: DB, authorityFor: AuthorityFor, raw: SaveInput, now = new Date()): Promise<ArtifactRef> {
+  // Function-owned snapshot, taken before the first await: the caller's object is never read again, so replacing its manifest (or any field)
+  // while this runs cannot make the rendered bytes, the authorisation and the stored row describe different things.
+  const input: SaveInput = Object.freeze({ kind: raw.kind, name: raw.name, manifest: raw.manifest, effectKey: raw.effectKey, signal: raw.signal, deadlineAt: raw.deadlineAt, enabled: raw.enabled });
   if (!isStaged(input.manifest)) throw new Error("manifest must come from stageTestDocument");
   const projection = projectionOf(input.manifest);
   if (!projection) throw new Error("manifest must come from stageTestDocument");
