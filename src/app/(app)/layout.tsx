@@ -85,6 +85,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (can(user.role, "syllabus.manage")) items.push({ href: "/syllabus", label: t("nav.syllabus"), icon: "syllabus", section: t("nav.section.academic") });
   if (can(user.role, "feedback.view")) items.push({ href: "/feedback", label: t("nav.feedback"), icon: "feedback", section: t("nav.section.communicate") });
   if (can(user.role, "assistant.use")) items.push({ href: "/assistant", label: "AI assistant", icon: "ai", section: t("nav.section.communicate") });
+  if (can(user.role, "assistant.use")) items.push({ href: "/harness", label: "Workspace", icon: "tests", section: t("nav.section.communicate") });
   if (can(user.role, "ai.manage")) items.push({ href: "/ai", label: t("nav.ai"), icon: "ai", section: t("nav.section.system") });
   if (can(user.role, "branches.view")) items.push({ href: "/centre", label: t("nav.centre"), icon: "branches", section: t("nav.section.system") });
   if (can(user.role, "staff.view")) items.push({ href: "/staff", label: t("nav.staff"), icon: "staff", section: t("nav.section.system") });
@@ -100,7 +101,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (can(user.role, "portal.view")) items.push({ href: "/portal", label: t("nav.portal"), icon: "portal", section: t("nav.section.manage") });
 
   // Sidebar groups (Overview / Academics / Money / People); anything not listed here folds under "More (n)". Order inside a group follows this list.
-  const GROUP: [string, string][] = [["/dashboard", "Overview"], ["/portal", "Overview"], ["/assistant", "Overview"], ["/batches", "Academics"], ["/attendance", "Academics"], ["/timetable", "Academics"], ["/tests", "Academics"], ["/tests/generator", "Academics"], ["/homework", "Academics"], ["/fees", "Money"], ["/reports", "Money"], ["/students", "People"], ["/admissions", "People"], ["/approvals", "People"], ["/announcements", "People"], ["/inbox", "People"], ["/staff", "People"]];
+  const GROUP: [string, string][] = [["/dashboard", "Overview"], ["/portal", "Overview"], ["/assistant", "Overview"], ["/harness", "Overview"], ["/batches", "Academics"], ["/attendance", "Academics"], ["/timetable", "Academics"], ["/tests", "Academics"], ["/tests/generator", "Academics"], ["/homework", "Academics"], ["/fees", "Money"], ["/reports", "Money"], ["/students", "People"], ["/admissions", "People"], ["/approvals", "People"], ["/announcements", "People"], ["/inbox", "People"], ["/staff", "People"]];
   const rank = (h: string) => { const i = GROUP.findIndex(([x]) => x === h); return i < 0 ? 999 : i; };
   items.forEach((i) => { i.section = GROUP.find(([h]) => h === i.href)?.[1] ?? "More"; });
   items.sort((a, b) => rank(a.href) - rank(b.href));
