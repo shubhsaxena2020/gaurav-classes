@@ -8,6 +8,9 @@
  */
 import { createHash } from "node:crypto";
 import { authorizeEffect, CLEAN } from "../core/contract";
+import { sql } from "drizzle-orm";
+import type { DB } from "@/db";
+import { rows } from "../runtime/db";
 import { emit } from "../runtime/events";
 import type { StepCtx, StepExecutor, StepOutcome } from "../runtime/engine";
 import { skillById } from "@/components/harness/workspace/skills";
@@ -30,6 +33,20 @@ export const demoExecutorEnabled = (env: Record<string, string | undefined> = pr
   }
 };
 
+/** The demo database is designated by a comment set on it when the fixture is provisioned: `comment on database <name> is '${DEMO_FIXTURE_MARKER}'`. A name prefix alone proves nothing. */
+export const DEMO_FIXTURE_MARKER = "gc-harness-demo-fixture";
+let fixtureOk = false;
+export async function demoFixtureVerified(db: DB): Promise<boolean> {
+  if (fixtureOk) return true;
+  try {
+    const r = await rows<{ c: string | null }>(db, sql`select shobj_description(oid, 'pg_database') as c from pg_database where datname = current_database()`);
+    fixtureOk = r[0]?.c === DEMO_FIXTURE_MARKER;
+  } catch {
+    fixtureOk = false;
+  }
+  return fixtureOk;
+}
+
 const delayMs = (): number => {
   const n = Number(process.env.HARNESS_DEMO_DELAY_MS);
   return Number.isFinite(n) && n >= 0 && n <= 5000 ? n : 450;
@@ -38,8 +55,8 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const ok = (output: unknown): StepOutcome => ({ status: "ok", output, lineage: CLEAN });
 
 /** One durable, idempotent event write inside the fenced transaction. `perm` is re-checked on fresh authority at the write (H9-07). */
-const say = (ctx: StepCtx, perm: string, key: string, type: "step.progress" | "message", data: unknown) =>
-  ctx.effect({ kind: "db", key: `say:${ctx.stepIdx}:${key}`.slice(0, 120), perm, apply: async (tx) => ((await emit(tx, ctx.runId, type, data)), true) });
+const say = (ctx: StepCtx, perm: string, key: string, type: "step.progress" | "message", data: unknown, approved = false) =>
+  ctx.effect({ kind: "db", key: `${approved ? "approved" : "say"}:${ctx.stepIdx}:${key}`.slice(0, 120), perm, apply: async (tx) => ((await emit(tx, ctx.runId, type, data)), true) });
 
 const num = (args: unknown, k: string, d: number): number => {
   const v = (args as Record<string, unknown> | undefined)?.[k];
@@ -105,7 +122,7 @@ export const demoExecutor: StepExecutor = async (ctx) => {
       // The write is authorised again on freshly loaded authority, with the skill's permission, inside the effect.
       await ctx.checkpoint(perm);
       await sleep(delayMs());
-      await say(ctx, perm, "done", "message", { text: `Simulated: a draft test with ${num(a, "questions", 20)} questions would have been saved. Nothing was written to the centre's data.` });
+      await say(ctx, perm, "done", "message", { text: `Simulated: a draft test with ${num(a, "questions", 20)} questions would have been saved. Nothing was written to the centre's data.` }, true);
       return ok({ simulated: true });
     }
     case "fee_attendance_report.fees": {

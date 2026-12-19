@@ -12,6 +12,9 @@ import type { DB } from "@/db";
 import { migrations } from "@/db/migrations.generated";
 import { seed, DEMO_IDS } from "@/db/seed";
 import { advance, dbAuthorityLoader, pollRuns, resumeRun, setGate, startRun, type Deps, type StepExecutor, type StepOutcome } from "@/server/harness/runtime";
+import { settle } from "@/server/harness/runtime/ledger";
+import { AuthorityError, BudgetExceededError, NotSentError } from "@/server/harness/runtime/errors";
+import { demoFixtureVerified } from "@/server/harness/workspace/demo-executor";
 import { _resetPollThrottle } from "@/server/harness/runtime/poll";
 import { demoExecutor } from "@/server/harness/workspace/demo-executor";
 import { applyEvents, emptyRun, toEnvelope } from "@/components/harness/workspace/reducer";
@@ -368,5 +371,209 @@ describe.skipIf(!url)("WP-09 merge-gate races on real Postgres", () => {
       expect(st === "killed" || (st === "completed" && killed === 0)).toBe(true);
       await setGate(db, deps.loader, OWNER, false, "over");
     }
+  });
+
+  // ------------------------------------------------------------------ r19 ------------------------------------------------------------------
+  const one = async (d: Deps, dbx: DB = db) => {
+    const r = await startRun(dbx, d, OWNER, { actor: { purpose: "chat", inputRefs: [] }, plan: plan1 });
+    if (!r.ok) throw new Error("start");
+    return r.runId;
+  };
+  const stepState = async (id: string) => (await client`select state from harness_steps where run_id = ${id} and idx = 0`)[0].state as string;
+
+  it("R19-1: a bodyless Resume continues an accepted run that paused after a retryable error", async () => {
+    const id = await accepted();
+    let first = true;
+    const executor: StepExecutor = async (ctx) => (ctx.step.name === "demo.weekly_test.save" && first ? ((first = false), { status: "error", code: "tool_failed", message: "flaky", retryable: true }) : demoExecutor(ctx));
+    const d: Deps = { loader: deps.loader, executor };
+    expect(await advance(db, d, OWNER, id)).toMatchObject({ ok: true, status: "paused" });
+    expect(await resumeRun(db, d, OWNER, id)).toMatchObject({ ok: true, status: "queued" });
+    expect(await drive(id, d)).toBe("completed");
+    expect(await saved(id)).toBe(true);
+  });
+
+  it("R19-1: the executor receives its approval id in full (64 chars) even though the browser id is bounded", async () => {
+    const long = "L".repeat(64);
+    let seen: unknown;
+    const executor: StepExecutor = async (ctx) => {
+      const a = ctx.answer as { pendingId?: string } | undefined;
+      if (a === undefined) return { status: "needs_confirm", pendingId: long, changes: [{ label: "x", value: "y" }] };
+      seen = a.pendingId;
+      return ok();
+    };
+    const d: Deps = { loader: deps.loader, executor };
+    const id = await one(d);
+    await advance(db, d, OWNER, id);
+    const shown = await pidOf(id);
+    expect(shown.length).toBeLessThanOrEqual(64);
+    expect((await resumeRun(db, d, OWNER, id, { confirm: true, pendingId: shown })).ok).toBe(true);
+    expect(await drive(id, d)).toBe("completed");
+    expect(seen).toBe(long);
+  });
+
+  it("R19-2: an intent receipt or an unrelated committed receipt does not exempt an expired approval", async () => {
+    for (const [key, state] of [["ext:1", "started"], ["say:3:other", "committed"]] as const) {
+      const id = await accepted();
+      const cursor = (await client`select cursor from harness_runs where id = ${id}`)[0].cursor as number;
+      await client`insert into harness_effects (run_id, effect_key, step_idx, state, gen) values (${id}, ${key}, ${cursor}, ${state}, 1)`;
+      await client.unsafe(`update harness_runs set pending = ${EXPIRED} where id = '${id}'`);
+      expect(await advance(db, deps, OWNER, id)).toMatchObject({ ok: true, status: "deadline", stopReason: "approval_expired" });
+      expect(await saved(id)).toBe(false);
+    }
+  });
+
+  it("R19-2: a committed approved DB effect keeps its outcome after lease AND wall expiry (claim and admission sweep)", async () => {
+    const id = await accepted();
+    const w = parked(false);
+    const worker = advance(db, w.deps, OWNER, id);
+    await w.entered.p;
+    await client`update harness_runs set lease_until = now() - interval '1 second', deadline_at = now() - interval '1 minute' where id = ${id}`;
+    await client.unsafe(`update harness_runs set pending = ${EXPIRED} where id = '${id}'`);
+    await launch("needs_attention"); // sweep
+    expect((await row(id)).status).toBe("running");
+    expect(await advance(db, deps, OWNER, id)).toMatchObject({ ok: true, status: "completed" });
+    w.hold.open();
+    await worker;
+    expect(await saved(id)).toBe(true);
+  });
+
+  it("R19-2: an accepted approval that was abandoned in 'paused' is retired by the sweep", async () => {
+    const id = await accepted();
+    await client.unsafe(`update harness_runs set status = 'paused', pending = ${EXPIRED} where id = '${id}'`);
+    await launch("needs_attention");
+    expect(await row(id)).toMatchObject({ status: "deadline", stop_reason: "approval_expired" });
+  });
+
+  it("item 2: acceptance compares the approval's authority under the run lock, not a pre-lock read", async () => {
+    const id = await launch("weekly_test");
+    await drive(id);
+    const pid = await pidOf(id);
+    const lock = await holdRunLock(id);
+    const resumed = resumeRun(db, deps, OWNER, id, { confirm: true, pendingId: pid });
+    await sleep(500);
+    await client`update users set role = 'teacher' where id = ${OWNER}`;
+    lock.release();
+    await lock.done;
+    expect(await resumed).toMatchObject({ ok: false, reason: "denied" });
+    expect(await row(id)).toMatchObject({ status: "denied", stop_reason: "approval_authority_changed" });
+  });
+
+  it("item 2: a role change after acceptance (assistant.use kept) stops the write at the fenced apply", async () => {
+    const id = await accepted();
+    await client`update users set role = 'teacher' where id = ${OWNER}`;
+    await advance(db, deps, OWNER, id);
+    expect(await saved(id)).toBe(false);
+    expect((await row(id)).status).toBe("denied");
+  });
+
+  it("item 2: the skill permission declared at an effect is verified again at finalisation (assistant.use alone is not enough)", async () => {
+    const [entered, hold] = [gate(), gate()];
+    const executor: StepExecutor = async (ctx) => (await ctx.effect({ kind: "db", key: "fee", perm: "fees.view", apply: async () => 1 }), entered.open(), await hold.p, ok());
+    const d: Deps = { loader: deps.loader, executor };
+    const id = await one(d);
+    const w = advance(db, d, OWNER, id);
+    await entered.p;
+    await client`update users set role = 'teacher' where id = ${OWNER}`; // keeps assistant.use, loses fees.view
+    hold.open();
+    expect(await w).toMatchObject({ ok: true, status: "denied" });
+    expect(await stepState(id)).not.toBe("done");
+  });
+
+  it("item 2: the PRODUCTION transaction loader works on a single-connection pool, and an authority change that keeps assistant.use is caught through it", async () => {
+    const u = new URL(url!);
+    u.pathname = `/${dbName}`;
+    const solo = postgres(u.toString(), { max: 1, prepare: false, onnotice: () => {} });
+    try {
+      const sdb = drizzle(solo, { schema }) as unknown as DB;
+      const executor: StepExecutor = async (ctx) => (await ctx.effect({ kind: "db", key: "fee", perm: "fees.view", apply: async () => 1 }), ok());
+      // The production wiring: a loader bound to the open transaction. A second connection is never needed.
+      const prod: Deps = { loader: dbAuthorityLoader(sdb), txLoader: (tx) => dbAuthorityLoader(tx as unknown as DB), executor };
+      const a = await one(prod, sdb);
+      expect(await Promise.race([advance(sdb, prod, OWNER, a), sleep(15000).then(() => "hung")])).toMatchObject({ ok: true, status: "completed" });
+      await client`update users set role = 'teacher' where id = ${OWNER}`;
+      const b = await one(prod, sdb);
+      expect(await Promise.race([advance(sdb, prod, OWNER, b), sleep(15000).then(() => "hung")])).toMatchObject({ ok: true, status: "denied" });
+    } finally {
+      await solo.end({ timeout: 5 });
+    }
+  });
+
+  it("N2 through the real worker stop handlers: a stale worker's StopSignal / AuthorityError cannot terminate the replacement", async () => {
+    for (const make of [() => new BudgetExceededError(["x"]), () => new AuthorityError()]) {
+      const [e1, h1, e2, h2] = [gate(), gate(), gate(), gate()];
+      let calls = 0;
+      const executor: StepExecutor = async () => {
+        if (++calls === 1) (e1.open(), await h1.p, (() => { throw make(); })());
+        e2.open();
+        await h2.p;
+        return ok();
+      };
+      const d: Deps = { loader: deps.loader, executor };
+      const id = await one(d);
+      const g1 = advance(db, d, OWNER, id);
+      await e1.p;
+      await client`update harness_runs set lease_until = now() - interval '1 second' where id = ${id}`;
+      const g2 = advance(db, d, OWNER, id);
+      await e2.p;
+      h1.open();
+      await g1;
+      expect(await row(id)).toMatchObject({ status: "running", generation: 2 });
+      h2.open();
+      expect(await g2).toMatchObject({ ok: true, status: "completed" });
+    }
+  });
+
+  it("item 3: a reservation swept by a takeover before the dispatch check is refunded (provably unsent), not left 'unknown'", async () => {
+    await client.unsafe(`create or replace function h09_takeover() returns trigger as $$ begin update harness_runs set generation = generation + 1, lease_owner = 'taken' where id = new.run_id; update harness_usage set state = 'unknown' where id = new.id; return new; end $$ language plpgsql`);
+    await client.unsafe("create trigger h09_takeover_t after insert on harness_usage for each row execute function h09_takeover()");
+    let called = false;
+    try {
+      const executor: StepExecutor = async (ctx) => (await ctx.paid("model", 1, async () => ((called = true), 1)), ok());
+      const d: Deps = { loader: deps.loader, executor };
+      const id = await one(d);
+      await advance(db, d, OWNER, id);
+      expect(called).toBe(false);
+      expect((await client`select state from harness_usage where run_id = ${id}`)[0].state).toBe("released");
+      expect((await client`select model_left from harness_runs where id = ${id}`)[0].model_left).toBe(20);
+    } finally {
+      await client.unsafe("drop trigger if exists h09_takeover_t on harness_usage");
+    }
+  });
+
+  it("item 3: refund and takeover share one run-then-usage lock order: raced repeatedly, neither side deadlocks and the refund lands", async () => {
+    for (let i = 0; i < 10; i++) {
+      const id = await one(deps);
+      await client`update harness_runs set status = 'running', generation = 1, lease_owner = 'old', lease_until = now() - interval '1 second', model_left = model_left - 1 where id = ${id}`;
+      const usage = (await client`insert into harness_usage (run_id, step_idx, kind, units, state, gen) values (${id}, 0, 'model', 1, 'reserved', 1) returning id`)[0].id as number;
+      const [adv, ref] = await Promise.allSettled([advance(db, deps, OWNER, id), settle(db, id, Number(usage), "model", 1, new Date(), "failed", new NotSentError())]);
+      expect(ref.status).toBe("fulfilled");
+      expect(adv.status).toBe("fulfilled");
+      expect((await client`select state from harness_usage where id = ${usage}`)[0].state).toBe("released");
+      await client`delete from harness_runs where id = ${id}`;
+    }
+  });
+
+  it("item 3: a stop committed during the dispatched call (DB stop, then the coarse flag) never lets the step be recorded as done", async () => {
+    const viaDb: StepExecutor = async (ctx) => (await ctx.paid("model", 1, async () => (await setGate(db, deps.loader, OWNER, true, "mid-call"), 1)), ok());
+    const a = await one({ loader: deps.loader, executor: viaDb });
+    await advance(db, { loader: deps.loader, executor: viaDb }, OWNER, a);
+    expect(await row(a)).toMatchObject({ status: "killed" });
+    expect(await stepState(a)).not.toBe("done");
+    await setGate(db, deps.loader, OWNER, false, "over");
+    const viaFlag: StepExecutor = async (ctx) => (await ctx.paid("model", 1, async () => ((process.env.AI_AGENT_DISABLED = "1"), 1)), ok());
+    const b = await one({ loader: deps.loader, executor: viaFlag });
+    try {
+      await advance(db, { loader: deps.loader, executor: viaFlag }, OWNER, b);
+    } finally {
+      delete process.env.AI_AGENT_DISABLED;
+    }
+    expect(await row(b)).toMatchObject({ status: "killed" });
+    expect(await stepState(b)).not.toBe("done");
+  });
+
+  it("item 4: the demo needs the designated fixture marker on the connected database", async () => {
+    expect(await demoFixtureVerified(db)).toBe(false);
+    await client.unsafe(`comment on database ${dbName} is 'gc-harness-demo-fixture'`);
+    expect(await demoFixtureVerified(db)).toBe(true);
   });
 });

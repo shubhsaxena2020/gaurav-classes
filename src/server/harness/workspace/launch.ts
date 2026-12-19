@@ -5,13 +5,13 @@
  */
 import { authorizePerm } from "../core/contract";
 import { startRun } from "../runtime";
-import { executorAvailable, runtimeDeps } from "../runtime/wiring";
+import { executorAvailable, executorReady, runtimeDeps } from "../runtime/wiring";
 import { compileSkill, parseValues, skillById } from "@/components/harness/workspace/skills";
 
 export type LaunchResult = { ok: true; runId: string } | { ok: false; error: string; status: number; fieldErrors?: Record<string, string>; gate?: boolean };
 
 export async function launchSkill(actorId: string, skillId: string, raw: Record<string, unknown>): Promise<LaunchResult> {
-  if (!executorAvailable()) return { ok: false, status: 503, error: "The workspace is not available in this environment yet." };
+  if (!executorAvailable() || !(await executorReady())) return { ok: false, status: 503, error: "The workspace is not available in this environment yet." };
   const { db, deps } = await runtimeDeps();
   const a = await deps.loader(actorId).catch(() => null);
   const skill = skillById(skillId);
