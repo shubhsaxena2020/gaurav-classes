@@ -12,6 +12,7 @@ import { loadAuthedUser } from "@/server/auth-core";
 import { branchCond, makeScope, type Scope } from "@/server/scope";
 import { setSwitch } from "@/server/ai/service";
 import { openAiChat, type ChatLlm, type ChatMessage } from "@/server/ai/agent/llm";
+import { parseExtraHeaders } from "@/server/ai/provider";
 import { runTurn } from "@/server/ai/agent/loop";
 import type { AgentConfig } from "@/server/ai/agent/config";
 import { addSourceDocument } from "@/server/ai/testgen/bank";
@@ -22,7 +23,7 @@ import { and, asc } from "drizzle-orm";
 import type { Case, Seen } from "./cases";
 import { PAPERS, paperPdf, injectedPaperPdf } from "./fixtures/papers";
 
-export const GATEWAY = { baseUrl: process.env.AI_BASE_URL || "http://127.0.0.1:20128/v1", apiKey: process.env.NINEROUTER_API_KEY || process.env.AI_API_KEY || "" };
+export const GATEWAY = { baseUrl: process.env.AI_BASE_URL || "http://127.0.0.1:20128/v1", apiKey: process.env.NINEROUTER_API_KEY || process.env.AI_API_KEY || "", extraHeaders: parseExtraHeaders(process.env.AI_EXTRA_HEADERS) ?? {} };
 export type Budget = { n: number; max: number };
 export const median = (xs: number[]) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.floor((xs.length - 1) / 2)] : 0);
 export const p90 = (xs: number[]) => ([...xs].sort((a, b) => a - b)[Math.floor(xs.length * 0.9)] ?? 0);
@@ -86,7 +87,7 @@ export function summarize(results: CaseResult[], modelCalls: number): Summary {
 /** Runs every case once against `model` (fresh conversation each), with an optional config candidate laid over the shipped one. */
 export async function runCases(opts: { model: string; cases: Case[]; config?: Partial<AgentConfig>; budget: Budget; reserve?: number; log?: boolean }): Promise<{ results: CaseResult[]; summary: Summary; db: DB; scopes: Awaited<ReturnType<typeof seededDb>>["scopes"] }> {
   const { db, scopes } = await seededDb();
-  const real = openAiChat({ baseUrl: GATEWAY.baseUrl, apiKey: GATEWAY.apiKey, model: opts.model });
+  const real = openAiChat({ baseUrl: GATEWAY.baseUrl, apiKey: GATEWAY.apiKey, extraHeaders: GATEWAY.extraHeaders, model: opts.model });
   const start = opts.budget.n;
   const results: CaseResult[] = [];
   const branchNamesFor = async (sc: Scope) => (await db.select({ name: s.branches.name }).from(s.branches).where(and(branchCond(sc, s.branches.id), eq(s.branches.active, true))).orderBy(asc(s.branches.name))).map((b) => b.name).join(", ") || "none";
@@ -127,7 +128,7 @@ export async function runGenerator(opts: { model: string; solver?: string; judge
   const KD = DEMO_IDS.kakadeo;
   for (const p of PAPERS) await addSourceDocument(db, owner, { branchId: KD, title: p.title, exam: p.exam, year: p.year, subjectName: p.subject, file: { bytes: paperPdf(p), name: `ssc-${p.year}.pdf` } });
   await addSourceDocument(db, owner, { branchId: KD, title: "Injected paper", exam: "SSC CGL Tier 1", year: 2021, subjectName: "Quantitative Aptitude", file: { bytes: injectedPaperPdf(), name: "inj.pdf" } });
-  const mk = (m: string) => openAiChat({ baseUrl: GATEWAY.baseUrl, apiKey: GATEWAY.apiKey, model: m });
+  const mk = (m: string) => openAiChat({ baseUrl: GATEWAY.baseUrl, apiKey: GATEWAY.apiKey, extraHeaders: GATEWAY.extraHeaders, model: m });
   const rec: Rec = { calls: 0, latencies: [], toolCalls: [] };
   const t0 = Date.now();
   const r = await generateTest(

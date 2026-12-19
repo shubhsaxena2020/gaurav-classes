@@ -1,4 +1,4 @@
-import { AiProviderError, isSafeBaseUrl } from "../provider";
+import { AiProviderError, expandHeaders, isSafeBaseUrl, parseExtraHeaders } from "../provider";
 
 /**
  * The chat-with-tools seam for the assistant and the test generator. OpenAI-compatible (9Router in production):
@@ -31,13 +31,14 @@ export const AI_DISABLED_MESSAGE = "The AI assistant has been switched off by th
 
 export const agentDisabled = (env: NodeJS.ProcessEnv = process.env) => env.AI_AGENT_DISABLED === "1" || env.AI_AGENT_DISABLED === "true";
 
-export type LlmConfig = { baseUrl: string; apiKey: string; model: string };
+export type LlmConfig = { baseUrl: string; apiKey: string; model: string; extraHeaders?: Record<string, string> };
 
 export function agentConfigFromEnv(env: NodeJS.ProcessEnv = process.env): LlmConfig | null {
   const baseUrl = env.AI_BASE_URL;
   const apiKey = env.AI_API_KEY;
   const model = env.AI_AGENT_MODEL || env.AI_MODEL;
-  return baseUrl && apiKey && model && isSafeBaseUrl(baseUrl) ? { baseUrl, apiKey, model } : null;
+  const extraHeaders = parseExtraHeaders(env.AI_EXTRA_HEADERS);
+  return baseUrl && apiKey && model && isSafeBaseUrl(baseUrl) && extraHeaders ? { baseUrl, apiKey, model, extraHeaders } : null;
 }
 
 /** The scripted stand-in model: never in production, unless the E2E flag is explicitly set too. */
@@ -46,12 +47,12 @@ export const scriptedAllowed = (env: NodeJS.ProcessEnv = process.env) => env.AI_
 const probeCache = new Map<string, { ok: boolean; at: number }>();
 
 /** A fast reachability check of the gateway (3 s). Cached for 20 s when up and 5 s when down, so an outage never makes pages hang. */
-export async function gatewayUp(baseUrl: string, apiKey: string, fetchImpl: typeof fetch = fetch, now = Date.now()): Promise<boolean> {
+export async function gatewayUp(baseUrl: string, apiKey: string, fetchImpl: typeof fetch = fetch, now = Date.now(), extraHeaders: Record<string, string> = {}): Promise<boolean> {
   const hit = probeCache.get(baseUrl);
   if (hit && now - hit.at < (hit.ok ? 20_000 : 5_000)) return hit.ok;
   let ok = false;
   try {
-    const res = await fetchImpl(`${baseUrl.replace(/\/+$/, "")}/models`, { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(3_000) });
+    const res = await fetchImpl(`${baseUrl.replace(/\/+$/, "")}/models`, { headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(extraHeaders, "assistant"), Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(3_000) });
     ok = res.status < 500 || res.status === 503; // any answer at all means the gateway is reachable; 502/504 from a dead tunnel are not
   } catch {
     ok = false;
@@ -67,7 +68,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch): Cha
     name: "openai-compatible",
     model: cfg.model,
     async chat(messages, opts = {}) {
-      if (!(await gatewayUp(base, cfg.apiKey, fetchImpl))) throw new AiOfflineError();
+      if (!(await gatewayUp(base, cfg.apiKey, fetchImpl, Date.now(), cfg.extraHeaders))) throw new AiOfflineError();
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), opts.timeoutMs ?? 60_000);
       try {
@@ -76,7 +77,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch): Cha
           body.tools = opts.tools;
           body.tool_choice = "auto";
         }
-        const res = await fetchImpl(`${base}/chat/completions`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` }, body: JSON.stringify(body), signal: ctl.signal });
+        const res = await fetchImpl(`${base}/chat/completions`, { method: "POST", headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(cfg.extraHeaders, "assistant"), "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` }, body: JSON.stringify(body), signal: ctl.signal });
         if (!res.ok) {
           probeCache.delete(base);
           throw new AiProviderError(`HTTP ${res.status}`);

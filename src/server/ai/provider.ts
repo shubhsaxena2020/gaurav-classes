@@ -1,7 +1,8 @@
 /**
  * The one seam between the app and a language model. The app only ever calls AiProvider.complete(); which model
  * answers is configuration:
- *  - AI_BASE_URL + AI_API_KEY + AI_MODEL all set: any OpenAI-compatible chat-completions server.
+ *  - AI_BASE_URL + AI_API_KEY + AI_MODEL all set: any OpenAI-compatible chat-completions server. Optional AI_EXTRA_HEADERS (JSON object)
+ *    adds headers such as OpenCode Go's required {"x-opencode-session":"gaurav-classes"}.
  *  - none set: the deterministic demo provider (canned, realistic drafts), but only outside production or with AI_PROVIDER=demo;
  *    a production process that lost its variables fails with a clear message instead of handing out canned drafts.
  *  - only some set: "misconfigured", which fails with a clear message instead of guessing.
@@ -41,7 +42,33 @@ export function isSafeBaseUrl(raw: string | undefined): boolean {
   }
 }
 
-export function openAiCompatible(cfg: { baseUrl: string; apiKey: string; model: string }, fetchImpl: typeof fetch = fetch): AiProvider {
+/**
+ * AI_EXTRA_HEADERS: optional JSON object of extra request headers (e.g. {"x-opencode-session":"gaurav-classes"} for OpenCode Go).
+ * Values must be short strings; names that would override authentication or framing are refused. Never logged.
+ */
+const FORBIDDEN_HEADERS = new Set(["authorization", "content-type", "content-length", "host", "cookie", "transfer-encoding", "connection"]);
+export function parseExtraHeaders(raw: string | undefined): Record<string, string> | null {
+  if (!raw || !raw.trim()) return {};
+  try {
+    const o = JSON.parse(raw) as unknown;
+    if (!o || typeof o !== "object" || Array.isArray(o)) return null;
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(o)) {
+      if (!/^[A-Za-z0-9-]{1,64}$/.test(k) || FORBIDDEN_HEADERS.has(k.toLowerCase())) return null;
+      if (typeof v !== "string" || !v || v.length > 200 || /[\r\n]/.test(v)) return null;
+      out[k] = v;
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/** "{feature}" in a header value becomes the AI feature name, so a session id can be per feature (e.g. "gaurav-classes-{feature}"). */
+export const expandHeaders = (h: Record<string, string> | undefined, feature: string): Record<string, string> =>
+  Object.fromEntries(Object.entries(h ?? {}).map(([k, v]) => [k, v.replaceAll("{feature}", feature)]));
+
+export function openAiCompatible(cfg: { baseUrl: string; apiKey: string; model: string; extraHeaders?: Record<string, string> }, fetchImpl: typeof fetch = fetch): AiProvider {
   const url = `${cfg.baseUrl.replace(/\/+$/, "")}/chat/completions`;
   return {
     name: "openai-compatible",
@@ -52,7 +79,7 @@ export function openAiCompatible(cfg: { baseUrl: string; apiKey: string; model: 
       try {
         const res = await fetchImpl(url, {
           method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` },
+          headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(cfg.extraHeaders, req.feature), "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` },
           body: JSON.stringify({ model: cfg.model, stream: false, temperature: 0.4, messages: [{ role: "system", content: req.system }, { role: "user", content: req.prompt }] }),
           signal: ctl.signal,
         });
@@ -81,7 +108,12 @@ export function providerFromEnv(env: NodeJS.ProcessEnv = process.env): AiProvide
     },
   });
   if (env.AI_PROVIDER === "demo") return demoProvider;
-  if (baseUrl && apiKey && model) return isSafeBaseUrl(baseUrl) ? openAiCompatible({ baseUrl, apiKey, model }) : broken("misconfigured", "AI_BASE_URL must be https (http is only allowed for localhost)");
+  if (baseUrl && apiKey && model) {
+    if (!isSafeBaseUrl(baseUrl)) return broken("misconfigured", "AI_BASE_URL must be https (http is only allowed for localhost)");
+    const extraHeaders = parseExtraHeaders(env.AI_EXTRA_HEADERS);
+    if (!extraHeaders) return broken("misconfigured", "AI_EXTRA_HEADERS must be a JSON object of simple header names and string values");
+    return openAiCompatible({ baseUrl, apiKey, model, extraHeaders });
+  }
   if (baseUrl || apiKey || model) return broken("misconfigured", "AI_BASE_URL, AI_API_KEY and AI_MODEL must all be set");
   return env.NODE_ENV === "production" ? broken("unconfigured", "AI is not configured on this server") : demoProvider;
 }

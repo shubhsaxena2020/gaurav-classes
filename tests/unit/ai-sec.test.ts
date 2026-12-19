@@ -12,7 +12,7 @@ import { makeScope, type Scope } from "@/server/scope";
 import { setSwitch } from "@/server/ai/service";
 import { AI_OFF_MESSAGE } from "@/server/ai/service";
 import { agentConfigFromEnv, chatLlmFromEnv, scriptedAllowed, AI_DISABLED_MESSAGE, type ChatLlm, type ChatResult } from "@/server/ai/agent/llm";
-import { isSafeBaseUrl, providerFromEnv } from "@/server/ai/provider";
+import { isSafeBaseUrl, openAiCompatible, parseExtraHeaders, providerFromEnv } from "@/server/ai/provider";
 import { callModel, LIMITS, PER_MINUTE, aiScope } from "@/server/ai/agent/call";
 import { runTurn, TAINT_MESSAGE, wrapToolResult } from "@/server/ai/agent/loop";
 import { cancelPending, CONFIRM_TTL_MS, confirmPending, maskDigits } from "@/server/ai/agent/pending";
@@ -365,5 +365,35 @@ describe("review cross-check additions", () => {
     const res = await Promise.allSettled(Array.from({ length: 6 }, () => runAi(db, adminGeeta, { branchId: DEMO_IDS.geeta, feature: "fee_reminder", system: "s", prompt: "p", provider })));
     expect(res.filter((r) => r.status === "fulfilled")).toHaveLength(2);
     expect(calls).toBe(2);
+  });
+});
+
+describe("R7: AI_EXTRA_HEADERS (OpenCode Go needs x-opencode-session)", () => {
+  const key = "sk-test-secret-123";
+  it("parses a JSON object of simple headers, empty when unset, null when invalid or dangerous", () => {
+    expect(parseExtraHeaders(undefined)).toEqual({});
+    expect(parseExtraHeaders('{"x-opencode-session":"gaurav-{feature}"}')).toEqual({ "x-opencode-session": "gaurav-{feature}" });
+    for (const bad of ["not json", "[1]", '{"Authorization":"x"}', '{"Content-Type":"x"}', '{"bad name":"x"}', '{"x-a":5}', '{"x-a":"a\\nb"}', '{"x-a":""}']) expect(parseExtraHeaders(bad)).toBeNull();
+  });
+  it("sends the extra headers (with {feature} expanded) plus a User-Agent, and never lets them replace Authorization", async () => {
+    let seen: Record<string, string> = {};
+    const f = (async (_u: string, init: RequestInit) => {
+      seen = init.headers as Record<string, string>;
+      return new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const p = openAiCompatible({ baseUrl: "https://opencode.ai/zen/go/v1", apiKey: key, model: "deepseek-v4.1-flash", extraHeaders: { "x-opencode-session": "gc-{feature}" } }, f);
+    expect(await p.complete({ feature: "fee_reminder", system: "s", prompt: "p" })).toBe("ok");
+    expect(seen["x-opencode-session"]).toBe("gc-fee_reminder");
+    expect(seen["User-Agent"]).toBe("gaurav-classes/1.0");
+    expect(seen.Authorization).toBe(`Bearer ${key}`);
+  });
+  it("providerFromEnv wires it, and a malformed value is a clear misconfiguration that does not echo the value or the key", async () => {
+    const base = { AI_BASE_URL: "https://opencode.ai/zen/go/v1", AI_API_KEY: key, AI_MODEL: "deepseek-v4.1-flash" };
+    expect(providerFromEnv({ ...base, AI_EXTRA_HEADERS: '{"x-opencode-session":"a"}' } as unknown as NodeJS.ProcessEnv).name).toBe("openai-compatible");
+    const bad = providerFromEnv({ ...base, AI_EXTRA_HEADERS: `{"authorization":"${key}"}` } as unknown as NodeJS.ProcessEnv);
+    expect(bad.name).toBe("misconfigured");
+    await expect(bad.complete({ feature: "mcq_generator", system: "", prompt: "" })).rejects.not.toThrow(new RegExp(key));
+    expect(agentConfigFromEnv({ ...base, AI_EXTRA_HEADERS: "nope" } as unknown as NodeJS.ProcessEnv)).toBeNull();
+    expect(agentConfigFromEnv({ ...base, AI_EXTRA_HEADERS: '{"x-opencode-session":"a"}' } as unknown as NodeJS.ProcessEnv)?.extraHeaders).toEqual({ "x-opencode-session": "a" });
   });
 });
