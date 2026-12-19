@@ -102,7 +102,6 @@ export async function livePgChecks(url: string, root: string): Promise<PgReport>
       add(`REST: every public table denies ${role} (privilege check)`, rows.length === tables.length && rows.every((r) => !r.any_priv && r.rls), rows.filter((r) => r.any_priv || !r.rls).map((r) => r.relname).join(", "));
       // Real statement as the role: must fail with insufficient_privilege or return no rows.
       let leaked = 0;
-      let errors = 0;
       for (const t of tables) {
         try {
           await sql.begin(async (tx) => {
@@ -111,8 +110,7 @@ export async function livePgChecks(url: string, root: string): Promise<PgReport>
             if (r.length) leaked++;
           });
         } catch (e) {
-          if ((e as { code?: string }).code === "42501") errors++;
-          else leaked++;
+          if ((e as { code?: string }).code !== "42501") leaked++;
         }
       }
       add(`REST: a real SELECT as ${role} on each of ${tables.length} tables fails or returns nothing`, leaked === 0, `${leaked} tables answered`);

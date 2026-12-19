@@ -237,7 +237,7 @@ export const ENTRY_POINTS: EntryPoint[] = [
       withEnv({}, async () => {
         const p = paperWithDoc();
         await addSourceDocument(w.db, w.owner, { branchId: DEMO_IDS.kakadeo, title: p.title, exam: p.exam, year: p.year, subjectName: p.subject, kind: "past_paper", text: paperText(p) });
-        await generateTest({ db: w.db, scope: w.owner, ip: "127.0.0.1" }, { batchId: DEMO_IDS.batchKdBank, exam: p.exam, subject: p.subject, count: 3, difficulty: "mixed", marks: 1, negative: 0, language: "en", instructions: "", useWeb: false });
+        await generateTest({ db: w.db, scope: w.owner, ip: "127.0.0.1" }, { batchId: DEMO_IDS.batchKdBank, title: "", exam: p.exam, subject: p.subject, count: 3, difficulty: "mixed", marks: 1, negative: 0, language: "en", instructions: "", useWeb: false });
       }),
   },
   {
@@ -245,7 +245,7 @@ export const ENTRY_POINTS: EntryPoint[] = [
     label: "Test generator: teacher pastes a student's name, phone and date of birth into the instructions",
     run: (w) =>
       withEnv({}, async () => {
-        await generateTest({ db: w.db, scope: w.owner, ip: "127.0.0.1" }, { batchId: DEMO_IDS.batchGnMaths10, exam: "Class 10 maths", subject: "", count: 3, difficulty: "mixed", marks: 1, negative: 0, language: "en", instructions: `Easier for Quillon Zamberlane1, phone 9876500001, guardian Brannock Veldspar1 on 9765400001, ${DOB_CANARY}.`, useWeb: false });
+        await generateTest({ db: w.db, scope: w.owner, ip: "127.0.0.1" }, { batchId: DEMO_IDS.batchGnMaths10, title: "", exam: "Class 10 maths", subject: "", count: 3, difficulty: "mixed", marks: 1, negative: 0, language: "en", instructions: `Easier for Quillon Zamberlane1, phone 9876500001, guardian Brannock Veldspar1 on 9765400001, ${DOB_CANARY}.`, useWeb: false });
       }),
   },
   {
@@ -253,7 +253,7 @@ export const ENTRY_POINTS: EntryPoint[] = [
     label: "Test generator: web search switched on, exam title typed with a student's name (the query goes to the search provider)",
     run: (w) =>
       withEnv({}, async () => {
-        await generateTest({ db: w.db, scope: w.owner, ip: "127.0.0.1", search: firecrawlSearch("canary-search-key") }, { batchId: DEMO_IDS.batchGnMaths10, exam: "Class 10 maths for Quillon Zamberlane1", subject: "", count: 3, difficulty: "mixed", marks: 1, negative: 0, language: "en", instructions: "", useWeb: true });
+        await generateTest({ db: w.db, scope: w.owner, ip: "127.0.0.1", search: firecrawlSearch("canary-search-key") }, { batchId: DEMO_IDS.batchGnMaths10, title: "", exam: "Class 10 maths for Quillon Zamberlane1", subject: "", count: 3, difficulty: "mixed", marks: 1, negative: 0, language: "en", instructions: "", useWeb: true });
       }),
   },
   {

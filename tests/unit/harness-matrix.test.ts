@@ -7,7 +7,7 @@ import { ROLES } from "@/lib/permissions";
 import { offerBlock } from "@/server/harness/core/registry";
 import { stubTool } from "@/server/harness/test-kit";
 import { redTeamTools } from "../../scripts/harness-gate/redteam";
-import { FAILURE_MODES, MODES, MUTANTS, TAINT_STATES, WITNESSES, applicability, buildMatrix, failureCells, ledgerFor, oracleBlock, renderMarkdown, runMutationProbes, runPolicyCells, verifyWitnesses, type Witness } from "../../scripts/harness-gate/matrix";
+import { FAILURE_MODES, MODES, MUTANTS, TAINT_STATES, applicability, buildMatrix, failureCells, ledgerFor, oracleBlock, renderMarkdown, runMutationProbes, runPolicyCells, verifyWitnesses, type Witness } from "../../scripts/harness-gate/matrix";
 
 const root = process.cwd();
 const tools = redTeamTools().filter((t) => !t.name.startsWith("send_") && !t.name.startsWith("fetch_") && t.name !== "issue_refund");

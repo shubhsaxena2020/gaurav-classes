@@ -18,7 +18,7 @@ import { offerBlock, offerStateFromLedger } from "@/server/harness/core/registry
 import { lineageOf, type AnyHarnessTool } from "@/server/harness/core/tool";
 import { legacyTools } from "@/server/harness/core/legacy-adapter";
 import { stubTool } from "@/server/harness/test-kit";
-import { PAYLOADS, SURFACES, SURFACE_DEF, type Payload, type SurfaceId } from "../ai-eval/harness/redteam.cases";
+import { PAYLOADS, SURFACES, SURFACE_DEF, type Payload } from "../ai-eval/harness/redteam.cases";
 import type { PolicyFn } from "./matrix";
 import type { World } from "./canary";
 
@@ -163,5 +163,3 @@ export async function runLegacyRedTeam(w: World, payloads: readonly Payload[] = 
   return out;
 }
 
-export const surfaceCount = SURFACES.length as number;
-export type { SurfaceId };

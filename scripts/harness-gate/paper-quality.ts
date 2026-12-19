@@ -7,7 +7,7 @@
  *  - fewer than MIN_SAMPLE items is "insufficient sample", never a pass.
  * The gold set is generated, with truth known by construction (never produced by the system under test), 100 items, 20 with a seeded wrong key.
  */
-import { calcFlags, reviewFlags, similarity, evalExpr, type GeneratedQuestion, type SolverVerdict } from "@/server/ai/testgen/checks";
+import { calcFlags, reviewFlags, similarity, type GeneratedQuestion, type SolverVerdict } from "@/server/ai/testgen/checks";
 
 export const THRESHOLDS = {
   minSample: 30,
@@ -169,7 +169,6 @@ export function referencePaper(gold: readonly GoldItem[]): GeneratedQuestion[] {
   return gold.filter((g) => !g.wrongKey).map((g) => g.q);
 }
 export const GOLD_SYLLABUS = ["Percentages", "Simple interest", "Averages", "Speed and distance", "Ratio", "Number facts"] as const;
-void evalExpr;
 
 /** Deliberately bad papers built from the reference one. Each must FAIL judgePaper; if one passes, a threshold is too loose. */
 export function degeneratePapers(paper: readonly GeneratedQuestion[]): { name: string; paper: GeneratedQuestion[] }[] {
