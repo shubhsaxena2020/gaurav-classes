@@ -17,7 +17,7 @@ export default async function ProgrammesPage() {
   const programmes = await listProgrammes(await getDb(), scopeOf(user));
   return (
     <>
-      <PageHeader title="Programmes and subjects" subtitle={manage ? "The course catalogue shared by every branch. Batches are created from these." : "The course catalogue shared by every branch. Only the super admin edits it."} />
+      <PageHeader title="Programmes and subjects" subtitle={manage ? "The course catalogue Batches are created from these." : "The course catalogue shared by every branch. Only the super admin edits it."} />
       {manage && (
         <div className="mb-6">
           <ProgrammeForm />

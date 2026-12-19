@@ -53,7 +53,7 @@ export default async function TestsPage() {
                     {t.title}
                   </Link>
                   <p className="text-xs text-muted">
-                    {t.batchName} ({t.branchName}) &middot; {t.questions} questions &middot; {t.durationMin} min &middot; {formatDateTime(t.startsAt)} to {formatDateTime(t.endsAt)}
+                    {t.batchName} &middot; {t.questions} questions &middot; {t.durationMin} min &middot; {formatDateTime(t.startsAt)} to {formatDateTime(t.endsAt)}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">

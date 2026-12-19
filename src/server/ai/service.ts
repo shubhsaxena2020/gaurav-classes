@@ -16,7 +16,7 @@ export const AI_FEATURES: { key: AiFeature; label: string; help: string }[] = [
 const isFeature = (f: string): f is AiFeature => AI_FEATURES.some((x) => x.key === f);
 
 /** Shown whenever a screen cannot use AI. One wording, so staff learn it. */
-export const AI_OFF_MESSAGE = "AI helpers are switched off for this branch. The owner or branch admin can turn them on under AI settings.";
+export const AI_OFF_MESSAGE = "AI helpers are switched off. The owner or a centre admin can turn them on under AI settings.";
 export const AI_FAILED_MESSAGE = "The AI service did not answer, so nothing was drafted. Nothing has been changed. Please try again in a few minutes.";
 export const AI_LIMIT = 40;
 

@@ -35,7 +35,7 @@ export default async function TestPage({ params }: { params: Promise<{ id: strin
       </Link>
       <PageHeader
         title={test.title}
-        subtitle={`${batch.name} (${batch.branchName}) · ${questions.length} questions · ${fmtMarks(max)} marks · ${test.durationMin} minutes`}
+        subtitle={`${batch.name} · ${questions.length} questions · ${fmtMarks(max)} marks · ${test.durationMin} minutes`}
         actions={
           <>
             {test.status === "draft" && attempts === 0 && (

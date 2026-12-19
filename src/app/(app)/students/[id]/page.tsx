@@ -49,7 +49,7 @@ export default async function StudentPage({ params, searchParams }: { params: Pr
       {added === "1" && <FlashToast message={`${s.name} was added. Their profile is below.`} />}
       <PageHeader
         title={s.name}
-        subtitle={`${s.branchName}${s.className ? ` · Class ${s.className}` : ""}`}
+        subtitle={s.className ? `Class ${s.className}` : undefined}
         actions={
           manage && (
             <>

@@ -79,15 +79,7 @@ export default async function BulkPage({ searchParams }: { searchParams: Promise
       <Card className="mb-6 p-5">
         <form method="get" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <input type="hidden" name="mode" value={mode} />
-          <Field label="Branch" hint={branches.length > 1 ? "Change the branch, then press Show to refresh the lists." : undefined}>
-            <Select name="branch" defaultValue={branchId}>
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
+          <input type="hidden" name="branch" value={branchId} />
           {mode === "shift" ? (
             <>
               <Field label="Batch (optional if you pick a teacher)">
@@ -251,7 +243,7 @@ export default async function BulkPage({ searchParams }: { searchParams: Promise
               <div className="min-w-0 flex-1 basis-56">
                 <p className="text-sm font-bold">{b.summary}</p>
                 <p className="text-xs text-muted">
-                  {b.branchName} &middot; {formatDateTime(b.createdAt)} &middot; by {b.createdByName || "staff"}
+                  {formatDateTime(b.createdAt)} &middot; by {b.createdByName || "staff"}
                   {b.skippedCount ? ` · ${b.skippedCount} left alone` : ""}
                 </p>
               </div>

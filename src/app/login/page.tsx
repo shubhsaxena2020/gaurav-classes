@@ -24,7 +24,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         </div>
         <div className="relative max-w-md">
           <h2 className="font-[family-name:var(--font-display)] text-5xl font-bold leading-[1.05] tracking-tight">Every class marked, every fee in its place.</h2>
-          <p className="mt-5 text-base leading-relaxed text-muted">Batches, attendance, fees and test results for the whole centre. Each branch sees only its own.</p>
+          <p className="mt-5 text-base leading-relaxed text-muted">Batches, attendance, fees and test results for the whole centre.</p>
           {/* A small report-card, the thing a coaching centre actually hands out. Decorative. */}
           <div aria-hidden className="mt-9 flex items-center gap-5 rounded-2xl border border-line bg-surface p-5 shadow-card">
             <div className="relative grid size-16 place-items-center">

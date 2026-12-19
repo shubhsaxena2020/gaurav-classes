@@ -76,7 +76,7 @@ export const CardSkeleton = ({ rows = 4, label = "Loading", className }: { rows?
 const STATUS: Record<string, { text: string; tone: "bad" | "warn" | "brand" }> = { cancelled: { text: "Cancelled", tone: "bad" }, rescheduled: { text: "Moved", tone: "warn" }, extra: { text: "Extra class", tone: "warn" } };
 
 /** One class in a day list: time, what, where, with its state. `action` is the optional button (mark attendance). */
-export function ClassItem({ c, action, showBranch }: { c: ClassRow; action?: React.ReactNode; showBranch?: boolean }) {
+export function ClassItem({ c, action }: { c: ClassRow; action?: React.ReactNode }) {
   const off = c.status === "cancelled" || c.status === "rescheduled";
   const st = STATUS[c.status];
   return (
@@ -90,7 +90,6 @@ export function ClassItem({ c, action, showBranch }: { c: ClassRow; action?: Rea
         <p className={cn("truncate text-sm font-semibold", off && "text-muted line-through")}>{c.subject || c.batchName}</p>
         <p className="truncate text-xs text-muted">
           {c.batchName}
-          {showBranch ? ` · ${c.branchName}` : ""}
           {c.room ? ` · ${c.room}` : ""}
           {c.teacherName && !off ? ` · ${c.teacherName}` : ""}
         </p>

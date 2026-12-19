@@ -343,7 +343,7 @@ async function TestsTab({ db, scope, from, to, today, after }: Ctx & { from: str
                 {rep.batches.map((b) => (
                   <div key={b.batchId} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm">
                     <span className="min-w-0 truncate">
-                      <span className="font-semibold">{b.batchName}</span> <span className="text-xs text-muted">{b.branchName}</span>
+                      <span className="font-semibold">{b.batchName}</span>
                     </span>
                     <span className="tabular text-muted">
                       {b.tests} test{b.tests === 1 ? "" : "s"} &middot; {b.attempts} attempts &middot; average {fmtMarks(b.averageHundredths)} &middot; highest {fmtMarks(b.highestHundredths)} &middot; {b.passed} passed

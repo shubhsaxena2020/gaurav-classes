@@ -23,7 +23,7 @@ export default async function ClosuresPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const today = todayIST();
   const [branches, closures] = await Promise.all([listBranches(db, scope, { includeInactive: false }), listClosures(db, scope, { sinceDays: 30, limit: 100 })]);
-  const branchValue = sp.branch ?? (scope.all ? "all" : (branches[0]?.id ?? ""));
+  const branchValue = branches[0]?.id ?? "";
   const values = { branchId: branchValue, dateFrom: sp.from ?? "", dateTo: sp.to || sp.from || "", title: (sp.title ?? "").trim(), kind: isClosureKind(sp.kind) ? sp.kind : "holiday", note: sp.note ?? "" };
   let preview: ClosurePreview | null = null;
   let previewError = "";
@@ -41,23 +41,14 @@ export default async function ClosuresPage({ searchParams }: { searchParams: Pro
     <>
       <PageHeader
         title="Closures and holidays"
-        subtitle="Mark a day or a range as closed for one branch or all of them. Every class in that range is cancelled, students, parents and teachers are told once, and you can undo it in one step."
+        subtitle="Mark a day or a range as closed. Every class in that range is cancelled, students, parents and teachers are told once, and you can undo it in one step."
         actions={<LinkButton href="/timetable" variant="secondary">Timetable</LinkButton>}
       />
 
       <Card className="mb-6 p-5">
         <h2 className="mb-3 text-base font-bold">New closure</h2>
         <form method="get" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Field label="Branch">
-            <Select name="branch" defaultValue={branchValue}>
-              {scope.all && <option value="all">All branches</option>}
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
+          <input type="hidden" name="branch" value={branchValue} />
           <Field label="First day">
             <Input name="from" type="date" required min={today} defaultValue={values.dateFrom} />
           </Field>
@@ -124,7 +115,7 @@ export default async function ClosuresPage({ searchParams }: { searchParams: Pro
                   {c.title} <Badge tone="brand">{CLOSURE_KINDS[c.kind]}</Badge>
                 </p>
                 <p className="text-xs text-muted">
-                  {closureRange(c)} &middot; {c.branchName} &middot; {c.cancelled} {c.cancelled === 1 ? "class" : "classes"} cancelled &middot; by {c.createdByName || "staff"}
+                  {closureRange(c)} &middot; {c.cancelled} {c.cancelled === 1 ? "class" : "classes"} cancelled &middot; by {c.createdByName || "staff"}
                   {c.note ? ` · ${c.note}` : ""}
                 </p>
               </div>
@@ -159,7 +150,7 @@ function ClassList({ rows, total }: { rows: ClosurePreview["rows"]; total: numbe
           <span className="min-w-0 flex-1">{r.batchName}</span>
           <span className="text-xs text-muted">
             {r.teacherName || "No teacher"}
-            {r.room ? ` · ${r.room}` : ""} · {r.branchName}
+            {r.room ? ` · ${r.room}` : ""}
           </span>
         </li>
       ))}

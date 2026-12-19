@@ -28,7 +28,7 @@ export default async function LedgerPage({ params }: { params: Promise<{ id: str
     <>
       <PageHeader
         title={l.studentName}
-        subtitle={`${l.batchName} · ${l.programmeName} · ${l.branchName}`}
+        subtitle={`${l.batchName} · ${l.programmeName}`}
         actions={
           <>
             <LinkButton href={`/students/${l.studentId}`} variant="secondary">

@@ -38,7 +38,6 @@ export default async function PlansPage() {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="truncate text-base font-bold">{p.name}</p>
-                  <p className="text-xs text-muted">{p.branchName}</p>
                 </div>
                 <Badge tone={p.active ? "ok" : "neutral"}>{p.active ? "Active" : "Off"}</Badge>
               </div>

@@ -40,7 +40,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
                   <div className="min-w-0">
                     <h2 className="truncate text-base font-bold">{batch.name}</h2>
                     <p className="text-xs text-muted">
-                      {batch.programmeName} &middot; {batch.branchName}
+                      {batch.programmeName}
                     </p>
                   </div>
                   {markedToday ? (

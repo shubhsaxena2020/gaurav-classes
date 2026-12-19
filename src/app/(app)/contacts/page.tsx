@@ -81,7 +81,7 @@ function CardView({ c, edit }: { c: ContactCard; edit: boolean }) {
   );
 }
 
-/** Who to call: office phone, WhatsApp, e-mail, opening hours, map and key people per branch. Admins edit; everyone else reads (a student or parent sees their own branch). */
+/** Who to call: office phone, WhatsApp, e-mail, opening hours, map and key people for the centre. Admins edit; everyone else reads. */
 export default async function ContactsPage() {
   const { user, db, family, scope } = await requireViewer("/contacts");
   const cards = family ? (family.ctx ? await familyContacts(db, family.ctx.branchId) : []) : await staffContacts(db, scope!);
@@ -89,9 +89,9 @@ export default async function ContactsPage() {
   return (
     <>
       {family && <ChildSwitcher kids={family.kids} selectedId={family.ctx?.studentId ?? null} label="Child" />}
-      <PageHeader title="Contacts" subtitle={family ? "Call or message the centre. One tap." : "The helpline card each branch shows to students and parents."} />
+      <PageHeader title="Contacts" subtitle={family ? "Call or message the centre. One tap." : "The helpline card shown to students and parents."} />
       {!cards.length ? (
-        <EmptyState title="No contact details yet" body={edit ? "Open a branch and add the office phone." : "The office has not added contact details yet."} />
+        <EmptyState title="No contact details yet" body={edit ? "Add the office phone here." : "The office has not added contact details yet."} />
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
           {cards.map((c) => (

@@ -31,7 +31,7 @@ export default async function GeneratorPage() {
         <div className="space-y-6">
           {!anyOn && (
             <p role="status" data-testid="gen-off-notice" className="rounded-lg bg-warn-tint px-4 py-3 text-sm font-medium text-warn">
-              The test generator is switched off for your branch. The owner or a branch admin can turn it on under AI settings.
+              The test generator is switched off. The owner or a centre admin can turn it on under AI settings.
             </p>
           )}
           <GeneratorForm batches={batches.map((b) => ({ id: b.id, name: b.name, branchName: b.branchName, aiOn: on(b.branchId) }))} />

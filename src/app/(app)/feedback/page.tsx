@@ -84,7 +84,6 @@ function Table({ title, rows, testid }: { title: string; rows: FeedbackSummaryRo
             <div key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3">
               <div className="min-w-0 flex-1 basis-48">
                 <p className="break-words text-sm font-bold">{r.name}</p>
-                <p className="text-xs text-muted">{r.branchName}</p>
               </div>
               <p className="tabular text-lg font-extrabold">{r.average.toFixed(1)}</p>
               <p className="text-xs text-muted">

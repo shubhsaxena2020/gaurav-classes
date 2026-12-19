@@ -19,7 +19,7 @@ export default async function AiSettingsPage() {
   const provider = providerFromEnv();
   return (
     <>
-      <PageHeader title="AI settings" subtitle="AI only drafts. A person reads, edits and sends or approves everything. Each helper can be switched off per branch." />
+      <PageHeader title="AI settings" subtitle="AI only drafts. A person reads, edits and sends or approves everything. Each helper can be switched on or off." />
       <Card className="mb-6 flex flex-wrap items-center gap-3 p-4" data-testid="ai-provider">
         <span className="grid size-10 place-items-center rounded-xl bg-brand-tint text-brand">
           <Bot className="size-5" aria-hidden />
@@ -40,12 +40,12 @@ export default async function AiSettingsPage() {
       </Card>
 
       {!switches.length ? (
-        <EmptyState title="No branches" body="Add a branch first." />
+        <EmptyState title="Centre not set up" />
       ) : (
         <div className="grid gap-4 lg:grid-cols-2" data-testid="ai-switches">
           {switches.map((b) => (
             <Card key={b.branchId} className="p-5">
-              <h2 className="mb-3 text-base font-bold">{b.branchName}</h2>
+              <h2 className="mb-3 text-base font-bold">AI helpers</h2>
               <ul className="divide-y divide-line">
                 {AI_FEATURES.map((f) => {
                   const on = b.features[f.key];
@@ -62,7 +62,7 @@ export default async function AiSettingsPage() {
                         <input type="hidden" name="branchId" value={b.branchId} />
                         <input type="hidden" name="feature" value={f.key} />
                         <input type="hidden" name="enabled" value={on ? "0" : "1"} />
-                        <Button type="submit" size="sm" variant={on ? "secondary" : "primary"} aria-label={`${on ? "Switch off" : "Switch on"} ${f.label} for ${b.branchName}`}>
+                        <Button type="submit" size="sm" variant={on ? "secondary" : "primary"} aria-label={`${on ? "Switch off" : "Switch on"} ${f.label}`}>
                           {on ? "Switch off" : "Switch on"}
                         </Button>
                       </ActionForm>
@@ -84,7 +84,6 @@ export default async function AiSettingsPage() {
             <thead>
               <tr className="border-b border-line text-left text-xs font-bold uppercase tracking-wide text-muted">
                 <th className="px-4 py-2.5">When</th>
-                <th className="px-4 py-2.5">Branch</th>
                 <th className="px-4 py-2.5">Helper</th>
                 <th className="px-4 py-2.5">Provider</th>
                 <th className="px-4 py-2.5">Result</th>
@@ -94,7 +93,6 @@ export default async function AiSettingsPage() {
               {calls.map((c) => (
                 <tr key={c.id}>
                   <td className="tabular px-4 py-2 text-xs">{formatDateTime(c.createdAt)}</td>
-                  <td className="px-4 py-2">{c.branchName}</td>
                   <td className="px-4 py-2">{AI_FEATURES.find((f) => f.key === c.feature)?.label ?? c.feature}</td>
                   <td className="px-4 py-2 text-xs text-muted">{c.provider}</td>
                   <td className="px-4 py-2">

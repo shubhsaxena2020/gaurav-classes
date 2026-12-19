@@ -28,7 +28,7 @@ export default async function SyllabusBatchPage({ params, searchParams }: { para
   const o = plan.overall;
   return (
     <>
-      <PageHeader title={plan.batch.name} subtitle={`${plan.batch.branchName} · ${o.covered} of ${o.total} units covered (${o.percent}%), the plan expects ${o.plannedPercent}% by today${o.behind ? `. Behind by ${o.overdue}.` : "."}`} />
+      <PageHeader title={plan.batch.name} subtitle={`${o.covered} of ${o.total} units covered (${o.percent}%), the plan expects ${o.plannedPercent}% by today${o.behind ? `. Behind by ${o.overdue}.` : "."}`} />
       {error && (
         <p role="alert" className="mb-4 rounded-lg bg-bad-tint px-3 py-2 text-sm font-medium text-bad" data-testid="syllabus-error">
           {error.slice(0, 240)}

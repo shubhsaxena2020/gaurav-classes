@@ -36,7 +36,7 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
     <>
       <PageHeader
         title={batch.name}
-        subtitle={`${batch.programmeName} at ${batch.branchName}`}
+        subtitle={batch.programmeName}
         actions={
           manage && (
             <>
@@ -66,9 +66,6 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
         <Card className="space-y-2 p-5 text-sm">
           <p className="flex items-center gap-2">
             <Clock className="size-4 text-muted" aria-hidden /> {batch.timing || "Timing not set"}
-          </p>
-          <p className="flex items-center gap-2">
-            <MapPin className="size-4 text-muted" aria-hidden /> {batch.branchName}
           </p>
           <p className="text-muted">
             {batch.startDate ? `Starts ${formatDate(batch.startDate)}` : "No start date"}

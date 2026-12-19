@@ -17,7 +17,7 @@ export default async function NewStaffPage() {
   const branches = (await listBranches(await getDb(), scope, { includeInactive: false })).map((b) => ({ id: b.id, name: b.name }));
   return (
     <>
-      <PageHeader title="Add staff" subtitle="Create a sign-in for a teacher or branch admin." />
+      <PageHeader title="Add staff" subtitle="Create a sign-in for a teacher or centre admin." />
       <StaffForm branches={branches} canPickAdmin={scope.all} />
     </>
   );

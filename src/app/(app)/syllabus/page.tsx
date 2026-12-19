@@ -33,7 +33,6 @@ export default async function SyllabusPage({ searchParams }: { searchParams: Pro
             <a key={r.batchId} href={`/syllabus/${r.batchId}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3 hover:bg-brand-tint/40" data-testid="syllabus-row">
               <div className="min-w-0 flex-1 basis-56">
                 <p className="break-words text-sm font-bold">{r.batchName}</p>
-                <p className="text-xs text-muted">{r.branchName}</p>
               </div>
               {r.total === 0 ? (
                 <span className="text-xs text-muted">No plan yet</span>

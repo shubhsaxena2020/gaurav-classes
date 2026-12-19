@@ -39,7 +39,7 @@ export default async function MarkPage({ params, searchParams }: { params: Promi
         <div className="min-w-0">
           <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">{sheet.batch.name}</h1>
           <p className="text-sm text-muted">
-            {sheet.batch.branchName} &middot; {date === today ? "Today" : formatDate(date)}
+            {date === today ? "Today" : formatDate(date)}
             {sheet.saved && sheet.markedByName ? ` · saved by ${sheet.markedByName}` : ""}
           </p>
         </div>

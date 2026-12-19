@@ -119,7 +119,7 @@ function RoomForm({ c }: { c: ChangeableClass }) {
 function SubstituteForm({ c }: { c: ChangeableClass }) {
   const [state, action, pending] = useActionState(substituteClassAction, init);
   const options = c.teachers.filter((t) => t.id !== c.teacherId);
-  if (!options.length) return <p className="text-sm text-muted">No other teacher is attached to this branch.</p>;
+  if (!options.length) return <p className="text-sm text-muted">No other teacher is available.</p>;
   return (
     <form {...keepForm(action)} className="grid gap-2">
       <input type="hidden" name="occurrenceId" value={c.id} />

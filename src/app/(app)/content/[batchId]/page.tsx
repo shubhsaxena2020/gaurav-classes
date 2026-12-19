@@ -102,7 +102,7 @@ export default async function BatchContentPage({ params }: { params: Promise<{ b
       <div className="mb-5">
         <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">{lib.batch.name}</h1>
         <p className="text-sm text-muted">
-          {lib.batch.programmeName} &middot; {lib.batch.branchName}. Students see only published items whose time has come.
+          {lib.batch.programmeName}. Students see only published items whose time has come.
         </p>
       </div>
       <div className="grid gap-5 lg:grid-cols-[1fr_22rem]">

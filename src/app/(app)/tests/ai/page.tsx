@@ -31,7 +31,7 @@ export default async function AiDraftsPage() {
         <div className="space-y-6">
           {!anyOn && (
             <p role="status" data-testid="ai-off-notice" className="rounded-lg bg-warn-tint px-4 py-3 text-sm font-medium text-warn">
-              AI helpers are switched off for your branch. The owner or a branch admin can turn on the question generator under AI settings.
+              AI helpers are switched off. The owner or a centre admin can turn on the question generator under AI settings.
             </p>
           )}
           <McqGenerateForm batches={batches.map((b) => ({ id: b.id, name: b.name, branchName: b.branchName, aiOn: on(b.branchId) }))} subjects={subjects} providerName={providerFromEnv().name} />

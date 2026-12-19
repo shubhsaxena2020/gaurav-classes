@@ -45,7 +45,7 @@ export default async function ResultsPage({ searchParams }: { searchParams: Prom
                 <div className="min-w-0">
                   <h2 className="break-words text-lg font-extrabold">{w.firstName}</h2>
                   <p className="break-words text-sm font-semibold text-brand">{w.result}</p>
-                  <p className="break-words text-xs text-muted">{w.exam} &middot; {w.branchName} &middot; {w.year}</p>
+                  <p className="break-words text-xs text-muted">{w.exam} &middot; {w.year}</p>
                 </div>
               </li>
             ))}

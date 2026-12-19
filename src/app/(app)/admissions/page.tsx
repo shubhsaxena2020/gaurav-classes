@@ -44,7 +44,6 @@ export default async function AdmissionsPage() {
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge tone="brand">{r.branchName}</Badge>
                     <Badge>{r.batchName ?? "No batch chosen"}</Badge>
                     <span className="text-xs text-muted">{timeAgo(r.createdAt)}</span>
                   </div>
@@ -77,7 +76,6 @@ export default async function AdmissionsPage() {
             {staffAdded.map((r) => (
               <Link key={r.id} href={`/students/${r.id}`} className="flex items-center justify-between gap-3 px-5 py-3 text-sm hover:bg-background/60">
                 <span className="font-semibold">{r.name}</span>
-                <span className="text-muted">{r.branchName}</span>
                 <span className="text-xs text-muted">{timeAgo(r.createdAt)}</span>
               </Link>
             ))}
@@ -91,7 +89,6 @@ export default async function AdmissionsPage() {
             {handled.map((r) => (
               <div key={r.id} className="flex items-center justify-between gap-3 px-5 py-3 text-sm">
                 <span className="font-semibold">{r.name}</span>
-                <span className="text-muted">{r.branchName}</span>
                 {r.status === "approved" && r.studentId ? (
                   <Link href={`/students/${r.studentId}`} prefetch={false} className="text-xs font-semibold text-brand underline">
                     Open student and issue login

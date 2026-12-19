@@ -93,9 +93,9 @@ export async function GET(req: NextRequest) {
   }
   if (kind === "wins" && can(u.role, "wins.manage")) {
     await log(scope.branchIds[0] ?? null, "wins");
-    return stream(["Date", "Student", "Exam", "Result", "Branch", "Name shown", "Public"], "wins.csv", async (cursor) => {
+    return stream(["Date", "Student", "Exam", "Result", "Name shown", "Public"], "wins.csv", async (cursor) => {
       const p = await staffWins(db, scope, cursor, 50);
-      return { rows: p.rows.map((w) => [w.createdAt.toISOString().slice(0, 10), w.studentName, w.exam, w.result, w.branchName, w.showName ? "yes" : "no", w.showPublic ? "yes" : "no"]), next: p.next };
+      return { rows: p.rows.map((w) => [w.createdAt.toISOString().slice(0, 10), w.studentName, w.exam, w.result, w.showName ? "yes" : "no", w.showPublic ? "yes" : "no"]), next: p.next };
     });
   }
   return NextResponse.json({ error: "Unknown export" }, { status: 400, headers: noStore });

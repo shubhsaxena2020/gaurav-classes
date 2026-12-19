@@ -79,7 +79,6 @@ export default async function ImportsPage() {
               <tr>
                 <th className="px-4 py-2 font-semibold">When</th>
                 <th className="px-4 py-2 font-semibold">What</th>
-                <th className="px-4 py-2 font-semibold">Branch</th>
                 <th className="px-4 py-2 font-semibold">Rows</th>
                 <th className="px-4 py-2 font-semibold">Status</th>
               </tr>
@@ -93,7 +92,6 @@ export default async function ImportsPage() {
                     </Link>
                   </td>
                   <td className="px-4 py-2">{KINDS[j.kind as keyof typeof KINDS]?.label ?? j.kind}</td>
-                  <td className="px-4 py-2">{j.branchName}</td>
                   <td className="px-4 py-2">{j.totalRows.toLocaleString("en-IN")}</td>
                   <td className="px-4 py-2">
                     <ImportStatusBadge status={j.status} />

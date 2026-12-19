@@ -33,7 +33,7 @@ export default async function NewTestPage() {
         <EmptyState title="No batches to build a test for" body="You can build tests for batches you teach." />
       ) : (
         <TestBuilder
-          batches={batches.map((b) => ({ id: b.id, branchId: b.branchId, label: `${b.name} (${b.branchName})` }))}
+          batches={batches.map((b) => ({ id: b.id, branchId: b.branchId, label: `${b.name}` }))}
           questions={questions.map((q) => ({ id: q.id, branchId: q.branchId, subject: q.subjectName, chapter: q.chapter, difficulty: q.difficulty, type: q.type, body: q.body }))}
           defaults={{ startsAt: istInput(new Date(now + 3600_000)), endsAt: istInput(new Date(now + 7 * 24 * 3600_000)) }}
         />

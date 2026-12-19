@@ -22,7 +22,7 @@ import type { ReportKind } from "./reports";
  * keyset cursor, so memory holds one chunk however big the report is. Two ways to deliver the same plan:
  *   - streamed straight to the browser (a ReadableStream that pulls one chunk at a time) when it has at most EXPORT_INLINE_MAX_ROWS rows;
  *   - bigger ones are built by the jobs queue (kind "report_export"), gzipped into report_exports, and downloaded from there until retention purges them.
- * Past EXPORT_MAX_ROWS an export is refused (narrow the dates or the branch).
+ * Past EXPORT_MAX_ROWS an export is refused (narrow the dates).
  */
 export type ExportParams = { kind: ReportKind; from?: string; to?: string; month?: string; branchId?: string; testId?: string };
 type Cell = string | number | null;
@@ -69,7 +69,7 @@ async function collectionsPlan(db: DB, scope: Scope, p: ExportParams, size: numb
   const tot = { n: 0, rec: 0, ref: 0 };
   return {
     filename: `collections-${from}-to-${to}.csv`,
-    header: ["Date", "Branch", "Mode", "Receipts", "Received (INR)", "Refunded (INR)", "Net (INR)"],
+    header: ["Date", "Mode", "Receipts", "Received (INR)", "Refunded (INR)", "Net (INR)"],
     rows,
     async *chunks() {
       type R = { day: string; branch_id: string; branch: string; mode: string; receipts: number; received: string; refunded: string };
@@ -88,7 +88,7 @@ async function collectionsPlan(db: DB, scope: Scope, p: ExportParams, size: numb
           tot.rec += num(r.received);
           tot.ref += num(r.refunded);
         }
-        yield rs.map((r) => [r.day, r.branch, r.mode, r.receipts, rupeesCsv(num(r.received)), rupeesCsv(num(r.refunded)), rupeesCsv(num(r.received) - num(r.refunded))]);
+        yield rs.map((r) => [r.day, r.mode, r.receipts, rupeesCsv(num(r.received)), rupeesCsv(num(r.refunded)), rupeesCsv(num(r.received) - num(r.refunded))]);
       }
     },
     footer: () => [["Total", "", "", tot.n, rupeesCsv(tot.rec), rupeesCsv(tot.ref), rupeesCsv(tot.rec - tot.ref)]],
@@ -100,7 +100,7 @@ async function duesExportPlan(db: DB, scope: Scope, p: ExportParams, size: numbe
   const tot = { fee: 0, paid: 0, bal: 0, over: 0 };
   return {
     filename: `dues-${todayIST()}.csv`,
-    header: ["Student", "Batch", "Branch", "Total fee (INR)", "Paid (INR)", "Balance (INR)", "Overdue (INR)", "Next due", "Days overdue"],
+    header: ["Student", "Batch", "Total fee (INR)", "Paid (INR)", "Balance (INR)", "Overdue (INR)", "Next due", "Days overdue"],
     rows,
     async *chunks() {
       let after: string | undefined;
@@ -112,7 +112,7 @@ async function duesExportPlan(db: DB, scope: Scope, p: ExportParams, size: numbe
           tot.bal += r.balancePaise;
           tot.over += r.overduePaise;
         }
-        if (page.rows.length) yield page.rows.map((r) => [r.studentName, r.batchName, r.branchName, rupeesCsv(r.totalFeePaise), rupeesCsv(r.netPaidPaise), rupeesCsv(r.balancePaise), rupeesCsv(r.overduePaise), r.nextDueOn ?? "", r.daysOverdue]);
+        if (page.rows.length) yield page.rows.map((r) => [r.studentName, r.batchName, rupeesCsv(r.totalFeePaise), rupeesCsv(r.netPaidPaise), rupeesCsv(r.balancePaise), rupeesCsv(r.overduePaise), r.nextDueOn ?? "", r.daysOverdue]);
         if (!page.next) return;
         after = page.next;
       }
@@ -125,7 +125,7 @@ async function attendancePlan(db: DB, scope: Scope, p: ExportParams, size: numbe
   const month = p.month ?? todayIST().slice(0, 7);
   if (!isMonth(month)) throw new UserError("Pick a valid month.");
   const list = (await workableBatches(db, scope)).filter((b) => !p.branchId || b.branchId === p.branchId);
-  const header = ["Month", "Branch", "Batch", "Student", "Classes", "Present", "Late", "Absent", "Leave", "Medical", "Attendance %", "Below 75%"];
+  const header = ["Month", "Batch", "Student", "Classes", "Present", "Late", "Absent", "Leave", "Medical", "Attendance %", "Below 75%"];
   if (!list.length) return { filename: `attendance-${month}.csv`, header, rows: 0, chunks: async function* () {} };
   const ids = uuidList(list.map((b) => b.id));
   const where = sql`m.month = ${month} and m.batch_id in (${ids})`;
@@ -149,7 +149,7 @@ async function attendancePlan(db: DB, scope: Scope, p: ExportParams, size: numbe
       }))) {
         yield rs.map((r) => {
           const percent = attendancePercent(r.present, r.late, r.absent, r.leave, r.medical);
-          return [month, r.branch, r.batch, r.student, r.classes, r.present, r.late, r.absent, r.leave, r.medical, percent ?? "", percent !== null && percent < LOW_ATTENDANCE_PERCENT ? "yes" : ""];
+          return [month, r.batch, r.student, r.classes, r.present, r.late, r.absent, r.leave, r.medical, percent ?? "", percent !== null && percent < LOW_ATTENDANCE_PERCENT ? "yes" : ""];
         });
       }
     },
@@ -167,7 +167,7 @@ async function testsPlan(db: DB, scope: Scope, p: ExportParams, size: number): P
   const rows = await scalar(db, sql`select count(*)::int as n from attempts a join tests t on t.id = a.test_id where ${where}`);
   return {
     filename: p.testId ? `test-results-${p.testId.slice(0, 8)}.csv` : `test-results-${from}-to-${to}.csv`,
-    header: ["Test", "Batch", "Branch", "Student", "Score", "Out of", "Percent", "Correct", "Wrong", "Skipped", "Submitted at (IST)", "Auto-submitted"],
+    header: ["Test", "Batch", "Student", "Score", "Out of", "Percent", "Correct", "Wrong", "Skipped", "Submitted at (IST)", "Auto-submitted"],
     rows,
     async *chunks() {
       type R = { test_id: string; student_id: string; title: string; batch: string; branch: string; student: string; score: number; max: number | null; correct: number | null; wrong: number | null; skipped: number | null; submitted: string; auto: boolean };
@@ -184,7 +184,7 @@ async function testsPlan(db: DB, scope: Scope, p: ExportParams, size: number): P
         ),
         key: (r) => [r.test_id, r.student_id],
       }))) {
-        yield rs.map((r) => [r.title, r.batch, r.branch, r.student, marks(r.score ?? 0), r.max ? marks(r.max) : "", r.max ? Math.round(((r.score ?? 0) * 1000) / r.max) / 10 : "", r.correct ?? 0, r.wrong ?? 0, r.skipped ?? 0, r.submitted, r.auto ? "yes" : ""]);
+        yield rs.map((r) => [r.title, r.batch, r.student, marks(r.score ?? 0), r.max ? marks(r.max) : "", r.max ? Math.round(((r.score ?? 0) * 1000) / r.max) / 10 : "", r.correct ?? 0, r.wrong ?? 0, r.skipped ?? 0, r.submitted, r.auto ? "yes" : ""]);
       }
     },
   };

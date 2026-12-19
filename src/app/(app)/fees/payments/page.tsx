@@ -59,7 +59,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
               <div className="min-w-0 flex-1 basis-40">
                 <p className="truncate text-sm font-bold">{p.studentName}</p>
                 <p className="truncate text-xs text-muted">
-                  {p.batchName} &middot; {formatDate(p.receivedOn)} &middot; {p.branchName}
+                  {p.batchName} &middot; {formatDate(p.receivedOn)}
                 </p>
               </div>
               {p.refundedPaise > 0 && <Badge tone="warn">Refunded {formatINR(p.refundedPaise)}</Badge>}

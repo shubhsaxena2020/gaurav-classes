@@ -67,7 +67,7 @@ const listBatches = defineTool({
     const all = (await workableBatches(ctx.db, ctx.scope)).filter((b) => b.active);
     const q = clear(a.query).toLowerCase();
     const rows = (q ? all.filter((b) => `${b.name} ${b.programmeName} ${b.branchName}`.toLowerCase().includes(q)) : all).slice(0, 15);
-    return { kind: "answer", model: { batches: rows.map((b) => ({ name: b.name, course: b.programmeName, branch: b.branchName })) }, card: { type: "result", title: `Batches (${rows.length})`, columns: ["Batch", "Course", "Branch"], rows: rows.map((b) => [b.name, b.programmeName, b.branchName]) } };
+    return { kind: "answer", model: { batches: rows.map((b) => ({ name: b.name, course: b.programmeName, branch: b.branchName })) }, card: { type: "result", title: `Batches (${rows.length})`, columns: ["Batch", "Course"], rows: rows.map((b) => [b.name, b.programmeName]) } };
   },
 });
 
@@ -89,7 +89,7 @@ const findStudents = defineTool({
     const rows = await listStudents(ctx.db, ctx.scope, { q: a.query, batchId, limit: 10 });
     const enr = rows.length ? (await listEnrolments(ctx.db, ctx.scope, { status: "active" })).filter((x) => rows.some((r) => r.id === x.studentId)) : [];
     const out = rows.map((s) => ({ name: s.name, className: s.className, branch: s.branchName, phoneLast4: s.phone.slice(-4), batches: enr.filter((e) => e.studentId === s.id).map((e) => e.batchName) }));
-    return { kind: "answer", model: { count: out.length, students: out }, card: { type: "result", title: `Students matching "${a.query}" (${out.length})`, columns: ["Name", "Class", "Branch", "Batches", "Phone"], rows: rows.map((s, i) => [s.name, s.className || "-", s.branchName, out[i].batches.join(", ") || "-", `******${s.phone.slice(-4)}`]) } };
+    return { kind: "answer", model: { count: out.length, students: out }, card: { type: "result", title: `Students matching "${a.query}" (${out.length})`, columns: ["Name", "Class", "Batches", "Phone"], rows: rows.map((s, i) => [s.name, s.className || "-", out[i].batches.join(", ") || "-", `******${s.phone.slice(-4)}`]) } };
   },
 });
 
@@ -236,7 +236,6 @@ const addStudent = defineTool({
     const lines = [
       { label: "Name", value: c.name },
       { label: "Mobile", value: c.phone },
-      { label: "Branch", value: branchName },
       ...(c.className ? [{ label: "Class", value: c.className }] : []),
       ...(c.school ? [{ label: "School", value: c.school }] : []),
       ...(c.guardianName || c.guardianPhone ? [{ label: "Guardian", value: `${c.guardianName}${c.guardianPhone ? ` ${c.guardianPhone}` : ""}`.trim() }] : []),
@@ -375,7 +374,7 @@ const markAttendance = defineTool({
 
 const postNotice = defineTool({
   name: "post_notice",
-  description: "Post a notice to the students, parents and teachers of a batch or branch (or everyone, owner only).",
+  description: "Post a notice to the students, parents and teachers of a batch, or to everyone (target branch, any admin; target all, owner only). There is a single centre.",
   perm: "announcements.manage",
   kind: "write",
   schema: z.object({
@@ -389,20 +388,20 @@ const postNotice = defineTool({
   async prepare(ctx, a) {
     let branchId = "";
     let batchId = "";
-    let where = "Every branch";
+    let where = "Everyone";
     if (a.target === "batch") {
       const b = await resolveBatch(ctx.db, ctx.scope, a.batch ?? "", ctx.userText);
       if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
       if (!b.ok) return err(b.error);
       batchId = b.value.id;
-      where = `${b.value.name} (${b.value.branchName})`;
+      where = b.value.name;
     } else if (a.target === "branch") {
       const b = await resolveBranch(ctx.db, ctx.scope, a.branch);
       if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
       if (!b.ok) return err(b.error);
       branchId = b.value.id;
-      where = b.value.name;
-    } else if (ctx.scope.role !== "super_admin") return err("Only the owner can post to every branch.");
+      where = "Everyone";
+    } else if (ctx.scope.role !== "super_admin") return err("Only the owner can post to everyone; name a batch instead.");
     return { kind: "preview", payload: { target: a.target, branchId, batchId, title: a.title.trim(), body: a.body.trim(), category: a.category ?? "general" }, preview: { title: "Post notice", lines: [{ label: "To", value: `${where}: students, parents and teachers` }, { label: "Category", value: a.category ?? "general" }, { label: "Title", value: a.title.trim() }, { label: "Message", value: a.body.trim() }] } };
   },
   async execute(ctx, p) {

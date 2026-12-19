@@ -32,7 +32,7 @@ export default async function CollectPage({ searchParams }: { searchParams: Prom
     const blocked = l.status !== "active" ? "This enrolment is not active." : l.totalFeePaise <= 0 ? "No fee has been assigned to this enrolment yet." : l.balancePaise <= 0 ? "Fully paid. Nothing is due." : "";
     return (
       <>
-        <PageHeader title="Collect fee" subtitle={`${l.studentName} · ${l.batchName} · ${l.branchName}`} actions={<LinkButton href={`/fees/ledger/${l.enrolmentId}`} variant="secondary">View ledger</LinkButton>} />
+        <PageHeader title="Collect fee" subtitle={`${l.studentName} · ${l.batchName}`} actions={<LinkButton href={`/fees/ledger/${l.enrolmentId}`} variant="secondary">View ledger</LinkButton>} />
         <div className="grid gap-6 lg:grid-cols-5">
           <Card className="p-5 sm:p-6 lg:col-span-3">
             {blocked ? (
@@ -112,7 +112,7 @@ export default async function CollectPage({ searchParams }: { searchParams: Prom
               <div className="min-w-0 flex-1">
                 <p className="truncate text-base font-bold">{r.studentName}</p>
                 <p className="tabular truncate text-xs text-muted">
-                  {r.batchName} &middot; {r.branchName} &middot; {r.studentPhone}
+                  {r.batchName} &middot; {r.studentPhone}
                 </p>
               </div>
               <div className="text-right">

@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
   try {
     const db = await getDb();
     const plan = await planExport(db, scope, params);
-    if (plan.rows > EXPORT_MAX_ROWS) return NextResponse.json({ error: "That report has too many rows. Pick a shorter date range or one branch." }, { status: 400, headers: noStore });
+    if (plan.rows > EXPORT_MAX_ROWS) return NextResponse.json({ error: "That report has too many rows. Pick a shorter date range." }, { status: 400, headers: noStore });
     if (q.get("background") === "1" || isBig(plan.rows, EXPORT_INLINE_MAX_ROWS)) {
       await requestExport(db, scope, params, plan, await clientIp());
       kickDrain({ always: true });

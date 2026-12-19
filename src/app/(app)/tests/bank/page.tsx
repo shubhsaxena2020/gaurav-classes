@@ -21,7 +21,6 @@ export default async function BankPage({ searchParams }: { searchParams: Promise
   const [branches, subjects, all] = await Promise.all([listBranches(db, scope), listBankSubjects(db), listQuestions(db, scope, { limit: 1000 })]);
   const rows = await listQuestions(db, scope, { subjectId: sp.subject, chapter: sp.chapter, difficulty: sp.difficulty, q: sp.q, limit: 200 });
   const chapters = [...new Set(all.filter((q) => !sp.subject || q.subjectId === sp.subject).map((q) => q.chapter).filter(Boolean))].sort();
-  const branchName = new Map(branches.map((b) => [b.id, b.name]));
   const branchOpts = branches.filter((b) => b.active).map((b) => ({ id: b.id, label: b.name }));
   const subjectOpts = subjects.map((s) => ({ id: s.id, label: `${s.name} (${s.programmeName})` }));
   return (
@@ -29,7 +28,7 @@ export default async function BankPage({ searchParams }: { searchParams: Promise
       <Link href="/tests" className="mb-3 inline-flex items-center gap-1 text-sm font-semibold text-muted hover:text-brand">
         <ArrowLeft className="size-4" aria-hidden /> Tests
       </Link>
-      <PageHeader title="Question bank" subtitle="Questions are kept per branch, filed under a subject and a chapter. Tests copy the questions they use, so later edits never change a past result." />
+      <PageHeader title="Question bank" subtitle="Questions are filed under a subject and a chapter. Tests copy the questions they use, so later edits never change a past result." />
 
       <form className="mb-4 flex flex-wrap items-end gap-2" method="get">
         <Select name="subject" defaultValue={sp.subject ?? ""} aria-label="Subject" className="max-w-56">
@@ -92,7 +91,6 @@ export default async function BankPage({ searchParams }: { searchParams: Promise
                   {q.chapter && <Badge>{q.chapter}</Badge>}
                   <Badge tone={q.difficulty === "hard" ? "bad" : q.difficulty === "easy" ? "ok" : "warn"}>{q.difficulty}</Badge>
                   <span>{TYPE_LABEL[q.type]}</span>
-                  {branches.length > 1 && <span>&middot; {branchName.get(q.branchId)}</span>}
                 </p>
               </div>
               <Link href={`/tests/bank/${q.id}/edit`} prefetch={false} aria-label="Edit question" className="inline-flex h-8 items-center rounded-lg px-3 text-muted hover:bg-brand-tint hover:text-brand">

@@ -9,7 +9,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: { default: "Gaurav Classes", template: "%s | Gaurav Classes" },
-  description: "Multi-branch coaching centre management system",
+  description: "Coaching centre management system",
   robots: { index: false, follow: false },
   applicationName: "Gaurav Classes",
   appleWebApp: { capable: true, title: "Gaurav Classes", statusBarStyle: "default" },

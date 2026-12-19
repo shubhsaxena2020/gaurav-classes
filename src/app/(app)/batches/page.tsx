@@ -64,7 +64,6 @@ export default async function BatchesPage({ searchParams }: { searchParams: Prom
                         <Users className="size-3.5 text-muted" aria-hidden />
                         {b.enrolled} / {b.capacity} seats
                       </span>
-                      <span className="text-muted">{b.branchName}</span>
                     </div>
                     <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-background" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Seats filled">
                       <div className={pct >= 100 ? "h-full bg-bad" : pct >= 85 ? "h-full bg-warn" : "h-full bg-brand"} style={{ width: `${pct}%` }} />

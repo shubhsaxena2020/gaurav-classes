@@ -67,7 +67,7 @@ export default async function DuesPage({ searchParams }: { searchParams: Promise
                     {r.studentName}
                   </Link>
                   <p className="tabular truncate text-xs text-muted">
-                    {r.batchName} &middot; {r.branchName}
+                    {r.batchName}
                   </p>
                 </div>
                 <div className="ml-auto text-right">

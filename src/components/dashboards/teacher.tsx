@@ -197,7 +197,7 @@ export async function TeacherBatches({ ctx }: { ctx: DashCtx }) {
         </div>
       ) : (
         <div className="px-4 pb-4">
-          <SoftEmpty text="You are not assigned to a batch yet. Ask your branch admin to add you." />
+          <SoftEmpty text="You are not assigned to a batch yet. Ask your centre admin to add you." />
         </div>
       )}
     </DashCard>

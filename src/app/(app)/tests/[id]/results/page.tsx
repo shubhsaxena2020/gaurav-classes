@@ -28,7 +28,7 @@ export default async function TestResultsPage({ params }: { params: Promise<{ id
       <Link href={`/tests/${r.test.id}`} className="mb-3 inline-flex items-center gap-1 text-sm font-semibold text-muted hover:text-brand">
         <ArrowLeft className="size-4" aria-hidden /> {r.test.title}
       </Link>
-      <PageHeader title="Results" subtitle={`${r.test.title} · ${r.batch.name} (${r.batch.branchName})`} actions={r.test.resultsPublishedAt ? <Badge tone="ok">Published to students</Badge> : <Badge tone="warn">Not published yet</Badge>} />
+      <PageHeader title="Results" subtitle={`${r.test.title} · ${r.batch.name}`} actions={r.test.resultsPublishedAt ? <Badge tone="ok">Published to students</Badge> : <Badge tone="warn">Not published yet</Badge>} />
 
       <div className="mb-6 grid gap-3 sm:grid-cols-4">
         {[

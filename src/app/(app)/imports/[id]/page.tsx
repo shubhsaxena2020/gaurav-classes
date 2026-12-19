@@ -41,7 +41,7 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
     <>
       <PageHeader
         title={`${def.label}: ${job.fileName || "file"}`}
-        subtitle={`${job.branchName}. Uploaded by ${job.createdByName || "an admin"} on ${formatDateTime(job.createdAt)}.`}
+        subtitle={`Uploaded by ${job.createdByName || "an admin"} on ${formatDateTime(job.createdAt)}.`}
         actions={
           <>
             <ImportStatusBadge status={job.status} />

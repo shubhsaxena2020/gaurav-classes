@@ -57,7 +57,7 @@ export async function BranchToday({ ctx }: { ctx: DashCtx }) {
         <>
           <ul className="divide-y divide-line">
             {shown.map((c) => (
-              <ClassItem key={c.id} c={c} showBranch={ctx.scope.all || ctx.scope.branchIds.length > 1} action={<Link href={`/attendance/${c.batchId}?date=${ctx.today}&class=${c.id}`} prefetch={false} className={buttonClass("secondary", "sm")}>Mark</Link>} />
+              <ClassItem key={c.id} c={c} action={<Link href={`/attendance/${c.batchId}?date=${ctx.today}&class=${c.id}`} prefetch={false} className={buttonClass("secondary", "sm")}>Mark</Link>} />
             ))}
           </ul>
           {rows.length > shown.length && <p className="border-t border-line px-4 py-3 text-[13px] text-muted">{rows.length - shown.length} more on the timetable.</p>}
@@ -118,7 +118,7 @@ export async function BranchDues({ ctx }: { ctx: DashCtx }) {
         </div>
       ) : (
         <div className="px-4 pb-4">
-          <SoftEmpty text="No overdue fees in this branch." action={{ href: "/fees/collect", label: "Collect a payment" }} />
+          <SoftEmpty text="No overdue fees." action={{ href: "/fees/collect", label: "Collect a payment" }} />
         </div>
       )}
     </DashCard>
@@ -184,7 +184,7 @@ export async function BranchQueue({ ctx }: { ctx: DashCtx }) {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold">{c.title}</p>
                   <p className="truncate text-xs text-muted">
-                    {c.dateFrom === c.dateTo ? formatDate(c.dateFrom) : `${formatDate(c.dateFrom)} to ${formatDate(c.dateTo)}`} · {c.branchName}
+                    {c.dateFrom === c.dateTo ? formatDate(c.dateFrom) : `${formatDate(c.dateFrom)} to ${formatDate(c.dateTo)}`}
                   </p>
                 </div>
               </li>
@@ -198,7 +198,7 @@ export async function BranchQueue({ ctx }: { ctx: DashCtx }) {
   );
 }
 
-/** A 14-day collections line for the branch. */
+/** A 14-day collections line for the centre. */
 export async function BranchCollections({ ctx }: { ctx: DashCtx }) {
   const db = await getDb();
   const pts = await collectionsTrend(db, ctx.scope, ctx.today, 14);

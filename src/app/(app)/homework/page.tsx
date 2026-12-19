@@ -71,7 +71,7 @@ export default async function HomeworkPage({ searchParams }: { searchParams: Pro
             submit="Assign"
             testId="homework-form"
             fields={[
-              { name: "batchId", label: "Batch", type: "select", required: true, options: batches.map((b) => ({ v: b.id, label: `${b.name} (${b.branchName})` })), wide: true },
+              { name: "batchId", label: "Batch", type: "select", required: true, options: batches.map((b) => ({ v: b.id, label: `${b.name}` })), wide: true },
               { name: "subject", label: "Subject (optional)", max: 60 },
               { name: "dueOn", label: "Due on", type: "date", required: true, value: today },
               { name: "title", label: "Title", required: true, max: 120, wide: true, placeholder: "Chapter 4 DPP" },

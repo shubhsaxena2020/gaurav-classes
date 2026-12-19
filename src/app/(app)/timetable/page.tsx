@@ -75,7 +75,7 @@ export default async function TimetablePage({ searchParams }: { searchParams: Pr
                   <Badge tone="warn">{CLOSURE_KINDS[c.kind]}</Badge>
                   <span className="font-semibold">{c.title}</span>
                   <span className="text-muted">
-                    {closureRange(c)} &middot; {c.branchName}
+                    {closureRange(c)}
                   </span>
                 </li>
               ))}
@@ -102,7 +102,7 @@ export default async function TimetablePage({ searchParams }: { searchParams: Pr
                   <option value="">All batches</option>
                   {pickable.map((b) => (
                     <option key={b.id} value={b.id}>
-                      {b.name} ({b.branchName})
+                      {b.name}
                     </option>
                   ))}
                 </Select>
@@ -129,7 +129,7 @@ export default async function TimetablePage({ searchParams }: { searchParams: Pr
         ) : (
           <ul className="space-y-2" data-testid="day-classes">
             {dayClasses.map((c) => (
-              <ClassRow key={c.id} c={c} showBranch={scope.all} canChange={change && date >= today && (c.status === "scheduled" || c.status === "extra")} canSubstitute={isAdmin} today={today} teachers={teachers.filter((t) => t.branchIds.includes(c.branchId)).map((t) => ({ id: t.id, name: t.name }))} />
+              <ClassRow key={c.id} c={c} canChange={change && date >= today && (c.status === "scheduled" || c.status === "extra")} canSubstitute={isAdmin} today={today} teachers={teachers.filter((t) => t.branchIds.includes(c.branchId)).map((t) => ({ id: t.id, name: t.name }))} />
             ))}
             {dayClasses.length >= 200 && <li className="text-xs text-muted">Showing the first 200 classes. Pick a batch to narrow it down.</li>}
           </ul>
@@ -139,7 +139,7 @@ export default async function TimetablePage({ searchParams }: { searchParams: Pr
       {change && pickable.length > 0 && (
         <Card className="mb-8 p-5">
           <h2 className="mb-3 text-base font-bold">Add an extra class</h2>
-          <ExtraClassForm today={today} batches={pickable.map((b) => ({ id: b.id, label: `${b.name} (${b.branchName})`, teachers: b.teachers }))} />
+          <ExtraClassForm today={today} batches={pickable.map((b) => ({ id: b.id, label: `${b.name}`, teachers: b.teachers }))} />
         </Card>
       )}
 
@@ -172,7 +172,7 @@ export default async function TimetablePage({ searchParams }: { searchParams: Pr
 
       <h2 className="mb-1 text-lg font-extrabold tracking-tight">Weekly timetable</h2>
       <p className="mb-4 text-sm text-muted">The repeating template. Adding a class is refused when the batch, the teacher or the room is already busy at that time.</p>
-      {manage && batches.length > 0 && <AddSlotForm batches={batches.map((b) => ({ id: b.id, label: `${b.name} (${b.branchName})`, teachers: b.teachers }))} />}
+      {manage && batches.length > 0 && <AddSlotForm batches={batches.map((b) => ({ id: b.id, label: `${b.name}`, teachers: b.teachers }))} />}
       {!slots.length ? (
         <EmptyState title="No classes scheduled" body={manage ? "Add the first weekly class above." : "Nothing is scheduled for your batches yet."} />
       ) : (
@@ -214,7 +214,6 @@ export default async function TimetablePage({ searchParams }: { searchParams: Pr
                             <DoorOpen className="size-3.5" aria-hidden /> {s.room}
                           </span>
                         )}
-                        {scope.all && <span>{s.branchName}</span>}
                       </p>
                     </li>
                   ))}
@@ -228,7 +227,7 @@ export default async function TimetablePage({ searchParams }: { searchParams: Pr
   );
 }
 
-function ClassRow({ c, showBranch, canChange, canSubstitute, today, teachers }: { c: OccurrenceRow; showBranch: boolean; canChange: boolean; canSubstitute: boolean; today: string; teachers: { id: string; name: string }[] }) {
+function ClassRow({ c, canChange, canSubstitute, today, teachers }: { c: OccurrenceRow; canChange: boolean; canSubstitute: boolean; today: string; teachers: { id: string; name: string }[] }) {
   return (
     <li className={cn("rounded-xl border border-line bg-surface p-3", !c.live && "bg-background/60")} data-status={c.status}>
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
@@ -258,7 +257,6 @@ function ClassRow({ c, showBranch, canChange, canSubstitute, today, teachers }: 
             <DoorOpen className="size-3.5" aria-hidden /> {c.room}
           </span>
         )}
-        {showBranch && <span>{c.branchName}</span>}
       </p>
       {canChange && <ClassActions canSubstitute={canSubstitute} c={{ id: c.id, date: c.date, today, startHm: formatHm(c.startMin), endHm: formatHm(c.endMin), room: c.room, teacherId: c.teacherId, teachers }} />}
     </li>

@@ -29,14 +29,14 @@ export default async function WinsPage({ searchParams }: { searchParams: Promise
             action={postWinAction}
             submit="Post win"
             testId="win-form"
+            hidden={{ branchId: branches[0]?.id ?? "" }}
             fields={[
-              { name: "branchId", label: "Branch", type: "select", required: user.role !== "super_admin", options: [...(user.role === "super_admin" ? [{ v: "", label: "Every branch" }] : []), ...branches.map((b) => ({ v: b.id, label: b.name }))], wide: true },
               { name: "studentName", label: "Student", required: true, max: 80 },
               { name: "exam", label: "Exam", required: true, max: 80, placeholder: "JEE Main 2026" },
               { name: "result", label: "Rank or score", required: true, max: 80, placeholder: "AIR 412" },
               { name: "showName", label: "The family agreed to show the student's name", hint: "Without it, others see only \"A student\"." , type: "checkbox" },
               { name: "photo", label: "Photo (optional)", type: "file", accept: ".png,.jpg,.jpeg", maxBytes: MAX_WIN_PHOTO_BYTES, hint: "PNG or JPEG, up to 2 MB. Shown to families only when the name is shown.", wide: true },
-              { name: "showPublic", label: "Also show on the public results page", hint: "Needs the name consent. Strangers see only the first name, the result, the branch and the photo (if any).", type: "checkbox" },
+              { name: "showPublic", label: "Also show on the public results page", hint: "Needs the name consent. Strangers see only the first name, the result and the photo (if any).", type: "checkbox" },
             ]}
           />
         )}
@@ -56,7 +56,7 @@ export default async function WinsPage({ searchParams }: { searchParams: Promise
                   <div className="min-w-0 flex-1">
                     <p className="break-words text-base font-extrabold">{admin ? w.studentName : w.shownName}</p>
                     <p className="break-words text-sm font-semibold text-brand">{w.result}</p>
-                    <p className="break-words text-xs text-muted">{w.exam} · {w.branchName} · {formatDate(w.createdAt.toISOString().slice(0, 10))}</p>
+                    <p className="break-words text-xs text-muted">{w.exam} · {formatDate(w.createdAt.toISOString().slice(0, 10))}</p>
                     {admin && (
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <Badge tone={w.showName ? "ok" : "neutral"}>{w.showName ? "Name shown" : "Name hidden"}</Badge>

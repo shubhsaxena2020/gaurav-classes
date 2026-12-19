@@ -38,10 +38,6 @@ export default async function ApprovalPage({ params, searchParams }: { params: P
               {r.className ? `, class ${r.className}` : ""}
             </dd>
           </div>
-          <div>
-            <dt className="text-xs font-semibold text-muted">Branch</dt>
-            <dd className="font-semibold">{r.branchName}</dd>
-          </div>
           {r.kind === "correction" && (
             <>
               <div>

@@ -23,7 +23,7 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
   if (family) {
     if (family.ctx) rows = await familyWeek(db, family.ctx, monday);
   } else if (scope) {
-    batchPick = (await workableBatches(db, scope)).map((b) => ({ id: b.id, name: `${b.name} (${b.branchName})` }));
+    batchPick = (await workableBatches(db, scope)).map((b) => ({ id: b.id, name: `${b.name}` }));
     batchId = sp.batch && isUuid(sp.batch) && batchPick.some((b) => b.id === sp.batch) ? sp.batch : undefined;
     rows = await staffWeek(db, scope, monday, batchId);
   }

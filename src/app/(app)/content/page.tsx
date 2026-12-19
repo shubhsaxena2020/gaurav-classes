@@ -24,7 +24,7 @@ export default async function ContentPage() {
                 <div>
                   <h2 className="text-base font-bold">{batch.name}</h2>
                   <p className="text-xs text-muted">
-                    {batch.programmeName} &middot; {batch.branchName}
+                    {batch.programmeName}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-1.5">

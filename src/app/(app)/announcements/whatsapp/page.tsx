@@ -34,7 +34,7 @@ export default async function WhatsAppListsPage({ searchParams }: { searchParams
                   <Select name="batch" defaultValue={batchId}>
                     {batches.map((b) => (
                       <option key={b.id} value={b.id}>
-                        {b.name} ({b.branchName})
+                        {b.name}
                       </option>
                     ))}
                   </Select>
