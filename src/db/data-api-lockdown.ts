@@ -17,16 +17,22 @@ DECLARE
 BEGIN
   SELECT coalesce(array_agg(rolname::text ORDER BY rolname), '{}') INTO api_roles FROM pg_roles WHERE rolname IN ('anon', 'authenticated');
 
-  FOR t IN SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  FOR t IN SELECT n.nspname, c.relname, c.relowner FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE n.nspname IN ('public', 'drizzle') AND c.relkind IN ('r', 'p') AND NOT c.relrowsecurity LOOP
+    -- R14 (RI-01): a table this role does not own (and is not a member of the owner of) cannot be altered. Skip it with a warning that names it; the read-only gate
+    -- (checkDataApi) then fails with the owner's name, so the release stops with a clear instruction instead of aborting half-way through a migration.
+    IF NOT pg_has_role(current_user, t.relowner, 'USAGE') THEN
+      RAISE WARNING 'lockdown: % is owned by %, not by %; row level security was not switched on', format('%I.%I', t.nspname, t.relname), pg_get_userbyid(t.relowner), current_user;
+      CONTINUE;
+    END IF;
     EXECUTE format('ALTER TABLE %I.%I ENABLE ROW LEVEL SECURITY', t.nspname, t.relname);
   END LOOP;
 
   IF cardinality(api_roles) = 0 THEN RETURN; END IF;
   SELECT string_agg(quote_ident(x), ', ') INTO grantees FROM unnest(api_roles) AS x;
 
-  EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA public FROM %s', grantees);
-  EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %s', grantees);
+  BEGIN EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA public FROM %s', grantees); EXCEPTION WHEN insufficient_privilege THEN RAISE WARNING 'lockdown: some table grants could not be revoked by %', current_user; END;
+  BEGIN EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %s', grantees); EXCEPTION WHEN insufficient_privilege THEN RAISE WARNING 'lockdown: some sequence grants could not be revoked by %', current_user; END;
   BEGIN EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA drizzle FROM %s', grantees); EXCEPTION WHEN invalid_schema_name THEN NULL; END;
   FOREACH r IN ARRAY ARRAY['PUBLIC'] || api_roles LOOP
     FOR f IN SELECT p.oid::regprocedure AS sig FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -80,9 +86,10 @@ export async function checkDataApi(run: Runner): Promise<DataApiReport> {
   const violations: Violation[] = [];
   const warnings: string[] = [];
 
-  for (const x of await run(`select n.nspname::text s, c.relname::text t from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  for (const x of await run(`select n.nspname::text s, c.relname::text t, pg_get_userbyid(c.relowner)::text o, pg_has_role(current_user, c.relowner, 'USAGE') as mine, current_user::text me
+      from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname in ('public','drizzle') and c.relkind in ('r','p') and not c.relrowsecurity order by 1, 2`)) {
-    violations.push({ kind: "rls_off", object: `${x.s}.${x.t}`, detail: "row level security is off" });
+    violations.push({ kind: "rls_off", object: `${x.s}.${x.t}`, detail: x.mine ? "row level security is off" : `row level security is off and the table is owned by ${x.o}, not ${x.me}: run ALTER TABLE ${x.s}.${x.t} ENABLE ROW LEVEL SECURITY as ${x.o}, or migrate as the owner` });
   }
   if (roles.length === 0) {
     warnings.push("no anon/authenticated roles on this database (not Supabase): grant checks skipped, row level security still required");
@@ -113,7 +120,7 @@ export async function checkDataApi(run: Runner): Promise<DataApiReport> {
   for (const x of await run(`select pg_get_userbyid(d.defaclrole)::text owner, d.defaclobjtype::text kind, a.grantee::regrole::text grantee
       from pg_default_acl d join pg_namespace n on n.oid = d.defaclnamespace, lateral aclexplode(d.defaclacl) a
       where n.nspname = 'public' and a.grantee::regrole::text in (${list}) order by 1, 2, 3`)) {
-    violations.push({ kind: "default_acl", object: `default privileges of ${x.owner} (${x.kind})`, detail: `would grant new objects to ${x.grantee}` });
+    violations.push({ kind: "default_acl", object: `default privileges of ${x.owner} (${x.kind})`, detail: `would grant new objects to ${x.grantee}; fix as ${x.owner}: ALTER DEFAULT PRIVILEGES FOR ROLE ${x.owner} IN SCHEMA public REVOKE ALL ON ${x.kind === "r" ? "TABLES" : x.kind === "S" ? "SEQUENCES" : "FUNCTIONS"} FROM ${x.grantee}` });
   }
   const [usage] = await run(`select ${roles.map((r) => `has_schema_privilege('${r}', 'public', 'USAGE') as "${r}"`).join(", ")}`);
   const open = roles.filter((r) => usage?.[r]);

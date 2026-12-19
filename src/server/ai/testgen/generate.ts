@@ -10,7 +10,7 @@ import type { DB } from "@/db";
 import { assertTestWindow, createQuestion, createTest } from "../../tests";
 import { matchRank } from "../agent/resolve";
 import { Boundary, rosterNames } from "../boundary";
-import { assertAiAllowed, callModel, type AgentCtx } from "../agent/call";
+import { assertAiAllowed, assertModelConfigured, callModel, type AgentCtx } from "../agent/call";
 import { agentConfigFromEnv, openAiChat, scriptedAllowed, type ChatLlm } from "../agent/llm";
 import { addSourceDocument } from "./bank";
 import { finishGenerationJob, reserveGenerationJob } from "./jobs";
@@ -159,6 +159,8 @@ export async function generateTest(ctx: GenCtx, raw: GenerateParams): Promise<Ge
   assertTestWindow(startsAt, endsAt, maxDuration);
   // Before any paid or stored side effect (web search, source library): kill switch, this batch's branch switch, hourly cap.
   await assertAiAllowed(db, scope, "test_generator", { branchId: batch.branchId, now: ctx.now });
+  // R14 (RI-05): a model that is not configured is found out now, before a job is reserved or any paid research runs (callModel keeps its own last-mile check).
+  await assertModelConfigured(ctx);
   // Reserve the job (per-user and centre-wide budgets, atomically) before any paid work or durable write. A retry with the same work id returns the earlier result.
   const job = await reserveGenerationJob(db, { branchId: batch.branchId, userId: scope.userId, workId: p.workId, useWeb: p.useWeb && !!(ctx.search ?? null), now: ctx.now });
   if (job.existing?.runId) {
@@ -189,6 +191,8 @@ type Plan = {
 
 /** Total wall-clock budget of one generation run (model rounds and verification). Past it the run stops adding and flags what it has. */
 export const RUN_BUDGET_MS = 4 * 60_000;
+/** A model call may wait up to 2 minutes but never past the run budget, so the draft can still be saved inside the 5-minute function limit (R14, RI-06). */
+export const callTimeout = (t0: number, now = Date.now()) => Math.max(5_000, Math.min(120_000, RUN_BUDGET_MS - (now - t0)));
 
 async function buildAndSave(ctx: GenCtx, plan: Plan, jobId: string): Promise<GenerateResult> {
   const { db, scope } = ctx;
@@ -271,7 +275,7 @@ async function buildAndSave(ctx: GenCtx, plan: Plan, jobId: string): Promise<Gen
       const { system, prompt } = buildGeneratePrompt({ exam: p.exam, subject: sec.subj.name, section: sec.name, count: ask, alloc: want, instructions: p.instructions, sources, avoid: accepted.filter((a) => a.section.name === sec.name).map((a) => a.q.body) });
       let out;
       try {
-        out = await callModel(gctx, "test_generator", [{ role: "system", content: system }, { role: "user", content: prompt }], { maxTokens: 6000, timeoutMs: 120_000 });
+        out = await callModel(gctx, "test_generator", [{ role: "system", content: system }, { role: "user", content: prompt }], { maxTokens: 6000, timeoutMs: callTimeout(t0) });
       } catch (e) {
         if (accepted.length) {
           notes.push("The AI service stopped part-way; the draft has fewer questions than asked.");
@@ -319,7 +323,7 @@ async function buildAndSave(ctx: GenCtx, plan: Plan, jobId: string): Promise<Gen
     const slice = accepted.slice(i, i + CHUNK).map((a, j) => ({ id: ids[i + j], q: a.q }));
     const { system, prompt } = buildSolvePrompt(slice);
     try {
-      const out = await callModel(sctx, "test_generator", [{ role: "system", content: system }, { role: "user", content: prompt }], { maxTokens: 3000, timeoutMs: 120_000 });
+      const out = await callModel(sctx, "test_generator", [{ role: "system", content: system }, { role: "user", content: prompt }], { maxTokens: 3000, timeoutMs: callTimeout(t0) });
       for (const v of parseSolver(out.content ?? "")) verdicts.set(v.id, v);
     } catch (e) {
       if (!(e instanceof UserError)) throw e;

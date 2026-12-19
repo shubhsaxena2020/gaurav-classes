@@ -54,6 +54,16 @@ async function countFailure(db: DB, keys: string[]) {
 }
 
 /**
+ * An explicit admin reset or unlock also clears the account's sign-in throttle (its normalised phone and email keys), so the person can sign in
+ * with the new password at once. The independent per-IP policy is left alone.
+ */
+export async function clearAccountThrottle(db: DB, userId: string) {
+  const [u] = await db.select({ phone: users.phone, email: users.email }).from(users).where(eq(users.id, userId));
+  const keys = [u?.phone ? `acct:${u.phone}` : "", u?.email ? `acct:${u.email.toLowerCase()}` : ""].filter(Boolean);
+  if (keys.length) await db.delete(authThrottle).where(inArray(authThrottle.key, keys));
+}
+
+/**
  * Password check + DB-backed lockout. Rate limiting by IP also lives in the action layer.
  * The session that follows is only ever issued for the credential that was actually checked: after the password verifies, the user row is locked and
  * must still hold the same password hash and credential version (a reset that lands in between makes this sign-in fail), and the user returned to the
@@ -69,7 +79,10 @@ export async function attemptLogin(db: DB, input: { identifier: string; password
   const where = phone && email ? or(eq(users.phone, phone), eq(users.email, email)) : phone ? eq(users.phone, phone) : eq(users.email, email!);
   const u = await db.query.users.findFirst({ where: and(where, isNull(users.deletedAt)) });
   const ok = await bcrypt.compare(input.password, u?.passwordHash ?? getDummyHash());
-  if (await throttled(db, keys)) return { ok: false, locked: true, error: LOGIN_FAILED };
+  // The account's own throttle always blocks. The shared per-IP threshold (families behind one connection) blocks failures and unknown accounts, but a
+  // correct password for an active account that is not locked is still checked by the normal lockout path below, so one noisy connection cannot lock everyone out.
+  if (await throttled(db, keys.filter((k) => k.startsWith("acct:")))) return { ok: false, locked: true, error: LOGIN_FAILED };
+  if (keys.length > 1 && (!u || !ok || !u.active) && (await throttled(db, keys.filter((k) => k.startsWith("ip:"))))) return { ok: false, locked: true, error: LOGIN_FAILED };
   const fail = async (locked = false): Promise<LoginResult> => {
     await countFailure(db, keys);
     await audit(db, { action: "auth.login_failed", entity: "user", entityId: u?.id ?? "", ip });
@@ -102,6 +115,6 @@ export async function attemptLogin(db: DB, input: { identifier: string; password
     return { ok: false, locked: true, error: LOGIN_FAILED };
   }
   if (outcome.kind === "changed") return fail();
-  await db.delete(authThrottle).where(eq(authThrottle.key, keys[0]));
+  await clearAccountThrottle(db, outcome.user.id);
   return { ok: true, user: outcome.user };
 }

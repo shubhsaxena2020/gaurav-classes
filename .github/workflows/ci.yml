@@ -50,6 +50,19 @@ jobs:
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/gaurav
         run: npm run db:check-api
+      - name: Migrations, Data API gate and release gate as a NON-superuser owner (the shape of a hosted project)
+        env:
+          PGPASSWORD: postgres
+          AUTH_SECRET: ci-only-secret-0123456789-0123456789-abcdef
+          CRON_SECRET: ci-only-cron-secret-0123456789
+        run: |
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "create role gc_owner login password 'gc_owner'" -c "create database gaurav_owner owner gc_owner"
+          psql -h localhost -U postgres -d gaurav_owner -v ON_ERROR_STOP=1 -c "create extension if not exists pg_trgm; alter schema public owner to gc_owner; grant usage on schema public to anon, authenticated; alter default privileges for role gc_owner in schema public grant all on tables to anon, authenticated; alter default privileges for role gc_owner in schema public grant all on sequences to anon, authenticated;"
+          export DATABASE_URL=postgres://gc_owner:gc_owner@localhost:5432/gaurav_owner
+          npm run db:migrate
+          npm run db:migrate
+          npm run db:check-api
+          npm run release:check
       - name: Build
         env:
           AUTH_SECRET: ci-only-secret-0123456789-0123456789-abcdef
@@ -62,6 +75,8 @@ jobs:
           AI_PROVIDER: demo
           AI_TEST_PROVIDER: scripted
           AI_E2E_SCRIPTED: "1"
+          # the same secret playwright.config.ts gives the server it starts itself: this job starts `next start` by hand, so it must be set here (R14, RI-08)
+          CRON_SECRET: e2e-cron-secret
         run: |
           npx playwright install --with-deps chromium
           (npx next start -p 3000 > server.log 2>&1 &)

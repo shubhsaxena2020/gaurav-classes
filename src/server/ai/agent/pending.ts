@@ -20,7 +20,9 @@ export const CONFIRM_TTL_MS = 10 * 60_000;
 /** Stable JSON (sorted keys), so the same payload always hashes the same. */
 export function stable(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(stable).join(",")}]`;
-  if (v && typeof v === "object") return `{${Object.keys(v as object).sort().map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`).join(",")}}`;
+  // An undefined value is dropped, as JSON.stringify (and the jsonb column the payload is stored in) drops it, so the hash taken when the preview is made
+  // equals the hash recomputed from the stored row at Confirm. (Inside an array JSON.stringify writes null for it, and so does the recursion below.)
+  if (v && typeof v === "object") return `{${Object.keys(v as object).filter((k) => (v as Record<string, unknown>)[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`).join(",")}}`;
   return JSON.stringify(v) ?? "null";
 }
 export const payloadHash = (userId: string, tool: string, payload: unknown) => createHash("sha256").update(`${userId}\n${tool}\n${stable(payload)}`).digest("hex");

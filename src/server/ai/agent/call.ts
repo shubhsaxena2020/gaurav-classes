@@ -85,6 +85,12 @@ async function reserveCall(db: DB, userId: string, feature: "assistant" | "test_
   });
 }
 
+/** Fails with the offline message when no chat model is configured (or its endpoint is not on the allowlist), without booking or spending anything. */
+export async function assertModelConfigured(ctx: Pick<AgentCtx, "llm">): Promise<void> {
+  if (ctx.llm) return;
+  if (!(await chatLlmFromEnv())) throw new AssistantOffline(AI_OFFLINE_MESSAGE);
+}
+
 /**
  * One logged model call. Order: kill switch, branch switch, reserve (per-user caps, then the ai_calls row), call. Every call that reaches the provider has an
  * ai_calls row with a scrubbed copy of the prompt (phones and e-mails removed; no keys ever reach it).
@@ -110,7 +116,7 @@ export async function callModel(ctx: AgentCtx, feature: "assistant" | "test_gene
   const callId = await reserveCall(ctx.db, ctx.scope.userId, feature, { ...base, status: "pending" }, now);
   if (ctx.calls) ctx.calls.n++;
   try {
-    const out = boundary.inResult(await llm.chat(sent, opts));
+    const out = boundary.inResult(await llm.chat(sent, { ...opts, feature }));
     const chars = (out.content ?? "").length + out.toolCalls.reduce((a, t) => a + t.function.arguments.length, 0);
     await ctx.db.update(aiCalls).set({ status: "ok", responseChars: chars, latencyMs: Date.now() - started }).where(eq(aiCalls.id, callId));
     return out;

@@ -143,16 +143,22 @@ DECLARE
 BEGIN
   SELECT coalesce(array_agg(rolname::text ORDER BY rolname), '{}') INTO api_roles FROM pg_roles WHERE rolname IN ('anon', 'authenticated');
 
-  FOR t IN SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  FOR t IN SELECT n.nspname, c.relname, c.relowner FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE n.nspname IN ('public', 'drizzle') AND c.relkind IN ('r', 'p') AND NOT c.relrowsecurity LOOP
+    -- R14 (RI-01): a table this role does not own (and is not a member of the owner of) cannot be altered. Skip it with a warning that names it; the read-only gate
+    -- (checkDataApi) then fails with the owner's name, so the release stops with a clear instruction instead of aborting half-way through a migration.
+    IF NOT pg_has_role(current_user, t.relowner, 'USAGE') THEN
+      RAISE WARNING 'lockdown: % is owned by %, not by %; row level security was not switched on', format('%I.%I', t.nspname, t.relname), pg_get_userbyid(t.relowner), current_user;
+      CONTINUE;
+    END IF;
     EXECUTE format('ALTER TABLE %I.%I ENABLE ROW LEVEL SECURITY', t.nspname, t.relname);
   END LOOP;
 
   IF cardinality(api_roles) = 0 THEN RETURN; END IF;
   SELECT string_agg(quote_ident(x), ', ') INTO grantees FROM unnest(api_roles) AS x;
 
-  EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA public FROM %s', grantees);
-  EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %s', grantees);
+  BEGIN EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA public FROM %s', grantees); EXCEPTION WHEN insufficient_privilege THEN RAISE WARNING 'lockdown: some table grants could not be revoked by %', current_user; END;
+  BEGIN EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %s', grantees); EXCEPTION WHEN insufficient_privilege THEN RAISE WARNING 'lockdown: some sequence grants could not be revoked by %', current_user; END;
   BEGIN EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA drizzle FROM %s', grantees); EXCEPTION WHEN invalid_schema_name THEN NULL; END;
   FOREACH r IN ARRAY ARRAY['PUBLIC'] || api_roles LOOP
     FOR f IN SELECT p.oid::regprocedure AS sig FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace

@@ -31,20 +31,19 @@ export async function reserveGenerationJob(db: DB, a: { branchId: string; userId
         web: sql<number>`count(*) filter (where ${aiJobs.usedWeb})::int`,
       })
       .from(aiJobs)
-      .where(and(gte(aiJobs.createdAt, hour), reuse ? sql`${aiJobs.id} <> ${reuse.id}` : sql`true`));
+      .where(gte(aiJobs.createdAt, hour));
     const [r] = await x
       .select({ n: sql<number>`count(*)::int` })
       .from(aiJobs)
-      .where(and(eq(aiJobs.status, "running"), gte(aiJobs.createdAt, new Date(now.getTime() - JOB_LIMITS.staleRunningMs)), reuse ? sql`${aiJobs.id} <> ${reuse.id}` : sql`true`));
+      .where(and(eq(aiJobs.status, "running"), gte(aiJobs.createdAt, new Date(now.getTime() - JOB_LIMITS.staleRunningMs))));
     if (c.user >= JOB_LIMITS.perUserHour) throw new UserError(`You have started ${JOB_LIMITS.perUserHour} test generations this hour. Please try again later.`);
     if (c.centre >= JOB_LIMITS.centreHour) throw new UserError("The centre has reached its hourly limit of AI test generations. Please try again later.");
     if (r.n >= JOB_LIMITS.centreRunning) throw new UserError("Other tests are being generated right now. Please try again in a few minutes.");
     if (a.useWeb && c.web >= JOB_LIMITS.centreWebHour) throw new UserError("The centre has reached its hourly limit of online searches. Generate without the web option, or try again later.");
-    if (reuse) {
-      await x.update(aiJobs).set({ status: "running", usedWeb: a.useWeb, finishedAt: null }).where(eq(aiJobs.id, reuse.id));
-      return { jobId: reuse.id, existing: null };
-    }
-    const [row] = await x.insert(aiJobs).values({ branchId: a.branchId, userId: a.userId, workId: a.workId ?? null, usedWeb: a.useWeb, status: "running" }).returning({ id: aiJobs.id });
+    // R14 (RI-06): a retry after a failure (or after a run that never finished) is a new paid attempt. The earlier row stays in the budget counts above as
+    // the attempt it was, loses its work id, and the retry gets its own row with a fresh start time (so its "running" age is its own).
+    if (reuse) await x.update(aiJobs).set({ workId: null, ...(reuse.status === "running" ? { status: "failed", finishedAt: now } : {}) }).where(eq(aiJobs.id, reuse.id));
+    const [row] = await x.insert(aiJobs).values({ branchId: a.branchId, userId: a.userId, workId: a.workId ?? null, usedWeb: a.useWeb, status: "running", createdAt: now }).returning({ id: aiJobs.id });
     return { jobId: row.id, existing: null };
   });
 }

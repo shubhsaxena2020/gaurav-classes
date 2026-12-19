@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import type { DB } from "@/db";
 import { branches, userBranches, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
+import { clearAccountThrottle } from "./auth-core";
 import { AuthzError, UserError } from "@/lib/errors";
 import { normalizePhone } from "@/lib/phone";
 import { MIN_PASSWORD_LENGTH } from "@/lib/security";
@@ -146,5 +147,6 @@ export async function resetStaffPassword(db: DB, scope: Scope, id: string, passw
     .update(users)
     .set({ passwordHash, failedLogins: 0, lockedUntil: null, sessionVersion: sql`${users.sessionVersion} + 1`, updatedAt: new Date() })
     .where(eq(users.id, id));
+  await clearAccountThrottle(db, id);
   await audit(db, { userId: scope.userId, userName: scope.userName, branchId: target.branches[0]?.id ?? null, action: "staff.password_reset", entity: "user", entityId: id, ip });
 }

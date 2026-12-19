@@ -275,6 +275,7 @@ test("the owner downloads a backup zip; nobody else can", async ({ browser }) =>
 
 test("the keep-alive route reads the database", async ({ request }) => {
   // The e2e server (playwright.config.ts) sets CRON_SECRET; production mode refuses cron calls without one (R9 M11).
+  if (!deployed) expect((await request.get("/api/cron/keepalive")).status(), "no secret, no cron").toBe(401);
   const res = await request.get("/api/cron/keepalive", deployed ? {} : { headers: { authorization: "Bearer e2e-cron-secret" } });
   if (deployed) {
     // A real deployment sets CRON_SECRET, so an unauthenticated caller must be refused (that is the correct answer there).

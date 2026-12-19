@@ -98,7 +98,9 @@ They are off until the owner or a centre admin switches them on (AI settings). T
 
 `AI_BASE_URL` (an OpenAI-compatible `/chat/completions` base), `AI_API_KEY`, `AI_MODEL`
 
-Optional: `AI_EXTRA_HEADERS`, a JSON object of extra request headers. OpenCode Go (`https://opencode.ai/zen/go/v1`, model `deepseek-v4.1-flash`) needs `{"x-opencode-session":"gaurav-classes-{feature}"}`; `{feature}` is replaced by the AI feature name. Names that would replace authentication (Authorization, Cookie, Content-Type, Host and similar) are refused, and values are never logged.
+In production also set `AI_ALLOWED_ORIGINS`: the exact https origin(s) of the model endpoint, comma separated, no path and no trailing slash (for OpenCode: `https://opencode.ai`). Without it, or with a different origin, real AI stays offline by design. `npm run release:check` verifies the allowlist, the provider key, the model and the header before you promote.
+
+Optional: `AI_EXTRA_HEADERS`, a JSON object of extra request headers. OpenCode Go (`https://opencode.ai/zen/go/v1`, model `deepseek-v4.1-flash`) needs `{"x-opencode-session":"gaurav-classes-{feature}"}`; `{feature}` is replaced by the AI feature name (`assistant`, `test_generator`, and the fee-reminder and MCQ helpers each send their own), for completions and for the reachability probe. The probe counts only a 2xx answer from `/models` as up, so a wrong key or missing header shows as offline instead of passing and failing later. After setting it, run one real completion per enabled feature on synthetic data before opening to families. Names that would replace authentication (Authorization, Cookie, Content-Type, Host and similar) are refused, and values are never logged.
 
 With none set the demo provider answers with canned text. If only some are set, the AI screens show a clear error. A person is limited to 40 AI requests per hour.
 
@@ -134,16 +136,28 @@ Also use Supabase's own dashboard backups if your plan has them; this export is 
 
 This restore path is covered by an automated test (export, restore into an empty database, row-for-row comparison) and was also run against a real Postgres.
 
-### Rolling back the R7 single-centre merge (and any other migration)
+### Migrating and rolling back (R7 single-centre merge, R9, and any later migration)
 
-The app zip above is **not** enough to roll back: it has no password hashes or sessions (credentials need reissuing), no uploaded files, and each table is read separately, so a copy taken while people are working can disagree with itself (ledger vs summaries). Recovery is built on a database dump:
+The app zip above is **not** enough to roll back: it has no password hashes or sessions (credentials need reissuing), no uploaded files, and each table is read separately, so a copy taken while people are working can disagree with itself (ledger vs summaries). Recovery is built on a database dump or the provider's point-in-time restore.
 
-1. Before the migration, stop writes (put the site in maintenance or pause the Vercel project) and take `pg_dump` of the direct URL: `pg_dump --format=custom --no-owner --file=pre-migration.dump "$MIGRATE_DATABASE_URL"`. Also keep the Supabase point-in-time backup if your plan has it, and a copy of the R2 bucket (files are not in the dump).
-2. Rehearse once: restore the dump into a scratch database (`pg_restore --no-owner --dbname=<scratch> pre-migration.dump`), run the migration there, and open the app against it.
-3. To roll back: stop writes, restore the dump into the target database (`pg_restore --clean --if-exists --no-owner`), redeploy the previous commit (Vercel Instant Rollback), run `npm run db:check-api`, and check `/api/health`. Passwords and sessions come back with the dump; nothing needs reissuing.
-4. Anything written after the dump is lost: that is why writes are stopped first. The app zip is only an additional portable copy.
+**Run the migration once, in a quiet window.** `scripts/migrate.ts` takes a database-wide advisory lock (a second runner stops with a clear message instead of replaying the same work), sets `lock_timeout` (5 s) and `statement_timeout` (120 s) on its session (`MIGRATE_LOCK_TIMEOUT_MS`, `MIGRATE_STATEMENT_TIMEOUT_MS` change them), and applies each pending migration in its own short transaction. A timeout means a payment or a long read held a table: wait for quiet and run again; migrations already applied stay applied. Use a direct or session-pooler connection (not a transaction pooler), and rehearse the wall time on a restored copy first.
 
-Migration 0021 (single centre) keeps every old branch as an inactive row and writes a `centre.merge` audit row per merge, and 0022 keeps each receipt's issued label and the audience of pre-merge notices, but neither can un-merge branch ownership by itself: use the dump.
+**Who must own the tables.** The Data API lockdown (RLS on every table, no grants for `anon`/`authenticated`) can only change objects the migration role owns or is a member of the owner of. On Supabase run migrations as `postgres`. A table owned by another role (or default privileges set by `supabase_admin`) is skipped with a warning naming it, and `npm run db:check-api` / `migrate.ts` then fail with the owner's name and the exact command the owner must run. Do not deploy until it passes.
+
+**Before the migration:**
+1. Stop writes (maintenance, pause the cron jobs) and take a restorable copy: the provider's point-in-time backup or snapshot, and `pg_dump --format=custom --no-owner --file=pre-migration.dump "$MIGRATE_DATABASE_URL"` from a direct connection. Keep a copy of the R2 bucket (files are not in the dump).
+2. Rehearse: restore the dump into a scratch database, run the migration there, run `npm run release:check` against it, open the app against it.
+
+**Roll back into a CLEAN target, never in place.** `pg_restore --clean` only drops objects that exist in the old archive. Objects added by the R9 migrations (`ai_user_state`, `auth_throttle`, `ai_jobs`, the receipt trigger and functions, the `r9_rls_on_new_tables` event trigger, new columns and indexes) are not in that list, so they stay behind, and `ai_jobs` holds a foreign key to `branches`, which can make an in-place restore fail half-way. Instead:
+1. Keep writes stopped. Create a **new** database (or a Supabase branch or point-in-time restore into a new project) with the same roles and extensions.
+2. Restore: `pg_restore --exit-on-error --single-transaction --no-owner --dbname=<new-database-url> pre-migration.dump`, as the intended owner, then check owner, roles, ACLs and extensions.
+3. Point **both** the runtime URL (`DATABASE_URL`) and the migration URL at the new database, and redeploy the previous commit (or use Instant Rollback if it keeps the new URLs). Run `npm run db:check-api`, check `/api/health`, the five role homes, storage and cron, and only then reopen writes.
+4. Anything written after the dump is lost; preserve and reconcile those writes before switching. If you must keep the migrated schema and roll back only the code, leave family notices and report exports closed: the old code ignores the frozen audiences and the export scope snapshot.
+5. If you have no clean target and must restore in place, first drop the R9-only objects explicitly (in this order): `drop event trigger if exists r9_rls_on_new_tables; drop function if exists public.r9_rls_on_new_tables(); drop table if exists ai_jobs, ai_user_state, auth_throttle;` plus the receipt trigger and the R9 columns, then restore. Prefer the clean-target route.
+
+**Release gate.** `npm run release:check` (with the production env, under maintenance, before promoting) checks the secrets, that the **runtime** URL and the migration URL are the same database, that the ledger reaches migration 0025 with this checkout's hashes, that the runtime role can use every table (including `auth_throttle`, `ai_user_state`, `ai_jobs`), the Data API lockdown, and the AI settings. `/api/health` also fails (503) when those tables are unreadable or the ledger is shorter than the build.
+
+Migration 0021 (single centre) keeps every old branch as an inactive row and writes a `centre.merge` audit row per merge, and 0024 keeps each receipt's issued label and the audience of pre-merge notices, but neither can un-merge branch ownership by itself: use the dump.
 
 ## 5. When something breaks
 

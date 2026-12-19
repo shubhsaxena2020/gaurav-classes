@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import type { DB } from "@/db";
 import { students, userBranches, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
+import { clearAccountThrottle } from "./auth-core";
 import { AuthzError, UserError } from "@/lib/errors";
 import { MIN_PASSWORD_LENGTH } from "@/lib/security";
 import { isUuid } from "./access";
@@ -73,5 +74,6 @@ export async function resetStudentPassword(db: DB, scope: Scope, studentId: stri
     .update(users)
     .set({ passwordHash, failedLogins: 0, lockedUntil: null, sessionVersion: sql`${users.sessionVersion} + 1`, updatedAt: new Date() })
     .where(eq(users.id, s.userId));
+  await clearAccountThrottle(db, s.userId);
   await audit(db, { userId: scope.userId, userName: scope.userName, branchId: s.branchId, action: "student.password_reset", entity: "student", entityId: s.id, ip });
 }

@@ -17,7 +17,7 @@ export type ChatResult = { content: string | null; toolCalls: ToolCall[] };
 export interface ChatLlm {
   name: string;
   model: string;
-  chat(messages: ChatMessage[], opts?: { tools?: ToolDef[]; timeoutMs?: number; maxTokens?: number; json?: boolean; temperature?: number }): Promise<ChatResult>;
+  chat(messages: ChatMessage[], opts?: { tools?: ToolDef[]; timeoutMs?: number; maxTokens?: number; json?: boolean; temperature?: number; feature?: string }): Promise<ChatResult>;
 }
 
 /** The endpoint cannot be reached at all (laptop off, tunnel down). The UI shows the "offline" message. */
@@ -46,18 +46,22 @@ export const scriptedAllowed = (env: NodeJS.ProcessEnv = process.env) => env.AI_
 
 const probeCache = new Map<string, { ok: boolean; at: number }>();
 
-/** A fast reachability check of the gateway (3 s). Cached for 20 s when up and 5 s when down, so an outage never makes pages hang. */
-export async function gatewayUp(baseUrl: string, apiKey: string, fetchImpl: typeof fetch = fetch, now = Date.now(), extraHeaders: Record<string, string> = {}): Promise<boolean> {
-  const hit = probeCache.get(baseUrl);
+/**
+ * A fast check of the gateway (3 s). Cached for 20 s when up and 5 s when down, so an outage never makes pages hang. Only a 2xx answer counts as up:
+ * a 401/403 (bad key or missing header), a 404 or a 5xx means a completion would fail too. The feature name goes into the header the same way as on a real call.
+ */
+export async function gatewayUp(baseUrl: string, apiKey: string, fetchImpl: typeof fetch = fetch, now = Date.now(), extraHeaders: Record<string, string> = {}, feature = "assistant"): Promise<boolean> {
+  const key = `${feature}|${baseUrl}`;
+  const hit = probeCache.get(key);
   if (hit && now - hit.at < (hit.ok ? 20_000 : 5_000)) return hit.ok;
   let ok = false;
   try {
-    const res = await fetchImpl(`${baseUrl.replace(/\/+$/, "")}/models`, { headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(extraHeaders, "assistant"), Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(3_000), redirect: "manual" });
-    ok = !isRedirect(res) && res.status < 500 || res.status === 503; // any answer at all means the gateway is reachable; 502/504 from a dead tunnel are not
+    const res = await fetchImpl(`${baseUrl.replace(/\/+$/, "")}/models`, { headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(extraHeaders, feature), Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(3_000), redirect: "manual" });
+    ok = !isRedirect(res) && res.ok;
   } catch {
     ok = false;
   }
-  probeCache.set(baseUrl, { ok, at: now });
+  probeCache.set(key, { ok, at: now });
   return ok;
 }
 export const resetGatewayProbe = () => probeCache.clear();
@@ -68,7 +72,8 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch): Cha
     name: "openai-compatible",
     model: cfg.model,
     async chat(messages, opts = {}) {
-      if (!(await gatewayUp(base, cfg.apiKey, fetchImpl, Date.now(), cfg.extraHeaders))) throw new AiOfflineError();
+      const feature = opts.feature ?? "assistant";
+      if (!(await gatewayUp(base, cfg.apiKey, fetchImpl, Date.now(), cfg.extraHeaders, feature))) throw new AiOfflineError();
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), opts.timeoutMs ?? 60_000);
       try {
@@ -77,13 +82,13 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch): Cha
           body.tools = opts.tools;
           body.tool_choice = "auto";
         }
-        const res = await fetchImpl(`${base}/chat/completions`, { method: "POST", headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(cfg.extraHeaders, "assistant"), "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` }, body: JSON.stringify(body), signal: ctl.signal, redirect: "manual" });
+        const res = await fetchImpl(`${base}/chat/completions`, { method: "POST", headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(cfg.extraHeaders, feature), "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` }, body: JSON.stringify(body), signal: ctl.signal, redirect: "manual" });
         if (isRedirect(res)) {
-          probeCache.delete(base);
+          probeCache.delete(`${feature}|${base}`);
           throw new AiProviderError("redirect refused");
         }
         if (!res.ok) {
-          probeCache.delete(base);
+          probeCache.delete(`${feature}|${base}`);
           throw new AiProviderError(`HTTP ${res.status}`);
         }
         const data = (await res.json()) as { choices?: { message?: { content?: unknown; tool_calls?: unknown } }[] };
@@ -95,7 +100,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch): Cha
       } catch (e) {
         if (e instanceof AiProviderError) throw e;
         if ((e as Error)?.name === "AbortError") throw new AiProviderError("timeout");
-        probeCache.delete(base);
+        probeCache.delete(`${feature}|${base}`);
         throw new AiOfflineError();
       } finally {
         clearTimeout(timer);

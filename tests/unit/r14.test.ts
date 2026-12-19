@@ -1,0 +1,334 @@
+/**
+ * R14 (Codex pre-deploy review of r9-int): RI-01 lockdown with foreign-owned tables, RI-02 release gate, RI-03 recovery runbook, RI-04 export scope,
+ * RI-05 fail fast on a missing model, RI-06 paid attempts per retry, RI-07 transport feature and probe, RI-09 throttle reset, RI-10 migration runner.
+ * PGlite here; the pieces that need real roles and sessions run only when TEST_PG_URL is set.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { eq, sql } from "drizzle-orm";
+import postgres from "postgres";
+import { createTestDb, type DB } from "@/db";
+import * as s from "@/db/schema";
+import { DEMO_IDS, DEMO_PASSWORD } from "@/db/seed";
+import { LOCKDOWN_SQL, checkDataApi } from "@/db/data-api-lockdown";
+import { journalUpTo, MIGRATE_DEFAULTS, runMigrations } from "@/db/migrate-run";
+import { aiProblems, expectedMigrations, ledgerProblems } from "@/db/release-check";
+import { attemptLogin, loadAuthedUser } from "@/server/auth-core";
+import { makeScope, type Scope } from "@/server/scope";
+import { resetStaffPassword } from "@/server/staff";
+import { buildExport, cappedScope, getExportFile, planExport, readSnapshot, requestExport } from "@/server/report-export";
+import { setSwitch } from "@/server/ai/service";
+import { generateTest, callTimeout, RUN_BUDGET_MS } from "@/server/ai/testgen/generate";
+import { JOB_LIMITS, reserveGenerationJob } from "@/server/ai/testgen/jobs";
+import { gatewayUp, openAiChat, resetGatewayProbe } from "@/server/ai/agent/llm";
+import { AssistantOffline } from "@/server/ai/agent/call";
+
+let db: DB;
+let owner: Scope;
+let admin: Scope;
+
+beforeAll(async () => {
+  db = await createTestDb("multi");
+  owner = makeScope((await loadAuthedUser(db, DEMO_IDS.owner))!);
+  admin = makeScope((await loadAuthedUser(db, DEMO_IDS.adminGeeta))!);
+  for (const b of [DEMO_IDS.geeta, DEMO_IDS.kalyanpur, DEMO_IDS.kakadeo]) {
+    await setSwitch(db, owner, b, "assistant", true);
+    await setSwitch(db, owner, b, "test_generator", true);
+  }
+});
+
+describe("RI-04 queued exports build and download with the scope stored at request time", () => {
+  it("caps the scope: stored branches intersected with the person's scope now", () => {
+    const a = { userId: "u", userName: "n", role: "branch_admin" as const, all: false, branchIds: ["b1", "b2"] };
+    expect(cappedScope(a, { all: false, branchIds: ["b2", "b3"] }).branchIds).toEqual(["b2"]);
+    expect(cappedScope(a, { all: true, branchIds: [] }).branchIds).toEqual(["b1", "b2"]);
+    const sup = { ...a, role: "super_admin" as const, all: true, branchIds: [] };
+    expect(cappedScope(sup, { all: false, branchIds: ["b3"] })).toMatchObject({ all: false, branchIds: ["b3"] });
+    expect(cappedScope(sup, { all: true, branchIds: [] }).all).toBe(true);
+  });
+  it("a snapshot that is missing or malformed is not a snapshot", () => {
+    expect(readSnapshot(null)).toBeNull();
+    expect(readSnapshot({ all: "yes", branchIds: [] })).toBeNull();
+    expect(readSnapshot({ all: false })).toBeNull();
+    expect(readSnapshot({ all: false, branchIds: ["a"] })).toEqual({ all: false, branchIds: ["a"] });
+  });
+  it("builds only what the stored scope allowed, even if the person gained branches after asking", async () => {
+    const narrow = makeScope({ ...(await loadAuthedUser(db, DEMO_IDS.adminGeeta))!, branchIds: [DEMO_IDS.geeta] });
+    const params = { kind: "dues" as const };
+    const plan = await planExport(db, narrow, params);
+    const row = await requestExport(db, narrow, params, plan);
+    // after the request the person is given a second branch
+    await db.insert(s.userBranches).values({ userId: DEMO_IDS.adminGeeta, branchId: DEMO_IDS.kalyanpur }).onConflictDoNothing();
+    await buildExport(db, row.id);
+    const [r] = await db.select({ status: s.reportExports.status, rows: s.reportExports.rows }).from(s.reportExports).where(eq(s.reportExports.id, row.id));
+    expect(r.status).toBe("done");
+    expect(r.rows).toBe(plan.rows);
+    await db.delete(s.userBranches).where(sql`${s.userBranches.userId} = ${DEMO_IDS.adminGeeta} and ${s.userBranches.branchId} = ${DEMO_IDS.kalyanpur}`);
+  });
+  it("a queued export with no stored scope is failed, never built; a finished one with none is never handed out", async () => {
+    const [q] = await db.insert(s.reportExports).values({ userId: DEMO_IDS.adminGeeta, kind: "dues", params: { kind: "dues" }, status: "queued", filename: "d.csv", scopeSnapshot: null }).returning();
+    await buildExport(db, q.id);
+    const [after] = await db.select().from(s.reportExports).where(eq(s.reportExports.id, q.id));
+    expect(after.status).toBe("failed");
+    expect(after.data).toBeNull();
+    expect(after.error).toMatch(/no recorded scope/);
+    const [done] = await db.insert(s.reportExports).values({ userId: DEMO_IDS.adminGeeta, kind: "dues", status: "done", data: Buffer.from("x"), filename: "d.csv", scopeSnapshot: null }).returning();
+    expect(await getExportFile(db, DEMO_IDS.adminGeeta, done.id)).toBeNull();
+    expect(await getExportFile(db, DEMO_IDS.adminGeeta, done.id, admin)).toBeNull();
+  });
+  it("a person who lost reports access gets neither a build nor a download", async () => {
+    const [q] = await db.insert(s.reportExports).values({ userId: DEMO_IDS.teacherMath, kind: "dues", params: { kind: "dues" }, status: "queued", filename: "d.csv", scopeSnapshot: { role: "teacher", all: false, branchIds: [DEMO_IDS.geeta] } }).returning();
+    await buildExport(db, q.id);
+    expect((await db.select().from(s.reportExports).where(eq(s.reportExports.id, q.id)))[0].status).toBe("failed");
+  });
+});
+
+describe("RI-09 staff reset clears the account's sign-in throttle", () => {
+  it("a throttled account signs in again right after a reset, and the per-IP policy is independent", async () => {
+    await db.insert(s.authThrottle).values({ key: "acct:9000000002", failures: 25, windowStart: new Date() }).onConflictDoUpdate({ target: s.authThrottle.key, set: { failures: 25, windowStart: new Date() } });
+    const blocked = await attemptLogin(db, { identifier: "9000000002", password: DEMO_PASSWORD, ip: "7.7.7.7" });
+    expect(blocked.ok).toBe(false);
+    await resetStaffPassword(db, owner, DEMO_IDS.adminGeeta, "Fresh@12345");
+    expect((await db.select().from(s.authThrottle).where(eq(s.authThrottle.key, "acct:9000000002"))).length).toBe(0);
+    const ok = await attemptLogin(db, { identifier: "9000000002", password: "Fresh@12345", ip: "7.7.7.7" });
+    expect(ok.ok).toBe(true);
+  });
+  it("one noisy address does not block a correct sign-in, but still blocks wrong attempts", async () => {
+    await db.insert(s.authThrottle).values({ key: "ip:8.8.8.8", failures: 70, windowStart: new Date() });
+    const good = await attemptLogin(db, { identifier: "9000000002", password: "Fresh@12345", ip: "8.8.8.8" });
+    expect(good.ok).toBe(true);
+    const bad = await attemptLogin(db, { identifier: "9000000002", password: "nope-nope-1", ip: "8.8.8.8" });
+    expect(bad).toMatchObject({ ok: false, locked: true });
+  });
+});
+
+describe("RI-05 / RI-06 test generation", () => {
+  const params = { batchId: DEMO_IDS.batchKdBank, exam: "SSC", count: 5, useWeb: true } as never;
+  it("a missing model is found before any job is reserved or any search is paid", async () => {
+    const saved = { ...process.env };
+    for (const k of ["AI_BASE_URL", "AI_API_KEY", "AI_MODEL", "AI_AGENT_MODEL", "AI_TEST_PROVIDER"]) delete process.env[k];
+    let searched = 0;
+    const search = { name: "spy", search: async () => (searched++, []) };
+    const before = (await db.select().from(s.aiJobs)).length;
+    await expect(generateTest({ db, scope: owner, ip: "", search }, params)).rejects.toBeInstanceOf(AssistantOffline);
+    expect(searched).toBe(0);
+    expect((await db.select().from(s.aiJobs)).length).toBe(before);
+    Object.assign(process.env, saved);
+  });
+  it("every retry of the same work id is its own booked attempt with its own start time", async () => {
+    await db.delete(s.aiJobs);
+    const workId = crypto.randomUUID();
+    const t0 = new Date(Date.now() - 50 * 60_000);
+    const a = await reserveGenerationJob(db, { branchId: DEMO_IDS.geeta, userId: DEMO_IDS.owner, workId, useWeb: true, now: t0 });
+    await db.update(s.aiJobs).set({ status: "failed", finishedAt: t0 }).where(eq(s.aiJobs.id, a.jobId));
+    const b = await reserveGenerationJob(db, { branchId: DEMO_IDS.geeta, userId: DEMO_IDS.owner, workId, useWeb: true });
+    expect(b.jobId).not.toBe(a.jobId);
+    const rows = await db.select().from(s.aiJobs);
+    expect(rows).toHaveLength(2);
+    const first = rows.find((r) => r.id === a.jobId)!;
+    const retry = rows.find((r) => r.id === b.jobId)!;
+    expect(first.workId).toBeNull();
+    expect(retry.workId).toBe(workId);
+    expect(retry.createdAt.getTime()).toBeGreaterThan(first.createdAt.getTime());
+    await db.update(s.aiJobs).set({ status: "failed" });
+    // repeated failure and retry hits the per-user hourly cap: each one counted
+    let refused = 0;
+    for (let i = 0; i < JOB_LIMITS.perUserHour + 2; i++) {
+      try {
+        const r = await reserveGenerationJob(db, { branchId: DEMO_IDS.geeta, userId: DEMO_IDS.owner, workId, useWeb: true });
+        await db.update(s.aiJobs).set({ status: "failed" }).where(eq(s.aiJobs.id, r.jobId));
+      } catch {
+        refused++;
+      }
+    }
+    expect(refused).toBeGreaterThan(0);
+    await db.delete(s.aiJobs);
+  });
+  it("a model call never waits past the run budget", () => {
+    const t0 = 1_000_000;
+    expect(callTimeout(t0, t0)).toBe(120_000);
+    expect(callTimeout(t0, t0 + RUN_BUDGET_MS - 30_000)).toBe(30_000);
+    expect(callTimeout(t0, t0 + RUN_BUDGET_MS + 10_000)).toBe(5_000);
+  });
+});
+
+describe("RI-07 transport feature and probe", () => {
+  const mk = (status: number, seen: Record<string, string>[]) => (async (_u: unknown, init?: { headers?: Record<string, string> }) => {
+    seen.push(init?.headers ?? {});
+    return new Response(JSON.stringify({ choices: [{ message: { content: "hi" } }] }), { status });
+  }) as unknown as typeof fetch;
+  it("the probe counts only a 2xx as up", async () => {
+    for (const [status, up] of [[200, true], [401, false], [403, false], [404, false], [500, false]] as const) {
+      resetGatewayProbe();
+      expect(await gatewayUp("https://x.test/v1", "k", mk(status, []), Date.now(), {}, "assistant")).toBe(up);
+    }
+  });
+  it("the feature name reaches the header of the probe and of the completion", async () => {
+    resetGatewayProbe();
+    const seen: Record<string, string>[] = [];
+    const llm = openAiChat({ baseUrl: "https://x.test/v1", apiKey: "k", model: "m", extraHeaders: { "x-opencode-session": "gc-{feature}" } }, mk(200, seen));
+    await llm.chat([{ role: "user", content: "hi" }], { feature: "test_generator" });
+    expect(seen.map((h) => h["x-opencode-session"])).toEqual(["gc-test_generator", "gc-test_generator"]);
+    await llm.chat([{ role: "user", content: "hi" }]);
+    expect(seen[seen.length - 1]["x-opencode-session"]).toBe("gc-assistant");
+    resetGatewayProbe();
+  });
+});
+
+describe("RI-02 release gate", () => {
+  it("the ledger must reach 0025 with this checkout's hashes", () => {
+    const exp = expectedMigrations();
+    const rows = exp.map((e) => ({ hash: e.hash, created_at: e.when }));
+    expect(ledgerProblems(exp, rows)).toEqual([]);
+    expect(ledgerProblems(exp, rows.slice(0, -1))[0]).toMatch(/0025_r9d.*not in the ledger/);
+    expect(ledgerProblems(exp, rows.map((r, i) => (i === rows.length - 2 ? { ...r, hash: "x" } : r)))[0]).toMatch(/different hash/);
+    expect(ledgerProblems(exp, [...rows, rows[rows.length - 1]])[0]).toMatch(/2 times/);
+    expect(ledgerProblems(exp, [...rows, { hash: "z", created_at: exp[exp.length - 1].when + 5 }])[0]).toMatch(/newer than this release/);
+    expect(exp[exp.length - 1].tag).toMatch(/^0025_/);
+    expect(exp.map((e) => e.tag.slice(0, 4)).slice(22)).toEqual(["0022", "0023", "0024", "0025"]);
+  });
+  it("checks the AI settings: allowlist, key, model, origin and the OpenCode header", () => {
+    const good = { AI_BASE_URL: "https://opencode.ai/zen/go/v1", AI_API_KEY: "k", AI_MODEL: "m", AI_ALLOWED_ORIGINS: "https://opencode.ai", AI_EXTRA_HEADERS: '{"x-opencode-session":"gc-{feature}"}' } as unknown as NodeJS.ProcessEnv;
+    expect(aiProblems(good).problems).toEqual([]);
+    expect(aiProblems({ ...good, AI_ALLOWED_ORIGINS: "" }).problems.join()).toMatch(/AI_ALLOWED_ORIGINS/);
+    expect(aiProblems({ ...good, AI_ALLOWED_ORIGINS: "https://opencode.ai/" }).problems.join()).toMatch(/not https on an origin/);
+    expect(aiProblems({ ...good, AI_API_KEY: "" }).problems.join()).toMatch(/provider key/);
+    expect(aiProblems({ ...good, AI_EXTRA_HEADERS: "" }).problems.join()).toMatch(/x-opencode-session/);
+    expect(aiProblems({ ...good, AI_PROVIDER: "demo" }).problems.join()).toMatch(/demo/);
+    expect(aiProblems({} as NodeJS.ProcessEnv).warnings.length).toBe(1);
+    expect(aiProblems({} as NodeJS.ProcessEnv, true).problems.length).toBe(1);
+  });
+});
+
+describe("RI-03 recovery runbook", () => {
+  it("tells the operator to restore into a clean target and lists the R9-only objects", () => {
+    const t = readFileSync("docs/RUNBOOK.md", "utf8");
+    expect(t).toMatch(/Roll back into a CLEAN target, never in place/);
+    expect(t).toContain("--exit-on-error --single-transaction");
+    for (const o of ["ai_jobs", "r9_rls_on_new_tables", "auth_throttle", "AI_ALLOWED_ORIGINS", "release:check"]) expect(t).toContain(o);
+    expect(t).not.toMatch(/pg_restore --clean --if-exists --no-owner`\)/);
+  });
+});
+
+describe("RI-01 lockdown with tables the migration role does not own", () => {
+  it("skips an unowned table with a warning that names it, and the gate then names the owner", () => {
+    expect(LOCKDOWN_SQL).toContain("pg_has_role(current_user, t.relowner, 'USAGE')");
+    expect(LOCKDOWN_SQL).toContain("lockdown: % is owned by %");
+    expect(readFileSync("drizzle/0024_r9c_receipts_audiences_lockdown.sql", "utf8")).toContain(LOCKDOWN_SQL);
+  });
+  it("the gate reports an owner-side fix for a foreign-owned table", async () => {
+    const rep = await checkDataApi(async (q) => (q.includes("pg_roles") ? [] : q.includes("relrowsecurity") ? [{ s: "public", t: "x", o: "supabase_admin", mine: false, me: "postgres" }] : []));
+    expect(rep.violations[0].detail).toMatch(/owned by supabase_admin, not postgres/);
+  });
+});
+
+describe("RI-10 migration runner", () => {
+  it("cuts the journal after each entry, with sane default timeouts", () => {
+    const j = { entries: [{ idx: 0 }, { idx: 1 }, { idx: 2 }] };
+    expect(journalUpTo(j, 1).entries.map((e) => e.idx)).toEqual([0, 1]);
+    expect(MIGRATE_DEFAULTS.lockTimeoutMs).toBeLessThanOrEqual(10_000);
+    expect(MIGRATE_DEFAULTS.statementTimeoutMs).toBeLessThanOrEqual(300_000);
+  });
+});
+
+const pgUrl = process.env.TEST_PG_URL;
+describe.skipIf(!pgUrl)("R14 on real Postgres (roles, sessions, locks)", () => {
+  let admin_: ReturnType<typeof postgres>;
+  const names: string[] = [];
+  const mkDb = async (n: string) => {
+    names.push(n);
+    await admin_.unsafe(`drop database if exists ${n}`);
+    await admin_.unsafe(`create database ${n}`);
+    const u = new URL(pgUrl!);
+    u.pathname = `/${n}`;
+    return u;
+  };
+  beforeAll(async () => {
+    admin_ = postgres(pgUrl!, { max: 1, onnotice: () => {} });
+    await admin_.unsafe(`do $$ begin
+      if not exists (select 1 from pg_roles where rolname='r14_owner') then create role r14_owner login password 'x'; end if;
+      if not exists (select 1 from pg_roles where rolname='r14_foreign') then create role r14_foreign login password 'x'; end if;
+      if not exists (select 1 from pg_roles where rolname='anon') then create role anon nologin; end if;
+      if not exists (select 1 from pg_roles where rolname='authenticated') then create role authenticated nologin; end if;
+    end $$`);
+  });
+  afterAll(async () => {
+    for (const n of names) await admin_.unsafe(`drop database if exists ${n} with (force)`);
+    await admin_.end();
+  });
+
+  it("RI-01: a NON-superuser owner migrates and passes the gate; a foreign-owned table fails the gate with the owner's name", async () => {
+    const u = await mkDb("r14_owned");
+    await admin_.unsafe(`alter database r14_owned owner to r14_owner`);
+    const su = new URL(u); su.username = "postgres";
+    const sdb = postgres(su.toString(), { max: 1, onnotice: () => {} });
+    await sdb.unsafe(`create extension if not exists pg_trgm; alter schema public owner to r14_owner; grant usage on schema public to anon, authenticated`);
+    await sdb.end();
+    const ou = new URL(u); ou.username = "r14_owner"; ou.password = "x";
+    const c = postgres(ou.toString(), { max: 1, prepare: false, onnotice: () => {} });
+    await runMigrations(c);
+    await c.unsafe(LOCKDOWN_SQL);
+    const rep = await checkDataApi(async (q) => (await c.unsafe(q)) as unknown as Record<string, unknown>[]);
+    expect(rep.violations).toEqual([]);
+    await c.end();
+    // a table owned by someone else, created after the migration
+    const sdb2 = postgres(su.toString(), { max: 1, onnotice: () => {} });
+    await sdb2.unsafe(`grant create on schema public to r14_foreign; set role r14_foreign; create table public.foreign_t (id int); reset role`);
+    await sdb2.end();
+    const c2 = postgres(ou.toString(), { max: 1, prepare: false, onnotice: () => {} });
+    await c2.unsafe(LOCKDOWN_SQL); // must not abort
+    const rep2 = await checkDataApi(async (q) => (await c2.unsafe(q)) as unknown as Record<string, unknown>[]);
+    expect(rep2.violations.map((v) => v.detail).join()).toMatch(/foreign_t|owned by r14_foreign, not r14_owner/);
+    await c2.end();
+  }, 120_000);
+
+  it("RI-10: a second runner is refused while the first holds the lock, and a lock wait times out cleanly", async () => {
+    const u = await mkDb("r14_lock");
+    const mk = () => postgres(u.toString(), { max: 1, prepare: false, onnotice: () => {} });
+    const a = mk();
+    await a.unsafe(`create extension if not exists pg_trgm`);
+    await a.unsafe(`select pg_advisory_lock(hashtext('gc-migrate'))`);
+    const b = mk();
+    await expect(runMigrations(b)).rejects.toThrow(/Another migration run holds the migration lock/);
+    await a.unsafe(`select pg_advisory_unlock(hashtext('gc-migrate'))`);
+    await b.end();
+    const c = mk();
+    const r = await runMigrations(c, { lockTimeoutMs: 3000 });
+    expect(r.applied.length).toBe(journalLen());
+    // a table lock held by someone else: the pending migration waits at most lock_timeout and says which migration stopped
+    await c.unsafe(`delete from drizzle.__drizzle_migrations where created_at = (select max(created_at) from drizzle.__drizzle_migrations)`);
+    await a.unsafe(`begin; lock table ai_jobs in access exclusive mode`).catch(() => undefined);
+    const d = mk();
+    const t0 = Date.now();
+    await expect(runMigrations(d, { lockTimeoutMs: 800 })).rejects.toThrow(/0025_r9d.*rolled back/);
+    expect(Date.now() - t0).toBeLessThan(15_000);
+    await a.unsafe(`rollback`).catch(() => undefined);
+    await d.end();
+    await c.end();
+    await a.end();
+  }, 180_000);
+});
+const journalLen = () => (JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as { entries: unknown[] }).entries.length;
+
+describe("generate_test: previewed and stored payloads hash the same", () => {
+  it("stable() ignores undefined object values like jsonb does", async () => {
+    const { payloadHash } = await import("@/server/ai/agent/pending");
+    const withUndef = { a: 1, durationMin: undefined, nested: { x: undefined, y: [1, undefined] } };
+    expect(payloadHash("u", "t", withUndef)).toBe(payloadHash("u", "t", JSON.parse(JSON.stringify(withUndef))));
+  });
+  for (const durationMin of [undefined, 30]) {
+    it(`preview then Confirm works ${durationMin ? "with" : "without"} durationMin`, async () => {
+      const { runTurn } = await import("@/server/ai/agent/loop");
+      const { confirmPending } = await import("@/server/ai/agent/pending");
+      const { scriptedLlm } = await import("@/server/ai/agent/scripted");
+      const [b] = await db.select({ name: s.batches.name }).from(s.batches).where(eq(s.batches.id, DEMO_IDS.batchKdBank));
+      const args = { batch: b.name, count: 3, ...(durationMin ? { durationMin } : {}) };
+      const llm = { name: "x", model: "x", async chat() { return { content: null, toolCalls: [{ id: "c", type: "function" as const, function: { name: "generate_test", arguments: JSON.stringify(args) } }] }; } };
+      const r = await runTurn({ db, scope: owner, ip: "127.0.0.1", llm, branchNames: "all" }, "make a test");
+      const card = r.cards.find((c) => c.type === "preview") as { actionId: string };
+      expect(card).toBeDefined();
+      const out = await confirmPending(db, owner, card.actionId, { llm: scriptedLlm() });
+      expect(JSON.stringify(out)).not.toMatch(/does not match what was shown/);
+    }, 120_000);
+  }
+});

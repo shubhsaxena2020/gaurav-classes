@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import type { DB } from "@/db";
 import { users } from "@/db/schema";
 import { audit } from "@/lib/audit";
+import { clearAccountThrottle } from "./auth-core";
 import { UserError } from "@/lib/errors";
 import { normalizePhone } from "@/lib/phone";
 import { MIN_PASSWORD_LENGTH } from "@/lib/security";
@@ -24,6 +25,7 @@ export async function createOrResetSuperAdmin(db: DB, input: { name: string; pho
       .update(users)
       .set({ passwordHash, active: true, failedLogins: 0, lockedUntil: null, sessionVersion: sql`${users.sessionVersion} + 1`, updatedAt: new Date() })
       .where(eq(users.id, existing.id));
+    await clearAccountThrottle(db, existing.id);
     await audit(db, { userId: existing.id, userName: existing.name, action: "auth.bootstrap_reset", entity: "user", entityId: existing.id });
     return { id: existing.id, created: false };
   }

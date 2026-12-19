@@ -15,6 +15,7 @@ import { afterCursor, type CursorValue } from "./paging";
 import { assertLiveBranch } from "./live-branch";
 import { rowsOf } from "./rows";
 import { makeScope, type Scope } from "./scope";
+import { can } from "@/lib/permissions";
 import { attendancePercent, LOW_ATTENDANCE_PERCENT } from "./attendance";
 import type { ReportKind } from "./reports";
 
@@ -267,6 +268,21 @@ export async function listMyExports(db: DB, userId: string, limit = 8): Promise<
   return rows.map(withExpiry);
 }
 
+export type ExportSnapshot = { all: boolean; branchIds: string[] };
+/** The scope stored when the export was requested; null when it is missing or malformed (which means: deny). */
+export function readSnapshot(raw: unknown): ExportSnapshot | null {
+  const r = raw as { all?: unknown; branchIds?: unknown } | null;
+  if (!r || typeof r !== "object" || typeof r.all !== "boolean" || !Array.isArray(r.branchIds) || !r.branchIds.every((b) => typeof b === "string")) return null;
+  return { all: r.all, branchIds: r.branchIds as string[] };
+}
+/** What a queued export may read: the scope stored at request time intersected with the requester's scope now. */
+export function cappedScope(now: Scope, snap: ExportSnapshot): Scope {
+  if (now.all && snap.all) return now;
+  if (now.all) return { ...now, all: false, branchIds: [...snap.branchIds] };
+  if (snap.all) return now;
+  return { ...now, branchIds: now.branchIds.filter((b) => snap.branchIds.includes(b)) };
+}
+
 /**
  * The finished export, only for the person who asked, only until it expires, and only while they still have at least the access they had when they asked
  * (R9: a file built for the owner's whole-centre scope is not handed to someone who has since lost it). Pass the caller's current scope to check that.
@@ -279,19 +295,28 @@ export async function getExportFile(db: DB, userId: string, id: string, scope?: 
     .where(and(eq(reportExports.id, id), eq(reportExports.userId, userId)));
   if (!r || r.status !== "done" || !r.data) return null;
   if (r.createdAt.getTime() + EXPORT_KEEP_DAYS * 86_400_000 <= Date.now()) return null;
-  const snap = r.snap as { all?: boolean; branchIds?: string[] } | null;
-  if (scope && snap && !(scope.all || (!snap.all && (snap.branchIds ?? []).every((b) => scope.branchIds.includes(b))))) return null;
+  // R14 (RI-04): a file with no valid stored scope is never handed out (it may have been built before the snapshot existed, or for an unknown scope).
+  const snap = readSnapshot(r.snap);
+  if (!snap) return null;
+  if (scope && (!can(scope.role, "reports.view") || !(scope.all || (!snap.all && snap.branchIds.every((b) => scope.branchIds.includes(b)))))) return null;
   return { filename: r.filename, data: r.data };
 }
 
 /** Builds one queued export: streams the plan through gzip, so only the compressed bytes are ever held in memory. */
 export async function buildExport(db: DB, exportId: string): Promise<void> {
-  const [row] = await db.select({ userId: reportExports.userId, params: reportExports.params, status: reportExports.status }).from(reportExports).where(eq(reportExports.id, exportId));
+  const [row] = await db.select({ userId: reportExports.userId, params: reportExports.params, status: reportExports.status, snap: reportExports.scopeSnapshot }).from(reportExports).where(eq(reportExports.id, exportId));
   // Only a queued export is built: a done one is finished, a failed one (including one the R9 migration invalidated across the centre merge) stays failed.
   if (!row || row.status !== "queued") return;
   const u = await loadAuthedUser(db, row.userId);
   if (!u) throw new UserError("The person who asked is no longer active.");
-  const scope = makeScope(u);
+  // R14 (RI-04): build with the scope stored at request time, capped to what the person may see now. No stored scope, or no reports access any more: deny.
+  const snap = readSnapshot(row.snap);
+  const denied = !snap ? "This report has no recorded scope. Please ask for it again." : !can(u.role, "reports.view") ? "You no longer have access to reports." : "";
+  if (denied) {
+    await db.update(reportExports).set({ status: "failed", error: denied, finishedAt: new Date() }).where(eq(reportExports.id, exportId));
+    return;
+  }
+  const scope = cappedScope(makeScope(u), snap!);
   const p = row.params as ExportParams;
   const plan = await planExport(db, scope, p);
   if (plan.rows > EXPORT_MAX_ROWS) throw new UserError("Too many rows. Narrow the dates or the branch.");
