@@ -5,7 +5,9 @@ import * as s from "@/db/schema";
 import { absenceStreaks, attendanceRate, batchFill, collections, feesDue, feesOverdue, lowScores, testScoreTrend } from "@/server/harness/analysis/metrics";
 import { logFeeReminder, needsAttention } from "@/server/harness/analysis/exceptions";
 import { attendanceReport, collectionReport } from "@/server/harness/analysis/reports";
-import { monthWindow, type MetricEnv } from "@/server/harness/analysis/types";
+import { monthWindow, run, type MetricEnv } from "@/server/harness/analysis/types";
+import { reportEnvelope, toDocSpec, verifyReportEnvelope } from "@/server/harness/analysis/reports";
+import { assertDisposableTarget } from "./h05-pg-guard";
 import metricFeesTool from "@/server/harness/tools/metric-fees.tool";
 import metricClassTool from "@/server/harness/tools/metric-class.tool";
 import metricAttentionTool from "@/server/harness/tools/metric-attention.tool";
@@ -14,6 +16,7 @@ import { offerBlock, validateTool, ToolRegistry } from "@/server/harness/core/re
 import { fakeCtx } from "@/server/harness/test-kit";
 import { FIXED_NOW } from "@/server/harness/test-kit";
 import { ID, TODAY, applyH05Migration, id, seedFixture } from "./h05-fixture";
+import { rowsOf } from "@/server/rows";
 
 let db: DB;
 const P = {
@@ -58,21 +61,20 @@ describe("oracle: fees", () => {
 });
 
 describe("oracle: collections and date boundaries", () => {
-  it("December 2026: 5000 upi (12-05) + 7000 cash (12-12) + 1500 cash on the last day (12-31) received, 1000 cash refunded 12-06", async () => {
+  it("December 2026 as of 12-20: 5000 upi (12-05) + 7000 cash (12-12) received, 1000 cash refunded 12-06; the 12-31 payment is after the cut-off and not counted (H5-13)", async () => {
     const r = await collections(env(P.admin1), { from: "2026-12-01", to: "2026-12-31" });
     expect(ok(r)).toEqual({
-      receivedPaise: 13500, refundedPaise: 1000, netPaise: 12500, paymentCount: 3, refundCount: 1,
-      byMode: [{ mode: "cash", netPaise: 7500 }, { mode: "upi", netPaise: 5000 }],
+      receivedPaise: 12000, refundedPaise: 1000, netPaise: 11000, paymentCount: 2, refundCount: 1,
+      byMode: [{ mode: "cash", netPaise: 6000 }, { mode: "upi", netPaise: 5000 }],
       byDay: [
         { day: "2026-12-05", receivedPaise: 5000, refundedPaise: 0, netPaise: 5000 },
         { day: "2026-12-06", receivedPaise: 0, refundedPaise: 1000, netPaise: -1000 },
         { day: "2026-12-12", receivedPaise: 7000, refundedPaise: 0, netPaise: 7000 },
-        { day: "2026-12-31", receivedPaise: 1500, refundedPaise: 0, netPaise: 1500 },
       ],
     });
-    expect(r.ok && r.provenance.window).toEqual({ from: "2026-12-01", to: "2026-12-31", tz: "Asia/Kolkata" });
+    expect(r.ok && r.provenance.window).toEqual({ from: "2026-12-01", to: "2026-12-20", tz: "Asia/Kolkata" });
     expect(r.ok && r.provenance.sources).toEqual([
-      { table: "payments", rows: 3, ids: [id(202), id(204), id(206)], truncated: false },
+      { table: "payments", rows: 2, ids: [id(202), id(204)], truncated: false },
       { table: "refunds", rows: 1, ids: [id(300)], truncated: false },
     ]);
   });
@@ -80,9 +82,11 @@ describe("oracle: collections and date boundaries", () => {
     const r = ok(await collections(env(P.admin1), { from: "2026-11-01", to: "2026-11-30" }));
     expect(r).toMatchObject({ receivedPaise: 12500, refundedPaise: 0, netPaise: 12500, paymentCount: 2 });
   });
-  it("a one-day window on the month end", async () => {
-    expect(ok(await collections(env(P.admin1), { from: "2026-12-31", to: "2026-12-31" }))).toMatchObject({ receivedPaise: 1500, paymentCount: 1 });
-    expect(ok(await collections(env(P.admin1), { from: "2026-12-30", to: "2026-12-30" }))).toMatchObject({ receivedPaise: 0, paymentCount: 0 });
+  it("month-end boundary, as of 5 Jan 2027: the whole of December is in (13500 received incl. the 12-31 payment), one-day windows on 12-31 and 12-30", async () => {
+    const later: MetricEnv = { ...env(P.admin1), today: "2027-01-05" };
+    expect(ok(await collections(later, { from: "2026-12-01", to: "2026-12-31" }))).toMatchObject({ receivedPaise: 13500, refundedPaise: 1000, netPaise: 12500, paymentCount: 3 });
+    expect(ok(await collections(later, { from: "2026-12-31", to: "2026-12-31" }))).toMatchObject({ receivedPaise: 1500, paymentCount: 1 });
+    expect(ok(await collections(later, { from: "2026-12-30", to: "2026-12-30" }))).toMatchObject({ receivedPaise: 0, paymentCount: 0 });
   });
   it("month windows end on the real last day (leap year included)", () => {
     expect(monthWindow("2026-12")?.to).toBe("2026-12-31");
@@ -96,6 +100,13 @@ describe("oracle: collections and date boundaries", () => {
       expect(await collections(env(P.admin1), w)).toMatchObject({ ok: false, code: "invalid" });
     }
   });
+  it("a period that starts after today is a typed invalid result, not an inverted window (H5-12)", async () => {
+    expect(await attendanceRate(env(P.admin1), { from: "2027-01-01", to: "2027-01-31" })).toMatchObject({ ok: false, code: "invalid", reason: expect.stringContaining("after today") });
+    expect(await attendanceReport(env(P.admin1), { month: "2027-01" })).toMatchObject({ ok: false, code: "invalid" });
+    expect(await collections(env(P.admin1), { from: "2026-12-31", to: "2026-12-31" })).toMatchObject({ ok: false, code: "invalid" });
+    expect(monthWindow("0099-01")).toBeNull();
+    expect(monthWindow("2201-01")).toBeNull();
+  });
   it("IST: an attempt at 00:30 IST on 12-20 (19:00Z on 12-19) is in a one-day window ending today, not the previous day", async () => {
     const t = ok(await testScoreTrend(env(P.admin1), { days: 1 }));
     expect(t.current).toEqual({ attempts: 1, avgPercent: 30 });
@@ -108,7 +119,7 @@ describe("oracle: attendance", () => {
   it("6-19 Dec: Math 17 classes / 5 absent / 1 late / 1 leave (70.6%), Physics 3 / 2 (33.3%), total 20 / 7 = 65.0%; S2 counts only from the day she joined; dropped S6, inactive S5 and the uncounted 12-10 sheet are out", async () => {
     const r = await attendanceRate(env(P.admin1), { from: "2026-12-01", to: "2026-12-31" });
     expect(ok(r)).toEqual({
-      classes: 20, absent: 7, late: 1, leave: 1, medical: 0, ratePercent: 65, students: 4,
+      classes: 20, absent: 7, late: 1, leave: 1, medical: 0, ratePercent: 65, students: 4, sheets: 9, batchesTruncated: false,
       perBatch: [{ batchId: ID.M1, batchName: "Math 10", classes: 17, absent: 5, ratePercent: 70.6 }, { batchId: ID.P1, batchName: "Physics 10", classes: 3, absent: 2, ratePercent: 33.3 }],
     });
     expect(r.ok && r.provenance.window).toEqual({ from: "2026-12-01", to: TODAY, tz: "Asia/Kolkata" });
@@ -163,7 +174,16 @@ describe("needs attention (M-01)", () => {
     expect(by.absent_streak.items.map((i) => i.studentName)).toEqual(["Asha"]);
     expect(by.low_scores.items.map((i) => i.studentName)).toEqual(["Bilal", "Dev"]);
     expect(r.denied).toEqual([]);
+    expect(by.unclosed_cash.items.map((i) => [i.amountPaise, i.reason])).toEqual([[7000, "2026-12-12: Rs 70 cash received, day not closed"]]);
+    expect(by.pending_admissions.total).toBe(0);
+    expect(r.unavailable).toEqual(["timetable_conflicts", "certificate_and_correction_requests", "draft_reviews"]);
     for (const l of r.lists) expect(l.provenance.asOf).toBe(TODAY);
+  });
+  it("a payment dated the same day as the reminder does NOT clear the follow-up (order within a day is unknown)", async () => {
+    await db.insert(s.payments).values({ id: id(208), branchId: ID.b1, enrolmentId: ID.eS4, studentId: ID.S4, amountPaise: 100, mode: "cash", receivedOn: "2026-12-10", receiptNo: 8 });
+    const by = Object.fromEntries((await needsAttention(env(P.admin1))).lists.map((l) => [l.kind, l]));
+    expect(by.unpaid_after_reminder.items.map((i) => i.studentName)).toEqual(["Dev"]);
+    await db.execute(sql`delete from payments where id = ${id(208)}::uuid`);
   });
   it("a payment after the reminder removes the student from unpaid-after-reminder but not from overdue", async () => {
     await db.insert(s.payments).values({ id: id(207), branchId: ID.b1, enrolmentId: ID.eS4, studentId: ID.S4, amountPaise: 100, mode: "cash", receivedOn: "2026-12-11", receiptNo: 7 });
@@ -172,10 +192,15 @@ describe("needs attention (M-01)", () => {
     expect(by.overdue_fees.items[0]).toMatchObject({ studentName: "Dev", amountPaise: 39900 });
     await db.execute(sql`delete from payments where id = ${id(207)}::uuid`);
   });
-  it("logFeeReminder is scoped: a branch admin cannot log one for another branch, a teacher cannot log at all", async () => {
+  it("logFeeReminder is scoped, validated and idempotent; it stores the overdue amount at the time", async () => {
     expect(await logFeeReminder(env(P.admin1), { enrolmentId: ID.eS7 })).toMatchObject({ ok: false });
     expect(await logFeeReminder(env(P.teacherA), { enrolmentId: ID.eS1 })).toMatchObject({ ok: false });
+    expect(await logFeeReminder(env(P.owner), { enrolmentId: ID.eS7, sentOn: "2026-12-21" })).toMatchObject({ ok: false });
+    expect(await logFeeReminder(env(P.owner), { enrolmentId: ID.eS7, sentOn: "2026-02-30" })).toMatchObject({ ok: false });
     expect(await logFeeReminder(env(P.owner), { enrolmentId: ID.eS7, sentOn: "2026-12-01" })).toEqual({ ok: true });
+    expect(await logFeeReminder(env(P.owner), { enrolmentId: ID.eS7, sentOn: "2026-12-01" })).toEqual({ ok: true, duplicate: true });
+    const rows = (await db.execute(sql`select overdue_paise from harness_fee_reminders where enrolment_id = ${ID.eS7}::uuid`)) as unknown as { rows?: { overdue_paise: number }[] } | { overdue_paise: number }[];
+    expect((Array.isArray(rows) ? rows : rows.rows)?.map((r) => r.overdue_paise)).toEqual([99900]);
   });
 });
 
@@ -199,12 +224,12 @@ describe("role scoping (H-03)", () => {
   });
   it("a teacher's panel has no fee lists and no money fields; a teacher with no batches sees nothing, not everything", async () => {
     const a = await needsAttention(env(P.teacherA));
-    expect(a.denied).toEqual(["overdue_fees", "unpaid_after_reminder"]);
-    expect(a.lists.map((l) => l.kind)).toEqual(["absent_streak", "low_scores"]);
+    expect(a.denied).toEqual(["overdue_fees", "unpaid_after_reminder", "pending_admissions", "unclosed_cash"]);
+    expect(a.lists.map((l) => l.kind)).toEqual(["absent_streak", "unmarked_attendance", "low_scores"]);
     expect(JSON.stringify(a.lists)).not.toMatch(/amountPaise|overdue|Rs /i);
     expect(a.lists[0].items.map((i) => i.studentName)).toEqual(["Asha"]);
     const c = await needsAttention(env(P.teacherC));
-    expect(c.lists.map((l) => l.total)).toEqual([0, 0]);
+    expect(c.lists.map((l) => l.total)).toEqual([0, 0, 0]);
     expect(ok(await attendanceRate(env(P.teacherC), { from: "2026-12-01", to: "2026-12-31" }))).toMatchObject({ classes: 0, ratePercent: null });
     expect(ok(await batchFill(env(P.teacherC))).batches).toEqual([]);
   });
@@ -226,16 +251,16 @@ describe("reports (DocSpec-shaped data)", () => {
   it("collection report December", async () => {
     const r = ok(await collectionReport(env(P.admin1), { month: "2026-12" }));
     expect(r.kind).toBe("collection_report");
-    expect(r.blocks[1]).toEqual({ type: "paragraph", text: "Received Rs 135.00, refunded Rs 10.00, net Rs 125.00 from 3 payments and 1 refunds." });
+    expect(r.blocks[1]).toEqual({ type: "paragraph", text: "Received Rs 120.00, refunded Rs 10.00, net Rs 110.00 from 2 payments and 1 refunds." });
     const days = r.blocks.find((b) => b.type === "table" && b.columns[0] === "Date");
-    expect(days && days.type === "table" && days.rows).toEqual([["2026-12-05", "50.00", "0.00", "50.00"], ["2026-12-06", "0.00", "10.00", "-10.00"], ["2026-12-12", "70.00", "0.00", "70.00"], ["2026-12-31", "15.00", "0.00", "15.00"]]);
+    expect(days && days.type === "table" && days.rows).toEqual([["2026-12-05", 50, 0, 50], ["2026-12-06", 0, 10, -10], ["2026-12-12", 70, 0, 70]]);
     expect(r.provenance.metric).toBe("collections");
-    expect(JSON.stringify(r)).toContain("Window: 2026-12-01 to 2026-12-31");
+    expect(JSON.stringify(r)).toContain("Window: 2026-12-01 to 2026-12-20");
   });
   it("attendance report: admin sees both batches, a teacher only hers", async () => {
     const t = (r: Awaited<ReturnType<typeof attendanceReport>>) => { const d = ok(r); const tb = d.blocks.find((b) => b.type === "table"); return tb && tb.type === "table" ? tb.rows : []; };
-    expect(t(await attendanceReport(env(P.admin1), { month: "2026-12" }))).toEqual([["Math 10", "17", "5", "70.6%"], ["Physics 10", "3", "2", "33.3%"]]);
-    expect(t(await attendanceReport(env(P.teacherA), { month: "2026-12" }))).toEqual([["Math 10", "17", "5", "70.6%"]]);
+    expect(t(await attendanceReport(env(P.admin1), { month: "2026-12" }))).toEqual([["Math 10", 17, 5, "70.6%"], ["Physics 10", 3, 2, "33.3%"]]);
+    expect(t(await attendanceReport(env(P.teacherA), { month: "2026-12" }))).toEqual([["Math 10", 17, 5, "70.6%"]]);
     expect(await attendanceReport(env(P.admin1), { month: "December" })).toMatchObject({ ok: false, code: "invalid" });
   });
 });
@@ -252,7 +277,7 @@ describe("edge cases", () => {
     expect(ok(await testScoreTrend(ev))).toMatchObject({ deltaPoints: null, current: { attempts: 0, avgPercent: null } });
     expect(ok(await batchFill(ev))).toMatchObject({ batches: [], fillPercent: null });
     const n = await needsAttention(ev);
-    expect(n.lists.map((l) => l.total)).toEqual([0, 0, 0, 0]);
+    expect(n.lists.map((l) => l.total)).toEqual([0, 0, 0, 0, 0, 0, 0]);
   }, 280_000);
   it("single student: exact numbers, no division surprises", async () => {
     const e = await createTestDb(false);
@@ -275,11 +300,171 @@ describe("edge cases", () => {
   }, 280_000);
 });
 
-describe("harness tools", () => {
+const uuidRe = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+
+describe("Codex r8 regressions (H5-03 .. H5-17)", () => {
+  it("H5-03: deactivating a branch hides it from every operational and fee query, even for a teacher whose assignment is preserved", async () => {
+    await db.execute(sql`update branches set active = false where id = ${ID.b1}::uuid`);
+    try {
+      expect(ok(await feesDue(env(P.admin1)))).toMatchObject({ outstandingPaise: 0 });
+      expect(ok(await batchFill(env(P.admin1))).batches).toEqual([]);
+      expect(ok(await attendanceRate(env(P.teacherA), { from: "2026-12-01", to: "2026-12-31" }))).toMatchObject({ classes: 0, ratePercent: null });
+      expect((await needsAttention(env(P.teacherA))).lists.map((l) => l.total)).toEqual([0, 0, 0]);
+      expect(ok(await feesDue(env(P.owner)))).toMatchObject({ outstandingPaise: 99900 }); // only the other, still-live branch
+    } finally {
+      await db.execute(sql`update branches set active = true where id = ${ID.b1}::uuid`);
+    }
+  });
+
+  it("H5-04: a teacher assignment revoked AFTER the audience lookup and BEFORE the data statement still returns nothing (scope is re-checked inside the SQL)", async () => {
+    const before = ok(await absenceStreaks(env(P.teacherA)));
+    expect(before.total).toBe(1); // Asha, 3 days
+    let revoked = false;
+    const racing: MetricEnv = { ...env(P.teacherA), afterAudience: async () => { await db.execute(sql`delete from batch_teachers where batch_id = ${ID.M1}::uuid and teacher_id = ${ID.teacherA}::uuid`); revoked = true; } };
+    try {
+      const after = ok(await absenceStreaks(racing));
+      expect(revoked).toBe(true);
+      expect(after).toMatchObject({ total: 0, rows: [] });
+    } finally {
+      await db.execute(sql`insert into batch_teachers (batch_id, teacher_id) values (${ID.M1}::uuid, ${ID.teacherA}::uuid) on conflict do nothing`);
+    }
+    expect(ok(await absenceStreaks(env(P.teacherA))).total).toBe(1);
+  });
+
+  it("H5-06: marked absent on one class of the day but unmarked (present) on the other class of that day does NOT extend a streak", async () => {
+    await db.insert(s.timetableOccurrences).values({ id: id(800), batchId: ID.M1, branchId: ID.b1, date: "2026-12-19", startMin: 1000, endMin: 1060 });
+    await db.insert(s.attendanceSheets).values({ id: id(801), occurrenceId: id(800), branchId: ID.b1, batchId: ID.M1, sheetDate: "2026-12-19" });
+    try {
+      // 12-19 now has two counted sheets; Asha is absent on the first only, Chitra likewise => neither day is "all absent". Only Dev (Physics, 12-18 and 12-19) remains.
+      const r = ok(await absenceStreaks(env(P.admin1), { minDays: 1 }));
+      expect(r.rows.map((x) => [x.studentName, x.streakDays])).toEqual([["Dev", 2]]);
+    } finally {
+      await db.execute(sql`delete from attendance_sheets where id = ${id(801)}::uuid`);
+      await db.execute(sql`delete from timetable_occurrences where id = ${id(800)}::uuid`);
+    }
+  });
+
+  it("H5-07: collections read payments and refunds in ONE statement (one snapshot)", async () => {
+    let transactions = 0;
+    const counting = new Proxy(db as object, { get: (t, k) => (k === "transaction" ? (...a: unknown[]) => { transactions += 1; return (db.transaction as (...x: unknown[]) => unknown)(...a); } : (t as Record<string | symbol, unknown>)[k]) }) as unknown as DB;
+    const r = await collections(env(P.admin1, counting), { from: "2026-12-01", to: "2026-12-31" });
+    expect(ok(r)).toMatchObject({ netPaise: 11000 });
+    expect(transactions).toBe(1);
+  });
+
+  it("H5-08: the perf test refuses anything that is not a loopback database named gc_h05_*", () => {
+    expect(() => assertDisposableTarget("postgres://u:p@127.0.0.1:55445/gc_h05_perf")).not.toThrow();
+    expect(() => assertDisposableTarget("postgres://u:p@db.supabase.co:5432/postgres")).toThrow(/non-loopback/);
+    expect(() => assertDisposableTarget("postgres://u:p@127.0.0.1:5432/postgres")).toThrow(/gc_h05_/);
+    expect(() => assertDisposableTarget("postgres://u:p@localhost:5432/gc")).toThrow(/gc_h05_/);
+    expect(() => assertDisposableTarget(undefined)).toThrow();
+  });
+
+  it("H5-10: a student's latest attempt is chosen by exact time, not by UUID or date; an attempt made before the join date is not counted", async () => {
+    // (a) Bilal joined 12-15. A 10% attempt on 12-14 predates his enrolment: the 30-day trend still has 3 current attempts averaging 46.7.
+    await db.insert(s.attempts).values({ id: id(810), testId: id(500), studentId: ID.S2, batchId: ID.M1, branchId: ID.b1, startedAt: new Date("2026-12-14T05:00:00Z"), deadlineAt: new Date("2026-12-14T06:00:00Z"), submittedAt: new Date("2026-12-14T05:00:00Z"), scoreHundredths: 100 });
+    try {
+      expect((await testScoreTrend(env(P.admin1), { days: 30 })).ok && ok(await testScoreTrend(env(P.admin1), { days: 30 })).current).toEqual({ attempts: 3, avgPercent: 46.7 });
+    } finally {
+      await db.execute(sql`delete from attempts where id = ${id(810)}::uuid`);
+    }
+    // (b) Bilal scored 30% at 00:30 IST on 12-20 and 100% that afternoon on another published test: the latest is 100%, so he is NOT low any more.
+    await db.insert(s.tests).values({ id: id(504), branchId: ID.b1, batchId: ID.M1, title: "Afternoon quiz", status: "published", startsAt: new Date("2026-11-01T00:00:00Z"), endsAt: new Date("2026-12-31T00:00:00Z"), durationMin: 30 });
+    await db.insert(s.testQuestions).values({ id: id(606), testId: id(504), branchId: ID.b1, ord: 1, type: "numeric", body: "q", answer: { value: "1" }, marks: 10 });
+    await db.insert(s.attempts).values({ id: id(0), testId: id(504), studentId: ID.S2, batchId: ID.M1, branchId: ID.b1, startedAt: new Date("2026-12-20T08:00:00Z"), deadlineAt: new Date("2026-12-20T09:00:00Z"), submittedAt: new Date("2026-12-20T08:00:00Z"), scoreHundredths: 1000 });
+    try {
+      expect(ok(await lowScores(env(P.admin1))).rows.map((r) => r.studentName)).toEqual(["Dev"]);
+    } finally {
+      await db.execute(sql`delete from attempts where test_id = ${id(504)}::uuid`);
+      await db.execute(sql`delete from test_questions where id = ${id(606)}::uuid`);
+      await db.execute(sql`delete from tests where id = ${id(504)}::uuid`);
+    }
+  });
+
+  it("H5-11: a student in two batches is counted once overall; student-classes and distinct sheets are reported separately", async () => {
+    await db.insert(s.enrolments).values({ id: id(820), studentId: ID.S1, batchId: ID.P1, branchId: ID.b1, joinedOn: "2026-12-01", totalFeePaise: 0 });
+    try {
+      // Asha now also attends Physics: sheets 12-17,18,19 with no exception = 3 more classes, 0 absent. Math 17 + Physics (S4 3 + Asha 3) = 6 => 23 classes, 7 absent, 16/23 = 69.6.
+      const v = ok(await attendanceRate(env(P.admin1), { from: "2026-12-01", to: "2026-12-31" }));
+      expect(v).toMatchObject({ classes: 23, absent: 7, students: 4, sheets: 9, ratePercent: 69.6 });
+      expect(v.perBatch.map((b) => [b.batchName, b.classes])).toEqual([["Math 10", 17], ["Physics 10", 6]]);
+    } finally {
+      await db.execute(sql`delete from enrolments where id = ${id(820)}::uuid`);
+    }
+  });
+
+  it("H5-13: a payment dated after the as-of date never clears overdue fees or appears in collections", async () => {
+    await db.insert(s.payments).values({ id: id(830), branchId: ID.b1, enrolmentId: ID.eS4, studentId: ID.S4, amountPaise: 40000, mode: "cash", receivedOn: "2026-12-25", receiptNo: 30 });
+    try {
+      expect(ok(await feesOverdue(env(P.admin1)))).toMatchObject({ overduePaise: 46000, studentsOverdue: 2 });
+      expect(ok(await collections(env(P.admin1), { from: "2026-12-01", to: "2026-12-31" }))).toMatchObject({ receivedPaise: 12000 });
+    } finally {
+      await db.execute(sql`delete from payments where id = ${id(830)}::uuid`);
+    }
+  });
+
+  it("H5-14: every query runs with a transaction-local statement timeout of 3 s; long lists are capped in SQL with a truncation flag and exact totals", async () => {
+    const [t] = await run<{ statement_timeout: string }>(db, sql`show statement_timeout`);
+    expect(t.statement_timeout).toBe("3s");
+    await db.execute(sql`insert into batches (id, branch_id, programme_id, name, capacity) select ('00000000-0000-4000-8900-' || lpad(g::text, 12, '0'))::uuid, ${ID.b1}::uuid, ${ID.prog}::uuid, 'Bulk ' || lpad(g::text, 3, '0'), 10 from generate_series(1, 205) g`);
+    try {
+      // 2 real batches (cap 4 + 2, 4 enrolled) + 205 empty batches of capacity 10 => capacity 2056, enrolled 4, fill 4/2056 = 0.2%.
+      const f = ok(await batchFill(env(P.admin1)));
+      expect(f.batches).toHaveLength(200);
+      expect(f).toMatchObject({ batchesTruncated: true, totalCapacity: 2056, totalEnrolled: 4, fillPercent: 0.2 });
+    } finally {
+      await db.execute(sql`delete from batches where id::text like '00000000-0000-4000-8900-%'`);
+    }
+  });
+
+  it("H5-15: admissions, unclosed cash and unmarked classes appear with their sources; a teacher sees only unmarked classes of own batches", async () => {
+    await db.insert(s.registrationRequests).values({ id: id(840), branchId: ID.b1, name: "Hari", phone: "7000000001", status: "pending", createdAt: new Date("2026-12-17T10:00:00Z") });
+    await db.insert(s.timetableOccurrences).values([
+      { id: id(841), batchId: ID.M1, branchId: ID.b1, date: "2026-12-18", startMin: 600, endMin: 660, subject: "Algebra" },
+      { id: id(842), batchId: ID.P1, branchId: ID.b1, date: "2026-12-18", startMin: 600, endMin: 660, subject: "Motion", status: "completed" },
+    ]);
+    try {
+      const by = Object.fromEntries((await needsAttention(env(P.admin1))).lists.map((l) => [l.kind, l]));
+      expect(by.pending_admissions.items.map((i) => [i.reason, i.days])).toEqual([["Request from Hari, waiting 3 days", 3]]);
+      expect(by.unmarked_attendance.items.map((i) => i.reason)).toEqual(["Math 10, Algebra on 2026-12-18: attendance not marked"]);
+      const a = Object.fromEntries((await needsAttention(env(P.teacherA))).lists.map((l) => [l.kind, l]));
+      expect(a.unmarked_attendance.total).toBe(1);
+      const b = Object.fromEntries((await needsAttention(env(P.teacherB))).lists.map((l) => [l.kind, l]));
+      expect(b.unmarked_attendance.total).toBe(0);
+    } finally {
+      await db.execute(sql`delete from timetable_occurrences where id in (${id(841)}::uuid, ${id(842)}::uuid)`);
+      await db.execute(sql`delete from registration_requests where id = ${id(840)}::uuid`);
+    }
+  });
+
+  it("H5-16: the deny-all policy is RESTRICTIVE, and a reminder whose branch does not match its enrolment is rejected by the database", async () => {
+    const pol = rowsOf<{ permissive: string; cmd: string }>(await db.execute(sql`select permissive, cmd from pg_policies where tablename = 'harness_fee_reminders'`));
+    expect(pol).toEqual([{ permissive: "RESTRICTIVE", cmd: "ALL" }]);
+    await expect(db.execute(sql`insert into harness_fee_reminders (enrolment_id, branch_id, sent_on) values (${ID.eS1}::uuid, ${ID.b2}::uuid, '2026-12-01')`)).rejects.toThrow();
+  });
+
+  it("H5-17 / H5-05: report cells are typed numbers (a refund-only day is the number -10), and the canonical DocSpec carries v:1, a confidentiality line and a verifiable digest", async () => {
+    const r = ok(await collectionReport(env(P.admin1), { month: "2026-12" }));
+    const spec = toDocSpec(r);
+    expect(spec.v).toBe(1);
+    expect(spec.confidentiality).toBe("Confidential: Gaurav Classes staff only. Prepared for branch_admin as of 2026-12-20.");
+    const day = spec.blocks.find((b) => b.type === "table" && b.columns[0] === "Date");
+    expect(day && day.type === "table" && day.rows[1]).toEqual(["2026-12-06", 0, 10, -10]);
+    expect(JSON.stringify(spec)).not.toContain("align");
+    const env1 = reportEnvelope(r);
+    expect(env1.rights).toMatchObject({ category: "fees", requires: "fees.view", role: "branch_admin", asOf: TODAY, sensitivity: "private" });
+    expect(verifyReportEnvelope(env1)).toBe(true);
+    expect(verifyReportEnvelope({ ...env1, doc: { ...env1.doc, title: "Tampered" } })).toBe(false);
+    const att = reportEnvelope(ok(await attendanceReport(env(P.teacherA), { month: "2026-12" })));
+    expect(att.rights).toMatchObject({ category: "attendance", requires: "attendance.mark", role: "teacher" });
+  });
+});
+
+describe("harness tools (model-facing, private, minimal)", () => {
   const ctxFor = (p: MetricEnv["principal"]) => fakeCtx({ db, authority: { actorId: p.userId, role: p.role as never, active: p.active, branchIds: p.branchIds, all: p.all, loadedAt: FIXED_NOW.getTime() } });
   const all = [metricFeesTool, metricClassTool, metricAttentionTool, metricReportAttendanceTool, metricReportCollectionTool];
-  it("every tool passes the registry validation (output lint, no D3, known permission)", () => {
-    for (const t of all) expect(validateTool(t as never), t.name).toEqual([]);
+  it("every tool passes the registry validation and declares private (D2) output", () => {
+    for (const t of all) { expect(validateTool(t as never), t.name).toEqual([]); expect(t.data.emits, t.name).toBe("D2"); }
     const reg = new ToolRegistry();
     for (const t of all) reg.register(t as never);
   });
@@ -291,39 +476,59 @@ describe("harness tools", () => {
     }
     for (const t of [metricClassTool, metricAttentionTool, metricReportAttendanceTool]) expect(offerBlock(t as never, "teacher", "chat")).toBeNull();
   });
-  it("execute time: even if a teacher's call reaches a fee tool it is denied, and an inactive admin is denied", async () => {
+  it("execute time: a teacher's call to a fee tool is denied, and an inactive admin is denied", async () => {
     expect(await metricFeesTool.run(ctxFor(P.teacherA), { metric: "fees_due" })).toMatchObject({ ok: false, code: "denied" });
     expect(await metricReportCollectionTool.run(ctxFor(P.teacherA), { month: "2026-12" })).toMatchObject({ ok: false, code: "denied" });
     expect(await metricFeesTool.run(ctxFor({ ...P.admin1, active: false }), { metric: "fees_due" })).toMatchObject({ ok: false, code: "denied" });
   });
-  it("metric_fees: exact numbers, validated output, lineage, and no row identifiers in provenance", async () => {
-    const out = (await metricFeesTool.run(ctxFor(P.admin1), { metric: "fees_overdue" })) as never;
-    metricFeesTool.output.parse(out);
-    expect(out).toMatchObject({ ok: true, value: { overduePaise: 46000 }, provenance: { metric: "fees_overdue", sources: [{ table: "enrolments", rows: 2, ids: [] }] }, lineage: { label: "trusted", data: "D2" } });
-    const col = (await metricFeesTool.run(ctxFor(P.admin1), { metric: "collections", from: "2026-12-01", to: "2026-12-31" })) as never;
-    metricFeesTool.output.parse(col);
-    expect(col).toMatchObject({ value: { netPaise: 12500 }, provenance: { window: { from: "2026-12-01", to: "2026-12-31" } } });
+  it("H5-01: exact numbers for a group of 3 or more (owner: 3 overdue enrolments, 145900); a group of 1 or 2 (branch admin: 2) is suppressed", async () => {
+    const big = (await metricFeesTool.run(ctxFor(P.owner), { metric: "fees_overdue" })) as never;
+    metricFeesTool.output.parse(big);
+    expect(big).toMatchObject({ ok: true, metric: "fees_overdue", suppressed: false, value: { overduePaise: 145900, enrolmentsOverdue: 3 }, lineage: { label: "trusted", data: "D2" } });
+    const small = (await metricFeesTool.run(ctxFor(P.admin1), { metric: "fees_overdue" })) as never;
+    metricFeesTool.output.parse(small);
+    expect(small).toMatchObject({ ok: true, suppressed: true });
+    expect((small as { value?: unknown }).value).toBeUndefined();
   });
-  it("metric_class: teacher gets own batch only, other batch denied; student rows are aliases, never names or ids", async () => {
+  it("H5-02 / H5-09: no tool output for any role contains a uuid, a batch or student name, a student alias or an amount per person", async () => {
+    const outs: unknown[] = [];
+    for (const p of [P.owner, P.admin1, P.teacherA, P.teacherB]) {
+      for (const input of [{ metric: "attendance_rate" as const, from: "2026-12-01", to: "2026-12-31" }, { metric: "absence_streaks" as const, minDays: 1 }, { metric: "test_score_trend" as const, days: 30 }, { metric: "batch_fill" as const }]) outs.push(await metricClassTool.run(ctxFor(p), input));
+      outs.push(await metricAttentionTool.run(ctxFor(p), {}), await metricReportAttendanceTool.run(ctxFor(p), { month: "2026-12" }));
+      if (p === P.owner || p === P.admin1) outs.push(await metricFeesTool.run(ctxFor(p), { metric: "collections", from: "2026-12-01", to: "2026-12-31" }), await metricReportCollectionTool.run(ctxFor(p), { month: "2026-12" }), await metricFeesTool.run(ctxFor(p), { metric: "fees_due" }));
+    }
+    for (const o of outs) {
+      const j = JSON.stringify(o);
+      expect(j).not.toMatch(uuidRe);
+      expect(j).not.toMatch(/Asha|Bilal|Chitra|Dev|Math 10|Physics 10|Other 10|stu_|studentName/);
+    }
+    // class metrics use server-owned labels
+    const a = (await metricClassTool.run(ctxFor(P.owner), { metric: "batch_fill" })) as never;
+    metricClassTool.output.parse(a);
+    expect(a).toMatchObject({ ok: true, value: { batches: [{ label: "Batch 1" }, { label: "Batch 2" }, { label: "Batch 3" }] } });
+  });
+  it("teacher scope through the tool: own batch only, other batch denied", async () => {
     const own = (await metricClassTool.run(ctxFor(P.teacherA), { metric: "attendance_rate", from: "2026-12-01", to: "2026-12-31" })) as never;
     metricClassTool.output.parse(own);
-    expect(own).toMatchObject({ ok: true, value: { classes: 17 } });
+    expect(own).toMatchObject({ ok: true, suppressed: false, value: { classes: 17, students: 3 } });
     expect(await metricClassTool.run(ctxFor(P.teacherA), { metric: "attendance_rate", from: "2026-12-01", to: "2026-12-31", batchId: ID.P1 })).toMatchObject({ ok: false, code: "denied" });
-    const streaks = (await metricClassTool.run(ctxFor(P.admin1), { metric: "absence_streaks", minDays: 1 })) as never;
-    metricClassTool.output.parse(streaks);
-    const j = JSON.stringify(streaks);
-    expect(j).not.toMatch(new RegExp(`Asha|Dev|Chitra|studentName|${[ID.S1, ID.S2, ID.S3, ID.S4, ID.eS1, ID.eS4].join("|")}`));
-    expect(j).toMatch(/stu_[0-9a-f]{10}/);
   });
-  it("metric_needs_attention and the attendance report tool", async () => {
-    const na = (await metricAttentionTool.run(ctxFor(P.admin1), {})) as never;
-    metricAttentionTool.output.parse(na);
-    expect(JSON.stringify(na)).not.toMatch(new RegExp(`Asha|Dev|Bilal|${[ID.S1, ID.S2, ID.S4, ID.eS1, ID.eS4].join("|")}`));
-    const t = (await metricAttentionTool.run(ctxFor(P.teacherA), {})) as never;
-    expect(t).toMatchObject({ denied: ["overdue_fees", "unpaid_after_reminder"] });
-    expect(JSON.stringify(t)).not.toMatch(/amountPaise/);
+  it("H5-18: the output schemas bind each metric to its value shape; a fully denied panel is an explicit denied result", async () => {
+    const good = (await metricFeesTool.run(ctxFor(P.owner), { metric: "fees_overdue" })) as { provenance: unknown; lineage: unknown };
+    const swapped = { ...good, value: { receivedPaise: 1, refundedPaise: 0, netPaise: 1, paymentCount: 3, refundCount: 0, byMode: [], byDay: [] } };
+    expect(metricFeesTool.output.safeParse(swapped).success).toBe(false);
+    expect(metricFeesTool.output.safeParse({ ok: true, metric: "fees_due", suppressed: false }).success).toBe(false);
+    expect(await metricAttentionTool.run(ctxFor({ ...P.admin1, role: "parent" }), {})).toMatchObject({ ok: false, code: "denied" });
+    const panel = (await metricAttentionTool.run(ctxFor(P.owner), {})) as never;
+    metricAttentionTool.output.parse(panel);
+    expect(panel).toMatchObject({ ok: true, asOf: TODAY, unavailable: ["timetable_conflicts", "certificate_and_correction_requests", "draft_reviews"] });
+  });
+  it("report tools hand back a digest and counts, never the document", async () => {
     const rep = (await metricReportAttendanceTool.run(ctxFor(P.admin1), { month: "2026-12" })) as never;
     metricReportAttendanceTool.output.parse(rep);
-    expect(rep).toMatchObject({ ok: true });
+    expect(rep).toMatchObject({ ok: true, kind: "attendance_report", blocks: 4 });
+    expect(JSON.stringify(rep)).not.toContain("Math");
+    const ref = reportEnvelope(ok(await attendanceReport(env(P.admin1), { month: "2026-12" })));
+    expect((rep as { digest: string }).digest).toBe(ref.digest);
   });
 });

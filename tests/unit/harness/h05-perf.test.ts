@@ -1,6 +1,7 @@
 /**
  * WP-05 acceptance: the owner "Needs attention" panel loads in under 1.5 s on 500 seeded students in a real local Postgres (docker).
- * Opt-in: set H05_PG_URL (e.g. postgres://postgres:pw@127.0.0.1:55445/gc). Uses only synthetic data.
+ * Opt-in: set H05_PG_URL to a LOOPBACK database named gc_h05_<something> (e.g. postgres://postgres:pw@127.0.0.1:55445/gc_h05_perf); anything else is refused.
+ * Everything runs in a private throwaway database (gc_h05_perf_<rand>) that is dropped at the end. Uses only synthetic data.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import postgres from "postgres";
@@ -11,6 +12,7 @@ import { migrations } from "@/db/migrations.generated";
 import { feesOverdue } from "@/server/harness/analysis/metrics";
 import { needsAttention } from "@/server/harness/analysis/exceptions";
 import { applyH05Migration } from "./h05-fixture";
+import { assertDisposableTarget } from "./h05-pg-guard";
 
 const url = process.env.H05_PG_URL;
 const N = 500;
@@ -18,11 +20,20 @@ const N = 500;
 describe.skipIf(!url)("needs-attention panel performance (500 students, local postgres)", () => {
   let client: ReturnType<typeof postgres>;
   let db: DB;
+  let dbName = "";
   const u = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
   beforeAll(async () => {
-    client = postgres(url!, { max: 4, onnotice: () => {}, prepare: false });
-    await client.unsafe("drop schema public cascade; create schema public;");
+    assertDisposableTarget(url);
+    // The migrations create types in "public", so isolation is a private throwaway DATABASE, not a schema.
+    dbName = `gc_h05_perf_${Date.now().toString(36)}`;
+    const admin = postgres(url!, { max: 1, onnotice: () => {} });
+    await admin.unsafe(`create database ${dbName}`);
+    await admin.end();
+    const u2 = new URL(url!);
+    u2.pathname = `/${dbName}`;
+    assertDisposableTarget(u2.toString());
+    client = postgres(u2.toString(), { max: 4, onnotice: () => {}, prepare: false });
     for (const m of migrations) for (const stmt of m.statements) await client.unsafe(stmt);
     db = drizzle(client, { schema }) as unknown as DB;
     await applyH05Migration(db);
@@ -62,7 +73,14 @@ describe.skipIf(!url)("needs-attention panel performance (500 students, local po
       analyze;
     `);
   }, 240_000);
-  afterAll(async () => { await client?.end(); });
+  afterAll(async () => {
+    await client?.end();
+    if (dbName) {
+      const admin = postgres(url!, { max: 1, onnotice: () => {} });
+      await admin.unsafe(`drop database if exists ${dbName} with (force)`);
+      await admin.end();
+    }
+  });
 
   it("matches the arithmetic oracle and loads in under 1.5 s", async () => {
     const env = { db, principal: { userId: u(10), role: "super_admin", active: true, branchIds: [], all: true }, today: "2026-12-20" };
