@@ -23,10 +23,9 @@ export type DocBlock =
   | { type: "table"; columns: string[]; rows: Cell[][]; align?: ("left" | "right")[] };
 export type ReportDocSpec = {
   version: 1; kind: "collection_report" | "attendance_report"; title: string; blocks: DocBlock[]; provenance: Provenance;
-  /** Server-only: the batches whose data is in the document (attendance report), so delivery can re-check each one. */
+  /** Server-only: EVERY batch and branch whose data is in the document, taken from the same snapshot as the numbers (not from the displayed rows), so delivery can re-check each one. */
   batchIds: string[];
-  /** True when more batches contributed than `batchIds` lists; such a report cannot be proven deliverable to a teacher. */
-  batchIdsTruncated: boolean;
+  branchIds: string[];
 };
 
 /** Structurally the canonical WP-03 DocSpec subset used by reports (heading, paragraph, table; cells string | number | null). */
@@ -55,7 +54,7 @@ export async function collectionReport(env: MetricEnv, o: { month: string; batch
   return {
     ok: true, provenance: r.provenance,
     value: {
-      version: 1, kind: "collection_report", title: `Collections ${o.month}`, provenance: r.provenance, batchIds: [], batchIdsTruncated: false,
+      version: 1, kind: "collection_report", title: `Collections ${o.month}`, provenance: r.provenance, batchIds: [], branchIds: v.branchIds,
       blocks: [
         { type: "heading", level: 1, text: `Fee collections, ${o.month}` },
         { type: "paragraph", text: `Received Rs ${money(v.receivedPaise)}, refunded Rs ${money(v.refundedPaise)}, net Rs ${money(v.netPaise)} from ${v.paymentCount} payments and ${v.refundCount} refunds.` },
@@ -79,7 +78,7 @@ export async function attendanceReport(env: MetricEnv, o: { month: string; batch
   return {
     ok: true, provenance: r.provenance,
     value: {
-      version: 1, kind: "attendance_report", title: `Attendance ${o.month}`, provenance: r.provenance, batchIds: v.perBatch.map((b) => b.batchId), batchIdsTruncated: v.batchesTruncated,
+      version: 1, kind: "attendance_report", title: `Attendance ${o.month}`, provenance: r.provenance, batchIds: v.batchIds, branchIds: v.branchIds,
       blocks: [
         { type: "heading", level: 1, text: `Attendance, ${o.month}` },
         { type: "paragraph", text: `Overall ${pct(v.ratePercent)}: ${v.classes} student-classes over ${v.sheets} class sheets and ${v.students} students, ${v.absent} absent, ${v.late} late.` },
@@ -126,7 +125,7 @@ export function canonicalProblems(d: CanonicalDocSpec): string[] {
  * Source rights of a report. `requires` uses the artifact layer's right strings ("branch:<id>", "batch:<id>") so the manifest can carry them
  * as-is; `permission` is the role permission needed. `actorId` is who the snapshot was built for.
  */
-export type ReportRights = { category: "fees" | "attendance"; role: string; actorId: string; branchIds: string[] | "all"; batchIds: string[]; batchIdsComplete: boolean; asOf: string; permission: "fees.view" | "attendance.mark"; requires: string[]; sensitivity: "private" };
+export type ReportRights = { category: "fees" | "attendance"; role: string; actorId: string; branchIds: string[] | "all"; batchIds: string[]; contributingBranchIds: string[]; asOf: string; permission: "fees.view" | "attendance.mark"; requires: string[]; sensitivity: "private" };
 /** `source` is the full server-side provenance (metric version, sources, scope); it is part of the digest, so two different snapshots never share one. */
 export type ReportEnvelope = { doc: CanonicalDocSpec; rights: ReportRights; source: Provenance; digest: string };
 
@@ -144,12 +143,10 @@ export function reportEnvelope(report: ReportDocSpec): ReportEnvelope {
   const p = report.provenance;
   const fees = report.kind === "collection_report";
   const batchIds = [...new Set(report.batchIds)].sort();
-  const requires = [
-    ...(p.scope.branchIds === "all" ? [] : p.scope.branchIds.map((b) => `branch:${b}`)),
-    ...batchIds.map((b) => `batch:${b}`),
-  ];
+  const branchIds = [...new Set(report.branchIds)].sort();
+  const requires = [...branchIds.map((b) => `branch:${b}`), ...batchIds.map((b) => `batch:${b}`)];
   const rights: ReportRights = {
-    category: fees ? "fees" : "attendance", role: p.scope.role, actorId: p.scope.actorId, branchIds: p.scope.branchIds, batchIds, batchIdsComplete: !report.batchIdsTruncated,
+    category: fees ? "fees" : "attendance", role: p.scope.role, actorId: p.scope.actorId, branchIds: p.scope.branchIds, batchIds, contributingBranchIds: branchIds,
     asOf: p.asOf, permission: fees ? "fees.view" : "attendance.mark", requires, sensitivity: "private",
   };
   return { doc, rights, source: p, digest: digestOf({ doc, rights, source: p }) };
@@ -161,14 +158,13 @@ export const verifyReportEnvelope = (e: ReportEnvelope): boolean => digestOf(e) 
  * person the report was built for, the permission, every branch live and in scope, and (teachers) every contributing batch still assigned.
  * Revoking a teacher's batch, deactivating a branch or disabling the account therefore blocks a later download of an older snapshot.
  */
-export async function authorizeReportDelivery(db: DB, e: ReportEnvelope, auth: Authority | null): Promise<{ ok: true } | { ok: false; why: "no_authority" | "inactive" | "tampered" | "other_actor" | "permission" | "right_revoked" | "incomplete" }> {
+export async function authorizeReportDelivery(db: DB, e: ReportEnvelope, auth: Authority | null): Promise<{ ok: true } | { ok: false; why: "no_authority" | "inactive" | "tampered" | "other_actor" | "permission" | "right_revoked" }> {
   if (!auth) return { ok: false, why: "no_authority" };
   if (!auth.active) return { ok: false, why: "inactive" };
   if (!verifyReportEnvelope(e)) return { ok: false, why: "tampered" };
   if (auth.actorId !== e.rights.actorId) return { ok: false, why: "other_actor" };
   if (!authorizeEffect(auth, e.rights.permission)) return { ok: false, why: "permission" };
   if (e.rights.branchIds === "all" && !auth.all) return { ok: false, why: "right_revoked" };
-  if (auth.role === "teacher" && !e.rights.batchIdsComplete) return { ok: false, why: "incomplete" };
   const audience: Audience = { branchIds: auth.all ? "all" : auth.branchIds, batchIds: null, ...(auth.role === "teacher" ? { teacherId: auth.actorId } : {}) };
   const branches = e.rights.requires.filter((r) => r.startsWith("branch:")).map((r) => r.slice(7));
   const batchIds = e.rights.requires.filter((r) => r.startsWith("batch:")).map((r) => r.slice(6));
@@ -179,7 +175,7 @@ export async function authorizeReportDelivery(db: DB, e: ReportEnvelope, auth: A
     if (rows.length !== branches.length) return { ok: false, why: "right_revoked" };
   }
   if (batchIds.length) {
-    const rows = await run<{ id: string }>(db, sql`select b.id::text from batches b where b.id in (${uuidList(batchIds)}) and b.deleted_at is null and ${audienceCond(audience, "b.branch_id", "b.id")}`);
+    const rows = await run<{ id: string }>(db, sql`select b.id::text from batches b where b.id in (${uuidList(batchIds)}) and b.deleted_at is null and b.active and ${audienceCond(audience, "b.branch_id", "b.id")}`);
     if (rows.length !== batchIds.length) return { ok: false, why: "right_revoked" };
   }
   return { ok: true };

@@ -1,6 +1,6 @@
 /**
  * WP-05 acceptance: the owner "Needs attention" panel loads in under 1.5 s on 500 seeded students in a real local Postgres (docker).
- * Opt-in: set H05_PG_URL to a LOOPBACK database named gc_h05_<something> (e.g. postgres://postgres:pw@127.0.0.1:55445/gc_h05_perf); anything else is refused.
+ * Opt-in: set H05_PG_PROOF (a random token) AND H05_PG_URL to a LOOPBACK database named gc_h05_<something> (e.g. postgres://postgres:pw@127.0.0.1:55445/gc_h05_perf); anything else is refused.
  * Everything runs in a private throwaway database (gc_h05_perf_<rand>) that is dropped at the end. Uses only synthetic data.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -12,9 +12,10 @@ import { migrations } from "@/db/migrations.generated";
 import { feesOverdue } from "@/server/harness/analysis/metrics";
 import { needsAttention } from "@/server/harness/analysis/exceptions";
 import { applyH05Migration } from "./h05-fixture";
-import { assertOnlyDisposableDatabases, safeConnection, ScratchDb, type SafeConnection } from "./h05-pg-guard";
+import { assertDisposableProof, assertOnlyDisposableDatabases, PROOF_SQL, safeConnection, ScratchDb, type SafeConnection } from "./h05-pg-guard";
 
 const url = process.env.H05_PG_URL;
+// Needs BOTH H05_PG_URL and H05_PG_PROOF; the proof token must also be stored in h05_disposable_marker on the target server (see h05-pg-guard.ts).
 const N = 500;
 
 describe.skipIf(!url)("needs-attention panel performance (500 students, local postgres)", () => {
@@ -33,6 +34,9 @@ describe.skipIf(!url)("needs-attention panel performance (500 students, local po
     try {
       const [cur] = await a1`select current_database() as name`;
       if (cur.name !== conn.database) throw new Error("connected to an unexpected database");
+      // Independent proof that this cluster was provisioned as disposable (a marker created by whoever started the container), BEFORE any DDL.
+      const marker = await a1.unsafe(PROOF_SQL).then((r) => (r[0]?.token as string | undefined), () => undefined);
+      assertDisposableProof(process.env.H05_PG_PROOF, marker);
       assertOnlyDisposableDatabases((await a1`select datname from pg_database`).map((r) => r.datname as string));
       scratch = new ScratchDb((s) => a1.unsafe(s));
       await scratch.create();

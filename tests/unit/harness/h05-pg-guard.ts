@@ -51,3 +51,15 @@ export class ScratchDb {
     this.created = false;
   }
 }
+
+/**
+ * Positive, independently provisioned proof that the server is a throwaway one (H5-08, H5N-03). Names alone prove nothing: whoever starts the
+ * disposable container also creates, in the connected database, `h05_disposable_marker(token text)` holding a random token, and passes the same
+ * token to the test in H05_PG_PROOF. A server that merely has a matching database name has no marker and is refused before any DDL.
+ */
+export function assertDisposableProof(token: string | undefined, marker: string | undefined): void {
+  if (!token || token.length < 16) throw new Error("refusing: H05_PG_PROOF must be a provisioning token of at least 16 characters");
+  if (marker === undefined) throw new Error("refusing: the server has no h05_disposable_marker, so it was not provisioned as a disposable test cluster");
+  if (marker !== token) throw new Error("refusing: the server's disposable marker does not match H05_PG_PROOF");
+}
+export const PROOF_SQL = "select token from h05_disposable_marker limit 1";

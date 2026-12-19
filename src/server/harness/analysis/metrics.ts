@@ -31,9 +31,9 @@ export const eligible = (a: Audience, o: { activeBatch?: boolean } = {}): SQL =>
 export const feeCte = (a: Audience, today: string): SQL => sql`
   base as (
     select e.id as enrolment_id, e.student_id, e.batch_id, e.branch_id, b.name as batch_name, s.name as student_name, e.total_fee_paise as total,
-      coalesce((select sum(p.amount_paise) from payments p where p.enrolment_id = e.id and p.received_on <= ${today}::date), 0) as paid,
-      coalesce((select sum(r.amount_paise) from refunds r where r.enrolment_id = e.id and r.refunded_on <= ${today}::date), 0) as refunded,
-      coalesce((select sum(fi.amount_paise) from fee_instalments fi where fi.enrolment_id = e.id and fi.due_on < ${today}::date), 0) as due_amt
+      coalesce((select sum(p.amount_paise) from payments p where p.enrolment_id = e.id and p.branch_id = e.branch_id and p.student_id = e.student_id and p.received_on <= ${today}::date), 0) as paid,
+      coalesce((select sum(r.amount_paise) from refunds r where r.enrolment_id = e.id and r.branch_id = e.branch_id and r.refunded_on <= ${today}::date), 0) as refunded,
+      coalesce((select sum(fi.amount_paise) from fee_instalments fi where fi.enrolment_id = e.id and fi.branch_id = e.branch_id and fi.due_on < ${today}::date), 0) as due_amt
     ${eligible(a)} and e.total_fee_paise > 0
   ), calc as (
     select *, total - (paid - refunded) as balance, greatest(0, due_amt - greatest(paid - refunded, 0)) as overdue from base
@@ -89,31 +89,36 @@ export const feesOverdue = (env: MetricEnv, o: { batchId?: string } = {}): Promi
 // ---------------------------------------------------------------------------------------------
 // collections (window)
 // ---------------------------------------------------------------------------------------------
-export type Collections = { receivedPaise: number; refundedPaise: number; netPaise: number; paymentCount: number; refundCount: number; byMode: { mode: string; netPaise: number }[]; byDay: { day: string; receivedPaise: number; refundedPaise: number; netPaise: number }[] };
+export type Collections = { receivedPaise: number; refundedPaise: number; netPaise: number; paymentCount: number; refundCount: number; byMode: { mode: string; netPaise: number }[]; byDay: { day: string; receivedPaise: number; refundedPaise: number; netPaise: number }[];
+  /** Server-only: every branch with at least one ledger row in the window (from the same statement as the totals). */
+  branchIds: string[] };
 export function collections(env: MetricEnv, o: { from: string; to: string; batchId?: string }): Promise<MetricOutcome<Collections>> {
   const w = effectiveWindow(o, env.today);
   if (!w.ok) return Promise.resolve(invalid(w.reason));
   return gate(env, "fees", o.batchId, async (a) => {
     const win = w.window;
     // Payments and refunds are read in ONE statement (one snapshot), so a refund can never be subtracted for a payment the read did not see (H5-07).
-    const rows = await run<{ k: string; day: string; mode: string; amt: number; n: number; ids: string[] | null }>(
+    const rows = await run<{ k: string; day: string; mode: string; amt: number; n: number; ids: string[] | null; branches: string[] }>(
       env.db,
       sql`with led as (
-          select 'p' as k, p.received_on as d, p.mode::text as m, p.amount_paise as a, p.id::text as id
+          select 'p' as k, p.received_on as d, p.mode::text as m, p.amount_paise as a, p.id::text as id, p.branch_id::text as br
           from payments p join enrolments pe on pe.id = p.enrolment_id and pe.branch_id = p.branch_id and pe.student_id = p.student_id
           where p.received_on between ${win.from}::date and ${win.to}::date and ${audienceCond(a, "p.branch_id", null)} and ${audienceCond(a, "pe.branch_id", "pe.batch_id")}
           union all
-          select 'r', r.refunded_on, r.mode::text, r.amount_paise, r.id::text
+          select 'r', r.refunded_on, r.mode::text, r.amount_paise, r.id::text, r.branch_id::text
           from refunds r join enrolments re on re.id = r.enrolment_id and re.branch_id = r.branch_id
+            join payments rp on rp.id = r.payment_id and rp.branch_id = r.branch_id and rp.enrolment_id = r.enrolment_id
           where r.refunded_on between ${win.from}::date and ${win.to}::date and ${audienceCond(a, "r.branch_id", null)} and ${audienceCond(a, "re.branch_id", "re.batch_id")}
         )
-        select k, d::text as day, m as mode, sum(a)::float8 as amt, count(*)::int as n, (array_agg(id order by id))[1:50] as ids from led group by k, d, m order by d, k, m`,
+        select k, d::text as day, m as mode, sum(a)::float8 as amt, count(*)::int as n, (array_agg(id order by id))[1:50] as ids, array_agg(distinct br) as branches from led group by k, d, m order by d, k, m`,
     );
     const days = new Map<string, { receivedPaise: number; refundedPaise: number }>();
     const modes = new Map<string, number>();
     let received = 0, refunded = 0, pn = 0, rn = 0;
     const pids: string[] = [], rids: string[] = [];
+    const branchSet = new Set<string>();
     for (const x of rows) {
+      for (const b of x.branches ?? []) branchSet.add(b);
       const d = days.get(x.day) ?? { receivedPaise: 0, refundedPaise: 0 };
       if (x.k === "p") { d.receivedPaise += num(x.amt); received += num(x.amt); pn += num(x.n); pids.push(...(x.ids ?? [])); modes.set(x.mode, (modes.get(x.mode) ?? 0) + num(x.amt)); }
       else { d.refundedPaise += num(x.amt); refunded += num(x.amt); rn += num(x.n); rids.push(...(x.ids ?? [])); modes.set(x.mode, (modes.get(x.mode) ?? 0) - num(x.amt)); }
@@ -123,6 +128,7 @@ export function collections(env: MetricEnv, o: { from: string; to: string; batch
       receivedPaise: received, refundedPaise: refunded, netPaise: received - refunded, paymentCount: pn, refundCount: rn,
       byMode: [...modes].sort(([x], [y]) => x.localeCompare(y)).map(([mode, netPaise]) => ({ mode, netPaise })),
       byDay: [...days].sort(([x], [y]) => x.localeCompare(y)).map(([day, d]) => ({ day, ...d, netPaise: d.receivedPaise - d.refundedPaise })),
+      branchIds: [...branchSet].sort(),
     };
     return {
       ok: true, value,
@@ -142,8 +148,11 @@ export type AttendanceRate = {
   sheets: number;
   batchesTruncated: boolean;
   perBatch: { batchId: string; batchName: string; classes: number; absent: number; ratePercent: number | null }[];
+  /** Server-only: EVERY batch and branch behind the totals, from the same statement, independent of the perBatch display cap. */
+  batchIds: string[];
+  branchIds: string[];
 };
-type AttRow = { g: number; batch_id: string | null; batch_name: string | null; classes: number; absent: number; late: number; leave: number; medical: number; students: number; sheets: number; ids: string[] | null };
+type AttRow = { g: number; batch_id: string | null; batch_name: string | null; classes: number; absent: number; late: number; leave: number; medical: number; students: number; sheets: number; ids: string[] | null; all_batches: string[] | null; all_branches: string[] | null };
 export function attendanceRate(env: MetricEnv, o: { from: string; to: string; batchId?: string }): Promise<MetricOutcome<AttendanceRate>> {
   const w = effectiveWindow(o, env.today);
   if (!w.ok) return Promise.resolve(invalid(w.reason));
@@ -154,7 +163,7 @@ export function attendanceRate(env: MetricEnv, o: { from: string; to: string; ba
       env.db,
       sql`select grouping(e.batch_id)::int as g, e.batch_id::text as batch_id, b.name as batch_name, count(*)::int as classes, count(*) filter (where ex.code = 'absent')::int as absent,
           count(*) filter (where ex.code = 'late')::int as late, count(*) filter (where ex.code = 'leave')::int as "leave", count(*) filter (where ex.code = 'medical')::int as medical,
-          count(distinct e.student_id)::int as students, count(distinct sh.id)::int as sheets, (array_agg(distinct sh.id::text))[1:50] as ids
+          count(distinct e.student_id)::int as students, count(distinct sh.id)::int as sheets, (array_agg(distinct sh.id::text))[1:50] as ids, array_agg(distinct e.batch_id::text) as all_batches, array_agg(distinct e.branch_id::text) as all_branches
         from enrolments e
           join students s on s.id = e.student_id and s.branch_id = e.branch_id and s.active and s.deleted_at is null and ${audienceCond(a, "s.branch_id", null)}
           join batches b on b.id = e.batch_id and b.branch_id = e.branch_id and b.deleted_at is null and b.active and ${audienceCond(a, "b.branch_id", "b.id")}
@@ -167,11 +176,12 @@ export function attendanceRate(env: MetricEnv, o: { from: string; to: string; ba
     const grand = rows.find((r) => r.g === 1);
     const per = rows.filter((r) => r.g === 0);
     const pct = (c: { classes: number; absent: number; late: number; leave: number; medical: number }) => attendancePercent(c.classes - c.absent - c.late - c.leave - c.medical, c.late, c.absent, c.leave, c.medical);
-    const tot = grand ?? { classes: 0, absent: 0, late: 0, leave: 0, medical: 0, students: 0, sheets: 0, ids: [] as string[] | null };
+    const tot = grand ?? { classes: 0, absent: 0, late: 0, leave: 0, medical: 0, students: 0, sheets: 0, ids: [] as string[] | null, all_batches: [] as string[] | null, all_branches: [] as string[] | null };
     const value: AttendanceRate = {
       classes: tot.classes, absent: tot.absent, late: tot.late, leave: tot.leave, medical: tot.medical, ratePercent: pct(tot), students: tot.students, sheets: tot.sheets,
       batchesTruncated: per.length > MAX_BATCH_ROWS,
       perBatch: per.slice(0, MAX_BATCH_ROWS).map((r) => ({ batchId: r.batch_id as string, batchName: r.batch_name as string, classes: r.classes, absent: r.absent, ratePercent: pct(r) })),
+      batchIds: [...(tot.all_batches ?? [])].sort(), branchIds: [...(tot.all_branches ?? [])].sort(),
     };
     return {
       ok: true, value,

@@ -36,7 +36,7 @@ async function feeLists(env: MetricEnv, a: Audience, limit: number): Promise<Exc
         select calc.*, (count(*) over ())::int as n_rows from calc where overdue > 0 order by overdue desc, student_name, enrolment_id limit ${limit}
       )
       select enrolment_id::text, student_id::text, student_name, batch_id::text, batch_name, overdue::float8 as overdue, n_rows as total,
-        (${env.today}::date - (select min(x.due_on) from (select fi.due_on, sum(fi.amount_paise) over (order by fi.due_on, fi.seq) as cum from fee_instalments fi where fi.enrolment_id = top.enrolment_id and fi.due_on < ${env.today}::date) x
+        (${env.today}::date - (select min(x.due_on) from (select fi.due_on, sum(fi.amount_paise) over (order by fi.due_on, fi.seq) as cum from fee_instalments fi where fi.enrolment_id = top.enrolment_id and fi.branch_id = top.branch_id and fi.due_on < ${env.today}::date) x
           where x.cum > greatest(top.paid - top.refunded, 0)))::int as days_overdue
       from top order by overdue desc, student_name, enrolment_id`,
   );
@@ -47,7 +47,7 @@ async function feeLists(env: MetricEnv, a: Audience, limit: number): Promise<Exc
         select c.*, (select max(rm.sent_on) from harness_fee_reminders rm where rm.enrolment_id = c.enrolment_id and rm.branch_id = c.branch_id and rm.sent_on <= ${env.today}::date) as reminded_on from calc c where c.overdue > 0
       ), f as (
         select * from rem where reminded_on is not null and reminded_on <= ${grace}::date
-          and not exists (select 1 from payments p where p.enrolment_id = rem.enrolment_id and p.received_on > rem.reminded_on and p.received_on <= ${env.today}::date)
+          and not exists (select 1 from payments p where p.enrolment_id = rem.enrolment_id and p.branch_id = rem.branch_id and p.received_on > rem.reminded_on and p.received_on <= ${env.today}::date)
       )
       select enrolment_id::text, student_id::text, student_name, batch_id::text, batch_name, overdue::float8 as overdue, reminded_on::text as reminded_on, (count(*) over ())::int as total
       from f order by overdue desc, student_name, enrolment_id limit ${limit}`,
@@ -138,9 +138,9 @@ export async function needsAttention(env: MetricEnv, o: { limit?: number; minAbs
     const um = await run<{ id: string; batch_id: string; batch_name: string; day: string; subject: string; total: number }>(
       env.db,
       sql`select o.id::text, o.batch_id::text, b.name as batch_name, o.date::text as day, o.subject, (count(*) over ())::int as total
-        from timetable_occurrences o join batches b on b.id = o.batch_id and b.deleted_at is null and b.active and ${audienceCond(a, "b.branch_id", "b.id")}
+        from timetable_occurrences o join batches b on b.id = o.batch_id and b.branch_id = o.branch_id and b.deleted_at is null and b.active and ${audienceCond(a, "b.branch_id", "b.id")}
         where o.date between ${since}::date and ${yesterday}::date and o.status in ('scheduled', 'extra') and o.counts_for_attendance and ${audienceCond(a, "o.branch_id", "o.batch_id")}
-          and not exists (select 1 from attendance_sheets sh where sh.occurrence_id = o.id)
+          and not exists (select 1 from attendance_sheets sh where sh.occurrence_id = o.id and sh.branch_id = o.branch_id and sh.batch_id = o.batch_id)
         order by o.date desc, o.id limit ${limit}`,
     );
     lists.push({

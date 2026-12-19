@@ -7,7 +7,7 @@ import { logFeeReminder, needsAttention } from "@/server/harness/analysis/except
 import { attendanceReport, collectionReport } from "@/server/harness/analysis/reports";
 import { monthWindow, run, type MetricEnv } from "@/server/harness/analysis/types";
 import { authorizeReportDelivery, canonicalProblems, cellText, reportEnvelope, toDocSpec, verifyReportEnvelope } from "@/server/harness/analysis/reports";
-import { assertDisposableTarget, assertOnlyDisposableDatabases, safeConnection, ScratchDb } from "./h05-pg-guard";
+import { assertDisposableProof, assertDisposableTarget, assertOnlyDisposableDatabases, safeConnection, ScratchDb } from "./h05-pg-guard";
 import metricFeesTool from "@/server/harness/tools/metric-fees.tool";
 import metricClassTool from "@/server/harness/tools/metric-class.tool";
 import metricAttentionTool from "@/server/harness/tools/metric-attention.tool";
@@ -71,6 +71,7 @@ describe("oracle: collections and date boundaries", () => {
         { day: "2026-12-06", receivedPaise: 0, refundedPaise: 1000, netPaise: -1000 },
         { day: "2026-12-12", receivedPaise: 7000, refundedPaise: 0, netPaise: 7000 },
       ],
+      branchIds: [ID.b1],
     });
     expect(r.ok && r.provenance.window).toEqual({ from: "2026-12-01", to: "2026-12-20", tz: "Asia/Kolkata" });
     expect(r.ok && r.provenance.sources).toEqual([
@@ -121,6 +122,7 @@ describe("oracle: attendance", () => {
     expect(ok(r)).toEqual({
       classes: 20, absent: 7, late: 1, leave: 1, medical: 0, ratePercent: 65, students: 4, sheets: 9, batchesTruncated: false,
       perBatch: [{ batchId: ID.M1, batchName: "Math 10", classes: 17, absent: 5, ratePercent: 70.6 }, { batchId: ID.P1, batchName: "Physics 10", classes: 3, absent: 2, ratePercent: 33.3 }],
+      batchIds: [ID.M1, ID.P1].sort(), branchIds: [ID.b1],
     });
     expect(r.ok && r.provenance.window).toEqual({ from: "2026-12-01", to: TODAY, tz: "Asia/Kolkata" });
   });
@@ -464,7 +466,7 @@ describe("Codex r8 regressions (H5-03 .. H5-17)", () => {
     expect(verifyReportEnvelope(env1)).toBe(true);
     expect(verifyReportEnvelope({ ...env1, doc: { ...env1.doc, title: "Tampered" } })).toBe(false);
     const att = reportEnvelope(ok(await attendanceReport(env(P.teacherA), { month: "2026-12" })));
-    expect(att.rights).toMatchObject({ category: "attendance", permission: "attendance.mark", role: "teacher", actorId: ID.teacherA, requires: [`branch:${ID.b1}`, `batch:${ID.M1}`], batchIdsComplete: true });
+    expect(att.rights).toMatchObject({ category: "attendance", permission: "attendance.mark", role: "teacher", actorId: ID.teacherA, requires: [`branch:${ID.b1}`, `batch:${ID.M1}`], contributingBranchIds: [ID.b1] });
   });
 });
 
@@ -769,5 +771,111 @@ describe("Codex r11 regressions (H5N-01 .. H5N-11 and the H5 partials)", () => {
     expect(calls2).toEqual([`create database ${good.name}`, `drop database ${good.name}`]); // exactly its own name, once, no force
     expect(good.name).toMatch(/^gc_h05_perf_[0-9a-f]{16}$/);
     expect(new ScratchDb(async () => {}).name).not.toBe(good.name);
+  });
+});
+
+describe("Codex r18 gate fixes", () => {
+  const authOf = (p: MetricEnv["principal"]) => ({ actorId: p.userId, role: p.role as never, active: p.active, branchIds: p.branchIds, all: p.all, loadedAt: FIXED_NOW.getTime() });
+
+  it("H5-04 (fee inputs): a payment, refund or instalment stored under a DIFFERENT branch than its enrolment never changes that enrolment's balance (owner, all branches)", async () => {
+    const before = ok(await feesOverdue(env(P.owner)));
+    expect(before).toMatchObject({ overduePaise: 145900 });
+    await db.insert(s.payments).values({ id: id(890), branchId: ID.b2, enrolmentId: ID.eS4, studentId: ID.S4, amountPaise: 40000, mode: "cash", receivedOn: "2026-12-10", receiptNo: 90 });
+    await db.insert(s.feeInstalments).values({ id: id(891), enrolmentId: ID.eS2, branchId: ID.b2, seq: 3, dueOn: "2026-11-01", amountPaise: 10000 });
+    try {
+      expect(ok(await feesOverdue(env(P.owner)))).toEqual(before); // the foreign payment does not clear S4 (-40000), the foreign instalment does not add to S2 (+10000)
+      expect(ok(await feesDue(env(P.owner)))).toMatchObject({ outstandingPaise: 175900 });
+    } finally {
+      await db.execute(sql`delete from payments where id = ${id(890)}::uuid`);
+      await db.execute(sql`delete from fee_instalments where id = ${id(891)}::uuid`);
+    }
+  });
+
+  it("H5-04 (refund-to-receipt): a refund whose linked receipt belongs to another enrolment is not counted in collections", async () => {
+    // payment id(203) is S3's receipt; this refund claims enrolment S1 but points at it
+    await db.insert(s.refunds).values({ id: id(892), branchId: ID.b1, paymentId: id(203), enrolmentId: ID.eS1, amountPaise: 500, mode: "cash", reason: "adjustment", refundedOn: "2026-12-08" });
+    try {
+      expect(ok(await collections(env(P.owner), { from: "2026-12-01", to: "2026-12-31" }))).toMatchObject({ refundedPaise: 1000, refundCount: 1 }); // not 1500 / 2
+    } finally {
+      await db.execute(sql`delete from refunds where id = ${id(892)}::uuid`);
+    }
+  });
+
+  it("H5-04 (unmarked classes): an occurrence whose branch differs from its batch is excluded, and a sheet from another branch or batch does not count as 'marked'", async () => {
+    await db.insert(s.timetableOccurrences).values([
+      { id: id(893), batchId: ID.M1, branchId: ID.b2, date: "2026-12-18", startMin: 600, endMin: 660, subject: "Wrong branch" },
+      { id: id(894), batchId: ID.M1, branchId: ID.b1, date: "2026-12-17", startMin: 600, endMin: 660, subject: "Real" },
+    ]);
+    await db.insert(s.attendanceSheets).values({ id: id(895), occurrenceId: id(894), branchId: ID.b2, batchId: ID.X1, sheetDate: "2026-12-17" }); // out-of-scope sheet
+    try {
+      const owner = Object.fromEntries((await needsAttention(env(P.owner))).lists.map((l) => [l.kind, l]));
+      expect(owner.unmarked_attendance.items.map((i) => i.reason)).toEqual(["Math 10, Real on 2026-12-17: attendance not marked"]);
+    } finally {
+      await db.execute(sql`delete from attendance_sheets where id = ${id(895)}::uuid`);
+      await db.execute(sql`delete from timetable_occurrences where id in (${id(893)}::uuid, ${id(894)}::uuid)`);
+    }
+  });
+
+  it("H5N-12: an all-scope collections snapshot binds the branches that contributed, and stops being deliverable when one is deactivated", async () => {
+    const e = reportEnvelope(ok(await collectionReport(env(P.owner), { month: "2026-12" })));
+    expect(e.rights.requires).toEqual([`branch:${ID.b1}`]);
+    expect(await authorizeReportDelivery(db, e, authOf(P.owner))).toEqual({ ok: true });
+    await db.execute(sql`update branches set active = false where id = ${ID.b1}::uuid`);
+    try {
+      expect(await authorizeReportDelivery(db, e, authOf(P.owner))).toEqual({ ok: false, why: "right_revoked" });
+    } finally {
+      await db.execute(sql`update branches set active = true where id = ${ID.b1}::uuid`);
+    }
+    await db.execute(sql`update branches set deleted_at = now() where id = ${ID.b1}::uuid`);
+    try {
+      expect(await authorizeReportDelivery(db, e, authOf(P.owner))).toEqual({ ok: false, why: "right_revoked" });
+    } finally {
+      await db.execute(sql`update branches set deleted_at = null where id = ${ID.b1}::uuid`);
+    }
+    expect(await authorizeReportDelivery(db, e, authOf(P.owner))).toEqual({ ok: true });
+  });
+
+  it("H5N-13: an attendance snapshot stops being deliverable when a contributing batch is deactivated, even though the teacher assignment remains", async () => {
+    const e = reportEnvelope(ok(await attendanceReport(env(P.teacherA), { month: "2026-12" })));
+    expect(await authorizeReportDelivery(db, e, authOf(P.teacherA))).toEqual({ ok: true });
+    await db.execute(sql`update batches set active = false where id = ${ID.M1}::uuid`);
+    try {
+      expect(await authorizeReportDelivery(db, e, authOf(P.teacherA))).toEqual({ ok: false, why: "right_revoked" });
+      expect(await db.execute(sql`select 1 from batch_teachers where batch_id = ${ID.M1}::uuid and teacher_id = ${ID.teacherA}::uuid`)).toBeTruthy(); // assignment untouched
+    } finally {
+      await db.execute(sql`update batches set active = true where id = ${ID.M1}::uuid`);
+    }
+    expect(await authorizeReportDelivery(db, e, authOf(P.teacherA))).toEqual({ ok: true });
+  });
+
+  it("H5-05: the bound batches and branches come from the whole snapshot, not the 200 displayed rows (208 contributing batches, 200 shown)", async () => {
+    await db.execute(sql`insert into batches (id, branch_id, programme_id, name, capacity) select ('00000000-0000-4000-8a00-' || lpad(g::text, 12, '0'))::uuid, ${ID.b1}::uuid, ${ID.prog}::uuid, 'Wide ' || lpad(g::text, 3, '0'), 10 from generate_series(1, 205) g`);
+    await db.execute(sql`insert into students (id, branch_id, name, phone) values (${id(896)}::uuid, ${ID.b1}::uuid, 'Wide', '8000000896')`);
+    await db.execute(sql`insert into enrolments (id, student_id, batch_id, branch_id, joined_on, total_fee_paise) select ('00000000-0000-4000-8a01-' || lpad(g::text, 12, '0'))::uuid, ${id(896)}::uuid, ('00000000-0000-4000-8a00-' || lpad(g::text, 12, '0'))::uuid, ${ID.b1}::uuid, '2026-10-01', 0 from generate_series(1, 205) g`);
+    await db.execute(sql`insert into attendance_sheets (id, branch_id, batch_id, sheet_date) select ('00000000-0000-4000-8a02-' || lpad(g::text, 12, '0'))::uuid, ${ID.b1}::uuid, ('00000000-0000-4000-8a00-' || lpad(g::text, 12, '0'))::uuid, '2026-12-16' from generate_series(1, 205) g`);
+    try {
+      const r = ok(await attendanceReport(env(P.owner), { month: "2026-12" }));
+      const e = reportEnvelope(r);
+      expect(e.rights.batchIds).toHaveLength(208); // 205 new + M1 + P1 + X1 (the owner sees the other branch too)
+      const table = e.doc.blocks.find((b) => b.type === "table");
+      expect(table && table.type === "table" && table.rows.length).toBe(200); // only 200 rows are displayed
+      expect(e.rights.requires.filter((x) => x.startsWith("batch:"))).toHaveLength(208);
+      expect(e.rights.contributingBranchIds).toEqual([ID.b1, ID.b2].sort());
+    } finally {
+      await db.execute(sql`delete from attendance_sheets where id::text like '00000000-0000-4000-8a02-%'`);
+      await db.execute(sql`delete from enrolments where id::text like '00000000-0000-4000-8a01-%'`);
+      await db.execute(sql`delete from students where id = ${id(896)}::uuid`);
+      await db.execute(sql`delete from batches where id::text like '00000000-0000-4000-8a00-%'`);
+    }
+  }, 120_000);
+
+  it("H5-08 / H5N-03: a server whose database names match but which carries no provisioning marker is rejected before any DDL", () => {
+    const url = "postgres://u:p@127.0.0.1:55445/gc_h05_perf";
+    expect(() => safeConnection(url)).not.toThrow(); // the name check alone passes ...
+    expect(() => assertDisposableProof("a-provisioned-token-1234", undefined)).toThrow(/no h05_disposable_marker/); // ... but no marker: refused
+    expect(() => assertDisposableProof(undefined, "a-provisioned-token-1234")).toThrow(/H05_PG_PROOF/);
+    expect(() => assertDisposableProof("short", "short")).toThrow(/16 characters/);
+    expect(() => assertDisposableProof("a-provisioned-token-1234", "another-token-123456")).toThrow(/does not match/);
+    expect(() => assertDisposableProof("a-provisioned-token-1234", "a-provisioned-token-1234")).not.toThrow();
   });
 });
