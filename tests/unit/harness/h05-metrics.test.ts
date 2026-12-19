@@ -6,7 +6,11 @@ import { absenceStreaks, attendanceRate, batchFill, collections, feesDue, feesOv
 import { logFeeReminder, needsAttention } from "@/server/harness/analysis/exceptions";
 import { attendanceReport, collectionReport } from "@/server/harness/analysis/reports";
 import { monthWindow, type MetricEnv } from "@/server/harness/analysis/types";
-import { metricQueryTool, metricReportTool, needsAttentionTool } from "@/server/harness/tools/metric-query.tool";
+import metricFeesTool from "@/server/harness/tools/metric-fees.tool";
+import metricClassTool from "@/server/harness/tools/metric-class.tool";
+import metricAttentionTool from "@/server/harness/tools/metric-attention.tool";
+import { metricReportAttendanceTool, metricReportCollectionTool } from "@/server/harness/tools/metric-report.tool";
+import { offerBlock, validateTool, ToolRegistry } from "@/server/harness/core/registry";
 import { fakeCtx } from "@/server/harness/test-kit";
 import { FIXED_NOW } from "@/server/harness/test-kit";
 import { ID, TODAY, applyH05Migration, id, seedFixture } from "./h05-fixture";
@@ -273,26 +277,53 @@ describe("edge cases", () => {
 
 describe("harness tools", () => {
   const ctxFor = (p: MetricEnv["principal"]) => fakeCtx({ db, authority: { actorId: p.userId, role: p.role as never, active: p.active, branchIds: p.branchIds, all: p.all, loadedAt: FIXED_NOW.getTime() } });
-  it("metric_query returns exact numbers and provenance; output validates against its schema", async () => {
-    const out = (await metricQueryTool.run(ctxFor(P.admin1), { metric: "fees_overdue" })) as never;
-    metricQueryTool.output.parse(out);
-    expect(out).toMatchObject({ ok: true, value: { overduePaise: 46000 }, provenance: { metric: "fees_overdue" } });
+  const all = [metricFeesTool, metricClassTool, metricAttentionTool, metricReportAttendanceTool, metricReportCollectionTool];
+  it("every tool passes the registry validation (output lint, no D3, known permission)", () => {
+    for (const t of all) expect(validateTool(t as never), t.name).toEqual([]);
+    const reg = new ToolRegistry();
+    for (const t of all) reg.register(t as never);
   });
-  it("metric_query: teacher is denied fee metrics through the tool, and student rows are aliases, never names", async () => {
-    const denied = (await metricQueryTool.run(ctxFor(P.teacherA), { metric: "fees_due" })) as never;
-    expect(denied).toMatchObject({ ok: false, code: "denied" });
-    const streaks = (await metricQueryTool.run(ctxFor(P.admin1), { metric: "absence_streaks", minDays: 1 })) as never;
-    metricQueryTool.output.parse(streaks);
-    expect(JSON.stringify(streaks)).not.toMatch(/Asha|Dev|Chitra|studentName/);
-    expect(JSON.stringify(streaks)).toMatch(/stu_[0-9a-f]{10}/);
+  it("offer time: a teacher is never offered the fee tools or the collection report; an admin is offered everything", () => {
+    for (const t of [metricFeesTool, metricReportCollectionTool]) {
+      expect(offerBlock(t as never, "teacher", "chat")).toBe("permission");
+      expect(offerBlock(t as never, "branch_admin", "chat")).toBeNull();
+      expect(offerBlock(t as never, "student", "chat")).toBe("permission");
+    }
+    for (const t of [metricClassTool, metricAttentionTool, metricReportAttendanceTool]) expect(offerBlock(t as never, "teacher", "chat")).toBeNull();
   });
-  it("needs_attention and metric_report tools", async () => {
-    const na = (await needsAttentionTool.run(ctxFor(P.admin1), {})) as never;
-    needsAttentionTool.output.parse(na);
-    expect(JSON.stringify(na)).not.toMatch(/Asha|Dev|Bilal/);
-    const rep = (await metricReportTool.run(ctxFor(P.teacherA), { report: "collection", month: "2026-12" })) as never;
-    expect(rep).toMatchObject({ ok: false });
-    const rep2 = (await metricReportTool.run(ctxFor(P.admin1), { report: "attendance", month: "2026-12" })) as never;
-    expect(rep2).toMatchObject({ ok: true });
+  it("execute time: even if a teacher's call reaches a fee tool it is denied, and an inactive admin is denied", async () => {
+    expect(await metricFeesTool.run(ctxFor(P.teacherA), { metric: "fees_due" })).toMatchObject({ ok: false, code: "denied" });
+    expect(await metricReportCollectionTool.run(ctxFor(P.teacherA), { month: "2026-12" })).toMatchObject({ ok: false, code: "denied" });
+    expect(await metricFeesTool.run(ctxFor({ ...P.admin1, active: false }), { metric: "fees_due" })).toMatchObject({ ok: false, code: "denied" });
+  });
+  it("metric_fees: exact numbers, validated output, lineage, and no row identifiers in provenance", async () => {
+    const out = (await metricFeesTool.run(ctxFor(P.admin1), { metric: "fees_overdue" })) as never;
+    metricFeesTool.output.parse(out);
+    expect(out).toMatchObject({ ok: true, value: { overduePaise: 46000 }, provenance: { metric: "fees_overdue", sources: [{ table: "enrolments", rows: 2, ids: [] }] }, lineage: { label: "trusted", data: "D2" } });
+    const col = (await metricFeesTool.run(ctxFor(P.admin1), { metric: "collections", from: "2026-12-01", to: "2026-12-31" })) as never;
+    metricFeesTool.output.parse(col);
+    expect(col).toMatchObject({ value: { netPaise: 12500 }, provenance: { window: { from: "2026-12-01", to: "2026-12-31" } } });
+  });
+  it("metric_class: teacher gets own batch only, other batch denied; student rows are aliases, never names or ids", async () => {
+    const own = (await metricClassTool.run(ctxFor(P.teacherA), { metric: "attendance_rate", from: "2026-12-01", to: "2026-12-31" })) as never;
+    metricClassTool.output.parse(own);
+    expect(own).toMatchObject({ ok: true, value: { classes: 17 } });
+    expect(await metricClassTool.run(ctxFor(P.teacherA), { metric: "attendance_rate", from: "2026-12-01", to: "2026-12-31", batchId: ID.P1 })).toMatchObject({ ok: false, code: "denied" });
+    const streaks = (await metricClassTool.run(ctxFor(P.admin1), { metric: "absence_streaks", minDays: 1 })) as never;
+    metricClassTool.output.parse(streaks);
+    const j = JSON.stringify(streaks);
+    expect(j).not.toMatch(new RegExp(`Asha|Dev|Chitra|studentName|${[ID.S1, ID.S2, ID.S3, ID.S4, ID.eS1, ID.eS4].join("|")}`));
+    expect(j).toMatch(/stu_[0-9a-f]{10}/);
+  });
+  it("metric_needs_attention and the attendance report tool", async () => {
+    const na = (await metricAttentionTool.run(ctxFor(P.admin1), {})) as never;
+    metricAttentionTool.output.parse(na);
+    expect(JSON.stringify(na)).not.toMatch(new RegExp(`Asha|Dev|Bilal|${[ID.S1, ID.S2, ID.S4, ID.eS1, ID.eS4].join("|")}`));
+    const t = (await metricAttentionTool.run(ctxFor(P.teacherA), {})) as never;
+    expect(t).toMatchObject({ denied: ["overdue_fees", "unpaid_after_reminder"] });
+    expect(JSON.stringify(t)).not.toMatch(/amountPaise/);
+    const rep = (await metricReportAttendanceTool.run(ctxFor(P.admin1), { month: "2026-12" })) as never;
+    metricReportAttendanceTool.output.parse(rep);
+    expect(rep).toMatchObject({ ok: true });
   });
 });
