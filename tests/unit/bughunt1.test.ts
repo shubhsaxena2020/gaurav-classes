@@ -33,7 +33,7 @@ async function freshEnrolment(scope: Scope, branchId: string, totalRupees = 1000
 }
 
 beforeAll(async () => {
-  db = await createTestDb(true);
+  db = await createTestDb("multi");
   owner = await scopeFor(DEMO_IDS.owner);
   adminGeeta = await scopeFor(DEMO_IDS.adminGeeta);
   teacherMath = await scopeFor(DEMO_IDS.teacherMath);

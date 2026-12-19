@@ -51,7 +51,7 @@ const ctx = (scope: Scope, llm: ChatLlm, now?: Date) => ({ db, scope, ip: "127.0
 const pendingOf = async (r: Awaited<ReturnType<typeof runTurn>>) => r.cards.find((c) => c.type === "preview") as { type: "preview"; actionId: string; tool: string; preview: { lines: { label: string; value: string }[] } } | undefined;
 
 beforeAll(async () => {
-  db = await createTestDb(true);
+  db = await createTestDb("multi");
   owner = await scopeFor(DEMO_IDS.owner);
   adminGeeta = await scopeFor(DEMO_IDS.adminGeeta);
   teacher = await scopeFor(DEMO_IDS.teacherMath);

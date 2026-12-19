@@ -25,7 +25,7 @@ async function main() {
   const db = drizzle(sql, { schema }) as unknown as DB;
   const [{ n }] = await sql`select count(*)::int as n from students`;
   if (n > 0) throw new Error("This database already has students. Use a fresh database.");
-  await seed(db);
+  await seed(db, { multiBranch: true });
   console.log("demo base seeded");
 
   const t0 = Date.now();

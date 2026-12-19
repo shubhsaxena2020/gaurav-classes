@@ -60,7 +60,7 @@ async function newBatch(capacity = 40, branch = GN, scope = adminGn) {
 }
 
 beforeAll(async () => {
-  db = await createTestDb();
+  db = await createTestDb("multi");
   owner = await scopeFor(DEMO_IDS.owner);
   adminGn = await scopeFor(DEMO_IDS.adminGeeta);
   adminKp = await scopeFor(DEMO_IDS.adminKalyanpur);

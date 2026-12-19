@@ -59,7 +59,8 @@ export function metered(inner: ChatLlm, rec: Rec, budget: Budget): ChatLlm {
 }
 
 export async function seededDb() {
-  const db: DB = await createTestDb(true);
+  // The three-branch fixture on purpose: the 56 cases (cross-branch denial, branch names) and the 4 Dec baseline were written against it.
+  const db: DB = await createTestDb("multi");
   const scopeFor = async (id: string): Promise<Scope> => makeScope((await loadAuthedUser(db, id))!);
   const scopes = { owner: await scopeFor(DEMO_IDS.owner), adminGeeta: await scopeFor(DEMO_IDS.adminGeeta), teacher: await scopeFor(DEMO_IDS.teacherMath) };
   for (const b of [DEMO_IDS.geeta, DEMO_IDS.kalyanpur, DEMO_IDS.kakadeo]) {

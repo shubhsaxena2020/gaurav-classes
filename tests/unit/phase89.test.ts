@@ -50,7 +50,7 @@ const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(4
 const EXE = Buffer.concat([Buffer.from("MZ"), Buffer.alloc(58), Buffer.from("This program cannot be run in DOS mode.")]);
 
 beforeAll(async () => {
-  db = await createTestDb(true);
+  db = await createTestDb("multi");
   owner = await scopeFor(DEMO_IDS.owner);
   adminGeeta = await scopeFor(DEMO_IDS.adminGeeta);
   adminKalyanpur = await scopeFor(DEMO_IDS.adminKalyanpur);

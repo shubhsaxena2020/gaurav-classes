@@ -55,7 +55,7 @@ async function ledgerCollections(from: string, to: string) {
 }
 
 beforeAll(async () => {
-  db = await createTestDb(true);
+  db = await createTestDb("multi");
   owner = await scopeFor(DEMO_IDS.owner);
   adminGeeta = await scopeFor(DEMO_IDS.adminGeeta);
   adminKalyanpur = await scopeFor(DEMO_IDS.adminKalyanpur);
@@ -295,7 +295,7 @@ describe("streamed CSV", () => {
     const plan = await planExport(db, owner, { kind: "collections", from: "2000-01-01", to: today }, 1);
     const reader = csvStream(plan).getReader();
     const first = await reader.read();
-    expect(new TextDecoder("utf-8", { ignoreBOM: true }).decode(first.value)).toMatch(/^﻿Date,Branch,Mode/);
+    expect(new TextDecoder("utf-8", { ignoreBOM: true }).decode(first.value)).toMatch(/^﻿Date,Mode/);
     await reader.cancel();
     const whole = csvStream(await planExport(db, owner, { kind: "collections", from: "2000-01-01", to: today }, 1));
     const chunks: number[] = [];
@@ -329,7 +329,7 @@ describe("streamed CSV", () => {
     const [st] = await db.select().from(s.testStats).orderBy(sql`${s.testStats.attempts} desc`).limit(1);
     const one = await exportCsv(db, owner, { kind: "tests", testId: st.testId });
     const lines = one.csv.trim().split("\r\n");
-    expect(lines[0]).toBe("Test,Batch,Branch,Student,Score,Out of,Percent,Correct,Wrong,Skipped,Submitted at (IST),Auto-submitted");
+    expect(lines[0]).toBe("Test,Batch,Student,Score,Out of,Percent,Correct,Wrong,Skipped,Submitted at (IST),Auto-submitted");
     expect(lines.length - 1).toBe(st.attempts);
     expect(one.rows).toBe(st.attempts);
     await expect(exportCsv(db, owner, { kind: "tests", testId: "not-a-uuid" })).rejects.toThrow(/Unknown test/);

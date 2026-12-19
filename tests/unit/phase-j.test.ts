@@ -62,7 +62,7 @@ async function classFixture(opts: { programmeId?: string; branchId?: string; sc?
 }
 
 beforeAll(async () => {
-  db = await createTestDb(true);
+  db = await createTestDb("multi");
   owner = await scopeFor(DEMO_IDS.owner);
   adminGeeta = await scopeFor(DEMO_IDS.adminGeeta);
   adminKalyanpur = await scopeFor(DEMO_IDS.adminKalyanpur);

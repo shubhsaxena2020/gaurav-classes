@@ -56,7 +56,7 @@ async function scopeFor(id: string) {
 const ctxFor = (studentId: string, branchId: string, batchIds: string[]): StudentContext => ({ studentId, branchId, name: "x", phone: "", batchIds });
 
 beforeAll(async () => {
-  db = await createTestDb(true);
+  db = await createTestDb("multi");
   owner = await scopeFor(DEMO_IDS.owner);
   adminGeeta = await scopeFor(DEMO_IDS.adminGeeta);
   adminKalyanpur = await scopeFor(DEMO_IDS.adminKalyanpur);

@@ -39,7 +39,7 @@ const studentViewer = (id: string): Viewer => ({ id, name: "Student", role: "stu
 const pdf = (t = "T") => makeDemoPdf(t, ["a line"]);
 
 beforeAll(async () => {
-  db = await createTestDb(true);
+  db = await createTestDb("multi");
   owner = await scopeFor(DEMO_IDS.owner);
   adminGeeta = await scopeFor(DEMO_IDS.adminGeeta);
   adminKalyanpur = await scopeFor(DEMO_IDS.adminKalyanpur);

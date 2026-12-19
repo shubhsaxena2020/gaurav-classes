@@ -1,6 +1,6 @@
 # Gaurav Classes
 
-Multi-branch coaching-centre management system (Kanpur). Product spec and plan live in `docs/` (`SPEC.md`, `BUILD-PLAN.md`, `QUESTIONS-FOR-SHUBH.md`).
+Coaching-centre management system for **Gaurav Classes, Namak Factory, Kanpur** (a single centre since R7; see `docs/R7-SINGLE-BRANCH.md`). Product spec and plan live in `docs/` (`SPEC.md`, `BUILD-PLAN.md`, `QUESTIONS-FOR-SHUBH.md`).
 
 **Status:** phases 0-11 done (the doubt assistant is not built): scaffold, CI, deploy, auth, roles, branches, staff, audit log, admin shell (phases 0-1); programmes, subjects, batches, students, public admission requests, enrolments (phase 2); fee plans, instalments, payments, UPI QR, printable receipts, dues, refunds, daily cash close (phase 3); attendance, monthly attendance %, low-attendance flag, weekly timetable with clash detection (phase 4); content library with YouTube and signed-URL file storage, publish/schedule, progress and resume, access log, watermarked player (phase 5); question bank, timed tests with negative marking, ranks and topic analysis, CSV import (phase 6); student and parent phone app, installable PWA (phase 7); announcements by scope, WhatsApp share lists, student notes with moderation, collections/dues/attendance reports with CSV (phase 8); AI layer with per-branch switches, fee-reminder drafts and MCQ drafts behind a provider interface (phase 9). **The whole app is English only** (decision of 2026-12-02: no language toggle, no Hindi catalogue).
 
@@ -15,8 +15,8 @@ Multi-branch coaching-centre management system (Kanpur). Product spec and plan l
 | Role | Mobile | Email |
 |---|---|---|
 | Super admin | 9000000001 | owner@demo.gauravclasses.test |
-| Branch admin, Geeta Nagar | 9000000002 | admin.geeta@demo.gauravclasses.test |
-| Branch admin, Kalyanpur | 9000000003 | admin.kalyanpur@demo.gauravclasses.test |
+| Centre admin | 9000000002 | admin.geeta@demo.gauravclasses.test |
+| Centre admin (second login) | 9000000003 | admin.kalyanpur@demo.gauravclasses.test |
 | Teacher, Geeta Nagar | 9000000011 | teacher.math@demo.gauravclasses.test |
 | Student (Geeta Nagar) | 9000000021 | student@demo.gauravclasses.test |
 | Student (Kalyanpur) | 9000000022 | student2@demo.gauravclasses.test |
@@ -27,7 +27,7 @@ Sign in with the mobile number or the email. The login page in demo mode has one
 
 ## Public admission form
 
-`/register` needs no sign-in. A parent picks a branch (and optionally a batch) and sends a request; it is rate limited per IP and has a honeypot field. Nothing becomes a student until a branch admin approves it from **Admissions**, which creates the student and enrols them in the requested batch in one transaction. If the phone number already belongs to a student the admin can see, the inbox warns and offers to link the request to that student instead of creating a duplicate.
+`/register` needs no sign-in. A parent optionally picks a batch and sends a request; it is rate limited per IP and has a honeypot field. Nothing becomes a student until a branch admin approves it from **Admissions**, which creates the student and enrols them in the requested batch in one transaction. If the phone number already belongs to a student the admin can see, the inbox warns and offers to link the request to that student instead of creating a duplicate.
 
 ## Stack
 
@@ -57,7 +57,8 @@ E2E uses 1 worker and starts the production build on port 3217. Against a deploy
 | `MIGRATE_DATABASE_URL` / `POSTGRES_URL_NON_POOLING` | Direct URL used by `db:migrate`. |
 | `CRON_SECRET` | Optional but recommended. When set, `/api/cron/keepalive` (the daily Vercel Cron) only answers a request carrying it, which Vercel adds by itself. **Required on Vercel for the job drain** (`/api/cron/jobs`, push delivery and retention; see `docs/PHASE-F.md`). |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Optional. All three set = phone alerts (web push) are on; any missing = off and hidden. Generate the pair once with `npx web-push generate-vapid-keys`; the subject is `mailto:you@example.com`. |
-| `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` | All three set = an OpenAI-compatible model writes the AI drafts; none set = the built-in demo provider. |
+| `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` | All three set = an OpenAI-compatible model writes the AI drafts; none set = the built-in demo provider. Production: OpenCode Go, `https://opencode.ai/zen/go/v1`, model `deepseek-v4.1-flash`. |
+| `AI_EXTRA_HEADERS` | Optional JSON object of extra request headers, e.g. `{"x-opencode-session":"gaurav-classes-{feature}"}` (OpenCode Go requires `x-opencode-session`; `{feature}` becomes the AI feature name). Header names that would override authentication are refused; values are never logged. |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | Cloudflare R2 (S3 API) for notes/DPP PDFs. All four set = new uploads go to R2 and students get 10-minute presigned links. Unset = the in-memory demo file store (demo mode only). No R2 account exists yet, so the R2 path is covered by a signing test against AWS's published example, not by a live bucket. |
 
 ## Moving off demo mode
@@ -71,8 +72,8 @@ Full steps, with the commands, are in [`docs/RUNBOOK.md`](docs/RUNBOOK.md). In s
 
 ## Access model (phase 1)
 
-- Roles: super admin, branch admin, teacher, student, parent. Permission matrix and route rules are in `src/lib/permissions.ts`.
-- Every data-access function takes a `Scope` (`src/server/scope.ts`). Super admin sees all branches; everyone else only their own. Branch admins can manage teachers in their own branches only; only the super admin manages branches.
+- Roles: owner (`super_admin`), centre admin (`branch_admin` in the database), teacher, student, parent. Permission matrix and route rules are in `src/lib/permissions.ts`.
+- Every data-access function takes a `Scope` (`src/server/scope.ts`). The product is a single centre now (one active branch, "Namak Factory"), so every user resolves to that one branch; the isolation engine is kept. Centre admins can manage teachers; only the owner edits the centre details (`/centre`).
 - Login accepts mobile or email; 5 wrong passwords lock the account for 15 minutes; IP and identifier rate limits sit on top. Deactivating a person or resetting their password signs them out everywhere.
 - The audit log is append-only, holds no personal data, and branch admins only see rows for their own branches.
 - Registration is by admin approval (default from `docs/QUESTIONS-FOR-SHUBH.md`); the request/approval flow arrives in phase 2. UI strings go through the English catalogue in `src/lib/i18n.ts`.

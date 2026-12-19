@@ -2,7 +2,7 @@ import bcrypt from "bcryptjs";
 import { addDays, todayIST } from "@/lib/money";
 import { applyFeePlanTx, recordPayment, type PaymentMode } from "@/server/fees";
 import { makeScope } from "@/server/scope";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { DB } from "./index";
 import { auditLog, batches, feePlans, batchTeachers, branches, enrolments, programmes, registrationRequests, students, subjects, userBranches, users } from "./schema";
 
@@ -47,15 +47,31 @@ export const DEMO_IDS = {
 } as const;
 
 export const DEMO_LOGINS = [
-  { role: "Super admin", phone: "9000000001", email: "owner@demo.gauravclasses.test", name: "Demo Owner" },
-  { role: "Branch admin (Geeta Nagar)", phone: "9000000002", email: "admin.geeta@demo.gauravclasses.test", name: "Demo Admin Geeta" },
-  { role: "Branch admin (Kalyanpur)", phone: "9000000003", email: "admin.kalyanpur@demo.gauravclasses.test", name: "Demo Admin Kalyanpur" },
-  { role: "Teacher (Geeta Nagar)", phone: "9000000011", email: "teacher.math@demo.gauravclasses.test", name: "Demo Teacher Maths" },
-  { role: "Student (Geeta Nagar)", phone: "9000000021", email: "student@demo.gauravclasses.test", name: "Demo Student" },
+  { role: "Owner", phone: "9000000001", email: "owner@demo.gauravclasses.test", name: "Demo Owner" },
+  { role: "Centre admin", phone: "9000000002", email: "admin.geeta@demo.gauravclasses.test", name: "Demo Admin Geeta" },
+  { role: "Centre admin (second login)", phone: "9000000003", email: "admin.kalyanpur@demo.gauravclasses.test", name: "Demo Admin Kalyanpur" },
+  { role: "Teacher", phone: "9000000011", email: "teacher.math@demo.gauravclasses.test", name: "Demo Teacher Maths" },
+  { role: "Student", phone: "9000000021", email: "student@demo.gauravclasses.test", name: "Demo Student" },
   { role: "Parent", phone: "9000000031", email: "parent@demo.gauravclasses.test", name: "Demo Parent" },
 ] as const;
 
-export async function seed(db: DB) {
+/**
+ * `seed(db)` loads the demo world as ONE centre ("Namak Factory"): the three fictional source branches below are created and then folded
+ * into the first one by the very SQL of migration 0021, which also exercises that migration (clashing batch names, receipt numbers, cash
+ * closes). `seed(db, { multiBranch: true })` keeps the three branches: it is the fixture the unit tests use to prove that scoping still
+ * keeps one branch's data from another's (the engine is unchanged; the product just has one branch now).
+ */
+export async function seed(db: DB, opts: { multiBranch?: boolean } = {}) {
+  await seedMultiBranch(db);
+  if (opts.multiBranch) return;
+  const { migrations } = await import("./migrations.generated");
+  const m = migrations.find((x) => x.tag.startsWith("0021_"));
+  if (!m) throw new Error("migration 0021 is missing");
+  for (const stmt of m.statements) await db.execute(sql.raw(stmt));
+  await db.update(branches).set({ code: "NF", receiptPrefix: "NF", address: "Demo address, Namak Factory, Kanpur", upiVpa: "demo.namakfactory@upi", upiName: "Gaurav Classes Namak Factory (demo)" }).where(eq(branches.id, DEMO_IDS.geeta));
+}
+
+async function seedMultiBranch(db: DB) {
   const hash = bcrypt.hashSync(DEMO_PASSWORD, 10);
   await db.insert(branches).values([
     { id: DEMO_IDS.geeta, name: "Geeta Nagar", code: "GN", address: "Demo address, Geeta Nagar, Kanpur", phone: "9000000100", receiptPrefix: "GN", upiVpa: "demo.geetanagar@upi", upiName: "Gaurav Classes Geeta Nagar (demo)" },

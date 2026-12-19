@@ -18,7 +18,7 @@ let owner: Scope, gnAdmin: Scope, kpAdmin: Scope, teacher: Scope;
 const input = (name: string, phone: string) => ({ branchId: DEMO_IDS.geeta, name, phone, guardianName: "", guardianPhone: "", className: "", school: "" });
 
 beforeAll(async () => {
-  db = await createTestDb();
+  db = await createTestDb("multi");
   [owner, gnAdmin, kpAdmin, teacher] = await Promise.all([DEMO_IDS.owner, DEMO_IDS.adminGeeta, DEMO_IDS.adminKalyanpur, DEMO_IDS.teacherMath].map(scopeFor));
 }, 60_000);
 

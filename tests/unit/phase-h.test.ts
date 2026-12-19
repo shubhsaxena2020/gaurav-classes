@@ -100,7 +100,7 @@ const auditOf = (entityId: string) => db.select().from(s.auditLog).where(eq(s.au
 const row = async (id: string) => (await db.select().from(s.serviceRequests).where(eq(s.serviceRequests.id, id)))[0];
 
 beforeAll(async () => {
-  db = await createTestDb(true);
+  db = await createTestDb("multi");
   owner = await scopeFor(DEMO_IDS.owner);
   adminGeeta = await scopeFor(DEMO_IDS.adminGeeta);
   adminKalyanpur = await scopeFor(DEMO_IDS.adminKalyanpur);

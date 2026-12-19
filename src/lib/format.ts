@@ -5,6 +5,7 @@ const ACTION_LABELS: Record<string, string> = {
   "auth.login_failed": "Failed sign-in",
   "auth.login_locked": "Sign-in blocked (locked)",
   "auth.account_locked": "Account locked",
+  "centre.merge": "Branch merged into the centre",
   "branch.create": "Branch created",
   "branch.update": "Branch updated",
   "branch.activate": "Branch activated",

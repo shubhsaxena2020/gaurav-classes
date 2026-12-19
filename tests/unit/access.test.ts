@@ -25,7 +25,7 @@ async function scopeFor(id: string) {
 }
 
 beforeAll(async () => {
-  db = await createTestDb(true);
+  db = await createTestDb("multi");
   owner = await scopeFor(DEMO_IDS.owner);
   adminGeeta = await scopeFor(DEMO_IDS.adminGeeta);
   adminKalyanpur = await scopeFor(DEMO_IDS.adminKalyanpur);
@@ -232,7 +232,7 @@ describe("phone normalisation", () => {
 
 describe("branch staff counts", () => {
   it("counts admins and teachers per branch", async () => {
-    const fresh = await createTestDb(true);
+    const fresh = await createTestDb("multi");
     const rows = await listBranches(fresh, owner);
     const by = Object.fromEntries(rows.map((r) => [r.code, r.staffCount]));
     expect(by.GN).toBe(3); // admin + maths + physics

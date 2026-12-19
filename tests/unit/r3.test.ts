@@ -28,7 +28,7 @@ let stu2: StudentContext; // Demo Student Two: Kalyanpur
 let owner: Scope, gnAdmin: Scope, kpAdmin: Scope, math: Scope, physics: Scope, commerce: Scope;
 
 beforeAll(async () => {
-  db = await createTestDb();
+  db = await createTestDb("multi");
   stu = (await studentContext(db, DEMO_IDS.student))!;
   stu2 = (await studentContext(db, DEMO_IDS.student2))!;
   [owner, gnAdmin, kpAdmin, math, physics, commerce] = await Promise.all([DEMO_IDS.owner, DEMO_IDS.adminGeeta, DEMO_IDS.adminKalyanpur, DEMO_IDS.teacherMath, DEMO_IDS.teacherPhysics, DEMO_IDS.teacherCommerce].map(scopeFor));

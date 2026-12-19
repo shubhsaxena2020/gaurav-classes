@@ -31,7 +31,7 @@ async function scopeFor(id: string) {
 }
 
 beforeAll(async () => {
-  db = await createTestDb(true);
+  db = await createTestDb("multi");
   owner = await scopeFor(DEMO_IDS.owner);
   for (const b of [DEMO_IDS.geeta, DEMO_IDS.kalyanpur, DEMO_IDS.kakadeo]) {
     await setSwitch(db, owner, b, "assistant", true);

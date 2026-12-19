@@ -91,7 +91,7 @@ const excOf = async (batchId: string) => {
 };
 
 beforeAll(async () => {
-  db = await createTestDb(true);
+  db = await createTestDb("multi");
   admin = await scopeFor(DEMO_IDS.adminGeeta);
 }, 120_000);
 

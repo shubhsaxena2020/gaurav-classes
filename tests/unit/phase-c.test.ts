@@ -104,7 +104,7 @@ async function world(from: string, to: string) {
 
 /** Closures and bulk changes are global and long-lived, so each group of tests runs on its own database (and its own dates) and cannot see the others. */
 const freshDb = async () => {
-  db = await createTestDb(true);
+  db = await createTestDb("multi");
 };
 /** A Sunday nobody else in this group has used. */
 let cursor = 0;

@@ -3,5 +3,5 @@ import { fileURLToPath } from "node:url";
 
 export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
-  test: { include: ["tests/unit/**/*.test.ts"], environment: "node", testTimeout: 60000, pool: "forks", maxWorkers: 2 },
+  test: { include: ["tests/unit/**/*.test.ts"], environment: "node", testTimeout: 60000, hookTimeout: 60000, pool: "forks", maxWorkers: 2 },
 });

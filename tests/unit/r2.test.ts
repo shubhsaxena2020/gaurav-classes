@@ -16,7 +16,7 @@ const today = todayIST();
 const scopeFor = async (id: string): Promise<Scope> => makeScope((await loadAuthedUser(db, id))!);
 
 beforeAll(async () => {
-  db = await createTestDb();
+  db = await createTestDb("multi");
   await ensureOccurrences(db, { from: addDays(today, -7), to: today });
 });
 

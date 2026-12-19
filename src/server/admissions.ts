@@ -49,10 +49,10 @@ export async function submitRegistration(db: DB, input: RequestInput, ip = "") {
     guardianPhone = g;
   }
   const [b] = await db.select({ id: branches.id }).from(branches).where(and(eq(branches.id, input.branchId), eq(branches.active, true), isNull(branches.deletedAt)));
-  if (!b) throw new UserError("Please choose a branch.");
+  if (!b) throw new UserError("Admission requests are closed right now. Please call the centre.");
   if (input.batchId) {
     const [bt] = await db.select({ id: batches.id }).from(batches).where(and(eq(batches.id, input.batchId), eq(batches.branchId, b.id), eq(batches.active, true), isNull(batches.deletedAt)));
-    if (!bt) throw new UserError("That batch is not open at the chosen branch.");
+    if (!bt) throw new UserError("That batch is not open for admission.");
   }
   const [dup] = await db
     .select({ id: registrationRequests.id })

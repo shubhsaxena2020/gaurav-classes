@@ -61,7 +61,7 @@ describe.skipIf(!url)("real Postgres: concurrency guarantees", () => {
     client = postgres(u.toString(), { max: 16, prepare: false, onnotice: () => {} });
     for (const m of migrations) for (const stmt of m.statements) await client.unsafe(stmt);
     db = drizzle(client, { schema });
-    await seed(db);
+    await seed(db, { multiBranch: true });
     const o = await loadAuthedUser(db, DEMO_IDS.owner);
     const g = await loadAuthedUser(db, DEMO_IDS.adminGeeta);
     owner = makeScope(o!);

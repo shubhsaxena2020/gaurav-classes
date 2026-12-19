@@ -5,10 +5,10 @@ import { getDb } from "@/db";
 import { clientIp } from "@/lib/auth";
 import { toActionError, type ActionState } from "@/lib/action";
 import { rateLimit } from "@/lib/rate-limit";
-import { submitRegistration } from "@/server/admissions";
+import { listPublicBranches, submitRegistration } from "@/server/admissions";
 
 const Schema = z.object({
-  branchId: z.string().uuid("Please choose a branch"),
+  branchId: z.string().uuid().optional(),
   batchId: z.string().default(""),
   name: z.string().trim().min(2, "Enter the student's name").max(80),
   phone: z.string().trim().min(1, "Enter a mobile number").max(20),
@@ -28,7 +28,11 @@ export async function requestAdmissionAction(_: ActionState, fd: FormData): Prom
     if (!rl.ok) return { error: `Too many requests from this network. Please try again in ${Math.ceil(rl.retryAfterSec / 60)} minutes.` };
     const p = Schema.parse(Object.fromEntries([...fd.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("$ACTION"))));
     const batchId = p.batchId && z.string().uuid().safeParse(p.batchId).success ? p.batchId : null;
-    await submitRegistration(await getDb(), { ...p, batchId }, ip);
+    const db = await getDb();
+    // One centre: the form does not ask for a branch; the server uses the only active one (a posted id is still checked by submitRegistration).
+    const branchId = p.branchId ?? (await listPublicBranches(db))[0]?.id;
+    if (!branchId) return { error: "Admission requests are closed right now. Please call the centre." };
+    await submitRegistration(db, { ...p, branchId, batchId }, ip);
     return { ok: true, message: "sent" };
   } catch (e) {
     return toActionError(e);

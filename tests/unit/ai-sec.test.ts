@@ -52,7 +52,7 @@ async function setAll(on: boolean, feature: "assistant" | "test_generator" = "as
 }
 
 beforeAll(async () => {
-  db = await createTestDb(true);
+  db = await createTestDb("multi");
   owner = await scopeFor(DEMO_IDS.owner);
   adminGeeta = await scopeFor(DEMO_IDS.adminGeeta);
   teacher = await scopeFor(DEMO_IDS.teacherMath);

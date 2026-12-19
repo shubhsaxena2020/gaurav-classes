@@ -109,7 +109,7 @@ const recipients = (eventId: string) => db.select().from(s.notificationRecipient
 const roleCount = (rows: { role: string }[], role: string) => rows.filter((r) => r.role === role).length;
 
 beforeAll(async () => {
-  db = await createTestDb(true);
+  db = await createTestDb("multi");
   owner = await scopeFor(DEMO_IDS.owner);
   adminGeeta = await scopeFor(DEMO_IDS.adminGeeta);
   adminKalyanpur = await scopeFor(DEMO_IDS.adminKalyanpur);

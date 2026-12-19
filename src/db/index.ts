@@ -146,7 +146,8 @@ export async function getDb(): Promise<DB> {
 }
 
 /** For tests: a fresh isolated in-memory database. */
-export async function createTestDb(withSeed = true): Promise<DB> {
+/** `true`: the demo world as one centre (what the app serves). `"multi"`: three branches, the fixture for scope-isolation tests. */
+export async function createTestDb(withSeed: boolean | "multi" = true): Promise<DB> {
   const { PGlite } = await import("@electric-sql/pglite");
   const { pg_trgm } = await import("@electric-sql/pglite/contrib/pg_trgm");
   const { drizzle } = await import("drizzle-orm/pglite");
@@ -156,7 +157,7 @@ export async function createTestDb(withSeed = true): Promise<DB> {
   const db = drizzle(client, { schema }) as unknown as DB;
   if (withSeed) {
     const { seed } = await import("./seed");
-    await seed(db);
+    await seed(db, { multiBranch: withSeed === "multi" });
   }
   return db;
 }

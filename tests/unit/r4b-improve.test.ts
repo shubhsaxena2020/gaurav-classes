@@ -23,7 +23,7 @@ const stub = (...steps: ChatResult[]): ChatLlm => {
 const previews = async () => (await db.select({ n: sql<number>`count(*)::int` }).from(s.aiPendingActions))[0].n;
 
 beforeAll(async () => {
-  db = await createTestDb(true);
+  db = await createTestDb("multi");
   const sc = async (id: string) => makeScope((await loadAuthedUser(db, id))!);
   owner = await sc(DEMO_IDS.owner);
   adminGeeta = await sc(DEMO_IDS.adminGeeta);

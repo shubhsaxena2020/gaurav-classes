@@ -87,7 +87,7 @@ const jobsOf = (kind: string) => db.select().from(s.jobs).where(eq(s.jobs.kind, 
 const count = async (table: Parameters<DB["select"]>[0] extends never ? never : any) => (await db.select({ n: sql<number>`count(*)::int` }).from(table))[0].n as number; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 beforeAll(async () => {
-  db = await createTestDb(true);
+  db = await createTestDb("multi");
   adminGeeta = await scopeFor(DEMO_IDS.adminGeeta);
 }, 120_000);
 
