@@ -223,7 +223,7 @@ describe("M3: retention and personal data in cards and pending rows", () => {
     expect(await pendingRow(oldRow.id)).toBeUndefined();
     const u = await pendingRow(untouched.id);
     expect(u.payload).toEqual({});
-    expect(u.preview).toEqual({});
+    expect(JSON.stringify(u.preview)).not.toContain("9000007775"); // R9: masked in place (the chat-card copy is masked in the same pass)
     expect(u.status).toBe("cancelled");
     expect((await pendingRow(live.id)).payload).toEqual({ phone: "9000007775" }); // still waiting for its owner
   });
@@ -336,7 +336,8 @@ describe("L5: medical attendance is shown to the model as leave", () => {
     await saveSheet(db, owner, DEMO_IDS.batchGnFoundation9, date, { absentIds: [], lateIds: [], leaveIds: [], medicalIds: [pupil.studentId] });
     const m = stub(call("attendance_status", { batch: "Class 9 Foundation", date }), say("done"));
     const r = await runTurn(ctx(owner, m), "attendance");
-    expect(m.seen[1]).toContain("Demo Pupil 05");
+    expect(m.seen[1]).not.toContain("Demo Pupil 05"); // R9: the model sees a reference, not the name
+    expect(m.seen[1]).toMatch(/\[STU_[a-z]{5}_\d+\]/);
     expect(m.seen[1]).not.toMatch(/medical/i);
     expect(m.seen[1]).toContain('"status":"leave"');
     const card = r.cards.find((c) => c.type === "result") as { rows: string[][] };

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { DB } from "@/db";
+import { scrubPending } from "./ai/agent/pending";
 import { enqueue, registerJob } from "./jobs";
 import { rowsOf } from "./rows";
 
@@ -26,6 +27,8 @@ export const RETENTION = {
   /** AI request log (pseudonymised prompts). The hourly rate limit only looks back one hour. */
   aiCallDays: 365,
   /** AI assistant chat history (cards can show student details) and stored previews. The docs promise 30 days; this enforces it for people who stopped chatting. */
+  /** R9: the stored copy of a model prompt (only written when AI_LOG_PROMPTS=1) is blanked after this many days; the call row itself (counts, status) stays for aiCallDays. */
+  aiPromptDays: 7,
   aiChatDays: 30,
   aiPendingDays: 30,
   /** Login session rows. The signed cookie expires after 12 hours, so a row this old can never be used again. */
@@ -103,13 +106,17 @@ export async function runRetention(db: DB, opts: { now?: Date; chunk?: number } 
     "ai_pending_actions",
     sql`with d as (delete from ai_pending_actions where id in (select id from ai_pending_actions where created_at < ${cutoff(now, RETENTION.aiPendingDays)} limit ${chunk}) returning 1) select count(*)::int as n from d`,
   );
+  await run("ai_call_prompts", sql`with d as (update ai_calls set prompt = '' where id in (select id from ai_calls where prompt <> '' and created_at < ${cutoff(now, RETENTION.aiPromptDays)} limit ${chunk}) returning 1) select count(*)::int as n from d`);
   // A preview that was never confirmed or cancelled expires after 10 minutes and can no longer run: its payload (phone numbers) goes now, not in 30 days.
-  await run(
-    "ai_pending_scrub",
-    sql`with d as (update ai_pending_actions set status = case when status = 'pending' then 'cancelled' else status end, payload = '{}'::jsonb, preview = '{}'::jsonb
-          where id in (select id from ai_pending_actions where payload <> '{}'::jsonb and (status <> 'pending' or expires_at < ${now.toISOString()}::timestamptz) limit ${chunk}) returning 1)
-        select count(*)::int as n from d`,
+  // The chat history holds a second copy of every preview card, so the cards are masked in the same pass (R9: they used to keep their details).
+  const due = rowsOf<{ id: string; user_id: string }>(
+    await db.execute(sql`select id, user_id from ai_pending_actions where payload <> '{}'::jsonb and (status <> 'pending' or expires_at < ${now.toISOString()}::timestamptz) limit ${Math.min(chunk, 500)}`),
   );
+  for (const r of due) {
+    await db.execute(sql`update ai_pending_actions set status = case when status = 'pending' then 'cancelled' else status end where id = ${r.id} and status = 'pending'`);
+    await scrubPending(db, r.user_id, r.id);
+  }
+  removed.ai_pending_scrub = due.length;
   await run(
     "user_sessions",
     sql`with d as (delete from user_sessions where id in (select id from user_sessions where created_at < ${cutoff(now, RETENTION.sessionDays)} limit ${chunk}) returning 1) select count(*)::int as n from d`,

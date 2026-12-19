@@ -524,7 +524,7 @@ describe("fee-reminder drafts", () => {
       for (const e of emails) expect(c.prompt.toLowerCase()).not.toContain(e.toLowerCase());
       expect(c.prompt).not.toMatch(/\d{10}/);
     }
-    expect(calls.some((c) => c.prompt.includes("[STUDENT_"))).toBe(true); // the sample row carried a token, not a name
+    expect(calls.every((c) => c.prompt === "")).toBe(true); // R9: prompt bodies are not stored by default
   });
 });
 
@@ -605,9 +605,9 @@ describe("MCQ draft generator: drafts stay drafts until a teacher approves", () 
     const r = await generateMcqDrafts(db, teacherMath, { batchId: DEMO_IDS.batchGnMaths10, subjectId, chapter: "Photosynthesis", notes: NOTES, count: 3, difficulty: "easy", provider: spy });
     expect(r.drafts.length).toBeGreaterThan(0);
     expect(sent).not.toMatch(/Aarav|Sharma|9000001001|aarav\.parent|example\.com/i);
-    expect(sent).toContain("[STUDENT_");
-    expect(sent).toContain("[PHONE]");
-    expect(sent).toContain("[EMAIL]");
+    expect(sent).toMatch(/\[STU_[a-z]{5}_\d+\]/);
+    expect(sent).toMatch(/\[PHONE_/);
+    expect(sent).toMatch(/\[EMAIL_/);
     // ... and nothing personal was written to the log either, for any call made in this whole file.
     const { names, phones, emails } = await allPersonalStrings();
     for (const c of await db.select().from(s.aiCalls)) {

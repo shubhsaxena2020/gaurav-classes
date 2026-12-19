@@ -147,8 +147,8 @@ describe("tool permissions", () => {
     expect(systemPrompt("super_admin", "x", "y", new Date())).not.toMatch(/NO tools for/);
   });
 
-  it("the system prompt tells the model to answer in the language of the latest message", () => {
-    expect(systemPrompt("super_admin", "x", "y", new Date())).toMatch(/LATEST message[\s\S]*English reply[\s\S]*Never switch to Hinglish/);
+  it("the system prompt tells the model to answer in English only (R9)", () => {
+    expect(systemPrompt("super_admin", "x", "y", new Date())).toMatch(/Always reply in clear, simple English[\s\S]*your reply is English only/);
   });
 
   it("a hallucinated call to a tool the teacher does not have is refused and creates nothing", async () => {
@@ -256,7 +256,7 @@ describe("arguments, clarification and bounded loop", () => {
   it("sends no phone numbers to the model in look-up results (only the last 4 digits)", async () => {
     const m = stub(call("find_students", { query: "Aarav" }), say("found"));
     await runTurn(ctx(adminGeeta, m), "find Aarav");
-    expect(m.seen[1].text).toContain("phoneLast4");
+    expect(m.seen[1].text).not.toContain("phoneLast4"); // R9: not even the suffix is sent
     expect(m.seen[1].text).not.toContain("9000001001");
     const logged = (await db.select().from(s.aiCalls).where(eq(s.aiCalls.userId, adminGeeta.userId))).map((r) => r.prompt).join("\n");
     expect(logged).not.toContain("9000001001");
@@ -297,11 +297,11 @@ describe("preview, then confirm (real code paths)", () => {
   });
 
   it("a confirmation token is single-use: a second Confirm does nothing", async () => {
-    const m = stub(call("add_student", { name: "Once Only", phone: "9000008881", branch: "Geeta Nagar" }));
-    const card = (await pendingOf(await runTurn(ctx(adminGeeta, m), "add student Once Only")))!;
+    const m = stub(call("add_student", { name: "Once Twice", phone: "9000008881", branch: "Geeta Nagar" }));
+    const card = (await pendingOf(await runTurn(ctx(adminGeeta, m), "add student Once Twice")))!;
     const [a, b] = await Promise.all([confirmPending(db, adminGeeta, card.actionId), confirmPending(db, adminGeeta, card.actionId)]);
     expect([a.ok, b.ok].filter(Boolean)).toHaveLength(1);
-    expect(await db.select().from(s.students).where(eq(s.students.name, "Once Only"))).toHaveLength(1);
+    expect(await db.select().from(s.students).where(eq(s.students.name, "Once Twice"))).toHaveLength(1);
     const again = await confirmPending(db, adminGeeta, card.actionId);
     expect(again).toMatchObject({ ok: false });
     expect((again as { error: string }).error).toMatch(/already done/);

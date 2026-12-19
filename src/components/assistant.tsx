@@ -239,7 +239,7 @@ export function AssistantChat({ compact = false }: { compact?: boolean }) {
           }}
           rows={2}
           maxLength={2000}
-          placeholder="Type in English, Hindi or Hinglish"
+          placeholder="Type what you need, in English"
           className="min-h-11 flex-1 resize-none rounded-lg border border-line bg-surface px-3 py-2 text-sm"
         />
         <Button type="submit" loading={pending} disabled={!text.trim()} data-testid="assistant-send" aria-label="Send">

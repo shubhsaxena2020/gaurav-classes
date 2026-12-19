@@ -8,6 +8,7 @@ import { addDays, todayIST } from "@/lib/money";
 import { workableBatch } from "../../access";
 import { createQuestion, createTest } from "../../tests";
 import { matchRank } from "../agent/resolve";
+import { Boundary, rosterNames } from "../boundary";
 import { assertAiAllowed, callModel, type AgentCtx } from "../agent/call";
 import { agentConfigFromEnv, openAiChat, scriptedAllowed, type ChatLlm } from "../agent/llm";
 import { addSourceDocument } from "./bank";
@@ -34,7 +35,8 @@ export const GenerateParams = z.object({
   marks: z.number().positive().max(100).default(1),
   negative: z.number().min(0).max(100).default(0),
   durationMin: z.number().int().min(1).max(300).optional(),
-  language: z.enum(["en", "hi", "hinglish"]).default("en"),
+  /** English only. Kept as a field so a stored older request that says "en" still parses. */
+  language: z.literal("en").default("en"),
   instructions: z.string().trim().max(1500).default(""),
   useWeb: z.boolean().default(false),
   startsAt: z.string().optional(),
@@ -79,11 +81,9 @@ export function allocate(n: number, mix: { easy: number; medium: number; hard: n
   return { easy: base[0], medium: base[1], hard: base[2] };
 }
 
-const LANG = { en: "English", hi: "Hindi written in Devanagari script", hinglish: "Hinglish (Hindi written in the Roman alphabet, as students text)" } as const;
-
 type Src = { label: string; id: string; docId: string; title: string; year: number | null; page: number | null; url: string; body: string; options: string[] };
 
-export function buildGeneratePrompt(opts: { exam: string; subject: string; section: string; count: number; alloc: { easy: number; medium: number; hard: number }; language: keyof typeof LANG; instructions: string; sources: Src[]; avoid: string[] }) {
+export function buildGeneratePrompt(opts: { exam: string; subject: string; section: string; count: number; alloc: { easy: number; medium: number; hard: number }; instructions: string; sources: Src[]; avoid: string[] }) {
   const system = [
     "TASK:GENERATE_QUESTIONS",
     "You write original multiple-choice exam questions for Indian competitive-exam coaching. Accuracy matters more than anything: every question must have exactly one correct option, be unambiguous, and be solvable from the question alone.",
@@ -95,7 +95,7 @@ export function buildGeneratePrompt(opts: { exam: string; subject: string; secti
   const prompt = [
     `COUNT: ${opts.count}`,
     `Exam: ${opts.exam || "general"}. Subject: ${opts.subject || "general"}. Section: ${opts.section}.`,
-    `Write exactly ${opts.count} questions: ${opts.alloc.easy} easy, ${opts.alloc.medium} medium, ${opts.alloc.hard} hard. Language: ${LANG[opts.language]}.`,
+    `Write exactly ${opts.count} questions: ${opts.alloc.easy} easy, ${opts.alloc.medium} medium, ${opts.alloc.hard} hard. Language: English.`,
     opts.instructions ? `Instructions from the teacher: ${opts.instructions}` : "",
     'Reply with a JSON array only. Each item: {"type":"mcq_single","body":"...","options":["A text","B text","C text","D text"],"answer":<index 0-3 of the correct option>,"explanation":"short worked solution","topic":"chapter or topic","difficulty":"easy|medium|hard","difficulty_reason":"why this level, one sentence","calc":"arithmetic expression that gives the answer, only for calculation questions","based_on":["labels of examples that inspired the style, e.g. S1"]}.',
     "For a question whose answer is a number you may use type numeric with numeric_answer and tolerance instead of options.",
@@ -153,7 +153,10 @@ export async function generateTest(ctx: GenCtx, raw: GenerateParams): Promise<Ge
   const mix = mixOf(p);
   const stats: GenStats = { requested: total, accepted: 0, rejected: { invalid: 0, duplicate: 0, copy: 0 }, flagged: 0, flagRate: 0, calls: 0, sourceDocs: 0, sourceQuestions: 0, webUsed: false, ms: 0 };
   const counter = { n: 0 };
-  const gctx: GenCtx = { ...ctx, calls: counter, branchId: batch.branchId };
+  // Every model call of this run goes through one data boundary: the roster of the caller's scope is hidden behind per-run references, and a name that an
+  // old paper happened to contain never comes back as a real student's name in a new question (neutral words instead).
+  const boundary = new Boundary({ names: [...(ctx.names ?? []), ...(await rosterNames(db, scope))], inbound: "neutral" });
+  const gctx: GenCtx = { ...ctx, calls: counter, branchId: batch.branchId, boundary };
 
   // 1. Online research (optional)
   const search = ctx.search ?? null;
@@ -161,7 +164,8 @@ export async function generateTest(ctx: GenCtx, raw: GenerateParams): Promise<Ge
     if (!search) notes.push("Online search is not set up (no FIRECRAWL_API_KEY), so only the uploaded documents were used.");
     else {
       try {
-        const hits = await search.search(`${p.exam || ""} ${p.subject || ""} previous year question paper with answers`.trim(), { limit: 3 });
+        // The search engine is a third party too: the query goes through the same boundary.
+        const hits = await search.search(boundary.out(`${p.exam || ""} ${p.subject || ""} previous year question paper with answers`.trim()), { limit: 3 });
         for (const h of hits) {
           if (h.text.length < 200) continue;
           await addSourceDocument(db, scope, { branchId: batch.branchId, title: h.title.slice(0, 150), kind: "web", exam: p.exam, subjectName: p.subject, text: h.text, sourceUrl: h.url }, ctx.ip);
@@ -207,7 +211,7 @@ export async function generateTest(ctx: GenCtx, raw: GenerateParams): Promise<Ge
       need = sec.count - have;
       const ask = Math.min(need + (round === 0 ? 0 : 1), CHUNK);
       const want = allocate(ask, { easy: left.easy / (left.easy + left.medium + left.hard || 1), medium: left.medium / (left.easy + left.medium + left.hard || 1), hard: left.hard / (left.easy + left.medium + left.hard || 1) });
-      const { system, prompt } = buildGeneratePrompt({ exam: p.exam, subject: sec.subj.name, section: sec.name, count: ask, alloc: want, language: p.language, instructions: p.instructions, sources, avoid: accepted.filter((a) => a.section.name === sec.name).map((a) => a.q.body) });
+      const { system, prompt } = buildGeneratePrompt({ exam: p.exam, subject: sec.subj.name, section: sec.name, count: ask, alloc: want, instructions: p.instructions, sources, avoid: accepted.filter((a) => a.section.name === sec.name).map((a) => a.q.body) });
       let out;
       try {
         out = await callModel(gctx, "test_generator", [{ role: "system", content: system }, { role: "user", content: prompt }], { maxTokens: 6000, timeoutMs: 120_000 });

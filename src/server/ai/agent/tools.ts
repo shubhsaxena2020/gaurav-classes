@@ -43,8 +43,8 @@ const date = z.string().trim().describe("A date as YYYY-MM-DD, or the word today
 export function toDate(v: string | undefined, now: Date): string {
   const t = todayIST(now);
   const s = (v ?? "").trim().toLowerCase();
-  if (!s || s === "today" || s === "aaj") return t;
-  if (s === "yesterday" || s === "kal") return addDays(t, -1);
+  if (!s || s === "today") return t;
+  if (s === "yesterday") return addDays(t, -1);
   return s;
 }
 const clear = (q: string | undefined) => (q ?? "").trim();
@@ -62,6 +62,7 @@ const listBatches = defineTool({
   description: "List the batches (classes) this user can work with, optionally filtered by a word in the name.",
   perm: "attendance.mark",
   kind: "read",
+  untrustedText: true,
   schema: z.object({ query: z.string().optional().describe("Optional word to filter batch, course or branch names") }),
   async prepare(ctx, a) {
     const all = (await workableBatches(ctx.db, ctx.scope)).filter((b) => b.active);
@@ -73,7 +74,7 @@ const listBatches = defineTool({
 
 const findStudents = defineTool({
   name: "find_students",
-  description: "Search students by name (or part of a name). Returns class, branch, active batches and the last 4 digits of the phone to tell namesakes apart.",
+  description: "Search students by name (or part of a name). Returns class, branch and active batches.",
   perm: "students.view",
   kind: "read",
   untrustedText: true,
@@ -88,7 +89,7 @@ const findStudents = defineTool({
     }
     const rows = await listStudents(ctx.db, ctx.scope, { q: a.query, batchId, limit: 10 });
     const enr = rows.length ? (await listEnrolments(ctx.db, ctx.scope, { status: "active" })).filter((x) => rows.some((r) => r.id === x.studentId)) : [];
-    const out = rows.map((s) => ({ name: s.name, className: s.className, branch: s.branchName, phoneLast4: s.phone.slice(-4), batches: enr.filter((e) => e.studentId === s.id).map((e) => e.batchName) }));
+    const out = rows.map((s) => ({ name: s.name, className: s.className, branch: s.branchName, batches: enr.filter((e) => e.studentId === s.id).map((e) => e.batchName) }));
     return { kind: "answer", model: { count: out.length, students: out }, card: { type: "result", title: `Students matching "${a.query}" (${out.length})`, columns: ["Name", "Class", "Batches", "Phone"], rows: rows.map((s, i) => [s.name, s.className || "-", out[i].batches.join(", ") || "-", `******${s.phone.slice(-4)}`]) } };
   },
 });
@@ -150,6 +151,8 @@ const attendanceStatus = defineTool({
   description: "Show the attendance sheet of a batch for a date: how many are present, and who is absent, late or on leave.",
   perm: "attendance.mark",
   kind: "read",
+  // Student names on the sheet can come from a public admission form.
+  untrustedText: true,
   schema: z.object({ batch: z.string().min(1), date: date.optional() }),
   async prepare(ctx, a) {
     const b = await resolveBatch(ctx.db, ctx.scope, a.batch, ctx.userText);

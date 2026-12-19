@@ -6,9 +6,9 @@ import { branchCond, type Scope } from "../../scope";
 import { AiProviderError, type AiFeature } from "../provider";
 import { AI_FAILED_MESSAGE, AI_OFF_MESSAGE, isAiEnabled } from "../service";
 import { AI_DISABLED_MESSAGE, AI_OFFLINE_MESSAGE, agentDisabled, AiOfflineError, chatLlmFromEnv, type ChatLlm, type ChatMessage, type ChatResult, type ToolDef } from "./llm";
-import { Pseudonymiser } from "../pseudonym";
+import { Boundary, DataBoundaryError, loggedPrompt, outbound } from "../boundary";
 
-export type AgentCtx = { db: DB; scope: Scope; ip: string; now?: Date; llm?: ChatLlm; /** a turn-wide counter the loop and eval read */ calls?: { n: number }; /** the branch whose data this call uses: its switch must be on, and the call is booked to it */ branchId?: string; /** names that must not reach the logged prompt (the rows the tools returned) */ names?: Set<string> };
+export type AgentCtx = { db: DB; scope: Scope; ip: string; now?: Date; llm?: ChatLlm; /** a turn-wide counter the loop and eval read */ calls?: { n: number }; /** the branch whose data this call uses: its switch must be on, and the call is booked to it */ branchId?: string; /** names that must not reach the model or the log (the rows the tools returned) */ names?: Set<string>; /** the run's data boundary (opaque references, local rehydration). Made from `names` when not given. */ boundary?: Boundary };
 
 export class AssistantOffline extends UserError {}
 
@@ -95,14 +95,22 @@ export async function callModel(ctx: AgentCtx, feature: "assistant" | "test_gene
   const llm = ctx.llm ?? (await chatLlmFromEnv());
   if (!llm) throw new AssistantOffline(AI_OFFLINE_MESSAGE);
   const started = Date.now();
-  const scrub = new Pseudonymiser([...(ctx.names ?? [])]);
-  const prompt = scrub.scrub(messages.map((m) => `${m.role}: ${"content" in m ? (m.content ?? "") : ""}`).join("\n")).slice(0, 12_000);
-  const base = { branchId, userId: ctx.scope.userId, feature, provider: llm.name, model: llm.model, prompt, promptChars: prompt.length };
+  // The data boundary is applied to the messages that are actually sent. What is logged is that same minimised copy (or only its size).
+  const boundary = ctx.boundary ?? new Boundary({ names: ctx.names });
+  let sent;
+  try {
+    sent = outbound(boundary, messages);
+  } catch (e) {
+    if (e instanceof DataBoundaryError) throw new AssistantOffline(AI_FAILED_MESSAGE);
+    throw e;
+  }
+  const full = sent.map((m) => `${m.role}: ${"content" in m ? (m.content ?? "") : ""}`).join("\n");
+  const base = { branchId, userId: ctx.scope.userId, feature, provider: llm.name, model: llm.model, prompt: loggedPrompt(full), promptChars: Math.min(full.length, 12_000) };
   // Reserve first (caps checked under a per-user lock), then call: the booking exists before any money is spent.
   const callId = await reserveCall(ctx.db, ctx.scope.userId, feature, { ...base, status: "pending" }, now);
   if (ctx.calls) ctx.calls.n++;
   try {
-    const out = await llm.chat(messages, opts);
+    const out = boundary.inResult(await llm.chat(sent, opts));
     const chars = (out.content ?? "").length + out.toolCalls.reduce((a, t) => a + t.function.arguments.length, 0);
     await ctx.db.update(aiCalls).set({ status: "ok", responseChars: chars, latencyMs: Date.now() - started }).where(eq(aiCalls.id, callId));
     return out;

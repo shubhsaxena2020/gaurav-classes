@@ -46,7 +46,7 @@ function chat(messages: ChatMessage[], tools: string[]): ChatResult {
   const text = last.role === "user" ? last.content.trim() : "";
   let m: RegExpExecArray | null;
   const has = (t: string) => tools.includes(t);
-  if ((m = /^add student (.+?) (?:phone|mobile) (\d{10})(?: class (\w+))?(?: (?:in|branch) (.+))?$/i.exec(text))) return has("add_student") ? call("add_student", { name: m[1], phone: m[2], className: m[3], branch: m[4] }) : say("This account cannot add students.");
+  if ((m = /^add student (.+?) (?:phone|mobile) (\S+)(?: class (\w+))?(?: (?:in|branch) (.+))?$/i.exec(text))) return has("add_student") ? call("add_student", { name: m[1], phone: m[2], className: m[3], branch: m[4] }) : say("This account cannot add students.");
   if ((m = /^record fee of (\d+(?:\.\d+)?) (cash|upi|bank|cheque) for (.+?)(?: in (.+))?$/i.exec(text))) return has("record_fee") ? call("record_fee", { student: m[3], amountRupees: Number(m[1]), mode: m[2].toLowerCase(), batch: m[4] }) : say("This account cannot record fees. Please ask the branch admin or the owner.");
   if ((m = /^mark (.+?) absent in (.+?)(?: on (\S+))?$/i.exec(text))) return has("mark_attendance") ? call("mark_attendance", { batch: m[2], absent: [m[1]], date: m[3] }) : say("This account cannot mark attendance.");
   if ((m = /^generate (\d+) questions? for (.+?)(?: exam (.+))?$/i.exec(text))) return has("generate_test") ? call("generate_test", { batch: m[2], count: Number(m[1]), exam: m[3], difficulty: "hard" }) : say("This account cannot generate tests.");
