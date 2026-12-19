@@ -1,7 +1,8 @@
-/** Applies drizzle/ migrations to the configured Postgres (direct/non-pooling URL preferred). */
+/** Applies drizzle/ migrations to the configured Postgres (direct/non-pooling URL preferred), then re-applies and verifies the Data API lockdown. */
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
+import { checkDataApi, formatReport, LOCKDOWN_SQL } from "../src/db/data-api-lockdown";
 import { migrateDbUrl } from "../src/db/url";
 
 async function main() {
@@ -10,19 +11,17 @@ async function main() {
   const client = postgres(url, { max: 1, max_pipeline: 1, prepare: false, onnotice: () => {} });
   await migrate(drizzle(client), { migrationsFolder: "drizzle" });
   console.log("migrations applied");
-  // Supabase exposes the public schema through its REST Data API with the public anon key.
-  // Lock that path down: RLS on with no policies (deny-all for API roles) + revoke privileges.
-  // The app connects as the table owner, which is not subject to these restrictions.
-  const [{ supabase }] = await client`select exists(select 1 from pg_roles where rolname = 'anon') as supabase`;
-  if (supabase) {
-    const tables = await client`select tablename from pg_tables where schemaname = 'public'`;
-    for (const { tablename } of tables) await client.unsafe(`alter table public."${tablename}" enable row level security`);
-    await client.unsafe("revoke all on all tables in schema public from anon, authenticated");
-    await client.unsafe("revoke all on all sequences in schema public from anon, authenticated");
-    await client.unsafe("alter default privileges in schema public revoke all on tables from anon, authenticated");
-    console.log(`supabase data-API lockdown: RLS deny-all on ${tables.length} tables, anon/authenticated revoked`);
-  }
+  // Supabase exposes the public schema through its REST Data API with the public anon key. Migration 0022 locks that path down and this
+  // re-applies the same idempotent SQL after every run, so a table added by a later migration is covered too. The app connects as the table
+  // owner, which is not subject to these restrictions. The run then FAILS (exit 1) if anything is still open: the release must not go live.
+  await client.unsafe(LOCKDOWN_SQL);
+  const rep = await checkDataApi(async (q) => (await client.unsafe(q)) as unknown as Record<string, unknown>[]);
+  console.log(formatReport(rep));
   await client.end();
+  if (rep.violations.length) {
+    console.error("Data API lockdown check FAILED: do not deploy until it passes.");
+    process.exit(1);
+  }
 }
 main().catch((e) => {
   console.error(e);
