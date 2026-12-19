@@ -79,25 +79,34 @@ export function checkDocSpecSize(raw: unknown): void {
       throw new DocSpecTooLarge("not valid JSON");
     }
   } else {
-    // Objects are measured without a full stringify of an unbounded structure: bail out as soon as the budget is gone.
+    // Objects are measured with a bounded walk: the node budget is charged BEFORE a child is queued, so a wide array stops early.
+    // JSON punctuation and quoting are counted too (a string costs its bytes + 2, each array element / key +1).
     let budget = LIMITS.docSpecBytes;
-    const stack: unknown[] = [raw];
+    const MAX_NODES = 50_000;
     let nodes = 0;
+    const charge = (n: number) => {
+      budget -= n;
+      if (budget < 0) throw new DocSpecTooLarge(`larger than ${LIMITS.docSpecBytes} bytes`);
+    };
+    const stack: unknown[] = [raw];
     while (stack.length) {
       const v = stack.pop();
-      if (++nodes > LIMITS.docSpecBytes) throw new DocSpecTooLarge("too many nodes");
-      if (typeof v === "string") budget -= Buffer.byteLength(v, "utf8");
-      else if (typeof v === "number" || typeof v === "boolean" || v === null) budget -= 4;
+      if (typeof v === "string") charge(Buffer.byteLength(v, "utf8") + 3);
+      else if (typeof v === "number" || typeof v === "boolean" || v === null) charge(5);
       else if (Array.isArray(v)) {
-        budget -= 2;
-        for (const x of v) stack.push(x);
+        charge(2);
+        for (const x of v) {
+          if (++nodes > MAX_NODES) throw new DocSpecTooLarge("too many nodes");
+          charge(1);
+          stack.push(x);
+        }
       } else if (v && typeof v === "object") {
         for (const [k, x] of Object.entries(v)) {
-          budget -= k.length + 3;
+          if (++nodes > MAX_NODES) throw new DocSpecTooLarge("too many nodes");
+          charge(Buffer.byteLength(k, "utf8") + 4);
           stack.push(x);
         }
       }
-      if (budget < 0) throw new DocSpecTooLarge(`larger than ${LIMITS.docSpecBytes} bytes`);
     }
   }
   const blocks = (value as { blocks?: unknown } | null)?.blocks;

@@ -6,7 +6,7 @@ const esc = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;"
 const para = (s: string) => esc(s).replace(/\n/g, "<br>");
 const table = (cols: string[], rows: string[][]) => `<table><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 
-export function renderHtml(input: DocSpec, audience: Audience = "student"): Buffer {
+export function renderHtml(input: DocSpec, audience: Audience, marking: string): Buffer {
   const spec = forAudience(input, audience);
   let q = 0;
   const body = spec.blocks
@@ -24,6 +24,6 @@ export function renderHtml(input: DocSpec, audience: Audience = "student"): Buff
       }
     })
     .join("\n");
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(spec.title)}</title><style>body{font:14px/1.4 sans-serif;margin:24px;max-width:780px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #bbb;padding:3px 6px;text-align:left}.q{margin:8px 0}pre{background:#f4f4f6;padding:6px}footer{color:#666;font-size:11px;margin-top:24px}</style></head><body>${spec.header ? `<small>${esc(spec.header)}</small>` : ""}<h1>${esc(spec.title)}</h1>${spec.subtitle ? `<h3>${esc(spec.subtitle)}</h3>` : ""}${body}<footer>${esc([spec.footer, spec.confidentiality].filter(Boolean).join(" | "))}</footer></body></html>`;
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(spec.title)}</title><style>body{font:14px/1.4 sans-serif;margin:24px;max-width:780px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #bbb;padding:3px 6px;text-align:left}.q{margin:8px 0}pre{background:#f4f4f6;padding:6px}footer{color:#666;font-size:11px;margin-top:24px}</style></head><body>${spec.header ? `<small>${esc(spec.header)}</small>` : ""}<h1>${esc(spec.title)}</h1>${spec.subtitle ? `<h3>${esc(spec.subtitle)}</h3>` : ""}${body}<footer>${esc(marking)}${spec.footer || spec.confidentiality ? `<br>${esc([spec.footer, spec.confidentiality].filter(Boolean).join(" | "))}` : ""}</footer></body></html>`;
   return Buffer.from(html, "utf8");
 }

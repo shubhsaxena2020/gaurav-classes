@@ -1,14 +1,16 @@
 /**
- * Download authorisation (C-03). The audience is the INTERSECTION of the manifest's original audience and the
- * actor's CURRENT rights: account active, ACL membership, not expired, and every object-level `requires` right still held
- * (re-checked against the live database on every download, so revoking a teacher's batch blocks later downloads).
+ * Download authorisation (C-03). The audience is the INTERSECTION of the manifest's original audience and the actor's CURRENT rights:
+ * harness enabled, account active, ACL membership, not expired, the SOURCE permission still held by the current role, and every
+ * object-level `requires` right still held against the live database (so a role downgrade, a reassignment or a revoked batch blocks
+ * later downloads).
  */
 import type { DB } from "@/db";
 import { workableBatch } from "@/server/access";
 import { makeScope } from "@/server/scope";
-import { authorizeEffect, manifestProblems, type ArtifactManifest, type Authority, type AuthorityLoader } from "../core/contract";
+import { authorizeEffect, manifestProblems, type Authority, type AuthorityLoader } from "../core/contract";
+import type { StoredManifest } from "./stage";
 
-export type DenyWhy = "no_authority" | "inactive" | "permission" | "not_in_acl" | "expired" | "not_ready" | "right_revoked" | "bad_manifest" | "not_found";
+export type DenyWhy = "no_authority" | "inactive" | "disabled" | "permission" | "source_permission" | "not_in_acl" | "expired" | "not_ready" | "right_revoked" | "bad_manifest" | "not_found" | "unavailable";
 export type Decision = { ok: true } | { ok: false; why: DenyWhy };
 
 /** Permission needed to touch harness artifacts. `harness.*` keys do not exist yet (WP-06 adds them after r9); assistant.use is the interim gate. */
@@ -24,15 +26,22 @@ export async function holdsRight(db: DB, auth: Authority, right: string): Promis
   return false;
 }
 
-export async function decideDownload(db: DB, auth: Authority | null, manifest: ArtifactManifest, status: string, now = Date.now()): Promise<Decision> {
+/** Feature gate. Default: on unless HARNESS_ENABLED=0. WP-02 injects the DB-backed flag/emergency gate (contract change request). */
+export type HarnessEnabled = () => boolean | Promise<boolean>;
+export const envHarnessEnabled: HarnessEnabled = () => process.env.HARNESS_ENABLED !== "0";
+
+export async function decideDownload(db: DB, auth: Authority | null, manifest: StoredManifest, status: string, now = Date.now(), enabled: HarnessEnabled = envHarnessEnabled): Promise<Decision> {
+  if (!(await enabled())) return { ok: false, why: "disabled" };
   if (!auth) return { ok: false, why: "no_authority" };
   if (!auth.active) return { ok: false, why: "inactive" };
   if (!authorizeEffect(auth, ARTIFACT_PERM)) return { ok: false, why: "permission" };
+  if (!manifest.sourcePerm || !authorizeEffect(auth, manifest.sourcePerm)) return { ok: false, why: "source_permission" };
   if (status !== "ready") return { ok: false, why: "not_ready" };
   if (Date.parse(manifest.expiresAt) <= now) return { ok: false, why: "expired" };
   if (manifestProblems(manifest, now).length) return { ok: false, why: "bad_manifest" };
   const inAcl = manifest.acl.kind === "actors" ? manifest.acl.actorIds.includes(auth.actorId) : manifest.acl.role === auth.role;
   if (!inAcl) return { ok: false, why: "not_in_acl" };
+  if (manifest.requires.length === 0) return { ok: false, why: "bad_manifest" }; // every artifact names its source objects
   for (const r of manifest.requires) if (!(await holdsRight(db, auth, r))) return { ok: false, why: "right_revoked" };
   return { ok: true };
 }

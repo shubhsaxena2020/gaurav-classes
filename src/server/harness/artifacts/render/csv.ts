@@ -1,26 +1,32 @@
 /**
- * CSV renderer. Pure and light (no dependencies). Every cell is a string with spreadsheet formula triggers
- * neutralised AFTER canonicalisation (H-12): a cell that would start a formula is prefixed with an apostrophe.
+ * CSV renderer. Pure and light (no dependencies). EVERY field is quoted, and spreadsheet formula triggers are neutralised after
+ * canonicalisation (H3-09): leading controls, whitespace, line breaks, zero-width and bidi characters are looked through when
+ * detecting a trigger, and a trigger gets an apostrophe prefix. Only genuine finite numbers stay numeric.
  */
 import type { Audience, DocSpec } from "../docspec";
 import { cellText, chartRows, forAudience, OPTION_LABELS } from "./common";
 
-/** `=`, `+`, `-`, `@`, tab, CR (and their full-width forms) can start a formula in Excel/Sheets/LibreOffice. */
+/** Characters an importer may trim or ignore before deciding a cell is a formula. */
+const IGNORABLE = /^[\u0000-\u0020\u007f-\u00a0\u00ad\u061c\u180e\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\ufeff]+/;
+const TRIGGER = /^[=+\-@\t\r\n]/;
+
 export function neutralise(s: string): string {
-  const canon = s.normalize("NFKC").replace(/^[ \u200b-\u200f\ufeff]+/, "");
-  return /^[=+\-@\t\r]/.test(canon) || /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  const canon = s.normalize("NFKC").replace(IGNORABLE, "");
+  const raw = s.replace(IGNORABLE, "");
+  return TRIGGER.test(canon) || TRIGGER.test(raw) || TRIGGER.test(s) ? `'${s}` : s;
 }
 
-const esc = (s: string): string => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-/** Numbers that are genuinely numeric stay unquoted; everything else goes through the neutraliser. */
-const field = (v: string | number | boolean | null): string => (typeof v === "number" && Number.isFinite(v) ? String(v) : esc(neutralise(cellText(v))));
+const q = (s: string): string => `"${s.replace(/"/g, '""')}"`;
+const field = (v: string | number | boolean | null): string => (typeof v === "number" && Number.isFinite(v) ? String(v) : q(neutralise(cellText(v))));
 const row = (cells: (string | number | boolean | null)[]): string => cells.map(field).join(",");
 
-export function renderCsv(input: DocSpec, audience: Audience = "student"): Buffer {
+export function renderCsv(input: DocSpec, audience: Audience, marking: string): Buffer {
   const spec = forAudience(input, audience);
-  const out: string[] = [row([spec.title])];
+  const teacher = audience === "teacher";
+  const out: string[] = [row([spec.title]), row([marking])];
   if (spec.confidentiality) out.push(row([spec.confidentiality]));
-  let q = 0;
+  let qn = 0;
+  const optCols = OPTION_LABELS.split("").map((l) => `Option ${l}`);
   for (const b of spec.blocks) {
     if (b.type === "table") {
       out.push("");
@@ -31,10 +37,10 @@ export function renderCsv(input: DocSpec, audience: Audience = "student"): Buffe
       const c = chartRows(b);
       out.push("", row([b.title]), row(c.columns), ...c.rows.map((r) => row(r)));
     } else if (b.type === "question") {
-      if (q === 0) out.push("", row(["No", "Type", "Question", ...Array.from(OPTION_LABELS).slice(0, 4).map((l) => `Option ${l}`), "Marks", ...(audience === "teacher" ? ["Answer"] : [])]));
-      q += 1;
-      const opts = [0, 1, 2, 3].map((i) => b.options[i] ?? "");
-      out.push(row([q, b.kind, b.text, ...opts, b.marks, ...(audience === "teacher" ? [b.key ?? ""] : [])]));
+      if (qn === 0) out.push("", row(["No", "Type", "Question", ...optCols, "Marks", ...(teacher ? ["Answer", "Solution"] : [])]));
+      qn += 1;
+      const opts = optCols.map((_, i) => b.options[i] ?? "");
+      out.push(row([qn, b.kind, b.text, ...opts, b.marks, ...(teacher ? [b.key ?? "", b.solution ?? ""] : [])]));
     }
   }
   return Buffer.from("\ufeff" + out.join("\r\n") + "\r\n", "utf8");

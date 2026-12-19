@@ -28,6 +28,14 @@ export const LIMITS = {
   /** Minutes a minted download stays valid is irrelevant here: delivery is session-gated, so no link outlives a session. */
   defaultTtlHours: 72,
   pdfPages: 120,
+  /** Pins extend an artifact up to this many days and draw on a separate per-actor quota. */
+  pinMaxDays: 30,
+  pinnedBytesPerActor: 10 * 1024 * 1024,
+  /** Purge lease and storage-call timeout. */
+  leaseMs: 5 * 60_000,
+  storageMs: 15_000,
+  /** Renders run one at a time; at most this many may wait (H-11 serialised heavy work). */
+  maxQueuedRenders: 2,
 } as const;
 
 export const ARTIFACT_KINDS = ["pdf", "csv", "html"] as const;
