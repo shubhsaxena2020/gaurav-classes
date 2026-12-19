@@ -315,7 +315,7 @@ describe("streamed CSV", () => {
     expect(lines.length - 2).toBe(sum.count);
     const overdue = lines.slice(1, -1).map((l) => Number(l.split(",").at(-3)));
     for (let i = 1; i < overdue.length; i++) expect(overdue[i - 1]).toBeGreaterThanOrEqual(overdue[i]);
-    expect(Math.round(Number(lines.at(-1)!.split(",")[5]) * 100)).toBe(sum.balancePaise);
+    expect(Math.round(Number(lines.at(-1)!.split(",")[4]) * 100)).toBe(sum.balancePaise);
   });
 
   it("a branch admin's export holds only their branch, and cells that look like formulas are defused", async () => {

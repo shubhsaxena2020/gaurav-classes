@@ -313,13 +313,13 @@ describe("reports reconcile with the payments table", () => {
     const { csv, rows, filename } = await exportCsv(db, owner, { kind: "collections", from, to: today });
     expect(filename).toMatch(/^collections-2000-01-01-to-\d{4}-\d{2}-\d{2}\.csv$/);
     const lines = csv.trim().split("\r\n");
-    expect(lines[0]).toBe("Date,Branch,Mode,Receipts,Received (INR),Refunded (INR),Net (INR)");
+    expect(lines[0]).toBe("Date,Mode,Receipts,Received (INR),Refunded (INR),Net (INR)");
     expect(lines.length - 2).toBe(rows);
     const body = lines.slice(1, -1).map((l) => l.split(","));
-    const netSum = Math.round(body.reduce((a, c) => a + Number(c[6]), 0) * 100);
+    const netSum = Math.round(body.reduce((a, c) => a + Number(c[5]), 0) * 100);
     const totalCell = lines.at(-1)!.split(",");
     expect(totalCell[0]).toBe("Total");
-    expect(Math.round(Number(totalCell[6]) * 100)).toBe(netSum);
+    expect(Math.round(Number(totalCell[5]) * 100)).toBe(netSum);
     const sums = await sqlSums();
     expect(netSum).toBe(sums.received - sums.refunded);
 
@@ -327,7 +327,7 @@ describe("reports reconcile with the payments table", () => {
     const dl = dues.csv.trim().split("\r\n");
     const td = await totalDues(db, adminGeeta);
     expect(dl.length - 2).toBe(td.count);
-    expect(Math.round(Number(dl.at(-1)!.split(",")[5]) * 100)).toBe(td.balancePaise);
+    expect(Math.round(Number(dl.at(-1)!.split(",")[4]) * 100)).toBe(td.balancePaise);
   });
 
   it("dues total equals an independent SQL calculation", async () => {
@@ -356,7 +356,7 @@ describe("reports reconcile with the payments table", () => {
     expect((await attendanceReport(db, teacherPhysics, { month })).batches.every((b) => b.batchId === DEMO_IDS.batchGnScience12)).toBe(true);
     await expect(attendanceReport(db, owner, { month: "2026-13" })).rejects.toThrow(/valid month/);
     const csv = await exportCsv(db, owner, { kind: "attendance", month });
-    expect(csv.csv.split("\r\n")[0]).toBe("Month,Branch,Batch,Student,Classes,Present,Late,Absent,Leave,Medical,Attendance %,Below 75%");
+    expect(csv.csv.split("\r\n")[0]).toBe("Month,Batch,Student,Classes,Present,Late,Absent,Leave,Medical,Attendance %,Below 75%");
     expect(csv.rows).toBe(full.rows.length);
   });
 

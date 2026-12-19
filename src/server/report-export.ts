@@ -91,7 +91,7 @@ async function collectionsPlan(db: DB, scope: Scope, p: ExportParams, size: numb
         yield rs.map((r) => [r.day, r.mode, r.receipts, rupeesCsv(num(r.received)), rupeesCsv(num(r.refunded)), rupeesCsv(num(r.received) - num(r.refunded))]);
       }
     },
-    footer: () => [["Total", "", "", tot.n, rupeesCsv(tot.rec), rupeesCsv(tot.ref), rupeesCsv(tot.rec - tot.ref)]],
+    footer: () => [["Total", "", tot.n, rupeesCsv(tot.rec), rupeesCsv(tot.ref), rupeesCsv(tot.rec - tot.ref)]],
   };
 }
 
@@ -117,7 +117,7 @@ async function duesExportPlan(db: DB, scope: Scope, p: ExportParams, size: numbe
         after = page.next;
       }
     },
-    footer: () => [["Total", "", "", rupeesCsv(tot.fee), rupeesCsv(tot.paid), rupeesCsv(tot.bal), rupeesCsv(tot.over), "", ""]],
+    footer: () => [["Total", "", rupeesCsv(tot.fee), rupeesCsv(tot.paid), rupeesCsv(tot.bal), rupeesCsv(tot.over), "", ""]],
   };
 }
 
