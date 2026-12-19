@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "tsx scripts/embed-migrations.ts && next build",
+    "build": "tsx scripts/embed-migrations.ts && tsx scripts/gen-tool-manifest.ts && next build",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
@@ -13,6 +13,7 @@
     "ai:eval": "tsx scripts/ai-eval/run.ts",
     "ai:improve": "tsx scripts/ai-eval/improve.ts",
     "ai:harvest": "tsx scripts/ai-eval/harvest.ts",
+    "gen:tools": "tsx scripts/gen-tool-manifest.ts",
     "db:generate": "drizzle-kit generate && tsx scripts/embed-migrations.ts",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed-demo": "tsx scripts/seed-demo.ts",
