@@ -38,7 +38,7 @@ export type RunRow = {
   webLeft: number;
   eventSeq: number;
   resumeCount: number;
-  pending: { question?: string; options?: string[]; pendingId?: string; answered?: boolean; answer?: unknown } | null;
+  pending: { question?: string; options?: string[]; pendingId?: string; changes?: { label: string; value: string }[]; expiresAt?: string; answered?: boolean; answer?: unknown } | null;
   inputRefs: string[];
 };
 

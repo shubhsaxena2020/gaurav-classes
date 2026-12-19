@@ -53,6 +53,8 @@ export const POLL_BASE_MS = 3000;
 export const POLL_MAX_MS = 15_000;
 export const POLL_MIN_GAP_MS = 2500;
 export const MAX_POLLED_RUNS = 8;
+/** An approval (Confirm card) is valid this long, measured on the DB clock when the step asks. */
+export const APPROVAL_TTL_MS = 10 * 60_000;
 export const pollDelayMs = (idleStreak: number): number => Math.min(POLL_MAX_MS, Math.round(POLL_BASE_MS * 1.5 ** Math.max(0, Math.min(6, Math.floor(idleStreak)))));
 
 export const PlanStepSchema = z.object({
@@ -67,7 +69,7 @@ export type PlanStep = z.infer<typeof PlanStepSchema>;
 export const StartRunSchema = z.object({
   actor: z.object({ purpose: ActorRefSchema.shape.purpose, inputRefs: ActorRefSchema.shape.inputRefs.default([]) }),
   mode: z.enum(RUN_MODES).default("chat"),
-  plan: z.array(PlanStepSchema).min(1).max(LIMITS.maxPlanSteps),
+  plan: z.array(PlanStepSchema).min(1).max(LIMITS.maxPlanSteps).refine((p) => new Set(p.map((s) => s.id)).size === p.length, "step ids must be unique"),
   budget: BudgetSchema.partial().optional(),
 });
 export type StartRunInput = z.input<typeof StartRunSchema>;

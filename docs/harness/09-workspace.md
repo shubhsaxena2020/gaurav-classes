@@ -28,3 +28,12 @@ The browser also calls `advance` (and `resume` after a pause) for the run it is 
 - Event details are bounded by the contract (messages 8000 chars, titles 500).
 - Skills here compile to `demo.<skill>.<step>` step names. Real executors replace the demo executor; the form, plan and events stay the same.
 - Screenshots: `docs/screenshots/harness/09-*.png`.
+
+## Review round r10 (H9-01..H9-26): what changed
+
+Environment: the demo executor needs `HARNESS_DEMO_EXECUTOR=1` AND `HARNESS_DEMO_LOCAL=1`, no Vercel variables, and a `DATABASE_URL` on localhost. Without it the Workspace shows an unavailable state, the nav item is hidden and the start route returns 503. The demo is a simulation: nothing is written to centre data. Run the e2e with `H09_E2E=1 PW_PORT=<port> PW_GPU=1 --workers=1`.
+
+- Start route accepts only `{skillId, values}`. A posted plan is refused (400 `plan_not_admitted`); the skill's permission is re-checked on fresh authority.
+- Approvals: `confirm.required` carries typed `changes: {label,value}[]` and a DB-clock `expiresAt` (10 min). The `pendingId` is a hash of run, step and changes. Resume must send exactly `{confirm:true, pendingId}`; anything else is `invalid_answer` with no state change; an expired approval ends the run (`approval_expired`).
+- Runtime contract changes (WP-02): `Outcome.needs_confirm.changes?`, `confirm.required.data.changes?`, `ResumeResult` reasons `invalid_answer`/`expired`, `ctx.checkpoint(perm?)`, effect `perm?`, gate-first lock order in guarded/finish/begin, `AI_AGENT_DISABLED` counts as engaged, `pollRuns` option `canView`, `retireOverdue` on start, unique step ids in `StartRunSchema`.
+- Polling: single in-flight poll with abort and deadline, stable backoff, no auto-resume of paused runs (Resume is a person's click), views break on gap or invalid events and can be reloaded, 401/403 wipes the page.

@@ -1,3 +1,4 @@
+import { executorAvailable } from "@/server/harness/runtime/wiring";
 import { getDb, isDemoMode } from "@/db";
 import { requirePage, scopeOf } from "@/lib/auth";
 import { can, ROLE_LABEL } from "@/lib/permissions";
@@ -85,7 +86,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (can(user.role, "syllabus.manage")) items.push({ href: "/syllabus", label: t("nav.syllabus"), icon: "syllabus", section: t("nav.section.academic") });
   if (can(user.role, "feedback.view")) items.push({ href: "/feedback", label: t("nav.feedback"), icon: "feedback", section: t("nav.section.communicate") });
   if (can(user.role, "assistant.use")) items.push({ href: "/assistant", label: "AI assistant", icon: "ai", section: t("nav.section.communicate") });
-  if (can(user.role, "assistant.use")) items.push({ href: "/harness", label: "Workspace", icon: "tests", section: t("nav.section.communicate") });
+  if (can(user.role, "assistant.use") && executorAvailable()) items.push({ href: "/harness", label: "Workspace", icon: "tests", section: t("nav.section.communicate") });
   if (can(user.role, "ai.manage")) items.push({ href: "/ai", label: t("nav.ai"), icon: "ai", section: t("nav.section.system") });
   if (can(user.role, "branches.view")) items.push({ href: "/centre", label: t("nav.centre"), icon: "branches", section: t("nav.section.system") });
   if (can(user.role, "staff.view")) items.push({ href: "/staff", label: t("nav.staff"), icon: "staff", section: t("nav.section.system") });

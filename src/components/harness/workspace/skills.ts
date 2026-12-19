@@ -21,7 +21,8 @@ export type SkillDef = {
   /** What the run is allowed to do; shown on the card so nobody is surprised. */
   effect: "read" | "write";
   fields: FieldDef[];
-  steps: { id: string; title: string; estSeconds: number }[];
+  /** `only` keeps a step out of the plan unless the named form field holds one of the listed values (declarative, so it can cross to the client). */
+  steps: { id: string; title: string; estSeconds: number; only?: { field: string; in: string[] } }[];
 };
 
 const period: SelectField = { kind: "select", id: "period", label: "Period", default: "this_month", options: [{ value: "this_month", label: "This month" }, { value: "last_month", label: "Last month" }, { value: "last_7_days", label: "Last 7 days" }] };
@@ -53,8 +54,8 @@ export const SKILLS: readonly SkillDef[] = [
     effect: "read",
     fields: [period, { kind: "select", id: "scope", label: "Include", default: "both", options: [{ value: "both", label: "Fees and attendance" }, { value: "fees", label: "Fees only" }, { value: "attendance", label: "Attendance only" }] }],
     steps: [
-      { id: "fees", title: "Add up fee collections and dues", estSeconds: 1 },
-      { id: "attend", title: "Count attendance", estSeconds: 1 },
+      { id: "fees", title: "Add up fee collections and dues", estSeconds: 1, only: { field: "scope", in: ["both", "fees"] } },
+      { id: "attend", title: "Count attendance", estSeconds: 1, only: { field: "scope", in: ["both", "attendance"] } },
       { id: "report", title: "Write the summary", estSeconds: 1 },
     ],
   },
@@ -96,6 +97,6 @@ export function compileSkill(skill: SkillDef, values: Record<string, string | nu
   return {
     actor: { purpose: `skill:${skill.id}`, inputRefs: [] },
     mode: "chat",
-    plan: skill.steps.map((s) => ({ id: s.id, name: `demo.${skill.id}.${s.id}`, title: s.title, estSeconds: s.estSeconds, args: values })),
+    plan: skill.steps.filter((s) => !s.only || s.only.in.includes(String(values[s.only.field]))).map((s) => ({ id: s.id, name: `demo.${skill.id}.${s.id}`, title: s.title, estSeconds: s.estSeconds, args: values })),
   };
 }

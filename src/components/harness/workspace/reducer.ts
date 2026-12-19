@@ -1,15 +1,15 @@
 /**
  * Event-to-view reducer for the workspace run view (WP-09). Pure: no React, no I/O.
  * It consumes ONLY `HarnessEventSchema` envelopes (contract v0) as returned by the WP-02 poll endpoint; there is no second card or
- * event protocol. Events are applied strictly in `seq` order: a duplicate (seq <= lastSeq) is dropped, a gap (seq > lastSeq + 1) is
- * not applied and flags `gap` so the poller re-asks from `lastSeq`, and an envelope that fails the schema is counted and skipped.
+ * event protocol. Events are applied strictly in `seq` order: a duplicate (seq <= lastSeq) is dropped, a gap (seq > lastSeq + 1) or an
+ * envelope that fails the schema marks the view `broken` (nothing more is applied until the poller rebuilds it from seq 0).
  */
 import { HarnessEventSchema, type HarnessEvent } from "@/server/harness/core/contract";
 
 export type StepState = "pending" | "running" | "done" | "error" | "waiting" | "stopped";
 export type StepView = { id: string; title: string; state: StepState; message?: string; pct?: number; tool?: string; ms?: number };
-/** `preview` holds the lines of the `message` event(s) the step sent just before `confirm.required`: exactly what will change. */
-export type ConfirmView = { pendingId: string; title: string; expiresAt: string; preview: string[]; stepId: string | null };
+/** `changes` is the typed preview carried by `confirm.required` itself: exactly what will change. Empty means the card must not offer Confirm. */
+export type ConfirmView = { pendingId: string; title: string; expiresAt: string; changes: { label: string; value: string }[]; stepId: string | null };
 export type ArtifactView = { artifactId: string; name: string; kind: string; bytes: number; tainted: boolean };
 export type TerminalKind = "completed" | "failed" | "cancelled";
 export type RunView = {
@@ -24,15 +24,16 @@ export type RunView = {
   input: { question: string; options: string[] } | null;
   artifacts: ArtifactView[];
   terminal: { kind: TerminalKind; text: string; code?: string } | null;
-  /** seq of the latest step.started: messages after it are that step's preview lines. */
-  stepSeq: number;
-  /** True after an out-of-order event: the poller must re-ask from `lastSeq`. */
-  gap: boolean;
+  /**
+   * True once an envelope was missing, out of order, for another run, or failed the schema. A broken view applies nothing more and
+   * offers no Confirm; the poller rebuilds it from seq 0 (bounded), and shows the state if that does not heal it.
+   */
+  broken: boolean;
   /** Envelopes that failed the schema (kept for diagnosis; never shown as content). */
   ignored: number;
 };
 
-export const emptyRun = (runId: string): RunView => ({ runId, purpose: null, mode: null, lastSeq: 0, startedAt: null, steps: [], messages: [], confirm: null, input: null, artifacts: [], terminal: null, stepSeq: 0, gap: false, ignored: 0 });
+export const emptyRun = (runId: string): RunView => ({ runId, purpose: null, mode: null, lastSeq: 0, startedAt: null, steps: [], messages: [], confirm: null, input: null, artifacts: [], terminal: null, broken: false, ignored: 0 });
 
 const setStep = (steps: StepView[], id: string, patch: Partial<StepView>, fallbackTitle?: string): StepView[] => {
   const i = steps.findIndex((s) => s.id === id);
@@ -40,15 +41,8 @@ const setStep = (steps: StepView[], id: string, patch: Partial<StepView>, fallba
   return steps.map((s, j) => (j === i ? { ...s, ...patch } : s));
 };
 
-const previewFrom = (messages: RunView["messages"], afterSeq: number): string[] =>
-  messages
-    .filter((m) => m.seq > afterSeq)
-    .flatMap((m) => m.text.split("\n"))
-    .map((l) => l.trim())
-    .filter(Boolean);
-
 function apply(v: RunView, e: HarnessEvent): RunView {
-  const base: RunView = { ...v, lastSeq: e.seq, gap: false };
+  const base: RunView = { ...v, lastSeq: e.seq };
   switch (e.type) {
     case "run.started":
       return { ...base, purpose: e.data.purpose, mode: e.data.mode, startedAt: e.at };
@@ -56,7 +50,7 @@ function apply(v: RunView, e: HarnessEvent): RunView {
       // The plan lists every step up front, so the timeline shows what is coming before it starts.
       return { ...base, steps: e.data.steps.map((s) => ({ id: s.id, title: s.goal, state: "pending" as StepState })) };
     case "step.started":
-      return { ...base, steps: setStep(base.steps, e.data.stepId, { state: "running", title: e.data.title, message: undefined, pct: undefined }, e.data.title), confirm: null, input: null, stepSeq: e.seq };
+      return { ...base, steps: setStep(base.steps, e.data.stepId, { state: "running", title: e.data.title, message: undefined, pct: undefined }, e.data.title), confirm: null, input: null };
     case "step.progress":
       return { ...base, steps: setStep(base.steps, e.data.stepId, { message: e.data.message, pct: e.data.pct }) };
     case "tool.called":
@@ -70,7 +64,7 @@ function apply(v: RunView, e: HarnessEvent): RunView {
       return { ...base, input: { question: e.data.question, options: e.data.options } };
     case "confirm.required": {
       const stepId = base.steps.find((s) => s.state === "waiting")?.id ?? null;
-      return { ...base, confirm: { pendingId: e.data.pendingId, title: e.data.title, expiresAt: e.data.expiresAt, preview: previewFrom(base.messages, base.stepSeq), stepId } };
+      return { ...base, confirm: { pendingId: e.data.pendingId, title: e.data.title, expiresAt: e.data.expiresAt, changes: e.data.changes ?? [], stepId } };
     }
     case "artifact.created":
       return { ...base, artifacts: [...base.artifacts.filter((a) => a.artifactId !== e.data.artifact.artifactId), { ...e.data.artifact, tainted: e.data.tainted }] };
@@ -87,16 +81,14 @@ function apply(v: RunView, e: HarnessEvent): RunView {
 
 /** Apply one envelope. Returns the SAME object when nothing changes (duplicate), so React skips the render. */
 export function applyEvent(v: RunView, raw: unknown): RunView {
+  if (v.broken) return v;
   const parsed = HarnessEventSchema.safeParse(raw);
-  if (!parsed.success) {
-    const seq = (raw as { seq?: unknown } | null)?.seq;
-    // A malformed envelope still consumes its slot when it is the next one, otherwise the poller would re-fetch it forever.
-    return { ...v, ignored: v.ignored + 1, lastSeq: typeof seq === "number" && seq === v.lastSeq + 1 ? seq : v.lastSeq };
-  }
+  // An envelope that cannot be decoded is NEVER skipped: skipping could drop an approval, a step start or the terminal event (H9-15).
+  if (!parsed.success) return { ...v, broken: true, ignored: v.ignored + 1 };
   const e = parsed.data;
-  if (e.runId !== v.runId) return v;
+  if (e.runId !== v.runId) return { ...v, broken: true, ignored: v.ignored + 1 };
   if (e.seq <= v.lastSeq) return v;
-  if (e.seq > v.lastSeq + 1) return v.gap ? v : { ...v, gap: true };
+  if (e.seq > v.lastSeq + 1) return { ...v, broken: true };
   return apply(v, e);
 }
 

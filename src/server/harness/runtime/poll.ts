@@ -6,7 +6,7 @@
  */
 import { sql } from "drizzle-orm";
 import type { DB } from "@/db";
-import type { AuthorityLoader } from "../core/contract";
+import type { Authority, AuthorityLoader } from "../core/contract";
 import { authorise } from "./authority";
 import { fromJson, rows } from "./db";
 import { isTerminalStatus, MAX_POLLED_RUNS, POLL_MIN_GAP_MS, pollDelayMs } from "./state";
@@ -26,7 +26,7 @@ export type PollResult = { ok: true; runs: PolledRun[]; pollAfterMs: number | nu
 
 const lastPoll = new Map<string, number>();
 
-export async function pollRuns(db: DB, loader: AuthorityLoader, actorId: string, cursors: PollCursor[], opts: { idleStreak?: number; now?: () => number } = {}): Promise<PollResult> {
+export async function pollRuns(db: DB, loader: AuthorityLoader, actorId: string, cursors: PollCursor[], opts: { idleStreak?: number; now?: () => number; /** Current-permission filter for a run's purpose (H9-08): a run the caller may no longer see is treated as missing. */ canView?: (purpose: string, a: Authority) => boolean } = {}): Promise<PollResult> {
   const now = (opts.now ?? Date.now)();
   const a = await authorise(loader, actorId);
   if (!a) {
@@ -43,12 +43,13 @@ export async function pollRuns(db: DB, loader: AuthorityLoader, actorId: string,
   if (!want.length) return { ok: true, runs: [], pollAfterMs: null };
   const vals = sql.join(want.map(([id, after]) => sql`(${id}, ${after}::int)`), sql`, `);
   // The owner filter is part of the query: another actor's run id yields nothing, exactly like a missing run.
-  const runRows = await rows<Record<string, unknown>>(
+  const allRows = await rows<Record<string, unknown>>(
     db,
-    sql`select r.id, r.status, r.stop_reason, r.event_seq,
+    sql`select r.id, r.purpose, r.status, r.stop_reason, r.event_seq,
       (r.status in ('queued','paused') or (r.status = 'running' and (r.lease_until is null or r.lease_until < clock_timestamp()))) as advanceable
     from harness_runs r join (values ${vals}) as c(run_id, after) on c.run_id = r.id where r.actor_id = ${actorId}::uuid`,
   );
+  const runRows = opts.canView ? allRows.filter((r) => opts.canView!(r.purpose as string, a)) : allRows;
   const evRows = runRows.length
     ? await rows<Record<string, unknown>>(
         db,

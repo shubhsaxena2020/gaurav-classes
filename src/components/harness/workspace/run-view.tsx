@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, CircleDashed, Hand, Loader2, OctagonX, Play, ShieldAlert, TriangleAlert, X } from "lucide-react";
 import { Badge, Button, Card } from "@/components/ui";
 import { cn } from "@/lib/utils";
-import { statusBadge, type ConfirmView, type RunView, type StepView } from "./reducer";
-import type { RunStatusInfo } from "./use-run-poller";
+import { statusBadge, type ConfirmView, type RunView as RunViewModel, type StepView } from "./reducer";
+import type { ConfirmReply, RunStatusInfo } from "./use-run-poller";
 import { isFinal } from "./use-run-poller";
 
 const STEP_ICON: Record<StepView["state"], { icon: React.ReactNode; label: string }> = {
@@ -77,27 +77,50 @@ const clock = (iso: string) => {
 };
 
 /**
- * The Confirm card for a `needs_confirm` outcome. It shows exactly what the step said it would change (the preview lines), and
- * Confirm asks the server to re-check your permission at that moment. There is no "I trust this content" tick box: a run that read
- * untrusted material never gets to write, so there is nothing to override here.
+ * The Confirm card for a `needs_confirm` outcome. It shows exactly the typed change list carried by the approval itself, and Confirm
+ * asks the server to accept THIS approval once, before its expiry, after re-checking your permission. There is no "I trust this
+ * content" tick box: a run that read untrusted material never gets to write, so there is nothing to override here. Without a change
+ * list, with the emergency stop on, after expiry, or while the view is out of sync, Confirm is not offered.
  */
-function ConfirmCard({ confirm, busy, error, onConfirm, onCancel }: { confirm: ConfirmView; busy: boolean; error: string | null; onConfirm: () => void; onCancel: () => void }) {
+function ConfirmCard({ confirm, gateOn, simulated, onConfirm, onCancel }: { confirm: ConfirmView; gateOn: boolean; simulated: boolean; onConfirm: () => Promise<ConfirmReply>; onCancel: () => Promise<boolean> }) {
+  const [busy, setBusy] = useState(false);
+  const [accepted, setAccepted] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const ref = useRef<HTMLDivElement>(null);
+  const expiresMs = Date.parse(confirm.expiresAt);
+  const expired = Number.isFinite(expiresMs) && now >= expiresMs;
+  useEffect(() => {
+    if (expired || !Number.isFinite(expiresMs)) return;
+    const t = setTimeout(() => setNow(Date.now()), Math.min(2_147_000_000, expiresMs - Date.now() + 250));
+    return () => clearTimeout(t);
+  }, [expired, expiresMs]);
+  useEffect(() => {
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    ref.current?.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+  }, []);
+  const noChanges = confirm.changes.length === 0;
+  const blocked = gateOn || expired || noChanges;
   return (
-    <Card className="overflow-hidden border-brand" data-testid="harness-confirm" role="group" aria-labelledby="confirm-title">
-      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-brand-tint px-4 py-2.5">
-        <Badge tone="warn">Needs your OK</Badge>
+    <Card className="scroll-mb-28 overflow-hidden border-brand" data-testid="harness-confirm" role="group" aria-labelledby="confirm-title">
+      <div ref={ref} className="flex flex-wrap items-center gap-2 border-b border-line bg-brand-tint px-4 py-2.5">
+        <Badge tone="warn">{expired ? "Expired" : "Needs your OK"}</Badge>
+        {simulated && <Badge tone="neutral">Simulation</Badge>}
         <h3 id="confirm-title" className="min-w-0 break-words text-sm font-bold">
           {confirm.title}
         </h3>
       </div>
       <div className="space-y-3 px-4 py-3">
         <p className="text-xs font-semibold uppercase tracking-wide text-muted">This will change</p>
-        {confirm.preview.length ? (
-          <Lines lines={confirm.preview} />
+        {noChanges ? (
+          <p className="rounded-lg bg-warn-tint px-3 py-2 text-sm font-medium text-warn">This request did not say what it will change, so it cannot be approved. Cancel the run.</p>
         ) : (
-          <p className="rounded-lg bg-warn-tint px-3 py-2 text-sm font-medium text-warn">This step did not say what it will change. Cancel the run unless you know what it does.</p>
+          <Lines lines={confirm.changes.map((c) => `${c.label}: ${c.value}`)} />
         )}
-        <p className="text-xs text-muted">Confirming checks that you are still allowed to do this, right now. Valid until {clock(confirm.expiresAt)}. Nothing is saved until you confirm.</p>
+        <p className="text-xs text-muted">
+          {expired ? "This approval ran out of time. Nothing was changed." : `Confirming checks that you are still allowed to do this, right now. Valid until ${clock(confirm.expiresAt)}. Nothing is saved until you confirm.`}
+        </p>
+        {gateOn && <p className="rounded-lg bg-bad-tint px-3 py-2 text-sm font-medium text-bad">The emergency stop is on. Nothing can be confirmed.</p>}
         {error && (
           <p role="alert" className="rounded-lg bg-bad-tint px-3 py-2 text-sm font-medium text-bad">
             {error}
@@ -105,10 +128,35 @@ function ConfirmCard({ confirm, busy, error, onConfirm, onCancel }: { confirm: C
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3">
-        <Button type="button" size="md" loading={busy} onClick={onConfirm} data-testid="harness-confirm-yes">
+        <Button
+          type="button"
+          size="md"
+          loading={busy || accepted}
+          disabled={blocked}
+          onClick={async () => {
+            if (busy || accepted || blocked) return;
+            setBusy(true);
+            setError(null);
+            const r = await onConfirm();
+            if (r.ok) setAccepted(true); // stays locked until the poll clears the card: a second click would be a second approval
+            else setError(r.error);
+            setBusy(false);
+          }}
+          data-testid="harness-confirm-yes"
+        >
           <Check className="size-4" aria-hidden /> Confirm
         </Button>
-        <Button type="button" variant="secondary" disabled={busy} onClick={onCancel} data-testid="harness-confirm-cancel">
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={busy || accepted}
+          onClick={async () => {
+            setBusy(true);
+            if (!(await onCancel())) setError("Could not cancel. It may already have finished.");
+            setBusy(false);
+          }}
+          data-testid="harness-confirm-cancel"
+        >
           <X className="size-4" aria-hidden /> Cancel run
         </Button>
       </div>
@@ -116,17 +164,31 @@ function ConfirmCard({ confirm, busy, error, onConfirm, onCancel }: { confirm: C
   );
 }
 
-export function RunView({ view, info, title, gateOn, onBack, onConfirm, onCancel, onResume }: { view: RunView; info: RunStatusInfo | undefined; title: string; gateOn: boolean; onBack: () => void; onConfirm: (pendingId: string) => Promise<{ ok: boolean; error?: string }>; onCancel: () => Promise<boolean>; onResume: () => void }) {
+export function RunView({ view, info, title, gateOn, simulated, onBack, onConfirm, onCancel, onResume, onRebuild }: { view: RunViewModel; info: RunStatusInfo | undefined; title: string; gateOn: boolean; simulated: boolean; onBack: () => void; onConfirm: (pendingId: string) => Promise<ConfirmReply>; onCancel: () => Promise<boolean>; onResume: () => void; onRebuild: () => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const hadConfirm = useRef(false);
   const status = info?.status ?? (view.terminal ? (view.terminal.kind === "completed" ? "completed" : view.terminal.kind) : "queued");
   const badge = statusBadge(status, info?.stopReason);
   const final = isFinal(status);
   const killed = status === "killed" && (info?.stopReason === "kill_switch" || gateOn);
   const live = view.steps.find((s) => s.state === "running") ?? view.steps.find((s) => s.state === "waiting");
-  // While the Confirm card is up it already shows the preview lines, so they are not repeated under "What it found".
-  const notes = view.confirm && !final ? view.messages.filter((m) => m.seq <= view.stepSeq) : view.messages;
   const announce = view.terminal ? view.terminal.text : view.confirm ? "This run needs your confirmation." : live ? `${live.title}. ${STEP_ICON[live.state].label}.` : "";
+  const offerConfirm = !!view.confirm && !final && !view.broken;
+
+  // Focus: opening a run moves focus to its heading (a screen-reader and keyboard anchor); when the card that held focus goes
+  // away (confirmed, cancelled, run ended) focus returns to the heading instead of falling to the page top.
+  useEffect(() => {
+    headingRef.current?.focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
+    if (hadConfirm.current && !offerConfirm) {
+      const el = document.activeElement;
+      if (!el || el === document.body || !document.contains(el)) headingRef.current?.focus({ preventScroll: true });
+    }
+    hadConfirm.current = offerConfirm;
+  }, [offerConfirm]);
 
   return (
     <section aria-labelledby="run-title" className="min-w-0 space-y-3" data-testid="harness-run" data-run={view.runId} data-status={status}>
@@ -135,7 +197,7 @@ export function RunView({ view, info, title, gateOn, onBack, onConfirm, onCancel
           <ArrowLeft className="size-4" aria-hidden /> All skills
         </Button>
         <div className="min-w-0 flex-1">
-          <h2 id="run-title" className="break-words text-base font-bold">
+          <h2 id="run-title" ref={headingRef} tabIndex={-1} className="break-words text-base font-bold outline-none focus-visible:underline">
             {title}
           </h2>
           <p className="text-xs text-muted">Run {view.runId.slice(4, 12)}</p>
@@ -156,8 +218,7 @@ export function RunView({ view, info, title, gateOn, onBack, onConfirm, onCancel
             disabled={busy}
             onClick={async () => {
               setBusy(true);
-              const ok = await onCancel();
-              if (!ok) setErr("Could not cancel. It may already have finished.");
+              setErr((await onCancel()) ? null : "Could not cancel. It may already have finished.");
               setBusy(false);
             }}
             data-testid="harness-cancel"
@@ -172,12 +233,25 @@ export function RunView({ view, info, title, gateOn, onBack, onConfirm, onCancel
         {announce}
       </div>
 
+      {simulated && (
+        <p className="rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs font-medium text-muted" data-testid="harness-simulated">
+          Simulation: this run uses made-up demo figures. Nothing here reads or changes your centre&apos;s real data.
+        </p>
+      )}
       {killed && (
         <p role="alert" className="flex items-start gap-2 rounded-xl border border-bad/30 bg-bad-tint px-3 py-2 text-sm font-medium text-bad">
           <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden /> This run was stopped by the emergency stop. Nothing more was done.
         </p>
       )}
-      {err && (
+      {view.broken && !final && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-xl border border-warn/30 bg-warn-tint px-3 py-2 text-sm font-medium text-warn" data-testid="harness-broken">
+          This run view is out of sync, so approvals are paused here.
+          <Button type="button" size="sm" variant="secondary" onClick={onRebuild}>
+            Reload this run
+          </Button>
+        </div>
+      )}
+      {err && !view.confirm && (
         <p role="alert" className="rounded-xl bg-bad-tint px-3 py-2 text-sm font-medium text-bad">
           {err}
         </p>
@@ -187,25 +261,7 @@ export function RunView({ view, info, title, gateOn, onBack, onConfirm, onCancel
         <Timeline steps={view.steps} />
       </Card>
 
-      {view.confirm && !final && (
-        <ConfirmCard
-          confirm={view.confirm}
-          busy={busy}
-          error={err}
-          onCancel={async () => {
-            setBusy(true);
-            setErr((await onCancel()) ? null : "Could not cancel. It may already have finished.");
-            setBusy(false);
-          }}
-          onConfirm={async () => {
-            setBusy(true);
-            setErr(null);
-            const r = await onConfirm(view.confirm!.pendingId);
-            if (!r.ok) setErr(r.error ?? "That did not go through.");
-            setBusy(false);
-          }}
-        />
-      )}
+      {offerConfirm && <ConfirmCard key={view.confirm!.pendingId} confirm={view.confirm!} gateOn={gateOn} simulated={simulated} onConfirm={() => onConfirm(view.confirm!.pendingId)} onCancel={onCancel} />}
 
       {view.input && !final && (
         <Card className="p-4" data-testid="harness-input">
@@ -214,11 +270,11 @@ export function RunView({ view, info, title, gateOn, onBack, onConfirm, onCancel
         </Card>
       )}
 
-      {notes.length > 0 && (
+      {view.messages.length > 0 && (
         <Card className="p-4" data-testid="harness-notes">
           <h3 className="mb-2 text-sm font-bold">What it found</h3>
           <div className="space-y-2">
-            {notes.map((m) => (
+            {view.messages.map((m) => (
               <Lines key={m.seq} lines={m.text.split("\n")} />
             ))}
           </div>

@@ -33,11 +33,43 @@ describe("skill launcher catalogue", () => {
     const ok = parseValues(s, { questions: "12", subject: "english", level: "hard", extra: "x" });
     expect(ok).toEqual({ ok: true, values: { subject: "english", questions: 12, level: "hard" } });
   });
-  it("the demo executor is off unless asked for, and never on Vercel production", () => {
+  const LOCAL = { HARNESS_DEMO_EXECUTOR: "1", HARNESS_DEMO_LOCAL: "1", DATABASE_URL: "postgres://u:p@127.0.0.1:55449/db" };
+  it("H9-05: the demo executor needs BOTH flags and a local database, and is never on in preview or production", () => {
     expect(demoExecutorEnabled({})).toBe(false);
-    expect(demoExecutorEnabled({ HARNESS_DEMO_EXECUTOR: "true" })).toBe(false);
-    expect(demoExecutorEnabled({ HARNESS_DEMO_EXECUTOR: "1" })).toBe(true);
-    expect(demoExecutorEnabled({ HARNESS_DEMO_EXECUTOR: "1", VERCEL_ENV: "production" })).toBe(false);
-    expect(demoExecutorEnabled({ HARNESS_DEMO_EXECUTOR: "1", VERCEL_ENV: "preview" })).toBe(true);
+    expect(demoExecutorEnabled({ HARNESS_DEMO_EXECUTOR: "1" })).toBe(false);
+    expect(demoExecutorEnabled({ ...LOCAL, HARNESS_DEMO_EXECUTOR: "true" })).toBe(false);
+    expect(demoExecutorEnabled({ ...LOCAL, HARNESS_DEMO_LOCAL: undefined })).toBe(false);
+    expect(demoExecutorEnabled(LOCAL)).toBe(true);
+    expect(demoExecutorEnabled({ ...LOCAL, VERCEL_ENV: "production" })).toBe(false);
+    expect(demoExecutorEnabled({ ...LOCAL, VERCEL_ENV: "preview" })).toBe(false);
+    expect(demoExecutorEnabled({ ...LOCAL, VERCEL: "1" })).toBe(false);
+    expect(demoExecutorEnabled({ ...LOCAL, VERCEL_URL: "x.vercel.app" })).toBe(false);
+  });
+  it("H9-05: a remote or missing database host keeps the demo executor off even with both flags", () => {
+    expect(demoExecutorEnabled({ ...LOCAL, DATABASE_URL: "postgres://u:p@db.example.supabase.co:5432/postgres" })).toBe(false);
+    expect(demoExecutorEnabled({ ...LOCAL, DATABASE_URL: undefined })).toBe(false);
+    expect(demoExecutorEnabled({ ...LOCAL, DATABASE_URL: "not a url" })).toBe(false);
+  });
+  it("H9-18: report steps are filtered by scope", () => {
+    const s = skillById("fee_attendance_report")!;
+    const ids = (scope: string) => compileSkill(s, (parseValues(s, { scope }) as { ok: true; values: Record<string, string | number> }).values).plan.map((x) => x.id);
+    expect(ids("fees")).toEqual(["fees", "report"]);
+    expect(ids("attendance")).toEqual(["attend", "report"]);
+    expect(ids("both")).toEqual(["fees", "attend", "report"]);
+  });
+  it("H9-17: duplicate step ids do not pass the start schema", () => {
+    const base = { actor: { purpose: "skill:x", inputRefs: [] } };
+    expect(StartRunSchema.safeParse({ ...base, plan: [{ id: "a", name: "n", title: "t" }, { id: "a", name: "n", title: "t" }] }).success).toBe(false);
+  });
+});
+
+describe("H9-08 run visibility", () => {
+  it("a skill run is visible only to roles that may still use that skill; other purposes stay visible", async () => {
+    const { canViewRun } = await import("@/server/harness/workspace/access");
+    expect(canViewRun("skill:fee_attendance_report", { role: "teacher" })).toBe(false);
+    expect(canViewRun("skill:fee_attendance_report", { role: "super_admin" })).toBe(true);
+    expect(canViewRun("skill:weekly_test", { role: "teacher" })).toBe(true);
+    expect(canViewRun("skill:unknown", { role: "super_admin" })).toBe(false);
+    expect(canViewRun("other", { role: "teacher" })).toBe(true);
   });
 });

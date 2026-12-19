@@ -11,10 +11,11 @@ import { EffectUnknownError } from "./errors";
 import { fromJson, rows, toJsonb, type Q, type Tx } from "./db";
 import { LIMITS } from "./state";
 
-export type DbEffect<T> = { kind: "db"; key: string; apply: (tx: Tx) => Promise<T> };
+export type DbEffect<T> = { kind: "db"; key: string; /** Domain permission re-checked on freshly loaded authority inside the effect transaction (H9-07). */ perm?: string; apply: (tx: Tx) => Promise<T> };
 export type ExternalEffect<T> = {
   kind: "external";
   key: string;
+  perm?: string;
   /** Receives the effect key to use as the provider idempotency key. */
   apply: (idempotencyKey: string) => Promise<T>;
   /** Ask the outside world whether the effect for this key already happened. */
@@ -33,7 +34,7 @@ const roundTrip = <T>(v: T): T => (v === undefined ? (null as T) : (JSON.parse(J
 
 export type EffectRuntime = {
   /** Runs `fn` in a transaction that first re-checks authority, the gate and the fence. */
-  guarded<R>(fn: (tx: Tx) => Promise<R>): Promise<R>;
+  guarded<R>(fn: (tx: Tx) => Promise<R>, perm?: string): Promise<R>;
   runId: string;
   stepIdx: number;
   gen: number;
@@ -51,7 +52,7 @@ export async function runEffect<T>(rt: EffectRuntime, spec: EffectSpec<T>): Prom
       await tx.execute(sql`insert into harness_effects (run_id, effect_key, step_idx, state, gen, result) values (${rt.runId}, ${key}, ${rt.stepIdx}, 'committed', ${rt.gen}, ${toJsonb(result)})
         on conflict (run_id, effect_key) do update set state = 'committed', result = excluded.result, gen = excluded.gen, updated_at = now()`);
       return result;
-    });
+    }, spec.perm);
   }
 
   const max = rt.maxAttempts ?? LIMITS.maxEffectAttempts;
@@ -65,20 +66,20 @@ export async function runEffect<T>(rt: EffectRuntime, spec: EffectSpec<T>): Prom
     if (have.state === "committed") return { mode: "done" as const, result: have.result as T };
     await tx.execute(sql`update harness_effects set attempts = attempts + 1, gen = ${rt.gen}, updated_at = now() where run_id = ${rt.runId} and effect_key = ${key}`);
     return { mode: "recover" as const, attempts: have.attempts + 1 };
-  });
+  }, spec.perm);
   if (plan.mode === "done") return plan.result;
 
   const markUnknown = async () => {
     await rt.guarded(async (tx) => {
       await tx.execute(sql`update harness_effects set state = 'unknown', updated_at = now() where run_id = ${rt.runId} and effect_key = ${key}`);
-    });
+    }, spec.perm);
     throw new EffectUnknownError(key);
   };
   const commit = (result: T) =>
     rt.guarded(async (tx) => {
       await tx.execute(sql`update harness_effects set state = 'committed', result = ${toJsonb(result)}, gen = ${rt.gen}, updated_at = now() where run_id = ${rt.runId} and effect_key = ${key}`);
       return result;
-    });
+    }, spec.perm);
 
   // 2. recovery: ask the world before doing anything twice
   if (plan.mode === "recover") {

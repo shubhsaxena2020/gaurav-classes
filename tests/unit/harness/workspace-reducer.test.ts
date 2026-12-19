@@ -13,17 +13,17 @@ const script = [
   ev(6, "step.started", { stepId: "b", title: "Save" }),
   ev(7, "message", { text: "Create draft test: Weekly Maths\nQuestions: 20" }),
   ev(8, "tool.finished", { stepId: "b", tool: "demo.b", status: "needs_confirm", ms: 5 }),
-  ev(9, "confirm.required", { pendingId: "p1", title: "Save", expiresAt: "2026-12-20T10:10:00.000Z" }),
+  ev(9, "confirm.required", { pendingId: "p1", title: "Save", expiresAt: "2026-12-20T10:10:00.000Z", changes: [{ label: "Would create draft test", value: "Weekly Maths" }, { label: "Questions", value: "20" }] }),
 ];
 
 describe("workspace reducer (contract v0 events only)", () => {
-  it("folds a run in order: plan first, then steps, then a confirm card with the exact preview lines", () => {
+  it("folds a run in order: plan first, then steps, then a confirm card with the typed changes", () => {
     const v = applyEvents(emptyRun(RUN), script);
     expect(v.lastSeq).toBe(9);
     expect(v.purpose).toBe("skill:weekly_test");
     expect(v.steps.map((s) => [s.id, s.state])).toEqual([["a", "done"], ["b", "waiting"]]);
     expect(v.steps[0].ms).toBe(120);
-    expect(v.confirm).toMatchObject({ pendingId: "p1", stepId: "b", preview: ["Create draft test: Weekly Maths", "Questions: 20"] });
+    expect(v.confirm).toMatchObject({ pendingId: "p1", stepId: "b", changes: [{ label: "Would create draft test", value: "Weekly Maths" }, { label: "Questions", value: "20" }] });
     expect(v.terminal).toBeNull();
   });
 
@@ -39,31 +39,30 @@ describe("workspace reducer (contract v0 events only)", () => {
     expect(applyEvents(emptyRun(RUN), shuffled)).toEqual(applyEvents(emptyRun(RUN), script));
   });
 
-  it("flags a gap, does not apply past it, and heals when the missing event arrives", () => {
+  it("H9-13: a seq gap breaks the view (no further events are applied) instead of silently skipping", () => {
     let v = applyEvents(emptyRun(RUN), script.slice(0, 3));
     v = applyEvent(v, script[4]); // seq 5, but 4 is missing
-    expect(v.gap).toBe(true);
+    expect(v.broken).toBe(true);
     expect(v.lastSeq).toBe(3);
-    expect(v.steps[0].state).toBe("running");
-    v = applyEvents(v, script.slice(3));
-    expect(v.gap).toBe(false);
-    expect(v.lastSeq).toBe(9);
+    const after = applyEvent(v, script[3]);
+    expect(after).toBe(v);
   });
 
-  it("counts an invalid envelope, never trusts it, and still advances the cursor when it is the next slot", () => {
+  it("H9-13: an invalid envelope breaks the view, never consumes a slot, and never renders its content", () => {
     let v = applyEvents(emptyRun(RUN), script.slice(0, 2));
     v = applyEvent(v, ev(3, "step.started", { stepId: 7 }));
-    expect(v.ignored).toBe(1);
-    expect(v.lastSeq).toBe(3);
-    expect(v.steps.every((s) => s.state === "pending")).toBe(true);
-    const unknown = applyEvent(v, ev(4, "ui.card", { html: "<script>" }));
-    expect(unknown.ignored).toBe(2);
+    expect(v.broken).toBe(true);
+    expect(v.lastSeq).toBe(2);
+    const unknown = applyEvent(applyEvents(emptyRun(RUN), script.slice(0, 2)), ev(3, "ui.card", { html: "<script>" }));
+    expect(unknown.broken).toBe(true);
     expect(JSON.stringify(unknown)).not.toContain("script");
   });
 
-  it("ignores another run's event", () => {
+  it("H9-13: another run's event is never applied and marks the view out of sync", () => {
     const v = applyEvents(emptyRun(RUN), script.slice(0, 2));
-    expect(applyEvent(v, { ...script[2], runId: "run_00000000-0000-4000-8000-000000000002" })).toBe(v);
+    const o = applyEvent(v, { ...script[2], runId: "run_00000000-0000-4000-8000-000000000002" });
+    expect(o.broken).toBe(true);
+    expect(o.lastSeq).toBe(2);
   });
 
   it("clears the confirm card when the step restarts after Confirm, and finishes with a result", () => {

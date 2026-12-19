@@ -10,6 +10,8 @@ const unwired: StepExecutor = async () => ({ status: "error", code: "tool_failed
 export const registerStepExecutor = (ex: StepExecutor) => {
   g.__gcHarnessExecutor = ex;
 };
+/** True when some executor can run steps here (a registered one, or the local-only demo). Launching is refused otherwise. */
+export const executorAvailable = (): boolean => Boolean(g.__gcHarnessExecutor) || demoExecutorEnabled();
 export async function runtimeDeps(): Promise<{ db: Awaited<ReturnType<typeof getDb>>; deps: Deps }> {
   const db = await getDb();
   return { db, deps: { loader: dbAuthorityLoader(db), executor: g.__gcHarnessExecutor ?? (demoExecutorEnabled() ? demoExecutor : unwired) } };
