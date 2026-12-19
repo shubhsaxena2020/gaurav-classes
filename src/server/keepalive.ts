@@ -12,19 +12,22 @@ export async function runKeepAlive(db: DB) {
   return { branches: row.n };
 }
 
-/** Vercel Cron sends `Authorization: Bearer $CRON_SECRET` when CRON_SECRET is set on the project. */
-export function cronAuthorized(authHeader: string | null, secret = process.env.CRON_SECRET): boolean {
-  if (!secret) return true; // nothing to protect: the job only counts branches
-  return authHeader === `Bearer ${secret}`;
-}
-
 /**
- * For the job drain, which sends push messages and deletes old rows: on Vercel it refuses to run unless CRON_SECRET is set and matches
- * (Vercel Cron sends it as a Bearer token whenever the variable exists). Off Vercel (local, tests) an unset secret is allowed.
+ * Every cron route (keepalive, occurrences, jobs) is authenticated the same way. Vercel Cron sends `Authorization: Bearer $CRON_SECRET`
+ * whenever the variable exists on the project. Fail closed (R9 M11): with no secret configured, a deployed or production-mode server
+ * refuses every call instead of treating the routes as public (they write rows and send push). Only a local non-production run
+ * (`next dev`, unit tests) may call them without a secret; the e2e server sets its own CRON_SECRET and sends it.
  */
-export function cronAuthorizedStrict(authHeader: string | null, secret = process.env.CRON_SECRET, onVercel = !!process.env.VERCEL): boolean {
-  if (!secret) return !onVercel;
+export function cronAuthorized(
+  authHeader: string | null,
+  secret = process.env.CRON_SECRET,
+  failClosed = !!process.env.VERCEL || process.env.NODE_ENV === "production",
+): boolean {
+  if (!secret) return !failClosed;
   const a = Buffer.from(authHeader ?? "");
   const b = Buffer.from(`Bearer ${secret}`);
   return a.length === b.length && timingSafeEqual(a, b);
 }
+
+/** Kept for existing callers: the job drain now uses the same fail-closed rule as every other cron route. */
+export const cronAuthorizedStrict = cronAuthorized;

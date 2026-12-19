@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { dailyTick } from "@/server/drain";
-import { cronAuthorizedStrict } from "@/server/keepalive";
+import { cronAuthorized } from "@/server/keepalive";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -12,7 +12,7 @@ export const maxDuration = 60;
  * Authorization header: two calls at once never run the same job, and a finished job never runs again.
  */
 export async function GET(req: Request) {
-  if (!cronAuthorizedStrict(req.headers.get("authorization"))) return NextResponse.json({ ok: false }, { status: 401 });
+  if (!cronAuthorized(req.headers.get("authorization"))) return NextResponse.json({ ok: false }, { status: 401 });
   try {
     const r = await dailyTick(await getDb(), { budgetMs: 40_000 });
     return NextResponse.json({ ok: true, ...r });
