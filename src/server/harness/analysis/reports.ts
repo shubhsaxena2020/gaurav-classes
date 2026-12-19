@@ -1,9 +1,10 @@
 /**
  * Fixed collection and attendance reports, emitted as DocSpec-shaped DATA for WP-03 to render (no layout, no model text).
  * DocSpec is not part of contract v0 yet: `ReportDocSpec` below is the minimal subset (heading, paragraph, table, page-break) and is the
- * contract change request to WP-03: export the same shapes (or an adapter) from the DocSpec schema. Every number is a string formatted by code.
+ * Use `toDocSpec` below to convert to the canonical WP-03 DocSpec. Every number is a string formatted by code.
  */
 import { attendanceRate, collections } from "./metrics";
+import type { Block, DocSpec } from "../artifacts/docspec";
 import { monthWindow, denied, invalid, type MetricEnv, type MetricOutcome, type Provenance } from "./types";
 
 export type DocBlock =
@@ -56,5 +57,19 @@ export async function attendanceReport(env: MetricEnv, o: { month: string; batch
         { type: "paragraph", text: prov(r.provenance) },
       ],
     },
+  };
+}
+
+/**
+ * Adapter to the canonical WP-03 DocSpec (artifacts/docspec.ts), so a report can be rendered to PDF/CSV/HTML.
+ * Column alignment and provenance metadata are not part of DocSpec: the provenance line already sits in the last paragraph,
+ * and renderers own layout. Output is validated by the DocSpec schema at render time (renderDocSpec).
+ */
+export function toDocSpec(report: ReportDocSpec): DocSpec {
+  return {
+    v: 1,
+    title: report.title,
+    confidentiality: "Confidential: Gaurav Classes staff only",
+    blocks: report.blocks.map((b): Block => (b.type === "table" ? { type: "table", columns: b.columns, rows: b.rows } : b)),
   };
 }
