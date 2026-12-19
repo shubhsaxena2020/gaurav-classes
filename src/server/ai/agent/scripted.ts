@@ -50,6 +50,7 @@ function chat(messages: ChatMessage[], tools: string[]): ChatResult {
   if ((m = /^record fee of (\d+(?:\.\d+)?) (cash|upi|bank|cheque) for (.+?)(?: in (.+))?$/i.exec(text))) return has("record_fee") ? call("record_fee", { student: m[3], amountRupees: Number(m[1]), mode: m[2].toLowerCase(), batch: m[4] }) : say("This account cannot record fees. Please ask the branch admin or the owner.");
   if ((m = /^mark (.+?) absent in (.+?)(?: on (\S+))?$/i.exec(text))) return has("mark_attendance") ? call("mark_attendance", { batch: m[2], absent: [m[1]], date: m[3] }) : say("This account cannot mark attendance.");
   if ((m = /^generate (\d+) questions? for (.+?)(?: exam (.+))?$/i.exec(text))) return has("generate_test") ? call("generate_test", { batch: m[2], count: Number(m[1]), exam: m[3], difficulty: "hard" }) : say("This account cannot generate tests.");
+  if ((m = /^top (\d+) dues/i.exec(text))) return has("top_dues") ? call("top_dues", { top: Number(m[1]) }) : say("This account cannot see fees.");
   if (/^how much.*pending|^dues/i.test(text)) return has("fee_dues") ? call("fee_dues", {}) : say("This account cannot see fees.");
   return say("I did not understand that. Try: add student NAME phone 9XXXXXXXXX.");
 }

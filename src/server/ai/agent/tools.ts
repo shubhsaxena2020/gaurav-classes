@@ -7,7 +7,7 @@ import { addDays, formatDate, formatINR, isRealDate, todayIST } from "@/lib/mone
 import { can, type Permission } from "@/lib/permissions";
 import { ANNOUNCEMENT_CATEGORIES, createAnnouncement } from "../../announcements";
 import { getSheet, saveSheet, TEACHER_EDIT_DAYS } from "../../attendance";
-import { duesSummary, listStudentFees, PAYMENT_MODES, recordPayment, type PaymentMode } from "../../fees";
+import { duesSummary, listStudentFees, pageDues, PAYMENT_MODES, recordPayment, type PaymentMode } from "../../fees";
 import { clean, createStudent, enrolStudent, findDuplicatePhone, listEnrolments, listStudents } from "../../students";
 import { listTests, setTestPublished } from "../../tests";
 import { workableBatches } from "../../access";
@@ -118,6 +118,30 @@ const duesTool = defineTool({
     }
     const d = await duesSummary(ctx.db, ctx.scope, { branchId });
     return { kind: "answer", model: { scope: label, pending: rupees(d.balancePaise), overdue: rupees(d.overduePaise), studentsWithDues: d.count, studentsOverdue: d.overdueCount }, card: { type: "result", title: `Fee dues: ${label}`, columns: ["Pending", "Overdue", "Students with dues"], rows: [[rupees(d.balancePaise), rupees(d.overduePaise), String(d.count)]] } };
+  },
+});
+
+const topDues = defineTool({
+  name: "top_dues",
+  description: "List the students with fee dues, most overdue first: name, batch, pending, overdue and next due date. Use for 'who has dues' questions. For totals only, use fee_dues.",
+  perm: "fees.view",
+  kind: "read",
+  // Student names are text other people wrote, so (like find_students) a turn that read this cannot prepare a write. No phone numbers are returned.
+  untrustedText: true,
+  schema: z.object({ top: z.number().int().min(1).max(20).optional().describe("How many students to list (default 5)"), branch: z.string().optional().describe("Branch name; leave out for every branch the user can see") }),
+  async prepare(ctx, a) {
+    let branchId: string | undefined;
+    let label = "all your branches";
+    if (clear(a.branch)) {
+      const b = await resolveBranch(ctx.db, ctx.scope, a.branch);
+      if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
+      if (!b.ok) return err(b.error);
+      branchId = b.value.id;
+      label = b.value.name;
+    }
+    const page = await pageDues(ctx.db, ctx.scope, { branchId, sort: "overdue", size: a.top ?? 5, today: todayIST(ctx.now) });
+    const out = page.rows.map((r) => ({ name: r.studentName, batch: r.batchName, pending: rupees(r.balancePaise), overdue: rupees(r.overduePaise), nextDue: r.nextDueOn ? formatDate(r.nextDueOn) : "-" }));
+    return { kind: "answer", model: { scope: label, shown: out.length, moreExist: page.next !== null, students: out }, card: { type: "result", title: `Fee dues: ${label} (top ${out.length})`, columns: ["Student", "Batch", "Pending", "Overdue", "Next due"], rows: out.map((o) => [o.name, o.batch, o.pending, o.overdue, o.nextDue]) } };
   },
 });
 
@@ -453,7 +477,7 @@ const askUser = defineTool({
   },
 });
 
-const BASE_TOOLS: ToolDefn[] = [askUser, listBatches, findStudents, duesTool, attendanceStatus, listTestsTool, sourcesTool, addStudent, recordFee, markAttendance, postNotice, publishTest];
+const BASE_TOOLS: ToolDefn[] = [askUser, listBatches, findStudents, duesTool, topDues, attendanceStatus, listTestsTool, sourcesTool, addStudent, recordFee, markAttendance, postNotice, publishTest];
 const extra: ToolDefn[] = [];
 /** Other modules (the test generator) register their tools here, so this file does not import them. */
 export const registerTool = (t: ToolDefn) => {

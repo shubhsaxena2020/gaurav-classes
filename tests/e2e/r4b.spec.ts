@@ -103,6 +103,14 @@ test.describe("assistant (scripted model)", () => {
     await expect(page.getByTestId("assistant-reply").last()).toContainText(/cannot see fees/i);
   });
 
+  test("owner asks for the top dues: a list of students, and no Confirm card", async ({ page }) => {
+    await loginAs(page, ACCOUNTS.owner);
+    await ask(page, "top 3 dues");
+    await expect(page.getByTestId("assistant-reply").last()).toBeVisible();
+    await expect(page.getByText(/Fee dues: .*top \d/)).toBeVisible();
+    await expect(page.getByTestId("assistant-preview")).toHaveCount(0);
+  });
+
   test("students and parents do not get the assistant", async ({ page }) => {
     await loginAs(page, ACCOUNTS.student);
     await page.goto("/assistant");

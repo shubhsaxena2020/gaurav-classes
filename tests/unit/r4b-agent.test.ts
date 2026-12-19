@@ -125,11 +125,11 @@ describe("tool permissions", () => {
   it("a teacher is never offered fee, student-admin or other admin tools", () => {
     const t = names("teacher");
     expect(t).toEqual(expect.arrayContaining(["mark_attendance", "list_batches", "attendance_status", "generate_test", "publish_test", "post_notice"]));
-    for (const forbidden of ["record_fee", "fee_dues", "add_student", "find_students"]) expect(t).not.toContain(forbidden);
+    for (const forbidden of ["record_fee", "fee_dues", "top_dues", "add_student", "find_students"]) expect(t).not.toContain(forbidden);
   });
 
   it("admins and the owner get the fee and student tools; students and parents get nothing", () => {
-    for (const role of ["branch_admin", "super_admin"]) expect(names(role)).toEqual(expect.arrayContaining(["record_fee", "fee_dues", "add_student", "find_students", "mark_attendance"]));
+    for (const role of ["branch_admin", "super_admin"]) expect(names(role)).toEqual(expect.arrayContaining(["record_fee", "fee_dues", "top_dues", "add_student", "find_students", "mark_attendance"]));
     expect(names("student")).toEqual([]);
     expect(names("parent")).toEqual([]);
   });
@@ -145,6 +145,10 @@ describe("tool permissions", () => {
     const p = systemPrompt("teacher", "Demo Teacher Maths", "Geeta Nagar", new Date());
     expect(p).toMatch(/NO tools for:.*record_fee/);
     expect(systemPrompt("super_admin", "x", "y", new Date())).not.toMatch(/NO tools for/);
+  });
+
+  it("the system prompt tells the model to answer in the language of the latest message", () => {
+    expect(systemPrompt("super_admin", "x", "y", new Date())).toMatch(/LATEST message[\s\S]*English reply[\s\S]*Never switch to Hinglish/);
   });
 
   it("a hallucinated call to a tool the teacher does not have is refused and creates nothing", async () => {
@@ -222,6 +226,31 @@ describe("arguments, clarification and bounded loop", () => {
     const r2 = await runTurn(ctx(adminGeeta, own), "pending in Geeta?");
     expect(r2.cards.some((c) => c.type === "result")).toBe(true);
     expect(own.seen[1].text).toMatch(/pending/);
+  });
+
+  it("top_dues lists students with dues (name, batch, pending, overdue, next due), in the caller's branches only, with no phone numbers", async () => {
+    const m = stub(call("top_dues", { top: 3 }), say("done"));
+    const r = await runTurn(ctx(adminGeeta, m), "who has fee dues? top 3");
+    const card = r.cards.find((c) => c.type === "result") as { rows: string[][]; columns: string[] } | undefined;
+    expect(card).toBeDefined();
+    expect(card!.columns).toEqual(["Student", "Batch", "Pending", "Overdue", "Next due"]);
+    expect(card!.rows.length).toBeGreaterThan(0);
+    expect(card!.rows.length).toBeLessThanOrEqual(3);
+    expect(m.seen[1].text).toMatch(/"pending"/);
+    expect(m.seen[1].text).not.toMatch(/\d{10}/);
+    expect(m.seen[1].text).not.toMatch(/"phone/i);
+    const wide = stub(call("top_dues", { top: 20 }), say("done"));
+    await runTurn(ctx(adminGeeta, wide), "dues");
+    expect(wide.seen[1].text).not.toContain("Rohan");
+    const out = stub(call("top_dues", { branch: "Kalyanpur" }), say("done"));
+    await runTurn(ctx(adminGeeta, out), "dues in Kalyanpur");
+    expect(out.seen[1].text).toMatch(/outside your access|No branch matches/);
+  });
+
+  it("top_dues is a read: no Confirm card, and a turn that read it cannot prepare a write", async () => {
+    const m = stub(call("top_dues", { top: 2 }), call("record_fee", { student: "Aarav", amountRupees: 100, mode: "cash" }), say("done"));
+    const r = await runTurn(ctx(adminGeeta, m), "dues then fee");
+    expect(r.cards.some((c) => c.type === "preview")).toBe(false);
   });
 
   it("sends no phone numbers to the model in look-up results (only the last 4 digits)", async () => {
