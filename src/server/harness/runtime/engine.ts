@@ -12,7 +12,7 @@ import { ActorRefSchema, type Authority, type AuthorityLoader, type Deadline, ty
 import { authorise } from "./authority";
 import { getRun, rows, TERMINAL_SQL, toJsonb, type Q, type RunRow, type Tx } from "./db";
 import { runEffect, type EffectSpec } from "./effects";
-import { AuthorityError, EffectUnknownError, FencedError, StopSignal } from "./errors";
+import { AuthorityError, FencedError, StopSignal } from "./errors";
 import { emit, terminalEvent } from "./events";
 import { gateEngaged } from "./gate";
 import { reserve, settle, sweepStaleReservations, type PaidKind } from "./ledger";
@@ -304,7 +304,6 @@ async function executeStep(db: DB, deps: Deps, L: Limits, lease: Lease, run: Run
 type Fin = "continue" | "yield" | "stop";
 async function finishStep(db: DB, lease: Lease, run: RunRow, step: PlanStep, attempt: number, o: StepOutcome, ms: number, L: Limits): Promise<Fin> {
   const idx = run.cursor;
-  const status = o.status;
   return db.transaction(async (tx): Promise<Fin> => {
     await fence(tx, lease);
     const finished = (st: string) => emit(tx, run.id, "tool.finished", { stepId: step.id, tool: step.name.slice(0, 48), status: st, ms: Math.round(ms) });

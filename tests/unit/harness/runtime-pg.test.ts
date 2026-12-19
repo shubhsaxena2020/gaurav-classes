@@ -13,7 +13,7 @@ import * as hschema from "@/db/harness/runs";
 import type { DB } from "@/db";
 import { migrations } from "@/db/migrations.generated";
 import { seed, DEMO_IDS } from "@/db/seed";
-import { advance, cancelRun, dbAuthorityLoader, pollRuns, purgeFinishedRuns, resumeRun, setGate, startRun, type Deps, type StepCtx, type StepExecutor, type StepOutcome } from "@/server/harness/runtime";
+import { advance, cancelRun, dbAuthorityLoader, pollRuns, purgeFinishedRuns, resumeRun, setGate, startRun, type Deps, type StepExecutor, type StepOutcome } from "@/server/harness/runtime";
 import { _resetPollThrottle } from "@/server/harness/runtime/poll";
 import { LIMITS } from "@/server/harness/runtime/state";
 import { HarnessEventSchema } from "@/server/harness/core/contract";
