@@ -27,6 +27,14 @@ export const harnessArtifacts = pgTable(
     /** Typed source binding (H3-01): the permission the reader must STILL hold, and what kind of content this is. */
     sourcePerm: text("source_perm").notNull().default(""),
     contentKind: text("content_kind").notNull().default("report"),
+    /** Projection source (papers and keys): the test id and the digest of the server-built body, rechecked at every download. */
+    sourceKind: text("source_kind"),
+    sourceId: text("source_id"),
+    sourceStamp: text("source_stamp"),
+    /** Set when the upload was confirmed and the row became ready. A never-finalised row needs two delete passes before its bytes are released. */
+    finalisedAt: timestamp("finalised_at", { withTimezone: true }),
+    /** First delete pass of an uncertain upload; the second pass (after the settle window) is what releases the charge. */
+    sweptAt: timestamp("swept_at", { withTimezone: true }),
     /** Stable key for one effect (run + input digest): a retry returns the same artifact instead of charging again (H3-08). */
     effectKey: text("effect_key"),
     /** Purge lease: only the holder of this token may complete the delete (H3-04). */

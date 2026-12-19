@@ -15,8 +15,14 @@ const noStore = { "Cache-Control": "private, no-store", "X-Content-Type-Options"
  * rights are re-read on every request. Responses are no-store with a generic object name. HTML artifacts are attachment-only
  * downloads (no in-app preview from this route: the global frame-deny policy stays in force).
  */
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const u = await getUser();
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const unavailable = () => NextResponse.json({ error: "Files are temporarily unavailable. Please try again." }, { status: 503, headers: noStore });
+  let u;
+  try {
+    u = await getUser();
+  } catch {
+    return unavailable();
+  }
   if (!u) return NextResponse.json({ error: "Sign in required" }, { status: 401, headers: noStore });
   const rl = rateLimit(`u:harness-artifacts:${u.id}`, USER_LIMITS.files.limit, USER_LIMITS.files.windowMs);
   if (!rl.ok) return NextResponse.json({ error: "Too many requests" }, { status: 429, headers: { ...noStore, "Retry-After": String(rl.retryAfterSec) } });
@@ -24,7 +30,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   let r;
   try {
     const db = await getDb();
-    r = await deliverArtifact({ db, resolve: artifactResolver(), loadAuthority: loadAuthorityFromDb(db), user: { id: u.id, name: u.name }, ip: await clientIp() }, id);
+    r = await deliverArtifact({ db, resolve: artifactResolver(), loadAuthority: loadAuthorityFromDb(db), user: { id: u.id, name: u.name }, ip: await clientIp(), signal: req.signal }, id);
   } catch (e) {
     return NextResponse.json({ error: e instanceof StorageNotConfigured ? "File storage is not configured." : "Files are temporarily unavailable. Please try again." }, { status: 503, headers: noStore });
   }

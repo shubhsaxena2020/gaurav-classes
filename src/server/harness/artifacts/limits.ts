@@ -32,6 +32,8 @@ export const LIMITS = {
   pinMaxDays: 30,
   pinnedBytesPerActor: 10 * 1024 * 1024,
   /** Purge lease and storage-call timeout. */
+  /** An uncertain upload is deleted twice, this far apart, before its charge is released (longer than any storage call can run). */
+  settleMs: 60_000,
   leaseMs: 5 * 60_000,
   storageMs: 15_000,
   /** Renders run one at a time; at most this many may wait (H-11 serialised heavy work). */

@@ -8,6 +8,10 @@ import type { DB } from "@/db";
 import { workableBatch } from "@/server/access";
 import { makeScope } from "@/server/scope";
 import { authorizeEffect, manifestProblems, type Authority, type AuthorityLoader } from "../core/contract";
+import { eq } from "drizzle-orm";
+import { branches } from "@/db/schema";
+import { loadTestProjection, projectionDigest } from "./source";
+import { CONTENT_KINDS, isSourcePerm } from "./source-perms";
 import type { StoredManifest } from "./stage";
 
 export type DenyWhy = "no_authority" | "inactive" | "disabled" | "permission" | "source_permission" | "not_in_acl" | "expired" | "not_ready" | "right_revoked" | "bad_manifest" | "not_found" | "unavailable";
@@ -22,7 +26,11 @@ export async function holdsRight(db: DB, auth: Authority, right: string): Promis
   if (!id) return false;
   const scope = makeScope({ id: auth.actorId, name: "", role: auth.role, branchIds: auth.branchIds });
   if (kind === "batch") return (await workableBatch(db, scope, id)) !== null;
-  if (kind === "branch") return auth.all || auth.branchIds.includes(id);
+  if (kind === "branch") {
+    if (!(auth.all || auth.branchIds.includes(id))) return false;
+    const [b] = await db.select({ active: branches.active }).from(branches).where(eq(branches.id, id));
+    return !!b?.active;
+  }
   return false;
 }
 
@@ -42,7 +50,15 @@ export async function decideDownload(db: DB, auth: Authority | null, manifest: S
   const inAcl = manifest.acl.kind === "actors" ? manifest.acl.actorIds.includes(auth.actorId) : manifest.acl.role === auth.role;
   if (!inAcl) return { ok: false, why: "not_in_acl" };
   if (manifest.requires.length === 0) return { ok: false, why: "bad_manifest" }; // every artifact names its source objects
+  // The stored manifest is validated against the same rules staging applied (it is persisted data, not trusted input).
+  if (!isSourcePerm(manifest.sourcePerm) || !(CONTENT_KINDS as readonly string[]).includes(manifest.contentKind)) return { ok: false, why: "bad_manifest" };
+  if (manifest.contentKind !== "report" && (manifest.sourcePerm !== "tests.manage" || manifest.sourceKind !== "test" || !manifest.requires.some((r) => r.startsWith("batch:")))) return { ok: false, why: "bad_manifest" };
   for (const r of manifest.requires) if (!(await holdsRight(db, auth, r))) return { ok: false, why: "right_revoked" };
+  if (manifest.sourceKind === "test") {
+    // Live source predicate: the test still exists, still belongs to the authorised batch, and has not been revised since this file was made.
+    const p = manifest.sourceId ? await loadTestProjection(db, manifest.sourceId) : null;
+    if (!p || !manifest.requires.includes("batch:" + p.batchId) || projectionDigest(p.spec) !== manifest.sourceStamp) return { ok: false, why: "right_revoked" };
+  }
   return { ok: true };
 }
 

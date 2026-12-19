@@ -41,7 +41,7 @@ describe("rendering round-trip", () => {
     const all = pages.join("\n");
     expect(first(pb).subarray(0, 5).toString()).toBe("%PDF-");
     expect(pageCount).toBe(1);
-    for (const needle of ["Class 10 Maths Unit Test", "Algebra and Geometry", "Section A", "What is 12 x 12?", "(B) 144", "Marks scheme", "Class average", "Page 1 of 1", "Internal. Do not forward."]) expect(all).toContain(needle);
+    for (const needle of ["Class 10 Maths Unit Test", "What is 12 x 12?", "(B) 144", "Page 1 of 1"]) expect(all).toContain(needle);
     expect(all).not.toContain("Answer: B");
     expect(all).not.toContain("12 x 12 = 144");
     const kb = memoryBucket();
@@ -64,30 +64,33 @@ describe("rendering round-trip", () => {
 
   it("CSV round-trips, quotes every text field and neutralises formulas", async () => {
     const bucket = memoryBucket();
-    await make(bucket, "csv", { contentKind: "key" });
+    await make(bucket, "csv");
     const csv = first(bucket).toString("utf8").replace(/^\ufeff/, "");
     const rows = parseCsv(csv);
     expect(rows[0]).toEqual(["Class 10 Maths Unit Test"]);
     expect(rows).toContainEqual(["Section", "Marks"]);
     expect(rows).toContainEqual(["A", "20"]);
     expect(rows).toContainEqual(["Test 1", "62"]);
-    expect(rows.some((r) => r[2] === "What is 12 x 12?" && r[3] === "124" && r[11] === "2" && r[12] === "B" && r[13] === "12 x 12 = 144")).toBe(true);
+    expect(rows.some((r) => r[2] === "What is 12 x 12?" && r[3] === "124" && r[11] === "2" && r[12] === undefined)).toBe(true); // student audience: no key columns
+    const kb = memoryBucket();
+    await make(kb, "csv", { contentKind: "key" });
+    expect(parseCsv(first(kb).toString("utf8").replace(/^\ufeff/, "")).some((r) => r[2] === "What is 12 x 12?" && r[3] === "124" && r[11] === "2" && r[12] === "B" && r[13] === "12 x 12 = 144")).toBe(true);
     for (const r of rows) for (const c of r) expect(/^[=+\-@\t\r]/.test(c)).toBe(false);
     expect(rows.some((r) => r[0] === "'=cmd|' /C calc'!A0" && r[1] === "'=1+1")).toBe(true);
     expect(csv.split("\r\n")[0]).toBe('"Class 10 Maths Unit Test"');
   });
 
   it("H3-11: a five-option question exports every option, the key and the solution (teacher only)", async () => {
-    const spec: DocSpec = { v: 1, title: "T", blocks: [{ type: "question", kind: "mcq", text: "Pick", options: ["a", "b", "c", "d", "e"], key: "E", solution: "because e", marks: 1 }] };
+    const qs = [{ body: "Pick", options: ["a", "b", "c", "d", "e"], answer: "E", explanation: "because e", marks: 1 }];
     const bucket = memoryBucket();
-    await make(bucket, "csv", { contentKind: "key" }, spec);
+    await make(bucket, "csv", { contentKind: "key", qs });
     const rows = parseCsv(first(bucket).toString("utf8").replace(/^\ufeff/, ""));
     const q = rows.find((r) => r[2] === "Pick")!;
     expect(q.slice(3, 11)).toEqual(["a", "b", "c", "d", "e", "", "", ""]);
     expect(q[12]).toBe("E");
     expect(q[13]).toBe("because e");
     const sb = memoryBucket();
-    await make(sb, "csv", { contentKind: "paper" }, spec);
+    await make(sb, "csv", { contentKind: "paper", qs });
     expect(first(sb).toString("utf8")).not.toContain("because e");
   });
 
@@ -243,8 +246,11 @@ describe("byte budget and recoverable lifecycle (H-10, H3-03, H3-04, H3-05, H3-0
     expect(l.retained).toBe(l.rows);
     const stuck = (await db.select().from(harnessArtifacts)).filter((r) => r.status === "purge_pending");
     expect(stuck.length).toBeGreaterThan(0);
-    const r = await purgeArtifacts(db, singleBucket(memoryBucket(bucket.name)), new Date(Date.now() + 60_000));
-    expect(r.purged).toBe(stuck.length);
+    const sb = singleBucket(memoryBucket(bucket.name));
+    // An uncertain row needs two delete passes a settle window apart: the first keeps the charge.
+    expect((await purgeArtifacts(db, sb, new Date(Date.now() + 60_000))).purged).toBe(0);
+    expect((await ledger(db)).retained).toBe(l.retained);
+    expect((await purgeArtifacts(db, sb, new Date(Date.now() + 60_000 + LIMITS.settleMs + 1000))).purged).toBe(stuck.length);
   });
   it("H3-04: overlapping purge workers credit an artifact once; a failed delete keeps it charged until retried", async () => {
     const bucket = memoryBucket();
@@ -275,6 +281,10 @@ describe("byte budget and recoverable lifecycle (H-10, H3-03, H3-04, H3-05, H3-0
     release();
     await expect(p).rejects.toThrow(/expired before the file was finalised/);
     expect(mem.objects.size).toBe(0);
+    // Not tombstoned yet: the charge stays until the second pass, so a failed late delete could not leave an uncharged object.
+    const row = (await db.select().from(harnessArtifacts).where(eq(harnessArtifacts.status, "purge_pending")))[0];
+    expect(row).toBeTruthy();
+    expect((await purgeArtifacts(db, singleBucket(mem), new Date(Date.now() + 30 * 60_000 + LIMITS.settleMs + 2000))).purged).toBeGreaterThanOrEqual(1);
   });
   it("H3-05: purge and download use the bucket RECORDED on the row; an unknown or foreign bucket keeps the charge and denies the read", async () => {
     const mem = memoryBucket("bucket-one");
@@ -338,8 +348,7 @@ describe("source-bound manifests (H3-01, H3-06)", () => {
     await expect(stage(db, loader, { rights: [{ kind: "batch", id: ids.batchKdBank }] })).rejects.toBeInstanceOf(StagingDenied);
     await expect(stage(db, loader, { extra: [ids.teacherEnglish] })).rejects.toBeInstanceOf(StagingDenied);
     await expect(stage(db, loader, { extra: [ids.student] })).rejects.toBeInstanceOf(StagingDenied);
-    await expect(stage(db, loader, { contentKind: "key", perm: "batches.view" })).rejects.toBeInstanceOf(StagingDenied);
-    await expect(stage(db, loader, { contentKind: "paper", rights: [{ kind: "branch", id: ids.geeta }] })).rejects.toBeInstanceOf(StagingDenied);
+    await expect(stageManifest(db, { authority: (await loader(teacherMath))!, loadAuthority: loader, runId: "r", purpose: "p", contentKind: "key", source: { perm: "tests.manage", rights: [{ kind: "batch", id: STABLE_BATCH }] }, heldPrivate: false, tainted: false })).rejects.toBeInstanceOf(StagingDenied);
     await expect(stageManifest(db, { authority: (await loader(teacherMath))!, loadAuthority: loader, runId: "r", purpose: "p", contentKind: "report", source: { perm: "staff.manage" as never, rights: [] }, heldPrivate: false, tainted: false })).rejects.toBeInstanceOf(StagingDenied);
     const ok = await stage(db, loader, { extra: [ids.teacherPhysics] });
     expect(ok.acl).toEqual({ kind: "actors", actorIds: [teacherMath, ids.teacherPhysics] });

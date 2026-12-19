@@ -155,13 +155,15 @@ describe("H3-12: storage and integrity failures are typed, no-store responses", 
     const a = await made({}, "csv");
     as(ids.teacherMath);
     const real = db;
-    h.db = new Proxy(real as object, {
+    const failAudit = (d: object): object => new Proxy(d, {
       get(t, p) {
         if (p === "insert") return (tbl: unknown) => { if (tbl === auditLog) throw new Error("audit down"); return (t as DB).insert(tbl as never); };
+        if (p === "transaction") return (cb: (tx: object) => unknown) => (t as DB).transaction(((tx: object) => cb(failAudit(tx))) as never);
         const v = Reflect.get(t, p, t);
         return typeof v === "function" ? v.bind(t) : v;
       },
     });
+    h.db = failAudit(real as object);
     const r = await get(a.artifactId);
     h.db = real;
     expect(r.status).toBe(503);
@@ -184,7 +186,7 @@ describe("H3-05: durable storage is required with a real database", () => {
       expect(() => artifactBucket()).toThrow(StorageNotConfigured);
       process.env.SUPABASE_URL = "https://example.supabase.co";
       process.env.SUPABASE_SERVICE_ROLE_KEY = "k";
-      expect(artifactBucket().name).toBe("harness-artifacts");
+      expect(artifactBucket().name).toBe("example.supabase.co/harness-artifacts");
     } finally {
       for (const k of ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "POSTGRES_URL", "DATABASE_URL"]) { if (save[k] === undefined) delete process.env[k]; else process.env[k] = save[k]; }
     }
@@ -198,7 +200,7 @@ describe("H3-02 / H3-05: the Supabase adapter verifies the bucket and only treat
     const f = (async (url: string, init?: RequestInit) => {
       const m = init?.method ?? "GET";
       calls.push(`${m} ${url}`);
-      if (url.endsWith("/storage/v1/bucket/harness-artifacts")) return json(opts.info ?? { public: false, file_size_limit: LIMITS.artifactBytes }, opts.infoStatus ?? 200);
+      if (url.endsWith("/storage/v1/bucket/harness-artifacts")) return json({ id: "harness-artifacts", ...((opts.info as object) ?? { public: false, file_size_limit: LIMITS.artifactBytes }) }, opts.infoStatus ?? 200);
       if (url.includes("/object/authenticated/")) return opts.get ?? new Response("", { status: 404 });
       if (m === "DELETE") return opts.del ?? json({}, 200);
       if (m === "POST") return json({ Key: "ok" }, 200);
@@ -224,7 +226,7 @@ describe("H3-02 / H3-05: the Supabase adapter verifies the bucket and only treat
     const f = (async (url: string, init?: RequestInit) => {
       calls.push(`${init?.method ?? "GET"} ${url}`);
       if (url.endsWith("/storage/v1/bucket") && init?.method === "POST") { created = true; expect(JSON.parse(String(init.body))).toMatchObject({ public: false, file_size_limit: LIMITS.artifactBytes }); return json({}); }
-      if (url.endsWith("/storage/v1/bucket/harness-artifacts")) return created ? json({ public: false, file_size_limit: LIMITS.artifactBytes }) : json({ error: "not_found" }, 404);
+      if (url.endsWith("/storage/v1/bucket/harness-artifacts")) return created ? json({ id: "harness-artifacts", public: false, file_size_limit: LIMITS.artifactBytes }) : json({ error: "not_found" }, 404);
       return json({});
     }) as unknown as typeof fetch;
     await supabaseBucket(cfg, f).put(KEY, Buffer.from("x"), "text/csv");
@@ -233,12 +235,14 @@ describe("H3-02 / H3-05: the Supabase adapter verifies the bucket and only treat
   it("delete: success and explicit not-found resolve; a generic 400 or a 5xx throws (the object stays charged)", async () => {
     await expect(supabaseBucket(cfg, fakeFetch({ del: json({}, 200) }).f).delete(KEY)).resolves.toBeUndefined();
     await expect(supabaseBucket(cfg, fakeFetch({ del: json({ statusCode: "404", error: "not_found", message: "Object not found" }, 400) }).f).delete(KEY)).resolves.toBeUndefined();
-    await expect(supabaseBucket(cfg, fakeFetch({ del: new Response("", { status: 404 }) }).f).delete(KEY)).resolves.toBeUndefined();
+    await expect(supabaseBucket(cfg, fakeFetch({ del: json({ statusCode: "404", error: "not_found", message: "Object not found" }, 404) }).f).delete(KEY)).resolves.toBeUndefined();
+    // A bare 404 (gateway, wrong project, empty body) is NOT proof of absence: the charge must stay.
+    await expect(supabaseBucket(cfg, fakeFetch({ del: new Response("", { status: 404 }) }).f).delete(KEY)).rejects.toThrow(/delete failed/);
     await expect(supabaseBucket(cfg, fakeFetch({ del: json({ statusCode: "400", error: "InvalidJWT", message: "bad token" }, 400) }).f).delete(KEY)).rejects.toThrow(/delete failed/);
     await expect(supabaseBucket(cfg, fakeFetch({ del: json({}, 503) }).f).delete(KEY)).rejects.toThrow(/delete failed/);
   });
   it("get: absent is null; a body larger than the cap is refused even without a content-length", async () => {
-    expect(await supabaseBucket(cfg, fakeFetch({ get: new Response("", { status: 404 }) }).f).get(KEY)).toBeNull();
+    expect(await supabaseBucket(cfg, fakeFetch({ get: json({ statusCode: "404", error: "not_found" }, 404) }).f).get(KEY)).toBeNull();
     expect((await supabaseBucket(cfg, fakeFetch({ get: new Response("hello") }).f).get(KEY))?.toString()).toBe("hello");
     const big = new ReadableStream<Uint8Array>({ start(c) { for (let i = 0; i < 5; i++) c.enqueue(new Uint8Array(LIMITS.artifactBytes / 2)); c.close(); } });
     await expect(supabaseBucket(cfg, fakeFetch({ get: new Response(big) }).f).get(KEY)).rejects.toThrow(/too large/);

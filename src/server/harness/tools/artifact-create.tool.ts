@@ -12,7 +12,7 @@ import { getDb } from "@/db";
 import { ArtifactRefSchema } from "../core/contract";
 import { defineHarnessTool } from "../core/tool";
 import { LIMITS, ARTIFACT_KINDS } from "../artifacts/limits";
-import { CONTENT_KINDS, SOURCE_PERMS } from "../artifacts/stage";
+import { CONTENT_KINDS, MODEL_SOURCE_PERMS } from "../artifacts/stage";
 
 const LABEL = { report: "Report", paper: "Question paper", key: "Answer key" } as const;
 const Right = z.object({ kind: z.enum(["batch", "branch"]), id: z.string().uuid() });
@@ -23,12 +23,15 @@ export default defineHarnessTool({
   version: 2,
   perm: "assistant.use",
   input: z.object({
-    /** DocSpec as JSON text, capped before it is parsed. */
-    spec: z.string().min(2).max(LIMITS.docSpecBytes),
+    /** DocSpec as JSON text, capped before it is parsed. Reports only: papers and keys are built by the server from the test (give testId, no spec). */
+    spec: z.string().min(2).max(LIMITS.docSpecBytes).optional(),
+    /** Paper or key: the id of an existing test. The server reads the questions itself and derives the batch right from the test. */
+    testId: z.string().uuid().optional(),
     kind: z.enum(ARTIFACT_KINDS),
     /** `paper` never contains keys; `key` is teacher-only. Papers and keys must be sourced from tests.manage and a batch. */
     contentKind: z.enum(CONTENT_KINDS).default("report"),
-    source: z.object({ perm: z.enum(Object.keys(SOURCE_PERMS) as [keyof typeof SOURCE_PERMS, ...(keyof typeof SOURCE_PERMS)[]]), rights: z.array(Right).min(1).max(50) }),
+    /** Reports only (ignored for papers and keys). A model-written body may claim low-sensitivity sources only. */
+    source: z.object({ perm: z.enum(MODEL_SOURCE_PERMS), rights: z.array(Right).min(1).max(50) }).optional(),
     extraAudience: z.array(z.string().uuid()).max(20).default([]),
     /** Server-side display name only. Never returned to the model. */
     name: z.string().min(1).max(120),
@@ -42,26 +45,23 @@ export default defineHarnessTool({
   idempotent: false,
   async run(ctx, input) {
     // Heavy modules are imported here, at execution time only.
-    const [{ createArtifact }, { artifactBucket }, { stageManifest }, { loadAuthorityFromDb }] = await Promise.all([
+    const [{ createArtifact }, { artifactBucket }, { stageManifest, stageTestDocument }, { loadAuthorityFromDb }] = await Promise.all([
       import("../artifacts/service"), import("../artifacts/runtime"), import("../artifacts/stage"), import("../artifacts/acl"),
     ]);
     if (!ctx.runId) throw new Error("artifact_create_document needs a run id");
     if (ctx.deadline.signal.aborted || Date.now() >= ctx.deadline.at) throw new Error("run cancelled or past its deadline");
     const db = await getDb();
     const loadAuthority = loadAuthorityFromDb(db);
-    const manifest = await stageManifest(db, {
-      authority: ctx.authority,
-      loadAuthority,
-      runId: ctx.runId,
-      purpose: ctx.actor.purpose,
-      contentKind: input.contentKind,
-      source: input.source,
-      heldPrivate: ctx.ledger.heldPrivate,
-      tainted: ctx.ledger.sawUntrusted,
-      extraAudience: input.extraAudience,
-      now: ctx.now,
-    });
-    const effectKey = `${ctx.runId}:${createHash("sha256").update(JSON.stringify([input.spec, input.kind, input.contentKind, input.source, input.extraAudience])).digest("hex").slice(0, 32)}`;
+    const common = { authority: ctx.authority, loadAuthority, runId: ctx.runId, purpose: ctx.actor.purpose, heldPrivate: ctx.ledger.heldPrivate, tainted: ctx.ledger.sawUntrusted, extraAudience: input.extraAudience, now: ctx.now };
+    let manifest;
+    if (input.contentKind === "report") {
+      if (!input.spec || !input.source || input.testId) throw new Error("a report needs spec and source, and no testId");
+      manifest = await stageManifest(db, { ...common, contentKind: "report", source: input.source, origin: "model" });
+    } else {
+      if (!input.testId || input.spec) throw new Error("a paper or key needs a testId and no spec: the server builds the document");
+      manifest = await stageTestDocument(db, { ...common, contentKind: input.contentKind, testId: input.testId });
+    }
+    const effectKey = `${ctx.runId}:${createHash("sha256").update(JSON.stringify([input.spec, input.testId, input.kind, input.contentKind, input.source, input.extraAudience])).digest("hex").slice(0, 32)}`;
     const ref = await createArtifact(db, artifactBucket(), { spec: input.spec, kind: input.kind, name: input.name, manifest, effectKey, signal: ctx.deadline.signal, deadlineAt: ctx.deadline.at }, ctx.now);
     return { artifact: { artifactId: ref.artifactId, kind: ref.kind, bytes: ref.bytes, name: LABEL[input.contentKind] }, downloadPath: `/api/harness/artifacts/${ref.artifactId}` };
   },

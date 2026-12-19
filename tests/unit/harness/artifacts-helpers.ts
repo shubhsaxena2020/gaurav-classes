@@ -10,7 +10,7 @@ import { newRunId } from "@/server/harness/core/ids";
 import type { AuthorityLoader } from "@/server/harness/core/contract";
 import type { DocSpec } from "@/server/harness/artifacts/docspec";
 import { loadAuthorityFromDb } from "@/server/harness/artifacts/acl";
-import { stageManifest, type ContentKind, type SourcePerm, type StagedManifest } from "@/server/harness/artifacts/stage";
+import { stageManifest, stageTestDocument, type ContentKind, type SourcePerm, type StagedManifest } from "@/server/harness/artifacts/stage";
 
 export const SQL_FILE = readFileSync(resolve(__dirname, "../../../drizzle/harness/h03_artifacts.sql"), "utf8");
 export const ids = DEMO_IDS;
@@ -43,15 +43,34 @@ export const demoSpec = (): DocSpec => ({
 export const STABLE_BATCH = DEMO_IDS.batchGnScience12;
 export const REVOKE_BATCH = DEMO_IDS.batchGnMaths10;
 
+export type SeedQ = { body: string; options?: string[]; answer: string; explanation?: string; marks?: number; type?: "mcq_single" | "numeric" };
+export const DEFAULT_QS: SeedQ[] = [
+  { body: "What is 12 x 12?", options: ["124", "144", "154", "164"], answer: "B", explanation: "12 x 12 = 144", marks: 2 },
+  { body: "Solve 3x + 2 = 11.", answer: "3", marks: 3, type: "numeric" },
+];
+/** Inserts a test (with question snapshots) on a batch and returns its id. */
+export async function seedTest(db: DB, batchId: string = STABLE_BATCH, qs: SeedQ[] = DEFAULT_QS, title = "Class 10 Maths Unit Test"): Promise<string> {
+  const { batches, tests, testQuestions } = await import("@/db/schema");
+  const [b] = await db.select().from(batches).where(eq(batches.id, batchId));
+  const [t] = await db.insert(tests).values({ branchId: b.branchId, batchId, title, status: "published", startsAt: new Date(), endsAt: new Date(Date.now() + 86400_000), durationMin: 30 }).returning();
+  await db.insert(testQuestions).values(qs.map((q, i) => ({ testId: t.id, branchId: b.branchId, ord: i + 1, type: q.type ?? "mcq_single", body: q.body, options: q.options ?? [], answer: q.answer, explanation: q.explanation ?? "", marks: q.marks ?? 1 })));
+  return t.id;
+}
+
 export async function stage(db: DB, loader: AuthorityLoader, o: {
-  actor?: string; contentKind?: ContentKind; perm?: SourcePerm; rights?: { kind: "batch" | "branch"; id: string }[]; extra?: string[]; heldPrivate?: boolean; ttlHours?: number;
+  actor?: string; contentKind?: ContentKind; perm?: SourcePerm; rights?: { kind: "batch" | "branch"; id: string }[]; extra?: string[]; heldPrivate?: boolean; ttlHours?: number; testId?: string; qs?: SeedQ[];
 } = {}): Promise<StagedManifest> {
   void db;
   const actor = o.actor ?? DEMO_IDS.teacherMath;
   const authority = await loader(actor);
   if (!authority) throw new Error("no authority for " + actor);
+  if (o.contentKind && o.contentKind !== "report") {
+    const rightsBatch = o.rights?.find((r) => r.kind === "batch")?.id;
+    const testId = o.testId ?? (await seedTest(db, rightsBatch ?? STABLE_BATCH, o.qs));
+    return stageTestDocument(db, { authority, loadAuthority: loader, runId: newRunId(), purpose: "paper_pack", testId, contentKind: o.contentKind, heldPrivate: o.heldPrivate ?? false, tainted: false, extraAudience: o.extra, ttlHours: o.ttlHours });
+  }
   return stageManifest(db, {
-    authority, loadAuthority: loader, runId: newRunId(), purpose: "paper_pack", contentKind: o.contentKind ?? "report",
+    authority, loadAuthority: loader, runId: newRunId(), purpose: "paper_pack", contentKind: "report",
     source: { perm: o.perm ?? "tests.manage", rights: o.rights ?? [{ kind: "batch", id: STABLE_BATCH }] },
     heldPrivate: o.heldPrivate ?? false, tainted: false, extraAudience: o.extra, ttlHours: o.ttlHours,
   });

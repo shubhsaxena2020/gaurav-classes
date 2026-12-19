@@ -19,7 +19,12 @@ export class BudgetExhausted extends Error {
     super(msg);
   }
 }
-export class ArtifactCancelled extends Error {}
+export class ArtifactCancelled extends Error {
+  /** True when a storage write had already started: the object may exist, so the charge is released only by purge. */
+  constructor(msg: string, readonly afterWrite = false) {
+    super(msg);
+  }
+}
 
 export type SaveInput = {
   kind: ArtifactKind;
@@ -33,7 +38,10 @@ export type SaveInput = {
   /** Extends the artifact's life (max LIMITS.pinMaxDays) and counts against the per-actor pin quota. */
   pinDays?: number;
   signal?: AbortSignal;
+  /** Absolute run deadline (epoch ms): checked under the reservation lock, before the write, and again before the file becomes ready. */
+  deadlineAt?: number;
 };
+const pastDeadline = (i: Pick<SaveInput, "signal" | "deadlineAt">) => !!i.signal?.aborted || (i.deadlineAt !== undefined && Date.now() >= i.deadlineAt);
 
 const periodKey = (d: Date) => `m:${d.toISOString().slice(0, 7)}`;
 const ACTIVE = ["reserved", "ready", "purge_pending"];
@@ -69,6 +77,7 @@ async function reserve(db: DB, input: SaveInput, id: string, bucketName: string,
   return db.transaction(async (tx) => {
     await tx.insert(harnessArtifactBudget).values({ id: "global", capBytes: LIMITS.retainedCapBytes, monthCapBytes: 0 }).onConflictDoNothing();
     const [g] = await tx.select().from(harnessArtifactBudget).where(eq(harnessArtifactBudget.id, "global")).for("update");
+    if (pastDeadline(input)) throw new ArtifactCancelled("cancelled while waiting for the reservation");
     if (input.effectKey) {
       const [ex] = await tx.select().from(harnessArtifacts).where(eq(harnessArtifacts.effectKey, input.effectKey));
       if (ex) return { existing: ex };
@@ -91,6 +100,7 @@ async function reserve(db: DB, input: SaveInput, id: string, bucketName: string,
         id, ownerActorId: m.ownerActorId, runId: m.runId, purpose: m.purpose, sensitivity: m.sensitivity, acl: m.acl, tainted: m.tainted, requires: m.requires,
         kind: input.kind, name: input.name.slice(0, 120), bytes: n, sha256: createHash("sha256").update(input.bytes).digest("hex"), bucket: bucketName,
         storageKey: storageKeyFor(id, input.kind), status: "reserved", pinned: !!pinUntil, pinnedUntil: pinUntil, sourcePerm: m.sourcePerm, contentKind: m.contentKind,
+        sourceKind: m.sourceKind ?? null, sourceId: m.sourceId ?? null, sourceStamp: m.sourceStamp ?? null,
         effectKey: input.effectKey ?? null, createdAt: now, expiresAt,
       })
       .returning();
@@ -105,7 +115,7 @@ async function tombstone(db: DB, id: string, from: { status: string; token?: str
   return db.transaction(async (tx) => {
     const won = await tx
       .update(harnessArtifacts)
-      .set({ status: "deleted", deletedAt: now, name: "", acl: {}, requires: [], sha256: "", leaseToken: null, leaseUntil: null })
+      .set({ status: "deleted", deletedAt: now, name: "", acl: {}, requires: [], sha256: "", runId: "", purpose: "", sourcePerm: "", sourceKind: null, sourceId: null, sourceStamp: null, effectKey: null, leaseToken: null, leaseUntil: null })
       .where(and(eq(harnessArtifacts.id, id), eq(harnessArtifacts.status, from.status), from.token ? eq(harnessArtifacts.leaseToken, from.token) : undefined))
       .returning({ bytes: harnessArtifacts.bytes });
     if (!won.length) return false;
@@ -131,26 +141,33 @@ export async function saveArtifact(db: DB, bucket: ArtifactBucket, input: SaveIn
 
   const r = await reserve(db, input, id, bucket.name, now);
   if ("existing" in r) {
-    if (r.existing.ownerActorId !== m.ownerActorId || r.existing.status !== "ready") throw new Error("this effect already exists in another state");
+    if (r.existing.ownerActorId !== m.ownerActorId || r.existing.status !== "ready") throw new Error("this effect is still in progress or has expired; retry later");
     return toRef(r.existing);
   }
   const key = r.row.storageKey;
   try {
-    if (input.signal?.aborted) throw new ArtifactCancelled("cancelled before write");
-    await bucket.put(key, input.bytes, CONTENT_TYPES[input.kind], input.signal);
+    if (pastDeadline(input)) throw new ArtifactCancelled("cancelled before write");
+    const left = input.deadlineAt === undefined ? undefined : Math.max(input.deadlineAt - Date.now(), 1);
+    const sig = left === undefined ? input.signal : input.signal ? AbortSignal.any([input.signal, AbortSignal.timeout(left)]) : AbortSignal.timeout(left);
+    await bucket.put(key, input.bytes, CONTENT_TYPES[input.kind], sig);
+    if (pastDeadline(input)) throw new ArtifactCancelled("cancelled after write", true); // the catch below removes the object
   } catch (e) {
+    // A definite refusal from storage (the call returned an error) means nothing was written. A timeout, an abort or a failure AFTER a
+    // successful write is ambiguous: the row stays charged and purge deletes twice, a settle window apart, before releasing the bytes.
+    const definite = e instanceof Error && !/^(Abort|Timeout)Error$/.test(e.name) && !(e instanceof ArtifactCancelled && e.afterWrite);
     let gone = false;
     try {
       await bucket.delete(key);
       gone = true;
     } catch {}
-    if (gone) await tombstone(db, id, { status: "reserved" }, now);
-    else await db.update(harnessArtifacts).set({ status: "purge_pending" }).where(and(eq(harnessArtifacts.id, id), eq(harnessArtifacts.status, "reserved")));
+    if (gone && definite) await tombstone(db, id, { status: "reserved" }, now);
+    else await db.update(harnessArtifacts).set({ status: "purge_pending", sweptAt: gone ? now : null, leaseToken: null, leaseUntil: null }).where(and(eq(harnessArtifacts.id, id), eq(harnessArtifacts.status, "reserved")));
     throw e;
   }
-  const ready = await db.update(harnessArtifacts).set({ status: "ready" }).where(and(eq(harnessArtifacts.id, id), eq(harnessArtifacts.status, "reserved"))).returning({ id: harnessArtifacts.id });
+  const ready = await db.update(harnessArtifacts).set({ status: "ready", finalisedAt: new Date() }).where(and(eq(harnessArtifacts.id, id), eq(harnessArtifacts.status, "reserved"))).returning({ id: harnessArtifacts.id });
   if (!ready.length) {
-    // The reservation was purged while the upload was in flight: remove the late object so nothing uncharged remains.
+    // The reservation was claimed by purge while the upload was in flight. The row is NOT tombstoned until its second delete pass, so a
+    // failed delete here is still covered; this is a best-effort early removal.
     await bucket.delete(key).catch(() => {});
     throw new Error("reservation expired before the file was finalised");
   }
@@ -163,17 +180,22 @@ export type Delivery = { ok: true; bytes: Buffer; kind: ArtifactKind; contentTyp
 export const genericFilename = (artifactId: string, kind: string): string => `document-${artifactId.slice(4, 12)}.${kind}`;
 
 export function manifestOf(row: Row): StoredManifest {
-  return { ...ArtifactManifestSchema.parse({ artifactId: row.id, ownerActorId: row.ownerActorId, runId: row.runId, purpose: row.purpose, sensitivity: row.sensitivity, acl: row.acl, tainted: row.tainted, requires: row.requires, expiresAt: row.expiresAt.toISOString() }), sourcePerm: row.sourcePerm, contentKind: row.contentKind as ContentKind };
+  return { ...ArtifactManifestSchema.parse({ artifactId: row.id, ownerActorId: row.ownerActorId, runId: row.runId, purpose: row.purpose, sensitivity: row.sensitivity, acl: row.acl, tainted: row.tainted, requires: row.requires, expiresAt: row.expiresAt.toISOString() }), sourcePerm: row.sourcePerm, contentKind: row.contentKind as ContentKind, ...(row.sourceKind === "test" && row.sourceId ? { sourceKind: "test" as const, sourceId: row.sourceId, sourceStamp: row.sourceStamp ?? "" } : {}) };
 }
 
 /**
- * Authorise against freshly loaded authority and CURRENT object rights, then read the object from the bucket RECORDED on the row
- * (allowlisted by the resolver). Verifies length and digest. Any storage or data problem is "unavailable", never an exception.
+ * Authorise against freshly loaded authority and CURRENT object rights, read the object from the bucket RECORDED on the row (allowlisted
+ * by the resolver), verify length and digest, then RE-CHECK everything and commit the release in ONE transaction: the row is locked
+ * FOR SHARE, the decision is re-run on that transaction, and `release` (the audit write) commits with it. A right revoked while the
+ * object was being read therefore denies the file. Any storage or data problem is "unavailable", never an exception.
  */
 export async function readForDownload(
   db: DB, resolve: BucketResolver, loadAuthority: AuthorityLoader, actorId: string, artifactId: string,
   now = new Date(), enabled: HarnessEnabled = envHarnessEnabled, signal?: AbortSignal,
+  release?: (tx: DB, info: { kind: ArtifactKind; bytes: number }) => Promise<void>,
 ): Promise<Delivery> {
+  // Requester-wide work first, so an unknown id and a known id take the same early path.
+  const auth = await loadAuthority(actorId);
   const [row] = await db.select().from(harnessArtifacts).where(eq(harnessArtifacts.id, artifactId));
   if (!row) return { ok: false, why: "not_found" };
   let manifest: StoredManifest;
@@ -182,7 +204,6 @@ export async function readForDownload(
   } catch {
     return { ok: false, why: "bad_manifest" };
   }
-  const auth = await loadAuthority(actorId);
   const d = await decideDownload(db, auth, manifest, row.status, now.getTime(), enabled);
   if (!d.ok) return { ok: false, why: d.why };
   const bucket = resolve(row.bucket);
@@ -195,15 +216,34 @@ export async function readForDownload(
   }
   if (!bytes) return { ok: false, why: "not_found" };
   if (bytes.length !== row.bytes || createHash("sha256").update(bytes).digest("hex") !== row.sha256) return { ok: false, why: "unavailable" };
-  await db.update(harnessArtifactBudget).set({ egressBytes: sql`${harnessArtifactBudget.egressBytes} + ${bytes.length}` }).where(eq(harnessArtifactBudget.id, "global"));
   const kind = row.kind as ArtifactKind;
+  // Release gate: fresh authority, then one transaction that locks the row, re-decides, writes the audit and counts the egress.
+  const auth2 = await loadAuthority(actorId);
+  try {
+    const out = await db.transaction(async (tx) => {
+      const t = tx as unknown as DB;
+      const [cur] = await tx.select().from(harnessArtifacts).where(eq(harnessArtifacts.id, artifactId)).for("share");
+      if (!cur) return { ok: false as const, why: "not_found" as const };
+      const m2 = manifestOf(cur);
+      const d2 = await decideDownload(t, auth2, m2, cur.status, Date.now(), enabled);
+      if (!d2.ok) return { ok: false as const, why: d2.why };
+      if (cur.sha256 !== row.sha256 || cur.storageKey !== row.storageKey) return { ok: false as const, why: "unavailable" as const };
+      if (release) await release(t, { kind, bytes: bytes!.length });
+      await tx.update(harnessArtifactBudget).set({ egressBytes: sql`${harnessArtifactBudget.egressBytes} + ${bytes!.length}` }).where(eq(harnessArtifactBudget.id, "global"));
+      return { ok: true as const };
+    });
+    if (!out.ok) return out;
+  } catch {
+    return { ok: false, why: "unavailable" };
+  }
   return { ok: true, bytes, kind, contentType: CONTENT_TYPES[kind], filename: genericFilename(row.id, row.kind), manifest };
 }
 
 /**
- * Purge handler (WP-02 registers it on its retention job). Each candidate is claimed with a lease token (compare-and-set), the
- * object is deleted from the bucket RECORDED on its row, and the tombstone + quota release commit together only for the lease holder.
- * Ambiguous delete results leave the row pending for the next run. Tombstones are scrubbed of name, ACL and source rights.
+ * Purge handler (WP-02 registers it on its retention job). ONE state machine on the row: reserved|ready(expired) -> purge_pending
+ * (lease token) -> deleted. A row that was FINALISED (upload confirmed) needs one confirmed delete. A row that never finalised may
+ * still receive a late upload, so it needs TWO confirmed deletes at least LIMITS.settleMs apart (first pass stamps sweptAt) before the
+ * tombstone releases the bytes; a failed or ambiguous delete anywhere leaves the row charged and pending. Tombstones are scrubbed.
  */
 export async function purgeArtifacts(db: DB, resolve: BucketResolver, now = new Date(), batch = 50): Promise<{ purged: number; failed: number; skipped: number }> {
   const staleReserved = new Date(now.getTime() - 15 * 60_000);
@@ -230,6 +270,19 @@ export async function purgeArtifacts(db: DB, resolve: BucketResolver, now = new 
     } catch {
       failed += 1;
       continue;
+    }
+    if (!row.finalisedAt) {
+      if (!row.sweptAt) {
+        // First pass for an uncertain upload: remember it, keep the charge, release the lease so the next run does the second pass.
+        await db.update(harnessArtifacts).set({ sweptAt: now, leaseToken: null, leaseUntil: null }).where(and(eq(harnessArtifacts.id, id), eq(harnessArtifacts.leaseToken, token)));
+        skipped += 1;
+        continue;
+      }
+      if (now.getTime() - row.sweptAt.getTime() < LIMITS.settleMs) {
+        await db.update(harnessArtifacts).set({ leaseToken: null, leaseUntil: null }).where(and(eq(harnessArtifacts.id, id), eq(harnessArtifacts.leaseToken, token)));
+        skipped += 1;
+        continue;
+      }
     }
     if (await tombstone(db, id, { status: "purge_pending", token }, now)) purged += 1;
     else skipped += 1;

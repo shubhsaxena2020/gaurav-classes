@@ -91,8 +91,8 @@ export function checkDocSpecSize(raw: unknown): void {
     const stack: unknown[] = [raw];
     while (stack.length) {
       const v = stack.pop();
-      if (typeof v === "string") charge(Buffer.byteLength(v, "utf8") + 3);
-      else if (typeof v === "number" || typeof v === "boolean" || v === null) charge(5);
+      if (typeof v === "string") charge(Buffer.byteLength(JSON.stringify(v), "utf8") + 1);
+      else if (typeof v === "number" || typeof v === "boolean" || v === null) charge(String(v).length + 1);
       else if (Array.isArray(v)) {
         charge(2);
         for (const x of v) {
@@ -101,10 +101,11 @@ export function checkDocSpecSize(raw: unknown): void {
           stack.push(x);
         }
       } else if (v && typeof v === "object") {
-        for (const [k, x] of Object.entries(v)) {
+        for (const k in v) {
+          if (!Object.hasOwn(v, k)) continue;
           if (++nodes > MAX_NODES) throw new DocSpecTooLarge("too many nodes");
-          charge(Buffer.byteLength(k, "utf8") + 4);
-          stack.push(x);
+          charge(Buffer.byteLength(JSON.stringify(k), "utf8") + 2);
+          stack.push((v as Record<string, unknown>)[k]);
         }
       }
     }

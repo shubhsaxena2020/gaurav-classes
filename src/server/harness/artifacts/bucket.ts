@@ -62,12 +62,35 @@ export function supabaseBucketConfig(env: NodeJS.ProcessEnv = process.env): Supa
   return { url, serviceKey, bucket: env.SUPABASE_ARTIFACT_BUCKET?.trim() || "harness-artifacts" };
 }
 
-/** Supabase answers a missing object with HTTP 404, or HTTP 400 carrying a not_found body. Anything else is NOT absence. */
+/** Read at most 4 KB of an error body and cancel the rest (no unbounded buffering of an ancillary response). */
+async function smallBody(res: Response): Promise<string> {
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  let out = "";
+  let n = 0;
+  try {
+    while (n < 4096) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      n += value.length;
+      out += Buffer.from(value).toString("utf8");
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return out.slice(0, 4096);
+}
+
+/** Only an explicit typed object-absence answer is absence: HTTP 400/404 whose JSON body says statusCode 404 or error not_found. A bare 404 (gateway, wrong project) is ambiguous. */
 async function isAbsent(res: Response): Promise<boolean> {
-  if (res.status === 404) return true;
-  if (res.status !== 400) return false;
-  const body = (await res.json().catch(() => null)) as { statusCode?: string | number; error?: string; message?: string } | null;
-  return !!body && (String(body.statusCode) === "404" || /not[_ ]found/i.test(`${body.error ?? ""} ${body.message ?? ""}`));
+  if (res.status !== 404 && res.status !== 400) { await res.body?.cancel().catch(() => {}); return false; }
+  let body: { statusCode?: string | number; error?: string } | null = null;
+  try {
+    body = JSON.parse(await smallBody(res));
+  } catch {
+    return false;
+  }
+  return !!body && (String(body.statusCode) === "404" || body.error === "not_found");
 }
 
 const withTimeout = (signal?: AbortSignal): AbortSignal => {
@@ -76,46 +99,58 @@ const withTimeout = (signal?: AbortSignal): AbortSignal => {
 };
 
 export class BucketMisconfigured extends Error {}
+const VERIFY_TTL_MS = 60_000;
+const bucketIdentity = (c: SupabaseBucketConfig) => `${new URL(c.url).host}/${c.bucket}`;
 
 /** Supabase Storage REST (plain fetch). Never mints signed URLs. Writes are refused until the bucket is verified private with a limit <= LIMITS.artifactBytes. */
 export function supabaseBucket(c: SupabaseBucketConfig, f: typeof fetch = fetch): ArtifactBucket {
   const auth = { Authorization: `Bearer ${c.serviceKey}`, apikey: c.serviceKey };
   const base = `${c.url}/storage/v1/object/${encodeURIComponent(c.bucket)}`;
   let verified: Promise<void> | null = null;
-  const verify = async () => {
-    const info = await f(`${c.url}/storage/v1/bucket/${encodeURIComponent(c.bucket)}`, { headers: auth, signal: withTimeout() });
+  let verifiedAt = 0;
+  const verify = async (signal?: AbortSignal) => {
+    const info = await f(`${c.url}/storage/v1/bucket/${encodeURIComponent(c.bucket)}`, { headers: auth, signal: withTimeout(signal) });
     if (info.status === 404 || info.status === 400) {
-      const made = await f(`${c.url}/storage/v1/bucket`, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ id: c.bucket, name: c.bucket, public: false, file_size_limit: LIMITS.artifactBytes }), signal: withTimeout() });
+      const made = await f(`${c.url}/storage/v1/bucket`, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ id: c.bucket, name: c.bucket, public: false, file_size_limit: LIMITS.artifactBytes }), signal: withTimeout(signal) });
       if (!made.ok && made.status !== 409) throw new BucketMisconfigured("artifact bucket cannot be created");
-      return verifyInfo(await f(`${c.url}/storage/v1/bucket/${encodeURIComponent(c.bucket)}`, { headers: auth, signal: withTimeout() }));
+      return verifyInfo(await f(`${c.url}/storage/v1/bucket/${encodeURIComponent(c.bucket)}`, { headers: auth, signal: withTimeout(signal) }));
     }
     return verifyInfo(info);
   };
   const verifyInfo = async (res: Response) => {
     if (!res.ok) throw new BucketMisconfigured("artifact bucket cannot be inspected");
-    const j = (await res.json().catch(() => null)) as { public?: boolean; file_size_limit?: number | null } | null;
-    if (!j || j.public !== false) throw new BucketMisconfigured("artifact bucket is not private");
+    const j = (await res.json().catch(() => null)) as { id?: string; public?: boolean; file_size_limit?: number | null } | null;
+    if (!j || j.id !== c.bucket) throw new BucketMisconfigured("artifact bucket identity does not match");
+    if (j.public !== false) throw new BucketMisconfigured("artifact bucket is not private");
     if (typeof j.file_size_limit !== "number" || j.file_size_limit <= 0 || j.file_size_limit > LIMITS.artifactBytes) throw new BucketMisconfigured("artifact bucket has no acceptable size limit");
   };
-  // A failed verification is not cached: the next call inspects again, and writes stay denied until the bucket is correct.
-  const ensure = () => (verified ??= verify().catch((e) => { verified = null; throw e; }));
+  // A failed verification is not cached, and a success is trusted for at most VERIFY_TTL_MS: drift to a public bucket stops writes soon.
+  const ensure = (signal?: AbortSignal) => {
+    if (verified && Date.now() - verifiedAt > VERIFY_TTL_MS) verified = null;
+    if (!verified) {
+      verifiedAt = Date.now();
+      verified = verify(signal).catch((e) => { verified = null; throw e; });
+    }
+    return verified;
+  };
   return {
-    name: c.bucket,
+    /** Storage identity = project host + bucket: the same bucket name in another project is a different, unknown bucket. */
+    name: bucketIdentity(c),
     async put(key, bytes, contentType, signal) {
       if (!isValidStorageKey(key)) throw new Error("invalid storage key");
-      await ensure();
+      await ensure(signal);
       const res = await f(`${base}/${key}`, { method: "POST", headers: { ...auth, "Content-Type": contentType, "x-upsert": "true", "Cache-Control": "private, max-age=0" }, body: new Uint8Array(bytes), signal: withTimeout(signal) });
       if (!res.ok) throw new Error("artifact bucket rejected the object");
     },
     async get(key, signal) {
       if (!isValidStorageKey(key)) return null;
-      await ensure();
+      await ensure(signal);
       const res = await f(`${c.url}/storage/v1/object/authenticated/${encodeURIComponent(c.bucket)}/${key}`, { headers: auth, signal: withTimeout(signal) });
       // Only an error status is inspected for absence; cloning a success body would tee the stream and stall a cap-abort.
       if (!res.ok && (await isAbsent(res))) return null;
-      if (!res.ok || !res.body) throw new Error("artifact bucket read failed");
+      if (!res.ok || !res.body) { await res.body?.cancel().catch(() => {}); throw new Error("artifact bucket read failed"); }
       const declared = Number(res.headers.get("content-length") ?? 0);
-      if (declared > LIMITS.artifactBytes) throw new Error("object too large");
+      if (declared > LIMITS.artifactBytes) { await res.body.cancel().catch(() => {}); throw new Error("object too large"); }
       // Running cap: a missing or false length cannot make us buffer more than the limit.
       const chunks: Uint8Array[] = [];
       let n = 0;

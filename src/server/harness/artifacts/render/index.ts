@@ -27,10 +27,16 @@ export const renderStats = { started: 0 };
 
 let running = false;
 const waiters: (() => void)[] = [];
-async function acquire(check: CheckFn): Promise<void> {
+async function acquire(check: CheckFn, signal?: AbortSignal): Promise<void> {
   if (!running) { running = true; return; }
   if (waiters.length >= LIMITS.maxQueuedRenders) throw new RenderFailed("busy", "too many renders are waiting");
-  await new Promise<void>((res) => waiters.push(res));
+  // A cancelled waiter leaves the queue at once instead of holding a slot until its turn.
+  await new Promise<void>((res, rej) => {
+    const w = () => { signal?.removeEventListener("abort", onAbort); res(); };
+    const onAbort = () => { const i = waiters.indexOf(w); if (i >= 0) { waiters.splice(i, 1); rej(new RenderFailed("cancelled", "render cancelled while queued")); } };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    waiters.push(w);
+  });
   try { check(); } catch (e) { release(); throw e; }
 }
 function release() {
@@ -45,7 +51,7 @@ export async function renderDocSpec(rawSpec: unknown, kind: ArtifactKind, audien
     if (opts.signal?.aborted || (opts.deadlineAt !== undefined && Date.now() >= opts.deadlineAt)) throw new RenderFailed("cancelled", "render cancelled or past its deadline");
   };
   check();
-  await acquire(check);
+  await acquire(check, opts.signal);
   let stopped = false;
   const guarded: CheckFn = () => { if (stopped) throw new RenderFailed("timeout", "render exceeded its time limit"); check(); };
   let timer: ReturnType<typeof setTimeout> | undefined;

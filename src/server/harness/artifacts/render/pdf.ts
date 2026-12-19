@@ -176,7 +176,7 @@ export async function renderPdf(input: DocSpec, audience: Audience, marking: str
       while (offset < total) {
         check();
         let fit = Math.floor((y - BOTTOM - 2 * pad) / lineH(size));
-        if (fit < 1) { newPage(); fit = Math.floor((y - BOTTOM - 2 * pad) / lineH(size)); }
+        if (fit < 1) { newPage(); fit = Math.max(1, Math.floor((y - BOTTOM - 2 * pad) / lineH(size))); } // always make progress
         const take = Math.min(total - offset, fit);
         const h = take * lineH(size) + 2 * pad;
         if (shade) page.drawRectangle({ x: M, y: y - h, width: W - 2 * M, height: h, color: rgb(0.93, 0.94, 0.96) });
@@ -190,12 +190,13 @@ export async function renderPdf(input: DocSpec, audience: Audience, marking: str
       }
       void isHeader;
     };
-    // The header repeats at the top of every continuation page of this table.
+    // The header repeats at the top of every continuation page of this table; headings are flattened and short so they cannot fill a page.
+    const heads = columns.map((c) => c.replace(/\s+/g, " ").slice(0, 24));
     const prev = onNewPage;
     let started = false;
-    onNewPage = () => { if (started) { onNewPage = null; drawRow(columns, bold, true, true); onNewPage = repeat; } };
+    onNewPage = () => { if (started) { onNewPage = null; drawRow(heads, bold, true, true); onNewPage = repeat; } };
     const repeat = onNewPage;
-    drawRow(columns, bold, true, true);
+    drawRow(heads, bold, true, true);
     started = true;
     for (const r of rows) drawRow(r, reg, false, false);
     onNewPage = prev;
