@@ -583,7 +583,7 @@ describe("Codex r11 regressions (H5N-01 .. H5N-11 and the H5 partials)", () => {
   it("H5-18: the output schema requires a value when shown, forbids one (and any count) when suppressed, and binds the metric and report kind", async () => {
     const good = (await metricFeesTool.run(ctxFor(P.owner), { metric: "fees_overdue" })) as { ok: true; suppressed: false; value: object; provenance: object; lineage: object };
     expect(metricFeesTool.output.safeParse(good).success).toBe(true);
-    const { value: _v, ...noValue } = good;
+    const noValue = { ...good } as Record<string, unknown>; delete noValue.value;
     expect(metricFeesTool.output.safeParse(noValue).success).toBe(false);
     const sup = (await metricFeesTool.run(ctxFor(P.admin1), { metric: "fees_overdue" })) as Record<string, unknown>;
     expect(metricFeesTool.output.safeParse(sup).success).toBe(true);
