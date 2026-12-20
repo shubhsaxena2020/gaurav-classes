@@ -96,7 +96,7 @@ Reviewed `e72f3a9..761cdfa` on `h06b-security` using the checklist in `WP-06B-SE
 
 ## Fixes
 
-Branch `h06b-security` (base db33606). All regression tests are in `tests/unit/harness/h06b-fixes.test.ts` (33 tests, one describe per finding) unless noted. Run against the base source (db33606) all 33 fail; they pass on the branch. No schema change was needed, so migration 0030 is unchanged.
+Branch `h06b-security` (base db33606). All regression tests are in `tests/unit/harness/h06b-fixes.test.ts` (33 tests, one describe per finding) unless noted. Run against the base source (db33606) all 33 fail; they pass on the branch. The only schema change is the additive migration `0031_h06_pending_origin` (0030 is WP-11's `h11_schedules` and lives on another branch).
 
 | # | Status | Commit | Tests (describe in h06b-fixes.test.ts) |
 |---|---|---|---|
@@ -109,7 +109,7 @@ Branch `h06b-security` (base db33606). All regression tests are in `tests/unit/h
 | 7 Medium | Fixed | 9f363dc, 3d93a2c | "finding 7": reference-like provider call ids never reach the wire or rows; `safeCallId` normaliser; prompt log scrubbed of references; origin scrubbed on settle. The sealed origin holds the server-issued call ordinal (integer) |
 | 8 Low | Fixed | 9f363dc | The outside-tool path now validates and claims the row under the lock (re-resolved tool, authority, switch), then runs outside the transaction. Covered by the finding 5 tests |
 | 9 Low | Partly fixed | 9f363dc | Word-boundary matching for the "you"/"records" attribution and shape validation of provenance inside the seal. Deferred: per-line badge wording and rebuilding provenance on refresh (presentation only; the badge is not a trust decision) |
-| 10 Low | Deferred | - | Operational. Roll out in order: apply migration 0030 first, drain old handlers, then deploy the new code. Until then new code refuses pending rows with a NULL origin by design |
+| 10 Low | Documented | round 2 | Operational. See "Rollout order" below: migrations through 0031 (0030 first) before the new code starts. New code refuses, and now retires, pending rows with a NULL or unverifiable origin by design |
 
 ### How the fixes work
 - 1: the revision is stored in the sealed origin and rotates on every refresh. Confirm sends the revision of the card it rendered, compared under the row lock. A mismatch only returns the current card.
@@ -129,3 +129,11 @@ Branch `h06b-security` (base db33606). All regression tests are in `tests/unit/h
 ### Not covered
 - Lock ordering (FOR SHARE / FOR UPDATE, advisory locks) is reasoned and exercised on PGlite only; the `r9b-pg` real-Postgres tests were skipped (no `TEST_PG_URL`). Run them against a real Postgres before deploy.
 - `generate_test` still relies on `generateTest` for the separate `test_generator` switch.
+
+### Rollout order (finding 10)
+The migration is additive (one nullable column), so the old code runs unchanged on the migrated database. The new code needs the column, so the order is fixed:
+1. Land WP-11 first. Its `0030_h11_schedules` must be applied before 0031: the journal is contiguous and the gate's ledger check fails on a gap. On a database through 0029 this branch alone does NOT apply cleanly (there is no 0030 file here).
+2. Apply and verify the migrations through 0031 on the database (`ai_pending_actions.origin` exists) BEFORE any instance of the new code starts. Do not start the new code first: its pending-row queries select `origin`.
+3. Deploy the new code. Requests still in flight on the old version finish within the function limit (about 5 minutes). Cards the old version prepares in that window have no origin or no revision. The new code refuses them and retires them when someone presses Confirm (the card is cancelled and its data scrubbed); they would expire after 10 minutes anyway.
+4. No manual cleanup is needed. If a sharp boundary is wanted, wait 15 minutes after the last old instance stops, then check `select count(*) from ai_pending_actions where status = 'pending' and origin is null` returns 0.
+5. Rollback: the old code ignores `origin`, so rolling the code back needs no schema change. Leave migration 0031 applied.
