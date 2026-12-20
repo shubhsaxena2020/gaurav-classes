@@ -218,6 +218,13 @@
       "when": 1796600001400,
       "tag": "0030_h11_schedules",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796600001600,
+      "tag": "0032_h12_memory",
+      "breakpoints": true
     }
   ]
 }
