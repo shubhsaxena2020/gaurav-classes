@@ -75,12 +75,15 @@ describe("live Postgres", () => {
     expect(r.harnessTables.length).toBeGreaterThanOrEqual(7);
   }, 120_000);
 
-  it.skipIf(!process.env.HARNESS_GATE_PG_URL)("catches a harness file that does not lock itself down", async () => {
+  // Since r9 (migration 0024) an event trigger turns RLS on for every new public table and the default privileges hand the API roles nothing, so a harness migration
+  // that forgets to lock itself down is still contained. The static check ("creates tables, so enables RLS...") is what flags the forgetful file.
+  it.skipIf(!process.env.HARNESS_GATE_PG_URL)("a harness migration that forgets to lock itself down is still denied by r9's lockdown", async () => {
     const dir = sandbox();
     try {
       addHarness(dir, "0029_h09_open", "create table if not exists h09_open (id int);");
       const r = await livePgChecks(process.env.HARNESS_GATE_PG_URL!, dir);
-      expect(failing(r.checks).some((n) => n.startsWith("harness tables deny"))).toBe(true);
+      expect(r.harnessTables).toContain("h09_open");
+      expect(failing(r.checks)).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
