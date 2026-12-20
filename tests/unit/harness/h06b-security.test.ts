@@ -138,7 +138,7 @@ describe("permissions: deny by default", () => {
 });
 
 describe("origin seal", () => {
-  const row = { id: "11111111-1111-4111-8111-111111111111", userId: "22222222-2222-4222-8222-222222222222", tool: "record_fee", payloadHash: "abc" };
+  const row = { id: "11111111-1111-4111-8111-111111111111", userId: "22222222-2222-4222-8222-222222222222", tool: "record_fee", payloadHash: "abc", preview: { title: "Record payment", lines: [{ label: "Amount", value: "₹100" }] } };
   const input = { turn: "turn_33333333-3333-4333-8333-333333333333", step: 1, call: 1, provenance: { label: "trusted" as const, data: "D2" as const, badges: [], fields: {}, from: [] } };
   const sealed = () => sealOrigin(row, input, "obj1");
   const problem = (over: Partial<Parameters<typeof originProblem>[0]> = {}, origin: unknown = sealed()) => originProblem({ ...row, binding: "obj1", origin, ...over });
@@ -151,6 +151,7 @@ describe("origin seal", () => {
     expect(problem({ userId: "99999999-9999-4999-8999-999999999999" })).toMatch(/seal/);
     expect(problem({ tool: "post_notice" })).toMatch(/another tool/);
     expect(problem({ payloadHash: "zzz" })).toMatch(/seal/);
+    expect(problem({ preview: { title: "Record payment", lines: [{ label: "Amount", value: "₹1" }] } })).toMatch(/seal/); // the displayed card is sealed too
     expect(problem({ binding: "" })).toMatch(/object version/);
     expect(problem({ binding: "obj2" })).toMatch(/object version/);
   });
@@ -295,7 +296,7 @@ describe("red team 2: stale, replayed and re-pointed confirmations", () => {
     const out = await confirmCurrent(db, adminGeeta, card.actionId);
     expect(out).toMatchObject({ ok: false });
     expect(await count("payments")).toBe(before);
-    expect((await rowOf(card.actionId)).status).toBe("pending");
+    expect((await rowOf(card.actionId)).status).toBe("cancelled"); // retired: it can never verify
   });
   it("an origin copied from another card, a swapped turn, or a blanked object version is refused and nothing is written", async () => {
     const a = await prep(27);
@@ -304,11 +305,16 @@ describe("red team 2: stale, replayed and re-pointed confirmations", () => {
     const rowA = await rowOf(a.actionId);
     const rowB = await rowOf(b.actionId);
     await db.update(s.aiPendingActions).set({ origin: rowA.origin }).where(eq(s.aiPendingActions.id, b.actionId));
-    expect(await confirmCurrent(db, adminGeeta, b.actionId)).toMatchObject({ ok: false, error: expect.stringMatching(/does not belong/) });
-    await db.update(s.aiPendingActions).set({ origin: { ...(rowB.origin as object), turn: "turn_00000000-0000-4000-8000-000000000000" } }).where(eq(s.aiPendingActions.id, b.actionId));
-    expect(await confirmCurrent(db, adminGeeta, b.actionId)).toMatchObject({ ok: false });
-    await db.update(s.aiPendingActions).set({ origin: rowB.origin, binding: "" }).where(eq(s.aiPendingActions.id, b.actionId));
-    expect(await confirmCurrent(db, adminGeeta, b.actionId)).toMatchObject({ ok: false });
+    expect(await confirmCurrent(db, adminGeeta, b.actionId)).toMatchObject({ ok: false, error: expect.stringMatching(/can no longer be confirmed/) });
+    // each tamper on its own fresh card (a card that cannot verify is retired, so it cannot be reused for the next one)
+    const c = await prep(30);
+    const rowC = await rowOf(c.actionId);
+    await db.update(s.aiPendingActions).set({ origin: { ...(rowC.origin as object), turn: "turn_00000000-0000-4000-8000-000000000000" } }).where(eq(s.aiPendingActions.id, c.actionId));
+    expect(await confirmCurrent(db, adminGeeta, c.actionId)).toMatchObject({ ok: false });
+    const d = await prep(31);
+    await db.update(s.aiPendingActions).set({ binding: "" }).where(eq(s.aiPendingActions.id, d.actionId));
+    expect(await confirmCurrent(db, adminGeeta, d.actionId)).toMatchObject({ ok: false });
+    void rowB;
     expect(await count("payments")).toBe(before);
   });
   it("a payload edited after the preview, and an influenced origin, are refused", async () => {

@@ -146,7 +146,8 @@ describe("finding 1: the preview revision token", () => {
     const card = await prepFee(47);
     await db.update(s.aiPendingActions).set({ origin: sql`jsonb_set(origin, '{rev}', to_jsonb(${newRev()}::text))` }).where(eq(s.aiPendingActions.id, card.actionId));
     const out = await confirmCurrent(db, adminGeeta, card.actionId);
-    expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/does not belong/) });
+    expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/can no longer be confirmed/) });
+    expect((await rowOf(card.actionId)).status).toBe("cancelled"); // a card that can never verify is retired
   });
 });
 
@@ -312,7 +313,7 @@ describe("finding 5: the authority decision is made again under the row lock", (
       const payload = { target: "batch", branchId: "", batchId: DEMO_IDS.batchGnFoundation9, title: "Replacement notice", body: "Replaced by a repair job", category: "general" };
       const hash = payloadHash(row.userId, "post_notice", payload);
       const bound = await bindingFor(db, "post_notice", payload, { lock: false, scope: adminGeeta });
-      const origin = sealOrigin({ id: row.id, userId: row.userId, tool: "post_notice", payloadHash: hash }, { turn: (row.origin as { turn: string }).turn, step: 1, call: 1, provenance: (row.origin as { provenance: never }).provenance }, bound.key, card.rev);
+      const origin = sealOrigin({ id: row.id, userId: row.userId, tool: "post_notice", payloadHash: hash, preview: row.preview }, { turn: (row.origin as { turn: string }).turn, step: 1, call: 1, provenance: (row.origin as { provenance: never }).provenance }, bound.key, card.rev);
       await db.update(s.aiPendingActions).set({ tool: "post_notice", payload, payloadHash: hash, binding: bound.key, origin }).where(eq(s.aiPendingActions.id, row.id));
     });
     const out = await confirmPending(raced, adminGeeta, card.actionId, { rev: card.rev });
@@ -334,7 +335,7 @@ describe("finding 6: the switch of the branch the write really touches", () => {
     const r = await runTurn(ctx(owner, stub(call("post_notice", { title: "Holiday", body: "Closed tomorrow", target: "batch", batch: "Class 9 Foundation" }))), "post a notice to Class 9 Foundation titled Holiday saying Closed tomorrow");
     const card = cardOf(r)!;
     expect(card).toBeDefined();
-    expect(((await rowOf(card.actionId)).payload as { branchId: string }).branchId).toBe(""); // the payload names a batch, not a branch
+    expect(((await rowOf(card.actionId)).payload as { branchId: string }).branchId).toBe(DEMO_IDS.geeta); // the payload carries the batch's branch, checked again at Confirm
     const a0 = await announcements();
     await setSwitch(db, owner, DEMO_IDS.geeta, "assistant", false); // the batch's branch off; the others stay on
     const out = await confirmCurrent(db, owner, card.actionId);

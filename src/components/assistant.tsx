@@ -92,7 +92,7 @@ function PreviewCard({ c, settled, onSettled }: { c: Extract<ChatCard, { type: "
           </div>
         ))}
       </dl>
-      {c.provenance?.badges.length ? (
+      {Array.isArray(c.provenance?.badges) && c.provenance.badges.length ? (
         <p className="mx-3 mb-2 text-xs text-muted" data-testid="assistant-provenance">
           Where the details came from: {c.provenance.badges.join("; ")}.
         </p>
@@ -133,7 +133,7 @@ function ChoicesCard({ c, onPick, disabled }: { c: Extract<ChatCard, { type: "ch
       <p className="mb-2 text-sm font-semibold">{c.question}</p>
       <div className="flex flex-wrap gap-2">
         {c.options.map((o, i) => (
-          <Button key={i} size="sm" variant="secondary" type="button" disabled={disabled} onClick={() => onPick(c.choiceId, i, o)}>
+          <Button key={i} size="sm" variant="secondary" type="button" disabled={disabled || !c.choiceId} onClick={() => onPick(c.choiceId, i, o)}>
             {o}
           </Button>
         ))}
@@ -183,14 +183,16 @@ export function AssistantChat({ compact = false }: { compact?: boolean }) {
   const sendChoice = useCallback(
     (choiceId: string, index: number, label: string) => {
       if (pending) return;
-      setMsgs((m) => [...m, { id: nid(), role: "user", content: label, cards: [] }]);
       start(async () => {
         const r = await sendAssistantChoice(choiceId, index);
-        setMsgs((m) => [...m, { id: nid(), role: "assistant", content: r.text, cards: r.cards, offline: r.offline }]);
+        // The pressed label is echoed as the user's message only when the server accepted the choice; an old or unknown card just gets the reply.
+        setMsgs((m) => [...m, ...(r.stale ? [] : [{ id: nid(), role: "user" as const, content: label, cards: [] }]), { id: nid(), role: "assistant", content: r.text, cards: r.cards, offline: r.offline }]);
       });
     },
     [pending],
   );
+  // Only the choices of the latest answer are live on the server; older cards stay readable but their buttons are off.
+  const lastAssistant = [...msgs].reverse().find((x) => x.role === "assistant");
   const onSettled = (id: string, s: Settled) => setSettled((o) => ({ ...o, [id]: s }));
   const clear = async () => {
     await clearAssistantHistoryAction();
@@ -229,7 +231,7 @@ export function AssistantChat({ compact = false }: { compact?: boolean }) {
                 ) : c.type === "preview" ? (
                   <PreviewCard key={c.actionId} c={c} settled={settled[c.actionId]} onSettled={onSettled} />
                 ) : (
-                  <ChoicesCard key={i} c={c} onPick={sendChoice} disabled={pending} />
+                  <ChoicesCard key={i} c={c} onPick={sendChoice} disabled={pending || m !== lastAssistant} />
                 ),
               )}
             </div>

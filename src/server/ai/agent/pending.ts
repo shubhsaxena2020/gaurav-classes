@@ -13,7 +13,7 @@ import "../testgen/tool";
 import { assertAiSwitches } from "./call";
 import { authRevision, maskPreview, scrubPending } from "./lifecycle";
 import { bindingFor, type Bound } from "./bindings";
-import { originProblem, resealOrigin, sealOrigin, type Origin, type OriginInput, type Provenance } from "./guard";
+import { originProblem, provenanceProblem, resealOrigin, sealOrigin, type Origin, type OriginInput, type Provenance } from "./guard";
 import { toolByName, type ExecResult, type PreviewLines, type ToolCtx } from "./tools";
 
 /** A confirmation token lives this long. */
@@ -62,11 +62,12 @@ export async function reconcileUnknown(db: DB, userId: string, now = new Date())
 type Row = typeof aiPendingActions.$inferSelect;
 type Tool = NonNullable<ReturnType<typeof toolByName>>;
 type Opts = { ip?: string; llm?: ToolCtx["llm"] };
+type Outside = { tool: Tool; payload: Record<string, unknown>; name: string; /** the access revision the card was prepared under */ authRev: string; /** the branch the run writes to */ branchId: string | null | undefined };
 
 /** The card as it stands in the database now (what a stale submission gets back). */
 export function cardOfRow(row: Row): PendingCard {
   const o = (row.origin ?? {}) as Partial<Origin>;
-  return { type: "preview", actionId: row.id, tool: row.tool, preview: row.preview as PreviewLines, expiresAt: row.expiresAt.toISOString(), provenance: o.provenance, rev: typeof o.rev === "string" ? o.rev : "" };
+  return { type: "preview", actionId: row.id, tool: row.tool, preview: row.preview as PreviewLines, expiresAt: row.expiresAt.toISOString(), provenance: provenanceProblem(o.provenance) ? undefined : o.provenance, rev: typeof o.rev === "string" ? o.rev : "" };
 }
 
 /**
@@ -87,7 +88,8 @@ async function authorityNow(tx: DB, request: Scope): Promise<string | null> {
 /** The kill switch and the switch of the branch the write really touches, read with the switch row locked so a switch-off and a commit are ordered. */
 async function switchProblem(tx: DB, scope: Scope, branchId: string | null | undefined): Promise<string | null> {
   try {
-    if (branchId) await tx.select({ b: aiSwitches.branchId }).from(aiSwitches).where(and(eq(aiSwitches.branchId, branchId), eq(aiSwitches.feature, "assistant"))).for("share");
+    // A write with no single branch (a notice to everyone) holds every branch's switch row, so the last branch cannot be switched off between this check and the commit.
+    await tx.select({ b: aiSwitches.branchId }).from(aiSwitches).where(branchId ? and(eq(aiSwitches.branchId, branchId), eq(aiSwitches.feature, "assistant")) : eq(aiSwitches.feature, "assistant")).for("share");
     await assertAiSwitches(tx, scope, "assistant", { branchId: branchId || undefined });
     return null;
   } catch (e) {
@@ -123,7 +125,7 @@ export async function createPending(db: DB, scope: Scope, tool: string, payload:
     // The id is chosen here so the origin can be sealed to this very row (an origin copied onto another card does not verify).
     const id = randomUUID();
     const hash = payloadHash(scope.userId, tool, payload);
-    const sealed = sealOrigin({ id, userId: scope.userId, tool, payloadHash: hash }, origin, bound.key);
+    const sealed = sealOrigin({ id, userId: scope.userId, tool, payloadHash: hash, preview: shown }, origin, bound.key);
     await tx.insert(aiPendingActions).values({ id, userId: scope.userId, tool, payload, payloadHash: hash, preview: shown, expiresAt, authRev, binding: bound.key, origin: sealed });
     return { type: "preview", actionId: id, tool, preview: shown, expiresAt: expiresAt.toISOString(), provenance: origin.provenance, rev: sealed.rev } as PendingCard;
   });
@@ -132,7 +134,7 @@ export async function createPending(db: DB, scope: Scope, tool: string, payload:
 export type ConfirmOutcome = { ok: true; result: ExecResult; replayed?: boolean } | { ok: false; error: string; /** the card, rebuilt from the live state, when what it showed has changed (confirm it again) */ refreshed?: PendingCard };
 
 const NOT_VALID = "This confirmation is not valid.";
-const NOT_BOUND = "This confirmation does not belong to the request it was prepared for, so nothing was done. Ask the assistant again.";
+const RETIRED = "This card can no longer be confirmed: it was prepared by an earlier version of the assistant or no longer matches what was prepared. It was cancelled and nothing was done. Ask the assistant again.";
 const WRITE_FAILED = "Something went wrong, so nothing was saved. Please try again.";
 const CHANGED = "What this showed has changed since the preview, so nothing was done. The card now shows the current details: check them and confirm again.";
 const STALE = "This card is out of date: it has been updated since you opened it, so nothing was done. The card now shows the current details: check them and confirm again.";
@@ -168,7 +170,11 @@ export async function confirmPending(db: DB, scope: Scope, id: string, opts: { /
   }
   if (row.payloadHash !== payloadHash(row.userId, row.tool, row.payload)) return { ok: false, error: "This confirmation does not match what was shown, so nothing was done." };
   // The card must still be the one that was prepared: its turn, step, call and object version, sealed to this row, from a run that read nothing untrusted.
-  if (originProblem(row)) return { ok: false, error: NOT_BOUND };
+  // A card that can never verify (made by an older version, or altered) is retired here, so it does not stay open with a Confirm button that cannot work.
+  if (originProblem(row)) {
+    await cancelRow(db, scope.userId, id);
+    return { ok: false, error: RETIRED };
+  }
   const tool = toolByName(row.tool);
   if (!tool || tool.kind !== "write" || !tool.execute) return { ok: false, error: "This action is no longer available." };
   if (!can(scope.role, tool.perm)) return { ok: false, error: new AuthzError().message };
@@ -211,9 +217,11 @@ async function lockAndCheck(tx: DB, scope: Scope, id: string, rev: string): Prom
   if (cur.status !== "pending") return { stop: { ok: false, error: statusMessage(cur.status) } };
   if (!locked.live) return { stop: { ok: false, error: "This confirmation expired (10 minutes). Ask the assistant again." } };
   if (cur.payloadHash !== payloadHash(cur.userId, cur.tool, cur.payload)) return { stop: { ok: false, error: "This confirmation does not match what was shown, so nothing was done." } };
-  if (originProblem(cur)) return { stop: { ok: false, error: NOT_BOUND } };
-  // The person's submission names the revision of the card they are looking at. Anything else is a stale card: it only gets the current card back.
-  if ((cur.origin as Origin).rev !== rev) return { stop: { ok: false, error: STALE, refreshed: cardOfRow(cur) } };
+  if (originProblem(cur)) {
+    await tx.update(aiPendingActions).set({ status: "cancelled" }).where(and(eq(aiPendingActions.id, id), eq(aiPendingActions.status, "pending")));
+    await scrubPending(tx, scope.userId, id);
+    return { stop: { ok: false, error: RETIRED } };
+  }
   // The executor and the target come from the locked row.
   const tool = toolByName(cur.tool);
   if (!tool || tool.kind !== "write" || !tool.execute) return { stop: { ok: false, error: "This action is no longer available." } };
@@ -230,6 +238,9 @@ async function lockAndCheck(tx: DB, scope: Scope, id: string, rev: string): Prom
   if (bound.gone) return { stop: { ok: false, error: `${bound.gone} Nothing was done.` } };
   const off = await switchProblem(tx, scope, bound.branchId);
   if (off) return { stop: { ok: false, error: off } };
+  // The person's submission names the revision of the card they are looking at. Anything else is a stale card: it only gets the current card back, and only
+  // once the access and the switches above have been confirmed (a person whose access ended is told nothing about the card).
+  if ((cur.origin as Origin).rev !== rev) return { stop: { ok: false, error: STALE, refreshed: cardOfRow(cur) } };
   if (bound.problem) return { stop: { ok: false, error: `${bound.problem} Nothing was done.` } };
   return { cur, tool, payload, bound };
 }
@@ -237,7 +248,7 @@ async function lockAndCheck(tx: DB, scope: Scope, id: string, rev: string): Prom
 /** The card shows state that moved: rebuild it from the snapshot, re-arm it, rotate its revision (the old card is now stale), and stop. */
 async function refreshCard(tx: DB, cur: Row, bound: Bound): Promise<ConfirmOutcome> {
   const preview = bound.refresh ? bound.refresh(cur.preview as PreviewLines) : (cur.preview as PreviewLines);
-  const origin = resealOrigin(cur, cur.origin as Origin, bound.key);
+  const origin = resealOrigin({ ...cur, preview }, cur.origin as Origin, bound.key);
   const expiresAt = new Date(Date.now() + CONFIRM_TTL_MS);
   await tx.update(aiPendingActions).set({ binding: bound.key, origin, preview, expiresAt }).where(eq(aiPendingActions.id, cur.id));
   const card: PendingCard = { type: "preview", actionId: cur.id, tool: cur.tool, preview, expiresAt: expiresAt.toISOString(), provenance: origin.provenance, rev: origin.rev };
@@ -245,7 +256,8 @@ async function refreshCard(tx: DB, cur: Row, bound: Bound): Promise<ConfirmOutco
 }
 
 async function confirmLocked(db: DB, scope: Scope, id: string, rev: string, now: Date, opts: Opts): Promise<ConfirmOutcome> {
-  const hold: { outside?: { tool: Tool; payload: Record<string, unknown>; name: string } } = {};
+  const hold: { outside?: Outside } = {};
+  const claim = randomUUID();
   try {
     const out = await db.transaction(async (rawTx): Promise<ConfirmOutcome> => {
       const tx = rawTx as unknown as DB;
@@ -256,8 +268,9 @@ async function confirmLocked(db: DB, scope: Scope, id: string, rev: string, now:
       if (bound.key !== cur.binding) return refreshCard(tx, cur, bound);
       if (OUTSIDE_TOOLS.includes(cur.tool)) {
         // Claimed here, in the same transaction that checked it; the minutes-long run happens after the lock is released.
-        await tx.update(aiPendingActions).set({ status: "running" }).where(eq(aiPendingActions.id, id));
-        hold.outside = { tool, payload, name: cur.tool };
+        // The claim carries a token of this request: if the commit's acknowledgement is lost, the row shows whose claim it is.
+        await tx.update(aiPendingActions).set({ status: "running", result: { claim } }).where(eq(aiPendingActions.id, id));
+        hold.outside = { tool, payload, name: cur.tool, authRev: cur.authRev, branchId: bound.branchId };
         return { ok: true, result: { message: "" } };
       }
       const ctx: ToolCtx = { db: tx, scope, ip: opts.ip ?? "", now, actionId: id, llm: opts.llm };
@@ -284,6 +297,8 @@ async function confirmLocked(db: DB, scope: Scope, id: string, rev: string, now:
       return { ok: false, error: "We could not confirm whether this was saved. Check the receipts or the list before trying again." };
     }
     if (now2?.status === "confirmed") return { ok: true, result: storedResult(now2.result), replayed: true };
+    // The claim committed but its acknowledgement was lost: the row is ours (it carries our token), so the run goes ahead instead of being stranded.
+    if (hold.outside && now2?.status === "running" && (now2.result as { claim?: string } | null)?.claim === claim) return runOutside(db, scope, id, hold.outside, now, opts);
     await markFailed(db, scope.userId, id, WRITE_FAILED);
     return { ok: false, error: WRITE_FAILED };
   }
@@ -299,8 +314,16 @@ async function markFailed(db: DB, userId: string, id: string, message: string) {
 }
 
 /** The run of a tool that cannot share a transaction. The card was validated and claimed ("running") in a short transaction just before. */
-async function runOutside(db: DB, scope: Scope, id: string, run: { tool: Tool; payload: Record<string, unknown>; name: string }, now: Date, opts: Opts): Promise<ConfirmOutcome> {
-  const ctx: ToolCtx = { db, scope, ip: opts.ip ?? "", now, actionId: id, llm: opts.llm };
+async function runOutside(db: DB, scope: Scope, id: string, run: Outside, now: Date, opts: Opts): Promise<ConfirmOutcome> {
+  // The run takes minutes. Before each durable write it calls this: the person's access and the branch's switch are read again (user row locked), and a change since
+  // the card was confirmed stops the run with nothing saved.
+  const fence = async (tx: DB) => {
+    const rev = await authorityNow(tx, scope);
+    if (rev === null || !can(scope.role, run.tool.perm) || rev !== run.authRev) throw new UserError(ACCESS_CHANGED);
+    const off = await switchProblem(tx, scope, run.branchId);
+    if (off) throw new UserError(off);
+  };
+  const ctx: ToolCtx = { db, scope, ip: opts.ip ?? "", now, actionId: id, llm: opts.llm, fence };
   let result: ExecResult;
   try {
     result = await runVia("ai_assistant", () => run.tool.execute!(ctx, run.payload));

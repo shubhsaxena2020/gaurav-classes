@@ -20,7 +20,7 @@ import { editQuestion, markReviewed } from "@/server/ai/testgen/review";
 import { searchProviderFromEnv } from "@/server/ai/testgen/web";
 import { parseNumber } from "@/server/tests-core";
 
-export type AssistantReply = { text: string; cards: ChatCard[]; offline?: boolean; error?: string };
+export type AssistantReply = { text: string; cards: ChatCard[]; offline?: boolean; error?: string; /** the choice pressed is no longer live */ stale?: boolean };
 export type ConfirmReply = { ok: boolean; message?: string; link?: { href: string; label: string }; error?: string; /** the card rebuilt from the live state, when what it showed changed */ refreshed?: PendingCard };
 
 /** One message to the assistant. Never throws to the client: failures come back as text. */
@@ -31,7 +31,7 @@ export async function sendAssistantMessage(text: string): Promise<AssistantReply
     const db = await getDb();
     const scope = scopeOf(u);
     const names = await db.select({ name: branches.name }).from(branches).where(and(branchCond(scope, branches.id), eq(branches.active, true))).orderBy(asc(branches.name));
-    return await runTurn({ db, scope, ip: await clientIp(), branchNames: names.map((n) => n.name).join(", ") || "none" }, String(text ?? ""));
+    return await runTurn({ db, scope, ip: await clientIp(), branchNames: names.length ? names.map((n) => n.name) : "none" }, String(text ?? ""));
   } catch (e) {
     const err = toActionError(e).error ?? "Something went wrong.";
     return { text: err, cards: [], error: err };
@@ -49,7 +49,7 @@ export async function sendAssistantChoice(choiceId: string, index: number): Prom
     const db = await getDb();
     const scope = scopeOf(u);
     const names = await db.select({ name: branches.name }).from(branches).where(and(branchCond(scope, branches.id), eq(branches.active, true))).orderBy(asc(branches.name));
-    return await runTurn({ db, scope, ip: await clientIp(), branchNames: names.map((n) => n.name).join(", ") || "none" }, "", { id: String(choiceId ?? ""), index: Number(index) });
+    return await runTurn({ db, scope, ip: await clientIp(), branchNames: names.length ? names.map((n) => n.name) : "none" }, "", { id: String(choiceId ?? ""), index: Number(index) });
   } catch (e) {
     const err = toActionError(e).error ?? "Something went wrong.";
     return { text: err, cards: [], error: err };

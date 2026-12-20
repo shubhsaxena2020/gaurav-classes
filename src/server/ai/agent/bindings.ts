@@ -83,7 +83,10 @@ const postNotice: BindFn = async (db, payload) => {
   if (target === "batch") {
     const [b] = await db.select({ active: batches.active, branchId: batches.branchId, name: batches.name }).from(batches).where(and(eq(batches.id, str(payload.batchId)), isNull(batches.deletedAt)));
     if (!b || !b.active) return gone("That batch is no longer active.");
-    return { key: h("batch", b.branchId, b.name), branchId: b.branchId, refresh: (p) => withWarning(p, (w) => w.startsWith("The batch changed"), "The batch changed since you first saw this.") };
+    // The branch the preview was made for travels in the payload: a batch moved to another branch is a different request.
+    if (str(payload.branchId) && str(payload.branchId) !== b.branchId) return gone("That batch now belongs to another branch.");
+    const render = (p: PreviewLines): PreviewLines => ({ ...p, lines: p.lines.map((l) => (l.label === "To" ? { ...l, value: `${b.name}: students, parents and teachers` } : l)) });
+    return { key: h("batch", b.branchId, b.name), branchId: b.branchId, render, refresh: (p) => withWarning(render(p), (w) => w.startsWith("The batch changed"), "The batch changed since you first saw this.") };
   }
   if (target === "branch") {
     const [b] = await db.select({ active: branches.active, name: branches.name }).from(branches).where(and(eq(branches.id, str(payload.branchId)), isNull(branches.deletedAt)));
@@ -106,13 +109,16 @@ const addStudent: BindFn = async (db, payload, o) => {
   }
   // The enrolment batch and its fee plan are part of what the person approved. The plan in the payload is what will be applied, so a batch whose plan
   // moved to another one since the preview is a different request: refused, not silently applied.
-  const [b] = await db.select({ active: batches.active, branchId: batches.branchId, name: batches.name, feePlanId: batches.feePlanId, deletedAt: batches.deletedAt }).from(batches).where(eq(batches.id, str(payload.batchId)));
+  // Locked (shared) so a clerk cannot edit the batch or its fee plan between this comparison and the enrolment that applies the plan.
+  const bq = db.select({ active: batches.active, branchId: batches.branchId, name: batches.name, feePlanId: batches.feePlanId, deletedAt: batches.deletedAt }).from(batches).where(eq(batches.id, str(payload.batchId)));
+  const [b] = await (o.lock ? bq.for("share") : bq);
   if (!b || !b.active || b.deletedAt) return gone("That batch is no longer active.");
   if (b.branchId !== branchId) return gone("That batch now belongs to another branch.");
   if ((b.feePlanId ?? null) !== (payload.feePlanId ? str(payload.feePlanId) : null)) return gone("The fee plan of that batch changed.");
-  const [plan] = payload.feePlanId ? await db.select().from(feePlans).where(eq(feePlans.id, str(payload.feePlanId))) : [];
+  const pq = payload.feePlanId ? db.select().from(feePlans).where(eq(feePlans.id, str(payload.feePlanId))) : null;
+  const [plan] = pq ? await (o.lock ? pq.for("share") : pq) : [];
   if (payload.feePlanId && (!plan || plan.deletedAt || !plan.active)) return gone("The fee plan of that batch is no longer available.");
-  const render = (p: PreviewLines): PreviewLines => ({ ...p, lines: p.lines.map((l) => (l.label === "Enrol in batch" ? { ...l, value: b.name } : l.label === "Fee plan" ? { ...l, value: plan?.name ?? "none set on this batch" } : l)), warnings });
+  const render = (p: PreviewLines): PreviewLines => ({ ...p, lines: p.lines.map((l) => (l.label === "Enrol in batch" ? { ...l, value: b.name } : l.label === "Fee plan" ? { ...l, value: plan ? `${plan.name}, ${formatINR(plan.totalPaise)}${plan.gstPercent ? ` + ${plan.gstPercent}% GST` : ""}` : "none set on this batch" } : l)), warnings });
   const planKey = plan ? [plan.name, plan.totalPaise, plan.gstPercent, plan.instalments, plan.firstDueDays, plan.gapDays, plan.updatedAt.toISOString()].join("/") : "";
   return { key: h("add", branchId, b.name, b.feePlanId ?? "", planKey, dups.length), branchId, render, refresh: render };
 };
@@ -133,9 +139,13 @@ const markAttendance: BindFn = async (db, payload, o) => {
   const status = new Map(sheet.rows.map((r) => [r.studentId, r.status as string]));
   // A student who is no longer on the roster is a different request.
   for (const c of changes) if (!status.has(c.id)) return gone(`${c.name} is no longer on this class's roster.`);
-  const shown = changes.map((c) => ({ name: c.name, from: status.get(c.id)!, to: c.to }));
+  // Each line starts from the status the previous line left the student in (the same student can be named twice).
   const after = new Map(status);
-  for (const c of changes) after.set(c.id, c.to);
+  const shown = changes.map((c) => {
+    const from = after.get(c.id)!;
+    after.set(c.id, c.to);
+    return { name: c.name, from, to: c.to };
+  });
   const n = (code: string) => [...after.values()].filter((s) => s === code).length;
   const render = (p: PreviewLines): PreviewLines => ({
     ...p,
@@ -153,14 +163,14 @@ const markAttendance: BindFn = async (db, payload, o) => {
 };
 
 const generateTest: BindFn = async (db, payload) => {
-  const [b] = await db.select({ active: batches.active, branchId: batches.branchId, name: batches.name, deletedAt: batches.deletedAt }).from(batches).where(eq(batches.id, str(payload.batchId)));
+  const [b] = await db.select({ active: batches.active, branchId: batches.branchId, name: batches.name, programmeId: batches.programmeId, deletedAt: batches.deletedAt }).from(batches).where(eq(batches.id, str(payload.batchId)));
   if (!b || !b.active || b.deletedAt) return gone("That batch is no longer active.");
   if (payload.branchId && str(payload.branchId) !== b.branchId) return gone("That batch now belongs to another branch.");
   // The material the generator draws on is part of the request: the source documents of the batch's branch.
   const docs = await db.select({ id: aiSourceDocs.id, status: aiSourceDocs.status, size: aiSourceDocs.sizeBytes, pages: aiSourceDocs.textPages, exam: aiSourceDocs.exam, subject: aiSourceDocs.subjectName }).from(aiSourceDocs).where(and(eq(aiSourceDocs.branchId, b.branchId), isNull(aiSourceDocs.deletedAt))).orderBy(asc(aiSourceDocs.id));
   const render = (p: PreviewLines): PreviewLines => ({ ...p, lines: p.lines.map((l) => (l.label === "Batch" ? { ...l, value: b.name } : l)) });
   return {
-    key: h("gen", b.branchId, b.name, docs.map((d) => [d.id, d.status, d.size, d.pages, d.exam, d.subject].join("/")).join(",")),
+    key: h("gen", b.branchId, b.name, b.programmeId, docs.map((d) => [d.id, d.status, d.size, d.pages, d.exam, d.subject].join("/")).join(",")),
     branchId: b.branchId,
     render,
     refresh: (p) => withWarning(render(p), (w) => w.startsWith("The batch or the source papers changed"), "The batch or the source papers changed since you first saw this. Check the details."),

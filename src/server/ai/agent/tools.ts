@@ -24,7 +24,7 @@ export type Prepared =
   | { kind: "error"; message: string; /** the message quotes stored text (batch, branch or test names), written by other people: reading it taints the turn */ stored?: boolean }
   | { kind: "preview"; payload: Record<string, unknown>; preview: PreviewLines };
 export type ExecResult = { message: string; link?: { href: string; label: string }; kick?: boolean };
-export type ToolCtx = { /** set by the loop once a tool in this turn returned text written by other people (see ToolDefn.untrustedText) */ tainted?: boolean; /** the user's own message, used to catch a model completing a half-typed name */ userText?: string; /** set by the loop when the model reached for a tool or action this account does not hold */ denied?: boolean; db: DB; scope: Scope; ip: string; now: Date; /** the pending action id, used as an idempotency key */ actionId?: string; llm?: ChatLlm; calls?: { n: number } };
+export type ToolCtx = { /** set by the loop once a tool in this turn returned text written by other people (see ToolDefn.untrustedText) */ tainted?: boolean; /** the user's own message, used to catch a model completing a half-typed name */ userText?: string; /** set by the loop when the model reached for a tool or action this account does not hold */ denied?: boolean; db: DB; scope: Scope; ip: string; now: Date; /** the pending action id, used as an idempotency key */ actionId?: string; llm?: ChatLlm; calls?: { n: number }; /** for a tool that runs for minutes: called before each durable write; throws when the person's access or the branch switch changed since Confirm */ fence?: (tx: DB) => Promise<void> };
 
 export type ToolDefn<S extends z.ZodType = z.ZodType> = {
   name: string;
@@ -424,6 +424,7 @@ const postNotice = defineTool({
       if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
       if (!b.ok) return fail(b);
       batchId = b.value.id;
+      branchId = b.value.branchId;
       where = b.value.name;
       await gate(ctx, b.value.branchId);
     } else if (a.target === "branch") {

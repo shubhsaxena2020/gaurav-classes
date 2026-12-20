@@ -60,7 +60,7 @@ const generateTestTool: ToolDefn = {
     const { batchName, branchId, ...rest } = payload as Record<string, unknown>;
     void batchName;
     void branchId;
-    const r = await generateTest({ db: ctx.db, scope: ctx.scope, ip: ctx.ip, now: ctx.now, llm: ctx.llm, search: searchProviderFromEnv() }, GenerateParams.parse(rest));
+    const r = await generateTest({ db: ctx.db, scope: ctx.scope, ip: ctx.ip, now: ctx.now, llm: ctx.llm, search: searchProviderFromEnv(), fence: ctx.fence }, GenerateParams.parse(rest));
     return { message: `Draft test created with ${r.stats.accepted} questions; ${r.stats.flagged} flagged for review (${r.stats.flagRate}%). It is hidden until you publish it.`, link: { href: `/tests/generator/${r.testId}`, label: "Review the draft" } };
   },
 };
