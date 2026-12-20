@@ -4,10 +4,11 @@ import { ACCOUNTS, loginAs } from "./helpers";
 // Demo data lives in memory per server instance, so write-then-read flows only run against a single local server.
 const deployed = (process.env.E2E_BASE_URL ?? "").includes("vercel.app");
 
-/** A weekday (never a Sunday) n days from today in India: Class 10 Morning meets Monday to Saturday at 07:00. */
+/** A day n days from today in India that is neither Saturday nor Sunday: Class 10 Morning meets Monday to Saturday at 07:00, so a one-day shift from here always lands on another class day (never on Sunday). */
 function classDay(n: number) {
   const d = new Date(Date.now() + 5.5 * 3600_000 + n * 86_400_000);
   if (d.getUTCDay() === 0) d.setUTCDate(d.getUTCDate() + 1);
+  if (d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() - 1);
   return d.toISOString().slice(0, 10);
 }
 

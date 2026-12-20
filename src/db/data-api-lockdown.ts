@@ -117,9 +117,21 @@ export async function checkDataApi(run: Runner): Promise<DataApiReport> {
       where n.nspname = 'public' and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e') and has_function_privilege(r.r, p.oid, 'EXECUTE') order by 1, 2`)) {
     violations.push({ kind: "function_grant", object: String(x.sig), detail: `${x.role} can execute it` });
   }
+  // Supabase keeps default privileges for supabase_admin that a project role cannot revoke. They only matter if supabase_admin creates objects in public,
+  // so they are a warning (not a failure) only while all of these hold: we cannot act as supabase_admin, it owns no table/view/sequence in public,
+  // and the r9_rls_on_new_tables event trigger is installed and enabled (any later table gets row level security, which denies the API roles by default).
+  const [m] = await run(`select exists (select 1 from pg_roles where rolname = 'supabase_admin') as present,
+      coalesce((select pg_has_role(current_user, 'supabase_admin', 'USAGE') from pg_roles where rolname = 'supabase_admin'), false) as can_act,
+      exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace join pg_roles r on r.oid = c.relowner where n.nspname = 'public' and r.rolname = 'supabase_admin') as owns,
+      coalesce((select evtenabled <> 'D' from pg_event_trigger where evtname = 'r9_rls_on_new_tables'), false) as trig`);
+  const adminMitigated = Boolean(m?.present) && !m?.can_act && !m?.owns && Boolean(m?.trig);
   for (const x of await run(`select pg_get_userbyid(d.defaclrole)::text owner, d.defaclobjtype::text kind, a.grantee::regrole::text grantee
       from pg_default_acl d join pg_namespace n on n.oid = d.defaclnamespace, lateral aclexplode(d.defaclacl) a
       where n.nspname = 'public' and a.grantee::regrole::text in (${list}) order by 1, 2, 3`)) {
+    if (x.owner === "supabase_admin" && adminMitigated) {
+      warnings.push(`default privileges of supabase_admin (${x.kind}) would grant new objects to ${x.grantee}; not revocable by this role. Mitigated: supabase_admin owns nothing in public and r9_rls_on_new_tables is enabled`);
+      continue;
+    }
     violations.push({ kind: "default_acl", object: `default privileges of ${x.owner} (${x.kind})`, detail: `would grant new objects to ${x.grantee}; fix as ${x.owner}: ALTER DEFAULT PRIVILEGES FOR ROLE ${x.owner} IN SCHEMA public REVOKE ALL ON ${x.kind === "r" ? "TABLES" : x.kind === "S" ? "SEQUENCES" : "FUNCTIONS"} FROM ${x.grantee}` });
   }
   const [usage] = await run(`select ${roles.map((r) => `has_schema_privilege('${r}', 'public', 'USAGE') as "${r}"`).join(", ")}`);

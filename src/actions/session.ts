@@ -25,8 +25,9 @@ export async function loginAction(_: ActionState, fd: FormData): Promise<ActionS
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const { identifier, password } = parsed.data;
   const ip = await clientIp();
-  // Only failed attempts count: 20 per IP per 10 min, 10 per identifier per 15 min (the DB lockout is the primary control).
-  const ipKey = `login-fail-ip:${ip}`;
+  // Only failed attempts count: 20 per IP and identifier per 10 min, 10 per identifier per 15 min (the DB lockout is the primary control).
+  // The IP alone is never a key: students share one institute address, so one busy IP must not stop unrelated people from signing in.
+  const ipKey = `login-fail-ip:${ip}:${identifier.toLowerCase()}`;
   const idKey = `login-fail-id:${identifier.toLowerCase()}`;
   const rlIp = isLimited(ipKey, 20);
   const rlId = isLimited(idKey, 10);

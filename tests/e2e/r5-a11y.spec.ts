@@ -134,7 +134,21 @@ test("axe dark mode: representative pages", async ({ page, context }) => {
 
 // ---- interaction checks: what a static scan of the page never sees -------------------------------------------------------------
 
+/**
+ * Let every finite CSS animation finish first. Dashboard tiles rise in with `gc-rise` (360 ms plus a stagger delay up to 240 ms) and the dialog pops in;
+ * axe computes contrast from the colours it sees, so scanning mid-fade (a slow CI runner reaches axe while a tile is still partly transparent) reports a
+ * contrast failure that is not in the settled page. Infinite animations (skeleton pulse, spinners) are not waited for.
+ */
+async function settled(page: Page) {
+  await page.evaluate(async () => {
+    const running = () => document.getAnimations().filter((a) => a.playState === "running" && a.effect?.getComputedTiming().iterations !== Infinity);
+    // bounded: an animation that never settles (a long decorative one) must not hang the test
+    await Promise.race([Promise.allSettled(running().map((a) => a.finished)), new Promise((r) => setTimeout(r, 4000))]);
+  });
+}
+
 async function axeNow(page: Page, label: string) {
+  await settled(page);
   const out = await new AxeBuilder({ page }).exclude("iframe").withTags(TAGS).analyze();
   return out.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${label}: ${v.id} ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);
 }
