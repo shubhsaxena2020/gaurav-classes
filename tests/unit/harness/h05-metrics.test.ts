@@ -11,7 +11,7 @@ import { assertDisposableProof, assertDisposableTarget, assertOnlyDisposableData
 import metricFeesTool from "@/server/harness/tools/metric-fees.tool";
 import metricClassTool from "@/server/harness/tools/metric-class.tool";
 import metricAttentionTool from "@/server/harness/tools/metric-attention.tool";
-import { metricReportAttendanceTool, metricReportCollectionTool } from "@/server/harness/tools/metric-report.tool";
+import { metricReportAttendanceTool, metricReportCollectionTool } from "@/server/harness/analysis/report-tools.deferred";
 import { offerBlock, validateTool, ToolRegistry } from "@/server/harness/core/registry";
 import { fakeCtx } from "@/server/harness/test-kit";
 import { FIXED_NOW } from "@/server/harness/test-kit";
@@ -675,6 +675,9 @@ describe("Codex r11 regressions (H5N-01 .. H5N-11 and the H5 partials)", () => {
   it("H5N-10 / H5-16: the packet upgrades a database that already holds duplicate and mismatched reminders, and the reverse branch invariant holds", async () => {
     const old = await createTestDb(false);
     await seedFixture(old);
+    // createTestDb already ran the journaled 0028; rebuild the OLD (pre-unique-key) shape it is meant to upgrade.
+    await old.execute(sql`drop trigger if exists harness_fee_reminders_follow_trg on enrolments`);
+    await old.execute(sql`drop table harness_fee_reminders`);
     await old.execute(sql`create table harness_fee_reminders (id uuid primary key default gen_random_uuid(), enrolment_id uuid not null references enrolments(id), branch_id uuid not null references branches(id), sent_on date not null, channel text not null default 'whatsapp', overdue_paise integer not null default 0, recorded_by uuid, created_at timestamptz not null default now())`);
     await old.execute(sql`insert into harness_fee_reminders (enrolment_id, branch_id, sent_on, channel, overdue_paise, created_at) values
       (${ID.eS1}::uuid, ${ID.b1}::uuid, '2026-12-01', 'whatsapp', 100, '2026-12-01 05:00+00'), (${ID.eS1}::uuid, ${ID.b1}::uuid, '2026-12-01', 'whatsapp', 200, '2026-12-01 06:00+00'),

@@ -1,9 +1,14 @@
+/**
+ * DEFERRED, NOT PART OF RELEASE 1. The WP-05 monthly report tools live here, outside the *.tool.ts glob, so they are NOT in the generated tool manifest
+ * and cannot be launched. Report delivery (authorizeReportDelivery in ./reports.ts) is deliberately unwired. To enable later: rename this file to
+ * src/server/harness/tools/metric-report.tool.ts (fix the imports), run `npm run gen:tools`, and wire authorizeReportDelivery into the download path.
+ */
 import { z } from "zod";
 import { defineHarnessTool } from "../core/tool";
-import { attendanceReport, collectionReport, reportEnvelope } from "../analysis/reports";
-import { envFromCtx } from "../analysis/env";
-import { LineageSchema, SafeProvenanceSchema, failFor } from "../analysis/schemas";
-import { deniedResult, failResult, lineageFor, permitted, safeProvenance } from "../analysis/tool-util";
+import { attendanceReport, collectionReport, reportEnvelope } from "./reports";
+import { envFromCtx } from "./env";
+import { LineageSchema, SafeProvenanceSchema, failFor } from "./schemas";
+import { deniedResult, failResult, lineageFor, permitted, safeProvenance } from "./tool-util";
 
 const Input = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), batchId: z.string().uuid().optional() });
 type In = z.infer<typeof Input>;
