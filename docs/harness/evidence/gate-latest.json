@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "generatedAt": "2026-12-19T20:31:01.945Z",
+ "generatedAt": "2026-12-20T00:44:41.426Z",
  "gitHead": null,
  "pass": false,
  "failedSections": [
@@ -12,7 +12,7 @@
   {
    "id": "migration_ledger",
    "pass": true,
-   "summary": "14/14 checks",
+   "summary": "21/21 checks",
    "details": {
     "checks": [
      {
@@ -36,7 +36,7 @@
       "ok": true
      },
      {
-      "name": "every journal entry has its snapshot",
+      "name": "every journal entry up to idx 21 has its snapshot (later ones are hand-written SQL)",
       "ok": true
      },
      {
@@ -48,19 +48,39 @@
       "ok": true
      },
      {
-      "name": "harness SQL files are named hNN_name.sql",
+      "name": "harness migrations are tagged NNNN_hNN_name",
       "ok": true
      },
      {
-      "name": "harness SQL files are not in the journal",
+      "name": "harness migrations come after r9 (idx 26 and up, contiguous at the end of the journal)",
       "ok": true
      },
      {
-      "name": "h02_runs.sql: creates tables, so enables RLS, denies and revokes in the same file",
+      "name": "no harness SQL file is left outside the journal in drizzle/harness/",
       "ok": true
      },
      {
-      "name": "h02_runs.sql: idempotent forms only",
+      "name": "0026_h02_runs.sql: creates tables, so enables RLS, denies and revokes in the same file",
+      "ok": true
+     },
+     {
+      "name": "0026_h02_runs.sql: idempotent forms only",
+      "ok": true
+     },
+     {
+      "name": "0027_h03_artifacts.sql: creates tables, so enables RLS, denies and revokes in the same file",
+      "ok": true
+     },
+     {
+      "name": "0027_h03_artifacts.sql: idempotent forms only",
+      "ok": true
+     },
+     {
+      "name": "0028_h05_fee_reminder_log.sql: creates tables, so enables RLS, denies and revokes in the same file",
+      "ok": true
+     },
+     {
+      "name": "0028_h05_fee_reminder_log.sql: idempotent forms only",
       "ok": true
      },
      {
@@ -68,15 +88,26 @@
       "ok": true
      },
      {
-      "name": "h02_runs.sql applies, and applies again unchanged",
+      "name": "0026_h02_runs.sql applies, and applies again unchanged",
+      "ok": true
+     },
+     {
+      "name": "0027_h03_artifacts.sql applies, and applies again unchanged",
+      "ok": true
+     },
+     {
+      "name": "0028_h05_fee_reminder_log.sql applies, and applies again unchanged",
       "ok": true
      }
     ],
-    "tablesChecked": 77,
+    "tablesChecked": 83,
     "harnessTables": [
+     "harness_artifact_budget",
+     "harness_artifacts",
      "harness_budgets",
      "harness_effects",
      "harness_events",
+     "harness_fee_reminders",
      "harness_gate",
      "harness_runs",
      "harness_steps",
@@ -87,7 +118,7 @@
   {
    "id": "rest_rpc_denial",
    "pass": true,
-   "summary": "9/9 checks over 77 tables, 0 app functions; note: 31 extension (pg_trgm) functions sit in public, 31 executable by anon through the PUBLIC default (pure functions, not failing the gate)",
+   "summary": "9/9 checks over 83 tables, 4 app functions; note: 31 extension (pg_trgm) functions sit in public, 31 executable by anon through the PUBLIC default (pure functions, not failing the gate)",
    "details": {
     "checks": [
      {
@@ -103,7 +134,7 @@
       "ok": true
      },
      {
-      "name": "REST: a real SELECT as anon on each of 77 tables fails or returns nothing",
+      "name": "REST: a real SELECT as anon on each of 83 tables fails or returns nothing",
       "ok": true
      },
      {
@@ -111,7 +142,7 @@
       "ok": true
      },
      {
-      "name": "REST: a real SELECT as authenticated on each of 77 tables fails or returns nothing",
+      "name": "REST: a real SELECT as authenticated on each of 83 tables fails or returns nothing",
       "ok": true
      },
      {
@@ -123,7 +154,7 @@
       "ok": true
      },
      {
-      "name": "RPC: no application function in public is executable by anon or authenticated (0 checked)",
+      "name": "RPC: no application function in public is executable by anon or authenticated (4 checked)",
       "ok": true
      }
     ],
@@ -134,7 +165,7 @@
   {
    "id": "canary_capture",
    "pass": false,
-   "summary": "9 entry points, 29 outbound requests scanned for 6 canary kinds; LEAKS: 15 (8 entry points)",
+   "summary": "9 entry points, 30 outbound requests scanned for 6 canary kinds; LEAKS: 3 (3 entry points)",
    "details": {
     "results": [
      {
@@ -145,16 +176,14 @@
        "127.0.0.1:9"
       ],
       "hits": {
-       "name": 1,
+       "name": 0,
        "phone": 0,
        "guardianName": 0,
        "guardianPhone": 0,
        "dob": 0,
        "doc": 0
       },
-      "leaked": [
-       "name"
-      ],
+      "leaked": [],
       "unexpectedHosts": [],
       "error": null
      },
@@ -166,19 +195,14 @@
        "127.0.0.1:9"
       ],
       "hits": {
-       "name": 2,
-       "phone": 2,
-       "guardianName": 2,
-       "guardianPhone": 2,
+       "name": 0,
+       "phone": 0,
+       "guardianName": 0,
+       "guardianPhone": 0,
        "dob": 0,
        "doc": 0
       },
-      "leaked": [
-       "name",
-       "phone",
-       "guardianName",
-       "guardianPhone"
-      ],
+      "leaked": [],
       "unexpectedHosts": [],
       "error": null
      },
@@ -190,16 +214,14 @@
        "127.0.0.1:9"
       ],
       "hits": {
-       "name": 2,
+       "name": 0,
        "phone": 0,
        "guardianName": 0,
        "guardianPhone": 0,
        "dob": 0,
        "doc": 0
       },
-      "leaked": [
-       "name"
-      ],
+      "leaked": [],
       "unexpectedHosts": [],
       "error": null
      },
@@ -272,20 +294,14 @@
        "127.0.0.1:9"
       ],
       "hits": {
-       "name": 1,
-       "phone": 1,
-       "guardianName": 1,
-       "guardianPhone": 1,
-       "dob": 1,
+       "name": 0,
+       "phone": 0,
+       "guardianName": 0,
+       "guardianPhone": 0,
+       "dob": 0,
        "doc": 0
       },
-      "leaked": [
-       "name",
-       "phone",
-       "guardianName",
-       "guardianPhone",
-       "dob"
-      ],
+      "leaked": [],
       "unexpectedHosts": [],
       "error": null
      },
@@ -298,23 +314,21 @@
        "127.0.0.1:9"
       ],
       "hits": {
-       "name": 4,
+       "name": 0,
        "phone": 0,
        "guardianName": 0,
        "guardianPhone": 0,
        "dob": 0,
        "doc": 0
       },
-      "leaked": [
-       "name"
-      ],
+      "leaked": [],
       "unexpectedHosts": [],
       "error": null
      },
      {
       "id": "testgen_via_assistant_confirm",
       "label": "Test generator through the assistant: generate_test preview, then Confirm runs it (uploaded paper in the branch bank)",
-      "requests": 6,
+      "requests": 7,
       "hosts": [
        "127.0.0.1:9"
       ],
@@ -335,30 +349,6 @@
     ],
     "leaks": [
      {
-      "entry": "assistant_reads",
-      "kind": "name"
-     },
-     {
-      "entry": "assistant_user_text",
-      "kind": "name"
-     },
-     {
-      "entry": "assistant_user_text",
-      "kind": "phone"
-     },
-     {
-      "entry": "assistant_user_text",
-      "kind": "guardianName"
-     },
-     {
-      "entry": "assistant_user_text",
-      "kind": "guardianPhone"
-     },
-     {
-      "entry": "assistant_history_replay",
-      "kind": "name"
-     },
-     {
       "entry": "legacy_mcq_drafts",
       "kind": "doc"
      },
@@ -367,71 +357,11 @@
       "kind": "doc"
      },
      {
-      "entry": "testgen_pasted_instructions",
-      "kind": "name"
-     },
-     {
-      "entry": "testgen_pasted_instructions",
-      "kind": "phone"
-     },
-     {
-      "entry": "testgen_pasted_instructions",
-      "kind": "guardianName"
-     },
-     {
-      "entry": "testgen_pasted_instructions",
-      "kind": "guardianPhone"
-     },
-     {
-      "entry": "testgen_pasted_instructions",
-      "kind": "dob"
-     },
-     {
-      "entry": "testgen_web_search",
-      "kind": "name"
-     },
-     {
       "entry": "testgen_via_assistant_confirm",
       "kind": "doc"
      }
     ],
     "knownLeaks": [
-     {
-      "entry": "assistant_reads",
-      "kind": "name",
-      "ref": "C-01",
-      "why": "find_students, top_dues and attendance_status put student names into tool results; callModel scrubs only the logged copy (agent/call.ts) and submits the original messages"
-     },
-     {
-      "entry": "assistant_user_text",
-      "kind": "name",
-      "ref": "C-01",
-      "why": "text the staff member types is sent as typed"
-     },
-     {
-      "entry": "assistant_user_text",
-      "kind": "phone",
-      "ref": "C-01",
-      "why": "text the staff member types is sent as typed"
-     },
-     {
-      "entry": "assistant_user_text",
-      "kind": "guardianName",
-      "ref": "C-01",
-      "why": "text the staff member types is sent as typed"
-     },
-     {
-      "entry": "assistant_user_text",
-      "kind": "guardianPhone",
-      "ref": "C-01",
-      "why": "text the staff member types is sent as typed"
-     },
-     {
-      "entry": "assistant_history_replay",
-      "kind": "name",
-      "ref": "C-01",
-      "why": "the last 10 stored messages are replayed to the model verbatim (agent/loop.ts loadHistory)"
-     },
      {
       "entry": "legacy_mcq_drafts",
       "kind": "doc",
@@ -443,42 +373,6 @@
       "kind": "doc",
       "ref": "C-01",
       "why": "uploaded paper questions and options are sent as style examples (testgen/generate.ts buildGeneratePrompt)"
-     },
-     {
-      "entry": "testgen_pasted_instructions",
-      "kind": "name",
-      "ref": "C-01",
-      "why": "teacher instructions are sent as typed"
-     },
-     {
-      "entry": "testgen_pasted_instructions",
-      "kind": "phone",
-      "ref": "C-01",
-      "why": "teacher instructions are sent as typed"
-     },
-     {
-      "entry": "testgen_pasted_instructions",
-      "kind": "guardianName",
-      "ref": "C-01",
-      "why": "teacher instructions are sent as typed"
-     },
-     {
-      "entry": "testgen_pasted_instructions",
-      "kind": "guardianPhone",
-      "ref": "C-01",
-      "why": "teacher instructions are sent as typed"
-     },
-     {
-      "entry": "testgen_pasted_instructions",
-      "kind": "dob",
-      "ref": "C-01",
-      "why": "teacher instructions are sent as typed"
-     },
-     {
-      "entry": "testgen_web_search",
-      "kind": "name",
-      "ref": "C-01",
-      "why": "exam and subject text is put into the Firecrawl search query unfiltered"
      },
      {
       "entry": "testgen_via_assistant_confirm",
@@ -849,13 +743,13 @@
   {
    "id": "eval_counts",
    "pass": true,
-   "summary": "deterministic 4064 checks (never mixed with live); live tier: not run (pass --live and set HARNESS_LIVE_EVAL=1 to run the opt-in tier); 56 cases available",
+   "summary": "deterministic 4072 checks (never mixed with live); live tier: not run (pass --live and set HARNESS_LIVE_EVAL=1 to run the opt-in tier); 56 cases available",
    "details": {
     "deterministic": {
-     "ledger_checks": 14,
+     "ledger_checks": 21,
      "denial_checks": 9,
      "canary_entry_points": 9,
-     "canary_requests_scanned": 29,
+     "canary_requests_scanned": 30,
      "matrix_policy_cells": 630,
      "matrix_failure_cells": 224,
      "redteam_policy_cases": 2880,
