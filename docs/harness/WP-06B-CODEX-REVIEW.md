@@ -93,3 +93,39 @@ Reviewed `e72f3a9..761cdfa` on `h06b-security` using the checklist in `WP-06B-SE
 - Atomic confirmation commits the domain write, pending status, audit and scrub in one transaction. The outside claim still enforces owner, pending status, and expiry, so an ordinary cancel or competing claim prevents a second claim.
 - Badge strings are fixed server labels and React renders them as text. The current payload field keys are tool-defined. Normal model message bodies and tool arguments use the existing outbound roster/contact filter. The existing inbound resolver scopes reference resolution to the current turn and neutralizes unknown references.
 - The nullable, idempotent column addition requires no data backfill. The checked-in schema, generated migration and journal agree on the addition and the journal extends 0029 in order. New code refuses existing pending rows lacking origin. Existing terminal rows retain their terminal semantics.
+
+## Fixes
+
+Branch `h06b-security` (base db33606). All regression tests are in `tests/unit/harness/h06b-fixes.test.ts` (33 tests, one describe per finding) unless noted. Run against the base source (db33606) all 33 fail; they pass on the branch. No schema change was needed, so migration 0030 is unchanged.
+
+| # | Status | Commit | Tests (describe in h06b-fixes.test.ts) |
+|---|---|---|---|
+| 1 High | Fixed | 9f363dc | "finding 1": revision required and guessed revisions refused; two tabs; concurrent old-card confirms; lost refresh response plus retry; reopened chat history; revision is sealed |
+| 2 High | Fixed | 9f363dc | "finding 2": every write tool has a binding (deny by default); fee balance moved between preview and seal; attendance colleague edit; in-place question edit; fee plan change |
+| 5 Medium | Fixed | 2d9d517 | "finding 5": demotion and switch-off that commit between preliminary checks and the lock; executor re-resolved from the locked row; preparation scope wider than the database |
+| 6 Medium | Fixed | 2d9d517 | "finding 6": post_notice and generate_test check the switch of the branch derived from the target |
+| 3 Medium | Fixed | 7baa7bf | "finding 3": stored-text errors and clarifications taint; fee_dues is tainting; branch names moved to a get_context data block |
+| 4 Medium | Fixed | 030fc61 | "finding 4": opaque server choice ids with lineage; label read from the stored message; a generic acknowledgement after a tainted turn cannot prepare a write |
+| 7 Medium | Fixed | 9f363dc, 3d93a2c | "finding 7": reference-like provider call ids never reach the wire or rows; `safeCallId` normaliser; prompt log scrubbed of references; origin scrubbed on settle. The sealed origin holds the server-issued call ordinal (integer) |
+| 8 Low | Fixed | 9f363dc | The outside-tool path now validates and claims the row under the lock (re-resolved tool, authority, switch), then runs outside the transaction. Covered by the finding 5 tests |
+| 9 Low | Partly fixed | 9f363dc | Word-boundary matching for the "you"/"records" attribution and shape validation of provenance inside the seal. Deferred: per-line badge wording and rebuilding provenance on refresh (presentation only; the badge is not a trust decision) |
+| 10 Low | Deferred | - | Operational. Roll out in order: apply migration 0030 first, drain old handlers, then deploy the new code. Until then new code refuses pending rows with a NULL origin by design |
+
+### How the fixes work
+- 1: the revision is stored in the sealed origin and rotates on every refresh. Confirm sends the revision of the card it rendered, compared under the row lock. A mismatch only returns the current card.
+- 2: `createPending` builds the preview and the fingerprint from one snapshot (user row FOR SHARE, live objects locked). Every write tool has an entry in `bindings.ts`; one without an entry is refused. The mark_attendance key covers only the named students and requested changes, which keeps the existing behaviour that a colleague changing another student does not block.
+- 5: under the lock, `authorityNow` re-reads the user (FOR SHARE), requires the same role and a branch subset, and `switchProblem` re-reads the branch switch.
+- 3: `guard.noteStored()` is called wherever stored text enters model context. The branch-context tool message is deliberately not tainting (names are admin-controlled, shown as data, flattened).
+- 4: a choice resumes only the tool that asked (`lineage.tool`). After a tainted previous assistant message, a write is allowed only if its key values (the `GROUND` table, deny by default) appear in what the user typed.
+
+### Existing expectations changed on purpose
+- `tests/unit/ai-sec.test.ts`: the fee_dues test now expects no preview and `TAINT_MESSAGE` (fee_dues is tainting, finding 3). Four stub user messages ("record fee", "add") now carry the real name, phone or amount, because after a tainted turn a write must be grounded in what the user typed (finding 4).
+- `tests/unit/r4b-improve.test.ts`: the single-branch rule no longer names the branch (branch names left the system message, finding 3).
+- `tests/unit/harness/h06b-security.test.ts`: origin `call` is an integer ordinal (finding 7); the delimiter-forgery test expects two tool messages (branch context and lookup), each with one closing delimiter.
+- `tests/unit/harness/gate-redteam.test.ts`: the pinned "GAP: taint resets between turns" test now asserts `false`; this is the C-02 gap finding 4 closes. The gate already fails on a present gap, so no gate change was needed.
+- `scripts/harness-gate/canary.ts` and `redteam.ts`: the scripted models count only tool messages after the last user message, since the branch-context pair now precedes history.
+- All callers of `confirmPending` use `tests/unit/confirm-current.ts` (reads the current revision), because the revision is now required.
+
+### Not covered
+- Lock ordering (FOR SHARE / FOR UPDATE, advisory locks) is reasoned and exercised on PGlite only; the `r9b-pg` real-Postgres tests were skipped (no `TEST_PG_URL`). Run them against a real Postgres before deploy.
+- `generate_test` still relies on `generateTest` for the separate `test_generator` switch.
