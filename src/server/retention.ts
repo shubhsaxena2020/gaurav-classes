@@ -115,7 +115,7 @@ export async function runRetention(db: DB, opts: { now?: Date; chunk?: number } 
   // A preview that was never confirmed or cancelled expires after 10 minutes and can no longer run: its payload (phone numbers) goes now, not in 30 days.
   // The chat history holds a second copy of every preview card, so the cards are masked in the same pass (R9: they used to keep their details).
   const due = rowsOf<{ id: string; user_id: string }>(
-    await db.execute(sql`select id, user_id from ai_pending_actions where payload <> '{}'::jsonb and status not in ('running', 'unknown') and (status <> 'pending' or expires_at < ${now.toISOString()}::timestamptz) limit ${Math.min(chunk, 500)}`),
+    await db.execute(sql`select id, user_id from ai_pending_actions where payload <> '{}'::jsonb and status not in ('running', 'unknown') and (status <> 'pending' or expires_at < ${now.toISOString()}::timestamptz) order by created_at, id limit ${Math.min(chunk, 500)}`),
   );
   for (const r of due) {
     await db.execute(sql`update ai_pending_actions set status = case when status = 'pending' then 'cancelled' else status end where id = ${r.id} and status = 'pending'`);
@@ -126,7 +126,7 @@ export async function runRetention(db: DB, opts: { now?: Date; chunk?: number } 
   // scrub (capped per run) has not reached yet, waits for a later run instead of being deleted with its personal data. Oldest first, bounded by the chunk.
   await run(
     "ai_pending_actions",
-    sql`with d as (delete from ai_pending_actions where id in (select id from ai_pending_actions where created_at < ${cutoff(now, RETENTION.aiPendingDays)} and payload = '{}'::jsonb and status not in ('pending', 'running', 'unknown') order by created_at limit ${chunk}) returning 1) select count(*)::int as n from d`,
+    sql`with d as (delete from ai_pending_actions where id in (select id from ai_pending_actions where created_at < ${cutoff(now, RETENTION.aiPendingDays)} and payload = '{}'::jsonb and status not in ('pending', 'running', 'unknown') order by created_at limit ${chunk} for update skip locked) returning 1) select count(*)::int as n from d`,
   );
   await run(
     "user_sessions",
