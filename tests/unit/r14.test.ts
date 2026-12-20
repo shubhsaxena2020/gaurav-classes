@@ -220,17 +220,17 @@ describe("RI-07 transport feature and probe", () => {
 });
 
 describe("RI-02 release gate", () => {
-  it("the ledger must reach 0032 (r9's 0022-0025 plus the harness migrations 0026-0032, contiguous) with this checkout's hashes", () => {
+  it("the ledger must reach 0033 (r9's 0022-0025 plus the harness migrations 0026-0033, contiguous) with this checkout's hashes", () => {
     const exp = expectedMigrations();
     const rows = exp.map((e) => ({ hash: e.hash, created_at: e.when }));
     expect(ledgerProblems(exp, rows)).toEqual([]);
-    expect(ledgerProblems(exp, rows.slice(0, -1))[0]).toMatch(/0032_h12.*not in the ledger/);
+    expect(ledgerProblems(exp, rows.slice(0, -1))[0]).toMatch(/0033_h06.*not in the ledger/);
     expect(ledgerProblems(exp, rows.map((r, i) => (i === rows.length - 2 ? { ...r, hash: "x" } : r)))[0]).toMatch(/different hash/);
     expect(ledgerProblems(exp, [...rows, rows[rows.length - 1]])[0]).toMatch(/2 times/);
     expect(ledgerProblems(exp, [...rows, { hash: "z", created_at: exp[exp.length - 1].when + 5 }])[0]).toMatch(/newer than this release/);
-    expect(exp[exp.length - 1].tag).toMatch(/^0032_h12/);
-    expect(exp.map((e) => e.tag.slice(0, 4)).slice(22)).toEqual(["0022", "0023", "0024", "0025", "0026", "0027", "0028", "0029", "0030", "0031", "0032"]);
-    expect(exp.slice(26).map((e) => e.when)).toEqual([1796600001000, 1796600001100, 1796600001200, 1796600001300, 1796600001400, 1796600001500, 1796600001600]);
+    expect(exp[exp.length - 1].tag).toMatch(/^0033_h06/);
+    expect(exp.map((e) => e.tag.slice(0, 4)).slice(22)).toEqual(["0022", "0023", "0024", "0025", "0026", "0027", "0028", "0029", "0030", "0031", "0032", "0033"]);
+    expect(exp.slice(26).map((e) => e.when)).toEqual([1796600001000, 1796600001100, 1796600001200, 1796600001300, 1796600001400, 1796600001500, 1796600001600, 1796600001700]);
   });
   it("checks the AI settings: allowlist, key, model, origin and the OpenCode header", () => {
     const good = { AI_BASE_URL: "https://opencode.ai/zen/go/v1", AI_API_KEY: "k", AI_MODEL: "m", AI_ALLOWED_ORIGINS: "https://opencode.ai", AI_EXTRA_HEADERS: '{"x-opencode-session":"gc-{feature}"}' } as unknown as NodeJS.ProcessEnv;

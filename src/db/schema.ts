@@ -1607,7 +1607,11 @@ export const aiPendingActions = pgTable(
     origin: jsonb("origin"),
     createdAt: ts(),
   },
-  (t) => [index("ai_pending_actions_user_idx").on(t.userId, t.createdAt)],
+  (t) => [
+    index("ai_pending_actions_user_idx").on(t.userId, t.createdAt),
+    index("ai_pending_actions_created_idx").on(t.createdAt),
+    index("ai_pending_actions_open_created_idx").on(t.createdAt).where(sql`${t.status} in ('running', 'unknown')`),
+  ],
 );
 
 /** The access each user's stored assistant chat belongs to. */
