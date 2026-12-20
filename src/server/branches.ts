@@ -3,6 +3,7 @@ import type { DB } from "@/db";
 import { branches, userBranches, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
+import { AI_SWITCH_LOCK } from "./ai/switch-lock";
 import { branchCond, type Scope } from "./scope";
 
 export type BranchInput = { name: string; code: string; address: string; phone: string; receiptPrefix: string; upiVpa?: string; upiName?: string };
@@ -69,6 +70,11 @@ export async function setBranchActive(db: DB, scope: Scope, id: string, active: 
   requireSuper(scope);
   const existing = await getBranch(db, scope, id);
   if (!existing) throw new UserError("Branch not found.");
-  await db.update(branches).set({ active, updatedAt: new Date() }).where(eq(branches.id, id));
-  await audit(db, { userId: scope.userId, userName: scope.userName, branchId: id, action: active ? "branch.activate" : "branch.deactivate", entity: "branch", entityId: id, ip });
+  await db.transaction(async (rawTx) => {
+    const tx = rawTx as unknown as DB;
+    // Ordered against the switch check of an assistant confirmation (see AI_SWITCH_LOCK): a branch deactivated here stops a confirmation that has not yet checked.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${AI_SWITCH_LOCK}))`);
+    await tx.update(branches).set({ active, updatedAt: new Date() }).where(eq(branches.id, id));
+    await audit(tx, { userId: scope.userId, userName: scope.userName, branchId: id, action: active ? "branch.activate" : "branch.deactivate", entity: "branch", entityId: id, ip });
+  });
 }

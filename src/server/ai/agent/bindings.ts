@@ -78,10 +78,12 @@ const publishTest: BindFn = async (db, payload, o) => {
   };
 };
 
-const postNotice: BindFn = async (db, payload) => {
+const postNotice: BindFn = async (db, payload, o) => {
   const target = str(payload.target);
   if (target === "batch") {
-    const [b] = await db.select({ active: batches.active, branchId: batches.branchId, name: batches.name }).from(batches).where(and(eq(batches.id, str(payload.batchId)), isNull(batches.deletedAt)));
+    // Locked (shared) when confirming, so a move or rename of the batch cannot commit between this read and the delivery that resolves the batch again.
+    const nq = db.select({ active: batches.active, branchId: batches.branchId, name: batches.name }).from(batches).where(and(eq(batches.id, str(payload.batchId)), isNull(batches.deletedAt)));
+    const [b] = await (o.lock ? nq.for("share") : nq);
     if (!b || !b.active) return gone("That batch is no longer active.");
     // The branch the preview was made for travels in the payload: a batch moved to another branch is a different request.
     if (str(payload.branchId) && str(payload.branchId) !== b.branchId) return gone("That batch now belongs to another branch.");
@@ -109,16 +111,17 @@ const addStudent: BindFn = async (db, payload, o) => {
   }
   // The enrolment batch and its fee plan are part of what the person approved. The plan in the payload is what will be applied, so a batch whose plan
   // moved to another one since the preview is a different request: refused, not silently applied.
-  // Locked (shared) so a clerk cannot edit the batch or its fee plan between this comparison and the enrolment that applies the plan.
+  // Locked (for update, like enrolStudent) so a clerk cannot edit the batch or its fee plan between this comparison and the enrolment that applies the plan.
   const bq = db.select({ active: batches.active, branchId: batches.branchId, name: batches.name, feePlanId: batches.feePlanId, deletedAt: batches.deletedAt }).from(batches).where(eq(batches.id, str(payload.batchId)));
-  const [b] = await (o.lock ? bq.for("share") : bq);
+  // FOR UPDATE, the strength enrolStudent takes on this row: a FOR SHARE here that is later upgraded would deadlock two concurrent confirms. Batch first, then plan.
+  const [b] = await (o.lock ? bq.for("update") : bq);
   if (!b || !b.active || b.deletedAt) return gone("That batch is no longer active.");
   if (b.branchId !== branchId) return gone("That batch now belongs to another branch.");
   if ((b.feePlanId ?? null) !== (payload.feePlanId ? str(payload.feePlanId) : null)) return gone("The fee plan of that batch changed.");
   const pq = payload.feePlanId ? db.select().from(feePlans).where(eq(feePlans.id, str(payload.feePlanId))) : null;
   const [plan] = pq ? await (o.lock ? pq.for("share") : pq) : [];
   if (payload.feePlanId && (!plan || plan.deletedAt || !plan.active)) return gone("The fee plan of that batch is no longer available.");
-  const render = (p: PreviewLines): PreviewLines => ({ ...p, lines: p.lines.map((l) => (l.label === "Enrol in batch" ? { ...l, value: b.name } : l.label === "Fee plan" ? { ...l, value: plan ? `${plan.name}, ${formatINR(plan.totalPaise)}${plan.gstPercent ? ` + ${plan.gstPercent}% GST` : ""}` : "none set on this batch" } : l)), warnings });
+  const render = (p: PreviewLines): PreviewLines => ({ ...p, lines: p.lines.map((l) => (l.label === "Enrol in batch" ? { ...l, value: b.name } : l.label === "Fee plan" ? { ...l, value: plan ? `${plan.name}, ${formatINR(plan.totalPaise)}${plan.gstPercent ? ` + ${plan.gstPercent}% GST` : ""}, ${plan.instalments === 1 ? "paid in one instalment" : `${plan.instalments} instalments`}, first due ${plan.firstDueDays === 0 ? "on joining" : `${plan.firstDueDays} days after joining`}${plan.instalments > 1 ? `, then every ${plan.gapDays} days` : ""}` : "none set on this batch" } : l)), warnings });
   const planKey = plan ? [plan.name, plan.totalPaise, plan.gstPercent, plan.instalments, plan.firstDueDays, plan.gapDays, plan.updatedAt.toISOString()].join("/") : "";
   return { key: h("add", branchId, b.name, b.feePlanId ?? "", planKey, dups.length), branchId, render, refresh: render };
 };

@@ -6,10 +6,10 @@ import { usePathname } from "next/navigation";
 import { Check, Send, Sparkles, Trash2, X } from "lucide-react";
 import { assistantHistoryAction, cancelAssistantAction, clearAssistantHistoryAction, confirmAssistantAction, sendAssistantChoice, sendAssistantMessage } from "@/actions/assistant";
 import type { ChatCard } from "@/server/ai/agent/loop";
+import { afterChoice, liveAssistant, type Msg } from "./assistant-state";
 import { Badge, Button, Card } from "@/components/ui";
 import { Dialog } from "@/components/ui/dialog";
 
-type Msg = { id: string; role: "user" | "assistant"; content: string; cards: ChatCard[]; offline?: boolean };
 type Settled = { ok: boolean; text: string; link?: { href: string; label: string } };
 
 let seq = 0;
@@ -173,8 +173,12 @@ export function AssistantChat({ compact = false }: { compact?: boolean }) {
       setMsgs((m) => [...m, { id: nid(), role: "user", content: t, cards: [] }]);
       setText("");
       start(async () => {
-        const r = await sendAssistantMessage(t);
-        setMsgs((m) => [...m, { id: nid(), role: "assistant", content: r.text, cards: r.cards, offline: r.offline }]);
+        try {
+          const r = await sendAssistantMessage(t);
+          setMsgs((m) => [...m, { id: nid(), role: "assistant", content: r.text, cards: r.cards, offline: r.offline }]);
+        } catch {
+          setMsgs((m) => [...m, { id: nid(), role: "assistant", content: "We could not reach the assistant. Nothing was changed. Please try again.", cards: [], offline: true }]);
+        }
       });
     },
     [pending],
@@ -184,15 +188,20 @@ export function AssistantChat({ compact = false }: { compact?: boolean }) {
     (choiceId: string, index: number, label: string) => {
       if (pending) return;
       start(async () => {
-        const r = await sendAssistantChoice(choiceId, index);
-        // The pressed label is echoed as the user's message only when the server accepted the choice; an old or unknown card just gets the reply.
-        setMsgs((m) => [...m, ...(r.stale ? [] : [{ id: nid(), role: "user" as const, content: label, cards: [] }]), { id: nid(), role: "assistant", content: r.text, cards: r.cards, offline: r.offline }]);
+        let r: Awaited<ReturnType<typeof sendAssistantChoice>> | null = null;
+        try {
+          r = await sendAssistantChoice(choiceId, index);
+        } catch {
+          r = null;
+        }
+        // The pressed label is echoed as the user's message only when the server accepted the choice (see afterChoice).
+        setMsgs((m) => afterChoice(m, r, label, { user: nid(), assistant: nid() }));
       });
     },
     [pending],
   );
   // Only the choices of the latest answer are live on the server; older cards stay readable but their buttons are off.
-  const lastAssistant = [...msgs].reverse().find((x) => x.role === "assistant");
+  const lastAssistant = liveAssistant(msgs);
   const onSettled = (id: string, s: Settled) => setSettled((o) => ({ ...o, [id]: s }));
   const clear = async () => {
     await clearAssistantHistoryAction();

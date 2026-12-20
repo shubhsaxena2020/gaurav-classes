@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { aiPendingActions, aiSwitches, payments, users } from "@/db/schema";
 import { audit, runVia } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
 import { AI_OFF_MESSAGE, isAiEnabled } from "../service";
+import { AI_SWITCH_LOCK } from "../switch-lock";
 import { isUuid } from "../../access";
 import { loadAuthedUser } from "../../auth-core";
 import { makeScope, type Scope } from "../../scope";
@@ -13,7 +14,7 @@ import "../testgen/tool";
 import { assertAiSwitches } from "./call";
 import { authRevision, maskPreview, scrubPending } from "./lifecycle";
 import { bindingFor, type Bound } from "./bindings";
-import { originProblem, provenanceProblem, resealOrigin, sealOrigin, type Origin, type OriginInput, type Provenance } from "./guard";
+import { badgesOf, originProblem, provenanceProblem, resealOrigin, sealOrigin, type FieldSource, type Origin, type OriginInput, type Provenance } from "./guard";
 import { toolByName, type ExecResult, type PreviewLines, type ToolCtx } from "./tools";
 
 /** A confirmation token lives this long. */
@@ -88,6 +89,9 @@ async function authorityNow(tx: DB, request: Scope): Promise<string | null> {
 /** The kill switch and the switch of the branch the write really touches, read with the switch row locked so a switch-off and a commit are ordered. */
 async function switchProblem(tx: DB, scope: Scope, branchId: string | null | undefined): Promise<string | null> {
   try {
+    // Ordered with setSwitch and branch (de)activation by a shared advisory lock: a switch row inserted, or a branch deactivated, by a transaction that
+    // committed first is visible below, and one that comes later waits until this transaction ends (a row lock alone cannot lock a row that does not exist yet).
+    await tx.execute(sql`select pg_advisory_xact_lock_shared(hashtext(${AI_SWITCH_LOCK}))`);
     // A write with no single branch (a notice to everyone) holds every branch's switch row, so the last branch cannot be switched off between this check and the commit.
     await tx.select({ b: aiSwitches.branchId }).from(aiSwitches).where(branchId ? and(eq(aiSwitches.branchId, branchId), eq(aiSwitches.feature, "assistant")) : eq(aiSwitches.feature, "assistant")).for("share");
     await assertAiSwitches(tx, scope, "assistant", { branchId: branchId || undefined });
@@ -197,9 +201,22 @@ export async function confirmPending(db: DB, scope: Scope, id: string, opts: { /
 
 const statusMessage = (s: string) => (s === "cancelled" ? "This was cancelled." : s === "running" || s === "unknown" ? "This is still being processed or could not be confirmed. Check before trying again." : "This could not be completed earlier. Ask the assistant again.");
 
+/** Cancel and scrub in ONE transaction: a scrub that fails leaves the card pending (and retried), never cancelled with its payload intact. */
 async function cancelRow(db: DB, userId: string, id: string) {
-  await db.update(aiPendingActions).set({ status: "cancelled" }).where(and(eq(aiPendingActions.id, id), eq(aiPendingActions.status, "pending")));
-  await scrubPending(db, userId, id);
+  await db.transaction(async (rawTx) => {
+    const tx = rawTx as unknown as DB;
+    await tx.update(aiPendingActions).set({ status: "cancelled" }).where(and(eq(aiPendingActions.id, id), eq(aiPendingActions.status, "pending")));
+    await scrubPending(tx, userId, id);
+  });
+}
+
+/**
+ * The only writer of "running" and "confirmed" for a pending card, and it refuses a card with no origin at the SQL level (rollout guard): even a code path that
+ * skipped originProblem cannot confirm a card that an earlier version made. Returns false (nothing changed) for such a card or one that is no longer pending.
+ */
+export async function advanceCard(tx: DB, id: string, to: { status: "running" | "confirmed"; result: unknown }): Promise<boolean> {
+  const done = await tx.update(aiPendingActions).set(to).where(and(eq(aiPendingActions.id, id), eq(aiPendingActions.status, "pending"), isNotNull(aiPendingActions.origin))).returning({ id: aiPendingActions.id });
+  return done.length === 1;
 }
 
 type Locked = { stop: ConfirmOutcome } | { cur: Row; tool: Tool; payload: Record<string, unknown>; bound: Bound };
@@ -248,7 +265,10 @@ async function lockAndCheck(tx: DB, scope: Scope, id: string, rev: string): Prom
 /** The card shows state that moved: rebuild it from the snapshot, re-arm it, rotate its revision (the old card is now stale), and stop. */
 async function refreshCard(tx: DB, cur: Row, bound: Bound): Promise<ConfirmOutcome> {
   const preview = bound.refresh ? bound.refresh(cur.preview as PreviewLines) : (cur.preview as PreviewLines);
-  const origin = resealOrigin({ ...cur, preview }, cur.origin as Origin, bound.key);
+  // The refreshed lines were rebuilt from the live rows, so the card now also shows values taken from the records: its badges are recomputed, not reused.
+  const old = cur.origin as Origin;
+  const fields: Record<string, FieldSource> = { ...old.provenance.fields, "live state at refresh": "records" };
+  const origin = resealOrigin({ ...cur, preview }, { ...old, provenance: { ...old.provenance, fields, badges: badgesOf(fields) } }, bound.key);
   const expiresAt = new Date(Date.now() + CONFIRM_TTL_MS);
   await tx.update(aiPendingActions).set({ binding: bound.key, origin, preview, expiresAt }).where(eq(aiPendingActions.id, cur.id));
   const card: PendingCard = { type: "preview", actionId: cur.id, tool: cur.tool, preview, expiresAt: expiresAt.toISOString(), provenance: origin.provenance, rev: origin.rev };
@@ -269,13 +289,14 @@ async function confirmLocked(db: DB, scope: Scope, id: string, rev: string, now:
       if (OUTSIDE_TOOLS.includes(cur.tool)) {
         // Claimed here, in the same transaction that checked it; the minutes-long run happens after the lock is released.
         // The claim carries a token of this request: if the commit's acknowledgement is lost, the row shows whose claim it is.
-        await tx.update(aiPendingActions).set({ status: "running", result: { claim } }).where(eq(aiPendingActions.id, id));
+        if (!(await advanceCard(tx, id, { status: "running", result: { claim } }))) throw new UserError(RETIRED);
         hold.outside = { tool, payload, name: cur.tool, authRev: cur.authRev, branchId: bound.branchId };
         return { ok: true, result: { message: "" } };
       }
       const ctx: ToolCtx = { db: tx, scope, ip: opts.ip ?? "", now, actionId: id, llm: opts.llm };
       const result = await runVia("ai_assistant", () => tool.execute!(ctx, payload));
-      await tx.update(aiPendingActions).set({ status: "confirmed", result }).where(eq(aiPendingActions.id, id));
+      // Inside the transaction: a card that can not advance rolls the business write back with it.
+      if (!(await advanceCard(tx, id, { status: "confirmed", result }))) throw new UserError(RETIRED);
       await audit(tx, { userId: scope.userId, userName: scope.userName, action: "ai.confirm", entity: "ai_pending_action", entityId: id, details: { tool: cur.tool, via: "ai_assistant" }, ip: opts.ip });
       await scrubPending(tx, scope.userId, id);
       return { ok: true, result };
@@ -346,9 +367,12 @@ async function runOutside(db: DB, scope: Scope, id: string, run: Outside, now: D
 
 export async function cancelPending(db: DB, scope: Scope, id: string): Promise<boolean> {
   if (!isUuid(id)) return false;
-  const done = await db.update(aiPendingActions).set({ status: "cancelled" }).where(and(eq(aiPendingActions.id, id), eq(aiPendingActions.userId, scope.userId), eq(aiPendingActions.status, "pending"))).returning({ id: aiPendingActions.id });
-  if (done.length) await scrubPending(db, scope.userId, id);
-  return done.length > 0;
+  return db.transaction(async (rawTx) => {
+    const tx = rawTx as unknown as DB;
+    const done = await tx.update(aiPendingActions).set({ status: "cancelled" }).where(and(eq(aiPendingActions.id, id), eq(aiPendingActions.userId, scope.userId), eq(aiPendingActions.status, "pending"))).returning({ id: aiPendingActions.id });
+    if (done.length) await scrubPending(tx, scope.userId, id);
+    return done.length > 0;
+  });
 }
 
 void maskPreview;

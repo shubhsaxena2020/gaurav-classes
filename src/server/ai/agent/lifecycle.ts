@@ -6,7 +6,11 @@ import type { PreviewLines } from "./tools";
 
 /** Long digit runs (phone numbers) shown as ******1234. */
 export const maskDigits = (v: string) => v.replace(/\d{6,}/g, (m) => `${"*".repeat(m.length - 4)}${m.slice(-4)}`);
-export const maskPreview = (p: PreviewLines): PreviewLines => ({ ...p, lines: p.lines.map((l) => ({ ...l, value: maskDigits(l.value) })) });
+/** Tolerates a stored preview that is not the shape this server writes (no `lines`, odd values): a scrub must never fail on what it is scrubbing. */
+export const maskPreview = (p: PreviewLines): PreviewLines => {
+  const o = (p && typeof p === "object" ? p : {}) as Partial<PreviewLines>;
+  return { ...o, lines: Array.isArray(o.lines) ? o.lines.map((l) => ({ ...l, value: typeof l?.value === "string" ? maskDigits(l.value) : "" })) : [] } as PreviewLines;
+};
 
 /**
  * Once a pending row is confirmed, cancelled, expired or failed it can no longer run, so its personal data goes: the payload is emptied,
@@ -20,7 +24,7 @@ export async function scrubPending(db: DB, userId: string, id: string) {
   await db.update(aiPendingActions).set({ payload: {}, origin: null, preview: maskPreview(row.preview as PreviewLines) }).where(eq(aiPendingActions.id, id));
   const msgs = await db.select({ id: aiChatMessages.id, cards: aiChatMessages.cards }).from(aiChatMessages).where(and(eq(aiChatMessages.userId, userId), sql`${aiChatMessages.cards} @> ${JSON.stringify([{ type: "preview", actionId: id }])}::jsonb`));
   for (const m of msgs) {
-    const cards = (m.cards as { type: string; actionId?: string; preview?: PreviewLines }[]).map((c) => (c.type === "preview" && c.actionId === id && c.preview ? { ...c, preview: maskPreview(c.preview) } : c));
+    const cards = (Array.isArray(m.cards) ? (m.cards as { type: string; actionId?: string; preview?: PreviewLines }[]) : []).map((c) => (c.type === "preview" && c.actionId === id && c.preview ? { ...c, preview: maskPreview(c.preview) } : c));
     await db.update(aiChatMessages).set({ cards }).where(eq(aiChatMessages.id, m.id));
   }
 }
@@ -40,9 +44,13 @@ export async function authRevision(db: DB, userId: string): Promise<string> {
 
 /** Cancels every open card of a user (history cleared, signed out, access changed) and empties their payloads. */
 export async function cancelAllPending(db: DB, userId: string): Promise<number> {
-  const rows = await db.update(aiPendingActions).set({ status: "cancelled" }).where(and(eq(aiPendingActions.userId, userId), eq(aiPendingActions.status, "pending"))).returning({ id: aiPendingActions.id });
-  for (const r of rows) await scrubPending(db, userId, r.id);
-  return rows.length;
+  // Cancel and scrub together: a scrub that fails must not leave cancelled rows with their payload intact.
+  return db.transaction(async (rawTx) => {
+    const tx = rawTx as unknown as DB;
+    const rows = await tx.update(aiPendingActions).set({ status: "cancelled" }).where(and(eq(aiPendingActions.userId, userId), eq(aiPendingActions.status, "pending"))).returning({ id: aiPendingActions.id });
+    for (const r of rows) await scrubPending(tx, userId, r.id);
+    return rows.length;
+  });
 }
 
 /**
