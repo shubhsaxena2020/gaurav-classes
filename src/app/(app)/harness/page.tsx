@@ -6,6 +6,7 @@ import { requirePage } from "@/lib/auth";
 import { Workspace } from "@/components/harness/workspace/workspace";
 import { skillsFor } from "@/components/harness/workspace/skills";
 import { PageHeader } from "@/components/ui";
+import { parseRunParam } from "@/components/harness/board/board-model";
 import { listRecentRuns, readGate } from "@/server/harness/workspace/queries";
 import type { WorkspaceSnapshot } from "@/actions/harness";
 import { demoExecutorEnabled } from "@/server/harness/workspace/demo-executor";
@@ -20,9 +21,9 @@ export const maxDuration = 300;
  * The run itself is driven by the WP-02 endpoints from the browser; this page only loads the lists. `assistant.use` is the same
  * permission the run endpoints demand, and each skill is hidden unless the role also holds the permission of the page it stands for.
  */
-export default async function WorkspacePage({ searchParams }: { searchParams: Promise<{ skill?: string }> }) {
+export default async function WorkspacePage({ searchParams }: { searchParams: Promise<{ skill?: string; run?: string }> }) {
   if (!harnessEnabled()) notFound();
-  const { skill } = await searchParams;
+  const { skill, run } = await searchParams;
   const user = await requirePage("assistant.use");
   const available = executorAvailable();
   let initial: WorkspaceSnapshot | null = null;
@@ -37,7 +38,7 @@ export default async function WorkspacePage({ searchParams }: { searchParams: Pr
   return (
     <>
       <PageHeader title="Workspace" subtitle="Start a task, watch it work, and approve anything before it is saved. English only. Runs are yours alone." />
-      <Workspace skills={available ? skillsFor(user.role) : []} initial={initial} simulated={demoExecutorEnabled()} available={available} openSkill={skill} />
+      <Workspace skills={available ? skillsFor(user.role) : []} initial={initial} simulated={demoExecutorEnabled()} available={available} openSkill={skill} linkedRun={parseRunParam(run)} />
     </>
   );
 }
