@@ -150,7 +150,7 @@ async function seedAcademic(db: DB) {
   ]);
   await db.insert(batches).values([
     { id: DEMO_IDS.batchGnMaths10, branchId: DEMO_IDS.geeta, programmeId: DEMO_IDS.progJunior, name: "Class 10 Morning", timing: "Mon-Sat, 7:00-9:00 AM", startDate: "2026-04-06", capacity: 40 },
-    { id: DEMO_IDS.batchGnScience12, branchId: DEMO_IDS.geeta, programmeId: DEMO_IDS.progScience, name: "Class 12 Science Evening", timing: "Mon-Sat, 4:00-7:00 PM", startDate: "2026-04-13", capacity: 30 },
+    { id: DEMO_IDS.batchGnScience12, branchId: DEMO_IDS.geeta, programmeId: DEMO_IDS.progScience, name: "Class 12 Science Evening", timing: "Mon-Sun, 4:00-7:00 PM", startDate: "2026-04-13", capacity: 30 },
     { id: DEMO_IDS.batchKpCommerce12, branchId: DEMO_IDS.kalyanpur, programmeId: DEMO_IDS.progCommerce, name: "Class 12 Commerce A", timing: "Mon-Fri, 5:00-7:30 PM", startDate: "2026-04-06", capacity: 35 },
     { id: DEMO_IDS.batchKdBank, branchId: DEMO_IDS.kakadeo, programmeId: DEMO_IDS.progBank, name: "Bank PO Foundation", timing: "Mon-Sat, 8:00-10:00 AM", startDate: "2026-05-04", capacity: 50 },
   ]);

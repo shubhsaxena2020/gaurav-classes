@@ -118,3 +118,36 @@ export function preflightProblems(runtime: DbIdentity | null, migration: DbIdent
   }
   return [...new Set(out)];
 }
+
+/** The Supabase project ref an endpoint belongs to: `db.<ref>.supabase.co` (direct) or the pooler username `postgres.<ref>`; null when it cannot be read. */
+export function projectRefOfUrl(raw: string): string | null {
+  try {
+    const u = new URL(raw);
+    const host = /^db\.([a-z0-9]{10,}?)\.supabase\.co$/i.exec(u.hostname);
+    if (host) return host[1].toLowerCase();
+    // The username form only counts on a recognised Supabase pooler host and a single `role.ref` username; any other host could be a clone that accepts a copied role.
+    if (!/^[a-z0-9-]+\.pooler\.supabase\.com$/i.test(u.hostname)) return null;
+    const user = /^[a-z_][a-z0-9_-]*\.([a-z0-9]{10,})$/i.exec(decodeURIComponent(u.username));
+    return user ? user[1].toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Optional second pin (R32): when RELEASE_EXPECTED_PROJECT_REF is set (a blank value fails; absent skips), BOTH the runtime and the migration URL must belong to that Supabase project.
+ * The system identifier alone cannot tell a physical clone or branch from production, so set this pin before using one as a release target.
+ */
+export function projectRefProblems(runtimeUrl: string | undefined, migrationUrl: string | undefined, expected: string | undefined): string[] {
+  if (expected === undefined) return [];
+  const want = expected.trim().toLowerCase();
+  if (!want) return ["RELEASE_EXPECTED_PROJECT_REF is set but blank: set it to the Supabase project ref, or remove the variable to skip this check"];
+  if (!/^[a-z0-9]{10,}$/.test(want)) return [`RELEASE_EXPECTED_PROJECT_REF must be the Supabase project ref (letters and digits), got "${want}"`];
+  const out: string[] = [];
+  for (const [name, url] of [["runtime", runtimeUrl], ["migration", migrationUrl]] as const) {
+    const got = url ? projectRefOfUrl(url) : null;
+    if (!got) out.push(`cannot read the project ref from the ${name} URL (use the db.<ref>.supabase.co host, or a *.pooler.supabase.com host with a <role>.<ref> username) to check RELEASE_EXPECTED_PROJECT_REF`);
+    else if (got !== want) out.push(`the ${name} URL belongs to project ${got}, not the pinned RELEASE_EXPECTED_PROJECT_REF (${want})`);
+  }
+  return out;
+}

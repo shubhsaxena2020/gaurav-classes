@@ -17,7 +17,7 @@ export type AuthedUser = {
   branchIds: string[];
 };
 
-export type LoginResult = { ok: true; user: AuthedUser } | { ok: false; error: string; locked?: boolean };
+export type LoginResult = { ok: true; user: AuthedUser } | { ok: false; error: string; locked?: boolean; busy?: boolean };
 
 // Unknown identifiers take as long as wrong passwords (no user-enumeration timing signal).
 let dummyHash: string | null = null;
@@ -39,10 +39,48 @@ const THROTTLE_WINDOW_MIN = 15;
 const THROTTLE_ACCOUNT = 20;
 const THROTTLE_IP = 60;
 
+/**
+ * Pacing for a saturated source IP (password-spray brake). The IP is never a gate (a coaching centre shares one address), but once the IP is saturated
+ * every sign-in from it waits for its turn before any password is checked: one slot per paceMs, per instance.
+ * - Saturated means durable failures PLUS attempts currently in flight from that IP, so a burst arriving just below the threshold is already paced.
+ * - Admission is bounded: a slot is handed out only when its wait fits maxWaitMs. A request that does not fit is NOT checked and NOT counted; it gets
+ *   BUSY_LOGIN ("try again in a few seconds", busy: true) so a burst can never pile onto the password check together. The stored backlog therefore never
+ *   exceeds what was admitted (at most maxWaitMs + paceMs ahead), and a valid sign-in a moment after the burst is not delayed by phantom reservations.
+ * A correct password still gets through: immediately once the queue has drained, or after its slot.
+ */
+export const loginPacing = { paceMs: 750, maxWaitMs: 4000 };
+export const BUSY_LOGIN = "Many people are signing in from your network right now. Please try again in a few seconds.";
+const ipState = new Map<string, { next: number; inflight: number }>();
+const stateOf = (ip: string) => {
+  let st = ipState.get(ip);
+  if (!st) ipState.set(ip, (st = { next: 0, inflight: 0 }));
+  return st;
+};
+/** Returns false when the request cannot be scheduled within the wait budget (overload). */
+async function paceSaturatedIp(ip: string): Promise<boolean> {
+  const st = stateOf(ip);
+  const now = Date.now();
+  const turn = Math.max(now, st.next);
+  if (turn - now > loginPacing.maxWaitMs) return false;
+  st.next = turn + loginPacing.paceMs;
+  if (turn > now) await new Promise((r) => setTimeout(r, turn - now));
+  return true;
+}
+function releaseIp(ip: string) {
+  const st = ipState.get(ip);
+  if (!st) return;
+  st.inflight--;
+  if (st.inflight <= 0 && st.next <= Date.now()) ipState.delete(ip);
+}
+
 /** Failed attempts per normalised account and per IP, counted in the database so they hold across serverless instances. */
 async function throttled(db: DB, keys: string[]): Promise<boolean> {
   const rows = await db.select({ key: authThrottle.key, n: authThrottle.failures }).from(authThrottle).where(and(inArray(authThrottle.key, keys), sql`${authThrottle.windowStart} > now() - make_interval(mins => ${THROTTLE_WINDOW_MIN})`));
   return rows.some((r) => r.n >= (r.key.startsWith("ip:") ? THROTTLE_IP : THROTTLE_ACCOUNT));
+}
+async function ipFailures(db: DB, ip: string): Promise<number> {
+  const rows = await db.select({ n: authThrottle.failures }).from(authThrottle).where(and(eq(authThrottle.key, `ip:${ip}`), sql`${authThrottle.windowStart} > now() - make_interval(mins => ${THROTTLE_WINDOW_MIN})`));
+  return rows[0]?.n ?? 0;
 }
 async function countFailure(db: DB, keys: string[]) {
   for (const key of keys) {
@@ -70,6 +108,18 @@ export async function clearAccountThrottle(db: DB, userId: string) {
  * caller is read in that same locked transaction. Failures are counted with one atomic UPDATE, so parallel wrong attempts cannot undercount.
  */
 export async function attemptLogin(db: DB, input: { identifier: string; password: string; ip?: string }): Promise<LoginResult> {
+  const ip = input.ip ?? "";
+  if (!ip || ip === "unknown") return attemptLoginChecked(db, input);
+  // Counted in flight from the very start, synchronously, so concurrent attempts see each other before any of them has recorded a failure.
+  stateOf(ip).inflight++;
+  try {
+    return await attemptLoginChecked(db, input);
+  } finally {
+    releaseIp(ip);
+  }
+}
+
+async function attemptLoginChecked(db: DB, input: { identifier: string; password: string; ip?: string }): Promise<LoginResult> {
   const id = input.identifier.trim();
   const phone = normalizePhone(id);
   const email = id.includes("@") ? id.toLowerCase() : null;
@@ -77,6 +127,7 @@ export async function attemptLogin(db: DB, input: { identifier: string; password
   const ip = input.ip ?? "";
   const keys = [`acct:${phone ?? email}`, ...(ip && ip !== "unknown" ? [`ip:${ip}`] : [])];
   const where = phone && email ? or(eq(users.phone, phone), eq(users.email, email)) : phone ? eq(users.phone, phone) : eq(users.email, email!);
+  if (ip && ip !== "unknown" && (await ipFailures(db, ip)) + (ipState.get(ip)?.inflight ?? 1) - 1 >= THROTTLE_IP && !(await paceSaturatedIp(ip))) return { ok: false, busy: true, error: BUSY_LOGIN };
   const u = await db.query.users.findFirst({ where: and(where, isNull(users.deletedAt)) });
   const ok = await bcrypt.compare(input.password, u?.passwordHash ?? getDummyHash());
   // Durable admission gate on the ACCOUNT only: a saturated account bucket blocks before any password result is used, so every password check that goes ahead
