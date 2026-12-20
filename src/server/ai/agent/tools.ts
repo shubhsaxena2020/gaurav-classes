@@ -1,7 +1,7 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db";
-import { aiSourceDocs, batches, feePlans } from "@/db/schema";
+import { aiSourceDocs, batches, feePlans, payments } from "@/db/schema";
 import { UserError } from "@/lib/errors";
 import { addDays, formatDate, formatINR, isRealDate, todayIST } from "@/lib/money";
 import { can, type Permission } from "@/lib/permissions";
@@ -12,6 +12,7 @@ import { clean, createStudent, enrolStudent, findDuplicatePhone, listEnrolments,
 import { listTests, setTestPublished, unreviewedCount } from "../../tests";
 import { workableBatches } from "../../access";
 import { assertAiSwitches } from "./call";
+import { assistantPaymentKey } from "../key-namespace";
 import { assertBranch, branchCond, type Scope } from "../../scope";
 import type { ChatLlm, ToolDef } from "./llm";
 import { resolveBatch, resolveBranch, resolveRoster, resolveStudent, type Clarify } from "./resolve";
@@ -331,15 +332,18 @@ const recordFee = defineTool({
     const on = toDate(a.receivedOn, ctx.now);
     if (!isRealDate(on) || on > todayIST(ctx.now)) return err("The payment date must be a real date, not in the future.");
     await gate(ctx, st.value.branchId);
+    // The same student, amount and date recorded a short while ago (on the database clock): warn with the receipt, so a payment that already went through is not recorded twice.
+    const [recent] = await ctx.db.select({ receiptNo: payments.receiptNo, mins: sql<number>`greatest(0, floor(extract(epoch from now() - ${payments.createdAt}) / 60))::int` }).from(payments).where(and(eq(payments.studentId, st.value.id), eq(payments.amountPaise, paise), eq(payments.receivedOn, on), sql`${payments.createdAt} > now() - interval '24 hours'`)).orderBy(desc(payments.createdAt)).limit(1);
+    const dup = recent ? [`${rupees(paise)} for ${st.value.name} on ${formatDate(on)} was already recorded ${recent.mins < 60 ? `${recent.mins} minute${recent.mins === 1 ? "" : "s"}` : `${Math.floor(recent.mins / 60)} hour${Math.floor(recent.mins / 60) === 1 ? "" : "s"}`} ago (Receipt ${recent.receiptNo}). Confirm only if this is a different payment.`] : [];
     return {
       kind: "preview",
       payload: { branchId: st.value.branchId, enrolmentId: target.enrolmentId, studentName: st.value.name, batchName: target.batchName, amountPaise: paise, mode: a.mode, receivedOn: on, reference: a.reference ?? "", note: a.note ?? "" },
-      preview: { title: "Record fee payment", lines: [{ label: "Student", value: `${st.value.name}${st.value.className ? `, class ${st.value.className}` : ""}` }, { label: "Batch", value: target.batchName }, { label: "Amount", value: rupees(paise) }, { label: "Paid by", value: a.mode }, { label: "Date", value: formatDate(on) }, { label: "Balance after", value: rupees(target.balancePaise - paise) }, ...(clear(a.reference) ? [{ label: "Reference", value: clear(a.reference) }] : []), ...(clear(a.note) ? [{ label: "Note on receipt", value: clear(a.note) }] : [])] },
+      preview: { title: "Record fee payment", lines: [{ label: "Student", value: `${st.value.name}${st.value.className ? `, class ${st.value.className}` : ""}` }, { label: "Batch", value: target.batchName }, { label: "Amount", value: rupees(paise) }, { label: "Paid by", value: a.mode }, { label: "Date", value: formatDate(on) }, { label: "Balance after", value: rupees(target.balancePaise - paise) }, ...(clear(a.reference) ? [{ label: "Reference", value: clear(a.reference) }] : []), ...(clear(a.note) ? [{ label: "Note on receipt", value: clear(a.note) }] : [])], ...(dup.length ? { warnings: dup } : {}) },
     };
   },
   async execute(ctx, p) {
     if (!PAYMENT_MODES.includes(p.mode as PaymentMode)) throw new UserError("Pick how the money was received.");
-    const row = await recordPayment(ctx.db, ctx.scope, { enrolmentId: String(p.enrolmentId), amountPaise: Number(p.amountPaise), mode: p.mode as PaymentMode, reference: String(p.reference ?? ""), receivedOn: String(p.receivedOn), note: String(p.note ?? ""), idempotencyKey: ctx.actionId ? `ai-${ctx.actionId}` : undefined }, ctx.ip);
+    const row = await recordPayment(ctx.db, ctx.scope, { enrolmentId: String(p.enrolmentId), amountPaise: Number(p.amountPaise), mode: p.mode as PaymentMode, reference: String(p.reference ?? ""), receivedOn: String(p.receivedOn), note: String(p.note ?? ""), idempotencyKey: ctx.actionId ? assistantPaymentKey(ctx.actionId) : undefined }, ctx.ip);
     return { message: `Recorded ${rupees(row.amountPaise)} from ${p.studentName}. Receipt ${row.receiptNo}.`, link: { href: `/receipts/${row.id}`, label: "Open receipt" } };
   },
 });

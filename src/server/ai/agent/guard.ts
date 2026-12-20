@@ -98,18 +98,28 @@ const monthIndex = (w: string) => (w === "sept" ? 8 : MONTHS.findIndex((m) => m 
 function datesIn(corpus: string): { d: number; m: number; y: number | null }[] {
   const out: { d: number; m: number; y: number | null }[] = [];
   const year = (v: string | undefined) => (v ? (v.length === 2 ? 2000 + Number(v) : Number(v)) : null);
-  for (const x of corpus.matchAll(new RegExp(`(?<![\\d/.-])(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:of\\s+)?${MONTH_RE}\\b(?:[\\s,]+(\\d{4}|\\d{2})\\b)?`, "g"))) out.push({ d: Number(x[1]), m: monthIndex(x[2]), y: year(x[3]) });
-  for (const x of corpus.matchAll(new RegExp(`\\b${MONTH_RE}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:[\\s,]+(\\d{4}|\\d{2})\\b)?`, "g"))) out.push({ d: Number(x[2]), m: monthIndex(x[1]), y: year(x[3]) });
+  // A letter or digit right before the number means it is part of a longer word or reference ("REF5 Mar"), not a day. A stretch of text is read as ONE date: "5 Mar 25" is
+  // 5 March 2025, so the "Mar 25" inside it is not also read as March 25.
+  const taken: [number, number][] = [];
+  for (const x of corpus.matchAll(new RegExp(`(?<![\\p{L}\\d/.-])(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:of\\s+)?${MONTH_RE}\\b(?:[\\s,]+(\\d{4}|\\d{2})\\b)?`, "gu"))) {
+    out.push({ d: Number(x[1]), m: monthIndex(x[2]), y: year(x[3]) });
+    taken.push([x.index!, x.index! + x[0].length]);
+  }
+  for (const x of corpus.matchAll(new RegExp(`(?<![\\p{L}\\d])${MONTH_RE}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:[\\s,]+(\\d{4}|\\d{2})\\b)?`, "gu"))) {
+    const a = x.index!;
+    if (taken.some(([s, e]) => a < e && a + x[0].length > s)) continue;
+    out.push({ d: Number(x[2]), m: monthIndex(x[1]), y: year(x[3]) });
+  }
   // Numeric forms: day/month or day-month (a year is optional), and day.month.year (a year is required: "5.3" is a decimal number, not a date).
-  for (const x of corpus.matchAll(/(?<![\d/.-])(\d{1,2})[/-](\d{1,2})(?:[/.-](\d{4}|\d{2}))?(?![\d/.-])/g)) out.push({ d: Number(x[1]), m: Number(x[2]), y: year(x[3]) });
-  for (const x of corpus.matchAll(/(?<![\d/.-])(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})(?![\d/.-])/g)) out.push({ d: Number(x[1]), m: Number(x[2]), y: year(x[3]) });
+  for (const x of corpus.matchAll(/(?<![\p{L}\d/.-])(\d{1,2})[/-](\d{1,2})(?:[/.-](\d{4}|\d{2}))?(?![\p{L}\d/.-])/gu)) out.push({ d: Number(x[1]), m: Number(x[2]), y: year(x[3]) });
+  for (const x of corpus.matchAll(/(?<![\p{L}\d/.-])(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})(?![\p{L}\d/.-])/gu)) out.push({ d: Number(x[1]), m: Number(x[2]), y: year(x[3]) });
   return out;
 }
 /** Is this ISO date something the person said? Today is the default when no date was given; otherwise the date, a day and month (with the year when one was written), or "yesterday", must be in what they typed. */
 function dateGrounded(corpus: string, iso: string, today: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
-  // An ISO date counts only as a whole token: not inside a longer number or date, and not followed by more digits ("2026-03-051").
-  const isos = [...corpus.matchAll(/(?<![\d-])(\d{4}-\d{2}-\d{2})(?![\d-])/g)].map((x) => x[1]);
+  // An ISO date counts only as a whole token: not inside a longer number, date or reference ("12026-03-05", "2026-03-051", "REF2026-03-05X").
+  const isos = [...corpus.matchAll(/(?<![\p{L}\d-])(\d{4}-\d{2}-\d{2})(?![\p{L}\d-])/gu)].map((x) => x[1]);
   const [ty, tm, td] = today.split("-").map(Number);
   const [yy, m, d] = iso.split("-").map(Number);
   const typed = datesIn(corpus);
@@ -136,10 +146,23 @@ function groundedWhole(corpus: string, needle: string): boolean {
   for (let i = 0; i + w.length <= have.length; i++) if (w.every((x, k) => have[i + k] === x)) return true;
   return false;
 }
+/** A payment reference must be typed exactly as it is on the card (case aside, runs of spaces folded): punctuation and leading zeros are part of it, so "00123" is not "123" and "A-12/B" is not "A12B". It must stand alone, not inside a longer word or number. */
+function referenceTyped(corpus: string, ref: string): boolean {
+  const fold = (x: string) => x.toLowerCase().replace(/\s+/gu, " ").trim();
+  const c = fold(corpus);
+  const r = fold(ref);
+  if (!r) return false;
+  for (let at = c.indexOf(r); at !== -1; at = c.indexOf(r, at + 1)) {
+    const before = c[at - 1];
+    const after = c[at + r.length];
+    if ((before === undefined || !/[\p{L}\p{N}]/u.test(before)) && (after === undefined || !/[\p{L}\p{N}]/u.test(after))) return true;
+  }
+  return false;
+}
 /** Details beyond the main values that a write carries: a payment reference, a date, the batch of an attendance sheet or a test. Each must come from what the person typed. */
 function extraGrounded(tool: string, p: Record<string, unknown>, corpus: string, today: string): boolean {
   const lc = corpus.toLowerCase();
-  if (tool === "record_fee") return (!str(p.reference).trim() || groundedWhole(corpus, str(p.reference))) && dateGrounded(lc, str(p.receivedOn), today);
+  if (tool === "record_fee") return (!str(p.reference).trim() || referenceTyped(corpus, str(p.reference))) && dateGrounded(lc, str(p.receivedOn), today);
   if (tool === "mark_attendance") return groundedWhole(corpus, str(p.batchName)) && dateGrounded(lc, str(p.date), today);
   if (tool === "generate_test") return groundedWhole(corpus, str(p.batchName));
   return true;

@@ -7,6 +7,7 @@ import { REOPEN_REASONS, type ReopenReason } from "@/lib/cash-reasons";
 import { addDays, formatINR, gstOn, receiptLabel, splitAmount, todayIST, isRealDate } from "@/lib/money";
 import { afterCursor, decodeCursor, finishPage, pageSize, searchText, studentSearchCond, type CursorValue, type Page } from "./paging";
 import { assertLiveBranch } from "./live-branch";
+import { AI_KEY_PREFIX } from "./ai/key-namespace";
 import { assertBranch, branchCond, type Scope } from "./scope";
 import { bumpCollections } from "./summaries";
 
@@ -614,6 +615,13 @@ async function assertDayOpen(tx: Tx, branchId: string, day: string) {
  * the balance (so two simultaneous payments can never overpay), takes the next receipt number for the branch
  * (a row-locked counter, so numbers are unique and gap-free per branch) and inserts the payment.
  */
+/** The idempotency key a manual payment form may send. The assistant's namespace is reserved: a form (or a request made by hand) cannot claim a key a card owns. */
+export function clientPaymentKey(raw: string): string {
+  const key = String(raw ?? "").trim();
+  if (key.toLowerCase().startsWith(AI_KEY_PREFIX)) throw new UserError("This payment form is not valid. Reload the page to start a new one.");
+  return key;
+}
+
 export async function recordPayment(db: DB, scope: Scope, input: PaymentInput, ip = "") {
   const key = (input.idempotencyKey ?? "").trim().slice(0, 64) || null;
   if (!Number.isInteger(input.amountPaise) || input.amountPaise <= 0) throw new UserError("Enter an amount greater than zero.");

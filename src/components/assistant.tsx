@@ -70,7 +70,7 @@ function PreviewCard({ c, settled, onSettled }: { c: Extract<ChatCard, { type: "
           setRev(r.refreshed.rev);
           return;
         }
-        onSettled(c.actionId, r.ok ? { ok: true, text: r.message ?? "Done.", link: r.link } : { ok: false, text: r.error ?? "That did not go through." });
+        onSettled(c.actionId, r.ok ? { ok: true, text: r.message ?? "Done.", link: r.link } : { ok: false, text: r.error ?? "That did not go through.", link: r.link });
       }
     } catch {
       onSettled(c.actionId, { ok: false, text: "That did not go through. Check your connection and try again." });
@@ -238,7 +238,7 @@ export function AssistantChat({ compact = false }: { compact?: boolean }) {
                 c.type === "result" ? (
                   <ResultCard key={i} c={c} />
                 ) : c.type === "preview" ? (
-                  <PreviewCard key={c.actionId} c={c} settled={settled[c.actionId]} onSettled={onSettled} />
+                  <PreviewCard key={c.actionId} c={c} settled={settled[c.actionId] ?? (c.closed ? { ok: true, text: c.closed.message, link: c.closed.link } : undefined)} onSettled={onSettled} />
                 ) : (
                   <ChoicesCard key={i} c={c} onPick={sendChoice} disabled={pending || m !== lastAssistant} />
                 ),

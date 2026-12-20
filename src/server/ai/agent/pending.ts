@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { DB } from "@/db";
-import { aiPendingActions, aiSwitches, payments, users } from "@/db/schema";
+import { aiPendingActions, aiSwitches, users } from "@/db/schema";
 import { audit, runVia } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
@@ -12,7 +12,7 @@ import { loadAuthedUser } from "../../auth-core";
 import { makeScope, type Scope } from "../../scope";
 import "../testgen/tool";
 import { assertAiSwitches } from "./call";
-import { authRevision, maskPreview, scrubPending } from "./lifecycle";
+import { authRevision, ledgerFor, maskPreview, OUTSIDE_TOOLS, reconcileStaleGenerations, scrubPending } from "./lifecycle";
 import { bindingFor, type Bound } from "./bindings";
 import { badgesOf, originProblem, provenanceProblem, resealOrigin, sealOrigin, type FieldSource, type Origin, type OriginInput, type Provenance } from "./guard";
 import { toolByName, type ExecResult, type PreviewLines, type ToolCtx } from "./tools";
@@ -31,44 +31,43 @@ export function stable(v: unknown): string {
 export const payloadHash = (userId: string, tool: string, payload: unknown) => createHash("sha256").update(`${userId}\n${tool}\n${stable(payload)}`).digest("hex");
 export { maskDigits, maskPreview, scrubPending, cancelAllPending } from "./lifecycle";
 
-export type PendingCard = { type: "preview"; actionId: string; tool: string; preview: PreviewLines; expiresAt: string; /** where each value came from (field names and sources only), for the badges on the card */ provenance?: Provenance; /** the revision of this preview: Confirm must send the one of the card it shows. It changes every time the card is refreshed. */ rev: string };
+export type PendingCard = { type: "preview"; actionId: string; /** a card closed because its payment was already recorded: what to show instead of Confirm */ closed?: { message: string; link?: { href: string; label: string } }; tool: string; preview: PreviewLines; expiresAt: string; /** where each value came from (field names and sources only), for the badges on the card */ provenance?: Provenance; /** the revision of this preview: Confirm must send the one of the card it shows. It changes every time the card is refreshed. */ rev: string };
 
 /** Writes that move money. A new one is not prepared while an earlier one of the same person is in an unknown state. */
 const FINANCIAL_TOOLS = ["record_fee"];
-/** Tools that call a model or other outside services for minutes: they cannot share a database transaction with their own confirmation. */
-const OUTSIDE_TOOLS = ["generate_test"];
 /** How long a card may sit in "running" before it counts as unknown and is reconciled. */
 const RUNNING_GRACE_MS = 5 * 60_000;
-/** A generation claimed this long ago and never settled is shown as unknown. */
-const OUTSIDE_STALE_MS = 60 * 60_000;
+/** Open payment cards looked at in one pass; more than this and the answer is "still open" (a new payment waits). */
+const RECONCILE_MAX = 50;
 
 /**
- * Settles cards left in "running" or "unknown" by an interrupted run. A payment card is settled from the ledger itself: the payment exists under its
- * idempotency key (confirmed, with the receipt) or it does not (failed). Returns true when something is still unresolved.
+ * Settles payment cards left in "running" or "unknown" by an interrupted run. A card is settled from the ledger itself: a payment under its idempotency key that is
+ * really this card's (same enrolment, amount, mode and branch, see ledgerFor) is its receipt; none, or one that is not this card's, means nothing was saved under it.
+ * Bounded (one query of minimal columns, at most RECONCILE_MAX cards). Returns true when something is still unresolved. Generation cards are not handled here
+ * (reconcileStaleGenerations): a fee preview never depends on them.
  */
 export async function reconcileUnknown(db: DB, userId: string, now = new Date()): Promise<boolean> {
-  const rows = await db.select().from(aiPendingActions).where(and(eq(aiPendingActions.userId, userId), inArray(aiPendingActions.tool, [...FINANCIAL_TOOLS, ...OUTSIDE_TOOLS]), inArray(aiPendingActions.status, ["running", "unknown"])));
-  let open = false;
-  for (const r of rows) {
-    if (OUTSIDE_TOOLS.includes(r.tool)) {
-      // A run that went quiet for a long time (the claim time is kept in the card's result) is shown as unknown. It never blocks another card.
-      const at = Date.parse(String((r.result as { claimedAt?: unknown } | null)?.claimedAt ?? ""));
-      if (r.status === "running" && Number.isFinite(at) && now.getTime() - at > OUTSIDE_STALE_MS) await db.update(aiPendingActions).set({ status: "unknown", result: { error: "This run did not report back, so it could not be confirmed. Check the tests list before trying again." } }).where(and(eq(aiPendingActions.id, r.id), eq(aiPendingActions.status, "running")));
-      continue;
-    }
-    const [pay] = await db.select({ id: payments.id, receiptNo: payments.receiptNo, amountPaise: payments.amountPaise }).from(payments).where(eq(payments.idempotencyKey, `ai-${r.id}`));
-    if (pay) {
+  const rows = await db.select({ id: aiPendingActions.id, createdAt: aiPendingActions.createdAt, payload: aiPendingActions.payload, hasOrigin: sql<boolean>`${aiPendingActions.origin} is not null` }).from(aiPendingActions).where(and(eq(aiPendingActions.userId, userId), inArray(aiPendingActions.tool, FINANCIAL_TOOLS), inArray(aiPendingActions.status, ["running", "unknown"]))).orderBy(asc(aiPendingActions.createdAt)).limit(RECONCILE_MAX + 1);
+  let open = rows.length > RECONCILE_MAX;
+  for (const r of rows.slice(0, RECONCILE_MAX)) {
+    const l = await ledgerFor(db, r.id, r.payload);
+    if (l.state === "match") {
       // Through the one writer of "confirmed" (it needs an origin), never a direct update.
-      if (await advanceCard(db, r.id, { status: "confirmed", result: { message: `Recorded the payment. Receipt ${pay.receiptNo}.`, link: { href: `/receipts/${pay.id}`, label: "Open receipt" } } }, ["running", "unknown"])) await scrubPending(db, userId, r.id);
-      else if (r.origin === null) {
+      if (await advanceCard(db, r.id, { status: "confirmed", result: { message: `Recorded the payment. Receipt ${l.pay.receiptNo}.`, link: { href: `/receipts/${l.pay.id}`, label: "Open receipt" } } }, ["running", "unknown"])) await scrubPending(db, userId, r.id);
+      else if (!r.hasOrigin) {
         // A card with no origin (an earlier version made it, or it was scrubbed) can never be confirmed, but its payment exists: close it as cancelled (not confirmed),
-        // pointing at the receipt, so it does not block new payment previews for ever. Guarded to originless, still-open rows only.
-        const closed = await db.update(aiPendingActions).set({ status: "cancelled", result: { message: `This payment was already recorded by an earlier version of the assistant. Receipt ${pay.receiptNo}.`, link: { href: `/receipts/${pay.id}`, label: "Open receipt" } } }).where(and(eq(aiPendingActions.id, r.id), inArray(aiPendingActions.status, ["running", "unknown"]), isNull(aiPendingActions.origin))).returning({ id: aiPendingActions.id });
+        // keeping the receipt in its result so Confirm and the chat history can show it, so it does not block new payment previews for ever. Guarded to originless, still-open rows only.
+        const closed = await db.update(aiPendingActions).set({ status: "cancelled", result: { message: `This payment was already recorded by an earlier version of the assistant. Receipt ${l.pay.receiptNo}.`, link: { href: `/receipts/${l.pay.id}`, label: "Open receipt" } } }).where(and(eq(aiPendingActions.id, r.id), inArray(aiPendingActions.status, ["running", "unknown"]), isNull(aiPendingActions.origin))).returning({ id: aiPendingActions.id });
         if (closed.length) await scrubPending(db, userId, r.id);
         else open = true;
       } else open = true;
+    } else if (l.state === "unverifiable") {
+      // Something holds this card's key but the card has no details left to compare it with: never called its receipt, and never left blocking.
+      const closed = await db.update(aiPendingActions).set({ status: "cancelled", result: { error: "A payment was recorded under this card's reference but could not be matched to it. Check the receipts list before recording it again." } }).where(and(eq(aiPendingActions.id, r.id), inArray(aiPendingActions.status, ["running", "unknown"]))).returning({ id: aiPendingActions.id });
+      if (closed.length) await scrubPending(db, userId, r.id);
+      else open = true;
     } else if (now.getTime() - r.createdAt.getTime() > RUNNING_GRACE_MS) {
-      await db.update(aiPendingActions).set({ status: "failed", result: { error: "This did not finish and nothing was saved." } }).where(eq(aiPendingActions.id, r.id));
+      await db.update(aiPendingActions).set({ status: "failed", result: { error: "This did not finish and nothing was saved." } }).where(and(eq(aiPendingActions.id, r.id), inArray(aiPendingActions.status, ["running", "unknown"])));
       await scrubPending(db, userId, r.id);
     } else open = true;
   }
@@ -128,7 +127,9 @@ async function switchProblem(tx: DB, scope: Scope, branchId: string | null | und
  */
 export async function createPending(db: DB, scope: Scope, tool: string, payload: Record<string, unknown>, preview: PreviewLines, now = new Date(), origin?: OriginInput): Promise<PendingCard> {
   const expiresAt = new Date(now.getTime() + CONFIRM_TTL_MS);
-  if ((FINANCIAL_TOOLS.includes(tool) || OUTSIDE_TOOLS.includes(tool)) && (await reconcileUnknown(db, scope.userId, now)) && FINANCIAL_TOOLS.includes(tool)) throw new UserError("An earlier payment from the assistant has not finished yet. Check the receipts list, then try again in a few minutes.");
+  if (FINANCIAL_TOOLS.includes(tool) && (await reconcileUnknown(db, scope.userId, now))) throw new UserError("An earlier payment from the assistant has not finished yet. Check the receipts list, then try again in a few minutes.");
+  // A stale generation never blocks anything and a failure here is logged, not raised: only a generation preview bothers with it (the daily job does the rest).
+  if (OUTSIDE_TOOLS.includes(tool)) await reconcileStaleGenerations(db, scope.userId);
   // A card with no origin could never be confirmed (Confirm refuses it), so refuse to make one.
   if (!origin) throw new Error("createPending needs the origin (turn, step, call, provenance) of the card");
   const t = toolByName(tool);
@@ -155,7 +156,7 @@ export async function createPending(db: DB, scope: Scope, tool: string, payload:
   });
 }
 
-export type ConfirmOutcome = { ok: true; result: ExecResult; replayed?: boolean } | { ok: false; error: string; /** the card, rebuilt from the live state, when what it showed has changed (confirm it again) */ refreshed?: PendingCard };
+export type ConfirmOutcome = { ok: true; result: ExecResult; replayed?: boolean } | { ok: false; error: string; /** the receipt, for a card that was closed because its payment was already recorded */ link?: { href: string; label: string }; /** the card, rebuilt from the live state, when what it showed has changed (confirm it again) */ refreshed?: PendingCard };
 
 const NOT_VALID = "This confirmation is not valid.";
 const RETIRED = "This card can no longer be confirmed: it was prepared by an earlier version of the assistant or no longer matches what was prepared. It was cancelled and nothing was done. Ask the assistant again.";
@@ -188,7 +189,7 @@ export async function confirmPending(db: DB, scope: Scope, id: string, opts: { /
   const [row] = await db.select().from(aiPendingActions).where(and(eq(aiPendingActions.id, id), eq(aiPendingActions.userId, scope.userId)));
   if (!row) return { ok: false, error: NOT_VALID };
   if (row.status === "confirmed") return { ok: true, result: storedResult(row.result), replayed: true };
-  if (row.status !== "pending") return { ok: false, error: statusMessage(row.status) };
+  if (row.status !== "pending") return statusOutcome(row);
   if (row.expiresAt.getTime() <= now.getTime()) {
     await cancelRow(db, scope.userId, id);
     return { ok: false, error: "This confirmation expired (10 minutes). Ask the assistant again." };
@@ -220,6 +221,12 @@ export async function confirmPending(db: DB, scope: Scope, id: string, opts: { /
   return confirmLocked(db, scope, id, opts.rev, now, opts);
 }
 
+/** What a person is told about a card that is no longer pending. A card that was closed because its payment already exists says so, with the receipt (and its link). */
+function statusOutcome(row: { status: string; result: unknown }): { ok: false; error: string; link?: { href: string; label: string } } {
+  const r = (row.result ?? {}) as { message?: unknown; link?: { href?: unknown; label?: unknown } };
+  if (row.status === "cancelled" && typeof r.message === "string" && r.message) return { ok: false, error: r.message, link: typeof r.link?.href === "string" ? { href: r.link.href, label: typeof r.link.label === "string" ? r.link.label : "Open receipt" } : undefined };
+  return { ok: false, error: statusMessage(row.status) };
+}
 const statusMessage = (s: string) => (s === "cancelled" ? "This was cancelled." : s === "running" || s === "unknown" ? "This is still being processed or could not be confirmed. Check before trying again." : "This could not be completed earlier. Ask the assistant again.");
 
 /** Cancel and scrub in ONE transaction: a scrub that fails leaves the card pending (and retried), never cancelled with its payload intact. */
@@ -253,7 +260,7 @@ async function lockAndCheck(tx: DB, scope: Scope, id: string, rev: string): Prom
   if (!locked) return { stop: { ok: false, error: NOT_VALID } };
   const cur = locked.r;
   if (cur.status === "confirmed") return { stop: { ok: true, result: storedResult(cur.result), replayed: true } };
-  if (cur.status !== "pending") return { stop: { ok: false, error: statusMessage(cur.status) } };
+  if (cur.status !== "pending") return { stop: statusOutcome(cur) };
   if (!locked.live) return { stop: { ok: false, error: "This confirmation expired (10 minutes). Ask the assistant again." } };
   if (cur.payloadHash !== payloadHash(cur.userId, cur.tool, cur.payload)) return { stop: { ok: false, error: "This confirmation does not match what was shown, so nothing was done." } };
   if (originProblem(cur)) {

@@ -59,7 +59,7 @@ const seed = async (rows: Seed[]) => {
 const PICKED = (id: string) => [{ type: "picked", choiceId: id }];
 /** typed request, then `pairs` of (question with one button, press), then the question that is being answered */
 const chain = (pairs: number, typed = "record 77 rupees for Aarav") => {
-  const rows: Seed[] = [{ role: "user", content: typed }];
+  const rows: Seed[] = [{ role: "user", content: typed, cards: [{ type: "typed" }] }]; // Round 6: a typed message is marked, so one at the edge of the window is known to be typed
   for (let k = 0; k < pairs; k++) {
     const c = choices([`opt${k}`]);
     rows.push({ role: "assistant", content: "Which?", cards: [c] }, { role: "user", content: `opt${k}`, cards: PICKED(c.choiceId) });
@@ -137,9 +137,10 @@ describe("1. a running or unknown card is never cleared or scrubbed by retention
 describe("2. an originless running card whose payment exists does not block new payment previews", () => {
   it("is closed as cancelled (not confirmed), with the receipt, and a new preview can be made", async () => {
     const old = await prepFee(94);
+    const oldPayload = (await rowOf(old.actionId)).payload; // Round 6: the ledger row is verified against the card's payload, so an open card keeps it
     const first = await confirmCurrent(db, adminGeeta, old.actionId);
     expect(first.ok).toBe(true);
-    await db.update(s.aiPendingActions).set({ status: "running", origin: null, result: {} }).where(eq(s.aiPendingActions.id, old.actionId));
+    await db.update(s.aiPendingActions).set({ status: "running", origin: null, result: {}, payload: oldPayload as never }).where(eq(s.aiPendingActions.id, old.actionId));
     const next = await prepFee(95);
     expect(next).toBeDefined();
     const r = await rowOf(old.actionId);

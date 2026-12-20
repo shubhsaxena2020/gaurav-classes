@@ -1,8 +1,14 @@
 import { createHash } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import type { DB } from "@/db";
-import { aiChatMessages, aiPendingActions, aiUserState, userBranches, users } from "@/db/schema";
+import { aiChatMessages, aiPendingActions, aiUserState, payments, userBranches, users } from "@/db/schema";
+import { rowsOf } from "../../rows";
 import type { PreviewLines } from "./tools";
+
+import { assistantPaymentKey } from "../key-namespace";
+/** Tools that call a model or other outside services for minutes: they cannot share a database transaction with their own confirmation. */
+export const OUTSIDE_TOOLS = ["generate_test"];
+/** A generation claimed more than an hour ago (database clock) and never settled is shown as unknown. */
 
 /** Long digit runs (phone numbers) shown as ******1234. */
 export const maskDigits = (v: string) => v.replace(/\d{6,}/g, (m) => `${"*".repeat(m.length - 4)}${m.slice(-4)}`);
@@ -74,4 +80,65 @@ export async function ensureAssistantRev(db: DB, userId: string): Promise<string
     await tx.insert(aiUserState).values({ userId, authRev: rev }).onConflictDoUpdate({ target: aiUserState.userId, set: { authRev: rev, updatedAt: new Date() } });
   });
   return rev;
+}
+
+const GENERATION_STALE_RESULT = JSON.stringify({ error: "This run did not report back, so it could not be confirmed. Check the tests list before trying again." });
+/**
+ * Marks generation cards that went quiet as "unknown". ONE bounded statement (at most `limit` rows, oldest first, only the rows that are stale), decided on the
+ * DATABASE clock, so a skewed or slow app server cannot shift the cutoff. A claim time that is missing or not in the exact form this server writes (an older
+ * version, a hand edit) counts as stale. Never throws: a failure is logged and the caller carries on (a fee preview must not depend on this).
+ * `userId` limits it to one person's cards; the daily retention job runs it for everyone, so it does not wait for a later preview.
+ */
+export async function reconcileStaleGenerations(db: DB, userId?: string, limit = 25): Promise<number> {
+  try {
+    const tools = sql.join(OUTSIDE_TOOLS.map((x) => sql`${x}`), sql`, `);
+    const rows = rowsOf<{ id: string }>(
+      await db.execute(sql`update ai_pending_actions set status = 'unknown', result = ${GENERATION_STALE_RESULT}::jsonb
+        where status = 'running' and id in (
+          select id from ai_pending_actions
+          where status = 'running' and tool in (${tools}) ${userId ? sql`and user_id = ${userId}` : sql``}
+            and ((result->>'claimedAt') is null
+              or (result->>'claimedAt') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$'
+              or (result->>'claimedAt') < to_char((now() - interval '1 hour') at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
+          order by created_at limit ${limit})
+        returning id`),
+    );
+    return rows.length;
+  } catch (e) {
+    console.error("generation reconcile failed:", (e as Error)?.name ?? "unknown");
+    return 0;
+  }
+}
+
+/** What the ledger says about a payment card: nothing under its key, a payment that is this card's, one that is not, or one that cannot be checked (no payload left). */
+export async function ledgerFor(db: DB, cardId: string, payload: unknown) {
+  const [pay] = await db.select({ id: payments.id, receiptNo: payments.receiptNo, amountPaise: payments.amountPaise, branchId: payments.branchId, enrolmentId: payments.enrolmentId, mode: payments.mode }).from(payments).where(eq(payments.idempotencyKey, assistantPaymentKey(cardId)));
+  if (!pay) return { state: "none" as const };
+  const p = (payload && typeof payload === "object" ? payload : {}) as Record<string, unknown>;
+  if (typeof p.enrolmentId !== "string" || p.amountPaise === undefined || typeof p.mode !== "string") return { state: "unverifiable" as const, pay };
+  // The key alone proves nothing: the row must be for this card's enrolment (so student), amount, mode and, when the card names one, branch.
+  const same = pay.enrolmentId === p.enrolmentId && pay.amountPaise === Number(p.amountPaise) && pay.mode === p.mode && (typeof p.branchId !== "string" || pay.branchId === p.branchId);
+  return same ? { state: "match" as const, pay } : { state: "mismatch" as const, pay };
+}
+
+const ABANDONED = "This was left open and has been closed after a week without finishing. Check the tests list before trying again.";
+/**
+ * A card that is still "running" or "unknown" a week after it was made will never settle: it is given a terminal status and scrubbed now, so retention never
+ * deletes (or keeps) an open card with personal data in it. A payment card is closed from the ledger (the receipt, if the payment exists and is this card's).
+ */
+export async function closeAbandonedCards(db: DB, olderThan: Date, limit: number): Promise<number> {
+  const rows = await db.select({ id: aiPendingActions.id, userId: aiPendingActions.userId, tool: aiPendingActions.tool, payload: aiPendingActions.payload }).from(aiPendingActions).where(and(inArray(aiPendingActions.status, ["running", "unknown"]), lt(aiPendingActions.createdAt, olderThan))).orderBy(aiPendingActions.createdAt).limit(limit);
+  for (const r of rows) {
+    let failed = false;
+    let result: Record<string, unknown> = { error: ABANDONED };
+    if (r.tool === "record_fee") {
+      const l = await ledgerFor(db, r.id, r.payload);
+      if (l.state === "match") result = { message: `This payment was already recorded. Receipt ${l.pay.receiptNo}.`, link: { href: `/receipts/${l.pay.id}`, label: "Open receipt" } };
+      else if (l.state === "unverifiable") result = { error: "A payment was recorded under this card's reference but could not be matched to it. Check the receipts list before recording it again." };
+      else { failed = true; result = { error: "This did not finish and nothing was saved." }; }
+    }
+    const done = await db.update(aiPendingActions).set(failed ? { status: "failed", result } : { status: "cancelled", result }).where(and(eq(aiPendingActions.id, r.id), inArray(aiPendingActions.status, ["running", "unknown"]))).returning({ id: aiPendingActions.id });
+    if (done.length) await scrubPending(db, r.userId, r.id);
+  }
+  return rows.length;
 }
