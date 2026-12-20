@@ -4,17 +4,19 @@ import * as m0 from "./artifact-create.tool";
 import * as m1 from "./doc-certificate.tool";
 import * as m2 from "./doc-receipt.tool";
 import * as m3 from "./doc-report-card.tool";
-import * as m4 from "./memory-propose.tool";
-import * as m5 from "./memory-recall.tool";
-import * as m6 from "./memory-retire.tool";
-import * as m7 from "./metric-attention.tool";
-import * as m8 from "./metric-class.tool";
-import * as m9 from "./metric-fees.tool";
-import * as m10 from "./paper-blueprint.tool";
-import * as m11 from "./paper-status.tool";
-import * as m12 from "./web-brief.tool";
-import * as m13 from "./web-read.tool";
-import * as m14 from "./web-search.tool";
+import * as m4 from "./import-map-preview.tool";
+import * as m5 from "./ingest-inspect.tool";
+import * as m6 from "./memory-propose.tool";
+import * as m7 from "./memory-recall.tool";
+import * as m8 from "./memory-retire.tool";
+import * as m9 from "./metric-attention.tool";
+import * as m10 from "./metric-class.tool";
+import * as m11 from "./metric-fees.tool";
+import * as m12 from "./paper-blueprint.tool";
+import * as m13 from "./paper-status.tool";
+import * as m14 from "./web-brief.tool";
+import * as m15 from "./web-read.tool";
+import * as m16 from "./web-search.tool";
 
 export type ToolModule = { default?: AnyHarnessTool; tools?: AnyHarnessTool[] };
 export const toolModules: ReadonlyArray<{ file: string; mod: ToolModule }> = [
@@ -22,17 +24,19 @@ export const toolModules: ReadonlyArray<{ file: string; mod: ToolModule }> = [
   { file: "doc-certificate.tool.ts", mod: m1 as ToolModule },
   { file: "doc-receipt.tool.ts", mod: m2 as ToolModule },
   { file: "doc-report-card.tool.ts", mod: m3 as ToolModule },
-  { file: "memory-propose.tool.ts", mod: m4 as ToolModule },
-  { file: "memory-recall.tool.ts", mod: m5 as ToolModule },
-  { file: "memory-retire.tool.ts", mod: m6 as ToolModule },
-  { file: "metric-attention.tool.ts", mod: m7 as ToolModule },
-  { file: "metric-class.tool.ts", mod: m8 as ToolModule },
-  { file: "metric-fees.tool.ts", mod: m9 as ToolModule },
-  { file: "paper-blueprint.tool.ts", mod: m10 as ToolModule },
-  { file: "paper-status.tool.ts", mod: m11 as ToolModule },
-  { file: "web-brief.tool.ts", mod: m12 as ToolModule },
-  { file: "web-read.tool.ts", mod: m13 as ToolModule },
-  { file: "web-search.tool.ts", mod: m14 as ToolModule },
+  { file: "import-map-preview.tool.ts", mod: m4 as ToolModule },
+  { file: "ingest-inspect.tool.ts", mod: m5 as ToolModule },
+  { file: "memory-propose.tool.ts", mod: m6 as ToolModule },
+  { file: "memory-recall.tool.ts", mod: m7 as ToolModule },
+  { file: "memory-retire.tool.ts", mod: m8 as ToolModule },
+  { file: "metric-attention.tool.ts", mod: m9 as ToolModule },
+  { file: "metric-class.tool.ts", mod: m10 as ToolModule },
+  { file: "metric-fees.tool.ts", mod: m11 as ToolModule },
+  { file: "paper-blueprint.tool.ts", mod: m12 as ToolModule },
+  { file: "paper-status.tool.ts", mod: m13 as ToolModule },
+  { file: "web-brief.tool.ts", mod: m14 as ToolModule },
+  { file: "web-read.tool.ts", mod: m15 as ToolModule },
+  { file: "web-search.tool.ts", mod: m16 as ToolModule },
 ];
 
 /** Every tool exported by a *.tool.ts file, in file order. */

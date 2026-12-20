@@ -5,7 +5,7 @@
  * (file text version, kind, branch, mapping): a double click, a retry or another tab returns the same import and never a second copy.
  */
 import { createHash } from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { DB } from "@/db";
 import { branches, importJobs } from "@/db/schema";
 import { harnessUploadStages } from "@/db/harness/memory";
@@ -14,7 +14,7 @@ import { UserError } from "@/lib/errors";
 import { isUuid } from "@/server/access";
 import { authorizeEffect, type Authority } from "../core/contract";
 import { evaluateImport, createImport } from "@/server/imports";
-import { KINDS, isImportKind, type ImportKind } from "@/server/import-kinds";
+import { isImportKind, type ImportKind } from "@/server/import-kinds";
 import type { Scope } from "@/server/scope";
 import { canonicalCsv, mappingProblem, parseCsv, type Mapping } from "./map";
 import { getUpload, readyForUse, uploadAllowed, type UploadRow } from "./uploads";
@@ -100,4 +100,10 @@ export async function stageMappedImport(db: DB, scope: Scope, auth: Authority | 
   }
 }
 
-export { KINDS };
+
+/** The single live centre branch for this person: their only branch, or the only live branch when they cover all. Null when it is not unambiguous. */
+export async function centreBranchId(db: DB, scope: Scope): Promise<string | null> {
+  const live = await db.select({ id: branches.id }).from(branches).where(and(eq(branches.active, true), isNull(branches.deletedAt)));
+  const mine = live.filter((b) => scope.all || scope.branchIds.includes(b.id));
+  return mine.length === 1 ? mine[0].id : null;
+}

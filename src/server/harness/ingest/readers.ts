@@ -69,8 +69,12 @@ export async function readXlsx(bytes: Uint8Array): Promise<Extracted> {
   if (sheets.length > L.table.maxSheetsRead) warnings.push(`Only the first sheet ("${oneLine(ws.name).slice(0, 40)}") was read; ${sheets.length - 1} other sheet${sheets.length === 2 ? " was" : "s were"} ignored.`);
   const rows: string[][] = [];
   let width = 0;
+  let truncated = false;
   ws.eachRow({ includeEmpty: false }, (row) => {
-    if (rows.length > L.table.maxRows) return;
+    if (rows.length >= L.table.maxRows + 1) {
+      truncated = true;
+      return;
+    }
     const cells: string[] = [];
     const n = Math.min(row.cellCount, L.table.maxCols);
     for (let c = 1; c <= n; c++) cells.push(cellText(row.getCell(c).value as Cell));
@@ -82,10 +86,7 @@ export async function readXlsx(bytes: Uint8Array): Promise<Extracted> {
     }
   });
   if (!rows.length) throw new IngestError("The first sheet is empty.");
-  if (rows.length > L.table.maxRows + 1) {
-    warnings.push(`Rows beyond ${L.table.maxRows.toLocaleString("en-IN")} were ignored.`);
-    rows.length = L.table.maxRows + 1;
-  }
+  if (truncated) warnings.push(`Rows beyond ${L.table.maxRows.toLocaleString("en-IN")} were ignored.`);
   const [header, ...body] = rows;
   const pad = (r: string[]) => Array.from({ length: width }, (_, i) => r[i] ?? "");
   return { kind: "xlsx", text: clip(toCsv(pad(header), body.map(pad)), warnings), pages: 1, warnings: [...new Set(warnings)], table: true };
