@@ -13,6 +13,8 @@
     "ai:eval": "tsx scripts/ai-eval/run.ts",
     "ai:improve": "tsx scripts/ai-eval/improve.ts",
     "ai:harvest": "tsx scripts/ai-eval/harvest.ts",
+    "harness:gate": "tsx scripts/harness-gate.ts",
+    "harness:live": "tsx scripts/ai-eval/harness/live.ts",
     "gen:tools": "tsx scripts/gen-tool-manifest.ts",
     "db:generate": "drizzle-kit generate && tsx scripts/embed-migrations.ts",
     "db:migrate": "tsx scripts/migrate.ts",

@@ -1,0 +1,76 @@
+/** WP-14 migration-ledger and Data-API denial checks. The static checks run everywhere; the Postgres ones need HARNESS_GATE_PG_URL (loopback). */
+import { describe, it, expect } from "vitest";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { livePgChecks, staticLedger } from "../../../scripts/harness-gate/ledger-check";
+
+const root = process.cwd();
+const failing = (cs: { ok: boolean; name: string }[]) => cs.filter((c) => !c.ok).map((c) => c.name);
+
+function sandbox(): string {
+  const dir = mkdtempSync(join(tmpdir(), "gate-ledger-"));
+  cpSync(join(root, "drizzle"), join(dir, "drizzle"), { recursive: true });
+  mkdirSync(join(dir, "src", "db"), { recursive: true });
+  cpSync(join(root, "src", "db", "migrations.generated.ts"), join(dir, "src", "db", "migrations.generated.ts"));
+  return dir;
+}
+
+describe("static ledger", () => {
+  it("passes on the repository as it is", () => {
+    expect(failing(staticLedger(root))).toEqual([]);
+  });
+
+  it("catches a journal gap, a stray .sql file, a harness file that forgot RLS, and a journalled harness file", () => {
+    const dir = sandbox();
+    try {
+      const jp = join(dir, "drizzle", "meta", "_journal.json");
+      const j = JSON.parse(readFileSync(jp, "utf8"));
+      j.entries[5].idx = 9;
+      writeFileSync(jp, JSON.stringify(j));
+      writeFileSync(join(dir, "drizzle", "9999_stray.sql"), "select 1;");
+      writeFileSync(join(dir, "drizzle", "harness", "h09_bad.sql"), "create table if not exists h09_t (id int);");
+      const bad = failing(staticLedger(dir));
+      expect(bad).toEqual(expect.arrayContaining(["journal idx is contiguous from 0", "no .sql file outside the journal in drizzle/", "h09_bad.sql: creates tables, so enables RLS, denies and revokes in the same file"]));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("catches an embedded-module drift and a bare CREATE TABLE", () => {
+    const dir = sandbox();
+    try {
+      const gp = join(dir, "src", "db", "migrations.generated.ts");
+      writeFileSync(gp, readFileSync(gp, "utf8").replace(/\{\s*"tag": "0021_r7_single_centre"[\s\S]*$/, "];\n"));
+      writeFileSync(join(dir, "drizzle", "harness", "h09_bare.sql"), "create table h09_t (id int); alter table h09_t enable row level security; create policy deny_all on h09_t using (false); revoke all on h09_t from anon;");
+      const bad = failing(staticLedger(dir));
+      expect(bad).toContain("embedded PGlite migrations match the journal");
+      expect(bad).toContain("h09_bare.sql: idempotent forms only");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("live Postgres", () => {
+  it("refuses a non-loopback URL before touching anything", async () => {
+    await expect(livePgChecks("postgres://u:p@db.example.com:5432/postgres", root)).rejects.toThrow(/loopback/);
+  });
+
+  it.skipIf(!process.env.HARNESS_GATE_PG_URL)("applies the journal and every harness file twice, and denies anon and authenticated on tables, sequences and functions", async () => {
+    const r = await livePgChecks(process.env.HARNESS_GATE_PG_URL!, root);
+    expect(failing(r.checks)).toEqual([]);
+    expect(r.harnessTables.length).toBeGreaterThanOrEqual(7);
+  }, 120_000);
+
+  it.skipIf(!process.env.HARNESS_GATE_PG_URL)("catches a harness file that does not lock itself down", async () => {
+    const dir = sandbox();
+    try {
+      writeFileSync(join(dir, "drizzle", "harness", "h09_open.sql"), "create table if not exists h09_open (id int);");
+      const r = await livePgChecks(process.env.HARNESS_GATE_PG_URL!, dir);
+      expect(failing(r.checks).some((n) => n.startsWith("harness tables deny"))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
