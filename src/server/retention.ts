@@ -111,10 +111,6 @@ export async function runRetention(db: DB, opts: { now?: Date; chunk?: number } 
   // Open cards that never settled get a terminal status and are scrubbed first; generation runs that went quiet are marked unknown without waiting for a later preview.
   removed.ai_open_closed = await closeAbandonedCards(db, new Date(days(now, RETENTION.aiOpenCardDays)), Math.min(chunk, 500));
   removed.ai_generations_reconciled = await reconcileStaleGenerations(db, undefined, Math.min(chunk, 200));
-  await run(
-    "ai_pending_actions",
-    sql`with d as (delete from ai_pending_actions where id in (select id from ai_pending_actions where created_at < ${cutoff(now, RETENTION.aiPendingDays)} limit ${chunk}) returning 1) select count(*)::int as n from d`,
-  );
   await run("ai_call_prompts", sql`with d as (update ai_calls set prompt = '' where id in (select id from ai_calls where prompt <> '' and created_at < ${cutoff(now, RETENTION.aiPromptDays)} limit ${chunk}) returning 1) select count(*)::int as n from d`);
   // A preview that was never confirmed or cancelled expires after 10 minutes and can no longer run: its payload (phone numbers) goes now, not in 30 days.
   // The chat history holds a second copy of every preview card, so the cards are masked in the same pass (R9: they used to keep their details).
@@ -126,6 +122,12 @@ export async function runRetention(db: DB, opts: { now?: Date; chunk?: number } 
     await scrubPending(db, r.user_id, r.id);
   }
   removed.ai_pending_scrub = due.length;
+  // The 30-day delete comes AFTER the scrub above and takes only rows that really were scrubbed (a terminal status and an emptied payload): a card still open, or one the
+  // scrub (capped per run) has not reached yet, waits for a later run instead of being deleted with its personal data. Oldest first, bounded by the chunk.
+  await run(
+    "ai_pending_actions",
+    sql`with d as (delete from ai_pending_actions where id in (select id from ai_pending_actions where created_at < ${cutoff(now, RETENTION.aiPendingDays)} and payload = '{}'::jsonb and status not in ('pending', 'running', 'unknown') order by created_at limit ${chunk}) returning 1) select count(*)::int as n from d`,
+  );
   await run(
     "user_sessions",
     sql`with d as (delete from user_sessions where id in (select id from user_sessions where created_at < ${cutoff(now, RETENTION.sessionDays)} limit ${chunk}) returning 1) select count(*)::int as n from d`,

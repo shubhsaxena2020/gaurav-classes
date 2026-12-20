@@ -94,6 +94,18 @@ function grounded(corpus: string, needles: string[]): boolean {
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 const MONTH_RE = `(${MONTHS.join("|")}|${MONTHS.map((m) => m.slice(0, 3)).join("|")}|sept)`;
 const monthIndex = (w: string) => (w === "sept" ? 8 : MONTHS.findIndex((m) => m === w || m.slice(0, 3) === w) + 1);
+/**
+ * The text as far as DATES go: a whitespace-separated token that holds a digit and is anything other than a plain date, number or ordinal ("REF/2026-03-05/12",
+ * "INV-05.03.26", "AB-12-34", "Rs.5000", "2026-03-05T10:00") is a reference-like token, and nothing inside it is a date. Blanked (same length), not removed.
+ */
+const PLAIN_TOKEN = new RegExp(`^(?:\\d{1,2}(?:st|nd|rd|th)?|\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[/-]\\d{1,2}(?:[/-]\\d{4}|[/-]\\d{2})?|\\d{1,2}\\.\\d{1,2}\\.(?:\\d{4}|\\d{2})|\\d{4}|[\\d,]+(?:\\.\\d+)?)$`, "u");
+function dateText(corpus: string): string {
+  return corpus.replace(/\S+/gu, (tok) => {
+    if (!/\d/.test(tok)) return tok;
+    const core = tok.replace(/^[\s"'(\[{]+/u, "").replace(/[\s"')\]},;:!?]+$/u, "").replace(/\.+$/u, "");
+    return PLAIN_TOKEN.test(core) ? tok : " ".repeat(tok.length);
+  });
+}
 /** Every date the person wrote, as day, month and year (null when no year was written). Only real date expressions count: "5 march", "march 5th", "5/3", "05-03-2026". */
 function datesIn(corpus: string): { d: number; m: number; y: number | null }[] {
   const out: { d: number; m: number; y: number | null }[] = [];
@@ -118,6 +130,8 @@ function datesIn(corpus: string): { d: number; m: number; y: number | null }[] {
 /** Is this ISO date something the person said? Today is the default when no date was given; otherwise the date, a day and month (with the year when one was written), or "yesterday", must be in what they typed. */
 function dateGrounded(corpus: string, iso: string, today: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
+  // A date inside a reference-like token ("REF/2026-03-05/12", "INV-05.03.26") is part of that reference, not a payment date.
+  corpus = dateText(corpus);
   // An ISO date counts only as a whole token: not inside a longer number, date or reference ("12026-03-05", "2026-03-051", "REF2026-03-05X").
   const isos = [...corpus.matchAll(/(?<![\p{L}\d-])(\d{4}-\d{2}-\d{2})(?![\p{L}\d-])/gu)].map((x) => x[1]);
   const [ty, tm, td] = today.split("-").map(Number);
@@ -152,10 +166,15 @@ function referenceTyped(corpus: string, ref: string): boolean {
   const c = fold(corpus);
   const r = fold(ref);
   if (!r) return false;
+  // It must be a whole delimited token (or tokens): not a fragment of a longer reference ("12" inside "AB-12-34", "A-12" inside "A-12-9"). What may touch it is
+  // white space, an opening bracket or quote or a colon before it, and white space, closing punctuation or a full stop that ends the sentence after it.
   for (let at = c.indexOf(r); at !== -1; at = c.indexOf(r, at + 1)) {
     const before = c[at - 1];
     const after = c[at + r.length];
-    if ((before === undefined || !/[\p{L}\p{N}]/u.test(before)) && (after === undefined || !/[\p{L}\p{N}]/u.test(after))) return true;
+    const next = c[at + r.length + 1];
+    const okBefore = before === undefined || /[\s(\["'{:=,;]/u.test(before);
+    const okAfter = after === undefined || /[\s)\]"'},;:!?]/u.test(after) || (after === "." && (next === undefined || /\s/u.test(next)));
+    if (okBefore && okAfter) return true;
   }
   return false;
 }

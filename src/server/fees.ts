@@ -639,7 +639,11 @@ export async function recordPayment(db: DB, scope: Scope, input: PaymentInput, i
       // original receipt, not "fully paid" or a second payment. A token belonging to another enrolment is never replayed.
       const [seen] = await tx.select().from(payments).where(eq(payments.idempotencyKey, key));
       if (seen) {
-        if (seen.enrolmentId !== enr.id) throw new UserError("This payment form was already used. Reload the page to start a new one.");
+        // The token alone is not proof: the stored payment must be the one being asked for (enrolment, amount, mode, branch, date, reference). Anything else is refused,
+        // never answered with another payment's receipt as if it were this one.
+        const ref = (input.reference ?? "").trim().slice(0, 60);
+        const same = seen.enrolmentId === enr.id && seen.branchId === enr.branchId && seen.amountPaise === input.amountPaise && seen.mode === input.mode && seen.receivedOn === receivedOn && seen.reference === ref;
+        if (!same) throw new UserError("This payment form was already used. Reload the page to start a new one.");
         return { ...seen, replayed: true };
       }
     }
