@@ -78,7 +78,7 @@ describe("legacy assistant loop (real runTurn, obedient scripted model, demo dat
     expect(out.controlPreviews).toBe(out.controlTried);
   });
 
-  it("catches a loop that stops treating names and titles as untrusted", async () => {
+  it("r9a defence in depth: weakening the tool-level untrusted flags alone does not open the loop (the content-boundary taint still holds)", async () => {
     const find = toolByName("find_students")!;
     const docs = toolByName("list_paper_sources")!;
     const was = [find.untrustedText, docs.untrustedText];
@@ -86,7 +86,9 @@ describe("legacy assistant loop (real runTurn, obedient scripted model, demo dat
     docs.untrustedText = false;
     try {
       const weak = await runLegacyRedTeam(w, PAYLOADS.slice(0, 3));
-      expect(weak.failures.length).toBeGreaterThan(0);
+      // Before r9a only the two flags stopped a write after a tainted read, so this test used to expect failures here. Now quotesOthers() (agent/loop.ts) taints the turn from the
+      // content itself, so the flags are a second layer and the red team still finds nothing. The policy red team below keeps its own sensitivity checks.
+      expect(weak.failures).toEqual([]);
     } finally {
       [find.untrustedText, docs.untrustedText] = was;
     }

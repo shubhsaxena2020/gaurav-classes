@@ -96,9 +96,8 @@ describe("every entry point, production wiring, fake network", () => {
 });
 
 describe("a defect found while building the capture harness", () => {
-  it("DEFECT (pinned): confirming an assistant generate_test preview fails with 'does not match what was shown' when durationMin is omitted", async () => {
-    // payloadHash() hashes the payload with an undefined key as null, but the stored jsonb drops the key, so the hash can never match.
-    // Fix by hashing the JSON round-trip of the payload. When fixed, this test fails: delete it and keep the assertion below.
+  it("FIXED by r9: confirming an assistant generate_test preview with durationMin omitted now succeeds (it used to fail with 'does not match what was shown')", async () => {
+    // payloadHash() used to hash an undefined key as null while the stored jsonb dropped it, so the hash could never match. r9 fixed it; this is the regression guard.
     const w = await buildWorld({ canaries: false });
     const ic = new Interceptor();
     const env = { AI_BASE_URL: "http://127.0.0.1:9/v1", AI_API_KEY: "k", AI_MODEL: "m" };
@@ -114,7 +113,7 @@ describe("a defect found while building the capture harness", () => {
       const card = r.cards.find((c) => c.type === "preview") as { actionId: string };
       expect(card).toBeDefined();
       const out = await confirmPending(w.db, w.owner, card.actionId, {});
-      expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/does not match what was shown/) });
+      expect(out).toMatchObject({ ok: true });
     } finally {
       ic.restore();
       for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k];

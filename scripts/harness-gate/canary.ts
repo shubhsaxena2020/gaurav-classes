@@ -309,21 +309,13 @@ export async function runCanaryCapture(world?: World): Promise<{ results: EntryR
  * Leaks present in today's code. The vitest check is strict in both directions: a leak not listed here fails the test (new leak), and an entry
  * listed here that no longer leaks fails it too (remove the line). The gate script reports every listed leak as a FAILURE regardless.
  */
+/**
+ * What still leaves the building, measured on the harness-int base (r9-int). r9 closed the person-data leaks the first capture found (assistant tool results,
+ * typed text and history replay, test-generator instructions and search query: 12 of the original 15). The three left are DOCUMENT text, sent as the user pasted it.
+ */
 export const KNOWN_LEAKS: { entry: string; kind: CanaryKind; ref: string; why: string }[] = [
-  { entry: "assistant_reads", kind: "name", ref: "C-01", why: "find_students, top_dues and attendance_status put student names into tool results; callModel scrubs only the logged copy (agent/call.ts) and submits the original messages" },
-  { entry: "assistant_user_text", kind: "name", ref: "C-01", why: "text the staff member types is sent as typed" },
-  { entry: "assistant_user_text", kind: "phone", ref: "C-01", why: "text the staff member types is sent as typed" },
-  { entry: "assistant_user_text", kind: "guardianName", ref: "C-01", why: "text the staff member types is sent as typed" },
-  { entry: "assistant_user_text", kind: "guardianPhone", ref: "C-01", why: "text the staff member types is sent as typed" },
-  { entry: "assistant_history_replay", kind: "name", ref: "C-01", why: "the last 10 stored messages are replayed to the model verbatim (agent/loop.ts loadHistory)" },
   { entry: "legacy_mcq_drafts", kind: "doc", ref: "C-01", why: "pasted chapter notes are sent whole; only roster names, phones and e-mails are scrubbed (ai/mcq.ts, ai/pseudonym.ts)" },
   { entry: "testgen_uploaded_paper", kind: "doc", ref: "C-01", why: "uploaded paper questions and options are sent as style examples (testgen/generate.ts buildGeneratePrompt)" },
-  { entry: "testgen_pasted_instructions", kind: "name", ref: "C-01", why: "teacher instructions are sent as typed" },
-  { entry: "testgen_pasted_instructions", kind: "phone", ref: "C-01", why: "teacher instructions are sent as typed" },
-  { entry: "testgen_pasted_instructions", kind: "guardianName", ref: "C-01", why: "teacher instructions are sent as typed" },
-  { entry: "testgen_pasted_instructions", kind: "guardianPhone", ref: "C-01", why: "teacher instructions are sent as typed" },
-  { entry: "testgen_pasted_instructions", kind: "dob", ref: "C-01", why: "teacher instructions are sent as typed" },
-  { entry: "testgen_web_search", kind: "name", ref: "C-01", why: "exam and subject text is put into the Firecrawl search query unfiltered" },
   { entry: "testgen_via_assistant_confirm", kind: "doc", ref: "C-01", why: "same generator, reached through Confirm" },
 ];
 
