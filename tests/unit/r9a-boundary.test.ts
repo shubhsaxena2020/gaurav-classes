@@ -14,7 +14,7 @@ import type { AiProvider } from "@/server/ai/provider";
 import type { ChatLlm, ChatMessage, ChatResult } from "@/server/ai/agent/llm";
 import { Boundary, DataBoundaryError, guardLlm, outbound, outboundText, rosterNames } from "@/server/ai/boundary";
 import { chatHistory, clearHistory, OMITTED_ANSWER, runTurn, systemPrompt, TAINT_MESSAGE } from "@/server/ai/agent/loop";
-import { confirmPending } from "@/server/ai/agent/pending";
+import { confirmCurrent } from "./confirm-current";
 import { scriptedLlm } from "@/server/ai/agent/scripted";
 import { draftFeeReminders } from "@/server/ai/fee-reminders";
 import { generateMcqDrafts, MIN_NOTES_CHARS } from "@/server/ai/mcq";
@@ -312,7 +312,7 @@ describe("L2: retention of prompts and previews", () => {
     expect(JSON.stringify(row.preview)).not.toContain("9000009911");
     expect((await db.select().from(s.aiChatMessages).where(eq(s.aiChatMessages.userId, adminGeeta.userId))).length).toBe(0);
     expect((await db.select().from(s.aiCalls).where(eq(s.aiCalls.userId, adminGeeta.userId))).every((c) => c.prompt === "")).toBe(true);
-    expect(await confirmPending(db, adminGeeta, card.actionId)).toMatchObject({ ok: false });
+    expect(await confirmCurrent(db, adminGeeta, card.actionId)).toMatchObject({ ok: false });
   });
 
   it("retention: an expired preview is scrubbed in the chat card as well as in the pending row; old stored prompts are blanked", async () => {

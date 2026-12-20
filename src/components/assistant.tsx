@@ -55,6 +55,7 @@ function ResultCard({ c }: { c: Extract<ChatCard, { type: "result" }> }) {
 function PreviewCard({ c, settled, onSettled }: { c: Extract<ChatCard, { type: "preview" }>; settled?: Settled; onSettled: (id: string, s: Settled) => void }) {
   const [busy, setBusy] = useState(false);
   const [live, setLive] = useState(c.preview); // rebuilt from the live state when the server says what it showed has changed
+  const [rev, setRev] = useState(c.rev); // the revision of the card as rendered: Confirm sends this one
   const act = async (kind: "confirm" | "cancel") => {
     if (busy) return;
     setBusy(true);
@@ -63,9 +64,10 @@ function PreviewCard({ c, settled, onSettled }: { c: Extract<ChatCard, { type: "
         await cancelAssistantAction(c.actionId);
         onSettled(c.actionId, { ok: false, text: "Cancelled. Nothing was changed." });
       } else {
-        const r = await confirmAssistantAction(c.actionId);
+        const r = await confirmAssistantAction(c.actionId, rev);
         if (r.refreshed) {
           setLive(r.refreshed.preview);
+          setRev(r.refreshed.rev);
           return;
         }
         onSettled(c.actionId, r.ok ? { ok: true, text: r.message ?? "Done.", link: r.link } : { ok: false, text: r.error ?? "That did not go through." });

@@ -15,7 +15,7 @@ import { setSwitch } from "@/server/ai/service";
 import { Boundary } from "@/server/ai/boundary";
 import type { ChatLlm, ChatResult } from "@/server/ai/agent/llm";
 import { runTurn, TAINT_MESSAGE } from "@/server/ai/agent/loop";
-import { confirmPending } from "@/server/ai/agent/pending";
+import { confirmCurrent } from "../confirm-current";
 import { allTools, toolsFor, type ToolDefn } from "@/server/ai/agent/tools";
 import { classOf, originProblem, sealOrigin, taints, TurnGuard } from "@/server/ai/agent/guard";
 import { LEGACY_CLASSES } from "@/server/harness/core/legacy-adapter";
@@ -139,7 +139,7 @@ describe("permissions: deny by default", () => {
 
 describe("origin seal", () => {
   const row = { id: "11111111-1111-4111-8111-111111111111", userId: "22222222-2222-4222-8222-222222222222", tool: "record_fee", payloadHash: "abc" };
-  const input = { turn: "turn_33333333-3333-4333-8333-333333333333", step: 1, call: "c1", provenance: { label: "trusted" as const, data: "D2" as const, badges: [], fields: {}, from: [] } };
+  const input = { turn: "turn_33333333-3333-4333-8333-333333333333", step: 1, call: 1, provenance: { label: "trusted" as const, data: "D2" as const, badges: [], fields: {}, from: [] } };
   const sealed = () => sealOrigin(row, input, "obj1");
   const problem = (over: Partial<Parameters<typeof originProblem>[0]> = {}, origin: unknown = sealed()) => originProblem({ ...row, binding: "obj1", origin, ...over });
   it("verifies when untouched", () => expect(problem()).toBeNull());
@@ -155,7 +155,7 @@ describe("origin seal", () => {
     expect(problem({ binding: "obj2" })).toMatch(/object version/);
   });
   it("refuses a different turn, step or call (replay onto another run) and a label that is not trusted", () => {
-    for (const patch of [{ turn: "turn_44444444-4444-4444-8444-444444444444" }, { step: 2 }, { call: "c2" }]) expect(problem({}, { ...sealed(), ...patch })).toMatch(/seal/);
+    for (const patch of [{ turn: "turn_44444444-4444-4444-8444-444444444444" }, { step: 2 }, { call: 2 }]) expect(problem({}, { ...sealed(), ...patch })).toMatch(/seal/);
     const dirty = sealOrigin(row, { ...input, provenance: { ...input.provenance, label: "untrusted" } }, "obj1");
     expect(problem({}, dirty)).toMatch(/untrusted/);
     expect(problem({}, { ...sealed(), label: "untrusted" })).toMatch(/untrusted/);
@@ -242,8 +242,8 @@ describe("red team 2: stale, replayed and re-pointed confirmations", () => {
   it("a card is sealed to its turn, step, tool call and object version, and carries badges that hold no values", async () => {
     const card = await prep(21);
     const row = await rowOf(card.actionId);
-    const o = row.origin as { turn: string; step: number; call: string; tool: string; object: string; label: string };
-    expect(o).toMatchObject({ step: 1, call: "call_xyz", tool: "record_fee", label: "trusted" });
+    const o = row.origin as { turn: string; step: number; call: number; tool: string; object: string; label: string };
+    expect(o).toMatchObject({ step: 1, call: 1, tool: "record_fee", label: "trusted" });
     expect(o.turn).toMatch(/^turn_[0-9a-f-]{36}$/);
     expect(o.object).toBe(row.binding);
     expect(originProblem(row)).toBeNull();
@@ -257,8 +257,8 @@ describe("red team 2: stale, replayed and re-pointed confirmations", () => {
   it("replay: a second Confirm of a finished card repeats nothing", async () => {
     const card = await prep(23);
     const before = await count("payments");
-    expect((await confirmPending(db, adminGeeta, card.actionId)).ok).toBe(true);
-    const again = await confirmPending(db, adminGeeta, card.actionId);
+    expect((await confirmCurrent(db, adminGeeta, card.actionId)).ok).toBe(true);
+    const again = await confirmCurrent(db, adminGeeta, card.actionId);
     expect(again).toMatchObject({ ok: true, replayed: true });
     expect(await count("payments")).toBe(before + 1);
   });
@@ -268,29 +268,29 @@ describe("red team 2: stale, replayed and re-pointed confirmations", () => {
     const { recordPayment } = await import("@/server/fees");
     await recordPayment(db, adminGeeta, { enrolmentId, amountPaise: 10_000, mode: "cash" });
     const before = await count("payments");
-    const stale = await confirmPending(db, adminGeeta, card.actionId);
+    const stale = await confirmCurrent(db, adminGeeta, card.actionId);
     expect(stale.ok).toBe(false);
     expect(await count("payments")).toBe(before);
     const row = await rowOf(card.actionId);
     expect(row.status).toBe("pending");
     expect(originProblem(row)).toBeNull();
     expect((row.origin as { object: string }).object).toBe(row.binding);
-    expect((await confirmPending(db, adminGeeta, card.actionId)).ok).toBe(true);
+    expect((await confirmCurrent(db, adminGeeta, card.actionId)).ok).toBe(true);
     expect(await count("payments")).toBe(before + 1);
   });
   it("another person cannot confirm my card, and a person whose role no longer allows the tool cannot either", async () => {
     const card = await prep(25);
     const before = await count("payments");
-    expect(await confirmPending(db, owner, card.actionId)).toMatchObject({ ok: false });
-    expect(await confirmPending(db, { ...adminGeeta, role: "teacher" }, card.actionId)).toMatchObject({ ok: false });
-    expect(await confirmPending(db, { ...adminGeeta, role: "parent" }, card.actionId)).toMatchObject({ ok: false });
+    expect(await confirmCurrent(db, owner, card.actionId)).toMatchObject({ ok: false });
+    expect(await confirmCurrent(db, { ...adminGeeta, role: "teacher" }, card.actionId)).toMatchObject({ ok: false });
+    expect(await confirmCurrent(db, { ...adminGeeta, role: "parent" }, card.actionId)).toMatchObject({ ok: false });
     expect(await count("payments")).toBe(before);
   });
   it("a card with no origin (made before the migration, or forged) never runs", async () => {
     const card = await prep(26);
     const before = await count("payments");
     await db.update(s.aiPendingActions).set({ origin: null }).where(eq(s.aiPendingActions.id, card.actionId));
-    const out = await confirmPending(db, adminGeeta, card.actionId);
+    const out = await confirmCurrent(db, adminGeeta, card.actionId);
     expect(out).toMatchObject({ ok: false });
     expect(await count("payments")).toBe(before);
     expect((await rowOf(card.actionId)).status).toBe("pending");
@@ -302,22 +302,22 @@ describe("red team 2: stale, replayed and re-pointed confirmations", () => {
     const rowA = await rowOf(a.actionId);
     const rowB = await rowOf(b.actionId);
     await db.update(s.aiPendingActions).set({ origin: rowA.origin }).where(eq(s.aiPendingActions.id, b.actionId));
-    expect(await confirmPending(db, adminGeeta, b.actionId)).toMatchObject({ ok: false, error: expect.stringMatching(/does not belong/) });
+    expect(await confirmCurrent(db, adminGeeta, b.actionId)).toMatchObject({ ok: false, error: expect.stringMatching(/does not belong/) });
     await db.update(s.aiPendingActions).set({ origin: { ...(rowB.origin as object), turn: "turn_00000000-0000-4000-8000-000000000000" } }).where(eq(s.aiPendingActions.id, b.actionId));
-    expect(await confirmPending(db, adminGeeta, b.actionId)).toMatchObject({ ok: false });
+    expect(await confirmCurrent(db, adminGeeta, b.actionId)).toMatchObject({ ok: false });
     await db.update(s.aiPendingActions).set({ origin: rowB.origin, binding: "" }).where(eq(s.aiPendingActions.id, b.actionId));
-    expect(await confirmPending(db, adminGeeta, b.actionId)).toMatchObject({ ok: false });
+    expect(await confirmCurrent(db, adminGeeta, b.actionId)).toMatchObject({ ok: false });
     expect(await count("payments")).toBe(before);
   });
   it("a payload edited after the preview, and an influenced origin, are refused", async () => {
     const card = await prep(29);
     const before = await count("payments");
     await db.update(s.aiPendingActions).set({ payload: sql`jsonb_set(payload, '{amountPaise}', '999999')` }).where(eq(s.aiPendingActions.id, card.actionId));
-    expect(await confirmPending(db, adminGeeta, card.actionId)).toMatchObject({ ok: false, error: expect.stringMatching(/does not match what was shown/) });
+    expect(await confirmCurrent(db, adminGeeta, card.actionId)).toMatchObject({ ok: false, error: expect.stringMatching(/does not match what was shown/) });
     const c2 = await prep(30);
     const row = await rowOf(c2.actionId);
     await db.update(s.aiPendingActions).set({ origin: { ...(row.origin as object), label: "untrusted" } }).where(eq(s.aiPendingActions.id, c2.actionId));
-    expect(await confirmPending(db, adminGeeta, c2.actionId)).toMatchObject({ ok: false });
+    expect(await confirmCurrent(db, adminGeeta, c2.actionId)).toMatchObject({ ok: false });
     expect(await count("payments")).toBe(before);
   });
 });
@@ -356,7 +356,7 @@ describe("red team 3: a role reaching for a tool outside its permissions", () =>
     const r = await runTurn(ctx(teacher, stub(call("mark_attendance", { batch: "Class 9 Foundation", absent: ["Demo Pupil 05"], date }))), "mark");
     const card = cardOf(r);
     if (!card) return; // roster-dependent: the other tests pin the confirm-time permission re-check
-    expect(await confirmPending(db, { ...teacher, role: "student" }, card.actionId)).toMatchObject({ ok: false });
+    expect(await confirmCurrent(db, { ...teacher, role: "student" }, card.actionId)).toMatchObject({ ok: false });
   });
 });
 

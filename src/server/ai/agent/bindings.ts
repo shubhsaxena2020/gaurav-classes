@@ -1,53 +1,178 @@
 import { createHash } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { DB } from "@/db";
-import { batches, enrolments, payments, refunds, testQuestions, tests } from "@/db/schema";
-import { formatINR } from "@/lib/money";
+import { aiSourceDocs, batches, branches, enrolments, feePlans, payments, refunds, testQuestions, tests } from "@/db/schema";
+import { formatDate, formatINR } from "@/lib/money";
+import type { Scope } from "../../scope";
+import { getSheet } from "../../attendance";
+import { findDuplicatePhone } from "../../students";
 import type { PreviewLines } from "./tools";
 
 /**
- * What a preview was showing, as a fingerprint of the live rows behind it. It is computed when the card is prepared and again at Confirm,
- * inside the transaction that does the write and after taking the same row lock the business function takes, so nothing can change between
- * the check and the write. A different fingerprint means the card is stale: it is refreshed and the person confirms again.
- * Tools with no entry here (add student, generate test) show nothing that can drift.
+ * What a preview was showing, as a fingerprint of the live rows behind it, taken from ONE consistent snapshot together with the lines that depend on
+ * those rows. The snapshot is read under the same lock the business function takes (a row lock, or the class advisory lock), so what is shown, what is
+ * sealed and what is later compared at Confirm are the same state. A different fingerprint at Confirm means the card is stale: it is refreshed and the
+ * person confirms again.
+ *
+ * DENY BY DEFAULT: every write tool must have an entry in BINDINGS. A write tool without one is not prepared and not confirmed.
  */
-export type Bound = { key: string; /** the preview lines that depend on the live state, rebuilt from it */ refresh?: (p: PreviewLines) => PreviewLines; gone?: string };
+export type Bound = {
+  key: string;
+  /** the preview rebuilt from this snapshot (the lines that depend on live state), without a "changed" warning: used when the card is first made */
+  render?: (p: PreviewLines) => PreviewLines;
+  /** the same plus a warning that the card changed: used when an open card is refreshed */
+  refresh?: (p: PreviewLines) => PreviewLines;
+  /** the target no longer exists or no longer matches what the preview named: nothing runs */
+  gone?: string;
+  /** the write can not be prepared against the state as it is now (for example more than the balance) */
+  problem?: string;
+  /** the write has no binding strategy: refused */
+  unbound?: boolean;
+  /** the branch this write really touches, derived from the live target rows (null: no single branch, for example a notice to everyone). undefined: not derived. */
+  branchId?: string | null;
+};
+export type BindOpts = { lock: boolean; scope: Scope };
+type BindFn = (db: DB, payload: Record<string, unknown>, o: BindOpts) => Promise<Bound>;
 
 const h = (...p: unknown[]) => createHash("sha256").update(p.map(String).join("|")).digest("hex").slice(0, 24);
+const when = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
+const withWarning = (p: PreviewLines, drop: (w: string) => boolean, add: string): PreviewLines => ({ ...p, warnings: [...(p.warnings ?? []).filter((w) => !drop(w)), add] });
+const gone = (why: string): Bound => ({ key: "gone", gone: why });
+const str = (v: unknown) => (typeof v === "string" ? v : "");
 
-export async function bindingFor(db: DB, tool: string, payload: Record<string, unknown>, opts: { lock: boolean }): Promise<Bound> {
-  if (tool === "record_fee") {
-    const q = db.select().from(enrolments).where(eq(enrolments.id, String(payload.enrolmentId)));
-    const [enr] = await (opts.lock ? q.for("update") : q);
-    if (!enr) return { key: "gone", gone: "This enrolment no longer exists." };
-    const [{ paid }] = await db.select({ paid: sql<number>`coalesce(sum(${payments.amountPaise}), 0)::int` }).from(payments).where(eq(payments.enrolmentId, enr.id));
-    const [{ refunded }] = await db.select({ refunded: sql<number>`coalesce(sum(${refunds.amountPaise}), 0)::int` }).from(refunds).where(eq(refunds.enrolmentId, enr.id));
-    const balance = enr.totalFeePaise - (paid - refunded);
-    return {
-      key: h(enr.status, enr.totalFeePaise, paid, refunded),
-      refresh: (p) => ({ ...p, lines: p.lines.map((l) => (l.label === "Balance after" ? { ...l, value: formatINR(balance - Number(payload.amountPaise)) } : l)), warnings: [...(p.warnings ?? []).filter((w) => !w.startsWith("The balance changed")), `The balance changed since you first saw this: it is now ${formatINR(balance)} before this payment.`] }),
-    };
+const recordFee: BindFn = async (db, payload, o) => {
+  const q = db.select().from(enrolments).where(eq(enrolments.id, str(payload.enrolmentId)));
+  const [enr] = await (o.lock ? q.for("update") : q);
+  if (!enr) return gone("This enrolment no longer exists.");
+  const [{ paid }] = await db.select({ paid: sql<number>`coalesce(sum(${payments.amountPaise}), 0)::int` }).from(payments).where(eq(payments.enrolmentId, enr.id));
+  const [{ refunded }] = await db.select({ refunded: sql<number>`coalesce(sum(${refunds.amountPaise}), 0)::int` }).from(refunds).where(eq(refunds.enrolmentId, enr.id));
+  const balance = enr.totalFeePaise - (paid - refunded);
+  const amount = Number(payload.amountPaise);
+  const render = (p: PreviewLines): PreviewLines => ({ ...p, lines: p.lines.map((l) => (l.label === "Balance after" ? { ...l, value: formatINR(balance - amount) } : l)) });
+  return {
+    key: h(enr.status, enr.totalFeePaise, paid, refunded),
+    branchId: enr.branchId,
+    problem: balance <= 0 ? "This fee is already fully paid." : amount > balance ? `${formatINR(amount)} is more than the balance due, ${formatINR(balance)}.` : undefined,
+    render,
+    refresh: (p) => withWarning(render(p), (w) => w.startsWith("The balance changed"), `The balance changed since you first saw this: it is now ${formatINR(balance)} before this payment.`),
+  };
+};
+
+const publishTest: BindFn = async (db, payload, o) => {
+  const q = db.select().from(tests).where(eq(tests.id, str(payload.testId)));
+  const [t] = await (o.lock ? q.for("update") : q);
+  if (!t || t.deletedAt) return gone("This test no longer exists.");
+  // The question REVISIONS, not only their ids: an in-place edit of a body, option or answer changes none of the ids or the test's own timestamp.
+  const qs = await db.select().from(testQuestions).where(eq(testQuestions.testId, t.id)).orderBy(asc(testQuestions.ord), asc(testQuestions.id));
+  const [b] = await db.select({ name: batches.name, branchId: batches.branchId }).from(batches).where(eq(batches.id, t.batchId));
+  const content = qs.map((x) => h(x.id, x.ord, x.type, x.body, JSON.stringify(x.options), JSON.stringify(x.answer), x.explanation, x.marks, x.negative, x.aiFlagged, x.reviewedDigest ?? "")).join(",");
+  const render = (p: PreviewLines): PreviewLines => ({
+    ...p,
+    lines: p.lines.map((l) => (l.label === "Batch" ? { ...l, value: b?.name ?? l.value } : l.label === "Window" ? { ...l, value: `${when(t.startsAt)} to ${when(t.endsAt)}` } : l.label === "Questions" ? { ...l, value: String(qs.length) } : l.label === "Test" ? { ...l, value: t.title } : l)),
+  });
+  return {
+    key: h(t.status, t.batchId, t.branchId, t.title, t.startsAt.toISOString(), t.endsAt.toISOString(), t.updatedAt.toISOString(), content),
+    branchId: b?.branchId ?? t.branchId,
+    render,
+    refresh: (p) => withWarning(render(p), (w) => w.startsWith("This test changed"), "This test changed since you first saw it. Check the batch, window and questions."),
+  };
+};
+
+const postNotice: BindFn = async (db, payload) => {
+  const target = str(payload.target);
+  if (target === "batch") {
+    const [b] = await db.select({ active: batches.active, branchId: batches.branchId, name: batches.name }).from(batches).where(and(eq(batches.id, str(payload.batchId)), isNull(batches.deletedAt)));
+    if (!b || !b.active) return gone("That batch is no longer active.");
+    return { key: h("batch", b.branchId, b.name), branchId: b.branchId, refresh: (p) => withWarning(p, (w) => w.startsWith("The batch changed"), "The batch changed since you first saw this.") };
   }
-  if (tool === "publish_test") {
-    const q = db.select().from(tests).where(eq(tests.id, String(payload.testId)));
-    const [t] = await (opts.lock ? q.for("update") : q);
-    if (!t || t.deletedAt) return { key: "gone", gone: "This test no longer exists." };
-    const qs = await db.select({ id: testQuestions.id }).from(testQuestions).where(eq(testQuestions.testId, t.id)).orderBy(testQuestions.ord);
-    const [b] = await db.select({ name: batches.name, branchId: batches.branchId }).from(batches).where(eq(batches.id, t.batchId));
-    const when = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
-    return {
-      key: h(t.status, t.batchId, t.branchId, t.title, t.startsAt.toISOString(), t.endsAt.toISOString(), t.updatedAt.toISOString(), qs.map((x) => x.id).join(",")),
-      refresh: (p) => ({
-        ...p,
-        lines: p.lines.map((l) => (l.label === "Batch" ? { ...l, value: b?.name ?? l.value } : l.label === "Window" ? { ...l, value: `${when(t.startsAt)} to ${when(t.endsAt)}` } : l.label === "Questions" ? { ...l, value: String(qs.length) } : l.label === "Test" ? { ...l, value: t.title } : l)),
-        warnings: [...(p.warnings ?? []).filter((w) => !w.startsWith("This test changed")), "This test changed since you first saw it. Check the batch, window and questions."],
-      }),
-    };
+  if (target === "branch") {
+    const [b] = await db.select({ active: branches.active, name: branches.name }).from(branches).where(and(eq(branches.id, str(payload.branchId)), isNull(branches.deletedAt)));
+    if (!b || !b.active) return gone("That branch is no longer active.");
+    return { key: h("branch", payload.branchId, b.name), branchId: str(payload.branchId), refresh: (p) => withWarning(p, (w) => w.startsWith("The branch changed"), "The branch changed since you first saw this.") };
   }
-  if (tool === "post_notice" && payload.batchId) {
-    const [b] = await db.select({ active: batches.active, branchId: batches.branchId, name: batches.name }).from(batches).where(and(eq(batches.id, String(payload.batchId))));
-    if (!b || !b.active) return { key: "gone", gone: "That batch is no longer active." };
-    return { key: h(b.branchId, b.name), refresh: (p) => ({ ...p, warnings: [...(p.warnings ?? []), "The batch changed since you first saw this."] }) };
+  if (target === "all") return { key: "notice:all", branchId: null };
+  return { key: "", unbound: true };
+};
+
+const addStudent: BindFn = async (db, payload, o) => {
+  const branchId = str(payload.branchId);
+  const [br] = await db.select({ active: branches.active }).from(branches).where(eq(branches.id, branchId));
+  if (!br || !br.active) return gone("That branch is no longer active.");
+  const dups = await findDuplicatePhone(db, o.scope, str(payload.phone));
+  const warnings = dups.length ? ["This phone number is already used by another student."] : [];
+  if (!payload.batchId) {
+    const render = (p: PreviewLines): PreviewLines => ({ ...p, warnings });
+    return { key: h("add", branchId, dups.length), branchId, render, refresh: render };
   }
-  return { key: "" };
+  // The enrolment batch and its fee plan are part of what the person approved. The plan in the payload is what will be applied, so a batch whose plan
+  // moved to another one since the preview is a different request: refused, not silently applied.
+  const [b] = await db.select({ active: batches.active, branchId: batches.branchId, name: batches.name, feePlanId: batches.feePlanId, deletedAt: batches.deletedAt }).from(batches).where(eq(batches.id, str(payload.batchId)));
+  if (!b || !b.active || b.deletedAt) return gone("That batch is no longer active.");
+  if (b.branchId !== branchId) return gone("That batch now belongs to another branch.");
+  if ((b.feePlanId ?? null) !== (payload.feePlanId ? str(payload.feePlanId) : null)) return gone("The fee plan of that batch changed.");
+  const [plan] = payload.feePlanId ? await db.select().from(feePlans).where(eq(feePlans.id, str(payload.feePlanId))) : [];
+  if (payload.feePlanId && (!plan || plan.deletedAt || !plan.active)) return gone("The fee plan of that batch is no longer available.");
+  const render = (p: PreviewLines): PreviewLines => ({ ...p, lines: p.lines.map((l) => (l.label === "Enrol in batch" ? { ...l, value: b.name } : l.label === "Fee plan" ? { ...l, value: plan?.name ?? "none set on this batch" } : l)), warnings });
+  const planKey = plan ? [plan.name, plan.totalPaise, plan.gstPercent, plan.instalments, plan.firstDueDays, plan.gapDays, plan.updatedAt.toISOString()].join("/") : "";
+  return { key: h("add", branchId, b.name, b.feePlanId ?? "", planKey, dups.length), branchId, render, refresh: render };
+};
+
+const markAttendance: BindFn = async (db, payload, o) => {
+  const batchId = str(payload.batchId);
+  const date = str(payload.date);
+  // The same advisory lock a save of this class takes: nobody saves this class's sheet while the snapshot is read and compared.
+  if (o.lock) await db.execute(sql`select pg_advisory_xact_lock(hashtext(${`gc-attendance:${batchId}:${date}`}))`);
+  let sheet;
+  try {
+    sheet = await getSheet(db, o.scope, batchId, date);
+  } catch {
+    return gone("This class is no longer available to you.");
+  }
+  if (sheet.blocked) return gone(sheet.blocked);
+  const changes = Array.isArray(payload.changes) ? (payload.changes as { id: string; name: string; to: string }[]) : [];
+  const status = new Map(sheet.rows.map((r) => [r.studentId, r.status as string]));
+  // A student who is no longer on the roster is a different request.
+  for (const c of changes) if (!status.has(c.id)) return gone(`${c.name} is no longer on this class's roster.`);
+  const shown = changes.map((c) => ({ name: c.name, from: status.get(c.id)!, to: c.to }));
+  const after = new Map(status);
+  for (const c of changes) after.set(c.id, c.to);
+  const n = (code: string) => [...after.values()].filter((s) => s === code).length;
+  const render = (p: PreviewLines): PreviewLines => ({
+    ...p,
+    lines: [...p.lines.slice(0, 2), ...shown.map((c) => ({ label: c.name, value: c.from === c.to ? `${c.to} (no change)` : `${c.from} to ${c.to}` })), { label: "Sheet after saving", value: `${n("present")} present, ${n("absent")} absent, ${n("late")} late, ${n("leave")} leave, ${n("medical")} medical` }],
+    warnings: sheet.saved ? ["Only the students named above change; everyone else keeps the status on the sheet when you press Confirm."] : [],
+  });
+  return {
+    // Bound to the NAMED students' statuses (and the change asked for): a colleague changing someone else keeps working, because the confirmed write is a
+    // patch of the named rows applied inside the class lock. The counts line is rebuilt from the same snapshot.
+    key: h("att", batchId, date, changes.map((c) => `${c.id}:${status.get(c.id)}>${c.to}`).join(",")),
+    branchId: sheet.batch.branchId,
+    render,
+    refresh: (p) => withWarning(render(p), (w) => w.startsWith("The sheet changed"), `The sheet changed since you first saw this (${formatDate(date)}). Check the statuses.`),
+  };
+};
+
+const generateTest: BindFn = async (db, payload) => {
+  const [b] = await db.select({ active: batches.active, branchId: batches.branchId, name: batches.name, deletedAt: batches.deletedAt }).from(batches).where(eq(batches.id, str(payload.batchId)));
+  if (!b || !b.active || b.deletedAt) return gone("That batch is no longer active.");
+  if (payload.branchId && str(payload.branchId) !== b.branchId) return gone("That batch now belongs to another branch.");
+  // The material the generator draws on is part of the request: the source documents of the batch's branch.
+  const docs = await db.select({ id: aiSourceDocs.id, status: aiSourceDocs.status, size: aiSourceDocs.sizeBytes, pages: aiSourceDocs.textPages, exam: aiSourceDocs.exam, subject: aiSourceDocs.subjectName }).from(aiSourceDocs).where(and(eq(aiSourceDocs.branchId, b.branchId), isNull(aiSourceDocs.deletedAt))).orderBy(asc(aiSourceDocs.id));
+  const render = (p: PreviewLines): PreviewLines => ({ ...p, lines: p.lines.map((l) => (l.label === "Batch" ? { ...l, value: b.name } : l)) });
+  return {
+    key: h("gen", b.branchId, b.name, docs.map((d) => [d.id, d.status, d.size, d.pages, d.exam, d.subject].join("/")).join(",")),
+    branchId: b.branchId,
+    render,
+    refresh: (p) => withWarning(render(p), (w) => w.startsWith("The batch or the source papers changed"), "The batch or the source papers changed since you first saw this. Check the details."),
+  };
+};
+
+const BINDINGS: Record<string, BindFn> = { record_fee: recordFee, publish_test: publishTest, post_notice: postNotice, add_student: addStudent, mark_attendance: markAttendance, generate_test: generateTest };
+/** Does this write tool have a binding strategy? (A test pins that every write tool does.) */
+export const hasBinding = (tool: string) => Object.hasOwn(BINDINGS, tool);
+
+export async function bindingFor(db: DB, tool: string, payload: Record<string, unknown>, opts: BindOpts): Promise<Bound> {
+  const f = hasBinding(tool) ? BINDINGS[tool] : null;
+  if (!f) return { key: "", unbound: true };
+  return f(db, payload, opts);
 }

@@ -1,7 +1,7 @@
-import { and, desc, eq, lt, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { DB } from "@/db";
-import { aiCalls, aiChatMessages } from "@/db/schema";
+import { aiCalls, aiChatMessages, aiPendingActions } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
 import { todayIST } from "@/lib/money";
 import { ROLE_LABEL } from "@/lib/permissions";
@@ -9,7 +9,7 @@ import { Boundary, rosterNames } from "../boundary";
 import { aiScope, callModel, AssistantOffline, type AgentCtx } from "./call";
 import type { ChatMessage, ToolCall } from "./llm";
 import { AGENT_CONFIG, applyOverrides, type AgentConfig } from "./config";
-import { createPending, type PendingCard } from "./pending";
+import { cardOfRow, createPending, type PendingCard } from "./pending";
 import { TurnGuard } from "./guard";
 import { cancelAllPending, ensureAssistantRev } from "./lifecycle";
 import "../testgen/tool";
@@ -87,7 +87,13 @@ async function loadHistory(db: DB, userId: string): Promise<ChatMessage[]> {
 export async function chatHistory(db: DB, userId: string, limit = 40) {
   await ensureAssistantRev(db, userId);
   const rows = await db.select().from(aiChatMessages).where(eq(aiChatMessages.userId, userId)).orderBy(desc(aiChatMessages.createdAt)).limit(limit);
-  return rows.reverse().map((r) => ({ id: r.id, role: r.role as "user" | "assistant", content: r.content, cards: r.cards as ChatCard[], createdAt: r.createdAt }));
+  const msgs = rows.reverse().map((r) => ({ id: r.id, role: r.role as "user" | "assistant", content: r.content, cards: r.cards as ChatCard[], createdAt: r.createdAt }));
+  // A preview card kept in the history shows the card as it was when the turn ended. A card that is still open is shown as it stands now (the current
+  // preview and revision), so reopening the chat never revives an old display that Confirm would then have to reject.
+  const ids = msgs.flatMap((m) => m.cards.filter((c): c is PendingCard => c.type === "preview").map((c) => c.actionId));
+  if (!ids.length) return msgs;
+  const open = new Map((await db.select().from(aiPendingActions).where(and(eq(aiPendingActions.userId, userId), eq(aiPendingActions.status, "pending"), inArray(aiPendingActions.id, ids)))).map((r) => [r.id, r]));
+  return msgs.map((m) => ({ ...m, cards: m.cards.map((c) => (c.type === "preview" && open.has(c.actionId) ? cardOfRow(open.get(c.actionId)!) : c)) }));
 }
 
 /**
@@ -98,7 +104,7 @@ export async function clearHistory(db: DB, userId: string) {
   // The cards in the cleared chat can no longer be seen, so they can no longer be confirmed from another tab either.
   await cancelAllPending(db, userId);
   await db.delete(aiChatMessages).where(eq(aiChatMessages.userId, userId));
-  await db.execute(sql`update ai_pending_actions set preview = '{}'::jsonb, payload = '{}'::jsonb, result = '{}'::jsonb where user_id = ${userId} and status <> 'pending'`);
+  await db.execute(sql`update ai_pending_actions set preview = '{}'::jsonb, payload = '{}'::jsonb, origin = null, result = '{}'::jsonb where user_id = ${userId} and status <> 'pending'`);
   await db.update(aiCalls).set({ prompt: "" }).where(eq(aiCalls.userId, userId));
 }
 
@@ -148,14 +154,15 @@ export async function runTurn(ctx: AgentCtx & { branchNames?: string; config?: P
         final = (out.content ?? "").trim() || "I could not understand that. Please rephrase.";
         break;
       }
-      calls = calls.slice(0, cfg.loop.maxToolCallsPerStep);
+      // The ids on the wire and in the sealed origin are issued here (step and position), never the provider's own strings.
+      calls = calls.slice(0, cfg.loop.maxToolCallsPerStep).map((c, i) => ({ ...c, id: callId(step + 1, i + 1) }));
       // Taint is decided before any tool of the step runs, so [write, read] is blocked the same as [read, write].
       guard.admitStep(calls, tools);
       toolCtx.tainted = guard.tainted;
       messages.push({ role: "assistant", content: out.content, tool_calls: calls });
       const stopTexts: string[] = [];
-      for (const call of calls) {
-        const result = await runTool(toolCtx, tools, call, cards, stopTexts, { guard, step: step + 1 });
+      for (const [i, call] of calls.entries()) {
+        const result = await runTool(toolCtx, tools, call, cards, stopTexts, { guard, step: step + 1, call: i + 1 });
         messages.push({ role: "tool", tool_call_id: call.id, content: wrapToolResult(result) });
       }
       if (stopTexts.length) final = stopTexts.join("\n\n");
@@ -177,7 +184,9 @@ function quotesOthers(boundary: Boundary, text: string, userText = ""): boolean 
 }
 
 /** Runs one tool call and returns what the model should read. Pushes cards, and stop-texts for previews and clarifications. */
-type Run = { guard: TurnGuard; /** 1-based model step of this call */ step: number };
+type Run = { guard: TurnGuard; /** 1-based model step of this call */ step: number; /** 1-based position of the call inside its step */ call: number };
+/** The identity of a call on the wire: issued by the server from the step and the position, so a provider-chosen string never reaches a stored row. */
+export const callId = (step: number, call: number) => `call_${step}_${call}`;
 
 async function runTool(ctx: ToolCtx, tools: ReturnType<typeof toolsFor>, call: ToolCall, cards: ChatCard[], stop: string[], run: Run): Promise<string> {
   const out = await runToolInner(ctx, tools, call, cards, stop, run);
@@ -234,7 +243,7 @@ async function runToolInner(ctx: ToolCtx, tools: ReturnType<typeof toolsFor>, ca
       if (cards.some((c) => c.type === "preview")) return JSON.stringify({ error: "Only one change can be prepared per message. Tell the user to confirm the first one, then ask for this one." });
       let card;
       try {
-        card = await createPending(ctx.db, ctx.scope, tool.name, prep.payload, prep.preview, ctx.now, { turn: run.guard.turn, step: run.step, call: call.id, provenance: run.guard.provenance(prep.payload) });
+        card = await createPending(ctx.db, ctx.scope, tool.name, prep.payload, prep.preview, ctx.now, { turn: run.guard.turn, step: run.step, call: run.call, provenance: run.guard.provenance(prep.payload) });
       } catch (e) {
         if (e instanceof UserError) return JSON.stringify({ error: e.message });
         throw e;

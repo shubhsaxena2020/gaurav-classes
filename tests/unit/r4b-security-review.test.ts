@@ -15,7 +15,7 @@ import { makeScope, type Scope } from "@/server/scope";
 import { setSwitch } from "@/server/ai/service";
 import type { ChatLlm, ChatResult } from "@/server/ai/agent/llm";
 import { runTurn } from "@/server/ai/agent/loop";
-import { confirmPending } from "@/server/ai/agent/pending";
+import { confirmCurrent } from "./confirm-current";
 import { generateTest } from "@/server/ai/testgen/generate";
 import { evalExpr, reviewFlags, type GeneratedQuestion } from "@/server/ai/testgen/checks";
 import { getSheet, saveSheet } from "@/server/attendance";
@@ -57,7 +57,7 @@ describe("F1: Confirm ignores the kill switch and the per-branch switch", () => 
     const r = await runTurn(ctx(adminGeeta, stub(call("add_student", { name: "Kill Switch One", phone: "9000071001", branch: "Geeta Nagar" }))), "add student Kill Switch One");
     const card = previewOf(r);
     process.env.AI_AGENT_DISABLED = "1";
-    const out = await confirmPending(db, adminGeeta, card.actionId);
+    const out = await confirmCurrent(db, adminGeeta, card.actionId);
     expect(out.ok).toBe(false);
     expect(await db.select().from(s.students).where(eq(s.students.phone, "9000071001"))).toHaveLength(0);
   });
@@ -68,7 +68,7 @@ describe("F1: Confirm ignores the kill switch and the per-branch switch", () => 
     await setSwitch(db, owner, DEMO_IDS.geeta, "assistant", false);
     let out;
     try {
-      out = await confirmPending(db, adminGeeta, card.actionId);
+      out = await confirmCurrent(db, adminGeeta, card.actionId);
     } finally {
       await setSwitch(db, owner, DEMO_IDS.geeta, "assistant", true);
     }
@@ -127,7 +127,7 @@ describe("F5: stale attendance preview silently reverts a colleague's later chan
     const sheet = await getSheet(db, adminGeeta, batch, date);
     const p20 = sheet.rows.find((x) => x.name === "Demo Pupil 20")!;
     await saveSheet(db, adminGeeta, batch, date, { absentIds: [p20.studentId], lateIds: [] });
-    expect(await confirmPending(db, adminGeeta, card.actionId)).toMatchObject({ ok: true });
+    expect(await confirmCurrent(db, adminGeeta, card.actionId)).toMatchObject({ ok: true });
     const after = await getSheet(db, adminGeeta, batch, date);
     expect(after.rows.find((x) => x.name === "Demo Pupil 20")!.status).toBe("absent");
   });
@@ -141,7 +141,7 @@ describe("F6: add_student + enrol is not atomic", () => {
     await db.update(s.batches).set({ active: false }).where(eq(s.batches.id, DEMO_IDS.batchGnFoundation9)); // closed between preview and Confirm
     let out;
     try {
-      out = await confirmPending(db, adminGeeta, card.actionId);
+      out = await confirmCurrent(db, adminGeeta, card.actionId);
     } finally {
       await db.update(s.batches).set({ active: true }).where(eq(s.batches.id, DEMO_IDS.batchGnFoundation9));
     }

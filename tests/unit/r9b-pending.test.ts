@@ -14,7 +14,8 @@ import { makeScope, type Scope } from "@/server/scope";
 import { setSwitch } from "@/server/ai/service";
 import type { ChatLlm, ChatResult } from "@/server/ai/agent/llm";
 import { chatHistory, clearHistory, runTurn } from "@/server/ai/agent/loop";
-import { cancelPending, confirmPending, createPending, reconcileUnknown } from "@/server/ai/agent/pending";
+import { cancelPending, createPending, reconcileUnknown } from "@/server/ai/agent/pending";
+import { confirmCurrent } from "./confirm-current";
 import { listStudentFees, recordPayment } from "@/server/fees";
 import { getSheet, saveSheet } from "@/server/attendance";
 import { changeOwnPassword } from "@/server/account";
@@ -60,7 +61,7 @@ describe("H5: the business write and the stored confirmation are one atomic outc
       if (e.action === "ai.confirm") throw new Error("connection reset during result storage");
       return (real as (...a: unknown[]) => unknown)(d, e, ...rest);
     }) as typeof auditMod.audit);
-    const out = await confirmPending(db, adminGeeta, card.actionId);
+    const out = await confirmCurrent(db, adminGeeta, card.actionId);
     vi.restoreAllMocks();
     const after = await payCount();
     // Either it succeeded and says so, or nothing was saved and says so. Never "failed" with a payment.
@@ -73,10 +74,10 @@ describe("H5: the business write and the stored confirmation are one atomic outc
 
   it("a repeat Confirm of a finished card returns the stored result (ok) and posts nothing again", async () => {
     const card = await prepFee(120);
-    const first = await confirmPending(db, adminGeeta, card.actionId);
+    const first = await confirmCurrent(db, adminGeeta, card.actionId);
     expect(first.ok).toBe(true);
     const n = await payCount();
-    const again = await confirmPending(db, adminGeeta, card.actionId);
+    const again = await confirmCurrent(db, adminGeeta, card.actionId);
     expect(again.ok).toBe(true);
     if (again.ok && first.ok) expect(again.result.message).toBe(first.result.message);
     expect(await payCount()).toBe(n);
@@ -93,7 +94,7 @@ describe("H5: the business write and the stored confirmation are one atomic outc
       return (real as (...a: unknown[]) => unknown)(d, e, ...rest);
     }) as typeof auditMod.audit);
     const before = await payCount();
-    const out = await confirmPending(db, adminGeeta, card.actionId);
+    const out = await confirmCurrent(db, adminGeeta, card.actionId);
     vi.restoreAllMocks();
     expect(out).toMatchObject({ ok: false, error: "This day is closed." });
     expect(await payCount()).toBe(before);
@@ -121,7 +122,7 @@ describe("M2: confirmation binds to the object state the preview showed", () => 
     const [pending] = await db.select().from(s.aiPendingActions).where(eq(s.aiPendingActions.id, card.actionId));
     await recordPayment(db, adminGeeta, { enrolmentId: (pending.payload as { enrolmentId: string }).enrolmentId, amountPaise: 10_000, mode: "cash" });
     const n = await payCount();
-    const out = await confirmPending(db, adminGeeta, card.actionId);
+    const out = await confirmCurrent(db, adminGeeta, card.actionId);
     expect(out.ok).toBe(false);
     expect(await payCount()).toBe(n);
     if (!out.ok) {
@@ -129,7 +130,7 @@ describe("M2: confirmation binds to the object state the preview showed", () => 
       expect(out.refreshed?.preview.lines.find((l) => l.label === "Balance after")?.value).toBeTruthy();
     }
     expect((await rowOf(card.actionId)).status).toBe("pending"); // stays open; confirming the refreshed card works
-    const again = await confirmPending(db, adminGeeta, card.actionId);
+    const again = await confirmCurrent(db, adminGeeta, card.actionId);
     expect(again.ok).toBe(true);
     expect(await payCount()).toBe(n + 1);
   });
@@ -140,11 +141,11 @@ describe("M2: confirmation binds to the object state the preview showed", () => 
     const [t] = await db.insert(s.tests).values({ branchId: b.branchId, batchId: b.id, title: "Bind Publish Test", status: "draft", startsAt: start, endsAt: new Date(start.getTime() + 7_200_000), durationMin: 60 }).returning();
     const card = cardOf(await runTurn(ctx(adminGeeta, stub(call("publish_test", { test: "Bind Publish Test" }))), "publish it"));
     await db.update(s.tests).set({ endsAt: new Date(start.getTime() + 36_000_000), updatedAt: new Date() }).where(eq(s.tests.id, t.id)); // a colleague moves the window
-    const out = await confirmPending(db, adminGeeta, card.actionId);
+    const out = await confirmCurrent(db, adminGeeta, card.actionId);
     expect(out.ok).toBe(false);
     if (!out.ok) expect(out.refreshed?.preview.warnings?.join(" ")).toMatch(/changed/);
     expect((await db.select().from(s.tests).where(eq(s.tests.id, t.id)))[0].status).toBe("draft");
-    expect((await confirmPending(db, adminGeeta, card.actionId)).ok).toBe(true); // confirming the refreshed card works
+    expect((await confirmCurrent(db, adminGeeta, card.actionId)).ok).toBe(true); // confirming the refreshed card works
     expect((await db.select().from(s.tests).where(eq(s.tests.id, t.id)))[0].status).toBe("published");
   });
 });
@@ -157,7 +158,7 @@ describe("M3 and M2: attendance confirm patches inside the class lock and checks
     const [row] = await db.select().from(s.aiPendingActions).where(eq(s.aiPendingActions.id, card.actionId));
     const id = (row.payload as { changes: { id: string }[] }).changes[0].id;
     await db.update(s.enrolments).set({ status: "dropped" }).where(eq(s.enrolments.studentId, id));
-    const out = await confirmPending(db, teacher, card.actionId);
+    const out = await confirmCurrent(db, teacher, card.actionId);
     await db.update(s.enrolments).set({ status: "active" }).where(eq(s.enrolments.studentId, id));
     await db.update(s.enrolments).set({ status: "active" }).where(eq(s.enrolments.studentId, DEMO_IDS.stuAarav));
     expect(out.ok).toBe(false);
@@ -170,7 +171,7 @@ describe("M4: pending cards follow the lifecycle of the history, the credentials
     const card = await prepFee(10);
     await clearHistory(db, adminGeeta.userId);
     expect((await rowOf(card.actionId)).status).toBe("cancelled");
-    expect((await confirmPending(db, adminGeeta, card.actionId)).ok).toBe(false);
+    expect((await confirmCurrent(db, adminGeeta, card.actionId)).ok).toBe(false);
   });
 
   it("a password change after the card was prepared invalidates it", async () => {
@@ -178,7 +179,7 @@ describe("M4: pending cards follow the lifecycle of the history, the credentials
     const card = await prepFee(11);
     const n = await payCount();
     await db.update(s.users).set({ sessionVersion: sql`${s.users.sessionVersion} + 1` }).where(eq(s.users.id, owner2.userId));
-    const out = await confirmPending(db, owner2, card.actionId);
+    const out = await confirmCurrent(db, owner2, card.actionId);
     expect(out.ok).toBe(false);
     expect(await payCount()).toBe(n);
     expect((await rowOf(card.actionId)).status).toBe("cancelled");
@@ -190,7 +191,7 @@ describe("M4: pending cards follow the lifecycle of the history, the credentials
     await runTurn(ctx(adminGeeta, stub({ content: "ok", toolCalls: [] })), "hello there");
     expect((await chatHistory(db, adminGeeta.userId)).some((m) => m.content === "hello there")).toBe(true);
     await db.insert(s.userBranches).values({ userId: adminGeeta.userId, branchId: DEMO_IDS.kalyanpur }); // the admin is given a second branch
-    const out = await confirmPending(db, adminGeeta, card.actionId);
+    const out = await confirmCurrent(db, adminGeeta, card.actionId);
     expect(out.ok).toBe(false);
     expect((await rowOf(card.actionId)).status).toBe("cancelled");
     expect((await chatHistory(db, adminGeeta.userId)).some((m) => m.content === "hello there")).toBe(false);
@@ -200,7 +201,7 @@ describe("M4: pending cards follow the lifecycle of the history, the credentials
   it("a card whose branch has been archived cannot be confirmed (the target branch is re-checked live)", async () => {
     const card = await prepFee(13);
     await db.update(s.branches).set({ active: false }).where(eq(s.branches.id, DEMO_IDS.geeta));
-    const out = await confirmPending(db, adminGeeta, card.actionId);
+    const out = await confirmCurrent(db, adminGeeta, card.actionId);
     await db.update(s.branches).set({ active: true }).where(eq(s.branches.id, DEMO_IDS.geeta));
     expect(out.ok).toBe(false);
   });

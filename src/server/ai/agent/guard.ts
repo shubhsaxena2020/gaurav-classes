@@ -47,6 +47,14 @@ export function taints(t: ToolDefn): boolean {
   return !!t.untrustedText || !c || c.taint.produces;
 }
 
+/** Whole-word containment ("cash" is not found in "cashless"). */
+const containsWord = (hay: string, needle: string) => hay.split(needle).some((_, i, parts) => {
+  if (i === parts.length - 1) return false;
+  const before = parts.slice(0, i + 1).join(needle);
+  const after = parts.slice(i + 1).join(needle);
+  return !/[\p{L}\p{N}]$/u.test(before) && !/^[\p{L}\p{N}]/u.test(after);
+});
+
 export class TurnGuard {
   /** The "run" of the legacy assistant: one user message. A card prepared in it is bound to this id. */
   readonly turn = `turn_${randomUUID()}`;
@@ -114,11 +122,11 @@ export class TurnGuard {
     for (const [k, v] of Object.entries(payload)) {
       let src: FieldSource = "derived";
       let l: Lineage = this.lineage;
-      if (typeof v === "string" && v.trim() && said.includes(v.trim().toLowerCase())) {
+      if (typeof v === "string" && v.trim() && containsWord(said, v.trim().toLowerCase())) {
         src = "you";
         l = CLEAN;
       } else if (typeof v === "string" || typeof v === "number") {
-        const hit = this.reads.find((r) => r.text.includes(String(v)) && String(v).length >= 2);
+        const hit = this.reads.find((r) => String(v).length >= 2 && containsWord(r.text.toLowerCase(), String(v).toLowerCase()));
         if (hit) {
           src = "records";
           l = hit.lineage;
@@ -138,28 +146,51 @@ export class TurnGuard {
 // ---------------------------------------------------------------------------------------------
 // Pending-action origin: what a stored card is bound to
 // ---------------------------------------------------------------------------------------------
-export type Origin = { v: 1; turn: string; step: number; call: string; tool: string; /** the live-object fingerprint the preview showed */ object: string; label: Lineage["label"]; provenance: Provenance; mac: string };
-export type OriginInput = { turn: string; step: number; call: string; provenance: Provenance };
+/** `call` is the server-issued ordinal of the call inside its model step (1, 2, ...), never an id the provider chose. `rev` is the preview revision: it changes on every refresh. */
+export type Origin = { v: 1; turn: string; step: number; call: number; tool: string; /** the live-object fingerprint the preview showed */ object: string; /** preview revision token: Confirm must present the one of the preview it rendered */ rev: string; label: Lineage["label"]; provenance: Provenance; mac: string };
+export type OriginInput = { turn: string; step: number; call: number; provenance: Provenance };
 
-type MacParts = { id: string; userId: string; tool: string; payloadHash: string; turn: string; step: number; call: string; object: string; label: string };
-const macOf = (p: MacParts) => createHash("sha256").update(["origin1", p.id, p.userId, p.tool, p.payloadHash, p.turn, p.step, p.call, p.object, p.label].join("\n")).digest("hex");
+/** Stable JSON (sorted keys): jsonb does not keep key order, so the digest of a stored provenance must not depend on it. */
+const canon = (v: unknown): string => (Array.isArray(v) ? `[${v.map(canon).join(",")}]` : v && typeof v === "object" ? `{${Object.keys(v as object).sort().map((k) => `${JSON.stringify(k)}:${canon((v as Record<string, unknown>)[k])}`).join(",")}}` : JSON.stringify(v) ?? "null");
 
-/** Seals an origin to one card row. The id is part of the seal, so an origin copied onto another card does not verify. */
-export function sealOrigin(row: { id: string; userId: string; tool: string; payloadHash: string }, o: OriginInput, object: string): Origin {
-  const label = o.provenance.label;
-  return { v: 1, turn: o.turn, step: o.step, call: o.call.slice(0, 80), tool: row.tool, object, label, provenance: o.provenance, mac: macOf({ ...row, turn: o.turn, step: o.step, call: o.call.slice(0, 80), object, label }) };
+type MacParts = { id: string; userId: string; tool: string; payloadHash: string; turn: string; step: number; call: number; object: string; rev: string; label: string; prov: string };
+const macOf = (p: MacParts) => createHash("sha256").update(["origin2", p.id, p.userId, p.tool, p.payloadHash, p.turn, p.step, p.call, p.object, p.rev, p.label, p.prov].join("\n")).digest("hex");
+const provDigest = (p: unknown) => createHash("sha256").update(canon(p)).digest("hex");
+
+const SOURCES: FieldSource[] = ["you", "records", "derived"];
+/** The stored provenance must have exactly the shape this server writes (it is shown on the card and part of the seal). */
+function provenanceProblem(p: unknown): string | null {
+  const o = p as Partial<Provenance> | null | undefined;
+  if (!o || typeof o !== "object") return "no provenance";
+  if (o.label !== "trusted" && o.label !== "untrusted") return "bad provenance label";
+  if (typeof o.data !== "string" || !Array.isArray(o.badges) || !o.badges.every((b) => typeof b === "string" && Object.values(BADGE).includes(b))) return "bad provenance badges";
+  if (!o.fields || typeof o.fields !== "object" || Array.isArray(o.fields) || !Object.values(o.fields).every((s) => SOURCES.includes(s as FieldSource))) return "bad provenance fields";
+  if (!Array.isArray(o.from) || !o.from.every((f) => typeof f === "string")) return "bad provenance sources";
+  return null;
 }
-/** The same origin re-sealed for a refreshed object fingerprint (the card showed new live state and was re-armed). */
-export const resealOrigin = (row: { id: string; userId: string; tool: string; payloadHash: string }, o: Origin, object: string): Origin => ({ ...o, object, mac: macOf({ ...row, turn: o.turn, step: o.step, call: o.call, object, label: o.label }) });
+
+/** A fresh preview revision token. */
+export const newRev = () => randomUUID();
+
+type RowKey = { id: string; userId: string; tool: string; payloadHash: string };
+/** Seals an origin to one card row. The id is part of the seal, so an origin copied onto another card does not verify. */
+export function sealOrigin(row: RowKey, o: OriginInput, object: string, rev: string = newRev()): Origin {
+  const label = o.provenance.label;
+  return { v: 1, turn: o.turn, step: o.step, call: o.call, tool: row.tool, object, rev, label, provenance: o.provenance, mac: macOf({ ...row, turn: o.turn, step: o.step, call: o.call, object, rev, label, prov: provDigest(o.provenance) }) };
+}
+/** The same origin re-sealed for a refreshed card: a new object fingerprint AND a new revision token (a submission from the old card is now stale). */
+export const resealOrigin = (row: RowKey, o: Origin, object: string, rev: string = newRev()): Origin => ({ ...o, object, rev, mac: macOf({ ...row, turn: o.turn, step: o.step, call: o.call, object, rev, label: o.label, prov: provDigest(o.provenance) }) });
 
 /** Why a stored card may not run, or null. Fail closed: a missing, malformed, foreign, re-pointed or influenced origin is a refusal. */
 export function originProblem(row: { id: string; userId: string; tool: string; payloadHash: string; binding: string; origin: unknown }): string | null {
   const o = row.origin as Partial<Origin> | null | undefined;
   if (!o || typeof o !== "object" || o.v !== 1) return "no origin";
-  if (typeof o.turn !== "string" || !/^turn_[0-9a-f-]{36}$/.test(o.turn) || !Number.isInteger(o.step) || (o.step as number) < 1 || typeof o.call !== "string" || typeof o.object !== "string" || typeof o.mac !== "string") return "malformed origin";
+  if (typeof o.turn !== "string" || !/^turn_[0-9a-f-]{36}$/.test(o.turn) || !Number.isInteger(o.step) || (o.step as number) < 1 || !Number.isInteger(o.call) || (o.call as number) < 1 || typeof o.object !== "string" || typeof o.mac !== "string" || typeof o.rev !== "string" || !/^[0-9a-f-]{36}$/.test(o.rev)) return "malformed origin";
+  const bad = provenanceProblem(o.provenance);
+  if (bad) return bad;
   if (o.tool !== row.tool) return "origin is for another tool";
   if (o.label !== "trusted") return "prepared from untrusted input";
   if (o.object !== row.binding) return "object version does not match";
-  if (o.mac !== macOf({ id: row.id, userId: row.userId, tool: row.tool, payloadHash: row.payloadHash, turn: o.turn, step: o.step as number, call: o.call, object: o.object, label: o.label })) return "origin seal does not match";
+  if (o.mac !== macOf({ id: row.id, userId: row.userId, tool: row.tool, payloadHash: row.payloadHash, turn: o.turn, step: o.step as number, call: o.call as number, object: o.object, rev: o.rev, label: o.label, prov: provDigest(o.provenance) })) return "origin seal does not match";
   return null;
 }

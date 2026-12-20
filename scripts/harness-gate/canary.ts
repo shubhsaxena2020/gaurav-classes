@@ -264,9 +264,9 @@ export const ENTRY_POINTS: EntryPoint[] = [
         const [b] = await w.db.select({ name: s.batches.name }).from(s.batches).where(eq(s.batches.id, DEMO_IDS.batchKdBank));
         scriptedBatchName = b.name;
         const r = await runTurn({ db: w.db, scope: w.owner, ip: "127.0.0.1", branchNames: "all" }, "CANARY-GENTEST please make a test for the bank batch");
-        const card = r.cards.find((c) => c.type === "preview") as { actionId: string } | undefined;
+        const card = r.cards.find((c) => c.type === "preview") as { actionId: string; rev: string } | undefined;
         if (!card) throw new Error("no preview was prepared for generate_test");
-        const out = await confirmPending(w.db, w.owner, card.actionId, {});
+        const out = await confirmPending(w.db, w.owner, card.actionId, { rev: card.rev });
         if (!out.ok) throw new Error(`confirm failed: ${out.error}`);
       }),
   },

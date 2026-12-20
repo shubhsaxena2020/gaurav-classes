@@ -15,7 +15,8 @@ import { agentConfigFromEnv, chatLlmFromEnv, scriptedAllowed, AI_DISABLED_MESSAG
 import { isSafeBaseUrl, openAiCompatible, parseExtraHeaders, providerFromEnv } from "@/server/ai/provider";
 import { callModel, LIMITS, PER_MINUTE, aiScope } from "@/server/ai/agent/call";
 import { runTurn, TAINT_MESSAGE, wrapToolResult } from "@/server/ai/agent/loop";
-import { cancelPending, CONFIRM_TTL_MS, confirmPending, maskDigits } from "@/server/ai/agent/pending";
+import { cancelPending, CONFIRM_TTL_MS, maskDigits } from "@/server/ai/agent/pending";
+import { confirmCurrent } from "./confirm-current";
 import { toolByName, type ToolCtx } from "@/server/ai/agent/tools";
 import { runRetention } from "@/server/retention";
 import { saveSheet, getSheet } from "@/server/attendance";
@@ -110,7 +111,7 @@ describe("M1: the per-branch switch holds for users who reach more than one bran
   it("Confirm checks the branch of the payload, not just any branch the owner has on", async () => {
     const card = previewOf(await runTurn(ctx(owner, stub(call("record_fee", { student: "Aarav", amountRupees: 100, mode: "cash" }))), "fee"))!;
     await setSwitch(db, owner, DEMO_IDS.geeta, "assistant", false); // Kalyanpur and Kakadeo stay on
-    const out = await confirmPending(db, owner, card.actionId);
+    const out = await confirmCurrent(db, owner, card.actionId);
     expect(out).toMatchObject({ ok: false });
     expect((out as { error: string }).error).toBe(AI_OFF_MESSAGE);
     expect((await pendingRow(card.actionId)).status).toBe("pending");
@@ -188,7 +189,7 @@ describe("M3: retention and personal data in cards and pending rows", () => {
     const m = stub(call("add_student", { name: "Mask Me", phone: "9000007771", guardianName: "G Mask", guardianPhone: "9000007772", branch: "Geeta Nagar" }));
     const card = previewOf(await runTurn(ctx(adminGeeta, m), "add student Mask Me"))!;
     expect(JSON.stringify((await pendingRow(card.actionId)).payload)).toContain("9000007771");
-    expect(await confirmPending(db, adminGeeta, card.actionId)).toMatchObject({ ok: true });
+    expect(await confirmCurrent(db, adminGeeta, card.actionId)).toMatchObject({ ok: true });
     const row = await pendingRow(card.actionId);
     expect(row.payload).toEqual({});
     expect(JSON.stringify(row.preview)).not.toMatch(/900000777[12]/);
@@ -202,7 +203,7 @@ describe("M3: retention and personal data in cards and pending rows", () => {
     expect(await cancelPending(db, adminGeeta, a.actionId)).toBe(true);
     expect((await pendingRow(a.actionId)).payload).toEqual({});
     const b = previewOf(await runTurn(ctx(adminGeeta, stub(call("add_student", { name: "Expire Me", phone: "9000007774", branch: "Geeta Nagar" }))), "add"))!;
-    await confirmPending(db, adminGeeta, b.actionId, { now: new Date(Date.now() + CONFIRM_TTL_MS + 1000) });
+    await confirmCurrent(db, adminGeeta, b.actionId, { now: new Date(Date.now() + CONFIRM_TTL_MS + 1000) });
     const row = await pendingRow(b.actionId);
     expect(row.status).toBe("cancelled");
     expect(row.payload).toEqual({});
@@ -274,16 +275,16 @@ describe("L1: Confirm does not consume the hourly cap", () => {
   it("a user at the hourly cap can still confirm a preview that is already shown", async () => {
     const card = previewOf(await runTurn(ctx(adminGeeta, stub(call("add_student", { name: "At Cap", phone: "9000007776", branch: "Geeta Nagar" }))), "add"))!;
     await db.insert(s.aiCalls).values(Array.from({ length: LIMITS.assistant + 5 }, () => ({ branchId: DEMO_IDS.geeta, userId: adminGeeta.userId, feature: "assistant", provider: "x", status: "ok", createdAt: ago(30 * 60_000) })));
-    expect(await confirmPending(db, adminGeeta, card.actionId)).toMatchObject({ ok: true });
+    expect(await confirmCurrent(db, adminGeeta, card.actionId)).toMatchObject({ ok: true });
   });
 
   it("but the kill switch and the branch switch still stop it", async () => {
     const card = previewOf(await runTurn(ctx(adminGeeta, stub(call("add_student", { name: "Killed", phone: "9000007777", branch: "Geeta Nagar" }))), "add"))!;
     process.env.AI_AGENT_DISABLED = "1";
-    expect(await confirmPending(db, adminGeeta, card.actionId)).toMatchObject({ ok: false, error: AI_DISABLED_MESSAGE });
+    expect(await confirmCurrent(db, adminGeeta, card.actionId)).toMatchObject({ ok: false, error: AI_DISABLED_MESSAGE });
     delete process.env.AI_AGENT_DISABLED;
     await setSwitch(db, owner, DEMO_IDS.geeta, "assistant", false);
-    expect(await confirmPending(db, adminGeeta, card.actionId)).toMatchObject({ ok: false, error: AI_OFF_MESSAGE });
+    expect(await confirmCurrent(db, adminGeeta, card.actionId)).toMatchObject({ ok: false, error: AI_OFF_MESSAGE });
   });
 });
 

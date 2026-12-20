@@ -10,7 +10,8 @@ import { setSwitch } from "@/server/ai/service";
 import { openAiCompatible } from "@/server/ai/provider";
 import { agentDisabled, AiOfflineError, AI_OFFLINE_MESSAGE, gatewayUp, openAiChat, resetGatewayProbe, type ChatLlm, type ChatResult } from "@/server/ai/agent/llm";
 import { chatHistory, jsonActionFallback, MAX_STEPS, RETENTION_DAYS, runTurn, systemPrompt, TAINT_MESSAGE } from "@/server/ai/agent/loop";
-import { cancelPending, CONFIRM_TTL_MS, confirmPending, payloadHash } from "@/server/ai/agent/pending";
+import { cancelPending, CONFIRM_TTL_MS, payloadHash } from "@/server/ai/agent/pending";
+import { confirmCurrent } from "./confirm-current";
 import { allTools, toolDefs, toolsFor } from "@/server/ai/agent/tools";
 import { LIMITS } from "@/server/ai/agent/call";
 import { resolveStudent } from "@/server/ai/agent/resolve";
@@ -281,7 +282,7 @@ describe("preview, then confirm (real code paths)", () => {
     expect(card!.preview.lines.find((l) => l.label === "Name")!.value).toBe("Riya Verma");
     expect(r.text).toMatch(/Nothing is saved until you do/);
     expect(await count(s.students)).toBe(before); // nothing yet
-    const out = await confirmPending(db, adminGeeta, card!.actionId, { ip: "1.2.3.4" });
+    const out = await confirmCurrent(db, adminGeeta, card!.actionId, { ip: "1.2.3.4" });
     expect(out.ok).toBe(true);
     const [st] = await db.select().from(s.students).where(eq(s.students.name, "Riya Verma"));
     expect(st.phone).toBe("9000009999");
@@ -299,12 +300,12 @@ describe("preview, then confirm (real code paths)", () => {
   it("a confirmation token is single-use: a second Confirm does nothing", async () => {
     const m = stub(call("add_student", { name: "Once Twice", phone: "9000008881", branch: "Geeta Nagar" }));
     const card = (await pendingOf(await runTurn(ctx(adminGeeta, m), "add student Once Twice")))!;
-    const [a, b] = await Promise.all([confirmPending(db, adminGeeta, card.actionId), confirmPending(db, adminGeeta, card.actionId)]);
+    const [a, b] = await Promise.all([confirmCurrent(db, adminGeeta, card.actionId), confirmCurrent(db, adminGeeta, card.actionId)]);
     // Both callers get the same answer (the loser waits for the winner and receives its stored result), and the write happens once.
     expect([a.ok, b.ok]).toEqual([true, true]);
     expect([a, b].filter((x) => x.ok && x.replayed)).toHaveLength(1);
     expect(await db.select().from(s.students).where(eq(s.students.name, "Once Twice"))).toHaveLength(1);
-    const again = await confirmPending(db, adminGeeta, card.actionId);
+    const again = await confirmCurrent(db, adminGeeta, card.actionId);
     expect(again).toMatchObject({ ok: true, replayed: true });
   });
 
@@ -312,7 +313,7 @@ describe("preview, then confirm (real code paths)", () => {
     const m = stub(call("add_student", { name: "Too Late", phone: "9000008882", branch: "Geeta Nagar" }));
     const card = (await pendingOf(await runTurn(ctx(adminGeeta, m), "add student Too Late")))!;
     const late = new Date(Date.now() + CONFIRM_TTL_MS + 1000);
-    const out = await confirmPending(db, adminGeeta, card.actionId, { now: late });
+    const out = await confirmCurrent(db, adminGeeta, card.actionId, { now: late });
     expect(out).toMatchObject({ ok: false });
     expect((out as { error: string }).error).toMatch(/expired/);
     expect(await db.select().from(s.students).where(eq(s.students.name, "Too Late"))).toHaveLength(0);
@@ -321,11 +322,11 @@ describe("preview, then confirm (real code paths)", () => {
   it("a token is bound to its user: another user cannot confirm it, and neither can a changed payload", async () => {
     const m = stub(call("add_student", { name: "Bound Person", phone: "9000008883", branch: "Geeta Nagar" }));
     const card = (await pendingOf(await runTurn(ctx(adminGeeta, m), "add student Bound Person")))!;
-    const other = await confirmPending(db, owner, card.actionId);
+    const other = await confirmCurrent(db, owner, card.actionId);
     expect(other).toMatchObject({ ok: false, error: "This confirmation is not valid." });
     // someone edits the stored payload after the preview was shown
     await db.update(s.aiPendingActions).set({ payload: sql`jsonb_set(payload, '{name}', '"Evil Person"')` }).where(eq(s.aiPendingActions.id, card.actionId));
-    const tampered = await confirmPending(db, adminGeeta, card.actionId);
+    const tampered = await confirmCurrent(db, adminGeeta, card.actionId);
     expect(tampered).toMatchObject({ ok: false });
     expect((tampered as { error: string }).error).toMatch(/does not match what was shown/);
     expect(await db.select().from(s.students).where(eq(s.students.name, "Evil Person"))).toHaveLength(0);
@@ -336,7 +337,7 @@ describe("preview, then confirm (real code paths)", () => {
     const m = stub(call("add_student", { name: "Cancelled One", phone: "9000008884", branch: "Geeta Nagar" }));
     const card = (await pendingOf(await runTurn(ctx(adminGeeta, m), "add student Cancelled One")))!;
     expect(await cancelPending(db, adminGeeta, card.actionId)).toBe(true);
-    expect(await confirmPending(db, adminGeeta, card.actionId)).toMatchObject({ ok: false });
+    expect(await confirmCurrent(db, adminGeeta, card.actionId)).toMatchObject({ ok: false });
     expect(await db.select().from(s.students).where(eq(s.students.name, "Cancelled One"))).toHaveLength(0);
   });
 
@@ -347,7 +348,7 @@ describe("preview, then confirm (real code paths)", () => {
     expect(r.cards.some((c) => c.type === "preview")).toBe(false);
     const m2 = stub(call("add_student", { name: "Clone Person", phone: "9000001001", branch: "Geeta Nagar", allowDuplicatePhone: true }));
     const card = (await pendingOf(await runTurn(ctx(adminGeeta, m2), "yes add anyway")))!;
-    const out = await confirmPending(db, adminGeeta, card.actionId);
+    const out = await confirmCurrent(db, adminGeeta, card.actionId);
     expect(out.ok).toBe(true);
   });
 
@@ -366,7 +367,7 @@ describe("preview, then confirm (real code paths)", () => {
     const card = (await pendingOf(r))!;
     expect(card.preview.lines.find((l) => l.label === "Amount")!.value).toBe("₹2,000");
     expect((await listStudentFees(db, adminGeeta, aarav.id))[0].paidPaise).toBe(before.paidPaise); // untouched
-    const out = await confirmPending(db, adminGeeta, card.actionId);
+    const out = await confirmCurrent(db, adminGeeta, card.actionId);
     expect(out).toMatchObject({ ok: true });
     const after = (await listStudentFees(db, adminGeeta, aarav.id))[0];
     expect(after.paidPaise).toBe(before.paidPaise + 200_000);
@@ -398,7 +399,7 @@ describe("preview, then confirm (real code paths)", () => {
     const r = await runTurn(ctx(teacher, m), "mark Demo Pupil 07 absent, Demo Pupil 12 late");
     const card = (await pendingOf(r))!;
     expect(card.preview.lines.map((l) => l.label)).toEqual(expect.arrayContaining(["Demo Pupil 07", "Demo Pupil 12"]));
-    const out = await confirmPending(db, teacher, card.actionId);
+    const out = await confirmCurrent(db, teacher, card.actionId);
     expect(out).toMatchObject({ ok: true });
     const sheet = await getSheet(db, teacher, DEMO_IDS.batchGnFoundation9, date);
     expect(sheet.rows.find((x) => x.name === "Demo Pupil 07")!.status).toBe("absent");
@@ -407,7 +408,7 @@ describe("preview, then confirm (real code paths)", () => {
     // a later correction keeps the first marks and only changes what was named
     const m2 = stub(call("mark_attendance", { batch: "Class 9 Foundation", present: ["Demo Pupil 07"], absent: ["Demo Pupil 20"], date }));
     const c2 = (await pendingOf(await runTurn(ctx(teacher, m2), "fix")))!;
-    await confirmPending(db, teacher, c2.actionId);
+    await confirmCurrent(db, teacher, c2.actionId);
     const s2 = await getSheet(db, teacher, DEMO_IDS.batchGnFoundation9, date);
     expect(s2.rows.find((x) => x.name === "Demo Pupil 07")!.status).toBe("present");
     expect(s2.rows.find((x) => x.name === "Demo Pupil 12")!.status).toBe("late");
@@ -442,7 +443,7 @@ describe("preview, then confirm (real code paths)", () => {
     const m = stub(call("post_notice", { title: "Holiday tomorrow", body: "Classes are closed tomorrow.", target: "batch", batch: "Class 10 Morning" }));
     const card = (await pendingOf(await runTurn(ctx(adminGeeta, m), "post notice")))!;
     expect((await db.select().from(s.announcements)).length).toBe(before.length);
-    const out = await confirmPending(db, adminGeeta, card.actionId);
+    const out = await confirmCurrent(db, adminGeeta, card.actionId);
     expect(out).toMatchObject({ ok: true, result: { kick: true } });
     expect((await db.select().from(s.announcements)).length).toBe(before.length + 1);
     const [only] = await db.select().from(s.announcements).where(eq(s.announcements.title, "Holiday tomorrow"));
@@ -460,7 +461,7 @@ describe("preview, then confirm (real code paths)", () => {
     const m = stub(call("add_student", { name: "Demoted Adder", phone: "9000008885", branch: "Geeta Nagar" }));
     const card = (await pendingOf(await runTurn(ctx(adminGeeta, m), "add student Demoted Adder")))!;
     const asTeacher = { ...adminGeeta, role: "teacher" as const };
-    expect(await confirmPending(db, asTeacher, card.actionId)).toMatchObject({ ok: false });
+    expect(await confirmCurrent(db, asTeacher, card.actionId)).toMatchObject({ ok: false });
     expect(await db.select().from(s.students).where(eq(s.students.name, "Demoted Adder"))).toHaveLength(0);
   });
 });

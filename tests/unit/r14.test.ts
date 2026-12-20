@@ -489,7 +489,7 @@ describe("generate_test: previewed and stored payloads hash the same", () => {
   for (const durationMin of [undefined, 30]) {
     it(`preview then Confirm works ${durationMin ? "with" : "without"} durationMin`, async () => {
       const { runTurn } = await import("@/server/ai/agent/loop");
-      const { confirmPending } = await import("@/server/ai/agent/pending");
+      const { confirmCurrent } = await import("./confirm-current");
       const { scriptedLlm } = await import("@/server/ai/agent/scripted");
       const [b] = await db.select({ name: s.batches.name }).from(s.batches).where(eq(s.batches.id, DEMO_IDS.batchKdBank));
       const args = { batch: b.name, count: 3, ...(durationMin ? { durationMin } : {}) };
@@ -497,7 +497,7 @@ describe("generate_test: previewed and stored payloads hash the same", () => {
       const r = await runTurn({ db, scope: owner, ip: "127.0.0.1", llm, branchNames: "all" }, "make a test");
       const card = r.cards.find((c) => c.type === "preview") as { actionId: string };
       expect(card).toBeDefined();
-      const out = await confirmPending(db, owner, card.actionId, { llm: scriptedLlm() });
+      const out = await confirmCurrent(db, owner, card.actionId, { llm: scriptedLlm() });
       expect(JSON.stringify(out)).not.toMatch(/does not match what was shown/);
     }, 120_000);
   }

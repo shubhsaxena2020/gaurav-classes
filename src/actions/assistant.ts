@@ -38,11 +38,11 @@ export async function sendAssistantMessage(text: string): Promise<AssistantReply
   }
 }
 
-/** The person pressed Confirm on a preview card. */
-export async function confirmAssistantAction(id: string): Promise<ConfirmReply> {
+/** The person pressed Confirm on a preview card. `rev` is the revision of the card they are looking at: a card that has been refreshed since only gets the current card back. */
+export async function confirmAssistantAction(id: string, rev: string): Promise<ConfirmReply> {
   try {
     const u = await requirePerm("assistant.use");
-    const out = await confirmPending(await getDb(), scopeOf(u), String(id), { ip: await clientIp() });
+    const out = await confirmPending(await getDb(), scopeOf(u), String(id), { rev: String(rev ?? ""), ip: await clientIp() });
     if (!out.ok) return { ok: false, error: out.error, refreshed: out.refreshed };
     for (const p of ["/students", "/batches", "/attendance", "/announcements", "/tests", "/dashboard"]) revalidatePath(p);
     revalidatePath("/fees", "layout");
