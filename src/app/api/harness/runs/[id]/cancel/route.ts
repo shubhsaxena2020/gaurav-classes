@@ -1,0 +1,16 @@
+import type { NextRequest } from "next/server";
+import { cancelRun } from "@/server/harness/runtime";
+import { runtimeDeps } from "@/server/harness/runtime/wiring";
+import { guard, isResponse, json } from "../../_lib";
+
+export const dynamic = "force-dynamic";
+
+
+export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const g = await guard(req, "harness-cancel", 120);
+  if (isResponse(g)) return g;
+  const { id } = await ctx.params;
+  const { db, deps } = await runtimeDeps();
+  const r = await cancelRun(db, deps, g.userId, id);
+  return r.ok ? json(r) : json(r, 404);
+}

@@ -1,0 +1,397 @@
+/**
+ * WP-02 run engine: start, claim (lease + fencing generation), bounded unit, resume, cancel.
+ * Every state change after the claim happens in a transaction that re-reads the run row FOR UPDATE and checks
+ * (status = running, generation, lease owner). A worker that lost its lease can therefore write nothing (H-06).
+ */
+import { randomUUID } from "node:crypto";
+import { sql } from "drizzle-orm";
+import type { DB } from "@/db";
+import { makeScope } from "@/server/scope";
+import { newRunId } from "../core/ids";
+import { ActorRefSchema, type Authority, type AuthorityLoader, type Deadline, type Lineage, type Outcome } from "../core/contract";
+import { authorise } from "./authority";
+import { getRun, rows, TERMINAL_SQL, toJsonb, type Q, type RunRow, type Tx } from "./db";
+import { runEffect, type EffectSpec } from "./effects";
+import { AuthorityError, FencedError, StopSignal } from "./errors";
+import { emit, terminalEvent } from "./events";
+import { gateEngaged } from "./gate";
+import { reserve, settle, sweepStaleReservations, type PaidKind } from "./ledger";
+import { isTerminalStatus, LIMITS, StartRunSchema, type Limits, type PlanStep, type RunStatus, type StartRunInput } from "./state";
+
+export type Deps = { loader: AuthorityLoader; executor: StepExecutor; limits?: Partial<Limits>; now?: () => number; workerId?: string };
+const lim = (d: { limits?: Partial<Limits> }): Limits => ({ ...LIMITS, ...d.limits });
+
+type Lease = { runId: string; gen: number; owner: string };
+
+/** What an executor receives. Everything that has an effect or a cost goes through it. */
+export type StepCtx = {
+  db: DB;
+  runId: string;
+  stepIdx: number;
+  step: PlanStep;
+  attempt: number;
+  actor: { actorId: string; purpose: string; inputRefs: string[] };
+  mode: string;
+  /** Authority loaded for this step (and reloaded by every checkpoint/effect/paid call). Valid for this step only. */
+  authority: Authority;
+  /** Legacy Scope derived from `authority` for existing server functions; never persisted. */
+  scope: ReturnType<typeof makeScope>;
+  deadline: Deadline;
+  /** The answer a user gave to a previous needs_input, if any. */
+  answer?: unknown;
+  /** Re-checks fence, gate and authority. Call it between batches of work; throws a StopSignal when the run must stop. */
+  checkpoint(): Promise<void>;
+  /** Durable effect with an idempotency receipt. */
+  effect<T>(spec: EffectSpec<T>): Promise<T>;
+  /** Reserve first, then call. Throws BudgetExceededError before `call` when the run budget or the daily cap would be crossed. */
+  paid<T>(kind: PaidKind, units: number, call: () => Promise<T>): Promise<T>;
+};
+export type StepOutcome = Outcome<unknown>;
+export type StepExecutor = (ctx: StepCtx) => Promise<StepOutcome>;
+
+export type StartResult = { ok: true; runId: string } | { ok: false; reason: "denied" | "gate" | "too_many_active" | "invalid"; detail?: string };
+
+export async function startRun(db: DB, deps: Deps, actorId: string, input: StartRunInput): Promise<StartResult> {
+  const L = lim(deps);
+  const a = await authorise(deps.loader, actorId);
+  if (!a) return { ok: false, reason: "denied" };
+  const parsed = StartRunSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, reason: "invalid", detail: parsed.error.issues[0]?.message };
+  const { plan, mode, budget } = parsed.data;
+  if (!ActorRefSchema.safeParse({ actorId, purpose: parsed.data.actor.purpose, inputRefs: parsed.data.actor.inputRefs }).success) return { ok: false, reason: "invalid" };
+  const runId = newRunId();
+  const wallMs = Math.min(budget?.wallMs ?? L.maxWallMs, L.maxWallMs);
+  return db.transaction(async (tx) => {
+    // One global lock serialises starts so the active caps cannot be passed by parallel starts (property-tested with 50).
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('harness:start', 0))`);
+    if (await gateEngaged(tx, true)) return { ok: false as const, reason: "gate" as const };
+    const c = await rows<{ mine: number; total: number }>(tx, sql`select count(*) filter (where actor_id = ${actorId}::uuid)::int as mine, count(*)::int as total from harness_runs where status not in (${TERMINAL_SQL})`);
+    if (Number(c[0].mine) >= L.maxActivePerActor || Number(c[0].total) >= L.maxActiveGlobal) return { ok: false as const, reason: "too_many_active" as const };
+    await tx.execute(sql`insert into harness_runs (id, actor_id, purpose, mode, input_refs, status, plan, max_hops, steps_left, model_left, pro_left, web_left, deadline_at)
+      values (${runId}, ${actorId}::uuid, ${parsed.data.actor.purpose}, ${mode}, ${toJsonb(parsed.data.actor.inputRefs)}, 'queued', ${toJsonb(plan)}, ${L.maxHops},
+        ${budget?.steps ?? plan.length * L.maxStepAttempts}, ${budget?.modelCalls ?? 20}, ${budget?.proCalls ?? 2}, ${budget?.webCalls ?? 0}, now() + ${wallMs} * interval '1 millisecond')`);
+    for (let i = 0; i < plan.length; i++) await tx.execute(sql`insert into harness_steps (run_id, idx, step_id) values (${runId}, ${i}, ${plan[i].id})`);
+    await emit(tx, runId, "run.started", { purpose: parsed.data.actor.purpose, mode });
+    await emit(tx, runId, "plan.created", { steps: plan.map((s) => ({ id: s.id, goal: s.title.slice(0, 500) })) });
+    return { ok: true as const, runId };
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// fencing
+// ---------------------------------------------------------------------------------------------
+/** Lock the run row and prove this worker still owns it. Throws FencedError otherwise. */
+async function fence(tx: Q, lease: Lease): Promise<RunRow> {
+  const run = await getRun(tx, lease.runId, true);
+  if (!run) throw new FencedError("missing");
+  if (run.status !== "running" || run.generation !== lease.gen || run.leaseOwner !== lease.owner) throw new FencedError(run.status);
+  return run;
+}
+
+async function terminate(q: Q, runId: string, status: RunStatus, reason: string): Promise<boolean> {
+  const r = await rows(q, sql`update harness_runs set status = ${status}, stop_reason = ${reason.slice(0, 120)}, lease_owner = null, lease_until = null, pending = null, finished_at = now(), updated_at = now() where id = ${runId} and status not in (${TERMINAL_SQL}) returning id`);
+  if (!r.length) return false;
+  const e = terminalEvent(status, reason);
+  await emit(q, runId, e.type, e.data);
+  return true;
+}
+
+export type AdvanceResult =
+  | { ok: true; status: RunStatus; executed: number; stopReason?: string | null }
+  | { ok: false; reason: "not_found" | "busy" | "not_runnable"; status?: RunStatus };
+
+type ClaimResult = { kind: "claimed"; lease: Lease; run: RunRow } | { kind: "stopped"; status: RunStatus; reason: string } | { kind: "busy" } | { kind: "not_found" } | { kind: "not_runnable"; status: RunStatus };
+
+async function claim(db: DB, runId: string, actorId: string, L: Limits, owner: string): Promise<ClaimResult> {
+  return db.transaction(async (tx) => {
+    const killed = await gateEngaged(tx, true);
+    const run = await getRun(tx, runId, true);
+    if (!run || run.actorId !== actorId) return { kind: "not_found" as const };
+    if (isTerminalStatus(run.status)) return { kind: "stopped" as const, status: run.status, reason: run.stopReason ?? run.status };
+    if (killed) {
+      await terminate(tx, runId, "killed", "kill_switch");
+      return { kind: "stopped" as const, status: "killed" as RunStatus, reason: "kill_switch" };
+    }
+    if (run.status !== "queued" && run.status !== "running") return { kind: "not_runnable" as const, status: run.status };
+    if (run.leaseUntilMs !== null && run.leaseUntilMs > run.nowMs && run.status === "running") return { kind: "busy" as const };
+    if (run.deadlineMs <= run.nowMs) {
+      await terminate(tx, runId, "deadline", "wall_clock");
+      return { kind: "stopped" as const, status: "deadline" as RunStatus, reason: "wall_clock" };
+    }
+    if (run.hops >= Math.min(run.maxHops, L.maxHops)) {
+      await terminate(tx, runId, "hop_cap", "hop_cap");
+      return { kind: "stopped" as const, status: "hop_cap" as RunStatus, reason: "hop_cap" };
+    }
+    const upd = await rows<{ generation: number }>(tx, sql`update harness_runs set status = 'running', generation = generation + 1, lease_owner = ${owner}, lease_until = now() + ${L.leaseMs} * interval '1 millisecond', hops = hops + 1, updated_at = now() where id = ${runId} returning generation`);
+    const gen = Number(upd[0].generation);
+    await sweepStaleReservations(tx, runId, gen);
+    return { kind: "claimed" as const, lease: { runId, gen, owner }, run: { ...run, generation: gen } };
+  });
+}
+
+async function stopForAuthority(db: DB, lease: Lease): Promise<void> {
+  await db.transaction(async (tx) => {
+    await fence(tx, lease).catch(() => null);
+    await terminate(tx, lease.runId, "denied", "authority_revoked");
+  });
+}
+
+/** One bounded unit of work. Safe to call concurrently: exactly one caller claims the lease. */
+export async function advance(db: DB, deps: Deps, actorId: string, runId: string): Promise<AdvanceResult> {
+  const L = lim(deps);
+  const clock = deps.now ?? Date.now;
+  const owner = deps.workerId ?? `w_${randomUUID()}`;
+
+  const auth0 = await authorise(deps.loader, actorId);
+  if (!auth0) {
+    // Only the owner's own run is touched; a stranger learns nothing.
+    const mine = await getRun(db, runId);
+    if (mine && mine.actorId === actorId && !isTerminalStatus(mine.status)) await db.transaction((tx) => terminate(tx, runId, "denied", "authority_revoked"));
+    return mine && mine.actorId === actorId ? { ok: true, status: (await getRun(db, runId))?.status ?? "denied", executed: 0, stopReason: "authority_revoked" } : { ok: false, reason: "not_found" };
+  }
+  const c = await claim(db, runId, actorId, L, owner);
+  if (c.kind === "not_found") return { ok: false, reason: "not_found" };
+  if (c.kind === "busy") return { ok: false, reason: "busy" };
+  if (c.kind === "not_runnable") return { ok: false, reason: "not_runnable", status: c.status };
+  if (c.kind === "stopped") return { ok: true, status: c.status, executed: 0, stopReason: c.reason };
+
+  const { lease } = c;
+  const unitEnd = clock() + L.unitMs;
+  let executed = 0;
+  try {
+    for (let n = 0; n < L.maxStepsPerUnit; n++) {
+      const authority = await authorise(deps.loader, actorId);
+      if (!authority) throw new AuthorityError();
+
+      const begun = await db.transaction(async (tx) => {
+        const run = await fence(tx, lease);
+        if (await gateEngaged(tx, true)) {
+          await terminate(tx, runId, "killed", "kill_switch");
+          return { kind: "stopped" as const, status: "killed" as RunStatus };
+        }
+        if (run.deadlineMs <= run.nowMs) {
+          await terminate(tx, runId, "deadline", "wall_clock");
+          return { kind: "stopped" as const, status: "deadline" as RunStatus };
+        }
+        if (run.cursor >= run.plan.length) {
+          await terminate(tx, runId, "completed", `${run.plan.length} steps`);
+          return { kind: "stopped" as const, status: "completed" as RunStatus };
+        }
+        const step = run.plan[run.cursor];
+        if (n > 0 && unitEnd - clock() < step.estSeconds * 1000 + L.finalizeMs) return { kind: "yield" as const };
+        if (run.stepsLeft <= 0) {
+          await terminate(tx, runId, "budget_exceeded", "steps");
+          return { kind: "stopped" as const, status: "budget_exceeded" as RunStatus };
+        }
+        const st = await rows<{ attempts: number }>(tx, sql`select attempts from harness_steps where run_id = ${runId} and idx = ${run.cursor} for update`);
+        const attempts = Number(st[0]?.attempts ?? 0);
+        if (attempts >= L.maxStepAttempts) {
+          await tx.execute(sql`update harness_steps set state = 'failed', error = 'attempts_exhausted', finished_at = now() where run_id = ${runId} and idx = ${run.cursor}`);
+          await terminate(tx, runId, "failed", "attempts_exhausted");
+          return { kind: "stopped" as const, status: "failed" as RunStatus };
+        }
+        await tx.execute(sql`update harness_steps set state = 'started', attempts = attempts + 1, gen = ${lease.gen}, started_at = now() where run_id = ${runId} and idx = ${run.cursor}`);
+        await tx.execute(sql`update harness_runs set steps_left = steps_left - 1 where id = ${runId}`);
+        await emit(tx, runId, "step.started", { stepId: step.id, title: step.title.slice(0, 500) });
+        return { kind: "go" as const, run, step, attempt: attempts + 1 };
+      });
+      if (begun.kind === "stopped") return { ok: true, status: begun.status, executed };
+      if (begun.kind === "yield") break;
+
+      const { run, step, attempt } = begun;
+      const out = await executeStep(db, deps, L, lease, run, step, attempt, authority, Math.min(unitEnd - L.finalizeMs, run.deadlineMs - run.nowMs + clock()), actorId);
+      const fin = await finishStep(db, lease, run, step, attempt, out.outcome, out.ms, L);
+      executed++;
+      if (fin !== "continue") return fin === "yield" ? await release(db, lease, executed) : { ok: true, status: (await getRun(db, runId))!.status, executed, stopReason: (await getRun(db, runId))?.stopReason };
+    }
+    return await release(db, lease, executed);
+  } catch (e) {
+    if (e instanceof FencedError) {
+      const now = await getRun(db, runId);
+      return { ok: true, status: now?.status ?? "failed", executed, stopReason: now?.stopReason ?? "fenced" };
+    }
+    if (e instanceof AuthorityError) {
+      await stopForAuthority(db, lease);
+      return { ok: true, status: "denied", executed, stopReason: "authority_revoked" };
+    }
+    if (e instanceof StopSignal) return stopFrom(db, lease, e, executed);
+    throw e;
+  }
+}
+
+async function stopFrom(db: DB, lease: Lease, e: StopSignal, executed: number): Promise<AdvanceResult> {
+  const map: Partial<Record<StopSignal["code"], [RunStatus, string]>> = {
+    budget: ["budget_exceeded", String((e.detail as string[] | undefined)?.join(",") ?? "budget")],
+    killed: ["killed", "kill_switch"],
+    deadline: ["deadline", "wall_clock"],
+    cancelled: ["cancelled", "cancelled"],
+    effect_unknown: ["failed", "effect_unknown"],
+  };
+  const [status, reason] = map[e.code] ?? ["failed", e.code];
+  await db.transaction(async (tx) => {
+    await terminate(tx, lease.runId, status, reason);
+  });
+  const now = await getRun(db, lease.runId);
+  return { ok: true, status: now?.status ?? status, executed, stopReason: now?.stopReason ?? reason };
+}
+
+async function release(db: DB, lease: Lease, executed: number): Promise<AdvanceResult> {
+  await db.execute(sql`update harness_runs set status = 'paused', lease_owner = null, lease_until = null, updated_at = now() where id = ${lease.runId} and status = 'running' and generation = ${lease.gen} and lease_owner = ${lease.owner}`);
+  const now = await getRun(db, lease.runId);
+  return { ok: true, status: now?.status ?? "paused", executed, stopReason: now?.stopReason };
+}
+
+// ---------------------------------------------------------------------------------------------
+// step execution
+// ---------------------------------------------------------------------------------------------
+async function executeStep(db: DB, deps: Deps, L: Limits, lease: Lease, run: RunRow, step: PlanStep, attempt: number, authority: Authority, endAt: number, actorId: string): Promise<{ outcome: StepOutcome; ms: number }> {
+  const clock = deps.now ?? Date.now;
+  const started = clock();
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), Math.max(0, endAt - started));
+  const deadline: Deadline = { at: endAt, signal: ac.signal };
+  const stepIdx = run.cursor;
+
+  /** Transaction that re-checks fence, gate and authority first: every effect and paid call goes through here. */
+  const guarded = async <R>(fn: (tx: Tx) => Promise<R>): Promise<R> => {
+    if (!(await authorise(deps.loader, actorId))) throw new AuthorityError();
+    return db.transaction(async (tx) => {
+      const r = await fence(tx, lease);
+      if (await gateEngaged(tx, true)) throw new StopSignal("killed", "kill switch engaged");
+      if (r.deadlineMs <= r.nowMs) throw new StopSignal("deadline", "wall clock");
+      return fn(tx);
+    });
+  };
+  const ctx: StepCtx = {
+    db,
+    runId: run.id,
+    stepIdx,
+    step,
+    attempt,
+    actor: { actorId, purpose: run.purpose, inputRefs: run.inputRefs },
+    mode: run.mode,
+    authority,
+    scope: makeScope({ id: authority.actorId, name: "harness", role: authority.role, branchIds: authority.branchIds }),
+    deadline,
+    answer: run.pending?.answered ? run.pending.answer : undefined,
+    async checkpoint() {
+      await guarded(async () => undefined);
+    },
+    effect: (spec) => runEffect({ guarded, runId: run.id, stepIdx, gen: lease.gen, maxAttempts: L.maxEffectAttempts }, spec),
+    async paid(kind, units, call) {
+      const usageId = await guarded((tx) => reserve(tx, run.id, stepIdx, lease.gen, kind, units, new Date(clock()), L));
+      try {
+        const v = await call();
+        await settle(db, run.id, usageId, kind, units, new Date(clock()), "ok");
+        return v;
+      } catch (e) {
+        await settle(db, run.id, usageId, kind, units, new Date(clock()), "failed", e);
+        throw e;
+      }
+    },
+  };
+  try {
+    const outcome = await deps.executor(ctx);
+    return { outcome, ms: Math.max(0, clock() - started) };
+  } catch (e) {
+    if (e instanceof StopSignal) throw e;
+    return { outcome: { status: "error", code: "tool_failed", message: e instanceof Error ? e.message.slice(0, 300) : "step failed", retryable: true }, ms: Math.max(0, clock() - started) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+type Fin = "continue" | "yield" | "stop";
+async function finishStep(db: DB, lease: Lease, run: RunRow, step: PlanStep, attempt: number, o: StepOutcome, ms: number, L: Limits): Promise<Fin> {
+  const idx = run.cursor;
+  return db.transaction(async (tx): Promise<Fin> => {
+    await fence(tx, lease);
+    const finished = (st: string) => emit(tx, run.id, "tool.finished", { stepId: step.id, tool: step.name.slice(0, 48), status: st, ms: Math.round(ms) });
+    switch (o.status) {
+      case "ok": {
+        const stored = JSON.stringify({ output: o.output, lineage: o.lineage as Lineage });
+        if (stored.length > L.maxOutcomeBytes) {
+          await tx.execute(sql`update harness_steps set state = 'failed', error = 'outcome_too_large', finished_at = now() where run_id = ${run.id} and idx = ${idx}`);
+          await terminate(tx, run.id, "failed", "outcome_too_large");
+          return "stop";
+        }
+        await tx.execute(sql`update harness_steps set state = 'done', outcome = ${toJsonb(JSON.parse(stored))}, finished_at = now() where run_id = ${run.id} and idx = ${idx}`);
+        await tx.execute(sql`update harness_runs set cursor = cursor + 1, pending = null where id = ${run.id}`);
+        await finished("ok");
+        if (idx + 1 >= run.plan.length) {
+          await terminate(tx, run.id, "completed", `${run.plan.length} steps`);
+          return "stop";
+        }
+        return "continue";
+      }
+      case "needs_input":
+      case "needs_confirm": {
+        await tx.execute(sql`update harness_steps set state = 'pending', attempts = greatest(0, attempts - 1) where run_id = ${run.id} and idx = ${idx}`);
+        const pending = o.status === "needs_input" ? { question: o.question.slice(0, 500), options: o.options.slice(0, 10) } : { pendingId: o.pendingId.slice(0, 64) };
+        await tx.execute(sql`update harness_runs set status = 'awaiting_input', pending = ${toJsonb(pending)}, lease_owner = null, lease_until = null, updated_at = now() where id = ${run.id}`);
+        await finished(o.status);
+        if (o.status === "needs_input") await emit(tx, run.id, "input.required", { question: o.question.slice(0, 500), options: o.options.slice(0, 10).map((x) => x.slice(0, 120)) });
+        else await emit(tx, run.id, "confirm.required", { pendingId: o.pendingId.slice(0, 64), title: step.title.slice(0, 500), expiresAt: new Date(Date.now() + 10 * 60_000).toISOString() });
+        return "stop";
+      }
+      case "error": {
+        if (o.retryable && attempt < L.maxStepAttempts) {
+          await tx.execute(sql`update harness_steps set state = 'pending', error = ${o.message.slice(0, 200)} where run_id = ${run.id} and idx = ${idx}`);
+          await finished("error");
+          return "yield";
+        }
+        await tx.execute(sql`update harness_steps set state = 'failed', error = ${o.message.slice(0, 200)}, finished_at = now() where run_id = ${run.id} and idx = ${idx}`);
+        await finished("error");
+        await terminate(tx, run.id, "failed", o.code);
+        return "stop";
+      }
+      default: {
+        const map = { denied: "denied", budget_exceeded: "budget_exceeded", cancelled: "cancelled", deadline: "deadline" } as const;
+        await tx.execute(sql`update harness_steps set state = 'failed', error = ${o.status}, finished_at = now() where run_id = ${run.id} and idx = ${idx}`);
+        await finished(o.status);
+        await terminate(tx, run.id, map[o.status], o.status === "denied" ? o.reason : o.status);
+        return "stop";
+      }
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// resume and cancel (user actions; both re-check authority and ownership)
+// ---------------------------------------------------------------------------------------------
+export type ResumeResult = { ok: true; status: RunStatus } | { ok: false; reason: "denied" | "not_found" | "gate" | "terminal"; status?: RunStatus };
+
+export async function resumeRun(db: DB, deps: Deps, actorId: string, runId: string, answer?: unknown): Promise<ResumeResult> {
+  const a = await authorise(deps.loader, actorId);
+  if (!a) return { ok: false, reason: "denied" };
+  return db.transaction(async (tx) => {
+    if (await gateEngaged(tx, true)) return { ok: false as const, reason: "gate" as const };
+    const run = await getRun(tx, runId, true);
+    if (!run || run.actorId !== actorId) return { ok: false as const, reason: "not_found" as const };
+    if (isTerminalStatus(run.status)) return { ok: false as const, reason: "terminal" as const, status: run.status };
+    if (run.status === "paused" || run.status === "awaiting_input") {
+      const pending = run.status === "awaiting_input" && answer !== undefined ? { ...(run.pending ?? {}), answered: true, answer } : run.pending;
+      await tx.execute(sql`update harness_runs set status = 'queued', resume_count = resume_count + 1, pending = ${toJsonb(pending)}, updated_at = now() where id = ${runId}`);
+      return { ok: true as const, status: "queued" as RunStatus };
+    }
+    return { ok: true as const, status: run.status };
+  });
+}
+
+export async function cancelRun(db: DB, deps: Pick<Deps, "loader">, actorId: string, runId: string): Promise<{ ok: boolean; status?: RunStatus }> {
+  const a = await authorise(deps.loader, actorId);
+  if (!a) return { ok: false };
+  return db.transaction(async (tx) => {
+    const run = await getRun(tx, runId, true);
+    if (!run || run.actorId !== actorId) return { ok: false };
+    if (isTerminalStatus(run.status)) return { ok: false, status: run.status };
+    await terminate(tx, runId, "cancelled", "user_cancelled");
+    return { ok: true, status: "cancelled" as RunStatus };
+  });
+}
+
+/** Retention: delete finished runs (steps, events, effects and usage cascade). Registration of the job itself belongs to the integrator. */
+export async function purgeFinishedRuns(db: DB, olderThanDays: number): Promise<number> {
+  const r = await rows(db, sql`delete from harness_runs where status in (${TERMINAL_SQL}) and finished_at < now() - ${olderThanDays} * interval '1 day' returning id`);
+  return r.length;
+}
