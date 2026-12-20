@@ -418,12 +418,14 @@ const postNotice = defineTool({
       if (!b.ok) return err(b.error);
       batchId = b.value.id;
       where = b.value.name;
+      await gate(ctx, b.value.branchId);
     } else if (a.target === "branch") {
       const b = await resolveBranch(ctx.db, ctx.scope, a.branch);
       if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
       if (!b.ok) return err(b.error);
       branchId = b.value.id;
       where = "Everyone";
+      await gate(ctx, branchId);
     } else if (ctx.scope.role !== "super_admin") return err("Only the owner can post to everyone; name a batch instead.");
     return { kind: "preview", payload: { target: a.target, branchId, batchId, title: a.title.trim(), body: a.body.trim(), category: a.category ?? "general" }, preview: { title: "Post notice", lines: [{ label: "To", value: `${where}: students, parents and teachers` }, { label: "Category", value: a.category ?? "general" }, { label: "Title", value: a.title.trim() }, { label: "Message", value: a.body.trim() }] } };
   },

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { resolveBatch } from "../agent/resolve";
+import { assertAiSwitches } from "../agent/call";
 import { registerTool, type ToolDefn } from "../agent/tools";
 import { DIFFICULTY_MIX, generateTest, GenerateParams, MAX_QUESTIONS } from "./generate";
 import { searchProviderFromEnv } from "./web";
@@ -29,13 +30,15 @@ const generateTestTool: ToolDefn = {
     const b = await resolveBatch(ctx.db, ctx.scope, a.batch, ctx.userText);
     if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
     if (!b.ok) return { kind: "error", message: b.error };
+    // Prepared only where the assistant is switched on for the batch's own branch.
+    await assertAiSwitches(ctx.db, ctx.scope, "assistant", { branchId: b.value.branchId });
     const params = { batchId: b.value.id, exam: a.exam ?? "", subject: a.subject ?? "", count: a.count ?? 20, difficulty: a.difficulty ?? "mixed", instructions: a.instructions ?? "", durationMin: a.durationMin, marks: a.marks ?? 1, negative: a.negative ?? 0, useWeb: a.useWeb ?? false, workId: randomUUID() };
     const parsed = GenerateParams.safeParse(params);
     if (!parsed.success) return { kind: "error", message: parsed.error.issues[0]?.message ?? "Those test settings are not valid." };
     const mix = DIFFICULTY_MIX[parsed.data.difficulty];
     return {
       kind: "preview",
-      payload: { ...parsed.data, batchName: b.value.name },
+      payload: { ...parsed.data, batchName: b.value.name, branchId: b.value.branchId },
       preview: {
         title: "Generate a draft test",
         lines: [
@@ -54,8 +57,9 @@ const generateTestTool: ToolDefn = {
     };
   },
   async execute(ctx, payload) {
-    const { batchName, ...rest } = payload as Record<string, unknown>;
+    const { batchName, branchId, ...rest } = payload as Record<string, unknown>;
     void batchName;
+    void branchId;
     const r = await generateTest({ db: ctx.db, scope: ctx.scope, ip: ctx.ip, now: ctx.now, llm: ctx.llm, search: searchProviderFromEnv() }, GenerateParams.parse(rest));
     return { message: `Draft test created with ${r.stats.accepted} questions; ${r.stats.flagged} flagged for review (${r.stats.flagRate}%). It is hidden until you publish it.`, link: { href: `/tests/generator/${r.testId}`, label: "Review the draft" } };
   },

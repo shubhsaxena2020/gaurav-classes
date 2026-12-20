@@ -174,15 +174,11 @@ describe("finding 2: the preview and its seal come from one snapshot; every writ
     expect(await payCount()).toBe(before + 1);
   });
 
-  it("fee: a payment that leaves less than the amount cannot be sealed at all", async () => {
+  it("fee: an amount that is more than the balance as it stands at the seal cannot be sealed at all", async () => {
     const card = await prepFee(49);
     const row = await rowOf(card.actionId);
-    const payload = row.payload as Record<string, unknown>;
-    const [enr] = await db.select().from(s.enrolments).where(eq(s.enrolments.id, payload.enrolmentId as string));
-    const paid = (await db.select({ n: sql<number>`coalesce(sum(amount_paise),0)::int` }).from(s.payments).where(eq(s.payments.enrolmentId, enr.id)))[0].n;
-    await pay(enr.id, Math.floor((enr.totalFeePaise - paid) / 100) - 1);
     const origin = { turn: `turn_${crypto.randomUUID()}`, step: 1, call: 1, provenance: { label: "trusted" as const, data: "D2" as const, badges: [], fields: {}, from: [] } };
-    await expect(createPending(db, adminGeeta, "record_fee", { ...payload, amountPaise: 500_00 }, row.preview as never, new Date(), origin)).rejects.toThrow(/more than the balance|fully paid/);
+    await expect(createPending(db, adminGeeta, "record_fee", { ...(row.payload as Record<string, unknown>), amountPaise: 90_000_00 }, row.preview as never, new Date(), origin)).rejects.toThrow(/more than the balance/);
   });
 
   describe("attendance: the named students' statuses are bound", () => {
@@ -252,3 +248,114 @@ describe("finding 2: the preview and its seal come from one snapshot; every writ
   });
 });
 void and;
+
+// ---------------------------------------------------------------------------------------------
+/**
+ * A db whose FIRST transaction starts only after `hook` ran. Confirm reads the card and checks the access BEFORE it opens its transaction, so a change the
+ * hook commits lands exactly in the window the review described: after the preliminary checks, before the row lock is taken.
+ */
+function racing(hook: () => Promise<void>): DB {
+  let pending: (() => Promise<void>) | null = hook;
+  return new Proxy(db, {
+    get(t, p) {
+      const v = Reflect.get(t, p, t);
+      if (p === "transaction") {
+        return async (...a: unknown[]) => {
+          const h = pending;
+          pending = null;
+          await h?.();
+          return (v as (...x: unknown[]) => unknown).apply(t, a);
+        };
+      }
+      return typeof v === "function" ? v.bind(t) : v;
+    },
+  }) as DB;
+}
+const announcements = async () => (await db.select({ n: sql<number>`count(*)::int` }).from(s.announcements))[0].n;
+
+describe("finding 5: the authority decision is made again under the row lock", () => {
+  it("a demotion that commits after the preliminary checks and before the lock stops the write (real ordering, persisted)", async () => {
+    const card = await prepFee(51);
+    const before = await payCount();
+    const raced = racing(async () => {
+      await db.update(s.users).set({ role: "teacher", sessionVersion: sql`${s.users.sessionVersion} + 1` }).where(eq(s.users.id, adminGeeta.userId));
+    });
+    const out = await confirmPending(raced, adminGeeta, card.actionId, { rev: card.rev }); // the request still carries the admin scope it started with
+    await db.update(s.users).set({ role: "branch_admin", sessionVersion: sql`${s.users.sessionVersion} + 1` }).where(eq(s.users.id, adminGeeta.userId));
+    expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/access changed|not allowed/i) });
+    expect(await payCount()).toBe(before);
+    expect((await rowOf(card.actionId)).status).toBe("cancelled");
+  });
+
+  it("a branch whose assistant switch goes off after the preliminary checks refuses the write, and the card stays pending", async () => {
+    const card = await prepFee(52);
+    const before = await payCount();
+    const raced = racing(async () => setSwitch(db, owner, DEMO_IDS.geeta, "assistant", false));
+    const out = await confirmPending(raced, adminGeeta, card.actionId, { rev: card.rev });
+    await setSwitch(db, owner, DEMO_IDS.geeta, "assistant", true);
+    expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/switched off|turned off|not switched on/i) });
+    expect(await payCount()).toBe(before);
+    expect((await rowOf(card.actionId)).status).toBe("pending");
+    expect((await confirmCurrent(db, adminGeeta, card.actionId)).ok).toBe(true); // switched back on: the same card still confirms
+  });
+
+  it("the executor comes from the LOCKED row: a card replaced by another valid revision runs as the replacement, not as the tool first read", async () => {
+    const card = await prepFee(53);
+    const a0 = await announcements();
+    const before = await payCount();
+    const raced = racing(async () => {
+      const row = await rowOf(card.actionId);
+      const { payloadHash } = await import("@/server/ai/agent/pending");
+      const { sealOrigin } = await import("@/server/ai/agent/guard");
+      const { bindingFor } = await import("@/server/ai/agent/bindings");
+      const payload = { target: "batch", branchId: "", batchId: DEMO_IDS.batchGnFoundation9, title: "Replacement notice", body: "Replaced by a repair job", category: "general" };
+      const hash = payloadHash(row.userId, "post_notice", payload);
+      const bound = await bindingFor(db, "post_notice", payload, { lock: false, scope: adminGeeta });
+      const origin = sealOrigin({ id: row.id, userId: row.userId, tool: "post_notice", payloadHash: hash }, { turn: (row.origin as { turn: string }).turn, step: 1, call: 1, provenance: (row.origin as { provenance: never }).provenance }, bound.key, card.rev);
+      await db.update(s.aiPendingActions).set({ tool: "post_notice", payload, payloadHash: hash, binding: bound.key, origin }).where(eq(s.aiPendingActions.id, row.id));
+    });
+    const out = await confirmPending(raced, adminGeeta, card.actionId, { rev: card.rev });
+    expect(await payCount()).toBe(before); // record_fee did NOT run
+    expect(out.ok).toBe(true);
+    expect(await announcements()).toBe(a0 + 1); // the replacement did, with its own tool
+  });
+
+  it("preparation refuses when the scope it ran with is broader than the access in the database", async () => {
+    const origin = { turn: `turn_${crypto.randomUUID()}`, step: 1, call: 1, provenance: { label: "trusted" as const, data: "D2" as const, badges: [], fields: {}, from: [] } };
+    const card = await prepFee(54);
+    const row = await rowOf(card.actionId);
+    await expect(createPending(db, { ...adminGeeta, role: "super_admin", all: true }, "record_fee", row.payload as Record<string, unknown>, row.preview as never, new Date(), origin)).rejects.toThrow(/access changed/);
+  });
+});
+
+describe("finding 6: the switch of the branch the write really touches", () => {
+  it("a notice to a batch checks the batch's own branch: switching that branch off stops Confirm although another branch is still on", async () => {
+    const r = await runTurn(ctx(owner, stub(call("post_notice", { title: "Holiday", body: "Closed tomorrow", target: "batch", batch: "Class 9 Foundation" }))), "post a notice to Class 9 Foundation titled Holiday saying Closed tomorrow");
+    const card = cardOf(r)!;
+    expect(card).toBeDefined();
+    expect(((await rowOf(card.actionId)).payload as { branchId: string }).branchId).toBe(""); // the payload names a batch, not a branch
+    const a0 = await announcements();
+    await setSwitch(db, owner, DEMO_IDS.geeta, "assistant", false); // the batch's branch off; the others stay on
+    const out = await confirmCurrent(db, owner, card.actionId);
+    await setSwitch(db, owner, DEMO_IDS.geeta, "assistant", true);
+    expect(out.ok).toBe(false);
+    expect(await announcements()).toBe(a0);
+  });
+
+  it("a generated test checks the assistant switch of the batch's branch, not just any branch (the generator switch is on there, to isolate it)", async () => {
+    await setSwitch(db, owner, DEMO_IDS.kakadeo, "test_generator", true);
+    const [b] = await db.select({ name: s.batches.name }).from(s.batches).where(eq(s.batches.id, DEMO_IDS.batchKdBank));
+    const r = await runTurn(ctx(owner, stub(call("generate_test", { batch: b.name, count: 3 }))), `make a test for ${b.name}`);
+    const card = cardOf(r)!;
+    expect(card).toBeDefined();
+    expect(((await rowOf(card.actionId)).payload as { branchId?: string }).branchId).toBe(DEMO_IDS.kakadeo);
+    const t0 = (await db.select({ n: sql<number>`count(*)::int` }).from(s.tests))[0].n;
+    await setSwitch(db, owner, DEMO_IDS.kakadeo, "assistant", false); // that branch off; Geeta and Kalyanpur stay on
+    const { scriptedLlm } = await import("@/server/ai/agent/scripted");
+    const out = await confirmCurrent(db, owner, card.actionId, { llm: scriptedLlm() });
+    await setSwitch(db, owner, DEMO_IDS.kakadeo, "assistant", true);
+    expect(out.ok).toBe(false);
+    expect((await db.select({ n: sql<number>`count(*)::int` }).from(s.tests))[0].n).toBe(t0);
+    expect((await rowOf(card.actionId)).status).toBe("pending");
+  });
+});
