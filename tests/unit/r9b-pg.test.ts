@@ -15,7 +15,7 @@ import { attemptLogin, loadAuthedUser } from "@/server/auth-core";
 import { setSwitch } from "@/server/ai/service";
 import type { ChatLlm, ChatResult } from "@/server/ai/agent/llm";
 import { runTurn } from "@/server/ai/agent/loop";
-import { confirmPending } from "@/server/ai/agent/pending";
+import { confirmCurrent } from "./confirm-current";
 import { getSheet, saveSheet } from "@/server/attendance";
 import { todayIST } from "@/lib/money";
 
@@ -79,7 +79,7 @@ describe.skipIf(!url)("R9b on real Postgres", () => {
     await lockTaken;
     const colleague = saveSheet(db, teacher, batchId, date, { absentIds: [other.studentId], lateIds: [] }); // queues on the lock first
     await new Promise((r) => setTimeout(r, 400));
-    const confirm = confirmPending(db, teacher, card.actionId); // reads/prepares while the colleague is still queued
+    const confirm = confirmCurrent(db, teacher, card.actionId); // reads/prepares while the colleague is still queued
     await new Promise((r) => setTimeout(r, 400));
     release();
     await colleague;
@@ -92,7 +92,7 @@ describe.skipIf(!url)("R9b on real Postgres", () => {
   it("H5: eight simultaneous Confirms of one payment card record exactly one payment and every caller gets the same stored answer", async () => {
     const card = cardOf(await runTurn({ db, scope: gn, ip: "", llm: stub(call("record_fee", { student: "Aarav", amountRupees: 100, mode: "cash" })), branchNames: "t" }, "fee"));
     const before = (await db.select({ n: sql<number>`count(*)::int` }).from(s.payments))[0].n;
-    const outs = await Promise.all(Array.from({ length: 8 }, () => confirmPending(db, gn, card.actionId)));
+    const outs = await Promise.all(Array.from({ length: 8 }, () => confirmCurrent(db, gn, card.actionId)));
     expect(outs.every((o) => o.ok)).toBe(true);
     expect(new Set(outs.map((o) => (o.ok ? o.result.message : ""))).size).toBe(1);
     expect((await db.select({ n: sql<number>`count(*)::int` }).from(s.payments))[0].n).toBe(before + 1);

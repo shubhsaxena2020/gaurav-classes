@@ -14,7 +14,7 @@ import type { AiProvider } from "@/server/ai/provider";
 import type { ChatLlm, ChatMessage, ChatResult } from "@/server/ai/agent/llm";
 import { Boundary, DataBoundaryError, guardLlm, outbound, outboundText, rosterNames } from "@/server/ai/boundary";
 import { chatHistory, clearHistory, OMITTED_ANSWER, runTurn, systemPrompt, TAINT_MESSAGE } from "@/server/ai/agent/loop";
-import { confirmPending } from "@/server/ai/agent/pending";
+import { confirmCurrent } from "./confirm-current";
 import { scriptedLlm } from "@/server/ai/agent/scripted";
 import { draftFeeReminders } from "@/server/ai/fee-reminders";
 import { generateMcqDrafts, MIN_NOTES_CHARS } from "@/server/ai/mcq";
@@ -296,7 +296,8 @@ describe("L2: retention of prompts and previews", () => {
     process.env.AI_LOG_PROMPTS = "1";
     await runTurn(ctx(adminGeeta, spy(call("find_students", { query: "Aarav" }), say("done"))), "find Aarav 9000001001");
     rows = await db.select().from(s.aiCalls).where(eq(s.aiCalls.userId, adminGeeta.userId));
-    expect(rows.some((r) => r.prompt.includes("[STU_"))).toBe(true);
+    expect(rows.some((r) => r.prompt.length > 0)).toBe(true); // WP-06b finding 7: the stored copy has pseudonym references scrubbed
+    expect(rows.some((r) => /\[?(STU|PHONE|EMAIL)_[a-z]{5}_\d/.test(r.prompt))).toBe(false);
     await assertNothingPersonal(rows.map((r) => r.prompt).join("\n"), "logged prompt");
   });
 
@@ -312,7 +313,7 @@ describe("L2: retention of prompts and previews", () => {
     expect(JSON.stringify(row.preview)).not.toContain("9000009911");
     expect((await db.select().from(s.aiChatMessages).where(eq(s.aiChatMessages.userId, adminGeeta.userId))).length).toBe(0);
     expect((await db.select().from(s.aiCalls).where(eq(s.aiCalls.userId, adminGeeta.userId))).every((c) => c.prompt === "")).toBe(true);
-    expect(await confirmPending(db, adminGeeta, card.actionId)).toMatchObject({ ok: false });
+    expect(await confirmCurrent(db, adminGeeta, card.actionId)).toMatchObject({ ok: false });
   });
 
   it("retention: an expired preview is scrubbed in the chat card as well as in the pending row; old stored prompts are blanked", async () => {

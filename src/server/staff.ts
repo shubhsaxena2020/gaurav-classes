@@ -113,15 +113,20 @@ export async function updateStaff(db: DB, scope: Scope, id: string, input: Staff
   if (!phone) throw new UserError("Enter a valid 10-digit mobile number.");
   const email = input.email.trim().toLowerCase() || null;
   await assertContactFree(db, phone, email, id);
-  await db.update(users).set({ name: input.name.trim(), phone, email, role: input.role, updatedAt: new Date() }).where(eq(users.id, id));
-  // Replace memberships only inside the caller scope; memberships elsewhere are preserved.
-  const current = await db.select({ b: userBranches.branchId }).from(userBranches).where(eq(userBranches.userId, id));
-  const managed = current.map((c) => c.b).filter((b) => inScope(scope, b));
-  const toRemove = managed.filter((b) => !input.branchIds.includes(b));
-  const toAdd = input.branchIds.filter((b) => !current.some((c) => c.b === b));
-  if (toRemove.length) await db.delete(userBranches).where(and(eq(userBranches.userId, id), inArray(userBranches.branchId, toRemove)));
-  if (toAdd.length) await db.insert(userBranches).values(toAdd.map((branchId) => ({ userId: id, branchId })));
-  await audit(db, { userId: scope.userId, userName: scope.userName, branchId: input.branchIds[0], action: "staff.update", entity: "user", entityId: id, ip });
+  // One transaction: the user row stays locked until the memberships are written too, so a reader that locks the user row (an assistant Confirm checking
+  // this person's access) sees the role and the branches from the same commit, never the new role with the old branches.
+  await db.transaction(async (rawTx) => {
+    const tx = rawTx as unknown as DB;
+    await tx.update(users).set({ name: input.name.trim(), phone, email, role: input.role, updatedAt: new Date() }).where(eq(users.id, id));
+    // Replace memberships only inside the caller scope; memberships elsewhere are preserved.
+    const current = await tx.select({ b: userBranches.branchId }).from(userBranches).where(eq(userBranches.userId, id));
+    const managed = current.map((c) => c.b).filter((b) => inScope(scope, b));
+    const toRemove = managed.filter((b) => !input.branchIds.includes(b));
+    const toAdd = input.branchIds.filter((b) => !current.some((c) => c.b === b));
+    if (toRemove.length) await tx.delete(userBranches).where(and(eq(userBranches.userId, id), inArray(userBranches.branchId, toRemove)));
+    if (toAdd.length) await tx.insert(userBranches).values(toAdd.map((branchId) => ({ userId: id, branchId })));
+    await audit(tx, { userId: scope.userId, userName: scope.userName, branchId: input.branchIds[0], action: "staff.update", entity: "user", entityId: id, ip });
+  });
 }
 
 export async function setStaffActive(db: DB, scope: Scope, id: string, active: boolean, ip = "") {

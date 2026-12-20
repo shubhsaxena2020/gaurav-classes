@@ -20,7 +20,7 @@ import { editQuestion, markReviewed } from "@/server/ai/testgen/review";
 import { searchProviderFromEnv } from "@/server/ai/testgen/web";
 import { parseNumber } from "@/server/tests-core";
 
-export type AssistantReply = { text: string; cards: ChatCard[]; offline?: boolean; error?: string };
+export type AssistantReply = { text: string; cards: ChatCard[]; offline?: boolean; error?: string; /** the choice pressed is no longer live */ stale?: boolean };
 export type ConfirmReply = { ok: boolean; message?: string; link?: { href: string; label: string }; error?: string; /** the card rebuilt from the live state, when what it showed changed */ refreshed?: PendingCard };
 
 /** One message to the assistant. Never throws to the client: failures come back as text. */
@@ -31,18 +31,36 @@ export async function sendAssistantMessage(text: string): Promise<AssistantReply
     const db = await getDb();
     const scope = scopeOf(u);
     const names = await db.select({ name: branches.name }).from(branches).where(and(branchCond(scope, branches.id), eq(branches.active, true))).orderBy(asc(branches.name));
-    return await runTurn({ db, scope, ip: await clientIp(), branchNames: names.map((n) => n.name).join(", ") || "none" }, String(text ?? ""));
+    return await runTurn({ db, scope, ip: await clientIp(), branchNames: names.length ? names.map((n) => n.name) : "none" }, String(text ?? ""));
   } catch (e) {
     const err = toActionError(e).error ?? "Something went wrong.";
     return { text: err, cards: [], error: err };
   }
 }
 
-/** The person pressed Confirm on a preview card. */
-export async function confirmAssistantAction(id: string): Promise<ConfirmReply> {
+/**
+ * The person pressed one of the answer buttons of a question. The button carries the opaque id the server issued with the question and a position; the
+ * text of the option and where it came from are read from what the server stored, never from the client.
+ */
+export async function sendAssistantChoice(choiceId: string, index: number): Promise<AssistantReply> {
   try {
     const u = await requirePerm("assistant.use");
-    const out = await confirmPending(await getDb(), scopeOf(u), String(id), { ip: await clientIp() });
+    limitUser("assistant", u.id, "assistant messages");
+    const db = await getDb();
+    const scope = scopeOf(u);
+    const names = await db.select({ name: branches.name }).from(branches).where(and(branchCond(scope, branches.id), eq(branches.active, true))).orderBy(asc(branches.name));
+    return await runTurn({ db, scope, ip: await clientIp(), branchNames: names.length ? names.map((n) => n.name) : "none" }, "", { id: String(choiceId ?? ""), index: Number(index) });
+  } catch (e) {
+    const err = toActionError(e).error ?? "Something went wrong.";
+    return { text: err, cards: [], error: err };
+  }
+}
+
+/** The person pressed Confirm on a preview card. `rev` is the revision of the card they are looking at: a card that has been refreshed since only gets the current card back. */
+export async function confirmAssistantAction(id: string, rev: string): Promise<ConfirmReply> {
+  try {
+    const u = await requirePerm("assistant.use");
+    const out = await confirmPending(await getDb(), scopeOf(u), String(id), { rev: String(rev ?? ""), ip: await clientIp() });
     if (!out.ok) return { ok: false, error: out.error, refreshed: out.refreshed };
     for (const p of ["/students", "/batches", "/attendance", "/announcements", "/tests", "/dashboard"]) revalidatePath(p);
     revalidatePath("/fees", "layout");

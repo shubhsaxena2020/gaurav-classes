@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Check, Send, Sparkles, Trash2, X } from "lucide-react";
-import { assistantHistoryAction, cancelAssistantAction, clearAssistantHistoryAction, confirmAssistantAction, sendAssistantMessage } from "@/actions/assistant";
+import { assistantHistoryAction, cancelAssistantAction, clearAssistantHistoryAction, confirmAssistantAction, sendAssistantChoice, sendAssistantMessage } from "@/actions/assistant";
 import type { ChatCard } from "@/server/ai/agent/loop";
 import { Badge, Button, Card } from "@/components/ui";
 import { Dialog } from "@/components/ui/dialog";
@@ -55,6 +55,7 @@ function ResultCard({ c }: { c: Extract<ChatCard, { type: "result" }> }) {
 function PreviewCard({ c, settled, onSettled }: { c: Extract<ChatCard, { type: "preview" }>; settled?: Settled; onSettled: (id: string, s: Settled) => void }) {
   const [busy, setBusy] = useState(false);
   const [live, setLive] = useState(c.preview); // rebuilt from the live state when the server says what it showed has changed
+  const [rev, setRev] = useState(c.rev); // the revision of the card as rendered: Confirm sends this one
   const act = async (kind: "confirm" | "cancel") => {
     if (busy) return;
     setBusy(true);
@@ -63,9 +64,10 @@ function PreviewCard({ c, settled, onSettled }: { c: Extract<ChatCard, { type: "
         await cancelAssistantAction(c.actionId);
         onSettled(c.actionId, { ok: false, text: "Cancelled. Nothing was changed." });
       } else {
-        const r = await confirmAssistantAction(c.actionId);
+        const r = await confirmAssistantAction(c.actionId, rev);
         if (r.refreshed) {
           setLive(r.refreshed.preview);
+          setRev(r.refreshed.rev);
           return;
         }
         onSettled(c.actionId, r.ok ? { ok: true, text: r.message ?? "Done.", link: r.link } : { ok: false, text: r.error ?? "That did not go through." });
@@ -90,6 +92,11 @@ function PreviewCard({ c, settled, onSettled }: { c: Extract<ChatCard, { type: "
           </div>
         ))}
       </dl>
+      {Array.isArray(c.provenance?.badges) && c.provenance.badges.length ? (
+        <p className="mx-3 mb-2 text-xs text-muted" data-testid="assistant-provenance">
+          Where the details came from: {c.provenance.badges.join("; ")}.
+        </p>
+      ) : null}
       {live.warnings?.map((w, i) => (
         <p key={i} className="mx-3 mb-2 rounded-lg bg-warn-tint px-3 py-1.5 text-xs font-medium text-warn">
           {w}
@@ -120,13 +127,13 @@ function PreviewCard({ c, settled, onSettled }: { c: Extract<ChatCard, { type: "
   );
 }
 
-function ChoicesCard({ c, onPick, disabled }: { c: Extract<ChatCard, { type: "choices" }>; onPick: (text: string) => void; disabled: boolean }) {
+function ChoicesCard({ c, onPick, disabled }: { c: Extract<ChatCard, { type: "choices" }>; onPick: (choiceId: string, index: number, label: string) => void; disabled: boolean }) {
   return (
     <Card className="mt-2 p-3" data-testid="assistant-choices">
       <p className="mb-2 text-sm font-semibold">{c.question}</p>
       <div className="flex flex-wrap gap-2">
         {c.options.map((o, i) => (
-          <Button key={i} size="sm" variant="secondary" type="button" disabled={disabled} onClick={() => onPick(o)}>
+          <Button key={i} size="sm" variant="secondary" type="button" disabled={disabled || !c.choiceId} onClick={() => onPick(c.choiceId, i, o)}>
             {o}
           </Button>
         ))}
@@ -172,6 +179,20 @@ export function AssistantChat({ compact = false }: { compact?: boolean }) {
     },
     [pending],
   );
+  // A button sends the server's own id for the question and a position; the label shown here is only echoed into the chat.
+  const sendChoice = useCallback(
+    (choiceId: string, index: number, label: string) => {
+      if (pending) return;
+      start(async () => {
+        const r = await sendAssistantChoice(choiceId, index);
+        // The pressed label is echoed as the user's message only when the server accepted the choice; an old or unknown card just gets the reply.
+        setMsgs((m) => [...m, ...(r.stale ? [] : [{ id: nid(), role: "user" as const, content: label, cards: [] }]), { id: nid(), role: "assistant", content: r.text, cards: r.cards, offline: r.offline }]);
+      });
+    },
+    [pending],
+  );
+  // Only the choices of the latest answer are live on the server; older cards stay readable but their buttons are off.
+  const lastAssistant = [...msgs].reverse().find((x) => x.role === "assistant");
   const onSettled = (id: string, s: Settled) => setSettled((o) => ({ ...o, [id]: s }));
   const clear = async () => {
     await clearAssistantHistoryAction();
@@ -210,7 +231,7 @@ export function AssistantChat({ compact = false }: { compact?: boolean }) {
                 ) : c.type === "preview" ? (
                   <PreviewCard key={c.actionId} c={c} settled={settled[c.actionId]} onSettled={onSettled} />
                 ) : (
-                  <ChoicesCard key={i} c={c} onPick={send} disabled={pending} />
+                  <ChoicesCard key={i} c={c} onPick={sendChoice} disabled={pending || m !== lastAssistant} />
                 ),
               )}
             </div>

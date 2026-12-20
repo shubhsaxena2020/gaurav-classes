@@ -21,10 +21,10 @@ export type PreviewLines = { title: string; lines: { label: string; value: strin
 export type Prepared =
   | { kind: "answer"; model: unknown; card?: Card }
   | ({ kind: "clarify" } & Omit<Clarify, "clarify">)
-  | { kind: "error"; message: string }
+  | { kind: "error"; message: string; /** the message quotes stored text (batch, branch or test names), written by other people: reading it taints the turn */ stored?: boolean }
   | { kind: "preview"; payload: Record<string, unknown>; preview: PreviewLines };
 export type ExecResult = { message: string; link?: { href: string; label: string }; kick?: boolean };
-export type ToolCtx = { /** set by the loop once a tool in this turn returned text written by other people (see ToolDefn.untrustedText) */ tainted?: boolean; /** the user's own message, used to catch a model completing a half-typed name */ userText?: string; /** set by the loop when the model reached for a tool or action this account does not hold */ denied?: boolean; db: DB; scope: Scope; ip: string; now: Date; /** the pending action id, used as an idempotency key */ actionId?: string; llm?: ChatLlm; calls?: { n: number } };
+export type ToolCtx = { /** set by the loop once a tool in this turn returned text written by other people (see ToolDefn.untrustedText) */ tainted?: boolean; /** the user's own message, used to catch a model completing a half-typed name */ userText?: string; /** set by the loop when the model reached for a tool or action this account does not hold */ denied?: boolean; db: DB; scope: Scope; ip: string; now: Date; /** the pending action id, used as an idempotency key */ actionId?: string; llm?: ChatLlm; calls?: { n: number }; /** for a tool that runs for minutes: called before each durable write; throws when the person's access or the branch switch changed since Confirm */ fence?: (tx: DB) => Promise<void> };
 
 export type ToolDefn<S extends z.ZodType = z.ZodType> = {
   name: string;
@@ -49,6 +49,10 @@ export function toDate(v: string | undefined, now: Date): string {
 }
 const clear = (q: string | undefined) => (q ?? "").trim();
 const err = (message: string): Prepared => ({ kind: "error", message });
+/** An error whose text quotes stored labels (batch, branch, test names). */
+const errStored = (message: string): Prepared => ({ kind: "error", message, stored: true });
+/** The error of a failed lookup, carrying whether it quoted stored text. */
+const fail = (r: { error: string; stored?: boolean }): Prepared => ({ kind: "error", message: r.error, stored: r.stored });
 const rupees = (paise: number) => formatINR(paise);
 /** A write is only prepared where the assistant is switched on for the branch it touches (the branch of the batch, student or test). */
 const gate = (ctx: ToolCtx, branchId: string) => assertAiSwitches(ctx.db, ctx.scope, "assistant", { branchId });
@@ -84,7 +88,7 @@ const findStudents = defineTool({
     if (clear(a.batch)) {
       const b = await resolveBatch(ctx.db, ctx.scope, a.batch!, ctx.userText);
       if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
-      if (!b.ok) return err(b.error);
+      if (!b.ok) return fail(b);
       batchId = b.value.id;
     }
     const rows = await listStudents(ctx.db, ctx.scope, { q: a.query, batchId, limit: 10 });
@@ -99,12 +103,15 @@ const duesTool = defineTool({
   description: "Fee dues. With a branch (or nothing): total pending and overdue money for that branch or all branches in reach. With a student: that student's fee status per batch.",
   perm: "fees.view",
   kind: "read",
+  // Conservative until the structured numbers are separated from the labels: the per-student answer carries stored batch names and the branch answer a stored
+  // branch name, which no roster-name check can see. A turn that read it cannot prepare a write.
+  untrustedText: true,
   schema: z.object({ branch: z.string().optional().describe("Branch name; leave out for every branch the user can see"), student: z.string().optional().describe("Student name, to see one student's fees") }),
   async prepare(ctx, a) {
     if (clear(a.student)) {
       const s = await resolveStudent(ctx.db, ctx.scope, a.student!, { userText: ctx.userText });
       if ("clarify" in s) return { kind: "clarify", question: s.question, options: s.options };
-      if (!s.ok) return err(s.error);
+      if (!s.ok) return fail(s);
       const rows = (await listStudentFees(ctx.db, ctx.scope, s.value.id)).filter((r) => r.status === "active");
       return { kind: "answer", model: { student: s.value.name, enrolments: rows.map((r) => ({ batch: r.batchName, totalFee: rupees(r.totalFeePaise), paid: rupees(r.netPaidPaise), balance: rupees(r.balancePaise) })) }, card: { type: "result", title: `Fees of ${s.value.name}`, columns: ["Batch", "Total", "Paid", "Balance"], rows: rows.map((r) => [r.batchName, rupees(r.totalFeePaise), rupees(r.netPaidPaise), rupees(r.balancePaise)]) } };
     }
@@ -113,7 +120,7 @@ const duesTool = defineTool({
     if (clear(a.branch)) {
       const b = await resolveBranch(ctx.db, ctx.scope, a.branch);
       if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
-      if (!b.ok) return err(b.error);
+      if (!b.ok) return fail(b);
       branchId = b.value.id;
       label = b.value.name;
     }
@@ -136,7 +143,7 @@ const topDues = defineTool({
     if (clear(a.branch)) {
       const b = await resolveBranch(ctx.db, ctx.scope, a.branch);
       if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
-      if (!b.ok) return err(b.error);
+      if (!b.ok) return fail(b);
       branchId = b.value.id;
       label = b.value.name;
     }
@@ -157,11 +164,11 @@ const attendanceStatus = defineTool({
   async prepare(ctx, a) {
     const b = await resolveBatch(ctx.db, ctx.scope, a.batch, ctx.userText);
     if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
-    if (!b.ok) return err(b.error);
+    if (!b.ok) return fail(b);
     const day = toDate(a.date, ctx.now);
     if (!isRealDate(day)) return err("That date is not valid.");
     const sheet = await getSheet(ctx.db, ctx.scope, b.value.id, day);
-    if (sheet.blocked) return err(sheet.blocked);
+    if (sheet.blocked) return errStored(sheet.blocked);
     const not = sheet.rows.filter((r) => r.status !== "present");
     return { kind: "answer", model: { batch: b.value.name, date: day, saved: sheet.saved, students: sheet.rows.length, present: sheet.rows.length - not.length, notPresent: not.map((r) => ({ name: r.name, status: r.status === "medical" ? "leave" : r.status })) }, card: { type: "result", title: `${b.value.name}, ${formatDate(day)}${sheet.saved ? "" : " (not marked yet)"}`, columns: ["Student", "Status"], rows: not.length ? not.map((r) => [r.name, r.status]) : [["Everyone present", ""]] } };
   },
@@ -179,7 +186,7 @@ const listTestsTool = defineTool({
     if (clear(a.batch)) {
       const b = await resolveBatch(ctx.db, ctx.scope, a.batch!, ctx.userText);
       if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
-      if (!b.ok) return err(b.error);
+      if (!b.ok) return fail(b);
       rows = rows.filter((r) => r.batchId === b.value.id);
     }
     rows = rows.slice(0, 10);
@@ -230,7 +237,7 @@ const addStudent = defineTool({
     if (clear(a.batch)) {
       const b = await resolveBatch(ctx.db, ctx.scope, a.batch!, ctx.userText);
       if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
-      if (!b.ok) return err(b.error);
+      if (!b.ok) return fail(b);
       batchId = b.value.id;
       batchName = b.value.name;
       branchId = b.value.branchId;
@@ -238,12 +245,12 @@ const addStudent = defineTool({
       feePlanId = (await ctx.db.select({ f: batches.feePlanId }).from(batches).where(eq(batches.id, b.value.id)))[0]?.f ?? null;
       if (clear(a.branch)) {
         const br = await resolveBranch(ctx.db, ctx.scope, a.branch);
-        if ("ok" in br && br.ok && br.value.id !== branchId) return err(`The batch ${batchName} belongs to ${branchName}, not ${br.value.name}.`);
+        if ("ok" in br && br.ok && br.value.id !== branchId) return errStored(`The batch ${batchName} belongs to ${branchName}, not ${br.value.name}.`);
       }
     } else {
       const br = await resolveBranch(ctx.db, ctx.scope, a.branch);
       if ("clarify" in br) return { kind: "clarify", question: br.question, options: br.options };
-      if (!br.ok) return err(br.error);
+      if (!br.ok) return fail(br);
       branchId = br.value.id;
       branchName = br.value.name;
     }
@@ -304,12 +311,12 @@ const recordFee = defineTool({
     if (Math.abs(paise - a.amountRupees * 100) > 1e-6 || paise <= 0) return err("The amount must be a positive rupee value with at most 2 decimals.");
     const st = await resolveStudent(ctx.db, ctx.scope, a.student, { userText: ctx.userText });
     if ("clarify" in st) return { kind: "clarify", question: st.question, options: st.options };
-    if (!st.ok) return err(st.error);
+    if (!st.ok) return fail(st);
     let rows = (await listStudentFees(ctx.db, ctx.scope, st.value.id)).filter((r) => r.status === "active");
     if (clear(a.batch)) {
       const b = await resolveBatch(ctx.db, ctx.scope, a.batch!, ctx.userText);
       if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
-      if (!b.ok) return err(b.error);
+      if (!b.ok) return fail(b);
       rows = rows.filter((r) => r.batchId === b.value.id);
     }
     if (!rows.length) return err(`${st.value.name} has no active enrolment${clear(a.batch) ? " in that batch" : ""}.`);
@@ -319,8 +326,8 @@ const recordFee = defineTool({
       if (open.length === 1) target = open[0];
       else return { kind: "clarify", question: `${st.value.name} is in more than one batch. Which batch is this payment for?`, options: rows.map((r) => `${r.batchName} (balance ${rupees(r.balancePaise)})`) };
     }
-    if (target.totalFeePaise <= 0) return err(`No fee is set for ${st.value.name} in ${target.batchName} yet. Assign a fee plan first.`);
-    if (paise > target.balancePaise) return err(target.balancePaise <= 0 ? `${st.value.name}'s fee for ${target.batchName} is already fully paid.` : `${rupees(paise)} is more than the balance due, ${rupees(target.balancePaise)}.`);
+    if (target.totalFeePaise <= 0) return errStored(`No fee is set for ${st.value.name} in ${target.batchName} yet. Assign a fee plan first.`);
+    if (paise > target.balancePaise) return target.balancePaise <= 0 ? errStored(`${st.value.name}'s fee for ${target.batchName} is already fully paid.`) : err(`${rupees(paise)} is more than the balance due, ${rupees(target.balancePaise)}.`);
     const on = toDate(a.receivedOn, ctx.now);
     if (!isRealDate(on) || on > todayIST(ctx.now)) return err("The payment date must be a real date, not in the future.");
     await gate(ctx, st.value.branchId);
@@ -354,7 +361,7 @@ const markAttendance = defineTool({
   async prepare(ctx, a) {
     const b = await resolveBatch(ctx.db, ctx.scope, a.batch, ctx.userText);
     if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
-    if (!b.ok) return err(b.error);
+    if (!b.ok) return fail(b);
     const day = toDate(a.date, ctx.now);
     const today = todayIST(ctx.now);
     if (!isRealDate(day)) return err("That date is not valid.");
@@ -364,9 +371,9 @@ const markAttendance = defineTool({
     const names = groups.flatMap(([, n]) => n);
     if (!names.length) return err("Say which students to mark (absent, late, leave or medical).");
     const r = await resolveRoster(ctx.db, ctx.scope, b.value.id, day, names, ctx.userText);
-    if (r.sheet.blocked) return err(r.sheet.blocked);
+    if (r.sheet.blocked) return errStored(r.sheet.blocked);
     if (r.problems.length) return { kind: "clarify", question: r.problems[0].question, options: r.problems[0].options };
-    if (r.missing.length) return err(`Not in ${b.value.name} on that date: ${r.missing.join(", ")}.`);
+    if (r.missing.length) return errStored(`Not in ${b.value.name} on that date: ${r.missing.join(", ")}.`);
     const status = new Map(r.sheet.rows.map((x) => [x.studentId, x.status as string]));
     const changes: { id: string; name: string; from: string; to: string }[] = [];
     for (const [code, list] of groups) {
@@ -415,15 +422,18 @@ const postNotice = defineTool({
     if (a.target === "batch") {
       const b = await resolveBatch(ctx.db, ctx.scope, a.batch ?? "", ctx.userText);
       if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
-      if (!b.ok) return err(b.error);
+      if (!b.ok) return fail(b);
       batchId = b.value.id;
+      branchId = b.value.branchId;
       where = b.value.name;
+      await gate(ctx, b.value.branchId);
     } else if (a.target === "branch") {
       const b = await resolveBranch(ctx.db, ctx.scope, a.branch);
       if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
-      if (!b.ok) return err(b.error);
+      if (!b.ok) return fail(b);
       branchId = b.value.id;
       where = "Everyone";
+      await gate(ctx, branchId);
     } else if (ctx.scope.role !== "super_admin") return err("Only the owner can post to everyone; name a batch instead.");
     return { kind: "preview", payload: { target: a.target, branchId, batchId, title: a.title.trim(), body: a.body.trim(), category: a.category ?? "general" }, preview: { title: "Post notice", lines: [{ label: "To", value: `${where}: students, parents and teachers` }, { label: "Category", value: a.category ?? "general" }, { label: "Title", value: a.title.trim() }, { label: "Message", value: a.body.trim() }] } };
   },
@@ -449,7 +459,7 @@ const publishTest = defineTool({
     if (hits.length > 1) return { kind: "clarify", question: `Which test do you mean by "${a.test}"?`, options: hits.slice(0, 6).map((t) => `${t.title} (${t.batchName})`) };
     const t = hits[0];
     const flagged = await flaggedCount(ctx.db, t.id);
-    if (flagged) return err(`${t.title} has ${flagged} AI-flagged question(s) that a person must review first. Open the test, fix or confirm each flagged question, then publish.`);
+    if (flagged) return errStored(`${t.title} has ${flagged} AI-flagged question(s) that a person must review first. Open the test, fix or confirm each flagged question, then publish.`);
     const tb = await workableBatches(ctx.db, ctx.scope, t.batchId);
     if (!tb.length) return err(`No draft test matches "${a.test}".`);
     await gate(ctx, tb[0].branchId);

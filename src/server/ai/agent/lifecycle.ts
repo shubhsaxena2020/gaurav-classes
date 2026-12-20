@@ -16,7 +16,8 @@ export const maskPreview = (p: PreviewLines): PreviewLines => ({ ...p, lines: p.
 export async function scrubPending(db: DB, userId: string, id: string) {
   const [row] = await db.select({ preview: aiPendingActions.preview }).from(aiPendingActions).where(and(eq(aiPendingActions.id, id), eq(aiPendingActions.userId, userId)));
   if (!row) return;
-  await db.update(aiPendingActions).set({ payload: {}, preview: maskPreview(row.preview as PreviewLines) }).where(eq(aiPendingActions.id, id));
+  // The origin goes with the payload: once a card can no longer run, its turn, call and field provenance have no further use.
+  await db.update(aiPendingActions).set({ payload: {}, origin: null, preview: maskPreview(row.preview as PreviewLines) }).where(eq(aiPendingActions.id, id));
   const msgs = await db.select({ id: aiChatMessages.id, cards: aiChatMessages.cards }).from(aiChatMessages).where(and(eq(aiChatMessages.userId, userId), sql`${aiChatMessages.cards} @> ${JSON.stringify([{ type: "preview", actionId: id }])}::jsonb`));
   for (const m of msgs) {
     const cards = (m.cards as { type: string; actionId?: string; preview?: PreviewLines }[]).map((c) => (c.type === "preview" && c.actionId === id && c.preview ? { ...c, preview: maskPreview(c.preview) } : c));

@@ -66,7 +66,7 @@ export type GenStats = {
 };
 export type GenerateResult = { testId: string; runId: string; stats: GenStats; notes: string[] };
 
-export type GenCtx = AgentCtx & { search?: SearchProvider | null; solver?: ChatLlm; /** An optional second, independent solver (a different model); its doubts are added to the flags. */ solver2?: ChatLlm };
+export type GenCtx = AgentCtx & { /** called before each durable write of a long run (see ToolCtx.fence) */ fence?: (tx: DB) => Promise<void>; search?: SearchProvider | null; solver?: ChatLlm; /** An optional second, independent solver (a different model); its doubts are added to the flags. */ solver2?: ChatLlm };
 
 const mixOf = (p: GenerateParams) => {
   const m = p.mix ?? DIFFICULTY_MIX[p.difficulty];
@@ -226,10 +226,22 @@ async function buildAndSave(ctx: GenCtx, plan: Plan, jobId: string): Promise<Gen
   if (p.useWeb) {
     if (!search) notes.push("Online search is not set up (no FIRECRAWL_API_KEY), so only the uploaded documents were used.");
     else {
+      // A stop from the fence (access or switch changed) must end the run, not be reported as "search failed".
+      let stopped: unknown = null;
+      const fenced = async () => {
+        try {
+          await ctx.fence?.(db);
+        } catch (e) {
+          stopped = e;
+          throw e;
+        }
+      };
       try {
+        await fenced();
         // The search engine is a third party too: the query goes through the same boundary.
         const hits = await search.search(boundary.out(`${p.exam || ""} ${p.subject || ""} previous year question paper with answers`.trim()), { limit: 3 });
         let webDocs = 0;
+        await fenced();
         for (const h of hits) {
           if (h.text.length < 200) continue;
           // A page already imported (an earlier run or a retry) is not imported again.
@@ -244,6 +256,7 @@ async function buildAndSave(ctx: GenCtx, plan: Plan, jobId: string): Promise<Gen
         stats.webUsed = webDocs > 0;
         if (!stats.webUsed) notes.push("Online search found no pages with numbered questions, so only the uploaded documents were used.");
       } catch {
+        if (stopped) throw stopped;
         notes.push("Online search failed, so only the uploaded documents were used.");
       }
     }
@@ -361,6 +374,7 @@ async function buildAndSave(ctx: GenCtx, plan: Plan, jobId: string): Promise<Gen
   stats.ms = Date.now() - t0;
   const saved = await db.transaction(async (tx) => {
     const x = tx as unknown as DB;
+    await ctx.fence?.(x);
     const runId = (await x.insert(aiGenerationRuns).values({ branchId: batch.branchId, batchId: batch.id, userId: scope.userId, params: p }).returning({ id: aiGenerationRuns.id }))[0].id;
     const created: string[] = [];
     for (let i = 0; i < accepted.length; i++) {

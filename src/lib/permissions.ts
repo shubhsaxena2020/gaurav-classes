@@ -89,6 +89,15 @@ export const PERMISSIONS = {
   "remarks.view": ["super_admin", "branch_admin", "teacher"],
   /** R4b: the AI assistant panel and the test generator (staff only; each tool inside also checks its own permission). */
   "assistant.use": ["super_admin", "branch_admin", "teacher"],
+  /**
+   * WP-06b: the harness workspace. Deny by default: no student or parent role holds any of these, and nothing outside the harness reads them yet (its tools still
+   * check the existing permission of the data they touch). use/artifacts: staff. research (public web reading), schedule (timed runs): admins. admin (budgets, kill switch): the owner.
+   */
+  "harness.use": ["super_admin", "branch_admin", "teacher"],
+  "harness.research": ADMINS,
+  "harness.artifacts": ["super_admin", "branch_admin", "teacher"],
+  "harness.schedule": ADMINS,
+  "harness.admin": SUPER,
 } as const satisfies Record<string, Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

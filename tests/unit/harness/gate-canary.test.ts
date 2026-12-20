@@ -11,7 +11,7 @@ import { eq } from "drizzle-orm";
 import * as s from "@/db/schema";
 import { DEMO_IDS } from "@/db/seed";
 import { runTurn } from "@/server/ai/agent/loop";
-import { confirmPending } from "@/server/ai/agent/pending";
+import { confirmCurrent } from "../confirm-current";
 import { resetGatewayProbe } from "@/server/ai/agent/llm";
 import { CANARY_KINDS, ENTRY_POINTS, Interceptor, KNOWN_LEAKS, buildWorld, fakeGatewayResponse, runCanaryCapture, scanForCanaries, type EntryResult } from "../../../scripts/harness-gate/canary";
 
@@ -112,7 +112,7 @@ describe("a defect found while building the capture harness", () => {
       const r = await runTurn({ db: w.db, scope: w.owner, ip: "127.0.0.1", llm, branchNames: "all" }, "make a test");
       const card = r.cards.find((c) => c.type === "preview") as { actionId: string };
       expect(card).toBeDefined();
-      const out = await confirmPending(w.db, w.owner, card.actionId, {});
+      const out = await confirmCurrent(w.db, w.owner, card.actionId, {});
       expect(out).toMatchObject({ ok: true });
     } finally {
       ic.restore();

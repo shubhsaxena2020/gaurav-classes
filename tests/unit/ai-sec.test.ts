@@ -15,7 +15,8 @@ import { agentConfigFromEnv, chatLlmFromEnv, scriptedAllowed, AI_DISABLED_MESSAG
 import { isSafeBaseUrl, openAiCompatible, parseExtraHeaders, providerFromEnv } from "@/server/ai/provider";
 import { callModel, LIMITS, PER_MINUTE, aiScope } from "@/server/ai/agent/call";
 import { runTurn, TAINT_MESSAGE, wrapToolResult } from "@/server/ai/agent/loop";
-import { cancelPending, CONFIRM_TTL_MS, confirmPending, maskDigits } from "@/server/ai/agent/pending";
+import { cancelPending, CONFIRM_TTL_MS, maskDigits } from "@/server/ai/agent/pending";
+import { confirmCurrent } from "./confirm-current";
 import { toolByName, type ToolCtx } from "@/server/ai/agent/tools";
 import { runRetention } from "@/server/retention";
 import { saveSheet, getSheet } from "@/server/attendance";
@@ -110,7 +111,7 @@ describe("M1: the per-branch switch holds for users who reach more than one bran
   it("Confirm checks the branch of the payload, not just any branch the owner has on", async () => {
     const card = previewOf(await runTurn(ctx(owner, stub(call("record_fee", { student: "Aarav", amountRupees: 100, mode: "cash" }))), "fee"))!;
     await setSwitch(db, owner, DEMO_IDS.geeta, "assistant", false); // Kalyanpur and Kakadeo stay on
-    const out = await confirmPending(db, owner, card.actionId);
+    const out = await confirmCurrent(db, owner, card.actionId);
     expect(out).toMatchObject({ ok: false });
     expect((out as { error: string }).error).toBe(AI_OFF_MESSAGE);
     expect((await pendingRow(card.actionId)).status).toBe("pending");
@@ -186,9 +187,9 @@ describe("M3: retention and personal data in cards and pending rows", () => {
 
   it("Confirm empties the payload and masks the phone in the stored preview and the chat card", async () => {
     const m = stub(call("add_student", { name: "Mask Me", phone: "9000007771", guardianName: "G Mask", guardianPhone: "9000007772", branch: "Geeta Nagar" }));
-    const card = previewOf(await runTurn(ctx(adminGeeta, m), "add student Mask Me"))!;
+    const card = previewOf(await runTurn(ctx(adminGeeta, m), "add student Mask Me phone 9000007771 guardian G Mask 9000007772"))!;
     expect(JSON.stringify((await pendingRow(card.actionId)).payload)).toContain("9000007771");
-    expect(await confirmPending(db, adminGeeta, card.actionId)).toMatchObject({ ok: true });
+    expect(await confirmCurrent(db, adminGeeta, card.actionId)).toMatchObject({ ok: true });
     const row = await pendingRow(card.actionId);
     expect(row.payload).toEqual({});
     expect(JSON.stringify(row.preview)).not.toMatch(/900000777[12]/);
@@ -198,11 +199,11 @@ describe("M3: retention and personal data in cards and pending rows", () => {
   });
 
   it("Cancel and an expired Confirm scrub the payload too", async () => {
-    const a = previewOf(await runTurn(ctx(adminGeeta, stub(call("add_student", { name: "Cancel Me", phone: "9000007773", branch: "Geeta Nagar" }))), "add"))!;
+    const a = previewOf(await runTurn(ctx(adminGeeta, stub(call("add_student", { name: "Cancel Me", phone: "9000007773", branch: "Geeta Nagar" }))), "add student Cancel Me phone 9000007773"))!;
     expect(await cancelPending(db, adminGeeta, a.actionId)).toBe(true);
     expect((await pendingRow(a.actionId)).payload).toEqual({});
-    const b = previewOf(await runTurn(ctx(adminGeeta, stub(call("add_student", { name: "Expire Me", phone: "9000007774", branch: "Geeta Nagar" }))), "add"))!;
-    await confirmPending(db, adminGeeta, b.actionId, { now: new Date(Date.now() + CONFIRM_TTL_MS + 1000) });
+    const b = previewOf(await runTurn(ctx(adminGeeta, stub(call("add_student", { name: "Expire Me", phone: "9000007774", branch: "Geeta Nagar" }))), "add student Expire Me phone 9000007774"))!;
+    await confirmCurrent(db, adminGeeta, b.actionId, { now: new Date(Date.now() + CONFIRM_TTL_MS + 1000) });
     const row = await pendingRow(b.actionId);
     expect(row.status).toBe("cancelled");
     expect(row.payload).toEqual({});
@@ -249,14 +250,18 @@ describe("M4: text written by other people cannot steer a write in the same turn
     }
   });
 
-  it("a turn that read only numbers (fee dues) can still prepare a write", async () => {
+  // WP-06b review finding 3 changed this on purpose: fee_dues answers carry stored batch and branch names, which no roster-name check can see, so a turn
+  // that read it is tainted until the numbers are separated from the labels. (It used to prepare the write.)
+  it("a turn that read fee dues cannot prepare a write in the same message (its answer carries stored batch and branch names)", async () => {
     const m = stub(call("fee_dues", {}), call("record_fee", { student: "Aarav", amountRupees: 100, mode: "cash" }));
-    expect(previewOf(await runTurn(ctx(adminGeeta, m), "dues then fee"))).toBeDefined();
+    const r = await runTurn(ctx(adminGeeta, m), "dues then fee");
+    expect(previewOf(r)).toBeUndefined();
+    expect(r.text).toBe(TAINT_MESSAGE);
   });
 
   it("the next message (a fresh turn) can prepare the write", async () => {
     const m = stub(call("record_fee", { student: "Aarav", amountRupees: 100, mode: "cash" }));
-    expect(previewOf(await runTurn(ctx(adminGeeta, m), "record fee"))).toBeDefined();
+    expect(previewOf(await runTurn(ctx(adminGeeta, m), "record a cash fee of 100 rupees for Aarav"))).toBeDefined();
   });
 
   it("tool results reach the model inside a delimited data block, and a copy of the delimiter inside the data is defused", async () => {
@@ -272,18 +277,18 @@ describe("M4: text written by other people cannot steer a write in the same turn
 
 describe("L1: Confirm does not consume the hourly cap", () => {
   it("a user at the hourly cap can still confirm a preview that is already shown", async () => {
-    const card = previewOf(await runTurn(ctx(adminGeeta, stub(call("add_student", { name: "At Cap", phone: "9000007776", branch: "Geeta Nagar" }))), "add"))!;
+    const card = previewOf(await runTurn(ctx(adminGeeta, stub(call("add_student", { name: "At Cap", phone: "9000007776", branch: "Geeta Nagar" }))), "add student At Cap phone 9000007776"))!;
     await db.insert(s.aiCalls).values(Array.from({ length: LIMITS.assistant + 5 }, () => ({ branchId: DEMO_IDS.geeta, userId: adminGeeta.userId, feature: "assistant", provider: "x", status: "ok", createdAt: ago(30 * 60_000) })));
-    expect(await confirmPending(db, adminGeeta, card.actionId)).toMatchObject({ ok: true });
+    expect(await confirmCurrent(db, adminGeeta, card.actionId)).toMatchObject({ ok: true });
   });
 
   it("but the kill switch and the branch switch still stop it", async () => {
-    const card = previewOf(await runTurn(ctx(adminGeeta, stub(call("add_student", { name: "Killed", phone: "9000007777", branch: "Geeta Nagar" }))), "add"))!;
+    const card = previewOf(await runTurn(ctx(adminGeeta, stub(call("add_student", { name: "Killed", phone: "9000007777", branch: "Geeta Nagar" }))), "add student Killed phone 9000007777"))!;
     process.env.AI_AGENT_DISABLED = "1";
-    expect(await confirmPending(db, adminGeeta, card.actionId)).toMatchObject({ ok: false, error: AI_DISABLED_MESSAGE });
+    expect(await confirmCurrent(db, adminGeeta, card.actionId)).toMatchObject({ ok: false, error: AI_DISABLED_MESSAGE });
     delete process.env.AI_AGENT_DISABLED;
     await setSwitch(db, owner, DEMO_IDS.geeta, "assistant", false);
-    expect(await confirmPending(db, adminGeeta, card.actionId)).toMatchObject({ ok: false, error: AI_OFF_MESSAGE });
+    expect(await confirmCurrent(db, adminGeeta, card.actionId)).toMatchObject({ ok: false, error: AI_OFF_MESSAGE });
   });
 });
 

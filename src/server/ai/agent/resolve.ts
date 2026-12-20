@@ -8,7 +8,7 @@ import { branchCond, type Scope } from "../../scope";
 
 /** A lookup that could not be settled by the code: ask the person, never guess. */
 export type Clarify = { clarify: true; question: string; options: string[] };
-export type Found<T> = { ok: true; value: T } | Clarify | { ok: false; error: string };
+export type Found<T> = { ok: true; value: T } | Clarify | { ok: false; error: string; /** the error quotes stored labels (batch names) */ stored?: boolean };
 
 const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
 const tokens = (s: string) => norm(s).split(" ").filter(Boolean);
@@ -60,7 +60,7 @@ export async function resolveBatch(db: DB, scope: Scope, text: string, userText?
   // The batch's own name decides first; the course and branch words are only a fallback ("SSC batch", "Kakadeo bank").
   const byName = active.filter((b) => matchRank(text, b.name) > 0);
   const r = pick(byName.length ? byName : active, text, (b) => `${b.name} (${b.branchName})`, (b) => (byName.length ? b.name : `${b.name} ${b.programmeName} ${b.branchName}`), "batch");
-  if ("ok" in r && !r.ok) return { ok: false, error: `${r.error} Your batches: ${active.slice(0, 8).map((b) => b.name).join(", ") || "none"}.` };
+  if ("ok" in r && !r.ok) return { ok: false, error: `${r.error} Your batches: ${active.slice(0, 8).map((b) => b.name).join(", ") || "none"}.`, stored: true };
   if ("ok" in r && r.ok) {
     const rivals = rivalsOf(userText, r.value.name, active.map((b) => b.name));
     if (rivals.length) return { clarify: true, question: `Which batch do you mean by "${text}"?`, options: [r.value, ...active.filter((b) => rivals.includes(b.name))].slice(0, 6).map((b) => `${b.name} (${b.branchName})`) };

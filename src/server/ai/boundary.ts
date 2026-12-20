@@ -210,4 +210,4 @@ export async function rosterNames(db: DB, scope: Scope): Promise<string[]> {
 }
 
 /** Prompt bodies are not stored unless AI_LOG_PROMPTS=1; the log keeps counts and provenance only. */
-export const loggedPrompt = (text: string, env: NodeJS.ProcessEnv = process.env) => (env.AI_LOG_PROMPTS === "1" ? text.slice(0, 12_000) : "");
+export const loggedPrompt = (text: string, env: NodeJS.ProcessEnv = process.env) => (env.AI_LOG_PROMPTS === "1" ? text.replace(REF, "[ref]").slice(0, 12_000) : "");

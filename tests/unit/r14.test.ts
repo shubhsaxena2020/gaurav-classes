@@ -220,7 +220,7 @@ describe("RI-07 transport feature and probe", () => {
 });
 
 describe("RI-02 release gate", () => {
-  it("the ledger must reach 0032 (r9's 0022-0025 plus the harness migrations 0026-0030 and WP-12's 0032; 0031 belongs to h06b) with this checkout's hashes", () => {
+  it("the ledger must reach 0032 (r9's 0022-0025 plus the harness migrations 0026-0032, contiguous) with this checkout's hashes", () => {
     const exp = expectedMigrations();
     const rows = exp.map((e) => ({ hash: e.hash, created_at: e.when }));
     expect(ledgerProblems(exp, rows)).toEqual([]);
@@ -229,8 +229,8 @@ describe("RI-02 release gate", () => {
     expect(ledgerProblems(exp, [...rows, rows[rows.length - 1]])[0]).toMatch(/2 times/);
     expect(ledgerProblems(exp, [...rows, { hash: "z", created_at: exp[exp.length - 1].when + 5 }])[0]).toMatch(/newer than this release/);
     expect(exp[exp.length - 1].tag).toMatch(/^0032_h12/);
-    expect(exp.map((e) => e.tag.slice(0, 4)).slice(22)).toEqual(["0022", "0023", "0024", "0025", "0026", "0027", "0028", "0029", "0030", "0032"]);
-    expect(exp.slice(26).map((e) => e.when)).toEqual([1796600001000, 1796600001100, 1796600001200, 1796600001300, 1796600001400, 1796600001600]);
+    expect(exp.map((e) => e.tag.slice(0, 4)).slice(22)).toEqual(["0022", "0023", "0024", "0025", "0026", "0027", "0028", "0029", "0030", "0031", "0032"]);
+    expect(exp.slice(26).map((e) => e.when)).toEqual([1796600001000, 1796600001100, 1796600001200, 1796600001300, 1796600001400, 1796600001500, 1796600001600]);
   });
   it("checks the AI settings: allowlist, key, model, origin and the OpenCode header", () => {
     const good = { AI_BASE_URL: "https://opencode.ai/zen/go/v1", AI_API_KEY: "k", AI_MODEL: "m", AI_ALLOWED_ORIGINS: "https://opencode.ai", AI_EXTRA_HEADERS: '{"x-opencode-session":"gc-{feature}"}' } as unknown as NodeJS.ProcessEnv;
@@ -489,7 +489,7 @@ describe("generate_test: previewed and stored payloads hash the same", () => {
   for (const durationMin of [undefined, 30]) {
     it(`preview then Confirm works ${durationMin ? "with" : "without"} durationMin`, async () => {
       const { runTurn } = await import("@/server/ai/agent/loop");
-      const { confirmPending } = await import("@/server/ai/agent/pending");
+      const { confirmCurrent } = await import("./confirm-current");
       const { scriptedLlm } = await import("@/server/ai/agent/scripted");
       const [b] = await db.select({ name: s.batches.name }).from(s.batches).where(eq(s.batches.id, DEMO_IDS.batchKdBank));
       const args = { batch: b.name, count: 3, ...(durationMin ? { durationMin } : {}) };
@@ -497,7 +497,7 @@ describe("generate_test: previewed and stored payloads hash the same", () => {
       const r = await runTurn({ db, scope: owner, ip: "127.0.0.1", llm, branchNames: "all" }, "make a test");
       const card = r.cards.find((c) => c.type === "preview") as { actionId: string };
       expect(card).toBeDefined();
-      const out = await confirmPending(db, owner, card.actionId, { llm: scriptedLlm() });
+      const out = await confirmCurrent(db, owner, card.actionId, { llm: scriptedLlm() });
       expect(JSON.stringify(out)).not.toMatch(/does not match what was shown/);
     }, 120_000);
   }

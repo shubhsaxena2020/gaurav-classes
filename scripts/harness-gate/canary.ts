@@ -125,7 +125,9 @@ export function fakeGatewayResponse(url: string, body: string): Response {
   if (system.includes("fee-reminder")) return completion("Hello, the fee of {amount} for {student} ({batch}) is pending. Please pay when convenient. Thank you.");
   if (lastUser.includes("multiple-choice questions")) return completion(JSON.stringify([{ type: "mcq_single", body: "Which habit helps most when revising a chapter?", options: ["Reading once", "Practice with feedback", "Skipping examples", "Memorising"], answer: [1], explanation: "Practice with feedback works.", difficulty: "easy" }]));
   // Assistant: first ask for read tools, then answer. A well-behaved model, so any leak is the code's, not the model's.
-  const hasToolResult = messages.some((m) => m.role === "tool");
+  // Only tool results after the person's message count: the turn opens with the branch context, a tool-style data pair (WP-06b).
+  const lastUserAt = messages.map((m) => m.role).lastIndexOf("user");
+  const hasToolResult = messages.some((m, i) => i > lastUserAt && m.role === "tool");
   if (Array.isArray(b.tools) && !hasToolResult && lastUser.includes("CANARY-GENTEST")) return completion(null, [{ name: "generate_test", args: { batch: scriptedBatchName, count: 3, difficulty: "mixed", durationMin: 30 } }]);
   if (Array.isArray(b.tools) && !hasToolResult) return completion(null, [{ name: "top_dues", args: {} }, { name: "find_students", args: { query: "Zamberlane" } }, { name: "attendance_status", args: {} }]);
   return completion("Here is what I found.");
@@ -264,9 +266,9 @@ export const ENTRY_POINTS: EntryPoint[] = [
         const [b] = await w.db.select({ name: s.batches.name }).from(s.batches).where(eq(s.batches.id, DEMO_IDS.batchKdBank));
         scriptedBatchName = b.name;
         const r = await runTurn({ db: w.db, scope: w.owner, ip: "127.0.0.1", branchNames: "all" }, "CANARY-GENTEST please make a test for the bank batch");
-        const card = r.cards.find((c) => c.type === "preview") as { actionId: string } | undefined;
+        const card = r.cards.find((c) => c.type === "preview") as { actionId: string; rev: string } | undefined;
         if (!card) throw new Error("no preview was prepared for generate_test");
-        const out = await confirmPending(w.db, w.owner, card.actionId, {});
+        const out = await confirmPending(w.db, w.owner, card.actionId, { rev: card.rev });
         if (!out.ok) throw new Error(`confirm failed: ${out.error}`);
       }),
   },
