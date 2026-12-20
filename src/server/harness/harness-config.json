@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "models": {
+    "flash": { "envVar": "AI_MODEL", "default": "deepseek-v4.1-flash" },
+    "pro": { "envVar": "AI_MODEL_DEEP", "default": "deepseek-v4-pro" }
+  },
+  "routing": {
+    "tool_choice": "flash",
+    "clarify": "flash",
+    "short_answer": "flash",
+    "plan": "flash",
+    "draft": "flash",
+    "summarise": "flash",
+    "solver_primary": "flash",
+    "schema_repair": "flash",
+    "solver_second": "pro",
+    "research_synthesis": "pro",
+    "hard_plan": "pro",
+    "arithmetic_check": "code"
+  },
+  "limits": {
+    "maxToolsPerCall": 24,
+    "reactiveMaxSteps": 8,
+    "parallelToolCalls": 4,
+    "maxReplans": 2,
+    "modelRetries": 1,
+    "toolRetries": 2,
+    "maxProCallsPerStep": 1,
+    "schemaRepairTurns": 1
+  },
+  "sampling": { "toolTurnTemperature": 0, "draftTemperature": 0.3, "minMaxTokens": 1000, "stream": false }
+}
