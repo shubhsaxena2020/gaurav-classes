@@ -13,5 +13,5 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const { db, deps } = await runtimeDeps();
   const b = await readJson(req);
   const r = await resumeRun(db, deps, g.userId, id, b.answer);
-  return r.ok ? json(r) : json(r, r.reason === "not_found" ? 404 : r.reason === "denied" ? 403 : 409);
+  return r.ok ? json(r) : json(r, r.reason === "not_found" ? 404 : r.reason === "denied" ? 403 : r.reason === "invalid_answer" ? 400 : 409);
 }

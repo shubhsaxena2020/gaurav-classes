@@ -18,7 +18,7 @@ export async function reserve(tx: Q, runId: string, stepIdx: number, gen: number
   await tx.execute(sql`insert into harness_budgets (scope, cap, used) values (${scope}, ${limits.dailyCaps[kind]}, 0) on conflict (scope) do nothing`);
   const day = await rows(tx, sql`update harness_budgets set used = used + ${units} where scope = ${scope} and used + ${units} <= cap returning scope`);
   if (!day.length) throw new BudgetExceededError([`day.${kind}`]);
-  const u = await rows<{ id: string | number }>(tx, sql`insert into harness_usage (run_id, step_idx, kind, units, state, gen) values (${runId}, ${stepIdx}, ${kind}, ${units}, 'reserved', ${gen}) returning id`);
+  const u = await rows<{ id: string | number }>(tx, sql`insert into harness_usage (run_id, step_idx, kind, units, state, gen, day) values (${runId}, ${stepIdx}, ${kind}, ${units}, 'reserved', ${gen}, ${istDay(now)}) returning id`);
   return Number(u[0].id);
 }
 
@@ -26,11 +26,13 @@ export async function reserve(tx: Q, runId: string, stepIdx: number, gen: number
 export async function settle(db: DB, runId: string, usageId: number, kind: PaidKind, units: number, now: Date, outcome: "ok" | "failed", err?: unknown): Promise<void> {
   if (outcome === "failed" && err instanceof NotSentError) {
     await db.transaction(async (tx) => {
-      const done = await rows(tx, sql`update harness_usage set state = 'released', settled_at = now() where id = ${usageId} and state = 'reserved' returning id`);
+      // Same order as claim (run, then usage). A reservation a takeover already swept to 'unknown' is still provably unsent here, so it is refunded too.
+      await tx.execute(sql`select 1 from harness_runs where id = ${runId} for update`);
+      const done = await rows<{ day: string | null }>(tx, sql`update harness_usage set state = 'released', settled_at = now() where id = ${usageId} and state in ('reserved', 'unknown') returning day`);
       if (!done.length) return;
       const col = sql.raw(COL[kind]);
       await tx.execute(sql`update harness_runs set ${col} = ${col} + ${units} where id = ${runId}`);
-      await tx.execute(sql`update harness_budgets set used = greatest(0, used - ${units}) where scope = ${`day:${istDay(now)}:${kind}`}`);
+      await tx.execute(sql`update harness_budgets set used = greatest(0, used - ${units}) where scope = ${`day:${done[0].day ?? istDay(now)}:${kind}`}`);
     });
     return;
   }

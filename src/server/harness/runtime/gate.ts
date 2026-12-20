@@ -2,11 +2,14 @@
 import { sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import type { AuthorityLoader } from "../core/contract";
+import { agentDisabled } from "@/server/ai/agent/llm";
 import { authorise } from "./authority";
 import { rows, TERMINAL_SQL, type Q } from "./db";
 import { emit, terminalEvent } from "./events";
 
 export async function gateEngaged(q: Q, lock = false): Promise<boolean> {
+  // The coarse operator switch (AI_AGENT_DISABLED) stops harness work exactly like the DB gate: start, claim, step, effect, resume. Cancel stays available.
+  if (agentDisabled()) return true;
   const r = await rows<{ engaged: boolean }>(q, sql`select engaged from harness_gate where id = 1 ${lock ? sql`for share` : sql``}`);
   return r[0]?.engaged === true;
 }

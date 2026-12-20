@@ -38,7 +38,7 @@ export type RunRow = {
   webLeft: number;
   eventSeq: number;
   resumeCount: number;
-  pending: { question?: string; options?: string[]; pendingId?: string; answered?: boolean; answer?: unknown } | null;
+  pending: { question?: string; options?: string[]; pendingId?: string; execId?: string; authKey?: string; perms?: string[]; changes?: { label: string; value: string }[]; expiresAt?: string; answered?: boolean; answer?: unknown } | null;
   inputRefs: string[];
 };
 
@@ -75,6 +75,8 @@ export const toRun = (r: Raw): RunRow => ({
 });
 
 export async function getRun(q: Q, runId: string, lock = false): Promise<RunRow | null> {
-  const r = await rows(q, sql`select ${RUN_COLS} from harness_runs where id = ${runId} ${lock ? sql`for update` : sql``}`);
+  // Take the row lock FIRST, then read: the decision clock (now_ms) must be read after any lock wait, not before it.
+  if (lock) await q.execute(sql`select 1 from harness_runs where id = ${runId} for update`);
+  const r = await rows(q, sql`select ${RUN_COLS} from harness_runs where id = ${runId}`);
   return r[0] ? toRun(r[0]) : null;
 }

@@ -131,7 +131,7 @@ export type DenyReason = "permission" | "mode" | "taint" | "trifecta" | "cap" | 
 export type Outcome<O = unknown> =
   | { status: "ok"; output: O; lineage: Lineage }
   | { status: "needs_input"; question: string; options: string[] }
-  | { status: "needs_confirm"; pendingId: string }
+  | { status: "needs_confirm"; pendingId: string; /** What will change, typed and immutable: bound to pendingId by the engine, shown by the UI, and the only preview an approval refers to. */ changes?: { label: string; value: string }[] }
   | { status: "denied"; reason: DenyReason }
   | { status: "budget_exceeded"; exceeded: (keyof Budget)[] }
   | { status: "cancelled" }
@@ -186,7 +186,7 @@ export const HarnessEventSchema = z.discriminatedUnion("type", [
   z.object({ ...Base, type: z.literal("tool.called"), data: z.object({ stepId: z.string().max(64), tool: z.string().max(48), version: z.number().int().min(1) }) }),
   z.object({ ...Base, type: z.literal("tool.finished"), data: z.object({ stepId: z.string().max(64), tool: z.string().max(48), status: z.enum(["ok", "needs_input", "needs_confirm", "denied", "budget_exceeded", "cancelled", "deadline", "error"]), ms: z.number().int().min(0) }) }),
   z.object({ ...Base, type: z.literal("input.required"), data: z.object({ question: Short, options: z.array(z.string().max(120)).max(10) }) }),
-  z.object({ ...Base, type: z.literal("confirm.required"), data: z.object({ pendingId: z.string().max(64), title: Short, expiresAt: z.string().datetime() }) }),
+  z.object({ ...Base, type: z.literal("confirm.required"), data: z.object({ pendingId: z.string().max(64), title: Short, expiresAt: z.string().datetime(), /** Typed change preview (WP-09 H9-04). Missing or empty means the UI must not offer Confirm. */ changes: z.array(z.object({ label: z.string().max(80), value: z.string().max(300) })).max(12).optional() }) }),
   z.object({ ...Base, type: z.literal("artifact.created"), data: z.object({ artifact: ArtifactRefSchema, sensitivity: z.enum(DATA_CLASSES), tainted: z.boolean() }) }),
   z.object({ ...Base, type: z.literal("message"), data: z.object({ text: z.string().max(8000) }) }),
   z.object({ ...Base, type: z.literal("run.completed"), data: z.object({ summary: Short }) }),

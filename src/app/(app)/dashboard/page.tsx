@@ -11,6 +11,7 @@ import { CardSkeleton, Collapsible, TilesSkeleton } from "@/components/dashboard
 import { nowMinIST, type DashCtx } from "@/components/dashboards/context";
 import { AnalyticsMain, AnalyticsRest, RangePicker } from "@/components/dashboards/analytics";
 import { parseRange } from "@/server/analytics";
+import { HarnessHomeStrip } from "@/components/harness/workspace/home-strip";
 
 export const metadata: Metadata = { title: "Dashboard" };
 export const dynamic = "force-dynamic";
@@ -37,6 +38,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   return (
     <>
       <ActionBar secondary={secondary} primary={primary} />
+      <HarnessHomeStrip role={user.role} />
       <div className="space-y-4" data-testid={owner ? "dash-owner" : "dash-branch"}>
         <Suspense fallback={<TilesSkeleton n={4} />}>{owner ? <OwnerKpis ctx={ctx} /> : <BranchKpis ctx={ctx} />}</Suspense>
         <div className="flex items-center justify-between gap-3">

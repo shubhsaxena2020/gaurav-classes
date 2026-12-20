@@ -2,6 +2,7 @@
 import { getDb } from "@/db";
 import { dbAuthorityLoader } from "./authority";
 import type { Deps, StepExecutor } from "./engine";
+import { demoExecutor, demoExecutorEnabled, demoFixtureVerified } from "../workspace/demo-executor";
 
 const g = globalThis as unknown as { __gcHarnessExecutor?: StepExecutor };
 const unwired: StepExecutor = async () => ({ status: "error", code: "tool_failed", message: "No step executor is registered yet.", retryable: false });
@@ -9,7 +10,22 @@ const unwired: StepExecutor = async () => ({ status: "error", code: "tool_failed
 export const registerStepExecutor = (ex: StepExecutor) => {
   g.__gcHarnessExecutor = ex;
 };
-export async function runtimeDeps(): Promise<{ db: Awaited<ReturnType<typeof getDb>>; deps: Deps }> {
+/** True when some executor can run steps here (a registered one, or the local-only demo). Launching is refused otherwise. */
+export const executorAvailable = (): boolean => Boolean(g.__gcHarnessExecutor) || demoExecutorEnabled();
+/** `ready` is false when the only executor would be the demo and the connected database is not the marked fixture (checked now, on this connection). */
+export async function runtimeDeps(): Promise<{ db: Awaited<ReturnType<typeof getDb>>; deps: Deps; ready: boolean }> {
   const db = await getDb();
-  return { db, deps: { loader: dbAuthorityLoader(db), executor: g.__gcHarnessExecutor ?? unwired } };
+  const demo = !g.__gcHarnessExecutor && demoExecutorEnabled();
+  const ready = Boolean(g.__gcHarnessExecutor) || (demo && (await demoFixtureVerified(db)));
+  return {
+    db,
+    ready,
+    deps: {
+      loader: dbAuthorityLoader(db),
+      txLoader: (tx) => dbAuthorityLoader(tx as unknown as typeof db),
+      // Admission re-verifies the fixture on the start transaction itself.
+      admit: demo ? (tx) => demoFixtureVerified(tx) : undefined,
+      executor: g.__gcHarnessExecutor ?? (ready ? demoExecutor : unwired),
+    },
+  };
 }

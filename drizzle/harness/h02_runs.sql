@@ -80,6 +80,8 @@ create table if not exists harness_usage (
   created_at timestamptz not null default now(),
   settled_at timestamptz
 );
+-- The IST day bucket the reservation was charged to, so a refund credits exactly that bucket.
+alter table harness_usage add column if not exists day text;
 create index if not exists harness_usage_run_idx on harness_usage (run_id);
 
 -- Global caps (per IST day and kind). Reservation is a conditional UPDATE, so parallel callers cannot pass the cap together.
