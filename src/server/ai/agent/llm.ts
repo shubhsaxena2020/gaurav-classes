@@ -6,6 +6,8 @@ import { AiProviderError, expandHeaders, isRedirect, isSafeBaseUrl, parseExtraHe
  * or SSE body otherwise). AI_TEST_PROVIDER=scripted selects the deterministic scripted model used by CI; in a production build it is
  * ignored unless AI_E2E_SCRIPTED=1 is also set (the Playwright run starts `next start`, which is a production build).
  */
+/** A provider call id is untrusted text: keep only a short plain token, else use a positional one. */
+export const safeCallId = (id: unknown, i: number): string => (typeof id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(id) && !/^(STU|PHONE|EMAIL)_/.test(id) ? id : `call_${i}`);
 export type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 export type ChatMessage =
   | { role: "system" | "user"; content: string }
@@ -96,7 +98,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch): Cha
         const toolCalls = (Array.isArray(msg?.tool_calls) ? msg.tool_calls : []).filter((t): t is ToolCall => !!t && typeof t === "object" && typeof (t as ToolCall).function?.name === "string");
         const content = typeof msg?.content === "string" && msg.content.trim() ? msg.content : null;
         if (!content && !toolCalls.length) throw new AiProviderError("empty answer");
-        return { content, toolCalls: toolCalls.map((t, i) => ({ id: t.id || `call_${i}`, type: "function" as const, function: { name: t.function.name, arguments: typeof t.function.arguments === "string" ? t.function.arguments : JSON.stringify(t.function.arguments ?? {}) } })) };
+        return { content, toolCalls: toolCalls.map((t, i) => ({ id: safeCallId(t.id, i), type: "function" as const, function: { name: t.function.name, arguments: typeof t.function.arguments === "string" ? t.function.arguments : JSON.stringify(t.function.arguments ?? {}) } })) };
       } catch (e) {
         if (e instanceof AiProviderError) throw e;
         if ((e as Error)?.name === "AbortError") throw new AiProviderError("timeout");

@@ -497,3 +497,44 @@ describe("finding 4: choices carry a server-issued id and lineage; a short reply
     expect(cardOf(r)).toBeDefined();
   });
 });
+
+describe("finding 7: call identity is server-issued; provider ids and pseudonyms do not leak", () => {
+  it("a provider call id that looks like a reference never reaches the wire or the stored rows (the loop issues its own)", async () => {
+    const wires: string[] = [];
+    let n = 0;
+    const llm: ChatLlm = {
+      name: "s", model: "s",
+      async chat(messages) {
+        wires.push(JSON.stringify(messages));
+        return n++ === 0 ? { content: null, toolCalls: [{ id: "[STU_zzzzz_9]", type: "function", function: { name: "record_fee", arguments: JSON.stringify({ student: "Aarav", amountRupees: 61, mode: "cash" }) } }] } : say("done");
+      },
+    };
+    await db.update(s.students).set({ school: "" }).where(eq(s.students.id, DEMO_IDS.stuAarav));
+    const r = await runTurn({ db, scope: adminGeeta, ip: "x", llm, branchNames: "t" }, "record 61 rupees cash for Aarav");
+    const card = cardOf(r)!;
+    expect(card).toBeDefined();
+    expect(JSON.stringify(await rowOf(card.actionId))).not.toContain("STU_zzzzz_9");
+    expect(wires.join("")).not.toContain("STU_zzzzz_9");
+    expect(((await rowOf(card.actionId)).origin as { call: number }).call).toBe(1);
+  });
+
+  it("the provider-boundary normaliser keeps plain tokens and replaces anything else", async () => {
+    const { safeCallId } = await import("@/server/ai/agent/llm");
+    expect(safeCallId("call_abc-1", 0)).toBe("call_abc-1");
+    for (const bad of ["[STU_zzzzz_9]", "STU_zzzzz_9", "a b", "x".repeat(200), "", undefined, 5, { a: 1 }]) expect(safeCallId(bad, 3)).toBe("call_3");
+  });
+
+  it("the optional prompt log carries no pseudonym references", async () => {
+    const { loggedPrompt } = await import("@/server/ai/boundary");
+    const out = loggedPrompt("fee for [STU_abcde_1] phone PHONE_abcde_2 mail EMAIL_abcde_3", { AI_LOG_PROMPTS: "1" } as NodeJS.ProcessEnv);
+    expect(out).not.toMatch(/(STU|PHONE|EMAIL)_[a-z]{5}_\d/);
+    expect(loggedPrompt("x", {} as NodeJS.ProcessEnv)).toBe("");
+  });
+
+  it("the origin is scrubbed when the card settles", async () => {
+    const card = await prepFee(62);
+    expect((await rowOf(card.actionId)).origin).not.toBeNull();
+    expect((await confirmCurrent(db, adminGeeta, card.actionId)).ok).toBe(true);
+    expect((await rowOf(card.actionId)).origin).toBeNull();
+  });
+});
