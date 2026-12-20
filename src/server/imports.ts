@@ -8,7 +8,7 @@ import { AuthzError, UserError } from "@/lib/errors";
 import { enqueue, registerJob } from "./jobs";
 import { loadAuthedUser } from "./auth-core";
 import { isUuid } from "./access";
-import { ImportAbort, KINDS, isImportKind, type Col, type ImportKind, type Outcome, type RawRow, type RowError } from "./import-kinds";
+import { ImportAbort, KINDS, isImportKind, type Col, type ImportKind, type Outcome, type RawRow, type RowError, type Staged } from "./import-kinds";
 import { assertLiveBranch } from "./live-branch";
 import { assertBranch, branchCond, makeScope, type Scope } from "./scope";
 
@@ -54,8 +54,10 @@ const cap = (n: number) => n.toLocaleString("en-IN");
 
 export type CreateImportInput = { kind: string; branchId: string; fileName: string; bytes: Uint8Array; ip?: string };
 
-/** Steps 1 and 2: read, validate and stage a file. Nothing but the staging tables is written. */
-export async function createImport(db: DB, scope: Scope, input: CreateImportInput): Promise<{ id: string }> {
+export type EvaluatedImport = { kind: ImportKind; staged: Staged[]; summary: ImportSummary };
+
+/** The read-only half of steps 1 and 2: parse, map the header and check every row. Writes nothing (WP-12's dry run calls this directly). */
+export async function evaluateImport(db: DB, scope: Scope, input: CreateImportInput): Promise<EvaluatedImport> {
   if (!isImportKind(input.kind)) throw new UserError("Pick what you are importing.");
   const def = KINDS[input.kind];
   if (!isUuid(input.branchId)) throw new UserError("Pick the branch to import into.");
@@ -94,6 +96,12 @@ export async function createImport(db: DB, scope: Scope, input: CreateImportInpu
   ].sort((a, b) => a.line - b.line);
   const count = (s: string) => staged.filter((r) => r.status === s).length;
   const summary: ImportSummary = { new: count("new"), update: count("update"), exists: count("exists"), error: count("error"), notes };
+  return { kind: input.kind, staged, summary };
+}
+
+/** Steps 1 and 2: read, validate and stage a file. Nothing but the staging tables is written. */
+export async function createImport(db: DB, scope: Scope, input: CreateImportInput): Promise<{ id: string }> {
+  const { staged, summary } = await evaluateImport(db, scope, input);
   const id = await db.transaction(async (rawTx) => {
     const tx = rawTx as unknown as DB;
     const [job] = await tx
