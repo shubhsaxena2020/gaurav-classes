@@ -90,6 +90,11 @@ function PreviewCard({ c, settled, onSettled }: { c: Extract<ChatCard, { type: "
           </div>
         ))}
       </dl>
+      {c.provenance?.badges.length ? (
+        <p className="mx-3 mb-2 text-xs text-muted" data-testid="assistant-provenance">
+          Where the details came from: {c.provenance.badges.join("; ")}.
+        </p>
+      ) : null}
       {live.warnings?.map((w, i) => (
         <p key={i} className="mx-3 mb-2 rounded-lg bg-warn-tint px-3 py-1.5 text-xs font-medium text-warn">
           {w}

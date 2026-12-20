@@ -11,8 +11,8 @@ const AID = "00000000-0000-4000-8000-000000000001";
 const auth = (over: Partial<Authority> = {}): Authority => ({ actorId: AID, role: "super_admin", active: true, branchIds: [], all: true, loadedAt: 0, ...over });
 
 describe("permissions: deny unknown, no coarse fallback", () => {
-  it("denies a permission that is not configured (harness.* until WP-06 adds them)", () => {
-    for (const p of ["harness.use", "harness.admin", "", "nope", "__proto__", "constructor", "toString"]) {
+  it("denies a permission that is not configured (WP-06b added the five harness.* keys; any other key still denies)", () => {
+    for (const p of ["harness.bogus", "harness.", "harness", "", "nope", "__proto__", "constructor", "toString"]) {
       expect(isKnownPermission(p)).toBe(false);
       for (const r of ["super_admin", "branch_admin", "teacher", "student", "parent"]) expect(authorizePerm(r, p)).toBe(false);
     }
@@ -30,7 +30,7 @@ describe("permissions: deny unknown, no coarse fallback", () => {
     expect(authorizeEffect(auth(), "assistant.use")).toBe(true);
     expect(authorizeEffect(auth({ active: false }), "assistant.use")).toBe(false);
     expect(authorizeEffect(null, "assistant.use")).toBe(false);
-    expect(authorizeEffect(auth(), "harness.use")).toBe(false);
+    expect(authorizeEffect(auth(), "harness.bogus")).toBe(false);
   });
 });
 

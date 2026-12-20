@@ -7,7 +7,7 @@
  * authorisation). Nothing in this file reads the database, the environment or the network.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { adaptLegacyTool, LEGACY_CLASSES } from "@/server/harness/core/legacy-adapter";
+import { adaptLegacyTool } from "@/server/harness/core/legacy-adapter";
 import { authorizePerm, CLEAN, emptyLedger, mergeLineage, recordEffect, type EffectLedger, type Lineage } from "@/server/harness/core/contract";
 import type { DataClass } from "@/server/harness/core/ids";
 import type { AnyHarnessTool } from "@/server/harness/core/tool";

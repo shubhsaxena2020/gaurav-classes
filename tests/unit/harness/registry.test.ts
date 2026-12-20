@@ -34,7 +34,7 @@ describe("validateTool", () => {
     expect(validateTool(stubTool({ data: { reads: [], emits: "D9" as never } })).join()).toMatch(/data\.reads/);
   });
   it("rejects unknown permissions (no fallback) and bad names", () => {
-    expect(validateTool(stubTool({ perm: "harness.use" })).join()).toMatch(/not configured/);
+    expect(validateTool(stubTool({ perm: "harness.bogus" })).join()).toMatch(/not configured/);
     expect(validateTool(stubTool({ name: "Bad Name" })).join()).toMatch(/snake_case/);
   });
   it("write tools need prepare, serial, requiresClean and cannot be idempotent", () => {
