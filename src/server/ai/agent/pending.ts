@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { DB } from "@/db";
-import { aiPendingActions, aiSwitches, users } from "@/db/schema";
+import { aiPendingActions, aiSwitches, payments, users } from "@/db/schema";
 import { audit, runVia } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
@@ -167,7 +167,7 @@ const UNSETTLED = "This ran and its work was saved, but the card could not be ma
 const ACCESS_CHANGED = "Your access changed since this was prepared, so it was cancelled. Ask the assistant again.";
 const storedResult = (r: unknown): ExecResult => {
   const o = (r ?? {}) as Partial<ExecResult>;
-  return { message: typeof o.message === "string" && o.message ? o.message : "This was already done. Nothing was repeated.", link: o.link, kick: false };
+  return { message: typeof o.message === "string" && o.message ? o.message : GENERIC_DONE, link: o.link, kick: false };
 };
 
 /**
@@ -222,24 +222,42 @@ export async function confirmPending(db: DB, scope: Scope, id: string, opts: { /
 }
 
 /**
- * May this person see a receipt (its number and link) that a card carries, RIGHT NOW? Read from the database, not the request's claim: they must still hold the fee
- * permission, and the receipt's branch (stored on the card's result when it was closed) must be one they may use. A former fee collector learns nothing about it.
+ * What may this person learn about a receipt a card carries, RIGHT NOW? Read from the database, never from the request's claim, and the ONE gate every path that returns
+ * receipt metadata goes through (confirmed replay, cancelled card, transaction-error recovery, chat history): "perm" is the live fee permission, "branch" is whether the
+ * receipt's branch is one they may use (mirrors the receipt page, `getReceipt`: the payment's branch against their branches; an all-branch user sees any). The receipt's branch is
+ * the one stored on the card's result, or else the one of the payment the result's link points at; a receipt whose branch cannot be found is shown only to an all-branch user.
+ * A card with no receipt in its result needs no branch.
  */
-export async function mayViewReceipt(db: DB, userId: string, row: { tool: string; result: unknown }, needBranch: boolean): Promise<boolean> {
+export async function receiptAccess(db: DB, userId: string, row: { tool: string; result: unknown }): Promise<{ perm: boolean; branch: boolean }> {
   const tool = toolByName(row.tool);
-  if (!tool) return false;
+  if (!tool) return { perm: false, branch: false };
   const u = await loadAuthedUser(db, userId);
-  if (!u) return false;
+  if (!u) return { perm: false, branch: false };
   const fresh = makeScope(u);
-  if (!can(fresh.role, tool.perm)) return false;
-  if (!needBranch || fresh.all) return true;
-  const b = (row.result as { branchId?: unknown } | null)?.branchId;
-  return typeof b === "string" && fresh.branchIds.includes(b);
+  if (!can(fresh.role, tool.perm)) return { perm: false, branch: false };
+  const res = (row.result ?? {}) as { branchId?: unknown; link?: { href?: unknown } };
+  const href = typeof res.link?.href === "string" ? res.link.href : "";
+  if (!href && typeof res.branchId !== "string") return { perm: true, branch: true }; // nothing about a receipt in it
+  if (fresh.all) return { perm: true, branch: true };
+  let branchId = typeof res.branchId === "string" ? res.branchId : null;
+  if (!branchId) {
+    const id = /^\/receipts\/([0-9a-f-]{36})$/i.exec(href)?.[1];
+    if (id) branchId = (await db.select({ b: payments.branchId }).from(payments).where(eq(payments.id, id)))[0]?.b ?? null;
+  }
+  return { perm: true, branch: !!branchId && fresh.branchIds.includes(branchId) };
 }
+/** May this person see the receipt (number, link, amount, student) a card carries? Both the live fee permission and the receipt's branch. */
+export const mayViewReceipt = async (db: DB, userId: string, row: { tool: string; result: unknown }, _needBranch = true): Promise<boolean> => {
+  const a = await receiptAccess(db, userId, row);
+  return a.perm && a.branch;
+};
 
-/** A replay of a card that already ran: its stored result (with the receipt link) goes only to someone who may still view fees. */
+const GENERIC_DONE = "This was already done. Nothing was repeated.";
+/** A replay of a card that already ran: its stored result (with the receipt link) goes only to someone who may still collect fees AND use the receipt's branch. With the branch gone it is the plain "already done" (no student, amount, number or link); with the permission gone, a refusal. */
 async function confirmedReplay(db: DB, scope: Scope, row: Row): Promise<ConfirmOutcome> {
-  if (!(await mayViewReceipt(db, scope.userId, row, false))) return { ok: false, error: new AuthzError().message };
+  const a = await receiptAccess(db, scope.userId, row);
+  if (!a.perm) return { ok: false, error: new AuthzError().message };
+  if (!a.branch) return { ok: true, result: { message: GENERIC_DONE, kick: false }, replayed: true };
   return { ok: true, result: storedResult(row.result), replayed: true };
 }
 
@@ -251,7 +269,7 @@ async function confirmedReplay(db: DB, scope: Scope, row: Row): Promise<ConfirmO
 async function statusOutcome(db: DB, scope: Scope, row: { tool: string; status: string; result: unknown }): Promise<{ ok: false; error: string; link?: { href: string; label: string } }> {
   const r = (row.result ?? {}) as { message?: unknown; error?: unknown; link?: { href?: unknown; label?: unknown } };
   if (row.status === "cancelled" && typeof r.message === "string" && r.message) {
-    if (!(await mayViewReceipt(db, scope.userId, row, true))) return { ok: false, error: statusMessage(row.status) };
+    if (!(await mayViewReceipt(db, scope.userId, row))) return { ok: false, error: statusMessage(row.status) };
     return { ok: false, error: r.message, link: typeof r.link?.href === "string" ? { href: r.link.href, label: typeof r.link.label === "string" ? r.link.label : "Open receipt" } : undefined };
   }
   if (row.status === "cancelled" && typeof r.error === "string" && r.error) return { ok: false, error: r.error };
@@ -381,7 +399,14 @@ async function confirmLocked(db: DB, scope: Scope, id: string, rev: string, now:
     } catch {
       return { ok: false, error: "We could not confirm whether this was saved. Check the receipts or the list before trying again." };
     }
-    if (now2?.status === "confirmed") return { ok: true, result: storedResult(now2.result), replayed: true };
+    if (now2?.status === "confirmed") {
+      // The commit happened, but the receipt goes through the same live permission and branch check as any replay.
+      try {
+        return await confirmedReplay(db, scope, now2);
+      } catch {
+        return { ok: true, result: { message: GENERIC_DONE, kick: false }, replayed: true };
+      }
+    }
     // The claim committed but its acknowledgement was lost: the row is ours (it carries our token), so the run goes ahead instead of being stranded.
     if (hold.outside && now2?.status === "running" && (now2.result as { claim?: string } | null)?.claim === claim) return runOutside(db, scope, id, hold.outside, now, opts);
     await markFailed(db, scope.userId, id, WRITE_FAILED);

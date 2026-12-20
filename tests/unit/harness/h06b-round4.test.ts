@@ -220,7 +220,9 @@ describe("6. #4 dates, batches and references", () => {
     expect(att("mark Aarav present in class")).toBe("carried_taint");
     expect(att("mark Aarav present in Class 10 Maths Morning")).toBeNull();
     expect(feeProblem("record 77 rupees cash for Aarav ref upi", { reference: "UPI 998877 AB" })).toBe("carried_taint");
-    expect(feeProblem("record 77 rupees cash for Aarav ref UPI 998877 AB", { reference: "UPI 998877 AB" })).toBeNull();
+    // round 8: a spaced reference is ambiguous, so it is asked about; the same reference without spaces grounds
+    expect(feeProblem("record 77 rupees cash for Aarav ref UPI 998877 AB", { reference: "UPI 998877 AB" })).toBe("carried_taint");
+    expect(feeProblem("record 77 rupees cash for Aarav ref UPI-998877-AB", { reference: "UPI-998877-AB" })).toBeNull();
   });
 });
 

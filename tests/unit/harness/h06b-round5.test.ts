@@ -253,7 +253,9 @@ describe("6. batch and reference names ground as one in-order phrase", () => {
   });
   it("a payment reference is one in-order phrase too", () => {
     expect(feeProblem(`${BASE} ref 998877 UPI AB`, { reference: "UPI 998877 AB" })).toBe("carried_taint");
-    expect(feeProblem(`${BASE} ref upi 998877 ab`, { reference: "UPI 998877 AB" })).toBeNull();
+    // round 8: a reference with spaces has no unambiguous boundary, so it is asked about instead of accepted
+    expect(feeProblem(`${BASE} ref upi 998877 ab`, { reference: "UPI 998877 AB" })).toBe("carried_taint");
+    expect(feeProblem(`${BASE} ref upi-998877-ab`, { reference: "UPI-998877-AB" })).toBeNull();
   });
 });
 

@@ -42,6 +42,13 @@ const gone = (why: string): Bound => ({ key: "gone", gone: why });
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 const recordFee: BindFn = async (db, payload, o) => {
+  if (o.lock) {
+    // The 24-hour duplicate lookup below is per STUDENT, so the lock is too: every enrolment row of the student is locked FOR UPDATE in ONE statement, in id order, before the
+    // target row is read. LOCK ORDER (fees.ts `recordPayment` and the refund path take one enrolment row at a time, never a second one while holding the first, so they cannot form a
+    // cycle with this): all of a student's enrolment rows ascending by id, then (refund path only) payment rows before enrolment rows, never the reverse here.
+    const [one] = await db.select({ studentId: enrolments.studentId }).from(enrolments).where(eq(enrolments.id, str(payload.enrolmentId)));
+    if (one) await db.select({ id: enrolments.id }).from(enrolments).where(eq(enrolments.studentId, one.studentId)).orderBy(asc(enrolments.id)).for("update");
+  }
   const q = db.select().from(enrolments).where(eq(enrolments.id, str(payload.enrolmentId)));
   const [enr] = await (o.lock ? q.for("update") : q);
   if (!enr) return gone("This enrolment no longer exists.");
