@@ -4,6 +4,7 @@ import { aiCalls, aiSwitches, branches } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { UserError } from "@/lib/errors";
 import { isUuid } from "../access";
+import { AI_SWITCH_LOCK } from "./switch-lock";
 import { assertBranch, branchCond, type Scope } from "../scope";
 import { Boundary, DataBoundaryError, loggedPrompt, outboundText, rosterNames } from "./boundary";
 import { AiProviderError, providerFromEnv, type AiFeature, type AiProvider } from "./provider";
@@ -43,11 +44,15 @@ export async function setSwitch(db: DB, scope: Scope, branchId: string, feature:
   if (!isUuid(branchId)) throw new UserError("Pick a branch.");
   assertBranch(scope, branchId);
   if (!isFeature(feature)) throw new UserError("Unknown AI feature.");
-  await db
-    .insert(aiSwitches)
-    .values({ branchId, feature, enabled, updatedBy: scope.userId })
-    .onConflictDoUpdate({ target: [aiSwitches.branchId, aiSwitches.feature], set: { enabled, updatedBy: scope.userId, updatedAt: new Date() } });
-  await audit(db, { userId: scope.userId, userName: scope.userName, branchId, action: "ai.switch", entity: "ai_switch", entityId: feature, details: { feature, enabled }, ip });
+  await db.transaction(async (rawTx) => {
+    const tx = rawTx as unknown as DB;
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${AI_SWITCH_LOCK}))`);
+    await tx
+      .insert(aiSwitches)
+      .values({ branchId, feature, enabled, updatedBy: scope.userId })
+      .onConflictDoUpdate({ target: [aiSwitches.branchId, aiSwitches.feature], set: { enabled, updatedBy: scope.userId, updatedAt: new Date() } });
+    await audit(tx, { userId: scope.userId, userName: scope.userName, branchId, action: "ai.switch", entity: "ai_switch", entityId: feature, details: { feature, enabled }, ip });
+  });
 }
 
 export type AiRun = { text: string; callId: string; provider: string };

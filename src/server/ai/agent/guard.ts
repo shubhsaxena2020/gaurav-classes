@@ -12,11 +12,14 @@ import { authorizePerm, CLEAN, emptyLedger, mergeLineage, recordEffect, type Eff
 import type { DataClass } from "@/server/harness/core/ids";
 import type { AnyHarnessTool } from "@/server/harness/core/tool";
 import { offerBlock, offerStateFromLedger, type DropReason } from "@/server/harness/core/registry";
+import { todayIST } from "@/lib/money";
 import type { Boundary } from "../boundary";
 import type { ToolDefn } from "./tools";
 import type { ToolCall } from "./llm";
 
 export type FieldSource = "you" | "records" | "derived";
+/** The badges a provenance shows, one per kind of source that occurs among its fields. */
+export const badgesOf = (fields: Record<string, FieldSource>): string[] => (["you", "records", "derived"] as const).filter((s) => Object.values(fields).includes(s)).map((s) => BADGE[s]);
 /** What a preview shows about where its values came from. DATA ONLY: field names and sources, never values. */
 export type Provenance = { label: Lineage["label"]; data: DataClass; badges: string[]; fields: Record<string, FieldSource>; from: string[] };
 export type Admission = DropReason | "unclassified";
@@ -63,8 +66,10 @@ const containsWord = (hay: string, needle: string) => hay.split(needle).some((_,
 export type Carry = { tainted: boolean; choice?: boolean; /** the one write tool a choice may resume (null: none) */ tool?: string | null; /** what the person typed: the previous request plus this message */ corpus: string };
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
-// A comma between digits is a thousands separator ("1,000", "1,00,000"), not a word break.
-const wordsOf = (t: string) => t.toLowerCase().replace(/(?<=\d),(?=\d)/g, "").split(/[^\p{L}\p{N}.]+/u).map((w) => w.replace(/^\.+|\.+$/g, "")).filter(Boolean);
+// A comma between digits is a thousands separator only when it groups them the Western way (1,000 / 10,000 / 1,000,000) or the Indian way (1,00,000 / 12,34,567).
+// Any other comma ("12,50", "1,2", "1,0000") separates two numbers and must not merge them into a third.
+const GROUPED = /(?<![\d,.])(?:\d{1,2}(?:,\d{2})*,\d{3}|\d{1,3}(?:,\d{3})+)(?![\d]|,\d)/g;
+const wordsOf = (t: string) => t.toLowerCase().replace(GROUPED, (m) => m.replaceAll(",", "")).split(/[^\p{L}\p{N}.]+/u).map((w) => w.replace(/^\.+|\.+$/g, "")).filter(Boolean);
 /** Values the person must have typed for a write to be prepared after a tainted answer. Deny by default: a write tool not listed here is refused then. */
 const GROUND: Record<string, (p: Record<string, unknown>) => string[]> = {
   record_fee: (p) => [str(p.studentName), String(Number(p.amountPaise) / 100), str(p.mode)],
@@ -85,6 +90,29 @@ function grounded(corpus: string, needles: string[]): boolean {
   });
 }
 
+const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+/** Is this ISO date something the person said? Today is the default when no date was given; otherwise the date, or its day and month, or "yesterday", must be in what they typed. */
+function dateGrounded(corpus: string, iso: string, today: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
+  if (iso === today) return true;
+  if (corpus.includes(iso)) return true;
+  const have = wordsOf(corpus);
+  const [, m, d] = iso.split("-").map(Number);
+  const dayTyped = have.includes(String(d));
+  const monthTyped = have.includes(String(m)) || have.some((w) => w.length >= 3 && /^[a-z]+$/.test(w) && MONTHS[m - 1].startsWith(w));
+  if (dayTyped && monthTyped) return true;
+  const y = new Date(`${today}T00:00:00Z`);
+  y.setUTCDate(y.getUTCDate() - 1);
+  return iso === y.toISOString().slice(0, 10) && have.includes("yesterday");
+}
+/** Details beyond the main values that a write carries: a payment reference, a date, the batch of an attendance sheet. Each must come from what the person typed. */
+function extraGrounded(tool: string, p: Record<string, unknown>, corpus: string, today: string): boolean {
+  const lc = corpus.toLowerCase();
+  if (tool === "record_fee") return (!str(p.reference).trim() || grounded(corpus, [str(p.reference)])) && dateGrounded(lc, str(p.receivedOn), today);
+  if (tool === "mark_attendance") return grounded(corpus, [str(p.batchName)]) && dateGrounded(lc, str(p.date), today);
+  return true;
+}
+
 /** A reply that adds nothing the person could have steered a write with ("ok", "yes please", "go ahead"). */
 const ACK = new Set(["ok", "okay", "k", "yes", "yeah", "yep", "yup", "sure", "fine", "go", "ahead", "proceed", "confirm", "do", "it", "that", "this", "please", "thanks", "thank", "you", "right", "correct", "alright", "done", "now", "then", "and"]);
 const bareAck = (t: string) => wordsOf(t).every((w) => ACK.has(w));
@@ -99,14 +127,19 @@ export class TurnGuard {
   constructor(private readonly role: string, private readonly userText: string, private readonly boundary: Boundary, private readonly carry?: Carry) {}
 
   /** Why a write that was just prepared may not be stored for Confirm because of what the PREVIOUS turn showed, or null. */
-  carryProblem(tool: string, payload: Record<string, unknown>): "carried_taint" | null {
+  carryProblem(tool: string, payload: Record<string, unknown>, now: Date = new Date()): "carried_taint" | null {
     const c = this.carry;
-    if (!c?.tainted) return null;
-    if (c.choice && (!c.tool || c.tool !== tool)) return "carried_taint";
+    if (!c) return null;
+    if (c.choice) {
+      // A button resumes only the tool that asked (a clean one too), and a tainted one that no write tool asked about resumes nothing.
+      if (c.tool && c.tool !== tool) return "carried_taint";
+      if (c.tainted && !c.tool) return "carried_taint";
+    } else if (!c.tainted) return null;
     const need = Object.hasOwn(GROUND, tool) ? GROUND[tool](payload) : null;
     // A bare acknowledgement is grounded in nothing it says: the earlier request is not borrowed for it (the answer in between may have steered the details).
     const corpus = !c.choice && bareAck(this.userText) ? this.userText : c.corpus;
-    return need && grounded(corpus, need) ? null : "carried_taint";
+    if (!need || !grounded(corpus, need)) return "carried_taint";
+    return extraGrounded(tool, payload, corpus, todayIST(now)) ? null : "carried_taint";
   }
 
   /** True once the turn read text other people wrote (directly or because a result quoted a roster name). Cumulative; never resets. */
@@ -167,15 +200,21 @@ export class TurnGuard {
   /** Field-level provenance of a prepared payload, for the card's badges and the stored origin. */
   provenance(payload: Record<string, unknown>): Provenance {
     const said = this.userText.toLowerCase();
+    const typed = new Set(wordsOf(said));
     const fields: Record<string, FieldSource> = {};
     const parts: Lineage[] = [];
     for (const [k, v] of Object.entries(payload)) {
       let src: FieldSource = "derived";
       let l: Lineage = this.lineage;
-      if (typeof v === "string" && v.trim() && containsWord(said, v.trim().toLowerCase())) {
+      // Attribution is by what the value IS, not by a text coincidence: an amount in paise is compared with the rupees the person typed, a number only by
+      // whole-number token, an id never (it is something the assistant resolved), and a short string only as a whole word.
+      const isId = typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+      const money = /Paise$/.test(k) && typeof v === "number";
+      const typedByYou = isId ? false : money ? typed.has(String(v / 100)) : typeof v === "number" ? typed.has(String(v)) : typeof v === "string" && v.trim().length >= 2 && containsWord(said, v.trim().toLowerCase());
+      if (typedByYou) {
         src = "you";
         l = CLEAN;
-      } else if (typeof v === "string" || typeof v === "number") {
+      } else if (!money && (typeof v === "string" || typeof v === "number")) {
         const hit = this.reads.find((r) => String(v).length >= 2 && containsWord(r.text.toLowerCase(), String(v).toLowerCase()));
         if (hit) {
           src = "records";
@@ -188,7 +227,7 @@ export class TurnGuard {
     const merged = parts.length ? mergeLineage(...parts) : CLEAN;
     // The label of the card is the label of the whole turn: a field typed by the user does not wash a tainted turn clean.
     const lineage = mergeLineage(merged, { label: this.lineage.label, data: "D0", from: [] });
-    const badges = (["you", "records", "derived"] as const).filter((s) => Object.values(fields).includes(s)).map((s) => BADGE[s]);
+    const badges = badgesOf(fields);
     return { label: lineage.label, data: lineage.data, badges, fields, from: [...lineage.from] };
   }
 }
