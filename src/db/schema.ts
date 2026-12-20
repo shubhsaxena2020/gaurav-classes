@@ -1603,6 +1603,8 @@ export const aiPendingActions = pgTable(
     authRev: text("auth_rev").notNull().default(""),
     /** Fingerprint of the live object state the preview showed; rechecked under the write lock at Confirm. */
     binding: text("binding").notNull().default(""),
+    /** WP-06b: the turn, step and tool call that prepared the card, its field provenance and the live-object version, sealed to this row. NULL = refused at Confirm. */
+    origin: jsonb("origin"),
     createdAt: ts(),
   },
   (t) => [index("ai_pending_actions_user_idx").on(t.userId, t.createdAt)],

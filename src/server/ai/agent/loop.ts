@@ -10,6 +10,7 @@ import { aiScope, callModel, AssistantOffline, type AgentCtx } from "./call";
 import type { ChatMessage, ToolCall } from "./llm";
 import { AGENT_CONFIG, applyOverrides, type AgentConfig } from "./config";
 import { createPending, type PendingCard } from "./pending";
+import { TurnGuard } from "./guard";
 import { cancelAllPending, ensureAssistantRev } from "./lifecycle";
 import "../testgen/tool";
 import { allTools, toolByName, toolDefs, toolsFor, type Card, type ToolCtx } from "./tools";
@@ -125,6 +126,8 @@ export async function runTurn(ctx: AgentCtx & { branchNames?: string; config?: P
   const names = ctx.names ?? new Set(await rosterNames(ctx.db, scope));
   const boundary = ctx.boundary ?? new Boundary({ names });
   const mctx = { ...ctx, names, boundary };
+  // The policy state of this turn (WP-06b): the contract's effect ledger and lineage, replacing the old per-turn boolean.
+  const guard = new TurnGuard(ctx.scope.role, text, boundary);
   const messages: ChatMessage[] = [{ role: "system", content: systemPrompt(ctx.scope.role, ctx.scope.userName, ctx.branchNames ?? "your branches", now, cfg) }, ...history, { role: "user", content: text }];
   const cards: ChatCard[] = [];
   let final = "";
@@ -147,11 +150,12 @@ export async function runTurn(ctx: AgentCtx & { branchNames?: string; config?: P
       }
       calls = calls.slice(0, cfg.loop.maxToolCallsPerStep);
       // Taint is decided before any tool of the step runs, so [write, read] is blocked the same as [read, write].
-      if (calls.some((c) => tools.find((t) => t.name === c.function.name)?.untrustedText)) toolCtx.tainted = true;
+      guard.admitStep(calls, tools);
+      toolCtx.tainted = guard.tainted;
       messages.push({ role: "assistant", content: out.content, tool_calls: calls });
       const stopTexts: string[] = [];
       for (const call of calls) {
-        const result = await runTool(toolCtx, tools, call, cards, stopTexts, boundary);
+        const result = await runTool(toolCtx, tools, call, cards, stopTexts, { guard, step: step + 1 });
         messages.push({ role: "tool", tool_call_id: call.id, content: wrapToolResult(result) });
       }
       if (stopTexts.length) final = stopTexts.join("\n\n");
@@ -161,7 +165,7 @@ export async function runTurn(ctx: AgentCtx & { branchNames?: string; config?: P
     if (e instanceof AssistantOffline) return { text: e.message, cards: [], offline: true, outcome: "offline" };
     throw e;
   }
-  await persist(ctx.db, ctx.scope.userId, text, final, cards, now, !!toolCtx.tainted || quotesOthers(boundary, final, text));
+  await persist(ctx.db, ctx.scope.userId, text, final, cards, now, guard.tainted || quotesOthers(boundary, final, text));
   const outcome: Outcome = cards.some((c) => c.type === "preview") ? "preview" : cards.some((c) => c.type === "choices") ? "clarification" : toolCtx.denied ? "denied" : "answer";
   return { text: final, cards, outcome };
 }
@@ -173,16 +177,25 @@ function quotesOthers(boundary: Boundary, text: string, userText = ""): boolean 
 }
 
 /** Runs one tool call and returns what the model should read. Pushes cards, and stop-texts for previews and clarifications. */
-async function runTool(ctx: ToolCtx, tools: ReturnType<typeof toolsFor>, call: ToolCall, cards: ChatCard[], stop: string[], boundary: Boundary): Promise<string> {
-  const out = await runToolInner(ctx, tools, call, cards, stop);
+type Run = { guard: TurnGuard; /** 1-based model step of this call */ step: number };
+
+async function runTool(ctx: ToolCtx, tools: ReturnType<typeof toolsFor>, call: ToolCall, cards: ChatCard[], stop: string[], run: Run): Promise<string> {
+  const out = await runToolInner(ctx, tools, call, cards, stop, run);
   // Provenance is decided here for every tool, present and future: a result, error or question that quotes a student's name carries text other people wrote.
-  if (quotesOthers(boundary, out, ctx.userText)) ctx.tainted = true;
+  run.guard.record(tools.find((t) => t.name === call.function.name) ?? null, call.function.name, out);
+  ctx.tainted = run.guard.tainted;
   return out;
 }
 
-async function runToolInner(ctx: ToolCtx, tools: ReturnType<typeof toolsFor>, call: ToolCall, cards: ChatCard[], stop: string[]): Promise<string> {
+async function runToolInner(ctx: ToolCtx, tools: ReturnType<typeof toolsFor>, call: ToolCall, cards: ChatCard[], stop: string[], run: Run): Promise<string> {
   const tool = tools.find((t) => t.name === call.function.name);
   if (!tool) {
+    ctx.denied = true;
+    return JSON.stringify({ error: `The tool ${call.function.name} is not available to this user. Tell the user this account cannot do that.` });
+  }
+  // Deny by default, again at execution time and whatever was offered: a known permission held by this role and a contract classification.
+  const blocked = run.guard.check(tool);
+  if (blocked === "permission" || blocked === "unclassified") {
     ctx.denied = true;
     return JSON.stringify({ error: `The tool ${call.function.name} is not available to this user. Tell the user this account cannot do that.` });
   }
@@ -203,7 +216,6 @@ async function runToolInner(ctx: ToolCtx, tools: ReturnType<typeof toolsFor>, ca
   }
   switch (prep.kind) {
     case "answer":
-      if (tool.untrustedText) ctx.tainted = true;
       if (prep.card) cards.push(prep.card);
       return JSON.stringify(prep.model);
     case "error":
@@ -214,7 +226,7 @@ async function runToolInner(ctx: ToolCtx, tools: ReturnType<typeof toolsFor>, ca
       return JSON.stringify({ needs_clarification: prep.question });
     case "preview": {
       // A turn that read text written by other people may not create a write: that text could be steering the model. The user repeats the command.
-      if (ctx.tainted) {
+      if (blocked === "taint" || run.guard.tainted) {
         stop.push(TAINT_MESSAGE);
         return JSON.stringify({ error: "Not prepared: this message read text written by other people. Tell the user to send the request again as a new message." });
       }
@@ -222,7 +234,7 @@ async function runToolInner(ctx: ToolCtx, tools: ReturnType<typeof toolsFor>, ca
       if (cards.some((c) => c.type === "preview")) return JSON.stringify({ error: "Only one change can be prepared per message. Tell the user to confirm the first one, then ask for this one." });
       let card;
       try {
-        card = await createPending(ctx.db, ctx.scope, tool.name, prep.payload, prep.preview, ctx.now);
+        card = await createPending(ctx.db, ctx.scope, tool.name, prep.payload, prep.preview, ctx.now, { turn: run.guard.turn, step: run.step, call: call.id, provenance: run.guard.provenance(prep.payload) });
       } catch (e) {
         if (e instanceof UserError) return JSON.stringify({ error: e.message });
         throw e;

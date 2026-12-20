@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { aiPendingActions, payments } from "@/db/schema";
@@ -12,6 +12,7 @@ import "../testgen/tool";
 import { assertAiSwitches } from "./call";
 import { authRevision, maskPreview, scrubPending } from "./lifecycle";
 import { bindingFor } from "./bindings";
+import { originProblem, resealOrigin, sealOrigin, type Origin, type OriginInput, type Provenance } from "./guard";
 import { toolByName, type ExecResult, type PreviewLines, type ToolCtx } from "./tools";
 
 /** A confirmation token lives this long. */
@@ -29,7 +30,7 @@ export const payloadHash = (userId: string, tool: string, payload: unknown) => c
 
 export { maskDigits, maskPreview, scrubPending, cancelAllPending } from "./lifecycle";
 
-export type PendingCard = { type: "preview"; actionId: string; tool: string; preview: PreviewLines; expiresAt: string };
+export type PendingCard = { type: "preview"; actionId: string; tool: string; preview: PreviewLines; expiresAt: string; /** where each value came from (field names and sources only), for the badges on the card */ provenance?: Provenance };
 
 /** Writes that move money. A new one is not prepared while an earlier one of the same person is in an unknown state. */
 const FINANCIAL_TOOLS = ["record_fee"];
@@ -58,20 +59,27 @@ export async function reconcileUnknown(db: DB, userId: string, now = new Date())
   return open;
 }
 
-/** Stores a proposed write. Nothing is executed. */
-export async function createPending(db: DB, scope: Scope, tool: string, payload: Record<string, unknown>, preview: PreviewLines, now = new Date()): Promise<PendingCard> {
+/** Stores a proposed write, bound to the turn, step and tool call that prepared it and to the live-object version it showed. Nothing is executed. */
+export async function createPending(db: DB, scope: Scope, tool: string, payload: Record<string, unknown>, preview: PreviewLines, now = new Date(), origin?: OriginInput): Promise<PendingCard> {
   const expiresAt = new Date(now.getTime() + CONFIRM_TTL_MS);
   // A write that names a branch can only be prepared where the owner switched the assistant on for that branch.
   if (typeof payload.branchId === "string" && payload.branchId && !(await isAiEnabled(db, payload.branchId, "assistant"))) throw new UserError(AI_OFF_MESSAGE);
   if (FINANCIAL_TOOLS.includes(tool) && (await reconcileUnknown(db, scope.userId, now))) throw new UserError("An earlier payment from the assistant has not finished yet. Check the receipts list, then try again in a few minutes.");
+  // A card with no origin could never be confirmed (Confirm refuses it), so refuse to make one.
+  if (!origin) throw new Error("createPending needs the origin (turn, step, call, provenance) of the card");
   const [authRev, bound] = await Promise.all([authRevision(db, scope.userId), bindingFor(db, tool, payload, { lock: false })]);
-  const [row] = await db.insert(aiPendingActions).values({ userId: scope.userId, tool, payload, payloadHash: payloadHash(scope.userId, tool, payload), preview, expiresAt, authRev, binding: bound.key }).returning({ id: aiPendingActions.id });
-  return { type: "preview", actionId: row.id, tool, preview, expiresAt: expiresAt.toISOString() };
+  // The id is chosen here so the origin can be sealed to this very row (an origin copied onto another card does not verify).
+  const id = randomUUID();
+  const hash = payloadHash(scope.userId, tool, payload);
+  const sealed = sealOrigin({ id, userId: scope.userId, tool, payloadHash: hash }, origin, bound.key);
+  await db.insert(aiPendingActions).values({ id, userId: scope.userId, tool, payload, payloadHash: hash, preview, expiresAt, authRev, binding: bound.key, origin: sealed });
+  return { type: "preview", actionId: id, tool, preview, expiresAt: expiresAt.toISOString(), provenance: origin.provenance };
 }
 
 export type ConfirmOutcome = { ok: true; result: ExecResult; replayed?: boolean } | { ok: false; error: string; /** the card, rebuilt from the live state, when what it showed has changed (confirm it again) */ refreshed?: PendingCard };
 
 const NOT_VALID = "This confirmation is not valid.";
+const NOT_BOUND = "This confirmation does not belong to the request it was prepared for, so nothing was done. Ask the assistant again.";
 const WRITE_FAILED = "Something went wrong, so nothing was saved. Please try again.";
 const storedResult = (r: unknown): ExecResult => {
   const o = (r ?? {}) as Partial<ExecResult>;
@@ -101,6 +109,8 @@ export async function confirmPending(db: DB, scope: Scope, id: string, opts: { i
     return { ok: false, error: "This confirmation expired (10 minutes). Ask the assistant again." };
   }
   if (row.payloadHash !== payloadHash(row.userId, row.tool, row.payload)) return { ok: false, error: "This confirmation does not match what was shown, so nothing was done." };
+  // The card must still be the one that was prepared: its turn, step, tool call and object version, sealed to this row, from a run that read nothing untrusted.
+  if (originProblem(row)) return { ok: false, error: NOT_BOUND };
   const tool = toolByName(row.tool);
   if (!tool || tool.kind !== "write" || !tool.execute) return { ok: false, error: "This action is no longer available." };
   if (!can(scope.role, tool.perm)) return { ok: false, error: new AuthzError().message };
@@ -153,14 +163,16 @@ async function confirmAtomic(db: DB, scope: Scope, row: Row, tool: Tool, now: Da
       if (cur.status !== "pending") return { ok: false, error: statusMessage(cur.status) };
       if (!locked.live) return { ok: false, error: "This confirmation expired (10 minutes). Ask the assistant again." };
       if (cur.payloadHash !== payloadHash(cur.userId, cur.tool, cur.payload)) return { ok: false, error: "This confirmation does not match what was shown, so nothing was done." };
+      if (originProblem(cur)) return { ok: false, error: NOT_BOUND };
       const payload = cur.payload as Record<string, unknown>;
       // Lock the live objects the preview showed and compare. A change refreshes the card (committed) and does not run.
       const bound = await bindingFor(tx, cur.tool, payload, { lock: true });
       if (bound.gone) throw new Stop({ ok: false, error: `${bound.gone} Nothing was done.` });
       if (cur.binding && bound.key !== cur.binding) {
         const preview = bound.refresh ? bound.refresh(cur.preview as PreviewLines) : (cur.preview as PreviewLines);
-        await tx.update(aiPendingActions).set({ binding: bound.key, preview, expiresAt: new Date(Date.now() + CONFIRM_TTL_MS) }).where(eq(aiPendingActions.id, id));
-        const card: PendingCard = { type: "preview", actionId: id, tool: cur.tool, preview, expiresAt: new Date(Date.now() + CONFIRM_TTL_MS).toISOString() };
+        const origin = resealOrigin(cur, cur.origin as Origin, bound.key);
+        await tx.update(aiPendingActions).set({ binding: bound.key, origin, preview, expiresAt: new Date(Date.now() + CONFIRM_TTL_MS) }).where(eq(aiPendingActions.id, id));
+        const card: PendingCard = { type: "preview", actionId: id, tool: cur.tool, preview, expiresAt: new Date(Date.now() + CONFIRM_TTL_MS).toISOString(), provenance: origin.provenance };
         refreshed = { ok: false, error: "What this showed has changed since the preview, so nothing was done. The card now shows the current details: check them and confirm again.", refreshed: card };
         return refreshed;
       }
