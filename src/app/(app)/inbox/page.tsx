@@ -73,6 +73,11 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
                       See my requests
                     </a>
                   )}
+                  {n.kind === "harness_schedule" && (
+                    <Link href="/harness/schedules" className="font-bold text-brand hover:underline">
+                      Open scheduled tasks
+                    </Link>
+                  )}
                   {n.kind === "homework_reminder" && (
                     <Link href="/homework" className="font-bold text-brand hover:underline">
                       Open homework

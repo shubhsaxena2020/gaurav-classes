@@ -46,7 +46,10 @@ describe("recurrence", () => {
     last = null;
     for (let i = 1; i <= 7; i++) {
       const s = latestDueSlot({ freq: "daily" }, { createdDay: created, lastSlot: last, today: addDaysIso(created, i) });
-      if (s) (daily.push(s), (last = s));
+      if (s) {
+        daily.push(s);
+        last = s;
+      }
     }
     expect(daily).toHaveLength(7);
   });

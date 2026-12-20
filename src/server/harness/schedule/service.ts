@@ -25,7 +25,7 @@ import { manifestTools } from "../tools/tools.generated";
 import { scheduledToolExecutor } from "./executor";
 import { planProblems } from "./policy";
 import { backoffDays, describeRule, latestDueSlot, MAX_CONSECUTIVE_FAILURES, nextSlotAfter, RuleSchema, addDaysIso, type Rule } from "./recurrence";
-import { buildPlan, isTemplate, TEMPLATE_INFO, TEMPLATES, type TemplateId } from "./templates";
+import { buildPlan, TEMPLATE_INFO, TEMPLATES, type TemplateId } from "./templates";
 
 export const MAX_ACTIVE_PER_OWNER = 5;
 export const MAX_SCHEDULES = 20;

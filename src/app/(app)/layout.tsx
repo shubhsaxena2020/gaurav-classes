@@ -1,4 +1,6 @@
 import { executorAvailable } from "@/server/harness/runtime/wiring";
+import { harnessEnabled } from "@/server/harness/core/enabled";
+import { kickSchedules } from "@/server/harness/schedule/kick";
 import { getDb, isDemoMode } from "@/db";
 import { requirePage, scopeOf } from "@/lib/auth";
 import { can, ROLE_LABEL } from "@/lib/permissions";
@@ -87,6 +89,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (can(user.role, "feedback.view")) items.push({ href: "/feedback", label: t("nav.feedback"), icon: "feedback", section: t("nav.section.communicate") });
   if (can(user.role, "assistant.use")) items.push({ href: "/assistant", label: "AI assistant", icon: "ai", section: t("nav.section.communicate") });
   if (can(user.role, "assistant.use") && executorAvailable()) items.push({ href: "/harness", label: "Workspace", icon: "tests", section: t("nav.section.communicate") });
+  if (can(user.role, "assistant.use") && harnessEnabled()) {
+    items.push({ href: "/harness/schedules", label: "Scheduled tasks", icon: "tests", section: t("nav.section.communicate") });
+    kickSchedules(user.id); // run-on-next-login fallback for a missed daily tick
+  }
   if (can(user.role, "ai.manage")) items.push({ href: "/ai", label: t("nav.ai"), icon: "ai", section: t("nav.section.system") });
   if (can(user.role, "branches.view")) items.push({ href: "/centre", label: t("nav.centre"), icon: "branches", section: t("nav.section.system") });
   if (can(user.role, "staff.view")) items.push({ href: "/staff", label: t("nav.staff"), icon: "staff", section: t("nav.section.system") });
