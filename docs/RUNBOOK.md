@@ -43,7 +43,7 @@ vercel env pull .env.production.local --environment=production
 npx tsx --env-file=.env.production.local scripts/migrate.ts
 ```
 
-It prints `migrations applied`, then re-applies the Supabase Data API lock-down and verifies it. The lock-down is part of the versioned migrations (0022) and is re-applied after every run, so tables added by later migrations are covered too: row level security is on for every table, and `anon` / `authenticated` hold no table, sequence or function privileges and no default privileges. **The command exits with an error if anything is still open: do not deploy until it passes.** It is safe to run again after every release.
+It first runs the read-only identity preflight (`npm run db:preflight`; it refuses to write unless `RELEASE_EXPECTED_DB_ID` and both database URLs match, see section 4, "Release order"), prints `migrations applied`, then re-applies the Supabase Data API lock-down and verifies it. The lock-down is part of the versioned migrations (0022) and is re-applied after every run, so tables added by later migrations are covered too: row level security is on for every table, and `anon` / `authenticated` hold no table, sequence or function privileges and no default privileges. **The command exits with an error if anything is still open: do not deploy until it passes.** It is safe to run again after every release.
 
 Read-only checks an operator can run any time (against production, after a restore, after a Supabase dashboard change). They change nothing:
 
@@ -129,7 +129,7 @@ Also use Supabase's own dashboard backups if your plan has them; this export is 
 **Restore into a clean database** (a new Supabase project, or after wiping the old one):
 
 1. Point the environment at the empty database (`vercel env pull`, or set `MIGRATE_DATABASE_URL`).
-2. `npx tsx --env-file=.env.production.local scripts/migrate.ts`
+2. `npx tsx --env-file=.env.production.local scripts/migrate.ts` (it first runs the identity preflight, so `RELEASE_EXPECTED_DB_ID` must be set to the NEW database's `<system_identifier>/<database>` and `DATABASE_URL` must point at it too; see section 4, "Release order")
 3. `npx tsx --env-file=.env.production.local scripts/restore-backup.ts path/to/backup.zip` (same as `npm run db:restore -- path/to/backup.zip`). It refuses a database that already has users or branches, and writes everything in one transaction, so a failure leaves nothing half-restored.
 4. Set the owner's password: run the section 2.4 command with the owner's number. Nobody can sign in until their password is set; reset staff and students from the app.
 5. Redeploy with the new database variables and check `/api/health`.
@@ -143,6 +143,14 @@ The app zip above is **not** enough to roll back: it has no password hashes or s
 **Run the migration once, in a quiet window.** `scripts/migrate.ts` takes a database-wide advisory lock (a second runner stops with a clear message instead of replaying the same work), sets `lock_timeout` (5 s) and `statement_timeout` (120 s) on its session (`MIGRATE_LOCK_TIMEOUT_MS`, `MIGRATE_STATEMENT_TIMEOUT_MS` change them), and applies each pending migration in its own short transaction. A timeout means a payment or a long read held a table: wait for quiet and run again; migrations already applied stay applied. Use a direct or session-pooler connection (not a transaction pooler), and rehearse the wall time on a restored copy first.
 
 **Who must own the tables.** The Data API lockdown (RLS on every table, no grants for `anon`/`authenticated`) can only change objects the migration role owns or is a member of the owner of. On Supabase run migrations as `postgres`. A table owned by another role (or default privileges set by `supabase_admin`) is skipped with a warning naming it, and `npm run db:check-api` / `migrate.ts` then fail with the owner's name and the exact command the owner must run. Do not deploy until it passes.
+
+**Release order: preflight, then migrate, then the two checks.** Load one protected production env file and run, in this order:
+1. `npm run db:preflight` (same as `npx tsx --env-file=.env.production.local scripts/preflight.ts`): read-only, two SELECTs per URL, works on a database still at ledger 0021. It compares BOTH actual connections (the migration URL and the runtime `DATABASE_URL`/`POSTGRES_URL`) with `RELEASE_EXPECTED_DB_ID`. A missing pin, a missing URL, an unreadable identity or any mismatch exits 1 and nothing is written. If the role cannot run `pg_control_system()` the preflight fails closed and says so: grant that role EXECUTE on it (or use a role that can) rather than skipping the check.
+2. `npx tsx --env-file=.env.production.local scripts/migrate.ts` (`npm run db:migrate`). It runs the same preflight first and refuses to touch the database if it fails.
+3. `npx tsx --env-file=.env.production.local scripts/check-data-api.ts` (`npm run db:check-api`): zero ACL violations.
+4. `npx tsx --env-file=.env.production.local scripts/check-release.ts` (`npm run release:check`): one matching hash per ledger entry through 0025.
+
+Environment for the release procedure: `MIGRATE_DATABASE_URL` (preferred) or `POSTGRES_URL_NON_POOLING`, the owner role's direct or session URL; `DATABASE_URL` or `POSTGRES_URL`, the deployed runtime URL; `RELEASE_EXPECTED_DB_ID=<system_identifier>/<database>`, recorded independently of these URLs (in the Supabase SQL editor: `select system_identifier::text || '/' || current_database() from pg_control_system();`); `AUTH_SECRET` (32+ characters); `CRON_SECRET` (16+). Optional: `MIGRATE_LOCK_TIMEOUT_MS` (5000), `MIGRATE_STATEMENT_TIMEOUT_MS` (120000), `CHECK_DATABASE_URL` (leave unset so the ACL check uses the migration URL). When AI is being enabled also set `RELEASE_REQUIRE_AI=1`, `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` (or `AI_AGENT_MODEL`), `AI_ALLOWED_ORIGINS` and `AI_EXTRA_HEADERS` where the provider needs it. Clear stale exports of these variables in the shell first, so the env file is what is used.
 
 **Before the migration:**
 1. Stop writes (maintenance, pause the cron jobs) and take a restorable copy: the provider's point-in-time backup or snapshot, and `pg_dump --format=custom --no-owner --file=pre-migration.dump "$MIGRATE_DATABASE_URL"` from a direct connection. Keep a copy of the R2 bucket (files are not in the dump).

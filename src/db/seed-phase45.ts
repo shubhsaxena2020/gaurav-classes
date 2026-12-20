@@ -31,6 +31,8 @@ export async function seedSchedule(db: DB) {
   add(DEMO_IDS.geeta, DEMO_IDS.batchGnScience12, [2, 4, 6], "16:00", "17:30", "Room C", DEMO_IDS.teacherMath, "Maths");
   add(DEMO_IDS.kalyanpur, DEMO_IDS.batchKpCommerce12, [1, 2, 3, 4, 5], "17:00", "19:30", "Hall 1", DEMO_IDS.teacherCommerce, "Accountancy");
   add(DEMO_IDS.kakadeo, DEMO_IDS.batchKdBank, [1, 2, 3, 4, 5, 6], "08:00", "10:00", "Room 1", DEMO_IDS.teacherEnglish, "Reasoning");
+  // Sunday revision class, so the teacher dashboard has a class to show on every day of the week (the demo and the e2e suite do not depend on today being a weekday).
+  add(DEMO_IDS.geeta, DEMO_IDS.batchGnScience12, [7], "16:30", "18:00", "Room C", DEMO_IDS.teacherMath, "Maths");
   await db.insert(timetableSlots).values(rows);
 
   // Attendance for the last ~3 weeks of Class 10 Morning (Mon-Sat). Diya misses a lot (low-attendance flag), the demo student rarely.

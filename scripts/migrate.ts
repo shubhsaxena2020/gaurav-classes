@@ -3,8 +3,16 @@ import postgres from "postgres";
 import { checkDataApi, formatReport, LOCKDOWN_SQL } from "../src/db/data-api-lockdown";
 import { runMigrations } from "../src/db/migrate-run";
 import { strictMigrateUrl } from "../src/db/url";
+import { runPreflight } from "../src/db/preflight";
 
 async function main() {
+  // Read-only identity preflight first: both actual connections must be the pinned production database, or nothing is written (R14 RI-02).
+  const bad = await runPreflight();
+  if (bad.length) {
+    for (const p of bad) console.error(`FAIL ${p}`);
+    throw new Error(`preflight failed (${bad.length}): refusing to migrate, nothing was written`);
+  }
+  console.log("preflight ok: both connections reach the pinned database");
   const picked = strictMigrateUrl();
   if ("error" in picked) throw new Error(picked.error);
   const url = picked.url;

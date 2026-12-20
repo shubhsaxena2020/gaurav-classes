@@ -92,3 +92,29 @@ export const runtimePrivilegeSql = () => `select c.relname::text t, p.priv, not 
   from pg_class c cross join unnest(array['SELECT','INSERT','UPDATE','DELETE']) as p(priv)
   where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and (not has_table_privilege(current_user, c.oid, p.priv) or row_security_active(c.oid))
   order by 1, 2`;
+
+/**
+ * The read-only identity preflight that must pass BEFORE any migration write (`npm run db:preflight`, and scripts/migrate.ts calls it first).
+ * It needs only the two identities: both ACTUAL connections (the migration URL and the runtime DATABASE_URL / POSTGRES_URL) must be readable and must equal
+ * the independently recorded pin RELEASE_EXPECTED_DB_ID="<system_identifier>/<database>". Everything missing, unreadable or different is a problem (fail closed).
+ * It depends on nothing in the schema, so it works on a database still at ledger 0021.
+ */
+export function preflightProblems(runtime: DbIdentity | null, migration: DbIdentity | null, expected: string | undefined, notes: { runtimeError?: string; migrationError?: string } = {}): string[] {
+  const out: string[] = [];
+  const want = (expected ?? "").trim();
+  if (!want) out.push("RELEASE_EXPECTED_DB_ID is not set: record <system_identifier>/<database> of the production database independently (select system_identifier from pg_control_system()) and pin it");
+  else if (!/^\d+\/[^/\s]+$/.test(want)) out.push(`RELEASE_EXPECTED_DB_ID must look like <system_identifier>/<database> (digits, a slash, the database name), got "${want}"`);
+  if (!runtime) out.push(`no readable runtime connection (DATABASE_URL or POSTGRES_URL)${notes.runtimeError ? `: ${notes.runtimeError}` : ""}`);
+  if (!migration) out.push(`no readable migration connection (MIGRATE_DATABASE_URL or POSTGRES_URL_NON_POOLING)${notes.migrationError ? `: ${notes.migrationError}` : ""}`);
+  for (const [name, id] of [["runtime", runtime], ["migration", migration]] as const) {
+    if (id && !id.sid) out.push(`cannot read pg_control_system() as role ${id.role} on the ${name} URL (fail closed): grant that role EXECUTE on pg_control_system() or use a role that can, so the server identity can be proven`);
+  }
+  if (runtime && migration) {
+    out.push(...identityProblems(runtime, migration, want || undefined));
+    if (want && /^\d+\/[^/\s]+$/.test(want)) {
+      const [sid, db] = want.split("/");
+      if (migration.sid && (migration.sid !== sid || migration.db !== db)) out.push(`the migration database (${migration.sid}/${migration.db}) is not the pinned RELEASE_EXPECTED_DB_ID (${want})`);
+    }
+  }
+  return [...new Set(out)];
+}
