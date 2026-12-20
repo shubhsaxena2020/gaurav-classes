@@ -34,7 +34,7 @@ export function fakeCtx(over: Partial<ToolContext> & { role?: Role; mode?: RunMo
     mode: "chat",
     ledger: emptyLedger(),
     budget: bigBudget(),
-    deadline: { at: FIXED_NOW.getTime() + 300_000, signal: new AbortController().signal },
+    deadline: { at: Date.now() + 300_000, signal: new AbortController().signal },
     ...rest,
   };
 }
