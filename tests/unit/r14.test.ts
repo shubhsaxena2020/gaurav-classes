@@ -224,7 +224,7 @@ describe("RI-02 release gate", () => {
     const exp = expectedMigrations();
     const rows = exp.map((e) => ({ hash: e.hash, created_at: e.when }));
     expect(ledgerProblems(exp, rows)).toEqual([]);
-    expect(ledgerProblems(exp, rows.slice(0, -1))[0]).toMatch(/0029_h04.*not in the ledger/);
+    expect(ledgerProblems(exp, rows.slice(0, -1))[0]).toMatch(/0030_h11.*not in the ledger/);
     expect(ledgerProblems(exp, rows.map((r, i) => (i === rows.length - 2 ? { ...r, hash: "x" } : r)))[0]).toMatch(/different hash/);
     expect(ledgerProblems(exp, [...rows, rows[rows.length - 1]])[0]).toMatch(/2 times/);
     expect(ledgerProblems(exp, [...rows, { hash: "z", created_at: exp[exp.length - 1].when + 5 }])[0]).toMatch(/newer than this release/);
