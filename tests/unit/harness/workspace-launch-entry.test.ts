@@ -6,7 +6,7 @@ vi.mock("@/app/api/harness/runs/_lib", async (orig) => ({ ...(await orig<typeof 
 // A database that is local and named gc_demo*, but carries no fixture marker.
 vi.mock("@/db", () => ({ getDb: async () => ({ execute: async () => [{ c: null }] }) }));
 
-const KEYS = ["HARNESS_DEMO_EXECUTOR", "HARNESS_DEMO_LOCAL", "DATABASE_URL", "POSTGRES_URL", "VERCEL", "VERCEL_ENV", "VERCEL_URL"];
+const KEYS = ["HARNESS_ENABLED", "HARNESS_DEMO_EXECUTOR", "HARNESS_DEMO_LOCAL", "DATABASE_URL", "POSTGRES_URL", "VERCEL", "VERCEL_ENV", "VERCEL_URL"];
 const saved: Record<string, string | undefined> = {};
 beforeEach(() => KEYS.forEach((k) => ((saved[k] = process.env[k]), delete process.env[k])));
 afterEach(() => KEYS.forEach((k) => (saved[k] === undefined ? delete process.env[k] : (process.env[k] = saved[k]))));
@@ -26,7 +26,7 @@ describe("item 4: launch refusal at both entry points", () => {
     expect(await act()).toMatchObject({ ok: false, error: expect.stringContaining("not available") });
   });
   it("demo flags and a gc_demo local URL but NO fixture marker on the database: both entry points still refuse", async () => {
-    Object.assign(process.env, { HARNESS_DEMO_EXECUTOR: "1", HARNESS_DEMO_LOCAL: "1", DATABASE_URL: "postgres://u:p@127.0.0.1:5432/gc_demo_fake" });
+    Object.assign(process.env, { HARNESS_ENABLED: "1", HARNESS_DEMO_EXECUTOR: "1", HARNESS_DEMO_LOCAL: "1", DATABASE_URL: "postgres://u:p@127.0.0.1:5432/gc_demo_fake" });
     const res = await post();
     expect(res.status).toBe(503);
     expect(await act()).toMatchObject({ ok: false, error: expect.stringContaining("not available") });

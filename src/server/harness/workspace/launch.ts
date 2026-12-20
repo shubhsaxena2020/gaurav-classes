@@ -4,6 +4,7 @@
  * loaded fresh here, never taken from the browser.
  */
 import { authorizePerm } from "../core/contract";
+import { harnessEnabled } from "../core/enabled";
 import { startRun } from "../runtime";
 import { executorAvailable, runtimeDeps } from "../runtime/wiring";
 import { compileSkill, parseValues, skillById } from "@/components/harness/workspace/skills";
@@ -12,7 +13,7 @@ export type LaunchResult = { ok: true; runId: string } | { ok: false; error: str
 
 export async function launchSkill(actorId: string, skillId: string, raw: Record<string, unknown>): Promise<LaunchResult> {
   const unavailable = { ok: false as const, status: 503, error: "The workspace is not available in this environment yet." };
-  if (!executorAvailable()) return unavailable;
+  if (!harnessEnabled() || !executorAvailable()) return unavailable;
   const { db, deps, ready } = await runtimeDeps();
   if (!ready) return unavailable;
   const a = await deps.loader(actorId).catch(() => null);

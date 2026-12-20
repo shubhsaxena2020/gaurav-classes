@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getDb, isDemoMode } from "@/db";
 import { clientIp, getUser } from "@/lib/auth";
 import { rateLimit, USER_LIMITS } from "@/lib/rate-limit";
+import { harnessEnabled } from "@/server/harness/core/enabled";
 import { loadAuthorityFromDb } from "@/server/harness/artifacts/acl";
 import { deliverArtifact } from "@/server/harness/artifacts/delivery";
 
@@ -15,6 +16,7 @@ const noStore = { "Cache-Control": "private, no-store", "X-Content-Type-Options"
  * generic object name. Files are attachment-only downloads (no in-app preview: the global frame-deny policy stays in force).
  */
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+  if (!harnessEnabled()) return NextResponse.json({ error: "Not found" }, { status: 404, headers: noStore });
   const unavailable = () => NextResponse.json({ error: "Files are temporarily unavailable. Please try again." }, { status: 503, headers: noStore });
   let u;
   try {

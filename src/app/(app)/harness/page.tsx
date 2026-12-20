@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { harnessEnabled } from "@/server/harness/core/enabled";
 import { getDb } from "@/db";
 import { requirePage } from "@/lib/auth";
 import { Workspace } from "@/components/harness/workspace/workspace";
@@ -19,6 +21,7 @@ export const maxDuration = 300;
  * permission the run endpoints demand, and each skill is hidden unless the role also holds the permission of the page it stands for.
  */
 export default async function WorkspacePage({ searchParams }: { searchParams: Promise<{ skill?: string }> }) {
+  if (!harnessEnabled()) notFound();
   const { skill } = await searchParams;
   const user = await requirePage("assistant.use");
   const available = executorAvailable();

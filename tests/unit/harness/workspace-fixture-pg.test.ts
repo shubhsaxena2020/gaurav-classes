@@ -20,8 +20,8 @@ describe.skipIf(!url)("demo fixture marker on the live connection", () => {
   const saved: Record<string, string | undefined> = {};
   beforeAll(async () => {
     process.env.HARNESS_DEMO_DELAY_MS = "0";
-    for (const k of ["HARNESS_DEMO_EXECUTOR", "HARNESS_DEMO_LOCAL", "DATABASE_URL"]) saved[k] = process.env[k];
-    Object.assign(process.env, { HARNESS_DEMO_EXECUTOR: "1", HARNESS_DEMO_LOCAL: "1", DATABASE_URL: "postgres://u:p@127.0.0.1:5432/gc_demo_fake" });
+    for (const k of ["HARNESS_ENABLED", "HARNESS_DEMO_EXECUTOR", "HARNESS_DEMO_LOCAL", "DATABASE_URL"]) saved[k] = process.env[k];
+    Object.assign(process.env, { HARNESS_ENABLED: "1", HARNESS_DEMO_EXECUTOR: "1", HARNESS_DEMO_LOCAL: "1", DATABASE_URL: "postgres://u:p@127.0.0.1:5432/gc_demo_fake" });
     admin = postgres(url!, { max: 1, onnotice: () => {} });
     dbName = `gc_demo_fx_${Date.now()}`;
     await admin.unsafe(`create database ${dbName}`);
@@ -29,7 +29,7 @@ describe.skipIf(!url)("demo fixture marker on the live connection", () => {
     u.pathname = `/${dbName}`;
     client = postgres(u.toString(), { max: 4, prepare: false, onnotice: () => {} });
     for (const m of migrations) for (const stmt of m.statements) await client.unsafe(stmt);
-    await client.unsafe(readFileSync("drizzle/harness/h02_runs.sql", "utf8"));
+    await client.unsafe(readFileSync("drizzle/0026_h02_runs.sql", "utf8"));
     h.db = drizzle(client, { schema }) as unknown as DB;
     await seed(h.db, { multiBranch: true });
   }, 120_000);

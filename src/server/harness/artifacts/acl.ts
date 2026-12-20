@@ -4,6 +4,7 @@
  * assigned to the actor, and the source test unchanged since the file was made (same questions, same status, same publication state).
  * Every call takes the database handle to read through, so the caller can run the whole decision inside one transaction snapshot.
  */
+import { harnessEnabled } from "../core/enabled";
 import { and, eq, isNull } from "drizzle-orm";
 import type { DB } from "@/db";
 import { branches, userSessions, users } from "@/db/schema";
@@ -35,11 +36,11 @@ export async function holdsRight(db: DB, auth: Authority, right: string): Promis
 }
 
 /**
- * Feature gate. Default: on unless HARNESS_ENABLED=0. WP-02 injects the DB-backed emergency gate at integration:
+ * Feature gate. Default: OFF; on only when HARNESS_ENABLED=1 (the harness is dormant in production). WP-02 injects the DB-backed emergency gate at integration:
  * `(db) => gateEngaged(db, true).then((e) => !e)` (its `for share` read), which is evaluated on the SAME transaction as the release.
  */
 export type HarnessEnabled = (db: DB) => boolean | Promise<boolean>;
-export const envHarnessEnabled: HarnessEnabled = () => process.env.HARNESS_ENABLED !== "0";
+export const envHarnessEnabled: HarnessEnabled = () => harnessEnabled();
 
 /** The session that made this request is still live (not revoked, same session version). Read on the release transaction. */
 export async function sessionStillValid(db: DB, s: { id: string; userId: string; version: number }): Promise<boolean> {

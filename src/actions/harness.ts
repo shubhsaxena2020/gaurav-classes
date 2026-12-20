@@ -4,6 +4,7 @@ import { getDb } from "@/db";
 import { getUser, requirePerm } from "@/lib/auth";
 import { toActionError } from "@/lib/action";
 import { can } from "@/lib/permissions";
+import { harnessEnabled } from "@/server/harness/core/enabled";
 import { launchSkill } from "@/server/harness/workspace/launch";
 import { listRecentRuns, readGate, type GateInfo, type RunListItem } from "@/server/harness/workspace/queries";
 
@@ -12,6 +13,7 @@ export type WorkspaceSnapshot = { actorId: string; runs: RunListItem[]; gate: Ga
 
 /** Start a skill. Admission (skill, permission, values, plan) lives in `launchSkill`, shared with the start route. */
 export async function launchSkillAction(skillId: string, raw: Record<string, unknown>): Promise<LaunchReply> {
+  if (!harnessEnabled()) return { ok: false, error: "The workspace is not available in this environment yet." };
   try {
     const u = await requirePerm("assistant.use");
     const r = await launchSkill(u.id, String(skillId), raw && typeof raw === "object" ? raw : {});
@@ -23,6 +25,7 @@ export async function launchSkillAction(skillId: string, raw: Record<string, unk
 
 /** The caller's runs and the gate. `"denied"` (signed out, or no longer allowed) is told apart from `null` (a data failure). */
 export async function workspaceSnapshotAction(): Promise<WorkspaceSnapshot | "denied" | null> {
+  if (!harnessEnabled()) return null;
   try {
     const u = await getUser();
     if (!u || !can(u.role, "assistant.use")) return "denied";

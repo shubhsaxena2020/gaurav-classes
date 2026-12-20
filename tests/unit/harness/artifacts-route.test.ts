@@ -31,7 +31,7 @@ beforeAll(async () => {
   h.db = db;
   ({ GET } = await import("@/app/api/harness/artifacts/[id]/route"));
 });
-beforeEach(() => { delete process.env.HARNESS_ENABLED; h.demo = true; });
+beforeEach(() => { process.env.HARNESS_ENABLED = "1"; h.demo = true; });
 afterAll(() => { delete process.env.HARNESS_ENABLED; });
 
 async function made(o: Parameters<typeof stage>[1] = {}, kind: "pdf" | "csv" = "pdf") {
