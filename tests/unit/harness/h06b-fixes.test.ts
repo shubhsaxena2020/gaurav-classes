@@ -526,9 +526,9 @@ describe("finding 7: call identity is server-issued; provider ids and pseudonyms
 
   it("the optional prompt log carries no pseudonym references", async () => {
     const { loggedPrompt } = await import("@/server/ai/boundary");
-    const out = loggedPrompt("fee for [STU_abcde_1] phone PHONE_abcde_2 mail EMAIL_abcde_3", { AI_LOG_PROMPTS: "1" } as NodeJS.ProcessEnv);
+    const out = loggedPrompt("fee for [STU_abcde_1] phone PHONE_abcde_2 mail EMAIL_abcde_3", { AI_LOG_PROMPTS: "1" } as unknown as NodeJS.ProcessEnv);
     expect(out).not.toMatch(/(STU|PHONE|EMAIL)_[a-z]{5}_\d/);
-    expect(loggedPrompt("x", {} as NodeJS.ProcessEnv)).toBe("");
+    expect(loggedPrompt("x", {} as unknown as NodeJS.ProcessEnv)).toBe("");
   });
 
   it("the origin is scrubbed when the card settles", async () => {
