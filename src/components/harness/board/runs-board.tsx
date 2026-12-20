@@ -13,7 +13,7 @@ const ICON: Record<BoardColumnId, typeof Hand> = { queued: Hourglass, running: L
 export function RunsBoard({ runs }: { runs: readonly BoardRun[] }) {
   const g = groupRuns(runs);
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" data-testid="runs-board">
+    <div className="grid gap-4 pb-24 sm:grid-cols-2 lg:pb-0 xl:grid-cols-4" data-testid="runs-board">
       {BOARD_COLUMNS.map((c) => {
         const Icon = ICON[c.id];
         const list = g[c.id];
@@ -47,7 +47,7 @@ export function RunsBoard({ runs }: { runs: readonly BoardRun[] }) {
                           <span className="block break-words text-sm font-semibold">{titleOf(r.purpose)}</span>
                           <span className="block text-xs text-muted">{when(r.createdAt)}</span>
                         </span>
-                        <Badge tone={b.tone}>{b.label}</Badge>
+                        <Badge tone={b.tone} className="max-w-[48%] shrink-0 whitespace-normal">{b.label}</Badge>
                       </Link>
                     </li>
                   );
