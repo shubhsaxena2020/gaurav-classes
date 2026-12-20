@@ -224,11 +224,11 @@ describe("RI-02 release gate", () => {
     const exp = expectedMigrations();
     const rows = exp.map((e) => ({ hash: e.hash, created_at: e.when }));
     expect(ledgerProblems(exp, rows)).toEqual([]);
-    expect(ledgerProblems(exp, rows.slice(0, -1))[0]).toMatch(/0030_h06b.*not in the ledger/);
+    expect(ledgerProblems(exp, rows.slice(0, -1))[0]).toMatch(/0030_h06.*not in the ledger/);
     expect(ledgerProblems(exp, rows.map((r, i) => (i === rows.length - 2 ? { ...r, hash: "x" } : r)))[0]).toMatch(/different hash/);
     expect(ledgerProblems(exp, [...rows, rows[rows.length - 1]])[0]).toMatch(/2 times/);
     expect(ledgerProblems(exp, [...rows, { hash: "z", created_at: exp[exp.length - 1].when + 5 }])[0]).toMatch(/newer than this release/);
-    expect(exp[exp.length - 1].tag).toMatch(/^0030_h06b/);
+    expect(exp[exp.length - 1].tag).toMatch(/^0030_h06/);
     expect(exp.map((e) => e.tag.slice(0, 4)).slice(22)).toEqual(["0022", "0023", "0024", "0025", "0026", "0027", "0028", "0029", "0030"]);
     expect(exp.slice(26).map((e) => e.when)).toEqual([1796600001000, 1796600001100, 1796600001200, 1796600001300, 1796600001400]);
   });

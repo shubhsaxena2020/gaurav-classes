@@ -594,7 +594,7 @@ export const migrations: { tag: string; statements: string[] }[] = [
     ]
   },
   {
-    "tag": "0030_h06b_pending_origin",
+    "tag": "0030_h06_pending_origin",
     "statements": [
       "-- WP-06b: what a stored assistant card is bound to (turn, step, tool call, field provenance, live-object version), sealed to the row.\n-- Additive and idempotent: one nullable column. Cards without it (prepared before this migration, 10 minute lifetime) are refused at Confirm. Journal migration 0030 (plan A.4).\nALTER TABLE \"ai_pending_actions\" ADD COLUMN IF NOT EXISTS \"origin\" jsonb;"
     ]
