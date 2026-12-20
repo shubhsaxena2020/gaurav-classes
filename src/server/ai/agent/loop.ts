@@ -12,7 +12,7 @@ import { aiScope, callModel, AssistantOffline, type AgentCtx } from "./call";
 import type { ChatMessage, ToolCall } from "./llm";
 import { AGENT_CONFIG, applyOverrides, type AgentConfig } from "./config";
 import { cardOfRow, createPending, type PendingCard } from "./pending";
-import { TurnGuard, type Carry } from "./guard";
+import { TurnGuard, bareAck, type Carry } from "./guard";
 import { cancelAllPending, ensureAssistantRev } from "./lifecycle";
 import "../testgen/tool";
 import { allTools, toolByName, toolDefs, toolsFor, type Card, type ToolCtx } from "./tools";
@@ -48,6 +48,8 @@ ${DATA_CLOSE}`;
 /** What a clarification came from: whether the turn that asked it had read stored text, and the one write tool it was asked for (null: none). */
 export type ChoiceLineage = { tainted: boolean; tool: string | null };
 export type ChoicesCard = { type: "choices"; question: string; options: string[]; /** opaque, server-issued: the button submits this and a position, never the label */ choiceId: string; lineage: ChoiceLineage };
+/** Stored on the user row of a pressed button (never sent to the client): that row holds a label the server issued, not text the person typed. */
+export type PickedMarker = { type: "picked"; choiceId: string };
 export type ChatCard = Card | PendingCard | ChoicesCard;
 /** What the turn amounted to, decided by the code from the cards and tool results, never from the wording of the reply. */
 export type Outcome = "preview" | "clarification" | "denied" | "answer" | "offline";
@@ -107,17 +109,37 @@ export function jsonActionFallback(content: string | null): ToolCall | null {
   }
 }
 
-async function loadHistory(db: DB, userId: string): Promise<{ messages: ChatMessage[]; /** the last answer showed text other people wrote */ lastTainted: boolean; /** what the person typed in the request before it (empty when that message was a stored button label) */ lastUser: string; /** the last answer ended in a question with buttons, so a typed reply to it completes the request before it */ lastAsked: boolean }> {
+type ChatRow = typeof aiChatMessages.$inferSelect;
+const cardsOf = (r: ChatRow): { type?: string; options?: unknown }[] => (Array.isArray(r.cards) ? (r.cards as unknown[]).filter((c): c is { type?: string } => !!c && typeof c === "object") : []);
+/** A row where the person pressed a button the server issued: its content is a stored label. */
+const isPicked = (r: ChatRow) => r.role === "user" && cardsOf(r).some((c) => c.type === "picked");
+/** An answer that ended in a question with at least one button. An empty choices card asks nothing a typed reply could complete. */
+const asksWithButtons = (r: ChatRow) => r.role !== "user" && cardsOf(r).some((c) => c.type === "choices" && Array.isArray(c.options) && c.options.length > 0);
+/**
+ * What the person TYPED in the request behind the latest answer (rows are newest first, rows[0] is that answer). Walks back through a chain of clarifications
+ * (answer with buttons, pressed button, answer with buttons, ...), skipping the pressed buttons, to the message the person typed. A stored label is never returned.
+ */
+export function typedRequest(rows: ChatRow[]): string {
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i];
+    if (r.role === "user") {
+      if (isPicked(r)) continue;
+      return r.tainted ? "" : r.content.slice(0, MAX_USER_CHARS);
+    }
+    if (!asksWithButtons(r)) return "";
+  }
+  return "";
+}
+
+async function loadHistory(db: DB, userId: string): Promise<{ messages: ChatMessage[]; /** the last answer showed text other people wrote */ lastTainted: boolean; /** what the person typed in the request before it (empty when that was a stored button label) */ lastUser: string; /** the last answer ended in a question with buttons, so a typed reply to it completes the request before it */ lastAsked: boolean }> {
   const rows = await db.select().from(aiChatMessages).where(eq(aiChatMessages.userId, userId)).orderBy(desc(aiChatMessages.createdAt)).limit(HISTORY_MESSAGES);
   const last = rows[0];
   const lastTainted = !!last && last.role !== "user" && last.tainted;
-  const lastUserRow = last && last.role !== "user" ? rows.find((r) => r.role === "user") : last;
-  // A user row marked tainted is a button label the server stored: it is not something the person typed.
-  const lastUser = lastUserRow && !lastUserRow.tainted ? lastUserRow.content : "";
-  const lastAsked = !!last && last.role !== "user" && Array.isArray(last.cards) && (last.cards as { type: string }[]).some((c) => c.type === "choices");
+  const lastAsked = !!last && asksWithButtons(last);
+  const lastUser = last && last.role !== "user" ? typedRequest(rows) : "";
   // An answer from a turn that read text other people wrote is kept for the person to read, but never handed back to the model to plan a write from.
   // The same holds for a button label the server stored.
-  return { messages: rows.reverse().map((r) => ({ role: r.role === "user" ? ("user" as const) : ("assistant" as const), content: r.tainted ? (r.role === "user" ? OMITTED_CHOICE : OMITTED_ANSWER) : r.content.slice(0, 1500) })), lastTainted, lastUser: lastUser.slice(0, MAX_USER_CHARS), lastAsked };
+  return { messages: rows.reverse().map((r) => ({ role: r.role === "user" ? ("user" as const) : ("assistant" as const), content: r.tainted ? (r.role === "user" ? OMITTED_CHOICE : OMITTED_ANSWER) : r.content.slice(0, 1500) })), lastTainted, lastUser, lastAsked };
 }
 
 /**
@@ -126,19 +148,19 @@ async function loadHistory(db: DB, userId: string): Promise<{ messages: ChatMess
  */
 export async function resolveChoice(db: DB, userId: string, choice: { id: string; index: number }): Promise<{ label: string; lineage: ChoiceLineage; request: string } | null> {
   if (!isUuid(choice.id) || !Number.isInteger(choice.index) || choice.index < 0) return null;
-  const rows = await db.select().from(aiChatMessages).where(eq(aiChatMessages.userId, userId)).orderBy(desc(aiChatMessages.createdAt)).limit(2);
+  const rows = await db.select().from(aiChatMessages).where(eq(aiChatMessages.userId, userId)).orderBy(desc(aiChatMessages.createdAt)).limit(HISTORY_MESSAGES);
   const last = rows[0];
   if (!last || last.role === "user") return null;
-  const card = (last.cards as ChatCard[]).find((c): c is ChoicesCard => c.type === "choices" && c.choiceId === choice.id);
+  const card = (cardsOf(last) as ChatCard[]).find((c): c is ChoicesCard => c.type === "choices" && c.choiceId === choice.id);
   if (!card || choice.index >= card.options.length) return null;
   const lineage = card.lineage && typeof card.lineage.tainted === "boolean" ? card.lineage : { tainted: true, tool: null };
-  return { label: card.options[choice.index], lineage, request: rows[1]?.role === "user" ? rows[1].content.slice(0, MAX_USER_CHARS) : "" };
+  return { label: card.options[choice.index], lineage, request: typedRequest(rows) };
 }
 
 export async function chatHistory(db: DB, userId: string, limit = 40) {
   await ensureAssistantRev(db, userId);
   const rows = await db.select().from(aiChatMessages).where(eq(aiChatMessages.userId, userId)).orderBy(desc(aiChatMessages.createdAt)).limit(limit);
-  const msgs = rows.reverse().map((r) => ({ id: r.id, role: r.role as "user" | "assistant", content: r.content, cards: r.cards as ChatCard[], createdAt: r.createdAt }));
+  const msgs = rows.reverse().map((r) => ({ id: r.id, role: r.role as "user" | "assistant", content: r.content, cards: r.role === "user" ? [] : (r.cards as ChatCard[]), createdAt: r.createdAt }));
   // A preview card kept in the history shows the card as it was when the turn ended. A card that is still open is shown as it stands now (the current
   // preview and revision), so reopening the chat never revives an old display that Confirm would then have to reject.
   const ids = msgs.flatMap((m) => m.cards.filter((c): c is PendingCard => c.type === "preview").map((c) => c.actionId));
@@ -155,7 +177,7 @@ export async function clearHistory(db: DB, userId: string) {
   // The cards in the cleared chat can no longer be seen, so they can no longer be confirmed from another tab either.
   await cancelAllPending(db, userId);
   await db.delete(aiChatMessages).where(eq(aiChatMessages.userId, userId));
-  await db.execute(sql`update ai_pending_actions set preview = '{}'::jsonb, payload = '{}'::jsonb, origin = null, result = '{}'::jsonb where user_id = ${userId} and status <> 'pending'`);
+  await db.execute(sql`update ai_pending_actions set preview = '{}'::jsonb, payload = '{}'::jsonb, origin = null, result = '{}'::jsonb where user_id = ${userId} and status not in ('pending', 'running', 'unknown')`);
   await db.update(aiCalls).set({ prompt: "" }).where(eq(aiCalls.userId, userId));
 }
 
@@ -188,14 +210,16 @@ export async function runTurn(ctx: AgentCtx & { branchNames?: BranchNames; confi
   const history = hist.messages;
   // After an answer that showed other people's text, a write needs values the person typed (see TurnGuard.carryProblem); a button resumes only its own tool.
   // A typed message borrows the request before it only when that request ended in a question with buttons (this is the answer to it); otherwise it stands alone.
-  const carry: Carry = picked ? { tainted: picked.lineage.tainted, choice: true, tool: picked.lineage.tool, corpus: `${picked.request} ${text}` } : { tainted: hist.lastTainted, corpus: hist.lastAsked ? `${hist.lastUser} ${text}` : text };
+  const carry: Carry = picked ? { tainted: picked.lineage.tainted, choice: true, tool: picked.lineage.tool, // The label of a stored (tainted) question is not typed text and grounds nothing; the label of the model's own clean question may.
+  corpus: picked.lineage.tainted ? picked.request : `${picked.request} ${text}` } : { tainted: hist.lastTainted, corpus: hist.lastAsked && !bareAck(text) ? `${hist.lastUser} ${text}` : text };
   // The data boundary of this turn: the whole roster of the caller's scope (not a page of it) is hidden behind per-turn opaque references on every
   // outbound message, and what the model answers is made real again here. One Boundary for the whole turn, so a reference means the same thing in every step.
   const names = ctx.names ?? new Set(await rosterNames(ctx.db, scope));
   const boundary = ctx.boundary ?? new Boundary({ names });
   const mctx = { ...ctx, names, boundary };
   // The policy state of this turn (WP-06b): the contract's effect ledger and lineage, replacing the old per-turn boolean.
-  const guard = new TurnGuard(ctx.scope.role, text, boundary, carry);
+  // What the person typed: a pressed button's label is stored text, so it is not "typed by you" (provenance) and not "said" (quoted-name check).
+  const guard = new TurnGuard(ctx.scope.role, picked ? picked.request : text, boundary, carry);
   const branches = ctx.branchNames ?? "your branches";
   const branchMsgs = branchContext(branches);
   // The branch block is stored text too (an owner typed the names): it goes through the guard like any tool result, and a name that is not a plain label taints the turn.
@@ -243,7 +267,9 @@ export async function runTurn(ctx: AgentCtx & { branchNames?: BranchNames; confi
   // A turn that resumed a tainted button stays tainted whatever it answers: the label is stored text, so neither it nor the answer is plain history, and a later
   // clean-looking reply does not clear the carry.
   const fromStored = !!picked?.lineage.tainted;
-  await persist(ctx.db, ctx.scope.userId, text, final, cards, now, fromStored || guard.tainted || quotesOthers(boundary, final, text), fromStored);
+  // A clarification asked right after a tainted turn inherits the taint (so the next typed reply cannot borrow the earlier request).
+  const inherits = guard.carried && cards.some((c) => c.type === "choices");
+  await persist(ctx.db, ctx.scope.userId, text, final, cards, now, fromStored || inherits || guard.tainted || quotesOthers(boundary, final, text), fromStored, choice?.id);
   const outcome: Outcome = cards.some((c) => c.type === "preview") ? "preview" : cards.some((c) => c.type === "choices") ? "clarification" : toolCtx.denied ? "denied" : "answer";
   return { text: final, cards, outcome };
 }
@@ -305,7 +331,7 @@ async function runToolInner(ctx: ToolCtx, tools: ReturnType<typeof toolsFor>, ca
     case "clarify":
       // The options of a lookup are stored labels. Only the model's own question (ask_user) is not.
       if (tool.name !== "ask_user") run.guard.noteStored(`clarify:${tool.name}`);
-      cards.push({ type: "choices", question: prep.question, options: prep.options ?? [], choiceId: randomUUID(), lineage: { tainted: run.guard.tainted, tool: tool.kind === "write" ? tool.name : null } });
+      cards.push({ type: "choices", question: prep.question, options: prep.options ?? [], choiceId: randomUUID(), lineage: { tainted: run.guard.tainted || run.guard.carried, tool: tool.kind === "write" ? tool.name : null } });
       stop.push(prep.options?.length ? `${prep.question}\n${optionsText(prep.options)}` : prep.question);
       return JSON.stringify({ needs_clarification: prep.question });
     case "preview": {
@@ -335,12 +361,12 @@ async function runToolInner(ctx: ToolCtx, tools: ReturnType<typeof toolsFor>, ca
   }
 }
 
-async function persist(db: DB, userId: string, userText: string, answer: string, cards: ChatCard[], now: Date, tainted: boolean, userTainted = false) {
+async function persist(db: DB, userId: string, userText: string, answer: string, cards: ChatCard[], now: Date, tainted: boolean, userTainted = false, pickedId?: string) {
   const cutoff = new Date(now.getTime() - RETENTION_DAYS * 86_400_000);
   await db.delete(aiChatMessages).where(and(eq(aiChatMessages.userId, userId), lt(aiChatMessages.createdAt, cutoff)));
   const t0 = new Date(now.getTime());
   await db.insert(aiChatMessages).values([
-    { userId, role: "user", content: userText, cards: [], tainted: userTainted, createdAt: t0 },
+    { userId, role: "user", content: userText, cards: pickedId ? [{ type: "picked", choiceId: pickedId } satisfies PickedMarker] : [], tainted: userTainted, createdAt: t0 },
     { userId, role: "assistant", content: answer, cards, tainted, createdAt: new Date(t0.getTime() + 1) },
   ]);
 }

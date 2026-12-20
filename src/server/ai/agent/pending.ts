@@ -50,8 +50,9 @@ export async function reconcileUnknown(db: DB, userId: string, now = new Date())
   for (const r of rows) {
     const [pay] = await db.select({ id: payments.id, receiptNo: payments.receiptNo, amountPaise: payments.amountPaise }).from(payments).where(eq(payments.idempotencyKey, `ai-${r.id}`));
     if (pay) {
-      await db.update(aiPendingActions).set({ status: "confirmed", result: { message: `Recorded the payment. Receipt ${pay.receiptNo}.`, link: { href: `/receipts/${pay.id}`, label: "Open receipt" } } }).where(eq(aiPendingActions.id, r.id));
-      await scrubPending(db, userId, r.id);
+      // Through the one writer of "confirmed" (it needs an origin), never a direct update.
+      if (await advanceCard(db, r.id, { status: "confirmed", result: { message: `Recorded the payment. Receipt ${pay.receiptNo}.`, link: { href: `/receipts/${pay.id}`, label: "Open receipt" } } }, ["running", "unknown"])) await scrubPending(db, userId, r.id);
+      else open = true;
     } else if (now.getTime() - r.createdAt.getTime() > RUNNING_GRACE_MS) {
       await db.update(aiPendingActions).set({ status: "failed", result: { error: "This did not finish and nothing was saved." } }).where(eq(aiPendingActions.id, r.id));
       await scrubPending(db, userId, r.id);
@@ -86,12 +87,17 @@ async function authorityNow(tx: DB, request: Scope): Promise<string | null> {
   return authRevision(tx, request.userId);
 }
 
+/**
+ * Ordered with setSwitch and branch (de)activation by a shared advisory lock: a switch row inserted, or a branch deactivated, by a transaction that
+ * committed first is visible afterwards, and one that comes later waits until this transaction ends (a row lock alone cannot lock a row that does not exist yet).
+ * LOCK ORDER: this lock is always taken BEFORE any row lock (the card, the user, the batch, the switch rows), so the three-way wait between this lock and row locks cannot form.
+ */
+const lockSwitches = (tx: DB) => tx.execute(sql`select pg_advisory_xact_lock_shared(hashtext(${AI_SWITCH_LOCK}))`);
+
 /** The kill switch and the switch of the branch the write really touches, read with the switch row locked so a switch-off and a commit are ordered. */
 async function switchProblem(tx: DB, scope: Scope, branchId: string | null | undefined): Promise<string | null> {
   try {
-    // Ordered with setSwitch and branch (de)activation by a shared advisory lock: a switch row inserted, or a branch deactivated, by a transaction that
-    // committed first is visible below, and one that comes later waits until this transaction ends (a row lock alone cannot lock a row that does not exist yet).
-    await tx.execute(sql`select pg_advisory_xact_lock_shared(hashtext(${AI_SWITCH_LOCK}))`);
+    await lockSwitches(tx); // already held when the caller took it first (re-entrant)
     // A write with no single branch (a notice to everyone) holds every branch's switch row, so the last branch cannot be switched off between this check and the commit.
     await tx.select({ b: aiSwitches.branchId }).from(aiSwitches).where(branchId ? and(eq(aiSwitches.branchId, branchId), eq(aiSwitches.feature, "assistant")) : eq(aiSwitches.feature, "assistant")).for("share");
     await assertAiSwitches(tx, scope, "assistant", { branchId: branchId || undefined });
@@ -211,11 +217,11 @@ async function cancelRow(db: DB, userId: string, id: string) {
 }
 
 /**
- * The only writer of "running" and "confirmed" for a pending card, and it refuses a card with no origin at the SQL level (rollout guard): even a code path that
+ * The only writer of "running" and "confirmed" (from "pending", or from "running"/"unknown" when a run or a payment is settled), and it refuses a card with no origin at the SQL level (rollout guard): even a code path that
  * skipped originProblem cannot confirm a card that an earlier version made. Returns false (nothing changed) for such a card or one that is no longer pending.
  */
-export async function advanceCard(tx: DB, id: string, to: { status: "running" | "confirmed"; result: unknown }): Promise<boolean> {
-  const done = await tx.update(aiPendingActions).set(to).where(and(eq(aiPendingActions.id, id), eq(aiPendingActions.status, "pending"), isNotNull(aiPendingActions.origin))).returning({ id: aiPendingActions.id });
+export async function advanceCard(tx: DB, id: string, to: { status: "running" | "confirmed"; result: unknown }, from: Row["status"][] = ["pending"]): Promise<boolean> {
+  const done = await tx.update(aiPendingActions).set(to).where(and(eq(aiPendingActions.id, id), inArray(aiPendingActions.status, from), isNotNull(aiPendingActions.origin))).returning({ id: aiPendingActions.id });
   return done.length === 1;
 }
 
@@ -227,6 +233,7 @@ type Locked = { stop: ConfirmOutcome } | { cur: Row; tool: Tool; payload: Record
  * returns a `stop` outcome (the transaction then commits only what it already did, for example a cancellation).
  */
 async function lockAndCheck(tx: DB, scope: Scope, id: string, rev: string): Promise<Locked> {
+  await lockSwitches(tx);
   const [locked] = await tx.select({ r: aiPendingActions, live: sql<boolean>`${aiPendingActions.expiresAt} > now()` }).from(aiPendingActions).where(and(eq(aiPendingActions.id, id), eq(aiPendingActions.userId, scope.userId))).for("update");
   if (!locked) return { stop: { ok: false, error: NOT_VALID } };
   const cur = locked.r;
@@ -267,7 +274,9 @@ async function refreshCard(tx: DB, cur: Row, bound: Bound): Promise<ConfirmOutco
   const preview = bound.refresh ? bound.refresh(cur.preview as PreviewLines) : (cur.preview as PreviewLines);
   // The refreshed lines were rebuilt from the live rows, so the card now also shows values taken from the records: its badges are recomputed, not reused.
   const old = cur.origin as Origin;
-  const fields: Record<string, FieldSource> = { ...old.provenance.fields, "live state at refresh": "records" };
+  // Only when a shown value actually moved: a refresh that changes just a warning shows nothing new from the records.
+  const moved = JSON.stringify((cur.preview as PreviewLines).lines) !== JSON.stringify(preview.lines);
+  const fields: Record<string, FieldSource> = moved ? { ...old.provenance.fields, "live state at refresh": "records" } : old.provenance.fields;
   const origin = resealOrigin({ ...cur, preview }, { ...old, provenance: { ...old.provenance, fields, badges: badgesOf(fields) } }, bound.key);
   const expiresAt = new Date(Date.now() + CONFIRM_TTL_MS);
   await tx.update(aiPendingActions).set({ binding: bound.key, origin, preview, expiresAt }).where(eq(aiPendingActions.id, cur.id));
@@ -339,6 +348,7 @@ async function runOutside(db: DB, scope: Scope, id: string, run: Outside, now: D
   // The run takes minutes. Before each durable write it calls this: the person's access and the branch's switch are read again (user row locked), and a change since
   // the card was confirmed stops the run with nothing saved.
   const fence = async (tx: DB) => {
+    await lockSwitches(tx);
     const rev = await authorityNow(tx, scope);
     if (rev === null || !can(scope.role, run.tool.perm) || rev !== run.authRev) throw new UserError(ACCESS_CHANGED);
     const off = await switchProblem(tx, scope, run.branchId);
@@ -356,7 +366,7 @@ async function runOutside(db: DB, scope: Scope, id: string, run: Outside, now: D
     return { ok: false, error: message };
   }
   try {
-    await db.update(aiPendingActions).set({ status: "confirmed", result }).where(eq(aiPendingActions.id, id));
+    if (!(await advanceCard(db, id, { status: "confirmed", result }, ["running"]))) throw new Error("card cannot advance");
     await audit(db, { userId: scope.userId, userName: scope.userName, action: "ai.confirm", entity: "ai_pending_action", entityId: id, details: { tool: run.name, via: "ai_assistant" }, ip: opts.ip });
     await scrubPending(db, scope.userId, id);
   } catch {

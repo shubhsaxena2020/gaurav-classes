@@ -24,7 +24,7 @@ export async function scrubPending(db: DB, userId: string, id: string) {
   await db.update(aiPendingActions).set({ payload: {}, origin: null, preview: maskPreview(row.preview as PreviewLines) }).where(eq(aiPendingActions.id, id));
   const msgs = await db.select({ id: aiChatMessages.id, cards: aiChatMessages.cards }).from(aiChatMessages).where(and(eq(aiChatMessages.userId, userId), sql`${aiChatMessages.cards} @> ${JSON.stringify([{ type: "preview", actionId: id }])}::jsonb`));
   for (const m of msgs) {
-    const cards = (Array.isArray(m.cards) ? (m.cards as { type: string; actionId?: string; preview?: PreviewLines }[]) : []).map((c) => (c.type === "preview" && c.actionId === id && c.preview ? { ...c, preview: maskPreview(c.preview) } : c));
+    const cards = (Array.isArray(m.cards) ? (m.cards as { type: string; actionId?: string; preview?: PreviewLines }[]) : []).map((c) => (c && typeof c === "object" && c.type === "preview" && c.actionId === id && c.preview ? { ...c, preview: maskPreview(c.preview) } : c));
     await db.update(aiChatMessages).set({ cards }).where(eq(aiChatMessages.id, m.id));
   }
 }

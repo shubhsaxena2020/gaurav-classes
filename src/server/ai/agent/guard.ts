@@ -68,7 +68,8 @@ export type Carry = { tainted: boolean; choice?: boolean; /** the one write tool
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 // A comma between digits is a thousands separator only when it groups them the Western way (1,000 / 10,000 / 1,000,000) or the Indian way (1,00,000 / 12,34,567).
 // Any other comma ("12,50", "1,2", "1,0000") separates two numbers and must not merge them into a third.
-const GROUPED = /(?<![\d,.])(?:\d{1,2}(?:,\d{2})*,\d{3}|\d{1,3}(?:,\d{3})+)(?![\d]|,\d)/g;
+// A group cannot start right after "digit,": that comma already belongs to the number before it. Punctuation or a word before the comma is fine ("cash,1,000").
+const GROUPED = /(?<![\d.])(?<!\d,)(?:\d{1,2}(?:,\d{2})*,\d{3}|\d{1,3}(?:,\d{3})+)(?![\d]|,\d)/g;
 const wordsOf = (t: string) => t.toLowerCase().replace(GROUPED, (m) => m.replaceAll(",", "")).split(/[^\p{L}\p{N}.]+/u).map((w) => w.replace(/^\.+|\.+$/g, "")).filter(Boolean);
 /** Values the person must have typed for a write to be prepared after a tainted answer. Deny by default: a write tool not listed here is refused then. */
 const GROUND: Record<string, (p: Record<string, unknown>) => string[]> = {
@@ -91,31 +92,49 @@ function grounded(corpus: string, needles: string[]): boolean {
 }
 
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
-/** Is this ISO date something the person said? Today is the default when no date was given; otherwise the date, or its day and month, or "yesterday", must be in what they typed. */
+const MONTH_RE = `(${MONTHS.join("|")}|${MONTHS.map((m) => m.slice(0, 3)).join("|")}|sept)`;
+const monthIndex = (w: string) => (w === "sept" ? 8 : MONTHS.findIndex((m) => m === w || m.slice(0, 3) === w) + 1);
+/** Every date the person wrote, as day, month and year (null when no year was written). Only real date expressions count: "5 march", "march 5th", "5/3", "05-03-2026". */
+function datesIn(corpus: string): { d: number; m: number; y: number | null }[] {
+  const out: { d: number; m: number; y: number | null }[] = [];
+  const year = (v: string | undefined) => (v ? (v.length === 2 ? 2000 + Number(v) : Number(v)) : null);
+  for (const x of corpus.matchAll(new RegExp(`(?<![\\d/.-])(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:of\\s+)?${MONTH_RE}\\b(?:[\\s,]+(\\d{4})\\b)?`, "g"))) out.push({ d: Number(x[1]), m: monthIndex(x[2]), y: year(x[3]) });
+  for (const x of corpus.matchAll(new RegExp(`\\b${MONTH_RE}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:[\\s,]+(\\d{4})\\b)?`, "g"))) out.push({ d: Number(x[2]), m: monthIndex(x[1]), y: year(x[3]) });
+  for (const x of corpus.matchAll(/(?<![\d/.-])(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{4}|\d{2}))?(?![\d/.-])/g)) out.push({ d: Number(x[1]), m: Number(x[2]), y: year(x[3]) });
+  return out;
+}
+/** Is this ISO date something the person said? Today is the default when no date was given; otherwise the date, a day and month (with the year when one was written), or "yesterday", must be in what they typed. */
 function dateGrounded(corpus: string, iso: string, today: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
   if (iso === today) return true;
   if (corpus.includes(iso)) return true;
-  const have = wordsOf(corpus);
-  const [, m, d] = iso.split("-").map(Number);
-  const dayTyped = have.includes(String(d));
-  const monthTyped = have.includes(String(m)) || have.some((w) => w.length >= 3 && /^[a-z]+$/.test(w) && MONTHS[m - 1].startsWith(w));
-  if (dayTyped && monthTyped) return true;
+  const [yy, m, d] = iso.split("-").map(Number);
+  const [ty, tm, td] = today.split("-").map(Number);
+  // A date with no year means the nearest one that is not in the future: this year's, or last year's when this year's has not come yet.
+  const impliedYear = m > tm || (m === tm && d > td) ? ty - 1 : ty;
+  if (datesIn(corpus).some((x) => x.d === d && x.m === m && (x.y === null ? yy === impliedYear : x.y === yy))) return true;
   const y = new Date(`${today}T00:00:00Z`);
   y.setUTCDate(y.getUTCDate() - 1);
-  return iso === y.toISOString().slice(0, 10) && have.includes("yesterday");
+  return iso === y.toISOString().slice(0, 10) && wordsOf(corpus).includes("yesterday");
 }
-/** Details beyond the main values that a write carries: a payment reference, a date, the batch of an attendance sheet. Each must come from what the person typed. */
+/** Every word of the needle is in what the person typed (a batch name or a payment reference is one thing: one shared word does not name it). */
+function groundedWhole(corpus: string, needle: string): boolean {
+  const have = new Set(wordsOf(corpus));
+  const w = wordsOf(needle);
+  return w.length > 0 && w.every((x) => have.has(x) || (/^[\d.]+$/.test(x) && have.has(String(Number(x)))));
+}
+/** Details beyond the main values that a write carries: a payment reference, a date, the batch of an attendance sheet or a test. Each must come from what the person typed. */
 function extraGrounded(tool: string, p: Record<string, unknown>, corpus: string, today: string): boolean {
   const lc = corpus.toLowerCase();
-  if (tool === "record_fee") return (!str(p.reference).trim() || grounded(corpus, [str(p.reference)])) && dateGrounded(lc, str(p.receivedOn), today);
-  if (tool === "mark_attendance") return grounded(corpus, [str(p.batchName)]) && dateGrounded(lc, str(p.date), today);
+  if (tool === "record_fee") return (!str(p.reference).trim() || groundedWhole(corpus, str(p.reference))) && dateGrounded(lc, str(p.receivedOn), today);
+  if (tool === "mark_attendance") return groundedWhole(corpus, str(p.batchName)) && dateGrounded(lc, str(p.date), today);
+  if (tool === "generate_test") return groundedWhole(corpus, str(p.batchName));
   return true;
 }
 
 /** A reply that adds nothing the person could have steered a write with ("ok", "yes please", "go ahead"). */
-const ACK = new Set(["ok", "okay", "k", "yes", "yeah", "yep", "yup", "sure", "fine", "go", "ahead", "proceed", "confirm", "do", "it", "that", "this", "please", "thanks", "thank", "you", "right", "correct", "alright", "done", "now", "then", "and"]);
-const bareAck = (t: string) => wordsOf(t).every((w) => ACK.has(w));
+const ACK = new Set(["ok", "okay", "k", "yes", "yeah", "yep", "yup", "sure", "fine", "go", "ahead", "proceed", "confirm", "do", "it", "that", "this", "please", "thanks", "thank", "you", "right", "correct", "alright", "done", "now", "then", "and", "haan", "han", "ha", "haanji", "ji", "jee", "theek", "thik", "hai", "h", "kar", "karo", "karna", "dijiye", "de", "dena", "accha", "acha", "sahi", "bilkul", "hmm", "hm", "so", "is", "be", "the", "a", "just", "all", "good", "great", "perfect", "cool"]);
+export const bareAck = (t: string) => wordsOf(t).every((w) => ACK.has(w));
 
 export class TurnGuard {
   /** The "run" of the legacy assistant: one user message. A card prepared in it is bound to this id. */
@@ -140,6 +159,11 @@ export class TurnGuard {
     const corpus = !c.choice && bareAck(this.userText) ? this.userText : c.corpus;
     if (!need || !grounded(corpus, need)) return "carried_taint";
     return extraGrounded(tool, payload, corpus, todayIST(now)) ? null : "carried_taint";
+  }
+
+  /** The turn before this one showed text other people wrote (a clarification asked now inherits that). */
+  get carried(): boolean {
+    return !!this.carry?.tainted;
   }
 
   /** True once the turn read text other people wrote (directly or because a result quoted a roster name). Cumulative; never resets. */
