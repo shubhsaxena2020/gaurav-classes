@@ -79,9 +79,11 @@ export async function attemptLogin(db: DB, input: { identifier: string; password
   const where = phone && email ? or(eq(users.phone, phone), eq(users.email, email)) : phone ? eq(users.phone, phone) : eq(users.email, email!);
   const u = await db.query.users.findFirst({ where: and(where, isNull(users.deletedAt)) });
   const ok = await bcrypt.compare(input.password, u?.passwordHash ?? getDummyHash());
-  // Durable admission gate: a saturated account or IP blocks before any password result is used, so every password check that goes ahead (right or wrong)
-  // is counted by the durable account counter and the user-row lockout below.
-  if (await throttled(db, keys)) return { ok: false, locked: true, error: LOGIN_FAILED };
+  // Durable admission gate on the ACCOUNT only: a saturated account bucket blocks before any password result is used, so every password check that goes ahead
+  // (right or wrong) is counted by the durable account counter and the user-row lockout below. The IP bucket is deliberately NOT a gate: students share one
+  // institute address, so a saturated IP must not stop an unrelated, unlocked account with the right password. Wrong or unknown-account attempts from a
+  // saturated IP are still refused and still counted against the account counter, the IP counter and the row lockout.
+  if (await throttled(db, keys.filter((k) => k.startsWith("acct:")))) return { ok: false, locked: true, error: LOGIN_FAILED };
   const fail = async (locked = false): Promise<LoginResult> => {
     await countFailure(db, keys);
     await audit(db, { action: "auth.login_failed", entity: "user", entityId: u?.id ?? "", ip });

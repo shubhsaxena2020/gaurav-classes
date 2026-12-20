@@ -1,4 +1,4 @@
-/** WP-11 schedule tables. Mirrors drizzle/0029_h11_schedules.sql (the SQL file is what is applied). */
+/** WP-11 schedule tables. Mirrors drizzle/0030_h11_schedules.sql (the SQL file is what is applied). */
 import { date, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 
 const tz = (name: string) => timestamp(name, { withTimezone: true });

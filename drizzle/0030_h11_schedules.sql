@@ -1,4 +1,4 @@
--- WP-11 Scheduler. Additive and idempotent. Journal migration 0029 (plan A.4).
+-- WP-11 Scheduler. Additive and idempotent. Journal migration 0030 (plan A.4).
 -- Tables: harness_schedules, harness_schedule_runs. Plus one in-app notification kind for "a scheduled task finished".
 
 ALTER TYPE "public"."notification_kind" ADD VALUE IF NOT EXISTS 'harness_schedule';--> statement-breakpoint

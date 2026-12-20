@@ -45,7 +45,16 @@ jobs:
       - name: Migrations apply to a real Postgres (and the Data API lockdown check passes)
         env:
           MIGRATE_DATABASE_URL: postgres://postgres:postgres@localhost:5432/gaurav
-        run: npm run db:migrate
+          PGPASSWORD: postgres
+        run: |
+          export DATABASE_URL=$MIGRATE_DATABASE_URL
+          # A wrong pin must stop the migration before it writes anything (the database stays empty).
+          if RELEASE_EXPECTED_DB_ID=1/gaurav npm run db:migrate; then echo "a wrong RELEASE_EXPECTED_DB_ID was accepted"; exit 1; fi
+          if npm run db:migrate; then echo "a missing RELEASE_EXPECTED_DB_ID was accepted"; exit 1; fi
+          test "$(psql -h localhost -U postgres -d gaurav -Atc "select count(*) from pg_tables where schemaname = 'public'")" = 0
+          export RELEASE_EXPECTED_DB_ID=$(psql -h localhost -U postgres -d gaurav -Atc "select system_identifier::text || '/' || current_database() from pg_control_system()")
+          npm run db:preflight
+          npm run db:migrate
       - name: Data API release gate (read-only)
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/gaurav
@@ -60,6 +69,8 @@ jobs:
           psql -h localhost -U postgres -d gaurav_owner -v ON_ERROR_STOP=1 -c "create extension if not exists pg_trgm; alter schema public owner to gc_owner; grant usage on schema public to anon, authenticated; alter default privileges for role gc_owner in schema public grant all on tables to anon, authenticated; alter default privileges for role gc_owner in schema public grant all on sequences to anon, authenticated;"
           export DATABASE_URL=postgres://gc_owner:gc_owner@localhost:5432/gaurav_owner
           export MIGRATE_DATABASE_URL=$DATABASE_URL
+          export RELEASE_EXPECTED_DB_ID=$(psql -h localhost -U postgres -d gaurav_owner -Atc "select system_identifier::text || '/' || current_database() from pg_control_system()")
+          npm run db:preflight
           npm run db:migrate
           npm run db:migrate
           npm run db:check-api

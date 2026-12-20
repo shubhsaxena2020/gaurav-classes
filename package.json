@@ -17,6 +17,7 @@
     "harness:live": "tsx scripts/ai-eval/harness/live.ts",
     "gen:tools": "tsx scripts/gen-tool-manifest.ts",
     "db:generate": "drizzle-kit generate && tsx scripts/embed-migrations.ts",
+    "db:preflight": "tsx scripts/preflight.ts",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:check-api": "tsx scripts/check-data-api.ts",
     "release:check": "tsx scripts/check-release.ts",

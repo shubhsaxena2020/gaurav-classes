@@ -20,8 +20,8 @@ export function cleanDbUrl(raw: string): string {
   }
 }
 
-export function appDbUrl(): string | undefined {
-  const raw = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+export function appDbUrl(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const raw = env.DATABASE_URL || env.POSTGRES_URL;
   return raw ? cleanDbUrl(raw) : undefined;
 }
 

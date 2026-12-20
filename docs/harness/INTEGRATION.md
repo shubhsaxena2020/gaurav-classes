@@ -11,6 +11,7 @@ The harness SQL packets are now journaled Drizzle migrations (the old `drizzle/h
 | 26 | 1796600001000 | 0026_h02_runs.sql | WP-02 runs, steps, events, effects, usage, budgets, gate |
 | 27 | 1796600001100 | 0027_h03_artifacts.sql | WP-03 artifacts (bytes in Postgres) and artifact budget |
 | 28 | 1796600001200 | 0028_h05_fee_reminder_log.sql | WP-05 fee reminder log |
+| 30 | 1796600001400 | 0030_h11_schedules.sql | WP-11 schedules, schedule runs, one notification kind |
 
 Snapshots exist only up to 0021; 0022 and later are hand-written SQL (the gate's ledger check says so). `src/db/migrations.generated.ts` is rebuilt by `scripts/embed-migrations.ts`.
 

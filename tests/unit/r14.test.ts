@@ -5,6 +5,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { eq, sql } from "drizzle-orm";
 import postgres from "postgres";
 import { createTestDb, type DB } from "@/db";
@@ -12,7 +13,8 @@ import * as s from "@/db/schema";
 import { DEMO_IDS, DEMO_PASSWORD } from "@/db/seed";
 import { LOCKDOWN_SQL, checkDataApi } from "@/db/data-api-lockdown";
 import { journalUpTo, MIGRATE_DEFAULTS, runMigrations } from "@/db/migrate-run";
-import { aiProblems, expectedMigrations, identityProblems, ledgerProblems, runtimePrivilegeSql } from "@/db/release-check";
+import { aiProblems, expectedMigrations, identityProblems, ledgerProblems, preflightProblems, runtimePrivilegeSql, type DbIdentity } from "@/db/release-check";
+import { runPreflight } from "@/db/preflight";
 import { strictMigrateUrl } from "@/db/url";
 import { attemptLogin, loadAuthedUser } from "@/server/auth-core";
 import { makeScope, type Scope } from "@/server/scope";
@@ -94,12 +96,36 @@ describe("RI-09 staff reset clears the account's sign-in throttle", () => {
     const ok = await attemptLogin(db, { identifier: "9000000002", password: "Fresh@12345", ip: "7.7.7.7" });
     expect(ok.ok).toBe(true);
   });
-  it("a saturated IP blocks before any password check: a correct password is refused too", async () => {
-    await db.insert(s.authThrottle).values({ key: "ip:8.8.8.8", failures: 70, windowStart: new Date() }).onConflictDoNothing();
-    expect(await attemptLogin(db, { identifier: "9000000002", password: "Fresh@12345", ip: "8.8.8.8" })).toMatchObject({ ok: false, locked: true });
-    expect(await attemptLogin(db, { identifier: "9000000002", password: "nope-nope-1", ip: "8.8.8.8" })).toMatchObject({ ok: false, locked: true });
-    // a different address is unaffected
-    expect((await attemptLogin(db, { identifier: "9000000002", password: "Fresh@12345", ip: "8.8.4.4" })).ok).toBe(true);
+  it("a saturated shared IP does not stop a valid sign-in for an unrelated, unlocked account", async () => {
+    await db.insert(s.authThrottle).values({ key: "ip:8.8.8.8", failures: 70, windowStart: new Date() }).onConflictDoUpdate({ target: s.authThrottle.key, set: { failures: 70, windowStart: new Date() } });
+    expect(await attemptLogin(db, { identifier: "9000000002", password: "Fresh@12345", ip: "8.8.8.8" })).toMatchObject({ ok: true });
+  });
+  it("from a saturated IP a wrong or unknown-account attempt is refused and still counted against the account counter and the row lockout", async () => {
+    await db.insert(s.authThrottle).values({ key: "ip:8.8.9.9", failures: 70, windowStart: new Date() }).onConflictDoUpdate({ target: s.authThrottle.key, set: { failures: 70, windowStart: new Date() } });
+    const phone = "9000000012";
+    const [before] = await db.select({ failed: s.users.failedLogins }).from(s.users).where(eq(s.users.phone, phone));
+    expect(await attemptLogin(db, { identifier: phone, password: "wrong-pass-x", ip: "8.8.9.9" })).toMatchObject({ ok: false });
+    const [after] = await db.select({ failed: s.users.failedLogins }).from(s.users).where(eq(s.users.phone, phone));
+    expect(after.failed).toBe(before.failed + 1);
+    expect((await db.select().from(s.authThrottle).where(eq(s.authThrottle.key, `acct:${phone}`)))[0].failures).toBe(1);
+    // an unknown account is refused and counted too
+    expect(await attemptLogin(db, { identifier: "9111111111", password: "whatever-1", ip: "8.8.9.9" })).toMatchObject({ ok: false });
+    expect((await db.select().from(s.authThrottle).where(eq(s.authThrottle.key, "acct:9111111111")))[0].failures).toBe(1);
+    // the targeted account still locks after its own threshold, from the same saturated IP, and then refuses the right password
+    for (let i = 0; i < 4; i++) await attemptLogin(db, { identifier: phone, password: `wrong-pass-${i}`, ip: "8.8.9.9" });
+    const [row] = await db.select({ lockedUntil: s.users.lockedUntil }).from(s.users).where(eq(s.users.phone, phone));
+    expect(row.lockedUntil && row.lockedUntil.getTime() > Date.now()).toBe(true);
+    expect(await attemptLogin(db, { identifier: phone, password: DEMO_PASSWORD, ip: "8.8.9.9" })).toMatchObject({ ok: false, locked: true });
+  });
+  it("the account counter alone also refuses a correct password at its threshold (row not locked)", async () => {
+    const phone = "9000000013";
+    await db.insert(s.authThrottle).values({ key: `acct:${phone}`, failures: 20, windowStart: new Date() }).onConflictDoUpdate({ target: s.authThrottle.key, set: { failures: 20, windowStart: new Date() } });
+    expect(await attemptLogin(db, { identifier: phone, password: DEMO_PASSWORD, ip: "6.6.6.6" })).toMatchObject({ ok: false, locked: true });
+  });
+  it("the per-instance action limiter is keyed by IP and identifier, never by the IP alone", () => {
+    const src = readFileSync("src/actions/session.ts", "utf8");
+    expect(src).toMatch(/login-fail-ip:\$\{ip\}:\$\{identifier/);
+    expect(src).not.toMatch(/login-fail-ip:\$\{ip\}`/);
   });
   it("every password check that goes ahead is counted: the account counter and the row lockout trigger, and a reset clears both", async () => {
     const phone = "9000000011";
@@ -194,17 +220,17 @@ describe("RI-07 transport feature and probe", () => {
 });
 
 describe("RI-02 release gate", () => {
-  it("the ledger must reach 0028 (r9's 0022-0025 plus the harness migrations 0026-0028) with this checkout's hashes", () => {
+  it("the ledger must reach 0030 (r9's 0022-0025 plus the harness migrations 0026-0030) with this checkout's hashes", () => {
     const exp = expectedMigrations();
     const rows = exp.map((e) => ({ hash: e.hash, created_at: e.when }));
     expect(ledgerProblems(exp, rows)).toEqual([]);
-    expect(ledgerProblems(exp, rows.slice(0, -1))[0]).toMatch(/0028_h05.*not in the ledger/);
+    expect(ledgerProblems(exp, rows.slice(0, -1))[0]).toMatch(/0029_h04.*not in the ledger/);
     expect(ledgerProblems(exp, rows.map((r, i) => (i === rows.length - 2 ? { ...r, hash: "x" } : r)))[0]).toMatch(/different hash/);
     expect(ledgerProblems(exp, [...rows, rows[rows.length - 1]])[0]).toMatch(/2 times/);
     expect(ledgerProblems(exp, [...rows, { hash: "z", created_at: exp[exp.length - 1].when + 5 }])[0]).toMatch(/newer than this release/);
-    expect(exp[exp.length - 1].tag).toMatch(/^0028_h05/);
-    expect(exp.map((e) => e.tag.slice(0, 4)).slice(22)).toEqual(["0022", "0023", "0024", "0025", "0026", "0027", "0028"]);
-    expect(exp.slice(26).map((e) => e.when)).toEqual([1796600001000, 1796600001100, 1796600001200]);
+    expect(exp[exp.length - 1].tag).toMatch(/^0030_h11/);
+    expect(exp.map((e) => e.tag.slice(0, 4)).slice(22)).toEqual(["0022", "0023", "0024", "0025", "0026", "0027", "0028", "0029", "0030"]);
+    expect(exp.slice(26).map((e) => e.when)).toEqual([1796600001000, 1796600001100, 1796600001200, 1796600001300, 1796600001400]);
   });
   it("checks the AI settings: allowlist, key, model, origin and the OpenCode header", () => {
     const good = { AI_BASE_URL: "https://opencode.ai/zen/go/v1", AI_API_KEY: "k", AI_MODEL: "m", AI_ALLOWED_ORIGINS: "https://opencode.ai", AI_EXTRA_HEADERS: '{"x-opencode-session":"gc-{feature}"}' } as unknown as NodeJS.ProcessEnv;
@@ -244,6 +270,33 @@ describe("RI-02 identity and per-privilege checks", () => {
   });
 });
 
+describe("RI-02 identity preflight (read-only, before any write)", () => {
+  const id = (over: Partial<DbIdentity> = {}): DbIdentity => ({ db: "postgres", role: "postgres", addr: "", port: "", sid: "7000000000000000001", ...over });
+  const pin = "7000000000000000001/postgres";
+  it("passes only when both connections are readable and equal the pin", () => {
+    expect(preflightProblems(id(), id(), pin)).toEqual([]);
+  });
+  it("a missing or malformed pin, a missing URL, an unreadable identity and any mismatch are all problems", () => {
+    expect(preflightProblems(id(), id(), undefined).join()).toMatch(/RELEASE_EXPECTED_DB_ID is not set/);
+    expect(preflightProblems(id(), id(), "7000000000000000001").join()).toMatch(/must look like/);
+    expect(preflightProblems(null, id(), pin, { runtimeError: "no URL configured" }).join()).toMatch(/runtime connection/);
+    expect(preflightProblems(id(), null, pin).join()).toMatch(/migration connection/);
+    expect(preflightProblems(id({ sid: null }), id(), pin).join()).toMatch(/pg_control_system.*fail closed/);
+    expect(preflightProblems(id(), id({ sid: null }), pin).join()).toMatch(/migration URL \(fail closed\)/);
+    expect(preflightProblems(id({ sid: "1" }), id({ sid: "1" }), pin).join()).toMatch(/not the pinned/);
+    // the migration URL alone points elsewhere (wrong server, same database name)
+    expect(preflightProblems(id(), id({ sid: "7000000000000000002" }), pin).length).toBeGreaterThan(0);
+    // the migration URL alone points at another database on the right server
+    expect(preflightProblems(id(), id({ db: "other" }), pin).length).toBeGreaterThan(0);
+  });
+  it("migrate.ts runs the preflight before it opens a connection of its own, and the script is exposed as db:preflight", () => {
+    const m = readFileSync("scripts/migrate.ts", "utf8");
+    expect(m.indexOf("runPreflight()")).toBeGreaterThan(-1);
+    expect(m.indexOf("runPreflight()")).toBeLessThan(m.indexOf("postgres(url"));
+    expect(JSON.parse(readFileSync("package.json", "utf8")).scripts["db:preflight"]).toContain("scripts/preflight.ts");
+    expect(readFileSync("docs/RUNBOOK.md", "utf8")).toContain("npm run db:preflight");
+  });
+});
 describe("RI-10 the migration URL must be direct or session-pooled", () => {
   it("refuses transaction poolers and never falls back to the app URL", () => {
     expect(strictMigrateUrl({ DATABASE_URL: "postgres://u:p@h:5432/db", POSTGRES_URL: "postgres://u:p@h:5432/db" } as unknown as NodeJS.ProcessEnv)).toHaveProperty("error");
@@ -350,6 +403,31 @@ describe.skipIf(!pgUrl)("R14 on real Postgres (roles, sessions, locks)", () => {
     await c2.end();
   }, 120_000);
 
+  it("RI-02: a mismatched or missing pin means zero writes, on a database still at ledger 0021; the right pin passes", async () => {
+    const u = await mkDb("r14_pre");
+    const c = postgres(u.toString(), { max: 1, prepare: false, onnotice: () => {} });
+    await c.unsafe(`create extension if not exists pg_trgm`);
+    const [{ sid }] = (await c.unsafe(`select system_identifier::text sid from pg_control_system()`)) as unknown as { sid: string }[];
+    const tables = async () => ((await c.unsafe(`select count(*)::int n from pg_tables where schemaname in ('public', 'drizzle')`)) as unknown as { n: number }[])[0].n;
+    expect(await tables()).toBe(0);
+    const env = (pin?: string) => ({ ...process.env, MIGRATE_DATABASE_URL: u.toString(), DATABASE_URL: u.toString(), ...(pin ? { RELEASE_EXPECTED_DB_ID: pin } : { RELEASE_EXPECTED_DB_ID: "" }) }) as unknown as NodeJS.ProcessEnv;
+    expect((await runPreflight(env(`${sid}/r14_pre`))).length).toBe(0);
+    expect((await runPreflight(env(`${sid}/not_this_db`))).join()).toMatch(/not the pinned/);
+    expect((await runPreflight(env("1/r14_pre"))).join()).toMatch(/not the pinned/);
+    expect((await runPreflight(env())).join()).toMatch(/not set/);
+    expect((await runPreflight({ ...env(`${sid}/r14_pre`), DATABASE_URL: "" } as unknown as NodeJS.ProcessEnv)).join()).toMatch(/runtime connection/);
+    // the real script, with a wrong pin and with none: it exits non-zero and the database is still empty
+    for (const pin of [`1/r14_pre`, undefined]) {
+      const r = spawnSync(process.execPath, ["node_modules/tsx/dist/cli.mjs", "scripts/migrate.ts"], { env: env(pin), encoding: "utf8", timeout: 120_000 });
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toMatch(/refusing to migrate/);
+      expect(await tables()).toBe(0);
+    }
+    const ok = spawnSync(process.execPath, ["node_modules/tsx/dist/cli.mjs", "scripts/preflight.ts"], { env: env(`${sid}/r14_pre`), encoding: "utf8", timeout: 120_000 });
+    expect(ok.status).toBe(0);
+    expect(await tables()).toBe(0);
+    await c.end();
+  }, 240_000);
   it("RI-02: a role with only some privileges is reported per privilege; RI-10: the final step runs under the lock", async () => {
     const u = await mkDb("r14_priv");
     const c = postgres(u.toString(), { max: 1, prepare: false, onnotice: () => {} });

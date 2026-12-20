@@ -9,6 +9,9 @@ import * as m5 from "./metric-class.tool";
 import * as m6 from "./metric-fees.tool";
 import * as m7 from "./paper-blueprint.tool";
 import * as m8 from "./paper-status.tool";
+import * as m9 from "./web-brief.tool";
+import * as m10 from "./web-read.tool";
+import * as m11 from "./web-search.tool";
 
 export type ToolModule = { default?: AnyHarnessTool; tools?: AnyHarnessTool[] };
 export const toolModules: ReadonlyArray<{ file: string; mod: ToolModule }> = [
@@ -21,6 +24,9 @@ export const toolModules: ReadonlyArray<{ file: string; mod: ToolModule }> = [
   { file: "metric-fees.tool.ts", mod: m6 as ToolModule },
   { file: "paper-blueprint.tool.ts", mod: m7 as ToolModule },
   { file: "paper-status.tool.ts", mod: m8 as ToolModule },
+  { file: "web-brief.tool.ts", mod: m9 as ToolModule },
+  { file: "web-read.tool.ts", mod: m10 as ToolModule },
+  { file: "web-search.tool.ts", mod: m11 as ToolModule },
 ];
 
 /** Every tool exported by a *.tool.ts file, in file order. */
