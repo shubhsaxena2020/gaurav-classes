@@ -214,8 +214,16 @@ export function calcFlags(q: GeneratedQuestion): string[] {
   if (q.type === "numeric") return q.numericAnswer !== undefined && !close(v, q.numericAnswer, capTolerance(q.numericAnswer, q.tolerance)) ? [`Recomputed ${q.calc} = ${round(v)}, but the key says ${q.numericAnswer}.`] : [];
   const opt = q.answer !== undefined ? numberIn(q.options[q.answer] ?? "") : null;
   if (opt === null) return [];
-  return close(v, opt, 0.005 * Math.abs(v)) ? [] : [`Recomputed ${q.calc} = ${round(v)}, but the marked option is ${opt}.`];
+  // The marked option must equal the recomputed value up to the rounding the option itself shows (half a unit of its last decimal place). A looser
+  // band (the old 0.5 percent of the value) accepted a wrong key whenever the distractors sat close to the answer.
+  return close(v, opt, roundingOf(options0(q))) ? [] : [`Recomputed ${q.calc} = ${round(v)}, but the marked option is ${opt}.`];
 }
+const options0 = (q: GeneratedQuestion) => (q.answer !== undefined ? q.options[q.answer] ?? "" : "");
+/** Half a unit of the last decimal place written in an option ("12.5" -> 0.05, "40" -> 0.5), at least 1e-9. */
+const roundingOf = (text: string) => {
+  const m = /\d+\.(\d+)/.exec(text.replace(/,/g, ""));
+  return Math.max(0.5 * Math.pow(10, -(m ? m[1].length : 0)), 1e-9);
+};
 const round = (n: number) => Math.round(n * 1e6) / 1e6;
 
 // ---------------------------------------------------------------------------------------------

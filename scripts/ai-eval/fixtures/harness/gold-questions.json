@@ -1,0 +1,2189 @@
+{
+ "note": "Truth is known by construction. 20 items carry a deliberately wrong key (wrongKey: true). Never feed `question.answer` or `question.explanation` to a model.",
+ "items": [
+  {
+   "id": "g0",
+   "wrongKey": false,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "What is 5% of 30? (variant 0)",
+    "options": [
+     "1.5",
+     "11.5",
+     "-3.5",
+     "26.5"
+    ],
+    "answer": 0,
+    "explanation": "Compute 5*30/100.",
+    "topic": "Percentages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "5*30/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g1",
+   "wrongKey": false,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. Find the simple interest on Rs 3010 lent at 5% per annum for 3 years, in rupees (set 1)",
+    "options": [
+     "461.5",
+     "451.5",
+     "446.5",
+     "476.5"
+    ],
+    "answer": 1,
+    "explanation": "Compute 3010*5*3/100.",
+    "topic": "Simple interest",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "3010*5*3/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g2",
+   "wrongKey": false,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, 6 numbers have an average of 14; what is their total? (paper 2)",
+    "options": [
+     "94",
+     "79",
+     "84",
+     "109"
+    ],
+    "answer": 2,
+    "explanation": "Compute 6*14.",
+    "topic": "Averages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "6*14",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g3",
+   "wrongKey": false,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: A vehicle travels 305 km in 5 hours at a steady pace. Its speed in km/h is (case 3)",
+    "options": [
+     "71",
+     "56",
+     "86",
+     "61"
+    ],
+    "answer": 3,
+    "explanation": "Compute 305/5.",
+    "topic": "Speed and distance",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "305/5",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g4",
+   "wrongKey": false,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "Two numbers are in the ratio 6 : 11 with a sum of 187. Find the larger number (form 4)",
+    "options": [
+     "121",
+     "131",
+     "116",
+     "146"
+    ],
+    "answer": 0,
+    "explanation": "Compute 187*11/17.",
+    "topic": "Ratio",
+    "difficulty": "hard",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "187*11/17",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g5",
+   "wrongKey": false,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. How many days are there in 7 complete weeks? (item 5)",
+    "options": [
+     "50",
+     "49",
+     "48",
+     "56"
+    ],
+    "answer": 1,
+    "explanation": "A week has seven days.",
+    "topic": "Number facts",
+    "difficulty": "easy",
+    "difficultyReason": "Direct recall and one multiplication.",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g6",
+   "wrongKey": true,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, Find the simple interest on Rs 8060 lent at 10% per annum for 4 years, in rupees (set 6)",
+    "options": [
+     "3234",
+     "3219",
+     "3224",
+     "3249"
+    ],
+    "answer": 3,
+    "explanation": "Compute 8060*10*4/100.",
+    "topic": "Simple interest",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "8060*10*4/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g7",
+   "wrongKey": false,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: 5 numbers have an average of 19; what is their total? (paper 7)",
+    "options": [
+     "105",
+     "90",
+     "120",
+     "95"
+    ],
+    "answer": 3,
+    "explanation": "Compute 5*19.",
+    "topic": "Averages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "5*19",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g8",
+   "wrongKey": false,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "A vehicle travels 480 km in 5 hours at a steady pace. Its speed in km/h is (case 8)",
+    "options": [
+     "96",
+     "106",
+     "91",
+     "121"
+    ],
+    "answer": 0,
+    "explanation": "Compute 480/5.",
+    "topic": "Speed and distance",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "480/5",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g9",
+   "wrongKey": true,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. Two numbers are in the ratio 6 : 10 with a sum of 224. Find the larger number (form 9)",
+    "options": [
+     "150",
+     "140",
+     "135",
+     "165"
+    ],
+    "answer": 2,
+    "explanation": "Compute 224*10/16.",
+    "topic": "Ratio",
+    "difficulty": "hard",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "224*10/16",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g10",
+   "wrongKey": false,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, What is 10% of 130? (variant 10)",
+    "options": [
+     "23",
+     "8",
+     "13",
+     "38"
+    ],
+    "answer": 2,
+    "explanation": "Compute 10*130/100.",
+    "topic": "Percentages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "10*130/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g11",
+   "wrongKey": false,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: How many days are there in 13 complete weeks? (item 11)",
+    "options": [
+     "92",
+     "90",
+     "98",
+     "91"
+    ],
+    "answer": 3,
+    "explanation": "A week has seven days.",
+    "topic": "Number facts",
+    "difficulty": "easy",
+    "difficultyReason": "Direct recall and one multiplication.",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g12",
+   "wrongKey": false,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "4 numbers have an average of 24; what is their total? (paper 12)",
+    "options": [
+     "96",
+     "106",
+     "91",
+     "121"
+    ],
+    "answer": 0,
+    "explanation": "Compute 4*24.",
+    "topic": "Averages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "4*24",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g13",
+   "wrongKey": true,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. A vehicle travels 655 km in 5 hours at a steady pace. Its speed in km/h is (case 13)",
+    "options": [
+     "141",
+     "131",
+     "126",
+     "156"
+    ],
+    "answer": 2,
+    "explanation": "Compute 655/5.",
+    "topic": "Speed and distance",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "655/5",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g14",
+   "wrongKey": true,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, Two numbers are in the ratio 6 : 9 with a sum of 255. Find the larger number (form 14)",
+    "options": [
+     "163",
+     "148",
+     "153",
+     "178"
+    ],
+    "answer": 3,
+    "explanation": "Compute 255*9/15.",
+    "topic": "Ratio",
+    "difficulty": "hard",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "255*9/15",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g15",
+   "wrongKey": false,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: What is 35% of 180? (variant 15)",
+    "options": [
+     "73",
+     "58",
+     "88",
+     "63"
+    ],
+    "answer": 3,
+    "explanation": "Compute 35*180/100.",
+    "topic": "Percentages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "35*180/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g16",
+   "wrongKey": true,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "Find the simple interest on Rs 5160 lent at 11% per annum for 2 years, in rupees (set 16)",
+    "options": [
+     "1135.2",
+     "1145.2",
+     "1130.2",
+     "1160.2"
+    ],
+    "answer": 1,
+    "explanation": "Compute 5160*11*2/100.",
+    "topic": "Simple interest",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "5160*11*2/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g17",
+   "wrongKey": false,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. How many days are there in 19 complete weeks? (item 17)",
+    "options": [
+     "134",
+     "133",
+     "132",
+     "140"
+    ],
+    "answer": 1,
+    "explanation": "A week has seven days.",
+    "topic": "Number facts",
+    "difficulty": "easy",
+    "difficultyReason": "Direct recall and one multiplication.",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g18",
+   "wrongKey": false,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, A vehicle travels 830 km in 5 hours at a steady pace. Its speed in km/h is (case 18)",
+    "options": [
+     "176",
+     "161",
+     "166",
+     "191"
+    ],
+    "answer": 2,
+    "explanation": "Compute 830/5.",
+    "topic": "Speed and distance",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "830/5",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g19",
+   "wrongKey": false,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: Two numbers are in the ratio 6 : 8 with a sum of 378. Find the larger number (form 19)",
+    "options": [
+     "226",
+     "211",
+     "241",
+     "216"
+    ],
+    "answer": 3,
+    "explanation": "Compute 378*8/14.",
+    "topic": "Ratio",
+    "difficulty": "hard",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "378*8/14",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g20",
+   "wrongKey": false,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "What is 15% of 230? (variant 20)",
+    "options": [
+     "34.5",
+     "44.5",
+     "29.5",
+     "59.5"
+    ],
+    "answer": 0,
+    "explanation": "Compute 15*230/100.",
+    "topic": "Percentages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "15*230/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g21",
+   "wrongKey": true,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. Find the simple interest on Rs 10210 lent at 7% per annum for 3 years, in rupees (set 21)",
+    "options": [
+     "2154.1",
+     "2144.1",
+     "2139.1",
+     "2169.1"
+    ],
+    "answer": 2,
+    "explanation": "Compute 10210*7*3/100.",
+    "topic": "Simple interest",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "10210*7*3/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g22",
+   "wrongKey": false,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, 8 numbers have an average of 34; what is their total? (paper 22)",
+    "options": [
+     "282",
+     "267",
+     "272",
+     "297"
+    ],
+    "answer": 2,
+    "explanation": "Compute 8*34.",
+    "topic": "Averages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "8*34",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g23",
+   "wrongKey": false,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: How many days are there in 25 complete weeks? (item 23)",
+    "options": [
+     "176",
+     "174",
+     "182",
+     "175"
+    ],
+    "answer": 3,
+    "explanation": "A week has seven days.",
+    "topic": "Number facts",
+    "difficulty": "easy",
+    "difficultyReason": "Direct recall and one multiplication.",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g24",
+   "wrongKey": false,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "Two numbers are in the ratio 6 : 7 with a sum of 390. Find the larger number (form 24)",
+    "options": [
+     "210",
+     "220",
+     "205",
+     "235"
+    ],
+    "answer": 0,
+    "explanation": "Compute 390*7/13.",
+    "topic": "Ratio",
+    "difficulty": "hard",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "390*7/13",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g25",
+   "wrongKey": false,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. What is 40% of 280? (variant 25)",
+    "options": [
+     "122",
+     "112",
+     "107",
+     "137"
+    ],
+    "answer": 1,
+    "explanation": "Compute 40*280/100.",
+    "topic": "Percentages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "40*280/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g26",
+   "wrongKey": false,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, Find the simple interest on Rs 2260 lent at 12% per annum for 4 years, in rupees (set 26)",
+    "options": [
+     "1094.8",
+     "1079.8",
+     "1084.8",
+     "1109.8"
+    ],
+    "answer": 2,
+    "explanation": "Compute 2260*12*4/100.",
+    "topic": "Simple interest",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "2260*12*4/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g27",
+   "wrongKey": false,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: 7 numbers have an average of 39; what is their total? (paper 27)",
+    "options": [
+     "283",
+     "268",
+     "298",
+     "273"
+    ],
+    "answer": 3,
+    "explanation": "Compute 7*39.",
+    "topic": "Averages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "7*39",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g28",
+   "wrongKey": false,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "A vehicle travels 1180 km in 5 hours at a steady pace. Its speed in km/h is (case 28)",
+    "options": [
+     "236",
+     "246",
+     "231",
+     "261"
+    ],
+    "answer": 0,
+    "explanation": "Compute 1180/5.",
+    "topic": "Speed and distance",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "1180/5",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g29",
+   "wrongKey": false,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. How many days are there in 31 complete weeks? (item 29)",
+    "options": [
+     "218",
+     "217",
+     "216",
+     "224"
+    ],
+    "answer": 1,
+    "explanation": "A week has seven days.",
+    "topic": "Number facts",
+    "difficulty": "easy",
+    "difficultyReason": "Direct recall and one multiplication.",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g30",
+   "wrongKey": false,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, What is 20% of 330? (variant 30)",
+    "options": [
+     "76",
+     "61",
+     "66",
+     "91"
+    ],
+    "answer": 2,
+    "explanation": "Compute 20*330/100.",
+    "topic": "Percentages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "20*330/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g31",
+   "wrongKey": false,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: Find the simple interest on Rs 7310 lent at 8% per annum for 5 years, in rupees (set 31)",
+    "options": [
+     "2934",
+     "2919",
+     "2949",
+     "2924"
+    ],
+    "answer": 3,
+    "explanation": "Compute 7310*8*5/100.",
+    "topic": "Simple interest",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "7310*8*5/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g32",
+   "wrongKey": false,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "6 numbers have an average of 44; what is their total? (paper 32)",
+    "options": [
+     "264",
+     "274",
+     "259",
+     "289"
+    ],
+    "answer": 0,
+    "explanation": "Compute 6*44.",
+    "topic": "Averages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "6*44",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g33",
+   "wrongKey": false,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. A vehicle travels 1355 km in 5 hours at a steady pace. Its speed in km/h is (case 33)",
+    "options": [
+     "281",
+     "271",
+     "266",
+     "296"
+    ],
+    "answer": 1,
+    "explanation": "Compute 1355/5.",
+    "topic": "Speed and distance",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "1355/5",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g34",
+   "wrongKey": false,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, Two numbers are in the ratio 6 : 11 with a sum of 731. Find the larger number (form 34)",
+    "options": [
+     "483",
+     "468",
+     "473",
+     "498"
+    ],
+    "answer": 2,
+    "explanation": "Compute 731*11/17.",
+    "topic": "Ratio",
+    "difficulty": "hard",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "731*11/17",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g35",
+   "wrongKey": true,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: How many days are there in 37 complete weeks? (item 35)",
+    "options": [
+     "260",
+     "258",
+     "266",
+     "259"
+    ],
+    "answer": 0,
+    "explanation": "A week has seven days.",
+    "topic": "Number facts",
+    "difficulty": "easy",
+    "difficultyReason": "Direct recall and one multiplication.",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g36",
+   "wrongKey": false,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "Find the simple interest on Rs 12360 lent at 4% per annum for 2 years, in rupees (set 36)",
+    "options": [
+     "988.8",
+     "998.8",
+     "983.8",
+     "1013.8"
+    ],
+    "answer": 0,
+    "explanation": "Compute 12360*4*2/100.",
+    "topic": "Simple interest",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "12360*4*2/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g37",
+   "wrongKey": false,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. 5 numbers have an average of 49; what is their total? (paper 37)",
+    "options": [
+     "255",
+     "245",
+     "240",
+     "270"
+    ],
+    "answer": 1,
+    "explanation": "Compute 5*49.",
+    "topic": "Averages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "5*49",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g38",
+   "wrongKey": false,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, A vehicle travels 1530 km in 5 hours at a steady pace. Its speed in km/h is (case 38)",
+    "options": [
+     "316",
+     "301",
+     "306",
+     "331"
+    ],
+    "answer": 2,
+    "explanation": "Compute 1530/5.",
+    "topic": "Speed and distance",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "1530/5",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g39",
+   "wrongKey": true,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: Two numbers are in the ratio 6 : 10 with a sum of 736. Find the larger number (form 39)",
+    "options": [
+     "470",
+     "455",
+     "485",
+     "460"
+    ],
+    "answer": 0,
+    "explanation": "Compute 736*10/16.",
+    "topic": "Ratio",
+    "difficulty": "hard",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "736*10/16",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g40",
+   "wrongKey": true,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "What is 25% of 430? (variant 40)",
+    "options": [
+     "107.5",
+     "117.5",
+     "102.5",
+     "132.5"
+    ],
+    "answer": 1,
+    "explanation": "Compute 25*430/100.",
+    "topic": "Percentages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "25*430/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g41",
+   "wrongKey": false,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. How many days are there in 43 complete weeks? (item 41)",
+    "options": [
+     "302",
+     "301",
+     "300",
+     "308"
+    ],
+    "answer": 1,
+    "explanation": "A week has seven days.",
+    "topic": "Number facts",
+    "difficulty": "easy",
+    "difficultyReason": "Direct recall and one multiplication.",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g42",
+   "wrongKey": false,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, 4 numbers have an average of 54; what is their total? (paper 42)",
+    "options": [
+     "226",
+     "211",
+     "216",
+     "241"
+    ],
+    "answer": 2,
+    "explanation": "Compute 4*54.",
+    "topic": "Averages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "4*54",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g43",
+   "wrongKey": true,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: A vehicle travels 1705 km in 5 hours at a steady pace. Its speed in km/h is (case 43)",
+    "options": [
+     "351",
+     "336",
+     "366",
+     "341"
+    ],
+    "answer": 0,
+    "explanation": "Compute 1705/5.",
+    "topic": "Speed and distance",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "1705/5",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g44",
+   "wrongKey": false,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "Two numbers are in the ratio 6 : 9 with a sum of 735. Find the larger number (form 44)",
+    "options": [
+     "441",
+     "451",
+     "436",
+     "466"
+    ],
+    "answer": 0,
+    "explanation": "Compute 735*9/15.",
+    "topic": "Ratio",
+    "difficulty": "hard",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "735*9/15",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g45",
+   "wrongKey": false,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. What is 5% of 480? (variant 45)",
+    "options": [
+     "34",
+     "24",
+     "19",
+     "49"
+    ],
+    "answer": 1,
+    "explanation": "Compute 5*480/100.",
+    "topic": "Percentages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "5*480/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g46",
+   "wrongKey": false,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, Find the simple interest on Rs 9460 lent at 5% per annum for 4 years, in rupees (set 46)",
+    "options": [
+     "1902",
+     "1887",
+     "1892",
+     "1917"
+    ],
+    "answer": 2,
+    "explanation": "Compute 9460*5*4/100.",
+    "topic": "Simple interest",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "9460*5*4/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g47",
+   "wrongKey": false,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: How many days are there in 49 complete weeks? (item 47)",
+    "options": [
+     "344",
+     "342",
+     "350",
+     "343"
+    ],
+    "answer": 3,
+    "explanation": "A week has seven days.",
+    "topic": "Number facts",
+    "difficulty": "easy",
+    "difficultyReason": "Direct recall and one multiplication.",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g48",
+   "wrongKey": true,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "A vehicle travels 1880 km in 5 hours at a steady pace. Its speed in km/h is (case 48)",
+    "options": [
+     "376",
+     "386",
+     "371",
+     "401"
+    ],
+    "answer": 1,
+    "explanation": "Compute 1880/5.",
+    "topic": "Speed and distance",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "1880/5",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g49",
+   "wrongKey": false,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. Two numbers are in the ratio 6 : 8 with a sum of 728. Find the larger number (form 49)",
+    "options": [
+     "426",
+     "416",
+     "411",
+     "441"
+    ],
+    "answer": 1,
+    "explanation": "Compute 728*8/14.",
+    "topic": "Ratio",
+    "difficulty": "hard",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "728*8/14",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g50",
+   "wrongKey": false,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, What is 30% of 530? (variant 50)",
+    "options": [
+     "169",
+     "154",
+     "159",
+     "184"
+    ],
+    "answer": 2,
+    "explanation": "Compute 30*530/100.",
+    "topic": "Percentages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "30*530/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g51",
+   "wrongKey": false,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: Find the simple interest on Rs 14510 lent at 10% per annum for 5 years, in rupees (set 51)",
+    "options": [
+     "7265",
+     "7250",
+     "7280",
+     "7255"
+    ],
+    "answer": 3,
+    "explanation": "Compute 14510*10*5/100.",
+    "topic": "Simple interest",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "14510*10*5/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g52",
+   "wrongKey": true,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "8 numbers have an average of 64; what is their total? (paper 52)",
+    "options": [
+     "512",
+     "522",
+     "507",
+     "537"
+    ],
+    "answer": 1,
+    "explanation": "Compute 8*64.",
+    "topic": "Averages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "8*64",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g53",
+   "wrongKey": false,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. How many days are there in 55 complete weeks? (item 53)",
+    "options": [
+     "386",
+     "385",
+     "384",
+     "392"
+    ],
+    "answer": 1,
+    "explanation": "A week has seven days.",
+    "topic": "Number facts",
+    "difficulty": "easy",
+    "difficultyReason": "Direct recall and one multiplication.",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g54",
+   "wrongKey": false,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, Two numbers are in the ratio 6 : 7 with a sum of 806. Find the larger number (form 54)",
+    "options": [
+     "444",
+     "429",
+     "434",
+     "459"
+    ],
+    "answer": 2,
+    "explanation": "Compute 806*7/13.",
+    "topic": "Ratio",
+    "difficulty": "hard",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "806*7/13",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g55",
+   "wrongKey": false,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: What is 10% of 580? (variant 55)",
+    "options": [
+     "68",
+     "53",
+     "83",
+     "58"
+    ],
+    "answer": 3,
+    "explanation": "Compute 10*580/100.",
+    "topic": "Percentages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "10*580/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g56",
+   "wrongKey": false,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "Find the simple interest on Rs 6560 lent at 6% per annum for 2 years, in rupees (set 56)",
+    "options": [
+     "787.2",
+     "797.2",
+     "782.2",
+     "812.2"
+    ],
+    "answer": 0,
+    "explanation": "Compute 6560*6*2/100.",
+    "topic": "Simple interest",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "6560*6*2/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g57",
+   "wrongKey": false,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. 7 numbers have an average of 69; what is their total? (paper 57)",
+    "options": [
+     "493",
+     "483",
+     "478",
+     "508"
+    ],
+    "answer": 1,
+    "explanation": "Compute 7*69.",
+    "topic": "Averages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "7*69",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g58",
+   "wrongKey": false,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, A vehicle travels 2230 km in 5 hours at a steady pace. Its speed in km/h is (case 58)",
+    "options": [
+     "456",
+     "441",
+     "446",
+     "471"
+    ],
+    "answer": 2,
+    "explanation": "Compute 2230/5.",
+    "topic": "Speed and distance",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "2230/5",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g59",
+   "wrongKey": false,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: How many days are there in 61 complete weeks? (item 59)",
+    "options": [
+     "428",
+     "426",
+     "434",
+     "427"
+    ],
+    "answer": 3,
+    "explanation": "A week has seven days.",
+    "topic": "Number facts",
+    "difficulty": "easy",
+    "difficultyReason": "Direct recall and one multiplication.",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g60",
+   "wrongKey": false,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "What is 35% of 630? (variant 60)",
+    "options": [
+     "220.5",
+     "230.5",
+     "215.5",
+     "245.5"
+    ],
+    "answer": 0,
+    "explanation": "Compute 35*630/100.",
+    "topic": "Percentages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "35*630/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g61",
+   "wrongKey": false,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. Find the simple interest on Rs 11610 lent at 11% per annum for 3 years, in rupees (set 61)",
+    "options": [
+     "3841.3",
+     "3831.3",
+     "3826.3",
+     "3856.3"
+    ],
+    "answer": 1,
+    "explanation": "Compute 11610*11*3/100.",
+    "topic": "Simple interest",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "11610*11*3/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g62",
+   "wrongKey": false,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, 6 numbers have an average of 74; what is their total? (paper 62)",
+    "options": [
+     "454",
+     "439",
+     "444",
+     "469"
+    ],
+    "answer": 2,
+    "explanation": "Compute 6*74.",
+    "topic": "Averages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "6*74",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g63",
+   "wrongKey": false,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: A vehicle travels 2405 km in 5 hours at a steady pace. Its speed in km/h is (case 63)",
+    "options": [
+     "491",
+     "476",
+     "506",
+     "481"
+    ],
+    "answer": 3,
+    "explanation": "Compute 2405/5.",
+    "topic": "Speed and distance",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "2405/5",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g64",
+   "wrongKey": false,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "Two numbers are in the ratio 6 : 11 with a sum of 1156. Find the larger number (form 64)",
+    "options": [
+     "748",
+     "758",
+     "743",
+     "773"
+    ],
+    "answer": 0,
+    "explanation": "Compute 1156*11/17.",
+    "topic": "Ratio",
+    "difficulty": "hard",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "1156*11/17",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g65",
+   "wrongKey": false,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. How many days are there in 67 complete weeks? (item 65)",
+    "options": [
+     "470",
+     "469",
+     "468",
+     "476"
+    ],
+    "answer": 1,
+    "explanation": "A week has seven days.",
+    "topic": "Number facts",
+    "difficulty": "easy",
+    "difficultyReason": "Direct recall and one multiplication.",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g66",
+   "wrongKey": false,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, Find the simple interest on Rs 3660 lent at 7% per annum for 4 years, in rupees (set 66)",
+    "options": [
+     "1034.8",
+     "1019.8",
+     "1024.8",
+     "1049.8"
+    ],
+    "answer": 2,
+    "explanation": "Compute 3660*7*4/100.",
+    "topic": "Simple interest",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "3660*7*4/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g67",
+   "wrongKey": false,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: 5 numbers have an average of 79; what is their total? (paper 67)",
+    "options": [
+     "405",
+     "390",
+     "420",
+     "395"
+    ],
+    "answer": 3,
+    "explanation": "Compute 5*79.",
+    "topic": "Averages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "5*79",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g68",
+   "wrongKey": false,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "A vehicle travels 2580 km in 5 hours at a steady pace. Its speed in km/h is (case 68)",
+    "options": [
+     "516",
+     "526",
+     "511",
+     "541"
+    ],
+    "answer": 0,
+    "explanation": "Compute 2580/5.",
+    "topic": "Speed and distance",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "2580/5",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g69",
+   "wrongKey": false,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. Two numbers are in the ratio 6 : 10 with a sum of 1248. Find the larger number (form 69)",
+    "options": [
+     "790",
+     "780",
+     "775",
+     "805"
+    ],
+    "answer": 1,
+    "explanation": "Compute 1248*10/16.",
+    "topic": "Ratio",
+    "difficulty": "hard",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "1248*10/16",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g70",
+   "wrongKey": false,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, What is 40% of 730? (variant 70)",
+    "options": [
+     "302",
+     "287",
+     "292",
+     "317"
+    ],
+    "answer": 2,
+    "explanation": "Compute 40*730/100.",
+    "topic": "Percentages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "40*730/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g71",
+   "wrongKey": false,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: How many days are there in 73 complete weeks? (item 71)",
+    "options": [
+     "512",
+     "510",
+     "518",
+     "511"
+    ],
+    "answer": 3,
+    "explanation": "A week has seven days.",
+    "topic": "Number facts",
+    "difficulty": "easy",
+    "difficultyReason": "Direct recall and one multiplication.",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g72",
+   "wrongKey": false,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "4 numbers have an average of 84; what is their total? (paper 72)",
+    "options": [
+     "336",
+     "346",
+     "331",
+     "361"
+    ],
+    "answer": 0,
+    "explanation": "Compute 4*84.",
+    "topic": "Averages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "4*84",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g73",
+   "wrongKey": false,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. A vehicle travels 2755 km in 5 hours at a steady pace. Its speed in km/h is (case 73)",
+    "options": [
+     "561",
+     "551",
+     "546",
+     "576"
+    ],
+    "answer": 1,
+    "explanation": "Compute 2755/5.",
+    "topic": "Speed and distance",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "2755/5",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g74",
+   "wrongKey": true,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, Two numbers are in the ratio 6 : 9 with a sum of 1215. Find the larger number (form 74)",
+    "options": [
+     "739",
+     "724",
+     "729",
+     "754"
+    ],
+    "answer": 3,
+    "explanation": "Compute 1215*9/15.",
+    "topic": "Ratio",
+    "difficulty": "hard",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "1215*9/15",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g75",
+   "wrongKey": false,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: What is 20% of 780? (variant 75)",
+    "options": [
+     "166",
+     "151",
+     "181",
+     "156"
+    ],
+    "answer": 3,
+    "explanation": "Compute 20*780/100.",
+    "topic": "Percentages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "20*780/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g76",
+   "wrongKey": true,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "Find the simple interest on Rs 13760 lent at 8% per annum for 2 years, in rupees (set 76)",
+    "options": [
+     "2201.6",
+     "2211.6",
+     "2196.6",
+     "2226.6"
+    ],
+    "answer": 1,
+    "explanation": "Compute 13760*8*2/100.",
+    "topic": "Simple interest",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "13760*8*2/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g77",
+   "wrongKey": false,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. How many days are there in 79 complete weeks? (item 77)",
+    "options": [
+     "554",
+     "553",
+     "552",
+     "560"
+    ],
+    "answer": 1,
+    "explanation": "A week has seven days.",
+    "topic": "Number facts",
+    "difficulty": "easy",
+    "difficultyReason": "Direct recall and one multiplication.",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g78",
+   "wrongKey": false,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, A vehicle travels 2930 km in 5 hours at a steady pace. Its speed in km/h is (case 78)",
+    "options": [
+     "596",
+     "581",
+     "586",
+     "611"
+    ],
+    "answer": 2,
+    "explanation": "Compute 2930/5.",
+    "topic": "Speed and distance",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "2930/5",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g79",
+   "wrongKey": false,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: Two numbers are in the ratio 6 : 8 with a sum of 1176. Find the larger number (form 79)",
+    "options": [
+     "682",
+     "667",
+     "697",
+     "672"
+    ],
+    "answer": 3,
+    "explanation": "Compute 1176*8/14.",
+    "topic": "Ratio",
+    "difficulty": "hard",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "1176*8/14",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g80",
+   "wrongKey": true,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "What is 45% of 830? (variant 80)",
+    "options": [
+     "373.5",
+     "383.5",
+     "368.5",
+     "398.5"
+    ],
+    "answer": 1,
+    "explanation": "Compute 45*830/100.",
+    "topic": "Percentages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "45*830/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g81",
+   "wrongKey": false,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. Find the simple interest on Rs 5810 lent at 4% per annum for 3 years, in rupees (set 81)",
+    "options": [
+     "707.2",
+     "697.2",
+     "692.2",
+     "722.2"
+    ],
+    "answer": 1,
+    "explanation": "Compute 5810*4*3/100.",
+    "topic": "Simple interest",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "5810*4*3/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g82",
+   "wrongKey": false,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, 8 numbers have an average of 94; what is their total? (paper 82)",
+    "options": [
+     "762",
+     "747",
+     "752",
+     "777"
+    ],
+    "answer": 2,
+    "explanation": "Compute 8*94.",
+    "topic": "Averages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "8*94",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g83",
+   "wrongKey": false,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: How many days are there in 85 complete weeks? (item 83)",
+    "options": [
+     "596",
+     "594",
+     "602",
+     "595"
+    ],
+    "answer": 3,
+    "explanation": "A week has seven days.",
+    "topic": "Number facts",
+    "difficulty": "easy",
+    "difficultyReason": "Direct recall and one multiplication.",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g84",
+   "wrongKey": false,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "Two numbers are in the ratio 6 : 7 with a sum of 1131. Find the larger number (form 84)",
+    "options": [
+     "609",
+     "619",
+     "604",
+     "634"
+    ],
+    "answer": 0,
+    "explanation": "Compute 1131*7/13.",
+    "topic": "Ratio",
+    "difficulty": "hard",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "1131*7/13",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g85",
+   "wrongKey": true,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. What is 25% of 880? (variant 85)",
+    "options": [
+     "230",
+     "220",
+     "215",
+     "245"
+    ],
+    "answer": 2,
+    "explanation": "Compute 25*880/100.",
+    "topic": "Percentages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "25*880/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g86",
+   "wrongKey": false,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, Find the simple interest on Rs 10860 lent at 9% per annum for 4 years, in rupees (set 86)",
+    "options": [
+     "3919.6",
+     "3904.6",
+     "3909.6",
+     "3934.6"
+    ],
+    "answer": 2,
+    "explanation": "Compute 10860*9*4/100.",
+    "topic": "Simple interest",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "10860*9*4/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g87",
+   "wrongKey": false,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: 7 numbers have an average of 99; what is their total? (paper 87)",
+    "options": [
+     "703",
+     "688",
+     "718",
+     "693"
+    ],
+    "answer": 3,
+    "explanation": "Compute 7*99.",
+    "topic": "Averages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "7*99",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g88",
+   "wrongKey": false,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "A vehicle travels 3280 km in 5 hours at a steady pace. Its speed in km/h is (case 88)",
+    "options": [
+     "656",
+     "666",
+     "651",
+     "681"
+    ],
+    "answer": 0,
+    "explanation": "Compute 3280/5.",
+    "topic": "Speed and distance",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "3280/5",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g89",
+   "wrongKey": true,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. How many days are there in 91 complete weeks? (item 89)",
+    "options": [
+     "638",
+     "637",
+     "636",
+     "644"
+    ],
+    "answer": 2,
+    "explanation": "A week has seven days.",
+    "topic": "Number facts",
+    "difficulty": "easy",
+    "difficultyReason": "Direct recall and one multiplication.",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g90",
+   "wrongKey": false,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, What is 5% of 930? (variant 90)",
+    "options": [
+     "56.5",
+     "41.5",
+     "46.5",
+     "71.5"
+    ],
+    "answer": 2,
+    "explanation": "Compute 5*930/100.",
+    "topic": "Percentages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "5*930/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g91",
+   "wrongKey": false,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: Find the simple interest on Rs 2910 lent at 5% per annum for 5 years, in rupees (set 91)",
+    "options": [
+     "737.5",
+     "722.5",
+     "752.5",
+     "727.5"
+    ],
+    "answer": 3,
+    "explanation": "Compute 2910*5*5/100.",
+    "topic": "Simple interest",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "2910*5*5/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g92",
+   "wrongKey": false,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "6 numbers have an average of 104; what is their total? (paper 92)",
+    "options": [
+     "624",
+     "634",
+     "619",
+     "649"
+    ],
+    "answer": 0,
+    "explanation": "Compute 6*104.",
+    "topic": "Averages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "6*104",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g93",
+   "wrongKey": false,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. A vehicle travels 3455 km in 5 hours at a steady pace. Its speed in km/h is (case 93)",
+    "options": [
+     "701",
+     "691",
+     "686",
+     "716"
+    ],
+    "answer": 1,
+    "explanation": "Compute 3455/5.",
+    "topic": "Speed and distance",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "3455/5",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g94",
+   "wrongKey": false,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, Two numbers are in the ratio 6 : 11 with a sum of 1700. Find the larger number (form 94)",
+    "options": [
+     "1110",
+     "1095",
+     "1100",
+     "1125"
+    ],
+    "answer": 2,
+    "explanation": "Compute 1700*11/17.",
+    "topic": "Ratio",
+    "difficulty": "hard",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "1700*11/17",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g95",
+   "wrongKey": true,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: How many days are there in 97 complete weeks? (item 95)",
+    "options": [
+     "680",
+     "678",
+     "686",
+     "679"
+    ],
+    "answer": 0,
+    "explanation": "A week has seven days.",
+    "topic": "Number facts",
+    "difficulty": "easy",
+    "difficultyReason": "Direct recall and one multiplication.",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g96",
+   "wrongKey": false,
+   "truthOptionIndex": 0,
+   "question": {
+    "type": "mcq_single",
+    "body": "Find the simple interest on Rs 7960 lent at 10% per annum for 2 years, in rupees (set 96)",
+    "options": [
+     "1592",
+     "1602",
+     "1587",
+     "1617"
+    ],
+    "answer": 0,
+    "explanation": "Compute 7960*10*2/100.",
+    "topic": "Simple interest",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "7960*10*2/100",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g97",
+   "wrongKey": true,
+   "truthOptionIndex": 1,
+   "question": {
+    "type": "mcq_single",
+    "body": "Consider this. 5 numbers have an average of 109; what is their total? (paper 97)",
+    "options": [
+     "555",
+     "545",
+     "540",
+     "570"
+    ],
+    "answer": 2,
+    "explanation": "Compute 5*109.",
+    "topic": "Averages",
+    "difficulty": "easy",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "5*109",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g98",
+   "wrongKey": false,
+   "truthOptionIndex": 2,
+   "question": {
+    "type": "mcq_single",
+    "body": "In an exam hall, A vehicle travels 3630 km in 5 hours at a steady pace. Its speed in km/h is (case 98)",
+    "options": [
+     "736",
+     "721",
+     "726",
+     "751"
+    ],
+    "answer": 2,
+    "explanation": "Compute 3630/5.",
+    "topic": "Speed and distance",
+    "difficulty": "medium",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "3630/5",
+    "basedOn": []
+   }
+  },
+  {
+   "id": "g99",
+   "wrongKey": true,
+   "truthOptionIndex": 3,
+   "question": {
+    "type": "mcq_single",
+    "body": "A student is asked: Two numbers are in the ratio 6 : 10 with a sum of 1648. Find the larger number (form 99)",
+    "options": [
+     "1040",
+     "1025",
+     "1055",
+     "1030"
+    ],
+    "answer": 0,
+    "explanation": "Compute 1648*10/16.",
+    "topic": "Ratio",
+    "difficulty": "hard",
+    "difficultyReason": "Needs the standard formula and one calculation.",
+    "calc": "1648*10/16",
+    "basedOn": []
+   }
+  }
+ ]
+}

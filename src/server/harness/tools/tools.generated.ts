@@ -4,6 +4,8 @@ import * as m0 from "./artifact-create.tool";
 import * as m1 from "./metric-attention.tool";
 import * as m2 from "./metric-class.tool";
 import * as m3 from "./metric-fees.tool";
+import * as m4 from "./paper-blueprint.tool";
+import * as m5 from "./paper-status.tool";
 
 export type ToolModule = { default?: AnyHarnessTool; tools?: AnyHarnessTool[] };
 export const toolModules: ReadonlyArray<{ file: string; mod: ToolModule }> = [
@@ -11,6 +13,8 @@ export const toolModules: ReadonlyArray<{ file: string; mod: ToolModule }> = [
   { file: "metric-attention.tool.ts", mod: m1 as ToolModule },
   { file: "metric-class.tool.ts", mod: m2 as ToolModule },
   { file: "metric-fees.tool.ts", mod: m3 as ToolModule },
+  { file: "paper-blueprint.tool.ts", mod: m4 as ToolModule },
+  { file: "paper-status.tool.ts", mod: m5 as ToolModule },
 ];
 
 /** Every tool exported by a *.tool.ts file, in file order. */
