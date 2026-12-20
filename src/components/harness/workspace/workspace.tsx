@@ -105,7 +105,7 @@ function SkillCard({ skill, blocked, simulated, startOpen, onStarted, onGate }: 
   );
 }
 
-export function Workspace({ skills, initial, simulated, available, openSkill }: { skills: SkillDef[]; initial: WorkspaceSnapshot | null; simulated: boolean; available: boolean; openSkill?: string }) {
+export function Workspace({ skills, initial, simulated, available, openSkill, linkedRun }: { skills: SkillDef[]; initial: WorkspaceSnapshot | null; simulated: boolean; available: boolean; openSkill?: string; linkedRun?: string }) {
   const [snap, setSnap] = useState<WorkspaceSnapshot | null>(initial);
   const [loadError, setLoadError] = useState(initial === null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -181,6 +181,13 @@ export function Workspace({ skills, initial, simulated, available, openSkill }: 
     setOpenId(runId);
     follow(runId);
   };
+  // Arriving from the runs board (`?run=`): open that run once, and only if it is one of the caller's own listed runs.
+  const openedFromLink = useRef(false);
+  useEffect(() => {
+    if (openedFromLink.current || !linkedRun || !initial?.runs.some((r) => r.runId === linkedRun)) return;
+    openedFromLink.current = true;
+    openRunById(linkedRun);
+  });
   const closeRun = () => {
     setOpenId(null);
     // The run view (and the button that opened it) is gone at this width: land on the list heading, not the page top.
