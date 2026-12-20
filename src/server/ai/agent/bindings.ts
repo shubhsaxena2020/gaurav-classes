@@ -3,6 +3,7 @@ import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { aiSourceDocs, batches, branches, enrolments, feePlans, payments, refunds, testQuestions, tests } from "@/db/schema";
 import { formatDate, formatINR } from "@/lib/money";
+import { desc } from "drizzle-orm";
 import type { Scope } from "../../scope";
 import { getSheet } from "../../attendance";
 import { findDuplicatePhone } from "../../students";
@@ -48,9 +49,19 @@ const recordFee: BindFn = async (db, payload, o) => {
   const [{ refunded }] = await db.select({ refunded: sql<number>`coalesce(sum(${refunds.amountPaise}), 0)::int` }).from(refunds).where(eq(refunds.enrolmentId, enr.id));
   const balance = enr.totalFeePaise - (paid - refunded);
   const amount = Number(payload.amountPaise);
-  const render = (p: PreviewLines): PreviewLines => ({ ...p, lines: p.lines.map((l) => (l.label === "Balance after" ? { ...l, value: formatINR(balance - amount) } : l)) });
+  // The same student, amount and date recorded in the last 24 hours (database clock), read under the enrolment lock the confirm holds. It is part of the card's
+  // fingerprint: a card prepared BEFORE that payment existed no longer matches at Confirm, so it is refreshed with this warning (and the person must confirm again,
+  // knowing) instead of silently recording the payment twice. A card made after it, which already showed the warning, matches and goes ahead.
+  const [dup] = await db.select({ id: payments.id, receiptNo: payments.receiptNo, mins: sql<number>`greatest(0, floor(extract(epoch from now() - ${payments.createdAt}) / 60))::int` }).from(payments).where(and(eq(payments.studentId, enr.studentId), eq(payments.amountPaise, amount), eq(payments.receivedOn, str(payload.receivedOn)), sql`${payments.createdAt} > now() - interval '24 hours'`)).orderBy(desc(payments.createdAt)).limit(1);
+  const ago = dup ? (dup.mins < 60 ? `${dup.mins} minute${dup.mins === 1 ? "" : "s"}` : `${Math.floor(dup.mins / 60)} hour${Math.floor(dup.mins / 60) === 1 ? "" : "s"}`) : "";
+  const dupWarning = dup ? `${formatINR(amount)} for ${str(payload.studentName)} on ${formatDate(str(payload.receivedOn))} was already recorded ${ago} ago (Receipt ${dup.receiptNo}). Confirm only if this is a different payment.` : null;
+  const render = (p: PreviewLines): PreviewLines => {
+    const lines = p.lines.map((l) => (l.label === "Balance after" ? { ...l, value: formatINR(balance - amount) } : l));
+    const kept = (p.warnings ?? []).filter((w) => !w.includes("was already recorded"));
+    return { ...p, lines, ...(dupWarning || kept.length ? { warnings: dupWarning ? [dupWarning, ...kept] : kept } : {}) };
+  };
   return {
-    key: h(enr.status, enr.totalFeePaise, paid, refunded),
+    key: h(enr.status, enr.totalFeePaise, paid, refunded, dup?.id ?? ""),
     branchId: enr.branchId,
     problem: balance <= 0 ? "This fee is already fully paid." : amount > balance ? `${formatINR(amount)} is more than the balance due, ${formatINR(balance)}.` : undefined,
     render,

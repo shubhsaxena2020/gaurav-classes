@@ -11,7 +11,7 @@ import { isUuid } from "../../access";
 import { aiScope, callModel, AssistantOffline, type AgentCtx } from "./call";
 import type { ChatMessage, ToolCall } from "./llm";
 import { AGENT_CONFIG, applyOverrides, type AgentConfig } from "./config";
-import { cardOfRow, createPending, type PendingCard } from "./pending";
+import { cardOfRow, createPending, mayViewReceipt, type PendingCard } from "./pending";
 import { TurnGuard, bareAck, type Carry } from "./guard";
 import { cancelAllPending, ensureAssistantRev } from "./lifecycle";
 import "../testgen/tool";
@@ -186,9 +186,12 @@ export async function chatHistory(db: DB, userId: string, limit = 40) {
   const open = new Map((await db.select().from(aiPendingActions).where(and(eq(aiPendingActions.userId, userId), eq(aiPendingActions.status, "pending"), inArray(aiPendingActions.id, ids)))).map((r) => [r.id, r]));
   // A card closed because its payment was already recorded shows that (with the receipt) instead of an unexplained dead card.
   const closed = new Map<string, NonNullable<PendingCard["closed"]>>();
-  for (const r of await db.select({ id: aiPendingActions.id, result: aiPendingActions.result }).from(aiPendingActions).where(and(eq(aiPendingActions.userId, userId), eq(aiPendingActions.status, "cancelled"), inArray(aiPendingActions.id, ids)))) {
-    const o = (r.result ?? {}) as { message?: unknown; link?: { href?: unknown; label?: unknown } };
-    if (typeof o.message === "string" && o.message && typeof o.link?.href === "string") closed.set(r.id, { message: o.message, link: { href: o.link.href, label: typeof o.link.label === "string" ? o.link.label : "Open receipt" } });
+  for (const r of await db.select({ id: aiPendingActions.id, tool: aiPendingActions.tool, result: aiPendingActions.result }).from(aiPendingActions).where(and(eq(aiPendingActions.userId, userId), eq(aiPendingActions.status, "cancelled"), inArray(aiPendingActions.id, ids)))) {
+    const o = (r.result ?? {}) as { message?: unknown; error?: unknown; link?: { href?: unknown; label?: unknown } };
+    if (typeof o.message === "string" && o.message && typeof o.link?.href === "string") {
+      // The receipt is shown only to someone who may view fees for its branch now.
+      if (await mayViewReceipt(db, userId, r, true)) closed.set(r.id, { message: o.message, link: { href: o.link.href, label: typeof o.link.label === "string" ? o.link.label : "Open receipt" } });
+    } else if (typeof o.error === "string" && o.error) closed.set(r.id, { message: o.error }); // a warning (a payment that could not be matched to the card): shown, names no receipt
   }
   return msgs.map((m) => ({ ...m, cards: m.cards.map((c) => (c.type === "preview" && open.has(c.actionId) ? cardOfRow(open.get(c.actionId)!) : c.type === "preview" && closed.has(c.actionId) ? { ...c, closed: closed.get(c.actionId) } : c)) }));
 }

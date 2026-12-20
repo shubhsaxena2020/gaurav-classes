@@ -238,7 +238,7 @@ export function AssistantChat({ compact = false }: { compact?: boolean }) {
                 c.type === "result" ? (
                   <ResultCard key={i} c={c} />
                 ) : c.type === "preview" ? (
-                  <PreviewCard key={c.actionId} c={c} settled={settled[c.actionId] ?? (c.closed ? { ok: true, text: c.closed.message, link: c.closed.link } : undefined)} onSettled={onSettled} />
+                  <PreviewCard key={c.actionId} c={c} settled={settled[c.actionId] ?? (c.closed ? { ok: !!c.closed.link, text: c.closed.message, link: c.closed.link } : undefined)} onSettled={onSettled} />
                 ) : (
                   <ChoicesCard key={i} c={c} onPick={sendChoice} disabled={pending || m !== lastAssistant} />
                 ),

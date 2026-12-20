@@ -12,7 +12,7 @@ import { loadAuthedUser } from "../../auth-core";
 import { makeScope, type Scope } from "../../scope";
 import "../testgen/tool";
 import { assertAiSwitches } from "./call";
-import { authRevision, ledgerFor, maskPreview, OUTSIDE_TOOLS, reconcileStaleGenerations, scrubPending } from "./lifecycle";
+import { authRevision, ledgerFor, maskPreview, OUTSIDE_TOOLS, reconcileStaleGenerations, scrubPending, UNVERIFIABLE_PAYMENT } from "./lifecycle";
 import { bindingFor, type Bound } from "./bindings";
 import { badgesOf, originProblem, provenanceProblem, resealOrigin, sealOrigin, type FieldSource, type Origin, type OriginInput, type Provenance } from "./guard";
 import { toolByName, type ExecResult, type PreviewLines, type ToolCtx } from "./tools";
@@ -36,7 +36,7 @@ export type PendingCard = { type: "preview"; actionId: string; /** a card closed
 /** Writes that move money. A new one is not prepared while an earlier one of the same person is in an unknown state. */
 const FINANCIAL_TOOLS = ["record_fee"];
 /** How long a card may sit in "running" before it counts as unknown and is reconciled. */
-const RUNNING_GRACE_MS = 5 * 60_000;
+const RUNNING_GRACE_SQL = "5 minutes";
 /** Open payment cards looked at in one pass; more than this and the answer is "still open" (a new payment waits). */
 const RECONCILE_MAX = 50;
 
@@ -46,8 +46,8 @@ const RECONCILE_MAX = 50;
  * Bounded (one query of minimal columns, at most RECONCILE_MAX cards). Returns true when something is still unresolved. Generation cards are not handled here
  * (reconcileStaleGenerations): a fee preview never depends on them.
  */
-export async function reconcileUnknown(db: DB, userId: string, now = new Date()): Promise<boolean> {
-  const rows = await db.select({ id: aiPendingActions.id, createdAt: aiPendingActions.createdAt, payload: aiPendingActions.payload, hasOrigin: sql<boolean>`${aiPendingActions.origin} is not null` }).from(aiPendingActions).where(and(eq(aiPendingActions.userId, userId), inArray(aiPendingActions.tool, FINANCIAL_TOOLS), inArray(aiPendingActions.status, ["running", "unknown"]))).orderBy(asc(aiPendingActions.createdAt)).limit(RECONCILE_MAX + 1);
+export async function reconcileUnknown(db: DB, userId: string, _now = new Date()): Promise<boolean> {
+  const rows = await db.select({ id: aiPendingActions.id, pastGrace: sql<boolean>`${aiPendingActions.createdAt} < now() - ${RUNNING_GRACE_SQL}::interval`, payload: aiPendingActions.payload, hasOrigin: sql<boolean>`${aiPendingActions.origin} is not null` }).from(aiPendingActions).where(and(eq(aiPendingActions.userId, userId), inArray(aiPendingActions.tool, FINANCIAL_TOOLS), inArray(aiPendingActions.status, ["running", "unknown"]))).orderBy(asc(aiPendingActions.createdAt)).limit(RECONCILE_MAX + 1);
   let open = rows.length > RECONCILE_MAX;
   for (const r of rows.slice(0, RECONCILE_MAX)) {
     const l = await ledgerFor(db, r.id, r.payload);
@@ -57,16 +57,16 @@ export async function reconcileUnknown(db: DB, userId: string, now = new Date())
       else if (!r.hasOrigin) {
         // A card with no origin (an earlier version made it, or it was scrubbed) can never be confirmed, but its payment exists: close it as cancelled (not confirmed),
         // keeping the receipt in its result so Confirm and the chat history can show it, so it does not block new payment previews for ever. Guarded to originless, still-open rows only.
-        const closed = await db.update(aiPendingActions).set({ status: "cancelled", result: { message: `This payment was already recorded by an earlier version of the assistant. Receipt ${l.pay.receiptNo}.`, link: { href: `/receipts/${l.pay.id}`, label: "Open receipt" } } }).where(and(eq(aiPendingActions.id, r.id), inArray(aiPendingActions.status, ["running", "unknown"]), isNull(aiPendingActions.origin))).returning({ id: aiPendingActions.id });
+        const closed = await db.update(aiPendingActions).set({ status: "cancelled", result: { message: `This payment was already recorded by an earlier version of the assistant. Receipt ${l.pay.receiptNo}.`, link: { href: `/receipts/${l.pay.id}`, label: "Open receipt" }, branchId: l.pay.branchId } }).where(and(eq(aiPendingActions.id, r.id), inArray(aiPendingActions.status, ["running", "unknown"]), isNull(aiPendingActions.origin))).returning({ id: aiPendingActions.id });
         if (closed.length) await scrubPending(db, userId, r.id);
         else open = true;
       } else open = true;
     } else if (l.state === "unverifiable") {
       // Something holds this card's key but the card has no details left to compare it with: never called its receipt, and never left blocking.
-      const closed = await db.update(aiPendingActions).set({ status: "cancelled", result: { error: "A payment was recorded under this card's reference but could not be matched to it. Check the receipts list before recording it again." } }).where(and(eq(aiPendingActions.id, r.id), inArray(aiPendingActions.status, ["running", "unknown"]))).returning({ id: aiPendingActions.id });
+      const closed = await db.update(aiPendingActions).set({ status: "cancelled", result: { error: UNVERIFIABLE_PAYMENT } }).where(and(eq(aiPendingActions.id, r.id), inArray(aiPendingActions.status, ["running", "unknown"]))).returning({ id: aiPendingActions.id });
       if (closed.length) await scrubPending(db, userId, r.id);
       else open = true;
-    } else if (now.getTime() - r.createdAt.getTime() > RUNNING_GRACE_MS) {
+    } else if (r.pastGrace) {
       await db.update(aiPendingActions).set({ status: "failed", result: { error: "This did not finish and nothing was saved." } }).where(and(eq(aiPendingActions.id, r.id), inArray(aiPendingActions.status, ["running", "unknown"])));
       await scrubPending(db, userId, r.id);
     } else open = true;
@@ -188,8 +188,8 @@ export async function confirmPending(db: DB, scope: Scope, id: string, opts: { /
   if (!isUuid(id)) return { ok: false, error: NOT_VALID };
   const [row] = await db.select().from(aiPendingActions).where(and(eq(aiPendingActions.id, id), eq(aiPendingActions.userId, scope.userId)));
   if (!row) return { ok: false, error: NOT_VALID };
-  if (row.status === "confirmed") return { ok: true, result: storedResult(row.result), replayed: true };
-  if (row.status !== "pending") return statusOutcome(row);
+  if (row.status === "confirmed") return confirmedReplay(db, scope, row);
+  if (row.status !== "pending") return statusOutcome(db, scope, row);
   if (row.expiresAt.getTime() <= now.getTime()) {
     await cancelRow(db, scope.userId, id);
     return { ok: false, error: "This confirmation expired (10 minutes). Ask the assistant again." };
@@ -221,10 +221,40 @@ export async function confirmPending(db: DB, scope: Scope, id: string, opts: { /
   return confirmLocked(db, scope, id, opts.rev, now, opts);
 }
 
-/** What a person is told about a card that is no longer pending. A card that was closed because its payment already exists says so, with the receipt (and its link). */
-function statusOutcome(row: { status: string; result: unknown }): { ok: false; error: string; link?: { href: string; label: string } } {
-  const r = (row.result ?? {}) as { message?: unknown; link?: { href?: unknown; label?: unknown } };
-  if (row.status === "cancelled" && typeof r.message === "string" && r.message) return { ok: false, error: r.message, link: typeof r.link?.href === "string" ? { href: r.link.href, label: typeof r.link.label === "string" ? r.link.label : "Open receipt" } : undefined };
+/**
+ * May this person see a receipt (its number and link) that a card carries, RIGHT NOW? Read from the database, not the request's claim: they must still hold the fee
+ * permission, and the receipt's branch (stored on the card's result when it was closed) must be one they may use. A former fee collector learns nothing about it.
+ */
+export async function mayViewReceipt(db: DB, userId: string, row: { tool: string; result: unknown }, needBranch: boolean): Promise<boolean> {
+  const tool = toolByName(row.tool);
+  if (!tool) return false;
+  const u = await loadAuthedUser(db, userId);
+  if (!u) return false;
+  const fresh = makeScope(u);
+  if (!can(fresh.role, tool.perm)) return false;
+  if (!needBranch || fresh.all) return true;
+  const b = (row.result as { branchId?: unknown } | null)?.branchId;
+  return typeof b === "string" && fresh.branchIds.includes(b);
+}
+
+/** A replay of a card that already ran: its stored result (with the receipt link) goes only to someone who may still view fees. */
+async function confirmedReplay(db: DB, scope: Scope, row: Row): Promise<ConfirmOutcome> {
+  if (!(await mayViewReceipt(db, scope.userId, row, false))) return { ok: false, error: new AuthzError().message };
+  return { ok: true, result: storedResult(row.result), replayed: true };
+}
+
+/**
+ * What a person is told about a card that is no longer pending. A card closed because its payment already exists says so with the receipt and its link, but only
+ * to someone who may view fees for that receipt's branch now (the live permission and branch are checked BEFORE any receipt metadata is returned; otherwise they get
+ * the plain "cancelled"). A card closed with a warning (a payment could not be matched to it) shows that warning, which names no receipt.
+ */
+async function statusOutcome(db: DB, scope: Scope, row: { tool: string; status: string; result: unknown }): Promise<{ ok: false; error: string; link?: { href: string; label: string } }> {
+  const r = (row.result ?? {}) as { message?: unknown; error?: unknown; link?: { href?: unknown; label?: unknown } };
+  if (row.status === "cancelled" && typeof r.message === "string" && r.message) {
+    if (!(await mayViewReceipt(db, scope.userId, row, true))) return { ok: false, error: statusMessage(row.status) };
+    return { ok: false, error: r.message, link: typeof r.link?.href === "string" ? { href: r.link.href, label: typeof r.link.label === "string" ? r.link.label : "Open receipt" } : undefined };
+  }
+  if (row.status === "cancelled" && typeof r.error === "string" && r.error) return { ok: false, error: r.error };
   return { ok: false, error: statusMessage(row.status) };
 }
 const statusMessage = (s: string) => (s === "cancelled" ? "This was cancelled." : s === "running" || s === "unknown" ? "This is still being processed or could not be confirmed. Check before trying again." : "This could not be completed earlier. Ask the assistant again.");
@@ -247,6 +277,9 @@ export async function advanceCard(tx: DB, id: string, to: { status: "running" | 
   return done.length === 1;
 }
 
+/** The claim marker of a run that outlives its transaction: the token of this request and the claim time written by the DATABASE clock, so the stale-run cutoff (also the database clock) never compares two clocks. */
+const claimResult = (claim: string) => sql`jsonb_build_object('claim', ${claim}::text, 'claimedAt', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))`;
+
 type Locked = { stop: ConfirmOutcome } | { cur: Row; tool: Tool; payload: Record<string, unknown>; bound: Bound };
 
 /**
@@ -259,8 +292,8 @@ async function lockAndCheck(tx: DB, scope: Scope, id: string, rev: string): Prom
   const [locked] = await tx.select({ r: aiPendingActions, live: sql<boolean>`${aiPendingActions.expiresAt} > now()` }).from(aiPendingActions).where(and(eq(aiPendingActions.id, id), eq(aiPendingActions.userId, scope.userId))).for("update");
   if (!locked) return { stop: { ok: false, error: NOT_VALID } };
   const cur = locked.r;
-  if (cur.status === "confirmed") return { stop: { ok: true, result: storedResult(cur.result), replayed: true } };
-  if (cur.status !== "pending") return { stop: statusOutcome(cur) };
+  if (cur.status === "confirmed") return { stop: await confirmedReplay(tx, scope, cur) };
+  if (cur.status !== "pending") return { stop: await statusOutcome(tx, scope, cur) };
   if (!locked.live) return { stop: { ok: false, error: "This confirmation expired (10 minutes). Ask the assistant again." } };
   if (cur.payloadHash !== payloadHash(cur.userId, cur.tool, cur.payload)) return { stop: { ok: false, error: "This confirmation does not match what was shown, so nothing was done." } };
   if (originProblem(cur)) {
@@ -320,7 +353,7 @@ async function confirmLocked(db: DB, scope: Scope, id: string, rev: string, now:
       if (OUTSIDE_TOOLS.includes(cur.tool)) {
         // Claimed here, in the same transaction that checked it; the minutes-long run happens after the lock is released.
         // The claim carries a token of this request: if the commit's acknowledgement is lost, the row shows whose claim it is.
-        if (!(await advanceCard(tx, id, { status: "running", result: { claim, claimedAt: now.toISOString() } }))) throw new UserError(RETIRED);
+        if (!(await advanceCard(tx, id, { status: "running", result: claimResult(claim) }))) throw new UserError(RETIRED);
         hold.outside = { tool, payload, name: cur.tool, authRev: cur.authRev, branchId: bound.branchId };
         return { ok: true, result: { message: "" } };
       }
