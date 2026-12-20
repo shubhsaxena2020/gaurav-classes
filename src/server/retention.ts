@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { scrubPending } from "./ai/agent/pending";
+import { closeAbandonedCards, reconcileStaleGenerations } from "./ai/agent/lifecycle";
 import { enqueue, registerJob } from "./jobs";
 import { rowsOf } from "./rows";
 import { purgeDeletedSourceObjects } from "./ai/testgen/bank";
@@ -34,6 +35,8 @@ export const RETENTION = {
   aiPromptDays: 7,
   aiChatDays: 30,
   aiPendingDays: 30,
+  /** A card still "running" or "unknown" this long after it was made will never settle: it is closed and scrubbed (and a payment card is closed from the ledger) before the delete below can take it. */
+  aiOpenCardDays: 7,
   /** Login session rows. The signed cookie expires after 12 hours, so a row this old can never be used again. */
   sessionDays: 30,
   /** Push delivery records, sent or not. */
@@ -105,6 +108,9 @@ export async function runRetention(db: DB, opts: { now?: Date; chunk?: number } 
     "ai_chat_messages",
     sql`with d as (delete from ai_chat_messages where id in (select id from ai_chat_messages where created_at < ${cutoff(now, RETENTION.aiChatDays)} limit ${chunk}) returning 1) select count(*)::int as n from d`,
   );
+  // Open cards that never settled get a terminal status and are scrubbed first; generation runs that went quiet are marked unknown without waiting for a later preview.
+  removed.ai_open_closed = await closeAbandonedCards(db, new Date(days(now, RETENTION.aiOpenCardDays)), Math.min(chunk, 500));
+  removed.ai_generations_reconciled = await reconcileStaleGenerations(db, undefined, Math.min(chunk, 200));
   await run(
     "ai_pending_actions",
     sql`with d as (delete from ai_pending_actions where id in (select id from ai_pending_actions where created_at < ${cutoff(now, RETENTION.aiPendingDays)} limit ${chunk}) returning 1) select count(*)::int as n from d`,

@@ -4,7 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb, type DB } from "@/db";
 import { auditLog, batches, testQuestions, tests } from "@/db/schema";
@@ -146,6 +146,7 @@ describe("H3N-03: the release decision uses one consistent view", () => {
 });
 
 describe("H3N-06 / H3N-07: nothing is uploaded, so nothing can be uncertain; the run fence is the commit", () => {
+  afterEach(() => void vi.restoreAllMocks());
   it("a run cancelled or past its deadline during the save transaction rolls back the row and the charge", async () => {
     const before = await ledger(db);
     const rows = (await db.select().from(harnessArtifacts)).length;
@@ -154,9 +155,15 @@ describe("H3N-06 / H3N-07: nothing is uploaded, so nothing can be uncertain; the
     await expect(createArtifact(db, abortingAuthority, { kind: "csv", name: "n", manifest: await stage(db), signal: ac.signal })).rejects.toBeInstanceOf(ArtifactCancelled);
     expect((await db.select().from(harnessArtifacts)).length).toBe(rows);
     expect(await ledger(db)).toEqual(before);
+    // Deterministic clock: the deadline is far ahead of everything that happens before the save transaction (so the render cannot trip it, however slow the machine),
+    // and the authority read inside the transaction moves the clock past it. (Earlier: a 15 ms deadline raced the staging and the render.)
     let late = false;
-    const slowAuthority: AuthorityFor = (d) => async (id) => { const a = await loadAuthorityFromDb(d)(id); await new Promise((r) => setTimeout(r, 40)); late = true; return a; };
-    await expect(createArtifact(db, slowAuthority, { kind: "csv", name: "n", manifest: await stage(db), deadlineAt: Date.now() + 15 })).rejects.toBeInstanceOf(ArtifactCancelled);
+    const real = Date.now.bind(Date);
+    let skew = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => real() + skew);
+    const slowAuthority: AuthorityFor = (d) => async (id) => { const a = await loadAuthorityFromDb(d)(id); skew = 3_600_000; late = true; return a; };
+    const manifest = await stage(db);
+    await expect(createArtifact(db, slowAuthority, { kind: "csv", name: "n", manifest, deadlineAt: Date.now() + 600_000 })).rejects.toBeInstanceOf(ArtifactCancelled);
     expect(late).toBe(true);
     expect((await db.select().from(harnessArtifacts)).length).toBe(rows);
     expect(await ledger(db)).toEqual(before);

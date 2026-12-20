@@ -8,7 +8,7 @@ import { clientIp, requirePerm, scopeOf } from "@/lib/auth";
 import { toActionError, type ActionState } from "@/lib/action";
 import { parseRupees, todayIST, isRealDate } from "@/lib/money";
 import { REOPEN_REASONS, type ReopenReason } from "@/lib/cash-reasons";
-import { closeCashDay, reopenCashDay, recordPayment, refundPayment, saveFeePlan, setEnrolmentFee, setFeePlanActive } from "@/server/fees";
+import { clientPaymentKey, closeCashDay, reopenCashDay, recordPayment, refundPayment, saveFeePlan, setEnrolmentFee, setFeePlanActive } from "@/server/fees";
 
 const uuid = z.string().uuid();
 const MODE = z.enum(["cash", "upi", "bank", "cheque"]);
@@ -26,7 +26,7 @@ export async function recordPaymentAction(_: ActionState, fd: FormData): Promise
     if (!mode.success) return { error: "Pick how the money was received.", fieldErrors: { mode: "Pick one" } };
     const receivedOn = String(fd.get("receivedOn") ?? "") || todayIST();
     if (!DATE.test(receivedOn)) return { error: "Pick a valid date.", fieldErrors: { receivedOn: "Pick a date" } };
-    const row = await recordPayment(await getDb(), scopeOf(u), { enrolmentId, amountPaise, mode: mode.data, reference: String(fd.get("reference") ?? ""), receivedOn, note: String(fd.get("note") ?? ""), idempotencyKey: String(fd.get("formToken") ?? "") }, await clientIp());
+    const row = await recordPayment(await getDb(), scopeOf(u), { enrolmentId, amountPaise, mode: mode.data, reference: String(fd.get("reference") ?? ""), receivedOn, note: String(fd.get("note") ?? ""), idempotencyKey: clientPaymentKey(String(fd.get("formToken") ?? "")) }, await clientIp());
     revalidatePath("/fees", "layout");
     revalidatePath("/students", "layout");
     // A repeat of a form that already went through opens the original receipt; nothing new was recorded.

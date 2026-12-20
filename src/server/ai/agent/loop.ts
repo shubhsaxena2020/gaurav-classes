@@ -52,6 +52,8 @@ export type ChoiceLineage = { tainted: boolean; tool: string | null };
 export type ChoicesCard = { type: "choices"; question: string; options: string[]; /** opaque, server-issued: the button submits this and a position, never the label */ choiceId: string; lineage: ChoiceLineage };
 /** Stored on the user row of a pressed button (never sent to the client): that row holds a label the server issued, not text the person typed. */
 export type PickedMarker = { type: "picked"; choiceId: string };
+/** Stored on the user row of a message the person typed. A user row with neither marker was written before the markers existed (the legacy fallback in typedRequest). */
+export type TypedMarker = { type: "typed" };
 export type ChatCard = Card | PendingCard | ChoicesCard;
 /** What the turn amounted to, decided by the code from the cards and tool results, never from the wording of the reply. */
 export type Outcome = "preview" | "clarification" | "denied" | "answer" | "offline";
@@ -133,7 +135,11 @@ export function typedRequest(rows: ChatRow[]): string {
         if (asked && cardsOf(asked).some((c) => c.type === "choices" && (c as { choiceId?: unknown }).choiceId === marker.choiceId)) continue;
         return "";
       }
-      if (asked && asksWithButtons(asked) && optionsOf(asked).includes(r.content)) continue;
+      // A row with neither marker predates the markers. Only such a row can be a press recognised by its text (a typed message now carries "typed"): a freshly typed
+      // reply that happens to equal a button label is typed text. A legacy row at the far end of the window, whose question is out of reach, is not known to be typed either.
+      const legacy = !cardsOf(r).some((c) => c.type === "typed");
+      if (legacy && asked && asksWithButtons(asked) && optionsOf(asked).includes(r.content)) continue;
+      if (legacy && !asked && i === rows.length - 1 && rows.length >= CHAIN_MAX_ROWS) return "";
       return r.tainted ? "" : r.content.slice(0, MAX_USER_CHARS);
     }
     if (!asksWithButtons(r)) return "";
@@ -178,7 +184,13 @@ export async function chatHistory(db: DB, userId: string, limit = 40) {
   const ids = msgs.flatMap((m) => m.cards.filter((c): c is PendingCard => c.type === "preview").map((c) => c.actionId));
   if (!ids.length) return msgs;
   const open = new Map((await db.select().from(aiPendingActions).where(and(eq(aiPendingActions.userId, userId), eq(aiPendingActions.status, "pending"), inArray(aiPendingActions.id, ids)))).map((r) => [r.id, r]));
-  return msgs.map((m) => ({ ...m, cards: m.cards.map((c) => (c.type === "preview" && open.has(c.actionId) ? cardOfRow(open.get(c.actionId)!) : c)) }));
+  // A card closed because its payment was already recorded shows that (with the receipt) instead of an unexplained dead card.
+  const closed = new Map<string, NonNullable<PendingCard["closed"]>>();
+  for (const r of await db.select({ id: aiPendingActions.id, result: aiPendingActions.result }).from(aiPendingActions).where(and(eq(aiPendingActions.userId, userId), eq(aiPendingActions.status, "cancelled"), inArray(aiPendingActions.id, ids)))) {
+    const o = (r.result ?? {}) as { message?: unknown; link?: { href?: unknown; label?: unknown } };
+    if (typeof o.message === "string" && o.message && typeof o.link?.href === "string") closed.set(r.id, { message: o.message, link: { href: o.link.href, label: typeof o.link.label === "string" ? o.link.label : "Open receipt" } });
+  }
+  return msgs.map((m) => ({ ...m, cards: m.cards.map((c) => (c.type === "preview" && open.has(c.actionId) ? cardOfRow(open.get(c.actionId)!) : c.type === "preview" && closed.has(c.actionId) ? { ...c, closed: closed.get(c.actionId) } : c)) }));
 }
 
 /**
@@ -378,7 +390,7 @@ async function persist(db: DB, userId: string, userText: string, answer: string,
   await db.delete(aiChatMessages).where(and(eq(aiChatMessages.userId, userId), lt(aiChatMessages.createdAt, cutoff)));
   const t0 = new Date(now.getTime());
   await db.insert(aiChatMessages).values([
-    { userId, role: "user", content: userText, cards: pickedId ? [{ type: "picked", choiceId: pickedId } satisfies PickedMarker] : [], tainted: userTainted, createdAt: t0 },
+    { userId, role: "user", content: userText, cards: pickedId ? [{ type: "picked", choiceId: pickedId } satisfies PickedMarker] : [{ type: "typed" } satisfies TypedMarker], tainted: userTainted, createdAt: t0 },
     { userId, role: "assistant", content: answer, cards, tainted, createdAt: new Date(t0.getTime() + 1) },
   ]);
 }

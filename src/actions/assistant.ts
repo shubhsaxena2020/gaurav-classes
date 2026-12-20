@@ -61,7 +61,7 @@ export async function confirmAssistantAction(id: string, rev: string): Promise<C
   try {
     const u = await requirePerm("assistant.use");
     const out = await confirmPending(await getDb(), scopeOf(u), String(id), { rev: String(rev ?? ""), ip: await clientIp() });
-    if (!out.ok) return { ok: false, error: out.error, refreshed: out.refreshed };
+    if (!out.ok) return { ok: false, error: out.error, refreshed: out.refreshed, link: out.link };
     for (const p of ["/students", "/batches", "/attendance", "/announcements", "/tests", "/dashboard"]) revalidatePath(p);
     revalidatePath("/fees", "layout");
     if (out.result.kick) {
