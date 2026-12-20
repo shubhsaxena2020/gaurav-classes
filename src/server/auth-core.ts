@@ -39,6 +39,22 @@ const THROTTLE_WINDOW_MIN = 15;
 const THROTTLE_ACCOUNT = 20;
 const THROTTLE_IP = 60;
 
+/**
+ * Pacing for a saturated source IP (password-spray brake). The IP is never a gate (a coaching centre shares one address), but once the durable IP
+ * counter is saturated every sign-in from it waits for its turn before any password is checked: one slot per paceMs, per instance, the wait capped at
+ * maxWaitMs. A valid sign-in still completes after the delay; guessing across many phone numbers is limited to about one check per slot per instance.
+ */
+export const loginPacing = { paceMs: 750, maxWaitMs: 4000 };
+const paceNext = new Map<string, number>();
+async function paceSaturatedIp(ip: string) {
+  const now = Date.now();
+  if (paceNext.size > 1000) for (const [k, t] of paceNext) if (t < now) paceNext.delete(k);
+  const turn = Math.max(now, paceNext.get(ip) ?? 0);
+  paceNext.set(ip, turn + loginPacing.paceMs);
+  const wait = Math.min(turn - now, loginPacing.maxWaitMs);
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+}
+
 /** Failed attempts per normalised account and per IP, counted in the database so they hold across serverless instances. */
 async function throttled(db: DB, keys: string[]): Promise<boolean> {
   const rows = await db.select({ key: authThrottle.key, n: authThrottle.failures }).from(authThrottle).where(and(inArray(authThrottle.key, keys), sql`${authThrottle.windowStart} > now() - make_interval(mins => ${THROTTLE_WINDOW_MIN})`));
@@ -77,6 +93,7 @@ export async function attemptLogin(db: DB, input: { identifier: string; password
   const ip = input.ip ?? "";
   const keys = [`acct:${phone ?? email}`, ...(ip && ip !== "unknown" ? [`ip:${ip}`] : [])];
   const where = phone && email ? or(eq(users.phone, phone), eq(users.email, email)) : phone ? eq(users.phone, phone) : eq(users.email, email!);
+  if (ip && ip !== "unknown" && (await throttled(db, [`ip:${ip}`]))) await paceSaturatedIp(ip);
   const u = await db.query.users.findFirst({ where: and(where, isNull(users.deletedAt)) });
   const ok = await bcrypt.compare(input.password, u?.passwordHash ?? getDummyHash());
   // Durable admission gate on the ACCOUNT only: a saturated account bucket blocks before any password result is used, so every password check that goes ahead
