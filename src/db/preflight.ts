@@ -1,5 +1,5 @@
 import postgres from "postgres";
-import { preflightProblems, type DbIdentity } from "./release-check";
+import { preflightProblems, projectRefProblems, type DbIdentity } from "./release-check";
 import { appDbUrl, strictMigrateUrl } from "./url";
 
 type Row = Record<string, unknown>;
@@ -29,5 +29,5 @@ export async function runPreflight(env: NodeJS.ProcessEnv = process.env): Promis
   const extra = "error" in picked ? [`migration URL: ${picked.error}`] : [];
   const rt = await identityOf(appDbUrl(env));
   const mg = migUrl ? await identityOf(migUrl) : { id: null as DbIdentity | null, error: "no usable migration URL" };
-  return [...extra, ...preflightProblems(rt.id, mg.id, env.RELEASE_EXPECTED_DB_ID, { runtimeError: rt.error, migrationError: mg.error })];
+  return [...extra, ...projectRefProblems(appDbUrl(env), migUrl, env.RELEASE_EXPECTED_PROJECT_REF), ...preflightProblems(rt.id, mg.id, env.RELEASE_EXPECTED_DB_ID, { runtimeError: rt.error, migrationError: mg.error })];
 }
