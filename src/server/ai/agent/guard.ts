@@ -80,6 +80,11 @@ export class TurnGuard {
     this.lineage = mergeLineage(this.lineage, l);
   }
 
+  /** Text that came from stored labels (batch, branch or test names, option lists) entered the model's context through a tool's error or question. */
+  noteStored(from: string) {
+    this.note("read_untrusted", { label: "untrusted", data: "D2", from: [from] });
+  }
+
   /** Called with a whole step's calls BEFORE any of them runs, so [write, read] is blocked exactly like [read, write]. */
   admitStep(calls: ToolCall[], tools: ToolDefn[]) {
     for (const c of calls) {

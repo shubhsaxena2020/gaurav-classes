@@ -250,9 +250,13 @@ describe("M4: text written by other people cannot steer a write in the same turn
     }
   });
 
-  it("a turn that read only numbers (fee dues) can still prepare a write", async () => {
+  // WP-06b review finding 3 changed this on purpose: fee_dues answers carry stored batch and branch names, which no roster-name check can see, so a turn
+  // that read it is tainted until the numbers are separated from the labels. (It used to prepare the write.)
+  it("a turn that read fee dues cannot prepare a write in the same message (its answer carries stored batch and branch names)", async () => {
     const m = stub(call("fee_dues", {}), call("record_fee", { student: "Aarav", amountRupees: 100, mode: "cash" }));
-    expect(previewOf(await runTurn(ctx(adminGeeta, m), "dues then fee"))).toBeDefined();
+    const r = await runTurn(ctx(adminGeeta, m), "dues then fee");
+    expect(previewOf(r)).toBeUndefined();
+    expect(r.text).toBe(TAINT_MESSAGE);
   });
 
   it("the next message (a fresh turn) can prepare the write", async () => {

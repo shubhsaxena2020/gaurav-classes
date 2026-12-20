@@ -29,7 +29,7 @@ const generateTestTool: ToolDefn = {
     const a = raw as z.infer<typeof schema>;
     const b = await resolveBatch(ctx.db, ctx.scope, a.batch, ctx.userText);
     if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
-    if (!b.ok) return { kind: "error", message: b.error };
+    if (!b.ok) return { kind: "error", message: b.error, stored: b.stored };
     // Prepared only where the assistant is switched on for the batch's own branch.
     await assertAiSwitches(ctx.db, ctx.scope, "assistant", { branchId: b.value.branchId });
     const params = { batchId: b.value.id, exam: a.exam ?? "", subject: a.subject ?? "", count: a.count ?? 20, difficulty: a.difficulty ?? "mixed", instructions: a.instructions ?? "", durationMin: a.durationMin, marks: a.marks ?? 1, negative: a.negative ?? 0, useWeb: a.useWeb ?? false, workId: randomUUID() };

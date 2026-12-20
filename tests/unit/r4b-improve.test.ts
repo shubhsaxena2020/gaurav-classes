@@ -93,7 +93,10 @@ describe("the versioned prompt config", () => {
   });
 
   it("a single-branch account is told never to ask which branch", () => {
-    expect(systemPrompt("branch_admin", "Admin", "Geeta Nagar", new Date())).toMatch(/exactly one branch \(Geeta Nagar\)/);
+    // The branch NAME is stored text and is no longer part of the instructions (WP-06b finding 3); it reaches the model as data.
+    const one = systemPrompt("branch_admin", "Admin", "Geeta Nagar", new Date());
+    expect(one).toMatch(/exactly one branch/);
+    expect(one).not.toContain("Geeta Nagar");
     expect(systemPrompt("super_admin", "Owner", "Geeta Nagar, Kalyanpur", new Date())).not.toMatch(/exactly one branch/);
   });
 });
