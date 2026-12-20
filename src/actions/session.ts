@@ -37,8 +37,10 @@ export async function loginAction(_: ActionState, fd: FormData): Promise<ActionS
   const db = await getDb();
   const res = await attemptLogin(db, { identifier, password, ip });
   if (!res.ok) {
-    hit(ipKey, 10 * 60_000);
-    hit(idKey, 15 * 60_000);
+    if (!res.busy) { // a paced "busy" reply checked no password, so it must not count towards the per-person limits
+      hit(ipKey, 10 * 60_000);
+      hit(idKey, 15 * 60_000);
+    }
     return { error: res.error, fields: { identifier } };
   }
   resetRateLimit(idKey);
