@@ -129,17 +129,19 @@ describe.skipIf(!url)("WP-09 merge-gate races on real Postgres", () => {
     expect(await saved(id)).toBe(true);
   });
 
-  it("N1: the wall sweep in another start does not retire a live lease, and the committed effect's outcome is kept", async () => {
+  it("N1: the wall sweep in another start does not retire a live lease; finalisation closes at the wall deadline and the committed receipt is kept", async () => {
     const id = await accepted();
     const w = parked(false);
     const worker = advance(db, w.deps, OWNER, id);
     await w.entered.p;
     await client`update harness_runs set deadline_at = now() - interval '1 minute' where id = ${id}`;
     await launch("needs_attention"); // admission runs retireOverdue
-    expect((await row(id)).status).toBe("running");
+    expect((await row(id)).status).toBe("running"); // admission leaves a live worker alone
     w.hold.open();
-    expect(await worker).toMatchObject({ ok: true, status: "completed" });
+    // finalisation closes at the wall deadline under its own lock; the committed receipt survives
+    expect(await worker).toMatchObject({ ok: true, status: "deadline", stopReason: "wall_clock" });
     expect(await saved(id)).toBe(true);
+    expect(Number((await client`select count(*)::int as n from harness_effects where run_id = ${id} and state = 'committed'`)[0].n)).toBeGreaterThan(0);
   });
 
   it("N2: a stale worker's authority stop cannot terminate its replacement (two generations)", async () => {
@@ -708,6 +710,74 @@ describe.skipIf(!url)("WP-09 merge-gate races on real Postgres", () => {
     await refund;
     expect((await client`select state from harness_usage where id = ${usage}`)[0].state).toBe("released");
     expect((await client`select model_left from harness_runs where id = ${id}`)[0].model_left).toBe(20);
+  });
+
+  // ------------------------------------------------------------------ r26 ------------------------------------------------------------------
+  /** Executor: first call asks for approval; after acceptance the body runs. */
+  const approvedBody = (body: (ctx: Parameters<StepExecutor>[0]) => Promise<StepOutcome>): StepExecutor => async (ctx) =>
+    (ctx.answer === undefined ? { status: "needs_confirm", pendingId: "r26", changes: [{ label: "x", value: "y" }] } : body(ctx));
+  const acceptedWith = async (body: Parameters<typeof approvedBody>[0]) => {
+    const d: Deps = { loader: deps.loader, executor: approvedBody(body) };
+    const id = await one(d);
+    await advance(db, d, OWNER, id);
+    expect((await resumeRun(db, d, OWNER, id, { confirm: true, pendingId: await pidOf(id) })).ok).toBe(true);
+    return { id, d };
+  };
+  const expire = (id: string) => client.unsafe(`update harness_runs set pending = ${EXPIRED} where id = '${id}'`);
+
+  it("r26 1: approval expiring right after a checkpoint refuses the DB apply that follows it", async () => {
+    let applied = false;
+    const { id, d } = await acceptedWith(async (ctx) => (await ctx.checkpoint(), await expire(ctx.runId), await ctx.effect({ kind: "db", key: "w", apply: async () => ((applied = true), 1) }), ok()));
+    expect(await advance(db, d, OWNER, id)).toMatchObject({ ok: true, status: "deadline", stopReason: "approval_expired" });
+    expect(applied).toBe(false);
+  });
+
+  it("r26 1: approval expiring between the intent receipt and dispatch means no external call", async () => {
+    let applied = false;
+    const { id, d } = await acceptedWith(async (ctx) => (await ctx.effect({ kind: "external", key: "ext", apply: async () => ((applied = true), 1) }), ok()));
+    await client.unsafe(`create or replace function h09_expire_t() returns trigger as $$ begin update harness_runs set pending = ${EXPIRED} where id = new.run_id; return new; end $$ language plpgsql`);
+    await client.unsafe("create trigger h09_expire_trg after insert on harness_effects for each row execute function h09_expire_t()");
+    try {
+      expect(await advance(db, d, OWNER, id)).toMatchObject({ ok: true, status: "deadline", stopReason: "approval_expired" });
+    } finally {
+      await client.unsafe("drop trigger if exists h09_expire_trg on harness_effects");
+    }
+    expect(applied).toBe(false);
+    expect((await client`select state from harness_effects where run_id = ${id}`)[0].state).toBe("started");
+  });
+
+  it("r26 1: approval expiring between the reservation and dispatch means no paid call and the reservation returns to its day bucket", async () => {
+    let called = false;
+    const { id, d } = await acceptedWith(async (ctx) => (await ctx.paid("model", 1, async () => ((called = true), 1)), ok()));
+    await client.unsafe(`create or replace function h09_expire_t() returns trigger as $$ begin update harness_runs set pending = ${EXPIRED} where id = new.run_id; return new; end $$ language plpgsql`);
+    await client.unsafe("create trigger h09_expire_trg after insert on harness_usage for each row execute function h09_expire_t()");
+    try {
+      expect(await advance(db, d, OWNER, id)).toMatchObject({ ok: true, status: "deadline", stopReason: "approval_expired" });
+    } finally {
+      await client.unsafe("drop trigger if exists h09_expire_trg on harness_usage");
+    }
+    expect(called).toBe(false);
+    expect((await client`select state from harness_usage where run_id = ${id}`)[0].state).toBe("released");
+    expect((await client`select model_left from harness_runs where id = ${id}`)[0].model_left).toBe(20);
+    expect(Number((await client`select coalesce(sum(used),0)::int as u from harness_budgets where scope like '%:model'`)[0].u)).toBe(0);
+  });
+
+  it("r26 1: approval expiring between two effects of one step refuses the second and keeps the first's receipt", async () => {
+    let second = false;
+    const { id, d } = await acceptedWith(async (ctx) => (await ctx.effect({ kind: "db", key: "first", apply: async () => 1 }), await expire(ctx.runId), await ctx.effect({ kind: "db", key: "second", apply: async () => ((second = true), 2) }), ok()));
+    expect(await advance(db, d, OWNER, id)).toMatchObject({ ok: true, status: "deadline", stopReason: "approval_expired" });
+    expect(second).toBe(false);
+    expect((await client`select effect_key, state from harness_effects where run_id = ${id}`).map((r) => `${r.effect_key}:${r.state}`)).toEqual(["first:committed"]);
+  });
+
+  it("r26 2: the sweep retires an accepted, approval-expired running row once its lease is dead, wall deadline still open; the receipt is kept", async () => {
+    const id = await accepted();
+    const cursor = (await client`select cursor from harness_runs where id = ${id}`)[0].cursor as number;
+    await client`insert into harness_effects (run_id, effect_key, step_idx, state, gen, result) values (${id}, ${`say:${cursor}:done`}, ${cursor}, 'committed', 1, 'true'::jsonb)`;
+    await client.unsafe(`update harness_runs set status = 'running', generation = 1, lease_owner = 'dead', lease_until = now() - interval '1 second', pending = ${EXPIRED} where id = '${id}'`);
+    await launch("needs_attention");
+    expect(await row(id)).toMatchObject({ status: "deadline", stop_reason: "approval_expired" });
+    expect(Number((await client`select count(*)::int as n from harness_effects where run_id = ${id} and effect_key = ${`say:${cursor}:done`}`)[0].n)).toBe(1);
   });
 
 });

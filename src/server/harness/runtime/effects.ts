@@ -34,7 +34,7 @@ const roundTrip = <T>(v: T): T => (v === undefined ? (null as T) : (JSON.parse(J
 
 export type EffectRuntime = {
   /** Runs `fn` in a transaction that first re-checks authority, the gate and the fence. */
-  guarded<R>(fn: (tx: Tx) => Promise<R>, perm?: string): Promise<R>;
+  guarded<R>(fn: (tx: Tx) => Promise<R>, perm?: string, fresh?: boolean): Promise<R>;
   runId: string;
   stepIdx: number;
   gen: number;
@@ -52,7 +52,7 @@ export async function runEffect<T>(rt: EffectRuntime, spec: EffectSpec<T>): Prom
       await tx.execute(sql`insert into harness_effects (run_id, effect_key, step_idx, state, gen, result) values (${rt.runId}, ${key}, ${rt.stepIdx}, 'committed', ${rt.gen}, ${toJsonb(result)})
         on conflict (run_id, effect_key) do update set state = 'committed', result = excluded.result, gen = excluded.gen, updated_at = now()`);
       return result;
-    }, spec.perm);
+    }, spec.perm, true);
   }
 
   const max = rt.maxAttempts ?? LIMITS.maxEffectAttempts;
@@ -94,7 +94,7 @@ export async function runEffect<T>(rt: EffectRuntime, spec: EffectSpec<T>): Prom
     }
   }
   // 3. the effect itself, outside any transaction, then 4. the receipt. Stop, fence and authority are checked again at dispatch: a stop committed after the intent receipt means the call is never made (the receipt stays `started` for reconcile).
-  await rt.guarded(async () => undefined, spec.perm);
+  await rt.guarded(async () => undefined, spec.perm, true);
   const result = roundTrip(await spec.apply(key));
   return commit(result);
 }

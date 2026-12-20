@@ -277,8 +277,7 @@ async function executeStep(db: DB, deps: Deps, L: Limits, lease: Lease, run: Run
   const usedPerms = new Set<string>();
 
   /** Transaction that re-checks fence, gate and authority first: every effect and paid call goes through here. */
-  let ttlChecked = false;
-  const guarded = async <R>(fn: (tx: Tx) => Promise<R>, perm?: string): Promise<R> => {
+  const guarded = async <R>(fn: (tx: Tx) => Promise<R>, perm?: string, fresh = false): Promise<R> => {
     return db.transaction(async (tx) => {
       const killedNow = await gateEngaged(tx, true);
       const r = await fence(tx, lease);
@@ -293,11 +292,9 @@ async function executeStep(db: DB, deps: Deps, L: Limits, lease: Lease, run: Run
         usedPerms.add(perm);
       }
       if (r.pending?.answered && r.pending.pendingId && !bindingOk(r.pending, nowAuth)) throw new AuthorityError();
-      // The approval TTL is judged once per worker, at its first effect boundary. After that this worker may finish the same step (receipts, an observed response, settlement).
-      if (!ttlChecked) {
-        if (r.pending?.answered && r.pending.expiresAt && Date.parse(r.pending.expiresAt) <= r.nowMs) throw new StopSignal("deadline", "approval expired", "approval_expired");
-        ttlChecked = true;
-      }
+      // The approval TTL is judged under this lock immediately before each FRESH effect (a DB apply, an external dispatch, a paid dispatch). A checkpoint, an intent
+      // write, a reservation or a receipt commit is not fresh work: the worker may still record what it already started while the approval was live.
+      if (fresh && r.pending?.answered && r.pending.expiresAt && Date.parse(r.pending.expiresAt) <= r.nowMs) throw new StopSignal("deadline", "approval expired", "approval_expired");
       return fn(tx);
     });
   };
@@ -322,7 +319,7 @@ async function executeStep(db: DB, deps: Deps, L: Limits, lease: Lease, run: Run
       const usageId = await guarded((tx) => reserve(tx, run.id, stepIdx, lease.gen, kind, units, new Date(clock()), L));
       // Stop, fence and authority are checked again at the moment of dispatch: a stop committed after the reservation means the call is never sent, and the reservation is refunded.
       try {
-        await guarded(async () => undefined);
+        await guarded(async () => undefined, undefined, true);
       } catch (e) {
         await settle(db, run.id, usageId, kind, units, new Date(clock()), "failed", new NotSentError());
         throw e;
@@ -355,6 +352,8 @@ async function finishStep(db: DB, deps: Deps, lease: Lease, actorId: string, run
     const killedNow = await gateEngaged(tx, true);
     const cur = await fence(tx, lease);
     if (killedNow || agentDisabled()) throw new StopSignal("killed", "kill switch engaged");
+    // The wall deadline is enforced under the finalisation lock too; receipts already committed are kept.
+    if (cur.deadlineMs <= cur.nowMs) throw new StopSignal("deadline", "wall clock");
     // Current authority at the finalisation boundary, read under the run lock (a worker that lost the fence never reaches this line).
     const authNow = await authorisedIn(tx, deps, actorId);
     if (!authNow) throw new AuthorityError();
@@ -504,7 +503,7 @@ async function retireOverdue(tx: Q): Promise<void> {
   // Never a run whose lease is live (its worker finishes or loses its own work, N1).
   const idle = sql`not (status = 'running' and lease_until > now())`;
   const a = await rows<{ id: string }>(tx, sql`${base} 'approval_expired' ${tail} and ${idle} and (pending->>'expiresAt')::timestamptz < now()
-    and (status = 'awaiting_input' or (status in ('queued', 'paused') and pending->>'answered' = 'true')) returning id`);
+    and (status = 'awaiting_input' or (status in ('queued', 'paused', 'running') and pending->>'answered' = 'true')) returning id`);
   const b = await rows<{ id: string }>(tx, sql`${base} 'wall_clock' ${tail} and ${idle} and deadline_at < now() returning id`);
   for (const r of [...a, ...b]) {
     const e = terminalEvent("deadline", a.some((x) => x.id === r.id) ? "approval_expired" : "wall_clock");
