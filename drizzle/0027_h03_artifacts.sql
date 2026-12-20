@@ -1,5 +1,5 @@
--- WP-03 artifacts. FRESH INSTALL ONLY: no harness table has ever been deployed, so there is nothing to upgrade. The packet is safe to re-run
--- on its own output, and it refuses (raises) if it finds either table in any other shape. Not in the drizzle journal: the coordinator integrates it.
+-- WP-03 artifacts. FRESH INSTALL ONLY: no harness table has ever been deployed, so there is nothing to upgrade. Journal migration 0027 (plan A.4); safe to re-run
+-- on its own output, and it refuses (raises) if it finds either table in any other shape.
 -- Release 1 stores the file bytes in this table (bytea, hard-capped per row below). There is no object store.
 CREATE TABLE IF NOT EXISTS harness_artifacts (
   id text PRIMARY KEY,

@@ -10,7 +10,9 @@ import { newRunId } from "@/server/harness/core/ids";
 import { loadAuthorityFromDb, type AuthorityFor } from "@/server/harness/artifacts/acl";
 import { stageTestDocument, type ContentKind, type StagedManifest } from "@/server/harness/artifacts/stage";
 
-export const SQL_FILE = readFileSync(resolve(__dirname, "../../../drizzle/harness/h03_artifacts.sql"), "utf8");
+// The artifact store is off unless HARNESS_ENABLED=1 (the harness is dormant by default); these suites exercise it switched on.
+process.env.HARNESS_ENABLED = "1";
+export const SQL_FILE = readFileSync(resolve(__dirname, "../../../drizzle/0027_h03_artifacts.sql"), "utf8");
 export const ids = DEMO_IDS;
 export const authorityFor: AuthorityFor = loadAuthorityFromDb;
 

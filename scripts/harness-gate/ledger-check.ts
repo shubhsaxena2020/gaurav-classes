@@ -2,18 +2,28 @@
  * Migration ledger and Data-API denial checks (plan A.4, A.8; Codex C-04).
  *
  *  Static  : journal contiguous and ordered, every entry has its .sql and its snapshot, no orphan .sql, the embedded PGlite module is in sync,
- *            harness SQL files are named <pkg>_<name>.sql, kept out of the journal, and each file that creates a table also enables RLS and revokes.
- *  Live PG : on a throwaway LOCAL Postgres (HARNESS_GATE_PG_URL, loopback only): apply the journal, apply every harness SQL file twice
+ *            harness migrations (journal tags NNNN_hNN_name, idx 26 and up, after r9's 0022-0025) come after r9 in order and each one that creates a table also enables RLS and revokes.
+ *            Snapshots are required only up to idx 21: r9's 0022-0025 and the harness migrations are hand-written SQL (drizzle-kit snapshots stopped at 0021).
+ *  Live PG : on a throwaway LOCAL Postgres (HARNESS_GATE_PG_URL, loopback only): apply the journal, re-apply every harness migration file twice
  *            (idempotent), then prove denial for the Supabase API roles (anon, authenticated, created here if absent):
  *            BEFORE the deploy-time lockdown (scripts/migrate.ts) the harness tables must already deny on their own; AFTER it every table must.
  *            "REST" = a real SELECT as each role on every public table (must fail with 42501 or see zero rows through RLS);
  *            "RPC"  = EXECUTE on every function in public that does not belong to an extension (must be denied).
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
+
+/** drizzle-kit snapshots exist for 0000-0021; r9 (0022-0025) and the harness migrations (0026+) are hand-written SQL without them. */
+const SNAPSHOTS_THROUGH_IDX = 21;
+const HARNESS_TAG = /^\d{4}_h\d{2}_[a-z0-9_]+$/;
+/** The harness migrations: journal entries tagged NNNN_hNN_name. */
+export function harnessEntries(e: { idx: number; tag: string; when: number }[]) {
+  return e.filter((x) => /^\d{4}_h\d{2}_/.test(x.tag));
+}
 
 export type Check = { name: string; ok: boolean; detail?: string };
 
@@ -29,20 +39,21 @@ export function staticLedger(root: string): Check[] {
   add("every journal tag starts with its own number", e.every((x) => x.tag.startsWith(String(x.idx).padStart(4, "0") + "_")), "tag number differs from idx");
   const missingSql = e.filter((x) => !existsSync(join(drizzleDir, `${x.tag}.sql`))).map((x) => x.tag);
   add("every journal entry has its .sql file", missingSql.length === 0, missingSql.join(", "));
-  const missingSnap = e.filter((x) => !existsSync(join(drizzleDir, "meta", `${String(x.idx).padStart(4, "0")}_snapshot.json`))).map((x) => x.tag);
-  add("every journal entry has its snapshot", missingSnap.length === 0, missingSnap.join(", "));
+  const missingSnap = e.filter((x) => x.idx <= SNAPSHOTS_THROUGH_IDX).filter((x) => !existsSync(join(drizzleDir, "meta", `${String(x.idx).padStart(4, "0")}_snapshot.json`))).map((x) => x.tag);
+  add("every journal entry up to idx 21 has its snapshot (later ones are hand-written SQL)", missingSnap.length === 0, missingSnap.join(", "));
   const onDisk = readdirSync(drizzleDir).filter((f) => f.endsWith(".sql"));
   const orphan = onDisk.filter((f) => !e.some((x) => `${x.tag}.sql` === f));
   add("no .sql file outside the journal in drizzle/", orphan.length === 0, orphan.join(", "));
   const gen = readFileSync(join(root, "src", "db", "migrations.generated.ts"), "utf8");
   const tags = [...gen.matchAll(/"tag": "([^"]+)"/g)].map((m) => m[1]);
   add("embedded PGlite migrations match the journal", tags.length === e.length && tags.every((t, i) => t === e[i].tag), `generated has ${tags.length}, journal has ${e.length}`);
-  const hdir = join(drizzleDir, "harness");
-  const hfiles = existsSync(hdir) ? readdirSync(hdir).filter((f) => f.endsWith(".sql")) : [];
-  add("harness SQL files are named hNN_name.sql", hfiles.every((f) => /^h\d{2}_[a-z0-9_]+\.sql$/.test(f)), hfiles.filter((f) => !/^h\d{2}_[a-z0-9_]+\.sql$/.test(f)).join(", "));
-  add("harness SQL files are not in the journal", !e.some((x) => hfiles.includes(`${x.tag}.sql`)), "a harness file was journalled");
+  const hEntries = harnessEntries(e);
+  const hfiles = hEntries.map((x) => `${x.tag}.sql`);
+  add("harness migrations are tagged NNNN_hNN_name", hEntries.every((x) => HARNESS_TAG.test(x.tag)), hEntries.filter((x) => !HARNESS_TAG.test(x.tag)).map((x) => x.tag).join(", "));
+  add("harness migrations come after r9 (idx 26 and up, contiguous at the end of the journal)", hEntries.length === 0 || (hEntries[0].idx >= 26 && e.slice(e.length - hEntries.length).every((x, i) => x === hEntries[i])), "a harness migration sits before r9 or between non-harness entries");
+  add("no harness SQL file is left outside the journal in drizzle/harness/", !existsSync(join(drizzleDir, "harness")) || readdirSync(join(drizzleDir, "harness")).filter((f) => f.endsWith(".sql")).length === 0, "drizzle/harness/*.sql is not in the journal");
   for (const f of hfiles) {
-    const sql = readFileSync(join(hdir, f), "utf8").toLowerCase();
+    const sql = readFileSync(join(drizzleDir, f), "utf8").toLowerCase();
     if (!/create table/.test(sql)) continue;
     add(`${f}: creates tables, so enables RLS, denies and revokes in the same file`, /enable row level security/.test(sql) && /deny_all|using \(false\)/.test(sql) && /revoke all/.test(sql), "missing RLS, deny policy or revoke");
     add(`${f}: idempotent forms only`, !/create table (?!if not exists)/.test(sql) && !/create index (?!if not exists)(?!concurrently if not exists)/.test(sql), "bare CREATE TABLE/INDEX");
@@ -66,13 +77,23 @@ export async function livePgChecks(url: string, root: string): Promise<PgReport>
     await sql.unsafe("do $$ begin if not exists (select 1 from pg_roles where rolname='anon') then create role anon nologin; end if; if not exists (select 1 from pg_roles where rolname='authenticated') then create role authenticated nologin; end if; end $$;");
     // Supabase grants the API roles access to everything in public by default; reproduce that so a missing lockdown is visible.
     await sql.unsafe("grant usage on schema public to anon, authenticated; alter default privileges in schema public grant all on tables to anon, authenticated; alter default privileges in schema public grant all on sequences to anon, authenticated; alter default privileges in schema public grant execute on functions to anon, authenticated;");
+    const journal = JSON.parse(readFileSync(join(root, "drizzle", "meta", "_journal.json"), "utf8")) as { entries: { idx: number; tag: string; when: number }[] };
+    const hEntries = harnessEntries(journal.entries);
+    const hfiles = hEntries.map((x) => `${x.tag}.sql`);
+    // Apply the non-harness part of the journal first so the harness tables are exactly the ones the harness migrations add.
+    const cut = mkdtempSync(join(tmpdir(), "gate-ledger-cut-"));
+    try {
+      cpSync(join(root, "drizzle"), cut, { recursive: true });
+      writeFileSync(join(cut, "meta", "_journal.json"), JSON.stringify({ ...journal, entries: journal.entries.filter((x) => !hEntries.includes(x)) }));
+      await migrate(drizzle(sql), { migrationsFolder: cut });
+    } finally {
+      rmSync(cut, { recursive: true, force: true });
+    }
+    const before = new Set((await sql`select tablename from pg_tables where schemaname='public'`).map((r) => String(r.tablename)));
     await migrate(drizzle(sql), { migrationsFolder: join(root, "drizzle") });
     add("journal applies to an empty database", true);
-    const hdir = join(root, "drizzle", "harness");
-    const hfiles = existsSync(hdir) ? readdirSync(hdir).filter((f) => f.endsWith(".sql")).sort() : [];
-    const before = new Set((await sql`select tablename from pg_tables where schemaname='public'`).map((r) => String(r.tablename)));
     for (const f of hfiles) {
-      const text = readFileSync(join(hdir, f), "utf8");
+      const text = readFileSync(join(root, "drizzle", f), "utf8");
       let first = true;
       try {
         await sql.unsafe(text);

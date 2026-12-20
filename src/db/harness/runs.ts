@@ -1,4 +1,4 @@
-/** WP-02 run engine tables. Mirrors drizzle/harness/h02_runs.sql (the SQL file is what is applied; tests check they agree). */
+/** WP-02 run engine tables. Mirrors drizzle/0026_h02_runs.sql (the SQL file is what is applied; tests check they agree). */
 import { bigserial, boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 const tz = (name: string) => timestamp(name, { withTimezone: true });

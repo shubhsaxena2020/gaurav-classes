@@ -1,4 +1,4 @@
--- WP-02 Runtime. Additive and idempotent. Not in the drizzle journal: the coordinator integrates it (plan A.4).
+-- WP-02 Runtime. Additive and idempotent. Journal migration 0026 (plan A.4).
 -- Tables: harness_runs, harness_steps, harness_events, harness_effects, harness_usage, harness_budgets, harness_gate.
 
 create table if not exists harness_runs (

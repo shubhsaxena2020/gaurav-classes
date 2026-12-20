@@ -1,4 +1,4 @@
-/** WP-03 tables. The matching additive SQL is drizzle/harness/h03_artifacts.sql (coordinator integrates the journal). */
+/** WP-03 tables. The matching additive SQL is drizzle/0027_h03_artifacts.sql (journal migration 0027). */
 import { bigint, boolean, customType, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 /** Postgres bytea as a Node Buffer (postgres.js returns Buffer, PGlite returns Uint8Array). */

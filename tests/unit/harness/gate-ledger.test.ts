@@ -16,12 +16,22 @@ function sandbox(): string {
   return dir;
 }
 
+/** Journal a harness migration the way integration does: SQL file plus a journal entry at the end. */
+function addHarness(dir: string, tag: string, sql: string) {
+  const jp = join(dir, "drizzle", "meta", "_journal.json");
+  const j = JSON.parse(readFileSync(jp, "utf8")) as { entries: { idx: number; version: string; when: number; tag: string; breakpoints: boolean }[] };
+  const last = j.entries[j.entries.length - 1];
+  j.entries.push({ idx: last.idx + 1, version: "7", when: last.when + 100, tag, breakpoints: true });
+  writeFileSync(jp, JSON.stringify(j));
+  writeFileSync(join(dir, "drizzle", `${tag}.sql`), sql);
+}
+
 describe("static ledger", () => {
   it("passes on the repository as it is", () => {
     expect(failing(staticLedger(root))).toEqual([]);
   });
 
-  it("catches a journal gap, a stray .sql file, a harness file that forgot RLS, and a journalled harness file", () => {
+  it("catches a journal gap, a stray .sql file, a harness migration that forgot RLS, and a harness SQL file left outside the journal", () => {
     const dir = sandbox();
     try {
       const jp = join(dir, "drizzle", "meta", "_journal.json");
@@ -29,9 +39,11 @@ describe("static ledger", () => {
       j.entries[5].idx = 9;
       writeFileSync(jp, JSON.stringify(j));
       writeFileSync(join(dir, "drizzle", "9999_stray.sql"), "select 1;");
-      writeFileSync(join(dir, "drizzle", "harness", "h09_bad.sql"), "create table if not exists h09_t (id int);");
+      addHarness(dir, "0099_h09_bad", "create table if not exists h09_t (id int);");
+      mkdirSync(join(dir, "drizzle", "harness"), { recursive: true });
+      writeFileSync(join(dir, "drizzle", "harness", "h09_left.sql"), "select 1;");
       const bad = failing(staticLedger(dir));
-      expect(bad).toEqual(expect.arrayContaining(["journal idx is contiguous from 0", "no .sql file outside the journal in drizzle/", "h09_bad.sql: creates tables, so enables RLS, denies and revokes in the same file"]));
+      expect(bad).toEqual(expect.arrayContaining(["journal idx is contiguous from 0", "no .sql file outside the journal in drizzle/", "0099_h09_bad.sql: creates tables, so enables RLS, denies and revokes in the same file", "no harness SQL file is left outside the journal in drizzle/harness/"]));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -42,10 +54,10 @@ describe("static ledger", () => {
     try {
       const gp = join(dir, "src", "db", "migrations.generated.ts");
       writeFileSync(gp, readFileSync(gp, "utf8").replace(/\{\s*"tag": "0021_r7_single_centre"[\s\S]*$/, "];\n"));
-      writeFileSync(join(dir, "drizzle", "harness", "h09_bare.sql"), "create table h09_t (id int); alter table h09_t enable row level security; create policy deny_all on h09_t using (false); revoke all on h09_t from anon;");
+      addHarness(dir, "0029_h09_bare", "create table h09_t (id int); alter table h09_t enable row level security; create policy deny_all on h09_t using (false); revoke all on h09_t from anon;");
       const bad = failing(staticLedger(dir));
       expect(bad).toContain("embedded PGlite migrations match the journal");
-      expect(bad).toContain("h09_bare.sql: idempotent forms only");
+      expect(bad).toContain("0029_h09_bare.sql: idempotent forms only");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -66,7 +78,7 @@ describe("live Postgres", () => {
   it.skipIf(!process.env.HARNESS_GATE_PG_URL)("catches a harness file that does not lock itself down", async () => {
     const dir = sandbox();
     try {
-      writeFileSync(join(dir, "drizzle", "harness", "h09_open.sql"), "create table if not exists h09_open (id int);");
+      addHarness(dir, "0029_h09_open", "create table if not exists h09_open (id int);");
       const r = await livePgChecks(process.env.HARNESS_GATE_PG_URL!, dir);
       expect(failing(r.checks).some((n) => n.startsWith("harness tables deny"))).toBe(true);
     } finally {

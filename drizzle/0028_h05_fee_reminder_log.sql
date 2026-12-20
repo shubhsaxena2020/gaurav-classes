@@ -1,5 +1,5 @@
 -- WP-05: a record that staff sent a fee reminder for an enrolment. Source for the "unpaid after reminder" owner exception.
--- Additive and idempotent. Not in the drizzle journal (the coordinator integrates it).
+-- Additive and idempotent. Journal migration 0028 (plan A.4).
 create table if not exists harness_fee_reminders (
   id uuid primary key default gen_random_uuid(),
   enrolment_id uuid not null references enrolments(id),
@@ -50,4 +50,12 @@ revoke all on harness_fee_reminders from public;
 do $$ begin
   if exists (select 1 from pg_roles where rolname = 'anon') then execute 'revoke all on harness_fee_reminders from anon'; end if;
   if exists (select 1 from pg_roles where rolname = 'authenticated') then execute 'revoke all on harness_fee_reminders from authenticated'; end if;
+end $$;
+
+-- The two trigger functions are not part of the API: no role gets EXECUTE through PUBLIC (a trigger runs them without it), so they cannot be called as RPC.
+revoke all on function harness_fee_reminders_check_branch() from public;
+revoke all on function harness_fee_reminders_follow_enrolment() from public;
+do $$ begin
+  if exists (select 1 from pg_roles where rolname = 'anon') then execute 'revoke all on function harness_fee_reminders_check_branch() from anon'; execute 'revoke all on function harness_fee_reminders_follow_enrolment() from anon'; end if;
+  if exists (select 1 from pg_roles where rolname = 'authenticated') then execute 'revoke all on function harness_fee_reminders_check_branch() from authenticated'; execute 'revoke all on function harness_fee_reminders_follow_enrolment() from authenticated'; end if;
 end $$;

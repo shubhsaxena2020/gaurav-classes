@@ -215,6 +215,7 @@ describe("the SQL packet: fresh install only", () => {
     await expect(c.exec("UPDATE harness_artifacts SET bytes = 4 WHERE id = 'art_x'")).rejects.toThrow(/harness_artifacts_content_chk/);
     for (const [name, ddl] of [["an earlier object-store draft", "CREATE TABLE harness_artifacts (id text PRIMARY KEY, bucket text, storage_key text)"], ["a hand-made budget table", "CREATE TABLE harness_artifacts (id text PRIMARY KEY); CREATE TABLE harness_artifact_budget (id text PRIMARY KEY, egress_bytes bigint)"]] as const) {
       const d = client(await createTestDb(false));
+      await d.exec("DROP TABLE IF EXISTS harness_artifacts, harness_artifact_budget CASCADE"); // the journal (0027) already installed the right shape
       await d.exec(ddl);
       await expect(d.exec(SQL_FILE), name).rejects.toThrow(/unexpected shape|fresh install/);
     }

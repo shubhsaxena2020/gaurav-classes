@@ -86,10 +86,10 @@ export async function seedFixture(db: DB) {
   ]);
 }
 
-/** Apply drizzle/harness/h05_fee_reminder_log.sql (multi-statement) to a PGlite or postgres.js database. */
+/** Apply drizzle/0028_h05_fee_reminder_log.sql (multi-statement) to a PGlite or postgres.js database. */
 export async function applyH05Migration(db: DB) {
   const { readFileSync } = await import("node:fs");
-  const text = readFileSync("drizzle/harness/h05_fee_reminder_log.sql", "utf8");
+  const text = readFileSync("drizzle/0028_h05_fee_reminder_log.sql", "utf8");
   const client = (db as unknown as { $client: { exec?: (q: string) => Promise<unknown>; unsafe?: (q: string) => Promise<unknown> } }).$client;
   if (client.exec) await client.exec(text);
   else await client.unsafe!(text);

@@ -159,7 +159,7 @@
     {
       "idx": 22,
       "version": "7",
-"when": 1796600000100,
+      "when": 1796600000100,
       "tag": "0022_r9a_ai_chat_tainted",
       "breakpoints": true
     },
@@ -182,6 +182,27 @@
       "version": "7",
       "when": 1796600000400,
       "tag": "0025_r9d_review_snapshots_and_ai_jobs",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796600001000,
+      "tag": "0026_h02_runs",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796600001100,
+      "tag": "0027_h03_artifacts",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796600001200,
+      "tag": "0028_h05_fee_reminder_log",
       "breakpoints": true
     }
   ]

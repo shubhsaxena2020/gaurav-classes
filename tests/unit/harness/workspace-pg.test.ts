@@ -40,7 +40,7 @@ describe.skipIf(!url)("WP-09 workspace on real Postgres", () => {
     u.pathname = `/${dbName}`;
     client = postgres(u.toString(), { max: 8, prepare: false, onnotice: () => {} });
     for (const m of migrations) for (const stmt of m.statements) await client.unsafe(stmt);
-    await client.unsafe(readFileSync("drizzle/harness/h02_runs.sql", "utf8"));
+    await client.unsafe(readFileSync("drizzle/0026_h02_runs.sql", "utf8"));
     db = drizzle(client, { schema });
     await seed(db, { multiBranch: true });
     deps = { loader: dbAuthorityLoader(db), executor: demoExecutor };

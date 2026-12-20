@@ -194,16 +194,17 @@ describe("RI-07 transport feature and probe", () => {
 });
 
 describe("RI-02 release gate", () => {
-  it("the ledger must reach 0025 with this checkout's hashes", () => {
+  it("the ledger must reach 0028 (r9's 0022-0025 plus the harness migrations 0026-0028) with this checkout's hashes", () => {
     const exp = expectedMigrations();
     const rows = exp.map((e) => ({ hash: e.hash, created_at: e.when }));
     expect(ledgerProblems(exp, rows)).toEqual([]);
-    expect(ledgerProblems(exp, rows.slice(0, -1))[0]).toMatch(/0025_r9d.*not in the ledger/);
+    expect(ledgerProblems(exp, rows.slice(0, -1))[0]).toMatch(/0028_h05.*not in the ledger/);
     expect(ledgerProblems(exp, rows.map((r, i) => (i === rows.length - 2 ? { ...r, hash: "x" } : r)))[0]).toMatch(/different hash/);
     expect(ledgerProblems(exp, [...rows, rows[rows.length - 1]])[0]).toMatch(/2 times/);
     expect(ledgerProblems(exp, [...rows, { hash: "z", created_at: exp[exp.length - 1].when + 5 }])[0]).toMatch(/newer than this release/);
-    expect(exp[exp.length - 1].tag).toMatch(/^0025_/);
-    expect(exp.map((e) => e.tag.slice(0, 4)).slice(22)).toEqual(["0022", "0023", "0024", "0025"]);
+    expect(exp[exp.length - 1].tag).toMatch(/^0028_h05/);
+    expect(exp.map((e) => e.tag.slice(0, 4)).slice(22)).toEqual(["0022", "0023", "0024", "0025", "0026", "0027", "0028"]);
+    expect(exp.slice(26).map((e) => e.when)).toEqual([1796600001000, 1796600001100, 1796600001200]);
   });
   it("checks the AI settings: allowlist, key, model, origin and the OpenCode header", () => {
     const good = { AI_BASE_URL: "https://opencode.ai/zen/go/v1", AI_API_KEY: "k", AI_MODEL: "m", AI_ALLOWED_ORIGINS: "https://opencode.ai", AI_EXTRA_HEADERS: '{"x-opencode-session":"gc-{feature}"}' } as unknown as NodeJS.ProcessEnv;
@@ -387,7 +388,7 @@ describe.skipIf(!pgUrl)("R14 on real Postgres (roles, sessions, locks)", () => {
     const r = await runMigrations(c, { lockTimeoutMs: 3000 });
     expect(r.applied.length).toBe(journalLen());
     // a table lock held by someone else: the pending migration waits at most lock_timeout and says which migration stopped
-    await c.unsafe(`delete from drizzle.__drizzle_migrations where created_at = (select max(created_at) from drizzle.__drizzle_migrations)`);
+    await c.unsafe(`delete from drizzle.__drizzle_migrations where created_at >= 1796600000400`);
     await a.unsafe(`begin; lock table ai_jobs in access exclusive mode`).catch(() => undefined);
     const d = mk();
     const t0 = Date.now();

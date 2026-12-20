@@ -52,7 +52,7 @@ describe.skipIf(!url)("WP-02 runtime on real Postgres", () => {
     u.pathname = `/${dbName}`;
     client = postgres(u.toString(), { max: 24, prepare: false, onnotice: () => {} });
     for (const m of migrations) for (const stmt of m.statements) await client.unsafe(stmt);
-    const mig = readFileSync("drizzle/harness/h02_runs.sql", "utf8");
+    const mig = readFileSync("drizzle/0026_h02_runs.sql", "utf8");
     await client.unsafe(mig);
     await client.unsafe(mig); // idempotent: a second application changes nothing and does not fail
     await client.unsafe("create table h02_side (k text, who text)");

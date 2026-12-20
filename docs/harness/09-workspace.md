@@ -18,7 +18,7 @@ The browser also calls `advance` (and `resume` after a pause) for the run it is 
 `src/server/harness/workspace/demo-executor.ts`, registered by `wiring.ts` ONLY when `HARNESS_DEMO_EXECUTOR=1` and `VERCEL_ENV !== "production"`. It emits `step.progress` and `message` events, asks once for confirmation, and writes nothing to centre data (fixed fictional figures marked "Demo data"). Optional `HARNESS_DEMO_DELAY_MS` (0 to 5000, default 450). Not set in any deployed environment.
 
 ## Run it
-1. Postgres with the app schema, `drizzle/harness/h02_runs.sql` and demo data (`npm run db:seed-demo`).
+1. Postgres with the app schema, `drizzle/0026_h02_runs.sql` and demo data (`npm run db:seed-demo`).
 2. `HARNESS_DEMO_EXECUTOR=1 HARNESS_DEMO_DELAY_MS=300 DATABASE_URL=... AUTH_SECRET=... npx next start -p 3217`
 3. `PW_PORT=3217 PW_GPU=1 npx playwright test tests/e2e/harness-09.spec.ts --workers=2`
 4. Unit: `npx vitest run tests/unit/harness/workspace --maxWorkers=2`; the Postgres-backed file runs when `TEST_PG_URL` is set.
