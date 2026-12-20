@@ -15,7 +15,8 @@ import { ArtifactManifestSchema, manifestProblems, type ArtifactRef } from "../c
 import { decideDownload, envHarnessEnabled, sessionStillValid, type AuthorityFor, type DenyWhy, type HarnessEnabled } from "./acl";
 import { CONTENT_TYPES, LIMITS, type ArtifactKind } from "./limits";
 import { renderDocSpec } from "./render";
-import { audienceFor, isStaged, projectionOf, type ContentKind, type StagedManifest, type StoredManifest } from "./stage";
+import { isOpsKind } from "../ops/kinds";
+import { audienceFor, isStaged, projectionOf, type StagedManifest, type StoredManifest } from "./stage";
 
 export class BudgetExhausted extends Error {
   constructor(readonly which: "retained" | "monthly" | "actor", msg: string) {
@@ -45,6 +46,7 @@ export type SaveInput = {
 };
 /** Code-owned marking printed in every format. Callers cannot change or remove it. */
 export function markingFor(m: Pick<StagedManifest, "sensitivity" | "contentKind">): string {
+  if (isOpsKind(m.contentKind)) return "Gaurav Classes. Private and confidential. Reissued copy for authorised staff only; hand over only to the student or guardian.";
   const level = m.sensitivity === "D0" || m.sensitivity === "D1" ? "Internal" : "Private and confidential";
   const kind = m.contentKind === "key" ? " Answer key: teachers only." : "";
   return `Gaurav Classes. ${level}. Prepared by the assistant for authorised staff only; do not forward.${kind}`;
@@ -158,8 +160,10 @@ export type Delivery = { ok: true; bytes: Buffer; kind: ArtifactKind; contentTyp
 export const genericFilename = (artifactId: string, kind: string): string => `document-${artifactId.slice(4, 12)}.${kind}`;
 
 export function manifestOf(row: Meta): StoredManifest {
-  if (row.sourceKind !== "test" || !row.sourceId || (row.contentKind !== "paper" && row.contentKind !== "key")) throw new Error("not a test document");
-  return { ...ArtifactManifestSchema.parse({ artifactId: row.id, ownerActorId: row.ownerActorId, runId: row.runId, purpose: row.purpose, sensitivity: row.sensitivity, acl: row.acl, tainted: row.tainted, requires: row.requires, expiresAt: row.expiresAt.toISOString() }), sourcePerm: row.sourcePerm, contentKind: row.contentKind as ContentKind, sourceKind: "test", sourceId: row.sourceId, sourceStamp: row.sourceStamp ?? "" };
+  const isTest = row.sourceKind === "test" && (row.contentKind === "paper" || row.contentKind === "key");
+  const isOps = row.sourceKind === "ops" && isOpsKind(row.contentKind);
+  if (!row.sourceId || (!isTest && !isOps)) throw new Error("not a known document");
+  return { ...ArtifactManifestSchema.parse({ artifactId: row.id, ownerActorId: row.ownerActorId, runId: row.runId, purpose: row.purpose, sensitivity: row.sensitivity, acl: row.acl, tainted: row.tainted, requires: row.requires, expiresAt: row.expiresAt.toISOString() }), sourcePerm: row.sourcePerm, contentKind: row.contentKind as StoredManifest["contentKind"], sourceKind: row.sourceKind as "test" | "ops", sourceId: row.sourceId, sourceStamp: row.sourceStamp ?? "" };
 }
 
 export type ReadOptions = {

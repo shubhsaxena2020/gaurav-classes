@@ -8,20 +8,31 @@ import type { DB } from "@/db";
 import { authorizeEffect, type ArtifactManifest, type Authority } from "../core/contract";
 import { ARTIFACT_PERM, holdsRight, SOURCE_PERM } from "./acl";
 import { LIMITS } from "./limits";
-import { loadTestProjection, projectionDigest, type TestProjection } from "./source";
+import { loadTestProjection, projectionDigest } from "./source";
+import type { DocSpec } from "./docspec";
+import type { OpsKind } from "../ops/kinds";
 
 export const CONTENT_KINDS = ["paper", "key"] as const;
 export type ContentKind = (typeof CONTENT_KINDS)[number];
 
-export type StoredManifest = ArtifactManifest & { sourcePerm: string; contentKind: ContentKind; sourceKind: "test"; sourceId: string; sourceStamp: string };
+/** `test` sources are WP-03 papers and keys; `ops` sources are the WP-08 single-student reissues (ops/stage.ts). */
+export type StoredManifest = ArtifactManifest & { sourcePerm: string; contentKind: ContentKind | OpsKind; sourceKind: "test" | "ops"; sourceId: string; sourceStamp: string };
 export type StagedManifest = Readonly<StoredManifest>;
 
 /** Brand + immutability: a staged manifest is deep-frozen AND its JSON snapshot is recorded; any later change un-brands it. */
 const STAGED = new WeakMap<object, string>();
 export const isStaged = (m: unknown): m is StagedManifest => typeof m === "object" && m !== null && STAGED.get(m) === JSON.stringify(m);
 /** The frozen server-built document body of a staged manifest. The caller cannot supply or replace it. */
-const PROJECTIONS = new WeakMap<object, TestProjection>();
-export const projectionOf = (m: object): TestProjection | undefined => PROJECTIONS.get(m);
+const PROJECTIONS = new WeakMap<object, { spec: DocSpec }>();
+export const projectionOf = (m: object): { spec: DocSpec } | undefined => PROJECTIONS.get(m);
+
+/** The ONE way a manifest becomes "staged": deep-freeze it, record its JSON snapshot and attach the server-built body. Used by every stager. */
+export function brandStaged(m: StoredManifest, projection: { spec: DocSpec }): StagedManifest {
+  const out = Object.freeze(m);
+  STAGED.set(out, JSON.stringify(out));
+  PROJECTIONS.set(out, projection);
+  return out;
+}
 
 export class StagingDenied extends Error {
   constructor(readonly why: string) {
@@ -74,11 +85,8 @@ export async function stageTestDocument(db: DB, a: StageArgs): Promise<StagedMan
     sourceId: proj.testId,
     sourceStamp: projectionDigest(proj),
   };
-  const out = Object.freeze(m);
-  STAGED.set(out, JSON.stringify(out));
-  PROJECTIONS.set(out, proj);
-  return out;
+  return brandStaged(m, proj);
 }
 
 /** Renderer audience is DERIVED from the stored content kind, never chosen by the caller. */
-export const audienceFor = (k: ContentKind): "student" | "teacher" => (k === "key" ? "teacher" : "student");
+export const audienceFor = (k: string): "student" | "teacher" => (k === "key" ? "teacher" : "student");
