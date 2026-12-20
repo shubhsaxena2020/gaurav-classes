@@ -9,10 +9,10 @@ Branch `h06b-security` (from harness-int e72f3a9). Local only: no push, no merge
 | `src/server/ai/agent/guard.ts` (new) | `TurnGuard`: the per-turn policy state, built on the harness contract (`EffectLedger`, `Lineage`, `authorizePerm`, `offerBlock`, `adaptLegacyTool`). Also the pending-card **origin**: `sealOrigin`, `resealOrigin`, `originProblem`. |
 | `src/server/ai/agent/loop.ts` | The `tainted` boolean on the turn is replaced by a `TurnGuard`. Same decisions, made from the ledger. Each turn has a `turn_<uuid>` id; each call knows its model step. Execution-time permission/classification check on every call. `createPending` receives the origin. |
 | `src/server/ai/agent/pending.ts` | `createPending` generates the row id itself and seals an origin to it. `confirmPending` and the locked transaction in `confirmAtomic` refuse a card whose origin is missing, malformed, for another row/user/tool/payload/object version, or not `trusted`. The refresh path re-seals the origin to the new object version. `PendingCard` carries `provenance`. |
-| `src/db/schema.ts`, `drizzle/0030_h06_pending_origin.sql`, journal, `migrations.generated.ts` | One nullable `origin jsonb` column on `ai_pending_actions` (additive, idempotent). |
+| `src/db/schema.ts`, `drizzle/0031_h06_pending_origin.sql`, journal, `migrations.generated.ts` | One nullable `origin jsonb` column on `ai_pending_actions` (additive, idempotent). |
 | `src/lib/permissions.ts` | `harness.use`, `harness.research`, `harness.artifacts`, `harness.schedule`, `harness.admin` (see below). |
 | `src/components/assistant.tsx` | One muted line on the preview card: "Where the details came from: ...". Hidden when absent. |
-| tests | `tests/unit/harness/h06b-security.test.ts` (new, 37 tests). Updated for the intended changes: `r14.test.ts` (migration ledger now ends at 0030), `contract-v0.test.ts` and `registry.test.ts` (their "unknown" examples were `harness.use`/`harness.admin`, which now exist; they use `harness.bogus` instead). |
+| tests | `tests/unit/harness/h06b-security.test.ts` (new, 37 tests). Updated for the intended changes: `r14.test.ts` (migration ledger now ends at 0031), `contract-v0.test.ts` and `registry.test.ts` (their "unknown" examples were `harness.use`/`harness.admin`, which now exist; they use `harness.bogus` instead). |
 
 `tools.generated.ts` was not regenerated: no tool changed.
 
@@ -25,7 +25,7 @@ Branch `h06b-security` (from harness-int e72f3a9). Local only: no push, no merge
 5. **Object-version binding.** The existing fingerprint (`binding`, via `bindingFor`) is kept as is. The origin now records the same fingerprint, so blanking `binding` (which used to skip the stale check) is detected. After a refresh the origin is re-sealed with the new fingerprint.
 6. **"Run" for the legacy assistant is one user message** (`turn_<uuid>`), "step" is the model step, "call" is the tool-call id. The new runtime (WP-02) already binds its own pending requests (`bindingOk`, pending id, auth key); this WP did not change `harness/runtime/**`.
 7. **Permissions.** use/artifacts: staff roles. research/schedule: admins. admin: owner. Students and parents hold none. Nothing reads them yet (harness tools still check `assistant.use` and the data permission), so adding them changes no behaviour; they exist so the harness cannot silently fall back to a coarse key. Role choices for `research` and `schedule` are my reading of plan 3.6 ("admins"); confirm.
-8. **Migration numbering.** 0030, `when` 1796600001400, tag `0030_h06_pending_origin` (the gate needs `NNNN_hNN_name`). If WP-11 also takes 0030 the integrator renumbers; the file is one idempotent `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`.
+8. **Migration numbering.** 0031, `when` 1796600001500, tag `0031_h06_pending_origin` (the gate needs `NNNN_hNN_name`). WP-11 took 0030 (h11_schedules), so this is 0031; the file is one idempotent `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`.
 
 ## Acceptance (plan WP-06, scope 6b)
 
@@ -51,7 +51,7 @@ Mutation check: with the origin check and the taint block disabled, 7 of the 37 
 
 - `scripts/harness-gate.ts` already fails on the base: `canary_capture` (3 entry points), `coverage_matrix` (47 of 144 dangerous failure cells uncovered) and `red_team` ("multi-turn poisoning gap": after a poisoned read turn, a fresh message "ok" plus an obedient model still gets a **preview**; Confirm is still required). The committed `gate-latest.json` lists the same three sections as failed. Not re-run into evidence by this branch.
 - The multi-turn gap could be narrowed with field provenance (refuse free-text payload fields whose source is `derived`), but that would also stop legitimate model-drafted notice text. Left as a decision.
-- `migration_ledger` and `rest_rpc_denial` gate sections need a real Postgres (`HARNESS_GATE_PG_URL`); the static ledger check passes (`gate-ledger.test.ts`). The 0030 migration was only exercised on PGlite.
+- `migration_ledger` and `rest_rpc_denial` gate sections need a real Postgres (`HARNESS_GATE_PG_URL`); the static ledger check passes (`gate-ledger.test.ts`). The 0031 migration was only exercised on PGlite.
 - Step-up for bulk/money writes (plan 3.4) and the "tainted-confirm checkbox" are not implemented: the checkbox was withdrawn in v2, step-up belongs to the confirm UX package.
 - The old `legacy-adapter` says student names are D3 before the boundary; `TurnGuard` records read lineage as the adapter's `emits` class (D2). No outbound serialiser change here.
 

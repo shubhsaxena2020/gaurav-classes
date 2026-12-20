@@ -78,11 +78,11 @@ Reviewed `e72f3a9..761cdfa` on `h06b-security` using the checklist in `WP-06B-SE
 
 ### 10. Low — NULL-origin refusal depends on completing the application rollout
 
-**Location** `drizzle/0030_h06_pending_origin.sql:3`, `src/server/ai/agent/pending.ts:113`
+**Location** `drizzle/0031_h06_pending_origin.sql:3`, `src/server/ai/agent/pending.ts:113`
 
 **Scenario.** After the additive migration, a previous-version instance can still create and accept NULL-origin cards during a rolling deployment or rollback. A new instance refuses those same cards. The documented one-time expiry window starts when the last old writer stops. New code also needs the column in place before its first pending-row query.
 
-**Fix.** Apply and verify migration 0030 before starting the new code. Drain old assistant prepare and Confirm handlers during cutover, and invalidate legacy pending cards using the regular cancellation and scrubbing path if the deployment requires a sharp enforcement boundary. Preserve NULL refusal for pre-migration cards.
+**Fix.** Apply and verify migration 0031 before starting the new code. Drain old assistant prepare and Confirm handlers during cutover, and invalidate legacy pending cards using the regular cancellation and scrubbing path if the deployment requires a sharp enforcement boundary. Preserve NULL refusal for pre-migration cards.
 
 ## Checks that were sound
 

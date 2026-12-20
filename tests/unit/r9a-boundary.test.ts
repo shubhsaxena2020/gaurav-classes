@@ -296,7 +296,8 @@ describe("L2: retention of prompts and previews", () => {
     process.env.AI_LOG_PROMPTS = "1";
     await runTurn(ctx(adminGeeta, spy(call("find_students", { query: "Aarav" }), say("done"))), "find Aarav 9000001001");
     rows = await db.select().from(s.aiCalls).where(eq(s.aiCalls.userId, adminGeeta.userId));
-    expect(rows.some((r) => r.prompt.includes("[STU_"))).toBe(true);
+    expect(rows.some((r) => r.prompt.length > 0)).toBe(true); // WP-06b finding 7: the stored copy has pseudonym references scrubbed
+    expect(rows.some((r) => /\[?(STU|PHONE|EMAIL)_[a-z]{5}_\d/.test(r.prompt))).toBe(false);
     await assertNothingPersonal(rows.map((r) => r.prompt).join("\n"), "logged prompt");
   });
 
