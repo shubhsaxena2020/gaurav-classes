@@ -57,11 +57,14 @@ export async function decideDownload(db: DB, auth: Authority | null, manifest: S
   if (!auth) return { ok: false, why: "no_authority" };
   if (!auth.active) return { ok: false, why: "inactive" };
   if (!authorizeEffect(auth, ARTIFACT_PERM)) return { ok: false, why: "permission" };
-  if (manifest.sourcePerm !== SOURCE_PERM || !authorizeEffect(auth, SOURCE_PERM)) return { ok: false, why: "source_permission" };
+  // WP-08 single-student reissues have their own source permission and live rights check (ops/decide.ts); the test checks below never apply to them.
+  const ops = manifest.sourceKind === "ops";
+  if (!ops && (manifest.sourcePerm !== SOURCE_PERM || !authorizeEffect(auth, SOURCE_PERM))) return { ok: false, why: "source_permission" };
   if (status !== "ready") return { ok: false, why: "not_ready" };
   if (Date.parse(manifest.expiresAt) <= now) return { ok: false, why: "expired" };
   if (manifestProblems(manifest, now).length) return { ok: false, why: "bad_manifest" };
   if (manifest.acl.kind !== "actors" || !manifest.acl.actorIds.includes(auth.actorId)) return { ok: false, why: "not_in_acl" };
+  if (ops) return (await import("../ops/decide")).decideOps(db, auth, manifest);
   // The stored manifest is persisted data, not trusted input: it must have exactly the shape staging produces.
   if ((manifest.contentKind !== "paper" && manifest.contentKind !== "key") || manifest.sourceKind !== "test" || !manifest.sourceId) return { ok: false, why: "bad_manifest" };
   if (manifest.requires.length !== 1 || !manifest.requires[0].startsWith("batch:")) return { ok: false, why: "bad_manifest" };
