@@ -952,7 +952,7 @@ export const attendanceMonthly = pgTable(
 // Phase E: notification centre. One event per published change (or announcement); one recipient row per student, linked parent and teacher,
 // inserted set-based in the same transaction as the change. In-app inbox, unread counts and the staff WhatsApp "not yet informed" list read these.
 // ---------------------------------------------------------------------------------------------
-export const notificationKindEnum = pgEnum("notification_kind", ["class_cancelled", "class_moved", "class_extra", "class_substitute", "class_room", "class_restored", "announcement", "request_new", "request_decided", "homework_reminder"]);
+export const notificationKindEnum = pgEnum("notification_kind", ["class_cancelled", "class_moved", "class_extra", "class_substitute", "class_room", "class_restored", "announcement", "request_new", "request_decided", "homework_reminder", "harness_schedule"]);
 export const notificationRoleEnum = pgEnum("notification_role", ["student", "parent", "teacher", "admin"]);
 
 export const notificationEvents = pgTable(

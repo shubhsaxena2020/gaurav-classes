@@ -393,7 +393,7 @@ function eventVisible(scope: Scope) {
   const e = notificationEvents;
   return and(
     // Requests (phase H) are not notices: their events are read in the approvers' and requesters' inboxes only.
-    sql`${e.kind} not in ('request_new', 'request_decided', 'homework_reminder')`,
+    sql`${e.kind} not in ('request_new', 'request_decided', 'homework_reminder', 'harness_schedule')`,
     // branchCond is undefined for a super admin, and or(a, undefined) would silently drop the branch-less side, hiding every branch notice from the owner.
     scope.all ? undefined : or(isNull(e.branchId), branchCond(scope, e.branchId)),
     scope.role === "teacher" ? sql`${e.batchId} in (select bt.batch_id from batch_teachers bt where bt.teacher_id = ${scope.userId})` : undefined,

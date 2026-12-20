@@ -204,6 +204,13 @@
       "when": 1796600001200,
       "tag": "0028_h05_fee_reminder_log",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796600001300,
+      "tag": "0029_h11_schedules",
+      "breakpoints": true
     }
   ]
 }
