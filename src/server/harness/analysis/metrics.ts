@@ -23,7 +23,7 @@ export const LIST_CAP = 20;
 /** Active, in-audience enrolments of active students in live batches. Aliases: e (enrolments), s (students), b (batches). */
 export const eligible = (a: Audience, o: { activeBatch?: boolean } = {}): SQL => sql`
   from enrolments e
-  join students s on s.id = e.student_id and s.branch_id = e.branch_id and s.active and s.deleted_at is null and ${audienceCond(a, "s.branch_id", null)}
+  join students s on s.id = e.student_id and  s.active and s.deleted_at is null and ${audienceCond(a, "s.branch_id", null)}
   join batches b on b.id = e.batch_id and b.branch_id = e.branch_id and b.deleted_at is null ${o.activeBatch ? sql`and b.active` : sql``} and ${audienceCond(a, "b.branch_id", "b.id")}
   where e.status = 'active' and ${audienceCond(a, "e.branch_id", "e.batch_id")}`;
 
