@@ -132,6 +132,18 @@ describe("inert notes", () => {
 });
 
 describe("visibility, search and retention", () => {
+  it("ranks the better match first and returns bounded, tag-free snippets", async () => {
+    const t = auth("00000000-0000-4000-8000-0000000000aa", "teacher");
+    await commitMemory(db, t, { scope: "user", key: "note", value: "Library keys are with the peon" }, { actionId: act(), now: T0 });
+    await commitMemory(db, t, { scope: "user", key: "note", value: "Library timetable: library period on Tuesday, library duty Friday" }, { actionId: act(), now: T0 });
+    const hits = await searchOwn(db, t, "library", { now: T0, limit: 5 });
+    expect(hits.length).toBe(2);
+    expect(hits[0].snippet).toMatch(/period|duty|timetable/i);
+    expect(hits[0].rank).toBeGreaterThan(hits[1].rank);
+    expect(hits.every((h) => h.snippet.length <= 200 && !/[<>]|\\[\\[|\\]\\]/.test(h.snippet))).toBe(true);
+    expect(await searchOwn(db, t, "x", { now: T0 })).toEqual([]);
+    expect(await searchOwn(db, t, "\u0027); drop table harness_memory; --", { now: T0 })).toEqual([]);
+  });
   it("one teacher never sees or finds another teacher's memory", async () => {
     const other = auth("00000000-0000-4000-8000-0000000000d4", "teacher");
     await commitMemory(db, teacher, { scope: "user", key: "note", value: "Fee waiver discussion with the Sharma family" }, { actionId: act(), now: T0 });
