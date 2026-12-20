@@ -31,16 +31,9 @@ end $$;
 drop trigger if exists harness_fee_reminders_branch_trg on harness_fee_reminders;
 create trigger harness_fee_reminders_branch_trg before insert or update on harness_fee_reminders for each row execute function harness_fee_reminders_check_branch();
 
--- The reverse direction (H5-16): when an enrolment moves branch, its reminder rows follow, so the invariant cannot be broken from the parent side.
-create or replace function harness_fee_reminders_follow_enrolment() returns trigger language plpgsql as $$
-begin
-  if new.branch_id is distinct from old.branch_id then
-    update harness_fee_reminders set branch_id = new.branch_id where enrolment_id = new.id;
-  end if;
-  return new;
-end $$;
-drop trigger if exists harness_fee_reminders_follow_trg on enrolments;
-create trigger harness_fee_reminders_follow_trg after update of branch_id on enrolments for each row execute function harness_fee_reminders_follow_enrolment();
+-- DEFERRED: the enrolment-side trigger that moves reminder rows when an enrolment changes branch (H5-16) is NOT installed here. The harness ships dormant,
+-- and a trigger on enrolments would write to harness data whatever the master switch says. It belongs to the migration that enables reminder logging,
+-- which must first reconcile any reminder rows whose branch has drifted from their enrolment.
 
 alter table harness_fee_reminders enable row level security;
 drop policy if exists harness_fee_reminders_deny_all on harness_fee_reminders;
@@ -52,10 +45,9 @@ do $$ begin
   if exists (select 1 from pg_roles where rolname = 'authenticated') then execute 'revoke all on harness_fee_reminders from authenticated'; end if;
 end $$;
 
--- The two trigger functions are not part of the API: no role gets EXECUTE through PUBLIC (a trigger runs them without it), so they cannot be called as RPC.
+-- The trigger function is not part of the API: no role gets EXECUTE through PUBLIC (a trigger runs it without it), so it cannot be called as RPC.
 revoke all on function harness_fee_reminders_check_branch() from public;
-revoke all on function harness_fee_reminders_follow_enrolment() from public;
 do $$ begin
-  if exists (select 1 from pg_roles where rolname = 'anon') then execute 'revoke all on function harness_fee_reminders_check_branch() from anon'; execute 'revoke all on function harness_fee_reminders_follow_enrolment() from anon'; end if;
-  if exists (select 1 from pg_roles where rolname = 'authenticated') then execute 'revoke all on function harness_fee_reminders_check_branch() from authenticated'; execute 'revoke all on function harness_fee_reminders_follow_enrolment() from authenticated'; end if;
+  if exists (select 1 from pg_roles where rolname = 'anon') then execute 'revoke all on function harness_fee_reminders_check_branch() from anon'; end if;
+  if exists (select 1 from pg_roles where rolname = 'authenticated') then execute 'revoke all on function harness_fee_reminders_check_branch() from authenticated'; end if;
 end $$;

@@ -672,11 +672,10 @@ describe("Codex r11 regressions (H5N-01 .. H5N-11 and the H5 partials)", () => {
     }
   });
 
-  it("H5N-10 / H5-16: the packet upgrades a database that already holds duplicate and mismatched reminders, and the reverse branch invariant holds", async () => {
+  it("H5N-10 / H5-16: the packet upgrades a database that already holds duplicate and mismatched reminders, and (R1) no enrolment-side trigger writes harness data", async () => {
     const old = await createTestDb(false);
     await seedFixture(old);
     // createTestDb already ran the journaled 0028; rebuild the OLD (pre-unique-key) shape it is meant to upgrade.
-    await old.execute(sql`drop trigger if exists harness_fee_reminders_follow_trg on enrolments`);
     await old.execute(sql`drop table harness_fee_reminders`);
     await old.execute(sql`create table harness_fee_reminders (id uuid primary key default gen_random_uuid(), enrolment_id uuid not null references enrolments(id), branch_id uuid not null references branches(id), sent_on date not null, channel text not null default 'whatsapp', overdue_paise integer not null default 0, recorded_by uuid, created_at timestamptz not null default now())`);
     await old.execute(sql`insert into harness_fee_reminders (enrolment_id, branch_id, sent_on, channel, overdue_paise, created_at) values
@@ -690,10 +689,17 @@ describe("Codex r11 regressions (H5N-01 .. H5N-11 and the H5 partials)", () => {
       { eid: ID.eS4, branch: ID.b1, ch: "whatsapp", paise: 400 }, // branch repaired to the enrolment's branch
     ]);
     await applyH05Migration(old); // idempotent
-    // reverse direction: moving the enrolment moves its reminders with it
+    // R1: the enrolment-side follow trigger is deferred, so a branch correction on an enrolment must not touch harness data while the harness is dormant.
+    expect(process.env.HARNESS_ENABLED).toBeUndefined();
+    const trg = rowsOf<{ n: number }>(await old.execute(sql`select count(*)::int as n from pg_trigger where tgname = 'harness_fee_reminders_follow_trg' and not tgisinternal`));
+    expect(trg[0].n).toBe(0);
+    const fn = rowsOf<{ n: number }>(await old.execute(sql`select count(*)::int as n from pg_proc where proname = 'harness_fee_reminders_follow_enrolment'`));
+    expect(fn[0].n).toBe(0);
+    const before = rowsOf<{ branch: string }>(await old.execute(sql`select branch_id::text as branch from harness_fee_reminders where enrolment_id = ${ID.eS4}::uuid`));
     await old.execute(sql`update enrolments set branch_id = ${ID.b2}::uuid where id = ${ID.eS4}::uuid`);
-    const [moved] = rowsOf<{ branch: string }>(await old.execute(sql`select branch_id::text as branch from harness_fee_reminders where enrolment_id = ${ID.eS4}::uuid`));
-    expect(moved.branch).toBe(ID.b2);
+    const after = rowsOf<{ branch: string }>(await old.execute(sql`select branch_id::text as branch from harness_fee_reminders where enrolment_id = ${ID.eS4}::uuid`));
+    expect(after).toEqual(before);
+    expect(after[0].branch).toBe(ID.b1);
   }, 280_000);
 
   it("H5-05 / H5N-05: the digest survives a JSONB round-trip (key order), covers the source provenance, and cannot be reused for a different snapshot", async () => {
