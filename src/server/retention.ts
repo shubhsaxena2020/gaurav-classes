@@ -113,7 +113,7 @@ export async function runRetention(db: DB, opts: { now?: Date; chunk?: number } 
   // A preview that was never confirmed or cancelled expires after 10 minutes and can no longer run: its payload (phone numbers) goes now, not in 30 days.
   // The chat history holds a second copy of every preview card, so the cards are masked in the same pass (R9: they used to keep their details).
   const due = rowsOf<{ id: string; user_id: string }>(
-    await db.execute(sql`select id, user_id from ai_pending_actions where payload <> '{}'::jsonb and (status <> 'pending' or expires_at < ${now.toISOString()}::timestamptz) limit ${Math.min(chunk, 500)}`),
+    await db.execute(sql`select id, user_id from ai_pending_actions where payload <> '{}'::jsonb and status not in ('running', 'unknown') and (status <> 'pending' or expires_at < ${now.toISOString()}::timestamptz) limit ${Math.min(chunk, 500)}`),
   );
   for (const r of due) {
     await db.execute(sql`update ai_pending_actions set status = case when status = 'pending' then 'cancelled' else status end where id = ${r.id} and status = 'pending'`);

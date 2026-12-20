@@ -18,8 +18,11 @@ export const maskPreview = (p: PreviewLines): PreviewLines => {
  * Takes a transaction as well as the pool, so the confirmation can do this in the same transaction as the business write.
  */
 export async function scrubPending(db: DB, userId: string, id: string) {
-  const [row] = await db.select({ preview: aiPendingActions.preview }).from(aiPendingActions).where(and(eq(aiPendingActions.id, id), eq(aiPendingActions.userId, userId)));
+  const [row] = await db.select({ preview: aiPendingActions.preview, status: aiPendingActions.status }).from(aiPendingActions).where(and(eq(aiPendingActions.id, id), eq(aiPendingActions.userId, userId)));
   if (!row) return;
+  // A card that is running or unknown is still open: its origin is what lets it be settled (see advanceCard), so nothing here (retention, clearing the
+  // chat, a settlement) may clear it. It is scrubbed once it reaches a terminal status.
+  if (row.status === "running" || row.status === "unknown") return;
   // The origin goes with the payload: once a card can no longer run, its turn, call and field provenance have no further use.
   await db.update(aiPendingActions).set({ payload: {}, origin: null, preview: maskPreview(row.preview as PreviewLines) }).where(eq(aiPendingActions.id, id));
   const msgs = await db.select({ id: aiChatMessages.id, cards: aiChatMessages.cards }).from(aiChatMessages).where(and(eq(aiChatMessages.userId, userId), sql`${aiChatMessages.cards} @> ${JSON.stringify([{ type: "preview", actionId: id }])}::jsonb`));

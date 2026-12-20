@@ -20,6 +20,8 @@ import { allTools, toolByName, toolDefs, toolsFor, type Card, type ToolCtx } fro
 export const MAX_STEPS = AGENT_CONFIG.loop.maxSteps;
 export const MAX_TOOL_CALLS_PER_STEP = AGENT_CONFIG.loop.maxToolCallsPerStep;
 export const HISTORY_MESSAGES = 10;
+/** How far back along a chain of clarifications the original typed request is looked for (rows, bounded). */
+export const CHAIN_MAX_ROWS = 50;
 /** Chat history is kept this long, then pruned. */
 export const RETENTION_DAYS = 30;
 const MAX_USER_CHARS = 2000;
@@ -112,18 +114,26 @@ export function jsonActionFallback(content: string | null): ToolCall | null {
 type ChatRow = typeof aiChatMessages.$inferSelect;
 const cardsOf = (r: ChatRow): { type?: string; options?: unknown }[] => (Array.isArray(r.cards) ? (r.cards as unknown[]).filter((c): c is { type?: string } => !!c && typeof c === "object") : []);
 /** A row where the person pressed a button the server issued: its content is a stored label. */
-const isPicked = (r: ChatRow) => r.role === "user" && cardsOf(r).some((c) => c.type === "picked");
+const optionsOf = (r: ChatRow): string[] => cardsOf(r).flatMap((c) => (c.type === "choices" && Array.isArray(c.options) ? c.options.filter((o): o is string => typeof o === "string") : []));
 /** An answer that ended in a question with at least one button. An empty choices card asks nothing a typed reply could complete. */
 const asksWithButtons = (r: ChatRow) => r.role !== "user" && cardsOf(r).some((c) => c.type === "choices" && Array.isArray(c.options) && c.options.length > 0);
 /**
  * What the person TYPED in the request behind the latest answer (rows are newest first, rows[0] is that answer). Walks back through a chain of clarifications
  * (answer with buttons, pressed button, answer with buttons, ...), skipping the pressed buttons, to the message the person typed. A stored label is never returned.
+ * A pressed button is followed by its link, not by its timestamp: a marked row must be the answer to the very question (choiceId) that sits just before it, and a
+ * row from before the marker existed counts as a press only when its text is exactly one of the buttons of the question just before it. Any break in the chain ends the walk.
  */
 export function typedRequest(rows: ChatRow[]): string {
   for (let i = 1; i < rows.length; i++) {
     const r = rows[i];
     if (r.role === "user") {
-      if (isPicked(r)) continue;
+      const asked = rows[i + 1] && rows[i + 1].role !== "user" ? rows[i + 1] : undefined;
+      const marker = cardsOf(r).find((c) => c.type === "picked") as { choiceId?: unknown } | undefined;
+      if (marker) {
+        if (asked && cardsOf(asked).some((c) => c.type === "choices" && (c as { choiceId?: unknown }).choiceId === marker.choiceId)) continue;
+        return "";
+      }
+      if (asked && asksWithButtons(asked) && optionsOf(asked).includes(r.content)) continue;
       return r.tainted ? "" : r.content.slice(0, MAX_USER_CHARS);
     }
     if (!asksWithButtons(r)) return "";
@@ -132,11 +142,13 @@ export function typedRequest(rows: ChatRow[]): string {
 }
 
 async function loadHistory(db: DB, userId: string): Promise<{ messages: ChatMessage[]; /** the last answer showed text other people wrote */ lastTainted: boolean; /** what the person typed in the request before it (empty when that was a stored button label) */ lastUser: string; /** the last answer ended in a question with buttons, so a typed reply to it completes the request before it */ lastAsked: boolean }> {
-  const rows = await db.select().from(aiChatMessages).where(eq(aiChatMessages.userId, userId)).orderBy(desc(aiChatMessages.createdAt)).limit(HISTORY_MESSAGES);
+  // The chain of clarifications is followed up to CHAIN_MAX_ROWS back; the model is still shown only the last HISTORY_MESSAGES.
+  const chain = await db.select().from(aiChatMessages).where(eq(aiChatMessages.userId, userId)).orderBy(desc(aiChatMessages.createdAt)).limit(CHAIN_MAX_ROWS);
+  const rows = chain.slice(0, HISTORY_MESSAGES);
   const last = rows[0];
   const lastTainted = !!last && last.role !== "user" && last.tainted;
   const lastAsked = !!last && asksWithButtons(last);
-  const lastUser = last && last.role !== "user" ? typedRequest(rows) : "";
+  const lastUser = last && last.role !== "user" ? typedRequest(chain) : "";
   // An answer from a turn that read text other people wrote is kept for the person to read, but never handed back to the model to plan a write from.
   // The same holds for a button label the server stored.
   return { messages: rows.reverse().map((r) => ({ role: r.role === "user" ? ("user" as const) : ("assistant" as const), content: r.tainted ? (r.role === "user" ? OMITTED_CHOICE : OMITTED_ANSWER) : r.content.slice(0, 1500) })), lastTainted, lastUser, lastAsked };
@@ -148,7 +160,7 @@ async function loadHistory(db: DB, userId: string): Promise<{ messages: ChatMess
  */
 export async function resolveChoice(db: DB, userId: string, choice: { id: string; index: number }): Promise<{ label: string; lineage: ChoiceLineage; request: string } | null> {
   if (!isUuid(choice.id) || !Number.isInteger(choice.index) || choice.index < 0) return null;
-  const rows = await db.select().from(aiChatMessages).where(eq(aiChatMessages.userId, userId)).orderBy(desc(aiChatMessages.createdAt)).limit(HISTORY_MESSAGES);
+  const rows = await db.select().from(aiChatMessages).where(eq(aiChatMessages.userId, userId)).orderBy(desc(aiChatMessages.createdAt)).limit(CHAIN_MAX_ROWS);
   const last = rows[0];
   if (!last || last.role === "user") return null;
   const card = (cardsOf(last) as ChatCard[]).find((c): c is ChoicesCard => c.type === "choices" && c.choiceId === choice.id);
@@ -269,7 +281,7 @@ export async function runTurn(ctx: AgentCtx & { branchNames?: BranchNames; confi
   const fromStored = !!picked?.lineage.tainted;
   // A clarification asked right after a tainted turn inherits the taint (so the next typed reply cannot borrow the earlier request).
   const inherits = guard.carried && cards.some((c) => c.type === "choices");
-  await persist(ctx.db, ctx.scope.userId, text, final, cards, now, fromStored || inherits || guard.tainted || quotesOthers(boundary, final, text), fromStored, choice?.id);
+  await persist(ctx.db, ctx.scope.userId, text, final, cards, now, fromStored || inherits || guard.tainted || quotesOthers(boundary, final, picked ? picked.request : text), fromStored, choice?.id);
   const outcome: Outcome = cards.some((c) => c.type === "preview") ? "preview" : cards.some((c) => c.type === "choices") ? "clarification" : toolCtx.denied ? "denied" : "answer";
   return { text: final, cards, outcome };
 }

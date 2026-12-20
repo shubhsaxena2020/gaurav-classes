@@ -98,30 +98,43 @@ const monthIndex = (w: string) => (w === "sept" ? 8 : MONTHS.findIndex((m) => m 
 function datesIn(corpus: string): { d: number; m: number; y: number | null }[] {
   const out: { d: number; m: number; y: number | null }[] = [];
   const year = (v: string | undefined) => (v ? (v.length === 2 ? 2000 + Number(v) : Number(v)) : null);
-  for (const x of corpus.matchAll(new RegExp(`(?<![\\d/.-])(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:of\\s+)?${MONTH_RE}\\b(?:[\\s,]+(\\d{4})\\b)?`, "g"))) out.push({ d: Number(x[1]), m: monthIndex(x[2]), y: year(x[3]) });
-  for (const x of corpus.matchAll(new RegExp(`\\b${MONTH_RE}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:[\\s,]+(\\d{4})\\b)?`, "g"))) out.push({ d: Number(x[2]), m: monthIndex(x[1]), y: year(x[3]) });
-  for (const x of corpus.matchAll(/(?<![\d/.-])(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{4}|\d{2}))?(?![\d/.-])/g)) out.push({ d: Number(x[1]), m: Number(x[2]), y: year(x[3]) });
+  for (const x of corpus.matchAll(new RegExp(`(?<![\\d/.-])(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:of\\s+)?${MONTH_RE}\\b(?:[\\s,]+(\\d{4}|\\d{2})\\b)?`, "g"))) out.push({ d: Number(x[1]), m: monthIndex(x[2]), y: year(x[3]) });
+  for (const x of corpus.matchAll(new RegExp(`\\b${MONTH_RE}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:[\\s,]+(\\d{4}|\\d{2})\\b)?`, "g"))) out.push({ d: Number(x[2]), m: monthIndex(x[1]), y: year(x[3]) });
+  // Numeric forms: day/month or day-month (a year is optional), and day.month.year (a year is required: "5.3" is a decimal number, not a date).
+  for (const x of corpus.matchAll(/(?<![\d/.-])(\d{1,2})[/-](\d{1,2})(?:[/.-](\d{4}|\d{2}))?(?![\d/.-])/g)) out.push({ d: Number(x[1]), m: Number(x[2]), y: year(x[3]) });
+  for (const x of corpus.matchAll(/(?<![\d/.-])(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})(?![\d/.-])/g)) out.push({ d: Number(x[1]), m: Number(x[2]), y: year(x[3]) });
   return out;
 }
 /** Is this ISO date something the person said? Today is the default when no date was given; otherwise the date, a day and month (with the year when one was written), or "yesterday", must be in what they typed. */
 function dateGrounded(corpus: string, iso: string, today: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
-  if (iso === today) return true;
-  if (corpus.includes(iso)) return true;
-  const [yy, m, d] = iso.split("-").map(Number);
+  // An ISO date counts only as a whole token: not inside a longer number or date, and not followed by more digits ("2026-03-051").
+  const isos = [...corpus.matchAll(/(?<![\d-])(\d{4}-\d{2}-\d{2})(?![\d-])/g)].map((x) => x[1]);
   const [ty, tm, td] = today.split("-").map(Number);
+  const [yy, m, d] = iso.split("-").map(Number);
+  const typed = datesIn(corpus);
+  const yest = new Date(`${today}T00:00:00Z`);
+  yest.setUTCDate(yest.getUTCDate() - 1);
+  const yesterday = wordsOf(corpus).includes("yesterday");
+  if (isos.includes(iso)) return true;
+  // Today is the default only when no other date was typed: once the person named a date (or "yesterday"), a different date on the card is not what they said.
+  if (iso === today) {
+    const other = isos.length > 0 || typed.length > 0 || yesterday;
+    if (!other) return true;
+  }
   // A date with no year means the nearest one that is not in the future: this year's, or last year's when this year's has not come yet.
   const impliedYear = m > tm || (m === tm && d > td) ? ty - 1 : ty;
-  if (datesIn(corpus).some((x) => x.d === d && x.m === m && (x.y === null ? yy === impliedYear : x.y === yy))) return true;
-  const y = new Date(`${today}T00:00:00Z`);
-  y.setUTCDate(y.getUTCDate() - 1);
-  return iso === y.toISOString().slice(0, 10) && wordsOf(corpus).includes("yesterday");
+  if (typed.some((x) => x.d === d && x.m === m && (x.y === null ? yy === impliedYear : x.y === yy))) return true;
+  return iso === yest.toISOString().slice(0, 10) && yesterday;
 }
-/** Every word of the needle is in what the person typed (a batch name or a payment reference is one thing: one shared word does not name it). */
+/** The whole needle, as one contiguous phrase in the same order (case and spacing aside), is in what the person typed: a batch name or a payment reference is one thing, so scattered or reordered words do not name it, and a repeated word must be typed that many times. */
 function groundedWhole(corpus: string, needle: string): boolean {
-  const have = new Set(wordsOf(corpus));
-  const w = wordsOf(needle);
-  return w.length > 0 && w.every((x) => have.has(x) || (/^[\d.]+$/.test(x) && have.has(String(Number(x)))));
+  const norm = (x: string) => (/^[\d.]+$/.test(x) ? String(Number(x)) : x);
+  const have = wordsOf(corpus).map(norm);
+  const w = wordsOf(needle).map(norm);
+  if (!w.length) return false;
+  for (let i = 0; i + w.length <= have.length; i++) if (w.every((x, k) => have[i + k] === x)) return true;
+  return false;
 }
 /** Details beyond the main values that a write carries: a payment reference, a date, the batch of an attendance sheet or a test. Each must come from what the person typed. */
 function extraGrounded(tool: string, p: Record<string, unknown>, corpus: string, today: string): boolean {

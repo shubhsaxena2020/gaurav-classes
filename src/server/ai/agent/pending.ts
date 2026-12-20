@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { aiPendingActions, aiSwitches, payments, users } from "@/db/schema";
 import { audit, runVia } from "@/lib/audit";
@@ -39,20 +39,34 @@ const FINANCIAL_TOOLS = ["record_fee"];
 const OUTSIDE_TOOLS = ["generate_test"];
 /** How long a card may sit in "running" before it counts as unknown and is reconciled. */
 const RUNNING_GRACE_MS = 5 * 60_000;
+/** A generation claimed this long ago and never settled is shown as unknown. */
+const OUTSIDE_STALE_MS = 60 * 60_000;
 
 /**
  * Settles cards left in "running" or "unknown" by an interrupted run. A payment card is settled from the ledger itself: the payment exists under its
  * idempotency key (confirmed, with the receipt) or it does not (failed). Returns true when something is still unresolved.
  */
 export async function reconcileUnknown(db: DB, userId: string, now = new Date()): Promise<boolean> {
-  const rows = await db.select().from(aiPendingActions).where(and(eq(aiPendingActions.userId, userId), inArray(aiPendingActions.tool, FINANCIAL_TOOLS), inArray(aiPendingActions.status, ["running", "unknown"])));
+  const rows = await db.select().from(aiPendingActions).where(and(eq(aiPendingActions.userId, userId), inArray(aiPendingActions.tool, [...FINANCIAL_TOOLS, ...OUTSIDE_TOOLS]), inArray(aiPendingActions.status, ["running", "unknown"])));
   let open = false;
   for (const r of rows) {
+    if (OUTSIDE_TOOLS.includes(r.tool)) {
+      // A run that went quiet for a long time (the claim time is kept in the card's result) is shown as unknown. It never blocks another card.
+      const at = Date.parse(String((r.result as { claimedAt?: unknown } | null)?.claimedAt ?? ""));
+      if (r.status === "running" && Number.isFinite(at) && now.getTime() - at > OUTSIDE_STALE_MS) await db.update(aiPendingActions).set({ status: "unknown", result: { error: "This run did not report back, so it could not be confirmed. Check the tests list before trying again." } }).where(and(eq(aiPendingActions.id, r.id), eq(aiPendingActions.status, "running")));
+      continue;
+    }
     const [pay] = await db.select({ id: payments.id, receiptNo: payments.receiptNo, amountPaise: payments.amountPaise }).from(payments).where(eq(payments.idempotencyKey, `ai-${r.id}`));
     if (pay) {
       // Through the one writer of "confirmed" (it needs an origin), never a direct update.
       if (await advanceCard(db, r.id, { status: "confirmed", result: { message: `Recorded the payment. Receipt ${pay.receiptNo}.`, link: { href: `/receipts/${pay.id}`, label: "Open receipt" } } }, ["running", "unknown"])) await scrubPending(db, userId, r.id);
-      else open = true;
+      else if (r.origin === null) {
+        // A card with no origin (an earlier version made it, or it was scrubbed) can never be confirmed, but its payment exists: close it as cancelled (not confirmed),
+        // pointing at the receipt, so it does not block new payment previews for ever. Guarded to originless, still-open rows only.
+        const closed = await db.update(aiPendingActions).set({ status: "cancelled", result: { message: `This payment was already recorded by an earlier version of the assistant. Receipt ${pay.receiptNo}.`, link: { href: `/receipts/${pay.id}`, label: "Open receipt" } } }).where(and(eq(aiPendingActions.id, r.id), inArray(aiPendingActions.status, ["running", "unknown"]), isNull(aiPendingActions.origin))).returning({ id: aiPendingActions.id });
+        if (closed.length) await scrubPending(db, userId, r.id);
+        else open = true;
+      } else open = true;
     } else if (now.getTime() - r.createdAt.getTime() > RUNNING_GRACE_MS) {
       await db.update(aiPendingActions).set({ status: "failed", result: { error: "This did not finish and nothing was saved." } }).where(eq(aiPendingActions.id, r.id));
       await scrubPending(db, userId, r.id);
@@ -114,7 +128,7 @@ async function switchProblem(tx: DB, scope: Scope, branchId: string | null | und
  */
 export async function createPending(db: DB, scope: Scope, tool: string, payload: Record<string, unknown>, preview: PreviewLines, now = new Date(), origin?: OriginInput): Promise<PendingCard> {
   const expiresAt = new Date(now.getTime() + CONFIRM_TTL_MS);
-  if (FINANCIAL_TOOLS.includes(tool) && (await reconcileUnknown(db, scope.userId, now))) throw new UserError("An earlier payment from the assistant has not finished yet. Check the receipts list, then try again in a few minutes.");
+  if ((FINANCIAL_TOOLS.includes(tool) || OUTSIDE_TOOLS.includes(tool)) && (await reconcileUnknown(db, scope.userId, now)) && FINANCIAL_TOOLS.includes(tool)) throw new UserError("An earlier payment from the assistant has not finished yet. Check the receipts list, then try again in a few minutes.");
   // A card with no origin could never be confirmed (Confirm refuses it), so refuse to make one.
   if (!origin) throw new Error("createPending needs the origin (turn, step, call, provenance) of the card");
   const t = toolByName(tool);
@@ -148,6 +162,7 @@ const RETIRED = "This card can no longer be confirmed: it was prepared by an ear
 const WRITE_FAILED = "Something went wrong, so nothing was saved. Please try again.";
 const CHANGED = "What this showed has changed since the preview, so nothing was done. The card now shows the current details: check them and confirm again.";
 const STALE = "This card is out of date: it has been updated since you opened it, so nothing was done. The card now shows the current details: check them and confirm again.";
+const UNSETTLED = "This ran and its work was saved, but the card could not be marked done. Check the tests list and do not repeat it.";
 const ACCESS_CHANGED = "Your access changed since this was prepared, so it was cancelled. Ask the assistant again.";
 const storedResult = (r: unknown): ExecResult => {
   const o = (r ?? {}) as Partial<ExecResult>;
@@ -298,7 +313,7 @@ async function confirmLocked(db: DB, scope: Scope, id: string, rev: string, now:
       if (OUTSIDE_TOOLS.includes(cur.tool)) {
         // Claimed here, in the same transaction that checked it; the minutes-long run happens after the lock is released.
         // The claim carries a token of this request: if the commit's acknowledgement is lost, the row shows whose claim it is.
-        if (!(await advanceCard(tx, id, { status: "running", result: { claim } }))) throw new UserError(RETIRED);
+        if (!(await advanceCard(tx, id, { status: "running", result: { claim, claimedAt: now.toISOString() } }))) throw new UserError(RETIRED);
         hold.outside = { tool, payload, name: cur.tool, authRev: cur.authRev, branchId: bound.branchId };
         return { ok: true, result: { message: "" } };
       }
@@ -365,12 +380,24 @@ async function runOutside(db: DB, scope: Scope, id: string, run: Outside, now: D
     await scrubPending(db, scope.userId, id);
     return { ok: false, error: message };
   }
+  let settled = false;
   try {
-    if (!(await advanceCard(db, id, { status: "confirmed", result }, ["running"]))) throw new Error("card cannot advance");
+    // "unknown" too: a run the reconciler already flagged may still finish.
+    settled = await advanceCard(db, id, { status: "confirmed", result }, ["running", "unknown"]);
+    if (!settled) throw new Error("card cannot advance");
     await audit(db, { userId: scope.userId, userName: scope.userName, action: "ai.confirm", entity: "ai_pending_action", entityId: id, details: { tool: run.name, via: "ai_assistant" }, ip: opts.ip });
     await scrubPending(db, scope.userId, id);
   } catch {
-    /* the work is done and the card stays "running" until reconciled; the person is told the truth: it was saved */
+    /* after the card advanced, a failed audit row or scrub does not change what the person is told: it was saved */
+  }
+  if (!settled) {
+    // The work was saved but the card could not be advanced (no origin, or no longer open): never report plain success. The card is marked unknown, not left running.
+    try {
+      await db.update(aiPendingActions).set({ status: "unknown", result: { error: UNSETTLED } }).where(and(eq(aiPendingActions.id, id), eq(aiPendingActions.status, "running")));
+    } catch {
+      /* it stays running; the reconciler shows it as unknown later */
+    }
+    return { ok: false, error: UNSETTLED };
   }
   return { ok: true, result };
 }
