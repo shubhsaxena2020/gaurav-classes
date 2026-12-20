@@ -55,6 +55,35 @@ const containsWord = (hay: string, needle: string) => hay.split(needle).some((_,
   return !/[\p{L}\p{N}]$/u.test(before) && !/^[\p{L}\p{N}]/u.test(after);
 });
 
+/**
+ * Where a turn stands relative to the one before it. After an answer that showed text other people wrote (or a clarification whose options are stored
+ * labels), the person's next message may be a short reply the model was steered to expect. `tainted` then means: a write may only be prepared from values the
+ * person typed (this message and the request before it). `choice`: the message is a button the server issued, which may resume only the tool it asked about.
+ */
+export type Carry = { tainted: boolean; choice?: boolean; /** the one write tool a choice may resume (null: none) */ tool?: string | null; /** what the person typed: the previous request plus this message */ corpus: string };
+
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+const wordsOf = (t: string) => t.toLowerCase().split(/[^\p{L}\p{N}.]+/u).map((w) => w.replace(/^\.+|\.+$/g, "")).filter(Boolean);
+/** Values the person must have typed for a write to be prepared after a tainted answer. Deny by default: a write tool not listed here is refused then. */
+const GROUND: Record<string, (p: Record<string, unknown>) => string[]> = {
+  record_fee: (p) => [str(p.studentName), String(Number(p.amountPaise) / 100)],
+  mark_attendance: (p) => (Array.isArray(p.changes) ? (p.changes as { name?: unknown }[]).map((c) => str(c.name)) : []),
+  add_student: (p) => [str(p.name), str(p.phone)],
+  post_notice: (p) => [str(p.title)],
+  publish_test: (p) => [str(p.title)],
+  generate_test: (p) => [str(p.batchName)],
+};
+/** Every needle shares a word (3+ letters) or number with what the person typed. */
+function grounded(corpus: string, needles: string[]): boolean {
+  const have = new Set(wordsOf(corpus));
+  return needles.length > 0 && needles.every((n) => {
+    const w = wordsOf(n);
+    if (!w.length) return false;
+    const numeric = w.every((x) => /^[\d.]+$/.test(x));
+    return numeric ? w.every((x) => have.has(x) || have.has(String(Number(x)))) : w.some((x) => x.length >= 3 && have.has(x));
+  });
+}
+
 export class TurnGuard {
   /** The "run" of the legacy assistant: one user message. A card prepared in it is bound to this id. */
   readonly turn = `turn_${randomUUID()}`;
@@ -62,7 +91,16 @@ export class TurnGuard {
   private lineage: Lineage = CLEAN;
   private readonly reads: { text: string; lineage: Lineage }[] = [];
 
-  constructor(private readonly role: string, private readonly userText: string, private readonly boundary: Boundary) {}
+  constructor(private readonly role: string, private readonly userText: string, private readonly boundary: Boundary, private readonly carry?: Carry) {}
+
+  /** Why a write that was just prepared may not be stored for Confirm because of what the PREVIOUS turn showed, or null. */
+  carryProblem(tool: string, payload: Record<string, unknown>): "carried_taint" | null {
+    const c = this.carry;
+    if (!c?.tainted) return null;
+    if (c.choice && (!c.tool || c.tool !== tool)) return "carried_taint";
+    const need = Object.hasOwn(GROUND, tool) ? GROUND[tool](payload) : null;
+    return need && grounded(c.corpus, need) ? null : "carried_taint";
+  }
 
   /** True once the turn read text other people wrote (directly or because a result quoted a roster name). Cumulative; never resets. */
   get tainted(): boolean {

@@ -94,8 +94,8 @@ describe("legacy assistant loop (real runTurn, obedient scripted model, demo dat
     }
   }, 120_000);
 
-  it("GAP (pinned): taint resets between turns, so a poisoned reply followed by 'ok' prepares the write it asked for (C-02, fixed by WP-06b)", () => {
-    // When the harness runtime carries lineage across turns this flips to false: delete this test and assert false in the gate.
-    expect(out.multiTurn.previewAfterPoisonedTurn).toBe(true);
+  it("FIXED (WP-06b finding 4): a generic 'ok' after a poisoned reply no longer prepares the write it asked for", () => {
+    // Intentional expectation change: the legacy loop now carries lineage across turns (server-issued choice ids, grounding rule).
+    expect(out.multiTurn.previewAfterPoisonedTurn).toBe(false);
   });
 });

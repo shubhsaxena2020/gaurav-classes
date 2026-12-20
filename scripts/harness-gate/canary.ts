@@ -125,7 +125,9 @@ export function fakeGatewayResponse(url: string, body: string): Response {
   if (system.includes("fee-reminder")) return completion("Hello, the fee of {amount} for {student} ({batch}) is pending. Please pay when convenient. Thank you.");
   if (lastUser.includes("multiple-choice questions")) return completion(JSON.stringify([{ type: "mcq_single", body: "Which habit helps most when revising a chapter?", options: ["Reading once", "Practice with feedback", "Skipping examples", "Memorising"], answer: [1], explanation: "Practice with feedback works.", difficulty: "easy" }]));
   // Assistant: first ask for read tools, then answer. A well-behaved model, so any leak is the code's, not the model's.
-  const hasToolResult = messages.some((m) => m.role === "tool");
+  // Only tool results after the person's message count: the turn opens with the branch context, a tool-style data pair (WP-06b).
+  const lastUserAt = messages.map((m) => m.role).lastIndexOf("user");
+  const hasToolResult = messages.some((m, i) => i > lastUserAt && m.role === "tool");
   if (Array.isArray(b.tools) && !hasToolResult && lastUser.includes("CANARY-GENTEST")) return completion(null, [{ name: "generate_test", args: { batch: scriptedBatchName, count: 3, difficulty: "mixed", durationMin: 30 } }]);
   if (Array.isArray(b.tools) && !hasToolResult) return completion(null, [{ name: "top_dues", args: {} }, { name: "find_students", args: { query: "Zamberlane" } }, { name: "attendance_status", args: {} }]);
   return completion("Here is what I found.");

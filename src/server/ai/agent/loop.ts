@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { DB } from "@/db";
@@ -6,11 +7,12 @@ import { AuthzError, UserError } from "@/lib/errors";
 import { todayIST } from "@/lib/money";
 import { ROLE_LABEL } from "@/lib/permissions";
 import { Boundary, rosterNames } from "../boundary";
+import { isUuid } from "../../access";
 import { aiScope, callModel, AssistantOffline, type AgentCtx } from "./call";
 import type { ChatMessage, ToolCall } from "./llm";
 import { AGENT_CONFIG, applyOverrides, type AgentConfig } from "./config";
 import { cardOfRow, createPending, type PendingCard } from "./pending";
-import { TurnGuard } from "./guard";
+import { TurnGuard, type Carry } from "./guard";
 import { cancelAllPending, ensureAssistantRev } from "./lifecycle";
 import "../testgen/tool";
 import { allTools, toolByName, toolDefs, toolsFor, type Card, type ToolCtx } from "./tools";
@@ -25,6 +27,9 @@ const MAX_RESULT_CHARS = 6000;
 const TURN_DEADLINE_MS = 120_000;
 
 /** Shown when a turn read text other people wrote and then reached for a write. Decided by the code, not by the model. */
+/** Shown when a short reply follows an answer that showed other people's text and the write is not grounded in what the person typed. */
+export const CARRY_MESSAGE = "To be safe, I did not prepare a change from that reply, because my last answer showed text that other people wrote. Nothing was changed. Please tell me the whole request again in one message (who, what and how much).";
+export const STALE_CHOICE_MESSAGE = "That choice is no longer available. Please type your request again.";
 export const TAINT_MESSAGE = "To be safe, I did not prepare a change in this message, because I had just looked up text that other people wrote (test titles, paper names, batch names or student names). Nothing was changed. Please send your request again as a new message.";
 /** What the model reads in place of an earlier answer that quoted text written by other people: it must not steer a later write. */
 export const OMITTED_ANSWER = "(An earlier answer is not shown to you because it quoted text written by other people.)";
@@ -38,7 +43,9 @@ ${result.slice(0, MAX_RESULT_CHARS).replaceAll("TOOL_DATA", "TOOL-DATA")}
 ${DATA_CLOSE}`;
 }
 
-export type ChoicesCard = { type: "choices"; question: string; options: string[] };
+/** What a clarification came from: whether the turn that asked it had read stored text, and the one write tool it was asked for (null: none). */
+export type ChoiceLineage = { tainted: boolean; tool: string | null };
+export type ChoicesCard = { type: "choices"; question: string; options: string[]; /** opaque, server-issued: the button submits this and a position, never the label */ choiceId: string; lineage: ChoiceLineage };
 export type ChatCard = Card | PendingCard | ChoicesCard;
 /** What the turn amounted to, decided by the code from the cards and tool results, never from the wording of the reply. */
 export type Outcome = "preview" | "clarification" | "denied" | "answer" | "offline";
@@ -91,10 +98,28 @@ export function jsonActionFallback(content: string | null): ToolCall | null {
   }
 }
 
-async function loadHistory(db: DB, userId: string): Promise<ChatMessage[]> {
+async function loadHistory(db: DB, userId: string): Promise<{ messages: ChatMessage[]; /** the last answer showed text other people wrote */ lastTainted: boolean; /** what the person typed in the request before it */ lastUser: string }> {
   const rows = await db.select().from(aiChatMessages).where(eq(aiChatMessages.userId, userId)).orderBy(desc(aiChatMessages.createdAt)).limit(HISTORY_MESSAGES);
+  const last = rows[0];
+  const lastTainted = !!last && last.role !== "user" && last.tainted;
+  const lastUser = (last && last.role !== "user" ? rows.find((r) => r.role === "user")?.content : last?.content) ?? "";
   // An answer from a turn that read text other people wrote is kept for the person to read, but never handed back to the model to plan a write from.
-  return rows.reverse().map((r) => ({ role: r.role === "user" ? ("user" as const) : ("assistant" as const), content: r.tainted && r.role !== "user" ? OMITTED_ANSWER : r.content.slice(0, 1500) }));
+  return { messages: rows.reverse().map((r) => ({ role: r.role === "user" ? ("user" as const) : ("assistant" as const), content: r.tainted && r.role !== "user" ? OMITTED_ANSWER : r.content.slice(0, 1500) })), lastTainted, lastUser: lastUser.slice(0, MAX_USER_CHARS) };
+}
+
+/**
+ * The button the person pressed, resolved from what the SERVER stored with the question: the label and the lineage come from the stored card of the latest
+ * answer, never from the client. Only the latest answer's choices are live; an id the server did not issue, an old one or a bad position resolves to null.
+ */
+export async function resolveChoice(db: DB, userId: string, choice: { id: string; index: number }): Promise<{ label: string; lineage: ChoiceLineage; request: string } | null> {
+  if (!isUuid(choice.id) || !Number.isInteger(choice.index) || choice.index < 0) return null;
+  const rows = await db.select().from(aiChatMessages).where(eq(aiChatMessages.userId, userId)).orderBy(desc(aiChatMessages.createdAt)).limit(2);
+  const last = rows[0];
+  if (!last || last.role === "user") return null;
+  const card = (last.cards as ChatCard[]).find((c): c is ChoicesCard => c.type === "choices" && c.choiceId === choice.id);
+  if (!card || choice.index >= card.options.length) return null;
+  const lineage = card.lineage && typeof card.lineage.tainted === "boolean" ? card.lineage : { tainted: true, tool: null };
+  return { label: card.options[choice.index], lineage, request: rows[1]?.role === "user" ? rows[1].content.slice(0, MAX_USER_CHARS) : "" };
 }
 
 export async function chatHistory(db: DB, userId: string, limit = 40) {
@@ -128,9 +153,16 @@ const optionsText = (options: string[]) => options.map((o, i) => `${i + 1}. ${o}
  * deadline). Reads answer directly, scoped to the caller. A write only ever produces a preview card; a clarification ends the turn
  * with the question, so a guess can never be acted on.
  */
-export async function runTurn(ctx: AgentCtx & { branchNames?: string; config?: Partial<AgentConfig> }, userText: string): Promise<TurnResult> {
+export async function runTurn(ctx: AgentCtx & { branchNames?: string; config?: Partial<AgentConfig> }, userText: string, choice?: { id: string; index: number }): Promise<TurnResult> {
   const now = ctx.now ?? new Date();
-  const text = userText.trim().slice(0, MAX_USER_CHARS);
+  let text = userText.trim().slice(0, MAX_USER_CHARS);
+  let picked: Awaited<ReturnType<typeof resolveChoice>> = null;
+  if (choice) {
+    // A button: the text is what the server stored for that option. The client's own text is not used.
+    picked = await resolveChoice(ctx.db, ctx.scope.userId, choice);
+    if (!picked) return { text: STALE_CHOICE_MESSAGE, cards: [], outcome: "answer" };
+    text = picked.label.trim().slice(0, MAX_USER_CHARS);
+  }
   if (!text) return { text: "Type what you want to do.", cards: [], outcome: "answer" };
   const cfg = applyOverrides(AGENT_CONFIG, ctx.config);
   const tools = toolsFor(ctx.scope.role);
@@ -139,14 +171,17 @@ export async function runTurn(ctx: AgentCtx & { branchNames?: string; config?: P
   const scope = await aiScope(ctx.db, ctx.scope, "assistant");
   const toolCtx: ToolCtx = { userText: text, db: ctx.db, scope, ip: ctx.ip, now, llm: ctx.llm, calls: ctx.calls };
   await ensureAssistantRev(ctx.db, ctx.scope.userId);
-  const history = await loadHistory(ctx.db, ctx.scope.userId);
+  const hist = await loadHistory(ctx.db, ctx.scope.userId);
+  const history = hist.messages;
+  // After an answer that showed other people's text, a write needs values the person typed (see TurnGuard.carryProblem); a button resumes only its own tool.
+  const carry: Carry = picked ? { tainted: picked.lineage.tainted, choice: true, tool: picked.lineage.tool, corpus: `${picked.request} ${text}` } : { tainted: hist.lastTainted, corpus: `${hist.lastUser} ${text}` };
   // The data boundary of this turn: the whole roster of the caller's scope (not a page of it) is hidden behind per-turn opaque references on every
   // outbound message, and what the model answers is made real again here. One Boundary for the whole turn, so a reference means the same thing in every step.
   const names = ctx.names ?? new Set(await rosterNames(ctx.db, scope));
   const boundary = ctx.boundary ?? new Boundary({ names });
   const mctx = { ...ctx, names, boundary };
   // The policy state of this turn (WP-06b): the contract's effect ledger and lineage, replacing the old per-turn boolean.
-  const guard = new TurnGuard(ctx.scope.role, text, boundary);
+  const guard = new TurnGuard(ctx.scope.role, text, boundary, carry);
   const branches = ctx.branchNames ?? "your branches";
   const messages: ChatMessage[] = [{ role: "system", content: systemPrompt(ctx.scope.role, ctx.scope.userName, branches, now, cfg) }, ...branchContext(branches), ...history, { role: "user", content: text }];
   const cards: ChatCard[] = [];
@@ -248,7 +283,7 @@ async function runToolInner(ctx: ToolCtx, tools: ReturnType<typeof toolsFor>, ca
     case "clarify":
       // The options of a lookup are stored labels. Only the model's own question (ask_user) is not.
       if (tool.name !== "ask_user") run.guard.noteStored(`clarify:${tool.name}`);
-      cards.push({ type: "choices", question: prep.question, options: prep.options ?? [] });
+      cards.push({ type: "choices", question: prep.question, options: prep.options ?? [], choiceId: randomUUID(), lineage: { tainted: run.guard.tainted, tool: tool.kind === "write" ? tool.name : null } });
       stop.push(prep.options?.length ? `${prep.question}\n${optionsText(prep.options)}` : prep.question);
       return JSON.stringify({ needs_clarification: prep.question });
     case "preview": {
@@ -256,6 +291,11 @@ async function runToolInner(ctx: ToolCtx, tools: ReturnType<typeof toolsFor>, ca
       if (blocked === "taint" || run.guard.tainted) {
         stop.push(TAINT_MESSAGE);
         return JSON.stringify({ error: "Not prepared: this message read text written by other people. Tell the user to send the request again as a new message." });
+      }
+      // After an answer that showed other people's text, the write must be grounded in what the person typed (and a button resumes only its own tool).
+      if (run.guard.carryProblem(tool.name, prep.payload)) {
+        stop.push(CARRY_MESSAGE);
+        return JSON.stringify({ error: "Not prepared: the last answer showed text written by other people. Tell the user to state the whole request again in one message." });
       }
       // One change per turn: a second write in the same message would stack two confirmations the person has not read yet.
       if (cards.some((c) => c.type === "preview")) return JSON.stringify({ error: "Only one change can be prepared per message. Tell the user to confirm the first one, then ask for this one." });

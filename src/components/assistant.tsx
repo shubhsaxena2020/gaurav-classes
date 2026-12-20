@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Check, Send, Sparkles, Trash2, X } from "lucide-react";
-import { assistantHistoryAction, cancelAssistantAction, clearAssistantHistoryAction, confirmAssistantAction, sendAssistantMessage } from "@/actions/assistant";
+import { assistantHistoryAction, cancelAssistantAction, clearAssistantHistoryAction, confirmAssistantAction, sendAssistantChoice, sendAssistantMessage } from "@/actions/assistant";
 import type { ChatCard } from "@/server/ai/agent/loop";
 import { Badge, Button, Card } from "@/components/ui";
 import { Dialog } from "@/components/ui/dialog";
@@ -127,13 +127,13 @@ function PreviewCard({ c, settled, onSettled }: { c: Extract<ChatCard, { type: "
   );
 }
 
-function ChoicesCard({ c, onPick, disabled }: { c: Extract<ChatCard, { type: "choices" }>; onPick: (text: string) => void; disabled: boolean }) {
+function ChoicesCard({ c, onPick, disabled }: { c: Extract<ChatCard, { type: "choices" }>; onPick: (choiceId: string, index: number, label: string) => void; disabled: boolean }) {
   return (
     <Card className="mt-2 p-3" data-testid="assistant-choices">
       <p className="mb-2 text-sm font-semibold">{c.question}</p>
       <div className="flex flex-wrap gap-2">
         {c.options.map((o, i) => (
-          <Button key={i} size="sm" variant="secondary" type="button" disabled={disabled} onClick={() => onPick(o)}>
+          <Button key={i} size="sm" variant="secondary" type="button" disabled={disabled} onClick={() => onPick(c.choiceId, i, o)}>
             {o}
           </Button>
         ))}
@@ -179,6 +179,18 @@ export function AssistantChat({ compact = false }: { compact?: boolean }) {
     },
     [pending],
   );
+  // A button sends the server's own id for the question and a position; the label shown here is only echoed into the chat.
+  const sendChoice = useCallback(
+    (choiceId: string, index: number, label: string) => {
+      if (pending) return;
+      setMsgs((m) => [...m, { id: nid(), role: "user", content: label, cards: [] }]);
+      start(async () => {
+        const r = await sendAssistantChoice(choiceId, index);
+        setMsgs((m) => [...m, { id: nid(), role: "assistant", content: r.text, cards: r.cards, offline: r.offline }]);
+      });
+    },
+    [pending],
+  );
   const onSettled = (id: string, s: Settled) => setSettled((o) => ({ ...o, [id]: s }));
   const clear = async () => {
     await clearAssistantHistoryAction();
@@ -217,7 +229,7 @@ export function AssistantChat({ compact = false }: { compact?: boolean }) {
                 ) : c.type === "preview" ? (
                   <PreviewCard key={c.actionId} c={c} settled={settled[c.actionId]} onSettled={onSettled} />
                 ) : (
-                  <ChoicesCard key={i} c={c} onPick={send} disabled={pending} />
+                  <ChoicesCard key={i} c={c} onPick={sendChoice} disabled={pending} />
                 ),
               )}
             </div>

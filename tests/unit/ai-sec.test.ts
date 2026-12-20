@@ -187,7 +187,7 @@ describe("M3: retention and personal data in cards and pending rows", () => {
 
   it("Confirm empties the payload and masks the phone in the stored preview and the chat card", async () => {
     const m = stub(call("add_student", { name: "Mask Me", phone: "9000007771", guardianName: "G Mask", guardianPhone: "9000007772", branch: "Geeta Nagar" }));
-    const card = previewOf(await runTurn(ctx(adminGeeta, m), "add student Mask Me"))!;
+    const card = previewOf(await runTurn(ctx(adminGeeta, m), "add student Mask Me phone 9000007771 guardian G Mask 9000007772"))!;
     expect(JSON.stringify((await pendingRow(card.actionId)).payload)).toContain("9000007771");
     expect(await confirmCurrent(db, adminGeeta, card.actionId)).toMatchObject({ ok: true });
     const row = await pendingRow(card.actionId);
@@ -199,10 +199,10 @@ describe("M3: retention and personal data in cards and pending rows", () => {
   });
 
   it("Cancel and an expired Confirm scrub the payload too", async () => {
-    const a = previewOf(await runTurn(ctx(adminGeeta, stub(call("add_student", { name: "Cancel Me", phone: "9000007773", branch: "Geeta Nagar" }))), "add"))!;
+    const a = previewOf(await runTurn(ctx(adminGeeta, stub(call("add_student", { name: "Cancel Me", phone: "9000007773", branch: "Geeta Nagar" }))), "add student Cancel Me phone 9000007773"))!;
     expect(await cancelPending(db, adminGeeta, a.actionId)).toBe(true);
     expect((await pendingRow(a.actionId)).payload).toEqual({});
-    const b = previewOf(await runTurn(ctx(adminGeeta, stub(call("add_student", { name: "Expire Me", phone: "9000007774", branch: "Geeta Nagar" }))), "add"))!;
+    const b = previewOf(await runTurn(ctx(adminGeeta, stub(call("add_student", { name: "Expire Me", phone: "9000007774", branch: "Geeta Nagar" }))), "add student Expire Me phone 9000007774"))!;
     await confirmCurrent(db, adminGeeta, b.actionId, { now: new Date(Date.now() + CONFIRM_TTL_MS + 1000) });
     const row = await pendingRow(b.actionId);
     expect(row.status).toBe("cancelled");
@@ -261,7 +261,7 @@ describe("M4: text written by other people cannot steer a write in the same turn
 
   it("the next message (a fresh turn) can prepare the write", async () => {
     const m = stub(call("record_fee", { student: "Aarav", amountRupees: 100, mode: "cash" }));
-    expect(previewOf(await runTurn(ctx(adminGeeta, m), "record fee"))).toBeDefined();
+    expect(previewOf(await runTurn(ctx(adminGeeta, m), "record a cash fee of 100 rupees for Aarav"))).toBeDefined();
   });
 
   it("tool results reach the model inside a delimited data block, and a copy of the delimiter inside the data is defused", async () => {
@@ -277,13 +277,13 @@ describe("M4: text written by other people cannot steer a write in the same turn
 
 describe("L1: Confirm does not consume the hourly cap", () => {
   it("a user at the hourly cap can still confirm a preview that is already shown", async () => {
-    const card = previewOf(await runTurn(ctx(adminGeeta, stub(call("add_student", { name: "At Cap", phone: "9000007776", branch: "Geeta Nagar" }))), "add"))!;
+    const card = previewOf(await runTurn(ctx(adminGeeta, stub(call("add_student", { name: "At Cap", phone: "9000007776", branch: "Geeta Nagar" }))), "add student At Cap phone 9000007776"))!;
     await db.insert(s.aiCalls).values(Array.from({ length: LIMITS.assistant + 5 }, () => ({ branchId: DEMO_IDS.geeta, userId: adminGeeta.userId, feature: "assistant", provider: "x", status: "ok", createdAt: ago(30 * 60_000) })));
     expect(await confirmCurrent(db, adminGeeta, card.actionId)).toMatchObject({ ok: true });
   });
 
   it("but the kill switch and the branch switch still stop it", async () => {
-    const card = previewOf(await runTurn(ctx(adminGeeta, stub(call("add_student", { name: "Killed", phone: "9000007777", branch: "Geeta Nagar" }))), "add"))!;
+    const card = previewOf(await runTurn(ctx(adminGeeta, stub(call("add_student", { name: "Killed", phone: "9000007777", branch: "Geeta Nagar" }))), "add student Killed phone 9000007777"))!;
     process.env.AI_AGENT_DISABLED = "1";
     expect(await confirmCurrent(db, adminGeeta, card.actionId)).toMatchObject({ ok: false, error: AI_DISABLED_MESSAGE });
     delete process.env.AI_AGENT_DISABLED;
