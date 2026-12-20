@@ -8,6 +8,7 @@ import type { Scope } from "../../scope";
 import { getSheet } from "../../attendance";
 import { findDuplicatePhone } from "../../students";
 import type { PreviewLines } from "./tools";
+import { duplicateWarning } from "./dup-warning";
 
 /**
  * What a preview was showing, as a fingerprint of the live rows behind it, taken from ONE consistent snapshot together with the lines that depend on
@@ -44,7 +45,7 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
 const recordFee: BindFn = async (db, payload, o) => {
   if (o.lock) {
     // The 24-hour duplicate lookup below is per STUDENT, so the lock is too: every enrolment row of the student is locked FOR UPDATE in ONE statement, in id order, before the
-    // target row is read. LOCK ORDER (fees.ts `recordPayment` and the refund path take one enrolment row at a time, never a second one while holding the first, so they cannot form a
+    // target row is read. GLOBAL ENROLMENT LOCK ORDER: ascending enrolments.id; the enrolment import (import-kinds.ts) locks the same way up front. LOCK ORDER (fees.ts `recordPayment` and the refund path take one enrolment row at a time, never a second one while holding the first, so they cannot form a
     // cycle with this): all of a student's enrolment rows ascending by id, then (refund path only) payment rows before enrolment rows, never the reverse here.
     const [one] = await db.select({ studentId: enrolments.studentId }).from(enrolments).where(eq(enrolments.id, str(payload.enrolmentId)));
     if (one) await db.select({ id: enrolments.id }).from(enrolments).where(eq(enrolments.studentId, one.studentId)).orderBy(asc(enrolments.id)).for("update");
@@ -59,9 +60,9 @@ const recordFee: BindFn = async (db, payload, o) => {
   // The same student, amount and date recorded in the last 24 hours (database clock), read under the enrolment lock the confirm holds. It is part of the card's
   // fingerprint: a card prepared BEFORE that payment existed no longer matches at Confirm, so it is refreshed with this warning (and the person must confirm again,
   // knowing) instead of silently recording the payment twice. A card made after it, which already showed the warning, matches and goes ahead.
-  const [dup] = await db.select({ id: payments.id, receiptNo: payments.receiptNo, mins: sql<number>`greatest(0, floor(extract(epoch from now() - ${payments.createdAt}) / 60))::int` }).from(payments).where(and(eq(payments.studentId, enr.studentId), eq(payments.amountPaise, amount), eq(payments.receivedOn, str(payload.receivedOn)), sql`${payments.createdAt} > now() - interval '24 hours'`)).orderBy(desc(payments.createdAt)).limit(1);
-  const ago = dup ? (dup.mins < 60 ? `${dup.mins} minute${dup.mins === 1 ? "" : "s"}` : `${Math.floor(dup.mins / 60)} hour${Math.floor(dup.mins / 60) === 1 ? "" : "s"}`) : "";
-  const dupWarning = dup ? `${formatINR(amount)} for ${str(payload.studentName)} on ${formatDate(str(payload.receivedOn))} was already recorded ${ago} ago (Receipt ${dup.receiptNo}). Confirm only if this is a different payment.` : null;
+  const [dup] = await db.select({ id: payments.id, receiptNo: payments.receiptNo, branchId: payments.branchId, mins: sql<number>`greatest(0, floor(extract(epoch from now() - ${payments.createdAt}) / 60))::int` }).from(payments).where(and(eq(payments.studentId, enr.studentId), eq(payments.amountPaise, amount), eq(payments.receivedOn, str(payload.receivedOn)), sql`${payments.createdAt} > now() - interval '24 hours'`)).orderBy(desc(payments.createdAt)).limit(1);
+  // The receipt number and the time are named only when the live gate allows this person that receipt's branch; otherwise a generic warning, so restricted metadata never enters the card.
+  const dupWarning = dup ? await duplicateWarning(db, o.scope.userId, dup, str(payload.studentName), amount, str(payload.receivedOn)) : null;
   const render = (p: PreviewLines): PreviewLines => {
     const lines = p.lines.map((l) => (l.label === "Balance after" ? { ...l, value: formatINR(balance - amount) } : l));
     const kept = (p.warnings ?? []).filter((w) => !w.includes("was already recorded"));

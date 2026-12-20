@@ -166,6 +166,7 @@ describe("B. dates and references stay distinct in the grounding check", () => {
     expect(fee(`${BASE} ref AB-12;34`, { reference: "AB-12" })).toBe("carried_taint");
     expect(fee(`${BASE} ref AB-12:34`, { reference: "AB-12" })).toBe("carried_taint");
     expect(fee(`${BASE} ref AB-12 34`, { reference: "AB-12 34" })).toBe("carried_taint"); // a space inside a reference: boundary ambiguous, so ask
+    expect(fee(`${BASE} ref AB-12 34`, { reference: "AB-12" })).toBe("carried_taint"); // round 9: the truncated first token is not a complete reference either
     expect(fee(`${BASE} ref A,B`, { reference: "A,B" })).toBe("carried_taint"); // a comma inside: ambiguous, so ask
     expect(fee(`${BASE} ref AB-12-34`, { reference: "AB-12-34" })).toBeNull();
     expect(fee(`${BASE} (ref:UTR9),`, { reference: "UTR9" })).toBeNull();

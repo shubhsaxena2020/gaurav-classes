@@ -235,6 +235,7 @@ async function failImport(db: DB, id: string, message: string) {
 /**
  * Applies the next chunk of a confirmed import in ONE transaction. The import row is locked first (`for update skip locked`), so a second caller
  * (the browser, the cron, a retry) gets "busy" instead of working on the same rows. When no row is waiting any more the import is finished.
+ * Lock order with the assistant (see import-kinds.ts enrolments apply): the import row, then batches by id, then ALL existing enrolments of the chunk's students in ascending enrolments.id in one statement; the assistant locks one student's enrolments ascending by id, so both follow the one global order.
  */
 export async function runImportChunk(db: DB, id: string): Promise<{ state: ChunkState; remaining: number; rows: number; ms: number }> {
   const t0 = performance.now();

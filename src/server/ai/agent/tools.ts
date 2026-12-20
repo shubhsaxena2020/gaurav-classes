@@ -9,6 +9,7 @@ import { ANNOUNCEMENT_CATEGORIES, createAnnouncement } from "../../announcements
 import { getSheet, saveSheet, TEACHER_EDIT_DAYS } from "../../attendance";
 import { duesSummary, listStudentFees, pageDues, PAYMENT_MODES, recordPayment, type PaymentMode } from "../../fees";
 import { clean, createStudent, enrolStudent, findDuplicatePhone, listEnrolments, listStudents } from "../../students";
+import { duplicateWarning } from "./dup-warning";
 import { listTests, setTestPublished, unreviewedCount } from "../../tests";
 import { workableBatches } from "../../access";
 import { assertAiSwitches } from "./call";
@@ -333,8 +334,9 @@ const recordFee = defineTool({
     if (!isRealDate(on) || on > todayIST(ctx.now)) return err("The payment date must be a real date, not in the future.");
     await gate(ctx, st.value.branchId);
     // The same student, amount and date recorded a short while ago (on the database clock): warn with the receipt, so a payment that already went through is not recorded twice.
-    const [recent] = await ctx.db.select({ receiptNo: payments.receiptNo, mins: sql<number>`greatest(0, floor(extract(epoch from now() - ${payments.createdAt}) / 60))::int` }).from(payments).where(and(eq(payments.studentId, st.value.id), eq(payments.amountPaise, paise), eq(payments.receivedOn, on), sql`${payments.createdAt} > now() - interval '24 hours'`)).orderBy(desc(payments.createdAt)).limit(1);
-    const dup = recent ? [`${rupees(paise)} for ${st.value.name} on ${formatDate(on)} was already recorded ${recent.mins < 60 ? `${recent.mins} minute${recent.mins === 1 ? "" : "s"}` : `${Math.floor(recent.mins / 60)} hour${Math.floor(recent.mins / 60) === 1 ? "" : "s"}`} ago (Receipt ${recent.receiptNo}). Confirm only if this is a different payment.`] : [];
+    const [recent] = await ctx.db.select({ receiptNo: payments.receiptNo, branchId: payments.branchId, mins: sql<number>`greatest(0, floor(extract(epoch from now() - ${payments.createdAt}) / 60))::int` }).from(payments).where(and(eq(payments.studentId, st.value.id), eq(payments.amountPaise, paise), eq(payments.receivedOn, on), sql`${payments.createdAt} > now() - interval '24 hours'`)).orderBy(desc(payments.createdAt)).limit(1);
+    // Receipt number and time only if the live gate allows this person that receipt's branch; otherwise a generic warning (restricted metadata never enters the card).
+    const dup = recent ? [await duplicateWarning(ctx.db, ctx.scope.userId, recent, st.value.name, paise, on)] : [];
     return {
       kind: "preview",
       payload: { branchId: st.value.branchId, enrolmentId: target.enrolmentId, studentName: st.value.name, batchName: target.batchName, amountPaise: paise, mode: a.mode, receivedOn: on, reference: a.reference ?? "", note: a.note ?? "" },

@@ -105,40 +105,93 @@ const stripTok = (tok: string) => tok.replace(/^[\s"'(\[{]+/u, "").replace(/[\s"
 const refToken = (tok: string) => stripTok(tok).replace(REF_LABEL_PREFIX, "").toLowerCase();
 /** A reference we can match safely: letters and digits, with . / # _ - between them. Spaces, commas, colons and semicolons are never part of one, so a boundary made of them is unambiguous. */
 const SAFE_REF = /^[a-z0-9](?:[a-z0-9._\/#-]*[a-z0-9])?$/u;
+const MONTH_WORD = new RegExp(`^${MONTH_RE}$`, "u");
+const isMonthWord = (t: string) => MONTH_WORD.test(stripTok(t).toLowerCase());
+const isDateLabelTok = (t: string) => DATE_LABEL.test(stripTok(t).toLowerCase()) || DATE_LABEL_PREFIX.test(stripTok(t));
+/** A token that can carry on a reference or a date written after it: a month word, anything with a digit, or a word joined by - / # _ . A plain word ends it. */
+const continues = (t: string): boolean => {
+  const x = stripTok(t).toLowerCase();
+  if (!x || REF_LABEL.test(x) || REF_LABEL_PREFIX.test(stripTok(t)) || isDateLabelTok(t)) return false;
+  return /\d/.test(x) || /[-/#_]/.test(x) || isMonthWord(x);
+};
+/**
+ * A reference span: from a reference label (ref, utr, cheque, receipt ..., or glued "ref:X") through the reference value AND whatever keeps going after it before a clause
+ * boundary (a token ending in , ; . ! ? ) or a plain word or another label. "cheque 5 Mar" is one span (value "5", continuation "Mar"), so is "ref March 5 2026" and "ref AB-12 34".
+ * `cont` is what follows the first value token: if it is not empty the reference has no unambiguous end.
+ */
+type Span = { from: number; to: number; value: string; cont: string[] };
+const CLAUSE_END = /[,;.!?]$/u;
+function refSpans(corpus: string): Span[] {
+  const t = [...corpus.matchAll(/\S+/gu)].map((m) => ({ raw: m[0], start: m.index!, end: m.index! + m[0].length }));
+  const out: Span[] = [];
+  for (let i = 0; i < t.length; i++) {
+    const x = stripTok(t[i].raw).toLowerCase();
+    let v: number;
+    if (REF_LABEL.test(x)) {
+      v = i + 1;
+      if (t[v] && REF_FILLER.test(stripTok(t[v].raw).toLowerCase())) v++;
+    } else if (REF_LABEL_PREFIX.test(stripTok(t[i].raw))) v = i;
+    else continue;
+    if (!t[v] || (v !== i && isDateLabelTok(t[v].raw))) continue; // "cheque on 5 Mar": no reference value, the date is labelled
+    let j = v;
+    const cont: string[] = [];
+    while (!CLAUSE_END.test(t[j].raw) && t[j + 1] && continues(t[j + 1].raw)) {
+      j++;
+      cont.push(refToken(t[j].raw));
+    }
+    out.push({ from: t[i].start, to: t[j].end, value: refToken(t[v].raw), cont });
+    i = j;
+  }
+  return out;
+}
+/** Is a date written right after a date label (date:, dated, on, for), as the person typed it? That is the only unlabelled-free way to say a date next to a reference. */
+const ANCHORED_DATE = [
+  /^\d{4}-\d{2}-\d{2}(?![\p{L}\d-])/u,
+  /^\d{1,2}[/-]\d{1,2}(?:[/.-](?:\d{4}|\d{2}))?(?![\p{L}\d/-])/u,
+  /^\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2})(?![\p{L}\d/-])/u,
+  new RegExp(`^\\d{1,2}(?:st|nd|rd|th)?\\s*(?:of\\s+)?${MONTH_RE}\\b`, "u"),
+  new RegExp(`^${MONTH_RE}\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?\\b`, "u"),
+];
+function labelledDateIn(text: string): boolean {
+  const t = text.split(/\s+/u).filter(Boolean);
+  for (let i = 0; i < t.length; i++) {
+    if (!isDateLabelTok(t[i])) continue;
+    const glued = DATE_LABEL_PREFIX.test(stripTok(t[i])) ? stripTok(t[i]).replace(DATE_LABEL_PREFIX, "") : "";
+    const seg = (glued ? [glued, ...t.slice(i + 1, i + 3)] : t.slice(i + 1, i + 4)).join(" ").toLowerCase();
+    if (ANCHORED_DATE.some((re) => re.test(seg))) return true;
+  }
+  return false;
+}
 /**
  * The text as far as DATES go. Blanked (same length, not removed):
- *  - a whitespace-separated token that holds a digit and is anything other than a plain date, number or ordinal ("REF/2026-03-05/12", "INV-05.03.26", "AB-12-34");
- *    a date written with a label ("date:2026-03-05", "on:5/3") is kept: the label says what it is;
- *  - the payment reference itself, and what follows a reference label ("ref 2026-03-05", "utr: 05/03/26"): a reference is never a date, whatever it looks like.
- *    A token that equals the reference but follows a date label ("on 2026-03-05") is the date, not the reference.
- * `masked` lists what was blanked, so a date that exists only inside a reference is known.
+ *  - the WHOLE reference span (see refSpans): the label, the value and what continues it ("ref March 5", "cheque 5 Mar 2026", "utr: 05/03/26", "ref AB-12 34"). A reference is never a date;
+ *  - a whitespace-separated token outside a span that holds a digit and is anything other than a plain date, number or ordinal ("REF/2026-03-05/12", "INV-05.03.26", "AB-12-34");
+ *    a date written with a label ("date:2026-03-05", "on:5/3") is kept: the label says what it is; so is a token equal to the reference argument after a date label.
+ * `masked` lists what was blanked, so a date that exists only inside a reference is known. `fragment` is true when a span carries date-like or reference-like words after (or
+ * as) its value: the person may have meant a date, or a longer reference, and nothing here can tell which.
  */
 const PLAIN_TOKEN = new RegExp(`^(?:\\d{1,2}(?:st|nd|rd|th)?|\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[/-]\\d{1,2}(?:[/-]\\d{4}|[/-]\\d{2})?|\\d{1,2}\\.\\d{1,2}\\.(?:\\d{4}|\\d{2})|\\d{4}|[\\d,]+(?:\\.\\d+)?)$`, "u");
-function maskForDates(corpus: string, ref = ""): { text: string; masked: string[] } {
+function maskForDates(corpus: string, ref = ""): { text: string; masked: string[]; fragment: boolean } {
   const want = ref.trim().toLowerCase().replace(/\s+/gu, " ");
   const masked: string[] = [];
+  const spans = refSpans(corpus);
   let prev = "";
-  let prev2 = "";
-  const text = corpus.replace(/\S+/gu, (tok) => {
+  const text = corpus.replace(/\S+/gu, (tok, off: number) => {
     const p1 = prev;
-    const p2 = prev2;
-    prev2 = prev;
     prev = stripTok(tok).toLowerCase();
     const blank = () => {
       masked.push(tok);
       return " ".repeat(tok.length);
     };
+    if (spans.some((sp) => off >= sp.from && off < sp.to)) return blank();
     if (!/\d/.test(tok)) return tok;
-    // follows a reference label ("ref 05/03/26", "reference no 2026-03-05", "utr: X")
-    if (REF_LABEL.test(p1) || (REF_FILLER.test(p1) && REF_LABEL.test(p2))) return blank();
-    if (REF_LABEL_PREFIX.test(stripTok(tok))) return blank();
     // a date label right before (or glued to) the token keeps it, even when it equals the reference
     const labelled = DATE_LABEL.test(p1) || DATE_LABEL_PREFIX.test(stripTok(tok));
     const core = stripTok(tok).replace(DATE_LABEL_PREFIX, "");
     if (want && !labelled && refToken(tok) === want) return blank();
     return PLAIN_TOKEN.test(core) ? tok : blank();
   });
-  return { text, masked };
+  return { text, masked, fragment: spans.some((sp) => sp.cont.length > 0 || isMonthWord(sp.value)) };
 }
 /** Every date the person wrote, as day, month and year (null when no year was written). Only real date expressions count: "5 march", "march 5th", "5/3", "05-03-2026". */
 function datesIn(corpus: string): { d: number; m: number; y: number | null }[] {
@@ -157,8 +210,8 @@ function datesIn(corpus: string): { d: number; m: number; y: number | null }[] {
     out.push({ d: Number(x[2]), m: monthIndex(x[1]), y: year(x[3]) });
   }
   // Numeric forms: day/month or day-month (a year is optional), and day.month.year (a year is required: "5.3" is a decimal number, not a date).
-  for (const x of corpus.matchAll(/(?<![\p{L}\d/.-])(\d{1,2})[/-](\d{1,2})(?:[/.-](\d{4}|\d{2}))?(?![\p{L}\d/.-])/gu)) out.push({ d: Number(x[1]), m: Number(x[2]), y: year(x[3]) });
-  for (const x of corpus.matchAll(/(?<![\p{L}\d/.-])(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})(?![\p{L}\d/.-])/gu)) out.push({ d: Number(x[1]), m: Number(x[2]), y: year(x[3]) });
+  for (const x of corpus.matchAll(/(?<![\p{L}\d/.-])(\d{1,2})[/-](\d{1,2})(?:[/.-](\d{4}|\d{2}))?(?![\p{L}\d/-])(?!\.[\p{L}\d])/gu)) out.push({ d: Number(x[1]), m: Number(x[2]), y: year(x[3]) });
+  for (const x of corpus.matchAll(/(?<![\p{L}\d/.-])(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})(?![\p{L}\d/-])(?!\.[\p{L}\d])/gu)) out.push({ d: Number(x[1]), m: Number(x[2]), y: year(x[3]) });
   return out;
 }
 /** Does a reference-like token carry a whole date (ISO, or day-month-year with a real month and day)? "AB-12-34" does not; "REF/2026-03-05/12" and "INV-05.03.26" do. */
@@ -174,31 +227,34 @@ function looksDated(tok: string): boolean {
  */
 function dateGrounded(corpus: string, iso: string, today: string, ref = ""): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
-  const { text, masked } = maskForDates(corpus, ref);
+  const { text, masked, fragment } = maskForDates(corpus, ref);
   corpus = text;
   // An ISO date counts only as a whole token: not inside a longer number, date or reference ("12026-03-05", "2026-03-051", "REF2026-03-05X").
   const isos = [...corpus.matchAll(/(?<![\p{L}\d-])(\d{4}-\d{2}-\d{2})(?![\p{L}\d-])/gu)].map((x) => x[1]);
   const [ty, tm, td] = today.split("-").map(Number);
-  const [yy, m, d] = iso.split("-").map(Number);
   const typed = datesIn(corpus);
-  const yest = new Date(`${today}T00:00:00Z`);
-  yest.setUTCDate(yest.getUTCDate() - 1);
-  const yIso = yest.toISOString().slice(0, 10);
-  const yesterday = wordsOf(corpus).includes("yesterday");
+  const day = (n: number) => {
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const words = wordsOf(corpus);
   // A date with no year means the nearest one that is not in the future: this year's, or last year's when this year's has not come yet.
   const implied = (mm: number, dd: number) => (mm > tm || (mm === tm && dd > td) ? ty - 1 : ty);
   const distinct = new Set<string>(isos);
   for (const x of typed) if (x.m >= 1 && x.m <= 12 && x.d >= 1 && x.d <= 31) distinct.add(`${x.y ?? implied(x.m, x.d)}-${String(x.m).padStart(2, "0")}-${String(x.d).padStart(2, "0")}`);
-  if (yesterday) distinct.add(yIso);
+  // "today", "yesterday" and "tomorrow" are dates too: "today" next to "5 March" is two dates, not one.
+  if (words.includes("today")) distinct.add(today);
+  if (words.includes("yesterday")) distinct.add(day(-1));
+  if (words.includes("tomorrow")) distinct.add(day(1));
+  // A reference span that goes on with date-like or reference-like words ("cheque 5 Mar", "ref March 5", "ref AB-12 34") hides what the person meant: only a date they LABELLED
+  // ("on 5 March", "date: 2026-03-05") outside it is unambiguous. Otherwise ask; never fall back to today.
+  if (fragment && !(distinct.size === 1 && labelledDateIn(corpus))) return false;
   // Two different dates in what the person typed: which one is the payment date is not for the assistant to guess.
   if (distinct.size > 1) return false;
-  if (isos.includes(iso)) return true;
-  if (iso === today && distinct.size === 0) {
-    // The default of "today" is for a message with no date in it. A date that exists only inside a reference is not "no date": ask.
-    return !masked.some(looksDated);
-  }
-  if (typed.some((x) => x.d === d && x.m === m && (x.y === null ? yy === implied(m, d) : x.y === yy))) return true;
-  return iso === yIso && yesterday;
+  if (distinct.size === 1) return distinct.has(iso);
+  // The default of "today" is for a message with no date in it. A date that exists only inside a reference is not "no date": ask.
+  return iso === today && !masked.some(looksDated);
 }
 /** The whole needle, as one contiguous phrase in the same order (case and spacing aside), is in what the person typed: a batch name or a payment reference is one thing, so scattered or reordered words do not name it, and a repeated word must be typed that many times. */
 function groundedWhole(corpus: string, needle: string): boolean {
@@ -215,18 +271,28 @@ function groundedWhole(corpus: string, needle: string): boolean {
  * "123", "A-12/B" is not "A12B"), and "12" is not found in "AB-12-34", nor "A-12" in "A-12,34" or "A-12;9". A reference that is not made of letters, digits and . / # _ -
  * (so a space, comma, colon or semicolon inside it) has no unambiguous boundary: it is never accepted, and the assistant asks.
  */
-function referenceTyped(corpus: string, ref: string): boolean {
+function referenceCheck(corpus: string, ref: string): "ok" | "ambiguous" | "missing" {
   const r = ref.trim().toLowerCase();
-  if (!SAFE_REF.test(r)) return false;
-  return corpus.split(/\s+/u).some((tok) => refToken(tok) === r);
+  if (!SAFE_REF.test(r)) return "ambiguous";
+  // The matched value must END there: a reference label whose text keeps going before a clause boundary ("ref AB-12 34", "ref AB-12 5 Mar") has no unambiguous end, whichever
+  // part the model took as the reference (the first token, or a later one).
+  if (refSpans(corpus).some((sp) => sp.cont.length > 0 && (sp.value === r || sp.cont.includes(r)))) return "ambiguous";
+  return corpus.split(/\s+/u).some((tok) => refToken(tok) === r) ? "ok" : "missing";
 }
 /** Details beyond the main values that a write carries: a payment reference, a date, the batch of an attendance sheet or a test. Each must come from what the person typed. */
-function extraGrounded(tool: string, p: Record<string, unknown>, corpus: string, today: string): boolean {
+/** Why the extra details are not grounded: "reference" (ambiguous or spaced reference: ask the person to type it without spaces), "date" (ambiguous or ungrounded date), "other". */
+export type CarryReason = "reference" | "date" | "other";
+function extraProblem(tool: string, p: Record<string, unknown>, corpus: string, today: string): CarryReason | null {
   const lc = corpus.toLowerCase();
-  if (tool === "record_fee") return (!str(p.reference).trim() || referenceTyped(corpus, str(p.reference))) && dateGrounded(lc, str(p.receivedOn), today, str(p.reference));
-  if (tool === "mark_attendance") return groundedWhole(corpus, str(p.batchName)) && dateGrounded(lc, str(p.date), today);
-  if (tool === "generate_test") return groundedWhole(corpus, str(p.batchName));
-  return true;
+  if (tool === "record_fee") {
+    const ref = str(p.reference).trim() ? referenceCheck(corpus, str(p.reference)) : "ok";
+    if (ref === "ambiguous") return "reference";
+    if (ref === "missing") return "other";
+    return dateGrounded(lc, str(p.receivedOn), today, str(p.reference)) ? null : "date";
+  }
+  if (tool === "mark_attendance") return !groundedWhole(corpus, str(p.batchName)) ? "other" : dateGrounded(lc, str(p.date), today) ? null : "date";
+  if (tool === "generate_test") return groundedWhole(corpus, str(p.batchName)) ? null : "other";
+  return null;
 }
 
 /** A reply that adds nothing the person could have steered a write with ("ok", "yes please", "go ahead"). */
@@ -244,6 +310,7 @@ export class TurnGuard {
 
   /** Why a write that was just prepared may not be stored for Confirm because of what the PREVIOUS turn showed, or null. */
   carryProblem(tool: string, payload: Record<string, unknown>, now: Date = new Date()): "carried_taint" | null {
+    this.reason = null;
     const c = this.carry;
     if (!c) return null;
     if (c.choice) {
@@ -255,8 +322,14 @@ export class TurnGuard {
     // A bare acknowledgement is grounded in nothing it says: the earlier request is not borrowed for it (the answer in between may have steered the details).
     const corpus = !c.choice && bareAck(this.userText) ? this.userText : c.corpus;
     if (!need || !grounded(corpus, need)) return "carried_taint";
-    return extraGrounded(tool, payload, corpus, todayIST(now)) ? null : "carried_taint";
+    this.reason = extraProblem(tool, payload, corpus, todayIST(now));
+    return this.reason ? "carried_taint" : null;
   }
+  /** Why the last carryProblem refused, when it can say something more specific than the general restate (a spaced reference, an ambiguous date). */
+  get carryReason(): CarryReason | null {
+    return this.reason;
+  }
+  private reason: CarryReason | null = null;
 
   /** The turn before this one showed text other people wrote (a clarification asked now inherits that). */
   get carried(): boolean {

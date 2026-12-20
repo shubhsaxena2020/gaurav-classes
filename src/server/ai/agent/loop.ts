@@ -31,6 +31,8 @@ const TURN_DEADLINE_MS = 120_000;
 /** Shown when a turn read text other people wrote and then reached for a write. Decided by the code, not by the model. */
 /** Shown when a short reply follows an answer that showed other people's text and the write is not grounded in what the person typed. */
 export const CARRY_MESSAGE = "To be safe, I did not prepare a change from that reply, because my last answer showed text that other people wrote. Nothing was changed. Please tell me the whole request again in one message (who, what and how much).";
+export const SPACED_REFERENCE_MESSAGE = "I could not tell where the payment reference ends, so I did not prepare the payment. Nothing was changed. Please type the reference as one word, without spaces or commas (for example AB-12-34), and tell me the whole request again in one message.";
+export const AMBIGUOUS_DATE_MESSAGE = "I could not tell which date the payment or attendance is for, so I did not prepare it. Nothing was changed. Please tell me the whole request again in one message with one clear date, for example \"on 5 March 2026\" or \"today\".";
 export const STALE_CHOICE_MESSAGE = "That choice is no longer available. Please type your request again.";
 export const TAINT_MESSAGE = "To be safe, I did not prepare a change in this message, because I had just looked up text that other people wrote (test titles, paper names, batch names or student names). Nothing was changed. Please send your request again as a new message.";
 /** What the model reads in place of an earlier answer that quoted text written by other people: it must not steer a later write. */
@@ -369,7 +371,8 @@ async function runToolInner(ctx: ToolCtx, tools: ReturnType<typeof toolsFor>, ca
       }
       // After an answer that showed other people's text, the write must be grounded in what the person typed (and a button resumes only its own tool).
       if (run.guard.carryProblem(tool.name, prep.payload, ctx.now)) {
-        stop.push(CARRY_MESSAGE);
+        const why = run.guard.carryReason;
+        stop.push(why === "reference" ? SPACED_REFERENCE_MESSAGE : why === "date" ? AMBIGUOUS_DATE_MESSAGE : CARRY_MESSAGE);
         return JSON.stringify({ error: "Not prepared: the last answer showed text written by other people. Tell the user to state the whole request again in one message." });
       }
       // One change per turn: a second write in the same message would stack two confirmations the person has not read yet.

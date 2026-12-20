@@ -391,7 +391,12 @@ const enrolmentsKind: KindDef = {
     const batchBy = new Map(bs.map((b) => [b.id, b]));
     const active = new Map((await tx.select({ batchId: enrolments.batchId, n: sql<number>`count(*)::int` }).from(enrolments).where(and(inArray(enrolments.batchId, batchIds), eq(enrolments.status, "active"))).groupBy(enrolments.batchId)).map((c) => [c.batchId, c.n]));
     const okStudents = new Set((await tx.select({ id: students.id }).from(students).where(and(inArray(students.id, studentIds), eq(students.branchId, branchId), isNull(students.deletedAt)))).map((s) => s.id));
-    const prior = new Map((await tx.select().from(enrolments).where(inArray(enrolments.studentId, studentIds))).map((e) => [`${e.studentId}|${e.batchId}`, e]));
+    // ENROLMENT LOCK ORDER (global): enrolment rows are only ever locked in ASCENDING enrolments.id. The rows are file-ordered below and held to commit, while the assistant's fee
+    // binding (ai/agent/bindings.ts recordFee) locks all of one student's enrolments ORDER BY id, so locking them lazily here (row by row, in file order) could cross that order
+    // (this import holds e2 and wants e1 while the assistant holds e1 and wants e2). So every existing enrolment of the students in this chunk is locked up front, in one statement,
+    // ORDER BY id. After that the loop only touches rows it already holds. manual collection (fees.ts recordPayment) and refunds lock ONE enrolment row at a time and never a second
+    // while holding one, so they cannot close a cycle either. Batches are locked before enrolments, as above; nothing locks an enrolment and then a batch.
+    const prior = new Map((await tx.select().from(enrolments).where(inArray(enrolments.studentId, studentIds)).orderBy(asc(enrolments.id)).for("update")).map((e) => [`${e.studentId}|${e.batchId}`, e]));
     const today = todayIST();
     const out: Outcome[] = [];
     const plain: { line: number; v: typeof enrolments.$inferInsert }[] = [];
