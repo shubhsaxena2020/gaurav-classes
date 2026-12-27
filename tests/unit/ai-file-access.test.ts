@@ -27,6 +27,8 @@ import { getDb } from "@/db";
 import { assistantContext } from "@/server/ai/agent/request";
 import { anotherSetAction, exportReportAction, onlineDraftAction, remakeFileAction } from "@/server/ai/agent/documents/action";
 import { replay } from "@/server/ai/agent/documents/replay";
+import { Workbook } from "exceljs";
+import { retainExample } from "@/server/ai/agent/documents/workbook";
 
 vi.mock("@/lib/auth", async importOriginal => ({ ...await importOriginal<typeof import("@/lib/auth")>(), getUser: vi.fn() }));
 vi.mock("@/db", async importOriginal => ({ ...await importOriginal<typeof import("@/db")>(), getDb: vi.fn() }));
@@ -46,6 +48,41 @@ beforeAll(async () => {
 });
 
 describe("private assistant downloads", () => {
+  it("fills only blank cells under the selected headings and leaves formulas, styles and other sheets intact", async () => {
+    const book = new Workbook(), sheet = book.addWorksheet("Register", { pageSetup: { orientation: "landscape" } });
+    sheet.getRow(3).values = ["Balance", "Student name", "Bus route", "Double"];
+    sheet.getCell("A4").numFmt = "0.00";
+    sheet.getCell("D4").value = { formula: "A4*2", result: 0 };
+    book.addWorksheet("Notes").getCell("B4").value = "Do not change";
+    const bytes = Buffer.from(await book.xlsx.writeBuffer());
+    const upload = await saveAttachment(db, owner, new File([new Uint8Array(bytes)], "register.xlsx"));
+    const original = await attachment(db, owner, upload.id);
+    // Shared reader contract. A grid alone loses both the physical row offsets and the original package.
+    await db.update(agentWork).set({ data: { ...original, ...retainExample("xlsx", bytes),
+      parts: original.parts!.map((p, i) => ({ ...p, sheetPath: "xl/worksheets/sheet" + (i + 1) + ".xml", rowNumbers: [3, 4] })) }
+    }).where(eq(agentWork.id, upload.id));
+    const results = new WorkResults();
+    results.add({ title: "Fees", basis: "Sample", asOf: "2026-12-28", source: { tool: "query_data", args: { dataset: "fees" } },
+      columns: [{ key: "student", label: "Student", type: "text" }, { key: "balance", label: "Balance", type: "rupees" }],
+      rows: [{ student: "=1+2 & Co", balance: 53.25 }] });
+    const spec = { format: "xlsx", title: "Fees", example: { fill: true }, blocks: [{ type: "table", ref: "R1" }] } as const;
+    const context = { ...ctx(owner), results, attachments: [upload.id] };
+    const card = await makeFile(context, fileSpec.parse(spec));
+    expect(card.title).toContain("Bus route");
+    const response = await download(db, owner, card.href.split("/").pop()!, false);
+    const output = Buffer.from(await response!.arrayBuffer());
+    const before = unzipSync(bytes), after = unzipSync(output);
+    for (const path of Object.keys(before)) if (path !== "xl/worksheets/sheet1.xml") expect(after[path]).toEqual(before[path]);
+    const copy = new Workbook();
+    await copy.xlsx.load(new Uint8Array(output).buffer);
+    const written = copy.getWorksheet("Register")!;
+    expect(written.getCell("A4").value).toBe(53.25);
+    expect(written.getCell("A4").numFmt).toBe("0.00");
+    expect(written.getCell("B4").value).toBe("=1+2 & Co");
+    expect(written.getCell("C4").value).toBeNull();
+    expect(written.getCell("D4").formula).toBe("A4*2");
+    await expect(makeFile({ ...context, scope: teacher }, fileSpec.parse(spec))).rejects.toThrow();
+  });
   it("bounds simultaneous renders and refuses oversized work before loading a renderer", async () => {
     const responses = await Promise.allSettled(Array.from({ length: 10 }, () => createFile(ctx(owner), file, "pdf")));
     expect(responses.filter(r => r.status === "fulfilled")).toHaveLength(2);
@@ -55,13 +92,15 @@ describe("private assistant downloads", () => {
   });
   it("purges expired bytes on download while a chat remake still works", async () => {
     vi.mocked(assistantContext).mockResolvedValue({ db, scope: owner, child: undefined, ip: "" });
-    const card = await makeFile(ctx(owner), { ...file, format: "pdf" });
+    const card = await makeFile(ctx(owner), { title: file.title, blocks: file.blocks, format: "pdf" });
     const id = card.href.split("/").pop()!;
     await db.insert(aiChatMessages).values({ userId: owner.userId, role: "assistant", cards: [card] });
     await db.update(agentWork).set({ createdAt: new Date(Date.now() - 31 * 86400000) }).where(eq(agentWork.id, id));
     expect(await download(db, owner, id, false)).toBeNull();
     expect(await db.select().from(agentWork).where(eq(agentWork.id, id))).toEqual([]);
-    expect(await remakeFileAction(id)).toHaveProperty("card");
+    const remake = await remakeFileAction(id);
+    if ("error" in remake) throw Error(remake.error);
+    expect(remake.card.href).not.toBe(card.href);
   });
   it("edits a scoped projection, preserves older files and keeps contacts out of the model", async () => {
     const query = toolByName("query_data")!, file = toolByName("make_file")!, results = new WorkResults();
