@@ -9,7 +9,7 @@ export async function seedLive(db: DB, ids: { geeta: string; teacherMath: string
   const later = new Date(Math.min(now + 75 * 60000, +new Date(todayIST() + "T23:59:59+05:30")));
   const common = { batchId: ids.batchGnMaths10, branchId: ids.geeta, hostId: ids.teacherMath, source: "board" as const };
   const [live] = await db.insert(liveClasses).values([
-    { ...common, id: "00000000-0000-4000-8000-000000026001", title: "Speed maths · Squaring numbers", plannedAt: ago(21), startedAt: ago(21), question: "Which is 65²?  A 4025   B 4225   C 4325   D 4425", pollId: crypto.randomUUID() },
+    { ...common, id: "00000000-0000-4000-8000-000000026001", title: "Speed maths · Squaring numbers", plannedAt: ago(21), startedAt: ago(21), question: "What is 65²?", pollOptions: ["4025", "4225", "4325", "4425"], correctAnswer: "B", pollId: crypto.randomUUID() },
     { ...common, id: "00000000-0000-4000-8000-000000026002", title: "Ratios and percentages", plannedAt: later },
   ]).returning();
   const room = { branchId: ids.geeta, classId: live.id, userId: ids.teacherMath };
@@ -24,7 +24,19 @@ export async function seedLive(db: DB, ids: { geeta: string; teacherMath: string
     { ...room, kind: "chat", body: { text: "Multiply the first digit by the next number. Then append 25." } },
     { ...room, userId: ids.student, kind: "doubt", body: { text: "Does this work for 105 too?" } },
   ]);
-  const entries = ["class_started", "payment_recorded", "student_added", "admission_requested", "test_submitted", "notice_posted", "test_submitted", "admission_requested", "payment_recorded", "attendance_saved"];
-  await db.insert(liveEvents).values(entries.map((kind, i) => ({ branchId: ids.geeta, kind, createdAt: ago([21, 20, 18, 17, 15, 13, 10, 8, 5, 1][i]),
-    audience: i ? "admins" : "batch", payload: i ? {} : { classId: live.id, batchId: live.batchId } })));
+  const batch = "Class 10 Morning";
+  const entries = [
+    { kind: "class_started", payload: { classId: live.id, batchId: live.batchId, batch, title: live.title } },
+    { kind: "payment_recorded", payload: { name: "Meera Demo Gupta", paise: 1000000, batch: "Class 12 Science Evening" } },
+    { kind: "student_added", payload: { name: "Vivaan Demo Pandey" } },
+    { kind: "admission_requested", payload: { name: "Yash Demo Dubey", batch: "Class 12 Commerce" } },
+    { kind: "test_submitted", payload: { name: "Diya Demo Verma", title: "Number systems", batch } },
+    { kind: "payment_recorded", payload: { name: "Ishita Demo Tiwari", paise: 500000, batch: "Class 12 Commerce" } },
+    { kind: "test_submitted", payload: { name: "Aarav Demo Sharma", title: "Number systems", batch } },
+    { kind: "admission_requested", payload: { name: "Tanvi Demo Agarwal", batch } },
+    { kind: "payment_recorded", payload: { name: "Neha Demo Yadav", paise: 800000, batch: "Bank PO Foundation" } },
+    { kind: "attendance_saved", payload: { name: "Demo Teacher Maths", present: 3, total: 3, batch } },
+  ];
+  await db.insert(liveEvents).values(entries.map((event, i) => ({ ...event, branchId: ids.geeta,
+    createdAt: ago([21, 20, 18, 17, 15, 13, 10, 8, 5, 1][i]), audience: i ? "admins" : "batch" })));
 }

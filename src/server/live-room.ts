@@ -18,7 +18,7 @@ async function heartbeat(tx: DB, s: Scope, room: Room) {
       elapsedMs: sql`${people.elapsedMs} + case when ${active} then greatest(0, floor(extract(epoch from (now()-${people.seenAt}))*1000)::int) else 0 end`,
       seenAt: sql`greatest(${people.seenAt}, now())`, peerId: sql`case when ${active} then ${people.peerId} end`,
     } }).returning({ arrived: sql<boolean>`not exists (select from live_presence old where old.class_id=${room.id} and old.user_id=${s.userId} and old.seen_at > now() - interval '12 seconds')` });
-  if (s.role === "student" && row.arrived) await emitLive(tx, room.branchId, "viewer_joined");
+  if (s.role === "student" && row.arrived) await emitLive(tx, room.branchId, "viewer_joined", room, s.userName);
 }
 
 async function sync(db: DB, s: Scope, r: Room, cmd: Extract<Command, { type: "sync" }>) {
@@ -42,7 +42,8 @@ async function sync(db: DB, s: Scope, r: Room, cmd: Extract<Command, { type: "sy
     status, camera: r.cameraId, updates: updates as Snapshot["updates"], messages: chat.reverse(),
     people: participants.filter(p => p.here).map(({ id, name, student, muted, peer }) => ({ id, name: student && s.role === "student" && s.userId !== id ? name.split(" ")[0] : name,
       student, muted, peer: s.userId === r.hostId || s.userId === id ? peer : null })),
-    poll: r.pollId ? { id: r.pollId, question: r.question, counts: choices.map(c => votes.filter(v => v.vote === c).length),
+    poll: r.pollId ? { id: r.pollId, question: r.question, options: r.pollOptions, closed: r.pollClosed,
+      correct: r.pollClosed ? r.correctAnswer : null, counts: choices.map(c => votes.filter(v => v.vote === c).length),
       vote: votes.find(v => v.id === s.userId)?.vote ?? null } : null,
   } satisfies Snapshot;
 }
@@ -87,10 +88,14 @@ export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command) {
         await tx.delete(messages).where(and(eq(messages.classId, id), inArray(messages.kind, chatKinds)));
         break;
       case "poll":
-        await tx.update(rooms).set({ question: cmd.question, pollId: crypto.randomUUID() }).where(where);
+        await tx.update(rooms).set({ question: cmd.question, pollOptions: cmd.options, correctAnswer: cmd.correct, pollClosed: false, pollId: crypto.randomUUID() }).where(where);
+        break;
+      case "closePoll":
+        if (cmd.pollId !== r.pollId) throw new UserError("That poll has been replaced.");
+        await tx.update(rooms).set({ pollClosed: true }).where(where);
         break;
       case "vote":
-        if (staff || cmd.pollId !== r.pollId) throw new AuthzError();
+        if (staff || cmd.pollId !== r.pollId || r.pollClosed) throw new AuthzError();
         await tx.update(people).set({ pollId: r.pollId, vote: cmd.vote }).where(mine);
         return;
       case "stroke":

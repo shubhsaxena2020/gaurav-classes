@@ -4,6 +4,7 @@ import { createTestDb, type DB } from "@/db";
 import { DEMO_IDS as ids } from "@/db/seed";
 import { attendanceSheets, contentItems, liveEvents, livePresence, notificationRecipients } from "@/db/schema";
 import { AuthzError } from "@/lib/errors";
+import { command } from "@/lib/live";
 import { makeScope } from "@/server/scope";
 import { attended, createRoom, rollCall, roomFor } from "@/server/live-classes";
 import { centreNow } from "@/server/live-dashboard";
@@ -51,7 +52,27 @@ describe("live classroom", () => {
       throw Error("rollback");
     })).rejects.toThrow("rollback");
     expect(await db.select().from(liveEvents)).toHaveLength(n);
-    expect((await centreNow(db, admin)).orders).toBe(1);
+    const dashboard = await centreNow(db, admin);
+    expect(dashboard.orders).toBe(1);
+    expect(dashboard.hourly.reduce((a, b) => a + b, 0)).toBe(dashboard.net);
+    expect(dashboard.classes.find(c => c.id === id)?.enrolled).toBe(3);
+    const fees = (await liveFeed(db, admin, 0)).filter(e => e.kind === "payment_recorded");
+    expect(fees.some(e => e.payload.name === "Diya Demo Verma" && e.payload.paise === 900000 && e.payload.batch === "Class 10 Morning")).toBe(true);
+    expect((await liveFeed(db, student, 0)).some(e => e.payload.paise || e.payload.name)).toBe(false);
+  });
+  it("keeps the answer secret until close and rejects missing options, early disclosure and late votes", async () => {
+    const poll = { type: "poll", question: "What is 65²?", options: ["4025", "4225", "4325", "4425"], correct: "B" } as const;
+    expect(command.safeParse({ ...poll, options: ["1", "2", "3", " "] }).success).toBe(false);
+    await roomCommand(db, teacher, id, command.parse(poll));
+    const open = await roomCommand(db, student, id, sync);
+    if (!open || !("poll" in open) || !open.poll) throw Error("Missing poll");
+    expect(open.poll).toMatchObject({ options: poll.options, correct: null });
+    const pollId = open.poll.id;
+    await expect(roomCommand(db, student, id, { type: "closePoll", pollId })).rejects.toThrow(AuthzError);
+    await roomCommand(db, student, id, { type: "vote", pollId, vote: "B" });
+    await roomCommand(db, teacher, id, { type: "closePoll", pollId });
+    expect(await roomCommand(db, student, id, sync)).toMatchObject({ poll: { correct: "B", closed: true, counts: [0, 1, 0, 0] } });
+    await expect(roomCommand(db, student, id, { type: "vote", pollId, vote: "C" })).rejects.toThrow(AuthzError);
   });
   it("counts half the elapsed class and ignores gaps in heartbeats", async () => {
     expect(attended(29999, 60000)).toBe(false);
@@ -59,7 +80,7 @@ describe("live classroom", () => {
     expect(attended(0, 0)).toBe(false);
     await roomCommand(db, student, id, sync);
     const where = and(eq(livePresence.classId, id), eq(livePresence.userId, student.userId));
-    await db.update(livePresence).set({ seenAt: new Date(Date.now() - 90000) }).where(where);
+    await db.update(livePresence).set({ elapsedMs: 0, seenAt: new Date(Date.now() - 90000) }).where(where);
     await roomCommand(db, student, id, sync);
     expect((await db.select().from(livePresence).where(where))[0].elapsedMs).toBe(0);
     await db.update(livePresence).set({ seenAt: new Date(Date.now() - 5000) }).where(where);
@@ -93,6 +114,7 @@ describe("live classroom", () => {
     await roomCommand(db, teacher, id, { type: "confirm", present: [ids.stuDemo] });
     const finished = await roomFor(db, teacher, id);
     expect(finished.confirmedAt).toBeTruthy();
+    expect((await liveFeed(db, admin)).find(e => e.kind === "attendance_saved")?.payload).toMatchObject({ present: 1, total: 3, name: teacher.userName });
     expect(await db.select().from(attendanceSheets).where(eq(attendanceSheets.occurrenceId, finished.occurrenceId!))).toHaveLength(1);
     expect(await db.select().from(contentItems).where(eq(contentItems.title, input.title))).toHaveLength(1);
     await expect(roomCommand(db, teacher, id, { type: "confirm", present: [] })).rejects.toThrow(/unconfirmed/);
