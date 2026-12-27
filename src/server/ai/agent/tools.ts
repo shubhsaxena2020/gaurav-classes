@@ -501,10 +501,14 @@ export const toolsFor = (role: string): ToolDefn[] => [...BASE_TOOLS, ...extra].
   .map(t => t.forRole ? { ...t, description: t.forRole(role as never) } : t);
 export const toolByName = (name: string) => [...BASE_TOOLS, ...extra].find(t => t.name === name);
 
+// Size and format constraints (including long generated date regexes) stay in the
+// server-side Zod validator. Send field names, types, enums and required fields.
+const validation = new Set(["$schema", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength", "minItems", "maxItems", "pattern"]);
 export function toolDefs(tools: ToolDefn[], cfg?: { toolDescriptions: Record<string, string> }): ToolDef[] {
   return tools.filter(t => !t.hidden).map((t) => {
-    const js = z.toJSONSchema(t.schema, { target: "draft-7" }) as Record<string, unknown>;
-    delete js.$schema;
-    return { type: "function", function: { name: t.name, description: `${cfg?.toolDescriptions[t.name] ?? t.description}${t.kind === "write" ? " This does not change anything until the user confirms the preview." : ""}`, parameters: js } };
+    const schema = z.toJSONSchema(t.schema, { target: "draft-7" });
+    const parameters = JSON.parse(JSON.stringify(schema, (k, v) =>
+      (validation.has(k) && typeof v !== "object") || (k === "additionalProperties" && v === false) ? undefined : v));
+    return { type: "function", function: { name: t.name, description: cfg?.toolDescriptions[t.name] ?? t.description, parameters } };
   });
 }
