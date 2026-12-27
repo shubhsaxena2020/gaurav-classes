@@ -4,7 +4,7 @@ import type { DB } from "@/db";
 import { agentWork, aiCalls, aiChatMessages } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
 import { todayIST } from "@/lib/money";
-import { can, ROLE_LABEL } from "@/lib/permissions";
+import { ROLE_LABEL, type Role } from "@/lib/permissions";
 import { safeStudyAnswer, studyGuard } from "./study";
 import "./reports";
 import "./data";
@@ -24,7 +24,13 @@ import "../testgen/tool";
 import { splitAnswer, checkNumbers, checkedAnswer, followUps, reusesRecords, supportedNumbers } from "./answer";
 import { recall, recentMessages, restoreRefs, wrapToolResult, type MemoryCard } from "./memory";
 export { HISTORY_MESSAGES, wrapToolResult } from "./memory";
-import { allTools, toolByName, toolDefs, toolsFor, type Card, type ToolCtx } from "./tools";
+import { toolByName, toolDefs, toolsFor, type Card, type ToolCtx } from "./tools";
+
+export function turnTools(role: Role) {
+  const available = toolsFor(role).filter(tool => !tool.hidden);
+  if (role !== "student" && role !== "parent") return available;
+  return available.filter(t => ["study_help", "child_progress", "query_data", "person_report", "make_chart", "calculate", "ask_user", "open_page", "make_file"].includes(t.name));
+}
 
 export const MAX_STEPS = AGENT_CONFIG.loop.maxSteps;
 export const MAX_TOOL_CALLS_PER_STEP = AGENT_CONFIG.loop.maxToolCallsPerStep;
@@ -200,10 +206,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
     return replay;
   }
   const cfg = applyOverrides(AGENT_CONFIG, ctx.config);
-  const available = toolsFor(scope.role);
-  const tools = family ? (available.length ? available : allTools()).filter(t =>
-    ["study_help", "child_progress", "query_data", "person_report", "make_chart", "calculate", "ask_user", "open_page", "make_file"].includes(t.name)
-    && can(scope.role, t.perm)) : available;
+  const tools = turnTools(scope.role);
   const defs = toolDefs(tools, cfg);
   let remainingTools = tools;
   const { history, results: workResults, saved, metadata, verified } = recall(rows, scope.branchIds, child);
@@ -281,7 +284,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
       const reads = calls.map(c => tools.some(t => t.name === c.function.name && t.kind === "read"));
       await Promise.all(calls.map((c, i) => reads[i] && run(c, i)));
       const writes = [...calls.entries()].filter(([i]) => !reads[i]);
-      const admission = (c: ToolCall) => Number(c.function.name === "add_student");
+      const admission = (c: ToolCall) => Number(c.function.name === "do_action" && /"action"\s*:\s*"add_student"/.test(c.function.arguments));
       for (const [i, call] of writes.sort((a,b) => admission(b[1]) - admission(a[1]))) {
         if (call.function.name === "create_paper" && cards.some(c => c.type === "paper")) continue;
         if (toolCtx.previews.size >= 5 && tools.find(t => t.name === call.function.name)?.kind === "write") {
@@ -323,7 +326,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
           if (call.function.name !== "calculate") continue;
           let args: { values?: number[] };
           try { args = JSON.parse(call.function.arguments); } catch { continue; }
-          if (Array.isArray(args?.values) && args.values.some(n => !supportedNumbers(String(n), facts).includes(n))) continue;
+          if (Array.isArray(args?.values) && args.values.some(n => typeof n === "number" && !supportedNumbers(String(n), facts).includes(n))) continue;
           const result = await runTool(toolCtx, remainingTools, call, [], [], boundary);
           const { value } = JSON.parse(result);
           if (typeof value === "number") facts += "\n" + value;
@@ -388,7 +391,11 @@ async function runToolInner(ctx: TurnTools, tools: ReturnType<typeof toolsFor>, 
   // Some gateways fill every optional parameter with an empty string or null.
   if (raw && typeof raw === "object" && !Array.isArray(raw)) {
     const args = Object.fromEntries(Object.entries(raw).filter(([, v]) => v !== null && v !== ""));
-    if (tool.name === "add_student" && typeof args.name === "string") ctx.admissions.add(args.name.toLowerCase().trim());
+    if (tool.name === "do_action" && args.action === "add_student") {
+      for (const row of Array.isArray(args.values) ? args.values : [args.values]) {
+        if (typeof row?.name === "string") ctx.admissions.add(row.name.toLowerCase().trim());
+      }
+    }
     if (tool.name === "record_fee" && typeof args.student === "string") {
       const student = args.student.toLowerCase().trim();
       if ([...ctx.admissions].some(name => name === student || name.startsWith(student + " ") || student.startsWith(name + " "))) {

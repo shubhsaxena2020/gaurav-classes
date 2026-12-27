@@ -8,7 +8,7 @@ import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope, type Scope } from "@/server/scope";
 import { setSwitch } from "@/server/ai/service";
 import { checkNumbers, followUps, splitAnswer } from "@/server/ai/agent/answer";
-import { runTurn, chatHistory, clearHistory } from "@/server/ai/agent/loop";
+import { runTurn, chatHistory, clearHistory, turnTools } from "@/server/ai/agent/loop";
 import { recall, recentMessages } from "@/server/ai/agent/memory";
 import type { AgentEvent } from "@/server/ai/agent/events";
 import type { ChatLlm, ChatResult } from "@/server/ai/agent/llm";
@@ -27,6 +27,13 @@ beforeAll(async () => {
   scope = makeScope((await loadAuthedUser(db, DEMO_IDS.adminGeeta))!);
   const owner = makeScope((await loadAuthedUser(db, DEMO_IDS.owner))!);
   await setSwitch(db, owner, DEMO_IDS.geeta, "assistant", true);
+});
+
+it("offers dashboard actions without superseded individual tools", () => {
+  const names = turnTools("super_admin").map(t => t.name);
+  expect(names).toEqual(expect.arrayContaining(["do_action", "action_help", "query_data", "person_report"]));
+  for (const removed of ["add_student", "change_class", "fee_dues", "find_students"]) expect(names).not.toContain(removed);
+  expect(turnTools("student").map(t => t.name)).not.toContain("do_action");
 });
 
 it("strips follow-ups even when the marker arrives one character at a time", () => {
@@ -208,7 +215,7 @@ it("deduplicates proposals across steps, blocks a dependent fee and caps preview
   }));
   const model = script({ content: null, toolCalls: [notices[0]] }, { content: null, toolCalls: [
     notices[0], call("record_fee", { student: "Riya", amountRupees: 2000, mode: "cash" }),
-    call("add_student", { name: "Riya", phone: "9000000243", batch: "Class 10 Morning" })] },
+    call("do_action", { action: "add_student", values: { name: "Riya", phone: "9000000243", batch: "Class 10 Morning" } })] },
     { content: null, toolCalls: notices.slice(1) }, say("Please review these changes."));
   const result = await runTurn(ctx(model), "Add Riya, record her fee and post six notices");
   const previews = result.cards.filter(c => c.type === "preview");
