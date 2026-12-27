@@ -19,6 +19,7 @@
     "db:check-api": "tsx scripts/check-data-api.ts",
     "release:check": "tsx scripts/check-release.ts",
     "db:seed-demo": "tsx scripts/seed-demo.ts",
+    "db:seed-pitch": "tsx scripts/seed-pitch.ts",
     "db:restore": "tsx scripts/restore-backup.ts",
     "admin:create": "tsx scripts/create-super-admin.ts"
   },
