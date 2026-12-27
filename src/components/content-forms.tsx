@@ -1,4 +1,5 @@
 "use client";
+import { clientId } from "@/lib/client-id";
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -42,7 +43,7 @@ function invalid(file: File) {
 
 function entry(file?: File): Entry {
   const title = file?.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim().slice(0, 160) ?? "";
-  return { id: crypto.randomUUID(), file, title, error: file && invalid(file) };
+  return { id: clientId(), file, title, error: file && invalid(file) };
 }
 
 type Draft = { entries: Entry[]; url: string; batchId: string; chapterId: string; chapter: string; subject: string; download: boolean; lang: string };

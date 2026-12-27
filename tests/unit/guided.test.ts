@@ -10,6 +10,7 @@ import { scriptedLlm } from "@/server/ai/agent/scripted";
 import { confirmPending } from "@/server/ai/agent/pending";
 import { ownerQueue, prepareBrief } from "@/server/ai/agent/brief";
 import { studyTurn } from "@/server/ai/agent/study";
+import { runTurn } from "@/server/ai/agent/loop";
 import { AiOfflineError } from "@/server/ai/agent/llm";
 import { classDraft } from "@/server/ai/agent/recap";
 import { answerVisitor, previewVisitor, confirmVisitor, openQuestions } from "@/server/ai/agent/admission";
@@ -76,16 +77,26 @@ describe("guided workflows", () => {
   it("stops before inference and confirmation during a live attempt", async () => {
     const initial = await db.$count(s.aiCalls);
     expect((await studyTurn(ctx(), "A alone takes 12 days, B takes 18 days. Together how long?")).text).toContain("open test");
+    expect((await runTurn(ctx(), "A alone takes 12 days, B takes 18 days. Together how long?")).text).toContain("open test");
     expect(await db.$count(s.aiCalls)).toBe(initial);
     const card = (await studyTurn(ctx(), "practice")).card!;
     const c = (await studentContext(db, student.userId))!;
     await startAttempt(db, c, paperId(0, 2));
     const calls = await db.$count(s.aiCalls);
     expect((await studyTurn(ctx(), "20% of 450")).text).toContain("in progress");
+    expect((await runTurn(ctx(), "Explain how to solve it")).text).toContain("in progress");
     expect(await db.$count(s.aiCalls)).toBe(calls);
     expect((await confirmPending(db, student, card.actionId)).ok).toBe(false);
     const [attempt] = await db.select().from(s.attempts).where(and(eq(s.attempts.studentId, c.studentId), eq(s.attempts.testId, paperId(0, 2))));
     await submitAttempt(db, c, attempt.id, {});
+  });
+
+  it("checks family maths locally and refuses exam dates and unlinked children before planning", async () => {
+    await expect(runTurn({ ...ctx(parent), child: crypto.randomUUID() }, "fees")).rejects.toThrow();
+    expect((await runTurn(ctx(), "When is the SSC exam?")).text).toContain("official exam notice");
+    const result = await runTurn(ctx(), "What is 20% of 450?");
+    expect(result.text).toContain("= 90");
+    expect(result.cards).toEqual([]);
   });
 
   it("returns local facts and a clear warning offline", async () => {
