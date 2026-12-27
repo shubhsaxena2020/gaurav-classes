@@ -11,6 +11,7 @@ import type { Scope } from "../../scope";
 import "../testgen/tool";
 import "./authoring";
 import "./operations";
+import { Changed } from "./actions";
 import { assertAiSwitches } from "./call";
 import { authRevision, maskPreview, scrubPending } from "./lifecycle";
 import { bindingFor } from "./bindings";
@@ -93,7 +94,7 @@ const storedResult = (r: unknown): ExecResult => {
  * Tools that run for minutes against outside services (OUTSIDE_TOOLS) cannot share a transaction: they are claimed as "running" first, and an interrupted
  * run stays "running" until reconciled.
  */
-export async function confirmPending(db: DB, scope: Scope, id: string, opts: { ip?: string; now?: Date; llm?: ToolCtx["llm"] } = {}): Promise<ConfirmOutcome> {
+export async function confirmPending(db: DB, scope: Scope, id: string, opts: Opts & { now?: Date } = {}): Promise<ConfirmOutcome> {
   const now = opts.now ?? new Date();
   if (!isUuid(id)) return { ok: false, error: NOT_VALID };
   const [row] = await db.select().from(aiPendingActions).where(and(eq(aiPendingActions.id, id), eq(aiPendingActions.userId, scope.userId)));
@@ -133,7 +134,7 @@ export async function confirmPending(db: DB, scope: Scope, id: string, opts: { i
 
 type Row = typeof aiPendingActions.$inferSelect;
 type Tool = Pick<NonNullable<ReturnType<typeof toolByName>>, "kind" | "perm" | "execute">;
-type Opts = { ip?: string; llm?: ToolCtx["llm"] };
+type Opts = { ip?: string; llm?: ToolCtx["llm"]; omit?: number[] };
 
 const statusMessage = (s: string) => (s === "cancelled" ? "This was cancelled." : s === "running" || s === "unknown" ? "This is still being processed or could not be confirmed. Check before trying again." : "This could not be completed earlier. Ask the assistant again.");
 
@@ -155,6 +156,7 @@ async function confirmAtomic(db: DB, scope: Scope, row: Row, tool: Tool, now: Da
   try {
     const out = await db.transaction(async (rawTx): Promise<ConfirmOutcome> => {
       const tx = rawTx as unknown as DB;
+      if (row.tool === "do_action") await tx.execute(sql`set transaction isolation level serializable`);
       // The claim: lock the card row. The expiry is judged by the database clock, in the same statement that reads the status.
       const [locked] = await tx.select({ r: aiPendingActions, live: sql<boolean>`${aiPendingActions.expiresAt} > now()` }).from(aiPendingActions).where(and(eq(aiPendingActions.id, id), eq(aiPendingActions.userId, scope.userId))).for("update");
       if (!locked) return { ok: false, error: NOT_VALID };
@@ -174,8 +176,16 @@ async function confirmAtomic(db: DB, scope: Scope, row: Row, tool: Tool, now: Da
         refreshed = { ok: false, error: "What this showed has changed since the preview, so nothing was done. The card now shows the current details: check them and confirm again.", refreshed: card };
         return refreshed;
       }
-      const ctx: ToolCtx = { db: tx, scope, ip: opts.ip ?? "", now, actionId: id, llm: opts.llm };
-      const result = await runVia("ai_assistant", () => tool.execute!(ctx, payload));
+      const ctx: ToolCtx = { db: tx, scope, ip: opts.ip ?? "", now, actionId: id, llm: opts.llm, omit: opts.omit };
+      let result: ExecResult;
+      try {
+        result = await runVia("ai_assistant", () => tool.execute!(ctx, payload));
+      } catch (e) {
+        if (!(e instanceof Changed)) throw e;
+        await cancelRow(tx, scope.userId, id);
+        const card = await createPending(tx, scope, cur.tool, e.fresh.payload, e.fresh.preview, now);
+        return { ok: false, error: e.message, refreshed: card };
+      }
       await tx.update(aiPendingActions).set({ status: "confirmed", result }).where(eq(aiPendingActions.id, id));
       await audit(tx, { userId: scope.userId, userName: scope.userName, action: "ai.confirm", entity: "ai_pending_action", entityId: id, details: { tool: cur.tool, via: "ai_assistant" }, ip: opts.ip });
       await scrubPending(tx, scope.userId, id);

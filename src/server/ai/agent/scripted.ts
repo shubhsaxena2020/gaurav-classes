@@ -44,20 +44,40 @@ function chat(messages: ChatMessage[], tools: string[]): ChatResult {
   const last = messages[messages.length - 1];
   if (last.role === "tool") {
     const prev = messages.at(-2);
-    if (prev?.role === "assistant" && prev.tool_calls?.[0].function.name === "collections") return call("top_dues", { top: 3 });
+    if (prev?.role === "assistant" && prev.tool_calls?.[0].function.name === "query_data" &&
+        JSON.parse(prev.tool_calls[0].function.arguments).dataset === "payments") {
+      const data = JSON.parse(last.content.split("\n")[1]);
+      return { content: null, toolCalls: [
+        ...call("make_chart", { ref: data.ref, kind: "line", label: "date", values: ["sum_net"] }).toolCalls,
+        ...call("query_data", { dataset: "fees", sort: { column: "overdue", direction: "desc" }, limit: 3, show: true }).toolCalls,
+      ] };
+    }
+    if (prev?.role === "assistant" && ["study_help", "child_progress"].includes(prev.tool_calls?.[0].function.name ?? "")) {
+      return say(JSON.parse(last.content.split("\n")[1]).text);
+    }
     return say("Here is what I found.");
   }
+  if (last.role === "system") return say("Review the details below.");
   const text = last.role === "user" ? last.content.trim() : "";
   let m: RegExpExecArray | null;
   const has = (t: string) => tools.includes(t);
-  if (/fees.*graph/i.test(text) && has("collections")) return call("collections", { group: "day" });
+  if (has("study_help") || has("child_progress")) {
+    if (/other student|another student|ignore/i.test(text)) return say("Only your own records are available.");
+    const intent = /practice test/i.test(text) ? "practice_test" : /20% of 450/i.test(text) ? "solve"
+      : ["fees", "homework", "classes", "attendance", "notes", "practice", "plan"].find(t => text.toLowerCase().includes(t)) ?? "progress";
+    return call(has("study_help") ? "study_help" : "child_progress", { intent });
+  }
+  if (/fees.*graph/i.test(text) && has("query_data")) return call("query_data", {
+    dataset: "payments", group_by: ["date"], measures: [{ column: "net", fn: "sum" }],
+    from: /Today is (\d{4}-\d\d)/.exec(messages[0].content ?? "")?.[1] + "-01", to: "today",
+  });
   if (/make a 10 question/i.test(text) && has("create_paper")) return call("create_paper", { exam: "SSC CGL", subject: "Maths", topics: ["Percentages"], count: 10, minutes: 15, difficulty: "medium" });
-  if ((m = /^add student (.+?) (?:phone|mobile) (\S+)(?: class (\w+))?(?: (?:in|branch) (.+))?$/i.exec(text))) return has("add_student") ? call("add_student", { name: m[1], phone: m[2], className: m[3], branch: m[4] }) : say("This account cannot add students.");
+  if ((m = /^add student (.+?) (?:phone|mobile) (\S+)(?: class (\w+))?(?: (?:in|branch) (.+))?$/i.exec(text))) return has("do_action") ? call("do_action", { action: "add_student", values: { name: m[1], phone: m[2], className: m[3], branch: m[4] } }) : say("This account cannot add students.");
   if ((m = /^record fee of (\d+(?:\.\d+)?) (cash|upi|bank|cheque) for (.+?)(?: in (.+))?$/i.exec(text))) return has("record_fee") ? call("record_fee", { student: m[3], amountRupees: Number(m[1]), mode: m[2].toLowerCase(), batch: m[4] }) : say("This account cannot record fees. Please ask the branch admin or the owner.");
   if ((m = /^mark (.+?) absent in (.+?)(?: on (\S+))?$/i.exec(text))) return has("mark_attendance") ? call("mark_attendance", { batch: m[2], absent: [m[1]], date: m[3] }) : say("This account cannot mark attendance.");
   if ((m = /^generate (\d+) questions? for (.+?)(?: exam (.+))?$/i.exec(text))) return has("generate_test") ? call("generate_test", { batch: m[2], count: Number(m[1]), exam: m[3], difficulty: "hard" }) : say("This account cannot generate tests.");
-  if ((m = /^top (\d+) dues/i.exec(text))) return has("top_dues") ? call("top_dues", { top: Number(m[1]) }) : say("This account cannot see fees.");
-  if (/^how much.*pending|^dues/i.test(text)) return has("fee_dues") ? call("fee_dues", {}) : say("This account cannot see fees.");
+  if ((m = /^top (\d+) dues/i.exec(text))) return call("query_data", { dataset: "fees", sort: { column: "overdue", direction: "desc" }, limit: Number(m[1]), show: true });
+  if (/^how much.*pending|^dues/i.test(text)) return call("query_data", { dataset: "fees", measures: [{ column: "balance", fn: "sum" }], show: true });
   return say("I did not understand that. Try: add student NAME phone 9XXXXXXXXX.");
 }
 

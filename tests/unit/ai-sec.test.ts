@@ -13,7 +13,7 @@ import { setSwitch } from "@/server/ai/service";
 import { AI_OFF_MESSAGE } from "@/server/ai/service";
 import { agentConfigFromEnv, chatLlmFromEnv, scriptedAllowed, AI_DISABLED_MESSAGE, type ChatLlm, type ChatResult } from "@/server/ai/agent/llm";
 import { isSafeBaseUrl, openAiCompatible, parseExtraHeaders, providerFromEnv } from "@/server/ai/provider";
-import { callModel, LIMITS, PER_MINUTE, aiScope } from "@/server/ai/agent/call";
+import { callModel, LIMITS, aiScope } from "@/server/ai/agent/call";
 import { runTurn, wrapToolResult } from "@/server/ai/agent/loop";
 import { cancelPending, CONFIRM_TTL_MS, confirmPending, maskDigits } from "@/server/ai/agent/pending";
 import { toolByName, type ToolCtx } from "@/server/ai/agent/tools";
@@ -146,7 +146,7 @@ describe("M2: the cost cap is reserved before the provider is called", () => {
     expect(llm.n()).toBe(3); // the rejected ones never reached the provider
     const rejected = res.filter((r) => r.status === "rejected") as PromiseRejectedResult[];
     expect(rejected).toHaveLength(9);
-    for (const r of rejected) expect(String(r.reason?.message)).toMatch(/limit of 80/);
+    for (const r of rejected) expect(String(r.reason?.message)).toMatch(/limit of 60 messages.*IST/);
     expect((await db.select({ n: sql<number>`count(*)::int` }).from(s.aiCalls).where(eq(s.aiCalls.userId, adminGeeta.userId)))[0].n).toBe(LIMITS.assistant);
   });
 
@@ -159,13 +159,15 @@ describe("M2: the cost cap is reserved before the provider is called", () => {
     expect(llm.n()).toBe(2);
   });
 
-  it("the per-minute limit is counted in the database, so another server instance sees it", async () => {
-    await oldRows(PER_MINUTE.assistant, adminGeeta, "assistant", 5_000);
+  it("multiple model steps for the last message leave no room for a new message", async () => {
+    await oldRows(59, adminGeeta, "assistant", 5_000);
     const llm = stub(say("ok"));
-    await expect(callModel(gctx(llm), "assistant", [{ role: "user", content: "hi" }])).rejects.toThrow(/too fast/);
-    expect(llm.n()).toBe(0);
-    // a minute later the burst brake is gone
-    await expect(callModel({ ...gctx(llm), now: new Date(Date.now() + 61_000) }, "assistant", [{ role: "user", content: "hi" }])).resolves.toBeDefined();
+    const turn = { ...gctx(llm), message: { reserved: false } };
+    await callModel(turn, "assistant", [{ role: "user", content: "hi" }]);
+    await callModel(turn, "assistant", [{ role: "user", content: "hi" }]);
+    await expect(callModel(gctx(llm), "assistant", [])).rejects.toThrow(/limit of 60/);
+    expect(llm.n()).toBe(2);
+    await expect(callModel({ ...gctx(llm), now: new Date(Date.now() + 3600_000) }, "assistant", [])).resolves.toBeDefined();
   });
 });
 

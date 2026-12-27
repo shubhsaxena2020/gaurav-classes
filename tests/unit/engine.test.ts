@@ -43,9 +43,11 @@ describe("streaming assistant", () => {
     expect(toolsFor("teacher").map(t => t.name)).not.toContain("order_status");
     expect(toolsFor("branch_admin").map(t => t.name)).not.toContain("centre_overview");
     for (const [scope, tool, args] of [
-      [owner, "dues_by_batch", {}], [owner, "centre_overview", {}], [desk, "work_list", {}], [desk, "order_status", { query: "sample" }],
-      [teacher, "attendance_trend", { batch: "SSC CGL" }], [teacher, "test_results", { batch: "SSC CGL" }],
-      [teacher, "student_progress", { student: "Aditi Tiwari" }], [teacher, "timetable", { days: 2 }], [teacher, "open_page", { page: "homework" }],
+      [owner, "query_data", { dataset: "fees", group_by: ["batch"], measures: [{ fn: "sum", column: "balance" }], show: true }],
+      [owner, "query_data", { dataset: "students", group_by: ["branch"], measures: [{ fn: "count", column: "*" }], show: true }],
+      [desk, "work_list", {}], [desk, "order_status", { query: "sample" }],
+      [teacher, "query_data", { dataset: "batch_attendance", show: true }], [teacher, "query_data", { dataset: "test_results", show: true }],
+      [teacher, "person_report", { name: "Aditi Tiwari" }], [teacher, "timetable", { days: 2 }], [teacher, "open_page", { page: "homework" }],
     ] as const) {
       const card = (await propose(scope, tool, args)).cards[0];
       expect(card, tool).toBeDefined();
@@ -58,9 +60,9 @@ describe("streaming assistant", () => {
     const name = "Test Admission";
     const args = { name, batch: "SSC CGL", phone: "9000011111" };
     const find = () => db.select().from(students).where(eq(students.name, name));
-    const admission = async () => (await propose(desk, "add_student", args)).cards.find(c => c.type === "preview");
+    const admission = async () => (await propose(desk, "do_action", { action: "add_student", values: args }, "Add student Test Admission")).cards.find(c => c.type === "preview");
     const p = await admission();
-    expect(p?.preview.lines.find(l => l.label === "First instalment")?.value).toContain("4,000");
+    expect(p?.preview.lines[0].value).toMatch(/First instalment.*4,000/);
     expect(await find()).toHaveLength(0);
     const [batch] = await db.select().from(batches).where(eq(batches.name, "SSC CGL Morning"));
     await db.update(feePlans).set({ updatedAt: new Date(Date.now() + 1000) }).where(eq(feePlans.id, batch.feePlanId!));
@@ -93,7 +95,7 @@ describe("streaming assistant", () => {
     const o = list.find(r => r.live && r.teacherId === teacher.userId)!;
     const start = String(Math.floor(o.startMin / 60)).padStart(2,"0") + ":" + String(o.startMin % 60).padStart(2,"0");
     const args = { batch: o.batchName, date: o.date, start, action: "room", room: "Lab 88" };
-    const preview = async () => (await propose(teacher, "change_class", args)).cards.find(c => c.type === "preview")!;
+    const preview = async () => (await propose(teacher, "do_action", { action: "change_class", values: { ...args, reason: "room_unavailable" } }, "Change the room to Lab 88")).cards.find(c => c.type === "preview")!;
     const first = await preview(), old = await preview();
     expect(await confirmPending(db, teacher, first.actionId)).toMatchObject({ ok: true });
     expect((await confirmPending(db, teacher, old.actionId)).ok).toBe(false);
@@ -104,10 +106,10 @@ describe("streaming assistant", () => {
     const out = await runTurn(ctx(owner), "Show me this month's fees with a graph and who I should call", e => events.push(e));
     const card = out.cards.find(c => c.type === "chart");
     expect(card?.series[0].values.some(n => n > 0)).toBe(true);
-    expect(out.cards.some(c => c.type === "result")).toBe(true);
+    expect(out.cards.some(c => c.type === "report" && c.source?.args.dataset === "fees")).toBe(true);
     expect(events.at(-1)).toMatchObject({ type: "done", outcome: "answer" });
     const steps = events.flatMap(e => e.type === "step" ? [e.step] : []);
-    expect(steps.filter(s => s.status === "running")).toHaveLength(5);
+    expect(steps.filter(s => s.status === "running")).toHaveLength(7);
     for (const s of steps) expect(steps.filter(x => x.id === s.id).map(x => x.status)).toEqual(["running", "done"]);
     expect(await refreshReport(ctx(owner), card!.source!)).toMatchObject({ series: card!.series });
     await expect(refreshReport(ctx(teacher), card!.source!)).rejects.toThrow();

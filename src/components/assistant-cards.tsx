@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Download, Printer, TriangleAlert } from "lucide-react";
 import { csvRows } from "@/lib/csv";
-import type { ChartCard, PaperCard, ReportCard, RichCard } from "@/server/ai/agent/events";
+import type { ChartCard, FileCard, PaperCard, ReportCard, RichCard } from "@/server/ai/agent/events";
+import { exportReportAction, remakeFileAction } from "@/server/ai/agent/documents/action";
 import { Button, Card, buttonClass } from "@/components/ui";
 import { Chart, chartRows } from "./assistant-chart";
 import { Answer, DataTable } from "./assistant-markdown";
@@ -43,6 +44,7 @@ function printCard(element: HTMLElement) {
   const sheet = element.cloneNode(true) as HTMLElement;
   sheet.classList.add("assistant-print", "print-sheet");
   sheet.querySelectorAll(".no-print").forEach(node => node.remove());
+  sheet.querySelectorAll("details").forEach(node => { node.open = true; });
   document.body.appendChild(sheet);
   window.addEventListener("afterprint", () => sheet.remove(), { once: true });
   window.print();
@@ -60,16 +62,77 @@ function Report({ report }: { report: ReportCard }) {
         <dd className={'tabular mt-1 text-xl font-bold ' + (s.tone === "warn" ? "text-warn" : s.tone === "bad" ? "text-bad" : s.tone === "good" ? "text-ok" : "")}>{s.value}</dd>
       </div>)}
     </dl>}
-    {report.sections.map((s, i) => <section className="space-y-2 border-t border-line pt-4" key={i}>
-      <h4 className="font-bold">{s.heading}</h4>
+    {report.sections.map((s, i) => {
+      const content = <>
       {s.text && <Answer text={s.text} />}
       {s.chart && <Chart chart={s.chart} />}
       {s.rows && <DataTable label={s.heading} columns={s.columns} rows={s.rows} />}
-    </section>)}
+      </>;
+      if (report.source?.tool === "person_report" && s.rows && report.sections.slice(0, i).filter(t => t.rows).length >= 2)
+        return <details className="space-y-2 border-t border-line pt-4" key={i}>
+          <summary className="cursor-pointer font-bold">{s.heading} ({s.rows.length})</summary>{content}
+        </details>;
+      return <section className="space-y-2 border-t border-line pt-4" key={i}>
+        <h4 className="font-bold">{s.heading}</h4>{content}
+      </section>;
+    })}
   </div>;
 }
 
 const updated = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
+
+const formats = { pdf: "PDF", xlsx: "Excel", docx: "Word", pptx: "PowerPoint" };
+type ExportFormat = keyof typeof formats;
+
+function FileButtons({ report, file, label }: { report?: ReportCard; file?: FileCard & { answerKey?: FileCard }; label?: string }) {
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [expired, setExpired] = useState(false);
+  const [ready, setReady] = useState(file);
+  const [last, setLast] = useState<ExportFormat>();
+  async function run(format?: ExportFormat) {
+    setError("");
+    setLast(format);
+    setBusy(format ? "Making " + formats[format] : expired ? "Making a new file" : "Downloading");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      let current = ready;
+      if (format || expired) {
+        const result = await Promise.race([
+          format && report?.source ? exportReportAction(report.source, format) : remakeFileAction(ready!.href.split("/").pop()!),
+          new Promise<never>((_, reject) => { timer = setTimeout(reject, 60000); }),
+        ]);
+        if ("error" in result) { setError(result.error); return; }
+        current = result.card;
+        setReady(current);
+        setExpired(false);
+      }
+      if (!current || !localPage(current.href)) throw new Error();
+      const response = await fetch(current.href, { cache: "no-store", signal: AbortSignal.timeout(30000) });
+      if (response.status === 404 && file) { setExpired(true); return; }
+      if (!response.ok) throw new Error();
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await response.blob());
+      a.download = current.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    } catch { setError("The file could not be downloaded. Please try again."); }
+    finally { clearTimeout(timer); setBusy(""); }
+  }
+  return <div className="no-print min-w-0 space-y-2" aria-busy={!!busy}>
+    {report && <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+      {(Object.keys(formats) as ExportFormat[]).map(f => <Button key={f} type="button" variant="secondary" className="min-h-11" disabled={!!busy} onClick={() => run(f)}>{formats[f]}</Button>)}
+    </div>}
+    {file && !error && <>
+      {expired && <p className="text-sm" role="status">This file has expired.</p>}
+      <Button type="button" className="min-h-11" disabled={!!busy} onClick={() => run()}><Download size={16} aria-hidden />{expired ? "Make it again" : label ?? (file.answerKey ? "Download paper" : "Download")}</Button>
+    </>}
+    {busy && <p role="status" className="text-sm text-muted">{busy}…</p>}
+    {error && <div role="alert" className="text-sm text-bad"><p>{error}</p><Button variant="secondary" type="button" onClick={() => run(last)}>Retry</Button></div>}
+    {report && ready && !busy && !error && <a className="block break-words text-sm underline" href={ready.href} download={ready.name}>Download {ready.name}</a>}
+    {file?.answerKey && <FileButtons key={file.answerKey.href} file={file.answerKey} label="Download answer key" />}
+  </div>;
+}
 
 function LiveCard({ initial }: { initial: ReportCard | ChartCard }) {
   const [card, setCard] = useState(initial);
@@ -120,6 +183,7 @@ function LiveCard({ initial }: { initial: ReportCard | ChartCard }) {
       <time dateTime={card.asOf}>Updated {isNaN(date.getTime()) ? card.asOf : updated.format(date)}</time>
     </div>
     {card.type === "chart" ? <Chart chart={card} /> : <>
+      {card.source && <FileButtons report={card} />}
       <Report report={card} />
       <div className="no-print flex flex-wrap gap-2 border-t border-line pt-3">
         <Button variant="secondary" onClick={() => printCard(root.current!)}><Printer size={16} aria-hidden /> Print / Save as PDF</Button>
@@ -168,7 +232,7 @@ export function RichResult({ card }: { card: RichCard }) {
       <h3 className="font-bold">{card.title}</h3>
       <p className="text-sm text-muted">{card.format.toUpperCase()} · {Math.max(1, Math.round(card.bytes / 1024))} KB</p>
     </div>
-    <a className={buttonClass()} href={card.href} download={card.name}><Download size={16} aria-hidden /> Download</a>
+    <FileButtons key={card.href} file={card} />
   </Card>;
   if (card.type === "sources") return <Card className="space-y-2 p-4">
     <h3 className="font-bold">Sources</h3>

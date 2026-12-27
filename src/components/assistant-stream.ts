@@ -1,5 +1,6 @@
 import type { AgentEvent, AgentStep } from "@/server/ai/agent/events";
 import type { TurnCard } from "@/server/ai/agent/loop";
+import { clientId } from "@/lib/client-id";
 
 export type TurnEvent = AgentEvent<TurnCard>;
 export type Reply = {
@@ -26,7 +27,7 @@ export function applyEvent(reply: Reply, event: TurnEvent): Reply {
     case "suggestions": return { ...reply, suggestions: event.items.filter(item =>
       !reply.cards.some(c => c.type === "choices" && c.options.includes(item))) };
     case "error": return { ...reply, error: event.message };
-    case "done": return { ...reply, offline: event.offline || event.outcome === "offline" };
+    case "done": return { ...reply, cards: event.cards ?? reply.cards, offline: event.offline || event.outcome === "offline" };
     default: return reply;
   }
 }
@@ -35,9 +36,8 @@ export function applyEvent(reply: Reply, event: TurnEvent): Reply {
 export async function readTurn(body: ReadableStream<Uint8Array>, receive: (event: TurnEvent) => void) {
   const reader = body.getReader();
   const decoder = new TextDecoder();
-  // Match the turn route's five-minute limit even if the connection never closes.
   const cancel = () => { void reader.cancel().catch(() => {}); };
-  const timeout = setTimeout(cancel, 300_000);
+  let timeout = setTimeout(cancel, 45_000);
   let buffer = "";
   try {
     for (;;) {
@@ -47,7 +47,9 @@ export async function readTurn(body: ReadableStream<Uint8Array>, receive: (event
       for (const line of lines) {
         if (!line.trim()) continue;
         const event: TurnEvent = JSON.parse(line);
-        receive(event);
+        clearTimeout(timeout);
+        timeout = setTimeout(cancel, 45_000);
+        if (event.type !== "ping") receive(event);
         if (event.type === "done" || event.type === "error") return;
       }
       if (done) throw new Error("Incomplete answer");
@@ -56,4 +58,62 @@ export async function readTurn(body: ReadableStream<Uint8Array>, receive: (event
     clearTimeout(timeout);
     cancel();
   }
+}
+
+class AttachmentError extends Error {}
+
+async function upload(file: File, signal: AbortSignal) {
+  const data = new FormData();
+  data.set("file", file);
+  const response = await fetch("/api/assistant/files", { method: "POST", body: data, signal });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result?.id) throw new AttachmentError(result?.error || "Couldn’t attach " + file.name + ". Try a different file.");
+  return result.id as string;
+}
+
+export const emptyReply: Reply = { content: "", cards: [], steps: [], suggestions: [] };
+
+export async function requestTurn(text: string, files: File[], signal: AbortSignal, render: (reply: Reply) => void, id = clientId(), attachments: string[] = []) {
+  const started = performance.now();
+  let reply = emptyReply;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = new AbortController();
+    const stop = () => controller.abort();
+    signal.addEventListener("abort", stop, { once: true });
+    const timer = setTimeout(stop, 45_000);
+    try {
+      signal.throwIfAborted();
+      for (const file of files.slice(attachments.length)) attachments.push(await upload(file, controller.signal));
+      const response = await fetch("/api/assistant/turn", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, attachments, clientId: id }), signal: controller.signal,
+      });
+      if (!response.ok || !response.body) {
+        const result = await response.json().catch(() => null);
+        reply = { ...reply, error: result?.error || "Couldn’t send this message. Please try again." };
+        break;
+      }
+      clearTimeout(timer);
+      await readTurn(response.body, event => {
+        reply = applyEvent(reply, event);
+        render(reply);
+      });
+      break;
+    } catch (error) {
+      if (signal.aborted) { reply = { ...reply, error: "Stopped." }; break; }
+      if (error instanceof AttachmentError) { reply = { ...reply, error: error.message }; break; }
+      if (!attempt) {
+        reply = { ...emptyReply, steps: [{ id: "retry", status: "running", label: "Reconnecting" }] };
+        render(reply);
+        reply = emptyReply;
+        continue;
+      }
+      reply = { ...reply, error: "The connection was interrupted. Your message is still here." };
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", stop);
+      controller.abort();
+    }
+  }
+  return { ...reply, seconds: Math.round((performance.now() - started) / 1000) };
 }

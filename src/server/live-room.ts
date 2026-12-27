@@ -1,3 +1,4 @@
+import { clientId } from "@/lib/client-id";
 import { and, desc, eq, gt, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { liveClasses as rooms, liveMessages as messages, livePresence as people, users } from "@/db/schema";
@@ -219,7 +220,7 @@ export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command) {
       case "poll":
         if (cmd.clientId === r.pollId) return;
         if (cmd.previous !== undefined && cmd.previous !== r.pollId) throw new UserError("A newer poll is already in this class.");
-        await tx.update(rooms).set({ question: cmd.question, pollOptions: cmd.options, correctAnswer: cmd.correct, pollClosed: false, pollId: cmd.clientId ?? crypto.randomUUID() }).where(where);
+        await tx.update(rooms).set({ question: cmd.question, pollOptions: cmd.options, correctAnswer: cmd.correct, pollClosed: false, pollId: cmd.clientId ?? clientId() }).where(where);
         break;
       case "closePoll":
         if (cmd.pollId !== r.pollId) throw new UserError("That poll has been replaced.");
@@ -247,7 +248,7 @@ export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command) {
         return;
       case "camera":
         if (s.userId !== r.hostId) throw new AuthzError();
-        await tx.update(rooms).set({ cameraId: cmd.on ? crypto.randomUUID() : null }).where(where);
+        await tx.update(rooms).set({ cameraId: cmd.on ? clientId() : null }).where(where);
         await tx.update(people).set({ peerId: null }).where(eq(people.classId, id));
         await tx.delete(messages).where(and(eq(messages.classId, id), eq(messages.kind, "signal")));
         break;
@@ -255,7 +256,7 @@ export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command) {
         if (staff || !r.cameraId) throw new AuthzError();
         const watching = await tx.select({ id: people.userId }).from(people).where(and(eq(people.classId, id), active, isNotNull(people.peerId))).limit(8);
         if (cmd.on && !me.peerId && watching.length >= 8) throw new UserError("All 8 camera places are taken. Board, chat and polls still work.");
-        await tx.update(people).set({ peerId: cmd.on ? crypto.randomUUID() : null }).where(mine);
+        await tx.update(people).set({ peerId: cmd.on ? clientId() : null }).where(mine);
         return;
       }
       case "signal": {

@@ -22,7 +22,9 @@ import { evalExpr } from "../testgen/checks";
 import { assertAiSwitches, type AgentCtx } from "./call";
 import { propose } from "./guided";
 import { createPending, type PendingCard } from "./pending";
-import type { PreviewLines, ToolCtx } from "./tools";
+import { defineTool, registerTool, toolByName, type PreviewLines, type ToolCtx } from "./tools";
+import { attachment } from "./files";
+import { family } from "./actions/family";
 
 const intent = z.enum(["fees", "results", "attendance", "homework", "classes", "progress", "plan", "practice", "solve", "notes", "practice_test", "other"]);
 const proposal = z.object({
@@ -107,9 +109,27 @@ function practice(text: string) {
   });
 }
 
-export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat = false, material = ""): Promise<StudyReply> {
+/** The chat loop checks this before planning and again before releasing any answer or card. */
+export async function studyGuard({ db, scope }: AgentCtx, child: string | undefined, request: string, files: string[]) {
+  const student = await viewerContext(db, { id: scope.userId, role: scope.role }, child);
+  if (!student) throw new AuthzError();
+  assertBranch(scope, student.branchId);
+  await assertAiSwitches(db, scope, "assistant", { branchId: student.branchId });
+  for (const text of [request, ...files]) {
+    const blocked = await protectedQuestion(db, student, text);
+    if (blocked || examFact.test(text)) return { student, blocked: blocked ?? official };
+  }
+  return { student };
+}
+
+export function safeStudyAnswer(text: string) {
+  return examFact.test(text) ? official : text;
+}
+
+/** Chat supplies an explicit tool action. The standalone study form still accepts a plain question. */
+export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat = false, material = "", actionInput?: z.infer<typeof proposal>): Promise<StudyReply> {
   const { db, scope } = ctx;
-  const request = z.string().trim().min(1).max(chat ? 2000 : 700).parse(raw);
+  const request = z.string().trim().min(1).max(chat ? 12000 : 700).parse(raw);
   let question = request;
   const student = await viewerContext(db, { id: scope.userId, role: scope.role }, child);
   if (!student) throw new AuthzError();
@@ -127,12 +147,34 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
   }
   const parent = scope.role === "parent";
   const today = todayIST();
+  if (chat && /\b((request|apply|ask|need|issue|get).*(leave|certificate|document)|mark.*homework|homework.*(done|completed)|share.*note|make.*note.*private|withdraw.*request|start practice (for|on)|undo that)\b/i.test(request)) {
+    const allowed = family.filter(a => a.allowed(scope.role));
+    const fields = Object.fromEntries(allowed.map(a => [a.name, z.toJSONSchema(a.schema)]));
+    const model = { ...ctx, branchId, names: new Set([scope.userName, student.name]) };
+    try {
+      const args = /^(please )?undo that[.!]?$/i.test(request) ? { action: "undo", values: {} } :
+        await propose(model, "Select an explicitly requested action for this student. Today in India is " + today +
+          ". Return {action,values} using these fields. Omit missing fields. Never invent details. " + JSON.stringify(fields),
+          request, z.strictObject({action:z.string(),values:z.record(z.string(),z.unknown())}));
+      if (args.action !== "undo" && !allowed.some(a => a.name === args.action)) return {text:help};
+      const proposal = await toolByName("do_action")!.prepare({ ...ctx, now:ctx.now ?? new Date(), userText:request, child:studentId },args);
+      if (proposal.kind === "preview") return {text:"Check the details and confirm.",card:await createPending(db,scope,"do_action",proposal.payload,proposal.preview)};
+      if (proposal.kind === "clarify") return {text:[proposal.question,...proposal.options].join("\n")};
+      return {text:proposal.kind === "error" ? proposal.message : help};
+    } catch (e) {
+      if (e instanceof UserError) return {text:e.message};
+      throw e;
+    }
+  }
   let draft: z.infer<typeof proposal>;
   let warning: string | undefined;
   try {
     const model = { ...ctx, branchId, names: new Set([scope.userName, student.name]) };
     // Only the student's own words choose an action. A file may supply a problem to solve.
-    if (material && !parent) {
+    if (actionInput) {
+      draft = actionInput;
+      if (draft.intent === "solve" && material) question = (request + "\n" + material).slice(0, 12000);
+    } else if (material && !parent) {
       const choice = await propose(model, task + "\nA file is attached. For requests to explain or solve it, choose solve. Return only the intent.", request, proposal.pick({ intent: true }));
       if (choice.intent === "solve") {
         question = (request + "\n" + material).slice(0, 2000);
@@ -175,7 +217,7 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
   let action = draft.intent;
   if (chat && action === "other" && asked.length > 1) action = asked[0];
   const covered: string[] = action === "progress" ? ["attendance", "homework"] : [action];
-  const extra = chat && ["fees", "classes", "homework", "attendance", "results", "progress"].includes(action) ? asked.filter(k => !covered.includes(k)) : [];
+  const extra = chat && !actionInput && ["fees", "classes", "homework", "attendance", "results", "progress"].includes(action) ? asked.filter(k => !covered.includes(k)) : [];
   const title = (k: string) => k[0].toUpperCase() + k.slice(1);
   const more = await Promise.all(extra.map(async k => `${title(k)}\n${await facts[k]()}`));
   const answer = (text: string) => ({ text: more.length ? [`${title(action)}\n${text}`, ...more].join("\n\n") : text, warning });
@@ -240,6 +282,22 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
   if (!chat) return reply;
   const report = await progressCard({ ...ctx, now: ctx.now ?? new Date() }, fresh, { tool: "my_progress", args: { studentId } });
   return { ...reply, rich: [report] };
+}
+
+for (const parent of [false, true]) {
+  registerTool(defineTool({
+    name: parent ? "child_progress" : "study_help",
+    perm: parent ? "parent.view" : "study.save", kind: "draft", untrustedText: true,
+    description: parent ? "Read the linked child's released progress report, results, fees, attendance, homework or classes."
+      : "Read your own progress report or study records. Plan, practice and practice_test prepare previews. For every maths doubt use solve with 2–5 steps. Each why explains the method. Each calc uses only given numbers, standard constants, earlier results and + - * / ^ ( ). The server computes all answers.",
+    schema: parent ? proposal.extend({ intent: z.enum(["fees", "results", "attendance", "homework", "classes", "progress"]) }) : proposal,
+    async prepare(ctx, input: z.infer<typeof proposal>) {
+      const material = input.intent === "solve" ? await Promise.all((ctx.attachments ?? []).map(async id => (await attachment(ctx.db, ctx.scope, id)).text)) : [];
+      const reply = await studyTurn(ctx, ctx.userText!, ctx.child, true, material.join("\n"), input);
+      if (reply.card) ctx.emit?.({ type: "card", card: reply.card });
+      return { kind: "answer", card: reply.rich?.[0], model: { text: reply.text, preview: reply.card?.preview, checked: input.intent === "solve" } };
+    },
+  }));
 }
 
 export async function startStudyPractice({ db, scope, now }: ToolCtx, p: Record<string, unknown>) {

@@ -1,3 +1,4 @@
+import { clientId } from "@/lib/client-id";
 import { cookies, headers } from "next/headers";
 import { kickDrain } from "@/server/kick";
 import { JoinMeeting } from "@/components/live/join";
@@ -64,7 +65,7 @@ export default async function Classes({ searchParams }: { searchParams: Promise<
     <FeedRefresh cursor={events[0]?.id ?? 0} />
     <div className="grid items-start gap-3 sm:gap-5 lg:grid-cols-5">
       {connection && <Card className="min-w-0 p-4 sm:p-5 lg:col-span-2 lg:row-span-3">
-        {options.length ? <NewClass request={crypto.randomUUID()} action={create} saved={saved} initial={initial} batches={options} slot={current?.id}
+        {options.length ? <NewClass request={clientId()} action={create} saved={saved} initial={initial} batches={options} slot={current?.id}
           timetable={timetable} youtube={connection.youtube} meet={connection.meet} /> : "Choose an active batch or a class starting within 30 minutes."}
         <aside className="mt-5 space-y-2 border-t border-line pt-4 text-sm">
           {s.role === "super_admin" && <LinkButton href="/system/live" variant="secondary">What to set up</LinkButton>}

@@ -39,7 +39,7 @@ registerTool(defineTool({
 }));
 
 registerTool(defineTool({
-  name: "change_class", kind: "write", perm: "timetable.change",
+  hidden: true, name: "change_class", kind: "write", perm: "timetable.change",
   description: "Cancel, move or change the room of one class. Use 24-hour HH:MM in India. Date and start identify the original class.",
   schema: z.strictObject({
     batch: label, date: day, start: hm.optional(), action: z.enum(["cancel", "move", "room"]),
@@ -181,7 +181,7 @@ registerTool(defineTool({
   },
 }));
 
-const destinations = ["students", "admissions", "fees", "fees/dues", "fees/reminders", "fees/collect", "attendance", "timetable", "classes", "content", "homework", "tests", "tests/generator", "announcements", "reports", "orders", "dashboard", "batches", "calendar", "inbox", "study", "progress", "learn", "learn/tests", "learn/notes", "learn/attendance", "learn/fees", "statement", "notices", "shop"] as const;
+const destinations = ["account", "staff", "staff/new", "fees/close", "ai", "system", "imports", "backup", "centre", "students", "admissions", "fees", "fees/dues", "fees/reminders", "fees/collect", "attendance", "timetable", "classes", "content", "homework", "tests", "tests/generator", "announcements", "reports", "orders", "dashboard", "batches", "calendar", "inbox", "study", "progress", "learn", "learn/tests", "learn/notes", "learn/attendance", "learn/fees", "statement", "notices", "shop"] as const;
 export function pageFor(ctx: Pick<ToolCtx, "scope">, page: string) {
   const href = "/" + page;
   if (!destinations.some(p => p === page) || !canAccessPath(ctx.scope.role, href)) throw new AuthzError();
@@ -191,10 +191,12 @@ export function pageFor(ctx: Pick<ToolCtx, "scope">, page: string) {
 
 registerTool(defineTool({
   name: "open_page", kind: "read", perm: "assistant.use",
-  description: "Give a link to an authorised screen when someone asks where or how to do something.",
+  description: "Open a permitted screen. Passwords use account or staff, new staff use staff/new, cash closing and reopening use fees/close, AI switches use ai, settings use system, imports use imports. Never request passwords in chat.",
   schema: z.strictObject({ page: z.enum(destinations) }),
   async prepare(ctx, a) {
     const card = pageFor(ctx, a.page);
-    return { kind: "answer", model: { title: card.title }, card };
+    const direct = ["account", "staff", "staff/new", "fees/close", "ai", "system", "imports", "backup", "centre"].includes(a.page);
+    return { kind: "answer", model: { title: card.title }, card, summary: direct ?
+      "Complete this on the " + card.title + " page. Keep passwords out of chat." : undefined };
   },
 }));
