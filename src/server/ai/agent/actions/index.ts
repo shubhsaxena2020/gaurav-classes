@@ -6,7 +6,7 @@ import type { DB } from "@/db";
 import { AuthzError, UserError } from "@/lib/errors";
 import { aiScope } from "../call";
 import { defineTool, registerTool, type Prepared, type ToolCtx } from "../tools";
-import { Ask, type Plan, type Undo, type Values } from "./base";
+import { Ask, type Plan, type Undo } from "./base";
 import { students } from "./students";
 import { academic } from "./academic";
 import { schedule } from "./schedule";

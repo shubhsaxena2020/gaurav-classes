@@ -68,10 +68,11 @@ registerTool(defineTool({
   },
   async execute(ctx, p) {
     const input = { occurrenceId: String(p.occurrenceId), reasonCode: String(p.reasonCode) };
-    if (p.action === "cancel") await cancelOccurrence(ctx.db, ctx.scope, input, ctx.ip);
-    else if (p.action === "room") await changeRoom(ctx.db, ctx.scope, { ...input, room: String(p.room) }, ctx.ip);
-    else await rescheduleOccurrence(ctx.db, ctx.scope, { ...input, date: String(p.date), start: String(p.start), end: String(p.end), room: String(p.room) }, ctx.ip);
-    return { message: "The timetable has been updated.", link: { href: "/timetable", label: "Open timetable" }, kick: true };
+    const result = p.action === "cancel" ? await cancelOccurrence(ctx.db, ctx.scope, input, ctx.ip)
+      : p.action === "room" ? await changeRoom(ctx.db, ctx.scope, { ...input, room: String(p.room) }, ctx.ip)
+      : await rescheduleOccurrence(ctx.db, ctx.scope, { ...input, date: String(p.date), start: String(p.start), end: String(p.end), room: String(p.room) }, ctx.ip);
+    return { message: "The timetable has been updated.", link: { href: "/timetable", label: "Open timetable" }, kick: true,
+      undo: [{ action: "undo_class", values: { change: result.exceptionId } }] };
   },
 }));
 
@@ -181,22 +182,30 @@ registerTool(defineTool({
   },
 }));
 
-const destinations = ["account", "staff", "staff/new", "fees/close", "ai", "system", "imports", "backup", "centre", "students", "admissions", "fees", "fees/dues", "fees/reminders", "fees/collect", "attendance", "timetable", "classes", "content", "homework", "tests", "tests/generator", "announcements", "reports", "orders", "dashboard", "batches", "calendar", "inbox", "study", "progress", "learn", "learn/tests", "learn/notes", "learn/attendance", "learn/fees", "statement", "notices", "shop"] as const;
+const destinations = ["assistant", "account", "staff", "staff/new", "fees/close", "ai", "system", "imports", "backup", "centre", "students", "admissions", "fees", "fees/dues", "fees/reminders", "fees/collect", "attendance", "timetable", "classes", "content", "homework", "tests", "tests/generator", "announcements", "reports", "orders", "dashboard", "batches", "calendar", "inbox", "study", "progress", "learn", "learn/tests", "learn/notes", "learn/attendance", "learn/fees", "statement", "notices", "shop"] as const;
+const onScreen: Record<string,string> = {
+  assistant: "Choose New chat to clear earlier messages and cancel unconfirmed previews.",
+  account: "Change your password on the Account page. Keep passwords out of chat.",
+  staff: "Manage staff logins on the Staff page. Keep passwords out of chat.",
+  "staff/new": "Set up the new login privately on the Staff page.",
+  "fees/close": "Review the cash totals and close or reopen the day on this page.",
+  ai: "Review branch access and change AI switches on the AI page.",
+  system: "Review system settings on the System page.",
+  imports: "Check the column mapping and review the rows on the Imports page.",
+};
 export function pageFor(ctx: Pick<ToolCtx, "scope">, page: string) {
   const href = "/" + page;
   if (!destinations.some(p => p === page) || !canAccessPath(ctx.scope.role, href)) throw new AuthzError();
-  const title = page.split("/").pop()!.replace(/^./, c => c.toUpperCase());
+  const title = page === "staff/new" ? "New staff member" : page === "fees/close" ? "Cash closing" : page.split("/").pop()!.replace(/^./, c => c.toUpperCase());
   return { type: "link" as const, title, href, label: "Open " + title };
 }
 
 registerTool(defineTool({
   name: "open_page", kind: "read", perm: "assistant.use",
-  description: "Open a permitted screen. Passwords use account or staff, new staff use staff/new, cash closing and reopening use fees/close, AI switches use ai, settings use system, imports use imports. Never request passwords in chat.",
+  description: "Open a permitted screen. Passwords use account or staff, new staff use staff/new, clearing history uses assistant, cash closing and reopening use fees/close, AI switches use ai, settings use system, imports use imports. Never request passwords in chat.",
   schema: z.strictObject({ page: z.enum(destinations) }),
   async prepare(ctx, a) {
     const card = pageFor(ctx, a.page);
-    const direct = ["account", "staff", "staff/new", "fees/close", "ai", "system", "imports", "backup", "centre"].includes(a.page);
-    return { kind: "answer", model: { title: card.title }, card, summary: direct ?
-      "Complete this on the " + card.title + " page. Keep passwords out of chat." : undefined };
+    return { kind: "answer", model: { title: card.title }, card, summary: onScreen[a.page] };
   },
 }));
