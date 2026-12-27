@@ -57,7 +57,9 @@ function request(url: URL, address: string, signal: AbortSignal): Promise<Respon
         res.destroy();
         return resolve({ location: res.headers.location });
       }
-      if (status !== 200 || Number(res.headers["content-length"]) > MAX_BYTES ||
+      // Multi-page recruitment notices regularly exceed the HTML budget.
+      const limit = type === "application/pdf" ? 10_000_000 : MAX_BYTES;
+      if (status !== 200 || Number(res.headers["content-length"]) > limit ||
         !["text/html", "application/xhtml+xml", "text/plain", "application/pdf"].includes(type)) {
         res.destroy();
         return reject(Object.assign(Error("Unavailable or unsupported page"), { status }));
@@ -67,7 +69,7 @@ function request(url: URL, address: string, signal: AbortSignal): Promise<Respon
       res.on("error", reject);
       res.on("data", (chunk: Buffer) => {
         size += chunk.length;
-        if (size > MAX_BYTES) return res.destroy(Error("Page too large"));
+        if (size > limit) return res.destroy(Error("Page too large"));
         chunks.push(chunk);
       });
       res.on("end", () => resolve({ type, bytes: Buffer.concat(chunks) }));
