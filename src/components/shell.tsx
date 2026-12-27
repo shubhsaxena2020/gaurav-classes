@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import Link from "@/components/ui/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BookOpen, Building2, CalendarDays, ClipboardCheck, ClipboardList, Library, GraduationCap, IndianRupee, Inbox, Layers, LayoutDashboard, ScrollText, UserRound, Users, Activity, Megaphone, NotebookPen, ChartColumn, Sparkles, DatabaseBackup, Upload, PanelLeftClose, PanelLeftOpen, Search, Ellipsis, Settings, CircleHelp, ChevronRight, MessageSquareText, CheckCheck, BellRing, ListChecks, Phone, Trophy, FolderOpen, TrendingUp, type LucideIcon } from "lucide-react";
+import { BookOpen, Building2, CalendarDays, ClipboardCheck, ClipboardList, Library, GraduationCap, IndianRupee, Inbox, Layers, LayoutDashboard, ScrollText, UserRound, Users, Activity, Megaphone, NotebookPen, ChartColumn, Sparkles, DatabaseBackup, Upload, PanelLeftClose, PanelLeftOpen, Search, Ellipsis, Settings, CircleHelp, ChevronRight, MessageSquareText, CheckCheck, BellRing, ListChecks, Phone, Trophy, FolderOpen, TrendingUp, ShoppingBag, Package, Receipt, type LucideIcon } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { Dialog } from "@/components/ui/dialog";
 import { IconButton } from "@/components/ui/button";
@@ -14,7 +14,7 @@ import { PendingPage } from "@/components/ui/nav-pending";
 import { cn } from "@/lib/utils";
 
 const ICONS: Record<string, LucideIcon> = {
-  dashboard: LayoutDashboard, branches: Building2, staff: Users, audit: ScrollText, portal: GraduationCap, programmes: BookOpen, batches: Layers, students: UserRound, admissions: Inbox, fees: IndianRupee, attendance: ClipboardCheck, timetable: CalendarDays, content: Library, tests: ClipboardList, announcements: Megaphone, notes: NotebookPen, reports: ChartColumn, ai: Sparkles, backup: DatabaseBackup, system: Activity, imports: Upload, inbox: BellRing, approvals: CheckCheck, notifications: Megaphone, syllabus: ListChecks, feedback: MessageSquareText, calendar: CalendarDays, contacts: Phone, wins: Trophy, homework: ClipboardList, remarks: MessageSquareText, documents: FolderOpen, progress: TrendingUp,
+  dashboard: LayoutDashboard, branches: Building2, staff: Users, audit: ScrollText, portal: GraduationCap, programmes: BookOpen, batches: Layers, students: UserRound, admissions: Inbox, fees: IndianRupee, attendance: ClipboardCheck, timetable: CalendarDays, content: Library, tests: ClipboardList, announcements: Megaphone, notes: NotebookPen, reports: ChartColumn, ai: Sparkles, backup: DatabaseBackup, system: Activity, imports: Upload, inbox: BellRing, approvals: CheckCheck, notifications: Megaphone, syllabus: ListChecks, feedback: MessageSquareText, calendar: CalendarDays, contacts: Phone, wins: Trophy, homework: ClipboardList, remarks: MessageSquareText, documents: FolderOpen, progress: TrendingUp, store: ShoppingBag, orders: Package, bills: Receipt,
 };
 
 const MORE = "More";

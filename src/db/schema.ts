@@ -1676,3 +1676,63 @@ export const liveMessages = pgTable("live_messages", {
   answered: boolean("answered").notNull().default(false),
   createdAt: ts(),
 }, (t) => [index("live_messages_class_idx").on(t.classId, t.kind, t.id), index("live_messages_age_idx").on(t.createdAt)]);
+// Store snapshots preserve what was ordered and invoiced after price or catalog edits.
+import type { Line, Status, kinds } from "@/lib/store";
+const storeBase = () => ({
+  id: uuid("id").primaryKey().defaultRandom(),
+  branchId: uuid("branch_id").notNull().references(() => branches.id),
+  createdAt: ts(),
+});
+export const storeProducts = pgTable("store_products", {
+  ...storeBase(),
+  kind: text("kind").$type<typeof kinds[number]>().notNull(),
+  name: text("name").notNull(),
+  price: integer("price").notNull(),
+  mrp: integer("mrp").notNull(),
+  stock: integer("stock").notNull(),
+  photo: text("photo").notNull().default(""),
+  active: boolean("active").notNull().default(true),
+  batchId: uuid("batch_id").references(() => batches.id),
+}, (t) => [index("store_catalogue").on(t.branchId, t.active)]);
+
+const sale = () => ({
+  ...storeBase(),
+  studentId: uuid("student_id").references(() => students.id),
+  name: text("name").notNull(),
+  phone: text("phone").notNull(),
+  number: text("number").notNull(),
+  lines: jsonb("lines").$type<Line[]>().notNull(),
+  total: integer("total").notNull(),
+  mode: paymentModeEnum("mode").notNull(),
+  reason: text("reason").notNull().default(""),
+  token: uuid("token").notNull().unique(),
+});
+export const storeOrders = pgTable("store_orders", {
+  ...sale(),
+  address: text("address").notNull(),
+  utr: text("utr").notNull(),
+  status: text("status").$type<Status>().notNull(),
+  timeline: jsonb("timeline").$type<{ status: Status; at: string }[]>().notNull(),
+}, (t) => [uniqueIndex("store_order_number").on(t.number), index("store_queue").on(t.branchId, t.status, t.createdAt), index("store_buyer").on(t.studentId)]);
+
+export const storeBills = pgTable("store_bills", {
+  ...sale(),
+  orderId: uuid("order_id").references(() => storeOrders.id).unique(),
+  issuedOn: date("issued_on").notNull(),
+  paid: integer("paid").notNull(),
+  round: boolean("round").notNull(),
+  gstin: text("gstin").notNull(),
+  credit: text("credit"),
+  reversedOn: date("reversed_on"),
+}, (t) => [uniqueIndex("store_bill_number").on(t.branchId, t.number), uniqueIndex("store_credit_number").on(t.branchId, t.credit), index("store_sales").on(t.branchId, t.issuedOn), index("store_customer").on(t.studentId)]);
+
+// A fee entry points to its receipt and carries zero store money.
+export const storeEntries = pgTable("store_entries", {
+  ...storeBase(),
+  billId: uuid("bill_id").notNull().references(() => storeBills.id),
+  paymentId: uuid("payment_id").references(() => payments.id).unique(),
+  day: date("day").notNull(),
+  mode: paymentModeEnum("mode").notNull(),
+  amount: integer("amount").notNull(),
+}, (t) => [index("store_close").on(t.branchId, t.day), index("store_entries_bill").on(t.billId)]);
+

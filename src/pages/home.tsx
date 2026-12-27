@@ -275,6 +275,7 @@ function Body({ home, t }: { home: Home; t: Translate }) {
           <h1 className="t-page break-words">{student ? t("home.title") : t("parent.title", { name: home.name })}</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2" data-testid="home-actions">
+          <a href="/shop" className="press inline-flex h-8 items-center rounded-xl border border-line bg-surface px-3 text-xs font-semibold">Store</a>
           {links.slice(0, 2).map((l) => (
             <a key={l.href + l.label} href={l.href} className="press inline-flex h-8 items-center rounded-xl border border-line bg-surface px-3 text-xs font-semibold hover:border-brand/30 hover:bg-brand-tint" data-testid={l.href === "/learn/notes" ? "home-notes" : undefined}>
               {l.label}

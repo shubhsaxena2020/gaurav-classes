@@ -1,0 +1,111 @@
+import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { randomBytes } from "node:crypto";
+import { z } from "zod";
+import type { DB } from "@/db";
+import { storeBills as bills, storeOrders as orders } from "@/db/schema";
+import { audit } from "@/lib/audit";
+import { UserError } from "@/lib/errors";
+import { amount, calculate, modeSchema, single, statuses, type Status } from "@/lib/store";
+import { isUuid, type StudentContext } from "./access";
+import { branchCond, type Scope } from "./scope";
+import { centre, customer, manage, reserve, restock } from "./store-products";
+import { billById, issueTx, reverseTx, type Order } from "./store-bills";
+import { emitStoreEvent } from "./store-events";
+import { likePattern } from "./paging";
+
+export const checkoutSchema = z.object({
+  token: z.uuid(), name: z.string().trim().min(2).max(80), phone: z.string().regex(/^[6-9]\d{9}$/),
+  address: z.string().trim().max(300), mode: z.enum(["cash", "upi"]), utr: z.string().trim().max(35),
+  items: z.array(z.object({ id: z.uuid(), qty: z.number().int().min(1).max(99), price: amount.positive() })).min(1).max(40),
+});
+const stamp = (status: Status) => ({ status, at: new Date().toISOString() });
+
+export async function placeOrder(db: DB, actor: { ctx: StudentContext; userId: string } | null, data: z.input<typeof checkoutSchema>, ip = "") {
+  const p = checkoutSchema.parse(data);
+  const branch = await centre(db);
+  if (actor && actor.ctx.branchId !== branch.id) throw new UserError("This catalogue is for another centre.");
+  if (p.mode === "upi" && (!branch.vpa || !/^[a-zA-Z0-9]{6,35}$/.test(p.utr))) throw new UserError("Enter the UPI reference from your payment app.");
+  if (p.address && p.address.length < 8) throw new UserError("Enter the complete delivery address.");
+  const branchId = branch.id;
+  const order = await db.transaction(async (raw) => {
+    const tx = raw as unknown as DB;
+    const lines = await reserve(tx, branchId, p.items.map((i) => ({ ...single("", i.price), productId: i.id, qty: i.qty })));
+    const number = "GC-" + randomBytes(6).toString("hex").toUpperCase();
+    const [row] = await tx.insert(orders).values({
+      number, branchId, lines, token: p.token, studentId: actor?.ctx.studentId, name: actor?.ctx.name ?? p.name, phone: actor?.ctx.phone ?? p.phone,
+      address: p.address, mode: p.mode, utr: p.mode === "upi" ? p.utr : "", status: "New", timeline: [stamp("New")], total: calculate(lines, false).total,
+    }).returning();
+    await audit(tx, { userId: actor?.userId, branchId, action: "order.place", entity: "order", entityId: row.id, details: { total: row.total }, ip });
+    return row;
+  });
+  emitStoreEvent("order.placed", branchId, order.id);
+  return order;
+}
+
+export async function trackOrder(db: DB, number: string, phone: string) {
+  const branch = await centre(db);
+  const [row] = await db.select({ number: orders.number, status: orders.status, total: orders.total }).from(orders)
+    .where(and(eq(orders.branchId, branch.id), eq(orders.number, number.trim().toUpperCase()), eq(orders.phone, phone.trim())));
+  return row ?? null;
+}
+
+export async function changeOrder(db: DB, scope: Scope, id: string, next: Status, opts: { studentId?: string; mode?: Order["mode"]; reason?: string; credit?: boolean } = {}, ip = "") {
+  manage(scope);
+  const bill = await db.transaction(async (raw) => {
+    const tx = raw as unknown as DB;
+    const [o] = await tx.select().from(orders).where(and(eq(orders.id, z.uuid().parse(id)), branchCond(scope, orders.branchId))).for("update");
+    if (!o || o.status === "Cancelled" || (next !== "Cancelled" && statuses.indexOf(next) !== statuses.indexOf(o.status) + 1))
+      throw new UserError("Order changed or unavailable. Reload before continuing.");
+    let studentId = o.studentId;
+    let mode = o.mode;
+    let issued;
+    let reason = "";
+    if (next === "Paid") {
+      if (!studentId && opts.studentId) {
+        studentId = z.uuid().parse(opts.studentId);
+        await customer(tx, o.branchId, studentId);
+      }
+      mode = modeSchema.parse(opts.mode ?? mode);
+      issued = await issueTx(tx, scope, { name: o.name, phone: o.phone, mode, lines: o.lines, paid: o.total, round: false, token: o.id, studentId }, o, ip);
+    } else if (next === "Cancelled") {
+      reason = opts.reason?.trim() ?? "";
+      if (reason.length < 3 || reason.length > 200) throw new UserError("Give a cancellation reason in 3–200 characters.");
+      if (o.status === "New") await restock(tx, o.branchId, o.lines);
+      else {
+        const [b] = await tx.select({ id: bills.id }).from(bills).where(and(eq(bills.orderId, o.id), eq(bills.branchId, o.branchId)));
+        await reverseTx(tx, scope, b.id, reason, !!opts.credit, ip);
+      }
+    }
+    await tx.update(orders).set({ status: next, studentId, mode, reason, timeline: [...o.timeline, stamp(next)] }).where(eq(orders.id, id));
+    await audit(tx, { ...scope, branchId: o.branchId, action: "order.status", entity: "order", entityId: id, details: { next, studentId }, ip });
+    return issued;
+  });
+  if (bill) emitStoreEvent("bill.paid", bill.branchId, bill.id);
+  return bill;
+}
+
+export async function reverseBill(db: DB, scope: Scope, id: string, reason: string, credit: boolean, ip = "") {
+  const b = await billById(db, scope, id);
+  if (!b) throw new UserError("Bill unavailable.");
+  if (b.orderId) await changeOrder(db, scope, b.orderId, "Cancelled", { reason, credit }, ip);
+  else await db.transaction((raw) => reverseTx(raw as unknown as DB, scope, id, reason, credit, ip));
+}
+
+export async function orderPage(db: DB, scope: Scope, params: { status?: string; q?: string; method?: string; mode?: string; page?: string }) {
+  manage(scope);
+  const status = statuses.find((s) => s === params.status) ?? "New";
+  const q = likePattern((params.q ?? "").trim().slice(0, 100));
+  const where = and(branchCond(scope, orders.branchId),
+    params.q ? or(ilike(orders.name, q), ilike(orders.phone, q), ilike(orders.number, q), ilike(orders.utr, q)) : undefined,
+    params.method === "delivery" ? sql`${orders.address} <> ''` : params.method === "pickup" ? eq(orders.address, "") : undefined,
+    modeSchema.safeParse(params.mode).success ? eq(orders.mode, modeSchema.parse(params.mode)) : undefined);
+  const counts = await db.select({ status: orders.status, n: sql<number>`count(*)::int` }).from(orders).where(where).groupBy(orders.status);
+  const page = Math.max(1, Math.min(100000, parseInt(params.page ?? "") || 1));
+  const rows = await db.select().from(orders).where(and(where, eq(orders.status, status))).orderBy(desc(orders.createdAt), desc(orders.id)).limit(30).offset((page - 1) * 30);
+  return { rows, counts, status, page };
+}
+
+export async function selectedOrders(db: DB, scope: Scope, ids: string[]) {
+  manage(scope);
+  return db.select().from(orders).where(and(branchCond(scope, orders.branchId), inArray(orders.id, ids.filter(isUuid).slice(0, 30))));
+}

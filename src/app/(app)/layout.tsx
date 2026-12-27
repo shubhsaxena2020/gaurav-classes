@@ -101,10 +101,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (can(user.role, "live.view")) items.push({ href: "/live", label: "Live dashboard", icon: "dashboard", section: "Overview" });
   if (can(user.role, "live.host")) items.push({ href: "/classes", label: "Live classes", icon: "content", section: "Academics" });
 
+  if (can(user.role, "store.read")) items.push({ href: "/products", label: "Store", icon: "store", section: "Money" });
+  if (can(user.role, "store.manage")) items.push({ href: "/orders", label: "Orders", icon: "orders", section: "Money" }, { href: "/bills", label: "Bills", icon: "bills", section: "Money" });
+
   // Sidebar groups (Overview / Academics / Money / People); anything not listed here folds under "More (n)". Order inside a group follows this list.
   const GROUP: [string, string][] = [["/dashboard", "Overview"], ["/portal", "Overview"], ["/assistant", "Overview"], ["/batches", "Academics"], ["/attendance", "Academics"], ["/timetable", "Academics"], ["/tests", "Academics"], ["/tests/generator", "Academics"], ["/homework", "Academics"], ["/fees", "Money"], ["/reports", "Money"], ["/students", "People"], ["/admissions", "People"], ["/approvals", "People"], ["/announcements", "People"], ["/inbox", "People"], ["/staff", "People"]];
   GROUP.splice(1, 0, ["/live", "Overview"]);
   GROUP.splice(GROUP.findIndex(([h]) => h === "/timetable") + 1, 0, ["/classes", "Academics"]);
+  GROUP.push(["/orders", "Money"], ["/bills", "Money"], ["/products", "Money"]);
   const rank = (h: string) => { const i = GROUP.findIndex(([x]) => x === h); return i < 0 ? 999 : i; };
   items.forEach((i) => { i.section = GROUP.find(([h]) => h === i.href)?.[1] ?? "More"; });
   items.sort((a, b) => rank(a.href) - rank(b.href));

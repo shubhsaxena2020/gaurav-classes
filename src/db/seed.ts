@@ -75,6 +75,8 @@ export async function seed(db: DB, opts: { multiBranch?: boolean } = {}) {
   await db.execute(sql`update announcements set body = replace(body, 'All branches stay closed', 'The centre stays closed') where body like 'All branches stay closed%'`);
   const { seedLive } = await import("./seed-live");
   await seedLive(db, DEMO_IDS);
+  const { seedStore } = await import("./seed-store");
+  await seedStore(db);
 }
 
 async function seedMultiBranch(db: DB) {

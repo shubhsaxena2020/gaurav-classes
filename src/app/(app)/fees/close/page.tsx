@@ -28,7 +28,7 @@ export default async function ClosePage({ searchParams }: { searchParams: Promis
   const diff = day.close ? day.close.countedPaise - day.close.expectedPaise : 0;
   return (
     <>
-      <PageHeader title="Daily cash close" subtitle="Count the drawer at the end of the day and compare it with what the books expect." />
+      <PageHeader title="Daily cash close" subtitle="Includes fee receipts and store payments, less refunds. Compare the expected cash with the drawer." />
       <form className="mb-6 flex flex-wrap items-end gap-3 rounded-2xl border border-line bg-surface p-4">
                 <Field label="Date">
           <Input type="date" name="date" defaultValue={date} max={today} />
