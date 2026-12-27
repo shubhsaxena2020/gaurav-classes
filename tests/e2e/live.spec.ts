@@ -240,6 +240,12 @@ test("local demo direct video", async ({ browser, page: teacher }) => {
     ]);
     expect(answer.status()).toBe(200);
     await expect.poll(() => student.locator("video").evaluate((v: HTMLVideoElement) => v.getVideoPlaybackQuality().totalVideoFrames), { timeout: 30000 }).toBeGreaterThan(2);
+    const oldPeer = answer.request().postDataJSON().peer;
+    const renewed = student.waitForResponse(r => r.url().includes("/api/live/") &&
+      r.request().postDataJSON()?.type === "signal" && r.request().postDataJSON()?.peer !== oldPeer, { timeout: 20000 });
+    await student.reload();
+    expect((await renewed).status()).toBe(200);
+    await expect.poll(() => student.locator("video").evaluate((v: HTMLVideoElement) => v.getVideoPlaybackQuality().totalVideoFrames), { timeout: 15000 }).toBeGreaterThan(2);
     await teacher.getByRole("button", { name: "Stop camera and mic" }).click();
     await expect(student.getByText("Teacher camera is off")).toBeVisible();
   } finally {
