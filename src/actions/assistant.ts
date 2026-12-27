@@ -9,7 +9,6 @@ import { clientIp, requirePerm, scopeOf } from "@/lib/auth";
 import { toActionError, type ActionState } from "@/lib/action";
 import { UserError } from "@/lib/errors";
 import { limitUser } from "@/lib/rate-limit";
-import { pastChats, switchChat } from "@/server/ai/agent/memory";
 import { studyGuard } from "@/server/ai/agent/study";
 import { assistantContext } from "@/server/ai/agent/request";
 import { chatHistory, clearHistory, runTurn, type ChatCard, type TurnCard } from "@/server/ai/agent/loop";
@@ -103,16 +102,6 @@ export async function assistantHistoryAction() {
   const { db, userId, child } = await historyContext();
   const rows = await chatHistory(db, userId, 96, child);
   return rows.map(({ id, role, content, cards, suggestions }) => ({ id, role, content, cards, suggestions }));
-}
-
-export async function pastChatsAction() {
-  const { db, userId, child } = await historyContext();
-  return pastChats(db, userId, child);
-}
-
-export async function switchChatAction(target?: string) {
-  const { db, userId, child } = await historyContext();
-  await switchChat(db, userId, child, target);
 }
 
 export async function clearAssistantHistoryAction(): Promise<{ ok: boolean }> {
