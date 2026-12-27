@@ -22,7 +22,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
   const { new: isNew, again } = await searchParams;
   const r = await getReceipt(await getDb(), scopeOf(user), id);
   if (!r) notFound();
-  const sample = r.branchId === examBranchId;
+  const sample = r.branchId === examBranchId || r.branch.upiVpa.endsWith("@invalid");
   const payLink = r.branch.upiVpa && r.balanceAfterPaise > 0 ? upiLink({ vpa: r.branch.upiVpa, payeeName: r.branch.upiName || r.branch.name, amountPaise: r.balanceAfterPaise, note: `Fee ${r.receiptLabel}` }) : null;
   const qr = payLink ? await QRCode.toString(payLink, { type: "svg", margin: 1, width: 120, errorCorrectionLevel: "M" }) : "";
   const net = r.baseFeePaise - r.discountPaise;

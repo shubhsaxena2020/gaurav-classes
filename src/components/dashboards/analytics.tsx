@@ -18,9 +18,9 @@ export function RangePicker({ path, range, keep = {} }: { path: string; range: R
     return `${path}?${sp.toString()}`;
   };
   return (
-    <nav aria-label="Chart period" className="flex gap-1 rounded-lg border border-line bg-surface p-0.5" data-testid="range-picker">
+    <nav aria-label="Chart period" className="flex shrink-0 gap-1 whitespace-nowrap rounded-lg border border-line bg-surface p-0.5" data-testid="range-picker">
       {RANGES.map((r) => (
-        <Link key={r} href={href(r)} replace aria-current={r === range ? "true" : undefined} className={cn("rounded-md px-2.5 py-1 text-xs font-semibold", r === range ? "bg-brand text-brand-fg" : "text-muted hover:bg-brand-tint hover:text-brand")}>
+        <Link key={r} href={href(r)} replace aria-current={r === range ? "true" : undefined} className={cn("rounded-md px-2 py-1 text-xs sm:px-2.5 font-semibold", r === range ? "bg-brand text-brand-fg" : "text-muted hover:bg-brand-tint hover:text-brand")}>
           {RANGE_LABEL[r]}
         </Link>
       ))}
@@ -63,7 +63,7 @@ export async function AnalyticsTop({ scope, range }: { scope: Scope; range: Rang
   );
 }
 
-/** The dashboard's one main chart: collections, full width, with axes, gridlines and the latest point marked. */
+/** The dashboard's one main chart: collections, full width, with axes and gridlines. */
 export async function AnalyticsMain({ scope, range }: { scope: Scope; range: Range }) {
   const coll = await collectionsSeries(await getDb(), scope, { range });
   return (

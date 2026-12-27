@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
+import { DEMO_PASSWORD, hasPilotAccess } from "./demo-access";
 import type { DB } from "@/db";
 import { authThrottle, userBranches, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
@@ -107,7 +108,10 @@ export async function clearAccountThrottle(db: DB, userId: string) {
  * must still hold the same password hash and credential version (a reset that lands in between makes this sign-in fail), and the user returned to the
  * caller is read in that same locked transaction. Failures are counted with one atomic UPDATE, so parallel wrong attempts cannot undercount.
  */
-export async function attemptLogin(db: DB, input: { identifier: string; password: string; ip?: string }): Promise<LoginResult> {
+export async function attemptLogin(db: DB, input: { identifier: string; password: string; ip?: string }, pilotToken?: string): Promise<LoginResult> {
+  if (process.env.DEMO_PILOT === "1" && input.password === DEMO_PASSWORD && !await hasPilotAccess(pilotToken)) {
+    return { ok: false, error: LOGIN_FAILED };
+  }
   const ip = input.ip ?? "";
   if (!ip || ip === "unknown") return attemptLoginChecked(db, input);
   // Counted in flight from the very start, synchronously, so concurrent attempts see each other before any of them has recorded a failure.

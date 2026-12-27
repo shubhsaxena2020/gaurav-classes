@@ -38,7 +38,7 @@ async function lockFees(tx: DB, scope: Scope, lines: Line[]) {
 }
 
 // Apply receipts first. Only the remainder is store revenue in the drawer.
-async function collectTx(tx: DB, scope: Scope, bill: Bill, received: number, mode: PaymentMode, day: string, ip: string) {
+async function collectTx(tx: DB, scope: Scope, bill: Bill, received: number, mode: PaymentMode, day: string, ip: string, now = new Date()) {
   if (bill.reversedOn || received <= 0 || received > bill.total - bill.paid) throw new UserError("Check the remaining balance before recording payment.");
   const { branchId, id: billId } = bill;
   await lockFees(tx, scope, bill.lines);
@@ -57,13 +57,14 @@ async function collectTx(tx: DB, scope: Scope, bill: Bill, received: number, mod
     await tx.insert(entries).values({ branchId, billId, paymentId: receipt.id, day, mode, amount: 0 });
     remaining -= part;
   }
-  if (remaining) await tx.insert(entries).values({ branchId, billId, day, mode, amount: remaining });
+  if (remaining) await tx.insert(entries).values({ branchId, billId, day, mode, amount: remaining, createdAt: now });
   const [updated] = await tx.update(bills).set({ paid: bill.paid + received }).where(eq(bills.id, billId)).returning();
   await audit(tx, { ...scope, branchId, action: "bill.collect", entity: "bill", entityId: billId, details: { received, mode }, ip });
+  if (updated.paid === updated.total) await emitStoreEvent(tx, "bill.paid", branchId);
   return updated;
 }
 
-export async function issueTx(tx: DB, scope: Scope, input: z.infer<typeof billSchema>, order: Order | null, ip: string) {
+export async function issueTx(tx: DB, scope: Scope, input: z.infer<typeof billSchema>, order: Order | null, ip: string, now = new Date()) {
   manage(scope);
   const p = billSchema.parse(input);
   const { id: branchId, gstin } = await centre(tx, scope);
@@ -90,29 +91,25 @@ export async function issueTx(tx: DB, scope: Scope, input: z.infer<typeof billSc
   if (lines.some((l) => l.rate && !/^\d{4,8}$/.test(l.hsn))) throw new UserError("Enter the HSN/SAC for each taxed item under More.");
   const { total } = calculate(lines, p.round, supply !== gstin.slice(0, 2));
   if (!total || p.paid > total || total < lines.reduce((n, l) => n + (l.enrolmentId ? l.price : 0), 0)) throw new UserError("Check payment and round-off. The total must cover the fee instalments.");
-  const day = todayIST();
+  const day = todayIST(now);
   const number = await nextNumber(tx, branchId, day, "B");
-  const [bill] = await tx.insert(bills).values({ ...p, ...buyer, lines, number, total, paid: 0, branchId, orderId: order?.id, issuedOn: day, gstin, supply }).returning();
+  const [bill] = await tx.insert(bills).values({ ...p, ...buyer, lines, number, total, paid: 0, branchId, orderId: order?.id, issuedOn: day, createdAt: now, gstin, supply }).returning();
   await audit(tx, { ...scope, branchId, action: "bill.issue", entity: "bill", entityId: bill.id, details: { total, orderId: order?.id }, ip });
-  return p.paid ? collectTx(tx, local, bill, p.paid, p.mode, day, ip) : bill;
+  return p.paid ? collectTx(tx, local, bill, p.paid, p.mode, day, ip, now) : bill;
 }
 
-export async function issueBill(db: DB, scope: Scope, input: z.infer<typeof billSchema>, ip = "") {
-  const bill = await db.transaction((raw) => issueTx(raw as unknown as DB, scope, input, null, ip));
-  if (bill.paid === bill.total) emitStoreEvent("bill.paid", bill.branchId, bill.id);
-  return bill;
+export async function issueBill(db: DB, scope: Scope, input: z.infer<typeof billSchema>, ip = "", now = new Date()) {
+  return db.transaction((raw) => issueTx(raw as unknown as DB, scope, input, null, ip, now));
 }
 
 export async function collectBalance(db: DB, scope: Scope, id: string, expectedPaid: number, received: number, mode: PaymentMode, ip = "") {
   manage(scope);
-  const bill = await db.transaction(async (raw) => {
+  return db.transaction(async (raw) => {
     const tx = raw as unknown as DB;
     const [b] = await tx.select().from(bills).where(and(branchCond(scope, bills.branchId), eq(bills.id, id))).for("update");
     if (!b || b.paid !== expectedPaid) throw new UserError("Balance changed. Reload this bill.");
     return collectTx(tx, scope, b, amount.parse(received), modeSchema.parse(mode), todayIST(), ip);
   });
-  if (bill.paid === bill.total) emitStoreEvent("bill.paid", bill.branchId, bill.id);
-  return bill;
 }
 
 export async function reverseTx(tx: DB, scope: Scope, id: string, reason: string, credit: boolean, ip: string) {

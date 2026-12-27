@@ -188,7 +188,7 @@ export default function HomePage({ home }: { home: Home }) {
         { href: "/parent/results", label: t("tab.results"), icon: "results" as const },
       ];
   // Desktop menu: the phone tabs plus the pages a phone reaches from the home screen.
-  const rail: RailItem[] = [...tabs, ...(student ? [{ href: "/learn/notes", label: "My notes", icon: "notes" as const }] : []), { href: "/requests", label: "Requests", icon: "requests" as const }, { href: "/inbox", label: "Inbox", icon: "inbox" as const }, ...R3_FAMILY_LINKS];
+  const rail: RailItem[] = [...tabs, ...(student ? [{ href: "/classes", label: "Live classes", icon: "classes" as const }, { href: "/learn/notes", label: "My notes", icon: "notes" as const }] : []), { href: "/requests", label: "Requests", icon: "requests" as const }, { href: "/inbox", label: "Inbox", icon: "inbox" as const }, ...R3_FAMILY_LINKS];
   return (
     <>
       <Head>
@@ -349,8 +349,9 @@ function Body({ home, t }: { home: Home; t: Translate }) {
               <p className={`tabular break-words t-kpi ${home.nextDue?.overdue ? "text-bad" : "text-warn"}`}>{formatINR(home.balancePaise)}</p>
               {home.nextDue && (
                 <p className="mt-1 break-words text-xs text-muted">
-                  {home.nextDue.overdue && <span className="font-bold text-bad">{t("home.overdue")}. </span>}
-                  {t("home.nextDue", { amount: formatINR(home.nextDue.amountPaise), date: fmtDate(home.nextDue.dueOn, locale) })}
+                  {home.nextDue.overdue
+                    ? <span className="font-bold text-bad">{t("home.overdue", { date: fmtDate(home.nextDue.dueOn, locale) })} · {formatINR(home.nextDue.amountPaise)}</span>
+                    : t("home.nextDue", { amount: formatINR(home.nextDue.amountPaise), date: fmtDate(home.nextDue.dueOn, locale) })}
                 </p>
               )}
             </>
@@ -396,11 +397,11 @@ function Body({ home, t }: { home: Home; t: Translate }) {
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-6 lg:col-span-2">
-          <Section title={t("home.classesToday")} badge={home.unread > 0 ? { href: "/inbox", label: t("home.inboxUnread", { n: home.unread >= 100 ? "99+" : home.unread }) } : undefined}>
-            {home.unread > 0 && (
-              <form method="post" action="/api/notifications/read" className="mb-2 flex items-center justify-between gap-3 rounded-xl border border-brand/30 bg-brand-tint px-4 py-3" data-testid="home-inbox">
+          {home.unread > 0 && (
+            <Section title={t("home.inbox")} badge={{ href: "/inbox", label: t("home.inboxUnread", { n: home.unread >= 100 ? "99+" : home.unread }) }}>
+              <form method="post" action="/api/notifications/read" className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3" data-testid="home-inbox">
                 <a href="/inbox" className="text-sm font-bold text-brand">
-                  {t("home.inbox")}
+                  Open inbox
                 </a>
                 <input type="hidden" name="all" value="1" />
                 <input type="hidden" name="back" value="/home" />
@@ -408,7 +409,9 @@ function Body({ home, t }: { home: Home; t: Translate }) {
                   {t("home.markRead")}
                 </button>
               </form>
-            )}
+            </Section>
+          )}
+          <Section title={t("home.classesToday")}>
             {home.classes.length === 0 ? (
               <Empty text={t("home.noClasses")} href={student ? "/learn" : "/parent/attendance"} link={student ? "Open study material" : "See attendance"} />
             ) : (

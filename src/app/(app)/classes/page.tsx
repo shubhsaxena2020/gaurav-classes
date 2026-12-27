@@ -9,6 +9,7 @@ import { workableBatches } from "@/server/access";
 import { createRoom, listRooms } from "@/server/live-classes";
 import { liveFeed } from "@/server/live-events";
 import { listOccurrences } from "@/server/occurrences";
+import { inLiveWindow } from "@/lib/dashboard-math";
 import { Badge, Card, LinkButton, PageHeader } from "@/components/ui";
 import { FeedRefresh } from "@/components/live/feed";
 import { NewClass } from "./new-class";
@@ -34,12 +35,12 @@ export default async function Classes({ searchParams }: { searchParams: Promise<
   const today = todayIST();
   const [events, rooms, batches, slots] = await Promise.all([liveFeed(db, s), listRooms(db, s), workableBatches(db, s),
     slot && staff ? listOccurrences(db, s, { from: today, to: today, limit: 200 }) : []]);
-  const current = slots.find(o => o.id === slot && o.live && o.status !== "completed");
+  const current = slots.find(o => o.id === slot && o.live && o.status !== "completed" && inLiveWindow(o));
   const existing = current && rooms.find(r => r.occurrenceId === current.id);
   if (existing) redirect("/classes/" + existing.id);
   const options = batches.filter(b => b.active && (!slot || b.id === current?.batchId)).map(({ id, name }) => ({ id, name }));
   return <>
-    <PageHeader title="Live classes" subtitle={isDemoMode() ? "Sample classes · India time" : "India time"} />
+    <PageHeader title="Live classes" subtitle={isDemoMode() || process.env.DEMO_PILOT === "1" ? "Sample classes · India time" : "India time"} />
     <FeedRefresh cursor={events[0]?.id ?? 0} />
     <div className="grid items-start gap-5 lg:grid-cols-5">
       {staff && <Card className="p-5 lg:col-span-2">

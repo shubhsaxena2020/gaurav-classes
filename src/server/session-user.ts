@@ -5,22 +5,13 @@ import { userSessions } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { loadAuthedUser, type AuthedUser } from "./auth-core";
 import { cancelAllPending } from "./ai/agent/lifecycle";
+import { secret } from "./session-secret";
 
 /** Session logic with no dependency on next/headers, so both the App Router (cookies()) and Pages Router (req.cookies) can use it. */
 export type SessionUser = AuthedUser & { sessionId: string };
 export const SESSION_COOKIE = "gc_session";
 
-export function secret() {
-  const s = process.env.AUTH_SECRET;
-  if (!s || s.length < 32) {
-    if (process.env.NODE_ENV === "production" && process.env.VERCEL) {
-      throw new Error("AUTH_SECRET must be set (>= 32 chars) in production");
-    }
-    return new TextEncoder().encode("dev-only-insecure-secret-change-me-0123456789");
-  }
-  return new TextEncoder().encode(s);
-}
-
+export { secret };
 
 /**
  * The user behind a session token, validated against the DB on every request (active, session version, not revoked).

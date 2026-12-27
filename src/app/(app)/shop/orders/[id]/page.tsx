@@ -14,6 +14,6 @@ export default async function FamilyBill({ params }: { params: Promise<{ id: str
   if (!bill) notFound();
   return <>
     <LinkButton className="no-print mb-4" href="/shop/orders" variant="secondary">My orders</LinkButton>
-    <BillPaper bill={bill} payee={await centre(db,familyScopeOf(ctx,user.id))} demo={isDemoMode()} />
+    <BillPaper bill={bill} payee={await centre(db,familyScopeOf(ctx,user.id))} demo={isDemoMode() || process.env.DEMO_PILOT === "1"} />
   </>;
 }

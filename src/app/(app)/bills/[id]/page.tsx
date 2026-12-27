@@ -24,7 +24,7 @@ export default async function BillDetail({ params }: { params: Promise<{ id: str
   return <>
     <div className="no-print"><PageHeader title={b.number} actions={<><LinkButton href="/bills/history" variant="secondary">Bill history</LinkButton><LinkButton href="/bills">New bill</LinkButton></>} /></div>
     <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]">
-      <BillPaper bill={b} payee={await centre(db,scope)} demo={isDemoMode()} />
+      <BillPaper bill={b} payee={await centre(db,scope)} demo={isDemoMode() || process.env.DEMO_PILOT === "1"} />
       <div className="no-print min-w-0 space-y-4">
         <Card className="space-y-3 p-4">
           <div className="flex flex-wrap gap-2">

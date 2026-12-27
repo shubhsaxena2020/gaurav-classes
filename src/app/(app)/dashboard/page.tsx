@@ -43,7 +43,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       <ActionBar secondary={secondary} primary={primary} />
       <div className="space-y-4" data-testid={owner ? "dash-owner" : "dash-branch"}>
         <Suspense fallback={<TilesSkeleton n={4} />}>{owner ? <OwnerKpis ctx={ctx} /> : <BranchKpis ctx={ctx} />}</Suspense>
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="t-section">Collections</h2>
           <RangePicker path="/dashboard" range={range} />
         </div>

@@ -15,6 +15,6 @@ export default async function Store() {
     <header className="mb-7 flex items-center justify-between border-b border-line py-5">
       <Brand tagline="Kanpur" /><LinkButton href="/login" variant="secondary" size="sm">Sign in</LinkButton>
     </header>
-    <Catalogue items={items} payee={branch} token={crypto.randomUUID()} demo={isDemoMode()} />
+    <Catalogue items={items} payee={branch} token={crypto.randomUUID()} demo={isDemoMode() || process.env.DEMO_PILOT === "1"} />
   </main>;
 }

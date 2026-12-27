@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { DB } from "@/db";
 import { attempts } from "@/db/schema";
 import { branchId, demoPhone, enrolmentId, groups, owner, paperId, pilotAccounts, studentId } from "@/db/exam-config";
-import { DEMO_PASSWORD } from "@/db/seed";
+import { DEMO_PASSWORD, hasPilotAccess, pilotEnabled } from "./demo-access";
 import { AuthzError, UserError } from "@/lib/errors";
 import { enforceLimit } from "@/lib/rate-limit";
 import { todayIST } from "@/lib/money";
@@ -13,8 +13,10 @@ import { saveSheet } from "./attendance";
 import { submitRegistration } from "./admissions";
 import { studentContextById } from "./access";
 import { attemptPaper, startAttempt, submitAttempt } from "./tests";
+import { sampleBill, sampleOrder } from "@/db/exam-store";
+import { shiftSampleDay } from "@/db/exam-live";
 
-export const pilotEnabled = () => process.env.DEMO_PILOT === "1";
+export { pilotEnabled };
 
 function matches(user: AuthedUser | null, account: typeof owner) {
   return user?.id === account.id && user.role === account.role && user.phone === account.phone && user.email === account.email;
@@ -22,22 +24,26 @@ function matches(user: AuthedUser | null, account: typeof owner) {
 
 export const pilotOwner = (user: AuthedUser | null) => pilotEnabled() && matches(user, owner);
 
-export async function pilotLogin(db: DB, role: string, ip: string) {
-  if (!pilotEnabled()) throw new AuthzError();
+export async function pilotLogin(db: DB, role: string, ip: string, token?: string) {
+  if (!await hasPilotAccess(token)) throw new AuthzError();
   enforceLimit("pilot-login:" + ip, 20, 60000, "demo sign-ins");
   const account = pilotAccounts.find(a => a.role === role);
   if (!account) throw new AuthzError();
-  const result = await attemptLogin(db, { identifier: account.email, password: DEMO_PASSWORD, ip });
+  const result = await attemptLogin(db, { identifier: account.email, password: DEMO_PASSWORD, ip }, token);
   if (!result.ok || !matches(result.user, account)) throw new AuthzError("This sample account is unavailable. Check the exam dataset.");
   return result.user;
 }
 
-export async function pilotStep(db: DB, user: AuthedUser | null, step: number, run: string, ip: string) {
-  if (!user || !pilotOwner(user)) throw new AuthzError();
+export async function pilotStep(db: DB, user: AuthedUser | null, step: number, run: string, ip: string, token?: string) {
+  if (!user || !pilotOwner(user) || !await hasPilotAccess(token)) throw new AuthzError();
   enforceLimit("pilot-step:" + user.id, 8, 60000, "demo actions");
   const scope = makeScope(user);
   switch (step) {
+    case -1:
+      await shiftSampleDay(db, new Date());
+      return "Sample classes refreshed";
     case 0: {
+      await shiftSampleDay(db, new Date());
       const payment = await recordPayment(db, scope, { enrolmentId: enrolmentId(0), amountPaise: 50000, mode: "cash", note: "Sample · guided demo", idempotencyKey: "pilot-" + run }, ip);
       return "Receipt " + payment.issuedLabel + " issued";
     }
@@ -53,6 +59,14 @@ export async function pilotStep(db: DB, user: AuthedUser | null, step: number, r
       return name + " requested admission";
     }
     case 3: {
+      const order = await sampleOrder(db, run, ip);
+      return "Order " + order.number + " placed";
+    }
+    case 4: {
+      const bill = await sampleBill(db, scope, run, ip);
+      return "Bill " + bill!.number + " paid";
+    }
+    case 5: {
       const testId = paperId(0, 2);
       const used = await db.select({ id: attempts.studentId }).from(attempts).where(and(eq(attempts.testId, testId), eq(attempts.branchId, branchId)));
       // Keep the featured student's practice set untouched for the walkthrough.

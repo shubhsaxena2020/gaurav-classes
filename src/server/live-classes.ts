@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { DB } from "@/db";
 import { batches, chapters, enrolments, liveClasses as rooms, livePresence as presence, students, timetableOccurrences as occurrences } from "@/db/schema";
 import { audit } from "@/lib/audit";
-import { nowMinIST } from "@/lib/dashboard-math";
+import { inLiveWindow, nowMinIST } from "@/lib/dashboard-math";
 import { AuthzError, UserError } from "@/lib/errors";
 import { parseIstLocal, todayIST } from "@/lib/money";
 import { can } from "@/lib/permissions";
@@ -64,6 +64,7 @@ export async function createRoom(db: DB, s: Scope, raw: unknown) {
     if (slot) {
       const [o] = await tx.select().from(occurrences).where(and(eq(occurrences.id, slot), eq(occurrences.batchId, batchId), eq(occurrences.branchId, batch.branchId), eq(occurrences.date, todayIST()))).for("update");
       if (!o || time || !["scheduled", "extra"].includes(o.status)) throw new UserError("Choose an active class from today's timetable.");
+      if (!inLiveWindow(o)) throw new UserError("Start a live class from 30 minutes before it begins until it ends.");
       duration = o.endMin - o.startMin;
     }
     const [room] = await tx.insert(rooms).values({ batchId, branchId: batch.branchId, title, source, link: video ?? (source === "meeting" ? link : ""), hostId: s.userId, occurrenceId: slot || null, plannedAt, duration }).onConflictDoNothing().returning();

@@ -35,12 +35,12 @@ export function UpiQr({ vpa, name, amountPaise, note, size = 208 }: { vpa: strin
     <div className="flex flex-col items-center gap-2">
       <div className="rounded-xl border border-line bg-white p-2" style={{ width: size + 20, height: size + 20 }} aria-label={`UPI QR code for ${vpa}`} role="img" dangerouslySetInnerHTML={{ __html: svg }} />
       <p className="text-center text-xs text-muted">
-        Pay to <span className="font-semibold text-foreground">{vpa}</span>
+        {vpa.endsWith("@invalid") ? "Sample QR · Do not pay" : "Pay to"} <span className="font-semibold text-foreground">{vpa}</span>
         {amountPaise ? <> &middot; {formatINR(amountPaise)}</> : null}
       </p>
-      <a href={link} className="text-xs font-semibold text-brand underline sm:hidden">
+      {!vpa.endsWith("@invalid") && <a href={link} className="text-xs font-semibold text-brand underline sm:hidden">
         Open in UPI app
-      </a>
+      </a>}
     </div>
   );
 }
@@ -132,7 +132,7 @@ export function CollectForm({
 
       {mode === "upi" && upi && (
         <div className="rounded-2xl border border-line bg-background p-4">
-          <p className="mb-3 text-center text-sm font-semibold">Ask the parent to scan this</p>
+          <p className="mb-3 text-center text-sm font-semibold">{upi.vpa.endsWith("@invalid") ? "Sample payment" : "Ask the parent to scan this"}</p>
           <UpiQr vpa={upi.vpa} name={upi.name} amountPaise={paise > 0 && !over ? paise : undefined} note={noteForUpi} />
           <p className="mt-3 text-center text-xs text-muted">Record the payment only after the money shows in the UPI app or bank.</p>
         </div>

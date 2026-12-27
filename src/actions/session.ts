@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { getDb } from "@/db";
 import { userSessions } from "@/db/schema";
 import { attemptLogin } from "@/server/auth-core";
+import { DEMO_COOKIE } from "@/server/demo-access";
 import { cancelAllPending } from "@/server/ai/agent/lifecycle";
 import { audit } from "@/lib/audit";
 import { clearSessionCookie, clientIp, createSessionCookie, getUser } from "@/lib/auth";
@@ -35,7 +36,7 @@ export async function loginAction(_: ActionState, fd: FormData): Promise<ActionS
     return { error: `Too many failed sign-in attempts. Try again in ${Math.max(rlIp.retryAfterSec, rlId.retryAfterSec)} seconds.`, fields: { identifier } };
   }
   const db = await getDb();
-  const res = await attemptLogin(db, { identifier, password, ip });
+  const res = await attemptLogin(db, { identifier, password, ip }, (await cookies()).get(DEMO_COOKIE)?.value);
   if (!res.ok) {
     if (!res.busy) { // a paced "busy" reply checked no password, so it must not count towards the per-person limits
       hit(ipKey, 10 * 60_000);
