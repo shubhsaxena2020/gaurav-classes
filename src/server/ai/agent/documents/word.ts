@@ -1,19 +1,19 @@
 import { AlignmentType, BorderStyle, Document, Footer, Header, HeadingLevel, Packer, PageNumber, Paragraph,
   Table, TableCell, TableLayoutType, TableRow, TextRun, WidthType } from "docx";
 import { cells, centre, display, empty, labels, numeric, type DocumentSpec, type Output, type Paper } from "./spec";
-import { fields, instructions, sheetRows, signatures } from "./paper";
+import { fields, instructions, longQuestion, sheetRows, signatures } from "./paper";
 import { addCharts, type OfficeChart } from "./office-charts";
 
 const navy = "173951", teal = "00796F", muted = "52697B";
 const none = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
-function table(rows: string[][], align: boolean[] = [], questions = false, omr = false) {
+function table(rows: string[][], align: boolean[] = [], questions = false, omr = false, register = false) {
   const count = rows[0].length;
-  const widths = Array(count).fill(Math.floor(9870 / count));
+  const widths = register ? [2400, ...Array(count - 1).fill(Math.floor(12300 / (count - 1)))] : Array(count).fill(Math.floor(9870 / count));
   return new Table({
     width: { size: 100, type: WidthType.PERCENTAGE }, layout: TableLayoutType.FIXED, columnWidths: widths,
     borders: { top: none, bottom: none, left: none, right: none, insideHorizontal: none,
       insideVertical: questions ? { style: BorderStyle.SINGLE, size: 4, color: "B2D3D6" } : none },
-    margins: { top: omr ? 50 : 85, bottom: omr ? 50 : 85, left: 90, right: 90 },
+    margins: { top: omr ? 50 : 85, bottom: omr ? 50 : 85, left: register ? 20 : 90, right: register ? 20 : 90 },
     rows: rows.map((row, i) => {
       const head = !questions && i === 0;
       return new TableRow({ tableHeader: head, cantSplit: true, children: row.map((s, j) => new TableCell({
@@ -21,7 +21,7 @@ function table(rows: string[][], align: boolean[] = [], questions = false, omr =
         shading: { fill: head ? navy : questions || i % 2 ? "FFFFFF" : "EDF4F6" },
         children: s.split("\n").map((line, n) => new Paragraph({
           alignment: align[j] ? AlignmentType.RIGHT : AlignmentType.LEFT, spacing: { after: 0 },
-          children: [new TextRun({ text: line, font: omr ? "Segoe UI Symbol" : undefined, bold: head || questions && !omr && n === 0, size: questions ? 21 : count > 6 ? 17 : 19, color: head ? "FFFFFF" : navy })],
+          children: [new TextRun({ text: line, font: omr ? "Segoe UI Symbol" : undefined, bold: head || questions && !omr && n === 0, size: register ? 14 : questions ? 21 : count > 6 ? 17 : 19, color: head ? "FFFFFF" : navy })],
         })),
       })) });
     }),
@@ -42,7 +42,13 @@ export async function word(doc: DocumentSpec): Promise<Output> {
       for (let i = 0; i < p.questions.length;) {
         const q = p.questions[i], next = p.questions[i + 1];
         if (section !== q.section) heading(section = q.section);
-        const pair = next && q.section === next.section;
+        if (longQuestion(q)) {
+          q.stem.split("\n").forEach(paragraph);
+          (q.options.length ? q.options : Array(3).fill("____________________________________________________________")).forEach(paragraph);
+          i++;
+          continue;
+        }
+        const pair = next && q.section === next.section && !longQuestion(next);
         const row = pair ? [q, next] : [q];
         children.push(table([row.map(a => [a.stem, ...a.options.length ? a.options : Array(3).fill("_______________________________")].join("\n"))], [], true));
         i += row.length;
@@ -89,10 +95,11 @@ export async function word(doc: DocumentSpec): Promise<Output> {
           const data = await xlsx({ ...doc, blocks: [{ ...b, type: "table", title: "Data" }] });
           charts.push({ grid: b, index: charts.length + 1, sheet: "1 Data", workbook: data.bytes });
           paragraph("rIdChart" + charts.length);
-        } else children.push(table([labels(b), ...b.rows.map(row => cells(b, row))], b.columns.map(c => numeric(c.type))));
+        } else children.push(table([labels(b), ...b.rows.map(row => cells(b, row))], b.columns.map(c => numeric(c.type)), false, false, b.register));
         break;
     }
   }
+  const landscape = doc.blocks.some(b => b.type === "table" && b.register);
   const file = new Document({
     creator: centre, title: doc.title, styles: { default: {
       document: { run: { font: "Calibri", size: 22, color: navy }, paragraph: { spacing: { after: 125, line: 280 } } },
@@ -100,7 +107,7 @@ export async function word(doc: DocumentSpec): Promise<Output> {
       heading1: { run: { size: 28, bold: true, color: teal }, paragraph: { spacing: { before: 230, after: 85 } } },
     } },
     sections: [{
-      properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1200, bottom: 1100, left: 1018, right: 1018, header: 520, footer: 480 } } },
+      properties: { page: { size: { width: 11906, height: 16838, orientation: landscape ? "landscape" : "portrait" }, margin: { top: 1200, bottom: 1100, left: 1018, right: 1018, header: 520, footer: 480 } } },
       headers: { default: new Header({ children: [new Paragraph({ children: [new TextRun({ text: centre, bold: true, color: teal }),
         new TextRun({ text: "     /     " + doc.date, color: muted, size: 18 })], border: { bottom: { style: BorderStyle.SINGLE, color: "B2D3D6", size: 7, space: 5 } } })] }) },
       footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.RIGHT,

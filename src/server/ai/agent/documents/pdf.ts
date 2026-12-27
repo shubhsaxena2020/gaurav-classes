@@ -3,7 +3,7 @@ import { join } from "node:path";
 import PDFDocument from "pdfkit";
 import { UserError } from "@/lib/errors";
 import { cells, centre, display, empty, labels, lines, numeric, type DocumentSpec, type Grid, type Output, type Paper } from "./spec";
-import { fields, instructions, signatures } from "./paper";
+import { fields, instructions, longQuestion, signatures } from "./paper";
 
 // Hind, SIL OFL 1.1 (google/fonts, ofl/hind). Literal paths also let Next trace the assets.
 let regular: Buffer, bold: Buffer;
@@ -31,7 +31,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     d.rect(x, top, width, h).fill(color);
   }
   function page(landscape = wide) {
-    if (d.bufferedPageRange().count >= 150) throw new UserError("Please split this file into shorter reports.");
+    if (d.bufferedPageRange().count >= 500) throw new UserError("Please split this file into shorter reports.");
     wide = landscape;
     d.addPage({ size: "A4", layout: wide ? "landscape" : "portrait", margin: 0 });
     w = d.page.width - margin * 2;
@@ -59,16 +59,18 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     text(s, margin, y, w, size, strong, color);
     y += h + gap;
   }
-  function table(headers: string[], rows: string[][], right: boolean[], title = "", basis = "") {
+  function table(headers: string[], rows: string[][], right: boolean[], title = "", basis = "", register = false) {
     const font = headers.length > 9 ? 8 : 9.5;
     const weights = headers.map((s, i) => Math.min(2.4, Math.max(1, ...rows.slice(0, 40).map(row => Math.max(row[i].length, s.length) / 14))));
-    const widths = weights.map(v => w * v / weights.reduce((a, b) => a + b));
-    const rowHeight = (row: string[], head = false) => Math.max(...row.map((v, i) => height(v, widths[i] - 12, font, head))) + 7;
+    const widths = register ? weights.map((_, i) => i ? (w - 132) / (headers.length - 1) : 132) : weights.map(v => w * v / weights.reduce((a, b) => a + b));
+    const pad = register ? 2 : 6;
+    const rowHeight = (row: string[], head = false) => Math.max(...row.map((v, i) => height(v, widths[i] - 2 * pad, font, head))) + 7;
     function draw(row: string[], h: number, index: number) {
       rect(margin, y, w, h, index < 0 ? navy : index % 2 ? light : "#FFFFFF");
       let x = margin;
       row.forEach((v, i) => {
-        text(v, x + 6, y + 3.5, widths[i] - 12, font, index < 0, index < 0 ? "#FFFFFF" : navy, right[i]);
+        if (register && i) rect(x, y, .35, h, "#BDD2DB");
+        text(v, x + pad, y + 3.5, widths[i] - 2 * pad, font, index < 0, index < 0 ? "#FFFFFF" : navy, right[i]);
         x += widths[i];
       });
       y += h;
@@ -83,13 +85,14 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
       const h = rowHeight(row);
       if (y + h > bottom) {
         page();
-        room(head + h);
+        room(head + h + (title ? height(title, w, 13, true) + 3 : 0));
+        if (title) para(title, 13, true, navy, 3);
         draw(headers, head, -1);
       }
       draw(row, h, i);
     });
     rect(margin, y, w, 0.7, "#BAD4D6");
-    y += 14;
+    y += 9;
   }
   function chart(g: Grid) {
     const series = g.columns.slice(1);
@@ -179,7 +182,20 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
       for (let i = 0; i < p.questions.length;) {
         const q = p.questions[i];
         const pair = p.questions[i + 1];
-        const two = pair && q.section === pair.section;
+        if (longQuestion(q)) {
+          room(90);
+          if (section !== q.section) para(section = q.section, 12, true, teal);
+          para(q.stem, 10.5, true);
+          q.options.forEach(option => para(option, 10));
+          if (!q.options.length) {
+            room(66);
+            for (let k = 1; k <= 3; k++) rect(margin, y + k * 18, w, .4, "#B5C9CF");
+            y += 66;
+          }
+          i++;
+          continue;
+        }
+        const two = pair && q.section === pair.section && !longQuestion(pair);
         const width = two ? (w - 24) / 2 : w;
         const group = two ? [q, pair] : [q];
         const h = Math.max(...group.map(a => height(a.stem, width, 10.5, true) + (a.options.length ? height(a.options.join("\n"), width, 10) : 61))) + 12;
@@ -236,7 +252,8 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     }
   }
 
-  page(doc.blocks.some(b => b.type === "table" && b.columns.length > 6) && !doc.blocks.some(b => b.type === "paper"));
+  const landscape = doc.blocks.some(b => b.type === "table" && b.columns.length > 6) && !doc.blocks.some(b => b.type === "paper");
+  page(landscape && !doc.blocks.some(b => b.type === "page_break"));
   para(doc.title, 23, true, navy, 3);
   if (doc.subtitle) para(doc.subtitle, 11, false, muted);
   y += 7;
@@ -244,7 +261,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     switch (b.type) {
       case "heading": room(45); para(b.text, 14, true, teal); break;
       case "paragraph": case "list": for (const line of lines(b)) para(line); break;
-      case "table": table(labels(b), b.rows.map(r => cells(b, r)), b.columns.map(c => numeric(c.type)), b.title, b.basis); break;
+      case "table": table(labels(b), b.rows.map(r => cells(b, r)), b.columns.map(c => numeric(c.type)), b.title, b.basis, b.register); break;
       case "chart": chart(b); break;
       case "stats":
         for (let k = 0; k < b.items.length; k += 3) {
@@ -261,7 +278,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
         }
         break;
       case "paper": paper(b); break;
-      case "page_break": if (i < doc.blocks.length - 1 && y > 58) page(); break;
+      case "page_break": if (i < doc.blocks.length - 1 && y > 58) page(landscape); break;
     }
   }
   const parts = d.bufferedPageRange().count;

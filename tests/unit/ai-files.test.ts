@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { posix } from "node:path";
 import { Workbook } from "exceljs";
 import { unzipSync, strFromU8 } from "fflate";
 import { PDFDocument } from "pdf-lib";
@@ -21,6 +22,20 @@ function records(n = 4) {
   return results;
 }
 const table = { type: "table", ref: "R1" } as const;
+function checkParts(files: Record<string, Uint8Array>) {
+  for (const [name, data] of Object.entries(files)) {
+    if (name.endsWith(".xlsx")) checkParts(unzipSync(data));
+    if (name === "[Content_Types].xml") {
+      for (const [, path] of strFromU8(data).matchAll(/PartName="\/([^"]+)"/g)) expect(files[path], path).toBeDefined();
+    } else if (name.endsWith(".rels")) {
+      const base = posix.dirname(posix.dirname(name));
+      for (const [, target] of strFromU8(data).matchAll(/Target="([^"]+)"/g)) {
+        const path = posix.resolve("/", base, target).slice(1);
+        expect(files[path], path).toBeDefined();
+      }
+    }
+  }
+}
 const resolve = (blocks: Spec["blocks"], n?: number) => resolveSpec({ format: "pdf", title: "Fee report", blocks }, records(n), new Date(), async () => { throw Error(); });
 
 describe("assistant documents", () => {
@@ -107,9 +122,23 @@ describe("assistant documents", () => {
     expect(strFromU8(excel["xl/charts/chart1.xml"])).toContain("'1 Fee register'!$B$4:$B$7");
     expect(strFromU8(excel["xl/charts/chart1.xml"])).toContain("3.15");
     const writer = unzipSync((await word(doc)).bytes);
+    for (const parts of [excel, writer, deck]) checkParts(parts);
     expect(strFromU8(writer["word/document.xml"])).toContain("<c:chart ");
     expect(strFromU8(writer["word/charts/chart1.xml"])).toContain("externalData");
     expect(unzipSync(writer["word/embeddings/data1.xlsx"])["xl/worksheets/sheet1.xml"]).toBeDefined();
+  });
+  it("flows a passage longer than a page in full width without losing the options", async () => {
+    const body = "Start passage. " + "Read this example carefully and compare the two quantities. ".repeat(200) + "End passage.";
+    const paper = arrange({ title: "Reading", durationMin: 45 }, [{ body, subjectName: "English", type: "mcq_single",
+      options: ["First option", "Second option", "Third option", "Last option"], answer: { options: [0] }, explanation: "PRIVATE", marks: 100, negative: 0 }],
+      { type: "questions", test: "Reading" });
+    const doc = { title: "Paper", date: "28 Dec 2026", blocks: [paper] };
+    const { pages } = await extractPdfText((await pdf(doc)).bytes);
+    expect(pages.length).toBeGreaterThan(1);
+    expect(pages.join(" ")).toContain("Last option");
+    const xml = strFromU8(unzipSync((await word(doc)).bytes)["word/document.xml"]);
+    expect(xml).toContain("End passage.");
+    expect(xml).not.toMatch(/PRIVATE|<w:tbl>/);
   });
   it("keeps every answer out of question papers and matches three independently generated keys", async () => {
     const snapshots = Array.from({ length: 12 }, (_, i) => ({ subjectName: "Maths", type: i < 9 ? "mcq_single" as const : "numeric" as const,
@@ -121,6 +150,11 @@ describe("assistant documents", () => {
     const doc = await make("pdf");
     const papers = doc.blocks.filter(b => b.type === "paper");
     expect(new Set(papers.map(p => p.questions[0].stem)).size).toBe(3);
+    expect(new Set(papers.map(p => p.questions[9].stem)).size).toBe(3);
+    for (const p of papers.slice(1)) {
+      const ids = p.questions.slice(0, 9).map(q => Number(/Item (\d+)/.exec(q.stem)![1]));
+      expect(ids.some((id, i) => id !== (ids[0] + i) % 9)).toBe(true);
+    }
     for (const [index, p] of papers.entries()) {
       const key = arrange(test, snapshots, { type: "questions", test: "Test", sets: [(["A","B","C"] as const)[index]], key_only: true });
       expect(p.questions).toHaveLength(12);

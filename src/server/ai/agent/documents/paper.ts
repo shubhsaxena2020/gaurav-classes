@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { AuthzError, UserError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
 import { getTestForStaff, listTests } from "@/server/tests";
@@ -27,8 +28,17 @@ export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
     const marks = group.reduce((s, q) => s + q.marks, 0) / 100;
     const section = label + "    /    " + marks + (marks === 1 ? " mark" : " marks");
     // Permute within each section only. The paper and key share the same immutable test snapshot and ordering.
-    const shift = set === "B" ? Math.ceil(group.length / 3) : set === "C" ? Math.ceil(group.length * 2 / 3) : 0;
-    for (const q of [...group.slice(shift), ...group.slice(0, shift)]) {
+    const order = group.map((_, i) => i);
+    if (set !== "A" && group.length > 1) {
+      const seed = JSON.stringify([test.title, label, group.map(q => q.body)]);
+      const ranked = order.map(i => ({ i, key: createHash("sha256").update(seed + set + i).digest("hex") }))
+        .sort((a, b) => a.key.localeCompare(b.key)).map(x => x.i);
+      // Distinct first questions guarantee distinct permutations even for a three-question section.
+      const first = set === "B" ? 1 : 2 % group.length;
+      order.splice(0, order.length, first, ...ranked.filter(i => i !== first));
+    }
+    for (const index of order) {
+      const q = group[index];
       const n = out.length + 1, options = q.type === "numeric" ? [] : q.options as string[];
       const choice = (i: number) => String.fromCharCode(i + 65) + ". " + options[i];
       const entry: Paper["questions"][number] = { section, stem: n + ".  " + q.body + "   [" + q.marks / 100 + "]", options: options.map((_, i) => choice(i)) };
@@ -50,6 +60,10 @@ export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
 
 export const fields = ["Name _____________________________________      Roll no. ____________________",
   "Batch _____________________________________      Date _______________________"];
+export function longQuestion(q: Paper["questions"][number]) {
+  const text = [q.stem, ...q.options].join("\n");
+  return text.length > 480 || text.split("\n").length > 15;
+}
 export const signatures = "Student signature ______________________      Invigilator _____________________";
 export const instructions = (p: Paper) => [
   p.minutes + " minutes     /     " + p.marks + " marks     /     " + p.questions.length + " questions",
