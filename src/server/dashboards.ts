@@ -256,10 +256,12 @@ export async function upcomingClosures(db: DB, scope: Scope, today = todayIST(),
 export type MonthPoint = { month: string; classes: number; absent: number; percent: number | null };
 
 /** The student's attendance for each of the last `months` months (all batches summed), from the monthly summary. One statement. */
-export async function studentAttendanceTrend(db: DB, ctx: StudentContext, today = todayIST(), months = 6): Promise<MonthPoint[]> {
+export async function studentAttendanceTrend(db: DB, ctx: StudentContext, today = todayIST(), months = 6, scope?: Scope): Promise<MonthPoint[]> {
   const list = lastMonths(today, months);
   const rows = rowsOf<{ month: string; classes: number; absent: number }>(
-    await db.execute(sql`select month, sum(classes)::int as classes, sum(absent)::int as absent from attendance_monthly where student_id = ${ctx.studentId}::uuid and month in (${sql.join(list.map((m) => sql`${m}`), sql`, `)}) group by month`),
+    await db.execute(sql`select month, sum(classes)::int as classes, sum(absent)::int as absent from attendance_monthly where student_id = ${ctx.studentId}::uuid
+      ${scope ? sql`and ${teachesBatch(scope, "attendance_monthly.batch_id")}` : sql``}
+      and month in (${sql.join(list.map((m) => sql`${m}`), sql`, `)}) group by month`),
   );
   const by = new Map(rows.map((r) => [r.month, r]));
   return list.map((m) => ({ month: m, classes: by.get(m)?.classes ?? 0, absent: by.get(m)?.absent ?? 0, percent: by.has(m) ? attendedPercent(by.get(m)!.classes, by.get(m)!.absent) : null }));

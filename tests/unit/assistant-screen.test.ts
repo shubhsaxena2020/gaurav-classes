@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { applyEvent, readTurn, type Reply, type TurnEvent } from "@/components/assistant-stream";
 import { Answer } from "@/components/assistant-markdown";
 import { chartPalette } from "@/components/assistant-chart";
@@ -41,6 +41,20 @@ test("a dropped connection is distinct from a completed or offline turn", async 
   await expect(readTurn(stream([{ type: "text", text: "So far" }]), () => {})).rejects.toThrow("Incomplete");
   const reply = applyEvent({ content: "", cards: [], steps: [], suggestions: [] }, { type: "done", outcome: "offline" });
   expect(reply.offline).toBe(true);
+});
+
+test("a stalled turn ends even if the transport never acknowledges cancellation", async () => {
+  vi.useFakeTimers();
+  try {
+    const cancel = vi.fn(() => new Promise<void>(() => {}));
+    const body = new ReadableStream<Uint8Array>({ cancel });
+    const stopped = expect(readTurn(body, () => {})).rejects.toThrow("Incomplete answer");
+    await vi.advanceTimersByTimeAsync(300_000);
+    await stopped;
+    expect(cancel).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("answers render maths, lists and tables without interpreting HTML or URLs", () => {

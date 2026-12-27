@@ -179,7 +179,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit): Promise<Tur
   if (ctx.scope.role === "student" || ctx.scope.role === "parent") {
     // Family questions use the guarded study tools. Never expose staff tools, history or model-written record summaries.
     await ensureAssistantRev(ctx.db, ctx.scope.userId);
-    const reply = await withStep(emit, "Checking your study request", () => studyTurn(ctx, [text, ...files].join("\n").slice(0, 2000), ctx.child, true));
+    const reply = await withStep(emit, "Checking your study request", () => studyTurn(ctx, text, ctx.child, true, files.join("\n")));
     const cards: TurnCard[] = [...(reply.rich ?? []), ...(reply.card ? [reply.card] : [])];
     for (const card of cards) emit({ type: "card", card });
     const offline = !!reply.warning;
