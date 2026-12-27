@@ -37,7 +37,7 @@ export function MobileShell({ tabs, rail, labels, user, children }: { tabs: Tab[
       </header>
       <div className="lg:grid lg:grid-cols-[14.5rem_1fr]">
         <FamilyRail items={rail.map((r) => ({ ...r, active: r.href === railActive }))} label={labels.menu} />
-        <main id="main" className="mx-auto w-full min-w-0 max-w-2xl px-4 pb-28 pt-5 lg:max-w-5xl lg:px-8 lg:pb-12 lg:pt-8">
+        <main id="main" className={cn("mx-auto w-full min-w-0 max-w-2xl px-4 pb-28 pt-5 lg:px-8 lg:pb-12 lg:pt-8", pathname.startsWith("/classes/") ? "lg:max-w-[88rem]" : "lg:max-w-5xl")}>
           {children}
         </main>
       </div>

@@ -109,16 +109,16 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
   const count = poll?.counts.reduce((a, b) => a + b, 0) ?? 0;
   const muted = state.people.find(p => p.id === userId)?.muted;
   return <>
-    {!staff && status === "live" ? <header className="mb-3">
+    {status === "live" ? <header className="mb-3 sm:flex sm:items-center sm:justify-between sm:gap-4">
       <h1 className="t-page wrap-anywhere">{room.title}</h1>
-      <div className="mt-1 flex items-center justify-between gap-2 text-sm">
-        <span className="flex items-center gap-2 font-semibold text-brand"><Radio className="size-4" /> Live now · {indiaTime(room.startedAt!)} IST</span>
+      <div className="mt-1 flex shrink-0 flex-wrap items-center gap-2 text-sm">
+        <span className="mr-auto flex items-center gap-1.5 font-semibold text-brand"><Radio className="size-4" /> Live now · {indiaTime(room.startedAt!)} IST</span>
         <LinkButton size="sm" variant="secondary" href="/classes">Live classes</LinkButton>
+        {staff && <Button size="sm" onClick={() => setEnding(!ending)}>{ending ? "Keep teaching" : "End class"}</Button>}
       </div>
-    </header> : <PageHeader title={room.title} subtitle={status === "ended" ? "Class ended" : status === "planned" ? formatDate(todayIST(room.plannedAt)) + " · " + indiaTime(room.plannedAt) + " IST" : "Live now · " + indiaTime(room.startedAt!) + " IST"}
+    </header> : <PageHeader title={room.title} subtitle={status === "ended" ? "Class ended" : formatDate(todayIST(room.plannedAt)) + " · " + indiaTime(room.plannedAt) + " IST"}
       actions={<div className="flex flex-wrap gap-2">
         <LinkButton size="sm" variant="secondary" href="/classes">Live classes</LinkButton>
-        {staff && status === "live" && <Button size="sm" onClick={() => setEnding(!ending)}>{ending ? "Keep teaching" : "End class"}</Button>}
         {staff && status === "planned" && <Button onClick={() => send({ type: "start" })}>Start class</Button>}
       </div>} />}
     {offline && <p role="status" className="mb-3 text-warn">Updates paused. Reconnecting…</p>}
@@ -148,7 +148,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
           </form>
         </Panel>)}
     </div>}
-    {status === "live" && <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,27%)]">
+    {status === "live" && <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(21rem,28%)] lg:gap-5">
       <div className="min-w-0 space-y-4">
         {room.source === "board" ? <Card className="overflow-hidden">
           <Board staff={staff} strokes={strokes} laser={laser} userId={userId} cameraOff={!staff && !state.camera} send={stroke => {

@@ -58,7 +58,7 @@
 .gc-tv-strip time { color: var(--muted); }
 .gc-tv-strip [data-live="true"] { border-color: var(--red); }
 .gc-tv-strip [data-live="true"] time { color: var(--red); }
-.gc-tv-strip p { margin-top: .65vh; font-weight: 700; }
+.gc-tv-strip p { margin-top: .65vh; font-weight: 700; white-space: normal; overflow-wrap: anywhere; }
 .gc-tv-banner { background: #c3262f; color: white; border-radius: 1vw; padding-inline: 2vw; animation: gc-slide-in-right .3s ease-out; }
 .gc-tv-banner strong { display: block; font-size: max(34px, 2.35vw); }
 .gc-tv-banner > div { min-width: 0; }
@@ -68,6 +68,43 @@
   .gc-tv-events li:nth-child(5) { display: none; }
   .gc-tv-lesson:not(:only-child) p { display: none; }
   .gc-tv-lesson:not(:only-child) i { width: 2vh; }
+}
+@media (min-width: 1024px) and (max-width: 1500px) {
+  .gc-tv-wall { font-size: clamp(18px, 1.55vw, 23px); }
+  .gc-tv-lesson h3 { font-size: 1.2em; }
+  .gc-tv-strip { padding-top: 1vh; }
+}
+/* Keep the exit control reachable if the display is resized while presenting. */
+@media (max-width: 1023px) {
+  .gc-tv-wall {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 16px;
+    overflow-y: auto;
+    font-size: 14px;
+  }
+  .gc-tv-wall > *, .gc-tv-column { flex-shrink: 0; }
+  .gc-tv-wall header { flex-wrap: wrap; }
+  .gc-tv-wall header > div { width: 100%; gap: 12px; }
+  .gc-tv-wall button { margin-left: auto; }
+  .gc-tv-wall :is(h1, h2, .gc-tv-clock) { font-size: 20px; }
+  .gc-tv-wall svg { width: 20px; height: 20px; }
+  .gc-tv-metrics { grid-template-columns: 1fr 1fr; gap: 12px; padding-block: 12px; }
+  .gc-tv-metrics > div { border: 0; padding: 0; }
+  .gc-tv-metrics > div > div:nth-child(2) { font-size: 24px; }
+  .gc-tv-metrics [role="img"] { display: none; }
+  .gc-tv-main, .gc-tv-column, .gc-tv-lessons, .gc-tv-events { display: flex; flex-direction: column; gap: 10px; }
+  .gc-tv-wall .gc-tv-lesson { gap: 10px; padding: 14px; border-radius: 12px; }
+  .gc-tv-wall .gc-tv-lesson h3 { display: block; white-space: normal; font-size: 20px; }
+  .gc-tv-wall .gc-tv-lesson p { display: block; font-size: 14px; margin-top: 4px; }
+  .gc-tv-wall .gc-tv-lesson i { width: 3.6%; }
+  .gc-tv-events li { padding-top: 8px; }
+  .gc-tv-wall :is(strong, p) { white-space: normal; overflow-wrap: anywhere; }
+  .gc-tv-strip { display: grid; grid-template-columns: 1fr 1fr; }
+  .gc-tv-strip h2 { grid-column: 1 / -1; }
+  .gc-tv-banner { padding: 12px; }
+  .gc-tv-banner strong { font-size: 18px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .gc-tv-banner { animation: none; }

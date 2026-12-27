@@ -50,7 +50,7 @@ export default async function TimetablePage({ searchParams }: { searchParams: Pr
     <>
       <PageHeader
         title="Timetable"
-        subtitle="Change a single class here or edit the weekly schedule below."
+        subtitle="Choose a date and batch to see the day’s classes."
         actions={
           can(user.role, "schedule.bulk") ? (
             <>
@@ -128,7 +128,7 @@ export default async function TimetablePage({ searchParams }: { searchParams: Pr
         {!dayClasses.length ? (
           <EmptyState title="No classes on this day" body="Nothing is scheduled for the batches you can see." />
         ) : (
-          <ul className="space-y-2" data-testid="day-classes">
+          <ul className="divide-y divide-line rounded-2xl border border-line bg-surface" data-testid="day-classes">
             {dayClasses.map((c) => (
               <ClassRow key={c.id} c={c} canChange={change && date >= today && (c.status === "scheduled" || c.status === "extra")} canSubstitute={isAdmin} today={today} teachers={teachers.filter((t) => t.branchIds.includes(c.branchId)).map((t) => ({ id: t.id, name: t.name }))} />
             ))}
@@ -172,7 +172,7 @@ export default async function TimetablePage({ searchParams }: { searchParams: Pr
       )}
 
       <h2 className="mb-1 text-lg font-extrabold tracking-tight">Weekly timetable</h2>
-      <p className="mb-4 text-sm text-muted">The repeating template. Adding a class is refused when the batch, the teacher or the room is already busy at that time.</p>
+      <p className="mb-4 text-sm text-muted">Classes repeat each week. Choose a free time for the batch, teacher and room.</p>
       {manage && batches.length > 0 && <AddSlotForm batches={batches.map((b) => ({ id: b.id, label: `${b.name}`, teachers: b.teachers }))} />}
       {!slots.length ? (
         <EmptyState title="No classes scheduled" body={manage ? "Add the first weekly class above." : "Nothing is scheduled for your batches yet."} />
@@ -204,7 +204,7 @@ export default async function TimetablePage({ searchParams }: { searchParams: Pr
                         {s.batchName}
                         {s.subject ? <span className="font-normal text-muted"> &middot; {s.subject}</span> : null}
                       </p>
-                      <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-muted">
+                      <p className="col-start-1 flex flex-wrap gap-x-3 text-xs text-muted lg:col-start-2 lg:row-start-2">
                         {s.teacherName && (
                           <span className="inline-flex items-center gap-1">
                             <UserRound className="size-3.5" aria-hidden /> {s.teacherName}
@@ -230,8 +230,8 @@ export default async function TimetablePage({ searchParams }: { searchParams: Pr
 
 function ClassRow({ c, canChange, canSubstitute, today, teachers }: { c: OccurrenceRow; canChange: boolean; canSubstitute: boolean; today: string; teachers: { id: string; name: string }[] }) {
   return (
-    <li className={cn("rounded-xl border border-line bg-surface p-3", !c.live && "bg-background/60")} data-status={c.status}>
-      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+    <li className={cn("grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-3 lg:grid-cols-[10rem_minmax(0,1fr)_auto_auto]", !c.live && "bg-background/60")} data-status={c.status}>
+      <div className="col-start-1 flex flex-wrap items-center gap-x-3 gap-y-1 lg:row-span-2">
         <p className={cn("tabular flex items-center gap-1.5 text-sm font-bold", !c.live && "text-muted line-through")}>
           <Clock className="size-3.5 text-muted" aria-hidden /> {formatHm(c.startMin)} - {formatHm(c.endMin)}
         </p>
@@ -243,11 +243,11 @@ function ClassRow({ c, canChange, canSubstitute, today, teachers }: { c: Occurre
           ))}
         </div>
       </div>
-      <p className={cn("mt-0.5 text-sm font-semibold", !c.live && "text-muted line-through")}>
+      <p className={cn("col-start-1 wrap-anywhere text-sm font-bold lg:col-start-2 lg:row-start-1", !c.live && "text-muted line-through")}>
         {c.batchName}
         {c.subject ? <span className="font-normal text-muted"> &middot; {c.subject}</span> : null}
       </p>
-      <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-muted">
+      <p className="col-start-1 flex flex-wrap gap-x-3 text-xs text-muted lg:col-start-2 lg:row-start-2">
         {c.teacherName && (
           <span className="inline-flex items-center gap-1">
             <UserRound className="size-3.5" aria-hidden /> {c.teacherName}
@@ -259,7 +259,7 @@ function ClassRow({ c, canChange, canSubstitute, today, teachers }: { c: Occurre
           </span>
         )}
       </p>
-      {c.date === today && c.live && c.status !== "completed" && inLiveWindow(c) && <LinkButton className="mt-2" size="sm" href={`/classes?slot=${c.id}`}>Start live class</LinkButton>}
+      {c.date === today && c.live && c.status !== "completed" && inLiveWindow(c) && <LinkButton className="col-span-2 w-fit lg:col-span-1 lg:col-start-3 lg:row-span-2 lg:row-start-1" size="sm" href={`/classes?slot=${c.id}`}>Start live class</LinkButton>}
       {canChange && <ClassActions canSubstitute={canSubstitute} c={{ id: c.id, date: c.date, today, startHm: formatHm(c.startMin), endHm: formatHm(c.endMin), room: c.room, teacherId: c.teacherId, teachers }} />}
     </li>
   );

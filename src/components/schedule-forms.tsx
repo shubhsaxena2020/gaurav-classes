@@ -149,7 +149,7 @@ function SubstituteForm({ c }: { c: ChangeableClass }) {
 /** The "Change" drawer of one upcoming class: cancel, move, room, and (admins) substitute teacher. */
 export function ClassActions({ c, canSubstitute }: { c: ChangeableClass; canSubstitute: boolean }) {
   return (
-    <details className="group mt-2">
+    <details className="group col-start-2 row-span-3 row-start-1 justify-self-end open:col-span-full open:row-auto open:w-full lg:col-start-4 lg:row-span-2 lg:open:col-span-full lg:open:row-auto">
       <summary className="inline-flex h-8 cursor-pointer list-none items-center rounded-lg border border-line bg-surface px-3 text-xs font-semibold hover:bg-background">Change</summary>
       <div className="mt-2 grid gap-3 lg:grid-cols-2">
         <Panel title="Cancel">
