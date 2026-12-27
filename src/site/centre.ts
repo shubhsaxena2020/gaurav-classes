@@ -26,7 +26,8 @@ export const centre = {
     ["NDA", "National Defence Academy", "For aspiring officers in the Army, Navy or Air Force.", "Mathematics and General Ability Test"],
   ],
   teacher: "Gaurav Sir",
+  portrait: "/site/teacher.webp",
   phones: ["9956309638", "7897336661"],
-  credentials: ["SSC CGL & UPSI Selected", "15 Year Experience"],
-  google: { rating: 4.9, reviews: 127, date: "27 Dec 2026", quote: "magician of Maths" },
+  credentials: ["SSC CGL & UPSI Selected", "15 years of experience"],
+  google: { rating: 4.9, reviews: 127, date: "27 Dec 2026", quotes: ["magician of Maths", "The way of teaching of Gaurav Sir is simply superb."] },
 };

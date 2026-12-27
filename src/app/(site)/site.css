@@ -229,3 +229,22 @@
   .omr .deck { height:min(34svh,76vw) }
   .omr .stub { font-size:11vw }
 }
+.omr #teacher .art { pointer-events:auto; background:center / contain no-repeat; mix-blend-mode:multiply; height:78svh }
+.omr .world[data-ready] ~ #teacher[data-printed] .art { background-image:none !important }
+.omr .world[data-ready] ~ #teacher { min-height:151svh }
+.omr #teacher h2 { font-size:min(9vw,14svh); color:var(--red); margin-bottom:.28em }
+.omr #teacher .credential { font:400 clamp(22px,2.4vw,40px)/1.2 var(--press); margin-top:4px; text-transform:uppercase }
+.omr .rating { display:flex; gap:15px; align-items:center; padding:15px 0; border-block:1px dashed; margin:32px 0 24px }
+.omr .rating b { font:400 40px/1.25 var(--press); color:var(--green) }
+.omr blockquote { font:italic 24px/1.25 Georgia,serif; margin:18px 0 0; max-width:26em }
+.omr cite { font:bold 12px monospace; display:block; margin-top:6px; text-transform:uppercase; color:#a31826 }
+@media(max-width:800px), (max-aspect-ratio:4/5) {
+  .omr #teacher .frame { padding-block:4svh; text-align:center }
+  .omr #teacher .art { height:min(41svh,80vw); margin:0 0 20px }
+  .omr #teacher h2 { font-size:13vw; margin:12px 0 }
+  .omr #teacher .caption,.omr .rating { justify-content:center }
+  .omr #teacher .credential { font-size:20px }
+  .omr .rating { margin:14px 0; padding:7px 0 }
+  .omr .rating b { font-size:26px }
+  .omr blockquote { font-size:18px; margin:12px auto 0 }
+}
