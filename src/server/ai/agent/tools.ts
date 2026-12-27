@@ -241,7 +241,9 @@ const addStudent = defineTool({
       feePlanId = (await ctx.db.select({ f: batches.feePlanId }).from(batches).where(eq(batches.id, b.value.id)))[0]?.f ?? null;
       if (clear(a.branch)) {
         const br = await resolveBranch(ctx.db, ctx.scope, a.branch);
-        if ("ok" in br && br.ok && br.value.id !== branchId) return err(`The batch ${batchName} belongs to ${branchName}, not ${br.value.name}.`);
+        if ("clarify" in br) return { kind: "clarify", question: br.question, options: br.options };
+        if (!br.ok) return err(br.error);
+        if (br.value.id !== branchId) return err(`The batch ${batchName} belongs to ${branchName}, not ${br.value.name}.`);
       }
     } else {
       const br = await resolveBranch(ctx.db, ctx.scope, a.branch);
@@ -349,7 +351,7 @@ const recordFee = defineTool({
 
 const markAttendance = defineTool({
   name: "mark_attendance",
-  description: "Mark students absent, late, on leave or medical (or back to present) for a batch on a date. Students not named keep the status already on the sheet (present by default). Names are matched against the batch roster.",
+  description: "Mark students absent, late, on leave or medical (or back to present) for a batch on a date. Set allPresentExcept for a whole batch marked present with exceptions. Otherwise other students keep their current status. Approved leave is kept unless the user names a student to mark present. Names are matched against the batch roster.",
   perm: "attendance.mark",
   kind: "write",
   schema: z.object({
@@ -373,7 +375,7 @@ const markAttendance = defineTool({
     if (ctx.scope.role === "teacher" && day < addDays(today, -TEACHER_EDIT_DAYS)) return err(`Teachers can mark or correct attendance only for the last ${TEACHER_EDIT_DAYS} days. Ask an admin.`);
     const groups: [string, string[]][] = [["absent", a.absent ?? []], ["late", a.late ?? []], ["leave", a.leave ?? []], ["medical", a.medical ?? []], ["present", a.present ?? []]];
     const names = groups.flatMap(([, n]) => n);
-    if (!names.length) return err("Say which students to mark (absent, late, leave or medical).");
+    if (!names.length && !a.allPresentExcept) return err("Say which students to mark (absent, late, leave or medical).");
     const r = await resolveRoster(ctx.db, ctx.scope, b.value.id, day, names, ctx.userText);
     if (r.sheet.blocked) return err(r.sheet.blocked);
     if (r.problems.length) return { kind: "clarify", question: r.problems[0].question, options: r.problems[0].options };
@@ -389,9 +391,14 @@ const markAttendance = defineTool({
       }
     }
     await gate(ctx, b.value.branchId);
+    const kept: string[] = [];
     if (a.allPresentExcept) {
       for (const row of r.sheet.rows) {
         if (row.status === "present" || changes.some(c => c.id === row.studentId)) continue;
+        if (row.status === "leave" || row.status === "medical") {
+          kept.push(row.name);
+          continue;
+        }
         changes.push({id:row.studentId,name:row.name,from:row.status,to:"present"});
         status.set(row.studentId,"present");
       }
@@ -400,8 +407,8 @@ const markAttendance = defineTool({
     const counts = { present: ids("present").length, absent: ids("absent").length, late: ids("late").length, leave: ids("leave").length, medical: ids("medical").length };
     return {
       kind: "preview",
-      payload: { branchId: b.value.branchId, batchId: b.value.id, batchName: b.value.name, date: day, changes },
-      preview: { title: "Mark attendance", lines: [{ label: "Batch", value: b.value.name }, { label: "Date", value: formatDate(day) }, ...changes.map((c) => ({ label: c.name, value: c.from === c.to ? `${c.to} (no change)` : `${c.from} to ${c.to}` })), { label: "Sheet after saving", value: `${counts.present} present, ${counts.absent} absent, ${counts.late} late, ${counts.leave} leave, ${counts.medical} medical` }], warnings: r.sheet.saved ? ["Only the students named above change; everyone else keeps the status on the sheet when you press Confirm."] : [] },
+      payload: { branchId: b.value.branchId, batchId: b.value.id, batchName: b.value.name, date: day, occurrenceId: r.sheet.occurrenceId, changes },
+      preview: { title: "Mark attendance", lines: [{ label: "Batch", value: b.value.name }, { label: "Date", value: formatDate(day) }, ...(kept.length ? [{ label: "Kept on approved leave", value: kept.join(", ") }] : []), ...changes.map((c) => ({ label: c.name, value: c.from === c.to ? `${c.to} (no change)` : `${c.from} to ${c.to}` })), { label: "Sheet after saving", value: `${counts.present} present, ${counts.absent} absent, ${counts.late} late, ${counts.leave} leave, ${counts.medical} medical` }], warnings: r.sheet.saved ? ["Only the students named above change; everyone else keeps the status on the sheet when you press Confirm."] : [] },
     };
   },
   async execute(ctx, p) {
@@ -409,7 +416,7 @@ const markAttendance = defineTool({
     const batchId = String(p.batchId);
     const date = String(p.date);
     const patch = (p.changes as { id: string; from: string; to: string }[]).map((c) => ({ studentId: c.id, from:c.from, to: c.to as "present" | "absent" | "late" | "leave" | "medical" }));
-    const res = await saveSheet(ctx.db, ctx.scope, batchId, date, { absentIds: [], lateIds: [], patch }, ctx.ip);
+    const res = await saveSheet(ctx.db, ctx.scope, batchId, date, { absentIds: [], lateIds: [], patch, occurrenceId: typeof p.occurrenceId === 'string' ? p.occurrenceId : null }, ctx.ip);
     return { message: `Attendance saved for ${p.batchName}: ${res.present} present, ${res.absent} absent, ${res.late} late.` };
   },
 });
