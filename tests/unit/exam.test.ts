@@ -1,9 +1,9 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { count, countDistinct, eq, max } from "drizzle-orm";
+import { count, countDistinct, eq, max, sum } from "drizzle-orm";
 import { createTestDb, schema as s, type DB } from "@/db";
 import { seedExam } from "@/db/seed-exam";
 import { bank } from "@/db/exam-questions";
-import { owner, studentId } from "@/db/exam-config";
+import { owner, paperId, studentId } from "@/db/exam-config";
 import { makeScope } from "@/server/scope";
 import { studentStatement } from "@/server/ledger";
 import { reconcileSummaries } from "@/server/summaries";
@@ -30,9 +30,15 @@ describe("exam centre", () => {
     expect(await db.$count(s.parentLinks)).toBe(60);
     expect(await db.$count(s.users, eq(s.users.role, "teacher"))).toBe(4);
     expect(await db.$count(s.tests)).toBe(30);
+    const practice = await db.select().from(s.attempts).where(eq(s.attempts.testId, paperId(0, 2)));
+    expect(practice.length).toBeGreaterThan(0);
+    expect(practice.some(a => a.studentId === studentId(0))).toBe(false);
+    expect(practice.every(a => a.submittedAt && a.submittedAt < new Date())).toBe(true);
     expect(await db.$count(s.registrationRequests)).toBeGreaterThan(0);
-    const [days] = await db.select({ n: countDistinct(s.attendanceSheets.sheetDate) }).from(s.attendanceSheets);
+    const [days] = await db.select({ n: countDistinct(s.attendanceSheets.sheetDate), slots: sum(s.attendanceSheets.rosterSize) }).from(s.attendanceSheets);
     expect(days.n).toBeGreaterThanOrEqual(90);
+    const [monthly] = await db.select({ slots: sum(s.attendanceMonthly.classes) }).from(s.attendanceMonthly);
+    expect(monthly.slots).toBe(days.slots);
   });
 
   it("reconciles collections, refunds, receipts, student instalments and scores", async () => {
