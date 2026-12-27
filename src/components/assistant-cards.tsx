@@ -163,5 +163,16 @@ export function RichResult({ card }: { card: RichCard }) {
     {card.text && <Answer text={card.text} />}
     {localPage(card.href) && <Link className={buttonClass("secondary")} href={card.href}>{card.label} <ArrowUpRight size={16} aria-hidden /></Link>}
   </Card>;
+  if (card.type === "file") return <Card className="flex flex-wrap items-center gap-3 p-4" data-testid="assistant-file">
+    <div className="min-w-0 flex-1">
+      <h3 className="font-bold">{card.title}</h3>
+      <p className="text-sm text-muted">{card.format.toUpperCase()} · {Math.max(1, Math.round(card.bytes / 1024))} KB</p>
+    </div>
+    <a className={buttonClass()} href={card.href} download={card.name}><Download size={16} aria-hidden /> Download</a>
+  </Card>;
+  if (card.type === "sources") return <Card className="space-y-2 p-4">
+    <h3 className="font-bold">Sources</h3>
+    <ol className="list-decimal space-y-1 pl-5 text-sm">{card.items.map(s => <li key={s.url}><a className="font-semibold underline" href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a></li>)}</ol>
+  </Card>;
   return <LiveCard initial={card} />;
 }
