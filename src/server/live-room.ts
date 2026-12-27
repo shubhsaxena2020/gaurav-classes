@@ -2,7 +2,7 @@ import { and, desc, eq, gt, inArray, isNotNull, lt, or, sql } from "drizzle-orm"
 import type { DB } from "@/db";
 import { liveClasses as rooms, liveMessages as messages, livePresence as people, users } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
-import { choices, type Command, type Snapshot } from "@/lib/live";
+import { choices, replaySize, type Command, type Snapshot } from "@/lib/live";
 import { can } from "@/lib/permissions";
 import { confirmRoll, logRoom, publishRecording, roomFor, startRoom, type Room } from "./live-classes";
 import { emitLive } from "./live-events";
@@ -29,7 +29,7 @@ async function sync(db: DB, s: Scope, r: Room, cmd: Extract<Command, { type: "sy
     .from(messages).where(and(eq(messages.classId, r.id), gt(messages.id, cmd.after),
       or(eq(messages.kind, "stroke"), and(eq(messages.kind, "signal"), eq(messages.recipient, s.userId)),
         and(eq(messages.kind, "laser"), sql`${messages.createdAt} > now() - interval '2 seconds'`))))
-    .orderBy(messages.id).limit(150) : [];
+    .orderBy(messages.id).limit(replaySize) : [];
   if (!cmd.heartbeat) return { status, updates };
   const participants = await db.select({ id: users.id, name: users.name, student: sql<boolean>`${users.role}='student'`, muted: people.muted, peer: people.peerId,
     poll: people.pollId, vote: people.vote, here: active })
@@ -110,6 +110,13 @@ export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command) {
           await tx.delete(messages).where(and(eq(messages.classId, id), eq(messages.userId, s.userId), eq(messages.kind, "laser")));
           await tx.insert(messages).values({ ...from, kind: "laser", body: { ...cmd.stroke, points: cmd.stroke.points.slice(-2) } });
           return;
+        }
+        if (cmd.stroke.tool === "clear") {
+          // Retain the paper selection. The new clear still reaches existing cursors.
+          const page = and(eq(messages.classId, id), eq(messages.kind, "stroke"), sql`${messages.body}->>'page' = ${String(cmd.stroke.page)}`);
+          const paper = tx.select({ id: messages.id }).from(messages)
+            .where(and(page, sql`${messages.body}->>'tool' in ('grid','plain')`)).orderBy(desc(messages.id)).limit(1);
+          await tx.delete(messages).where(and(page, sql`${messages.id} not in ${paper}`));
         }
         await tx.insert(messages).values({ ...from, kind: "stroke", body: cmd.stroke });
         return;

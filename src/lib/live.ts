@@ -9,6 +9,18 @@ export const stroke = z.object({
 });
 export type Stroke = z.infer<typeof stroke>;
 export type BoardMark = Stroke & { author: string };
+export const replaySize = 150;
+export function appendMarks(previous: BoardMark[], added: BoardMark[]) {
+  let marks = [...previous];
+  for (const mark of added) {
+    if (mark.tool === "clear") {
+      const paper = marks.findLast(m => m.page === mark.page && (m.tool === "plain" || m.tool === "grid"));
+      marks = marks.filter(m => m.page !== mark.page || m === paper);
+    }
+    marks.push(mark);
+  }
+  return marks;
+}
 export function boardPage(marks: BoardMark[]) {
   const page = marks.at(-1)?.page ?? 1;
   let grid = false;

@@ -202,6 +202,28 @@ test("a saved payment reaches the owner in four seconds", async ({ page, baseURL
   }
 });
 
+test("drains a full board replay page before the next one-second poll", async ({ page }) => {
+  const path = "/classes/00000000-0000-4000-8000-000000026001";
+  await signInTo(page, ACCOUNTS.student, path);
+  await expect(page.getByLabel("Live whiteboard")).toHaveAttribute("data-strokes", "6");
+  await page.clock.install();
+  const cursors: number[] = [];
+  await page.route("**/api/live/*", async route => {
+    const { after } = route.request().postDataJSON();
+    if (!after) await page.clock.pauseAt(new Date(Date.now() + 100));
+    cursors.push(after);
+    const updates = Array.from({ length: after ? 1 : 150 }, (_, i) => ({
+      id: after + i + 1, kind: "stroke", userId: "sample", body: { page: 1, tool: "pen", ink: "#1a1a1d", points: [1, 2] },
+    }));
+    await route.fulfill({ json: { status: "live", updates } });
+  });
+  await page.reload();
+  await expect.poll(async () => {
+    await page.clock.runFor(10);
+    return cursors.includes(150);
+  }, { timeout: 5000 }).toBe(true);
+});
+
 test("local demo direct video", async ({ browser, page: teacher }) => {
   test.skip(!process.env.PW_GPU || !process.env.LIVE_MEDIA, "Explicit local run with simulated camera and microphone");
   const student = await browser.newPage();

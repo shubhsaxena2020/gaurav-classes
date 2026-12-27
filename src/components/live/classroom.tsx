@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Hand, Radio } from "lucide-react";
 import { Badge, Button, Card, Field, FormMessage, Input, LinkButton, PageHeader, Panel, Select, buttonClass } from "@/components/ui";
 import { VideoPlayer } from "@/components/player";
-import { choices, indiaTime, type BoardMark, type Command, type Snapshot, type Stroke } from "@/lib/live";
+import { appendMarks, choices, indiaTime, replaySize, type BoardMark, type Command, type Snapshot, type Stroke } from "@/lib/live";
 import { formatDate, todayIST } from "@/lib/money";
 import type { Room, rollCall } from "@/server/live-classes";
 import { Board } from "./board";
@@ -56,6 +56,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
       clearTimeout(timer);
       const started = Date.now();
       const heartbeat = !board || requested || started - lastBeat >= 2700;
+      let more = false;
       requested = false;
       try {
         const data = await post(room.id, { type: "sync", after, heartbeat });
@@ -67,10 +68,11 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
         if (heartbeat) lastBeat = started;
         if (data.updates.length) {
           after = data.updates.at(-1)!.id;
+          more = data.updates.length === replaySize;
           const added = data.updates.filter(u => u.kind === "stroke").map(u => ({ ...u.body as Stroke, author: u.userId }));
           const point = data.updates.findLast(u => u.kind === "laser" && u.userId !== userId);
           if (point) setLaser(point.body as Stroke);
-          if (added.length) setStrokes(old => [...old, ...added]);
+          if (added.length) setStrokes(old => appendMarks(old, added));
         }
         if (heartbeat || data.updates.length) setState(old => ({ ...old, ...data }));
       } catch {
@@ -78,7 +80,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
         failures++;
       } finally {
         busy = false;
-        if (!stopped && !document.hidden) timer = window.setTimeout(read, failures ? Math.min(30000, 2000 * 2 ** failures) : requested ? 0 : board ? 1000 : 3000);
+        if (!stopped && !document.hidden) timer = window.setTimeout(read, failures ? Math.min(30000, 2000 * 2 ** failures) : requested || more ? 0 : board ? 1000 : 3000);
       }
     }
     refresh.current = () => { requested = true; void read(); };

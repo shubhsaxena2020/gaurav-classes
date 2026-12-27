@@ -139,6 +139,20 @@ describe("live classroom", () => {
     expect(await read()).not.toContain(doubt.id);
     expect(await read()).toContain(hand.id);
   });
+  it("skips cleared strokes on replay but keeps other pages and squared paper", async () => {
+    const classId = await createRoom(db, teacher, input);
+    const stroke = { tool: "pen", page: 1, points: [10, 10], ink: "#1a1a1d" } as const;
+    const row = { classId, branchId: ids.geeta, userId: teacher.userId, kind: "stroke" };
+    await db.insert(liveMessages).values([{ ...row, body: { ...stroke, page: 2 } },
+      { ...row, body: { ...stroke, tool: "grid" } }, ...Array.from({ length: 160 }, () => ({ ...row, body: stroke }))]);
+    const first = await roomCommand(db, student, classId, sync);
+    expect(first?.updates).toHaveLength(150);
+    await roomCommand(db, teacher, classId, { type: "stroke", stroke: { ...stroke, tool: "clear", points: [0, 0] } });
+    const replay = await roomCommand(db, student, classId, sync);
+    expect(replay?.updates.map(u => u.body)).toEqual([{ ...stroke, page: 2 }, { ...stroke, tool: "grid" }, { ...stroke, tool: "clear", points: [0, 0] }]);
+    const next = await roomCommand(db, student, classId, { ...sync, after: first!.updates[149].id });
+    expect(next?.updates.map(u => u.body)).toMatchObject([{ tool: "clear" }]);
+  });
   it("restores unconfirmed attendance time without reconnecting viewers", async () => {
     const classId = await createRoom(db, teacher, input);
     await db.insert(livePresence).values({ classId, branchId: ids.geeta, userId: student.userId, elapsedMs: 60000, peerId: crypto.randomUUID() });
