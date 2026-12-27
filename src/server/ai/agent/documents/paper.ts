@@ -20,6 +20,7 @@ export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
   questions: Pick<Snapshot["questions"][number], "type" | "subjectName" | "marks" | "negative" | "options" | "answer" | "body" | "explanation">[],
   block: Questions): Paper {
   const set = block.sets?.[0] ?? "A";
+  const each = questions.length && questions.every(q => q.marks === questions[0].marks) ? questions[0].marks / 100 : undefined;
   const out: Paper["questions"] = [];
   const penalties = new Map<number, number[]>();
   const sections = Map.groupBy(questions, q => [q.subjectName,
@@ -41,7 +42,7 @@ export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
       const q = group[index];
       const n = out.length + 1, options = q.type === "numeric" ? [] : q.options as string[];
       const choice = (i: number) => String.fromCharCode(i + 65) + ". " + options[i];
-      const entry: Paper["questions"][number] = { section, stem: n + ".  " + q.body + "   [" + q.marks / 100 + "]", options: options.map((_, i) => choice(i)) };
+      const entry: Paper["questions"][number] = { section, stem: n + ".  " + q.body + (each == null ? "   [" + q.marks / 100 + "]" : ""), options: options.map((_, i) => choice(i)) };
       if (block.key_only) {
         const answer = q.answer as { options: number[] } | { value: number };
         entry.solution = n + ".  " + ("options" in answer ? answer.options.map(choice).join(", ") : answer.value) + "\n" + (q.explanation || "No solution recorded.");
@@ -54,7 +55,7 @@ export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
   const penalty = penalties.size === 1 && penalties.has(0) ? "No negative marking." :
     "Deduction for a wrong answer: " + [...penalties].map(([p, nums]) => p / 100 + (p === 100 ? " mark" : " marks") +
       (penalties.size > 1 ? " on questions " + nums.join(", ") : "")).join(". ") + ".";
-  return { type: "paper", title: test.title + "   /   Set " + set, minutes: test.durationMin, marks: questions.reduce((n, q) => n + q.marks, 0) / 100,
+  return { type: "paper", title: test.title + " · Set " + set, each, minutes: test.durationMin, marks: questions.reduce((n, q) => n + q.marks, 0) / 100,
     sheet: !block.key_only && block.answer_sheet, keyOnly: block.key_only, penalty, questions: out };
 }
 
@@ -67,8 +68,15 @@ export function longQuestion(q: Paper["questions"][number]) {
 export const signatures = "Student signature ______________________      Invigilator _____________________";
 export const instructions = (p: Paper) => [
   p.minutes + " minutes     /     " + p.marks + " marks     /     " + p.questions.length + " questions",
-  fields[0], "Marks are shown in brackets. " + p.penalty,
+  fields[0], (p.each == null ? "Marks are shown in brackets." : "Each question " + p.each + (p.each === 1 ? " mark." : " marks.")) + " " + p.penalty,
 ];
+export function optionLines(options: string[]) {
+  const row = options.join("     ");
+  if (row.length <= 40) return [row];
+  if (options.length === 4 && options.every(o => o.length <= 17))
+    return [options.slice(0, 2).join("     "), options.slice(2).join("     ")];
+  return options;
+}
 export function sheetRows(p: Paper) {
   const answers = p.questions.map((q, i) => (i + 1) + ".  " + (q.options.length
     ? q.options.map((_, j) => String.fromCharCode(0x24b6 + j)).join("  ") : "____________"));

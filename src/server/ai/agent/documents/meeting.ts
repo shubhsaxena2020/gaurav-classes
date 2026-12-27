@@ -44,7 +44,7 @@ export async function meeting(ctx: ToolCtx): Promise<DocumentSpec> {
     }
     rows.sort((a, b) => String(a[0]).localeCompare(String(b[0])));
     for (const row of rows) row[0] = readableMonths(String(row[0]));
-    const chart: Grid = { type: "chart", kind: "bar", title, basis: attendance ? "Share of recorded lessons attended, including excused leave" : "Group marks earned as a share of available marks",
+    const chart: Grid = { type: rows.length < 3 ? "table" : "chart", kind: "bar", title, basis: attendance ? "Share of recorded lessons attended, including excused leave" : "Group marks earned as a share of available marks",
       columns: [{ key: "month", label: "Month", type: "text" }, { key: "percent", label: title, type: "percent" }], rows };
     if (rows.length) blocks.push(chart);
     else blocks.push({ type: "heading", text: title }, { type: "list", items: [

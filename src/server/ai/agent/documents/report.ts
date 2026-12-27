@@ -1,4 +1,5 @@
 import { formatDate, isRealDate, todayIST } from "@/lib/money";
+import { listTests } from "@/server/tests";
 import type { CardSource, ChartCard } from "../events";
 import { refreshReport } from "../reports";
 import type { ToolCtx } from "../tools";
@@ -17,7 +18,7 @@ function parse(s: string): { value: Cell; unit: CellType } {
 }
 
 function chart(c: ChartCard): Grid {
-  return { type: "chart", kind: chartKind(c.kind, c.labels), title: readableMonths(c.title), basis: readableMonths(c.note ?? ""),
+  return { type: c.labels.length >= 3 ? "chart" : "table", kind: chartKind(c.kind, c.labels), title: readableMonths(c.title), basis: readableMonths(c.note ?? ""),
     columns: [{ key: "label", label: "Category", type: "text" }, ...c.series.map((s, i) => ({
       label: s.name, key: String(i), type: c.unit === "count" ? "number" as const : c.unit }))],
     rows: c.labels.map((label, i) => [readableMonths(label), ...c.series.map(s => s.values[i])]) };
@@ -51,12 +52,14 @@ export async function reportDocument(ctx: ToolCtx, source: CardSource): Promise<
   const blocks: Block[] = [];
   const date = formatDate(todayIST(ctx.now));
   if (card.type === "chart") return { title: card.title, date, blocks: [chart(card)] };
-  if (card.stats.length) blocks.push({ type: "stats", items: card.stats.map(s => ({ label: s.label, ...parse(s.value) })) });
   const tables = results.all();
+  const topics = tables.find(t => t.source.args.table === "Weak and strong topics");
+  const stats = card.stats.filter(s => !/^(Lowest|Highest) topic$/.test(s.label) || (topics?.rows.length ?? 0) >= 2);
+  if (stats.length) blocks.push({ type: "stats", items: stats.map(s => ({ label: s.label, ...parse(s.value) })) });
   if (source.tool === "person_report") {
     const filled = tables.filter(t => t.rows.length);
     const missing = tables.filter(t => !t.rows.length).map(t => t.source.args.table);
-    if (!card.stats.length) blocks.push({ type: "stats", items: tables.filter(t => t.source.args.table !== "Profile").slice(0, 3).map(t => ({
+    if (!stats.length) blocks.push({ type: "stats", items: tables.filter(t => t.source.args.table !== "Profile").slice(0, 3).map(t => ({
       label: String(t.source.args.table), value: t.rows.length, unit: "number" })) });
     const overdue = tables.find(t => t.source.args.table === "Instalments")?.rows
       .filter(r => r.status === "overdue" && Number(r.balance) > 0).map(r => String(r.date)).sort();
@@ -69,8 +72,24 @@ export async function reportDocument(ctx: ToolCtx, source: CardSource): Promise<
       { type: "paragraph", text: readableMonths(alerts) || "No alerts were recorded for this report." });
     const summary = personSummary(tables);
     if (summary && summary.rows.length >= 3) blocks.push(summary);
-    for (const t of filled) blocks.push(grid({ ...t, basis: card.sections.find(s => s.heading === t.source.args.table)?.text ?? "" },
-      t.columns, String(t.source.args.table)));
+    for (const t of filled) {
+      const title = String(t.source.args.table);
+      const g = grid({ ...t, basis: card.sections.find(s => s.heading === title)?.text ?? "" }, t.columns, title);
+      if (title === "Profile" && source.args.kind === "student")
+        g.columns = g.columns.map(c => c.key === "date" ? { ...c, label: "Joined" } : c);
+      if (title === "Other batch tests") {
+        const tests = await listTests(ctx.db, ctx.scope, ctx.now);
+        g.columns = [{ key: "batch", label: "Batch", type: "text" }, { key: "test", label: "Test", type: "text" },
+          { key: "schedule", label: "Schedule", type: "text" }];
+        g.rows = t.rows.map(r => {
+          const match = tests.find(test => test.batchName === r.batch && test.title === r.test && todayIST(test.endsAt) === r.date);
+          const schedule = r.status === "upcoming" && match ? "Starts " + formatDate(todayIST(match.startsAt))
+            : (r.status === "open" ? "Open until " : r.status === "upcoming" ? "Ends " : "Closed ") + formatDate(String(r.date));
+          return [r.batch, r.test, schedule];
+        });
+      }
+      blocks.push(g);
+    }
     if (missing.length) blocks.push({ type: "paragraph", text: "Not recorded — " + missing.join(", ") + "." });
     return { title: card.title, subtitle: card.subtitle, date, blocks };
   }

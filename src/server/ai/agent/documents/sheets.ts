@@ -53,7 +53,7 @@ export async function xlsx(doc: DocumentSpec): Promise<Output> {
   for (const [index, data] of sheets(doc).entries()) {
     const name = (index + 1 + " " + data.title).replace(/[:\\/?*[\]']/g, " ").slice(0, 31).trim();
     const ws = book.addWorksheet(name, { views: [{ state: "frozen", ySplit: 3, xSplit: data.register ? 1 : 0, showGridLines: false }],
-      pageSetup: { orientation: data.chart || data.labels.length > 5 ? "landscape" : "portrait", fitToPage: true, fitToHeight: 0, printTitlesRow: "1:3" } });
+      pageSetup: { orientation: (doc.landscape ?? (data.chart || data.labels.length > 5)) ? "landscape" : "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: "1:3" } });
     if (data.chart && data.rows.length) charts.push({ grid: data.chart, index: index + 1, sheet: name });
     const n = data.labels.length;
     ws.headerFooter.oddFooter = "&L" + centre + "&R&P / &N";

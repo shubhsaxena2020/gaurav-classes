@@ -9,7 +9,7 @@ const para = (text: string): Block => ({ type: "paragraph", text });
 const col = (key: string, label: string, type: Column["type"] = "text"): Column => ({ key, label, type });
 const total = (rows: WorkResult["rows"], key: string) => rows.reduce((s, r) => s + Math.round(Number(r[key]) * 100), 0);
 
-export function officeBlocks(template: Template, r: WorkResult, format: Format): Block[] {
+export function officeBlocks(template: Template, r: WorkResult, format: Format, phones?: Map<string, string>, half = false): Block[] {
   const dataset = { fee_reminders: "fees", attendance_register: "attendance", marksheet: "test_results", daily_receipts: "payments" }[template];
   const requireColumns = (...keys: string[]) => {
     if (r.source.args.dataset !== dataset || keys.some(key => !r.columns.some(c => c.key === key)))
@@ -25,13 +25,15 @@ export function officeBlocks(template: Template, r: WorkResult, format: Format):
       for (const rows of Map.groupBy(records, row => row.student_id).values()) {
         if (letters.length) letters.push({ type: "page_break" });
         const name = String(rows[0].student);
+        const phone = phones?.get(String(rows[0].branch));
+        if (half && rows.length > 3) throw new UserError("Use full pages for families with more than three overdue enrolments.");
         letters.push({ type: "heading", text: "Fee reminder for " + name }, para("Dear parent or guardian,"),
           para("Our records show an overdue amount of " + formatINR(total(rows, "overdue")) + " for " + name + ". The details are below."),
           { type: "table", title: "Overdue fees", basis: "", columns: [col("batch", "Batch"), col("next_due", "First unpaid instalment", "date"), col("overdue", "Overdue", "rupees")],
             rows: rows.map(row => [row.batch, row.next_due, row.overdue]) },
           para("Please pay the overdue amount at the centre. If you have already paid, please share the receipt with the office so we can update our records."),
-          para("If you have a question about the amount or need to discuss the payment schedule, please speak to the accounts team."),
-          para("Thank you,"), para("Accounts team, Gaurav Classes"));
+          ...half ? [] : [para("If you have a question about the amount or need to discuss the payment schedule, please speak to the accounts team."), para("Thank you,")],
+          para("Accounts team, Gaurav Classes" + (phone ? "   ·   " + phone : "")));
       }
       return letters.length ? letters : [para("No overdue fees were recorded.")];
     }
