@@ -440,6 +440,8 @@ export async function duesSummary(db: DB, scope: Scope, opts: DuesOpts = {}) {
       balance: sql<string>`coalesce(sum(${parts.balance}), 0)::text`,
       overdue: sql<string>`coalesce(sum(${parts.overdue}), 0)::text`,
       billed: sql<string>`coalesce(sum(${enrolments.totalFeePaise}), 0)::text`,
+      students: sql<number>`count(distinct ${enrolments.studentId})::int`,
+      overdueStudents: sql<number>`(count(distinct ${enrolments.studentId}) filter (where ${parts.overdue} > 0))::int`,
       n: sql<number>`count(*)::int`,
       nOverdue: sql<number>`(count(*) filter (where ${parts.overdue} > 0))::int`,
     })
@@ -449,7 +451,12 @@ export async function duesSummary(db: DB, scope: Scope, opts: DuesOpts = {}) {
     .leftJoin(parts.rf, eq(parts.rf.enrolmentId, enrolments.id))
     .leftJoin(parts.da, eq(parts.da.enrolmentId, enrolments.id))
     .where(and(branchCond(scope, enrolments.branchId), ...joinedDuesConds(parts, opts)));
-  return { balancePaise: Number(r.balance), overduePaise: Number(r.overdue), billedPaise: Number(r.billed), count: r.n, overdueCount: r.nOverdue };
+  return { balancePaise: Number(r.balance), overduePaise: Number(r.overdue), billedPaise: Number(r.billed),
+    count: r.n, overdueCount: r.nOverdue, studentCount: r.students, overdueStudentCount: r.overdueStudents };
+}
+
+export function duesLabel(people: number, accounts: number) {
+  return people + (people === 1 ? " student" : " students") + (accounts === people ? "" : " across " + accounts + " fee accounts");
 }
 
 /** Outstanding and overdue totals per branch in one grouped statement (the owner dashboard's branch comparison), inside the caller's scope. */
@@ -936,7 +943,7 @@ export async function feeSummary(db: DB, scope: Scope, opts: { branchId?: string
 /** Total outstanding fees across active enrolments in scope: sum of (fee - net paid) where positive. One aggregate query, no rows loaded. */
 export async function totalDues(db: DB, scope: Scope, opts: { branchId?: string } = {}) {
   const s = await duesSummary(db, scope, { branchId: opts.branchId });
-  return { balancePaise: s.balancePaise, overduePaise: s.overduePaise, count: s.count };
+  return { balancePaise: s.balancePaise, overduePaise: s.overduePaise, count: s.count, studentCount: s.studentCount };
 }
 
 /**
