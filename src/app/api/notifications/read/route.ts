@@ -15,7 +15,8 @@ export async function POST(req: NextRequest) {
   if (!rl.ok) return new NextResponse("Too many requests", { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } });
   const u = await userFromToken(req.cookies.get(SESSION_COOKIE)?.value);
   const fd = await req.formData();
-  const res = NextResponse.redirect(new URL(u ? safeBack(fd.get("back"), "/inbox") : "/login", req.url), 303);
+  // Keep the browser's origin even when the server uses a different internal hostname.
+  const res = new NextResponse(null, { status: 303, headers: { Location: u ? safeBack(fd.get("back"), "/inbox") : "/login" } });
   const json = req.headers.get("accept") === "application/json";
   if (!u) return json ? new NextResponse(null, { status: 401 }) : res;
   const ids = fd.getAll("id").filter((v): v is string => typeof v === "string");

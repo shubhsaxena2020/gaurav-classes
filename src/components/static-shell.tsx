@@ -24,7 +24,8 @@ export function StaticShell({ initial, tabs, rail, labels, children }: { initial
           <Link href="/home" className="min-w-0 flex-1">
             <Brand tagline={labels.tagline} onDark={false} />
           </Link>
-          {bell}
+          <div className="[@media(scripting:none)]:hidden">{bell}</div>
+          <noscript><a href="/inbox" className="text-sm font-bold text-brand">Inbox ({initial.unread})</a></noscript>
           {/* Both icons are in the HTML; CSS shows the one for the theme in effect, so no script is needed. The form posts the opposite choice. */}
           <form method="post" action="/api/session/theme" className="contents">
             <input type="hidden" name="back" value="/home" />
@@ -42,7 +43,14 @@ export function StaticShell({ initial, tabs, rail, labels, children }: { initial
           </form>
         </div>
       </header>
-      {bar}
+      <div className="[@media(scripting:none)]:hidden">{bar}</div>
+      {initial.notice && <noscript>
+        <a href="/inbox" className="block bg-warn-tint px-4 py-3 text-sm">
+          <b>{initial.notice.important && "Important · "}{initial.notice.title}</b>
+          <span className="block truncate">{initial.notice.body}</span>
+          <span className="font-bold underline">Read in inbox</span>
+        </a>
+      </noscript>}
       <Toaster />
       <div className="lg:grid lg:grid-cols-[14.5rem_minmax(0,1fr)] print:block">
         <FamilyRail items={rail} label={labels.menu} staticLinks />

@@ -699,7 +699,7 @@ function Section({ title, more, badge, children }: { title: string; more?: { hre
         <h2 className="text-base font-extrabold">
           {title}
           {badge && (
-            <a href={badge.href} className="ml-2 inline-flex items-center rounded-full bg-brand px-2.5 py-0.5 align-middle text-xs font-bold text-brand-fg" data-testid="home-unread">
+            <a href={badge.href} className="ml-2 inline-flex items-center rounded-full bg-brand px-2.5 py-0.5 align-middle text-xs font-bold text-brand-fg" data-testid={badge.href === "/inbox" ? "home-unread" : "home-timetable"}>
               {badge.label}
             </a>
           )}
