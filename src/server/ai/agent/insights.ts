@@ -195,7 +195,9 @@ export function insightLines(data: Record<string, Row[]>, today: string, start: 
             count +
             (count === 1 ? " account." : " accounts. Oldest first.")
           : count + " " + (labels[heading] ?? "items") + ".";
-      return { heading, text, count, items };
+      return { heading, text, count, items, ...(heading === "Dues" ? {
+        students: family ? 1 : n, overdue: fees.reduce((p,r)=>p+Math.round(Number(r.overdue)*100),0)/100,
+      } : {}) };
     },
   );
   return { lines, gaps, sections };
@@ -253,7 +255,7 @@ registerTool(
       const message = lines.length ? basis : "No matching alerts in the available records. " + basis;
       return {
         kind: "answer",
-        model: { basis: message, topics: sections.map(({ items, ...s }) => ({ ...s, examples: items.slice(0, 5) })), gaps },
+        model: { basis: message, topics: sections.map(({ items, ...s }) => ({ ...s, examples: items.slice(0, 5), remaining: Math.max(0, items.length - 5) })), gaps },
         card: {
           type: "report",
           title: "Needs attention",

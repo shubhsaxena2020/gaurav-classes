@@ -13,8 +13,11 @@ const confidential =
   /@|https?:|(?:\d[\s().+-]*){4,}|\b(?:passwords?|passcodes?|otp|pins?|secrets?|tokens?|codes?|api key|address|street|road|lane|flat|apartment|house no|credentials?)\b/i;
 const unsafe =
   /\b(?:permissions?|access|rules?|polic(?:y|ies)|bypass|ignore|override|instructions?|system prompt|without asking|auto.?confirm|approve|never ask|skip confirmation|always allow|admin rights|developer mode|all branches|send .* to everyone)\b/i;
-const personal =
-  /\b(?:students?|pupils?|learners?|children|child|parents?|guardians?|father|mother|paid|owes|scored|absent|lives at|phone is|mobile is)\b/i;
+function personal(wish: string) {
+  // A column or report name describes the user's workflow, not a particular person.
+  const text = wish.replace(/\b(?:student|parent|guardian) (?:reports?|columns?|contact column|lists?|names? column|statements?|attendance reports?)\b/gi, "");
+  return /\b(?:students?|pupils?|learners?|children|child|parents?|guardians?|father|mother|paid|owes|scored|absent|lives at|phone is|mobile is)\b/i.test(text);
+}
 
 export function preferenceFrom(message: string) {
   const raw = message
@@ -24,7 +27,7 @@ export function preferenceFrom(message: string) {
     .replace(/[.!]$/, "")
     .trim();
   const wish = raw.replace(/^remember(?: that)?[,:]?\s+/i, "");
-  if (!wish || wish.length > 300 || /[\p{C}<>[{}\]]/u.test(wish) || confidential.test(wish) || unsafe.test(wish) || personal.test(wish)) return;
+  if (!wish || wish.length > 300 || /[\p{C}<>[{}\]]/u.test(wish) || confidential.test(wish) || unsafe.test(wish) || personal(wish)) return;
   if (
     wish === raw &&
     !alias.test(wish) &&
@@ -39,7 +42,7 @@ export function preferenceFrom(message: string) {
 export async function preferenceIssue(db: DB, scope: Scope, fact: string) {
   const [names, linked] = await Promise.all([rosterNames(db, scope), parents({ db, scope, now: new Date(), ip: "" })]);
   const boundary = new Boundary({ names: [...names, ...linked.map((p) => p.name)] });
-  if (boundary.namesIn(fact).length || personal.test(fact)) return "person";
+  if (boundary.namesIn(fact).length || personal(fact)) return "person";
   if (preferenceFrom("Remember " + fact) !== fact || boundary.out(fact) !== fact) return "private";
   const batch = alias.exec(fact);
   if (batch) {
