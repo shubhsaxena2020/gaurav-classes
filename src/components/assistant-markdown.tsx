@@ -2,9 +2,11 @@ import type { ReactNode } from "react";
 
 function formula(value: string) {
   const symbols: Record<string, string> = { times: "×", div: "÷", cdot: "·", pm: "±", pi: "π", leq: "≤", geq: "≥", approx: "≈", "%": "%" };
-  return value.replace(/\\(times|div|cdot|pm|pi|leq|geq|approx|%)/g, (_, key) => symbols[key])
-    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "($1) / ($2)")
-    .replace(/\\sqrt\{([^{}]+)\}/g, "√($1)")
+  let plain = value.replace(/\\(?:text|mathrm|mathbf)\{([^{}]*)\}/g, "$1");
+  for (let depth = 0; depth < 8 && /\\(?:[dt]?frac|sqrt)/.test(plain); depth++) {
+    plain = plain.replace(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, "($1) / ($2)").replace(/\\sqrt\{([^{}]+)\}/g, "√($1)");
+  }
+  return plain.replace(/\\(times|div|cdot|pm|pi|leq|geq|approx|%)/g, (_, key) => symbols[key])
     .split(/(\^(?:\{[^{}]+\}|\d+)|_(?:\{[^{}]+\}|\d+))/g)
     .map((part, i) => {
       if (!(i % 2)) return part;
@@ -23,7 +25,7 @@ function inline(line: string): ReactNode {
   });
 }
 
-export function DataTable({ columns, rows, label }: { columns?: string[]; rows: string[][]; label: string }) {
+export function DataTable({ columns, rows, label, limit }: { limit?: number; columns?: string[]; rows: string[][]; label: string }) {
   return <div className="@container max-h-[60vh] overflow-auto rounded-xl border border-line print:max-h-none print:overflow-visible">
     {(columns?.length ?? 0) >= 5 && <p className="no-print sticky left-0 hidden px-3 py-1.5 text-xs text-muted @max-[25rem]:block">Swipe left for more columns</p>}
     <table aria-label={label} className="tabular w-full text-left text-sm [overflow-wrap:normal] print:[overflow-wrap:anywhere]">
@@ -31,7 +33,7 @@ export function DataTable({ columns, rows, label }: { columns?: string[]; rows: 
         {columns.map((cell, i) => <th className="min-w-20 px-3 py-2 font-semibold print:min-w-0" scope="col" key={i}>{inline(cell)}</th>)}
       </tr></thead> : null}
       <tbody className="divide-y divide-line">
-        {rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td className="px-3 py-2 align-top" key={j}>{inline(String(cell))}</td>)}</tr>)}
+        {rows.map((row, i) => <tr key={i} className={limit && i >= limit ? "hidden print:table-row" : undefined}>{row.map((cell, j) => <td className="px-3 py-2 align-top" key={j}>{inline(String(cell))}</td>)}</tr>)}
       </tbody>
     </table>
   </div>;
@@ -41,7 +43,8 @@ const cells = (line: string) => line.trim().replace(/^\||\|$/g, "").split("|").m
 const list = /^\s*([-*+]|\d+[.)])\s+(.+)/;
 
 export function Answer({ text }: { text: string }) {
-  const lines = text.split(/\r?\n/);
+  const lines = text.replace(/\[[^\]\n]*\]\(sandbox:[^)]+\)|sandbox:\/[^\s)]+/gi, "")
+    .replace(/\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$/g, block => block.replace(/\s+/g, " ")).split(/\r?\n/);
   const blocks: ReactNode[] = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];

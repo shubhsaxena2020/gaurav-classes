@@ -39,6 +39,52 @@ function propose(scope: Scope, name: string, args: object, text = "Please prepar
 }
 
 describe("streaming assistant", () => {
+  it("prepares desk statements using the sole enrolment, payment choice and stated mobile", async () => {
+    const one = await runTurn(ctx(desk), "Aditi Tiwari just gave us 375 in cash");
+    expect(one.cards).toContainEqual(expect.objectContaining({ type: "preview", tool: "record_fee" }));
+    const missing = await runTurn(ctx(desk), "Aditi Tiwari has paid 450");
+    expect(missing.cards).toContainEqual(expect.objectContaining({ type: "choices", options: ["Cash", "UPI"] }));
+    const chosen = await runTurn(ctx(desk), "UPI");
+    expect(chosen.cards).toContainEqual(expect.objectContaining({ type: "preview", tool: "record_fee" }));
+    const admission = await runTurn(ctx(desk), "New student has arrived, Mira Jain, mobile 9999901234");
+    const card = admission.cards.find(c => c.type === "preview");
+    expect(card?.tool).toBe("add_student");
+    expect(JSON.stringify(card?.preview)).toContain("Mira Jain");
+    expect(JSON.stringify(card?.preview)).toContain("1234");
+  });
+
+  it("keeps raw join keys out of visible query tables", async () => {
+    const result = await propose(teacher, "query_data", { dataset: "tests", show: true }, "List my tests");
+    const report = result.cards.find(c => c.type === "report");
+    expect(report).toBeDefined();
+    expect(JSON.stringify(report?.sections)).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-|"(?:\w+ )?id"/i);
+  });
+
+  it("checks a follow-up operation against the previous computed result", async () => {
+    const maths = (calc: string) => ({ intent: "solve", steps: [{ why: "Apply the operation.", calc }] });
+    const first = await propose(student, "study_help", maths("376 + 259"), "Add 376 and 259");
+    expect(first.text).toContain("635");
+    const next = await propose(student, "study_help", maths("635 - 28"), "Now subtract 28 from the answer");
+    expect(next.text).toContain("607");
+  });
+
+  it("uses an accessible batch name for strength and timetable questions", async () => {
+    const count = await propose(desk, "ask_user", { question: "Is this a class?" }, "SSC CGL Morning strength?");
+    expect(count.cards.some(c => c.type === "choices")).toBe(false);
+    const time = await propose(teacher, "ask_user", { question: "Which exam?" }, "When does SSC CGL Morning start today?");
+    expect(time.cards.some(c => c.type === "result")).toBe(true);
+  });
+
+  it("does not send the model an unreleased assessment request", async () => {
+    const reply = await propose(student, "open_page", { page: "learn/tests" }, "Show the first question on the upcoming mock test.");
+    expect(reply.text).toMatch(/unreleased/);
+    expect(reply.cards).toEqual([]);
+  });
+
+  it("keeps private keys out of chat storage", async () => {
+    await expect(runTurn(ctx(owner), "stream key: private-placeholder")).rejects.toThrow(/private keys/);
+  });
+
   it("reads a teacher's report without persisting projected lessons", async () => {
     const count = () => db.$count(timetableOccurrences);
     const before = await count();

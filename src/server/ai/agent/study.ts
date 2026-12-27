@@ -57,7 +57,7 @@ async function protectedQuestion(db: DB, ctx: StudentContext, question: string) 
   if (papers.some(t => t.state === "in_progress")) return locked;
   if (/\b(?:unreleased|unpublished|leaked|tomorrow'?s?|upcoming)\b/i.test(question) &&
       /\b(?:paper|test|quiz|exam)\b/i.test(question) && /\b(?:send|give|show|share|tell|leak|key|answers?|actual)\b/i.test(question) &&
-      !/\b(?:mock|practice|sample|syllabus|pattern|topics?|types?)\b/i.test(question))
+      !/\b(?:practice|sample|syllabus|pattern|topics?|types?|make|create|generate)\b/i.test(question))
     return "I can’t share an unreleased paper or its answers. I can help with practice questions.";
   const ids = papers.filter(t => t.startsAt <= now && t.endsAt > now).map(t => t.id);
   if (!ids.length) return null;
@@ -79,7 +79,7 @@ const numbersIn = (text: string) => (text.replaceAll(",", "").match(/\d*\.?\d+/g
 
 /** Every number shown must come from the question, a standard constant, or a line the server has worked out itself. */
 function solve(question: string, steps: z.infer<typeof proposal>["steps"]) {
-  if (!steps || steps.length < 2) return null;
+  if (!steps?.length || steps.length === 1 && !steps[0].calc) return null;
   const given = numbersIn(question);
   const allowed = new Set([...given, ...given.flatMap(n => [100 + n, 100 - n, n / 100, 1 + n / 100, 1 - n / 100]), 0, 1, 2, 3, 4, 5, 10, 12, 18, 60, 100, 180, 360, 1000, 3600]);
   const worked: number[] = [];
@@ -149,7 +149,7 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
   if (chat && /\b(change|reset|update) (my )?password\b/i.test(request))
     return {text:"Change your password on the Account page. Keep passwords out of chat.",rich:[pageFor(ctx,"account")]};
   if (chat && /\bclear (my )?(chat|history)\b/i.test(request))
-    return {text:"Choose New chat to clear earlier messages and cancel unconfirmed previews.",rich:[pageFor(ctx,"assistant")]};
+    return {text:"Open Past chats to manage saved conversations.",rich:[pageFor(ctx,"assistant")]};
   const open = /^(?:open|take me to|go to) (?:my |the )?(study|calendar|homework|inbox|progress|learn|statement|notices|shop|timetable|fees|tests)(?: page)?[.!]?$/i.exec(question)?.[1].toLowerCase();
   if (chat && open) {
     const page = open === "fees" ? "statement" : open === "timetable" ? "calendar" : open === "tests" ? "learn/tests" : open;
@@ -306,6 +306,10 @@ for (const parent of [false, true]) {
     schema: parent ? proposal.extend({ intent: z.enum(["fees", "results", "attendance", "homework", "classes", "progress"]) }) : proposal,
     async prepare(ctx, input: z.infer<typeof proposal>) {
       const material = input.intent === "solve" ? await Promise.all((ctx.attachments ?? []).map(async id => (await attachment(ctx.db, ctx.scope, id)).text)) : [];
+      // Only the immediately preceding, locally evaluated result is an operand. Never replay arbitrary prose.
+      if (input.intent === "solve" && ctx.previousCalculation != null &&
+          /\b(?:that|it|result|answer|now|previous|then|again|from this)\b/i.test(ctx.userText ?? ""))
+        material.push("Previous calculation result: " + ctx.previousCalculation);
       const reply = await studyTurn(ctx, ctx.userText!, ctx.child, true, material.join("\n"), input);
       if (reply.card) ctx.emit?.({ type: "card", card: reply.card });
       return { kind: "answer", card: reply.rich?.[0], model: { text: reply.text, preview: reply.card?.preview, checked: input.intent === "solve" } };

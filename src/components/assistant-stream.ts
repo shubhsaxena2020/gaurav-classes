@@ -11,6 +11,7 @@ export type Reply = {
   offline?: boolean;
   error?: string;
   seconds?: number;
+  stopped?: boolean;
 };
 
 export function applyEvent(reply: Reply, event: TurnEvent): Reply {
@@ -38,6 +39,7 @@ export async function readTurn(body: ReadableStream<Uint8Array>, receive: (event
   const decoder = new TextDecoder();
   const cancel = () => { void reader.cancel().catch(() => {}); };
   let timeout = setTimeout(cancel, 45_000);
+  const deadline = setTimeout(cancel, 270_000);
   let buffer = "";
   try {
     for (;;) {
@@ -56,6 +58,7 @@ export async function readTurn(body: ReadableStream<Uint8Array>, receive: (event
     }
   } finally {
     clearTimeout(timeout);
+    clearTimeout(deadline);
     cancel();
   }
 }
@@ -94,9 +97,10 @@ async function upload(file: File, signal: AbortSignal) {
 
 export const emptyReply: Reply = { content: "", cards: [], steps: [], suggestions: [] };
 
-export async function requestTurn(text: string, files: File[], signal: AbortSignal, render: (reply: Reply) => void, id = clientId(), attachments: string[] = []) {
+export async function requestTurn(text: string, files: File[], signal: AbortSignal, render: (reply: Reply) => void, id = clientId(), attachments: string[] = [], thread?: string, previous?: Reply) {
   const started = performance.now();
-  let reply = emptyReply;
+  let reply = previous ? { ...emptyReply, cards: previous.cards, content: previous.content } : emptyReply;
+  const finished = new Map(reply.cards.map(card => [JSON.stringify(card), card]));
   for (let attempt = 0; attempt < 2; attempt++) {
     const controller = new AbortController();
     const stop = () => controller.abort();
@@ -111,7 +115,7 @@ export async function requestTurn(text: string, files: File[], signal: AbortSign
       }
       const response = await fetch("/api/assistant/turn", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, attachments, clientId: id }), signal: controller.signal,
+        body: JSON.stringify({ text, attachments, clientId: id, thread: thread || undefined }), signal: controller.signal,
       });
       if (!response.ok || !response.body) {
         const result = await response.json().catch(() => null);
@@ -121,6 +125,9 @@ export async function requestTurn(text: string, files: File[], signal: AbortSign
       clearTimeout(timer);
       await readTurn(response.body, event => {
         reply = applyEvent(reply, event);
+        // A retry may replay the same card events before its authoritative done event.
+        if (event.type === "card") finished.set(JSON.stringify(event.card), event.card);
+        if ((event.type !== "done" || reply.offline) && finished.size) reply = { ...reply, cards: [...finished.values()] };
         render(reply);
       });
       break;
@@ -128,9 +135,8 @@ export async function requestTurn(text: string, files: File[], signal: AbortSign
       if (signal.aborted) { reply = { ...reply, error: "Stopped." }; break; }
       if (error instanceof AttachmentError) { reply = { ...reply, error: error.message }; break; }
       if (!attempt) {
-        reply = { ...emptyReply, steps: [{ id: "retry", status: "running", label: "Reconnecting" }] };
+        reply = { ...reply, steps: [{ id: "retry", status: "running", label: "Reconnecting" }] };
         render(reply);
-        reply = emptyReply;
         continue;
       }
       reply = { ...reply, error: "The connection was interrupted. Your message is still here." };

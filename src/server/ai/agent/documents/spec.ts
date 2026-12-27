@@ -1,3 +1,4 @@
+import { internalId } from "../work";
 import { z } from "zod";
 import { UserError } from "@/lib/errors";
 import { formatDate, formatINR, isRealDate, todayIST } from "@/lib/money";
@@ -121,6 +122,8 @@ function measure(r: WorkResult, { label, measure }: z.infer<typeof stat>): Stat 
 }
 
 export function grid(r: WorkResult, columns = r.columns, title = r.title, kind?: Grid["kind"]): Grid {
+  if (kind && internalId(columns[0])) throw new UserError("Choose a name or date for the chart labels.");
+  columns = columns.filter(c => !internalId(c));
   if (Array.isArray(r.source.args.measures) && r.source.args.measures.some(m => m.fn === "avg" &&
     (/(?:^|_)(avg|average|mean|percent|rate)(?:_|$)/i.test(m.column) || columns.some(c => c.key === "avg_" + m.column && c.type === "percent"))))
     throw new UserError("Use underlying counts instead of averaging group rates or averages.");
@@ -187,9 +190,7 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
             (typeof a[key] === "number" && typeof z[key] === "number" ? Number(a[key]) - Number(z[key]) :
               String(a[key] ?? "").localeCompare(String(z[key] ?? ""), "en-IN", { numeric: true })));
         }
-        const visible = (b.columns?.map(k => column(r, k)) ?? r.columns).filter(c =>
-          !/^(?:id|.*_id)$/.test(c.key) || !rows.some(row => /^[\da-f]{8}-[\da-f-]{27}$/i.test(String(row[c.key]))));
-        const g = grid({ ...r, rows }, visible, b.caption);
+        const g = grid({ ...r, rows }, b.columns?.map(k => column(r, k)), b.caption);
         if (r.source.args.dataset === "teacher_work") {
           const taken = g.columns.findIndex(c => c.key === "taken" || c.key === "sum_taken");
           if (taken >= 0 && !g.rows.some(row => Number(row[taken]) > 0)) {

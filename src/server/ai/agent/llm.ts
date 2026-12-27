@@ -142,7 +142,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
       if (opts.tools?.length) Object.assign(body, { tools: opts.tools, tool_choice: "auto" });
       const fallback = process.env.AI_FALLBACK_MODEL;
       const models = secondary ? [cfg.model] : [cfg.model, cfg.model];
-      if (fallback && fallback !== cfg.model) models.push(fallback);
+      if (!secondary && fallback && fallback !== cfg.model) models.push(fallback);
       const budget = AbortSignal.timeout(opts.timeoutMs ?? 60_000);
       const parent = opts.signal ? AbortSignal.any([budget, opts.signal]) : budget;
       const primary = new AbortController(), alternate = new AbortController();
@@ -152,13 +152,10 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
       const watch = (ms = 8000) => {
         clearTimeout(timer);
         timer = setTimeout(() => {
-          if (signal.aborted || racing) return;
-          if (!fallback || fallback === cfg.model || body.model === fallback) {
-            primary.abort(new AiProviderError("timeout"));
-            return;
-          }
+          // Silence permits one competing request. Only the parent deadline or Stop cancels both.
+          if (secondary || signal.aborted || racing) return;
           racing = true;
-          const other = openAiChat({ ...cfg, model: fallback }, fetchImpl, true);
+          const other = openAiChat({ ...cfg, model: fallback || cfg.model }, fetchImpl, true);
           void other.chat(messages, { ...opts, signal: AbortSignal.any([parent, alternate.signal]), onText: undefined })
             .then(result => {
               if (signal.aborted) return;
