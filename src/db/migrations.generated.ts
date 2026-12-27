@@ -627,5 +627,15 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "ALTER TABLE \"plan_answers\" ENABLE ROW LEVEL SECURITY;",
       "DO $$\nBEGIN\n  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN\n    EXECUTE 'REVOKE ALL ON TABLE public.plan_answers FROM anon';\n  END IF;\n  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN\n    EXECUTE 'REVOKE ALL ON TABLE public.plan_answers FROM authenticated';\n  END IF;\nEND $$;"
     ]
+  },
+  {
+    "tag": "0029_agent_work",
+    "statements": [
+      "CREATE TABLE agent_work (\n  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  branch_id uuid NOT NULL REFERENCES branches(id),\n  user_id uuid REFERENCES users(id),\n  kind text NOT NULL,\n  ref text NOT NULL,\n  data jsonb NOT NULL,\n  created_at timestamptz NOT NULL DEFAULT now(),\n  UNIQUE(branch_id, kind, ref)\n);",
+      "CREATE INDEX agent_work_user_idx ON agent_work(user_id, kind, created_at);",
+      "ALTER TABLE agent_work ENABLE ROW LEVEL SECURITY;",
+      "REVOKE ALL ON agent_work FROM PUBLIC;",
+      "DO $$\nBEGIN\n  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN\n    REVOKE ALL ON agent_work FROM anon;\n  END IF;\n  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN\n    REVOKE ALL ON agent_work FROM authenticated;\n  END IF;\nEND $$;"
+    ]
   }
 ];
