@@ -1,5 +1,5 @@
 import { test, expect, type Browser } from "@playwright/test";
-import { ACCOUNTS, loginAs } from "./helpers";
+import { ACCOUNTS, loginAs, weekClasses } from "./helpers";
 
 // Demo data lives in memory per server instance, so write-then-read flows only run against a single local server.
 const deployed = (process.env.E2E_BASE_URL ?? "").includes("vercel.app");
@@ -35,7 +35,8 @@ test.describe("phase C: closures and bulk changes", () => {
     await expect(page.getByTestId("closure-classes")).toContainText("Class 10 Morning");
     // Previewing changed nothing: the class on that day is still live.
     await page.goto(`/timetable?date=${closed}`);
-    await expect(page.locator("li[data-status]").filter({ hasText: "Class 10 Morning" }).first()).toHaveAttribute("data-status", "scheduled");
+    const cls = weekClasses(page, closed, "Class 10 Morning");
+    await expect(cls).toHaveAttribute("data-status", "scheduled");
 
     await page.goto(`/timetable/closures?branch=00000000-0000-4000-8000-000000000101&from=${closed}&to=${closed}&title=E2E+Founders+Day&kind=holiday&preview=1`);
     await page.getByRole("button", { name: /^Publish and cancel/ }).click();
@@ -44,15 +45,16 @@ test.describe("phase C: closures and bulk changes", () => {
     await expect(page.getByTestId("closures")).toContainText("E2E Founders Day");
 
     await page.goto(`/timetable?date=${closed}`);
-    const cls = page.locator("li[data-status]").filter({ hasText: "Class 10 Morning" }).first();
     await expect(cls).toHaveAttribute("data-status", "cancelled");
     await expect(cls).toContainText("Cancelled");
 
     // The teacher sees the cancelled class and the calendar entry, but cannot open the admin screen.
     const t = await inNewContext(browser, ACCOUNTS.teacher);
     await t.page.goto(`/timetable?date=${closed}`);
-    await expect(t.page.getByTestId("closure-calendar")).toContainText("E2E Founders Day");
-    await expect(t.page.locator("li[data-status=cancelled]").first()).toBeVisible();
+    await expect(t.page.locator(`tbody[data-date="${closed}"]`).getByTestId("closure-calendar")).toContainText("E2E Founders Day");
+    const teacherClass = weekClasses(t.page, closed, "Class 10 Morning");
+    await expect(teacherClass).toBeVisible();
+    await expect(teacherClass).toHaveAttribute("data-status", "cancelled");
     await t.page.goto("/timetable/closures");
     await expect(t.page).toHaveURL(/\/portal$/); // turned away to the teacher home
     await t.page.goto("/inbox");
@@ -78,7 +80,7 @@ test.describe("phase C: closures and bulk changes", () => {
     await page.getByRole("button", { name: "Undo closure" }).first().click();
     await expect(page.getByText(/Undone recently:.*E2E Founders Day/)).toBeVisible(); // it left the calendar
     await page.goto(`/timetable?date=${closed}`);
-    await expect(page.locator("li[data-status]").filter({ hasText: "Class 10 Morning" }).first()).toHaveAttribute("data-status", "scheduled");
+    await expect(cls).toHaveAttribute("data-status", "scheduled");
     const s2 = await inNewContext(browser, ACCOUNTS.student);
     await s2.page.goto("/inbox");
     await expect(s2.page.getByTestId("inbox-item").filter({ hasText: "Closure cancelled: E2E Founders Day" })).toHaveCount(1);
@@ -99,7 +101,8 @@ test.describe("phase C: closures and bulk changes", () => {
     await page.getByRole("button", { name: /^Apply to 1 class/ }).click();
     await expect(page.getByText(/cannot be changed as asked/)).toBeVisible();
     await page.goto(`/timetable?date=${bulkDay}`);
-    await expect(page.locator("li[data-status]").filter({ hasText: "Class 10 Morning" }).first()).toHaveAttribute("data-status", "scheduled");
+    const rows = weekClasses(page, bulkDay, "Class 10 Morning");
+    await expect(rows).toHaveAttribute("data-status", "scheduled");
 
     // Two hours later (07:00 to 09:00) is clean.
     await page.goto("/timetable/bulk");
@@ -113,10 +116,11 @@ test.describe("phase C: closures and bulk changes", () => {
     await expect(page.getByText(/Done: 1 class changed/)).toBeVisible();
 
     await page.goto(`/timetable?date=${bulkDay}`);
-    const rows = page.locator("li[data-status]").filter({ hasText: "Class 10 Morning" });
+    await expect(rows).toHaveCount(2);
     await expect(rows.first()).toHaveAttribute("data-status", "rescheduled");
     await expect(rows.nth(1)).toHaveAttribute("data-status", "scheduled");
-    await expect(rows.nth(1)).toContainText("09:00");
+    const column = await rows.nth(1).evaluate(lesson => lesson.closest("td")!.cellIndex);
+    await expect(page.getByTestId("week").getByRole("columnheader").nth(column)).toContainText("09:00–11:00");
 
     // One undo restores it.
     await page.goto("/timetable/bulk");
@@ -124,8 +128,8 @@ test.describe("phase C: closures and bulk changes", () => {
     await page.getByRole("button", { name: "Undo all" }).first().click();
     await expect(page.getByTestId("bulk-recent")).toContainText("Undone");
     await page.goto(`/timetable?date=${bulkDay}`);
-    await expect(page.locator("li[data-status]").filter({ hasText: "Class 10 Morning" })).toHaveCount(1);
-    await expect(page.locator("li[data-status]").filter({ hasText: "Class 10 Morning" }).first()).toHaveAttribute("data-status", "scheduled");
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toHaveAttribute("data-status", "scheduled");
   });
 
   test("a student is turned away from both admin screens", async ({ browser }) => {

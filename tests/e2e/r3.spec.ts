@@ -18,7 +18,7 @@ test.describe("R3 desktop", () => {
     await admin.page.goto("/announcements");
     await admin.page.getByLabel("Title").fill(`Zebra notice ${stamp}`);
     await admin.page.getByLabel("Message").fill("Bring your id card");
-    await admin.page.getByLabel("Who should see it").selectOption("branch"); // R7: "Everyone" (the whole centre); the default is one batch, which depends on list order
+    await admin.page.getByLabel("Who gets it?").selectOption("branch"); // R7: "Everyone" (the whole centre); the default is one batch, which depends on list order
     await admin.page.getByLabel("Category").selectOption("exam");
     await admin.page.getByRole("button", { name: /Post/ }).first().click();
     await expect(admin.page.getByTestId("announcement-list")).toContainText(`Zebra notice ${stamp}`);
@@ -95,12 +95,13 @@ test.describe("R3 desktop", () => {
     await expect(s.page).toHaveURL(/month=\d{4}-\d{2}/);
     await s.page.getByRole("link", { name: "Week timetable" }).click();
     await expect(s.page.getByTestId("week-grid")).toBeVisible();
-    await expect(s.page.getByTestId("week-today")).toBeVisible();
+    // The grid has no Sunday row, so "today" cannot be marked on a Sunday (India time).
+    if (new Date(Date.now() + 5.5 * 3_600_000).getUTCDay() !== 0) await expect(s.page.getByTestId("week-today")).toBeVisible();
     await expect(s.page.getByTestId("week-class").first()).toBeVisible();
-    await s.page.getByLabel("Go to a date").fill("2026-01-14");
-    await s.page.getByRole("button", { name: "Go" }).click();
+    await s.page.getByLabel("Change date").fill("2026-01-14");
+    await s.page.getByRole("button", { name: "Show", exact: true }).click();
     await expect(s.page).toHaveURL(/date=2026-01-14/);
-    await expect(s.page.getByText("12 Jan 2026 to 18 Jan 2026")).toBeVisible();
+    await expect(s.page.getByText("12 Jan 2026 – 18 Jan 2026")).toBeVisible();
     await s.ctx.close();
 
     // a cancelled class stays in the grid, struck through
@@ -249,7 +250,7 @@ test.describe("R3 desktop", () => {
     const s = await as(browser, ACCOUNTS.student);
     await s.page.goto("/documents");
     const form = s.page.getByTestId("document-form");
-    await form.getByLabel("What is it").selectOption("marksheet");
+    await form.getByLabel("Document type").selectOption("marksheet");
     await form.getByLabel("File").setInputFiles({ name: `marks-${stamp}.pdf`, mimeType: "application/pdf", buffer: PDF });
     await form.getByRole("button", { name: "Upload" }).click();
     await expect(s.page.getByText("Document uploaded")).toBeVisible();

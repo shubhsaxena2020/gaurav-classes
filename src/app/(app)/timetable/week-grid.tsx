@@ -95,7 +95,7 @@ export function WeekGrid({ monday, today, minute, rows, role, learner, filters, 
         <span className="sr-only">Change {dayName(c.date)}{!showTime && ` ${span(c)}`}: </span>
         {info}
       </button> : <div className={cls}>{info}</div>}
-      {c.live && <div className="no-print flex flex-wrap justify-center gap-x-3 text-xs font-bold text-brand [&_a]:pb-2 [&_a]:hover:underline">
+      {c.live && <div className="no-print flex flex-wrap justify-center gap-x-3 text-xs font-bold text-brand [&_a]:inline-flex [&_a]:min-h-7 [&_a]:items-start [&_a]:hover:underline">
         {staff && c.date <= clock.today && <Link href={`/attendance/${c.batchId}?date=${c.date}&class=${c.id}`}>Attendance</Link>}
         {liveRooms[c.id] ? <Link href={"/classes/" + liveRooms[c.id]}>Join live class</Link> :
           active && inLiveWindow(c, clock.minute) && can(role, "live.join") && <Link href={staff ? "/classes?slot=" + c.id : "/classes"}>{staff ? "Start live class" : "Live classes"}</Link>}

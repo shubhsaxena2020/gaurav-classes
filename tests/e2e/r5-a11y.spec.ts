@@ -182,7 +182,7 @@ test("dialogs trap and return focus: assistant (AI off), phone More menu, delete
   await page.goto("/dashboard");
   const found: string[] = [];
   // the AI assistant panel; AI is off in this environment, so this is the off state
-  const ai = page.getByRole("button", { name: /Open the AI assistant/ });
+  const ai = page.getByTestId("assistant-open");
   await ai.focus();
   await page.keyboard.press("Enter");
   found.push(...(await expectDialogBehaviour(page, ai, "assistant")));
