@@ -5,15 +5,14 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Download, Printer, TriangleAlert } from "lucide-react";
 import { csvRows } from "@/lib/csv";
 import type { ChartCard, FileCard, PaperCard, ReportCard, RichCard } from "@/server/ai/agent/events";
+import type { Role } from "@/lib/permissions";
+import { allowedPage } from "./assistant-buttons";
+import { DocumentCard, fileId } from "./assistant-file";
 import { exportReportAction, remakeFileAction } from "@/server/ai/agent/documents/action";
 import { Button, Card, buttonClass } from "@/components/ui";
 import { Chart, chartRows } from "./assistant-chart";
 import { Answer, DataTable } from "./assistant-markdown";
 import "./assistant-print.css";
-
-function localPage(href: string) {
-  return /^\/(?![\\/])/.test(href) && !/[\r\n\t\\]/.test(href);
-}
 
 export function reportCsv(report: ReportCard) {
   const rows: (string | number)[][] = [[report.title], [report.asOf], ...report.stats.map(s => [s.label, s.value])];
@@ -50,6 +49,16 @@ function printCard(element: HTMLElement) {
   window.print();
 }
 
+function InsightRows({ label, columns, rows }: { label: string; columns?: string[]; rows: string[][] }) {
+  const [all, setAll] = useState(false);
+  return <>
+    <DataTable label={label} columns={columns} rows={rows} limit={all ? undefined : 5} />
+    <Button type="button" variant="secondary" className="no-print" aria-expanded={all} onClick={() => setAll(!all)}>
+      {all ? "Show fewer" : "Show all " + rows.length}
+    </Button>
+  </>;
+}
+
 function Report({ report }: { report: ReportCard }) {
   return <div className="space-y-5" data-testid="assistant-report">
     <header>
@@ -66,7 +75,7 @@ function Report({ report }: { report: ReportCard }) {
       const content = <>
       {s.text && <Answer text={s.text} />}
       {s.chart && <Chart chart={s.chart} />}
-      {s.rows && <DataTable label={s.heading} columns={s.columns} rows={s.rows} />}
+      {s.rows && (report.source?.tool === "insights" && s.rows.length > 5 ? <InsightRows label={s.heading} columns={s.columns} rows={s.rows} /> : <DataTable label={s.heading} columns={s.columns} rows={s.rows} />)}
       </>;
       if (report.source?.tool === "person_report" && s.rows && report.sections.slice(0, i).filter(t => t.rows).length >= 2)
         return <details className="space-y-2 border-t border-line pt-4" key={i}>
@@ -107,7 +116,7 @@ function FileButtons({ report, file, label }: { report?: ReportCard; file?: File
         setReady(current);
         setExpired(false);
       }
-      if (!current || !localPage(current.href)) throw new Error();
+      if (!current || !fileId(current.href)) throw new Error();
       const response = await fetch(current.href, { cache: "no-store", signal: AbortSignal.timeout(30000) });
       if (response.status === 404 && file) { setExpired(true); return; }
       if (!response.ok) throw new Error();
@@ -120,9 +129,9 @@ function FileButtons({ report, file, label }: { report?: ReportCard; file?: File
     finally { clearTimeout(timer); setBusy(""); }
   }
   return <div className="no-print min-w-0 space-y-2" aria-busy={!!busy}>
-    {report && <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+    {report && <details><summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-brand">Export report</summary><div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
       {(Object.keys(formats) as ExportFormat[]).map(f => <Button key={f} type="button" variant="secondary" className="min-h-11" disabled={!!busy} onClick={() => run(f)}>{formats[f]}</Button>)}
-    </div>}
+    </div></details>}
     {file && !error && <>
       {expired && <p className="text-sm" role="status">This file has expired.</p>}
       <Button type="button" className="min-h-11" disabled={!!busy} onClick={() => run()}><Download size={16} aria-hidden />{expired ? "Make it again" : label ?? (file.answerKey ? "Download paper" : "Download")}</Button>
@@ -130,7 +139,7 @@ function FileButtons({ report, file, label }: { report?: ReportCard; file?: File
     {busy && <p role="status" className="text-sm text-muted">{busy}…</p>}
     {error && <div role="alert" className="text-sm text-bad"><p>{error}</p><Button variant="secondary" type="button" onClick={() => run(last)}>Retry</Button></div>}
     {report && ready && !busy && !error && <a className="block break-words text-sm underline" href={ready.href} download={ready.name}>Download {ready.name}</a>}
-    {file?.answerKey && <FileButtons key={file.answerKey.href} file={file.answerKey} label="Download answer key" />}
+    {file?.answerKey && fileId(file.answerKey.href) && <FileButtons key={file.answerKey.href} file={file.answerKey} label="Download answer key" />}
   </div>;
 }
 
@@ -177,15 +186,15 @@ function LiveCard({ initial }: { initial: ReportCard | ChartCard }) {
   const date = new Date(card.asOf);
   return <div ref={root} className="space-y-2 rounded-2xl border border-line bg-surface p-3 shadow-card sm:p-5">
     <div className="flex flex-wrap items-center gap-x-3 text-xs text-muted">
-      {initial.source && <button type="button" aria-pressed={live} aria-label="Live updates" onClick={() => setLive(!live)} className="no-print inline-flex min-h-9 items-center gap-1.5 rounded-lg px-1 font-bold hover:bg-surface-2">
+      {initial.source && <button type="button" aria-pressed={live} aria-label="Live updates" onClick={() => setLive(!live)} className="no-print inline-flex min-h-11 items-center gap-1.5 rounded-lg px-1 font-bold hover:bg-surface-2">
         <span className={'size-2 rounded-full ' + (live && !failed ? "bg-ok" : "bg-muted")} />{live ? failed ? "Retrying" : "Live" : "Paused"}
       </button>}
       <time dateTime={card.asOf}>Updated {isNaN(date.getTime()) ? card.asOf : updated.format(date)}</time>
     </div>
     {card.type === "chart" ? <Chart chart={card} /> : <>
-      {card.source && <FileButtons report={card} />}
       <Report report={card} />
       <div className="no-print flex flex-wrap gap-2 border-t border-line pt-3">
+        {card.source && <FileButtons report={card} />}
         <Button variant="secondary" onClick={() => printCard(root.current!)}><Printer size={16} aria-hidden /> Print / Save as PDF</Button>
         <Button variant="ghost" onClick={() => download(card)}><Download size={16} aria-hidden /> Download CSV</Button>
       </div>
@@ -200,11 +209,6 @@ function Paper({ paper }: { paper: PaperCard }) {
   return <div ref={root} className="rounded-2xl border border-line bg-surface p-4 shadow-card sm:p-5" data-testid="assistant-paper">
     <p className="mb-1 text-sm font-semibold text-muted">Draft paper · {questions.length} questions · {paper.minutes} min · {paper.marks} marks</p>
     <h3 className="text-xl font-bold">{paper.title}</h3>
-    <div className="no-print my-3 flex flex-wrap gap-2">
-      {localPage(paper.href) && <Link className={buttonClass()} href={paper.href}>Open and edit <ArrowUpRight size={16} aria-hidden /></Link>}
-      {questions.some(q => q.answer || q.solution) && <Button variant="secondary" aria-pressed={answers} onClick={() => show(!answers)}>{answers ? "Hide answers" : "Show answers"}</Button>}
-      <Button variant="ghost" onClick={() => printCard(root.current!)}><Printer size={16} aria-hidden /> Print</Button>
-    </div>
     <ol className="divide-y divide-line">
       {questions.map(q => <li key={q.n} className="space-y-2 py-4 print:break-inside-avoid">
         {q.flagged && <p className="flex items-start gap-2 rounded-lg bg-warn-tint p-2 text-sm font-semibold text-warn"><TriangleAlert className="size-4 shrink-0" aria-hidden /> Check this question · {q.flagged}</p>}
@@ -217,26 +221,26 @@ function Paper({ paper }: { paper: PaperCard }) {
         </div>}
       </li>)}
     </ol>
+    <div className="no-print my-3 flex flex-wrap gap-2">
+      {paper.href && <Link className={buttonClass()} href={paper.href}>Open and edit <ArrowUpRight size={16} aria-hidden /></Link>}
+      {questions.some(q => q.answer || q.solution) && <Button variant="secondary" aria-pressed={answers} onClick={() => show(!answers)}>{answers ? "Hide answers" : "Show answers"}</Button>}
+      <Button variant="ghost" onClick={() => printCard(root.current!)}><Printer size={16} aria-hidden /> Print</Button>
+    </div>
   </div>;
 }
 
-export function RichResult({ card }: { card: RichCard }) {
-  if (card.type === "paper") return <Paper paper={card} />;
+export function RichResult({ card, role }: { card: RichCard; role: Role }) {
+  if (card.type === "paper") return allowedPage(role, card.href) ? <Paper paper={card} /> : null;
   if (card.type === "link") return <Card className="space-y-2 p-4">
     <h3 className="font-bold">{card.title}</h3>
     {card.text && <Answer text={card.text} />}
-    {localPage(card.href) && <Link className={buttonClass("secondary")} href={card.href}>{card.label} <ArrowUpRight size={16} aria-hidden /></Link>}
+    {allowedPage(role, card.href) && <Link className={buttonClass("secondary")} href={card.href}>{card.label} <ArrowUpRight size={16} aria-hidden /></Link>}
   </Card>;
-  if (card.type === "file") return <Card className="flex flex-wrap items-center gap-3 p-4" data-testid="assistant-file">
-    <div className="min-w-0 flex-1">
-      <h3 className="font-bold">{card.title}</h3>
-      <p className="text-sm text-muted">{card.format.toUpperCase()} · {Math.max(1, Math.round(card.bytes / 1024))} KB</p>
-    </div>
-    <FileButtons key={card.href} file={card} />
-  </Card>;
+  if (card.type === "file") return <DocumentCard key={card.href} role={role} initial={card}
+    download={file => <FileButtons key={file.href} file={file} />} />;
   if (card.type === "sources") return <Card className="space-y-2 p-4">
     <h3 className="font-bold">Sources</h3>
-    <ol className="list-decimal space-y-1 pl-5 text-sm">{card.items.map(s => <li key={s.url}><a className="font-semibold underline" href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a></li>)}</ol>
+    <ol className="list-decimal space-y-1 pl-5 text-sm">{card.items.filter(s => /^https?:\/\//i.test(s.url)).map(s => <li key={s.url}><a className="inline-flex min-h-11 items-center font-semibold underline" href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a></li>)}</ol>
   </Card>;
   return <LiveCard initial={card} />;
 }
