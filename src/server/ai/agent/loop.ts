@@ -147,7 +147,7 @@ const optionsText = (options: string[]) => options.map((o, i) => `${i + 1}. ${o}
  * deadline). Reads answer directly, scoped to the caller. A write only ever produces a preview card; a clarification ends the turn
  * with the question, so a guess can never be acted on.
  */
-type TurnContext = AgentCtx & { branchNames?: string; config?: Partial<AgentConfig>; attachments?: string[]; child?: string; signal?: AbortSignal };
+type TurnContext = AgentCtx & { historyCard?: (card: TurnCard) => ChatCard; branchNames?: string; config?: Partial<AgentConfig>; attachments?: string[]; child?: string; signal?: AbortSignal };
 type Emit = (event: AgentEvent) => void;
 export async function runTurn(ctx: TurnContext, userText: string, emit: Emit = () => {}): Promise<TurnResult> {
   const result = await work(ctx, userText, emit);
@@ -155,7 +155,8 @@ export async function runTurn(ctx: TurnContext, userText: string, emit: Emit = (
   if (!result.offline) {
     const items = result.cards.flatMap(c => c.type === "choices" ? c.options : []);
     if (!items.length && result.outcome === "answer") {
-      if (result.cards.some(c => c.type === "paper")) items.push("Show my draft tests");
+      const draft = result.cards.find(c => c.type === "paper");
+      if (draft) items.push(draft.questions.some(q => q.flagged) ? "Show my draft tests" : "Publish " + draft.title);
       else if (ctx.scope.role === "student") items.push("Make a practice test on my weak topics", "Find my notes");
       else if (ctx.scope.role === "parent") items.push("Show attendance", "Check outstanding fees");
       else if (ctx.scope.role === "teacher") items.push("Show today's classes", "Which topics need more practice?");
@@ -171,12 +172,12 @@ async function work(ctx: TurnContext, userText: string, emit: Emit): Promise<Tur
   const now = ctx.now ?? new Date();
   const text = userText.trim().slice(0, MAX_USER_CHARS);
   if (!text) return { text: "Type what you want to do.", cards: [], outcome: "answer" };
-  const files: Awaited<ReturnType<typeof attachment>>[] = [];
-  for (const id of ctx.attachments ?? []) files.push(await attachment(ctx.db, ctx.scope, id));
+  const files: string[] = [];
+  for (const id of ctx.attachments ?? []) files.push((await attachment(ctx.db, ctx.scope, id)).text);
   if (ctx.scope.role === "student" || ctx.scope.role === "parent") {
     // Family questions use the guarded study tools. Never expose staff tools, history or model-written record summaries.
     await ensureAssistantRev(ctx.db, ctx.scope.userId);
-    const reply = await withStep(emit, "Checking your study request", () => studyTurn(ctx, [text, ...files.map(f => f.text)].join("\n").slice(0, 2000), ctx.child, true));
+    const reply = await withStep(emit, "Checking your study request", () => studyTurn(ctx, [text, ...files].join("\n").slice(0, 2000), ctx.child, true));
     const cards: TurnCard[] = [...(reply.rich ?? []), ...(reply.card ? [reply.card] : [])];
     for (const card of cards) emit({ type: "card", card });
     const offline = !!reply.warning;
@@ -188,7 +189,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit): Promise<Tur
   const defs = toolDefs(tools, cfg);
   // Everything the tools read or resolve is limited to the branches where the assistant is switched on (the owner and multi-branch admins included).
   const scope = await aiScope(ctx.db, ctx.scope, "assistant");
-  const toolCtx: ToolCtx = { emit, attachments: ctx.attachments, userText: text, db: ctx.db, scope, ip: ctx.ip, now, llm: ctx.llm, calls: ctx.calls };
+  const toolCtx: ToolCtx = { emit, signal: ctx.signal, attachments: ctx.attachments, userText: text, db: ctx.db, scope, ip: ctx.ip, now, llm: ctx.llm, calls: ctx.calls };
   await ensureAssistantRev(ctx.db, ctx.scope.userId);
   const history = await loadHistory(ctx.db, ctx.scope.userId);
   // The data boundary of this turn: the whole roster of the caller's scope (not a page of it) is hidden behind per-turn opaque references on every
@@ -255,7 +256,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit): Promise<Tur
     if (e instanceof AssistantOffline) return { text: e.message, cards, offline: true, outcome: "offline" };
     throw e;
   }
-  await persist(ctx.db, ctx.scope.userId, text, final, cards, now, !!toolCtx.tainted || quotesOthers(boundary, final, text));
+  await persist(ctx.db, ctx.scope.userId, text, final, ctx.historyCard ? cards.map(ctx.historyCard) : cards, now, !!toolCtx.tainted || quotesOthers(boundary, final, text));
   const outcome: Outcome = cards.some((c) => c.type === "preview") ? "preview" : cards.some((c) => c.type === "choices") ? "clarification" : toolCtx.denied ? "denied" : "answer";
   return { text: final, cards, outcome };
 }
@@ -296,6 +297,7 @@ async function runToolInner(ctx: ToolCtx, tools: ReturnType<typeof toolsFor>, ca
   try {
     prep = await tool.prepare(ctx, parsed.data);
   } catch (e) {
+    ctx.signal?.throwIfAborted();
     if (e instanceof AssistantOffline) throw e;
     if (e instanceof AuthzError) ctx.denied = true;
     return JSON.stringify({ error: e instanceof UserError || e instanceof AuthzError ? e.message : "That did not work." });
@@ -313,6 +315,7 @@ async function runToolInner(ctx: ToolCtx, tools: ReturnType<typeof toolsFor>, ca
       stop.push(prep.options?.length ? `${prep.question}\n${optionsText(prep.options)}` : prep.question);
       return JSON.stringify({ needs_clarification: prep.question });
     case "preview": {
+      ctx.signal?.throwIfAborted();
       // A simple lookup is not consent to propose a payment or send a message.
       if (/^(?:find|list|show|look up|who|which|how much)\b/i.test(ctx.userText ?? "") &&
           !/\b(?:and|then|also|prepare|draft|take|collect|create|admit|record|post|publish|mark|send|add|start|assign|change|move|cancel|write|remind|schedule|upload|make|save)\b/i.test(ctx.userText ?? "")) {

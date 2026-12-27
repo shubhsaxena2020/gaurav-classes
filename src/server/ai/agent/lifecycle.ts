@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import type { DB } from "@/db";
-import { aiChatMessages, aiPendingActions, aiUserState, userBranches, users } from "@/db/schema";
+import { aiChatMessages, aiPendingActions, aiUserState, batchTeachers, userBranches, users } from "@/db/schema";
 import type { PreviewLines } from "./tools";
 
 /** Long digit runs (phone numbers) shown as ******1234. */
@@ -34,6 +34,10 @@ export async function authRevision(db: DB, userId: string): Promise<string> {
     db.select({ b: userBranches.branchId }).from(userBranches).where(eq(userBranches.userId, userId)),
   ]);
   const parts = u ? [u.role, u.active && !u.deletedAt ? "on" : "off", String(u.v), bs.map((b) => b.b).sort().join(",")] : ["gone"];
+  if (u?.role === "teacher") {
+    const assigned = await db.select({ id: batchTeachers.batchId }).from(batchTeachers).where(eq(batchTeachers.teacherId, userId));
+    parts.push(assigned.map(b => b.id).sort().join(","));
+  }
   return createHash("sha256").update(parts.join("|")).digest("hex").slice(0, 32);
 }
 

@@ -9,7 +9,7 @@ import { toActionError, type ActionState } from "@/lib/action";
 import { UserError } from "@/lib/errors";
 import { limitUser } from "@/lib/rate-limit";
 import { assistantContext } from "@/server/ai/agent/request";
-import { chatHistory, clearHistory, runTurn, type ChatCard } from "@/server/ai/agent/loop";
+import { chatHistory, clearHistory, runTurn, type ChatCard, type TurnCard } from "@/server/ai/agent/loop";
 import { cancelPending, confirmPending, type PendingCard } from "@/server/ai/agent/pending";
 import { kickDrain } from "@/server/kick";
 import { addSourceDocument, removeSourceDoc } from "@/server/ai/testgen/bank";
@@ -21,16 +21,19 @@ import { parseNumber } from "@/server/tests-core";
 export type AssistantReply = { text: string; cards: ChatCard[]; offline?: boolean; error?: string };
 export type ConfirmReply = { ok: boolean; message?: string; link?: { href: string; label: string }; error?: string; /** the card rebuilt from the live state, when what it showed changed */ refreshed?: PendingCard };
 
+// The original action's client can only render result tables, choices and confirmations, including on reload.
+function legacyCard(c: TurnCard): ChatCard {
+  if (c.type === "chart") return { type: "result", title: c.title, text: c.note, columns: ["Period", ...c.series.map(s => s.name)], rows: c.labels.map((l, i) => [l, ...c.series.map(s => String(s.values[i]))]) };
+  if (c.type === "report") return { type: "result", title: c.title, rows: c.stats.map(s => [s.label, s.value]) };
+  if (c.type === "paper" || c.type === "link") return { type: "result", title: c.title, text: c.href };
+  return c;
+}
+
 /** One message to the assistant. Never throws to the client: failures come back as text. */
 export async function sendAssistantMessage(text: string): Promise<AssistantReply> {
   try {
-    const r = await runTurn(await assistantContext(), String(text ?? ""));
-    return { ...r, cards: r.cards.map((c): ChatCard => {
-      if (c.type === "chart") return { type: "result", title: c.title, text: c.note, columns: ["Period", ...c.series.map(s => s.name)], rows: c.labels.map((l, i) => [l, ...c.series.map(s => String(s.values[i]))]) };
-      if (c.type === "report") return { type: "result", title: c.title, rows: c.stats.map(s => [s.label, s.value]) };
-      if (c.type === "paper" || c.type === "link") return { type: "result", title: c.title, text: c.href };
-      return c;
-    }) };
+    const r = await runTurn({ ...await assistantContext(), historyCard: legacyCard }, String(text ?? ""));
+    return { ...r, cards: r.cards.map(legacyCard) };
   } catch (e) {
     const err = toActionError(e).error ?? "Something went wrong.";
     return { text: err, cards: [], error: err };

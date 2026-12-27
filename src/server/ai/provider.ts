@@ -43,7 +43,7 @@ export function isSafeBaseUrl(raw: string | undefined, env: NodeJS.ProcessEnv = 
   if (!raw) return false;
   try {
     const u = new URL(raw);
-    if (env.NODE_ENV === "production") {
+    if (env.NODE_ENV === "production" && env.DEMO_OFFLINE !== "1") { // the laptop kit talks to the AI router on the same laptop
       const allowed = (env.AI_ALLOWED_ORIGINS ?? "").split(",").map((x) => x.trim()).filter(Boolean);
       return u.protocol === "https:" && !u.username && !u.password && !u.search && !u.hash && !PRIVATE_HOST.test(u.hostname) && allowed.includes(u.origin);
     }

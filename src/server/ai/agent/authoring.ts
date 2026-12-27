@@ -29,6 +29,9 @@ registerTool(defineTool({
     if (!/\b(test|tests|paper|papers|quiz|mock|questions?|mcqs?|worksheet|exam)\b/i.test(ctx.userText ?? "")) {
       return { kind: "clarify", question: "Which test should I draft?", options: [] };
     }
+    if (/^(?:list|show|find|review|analyse|analyze|which|how many)\b/i.test(ctx.userText ?? "") && !/\b(?:build|write|make|prepare|generate|create|draft a)\b/i.test(ctx.userText ?? "")) {
+      return { kind: "error", message: "Use list_tests for an existing paper." };
+    }
     const target = a.batch || a.exam;
     const available = (await workableBatches(ctx.db, ctx.scope)).filter(b => b.active);
     if (!target && available.length !== 1) return { kind: "clarify", question: "Which batch is the paper for?", options: available.slice(0, 6).map(b => b.name) };
@@ -38,7 +41,14 @@ registerTool(defineTool({
     const count = a.count ?? 10;
     const focus = a.topics?.join(", ") || a.subject || a.exam || b.value.programmeName;
     const useSaved = /\b(saved|library|notes|chapter|material|document|pdf|sheet|handout|dpp)\b/i.test(ctx.userText ?? "");
-    const material = await paperMaterial(ctx, b.value.id, useSaved ? a.material : undefined);
+    const savedTitle = useSaved && !ctx.attachments?.length ? a.material : undefined;
+    if (useSaved && !ctx.attachments?.length && !savedTitle) {
+      const { chapters } = await getLibrary(ctx.db, ctx.scope, b.value.id);
+      const options = chapters.flatMap(c => c.items.filter(i => i.type === "notes" || i.type === "dpp").map(i => i.title));
+      return { kind: "clarify", question: "Which saved material should I use? You can also attach a file.", options: options.slice(0, 6).map(title => "Make the test from saved notes: " + title) };
+    }
+    const material = await paperMaterial(ctx, b.value.id, savedTitle);
+    if (a.mix && !(a.mix.easy + a.mix.medium + a.mix.hard)) a.mix = undefined;
     const settings = GenerateParams.parse({
       batchId: b.value.id, title: [a.exam, focus, "test"].filter(Boolean).join(" · ").slice(0, 160),
       exam: a.exam, subject: a.subject, count, durationMin: a.minutes, difficulty: a.difficulty, mix: a.mix,
@@ -56,6 +66,7 @@ registerTool(defineTool({
       ctx.emit?.({ type: "step", step: current });
     };
     try {
+      ctx.signal?.throwIfAborted();
       const result = await generateTest({ ...ctx, material, phase }, settings);
       const review = await getReviewTest(ctx.db, ctx.scope, result.testId);
       const card: PaperCard = {
