@@ -97,9 +97,10 @@ function practice(text: string) {
   });
 }
 
-export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat = false): Promise<StudyReply> {
+export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat = false, material = ""): Promise<StudyReply> {
   const { db, scope } = ctx;
-  const question = z.string().trim().min(1).max(chat ? 2000 : 700).parse(raw);
+  const request = z.string().trim().min(1).max(chat ? 2000 : 700).parse(raw);
+  let question = request;
   const student = await viewerContext(db, { id: scope.userId, role: scope.role }, child);
   if (!student) throw new AuthzError();
   const { branchId, studentId } = student;
@@ -119,10 +120,21 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
   let draft: z.infer<typeof proposal>;
   let warning: string | undefined;
   try {
-    draft = await propose({ ...ctx, branchId, names: new Set([scope.userName, student.name]) }, task, question, proposal);
+    const model = { ...ctx, branchId, names: new Set([scope.userName, student.name]) };
+    // Only the student's own words choose an action. A file may supply a problem to solve.
+    if (material && !parent) {
+      const choice = await propose(model, task + "\nA file is attached. For requests to explain or solve it, choose solve. Return only the intent.", request, proposal.pick({ intent: true }));
+      if (choice.intent === "solve") {
+        question = (request + "\n" + material).slice(0, 2000);
+        const protectedText = await protectedQuestion(db, student, question);
+        if (protectedText) return { text: protectedText };
+        draft = await propose(model, task, question, proposal.extend({ intent: z.literal("solve") }));
+      } else draft = choice;
+    } else draft = await propose(model, task, request, proposal);
   } catch (e) {
     if (!(e instanceof UserError)) throw e;
     warning = e.message;
+    question = request;
     draft = { intent: /fee|फीस|शुल्क/i.test(question) ? "fees" : /homework|होमवर्क/i.test(question) ? "homework"
       : /class|timetable|समय/i.test(question) ? "classes" : /result|progress|marks|attendance|प्रगति/i.test(question) ? "progress" : "other" };
   }
