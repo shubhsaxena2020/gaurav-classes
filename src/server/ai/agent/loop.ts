@@ -243,7 +243,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   const stopTexts: string[] = [];
   const evidence = [...history.filter(m => m.role === "user").map(m => m.content), text, verified.join(" ")];
   let facts = "";
-  let usedRecords = false;
+  let usedRecords = false, groupedRead = false;
   let final = restricted ?? "", shown = "";
   if (restricted) toolCtx.denied = true;
   let items: string[] = [];
@@ -262,7 +262,8 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   try {
     for (let step = 0; !final && step < cfg.loop.maxSteps && Date.now() < deadline - 35_000; step++) {
       ctx.signal?.throwIfAborted();
-      const direct = !step && !files.length && !preferences ? directReads(text, scope.role, family?.student.name, now) : [];
+      const direct = !step && !files.length && !preferences
+        ? directReads(text, scope.role, family?.student.name, now, saved.values().next().value?.source) : [];
       const out = direct.length ? { content: null, toolCalls: direct } : await ask(step ? "Reviewing the results" : "Planning the work", true);
       ctx.signal?.throwIfAborted();
       let calls = out.toolCalls;
@@ -332,6 +333,15 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
           if (direct[i].function.name === "work_list") return data.map(([task, n]: string[]) => task + " " + n).join("\n");
           if (direct[i].function.name === "query_data") {
             const q = JSON.parse(direct[i].function.arguments);
+            if (q.measures?.[0]?.fn === "count_distinct") return "Students with " +
+              (q.filters[0].column === "overdue" ? "overdue fees" : "pending fees") + " " + data.distinct_students;
+            if (q.group_by) {
+              groupedRead = true;
+              if (!data.row_count) return "No matching records for this chart.";
+              const key = q.measures[0].column;
+              return (key === "net" ? "Net collections" : "Pending fees") + " " +
+                formatINR(Math.round(data.totals[key] * 100)) + "\n" + data.basis;
+            }
             const net = (q.filters?.length ? "Cash collection" : "Net fees collected") + " from " + q.from + " to " + q.to;
             const labels: Record<string, string> = { sum_net: net, sum_balance: "Total pending fees", sum_overdue: "Total overdue fees" };
             const row = data.groups?.[0];
@@ -345,7 +355,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
       if (cards.filter(c => c.type === "preview").length >= 5) remainingTools = tools.filter(t => t.kind === "read" || t.name === "create_paper");
     }
     // A clarification about one task must not strand an independent chart.
-    if (!cards.some(c => c.type === "chart") && /\b(?:graph|chart|plot|compare attendance across)\b/i.test(text)) {
+    if (!cards.some(c => c.type === "chart") && (groupedRead || /\b(?:graph|chart|plot|compare attendance across)\b/i.test(text))) {
       const candidates = workResults.all().filter(r => r.source.tool === "query_data" && r.rows.length &&
         r.columns.length === 2 && !["number", "rupees", "percent"].includes(r.columns[0].type)
         && ["number", "rupees", "percent"].includes(r.columns[1].type));

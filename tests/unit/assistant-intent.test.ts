@@ -16,7 +16,12 @@ it("keeps compound work and dated reports with the planner", () => {
   expect(read("Report for Maya Singh last week")).toEqual([]);
   expect(read("Report for Maya Singh and export a PDF")).toEqual([]);
   expect(read("Net collections today and pending dues")).toHaveLength(2);
-  expect(read("Graph fees collected this month")).toEqual([]);
+  const query = JSON.parse(read("Graph fees collected this month")[0].function.arguments);
+  expect(query).toMatchObject({ dataset: "payments", group_by: ["date"], measures: [{ column: "net", fn: "sum" }] });
+  const follow = directReads("Group by batch", "super_admin", undefined, new Date(), { tool: "query_data", args: query });
+  expect(JSON.parse(follow[0].function.arguments)).toMatchObject({ from: query.from, to: query.to, group_by: ["batch"] });
+  expect(read("Graph fees collected this month and send a notice")).toEqual([]);
+  expect(read("Count students with pending fees")[0].function.arguments).toContain("count_distinct");
 });
 
 it("routes simple self-service reads but leaves complex requests to the planner", () => {
