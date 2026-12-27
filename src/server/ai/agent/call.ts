@@ -1,3 +1,4 @@
+import { checkTurn, trackTurn } from "./turn-state";
 import { and, asc, eq, gt, gte, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { todayIST } from "@/lib/money";
@@ -95,6 +96,7 @@ async function reserveCall(db: DB, userId: string, feature: "assistant" | "test_
     if (feature === "assistant") await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"gc-ai-day:" + row.branchId}))`);
     await assertWithinCap(tx, userId, feature, now, row.branchId, chat);
     const [r] = await tx.insert(aiCalls).values({ ...row, status: "pending" }).returning({ id: aiCalls.id });
+    if (chat) await trackTurn(tx, "calls", r.id);
     return r.id;
   });
 }
@@ -112,6 +114,7 @@ export async function assertModelConfigured(ctx: Pick<AgentCtx, "llm">): Promise
 export async function callModel(ctx: AgentCtx, feature: "assistant" | "test_generator", messages: ChatMessage[], opts: { onText?: (text: string) => void; tools?: ToolDef[]; timeoutMs?: number; maxTokens?: number; temperature?: number } = {}): Promise<ChatResult> {
   const now = ctx.now ?? new Date();
   const branchId = await assertAiSwitches(ctx.db, ctx.scope, feature, { branchId: ctx.branchId });
+  await checkTurn(ctx.db);
   const llm = ctx.llm ?? (await chatLlmFromEnv());
   if (!llm) throw new AssistantOffline(AI_OFFLINE_MESSAGE);
   const started = Date.now();
@@ -148,6 +151,8 @@ export async function callModel(ctx: AgentCtx, feature: "assistant" | "test_gene
     const offline = e instanceof AiOfflineError;
     await ctx.db.update(aiCalls).set({ status: "error", latencyMs: Date.now() - started, error: e instanceof AiProviderError ? e.message.slice(0, 120) : "unexpected error" }).where(eq(aiCalls.id, callId));
     ctx.signal?.throwIfAborted();
+    if (e instanceof AiProviderError && /timeout|timed out/i.test(e.message))
+      throw new AssistantOffline("The answer took too long. Please retry or split the request into smaller parts.");
     if (offline || e instanceof AiProviderError) throw new AssistantOffline(AI_OFFLINE_MESSAGE);
     throw new AssistantOffline(AI_FAILED_MESSAGE);
   }
