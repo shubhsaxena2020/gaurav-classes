@@ -20,7 +20,7 @@ dialog.challenge[open] {
 .lesson { padding: 50px 36px 26px; }
 @media (max-width: 860px) {
   dialog.challenge[open] { width: min(510px,92vw); grid-template-columns: 1fr; }
-  .view { height: min(56vw,32svh); background-size: auto 85%; }
+  .view { height: min(56vw,32svh); background-image: url("/brand/kanpur-auto-small.webp"); background-size: auto 85%; }
   .view span { bottom: 5px; font-size: 14px; padding: 4px 12px; }
   .lesson { padding: 24px 20px 8px; }
 }

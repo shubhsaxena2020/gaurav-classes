@@ -56,7 +56,10 @@ export function AutoRide() {
           <path d="M515 173 690 139 515 184ZM508 199l151-14-147 25Zm11 33 97-3-91 12Z" />
           <path d="M127 90q-1 28-30 35 28 0 32 34 4-30 34-34-32-3-36-35ZM618 350q-2 24-24 28 22 0 24 27 4-24 27-27-24-4-27-28Z" />
         </svg>
-        <Image src="/brand/kanpur-auto.webp" width={1050} height={1050} alt="" unoptimized loading="eager" fetchPriority="high" draggable="false" />
+        <picture>
+          <source media="(max-width: 700px)" srcSet="/brand/kanpur-auto-small.webp" />
+          <Image src="/brand/kanpur-auto.webp" width={1050} height={1050} alt="" unoptimized loading="eager" fetchPriority="high" draggable="false" />
+        </picture>
         <span className={s.try}>
           <svg viewBox="0 0 110 70" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden>
             <path d="M107 28Q92 62 64 53C29 43 61 15 66 39Q67 67 9 12M8 29 6 7l23 6" />

@@ -212,6 +212,7 @@
 .course .header, .ssc { background: var(--sky); color: var(--green); }
 .ssc { position: relative; padding: 4.5vw var(--gutter) 7vw; }
 .back, .source { display: inline-flex; align-items: center; gap: 10px; font-weight: 800; }
+.ssc > .back { position: relative; z-index: 1; min-height: 44px; margin-block: -10px; }
 .back:hover, .source:hover { text-decoration: underline; text-underline-offset: 5px; }
 .ssc h1 { font-size: 21vw; letter-spacing: -.04em; margin-block: 1.7vw 2.2vw; position: relative; width: fit-content; }
 .ssc h1 span {
@@ -230,13 +231,13 @@
 .ssc .action { color: var(--paper); background: var(--green); }
 .guide, .practice { display: grid; grid-template-columns: 4fr 5fr; gap: 7vw; padding: 7.5vw var(--gutter); }
 .guide h2 { color: var(--red); }
-.guide p, .practice p { margin-top: 24px; max-width: 43ch; }
+.guide p, .practice > div > p { margin-top: 24px; max-width: 43ch; }
 .guide dt { font-size: clamp(22px,2vw,44px); font-weight: 800; letter-spacing: -.035em; }
 .guide dd { padding: 9px 0 24px; }
 .guide dd:not(:last-child) { margin-bottom: 24px; border-bottom: 2px solid; }
 .source { margin-top: 24px; border-bottom: 2px solid; }
 .practice { background: var(--green); color: var(--paper); align-items: center; }
-.practice h2 { color: var(--gold); margin-top: 18px; }
+.practice > div > h2 { color: var(--gold); margin-top: 18px; }
 .practice .sample { color: var(--green); }
 .practice .ride { position: relative; top: auto; left: auto; translate: none; margin: 0; width: 32vw; height: auto; }
 .practice .try { top: 62%; left: 92%; flex-direction: column; align-items: center; }
