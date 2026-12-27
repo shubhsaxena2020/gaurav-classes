@@ -32,10 +32,10 @@ export async function attendance({ db, scope }: ToolCtx, range: Range, child?: S
       count(*) filter(where x.code='medical')::int as medical
     from attendance_sheets sh join batches b on b.id=sh.batch_id and b.branch_id=sh.branch_id
     join students st on st.branch_id=sh.branch_id and st.active and st.deleted_at is null
-      and (coalesce((sh.transfer_roster->>st.id::text)::boolean,exists (select from enrolments en where en.batch_id=sh.batch_id and en.student_id=st.id and en.status='active' and en.joined_on<=sh.sheet_date))
-        or (sh.occurrence_id is not null and sh.purchase_ids ? st.id::text))
+    left join enrolments en on en.batch_id=sh.batch_id and en.student_id=st.id and en.status='active' and en.joined_on<=sh.sheet_date
     left join attendance_exceptions x on x.sheet_id=sh.id and x.student_id=st.id
-    where sh.counts and sh.batch_id in (${sql.join(ids.map(id => sql`${id}::uuid`), sql`, `)})
+    where sh.counts and (coalesce((sh.transfer_roster->>st.id::text)::boolean,en.id is not null)
+      or (sh.occurrence_id is not null and sh.purchase_ids ? st.id::text)) and sh.batch_id in (${sql.join(ids.map(id => sql`${id}::uuid`), sql`, `)})
     ${child ? sql`and st.id=${child.studentId} and sh.branch_id=${child.branchId}` : sql``}
     ${studentId ? sql`and st.id=${studentId}` : sql``}
     ${range.studentIds ? sql`and st.id in (select jsonb_array_elements_text(${JSON.stringify(range.studentIds)}::jsonb)::uuid)` : sql``}
@@ -90,11 +90,11 @@ export async function submissions(ctx: ToolCtx, child?: StudentContext, range: R
 export const learning = [
   dataset("attendance", "Counted lessons per student, batch and day. Only absence lowers attendance.", "attendance.mark", personalAttendance, attendance),
   dataset("batch_attendance", "Student lesson counts per batch and day. Leave and late count as attended.", "attendance.mark", daily, (ctx, range) => attendance(ctx, range, undefined, true)),
-  dataset("tests", "All tests by end date, including drafts.", "tests.manage", { ...exam, batch_id: "text", teacher_id: "text", teacher: "text", status: "text", questions: "number", submitted: "number" }, async ({ db, scope, now }) => {
+  dataset("tests", "All tests by end date, including drafts.", "tests.manage", { ...exam, starts: "date", batch_id: "text", teacher_id: "text", teacher: "text", status: "text", questions: "number", submitted: "number" }, async ({ db, scope, now }) => {
     const rows = await listTests(db, scope, now);
     const authors = await db.select({ id: tests.id, teacher_id: tests.createdBy, teacher: users.name }).from(tests).leftJoin(users, eq(users.id, tests.createdBy)).where(inArray(tests.id, rows.map(t => t.id)));
     const byId = new Map(authors.map(t => [t.id, t]));
-    return rows.map(t => ({ test_id: t.id, test: t.title, batch: t.batchName, batch_id: t.batchId, date: todayIST(t.endsAt), teacher: byId.get(t.id)?.teacher ?? null,
+    return rows.map(t => ({ test_id: t.id, test: t.title, batch: t.batchName, batch_id: t.batchId, date: todayIST(t.endsAt), starts: todayIST(t.startsAt), teacher: byId.get(t.id)?.teacher ?? null,
       teacher_id: byId.get(t.id)?.teacher_id ?? null, status: t.phase, questions: t.questions, submitted: t.submitted }));
   }),
   dataset("test_results", "Submitted tests per student with rank and batch average, by test end date.", "tests.manage", { ...pupil, ...scores }, (ctx, range) => results(ctx, false, undefined, range)),
