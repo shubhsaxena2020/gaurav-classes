@@ -10,6 +10,7 @@ import { makeScope } from "@/server/scope";
 import { attended, createRoom, rollCall, roomFor } from "@/server/live-classes";
 import { centreNow } from "@/server/live-dashboard";
 import { liveFeed, emitLive } from "@/server/live-events";
+import { exportBackup, restoreBackup } from "@/server/backup";
 import { roomCommand } from "@/server/live-room";
 
 const admin = makeScope({ id: ids.adminGeeta, name: "Admin", role: "branch_admin", branchIds: [ids.geeta] });
@@ -125,6 +126,19 @@ describe("live classroom", () => {
     await roomCommand(db, teacher, id, { type: "camera", on: false });
     await expect(roomCommand(db, student, id, answer)).rejects.toThrow(AuthzError);
     expect((await roomCommand(db, teacher, id, sync))?.updates).toHaveLength(0);
+  });
+  it("restores unconfirmed attendance time without reconnecting viewers", async () => {
+    const classId = await createRoom(db, teacher, input);
+    await db.insert(livePresence).values({ classId, branchId: ids.geeta, userId: student.userId, elapsedMs: 60000, peerId: crypto.randomUUID() });
+    await roomCommand(db, teacher, classId, { type: "end", recording: "" });
+    const room = await roomFor(db, teacher, classId);
+    const before = await rollCall(db, teacher, room);
+    expect(before).toContainEqual(expect.objectContaining({ id: ids.stuDemo, present: true }));
+    const clean = await createTestDb(false);
+    await restoreBackup(clean, (await exportBackup(db)).zip);
+    expect(await rollCall(clean, teacher, await roomFor(clean, teacher, classId))).toEqual(before);
+    const [viewer] = await clean.select().from(livePresence).where(eq(livePresence.classId, classId));
+    expect(viewer).toMatchObject({ peerId: null, seenAt: new Date(0) });
   });
   it("publishes a recording once and saves a separate attendance sheet after confirmation", async () => {
     await roomCommand(db, teacher, id, { type: "end", recording: "https://example.org/lesson" });
