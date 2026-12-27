@@ -1,7 +1,7 @@
 import { unzipSync } from "fflate";
 import { UserError } from "@/lib/errors";
 
-export type Part = { label: string; text: string; grid?: string[][]; picture?: boolean };
+export type Part = { label: string; text: string; grid?: string[][]; picture?: boolean; sheetPath?: string; rowNumbers?: number[] };
 export const decode = (b: Uint8Array) => new TextDecoder("utf-8", { fatal: true }).decode(b);
 const large = () => new UserError("This file expands into too much data. Split it into smaller files.");
 export function table(label: string, grid: string[][]): Part {
@@ -106,6 +106,7 @@ export function office(bytes: Buffer): { kind: "xlsx" | "docx" | "pptx"; parts: 
     const sheet = xml(target.startsWith("/") ? target.slice(1) : "xl/" + target);
     if (!sheet.includes("</worksheet>")) throw new Error();
     const grid: string[][] = [];
+    const rowNumbers: number[] = [];
     for (const row of sheet.matchAll(/<row\b[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g)) {
       const cells: string[] = [];
       for (const m of (row[1] ?? "").matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
@@ -124,9 +125,10 @@ export function office(bytes: Buffer): { kind: "xlsx" | "docx" | "pptx"; parts: 
         else if (raw && (fmt === 9 || fmt === 10)) value = Number(raw) * 100 + "%";
         cells.push(value);
       }
-      if (cells.some(Boolean)) grid.push(cells);
+      if (cells.some(Boolean)) { grid.push(cells); rowNumbers.push(Number(attr(row[0].split(">")[0], "r"))); }
     }
-    if (grid.length) parts.push(table("Sheet " + (parts.length + 1) + " · " + plain(attr(tag, "name") ?? ""), grid));
+    if (grid.length) parts.push({ ...table("Sheet " + (parts.length + 1) + " · " + plain(attr(tag, "name") ?? ""), grid),
+      sheetPath: target.startsWith("/") ? target.slice(1) : "xl/" + target, rowNumbers });
   }
   return { kind: "xlsx", parts };
 }
