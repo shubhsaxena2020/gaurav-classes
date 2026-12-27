@@ -15,7 +15,13 @@ export async function meeting(ctx: ToolCtx): Promise<DocumentSpec> {
   async function fetchRows(dataset: string, future = false) {
     const results = new WorkResults();
     const params = future ? { from: today, to: addDays(today, 60) } : { from: addDays(today, -89), to: today };
-    const out = await read!.prepare({ ...ctx, results }, read!.schema.parse({ dataset, ...params }));
+    // Long ungrouped reads omit the day or aggregate the whole test. Keep the
+    // student IDs inside this function for the minimum group-size check.
+    const fields = dataset === "attendance" ? {
+      group_by: ["student_id", { column: "date", period: "month" }],
+      measures: [{ fn: "sum", column: "classes" }, { fn: "sum", column: "absent" }],
+    } : dataset === "test_results" ? { columns: ["student_id", "test_id", "date", "score", "maximum"] } : {};
+    const out = await read!.prepare({ ...ctx, results }, read!.schema.parse({ dataset, ...params, ...fields }));
     return out.kind === "answer" ? results.all()[0]?.rows ?? [] : [];
   }
   const blocks: Block[] = [{ type: "heading", text: "Today’s agenda" }, { type: "list", items: [
@@ -26,6 +32,7 @@ export async function meeting(ctx: ToolCtx): Promise<DocumentSpec> {
     const attendance = dataset === "attendance";
     const title = attendance ? "Attendance" : "Test results";
     let data = await fetchRows(dataset);
+    if (attendance) data = data.map(r => ({ ...r, classes: r.sum_classes, absent: r.sum_absent }));
     if (!attendance && data.length) {
       // The staff dataset includes marks before publication. Apply the family release gates as well.
       const ids = [...new Set(data.map(r => String(r.test_id)))];
@@ -35,7 +42,7 @@ export async function meeting(ctx: ToolCtx): Promise<DocumentSpec> {
       data = data.filter(r => visible.has(String(r.test_id)));
     }
     const rows: Cell[][] = [];
-    for (const [month, group] of Map.groupBy(data, r => String(r.date).slice(0, 7))) {
+    for (const [month, group] of Map.groupBy(data.filter(r => r.date), r => String(r.date).slice(0, 7))) {
       const eligible = group.filter(r => r.student_id && Number(attendance ? r.classes : r.maximum) > 0);
       if (new Set(eligible.map(r => r.student_id)).size < 5) continue;
       const max = eligible.reduce((s, r) => s + Number(attendance ? r.classes : r.maximum), 0);
