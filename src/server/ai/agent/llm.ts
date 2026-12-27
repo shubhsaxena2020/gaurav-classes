@@ -25,7 +25,7 @@ export class AiOfflineError extends AiProviderError {
     super(reason);
   }
 }
-export const AI_OFFLINE_MESSAGE = "The assistant is offline right now. Your message is still here. Press Retry to send it again.";
+export const AI_OFFLINE_MESSAGE = "The assistant is offline, please press Retry.";
 export const AI_DISABLED_MESSAGE = "The AI assistant has been switched off by the administrator.";
 
 export const agentDisabled = (env: NodeJS.ProcessEnv = process.env) => env.AI_AGENT_DISABLED === "1" || env.AI_AGENT_DISABLED === "true";
@@ -145,8 +145,11 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch): Cha
       const budget = AbortSignal.timeout(opts.timeoutMs ?? 60_000);
       const signal = opts.signal ? AbortSignal.any([budget, opts.signal]) : budget;
       const post = () => fetchImpl(url, { method: "POST", headers, redirect: "manual", signal, body: JSON.stringify(body) });
+      let unavailable = false;
       for (const model of models) {
+        if (unavailable && model === cfg.model) continue;
         body.model = model;
+        let partial = false;
         try {
           let res = await post();
           if (res.status === 400 || res.status === 422) {
@@ -161,10 +164,18 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch): Cha
           if (!res.ok) {
             if (!res.bodyUsed) await res.body?.cancel();
             if (res.status === 429 || res.status >= 500) continue;
+            if ([401, 403, 404].includes(res.status)) {
+              unavailable = true;
+              continue;
+            }
             throw new AiProviderError(isRedirect(res) ? "redirect refused" : "HTTP " + res.status);
           }
-          return await completion(res, opts.onText);
+          return await completion(res, text => {
+            partial = true;
+            opts.onText?.(text);
+          });
         } catch (e) {
+          if (partial) opts.onText?.("");
           opts.signal?.throwIfAborted();
           if (budget.aborted) throw new AiProviderError("timeout");
           if (e instanceof AiProviderError && !(e instanceof AiOfflineError)) throw e;
