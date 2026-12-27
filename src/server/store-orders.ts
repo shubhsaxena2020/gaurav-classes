@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { DB } from "@/db";
 import { storeBills as bills, storeOrders as orders } from "@/db/schema";
 import { audit } from "@/lib/audit";
+import { isRealDate, addDays } from "@/lib/money";
 import { UserError } from "@/lib/errors";
 import { amount, calculate, modeSchema, single, statuses, type Status } from "@/lib/store";
 import { isUuid, type StudentContext } from "./access";
@@ -91,18 +92,27 @@ export async function reverseBill(db: DB, scope: Scope, id: string, reason: stri
   else await db.transaction((raw) => reverseTx(raw as unknown as DB, scope, id, reason, credit, ip));
 }
 
-export async function orderPage(db: DB, scope: Scope, params: { status?: string; q?: string; method?: string; mode?: string; page?: string }) {
+export async function orderPage(db: DB, scope: Scope, params: { status?: string; q?: string; method?: string; mode?: string; page?: string; date?: string; view?: string }) {
   manage(scope);
   const status = statuses.find((s) => s === params.status) ?? "New";
   const q = likePattern((params.q ?? "").trim().slice(0, 100));
+  const board = params.view !== "table";
+  const date = params.date && isRealDate(params.date) ? params.date : null;
   const where = and(branchCond(scope, orders.branchId),
+    date ? sql`${orders.createdAt} >= ${date + "T00:00:00+05:30"}::timestamptz and ${orders.createdAt} < ${addDays(date,1) + "T00:00:00+05:30"}::timestamptz` : undefined,
     params.q ? or(ilike(orders.name, q), ilike(orders.phone, q), ilike(orders.number, q), ilike(orders.utr, q)) : undefined,
     params.method === "delivery" ? sql`${orders.address} <> ''` : params.method === "pickup" ? eq(orders.address, "") : undefined,
     modeSchema.safeParse(params.mode).success ? eq(orders.mode, modeSchema.parse(params.mode)) : undefined);
   const counts = await db.select({ status: orders.status, n: sql<number>`count(*)::int` }).from(orders).where(where).groupBy(orders.status);
-  const page = Math.max(1, Math.min(100000, parseInt(params.page ?? "") || 1));
-  const rows = await db.select().from(orders).where(and(where, eq(orders.status, status))).orderBy(desc(orders.createdAt), desc(orders.id)).limit(30).offset((page - 1) * 30);
-  return { rows, counts, status, page };
+  const pages = Math.ceil((counts.find((c) => c.status === status)?.n ?? 0) / 30);
+  const page = Math.max(1, Math.min(pages, parseInt(params.page ?? "") || 1));
+  const rows: Order[] = [];
+  for (const s of board ? statuses : [status]) {
+    if (!counts.some((c) => c.status === s)) continue;
+    rows.push(...await db.select().from(orders).where(and(where, eq(orders.status, s)))
+      .orderBy(desc(orders.createdAt), desc(orders.id)).limit(board ? 8 : 30).offset(board ? 0 : (page - 1) * 30));
+  }
+  return { rows, counts, status, page, board };
 }
 
 export async function selectedOrders(db: DB, scope: Scope, ids: string[]) {
