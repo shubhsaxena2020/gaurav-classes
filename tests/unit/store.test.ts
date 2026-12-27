@@ -1,6 +1,11 @@
 import { beforeAll, expect, it } from "vitest";
 import { createTestDb, type DB } from "@/db";
 import { DEMO_IDS as ids } from "@/db/seed";
+import { eq } from "drizzle-orm";
+import { notificationRecipients } from "@/db/schema";
+import { createRoom, listRooms, rollCall, roomFor } from "@/server/live-classes";
+import { roomCommand } from "@/server/live-room";
+import { getSheet, recentMarks } from "@/server/attendance";
 import { storeReport } from "@/server/store-reports";
 import { calculate, financialYear, inWords, single } from "@/lib/store";
 import { addOrderExamples } from "../fixtures/store-orders";
@@ -112,6 +117,34 @@ it("opens a digital batch after settlement and removes only that grant on cancel
   expect(await batches()).toContain(product.batchId);
   await reverseBill(db, admin, b.id, "Changed course", false);
   expect(await batches()).toEqual(original);
+});
+
+it("includes a settled course buyer in class notices, access and confirmed attendance", async () => {
+  const p = (await catalogue(db)).items.find(x => x.kind === "Live course")!;
+  const student = makeScope({ id: ids.student, name: "Student", role: "student", branchIds: [ids.geeta] });
+  const notices = () => db.$count(notificationRecipients, eq(notificationRecipients.userId, ids.student));
+  const before = await notices();
+  const bill = await issueBill(db, admin, { ...sale(), lines: [{ ...single(p.name, p.price), productId: p.id }] });
+  const start = () => createRoom(db, admin, { batchId: p.batchId, title: "Workshop", source: "board" });
+  const first = await start();
+  await expect(roomFor(db, student, first)).rejects.toThrow();
+  expect(await notices()).toBe(before);
+  await collectBalance(db, admin, bill.id, bill.paid, bill.total - bill.paid, "upi");
+  const id = await start();
+  expect((await listRooms(db, student)).map(r => r.id)).toContain(id);
+  expect((await roomFor(db, student, id)).id).toBe(id);
+  expect(await notices()).toBe(before + 1);
+  await roomCommand(db, admin, id, { type: "end", recording: "" });
+  const roll = await rollCall(db, admin, await roomFor(db, admin, id));
+  expect(roll.filter(r => r.id === ids.stuDemo)).toHaveLength(1);
+  await roomCommand(db, admin, id, { type: "confirm", present: [] });
+  const room = await roomFor(db, admin, id);
+  const sheet = await getSheet(db, admin, room.batchId, todayIST(), room.occurrenceId);
+  expect(sheet.rows).toContainEqual(expect.objectContaining({ studentId: ids.stuDemo, status: "absent" }));
+  expect(await recentMarks(db, ids.stuDemo)).toContainEqual({ batchId: p.batchId, date: todayIST(), status: "absent" });
+  await reverseBill(db, admin, bill.id, "Course returned", false);
+  await expect(roomFor(db, student, first)).rejects.toThrow();
+  expect((await listRooms(db, student)).map(r => r.id)).not.toContain(first);
 });
 
 it("routes payments and refunds through the open fee bill until cancellation", async () => {

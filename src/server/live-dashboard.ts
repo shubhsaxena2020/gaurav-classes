@@ -5,6 +5,7 @@ import { AuthzError } from "@/lib/errors";
 import { todayIST } from "@/lib/money";
 import { can } from "@/lib/permissions";
 import { listRooms } from "./live-classes";
+import { members } from "./live-members";
 import { liveFeed } from "./live-events";
 import { ensureOccurrences } from "./occurrences";
 import { branchCond, type Scope } from "./scope";
@@ -14,7 +15,7 @@ export async function centreNow(db: DB, s: Scope, now = new Date()) {
   const today = todayIST(now);
   const midnight = new Date(today + "T00:00:00+05:30");
   await ensureOccurrences(db, { from: today, to: today, branchIds: s.all ? undefined : s.branchIds });
-  const [events, rooms, schedule, visitors, [money], [admissions], [orders], sizes, receipts, returns] = await Promise.all([
+  const [events, rooms, schedule, visitors, [money], [admissions], [orders], sizes, liveSizes, receipts, returns] = await Promise.all([
     liveFeed(db, s), listRooms(db, s),
     db.select({ id: occ.id, batchId: occ.batchId, batch: batches.name, subject: occ.subject, start: occ.startMin, end: occ.endMin, room: occ.room, teacher: users.name,
       present: sql<string[] | null>`(select array(select st.name from enrolments en join students st on st.id=en.student_id
@@ -34,6 +35,9 @@ export async function centreNow(db: DB, s: Scope, now = new Date()) {
       .innerJoin(students, eq(students.id, enrolments.studentId))
       .where(and(branchCond(s, enrolments.branchId), eq(enrolments.status, "active"), lte(enrolments.joinedOn, today), eq(students.active, true), isNull(students.deletedAt)))
       .groupBy(enrolments.batchId),
+    db.select({ id: batches.id, n: sql<number>`(select count(*)::int from ${members(sql`${batches.id}`, sql`${today}::date`)} m
+        join students st on st.id=m.student_id and st.branch_id=m.branch_id where st.active and st.deleted_at is null and st.branch_id=batches.branch_id)` })
+      .from(batches).where(and(branchCond(s, batches.branchId), sql`exists (select from live_classes lc where lc.batch_id=${batches.id} and lc.ended_at is null)`)),
     db.select({ hour: sql<number>`extract(hour from ${payments.createdAt} at time zone 'Asia/Kolkata')::int`, n: sql<number>`sum(${payments.amountPaise})`.mapWith(Number) })
       .from(payments).where(and(branchCond(s, payments.branchId), eq(payments.receivedOn, today))).groupBy(sql`1`),
     db.select({ hour: sql<number>`extract(hour from ${refunds.createdAt} at time zone 'Asia/Kolkata')::int`, n: sql<number>`sum(${refunds.amountPaise})`.mapWith(Number) })
@@ -43,12 +47,13 @@ export async function centreNow(db: DB, s: Scope, now = new Date()) {
   for (const r of receipts) hourly[r.hour] += r.n;
   for (const r of returns) hourly[r.hour] -= r.n;
   const seats = new Map(sizes.map(b => [b.id, b.n]));
+  const liveSeats = new Map(liveSizes.map(b => [b.id, b.n]));
   const linked = new Set(rooms.map(r => r.occurrenceId));
   const classes = [
     ...rooms.filter(r => !r.endedAt && (r.startedAt || todayIST(r.plannedAt) === today)).map(r => ({
       id: r.id, title: r.title, batch: r.batch, location: r.source === "board" ? "Whiteboard" : r.source === "youtube" ? "YouTube Live" : "Meeting",
       start: +(r.startedAt ?? r.plannedAt), duration: r.duration, running: !!r.startedAt, online: true,
-      enrolled: seats.get(r.batchId) ?? 0, present: visitors.filter(v => v.classId === r.id && v.student).map(v => v.name),
+      enrolled: liveSeats.get(r.batchId) ?? 0, present: visitors.filter(v => v.classId === r.id && v.student).map(v => v.name),
     })),
     ...schedule.filter(o => !linked.has(o.id) && +midnight + o.end * 60000 > +now).map(o => ({
       id: o.id, title: o.subject || o.batch, batch: o.subject ? o.batch : "", enrolled: seats.get(o.batchId) ?? 0, location: o.room || "At centre",
