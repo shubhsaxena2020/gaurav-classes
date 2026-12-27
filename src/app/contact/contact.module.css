@@ -1,0 +1,26 @@
+.contact {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr 1fr;
+  background: var(--sky);
+  padding: 4vw var(--gutter) 6vw;
+}
+.contact h1 { font-size: 16vw; }
+.phone { grid-column: 2; grid-row: 1 / 3; width: 100%; filter: drop-shadow(0 1.6vw 1vw #0e374129); }
+.phone text { font: 400 54px var(--display); }
+.numbers p { font-size: clamp(18px,1.7vw,32px); line-height: 1.3; max-width: 29ch; margin: 1.7vw 0; }
+.numbers a[href^="tel"] { width: fit-content; }
+.numbers a[href^="tel"]:hover { color: #96200b; }
+.numbers a:last-child { margin-top: 2vw; background: var(--green); color: var(--paper); }
+@media (prefers-reduced-motion: no-preference) {
+  .receiver { transform-origin: center; transform-box: fill-box; transition: transform .35s var(--ease-spring); }
+  .contact:has(a[href^="tel"]:is(:focus-visible,:hover)) .receiver, .phone:hover .receiver { transform: translateY(-32px) rotate(-6deg); }
+}
+@media (max-width: 700px) {
+  .contact { grid-template-columns: 1fr; padding-block: 28px 54px; }
+  .contact h1 { font-size: 29vw; }
+  .phone { grid-area: auto; width: min(60vw,285px); margin: -6vw auto 0; }
+  .numbers p { margin: 10px 0 20px; }
+  .numbers a[href^="tel"] { font-size: 10.6vw; }
+  .numbers a:last-child { margin-top: 24px; }
+}

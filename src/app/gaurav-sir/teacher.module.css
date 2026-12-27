@@ -1,0 +1,40 @@
+.teacher { background: var(--red); color: var(--paper); padding: 2.5vw var(--gutter) 6vw; }
+.teacher h1 { font-size: 19.1vw; text-shadow: 0 .045em #a01c0c; text-align: center; }
+.about { display: grid; grid-template-columns: 45% 1fr; gap: 2vw; align-items: center; }
+.about figure {
+  justify-self: center;
+  margin-top: -5vw;
+  padding: 1vw;
+  width: min(27vw,360px);
+  background: var(--paper);
+  box-shadow: 0 18px 24px #560a0040;
+  rotate: -7deg;
+}
+.about figure::before { content: ""; position: absolute; width: 45%; height: 8%; top: -4%; left: 28%; rotate: 11deg; background: #ffce30e8; }
+.about img { width: 100%; mix-blend-mode: multiply; }
+.about figcaption { font: 700 min(2.25vw,30px)/1.5 var(--script), cursive; color: var(--green); text-align: center; }
+.about > div { padding-top: 3vw; }
+.about h2 { font: 700 5vw/1.1 var(--script), cursive; text-transform: none; letter-spacing: -.04em; }
+.about p:first-of-type, .lesson p { font-size: 15px; margin-top: 10px; }
+.about p + p { margin: 22px 0; max-width: 37ch; font-size: clamp(18px,1.6vw,32px); }
+.lesson { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 5vw; padding: 7vw var(--gutter); }
+.lesson h2 { font-size: 7.6vw; color: var(--red); }
+.lesson blockquote { font-size: clamp(19px,1.7vw,32px); font-weight: 700; max-width: 38ch; margin-top: 24px; }
+.board { background: var(--green); color: var(--paper); border: 9px solid #c0773d; border-bottom-width: 18px; box-shadow: inset 0 6px 10px #00151080, 0 7px #814322; padding: 3vw; }
+.board span { color: var(--green); }
+.board > p, .board details p { font: 700 clamp(30px,3.4vw,64px)/1.1 var(--script), cursive; margin: 20px 0 32px; }
+.board details p { font-size: clamp(24px,2.4vw,45px); }
+.board summary { list-style: none; display: flex; justify-content: space-between; align-items: center; padding: 15px 0; border-top: 1px solid; font-weight: 750; }
+.board details[open] svg { transform: rotate(45deg); }
+@media (max-width: 700px) {
+  .teacher { padding-block: 28px 48px; }
+  .about, .lesson { grid-template-columns: 1fr; gap: 32px; }
+  .about { text-align: center; }
+  .about figure { width: min(51vw,245px); margin-top: -3vw; padding: 10px; }
+  .about figcaption { font-size: min(4.35vw,20px); }
+  .about h2 { font-size: 10vw; }
+  .about p + p { margin-inline: auto; }
+  .lesson { padding-block: 54px; }
+  .lesson h2 { font-size: 14vw; }
+  .board { padding: 22px; }
+}
