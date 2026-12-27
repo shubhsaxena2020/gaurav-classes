@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { centre } from "./centre";
 import { Chapters } from "./chapters";
 
@@ -14,7 +15,12 @@ export function Day() {
         <Chapters titles={slots.map(({title,live},i)=>
           <span key={title}><time>{centre.time(slots[i].hour)}</time>
             {title}{live && <strong> · Live</strong>} <small>Sample</small></span>)}
-          stills={slots.map(({title,hour})=><div key={title} className="hour">{centre.time(hour)} · {title}</div>)} />
+          stills={slots.map(({title,hour},i)=><div key={title} className="hour">
+            <picture>
+              <source media="(max-width:800px)" srcSet={"/site/phone-day-"+i+".webp"} />
+              <Image alt="" unoptimized src={"/site/desktop-day-"+i+".webp"} width={1440} height={900}/>
+            </picture>
+            <span>{centre.time(hour)} · {title}</span></div>)} />
       </div>
     </section>
   );

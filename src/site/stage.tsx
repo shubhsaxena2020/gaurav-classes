@@ -11,7 +11,9 @@ export function Stage() {
     let closed = false;
     async function mount() {
       dispose?.();
+      dispose=undefined;
       if (motion.matches || !canvas.getContext("webgl2", { alpha:true, stencil:true, antialias:true, powerPreference:"high-performance" })) return;
+      performance.mark("omr-load-3d");
       const { start } = await import("./world");
       if (!closed && !motion.matches) dispose = start(canvas);
     }

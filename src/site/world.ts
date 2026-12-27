@@ -176,7 +176,10 @@ export function start(canvas: HTMLCanvasElement) {
       graphite.position.copy(aperture.position);
       renderer.render(lip,plane);
     }
-    if(!canvas.hasAttribute("data-ready")) canvas.dataset.ready="";
+    if(!canvas.hasAttribute("data-ready")){
+      canvas.dataset.ready="";
+      performance.mark("omr-ready");
+    }
   }
   const observer = new ResizeObserver(resize);
   for (const view of views) {
@@ -192,6 +195,10 @@ export function start(canvas: HTMLCanvasElement) {
     observer.disconnect();
     cancelAnimationFrame(frame);
     delete canvas.dataset.ready;
+    for(const {section} of views){
+      section.removeAttribute("data-on");
+      for(const prop of ["--zoom","--travel","--mask","--leave"])section.style.removeProperty(prop);
+    }
     world.traverse((obj) => {
       if (obj instanceof T.Mesh || obj instanceof T.Points) {
         obj.geometry.dispose();

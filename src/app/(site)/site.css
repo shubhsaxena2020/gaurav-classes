@@ -88,8 +88,8 @@
     background:linear-gradient(var(--paper) 46%,transparent 55%);
   }
   .omr .mast { height:74px; gap:10px; font-size:14px }
-  .omr nav a:not(:last-child) { display:none }
-  .omr nav { margin-left:auto }
+  .omr .mast nav a:not(:last-child) { display:none }
+  .omr .mast nav { margin-left:auto }
   .omr .login { padding:10px 15px; gap:6px }
   .omr .imprint { gap:6px; font-size:clamp(18px,5.4vw,27px) }
   .omr .imprint svg { width:30px }
@@ -328,6 +328,32 @@
 .omr .world[data-ready] ~ .opening .frame::after { opacity:calc(1 - var(--leave,0)) }
 @media(max-width:800px), (max-aspect-ratio:4/5) {
   .omr nav.rail { right:0 }
-  .omr .rail a { width:22px; height:30px }
+  .omr .rail a { width:24px; height:30px }
   .omr .rail a::before { width:9px; height:9px; border-width:1px }
+}
+.omr #day .hour picture { position:absolute; inset:0; z-index:-1; pointer-events:none }
+.omr #day .hour img { width:100%; height:100%; object-fit:fill }
+.omr #day .hour span { position:absolute; top:20%; right:6vw; font:700 16px var(--font-body); background:var(--paper); padding:6px 12px }
+.omr #day .steps { order:3 }
+.omr .stub { grid-template-columns:100%; grid-template-rows:auto auto 1fr auto auto; gap:0; padding:0; align-items:center; border:0 }
+.omr .stub span { order:-1; color:white; background:var(--ink); font:700 min(2.7svh,4vw) var(--font-body); padding:3svh 8px; border-bottom:6px solid #d29d39 }
+.omr .stub::before { margin-top:3svh }
+.omr .stub::after { padding:18px 0; font:700 28px Arial }
+.omr .stub i { margin:auto auto 14px; height:7svh; width:80%; background:repeating-linear-gradient(90deg,var(--ink) 0 2px,transparent 2px 4px,var(--ink) 4px 5px,transparent 5px 9px,var(--ink) 9px 14px,transparent 14px 17px) }
+.omr #exam-details { line-height:1.32 }
+.omr #exam-details strong { font-size:1.34em }
+.omr #exam-details span { border-top:1px dashed; padding-top:16px }
+.omr .world:not([data-ready]) ~ #maths footer { display:flex; flex-direction:column }
+.omr #maths .still { order:-1 }
+.omr .world:not([data-ready]) ~ #maths .frame { justify-content:space-evenly }
+.omr #teacher .art { background-size:auto 100% }
+@media(max-width:800px), (max-aspect-ratio:4/5) {
+  .omr #day .hour span { top:17%; font-size:13px }
+  .omr #exam-details { padding:16px; font-size:clamp(13px,2.05svh,17px); gap:12px }
+  .omr #teacher .art { background-size:contain }
+  .omr #exams .options { width:100%; display:grid; grid-template-columns:repeat(4,1fr) }
+  .omr .options button { padding-inline:2px; font-size:clamp(12px,3.5vw,15px) }
+  .omr #round .choices { gap:6px }
+  .omr #admission form { width:min(100%,380px) }
+  .omr .entry input { max-width:100% }
 }
