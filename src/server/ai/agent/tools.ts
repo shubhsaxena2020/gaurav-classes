@@ -427,7 +427,7 @@ const postNotice = defineTool({
       branchId = b.value.branchId;
       where = b.value.name;
     } else if (a.target === "branch") {
-      if (ctx.scope.role === "teacher") return { kind: "clarify", question: "Teachers can post only to their own batches. Which batch should receive this notice?" };
+      if (ctx.scope.role === "teacher") return { kind: "clarify", question: "Teachers can post only to their own batches. Which batch should receive this notice?", options: [] };
       const b = await resolveBranch(ctx.db, ctx.scope, a.branch);
       if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
       if (!b.ok) return err(b.error);
