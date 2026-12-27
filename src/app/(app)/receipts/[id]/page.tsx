@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { CheckCircle2, MessageCircle } from "lucide-react";
 import QRCode from "qrcode";
 import { getDb } from "@/db";
+import { branchId as examBranchId } from "@/db/exam-config";
 import { requirePath, scopeOf } from "@/lib/auth";
 import { formatDate, formatINR, upiLink } from "@/lib/money";
 import { getReceipt } from "@/server/fees";
@@ -21,11 +22,11 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
   const { new: isNew, again } = await searchParams;
   const r = await getReceipt(await getDb(), scopeOf(user), id);
   if (!r) notFound();
-  const sample = r.branch.upiVpa.endsWith("@invalid") || user.email?.endsWith("@demo.gauravclasses.test");
+  const sample = r.branchId === examBranchId || r.branch.upiVpa.endsWith("@invalid");
   const payLink = r.branch.upiVpa && r.balanceAfterPaise > 0 ? upiLink({ vpa: r.branch.upiVpa, payeeName: r.branch.upiName || r.branch.name, amountPaise: r.balanceAfterPaise, note: `Fee ${r.receiptLabel}` }) : null;
   const qr = payLink ? await QRCode.toString(payLink, { type: "svg", margin: 1, width: 120, errorCorrectionLevel: "M" }) : "";
   const net = r.baseFeePaise - r.discountPaise;
-  const share = `${sample ? "Sample · " : ""}Receipt ${r.receiptLabel} from Gaurav Classes (${r.branch.name}): ${formatINR(r.amountPaise)} received on ${formatDate(r.receivedOn)} for ${r.studentName}. Balance due: ${formatINR(r.balanceAfterPaise)}. Thank you.`;
+  const share = `${sample ? "Sample receipt" : "Receipt"} ${r.receiptLabel} from Gaurav Classes${sample ? "" : ` (${r.branch.name})`}: ${formatINR(r.amountPaise)} received on ${formatDate(r.receivedOn)} for ${r.studentName}. Balance due: ${formatINR(r.balanceAfterPaise)}. Thank you.`;
   const phone = r.studentPhone;
   return (
     <>
@@ -62,13 +63,13 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
             </div>
             <div className="leading-tight">
               <p className="text-lg font-extrabold tracking-tight">Gaurav Classes</p>
-              <p className="text-sm font-semibold text-muted">{r.branch.name} branch</p>
+              <p className="text-sm font-semibold text-muted">{sample ? "Sample receipt · Do not pay" : `${r.branch.name} branch`}</p>
               {r.branch.address && <p className="max-w-xs text-xs text-muted">{r.branch.address}</p>}
               {r.branch.phone && <p className="tabular text-xs text-muted">{r.branch.phone}</p>}
             </div>
           </div>
           <div className="text-right">
-            <p className="text-xs font-bold uppercase tracking-[0.14em] text-muted">{sample && "Sample · "}Fee receipt</p>
+            <p className="text-xs font-bold uppercase tracking-[0.14em] text-muted">Fee receipt</p>
             <p className="tabular text-2xl font-extrabold">{r.receiptLabel}</p>
             <p className="text-sm text-muted">{formatDate(r.receivedOn)}</p>
           </div>
@@ -153,13 +154,13 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
           {qr && (
             <div className="text-center">
               <div className="inline-block rounded-lg border border-line p-1" role="img" aria-label="UPI QR code to pay the balance" dangerouslySetInnerHTML={{ __html: qr }} />
-              <p className="mt-1 text-[11px] text-muted">{sample ? "Sample QR · Do not pay" : "Scan to pay the balance by UPI"}</p>
+              <p className="mt-1 text-[11px] text-muted">{sample ? "Sample UPI code · Do not pay" : "Scan to pay the balance by UPI"}</p>
             </div>
           )}
         </div>
 
         <footer className="mt-8 flex items-end justify-between border-t border-line pt-4 text-xs text-muted">
-          <p>{sample && "Sample · "}Received by {r.receivedByName || "the front desk"}. This is a computer generated receipt; fees once paid are refunded only as per centre policy.</p>
+          <p>Received by {r.receivedByName || "the front desk"}. This is a computer generated receipt; fees once paid are refunded only as per centre policy.</p>
           <p className="shrink-0 pl-4 font-semibold">Authorised signatory</p>
         </footer>
       </article>

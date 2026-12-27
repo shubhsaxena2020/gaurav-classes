@@ -7,7 +7,7 @@ import { publicWins } from "@/server/wins";
 export const metadata: Metadata = {
   title: "Our results",
   description: "Achievements of Gaurav Classes students in competitive exams.",
-  robots: { index: true, follow: true },
+  robots: process.env.DEMO_PILOT === "1" || process.env.DEMO_DATASET === "exam" ? { index: false, follow: false } : { index: true, follow: true },
 };
 export const dynamic = "force-dynamic";
 

@@ -10,7 +10,7 @@ import { demoSeedFile } from "@/server/storage/demo-files";
 import type { DB } from "./index";
 import * as s from "./schema";
 import { DEMO_PASSWORD } from "./seed";
-import { account, branchId, courses, demoPhone, desk, examId, groups, owner, pilotAccounts, studentId, teachers, topics, type Subject } from "./exam-config";
+import { account, branchId, courses, demoPhone, desk, examId, groupIndex, groups, owner, pilotAccounts, practice, studentId, teachers, topics, type Subject } from "./exam-config";
 import { seedHistory } from "./exam-history";
 import { seedExamStore } from "./exam-store";
 import { seedExamLive } from "./exam-live";
@@ -38,13 +38,13 @@ export async function seedExam(db: DB) {
     await tx.insert(s.branches).values({ id: branchId, name: "Gaurav Classes", code: "GC", address: "To be confirmed", phone, receiptPrefix: "GC", upiVpa: "sample.do-not-pay@invalid", upiName: "Sample only" });
     const learners = Array.from({ length: 180 }, (_, i) => {
       const first = names[i % names.length];
-      const muslim = ["Danish", "Farah"].includes(first);
-      const last = muslim ? ["Khan", "Ansari", "Siddiqui", "Ali", "Sheikh", "Mirza"][Math.floor(i / names.length)] : surnames[(i * 7) % surnames.length];
+      const alternateSurname = ["Danish", "Farah"].includes(first);
+      const last = alternateSurname ? ["Khan", "Ansari", "Siddiqui", "Ali", "Sheikh", "Mirza"][Math.floor(i / names.length)] : surnames[(i * 7) % surnames.length];
       const name = first + " " + last;
-      const guardianName = (muslim ? "Salma" : guardians[i % guardians.length]) + " " + last;
+      const guardianName = (alternateSurname ? "Salma" : guardians[i % guardians.length]) + " " + last;
       const student = account(i ? 3000 + i : 21, "student", name);
       const parent = account(i ? 4000 + i : 31, "parent", guardianName);
-      const batch = groups[i % groups.length];
+      const batch = groups[groupIndex(i)];
       const joined = i < 10 ? -94 : -94 + (i * 37) % 86;
       return { student, parent, joined, batch, row: {
         id: studentId(i), branchId, userId: student.id, name, phone: student.phone, guardianName, guardianPhone: parent.phone,
@@ -110,17 +110,22 @@ async function seedLearning(db: DB, day: (offset: number) => string) {
   })));
   await db.insert(s.contentProgress).values({ branchId, studentId: studentId(0), itemId: examId(5100), completed: true });
   await db.insert(s.homework).values(lessons.map(({ batchId, subject, title, teacher, ord }, i) => ({
-    id: examId(5200 + i), branchId, batchId, subject, title: title + (ord ? " · timed drill" : " · revision"),
-    details: ord ? "Finish the practice set in five minutes. Write one line explaining each mistake." : "Read the revision sheet and write two examples of your own.",
-    dueOn: day(ord ? 2 : -2), createdAt: ago(ord ? 1 : 5), createdBy: teacher.id, createdByName: teacher.name,
+    id: examId(5200 + i), branchId, batchId, subject, title: ord ? practice[Math.floor(i / 2)][0] : title + " · revision",
+    details: ord ? practice[Math.floor(i / 2)][1] : "Read the revision sheet and write two examples of your own.",
+    dueOn: day(ord ? 1 + i % 3 : -2), createdAt: ago(ord ? 1 : 5), createdBy: teacher.id, createdByName: teacher.name,
   })));
-  await db.insert(s.homeworkDone).values(Array.from({ length: 145 }, (_, i) => ({ studentId: studentId(i), homeworkId: examId(5200 + 2 * (i % 10)), doneAt: ago(3) })));
+  await db.insert(s.homeworkDone).values(Array.from({ length: 145 }, (_, i) => {
+    const homework = 5200 + 2 * groupIndex(i);
+    const done = [{ studentId: studentId(i), homeworkId: examId(homework), doneAt: ago(3) }];
+    if (i && i % 7 < 2 + i % 3) done.push({ studentId: studentId(i), homeworkId: examId(homework + 1), doneAt: new Date() });
+    return done;
+  }).flat());
   await db.insert(s.teacherRemarks).values(groups.map((g, i) => {
     const t = teacherFor(courses[g.course].subjects[0]);
     return { branchId, studentId: studentId(i), teacherId: t.id, teacherName: t.name, createdAt: ago(2),
-      body: i === 6 ? "Good grasp of agreement. Review collective nouns before the next drill." : "Your ratio work is accurate. Try the same set in five minutes and note where you lose time." };
+      body: practice[i][2] };
   }));
-  await db.insert(s.wins).values([0, 1].map(i => ({ branchId, studentName: i ? "Aman Yadav" : pilotAccounts[3].name, showName: true, exam: i ? "Bank PO" : "SSC CGL",
+  await db.insert(s.wins).values([0, 1].map(i => ({ branchId, studentName: i ? "Aman Shukla" : pilotAccounts[3].name, showName: true, exam: i ? "Bank PO" : "SSC CGL",
     result: i ? "Sample · Completed a week of timed practice" : "Sample · Perfect score in the ratio drill", createdBy: owner.id, createdByName: owner.name, createdAt: ago(3 + i * 5) })));
   await db.insert(s.registrationRequests).values(["Aparna Bajpai", "Naman Rathore", "Anshika Pal", "Mohit Shukla", "Sahil Khan", "Preeti Yadav"].map((name, i) => ({
     branchId, batchId: groups[i].id, name, phone: demoPhone(7000 + i), className: courses[i].name, message: i % 2 ? "Can I attend a trial session this week?" : "Please share the instalment dates.", createdAt: i ? ago(i) : new Date(),

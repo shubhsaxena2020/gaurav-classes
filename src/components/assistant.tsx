@@ -180,7 +180,7 @@ export function AssistantChat({ compact = false }: { compact?: boolean }) {
   };
 
   return (
-    <div className={`flex min-h-0 flex-col ${compact ? "h-[calc(100dvh-7rem)]" : "h-[calc(100dvh-14rem)] min-h-96"}`} data-testid="assistant-chat">
+    <div className={`flex min-h-0 flex-col ${compact ? "h-[calc(100dvh-7rem)]" : "h-[calc(100dvh-21rem)] min-h-72 md:h-[calc(100dvh-14rem)] md:min-h-96"}`} data-testid="assistant-chat">
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1" aria-live="polite" data-testid="assistant-log">
         {loaded && !msgs.length && (
           <div className="rounded-xl bg-surface-2 p-4 text-sm text-muted">
@@ -282,7 +282,7 @@ export function AssistantDock() {
         data-testid="assistant-open"
         aria-label="Open the AI assistant (Ctrl+J)"
         title="AI assistant (Ctrl+J)"
-        className="fixed bottom-20 right-4 z-30 grid size-12 place-items-center rounded-full bg-brand text-brand-fg shadow-pop transition hover:scale-105 lg:bottom-6"
+        className={`fixed bottom-20 right-4 z-30 size-12 place-items-center rounded-full bg-brand text-brand-fg shadow-pop transition hover:scale-105 lg:bottom-6 ${path?.startsWith("/receipts/") ? "hidden lg:grid" : "grid"}`}
       >
         <Sparkles className="size-5" aria-hidden />
       </button>

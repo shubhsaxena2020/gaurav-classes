@@ -1,18 +1,18 @@
 import { and, eq, lt } from "drizzle-orm";
 import { addDays, receiptLabel, splitAmount } from "@/lib/money";
 import { computeFee, recordPayment, refundPayment } from "@/server/fees";
-import { rebuildMonthly, saveSheet } from "@/server/attendance";
+import { seedMonthly, saveSheet } from "@/server/attendance";
 import { ensureOccurrences } from "@/server/occurrences";
 import { scoreAttempt } from "@/server/tests-core";
 import { rebuildCollectionsDaily, rebuildTestStats } from "@/server/summaries";
 import { makeScope } from "@/server/scope";
 import type { DB } from "./index";
 import * as s from "./schema";
-import { branchId, courses, desk, enrolmentId, examId, groups, paperId, studentId, teachers } from "./exam-config";
+import { branchId, courses, desk, enrolmentId, examId, groupIndex, groups, paperId, studentId, teachers } from "./exam-config";
 import { bank } from "./exam-questions";
 
 const scope = makeScope({ ...desk, branchIds: [branchId] });
-const groupOf = (i: number) => groups[i % groups.length];
+const groupOf = (i: number) => groups[groupIndex(i)];
 
 // History is imported in batches inside the empty-database transaction. Rebuild summaries
 // with the same server routines as a backfill, then add today's activity through the write paths.
@@ -66,7 +66,6 @@ export async function seedHistory(db: DB, today: string, joined: number[], plans
   const sheets: (typeof s.attendanceSheets.$inferInsert)[] = [];
   const exceptions: (typeof s.attendanceExceptions.$inferInsert)[] = [];
   const feedback: (typeof s.sessionFeedback.$inferInsert)[] = [];
-  const months = new Set<string>();
   for (const o of past.sort((a, b) => a.date.localeCompare(b.date) || a.startMin - b.startMin)) {
     const teacher = teachers.find(t => t.id === o.teacherId)!;
     const sheetId = examId(6000 + sheets.length);
@@ -81,12 +80,11 @@ export async function seedHistory(db: DB, today: string, joined: number[], plans
       else if (o.date >= day(-14) && roll > 0.81) feedback.push({ branchId, batchId: o.batchId, sheetId, teacherId: teacher.id, subject: o.subject, studentId: studentId(i), rating: roll > 0.86 ? 5 : 4, createdAt });
     });
     sheets.push({ id: sheetId, branchId, batchId: o.batchId, occurrenceId: o.id, sheetDate: o.date, rosterSize, createdAt, updatedAt: createdAt, markedBy: teacher.id, markedByName: teacher.name });
-    months.add(o.date.slice(0, 7));
   }
   await db.insert(s.attendanceSheets).values(sheets);
   await db.insert(s.attendanceExceptions).values(exceptions);
   await db.insert(s.sessionFeedback).values(feedback);
-  for (const g of groups) for (const month of months) await rebuildMonthly(db, g.id, month);
+  await seedMonthly(db, branchId);
   const minutes = (Date.now() - Date.parse(today + "T00:00:00+05:30")) / 60000;
   if (minutes >= groups[0].startMin + 90) await saveSheet(db, scope, groups[0].id, today, { absentIds: [studentId(10)], lateIds: [studentId(20)] });
   await seedPapers(db, joined, day, random);
@@ -106,7 +104,7 @@ async function seedPapers(db: DB, joined: number[], day: (offset: number) => str
     const course = courses[g.course];
     [-20, -6, 0].forEach((offset, round) => {
       const testId = paperId(b, round);
-      const startsAt = new Date(day(offset) + "T00:00:00+05:30");
+      const startsAt = new Date(day(offset || -1) + "T00:00:00+05:30");
       const endsAt = new Date(day(offset ? offset + 1 : 7) + "T00:00:00+05:30");
       papers.push({ id: testId, branchId, batchId, status: "published", startsAt, endsAt, durationMin: 10, createdAt: new Date(day(offset - 2)),
         title: course.name + [" · Foundation check", " · Accuracy drill", " · Timed practice"][round], resultsPublishedAt: offset ? endsAt : null, createdBy: teachers[g.course === 6 ? 2 : 0].id });
@@ -115,8 +113,8 @@ async function seedPapers(db: DB, joined: number[], day: (offset: number) => str
         return [{ ...q, id: examId(10000 + b * 100 + j), testId, branchId, questionId: examId(700 + j), subjectName: subject, marks: 200, negative: 50 }];
       });
       questions.push(...qs.map((q, i) => ({ ...q, ord: i + 1 })));
-      if (!offset) return;
       joined.forEach((start, i) => {
+        if (!offset && (!i || i >= 40 + (b * 17) % 60)) return;
         if (start > offset || groupOf(i).id !== batchId || (i && random() < 0.08)) return;
         const attemptId = examId(20000 + attempts.length);
         const startedAt = new Date(+startsAt + (480 + i) * 60000);
