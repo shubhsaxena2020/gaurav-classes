@@ -2,7 +2,7 @@ import Link from "@/components/ui/link";
 import { BarChart3, Bell, CalendarDays, ClipboardCheck, ClipboardList, FolderOpen, GraduationCap, Home, IndianRupee, Megaphone, NotebookPen, Phone, PlayCircle, Receipt, TrendingUp, Trophy, Video, ShoppingBag, Package, Ellipsis, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export const FAMILY_ICONS: Record<string, LucideIcon> = { classes: Video, store: ShoppingBag, orders: Package, home: Home, learn: PlayCircle, tests: GraduationCap, fees: IndianRupee, attendance: ClipboardCheck, results: BarChart3, notes: NotebookPen, requests: ClipboardList, inbox: Bell, notices: Megaphone, calendar: CalendarDays, homework: ClipboardList, progress: TrendingUp, statement: Receipt, contacts: Phone, wins: Trophy, documents: FolderOpen };
+export const FAMILY_ICONS: Record<string, LucideIcon> = { timetable: CalendarDays, classes: Video, store: ShoppingBag, orders: Package, home: Home, learn: PlayCircle, tests: GraduationCap, fees: IndianRupee, attendance: ClipboardCheck, results: BarChart3, notes: NotebookPen, requests: ClipboardList, inbox: Bell, notices: Megaphone, calendar: CalendarDays, homework: ClipboardList, progress: TrendingUp, statement: Receipt, contacts: Phone, wins: Trophy, documents: FolderOpen };
 export type RailItem = { href: string; label: string; icon: keyof typeof FAMILY_ICONS; active?: boolean };
 
 /** R3 pages every student and parent can open from the menu (a student marks homework; a parent sees remarks on Progress). */

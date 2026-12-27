@@ -39,7 +39,7 @@ export const PERMISSIONS = {
   "cash.close": ADMINS,
   "portal.view": ["teacher", "student", "parent"],
   "attendance.mark": ["super_admin", "branch_admin", "teacher"],
-  "timetable.view": ["super_admin", "branch_admin", "teacher"],
+  "timetable.view": ["super_admin", "branch_admin", "teacher", "student", "parent"],
   "timetable.manage": ADMINS,
   /** One-off schedule changes (cancel, move, extra class, room change, undo). Teachers: only their own classes. Substitutes: admins. */
   "timetable.change": ["super_admin", "branch_admin", "teacher"],

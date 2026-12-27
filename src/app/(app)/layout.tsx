@@ -30,13 +30,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       user.role === "student"
         ? [
             { href: "/home", label: t("tab.home"), icon: "home", match: ["/home"] },
+            { href: "/timetable", label: "Timetable", icon: "timetable", match: ["/timetable", "/calendar/week"] },
             { href: "/learn", label: t("tab.learn"), icon: "learn", match: ["/learn"] },
             { href: "/learn/tests", label: t("tab.tests"), icon: "tests", match: ["/learn/tests"] },
-            { href: "/learn/fees", label: t("tab.fees"), icon: "fees", match: ["/learn/fees"] },
+
             { href: "/learn/attendance", label: t("tab.attendance"), icon: "attendance", match: ["/learn/attendance"] },
           ]
         : [
             { href: "/home", label: t("tab.home"), icon: "home", match: ["/home"] },
+            { href: "/timetable", label: "Timetable", icon: "timetable", match: ["/timetable", "/calendar/week"] },
             { href: "/parent/attendance", label: t("tab.attendance"), icon: "attendance", match: ["/parent/attendance"] },
             { href: "/parent/fees", label: t("tab.fees"), icon: "fees", match: ["/parent/fees"] },
             { href: "/parent/results", label: t("tab.results"), icon: "results", match: ["/parent/results"] },
@@ -44,7 +46,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     // Desktop menu: the phone tabs plus the pages that a phone reaches from the home screen.
     const rail: RailItem[] =
       user.role === "student"
-        ? [...tabs.map((x) => ({ href: x.href, label: x.label, icon: x.icon })), { href: "/classes", label: "Live classes", icon: "classes" as const }, { href: "/learn/notes", label: "My notes", icon: "notes" as const }, { href: "/requests", label: "Requests", icon: "requests" as const }, { href: "/inbox", label: "Inbox", icon: "inbox" as const }, ...R3_FAMILY_LINKS]
+        ? [...tabs.map((x) => ({ href: x.href, label: x.label, icon: x.icon })), { href: "/learn/fees", label: t("tab.fees"), icon: "fees" as const }, { href: "/classes", label: "Live classes", icon: "classes" as const }, { href: "/learn/notes", label: "My notes", icon: "notes" as const }, { href: "/requests", label: "Requests", icon: "requests" as const }, { href: "/inbox", label: "Inbox", icon: "inbox" as const }, ...R3_FAMILY_LINKS]
         : [...tabs.map((x) => ({ href: x.href, label: x.label, icon: x.icon })), { href: "/requests", label: "Requests", icon: "requests" as const }, { href: "/inbox", label: "Inbox", icon: "inbox" as const }, ...R3_FAMILY_LINKS];
     return (
       <MobileShell tabs={tabs} rail={rail} user={{ name: user.name, roleLabel: ROLE_LABEL[user.role] }} labels={{ tagline: sample ? "Sample data" : "", signOut: t("common.signOut"), menu: t("common.menu") }}>

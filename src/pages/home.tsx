@@ -175,19 +175,21 @@ export default function HomePage({ home }: { home: Home }) {
   const tabs = student
     ? [
         { href: "/home", label: t("tab.home"), icon: "home" as const, active: true },
+        { href: "/timetable", label: "Timetable", icon: "timetable" as const },
         { href: "/learn", label: t("tab.learn"), icon: "learn" as const },
         { href: "/learn/tests", label: t("tab.tests"), icon: "tests" as const },
-        { href: "/learn/fees", label: t("tab.fees"), icon: "fees" as const },
+
         { href: "/learn/attendance", label: t("tab.attendance"), icon: "attendance" as const },
       ]
     : [
         { href: "/home", label: t("tab.home"), icon: "home" as const, active: true },
+        { href: "/timetable", label: "Timetable", icon: "timetable" as const },
         { href: "/parent/attendance", label: t("tab.attendance"), icon: "attendance" as const },
         { href: "/parent/fees", label: t("tab.fees"), icon: "fees" as const },
         { href: "/parent/results", label: t("tab.results"), icon: "results" as const },
       ];
   // Desktop menu: the phone tabs plus the pages a phone reaches from the home screen.
-  const rail: RailItem[] = [...tabs, ...(student ? [{ href: "/classes", label: "Live classes", icon: "classes" as const }, { href: "/learn/notes", label: "My notes", icon: "notes" as const }] : []), { href: "/requests", label: "Requests", icon: "requests" as const }, { href: "/inbox", label: "Inbox", icon: "inbox" as const }, ...R3_FAMILY_LINKS];
+  const rail: RailItem[] = [...tabs, ...(student ? [{ href: "/learn/fees", label: t("tab.fees"), icon: "fees" as const }, { href: "/classes", label: "Live classes", icon: "classes" as const }, { href: "/learn/notes", label: "My notes", icon: "notes" as const }] : []), { href: "/requests", label: "Requests", icon: "requests" as const }, { href: "/inbox", label: "Inbox", icon: "inbox" as const }, ...R3_FAMILY_LINKS];
   return (
     <>
       <Head>
@@ -378,7 +380,7 @@ function Body({ home, t }: { home: Home; t: Translate }) {
 
       <div className="grid gap-4 lg:grid-cols-3 lg:gap-6">
         <div className="min-w-0 space-y-4 lg:col-span-2">
-          <Section title={t("home.classesToday")}>
+          <Section title={t("home.classesToday")} badge={{ href: "/timetable", label: "Timetable" }}>
             {home.classes.length === 0 ? (
               <Empty text={t("home.noClasses")} href={student ? "/learn" : "/parent/attendance"} link={student ? "Open study material" : "See attendance"} />
             ) : (

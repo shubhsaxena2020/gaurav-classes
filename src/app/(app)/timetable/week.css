@@ -1,0 +1,47 @@
+.week-frame th,
+.week-frame td {
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+.week-frame th { padding: .8rem .55rem; }
+.week-frame th:first-child {
+  width: 104px;
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: inherit;
+}
+.week-frame tbody tr { background: inherit; }
+.week-frame td { height: 4rem; }
+.week-frame td[colspan] { height: auto; }
+.week-frame tr > :last-child { border-right: 0; }
+.week-frame tbody:last-child tr:last-child > * { border-bottom: 0; }
+.week-frame tbody.bg-brand-tint th { box-shadow: inset 3px 0 var(--brand); }
+.week-frame .lesson { line-height: 1.3; }
+@media (max-width: 767px) {
+  .week-frame th:first-child { width: 96px; }
+  .week-frame table { font-size: 13px; }
+}
+
+@page timetable { size: A4 landscape; margin: 8mm; }
+.week[data-print] {
+  width: 279mm;
+  margin: 0 auto;
+  color: #18181b;
+  background: white;
+}
+.week[data-print] :is(.no-print, dialog) { display: none !important; }
+.week[data-print] .week-frame { overflow: visible; border-radius: 0; }
+.week[data-print] table { min-width: 0 !important; }
+.week[data-print] th:first-child { position: static; width: 7em; }
+.week[data-print] :is(th, td) { height: auto; padding: 3pt 1pt; }
+.week[data-print] * { color: inherit !important; background: transparent !important; border-color: #aaa; }
+.week[data-print] thead { background: #eee !important; print-color-adjust: exact; }
+.week[data-print] .week-frame * { font-size: 8.5pt !important; line-height: 1.16; }
+.week[data-print] .lesson > :first-child { padding: 1pt; gap: 0; }
+.week[data-print] .lesson span { box-shadow: none; }
+@media print {
+  body:has(.week-frame) { page: timetable; }
+  .gc-app:has(.week-frame), .gc-app:has(.week-frame) main { display: block !important; min-height: 0; }
+}

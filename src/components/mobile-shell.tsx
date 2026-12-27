@@ -2,13 +2,13 @@
 
 import Link from "@/components/ui/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, ClipboardCheck, GraduationCap, Home, IndianRupee, PlayCircle, type LucideIcon } from "lucide-react";
+import { BarChart3, CalendarDays, ClipboardCheck, GraduationCap, Home, IndianRupee, PlayCircle, type LucideIcon } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { FamilyMore, FamilyRail, type RailItem } from "@/components/family-rail";
 import { ProfileMenu } from "@/components/shell/profile-menu";
 import { cn } from "@/lib/utils";
 
-const ICONS: Record<string, LucideIcon> = { home: Home, learn: PlayCircle, tests: GraduationCap, fees: IndianRupee, attendance: ClipboardCheck, results: BarChart3 };
+const ICONS: Record<string, LucideIcon> = { timetable: CalendarDays, home: Home, learn: PlayCircle, tests: GraduationCap, fees: IndianRupee, attendance: ClipboardCheck, results: BarChart3 };
 /** /home is a separate server-rendered page (Pages Router), so its tab is an ordinary link and the browser does a normal page load. */
 function TabLink({ href, ...rest }: React.ComponentProps<"a">) {
   return href === "/home" ? <a href={href} {...rest} /> : <Link href={href ?? "#"} {...rest} />;
@@ -26,7 +26,7 @@ export function MobileShell({ tabs, rail, labels, user, children }: { tabs: Tab[
   const railActive = [...rail].sort((a, b) => b.href.length - a.href.length).find((r) => pathname === r.href || pathname.startsWith(r.href + "/"))?.href;
   return (
     <div className="gc-app min-h-screen bg-background">
-      <header className="sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur">
+      <header className="no-print sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-4 lg:max-w-none lg:px-6">
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- /home is a separate Pages Router page: a full page load is intended */}
           <a href="/home" className="min-w-0 flex-1">
@@ -35,9 +35,9 @@ export function MobileShell({ tabs, rail, labels, user, children }: { tabs: Tab[
           <ProfileMenu name={user.name} roleLabel={user.roleLabel} />
         </div>
       </header>
-      <div className="lg:grid lg:grid-cols-[14.5rem_1fr]">
+      <div className="lg:grid lg:grid-cols-[14.5rem_minmax(0,1fr)] print:block">
         <FamilyRail items={rail.map((r) => ({ ...r, active: r.href === railActive }))} label={labels.menu} />
-        <main id="main" className={cn("mx-auto w-full min-w-0 max-w-2xl px-4 pb-28 pt-5 lg:px-8 lg:pb-12 lg:pt-8", pathname.startsWith("/classes/") ? "lg:max-w-[88rem]" : "lg:max-w-5xl")}>
+        <main id="main" className={cn("mx-auto w-full min-w-0 max-w-2xl px-4 pb-28 pt-5 lg:px-8 lg:pb-12 lg:pt-8", pathname.startsWith("/classes/") || pathname === "/timetable" || pathname === "/calendar/week" ? "lg:max-w-[88rem]" : "lg:max-w-5xl")}>
           {children}
         </main>
       </div>
@@ -47,7 +47,7 @@ export function MobileShell({ tabs, rail, labels, user, children }: { tabs: Tab[
             const Icon = ICONS[t.icon];
             const on = active?.href === t.href;
             return (
-              <li key={t.href} className={cn("flex-1", t.href.endsWith("/attendance") ? "min-w-[72px]" : "min-w-0")}>
+              <li key={t.href} className={cn("flex-1", t.icon === "attendance" || t.icon === "timetable" ? "min-w-[72px]" : "min-w-0")}>
                 <TabLink href={t.href} aria-current={on ? "page" : undefined} className={cn("press flex h-16 flex-col items-center justify-center gap-0.5 text-xs font-bold", on ? "text-brand" : "text-muted hover:text-foreground")}>
                   <span className={cn("grid h-7 w-12 place-items-center rounded-full transition-colors", on && "bg-brand-tint")}>
                     <Icon className="size-5" aria-hidden />
