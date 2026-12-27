@@ -93,7 +93,7 @@ test("person reports leave summary, alerts and two tables open and count the res
       ...["Batches", "Attendance", "Feedback"].map(heading => ({ heading, columns: ["Name"], rows: [["A"], ["B"]] }))],
   } }));
   expect(html.match(/<details/g)).toHaveLength(1);
-  expect(html).toMatch(/Summary.*Alerts.*Batches.*Attendance.*<details.*Feedback \(2\)/s);
+  expect(html.replace(/\s+/g, " ")).toMatch(/Summary.*Alerts.*Batches.*Attendance.*<details.*Feedback \(2\)/);
 });
 
 test("plain HTTP still produces distinct v4 form IDs", () => {

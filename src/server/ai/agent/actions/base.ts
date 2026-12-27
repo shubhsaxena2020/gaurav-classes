@@ -22,12 +22,12 @@ function found<T>(r: { ok: true; value: T } | { ok: false; error: string } | { c
   if (!r.ok) throw new Ask(r.error);
   return r.value;
 }
-export async function student(c: ToolCtx, name: string, batchId?: string) {
+export async function student(c: ToolCtx, name: string, batchId?: string, includeInactive = false) {
   if (c.scope.role === "teacher") {
     if (isUuid(name)) return need(await staffStudent(c.db,c.scope,name),"Which student from your batch?");
     return pick(await searchStaffStudents(c.db,c.scope,name,100),name,r=>r.name,"student from your batch");
   }
-  return found(await resolveStudent(c.db, c.scope, name, { userText: c.userText, batchId }));
+  return found(await resolveStudent(c.db, c.scope, name, { userText: c.userText, batchId, includeInactive }));
 }
 export const batch = async (c: ToolCtx, name: string) => found(await resolveBatch(c.db, c.scope, name, c.userText));
 export const branch = async (c: ToolCtx, name?: string) => found(await resolveBranch(c.db, c.scope, name));

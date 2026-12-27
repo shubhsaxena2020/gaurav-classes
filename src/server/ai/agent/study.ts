@@ -22,8 +22,9 @@ import { evalExpr } from "../testgen/checks";
 import { assertAiSwitches, type AgentCtx } from "./call";
 import { propose } from "./guided";
 import { createPending, type PendingCard } from "./pending";
-import { defineTool, registerTool, type PreviewLines, type ToolCtx } from "./tools";
+import { defineTool, registerTool, toolByName, type PreviewLines, type ToolCtx } from "./tools";
 import { attachment } from "./files";
+import { family } from "./actions/family";
 
 const intent = z.enum(["fees", "results", "attendance", "homework", "classes", "progress", "plan", "practice", "solve", "notes", "practice_test", "other"]);
 const proposal = z.object({
@@ -146,6 +147,25 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
   }
   const parent = scope.role === "parent";
   const today = todayIST();
+  if (chat && /\b((request|apply|ask|need|issue|get).*(leave|certificate|document)|mark.*homework|homework.*(done|completed)|share.*note|make.*note.*private|withdraw.*request|start practice (for|on)|undo that)\b/i.test(request)) {
+    const allowed = family.filter(a => a.allowed(scope.role));
+    const fields = Object.fromEntries(allowed.map(a => [a.name, z.toJSONSchema(a.schema)]));
+    const model = { ...ctx, branchId, names: new Set([scope.userName, student.name]) };
+    try {
+      const args = /^(please )?undo that[.!]?$/i.test(request) ? { action: "undo", values: {} } :
+        await propose(model, "Select an explicitly requested action for this student. Today in India is " + today +
+          ". Return {action,values} using these fields. Omit missing fields. Never invent details. " + JSON.stringify(fields),
+          request, z.strictObject({action:z.string(),values:z.record(z.string(),z.unknown())}));
+      if (args.action !== "undo" && !allowed.some(a => a.name === args.action)) return {text:help};
+      const proposal = await toolByName("do_action")!.prepare({ ...ctx, now:ctx.now ?? new Date(), userText:request, child:studentId },args);
+      if (proposal.kind === "preview") return {text:"Check the details and confirm.",card:await createPending(db,scope,"do_action",proposal.payload,proposal.preview)};
+      if (proposal.kind === "clarify") return {text:[proposal.question,...proposal.options].join("\n")};
+      return {text:proposal.kind === "error" ? proposal.message : help};
+    } catch (e) {
+      if (e instanceof UserError) return {text:e.message};
+      throw e;
+    }
+  }
   let draft: z.infer<typeof proposal>;
   let warning: string | undefined;
   try {
