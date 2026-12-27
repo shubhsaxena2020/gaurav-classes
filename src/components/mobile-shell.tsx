@@ -47,7 +47,7 @@ export function MobileShell({ tabs, rail, labels, user, children }: { tabs: Tab[
             const Icon = ICONS[t.icon];
             const on = active?.href === t.href;
             return (
-              <li key={t.href} className="min-w-0 flex-1">
+              <li key={t.href} className={cn("flex-1", t.href.endsWith("/attendance") ? "min-w-[72px]" : "min-w-0")}>
                 <TabLink href={t.href} aria-current={on ? "page" : undefined} className={cn("press flex h-16 flex-col items-center justify-center gap-0.5 text-xs font-bold", on ? "text-brand" : "text-muted hover:text-foreground")}>
                   <span className={cn("grid h-7 w-12 place-items-center rounded-full transition-colors", on && "bg-brand-tint")}>
                     <Icon className="size-5" aria-hidden />

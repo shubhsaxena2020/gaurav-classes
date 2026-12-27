@@ -79,9 +79,10 @@ export function StudyChat({ parent }: { parent: boolean }) {
       <form action={action} className="my-4 flex items-end gap-2 rounded-xl border border-line bg-background p-2 focus-within:border-brand">
         <textarea className="min-w-0 flex-1 resize-none bg-transparent p-2 outline-none" rows={2} name="question" aria-label="Your question" required maxLength={700} value={text} disabled={pending}
           placeholder="Ask in English, Hindi or Hinglish" onChange={e => setText(e.target.value)}/>
-        <Button loading={pending} disabled={!text.trim()} aria-label="Ask"><ArrowUp size={18}/></Button>
+        <Button loading={pending} disabled={!text.trim()} aria-label="Ask">Ask <ArrowUp size={16} aria-hidden/></Button>
       </form>
-      <div className="flex flex-wrap gap-2">{prompts.map(q => <Button key={q} variant="secondary" size="sm" disabled={pending} onClick={() => setText(q)}>{q}</Button>)}</div>
+      <p className="mb-2 text-sm text-muted">Choose a question to edit, then press Ask.</p>
+      <div className={`grid grid-cols-2 gap-2 ${parent ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}>{prompts.map(q => <Button key={q} variant="secondary" size="sm" className="h-auto min-h-10 whitespace-normal px-2 py-2" disabled={pending} onClick={() => setText(q)}>{q}</Button>)}</div>
     </div>
     <div aria-live="polite" className="space-y-5 [overflow-wrap:anywhere]">
       {pending && <p className="text-sm text-muted">Checking your question…</p>}
