@@ -85,6 +85,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (can(user.role, "notes.review")) items.push({ href: "/notes", label: t("nav.notes"), icon: "notes", section: t("nav.section.communicate"), badge: pendingNotes });
   if (can(user.role, "syllabus.manage")) items.push({ href: "/syllabus", label: t("nav.syllabus"), icon: "syllabus", section: t("nav.section.academic") });
   if (can(user.role, "feedback.view")) items.push({ href: "/feedback", label: t("nav.feedback"), icon: "feedback", section: t("nav.section.communicate") });
+  if (can(user.role, "brief.manage")) items.push({ href: "/brief", label: "Daily brief", icon: "ai", section: t("nav.section.communicate") });
   if (can(user.role, "assistant.use")) items.push({ href: "/assistant", label: "AI assistant", icon: "ai", section: t("nav.section.communicate") });
   if (can(user.role, "ai.manage")) items.push({ href: "/ai", label: t("nav.ai"), icon: "ai", section: t("nav.section.system") });
   if (can(user.role, "branches.view")) items.push({ href: "/centre", label: t("nav.centre"), icon: "branches", section: t("nav.section.system") });
@@ -108,18 +109,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   // Use one order for desktop, the phone sheet and keyboard navigation.
   const sections = {
-    Overview: ["/dashboard", "/portal", "/live", "/plan"],
+    Overview: ["/dashboard", "/brief", "/portal", "/live", "/assistant", "/plan"],
     People: ["/students", "/admissions", "/approvals"],
     Money: ["/fees", "/orders", "/bills", "/products", "/reports"],
     Academics: ["/attendance", "/timetable", "/classes", "/batches", "/tests", "/homework", "/content"],
     Messages: ["/inbox", "/announcements", "/notifications"],
     More: ["/calendar", "/programmes", "/syllabus", "/notes", "/remarks", "/feedback", "/documents", "/wins",
-      "/contacts", "/staff", "/centre", "/imports", "/assistant", "/ai", "/backup", "/system", "/audit"],
+      "/contacts", "/staff", "/centre", "/imports", "/ai", "/backup", "/system", "/audit"],
   };
   const order = Object.values(sections).flat();
   for (const item of items) item.section = Object.entries(sections).find(([, paths]) => paths.includes(item.href))?.[0] ?? "More";
   items.sort((a, b) => order.indexOf(a.href) - order.indexOf(b.href));
-
   // Command palette quick actions for this role. The first is the primary one (Enter runs it); N makes a new student.
   const actions: PaletteAction[] = [
     ...(can(user.role, "fees.collect") ? [{ href: "/fees/collect", label: "Collect fees" }] : []),

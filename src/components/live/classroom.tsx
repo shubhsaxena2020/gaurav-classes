@@ -1,4 +1,5 @@
 "use client";
+import { ClassDraft } from "@/components/class-draft";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -133,6 +134,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
         <Button type="submit">{ending ? "Finish class" : "Publish recording"}</Button>
       </form>}
     {status === "ended" && <div className="space-y-4">
+      {staff && <ClassDraft id={room.id}/>}
       {room.recording && <LinkButton href={staff ? "/content/" + room.batchId : "/learn/" + room.batchId}>View recording in study material</LinkButton>}
       {staff && (room.confirmedAt ? <p className="font-bold text-ok">Attendance confirmed</p> :
         <Panel title="Review attendance">

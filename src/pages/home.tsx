@@ -506,6 +506,10 @@ function Body({ home, t }: { home: Home; t: Translate }) {
         </div>
 
         <div className="min-w-0 space-y-6">
+          <a href="/study" className="lift block rounded-xl border border-line bg-surface p-4 shadow-card">
+            <h2 className="font-bold text-brand">{student ? "Study assistant" : "Family assistant"} →</h2>
+            <p className="mt-1 text-sm text-muted">{student ? "Work through a doubt or plan your revision." : "Ask about progress, homework and classes."}</p>
+          </a>
           {student && home.hw.open > 0 && (
             <a href="/homework" className={`lift block rounded-xl border bg-surface p-4 shadow-card ${home.hw.overdue ? "border-bad/50" : "border-line"}`} data-testid="home-homework">
               <p className="t-label">Homework</p>

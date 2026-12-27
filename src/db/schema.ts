@@ -5,6 +5,16 @@ export const roleEnum = pgEnum("role", ["super_admin", "branch_admin", "teacher"
 
 const ts = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
+export const agentWork = pgTable("agent_work", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  branchId: uuid("branch_id").notNull().references(() => branches.id),
+  userId: uuid("user_id").references(() => users.id),
+  kind: text("kind").notNull(),
+  ref: text("ref").notNull(),
+  data: jsonb("data").notNull(),
+  createdAt: ts(),
+}, t => [unique().on(t.branchId, t.kind, t.ref), index("agent_work_user_idx").on(t.userId, t.kind, t.createdAt)]);
+
 export const branches = pgTable(
   "branches",
   {

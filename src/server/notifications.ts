@@ -39,6 +39,13 @@ export type EventInput = {
 const uuidList = (ids: string[]) => sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `);
 const MAX_BODY = 2000;
 
+/** Confirmed, individual inbox reminder. No broadcast audience or external push. */
+export async function remindFamily(tx: DB, actor: Scope, branchId: string, studentId: string, title: string, body: string) {
+  if (actor.role !== "super_admin") throw new UserError("Only the owner can send this reminder.");
+  const eventId = await insertEvent(tx, actor, { kind: "announcement", branchId, title, body });
+  await fanOutFamilies(tx, eventId, sql`s.id = ${studentId}::uuid and s.branch_id = ${branchId}::uuid`);
+}
+
 /** The event row. Always called inside the transaction that makes the change. */
 async function insertEvent(tx: DB, actor: Actor, e: EventInput): Promise<string> {
   const [row] = await tx

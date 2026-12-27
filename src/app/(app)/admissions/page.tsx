@@ -3,6 +3,7 @@ import Link from "@/components/ui/link";
 import { getDb } from "@/db";
 import { requirePath, scopeOf } from "@/lib/auth";
 import { listRequests } from "@/server/admissions";
+import { openQuestions } from "@/server/ai/agent/admission";
 import { recentStaffAdded } from "@/server/students";
 import { timeAgo } from "@/lib/format";
 import { RequestActions } from "@/components/academic-forms";
@@ -17,6 +18,7 @@ export default async function AdmissionsPage() {
   const db = await getDb();
   const [pending, recent, staffAdded] = await Promise.all([listRequests(db, scope, { status: "pending" }), listRequests(db, scope, { limit: 40 }), recentStaffAdded(db, scope, 10)]);
   const handled = recent.filter((x) => x.status !== "pending").slice(0, 10);
+  const questions = user.role === "super_admin" ? await openQuestions(db, scope) : [];
   return (
     <>
       <PageHeader title="Admission requests" subtitle="People who asked to join through the public form. Nothing is created until you approve." />
@@ -27,6 +29,10 @@ export default async function AdmissionsPage() {
         </Link>
         .
       </p>
+      {!!questions.length && <details className="mb-4 rounded-xl border border-line bg-surface p-4">
+        <summary className="cursor-pointer font-bold">Visitor questions for Gaurav Sir · {questions.length}</summary>
+        {questions.map(q => <blockquote key={q.id} className="mt-3 border-l-2 border-line pl-3 text-sm [overflow-wrap:anywhere]">{q.text}</blockquote>)}
+      </details>}
       {!pending.length ? (
         <EmptyState title="Inbox is clear" body="New requests from the public admission form will appear here." />
       ) : (

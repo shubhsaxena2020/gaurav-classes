@@ -273,7 +273,7 @@ export function AssistantDock() {
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
   }, []);
-  if (path === "/assistant") return null;
+  if (path === "/assistant" || path === "/brief") return null;
   // Keep the keyboard shortcut and menu entry without covering totals or save buttons.
   const dense = /^\/(receipts|orders|bills|fees|attendance|classes|live)(\/|$)/.test(path ?? "");
   return (

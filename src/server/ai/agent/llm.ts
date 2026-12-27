@@ -47,7 +47,7 @@ export const scriptedAllowed = (env: NodeJS.ProcessEnv = process.env) => env.AI_
 const probeCache = new Map<string, { ok: boolean; at: number }>();
 
 /**
- * A fast check of the gateway (3 s). Cached for 20 s when up and 5 s when down, so an outage never makes pages hang. Only a 2xx answer counts as up:
+ * A fast check of the gateway (3 s, 10 s on local 9Router). Cached for 20 s when up and 5 s when down. Only a 2xx answer counts as up:
  * a 401/403 (bad key or missing header), a 404 or a 5xx means a completion would fail too. The feature name goes into the header the same way as on a real call.
  */
 export async function gatewayUp(baseUrl: string, apiKey: string, fetchImpl: typeof fetch = fetch, now = Date.now(), extraHeaders: Record<string, string> = {}, feature = "assistant"): Promise<boolean> {
@@ -56,8 +56,11 @@ export async function gatewayUp(baseUrl: string, apiKey: string, fetchImpl: type
   if (hit && now - hit.at < (hit.ok ? 20_000 : 5_000)) return hit.ok;
   let ok = false;
   try {
-    const res = await fetchImpl(`${baseUrl.replace(/\/+$/, "")}/models`, { headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(extraHeaders, feature), Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(3_000), redirect: "manual" });
+    // Local 9Router aggregates a large model list and can take longer than a completion.
+    const timeout = /^http:\/\/(localhost|127\.0\.0\.1):20128\//.test(baseUrl) ? 10_000 : 3_000;
+    const res = await fetchImpl(`${baseUrl.replace(/\/+$/, "")}/models`, { headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(extraHeaders, feature), Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(timeout), redirect: "manual" });
     ok = !isRedirect(res) && res.ok;
+    await res.body?.cancel();
   } catch {
     ok = false;
   }

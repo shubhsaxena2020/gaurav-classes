@@ -12,6 +12,8 @@ import "../testgen/tool";
 import { assertAiSwitches } from "./call";
 import { authRevision, maskPreview, scrubPending } from "./lifecycle";
 import { bindingFor } from "./bindings";
+import { saveStudy } from "./study";
+import { dispatchBrief } from "./brief";
 import { toolByName, type ExecResult, type PreviewLines, type ToolCtx } from "./tools";
 
 /** A confirmation token lives this long. */
@@ -59,12 +61,12 @@ export async function reconcileUnknown(db: DB, userId: string, now = new Date())
 }
 
 /** Stores a proposed write. Nothing is executed. */
-export async function createPending(db: DB, scope: Scope, tool: string, payload: Record<string, unknown>, preview: PreviewLines, now = new Date()): Promise<PendingCard> {
+export async function createPending(db: DB, scope: Pick<Scope, "userId">, tool: string, payload: Record<string, unknown>, preview: PreviewLines, now = new Date()): Promise<PendingCard> {
   const expiresAt = new Date(now.getTime() + CONFIRM_TTL_MS);
   // A write that names a branch can only be prepared where the owner switched the assistant on for that branch.
   if (typeof payload.branchId === "string" && payload.branchId && !(await isAiEnabled(db, payload.branchId, "assistant"))) throw new UserError(AI_OFF_MESSAGE);
   if (FINANCIAL_TOOLS.includes(tool) && (await reconcileUnknown(db, scope.userId, now))) throw new UserError("An earlier payment from the assistant has not finished yet. Check the receipts list, then try again in a few minutes.");
-  const [authRev, bound] = await Promise.all([authRevision(db, scope.userId), bindingFor(db, tool, payload, { lock: false })]);
+  const [authRev, bound] = await Promise.all([tool === "public_request" ? "visitor" : authRevision(db, scope.userId), bindingFor(db, tool, payload, { lock: false })]);
   const [row] = await db.insert(aiPendingActions).values({ userId: scope.userId, tool, payload, payloadHash: payloadHash(scope.userId, tool, payload), preview, expiresAt, authRev, binding: bound.key }).returning({ id: aiPendingActions.id });
   return { type: "preview", actionId: row.id, tool, preview, expiresAt: expiresAt.toISOString() };
 }
@@ -101,7 +103,10 @@ export async function confirmPending(db: DB, scope: Scope, id: string, opts: { i
     return { ok: false, error: "This confirmation expired (10 minutes). Ask the assistant again." };
   }
   if (row.payloadHash !== payloadHash(row.userId, row.tool, row.payload)) return { ok: false, error: "This confirmation does not match what was shown, so nothing was done." };
-  const tool = toolByName(row.tool);
+  // Guided previews cannot be requested by the general staff model.
+  const tool: Tool | undefined = row.tool === "save_study" ? { kind: "write", perm: "study.save", execute: saveStudy }
+    : row.tool === "dispatch_brief" ? { kind: "write", perm: "brief.manage", execute: dispatchBrief }
+    : toolByName(row.tool);
   if (!tool || tool.kind !== "write" || !tool.execute) return { ok: false, error: "This action is no longer available." };
   if (!can(scope.role, tool.perm)) return { ok: false, error: new AuthzError().message };
   // The card was prepared under one access. A password reset, a role change, a branch change or a deactivation since then ends it.
@@ -122,7 +127,7 @@ export async function confirmPending(db: DB, scope: Scope, id: string, opts: { i
 }
 
 type Row = typeof aiPendingActions.$inferSelect;
-type Tool = NonNullable<ReturnType<typeof toolByName>>;
+type Tool = Pick<NonNullable<ReturnType<typeof toolByName>>, "kind" | "perm" | "execute">;
 type Opts = { ip?: string; llm?: ToolCtx["llm"] };
 
 const statusMessage = (s: string) => (s === "cancelled" ? "This was cancelled." : s === "running" || s === "unknown" ? "This is still being processed or could not be confirmed. Check before trying again." : "This could not be completed earlier. Ask the assistant again.");
