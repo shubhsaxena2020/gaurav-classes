@@ -39,7 +39,11 @@ export function teacher(section:HTMLElement,wake:()=>void,signal:AbortSignal):Be
       vec3 center=vec3(pos+wave*d*1.5,wave*.55);
       center+=free*vec3((cell.x-1.)*8.+seed*1.4,-4.+cell.y*3.+seed*2.,seed*8.-6.);
       tone=1.-smoothstep(.035,.95,texture2D(image,cell).r);
-      gl_Position=projectionMatrix*modelViewMatrix*vec4(center+position*(.0595+free*.075),1.);
+      // Share exact cell boundaries even when a row falls on pixel centres.
+      vec2 stepSize=vec2(8.69,10.)/vec2(${columns}.,${rows}.);
+      vec2 corner=(floor(cell*vec2(${columns}.,${rows}.))+uv)*stepSize-vec2(4.345,5.);
+      center.xy=(center.xy-pos)+corner+position.xy*free*.075;
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(center,1.);
     }`,
     fragmentShader:`varying vec2 v; varying float tone;
       void main(){

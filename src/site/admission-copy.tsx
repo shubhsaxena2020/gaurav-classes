@@ -1,24 +1,27 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { centre } from "./centre";
 
 export function Admission() {
   const [name,setName]=useState("");
   const router=useRouter();
+  const pending=useRef<MutationObserver|null>(null);
   function register(){
+    pending.current?.disconnect();
     // Keep the draft in this document only. The existing form owns validation and submission.
     const draft=name.trim();
     if(draft){
       const observer=new MutationObserver(()=>{
+        if(location.pathname==="/")return;
+        if(location.pathname!=="/register")return observer.disconnect();
         const field=document.querySelector<HTMLInputElement>('form:has(input[name="branchId"]) input[name="name"]');
-        if(location.pathname!=="/register" || !field)return;
+        if(!field)return;
         observer.disconnect();
-        clearTimeout(timeout);
         if(!field.value)field.defaultValue=draft;
       });
-      const timeout=setTimeout(()=>observer.disconnect(),30000);
+      pending.current=observer;
       observer.observe(document.body,{childList:true,subtree:true});
     }
     router.push("/register");

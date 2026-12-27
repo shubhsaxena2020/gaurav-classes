@@ -20,8 +20,8 @@ export function Exams() {
         <header><p className="caption"><i/>02 / 08 · Exam guide</p><h2>Pick your exam.</h2>
           <p className="caption">Drag to turn · Tap to flip</p>
         </header>
-        <button type="button" className="art deck" aria-label={title+" admit card. Flip to "+(back?"front":"exam details")}
-          aria-pressed={back} aria-describedby="exam-details"
+        <button type="button" className="art deck"
+          aria-pressed={back}
           onKeyDown={e=>{
             if(e.key==="ArrowLeft" || e.key==="ArrowRight"){
               e.preventDefault();
@@ -56,7 +56,8 @@ export function Exams() {
             if(e.detail && e.currentTarget.offsetWidth===innerWidth && Math.abs(dx)>innerHeight*.265) choose(index+Math.sign(dx));
             else flip(!back);
           }}>
-          <span className="stub" aria-hidden>
+          <span className="sr-only">{title} admit card. Flip to {back?"front":"exam details"}. </span>
+          <span className="stub">
             <span>{centre.name} ★ {centre.city}</span>{title}<i/>
           </span>
           <span id="exam-details" aria-live="polite"><strong>{name}</strong>{fit}<span>Sample paper · {papers}</span></span>
