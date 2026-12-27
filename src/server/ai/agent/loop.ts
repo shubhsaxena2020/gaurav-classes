@@ -12,6 +12,7 @@ import "./actions";
 import "./authoring";
 import "./operations";
 import "./web";
+import "./web-research";
 import "./read-attachment";
 import { attachment } from "./files";
 import { readOnlyRequest } from "./intent";

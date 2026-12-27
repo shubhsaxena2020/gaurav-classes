@@ -2,6 +2,7 @@ declare module "next/dist/compiled/node-html-parser" {
   interface Element {
     text: string;
     structuredText: string;
+    getAttribute(name: string): string | undefined;
     remove(): void;
     querySelector(selector: string): Element | null;
     querySelectorAll(selector: string): Element[];

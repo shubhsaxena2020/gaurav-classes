@@ -1,6 +1,7 @@
 import { parse } from "next/dist/compiled/node-html-parser";
 import { extractPdfText } from "../testgen/extract";
-import { bounded, fetchPage } from "./web-fetch";
+import { bounded, fetchPage, publicUrl } from "./web-fetch";
+import { checkSite } from "./web-robots";
 
 export function official(host: string) {
   return /(^|\.)(ssc\.gov\.in|ibps\.in|uppbpb\.gov\.in|rrb[a-z0-9-]*\.gov\.in|upsssc\.gov\.in|joinindianarmy\.nic\.in|afcat\.cdac\.in|afcat\.edcil\.co\.in|careerairforce\.gov\.in|upsc\.gov\.in|nda\.nic\.in)$/i.test(host.replace(/\.$/, ""));
@@ -25,11 +26,35 @@ export function passages(text: string, focus: string) {
   return { quote, excerpts };
 }
 
-export async function readPage(raw: string, focus: string, check: (address: string) => void, parent?: AbortSignal) {
-  const timeout = AbortSignal.timeout(12_000);
-  const signal = parent ? AbortSignal.any([parent, timeout]) : timeout;
+type Page = { title: string; url: string; body: string; date: string; links: { url: string; text: string }[] };
+const cache = new Map<string, { page: Page; until: number; path: string[] }>();
+
+export async function researchPage(raw: string, check: (address: string) => void, parent: AbortSignal, host?: string) {
+  const key = publicUrl(raw).href;
+  const saved = cache.get(key);
+  const path: string[] = [];
+  const signal = AbortSignal.any([parent, AbortSignal.timeout(12000)]);
+  async function verify(address: string) {
+    check(address);
+    if (host && publicUrl(address).hostname !== host) throw Error("Link left the site");
+    await checkSite(address, signal);
+    path.push(address);
+  }
+  if (saved && saved.until > Date.now()) {
+    for (const address of saved.path) await verify(address);
+    return saved.page;
+  }
+  const page = await extract(raw, verify, signal, true);
+  if (cache.size >= 40) cache.delete(cache.keys().next().value!);
+  cache.set(key, { page, until: Date.now() + 3600000, path });
+  return page;
+}
+
+async function extract(raw: string, check: (address: string) => void | Promise<void>, signal: AbortSignal, research: boolean): Promise<Page> {
   const { bytes, type, url } = await fetchPage(raw, signal, check);
   let title = url.hostname;
+  let date = "";
+  const links: Page["links"] = [];
   let text: string;
   if (type === "application/pdf") {
     const pdf = await bounded(extractPdfText(bytes, { hardMaxPages: 600, maxPages: 100, maxChars: 250_000, timeoutMs: 8000 }), signal);
@@ -38,10 +63,40 @@ export async function readPage(raw: string, focus: string, check: (address: stri
   else {
     const root = parse(bytes.toString("utf8"));
     title = root.querySelector("title")?.text.trim().slice(0, 160) || title;
+    if (research) {
+      for (const meta of root.querySelectorAll("meta")) {
+        const key = meta.getAttribute("property") || meta.getAttribute("name");
+        const value = meta.getAttribute("content") || "";
+        if (/^(?:robots|gauravclassesresearch)$/i.test(key ?? "") && /\b(?:none|noai|nosnippet|noarchive)\b/i.test(value))
+          throw Error("Publisher does not permit excerpts");
+        if (/^(?:article:published_time|date|datePublished)$/i.test(key ?? "")) date = value.slice(0, 40);
+      }
+      date ||= root.querySelector("time")?.getAttribute("datetime") ?? "";
+      for (const a of root.querySelectorAll("a").slice(0, 400)) {
+        const href = a.getAttribute("href");
+        if (!href || href.startsWith("#") || href.length > 1024) continue;
+        try {
+          const to = publicUrl(new URL(href, url).href);
+          if (to.hostname === url.hostname && to.href !== url.href) links.push({ url: to.href, text: a.text.trim().slice(0, 160) });
+        } catch { /* Skip non-public links. */ }
+      }
+    }
     for (const tag of root.querySelectorAll("script, style, noscript, svg, template, head")) tag.remove();
     text = (root.querySelector("main") ?? root).structuredText;
   }
   const body = text.replace(/\s+/g, " ").trim().slice(0, 250_000);
+  if (research && /\b(?:access denied|verify you are human|enable cookies to continue|sign in to continue|automated access is prohibited)\b/i.test(body))
+    throw Error("Restricted page");
+  signal.throwIfAborted();
+  return { title, url: url.href, body, date, links };
+}
+
+export async function readPage(raw: string, focus: string, check: (address: string) => void, parent?: AbortSignal) {
+  const timeout = AbortSignal.timeout(12_000);
+  const signal = parent ? AbortSignal.any([parent, timeout]) : timeout;
+  const page = await extract(raw, check, signal, false);
+  const { title, body } = page;
+  const url = publicUrl(page.url);
   const { quote, excerpts } = passages(body, focus);
   signal.throwIfAborted();
   // A script-rendered homepage may expose only a loading indicator and its document title.

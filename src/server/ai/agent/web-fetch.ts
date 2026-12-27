@@ -60,7 +60,7 @@ function request(url: URL, address: string, signal: AbortSignal): Promise<Respon
       if (status !== 200 || Number(res.headers["content-length"]) > MAX_BYTES ||
         !["text/html", "application/xhtml+xml", "text/plain", "application/pdf"].includes(type)) {
         res.destroy();
-        return reject(Error("Unavailable or unsupported page"));
+        return reject(Object.assign(Error("Unavailable or unsupported page"), { status }));
       }
       const chunks: Buffer[] = [];
       let size = 0;
@@ -75,11 +75,11 @@ function request(url: URL, address: string, signal: AbortSignal): Promise<Respon
   });
 }
 
-export async function fetchPage(raw: string, signal: AbortSignal, check: (address: string) => void) {
+export async function fetchPage(raw: string, signal: AbortSignal, check: (address: string) => void | Promise<void>) {
   let url = publicUrl(raw);
   for (let hop = 0; hop <= 4; hop++) {
     signal.throwIfAborted();
-    check(url.href);
+    await check(url.href);
     const addresses = await bounded(lookup(url.hostname, { all: true }), signal);
     if (!addresses.length || addresses.some(a => !publicAddress(a.address))) throw Error("Non-public address");
     const target = addresses.find(a => a.family === 4) ?? addresses[0];
