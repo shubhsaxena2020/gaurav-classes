@@ -26,7 +26,7 @@ export async function centre(db: DB, scope?: Scope) {
 export async function catalogue(db: DB, scope?: Scope) {
   const branch = await centre(db, scope);
   const items = await db.select().from(products).where(and(eq(products.branchId, branch.id),
-    scope && can(scope.role, "store.manage") ? undefined : eq(products.active, true))).orderBy(asc(products.createdAt), asc(products.name));
+    scope && can(scope.role, "store.manage") ? undefined : eq(products.active, true))).orderBy(asc(products.createdAt), asc(products.id));
   return { branch, items };
 }
 

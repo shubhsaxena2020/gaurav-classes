@@ -1735,4 +1735,3 @@ export const storeEntries = pgTable("store_entries", {
   mode: paymentModeEnum("mode").notNull(),
   amount: integer("amount").notNull(),
 }, (t) => [index("store_close").on(t.branchId, t.day), index("store_entries_bill").on(t.billId)]);
-
