@@ -10,6 +10,7 @@ import "./reports";
 import "./authoring";
 import "./operations";
 import { attachment } from "./files";
+import { readOnlyRequest } from "./intent";
 import type { AgentEvent, RichCard } from "./events";
 import { Boundary, rosterNames } from "../boundary";
 import { enabledBranches, callModel, AssistantOffline, type AgentCtx } from "./call";
@@ -434,8 +435,7 @@ async function runToolInner(ctx: TurnTools, tools: ReturnType<typeof toolsFor>, 
     case "preview": {
       ctx.signal?.throwIfAborted();
       // A simple lookup is not consent to propose a payment or send a message.
-      if (/^(?:find|list|show|look up|who|which|how much)\b/i.test(ctx.userText ?? "") &&
-          !/\b(?:and|then|also|prepare|draft|take|collect|create|admit|record|post|publish|mark|send|add|start|assign|change|move|cancel|write|remind|schedule|upload|make|save)\b/i.test(ctx.userText ?? "")) {
+      if (readOnlyRequest(ctx.userText ?? "")) {
         stop.push("I only looked up the records. Please ask separately if you want to make a change.");
         return JSON.stringify({ error: "Read-only request" });
       }
