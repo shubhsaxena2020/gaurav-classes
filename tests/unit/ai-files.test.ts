@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { Workbook } from "exceljs";
+import { unzipSync, strFromU8 } from "fflate";
+import { PDFDocument } from "pdf-lib";
+import { extractPdfText } from "@/server/ai/testgen/extract";
+import { pdf } from "@/server/ai/agent/documents/pdf";
+import { slides } from "@/server/ai/agent/documents/slides";
+import { word } from "@/server/ai/agent/documents/word";
 import { WorkResults } from "@/server/ai/agent/work";
 import { fileSpec, resolveSpec, type Spec } from "@/server/ai/agent/documents/spec";
 import { csv, xlsx } from "@/server/ai/agent/documents/sheets";
@@ -50,5 +56,41 @@ describe("assistant documents", () => {
     await book.xlsx.load((await xlsx(await resolve([table], 0))).bytes);
     expect(book.worksheets[0].getCell("A4").value).toBe("No matching records.");
     expect(book.worksheets[0].rowCount).toBe(4);
+  });
+  it("repeats the PDF header, keeps amounts on the right pages and turns wide tables landscape", async () => {
+    const doc = await resolve([table], 200);
+    const out = await pdf(doc);
+    const { pages } = await extractPdfText(out.bytes);
+    expect(pages.length).toBeGreaterThan(4);
+    for (const [i, page] of pages.entries()) {
+      expect(page).toContain("Balance");
+      expect(page).toContain("Page " + (i + 1) + " of " + pages.length);
+    }
+    expect(pages.join(" ").match(/₹[\d,.]+/g)).toEqual(Array.from({ length: 200 }, (_, i) => "₹" + i + ".15"));
+    const wide = await resolve([{ ...table, columns: ["name", "fee", "date", "rate", "fee", "date", "rate"] }]);
+    const { width, height } = (await PDFDocument.load((await pdf(wide)).bytes)).getPage(0).getSize();
+    expect(width).toBeGreaterThan(height);
+  });
+  it("keeps Word tables editable and splits all 200 records across native slides", async () => {
+    const doc = await resolve([table], 200);
+    const files = unzipSync((await word(doc)).bytes);
+    const body = strFromU8(files["word/document.xml"]);
+    expect(body).toContain(names[0]);
+    expect(body.match(/<w:tr>/g)).toHaveLength(201);
+    expect(body).toContain("₹199.15");
+    expect(files["word/header1.xml"]).toBeDefined();
+    expect(files["word/footer1.xml"]).toBeDefined();
+    const deck = unzipSync((await slides(doc)).bytes);
+    const pages = Object.keys(deck).filter(k => /^ppt\/slides\/slide\d+\.xml$/.test(k)).map(k => strFromU8(deck[k]));
+    expect(pages.length).toBeGreaterThan(10);
+    expect(pages.filter(p => p.includes("<a:tbl>"))).toHaveLength(pages.length - 1);
+    expect(pages.join("").match(/₹\d+\.15/g)).toHaveLength(200);
+  });
+  it("embeds chart values with an editable workbook", async () => {
+    const doc = await resolve([{ type: "chart", ref: "R1", kind: "bar", label: "name", values: ["fee"] }]);
+    const deck = unzipSync((await slides(doc)).bytes);
+    const chart = strFromU8(deck["ppt/charts/chart1.xml"]);
+    for (const r of records().all()[0].rows) expect(chart).toContain("<c:v>" + r.fee + "</c:v>");
+    expect(Object.keys(deck).some(k => k.startsWith("ppt/embeddings/") && k.endsWith(".xlsx"))).toBe(true);
   });
 });

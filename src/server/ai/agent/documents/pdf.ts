@@ -1,0 +1,253 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import PDFDocument from "pdfkit";
+import { UserError } from "@/lib/errors";
+import { cells, centre, display, empty, labels, lines, numeric, type DocumentSpec, type Grid, type Output, type Paper } from "./spec";
+import { instructions, sheetRows } from "./paper";
+
+// Hind, SIL OFL 1.1 (google/fonts, ofl/hind). Literal paths also let Next trace the assets.
+const regular = readFileSync(join(process.cwd(), "src/server/ai/agent/documents/Hind-Regular.ttf"));
+const bold = readFileSync(join(process.cwd(), "src/server/ai/agent/documents/Hind-SemiBold.ttf"));
+const navy = "#153651", teal = "#00796F", muted = "#486477", light = "#EFF5F7";
+const palette = [teal, "#3160A4", "#BF642C", "#7C5698", "#517229", "#A03755"];
+const margin = 38;
+
+export async function pdf(doc: DocumentSpec): Promise<Output> {
+  const d = new PDFDocument({ autoFirstPage: false, bufferPages: true, margin: 0, info: { Title: doc.title, Author: centre } });
+  d.registerFont("r", regular).registerFont("b", bold);
+  const chunks: Buffer[] = [];
+  const done = new Promise<Buffer>((resolve, reject) => {
+    d.on("data", chunk => chunks.push(chunk)).on("error", reject).on("end", () => resolve(Buffer.concat(chunks)));
+  });
+  let y = 0, w = 0, bottom = 0, wide = false;
+  const face = (size: number, strong = false) => d.font(strong ? "b" : "r").fontSize(size);
+  const height = (text: string, width: number, size: number, strong = false) =>
+    face(size, strong).heightOfString(text || " ", { width });
+  function text(s: string, x: number, top: number, width: number, size: number, strong = false, color = navy, right = false) {
+    face(size, strong).fillColor(color).text(s, x, top, { width, align: right ? "right" : "left" });
+  }
+  function rect(x: number, top: number, width: number, h: number, color: string) {
+    d.rect(x, top, width, h).fill(color);
+  }
+  function page(landscape = wide) {
+    if (d.bufferedPageRange().count >= 150) throw new UserError("Please split this file into shorter reports.");
+    wide = landscape;
+    d.addPage({ size: "A4", layout: wide ? "landscape" : "portrait", margin: 0 });
+    w = d.page.width - margin * 2;
+    bottom = d.page.height - 55;
+    rect(margin, 23, 4, 15, teal);
+    text(centre, margin + 11, 21, 200, 12, true);
+    text(doc.date, margin + w - 150, 23, 150, 9, false, muted, true);
+    rect(margin, 45, w, 0.8, "#BCD3D8");
+    y = 58;
+  }
+  function room(h: number) {
+    if (y + h > bottom) page();
+    if (y + h > bottom) throw new UserError("A row or question is too tall for a page. Use shorter text or fewer columns.");
+  }
+  function para(s: string, size = 11, strong = false, color = navy, gap = 6) {
+    const h = height(s, w, size, strong);
+    if (h > bottom - 60 && s.length > 1) {
+      const mid = Math.floor(s.length / 2);
+      const split = Math.max(s.lastIndexOf(" ", mid), Math.floor(mid / 2), 1);
+      para(s.slice(0, split), size, strong, color, 0);
+      para(s.slice(split).trimStart(), size, strong, color, gap);
+      return;
+    }
+    room(h);
+    text(s, margin, y, w, size, strong, color);
+    y += h + gap;
+  }
+  function table(headers: string[], rows: string[][], right: boolean[], title = "", basis = "") {
+    const font = headers.length > 9 ? 8 : 9.5;
+    const weights = headers.map((s, i) => Math.min(2.4, Math.max(1, ...rows.slice(0, 40).map(row => Math.max(row[i].length, s.length) / 14))));
+    const widths = weights.map(v => w * v / weights.reduce((a, b) => a + b));
+    const rowHeight = (row: string[], head = false) => Math.max(...row.map((v, i) => height(v, widths[i] - 12, font, head))) + 7;
+    function draw(row: string[], h: number, index: number) {
+      rect(margin, y, w, h, index < 0 ? navy : index % 2 ? light : "#FFFFFF");
+      let x = margin;
+      row.forEach((v, i) => {
+        text(v, x + 6, y + 3.5, widths[i] - 12, font, index < 0, index < 0 ? "#FFFFFF" : navy, right[i]);
+        x += widths[i];
+      });
+      y += h;
+    }
+    const head = rowHeight(headers, true);
+    room((title ? height(title, w, 13, true) + 3 : 0) + (basis ? height(basis, w, 9) + 6 : 0) + head + (rows.length ? rowHeight(rows[0]) : 26));
+    if (title) para(title, 13, true, navy, 3);
+    if (basis) para(basis, 9, false, muted);
+    draw(headers, head, -1);
+    if (!rows.length) para(empty);
+    rows.forEach((row, i) => {
+      const h = rowHeight(row);
+      if (y + h > bottom) {
+        page();
+        room(head + h);
+        draw(headers, head, -1);
+      }
+      draw(row, h, i);
+    });
+    rect(margin, y, w, 0.7, "#BAD4D6");
+    y += 14;
+  }
+  function chart(g: Grid) {
+    const series = g.columns.slice(1);
+    if (!g.rows.length) { para(g.title, 13, true); para(empty); return; }
+    const unit = series[0].type;
+    const title = g.title + (unit === "rupees" ? "  (₹)" : unit === "percent" ? "  (%)" : "");
+    const key = series.map(c => c.label);
+    const values = g.rows.map(r => r.slice(1) as number[]);
+    const names = g.rows.map(r => display(r[0], g.columns[0].type));
+    const stacked = g.kind === "stacked";
+    const min = Math.min(0, ...values.map(row => stacked ? row.reduce((s, n) => s + Math.min(n, 0), 0) : Math.min(...row)));
+    const max = Math.max(0, ...values.map(row => stacked ? row.reduce((s, n) => s + Math.max(n, 0), 0) : Math.max(...row)));
+    const donut = g.kind === "donut";
+    if (donut && names.length > 12) throw new UserError("Choose at most 12 categories for a doughnut.");
+    const count = donut ? 12 : 10;
+    for (let offset = 0; offset < names.length; offset += count) {
+      const subset = names.slice(offset, offset + count);
+      const legend = donut ? subset.map((n, i) => n + "   " + display(values[i][0], unit)) : key;
+      const legendW = donut ? w - 225 : w / legend.length;
+      const heights = legend.map(l => height(l, legendW - 17, 9) + 4);
+      const labelW = (w - 68) / subset.length;
+      const labelH = Math.max(...subset.map(l => height(l, labelW - 4, 8)));
+      const h = donut ? Math.max(190, heights.reduce((a, b) => a + b)) : 171 + labelH + Math.max(...heights);
+      room(h + height(title, w, 13, true) + height(g.basis, w, 9) + 22);
+      para(title, 13, true, navy, 2);
+      if (g.basis) para(g.basis, 9, false, muted);
+      let top = y;
+      const color = (i: number) => palette[i % palette.length];
+      legend.forEach((l, i) => {
+        const x = margin + (donut ? 217 : i * legendW);
+        rect(x, top + 3, 8, 8, color(i));
+        text(l, x + 13, top, legendW - 15, 9);
+        if (donut) top += heights[i];
+      });
+      if (donut) {
+        const sum = values.reduce((n, r) => n + r[0], 0);
+        let angle = -Math.PI / 2;
+        if (sum) values.forEach(([v], i) => {
+          const end = angle + Math.PI * 2 * v / sum;
+          if (v) {
+            // PDFKit has arc() at runtime, but its separate type package omits it.
+            const pen = d as typeof d & { arc(x: number, y: number, radius: number, start: number, end: number): typeof d };
+            pen.moveTo(margin + 95, y + 92);
+            pen.arc(margin + 95, y + 92, 83, angle, end).closePath().fill(color(i));
+          }
+          angle = end;
+        });
+        d.circle(margin + 95, y + 92, 49).fill("#FFFFFF");
+        text(display(sum, unit), margin + 55, y + 83, 85, 11, true);
+      } else {
+        top += Math.max(...heights) + 11;
+        const scale = (v: number) => top + 143 * (max - v) / (max - min || 1);
+        const x0 = margin + 68;
+        for (let i = 0; i <= 4; i++) {
+          const v = min + (max - min) * i / 4;
+          if (i && max === min) break;
+          rect(x0, scale(v), w - 68, 0.45, "#C4D5DA");
+          text(display(v, unit), margin, scale(v) - 6, 62, 8, false, muted, true);
+        }
+        subset.forEach((label, i) => {
+          const x = x0 + labelW * i;
+          text(label, x + 2, top + 149, labelW - 4, 8);
+          let pos = 0, neg = 0;
+          values[i + offset].forEach((v, j) => {
+            if (g.kind === "line") {
+              const cx = x + labelW / 2;
+              if (i) d.moveTo(cx - labelW, scale(values[i + offset - 1][j])).lineTo(cx, scale(v)).lineWidth(1.7).stroke(color(j));
+              d.circle(cx, scale(v), 2.8).fill(color(j));
+            } else {
+              const start = stacked ? (v >= 0 ? pos : neg) : 0;
+              if (v >= 0) pos += v; else neg += v;
+              const bw = Math.min(55, labelW * 0.75) / (stacked ? 1 : series.length);
+              rect(x + (labelW - bw * (stacked ? 1 : series.length)) / 2 + (stacked ? 0 : j * bw),
+                scale(Math.max(start, start + v)), bw, Math.abs(scale(start) - scale(start + v)), color(j));
+            }
+          });
+        });
+      }
+      y += h + 12;
+    }
+  }
+  function paper(p: Paper) {
+    if (!p.keyOnly) {
+      if (p.title !== doc.title) para(p.title, 15, true);
+      instructions(p).forEach(s => para(s, 10));
+      let section = "";
+      for (let i = 0; i < p.questions.length;) {
+        const q = p.questions[i];
+        const pair = p.questions[i + 1];
+        const two = pair && q.section === pair.section && [q, pair].every(a => a.stem.length < 115 && a.options.every(o => o.length < 42));
+        const width = two ? (w - 24) / 2 : w;
+        const group = two ? [q, pair] : [q];
+        const h = Math.max(...group.map(a => height(a.stem, width, 10.5, true) + height(a.options.join("\n"), width, 10))) + 12;
+        if (section !== q.section) {
+          section = q.section;
+          room(h + height(section, w, 12, true) + 6);
+          para(section, 12, true, teal);
+        }
+        room(h);
+        group.forEach((a, j) => {
+          const x = margin + j * (width + 24);
+          text(a.stem, x, y, width, 10.5, true);
+          text(a.options.join("\n"), x, y + height(a.stem, width, 10.5, true) + 2, width, 10);
+        });
+        i += group.length;
+        y += h;
+      }
+      if (p.sheet) {
+        page(false);
+        para("Answer sheet", 19, true);
+        para(p.title);
+        para(instructions(p)[1], 10);
+        table(["Answer", "Answer", "Answer", "Answer"], sheetRows(p), []);
+      }
+    }
+    if (p.questions[0]?.solution) {
+      if (!p.keyOnly) page(false);
+      para("Answer key and solutions", 18, true);
+      para(p.title, 11, true, teal);
+      for (const q of p.questions) para(q.solution!, 10.5);
+    }
+  }
+
+  page(doc.blocks.some(b => b.type === "table" && b.columns.length > 6) && !doc.blocks.some(b => b.type === "paper"));
+  para(doc.title, 23, true, navy, 3);
+  if (doc.subtitle) para(doc.subtitle, 11, false, muted);
+  y += 7;
+  for (const [i, b] of doc.blocks.entries()) {
+    switch (b.type) {
+      case "heading": room(45); para(b.text, 14, true, teal); break;
+      case "paragraph": case "list": for (const line of lines(b)) para(line); break;
+      case "table": table(labels(b), b.rows.map(r => cells(b, r)), b.columns.map(c => numeric(c.type)), b.title, b.basis); break;
+      case "chart": chart(b); break;
+      case "stats":
+        for (let k = 0; k < b.items.length; k += 3) {
+          const row = b.items.slice(k, k + 3), width = w / row.length;
+          const h = Math.max(...row.map(s => height(s.label, width - 24, 10) + height(display(s.value, s.unit), width - 24, 17, true))) + 17;
+          room(h);
+          row.forEach((s, j) => {
+            const x = margin + j * width;
+            rect(x, y, width - 5, h, light);
+            text(s.label, x + 9, y + 6, width - 24, 10, false, muted);
+            text(display(s.value, s.unit), x + 9, y + 8 + height(s.label, width - 24, 10), width - 24, 17, true, teal);
+          });
+          y += h + 8;
+        }
+        break;
+      case "paper": paper(b); break;
+      case "page_break": if (i < doc.blocks.length - 1 && y > 58) page(); break;
+    }
+  }
+  const parts = d.bufferedPageRange().count;
+  for (let i = 0; i < parts; i++) {
+    d.switchToPage(i);
+    const foot = d.page.height - 40;
+    rect(margin, foot, d.page.width - 2 * margin, 0.6, "#BCD3D8");
+    text("Page " + (i + 1) + " of " + parts, d.page.width - margin - 130, foot + 6, 130, 9, false, muted, true);
+    text(centre, margin, foot + 6, 200, 9, false, muted);
+  }
+  d.end();
+  return { bytes: await done, parts };
+}

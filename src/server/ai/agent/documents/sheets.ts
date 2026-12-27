@@ -39,10 +39,10 @@ export function csv(doc: DocumentSpec): Output {
   return { bytes: Buffer.from("\ufeff" + rows.map(row => row.map(field).join(",")).join("\r\n") + "\r\n") };
 }
 
-const formats = { percent: "0.00%", rupees: '"₹"#,##0.00;[Red]-"₹"#,##0.00', date: "dd mmm yyyy", number: "#,##0.####", text: "@" };
+const formats = { percent: "0.00%", rupees: '"₹"#,##0.00;[Red]-"₹"#,##0.00', date: "dd mmm yyyy", number: "General", text: "@" };
 export async function xlsx(doc: DocumentSpec): Promise<Output> {
-  const { Workbook } = await import("exceljs");
-  const book = new Workbook();
+  const { default: Excel } = await import("exceljs");
+  const book = new Excel.Workbook();
   book.creator = centre;
   book.title = doc.title;
   book.calcProperties.fullCalcOnLoad = true;
