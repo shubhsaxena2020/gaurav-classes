@@ -9,6 +9,7 @@ import { Badge, Button, Card, EmptyState, Field, FormMessage, Input, LinkButton,
 import { Dialog } from "@/components/ui/dialog";
 import type { Product } from "@/server/store-products";
 import { PayQR, type Payee } from "./pay-qr";
+import { BookCover, StoreTitle } from "@/components/pages/books";
 import "./store.css";
 
 const centreItem = (p: Product) => p.kind === "Centre item" || /\b(id card|study bag)\b/i.test(p.name);
@@ -69,6 +70,8 @@ export function Catalogue({ items, payee, token, demo, viewer, readOnly = false 
 }) {
   const [state, action, busy] = useActionState(checkout, {});
   const [cart, setCart] = useState<Record<string, number>>({});
+  const publicShop = !viewer && !readOnly;
+  const [product, setProduct] = useState<Product>();
   const [filter, setFilter] = useState("All");
   const [delivery, setDelivery] = useState(false);
   const [upi, setUpi] = useState(false);
@@ -83,18 +86,30 @@ export function Catalogue({ items, payee, token, demo, viewer, readOnly = false 
   const group = (p: Product) => p.batchId ? groups[2] : centreItem(p) ? groups[3] : groups[1];
   const update = (p: Product, delta: number) => setCart({ ...cart, [p.id]: (cart[p.id] || 0) + delta });
   const limit = (p: Product) => p.batchId ? 1 : Math.min(99, p.stock);
+  const addLabel = (p: Product) => {
+    if (publicShop && !limit(p)) return "Sold out · " + p.name;
+    return "Add " + p.name + (publicShop && cart[p.id] ? ` · ${cart[p.id]} added` : "");
+  };
+  const cover = (p: Product) => p.photo || centreItem(p) ? <Cover p={p} /> : <BookCover product={p} />;
   if (state.ok) return <Card className="mx-auto mt-8 max-w-lg space-y-4 p-7 text-center">
-    <Check className="mx-auto size-10 text-ok" /><h1 className="t-page">Order placed</h1>
+    <Check className="mx-auto size-10 text-ok" /><h1 className="t-page" tabIndex={-1} ref={heading => {
+      if (heading && publicShop) {
+        heading.focus();
+        heading.scrollIntoView({ block: "center" });
+      }
+    }}>Order placed</h1>
+    {publicShop && demo && <Badge tone="warn">Sample order</Badge>}
     <p className="text-xl font-bold" data-testid="order-number">{state.message}</p>
     <p>Save this number. {upi ? "The centre will verify your UPI payment." : "Pay at the centre."} {viewer ? "Follow progress in My orders." : "Track it with the phone number you entered."}</p>
     {viewer ? <LinkButton href="/shop/orders">My orders</LinkButton> : <Tracker />}
     <Button variant="ghost" onClick={() => location.reload()}>Back to store</Button>
   </Card>;
   return <>
+    {publicShop ? <StoreTitle demo={demo}><Tracker /></StoreTitle> :
     <PageHeader title="Study store" subtitle="Books, notes and courses from Gaurav Classes." actions={<>
       {demo && <Badge tone="warn">Sample prices</Badge>}
-      {viewer ? <LinkButton href="/shop/orders" variant="secondary">My orders</LinkButton> : !readOnly && <Tracker />}
-    </>} />
+      {viewer ? <LinkButton href="/shop/orders" variant="secondary">My orders</LinkButton> : null}
+    </>} />}
     <div className="mb-5 flex flex-wrap items-center gap-2">
       {groups.map((g) => <Button key={g} size="sm" variant={filter === g ? "primary" : "secondary"} aria-pressed={filter === g} onClick={() => setFilter(g)}>{g}</Button>)}
     </div>
@@ -104,21 +119,33 @@ export function Catalogue({ items, payee, token, demo, viewer, readOnly = false 
     <div className={readOnly ? "" : "grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]"}>
       <div className="store-grid">
         {items.filter((p) => filter === "All" || group(p) === filter).map((p) => <Card key={p.id} className="store-product flex min-w-0 flex-col overflow-hidden">
-          <Cover p={p} />
+          {publicShop ? cover(p) : <Cover p={p} />}
           <div className="flex grow flex-col gap-2 p-4">
             <p className="text-xs font-semibold text-muted">{p.kind}{p.batchId ? " · Online" : p.stock < 6 && p.stock ? " · " + p.stock + " left" : ""}</p>
-            <h2 className="grow text-lg leading-tight font-bold wrap-anywhere">{p.name}</h2>
+            <h2 className="grow text-lg leading-tight font-bold wrap-anywhere">
+              {publicShop ? <button type="button" className="store-preview" aria-haspopup="dialog" onClick={() => setProduct(p)}>{p.name}</button> : p.name}
+            </h2>
             <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
               <div><b className="text-lg">{formatINR(p.price)}</b> {p.mrp > p.price && <s className="text-xs text-muted">{formatINR(p.mrp)}</s>}</div>
-              {!readOnly && <Button size="sm" aria-label={"Add " + p.name} variant={cart[p.id] ? "primary" : "secondary"} disabled={busy || (cart[p.id] || 0) >= limit(p)} onClick={() => update(p, 1)}>
+              {!readOnly && <Button size="sm" aria-label={addLabel(p)} variant={cart[p.id] ? "primary" : "secondary"} disabled={busy || (cart[p.id] || 0) >= limit(p)} onClick={() => update(p, 1)}>
                 {limit(p) ? <><Plus size={14} />{cart[p.id] ? cart[p.id] + " added" : "Add"}</> : "Sold out"}</Button>}
             </div>
           </div>
         </Card>)}
         {!items.some((p) => filter === "All" || group(p) === filter) && <EmptyState title="No items available" />}
       </div>
+      {product && <Dialog open onClose={() => setProduct(undefined)} title={product.name}>
+        {cover(product)}
+        <p className="my-4 font-bold">{product.kind} · {formatINR(product.price)} {demo && <Badge tone="warn">Sample price</Badge>}</p>
+        <p className="mb-5">{product.batchId ? "Digital access opens after payment and student verification by the centre." : "Pick up at Gaurav Classes or choose delivery at checkout."}</p>
+        <Button className="w-full" disabled={busy || (cart[product.id] || 0) >= limit(product)}
+          onClick={() => { update(product, 1); setProduct(undefined); }}>
+          {!limit(product) ? "Sold out" : cart[product.id] >= limit(product) ? "Already in cart" : "Add to cart"}
+        </Button>
+      </Dialog>}
       {!readOnly && <Card id="cart" className="scroll-mt-20 p-5 max-lg:mb-16 lg:sticky lg:top-16 lg:max-h-[calc(100dvh-6rem)] lg:overflow-auto">
         <h2 className="flex items-center gap-2 text-lg font-bold"><ShoppingBag size={19} />Your cart</h2>
+        {publicShop && demo && !!selected.length && <p className="mt-2 text-sm font-bold">Sample prices</p>}
         {!selected.length ? <p className="mt-3 text-sm text-muted">Choose an item to start your order.</p> :
           <form action={action} className="mt-4 space-y-3">
             <Trap /><input type="hidden" name="token" value={token} /><input type="hidden" name="viewer" value={viewer?.id ?? ""} />
@@ -132,6 +159,7 @@ export function Catalogue({ items, payee, token, demo, viewer, readOnly = false 
               </div>
             </div>)}
             <p className="flex justify-between text-lg font-bold">Total <span>{formatINR(total)}</span></p>
+            {publicShop && <h3>Checkout</h3>}
             {viewer ? <p className="text-sm">{viewer.name} · {viewer.phone}</p> : <>
               <Field label="Full name"><Input name="name" value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={80} autoComplete="name" /></Field>
               <Field label="Phone"><Input name="phone" value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" pattern="[6-9][0-9]{9}" maxLength={10} placeholder="10-digit mobile number" required autoComplete="tel" /></Field>

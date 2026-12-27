@@ -1,0 +1,127 @@
+.shop {
+  --line: #637970;
+  --surface-2: var(--sky);
+  --warn-tint: var(--gold);
+  --warn: var(--green);
+  padding: 0 var(--gutter) 7vw;
+  min-height: 76vh;
+  display: flow-root;
+}
+.title {
+  margin: 0 calc(-1 * var(--gutter)) 32px;
+  padding: 3.8vw var(--gutter) 4.5vw;
+  background: var(--red);
+  color: var(--paper);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.title h1 { font-size: 11vw; text-shadow: 0 .045em #a01c0c; }
+.stack { font: 400 1.94vw/1.3 var(--display); width: 15vw; text-transform: uppercase; rotate: -9deg; }
+.stack span {
+  display: block;
+  padding: .22em 1em;
+  background: linear-gradient(#ffffff45, transparent 23%, transparent 70%, #2706004d), var(--green);
+  text-align: center;
+  border-radius: .32em .18em .18em .32em;
+  border-inline: .25em double;
+  box-shadow: 0 3px 0 #3e1207, 0 8px 12px #50140855;
+}
+.stack span:first-child { translate: -7%; rotate: -4deg; background-color: var(--gold); color: var(--green); }
+.stack span:last-child { translate: -4%; background-color: var(--sky); color: var(--green); }
+.track { display: grid; justify-items: center; gap: 13px; }
+.track span { color: var(--green); }
+.track button { border: 0; padding-inline: 22px; }
+.shop :global(.store-grid) { gap: 20px; }
+.shop :global(.store-product), .shop :global(#cart) { border: 0; border-radius: 19px; box-shadow: 0 4px #063e3214; }
+.shop :global(.store-product) h2 { font: 800 clamp(18px,1.4vw,25px)/1.1 var(--font-body), sans-serif; text-transform: none; }
+.shop :global(.store-product) p { font-size: 14px; }
+.shop :global(.store-product) button:not(:global(.store-preview)) { position: relative; background: var(--green); color: var(--paper); border: 0; padding: 0 16px; }
+.shop :global(.store-product) button:not(:disabled,:global(.store-preview)):hover { background-color: var(--brand-hover); }
+.shop :global(.store-product) { position: relative; }
+.shop :global(.store-product) h2 button { text-align: left; min-height: 0; font: inherit; letter-spacing: inherit; }
+.shop :global(.store-preview)::after { content: ""; position: absolute; inset: 0; }
+.shop :global(.store-preview):hover { text-decoration: underline; }
+.shop :global(.store-preview):focus-visible { outline-offset: 4px; border-radius: 3px; }
+.shop :global(.store-art), .art {
+  height: 218px;
+  background: var(--sky);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  grid-template-rows: 100%;
+}
+.art[data-kind="Printed notes"] { background: var(--gold); }
+.art[data-kind="digital"] { background: var(--green); }
+.book {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 136px;
+  height: 170px;
+  padding: 10px 6px 12px 12px;
+  background: linear-gradient(90deg,#0003,transparent 5%,#0002 6%,#ffffff30 8%,transparent 10%), var(--red);
+  color: var(--paper);
+  box-shadow: 1px 2px 0 #fee4ba, 3px 4px 0 #fff, 5px 7px 0 #9e2f18, 8px 14px 14px #10201355;
+  border-radius: 4px 4px 2px 4px;
+  transform: perspective(500px) rotateY(-13deg) rotateZ(-9deg);
+  transition: transform .34s var(--ease-out);
+}
+.book strong { font: 400 31px/1.1 var(--display); letter-spacing: -.015em; text-transform: uppercase; }
+.book span { font: 800 11px/1.1 var(--font-body), sans-serif; text-align: center; overflow: hidden; overflow-wrap: anywhere; max-height: 2.2em; }
+.book span:first-child { text-transform: uppercase; font-size: 9px; letter-spacing: .06em; }
+.book img { width: 74px; height: 74px; filter: drop-shadow(0 5px 3px #18161155); }
+.art[data-kind="Printed notes"] .book { background-color: var(--green); rotate: 14deg; box-shadow: 1px 2px #fff, 3px 5px #fdeed7, 4px 6px var(--green), 8px 12px 10px #5429004d; }
+.art[data-kind="digital"] .book {
+  width: 178px;
+  height: 148px;
+  border: 6px solid #14201f;
+  border-radius: 12px;
+  background: var(--sky);
+  color: var(--green);
+  padding: 6px;
+  box-shadow: inset 0 0 0 2px white, 3px 4px #80928c, 7px 12px 13px #00120b80;
+}
+.art[data-kind="digital"] img { width: 60px; height: 60px; }
+@media (prefers-reduced-motion: no-preference) {
+  .shop :global(.store-product):is(:hover,:focus-within) .book { transform: perspective(500px) rotateY(10deg) rotateZ(-2deg) scale(1.08); }
+}
+.shop :global(#cart) { padding: 24px; background: var(--gold); scroll-margin-top: 18px; }
+.shop :global(#cart) h2 { font-size: 40px; }
+.shop :global(#cart) h3 { font-size: 28px; padding-top: 10px; }
+.shop :global(#cart) p { font-size: 16px; }
+.shop :global(#cart) h2 svg { width: 32px; height: 32px; }
+.shop :global(#cart) button[type=button] { min-height: 36px; }
+.shop:has(:global(#cart):focus-within) :global(.cart-bar) { display: none; }
+.shop :global(.cart-bar) a { font-size: 17px; }
+.shop dialog { text-align: left; padding: 6px; max-height: 90dvh; }
+.shop dialog h2 { font-size: clamp(30px,3.5vw,42px); overflow-wrap: anywhere; }
+.shop dialog .art { border-radius: 14px; }
+.shop:has(> div > [data-testid="order-number"]) { padding-block: 6vw; background: var(--sky); }
+.shop > div:has(> [data-testid="order-number"]) { background: var(--paper); border: 0; border-radius: 22px; }
+.shop > div:has(> [data-testid="order-number"]) h1 { font-size: 54px; }
+.shop [data-testid="order-number"] { font-size: 24px; padding: 12px 0; border-block: 2px dashed; overflow-wrap: anywhere; }
+@media (max-width: 1000px) {
+  .title h1 { font-size: 10vw; }
+  .stack { font-size: 2.3vw; }
+  .shop :global(#cart) { max-width: 620px; width: 100%; justify-self: center; }
+}
+@media (max-width: 700px) {
+  .title { position: relative; align-items: start; flex-direction: column; padding-block: 27px 32px; margin-bottom: 22px; }
+  .title h1 { font-size: 13vw; }
+  .stack { position: absolute; right: 6vw; width: 23vw; top: 18%; font-size: 3.2vw; }
+  .track { display: flex; align-items: center; flex-direction: row-reverse; margin-top: 18px; }
+  .track button { padding-inline: 16px; }
+  .shop :global(.store-grid) { gap: 12px; }
+  .shop button[aria-pressed] { font-size: 14px; padding-inline: 11px; }
+  .shop :global(.store-product) :is(.art,:global(.store-art)) { height: 42vw; }
+  .shop :global(.store-product) .book { scale: .76; }
+  .shop :global(.store-product) p { font-size: 13px; }
+  .shop :global(.store-product) h2 { font-size: 17px; }
+  .shop :global(.store-product) button { width: 100%; }
+  .shop :global(#cart) { padding: 20px; }
+}
+@media (max-width: 370px) {
+  .shop :global(.store-product) .book { scale: .65; }
+}
