@@ -17,17 +17,17 @@ const TABS = [
 export function FeesNav() {
   const pathname = usePathname() ?? "";
   return (
-    <nav aria-label="Fees sections" className="no-print -mx-4 mb-6 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-      <ul className="flex min-w-max gap-1 rounded-xl border border-line bg-surface p-1 shadow-card">
+    <nav aria-label="Fees sections" className="no-print mb-4 sm:mb-6">
+      <ul className="flex flex-wrap gap-1 rounded-xl border border-line bg-surface p-1 shadow-card">
         {TABS.map((t) => {
           const active = t.exact ? pathname === t.href : pathname === t.href || pathname.startsWith(t.href + "/");
           return (
-            <li key={t.href}>
+            <li key={t.href} className="max-sm:grow">
               <Link
                 href={t.href}
                 prefetch={false}
                 aria-current={active ? "page" : undefined}
-                className={cn("block rounded-lg px-4 py-2 text-sm font-semibold transition-colors", active ? "bg-brand text-brand-fg shadow-sm" : "text-muted hover:bg-background hover:text-foreground")}
+                className={cn("block rounded-lg px-2 py-2 text-center text-[13px] font-semibold transition-colors sm:px-4 sm:text-sm", active ? "bg-brand text-brand-fg shadow-sm" : "text-muted hover:bg-background hover:text-foreground")}
               >
                 {t.label}
               </Link>

@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { getDb, isDemoMode } from "@/db";
 import { requirePath, scopeOf } from "@/lib/auth";
-import { formatINR, paiseToInput } from "@/lib/money";
+import { formatDate, formatINR, paiseToInput } from "@/lib/money";
 import { billById } from "@/server/store-bills";
 import { billReceipts } from "@/server/store-reports";
 import { centre } from "@/server/store-products";
@@ -32,7 +32,7 @@ export default async function BillDetail({ params }: { params: Promise<{ id: str
             {b.orderId && <LinkButton size="sm" variant="secondary" href={"/orders/" + b.orderId}>Order</LinkButton>}
           </div>
           <BillShare token={b.shareToken} phone={b.phone} message={message} />
-          {entries.map((e,i) => <div key={i} className="border-t border-line pt-2 text-sm">{e.day} · {e.mode.toUpperCase()} · {formatINR(e.fee ?? e.amount)}
+          {entries.map((e,i) => <div key={i} className="border-t border-line pt-2 text-sm">{formatDate(e.day)} · {e.mode.toUpperCase()} · {formatINR(e.fee ?? e.amount)}
             {e.id && <Link className="block font-semibold text-brand" href={"/receipts/" + e.id}>Fee receipt {e.label}</Link>}
           </div>)}
         </Card>

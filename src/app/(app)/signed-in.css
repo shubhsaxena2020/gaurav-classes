@@ -1,3 +1,13 @@
+/* The printed receipt stays on white paper in both themes. */
+.gc-app .print-sheet {
+  --foreground: #1a1a1d;
+  --muted: #595c63;
+  --line: #e3e3e6;
+  --surface-2: #f4f4f5;
+  --brand: #c62828;
+  --brand-fg: #fff;
+}
+
 /* Keep captions legible even with the compact desktop root size. */
 .gc-app {
   --text-xs: 12px;

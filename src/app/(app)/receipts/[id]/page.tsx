@@ -55,27 +55,27 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
         </Link>
       </div>
 
-      <article className="print-sheet mx-auto max-w-2xl rounded-2xl border border-line bg-white p-6 text-[15px] text-foreground shadow-card sm:p-10" aria-label={`Receipt ${r.receiptLabel}`}>
-        <header className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-ink pb-5">
+      <article className="print-sheet mx-auto max-w-2xl rounded-2xl border border-line bg-white p-4 text-[15px] wrap-anywhere text-foreground shadow-card sm:p-10" aria-label={`Receipt ${r.receiptLabel}`}>
+        <header className="flex flex-wrap items-start justify-between gap-3 border-b-2 border-brand pb-4">
           <div className="flex items-center gap-3">
-            <div className="grid size-12 place-items-center rounded-xl bg-brand text-xl font-extrabold text-brand-fg" aria-hidden>
+            <div className="hidden size-12 place-items-center rounded-xl bg-brand sm:grid text-xl font-extrabold text-brand-fg" aria-hidden>
               G
             </div>
             <div className="leading-tight">
               <p className="text-lg font-extrabold tracking-tight">Gaurav Classes</p>
               <p className="text-sm font-semibold text-muted">{sample ? "Sample receipt · Do not pay" : `${r.branch.name} branch`}</p>
-              {r.branch.address && <p className="max-w-xs text-xs text-muted">{r.branch.address}</p>}
+              {(sample || r.branch.address) && <p className="max-w-xs text-xs text-muted">{sample ? "Kanpur" : r.branch.address}</p>}
               {r.branch.phone && <p className="tabular text-xs text-muted">{r.branch.phone}</p>}
             </div>
           </div>
-          <div className="text-right">
-            <p className="text-xs font-bold uppercase tracking-[0.14em] text-muted">Fee receipt</p>
-            <p className="tabular text-2xl font-extrabold">{r.receiptLabel}</p>
+          <div className="ml-auto text-right">
+            <h1 className="text-xs font-bold uppercase tracking-wide text-muted">Fee receipt</h1>
+            <p className="tabular font-display text-xl font-bold sm:text-2xl">{r.receiptLabel}</p>
             <p className="text-sm text-muted">{formatDate(r.receivedOn)}</p>
           </div>
         </header>
 
-        <section className="mt-5 grid gap-4 sm:grid-cols-2">
+        <section className="mt-4 grid grid-cols-2 gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-wide text-muted">Received from</p>
             <p className="mt-0.5 text-base font-bold">{r.studentName}</p>
@@ -120,7 +120,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
           </tbody>
         </table>
 
-        <div className="mt-2 flex items-center justify-between rounded-xl border border-line bg-surface-2 px-5 py-4 text-foreground">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface-2 px-4 py-3 text-foreground">
           <div>
             <p className="text-xs font-bold uppercase tracking-wide text-muted">Amount received</p>
             <p className="text-sm text-muted">
@@ -131,7 +131,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
           <p className="tabular text-3xl font-extrabold">{formatINR(r.amountPaise)}</p>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
           <div>
           <dl className="space-y-1 text-sm">
             <div className="flex gap-6">
@@ -154,14 +154,14 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
           {qr && (
             <div className="text-center">
               <div className="inline-block rounded-lg border border-line p-1" role="img" aria-label="UPI QR code to pay the balance" dangerouslySetInnerHTML={{ __html: qr }} />
-              <p className="mt-1 text-[11px] text-muted">{sample ? "Sample UPI code · Do not pay" : "Scan to pay the balance by UPI"}</p>
+              <p className="mt-1 text-xs text-muted">{sample ? "Sample UPI code · Do not pay" : "Scan to pay the balance by UPI"}</p>
             </div>
           )}
         </div>
 
-        <footer className="mt-8 flex items-end justify-between border-t border-line pt-4 text-xs text-muted">
-          <p>Received by {r.receivedByName || "the front desk"}. This is a computer generated receipt; fees once paid are refunded only as per centre policy.</p>
-          <p className="shrink-0 pl-4 font-semibold">Authorised signatory</p>
+        <footer className="mt-8 flex flex-wrap items-end justify-between gap-3 border-t border-line pt-4 text-xs text-muted">
+          <p className="flex-1 basis-60">Received by {r.receivedByName || "the front desk"}. Refunds are subject to centre policy.</p>
+          <p className="ml-auto shrink-0 font-semibold">Authorised signatory</p>
         </footer>
       </article>
     </>
