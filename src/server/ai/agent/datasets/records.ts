@@ -3,14 +3,14 @@ import { enrolments, feeInstalments, payments, refunds, students } from "@/db/sc
 import { todayIST } from "@/lib/money";
 import { listBatches, listProgrammes } from "../../../academic";
 import { workableBatches } from "../../../access";
-import { allocateInstalments, listCashCloses, pagePayments } from "../../../fees";
+import { allocateInstalments, overduePaiseFor, listCashCloses, pagePayments } from "../../../fees";
 import { branchCond } from "../../../scope";
 import { listEnrolments, listStudents, pageStudents } from "../../../students";
 import type { ToolCtx } from "../tools";
 import { dataset, pages, status } from "./base";
 
 const member = { student_id: "text", student: "text", batch: "text", branch: "text", enrolment_id: "text" } as const;
-const feeColumns = { ...member, total: "rupees", paid: "rupees", balance: "rupees", overdue: "rupees", next_due: "date" } as const;
+const feeColumns = { ...member, total: "rupees", paid: "rupees", balance: "rupees", overdue: "rupees", next_due: "date", overdue_since: "date" } as const;
 const instalmentColumns = { ...member, date: "date", instalment: "number", amount: "rupees", paid: "rupees", balance: "rupees", status: "text" } as const;
 
 // Receipts and refunds are separate events. A later refund changes collections on the refund date only.
@@ -42,10 +42,10 @@ export async function balances(ctx: ToolCtx, studentId?: string, transactions?: 
   return all.map(e => {
     const net = paid.get(e.id) ?? 0;
     const items = allocateInstalments(byId.get(e.id) ?? [], net, today);
-    const overdue = items.reduce((n, i) => n + (i.status === "overdue" ? i.amountPaise - i.paidPaise : 0), 0);
+    const overdue = overduePaiseFor(items);
     const person = { student_id: e.studentId, student: e.studentName, batch: e.batchName, branch: e.branchName, enrolment_id: e.id };
     return {
-      fee: { ...person, total: e.totalFeePaise / 100, paid: net / 100, balance: (e.totalFeePaise - net) / 100, overdue: overdue / 100, next_due: items.find(i => i.status !== "paid")?.dueOn ?? null },
+      fee: { ...person, total: e.totalFeePaise / 100, paid: net / 100, balance: (e.totalFeePaise - net) / 100, overdue: overdue / 100, overdue_since: items.find(i=>i.status==="overdue")?.dueOn ?? null, next_due: items.find(i => i.status !== "paid" && i.status !== "overdue")?.dueOn ?? null },
       instalments: items.map(i => ({ ...person, date: i.dueOn, instalment: i.seq, amount: i.amountPaise / 100, paid: i.paidPaise / 100, balance: (i.amountPaise - i.paidPaise) / 100, status: i.status })),
     };
   });
@@ -83,7 +83,7 @@ export const records = [
       student_id: e.studentId, student: e.studentName, batch: e.batchName, batch_id: e.batchId, branch: e.branchName,
       enrolment_id: e.id, course: e.programmeName, date: e.joinedOn, status: e.status,
     }))),
-  dataset("fees", "Current active enrolments. Paid is net of refunds. Count distinct student_id for people. Dates filter next due.", "fees.view", feeColumns,
+  dataset("fees", "Current active enrolments. Paid is net of refunds. Count distinct student_id for people. Owing or pending means balance, including future instalments. Late, overdue or crossed the date means overdue only. Dates filter next due.", "fees.view", feeColumns,
     async ctx => (await balances(ctx)).map(r => r.fee)),
   dataset("instalments", "Active fee instalments by due date. Overdue starts the next day.", "fees.view", instalmentColumns,
     async ctx => (await balances(ctx)).flatMap(r => r.instalments)),
