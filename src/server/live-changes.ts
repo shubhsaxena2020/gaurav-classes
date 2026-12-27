@@ -10,7 +10,7 @@ import { parseYoutubeId, removeItem } from "./content";
 import { enqueue } from "./jobs";
 import { classNotice, logRoom, roomFor, type Room } from "./live-classes";
 import { googleApi, makeMeet } from "./live-google";
-import { stopBroadcast, stopWarning } from "./live-room";
+import { roomCommand, stopBroadcast, stopWarning } from "./live-room";
 import { liveAudience, whatsappEnabled } from "./live-whatsapp";
 import { discardBroadcast, prepareBroadcast } from "./live-youtube";
 import type { Scope } from "./scope";
