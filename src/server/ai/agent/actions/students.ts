@@ -1,3 +1,8 @@
+import { eq, and } from "drizzle-orm";
+import { enrolments, feeInstalments } from "@/db/schema";
+import { branchCond } from "../../../scope";
+import { restoreFeeTx, type FeeSnapshot } from "../../../fees";
+import type { Undo } from "./base";
 import { z } from "zod";
 import { addDays, formatINR, todayIST } from "@/lib/money";
 import { clean, enrolStudent, moveEnrolment, getStudent, listEnrolments, setEnrolmentStatus, setStudentActive, updateStudent } from "../../../students";
@@ -19,6 +24,45 @@ async function enrolment(c: ToolCtx, v: { student: string; batch: string }) {
     s = await student(c, v.student, b.id);
   return need((await listEnrolments(c.db, c.scope, { studentId: s.id, batchId: b.id, status: "active" }))[0], "Which active enrolment?");
 }
+// The original snapshot is server-only. It is never accepted as a do_action argument.
+function reverse(action: string, before: Record<string, unknown>) {
+  return (result: unknown) => {
+    const { id, updatedAt } = result as { id: string; updatedAt: Date };
+    return { undo: { action, values: { id, version: updatedAt.toISOString(), before } } };
+  };
+}
+export async function restoreStudent(c: ToolCtx, item: Undo) {
+  const { id, version, before } = item.values as { id:string; version:string; before: {
+    fields?: Record<string,string>; active:boolean; batchId:string; batchName:string; joinedOn:string;
+    status:"active"|"completed"|"dropped"; fee:FeeSnapshot; schedule:(typeof feeInstalments.$inferSelect)[];
+  }};
+  const stale = "This record changed after your action. Check it before making another change.";
+  if (item.action === "edit_student" || item.action === "student_active") {
+    const s = need(await getStudent(c.db,c.scope,id), stale);
+    if (s.updatedAt.toISOString() !== version) throw new Ask(stale);
+    if (!before.fields) return change(s.name, s.active ? "Active" : "Inactive", before.active ? "Active" : "Inactive", s,
+      db => setStudentActive(db,c.scope,id,before.active,c.ip));
+    const current = Object.fromEntries(Object.keys(before.fields).map(k => [k,s[k as keyof typeof s]]));
+    return change(s.name, describe(current), describe(before.fields), s,
+      db => updateStudent(db,c.scope,id,{...s,...before.fields},{ip:c.ip}));
+  }
+  const [e] = await c.db.select().from(enrolments).where(and(eq(enrolments.id,id),branchCond(c.scope,enrolments.branchId)));
+  if (!e || e.updatedAt.toISOString() !== version) throw new Ask(stale);
+  const [f] = await enrolmentFees(c.db,c.scope,[id]);
+  const label = f.studentName + " · " + f.batchName;
+  if (item.action === "move_batch") return change(label, f.batchName, before.batchName + " from " + before.joinedOn +
+    ". Carry the same account with " + formatINR(f.balancePaise) + " unpaid.", [e,f],
+    db => moveEnrolment(db,c.scope,{id,from:e.batchId,to:before.batchId,restoreJoinedOn:before.joinedOn},c.ip));
+  if (item.action === "assign_fee_plan") {
+    if (f.paidPaise) throw new Ask("A payment was recorded. The plan cannot be undone.");
+    return change(label,formatINR(e.totalFeePaise),formatINR(before.fee.totalFeePaise) + ", " + before.schedule.length + " original instalments",e,
+      db => restoreFeeTx(db,c.scope,id,before.fee,before.schedule));
+  }
+  if (item.action === "enrol_student" && (f.paidPaise || f.balancePaise)) throw new Ask("Review the fees before ending this enrolment.");
+  return change(label,e.status,before.status + " from " + before.joinedOn + ", " + formatINR(f.balancePaise) + " unpaid", [e,f],
+    db => setEnrolmentStatus(db,c.scope,id,before.status,c.ip,before.joinedOn));
+}
+
 export const students = [
   action(
     "add_student",
@@ -50,7 +94,8 @@ export const students = [
       const keys = Object.keys(changes) as (keyof typeof changes)[];
       if (!keys.length) throw new Ask("What should change?");
       const show = (r: typeof values) => describe(Object.fromEntries(keys.map((k) => [k, r[k]])));
-      return change(s.name, show(s), show(values), s, (db) => updateStudent(db, c.scope, s.id, { ...values, branchId: s.branchId }, { ip: c.ip }));
+      return change(s.name, show(s), show(values), s, (db) => updateStudent(db, c.scope, s.id, { ...values, branchId: s.branchId }, { ip: c.ip }),
+        reverse("edit_student", { fields: Object.fromEntries(keys.map(k => [k,s[k]])) }));
     },
   ),
   action(
@@ -61,7 +106,7 @@ export const students = [
     async (c, v) => {
       const s = need(await getStudent(c.db, c.scope, (await student(c, v.student, undefined, true)).id), "Which student?");
       return change(s.name, s.active ? "Active" : "Inactive", v.active ? "Active" : "Inactive", s, (db) =>
-        setStudentActive(db, c.scope, s.id, v.active, c.ip),
+        setStudentActive(db, c.scope, s.id, v.active, c.ip), reverse("student_active", {active:s.active}),
       );
     },
   ),
@@ -77,7 +122,7 @@ export const students = [
       const prior = (await listEnrolments(c.db, c.scope, { studentId: s.id, batchId: b.id }))[0];
       const joinedOn = v.joined ?? todayIST(c.now);
       return change(s.name, prior?.status ?? "Not enrolled", b.name + " from " + joinedOn + ", no new fee", [s, b, prior], (db) =>
-        enrolStudent(db, c.scope, { studentId: s.id, batchId: b.id, joinedOn }, c.ip),
+        enrolStudent(db, c.scope, { studentId: s.id, batchId: b.id, joinedOn }, c.ip), reverse("enrol_student",{status:prior?.status ?? "dropped",joinedOn:prior?.joinedOn ?? joinedOn}),
       );
     },
   ),
@@ -90,7 +135,8 @@ export const students = [
       const e = await enrolment(c, v);
       const [fee] = await enrolmentFees(c.db, c.scope, [e.id]);
       return change(e.studentName, e.batchName + " active, " + formatINR(fee.netPaidPaise) + " paid",
-        v.status + ". " + formatINR(fee.balancePaise) + " unpaid leaves Dues and reminders. Collection stops. No message sent.", [e, fee], (db) => setEnrolmentStatus(db, c.scope, e.id, v.status, c.ip));
+        v.status + ". " + formatINR(fee.balancePaise) + " unpaid leaves Dues and reminders. Collection stops. No message sent.", [e, fee], (db) => setEnrolmentStatus(db, c.scope, e.id, v.status, c.ip),
+        reverse("leave_batch",{status:e.status,joinedOn:e.joinedOn}));
     },
   ),
   action(
@@ -121,7 +167,8 @@ export const students = [
         return change(e.studentName, money(fee), to.name + " from " + todayIST(c.now) +
           ". Same account, payments and instalments. Earlier attendance stays with " + from.name + ".",
           [e, fee, to, existing.find(r => r.studentId === e.studentId)],
-          db => moveEnrolment(db, c.scope, { id: e.id, from: from.id, to: to.id }, c.ip));
+          db => moveEnrolment(db, c.scope, { id: e.id, from: from.id, to: to.id }, c.ip),
+          reverse("move_batch",{batchId:from.id,batchName:from.name,joinedOn:e.joinedOn}));
       });
     },
   ),
@@ -144,13 +191,19 @@ export const students = [
       const total = computeFee(plan.totalPaise, discountPaise, plan.gstPercent).totalPaise;
       const paid = await listPayments(c.db, c.scope, { enrolmentId: e.id, limit: 1 });
       if (paid.length) throw new Ask("This account has payments. Review it on Fees.");
+      const schedule = await c.db.select().from(feeInstalments).where(eq(feeInstalments.enrolmentId,e.id)).orderBy(feeInstalments.seq);
+      const fee = { feePlanId:e.feePlanId, baseFeePaise:e.baseFeePaise,discountPaise:e.discountPaise,discountReason:e.discountReason,
+        gstPercent:e.gstPercent,gstPaise:e.gstPaise,totalFeePaise:e.totalFeePaise };
       return change(
         e.studentName + " · " + e.batchName,
         formatINR(e.totalFeePaise),
         [plan.name, formatINR(total), total ? plan.instalments + " instalments from " + addDays(e.joinedOn, plan.firstDueDays) +
           (plan.instalments > 1 ? " every " + plan.gapDays + " days" : "") : "No instalments", "discount " + formatINR(discountPaise), v.reason].filter(Boolean).join(", "),
-        [e, plan],
-        (db) => setEnrolmentFee(db, c.scope, e.id, { feePlanId: plan.id, discountPaise, discountReason: v.reason ?? "" }),
+        [e, plan, schedule],
+        async db => {
+          await setEnrolmentFee(db, c.scope, e.id, { feePlanId: plan.id, discountPaise, discountReason: v.reason ?? "" });
+          return (await db.select().from(enrolments).where(eq(enrolments.id,e.id)))[0];
+        }, reverse("assign_fee_plan",{fee,schedule}),
       );
     },
   ),

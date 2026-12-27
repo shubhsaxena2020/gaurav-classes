@@ -1,4 +1,4 @@
-import { beforeAll, expect, it } from "vitest";
+import { beforeAll, expect, it, vi } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { createTestDb, type DB } from "@/db";
 import { DEMO_IDS as ids } from "@/db/seed";
@@ -68,6 +68,56 @@ it("keeps the original weekly class on a clash", async () => {
   expect(await slots()).toContainEqual(first);
 });
 const edit = { student: ids.stuAarav, changes: { school: "New Demo School" } };
+it("retries one serialization conflict, leaves the same card usable after two and never reverses twice", async () => {
+  const before = (await getStudent(db,owner.scope,ids.stuAarav))!.school;
+  const card = await pending(owner,"Correct the school","edit_student",edit);
+  const conflict = {cause:{code:"40001"}};
+  const spy = vi.spyOn(db,"transaction").mockRejectedValueOnce(conflict).mockRejectedValueOnce(conflict);
+  try {
+    expect(await confirmPending(db,owner.scope,card.actionId)).toEqual({ok:false,error:"Someone else changed this. Please confirm again."});
+    expect(spy).toHaveBeenCalledTimes(2);
+    spy.mockRejectedValueOnce(conflict);
+    expect((await confirmPending(db,owner.scope,card.actionId)).ok).toBe(true);
+  } finally { spy.mockRestore(); }
+  const undo = await pending(owner,"Undo that","undo",{});
+  expect((await confirmPending(db,owner.scope,undo.actionId)).ok).toBe(true);
+  expect(await confirmPending(db,owner.scope,undo.actionId)).toMatchObject({ok:true,replayed:true});
+  expect(await prepare(owner,"Undo that","undo",{})).toMatchObject({kind:"clarify"});
+  expect((await getStudent(db,owner.scope,ids.stuAarav))!.school).toBe(before);
+});
+
+it("restores enrolment, status, plan and transfer details through a second confirmation", async () => {
+  const run = async (action:string,values:unknown) => {
+    const p = await pending(owner,"Please do this",action,values);
+    const result = await confirmPending(db,owner.scope,p.actionId);
+    expect(result.ok,action + JSON.stringify(result)).toBe(true);
+  };
+  const undo = () => run("undo",{});
+  const student=ids.stuMeera,batch=ids.batchGnMaths10;
+  await run("student_active",{student,active:false});
+  await undo();
+  expect((await getStudent(db,owner.scope,student))!.active).toBe(true);
+  await run("enrol_student",{student,batch});
+  await undo();
+  await run("enrol_student",{student,batch});
+  await run("assign_fee_plan",{student,batch,plan:"Class 10 Annual"});
+  await undo();
+  const read = async () => (await db.select().from(s.enrolments).where(eq(s.enrolments.studentId,student))).find(e=>e.batchId===batch);
+  expect(await read()).toMatchObject({feePlanId:null,totalFeePaise:0});
+  await run("leave_batch",{student,batch,status:"completed"});
+  await undo();
+  const original = await read();
+  expect(original?.status).toBe("active");
+  await expect(pending(owner,"Move her", "move_batch",{student,from:batch,to:ids.batchGnScience12,fees:"carry"}).then(
+    async p => { const result = await confirmPending(db,owner.scope,p.actionId); if (!result.ok) throw Error(result.error); }
+  )).rejects.toThrow(/already exists/);
+  const before = await db.select().from(s.enrolments).where(eq(s.enrolments.studentId,ids.stuAarav));
+  await run("move_batch",{student:ids.stuAarav,from:batch,to:ids.batchGnScience12,fees:"carry"});
+  await undo();
+  const after = await db.select().from(s.enrolments).where(eq(s.enrolments.studentId,ids.stuAarav));
+  expect(after[0]).toMatchObject({id:before[0].id,joinedOn:before[0].joinedOn,batchId:before[0].batchId,status:"active"});
+  await run("leave_batch",{student,batch,status:"dropped"});
+});
 it("opens sensitive settings on the authorised dashboard screen", async () => {
   for (const page of ["account","staff/new","assistant","system","fees/close","ai","imports"]) {
     expect(await toolByName("open_page")!.prepare(owner,{page})).toMatchObject({kind:"answer",card:{href:"/"+page},summary:expect.any(String)});

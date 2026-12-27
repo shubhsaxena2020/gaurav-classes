@@ -169,8 +169,9 @@ export async function updateStudent(db: DB, scope: Scope, id: string, input: Stu
 export async function setStudentActive(db: DB, scope: Scope, id: string, active: boolean, ip = "") {
   const existing = await getStudent(db, scope, id);
   if (!existing) throw new UserError("Student not found.");
-  await db.update(students).set({ active, updatedAt: new Date() }).where(eq(students.id, id));
+  const [saved] = await db.update(students).set({ active, updatedAt: new Date() }).where(eq(students.id, id)).returning();
   await audit(db, { userId: scope.userId, userName: scope.userName, branchId: existing.branchId, action: active ? "student.activate" : "student.deactivate", entity: "student", entityId: id, ip });
+  return saved;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -328,7 +329,7 @@ export async function moveEnrolment(db: DB, scope: Scope, input: {
   });
 }
 
-export async function setEnrolmentStatus(db: DB, scope: Scope, id: string, status: "active" | "completed" | "dropped", ip = "") {
+export async function setEnrolmentStatus(db: DB, scope: Scope, id: string, status: "active" | "completed" | "dropped", ip = "", restoreJoinedOn?: string) {
   const [row] = await db.select().from(enrolments).where(and(eq(enrolments.id, id), branchCond(scope, enrolments.branchId)));
   if (!row) throw new UserError("Enrolment not found.");
   if (status === "active" && row.status !== "active") {
@@ -336,6 +337,7 @@ export async function setEnrolmentStatus(db: DB, scope: Scope, id: string, statu
     const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(enrolments).where(and(eq(enrolments.batchId, row.batchId), eq(enrolments.status, "active")));
     if (n >= batch.capacity) throw new UserError("The batch is full.");
   }
-  await db.update(enrolments).set({ status, updatedAt: new Date() }).where(eq(enrolments.id, id));
+  const [saved] = await db.update(enrolments).set({ status, joinedOn: restoreJoinedOn, updatedAt: new Date() }).where(eq(enrolments.id, id)).returning();
   await audit(db, { userId: scope.userId, userName: scope.userName, branchId: row.branchId, action: "enrolment.status", entity: "enrolment", entityId: id, details: { status }, ip });
+  return saved;
 }
