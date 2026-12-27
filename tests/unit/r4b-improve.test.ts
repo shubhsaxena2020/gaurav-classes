@@ -63,6 +63,21 @@ describe("never guess between matches (enforced in code)", () => {
 });
 
 describe("multiple changes per message, and structured outcomes", () => {
+  it("asks a teacher for a batch before offering a branch-wide confirmation", async () => {
+    const scope = makeScope((await loadAuthedUser(db, DEMO_IDS.teacherMath))!);
+    const llm = stub(call("post_notice", { title: "Holiday", body: "No class today", target: "branch" }));
+    const r = await runTurn({ db, scope, ip: "", llm }, "Post a branch notice");
+    expect(r.outcome).toBe("clarification");
+    expect(r.cards.some(c => c.type === "preview")).toBe(false);
+  });
+
+  it("shows the selected branch and staff recipients before posting", async () => {
+    const llm = stub(call("post_notice", { title: "Holiday", body: "No class today", target: "branch", branch: "Geeta Nagar" }));
+    const r = await runTurn({ db, scope: owner, ip: "", llm }, "Post a notice in Geeta Nagar");
+    const card = r.cards.find(c => c.type === "preview");
+    expect(card?.preview.lines[0].value).toMatch(/Geeta Nagar.*reception/);
+  });
+
   it("rejects an oversized message before planning a truncated request", async () => {
     const calls = { n: 0 };
     const r = await runTurn({ db, scope: adminGeeta, ip: "", calls, llm: stub({ content: "OK", toolCalls: [] }) }, "x".repeat(2001));
