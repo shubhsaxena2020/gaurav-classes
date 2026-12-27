@@ -40,7 +40,8 @@ export const choices = ["A", "B", "C", "D"] as const;
 const id = z.string().uuid();
 const line = z.string().trim().min(1).max(360);
 export const command = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("sync"), after: z.int().nonnegative(), heartbeat: z.boolean() }),
+  z.object({ type: z.literal("sync"), after: z.int().nonnegative(), heartbeat: z.boolean(), version: z.string().max(160).optional() }),
+  z.object({ type: z.literal("recreate") }),
   z.object({ type: z.literal("start"), confirmed: z.boolean().optional() }),
   z.object({ type: z.literal("end"), recording: z.string().trim().max(1500) }),
   z.object({ type: z.literal("recording"), recording: z.string().trim().min(1).max(1500) }),
