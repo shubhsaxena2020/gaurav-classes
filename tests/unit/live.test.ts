@@ -4,7 +4,8 @@ import { createTestDb, type DB } from "@/db";
 import { DEMO_IDS as ids } from "@/db/seed";
 import { attendanceSheets, contentItems, liveEvents, livePresence, notificationRecipients } from "@/db/schema";
 import { AuthzError } from "@/lib/errors";
-import { command } from "@/lib/live";
+import { boardPage, command, type BoardMark } from "@/lib/live";
+import { activityText, recentEvents } from "@/components/live/activity";
 import { makeScope } from "@/server/scope";
 import { attended, createRoom, rollCall, roomFor } from "@/server/live-classes";
 import { centreNow } from "@/server/live-dashboard";
@@ -16,6 +17,24 @@ const teacher = makeScope({ id: ids.teacherMath, name: "Teacher", role: "teacher
 const student = makeScope({ id: ids.student, name: "Student", role: "student", branchIds: [ids.geeta] });
 const input = { batchId: ids.batchGnMaths10, title: "Live maths", source: "board" };
 const sync = { type: "sync", after: 0, heartbeat: true } as const;
+
+it("sorts by displayed time, deduplicates refreshes and redacts wall payments", () => {
+  const fee = { id: 3, createdAt: new Date(1000), kind: "payment_recorded", payload: { name: "Diya Demo Verma", paise: 250000, batch: "Morning" } };
+  const notice = { ...fee, id: 2, kind: "notice_posted", createdAt: new Date(5000) };
+  expect(recentEvents([fee, notice], [fee]).map(e => e.id)).toEqual([2, 3]);
+  expect(activityText(fee, true)).toEqual({ line: "Diya paid", detail: "Morning" });
+  expect(activityText(fee, false).line).toBe("Diya Demo Verma paid ₹2,500");
+});
+
+it("undo affects only the author's marks and paper and clear apply to one page", () => {
+  const a: BoardMark = { page: 1, ink: "#1a1a1d", author: "a", tool: "pen", points: [10, 15] };
+  const b = { ...a, author: "b" };
+  const marks: BoardMark[] = [a, b, { ...a, tool: "grid" }, { ...a, tool: "undo" }, { ...a, tool: "undo" }];
+  expect(boardPage(marks)).toMatchObject({ grid: true, items: [b] });
+  marks.push({ ...b, page: 2 }, { ...a, page: 2, tool: "clear" });
+  expect(boardPage(marks)).toMatchObject({ grid: false, items: [] });
+  expect(boardPage([...marks, { ...a, tool: "page" }]).items).toEqual([b]);
+});
 
 describe("live classroom", () => {
   let db: DB;

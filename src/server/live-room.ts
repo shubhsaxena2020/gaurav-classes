@@ -27,7 +27,8 @@ async function sync(db: DB, s: Scope, r: Room, cmd: Extract<Command, { type: "sy
   if (cmd.heartbeat) await heartbeat(db, s, r);
   const updates = r.source === "board" ? await db.select({ id: messages.id, kind: messages.kind, body: messages.body, userId: messages.userId })
     .from(messages).where(and(eq(messages.classId, r.id), gt(messages.id, cmd.after),
-      or(eq(messages.kind, "stroke"), and(eq(messages.kind, "signal"), eq(messages.recipient, s.userId)))))
+      or(eq(messages.kind, "stroke"), and(eq(messages.kind, "signal"), eq(messages.recipient, s.userId)),
+        and(eq(messages.kind, "laser"), sql`${messages.createdAt} > now() - interval '2 seconds'`))))
     .orderBy(messages.id).limit(150) : [];
   if (!cmd.heartbeat) return { status, updates };
   const participants = await db.select({ id: users.id, name: users.name, student: sql<boolean>`${users.role}='student'`, muted: people.muted, peer: people.peerId,
@@ -99,6 +100,11 @@ export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command) {
         await tx.update(people).set({ pollId: r.pollId, vote: cmd.vote }).where(mine);
         return;
       case "stroke":
+        if (cmd.stroke.tool === "laser") {
+          await tx.delete(messages).where(and(eq(messages.classId, id), eq(messages.userId, s.userId), eq(messages.kind, "laser")));
+          await tx.insert(messages).values({ ...from, kind: "laser", body: { ...cmd.stroke, points: cmd.stroke.points.slice(-2) } });
+          return;
+        }
         await tx.insert(messages).values({ ...from, kind: "stroke", body: cmd.stroke });
         return;
       case "camera":

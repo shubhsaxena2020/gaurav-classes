@@ -9,6 +9,21 @@ export const stroke = z.object({
 });
 export type Stroke = z.infer<typeof stroke>;
 export type BoardMark = Stroke & { author: string };
+export function boardPage(marks: BoardMark[]) {
+  const page = marks.at(-1)?.page ?? 1;
+  let grid = false;
+  const items: BoardMark[] = [];
+  for (const mark of marks) {
+    if (mark.page !== page || mark.tool === "page") continue;
+    if (mark.tool === "grid" || mark.tool === "plain") grid = mark.tool === "grid";
+    else if (mark.tool === "clear") items.length = 0;
+    else if (mark.tool === "undo") {
+      const i = items.findLastIndex(m => m.author === mark.author);
+      if (i >= 0) items.splice(i, 1);
+    } else items.push(mark);
+  }
+  return { page, grid, items };
+}
 export const choices = ["A", "B", "C", "D"] as const;
 const id = z.string().uuid();
 const line = z.string().trim().min(1).max(360);
