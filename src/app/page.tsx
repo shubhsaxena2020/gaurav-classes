@@ -32,7 +32,8 @@ export const dynamic = "force-dynamic";
 
 export default async function Home() {
   const user = await getUser();
-  if (user) redirect(homeFor(user.role));
+  // In the demo the website stays visible while someone is signed in, so both can be shown side by side.
+  if (user && process.env.DEMO_PILOT !== "1") redirect(homeFor(user.role));
   return (
     <Site>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(organisation).replace(/</g, "\\u003c") }} />
