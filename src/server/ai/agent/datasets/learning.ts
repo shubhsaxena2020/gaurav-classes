@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { batches, enrolments, homework, homeworkDone, students, tests, users } from "@/db/schema";
+import { timetableOccurrences as occurrence, batches, enrolments, homework, homeworkDone, students, tests, users } from "@/db/schema";
 import { attendancePercent } from "@/lib/attendance-rules";
 import { addDays, todayIST } from "@/lib/money";
 import { workableBatches, type StudentContext } from "../../../access";
@@ -71,6 +71,24 @@ export async function classes(ctx: ToolCtx, range: Range, child?: StudentContext
     for (const s of list) if (inScope(ctx.scope, s.branchId)) rows.push({ ...slot(s), date: s.date, status: s.status, cover: s.badges.some(b => b.kind === "substitute") ? "yes" : "no" });
   }
   return rows;
+}
+
+// An older attendance sheet without an occurrence covers its whole batch and date.
+export async function classAlerts(ctx: ToolCtx, today: string): Promise<Row[]> {
+  const ids = (await workableBatches(ctx.db, ctx.scope)).map(b => b.id);
+  if (!ids.length) return [];
+  const yesterday = addDays(today, -1);
+  return calendarPreview(ctx.db, async db => {
+    const classes = await occurrencesForBatches(db, ids, yesterday, today);
+    const missing = await db.select({ id: occurrence.id }).from(occurrence).where(and(
+      inArray(occurrence.batchId, ids), eq(occurrence.date, yesterday), eq(occurrence.countsForAttendance, true),
+      sql`not exists (select from attendance_sheets sh where sh.occurrence_id=${occurrence.id}
+        or (sh.occurrence_id is null and sh.batch_id=${occurrence.batchId} and sh.sheet_date=${occurrence.date}))`
+    ));
+    const unmarked = new Set(missing.map(r => r.id));
+    return classes.filter(s => inScope(ctx.scope, s.branchId) && (s.date === today || unmarked.has(s.id)))
+      .map(s => ({ ...slot(s), date: s.date, status: s.status, reason: s.reasonCode }));
+  });
 }
 
 export const task = { batch: "text", subject: "text", homework: "text", date: "date", status: "text", submitted: "date" } as const;
