@@ -39,6 +39,11 @@ function propose(scope: Scope, name: string, args: object, text = "Please prepar
 }
 
 describe("streaming assistant", () => {
+  it("previews notices with human-readable dates", async () => {
+    const result = await propose(owner, "post_notice", { title: "Holiday 2027-01-09", body: "Closed on 2027-01-09.", target: "all" }, "Post a holiday notice to everyone");
+    const card = result.cards.find(c => c.type === "preview");
+    expect(card?.preview.lines.filter(l => l.value.includes("9 January 2027"))).toHaveLength(2);
+  });
   it("prepares desk statements using the sole enrolment, payment choice and stated mobile", async () => {
     const one = await runTurn(ctx(desk), "Aditi Tiwari just gave us 375 in cash");
     expect(one.cards).toContainEqual(expect.objectContaining({ type: "preview", tool: "record_fee" }));

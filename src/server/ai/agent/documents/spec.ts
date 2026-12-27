@@ -1,3 +1,4 @@
+import { displayDates } from "../display-text";
 import { internalId } from "../work";
 import { z } from "zod";
 import { UserError } from "@/lib/errors";
@@ -73,7 +74,7 @@ export type Output = { bytes: Buffer; parts?: number };
 export const centre = "Gaurav Classes";
 const month = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 export function readableMonths(text: string) {
-  return text.replace(/\b\d{4}-(?:0[1-9]|1[0-2])\b(?!-\d)/g, s => month.format(new Date(s + "-01T00:00:00Z")));
+  return displayDates(text).replace(/\b\d{4}-(?:0[1-9]|1[0-2])\b(?!-\d)/g, s => month.format(new Date(s + "-01T00:00:00Z")));
 }
 export function chartKind(kind: Grid["kind"], labels: Cell[], column?: Column) {
   if (kind !== "line" || column?.type === "date" || /^(month|year|week|weekday|hour|quarter|time)$/i.test(column?.key ?? "")) return kind;
@@ -152,6 +153,8 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
   const blocks: Block[] = [];
   let budget = 4 * 1024 * 1024;
   const add = (b: Block) => {
+    if (b.type === "heading" || b.type === "paragraph") b = { ...b, text: displayDates(b.text) };
+    if (b.type === "list") b = { ...b, items: b.items.map(displayDates) };
     budget -= Buffer.byteLength(JSON.stringify(b));
     if (budget < 0 || blocks.length >= 5000) throw new UserError("Split this report into smaller files.");
     blocks.push(b);
@@ -244,7 +247,7 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
   const letters = spec.blocks[0].type === "fee_reminders" && first?.type === "heading";
   const print = !letters && ["pdf", "docx"].includes(spec.format) ? printLayout(spec, blocks, formatDate(todayIST(now))) : undefined;
   return { print, title: first?.type === "paper" ? (first.keyOnly ? "Answer key and solutions" : "Question paper") : letters ? "Fee reminders" : readableMonths(spec.title),
-    subtitle: first?.type === "paper" || letters ? undefined : spec.subtitle, date: formatDate(todayIST(now)), blocks,
+    subtitle: first?.type === "paper" || letters || !spec.subtitle ? undefined : displayDates(spec.subtitle), date: formatDate(todayIST(now)), blocks,
     letters: letters ? spec.half_page ? "half" : "full" : undefined, landscape: spec.landscape };
 }
 
