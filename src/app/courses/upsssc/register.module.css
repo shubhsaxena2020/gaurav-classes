@@ -1,0 +1,13 @@
+.register, .files article {
+  background: var(--paper); color: var(--pen); padding: clamp(18px,3vw,44px);
+  border-radius: 12px; box-shadow: 0 8px #ffa538, 0 15px #ffce30;
+}
+.register button, .head { display: grid; grid-template-columns: 1fr 1.4fr 1.4fr; align-items: center; width: 100%; text-align: center; }
+.head { font-weight: 800; padding: 10px 0; background: var(--wash); font-size: clamp(14px,1.4vw,22px); }
+.register button { position: relative; font-size: 22px; padding: 20px 0; border-bottom: 1px solid; }
+.register button:hover, .register button[aria-pressed=true] { background: #ffe799; }
+.register i { position: absolute; bottom: 0; left: 0; height: 7px; background: var(--green); transition: width .45s; }
+.register p { margin-top: 24px; min-height: 4.2em; }
+.files article { background: var(--wash); box-shadow: 0 5px #6aac8d; padding: 24px; }
+.files article + article { margin-top: 24px; background: #ffdb74; box-shadow: 0 5px #e7ac43; }
+.files p { margin-top: .6em; }
