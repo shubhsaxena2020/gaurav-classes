@@ -1,4 +1,5 @@
 "use client";
+import { clientId } from "@/lib/client-id";
 
 import { useActionState, useEffect, useMemo, useState } from "react";
 import Link from "@/components/ui/link";
@@ -160,7 +161,7 @@ export function RefundForm({ paymentId, maxPaise, defaultMode, allowDrop }: { pa
   const [state, action, pending] = useActionState(refundAction, init);
   const [open, setOpen] = useState(false);
   // One token per rendered form: a retry of a lost response carries the same token and gets the first refund back. A new result gives the next refund a new token.
-  const formToken = useMemo(() => crypto.randomUUID(), [state]); // eslint-disable-line react-hooks/exhaustive-deps
+  const formToken = useMemo(() => clientId(), [state]); // eslint-disable-line react-hooks/exhaustive-deps
   if (maxPaise <= 0) return null;
   if (!open)
     return (
