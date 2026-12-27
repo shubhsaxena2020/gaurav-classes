@@ -13,7 +13,7 @@ import { setSwitch } from "@/server/ai/service";
 import type { AiProvider } from "@/server/ai/provider";
 import type { ChatLlm, ChatMessage, ChatResult } from "@/server/ai/agent/llm";
 import { Boundary, DataBoundaryError, guardLlm, outbound, outboundText, rosterNames } from "@/server/ai/boundary";
-import { chatHistory, clearHistory, OMITTED_ANSWER, runTurn, systemPrompt, TAINT_MESSAGE } from "@/server/ai/agent/loop";
+import { chatHistory, clearHistory, OMITTED_ANSWER, runTurn, systemPrompt } from "@/server/ai/agent/loop";
 import { confirmPending } from "@/server/ai/agent/pending";
 import { scriptedLlm } from "@/server/ai/agent/scripted";
 import { draftFeeReminders } from "@/server/ai/fee-reminders";
@@ -249,21 +249,19 @@ describe("H1: MCQ drafts and fee reminders", () => {
 });
 
 describe("M1: text other people wrote is marked, kept out of write planning and out of later turns", () => {
-  it("attendance_status and list_batches are untrusted-text reads: a write in the same turn is not prepared", async () => {
+  it("attendance and batch lookups allow a requested change with a review warning", async () => {
     for (const read of [call("attendance_status", { batch: "Class 10 Morning" }), call("list_batches", {})]) {
       const llm = spy(read, call("mark_attendance", { batch: "Class 10 Morning", absent: ["Aarav"] }), say("done"));
       const r = await runTurn(ctx(adminGeeta, llm), "who is absent in Class 10 Morning and mark Aarav absent");
-      expect(r.cards.some((c) => c.type === "preview")).toBe(false);
-      expect(r.text).toBe(TAINT_MESSAGE);
+      expect(r.cards.find(c => c.type === "preview")?.preview.warnings).toContain("Check these details against your request before confirming.");
     }
-    expect(TAINT_MESSAGE).toMatch(/batch names/);
   });
 
   it("a result, error or question that quotes a student name taints the turn whatever the tool author flagged", async () => {
     // fee_dues for one student is not flagged untrustedText, but its answer carries the stored name.
     const llm = spy(call("fee_dues", { student: "Aarav" }), call("post_notice", { title: "Hello all", body: "Hello everyone here", target: "batch", batch: "Class 10 Morning" }), say("done"));
     const r = await runTurn(ctx(adminGeeta, llm), "fees of the first student then post a notice to Class 10 Morning");
-    expect(r.cards.some((c) => c.type === "preview")).toBe(false);
+    expect(r.cards.find(c => c.type === "preview")?.preview.warnings).toBeDefined();
   });
 
   it("a name the user typed themselves does not taint (a normal write still works)", async () => {

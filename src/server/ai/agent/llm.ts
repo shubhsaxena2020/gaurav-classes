@@ -1,4 +1,4 @@
-import { AiProviderError, expandHeaders, isRedirect, isSafeBaseUrl, parseExtraHeaders } from "../provider";
+import { postCompletion, AiProviderError, expandHeaders, isRedirect, isSafeBaseUrl, parseExtraHeaders } from "../provider";
 
 /**
  * The chat-with-tools seam for the assistant and the test generator. OpenAI-compatible (9Router in production):
@@ -22,8 +22,8 @@ export interface ChatLlm {
 
 /** The endpoint cannot be reached at all (laptop off, tunnel down). The UI shows the "offline" message. */
 export class AiOfflineError extends AiProviderError {
-  constructor() {
-    super("offline");
+  constructor(reason = "offline") {
+    super(reason);
   }
 }
 export const AI_OFFLINE_MESSAGE = "AI assistant is offline right now. Nothing was changed. You can do this from the normal screens, or try again in a few minutes.";
@@ -44,10 +44,10 @@ export function agentConfigFromEnv(env: NodeJS.ProcessEnv = process.env): LlmCon
 /** The scripted stand-in model: never in production, unless the E2E flag is explicitly set too. */
 export const scriptedAllowed = (env: NodeJS.ProcessEnv = process.env) => env.AI_TEST_PROVIDER === "scripted" && (env.NODE_ENV !== "production" || env.AI_E2E_SCRIPTED === "1");
 
-const probeCache = new Map<string, { ok: boolean; at: number }>();
+const probeCache = new Map<string, { ok: boolean; at: number; reason: string }>();
 
 /**
- * A fast check of the gateway (3 s, 10 s on local 9Router). Cached for 20 s when up and 5 s when down. Only a 2xx answer counts as up:
+ * Check the gateway twice at most, allowing six seconds per attempt. Cached for 20 s when up and 5 s when down. Only a 2xx answer counts as up:
  * a 401/403 (bad key or missing header), a 404 or a 5xx means a completion would fail too. The feature name goes into the header the same way as on a real call.
  */
 export async function gatewayUp(baseUrl: string, apiKey: string, fetchImpl: typeof fetch = fetch, now = Date.now(), extraHeaders: Record<string, string> = {}, feature = "assistant"): Promise<boolean> {
@@ -55,16 +55,18 @@ export async function gatewayUp(baseUrl: string, apiKey: string, fetchImpl: type
   const hit = probeCache.get(key);
   if (hit && now - hit.at < (hit.ok ? 20_000 : 5_000)) return hit.ok;
   let ok = false;
-  try {
-    // Local 9Router aggregates a large model list and can take longer than a completion.
-    const timeout = /^http:\/\/(localhost|127\.0\.0\.1):20128\//.test(baseUrl) ? 10_000 : 3_000;
-    const res = await fetchImpl(`${baseUrl.replace(/\/+$/, "")}/models`, { headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(extraHeaders, feature), Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(timeout), redirect: "manual" });
-    ok = !isRedirect(res) && res.ok;
-    await res.body?.cancel();
-  } catch {
-    ok = false;
+  let reason = "The AI gateway did not respond.";
+  for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+    try {
+      const res = await fetchImpl(`${baseUrl.replace(/\/+$/, "")}/models`, { headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(extraHeaders, feature), Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(6000), redirect: "manual" });
+      ok = !isRedirect(res) && res.ok;
+      reason = [401, 403].includes(res.status) ? "The AI gateway refused access. Ask the administrator to check the connection." : `The AI gateway returned HTTP ${res.status}.`;
+      await res.body?.cancel();
+    } catch {
+      reason = "The AI gateway did not respond.";
+    }
   }
-  probeCache.set(key, { ok, at: now });
+  probeCache.set(key, { ok, at: now, reason });
   return ok;
 }
 export const resetGatewayProbe = () => probeCache.clear();
@@ -76,7 +78,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch): Cha
     model: cfg.model,
     async chat(messages, opts = {}) {
       const feature = opts.feature ?? "assistant";
-      if (!(await gatewayUp(base, cfg.apiKey, fetchImpl, Date.now(), cfg.extraHeaders, feature))) throw new AiOfflineError();
+      if (!(await gatewayUp(base, cfg.apiKey, fetchImpl, Date.now(), cfg.extraHeaders, feature))) throw new AiOfflineError(probeCache.get(`${feature}|${base}`)?.reason);
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), opts.timeoutMs ?? 60_000);
       try {
@@ -85,7 +87,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch): Cha
           body.tools = opts.tools;
           body.tool_choice = "auto";
         }
-        const res = await fetchImpl(`${base}/chat/completions`, { method: "POST", headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(cfg.extraHeaders, feature), "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` }, body: JSON.stringify(body), signal: ctl.signal, redirect: "manual" });
+        const res = await postCompletion(fetchImpl, `${base}/chat/completions`, { headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(cfg.extraHeaders, feature), "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` }, signal: ctl.signal }, body);
         if (isRedirect(res)) {
           probeCache.delete(`${feature}|${base}`);
           throw new AiProviderError("redirect refused");

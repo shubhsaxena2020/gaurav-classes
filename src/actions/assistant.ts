@@ -2,15 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { branches } from "@/db/schema";
 import { clientIp, requirePerm, scopeOf } from "@/lib/auth";
 import { toActionError, type ActionState } from "@/lib/action";
 import { UserError } from "@/lib/errors";
 import { limitUser } from "@/lib/rate-limit";
-import { branchCond } from "@/server/scope";
+import { assistantContext } from "@/server/ai/agent/request";
 import { chatHistory, clearHistory, runTurn, type ChatCard } from "@/server/ai/agent/loop";
 import { cancelPending, confirmPending, type PendingCard } from "@/server/ai/agent/pending";
 import { kickDrain } from "@/server/kick";
@@ -26,12 +24,7 @@ export type ConfirmReply = { ok: boolean; message?: string; link?: { href: strin
 /** One message to the assistant. Never throws to the client: failures come back as text. */
 export async function sendAssistantMessage(text: string): Promise<AssistantReply> {
   try {
-    const u = await requirePerm("assistant.use");
-    limitUser("assistant", u.id, "assistant messages");
-    const db = await getDb();
-    const scope = scopeOf(u);
-    const names = await db.select({ name: branches.name }).from(branches).where(and(branchCond(scope, branches.id), eq(branches.active, true))).orderBy(asc(branches.name));
-    return await runTurn({ db, scope, ip: await clientIp(), branchNames: names.map((n) => n.name).join(", ") || "none" }, String(text ?? ""));
+    return await runTurn(await assistantContext(), String(text ?? ""));
   } catch (e) {
     const err = toActionError(e).error ?? "Something went wrong.";
     return { text: err, cards: [], error: err };

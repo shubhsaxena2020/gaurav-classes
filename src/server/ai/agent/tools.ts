@@ -24,7 +24,7 @@ export type Prepared =
   | { kind: "error"; message: string }
   | { kind: "preview"; payload: Record<string, unknown>; preview: PreviewLines };
 export type ExecResult = { message: string; link?: { href: string; label: string }; kick?: boolean };
-export type ToolCtx = { /** set by the loop once a tool in this turn returned text written by other people (see ToolDefn.untrustedText) */ tainted?: boolean; /** the user's own message, used to catch a model completing a half-typed name */ userText?: string; /** set by the loop when the model reached for a tool or action this account does not hold */ denied?: boolean; db: DB; scope: Scope; ip: string; now: Date; /** the pending action id, used as an idempotency key */ actionId?: string; llm?: ChatLlm; calls?: { n: number } };
+export type ToolCtx = { attachments?: string[]; emit?: (event: import("./events").AgentEvent) => void; /** set by the loop once a tool in this turn returned text written by other people (see ToolDefn.untrustedText) */ tainted?: boolean; /** the user's own message, used to catch a model completing a half-typed name */ userText?: string; /** set by the loop when the model reached for a tool or action this account does not hold */ denied?: boolean; db: DB; scope: Scope; ip: string; now: Date; /** the pending action id, used as an idempotency key */ actionId?: string; llm?: ChatLlm; calls?: { n: number } };
 
 export type ToolDefn<S extends z.ZodType = z.ZodType> = {
   name: string;
@@ -32,7 +32,7 @@ export type ToolDefn<S extends z.ZodType = z.ZodType> = {
   perm: Permission;
   kind: "read" | "write";
   schema: S;
-  /** The tool returns free text written by other people (test titles, paper titles, student names). A turn that read it cannot prepare a write. */
+  /** The tool returns free text written by other people (test titles, paper titles, student names). Withhold the answer from future model context. */
   untrustedText?: boolean;
   prepare(ctx: ToolCtx, args: z.infer<S>): Promise<Prepared>;
   /** Runs a confirmed write through the same server function the screens use. `payload` is exactly what the preview showed. */
@@ -127,7 +127,7 @@ const topDues = defineTool({
   description: "List the students with fee dues, most overdue first: name, batch, pending, overdue and next due date. Use for 'who has dues' questions. For totals only, use fee_dues.",
   perm: "fees.view",
   kind: "read",
-  // Student names are text other people wrote, so (like find_students) a turn that read this cannot prepare a write. No phone numbers are returned.
+  // Student names are untrusted. No phone numbers are returned.
   untrustedText: true,
   schema: z.object({ top: z.number().int().min(1).max(20).optional().describe("How many students to list (default 5)"), branch: z.string().optional().describe("Branch name; leave out for every branch the user can see") }),
   async prepare(ctx, a) {
