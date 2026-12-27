@@ -275,7 +275,7 @@ export function AssistantDock() {
   }, []);
   if (path === "/assistant") return null;
   // Keep the keyboard shortcut and menu entry without covering totals or save buttons.
-  const dense = /^\/(receipts|orders|bills|fees|attendance|classes|live|dashboard)(\/|$)/.test(path ?? "");
+  const dense = /^\/(receipts|orders|bills|fees|attendance|classes|live)(\/|$)/.test(path ?? "");
   return (
     <>
       <button
