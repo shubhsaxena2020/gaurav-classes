@@ -73,6 +73,8 @@ export async function seed(db: DB, opts: { multiBranch?: boolean } = {}) {
   await db.execute(sql`update announcements set title = 'Parent meeting on Saturday', body = 'Parents are invited to a short meeting at 5 PM on Saturday to discuss the term plan.' where title = 'Geeta Nagar: parent meeting on Saturday'`);
   await db.execute(sql`update announcements set title = 'New commerce test series' where title = 'Kalyanpur: new commerce test series'`);
   await db.execute(sql`update announcements set body = replace(body, 'All branches stay closed', 'The centre stays closed') where body like 'All branches stay closed%'`);
+  const { seedStore } = await import("./seed-store");
+  await seedStore(db);
 }
 
 async function seedMultiBranch(db: DB) {
