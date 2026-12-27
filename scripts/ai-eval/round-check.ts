@@ -114,6 +114,6 @@ export function grade(c: Case, obs: Observation, facts: Facts) {
     if (!correct) errors.push("number " + key);
   }
   if (c.match && !c.match.test(output)) errors.push("answer");
-  if (result.outcome === "answer" && suggestions.some(item => !relevant(c.role, c.say, output, item))) errors.push("unrelated suggestion");
+  if (result.outcome === "answer" && suggestions.some(item => !relevant(c.role, c.say, output, item, cards))) errors.push("unrelated suggestion");
   return errors;
 }

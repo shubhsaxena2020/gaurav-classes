@@ -111,7 +111,7 @@ export const records = [
     async ctx => (await balances(ctx)).map(r => r.fee)),
   dataset("instalments", "Active fee instalments by due date. Overdue starts the next day.", "fees.view", instalmentColumns,
     async ctx => (await balances(ctx)).flatMap(r => r.instalments)),
-  dataset("payments", "Receipts and refunds by transaction day. Sum net for collections. Filter kind payment for receipts.", "fees.view",
+  dataset("payments", "Fee receipts and fee refunds by transaction day. Sum net for fee collections after refunds. Filter kind payment for receipts.", "fees.view",
     { ...member, receipt: "text", date: "date", kind: "text", mode: "text", received: "rupees", refunded: "rupees", net: "rupees", cashier: "text" },
     ctx => movements(ctx)),
   dataset("cash_close", "Daily cash closes by branch.", "cash.close",

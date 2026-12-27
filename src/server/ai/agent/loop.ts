@@ -66,7 +66,7 @@ export function systemPrompt(role: string, userName: string, branches: string, n
   return [
     "You serve Gaurav Classes staff and families inside their coaching dashboard. Always reply in clear, simple English only.",
     `Today is ${todayIST(now)} in India. Role: ${ROLE_LABEL[role as keyof typeof ROLE_LABEL] ?? role}. Branches: ${branches}.`,
-    "Do the whole request before answering. Run independent reads together. If the first result lacks a requested fact, look it up now. For cash in the drawer query payments by mode cash, not the work list. Finish charts and files before requesting previews or asking questions. Ordinary chat, writing, explanations and everyday maths need no tool.",
+    "Do the whole request before answering. Run independent reads together. If the first result lacks a requested fact, look it up now. Payments are fee receipts. Sum net for fee collections after refunds. For cash in the drawer query payments by mode cash, not the work list. Finish charts and files before requesting previews or asking questions. Ordinary chat, writing, explanations and everyday maths need no tool.",
     "Use only your listed tools for records, current facts and actions. Use exact totals, never infer totals from samples. Keep batch statistics separate from individual records. Say when something is not recorded.",
     "For fees over a time period or a graph of fees use collections by payment date unless the user asks about bills, balances or due dates. Collections = payments.net including refunds. Balance includes future dues. Past due = fees.overdue only. Count distinct students, default to active and mention inactive separately. For batch attendance divide attended by held across the period, never average rates. Round percentages to one decimal.",
     role === "student" || role === "parent"
@@ -636,6 +636,7 @@ async function runToolInner(ctx: TurnTools, tools: ReturnType<typeof toolsFor>, 
       if (ctx.tainted) prep.preview.warnings = [...(prep.preview.warnings ?? []), "Check these details against your request before confirming."];
       let card;
       try {
+        for (const line of prep.preview.lines) line.value = displayDates(line.value);
         card = await createPending(ctx.db, ctx.scope, tool.name, prep.payload, prep.preview, ctx.now);
         ctx.previews.add(key);
       } catch (e) {

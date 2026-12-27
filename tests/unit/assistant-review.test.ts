@@ -9,10 +9,17 @@ import { rivalsOf } from "@/server/ai/agent/resolve";
 import type { Scope } from "@/server/scope";
 import type { WorkResult } from "@/server/ai/agent/work";
 import { indianMoney, numericColumns } from "@/server/ai/agent/evidence";
-import { grid } from "@/server/ai/agent/documents/spec";
+import { WorkResults } from "@/server/ai/agent/work";
+import { grid, resolveSpec } from "@/server/ai/agent/documents/spec";
 
 it("renders dates in messages without changing a source URL", () => {
   expect(displayDates("Closed 2027-01-08. https://example.org/2027-01-08")).toBe("Closed 8 January 2027. https://example.org/2027-01-08");
+});
+
+it("formats a letter without changing structured record dates", async () => {
+  const doc = await resolveSpec({ format: "docx", title: "Letter", blocks: [{ type: "paragraph", text: "Return on 2027-01-11." }] },
+    new WorkResults(), new Date(), async () => { throw Error("unexpected paper"); });
+  expect(doc.blocks[0]).toEqual({ type: "paragraph", text: "Return on 11 January 2027." });
 });
 
 it("omits database keys from exports but keeps distinct student counts", () => {
@@ -83,7 +90,8 @@ it("presses every offered action on the current record and rechecks permissions"
     columns: [{ key: "batch", label: "Batch", type: "text" }, { key: "due", label: "Dues", type: "rupees" }],
     rows: [{ batch: "Evening", due: 350 }, { batch: "Day", due: 200 }], asOf: "", basis: "" }];
   const tools = ["open_page", "make_chart", "make_file"];
-  const steps = nextSteps(scope, "Show dues", [], rows, tools);
+  const steps = nextSteps(scope, "Show dues", [{ type: "report", title: "Dues", asOf: "", source: rows[0].source,
+    stats: [], sections: [{ heading: "Amounts", columns: ["Batch", "Dues"], rows: [["Evening", "350"], ["Day", "200"]] }] }], rows, tools);
   expect(steps).toHaveLength(3);
   for (const step of steps) {
     const called = chooseStep(step.label, steps, tools)!.function;
@@ -95,7 +103,7 @@ it("presses every offered action on the current record and rechecks permissions"
   expect(chooseStep("Send a notice", steps, tools)).toBeUndefined();
 });
 it("offers the second tier only after research and with the original question", () => {
-  const steps = nextSteps({role:"student"} as Scope, "Maths weightage", [{ type: "sources", items: [] }], [], ["research"]);
+  const steps = nextSteps({role:"student"} as Scope, "Maths weightage", [{ type: "sources", items: [{ title: "Exam", url: "https://example.org" }] }], [], ["research"]);
   expect(steps[1].args.question).toContain("Maths weightage Tier 2");
 });
 
