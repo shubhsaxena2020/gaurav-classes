@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { aiPendingActions, auditLog, chapters, contentItems, jobs, liveClasses, liveWa, liveWaConsent, notificationEvents, students } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
@@ -9,7 +9,7 @@ import { workableBatch } from "./access";
 import { parseYoutubeId, removeItem } from "./content";
 import { enqueue } from "./jobs";
 import { classNotice, logRoom, roomFor, type Room } from "./live-classes";
-import { makeMeet } from "./live-google";
+import { googleApi, makeMeet } from "./live-google";
 import { stopBroadcast, stopWarning } from "./live-room";
 import { liveAudience, whatsappEnabled } from "./live-whatsapp";
 import { discardBroadcast, prepareBroadcast } from "./live-youtube";
@@ -75,8 +75,15 @@ export async function editLiveRoom(db: DB, s: Scope, id: string, edit: Edit) {
   });
 }
 
-async function connectRoom(db: DB, s: Scope, room: Room) {
-  if (room.hostId !== s.userId || room.startedAt || room.endedAt || room.link) throw new AuthzError();
+// Selecting an existing channel broadcast does not grant permission to delete it.
+export async function ownsBroadcast(db: DB, room: Room) {
+  const [mark] = await db.select({ id: auditLog.entityId }).from(auditLog).where(and(eq(auditLog.entityId, room.id),
+    eq(auditLog.action, "live.youtube_created"), eq(auditLog.userId, room.hostId))).limit(1);
+  return !!mark;
+}
+
+export async function connectRoom(db: DB, s: Scope, room: Room) {
+  if (!can(s.role, "live.host") || room.hostId !== s.userId || room.startedAt || room.endedAt || room.link) throw new AuthzError();
   const yt = room.source === "youtube";
   const broadcast = yt ? await prepareBroadcast(db, s.userId, room.title, room.plannedAt, null) : null;
   const details = broadcast ? { link: broadcast.id, managed: true } : joiningDetails("meet", await makeMeet(db, s.userId));
@@ -86,6 +93,7 @@ async function connectRoom(db: DB, s: Scope, room: Room) {
       const [saved] = await tx.update(liveClasses).set(details).where(and(eq(liveClasses.id, room.id), eq(liveClasses.link, ""),
         eq(liveClasses.hostId, s.userId), eq(liveClasses.plannedAt, room.plannedAt), isNull(liveClasses.endedAt))).returning({ id: liveClasses.id });
       if (!saved) throw new UserError("The class changed.");
+      if (broadcast) await logRoom(tx, s, room, "youtube_created");
       if (broadcast) await enqueue(tx, { kind: "youtube", key: "youtube:" + room.id, payload: { id: room.id }, runAfter: new Date(+room.plannedAt - 1800000) });
     });
   } catch (error) {
@@ -103,19 +111,35 @@ export async function finishLiveAction(db: DB, s: Scope, result: { message: stri
   const link = result.link;
   if (!link || !("google" in link) || !link.google || !can(s.role, "live.host")) return;
   const stop = link.google === "stop";
-  const fallback = stop ? stopWarning : "Class saved. Google could not create a link. Paste your joining link here and ask to add it to the class.";
+  const fallback = link.google === "move" ? "Class moved here. Change the start time in YouTube Studio too." :
+    link.google === "cancel" ? "Class cancelled here. Remove the broadcast in YouTube Studio too." : stop ? stopWarning : "Class saved. Google could not create a link. Paste your joining link here and ask to add it to the class.";
   try {
     const room = await roomFor(db, s, link.href.slice("/classes/".length));
-    if (stop) {
+    if (link.google === "move" || link.google === "cancel") {
+      if (!room.managed || room.startedAt || !(await ownsBroadcast(db, room))) throw new AuthzError();
+      if (link.google === "cancel" && room.endedAt) {
+        await discardBroadcast(db, room.hostId, room.link);
+        result.message = "Class cancelled and YouTube broadcast removed.";
+      } else if (link.google === "move" && !room.endedAt) {
+        const api = await googleApi(db, room.hostId, "youtube");
+        await api("liveBroadcasts?part=snippet", { id: room.link, snippet: { scheduledStartTime: room.plannedAt.toISOString() } }, "PUT");
+        result.message = "Class and YouTube broadcast moved.";
+      }
+    } else if (stop) {
       if (!room.managed || !room.endedAt) throw new AuthzError();
       result.message = await stopBroadcast(db, s, room) || "Class ended. The replay will appear when YouTube finishes processing it.";
     } else {
       await connectRoom(db, s, room);
-      result.message = "Class planned. Open the class to check the joining details.";
+      if (link.google === "open") {
+        await roomCommand(db, s, room.id, { type: "start", confirmed: true });
+        result.message = "Class open. Students can join now.";
+      } else result.message = "Class planned. Open the class to check the joining details.";
     }
   } catch { result.message = fallback; }
   result.link = { href: link.href, label: link.label };
   // Keep the recovery instruction on a repeated confirmation without calling Google again.
-  if (actionId) await db.update(aiPendingActions).set({ result }).where(and(eq(aiPendingActions.id, actionId),
+  if (actionId) await db.update(aiPendingActions).set({
+    result: sql`${aiPendingActions.result} || ${JSON.stringify({ message: result.message, link: result.link })}::jsonb`,
+  }).where(and(eq(aiPendingActions.id, actionId),
     eq(aiPendingActions.userId, s.userId), eq(aiPendingActions.status, "confirmed"))).catch(() => {});
 }

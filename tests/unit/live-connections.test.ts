@@ -9,6 +9,7 @@ import { safePath } from "@/lib/same-origin";
 import { todayIST } from "@/lib/money";
 import { makeScope } from "@/server/scope";
 import { createRoom, rollCall, roomFor, savedMeetings } from "@/server/live-classes";
+import { editLiveRoom } from "@/server/live-changes";
 import { joinMeeting, roomCommand } from "@/server/live-room";
 import { listFamilies, listInbox, markWhatsappSent, recordLiveConsent } from "@/server/notifications";
 import { queueWhatsapp } from "@/server/live-whatsapp";
@@ -98,10 +99,17 @@ it("prepares a manual link, queues only consenting phones, retries a rejection a
     expect(body.to).toBe("91" + family.phone);
     expect(body.template.components[0].parameters[2].text).toBe("https://new.test/classes/" + next);
     expect((await listFamilies(db, teacher, notice.id, { show: "sent" })).rows[0].delivery).toBe("accepted");
+    fake.mockImplementation(async () => Response.json({ messages: [{ id: "local" }] }));
+    await editLiveRoom(db, teacher, next, { op: "move", at: new Date("2099-01-01T11:30:00Z") });
+    await drain(db);
+    expect(fake.mock.calls[2][1].body).toContain("Time changed");
+    await editLiveRoom(db, teacher, next, { op: "cancel" });
+    await drain(db);
+    expect(fake.mock.calls[3][1].body).toContain("Cancelled");
     const withdrawn = await createRoom(db, teacher, input, origin);
     await recordLiveConsent(db, teacher, event.id, family.studentId, family.phone, false);
     await drain(db);
-    expect(fake).toHaveBeenCalledTimes(2);
+    expect(fake).toHaveBeenCalledTimes(4);
     const [skipped] = await db.select().from(notificationEvents).where(eq(notificationEvents.liveClassId, withdrawn));
     expect((await db.select().from(liveWa).where(eq(liveWa.eventId, skipped.id)))[0].status).toBe("skipped");
   } finally {

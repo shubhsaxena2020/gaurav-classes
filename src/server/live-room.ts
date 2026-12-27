@@ -71,7 +71,7 @@ async function sync(db: DB, s: Scope, r: Room, cmd: Extract<Command, { type: "sy
     people: participants.filter(p => p.here || p.joined).map(({ id, name, student, muted, peer, joined, here }) => ({ id, name, joined, here,
       student, muted, peer: s.userId === r.hostId || s.userId === id ? peer : null })),
     poll: r.pollId ? { id: r.pollId, question: r.question, options: r.pollOptions, closed: r.pollClosed,
-      correct: r.pollClosed ? r.correctAnswer : null, counts: choices.map(c => votes.filter(v => v.vote === c).length),
+      correct: r.pollClosed ? r.correctAnswer : null, counts: !r.pollClosed && s.role === "student" ? [] : choices.map(c => votes.filter(v => v.vote === c).length),
       vote: votes.find(v => v.id === s.userId)?.vote ?? null } : null,
   } satisfies Snapshot;
 }

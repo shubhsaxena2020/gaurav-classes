@@ -17,24 +17,25 @@ const common = { room: "text", batch: "text", subject: "text", date: "date", tim
 const lesson = (r: { id: string; batch: string; title: string; at: Date }) =>
   ({ room: r.id, batch: r.batch, subject: r.title, date: todayIST(r.at), time: indiaTime(r.at) });
 
-async function accessible(ctx: ToolCtx, range: Range) {
+async function accessible(ctx: ToolCtx, range: Range, history = false) {
   const { db, scope } = ctx;
   const family = scope.role === "parent" || scope.role === "student";
   if (!family && !can(scope.role, "live.host")) throw new AuthzError();
   const child = family ? await viewer(ctx) : null;
   const ids = child ? child.batchIds : await liveBatchIds(db, scope);
   const date = sql`(coalesce(${rooms.startedAt}, ${rooms.plannedAt}) at time zone 'Asia/Kolkata')::date`;
-  const list = !ids.length ? [] : await db.select({
+  const historical = child && history;
+  const list = !historical && !ids.length ? [] : await db.select({
     id: rooms.id, title: rooms.title, batch: batches.name, batchId: rooms.batchId, branchId: rooms.branchId,
     start: rooms.startedAt, end: rooms.endedAt, planned: rooms.plannedAt, source: rooms.source,
     provider: sql<string>`case when ${rooms.source} <> 'meeting' then ${rooms.source} when ${rooms.link} ilike '%zoom.%' then 'zoom' else 'meet' end`,
     replay: sql<boolean>`${rooms.recording} <> ''`, occurrence: rooms.occurrenceId, confirmed: rooms.confirmedAt,
     poll: rooms.pollId, question: rooms.question, options: rooms.pollOptions, closed: rooms.pollClosed,
   }).from(rooms).innerJoin(batches, and(eq(batches.id, rooms.batchId), eq(batches.branchId, rooms.branchId)))
-    .where(and(branchCond(scope, rooms.branchId), inArray(rooms.batchId, ids), isNull(batches.deletedAt),
+    .where(and(branchCond(scope, rooms.branchId), historical ? undefined : inArray(rooms.batchId, ids), isNull(batches.deletedAt),
       scope.role === "teacher" ? eq(rooms.hostId, scope.userId) : undefined,
       child ? and(eq(rooms.branchId, child.branchId),
-        sql`(${child.studentId}::uuid, ${child.branchId}::uuid) in ${members(sql`${rooms.batchId}`, sql`${todayIST()}::date`)}`,
+        historical ? undefined : sql`(${child.studentId}::uuid, ${child.branchId}::uuid) in ${members(sql`${rooms.batchId}`, sql`${todayIST()}::date`)}`,
         sql`not exists (select from live_classes newer where newer.rehearsal_of = coalesce(${rooms.rehearsalOf}, ${rooms.id}) and newer.created_at > ${rooms.createdAt})`) : undefined,
       range.from ? sql`${date} >= ${range.from}::date` : undefined, range.to ? sql`${date} <= ${range.to}::date` : undefined))
     .orderBy(desc(rooms.plannedAt));
@@ -49,15 +50,17 @@ const classes = dataset("live_classes", "Live rooms only, not timetable lessons.
 const attendance = dataset("live_attendance", "Live classes attended or missed. Filter status by present, absent, late, medical or leave. Seconds in the school tab, not time in Meet. Estimates until the teacher confirms.",
   "assistant.use", { ...common, student: "text", student_id: "text", seconds: "number", status: "text", basis: "text" },
   async (ctx, range) => {
-    const { list, child } = await accessible(ctx, range);
+    const { list, child } = await accessible(ctx, range, true);
     const ended = list.filter(r => r.start && r.end);
     if (!ended.length) return [];
     const roster = await ctx.db.select({ room: rooms.id, id: students.id, name: students.name,
       ms: presence.elapsedMs, joined: presence.joinedMeeting, code: attendanceExceptions.code, sheet: attendanceSheets.id })
-      .from(rooms).innerJoin(students, and(eq(students.branchId, rooms.branchId), eq(students.active, true), isNull(students.deletedAt),
-        sql`(${students.id}, ${students.branchId}) in ${members(sql`${rooms.batchId}`, sql`(${rooms.startedAt} at time zone 'Asia/Kolkata')::date`)}`))
+      .from(rooms).leftJoin(attendanceSheets, and(eq(attendanceSheets.occurrenceId, rooms.occurrenceId), eq(attendanceSheets.batchId, rooms.batchId)))
+      .innerJoin(students, and(eq(students.branchId, rooms.branchId), isNull(students.deletedAt),
+        sql`coalesce((${attendanceSheets.transferRoster}->>${students.id}::text)::boolean,
+          (${students.id}, ${students.branchId}) in ${members(sql`${rooms.batchId}`, sql`(${rooms.startedAt} at time zone 'Asia/Kolkata')::date`, sql`${attendanceSheets.id} is null`)}
+          or coalesce(${attendanceSheets.purchaseIds} ? ${students.id}::text, false))`))
       .leftJoin(presence, and(eq(presence.classId, rooms.id), eq(presence.userId, students.userId)))
-      .leftJoin(attendanceSheets, and(eq(attendanceSheets.occurrenceId, rooms.occurrenceId), eq(attendanceSheets.batchId, rooms.batchId)))
       .leftJoin(attendanceExceptions, and(eq(attendanceExceptions.sheetId, attendanceSheets.id), eq(attendanceExceptions.studentId, students.id)))
       .where(and(inArray(rooms.id, ended.map(r => r.id)), child ? eq(students.id, child.studentId) : undefined));
     const byId = new Map(ended.map(r => [r.id, r]));
@@ -85,14 +88,15 @@ const doubts = dataset("live_doubts", "Unanswered doubts from live classes. Fami
 
 const polls = dataset("live_polls", "Latest poll results per class. Totals per option, no individual answers.",
   "assistant.use", { ...common, question: "text", status: "text", option: "text", votes: "number" }, async (ctx, range) => {
-    const list = (await accessible(ctx, range)).list.filter(r => r.poll);
+    const { child, list: visible } = await accessible(ctx, range);
+    const list = visible.filter(r => r.poll);
     if (!list.length) return [];
     const rows = await ctx.db.select({ id: presence.classId, vote: presence.vote, n: sql<number>`count(*)::int` }).from(presence)
       .innerJoin(rooms, and(eq(rooms.id, presence.classId), eq(rooms.pollId, presence.pollId)))
       .where(inArray(presence.classId, list.map(r => r.id))).groupBy(presence.classId, presence.vote);
     const counts = new Map(rows.map(r => [r.id + r.vote, r.n]));
     return list.flatMap(r => r.options.map((option, i) => ({ ...lesson(r), question: r.question, status: r.closed || r.end ? "closed" : "open",
-      option: choices[i] + " · " + option, votes: counts.get(r.id + choices[i]) ?? 0 })));
+      option: choices[i] + " · " + option, votes: child && !r.closed && !r.end ? null : counts.get(r.id + choices[i]) ?? 0 })));
   });
 
 export const liveDatasets = [classes, attendance, doubts, polls,

@@ -128,10 +128,11 @@ export async function createRoom(db: DB, s: Scope, raw: unknown, origin = "", aw
       meetingId: meeting?.meetingId, passcode: meeting?.passcode, reusable, hostId: s.userId, occurrenceId: slot || null, plannedAt, duration }).onConflictDoNothing().returning();
     if (!room) throw new UserError("This slot already has a room. Open it from Live classes.");
     await logRoom(tx, s, room, "create");
+    if (broadcast && creating) await logRoom(tx, s, room, "youtube_created");
     if (managed) await enqueue(tx, { kind: "youtube", key: "youtube:" + room.id, payload: { id: room.id },
       runAfter: new Date(Math.max(Date.now(), +plannedAt - 30 * 60000)) });
     if (broadcast ? broadcast.live : !time && !awaitingLink) await startRoom(tx, s, room);
-    else await classNotice(tx, s, room, "class_planned");
+    else if (time || !awaitingLink) await classNotice(tx, s, room, "class_planned");
     return room.id;
   });
   try { return await insert(); }
