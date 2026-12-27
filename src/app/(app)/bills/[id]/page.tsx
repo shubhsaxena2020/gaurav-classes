@@ -45,7 +45,7 @@ export default async function BillDetail({ params }: { params: Promise<{ id: str
         </Card>}
         {!b.reversedOn && <Card className="p-4"><details><summary className="cursor-pointer text-sm font-bold text-bad">Cancel or issue credit note</summary>
           <ActionForm action={updateBill} className="mt-3 space-y-3" confirm={{ title: "Reverse the entire bill?", body: "Return stock, revoke purchased access and record a refund of " + formatINR(b.paid) + ". Return the money separately.", label: "Reverse bill" }}>
-            <input type="hidden" name="id" value={b.id} />
+            <input type="hidden" name="id" value={b.id} /><input type="hidden" name="paid" value={b.paid} />
             <Field label="Action"><Select name="task"><option value="cancel">Cancel bill</option><option value="credit">Full credit note</option></Select></Field>
             <Field label="Reason"><Input name="reason" required minLength={3} maxLength={200} /></Field><Button variant="danger">Reverse bill</Button>
           </ActionForm>

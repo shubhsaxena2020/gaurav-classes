@@ -100,6 +100,7 @@ export async function updateOrder(fd: FormData) {
     const f = formObject(fd);
     await changeOrder(await getDb(), scopeOf(u), f.id, z.enum(statuses).parse(f.status), {
       mode: f.mode ? modeSchema.parse(f.mode) : undefined, studentId: f.studentId, reason: f.reason,
+      expectedStatus: f.expectedStatus ? z.enum(statuses).parse(f.expectedStatus) : undefined,
     }, await clientIp());
     revalidatePath("/orders/" + f.id);
     revalidatePath("/orders");
@@ -114,7 +115,7 @@ export async function updateBill(fd: FormData) {
     const db = await getDb();
     const id = z.uuid().parse(f.id);
     if (f.task === "collect") await collectBalance(db, scopeOf(u), id, Number(f.paid), parseRupees(f.amount) ?? 0, modeSchema.parse(f.mode), await clientIp());
-    else await reverseBill(db, scopeOf(u), id, f.reason, f.task === "credit", await clientIp());
+    else await reverseBill(db, scopeOf(u), id, f.reason, f.task === "credit", Number(f.paid), await clientIp());
     revalidatePath("/bills/" + id);
     revalidatePath("/bills");
     return { ok: true, message: "Bill updated" };

@@ -39,7 +39,7 @@ export async function seedExamStore(db: DB, students: { name: string; phone: str
     }, "", at);
     const after = (minutes: number) => new Date(+at + minutes * 60000);
     if (status === "Cancelled") {
-      await changeOrder(db, scope, order.id, status, { reason: "Ordered the wrong edition" }, "", after(6));
+      await changeOrder(db, scope, order.id, status, { expectedStatus: "New", reason: "Ordered the wrong edition" }, "", after(6));
     } else if (status !== "New") {
       await changeOrder(db, scope, order.id, "Paid", { studentId: buyer.id, mode: i % 6 === 0 ? "bank" : order.mode }, "", after(3));
       if (status !== "Paid") await changeOrder(db, scope, order.id, "Ready", {}, "", after(8));

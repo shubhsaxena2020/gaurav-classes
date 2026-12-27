@@ -60,7 +60,7 @@ export async function trackOrder(db: DB, number: string, phone: string) {
   return row ?? null;
 }
 
-export async function changeOrder(db: DB, scope: Scope, id: string, next: Status, opts: { studentId?: string; mode?: Order["mode"]; reason?: string; credit?: boolean } = {}, ip = "", now = new Date()) {
+export async function changeOrder(db: DB, scope: Scope, id: string, next: Status, opts: { studentId?: string; mode?: Order["mode"]; reason?: string; credit?: boolean; expectedStatus?: Status; expectedPaid?: number } = {}, ip = "", now = new Date()) {
   manage(scope);
   return db.transaction(async (raw) => {
     const tx = raw as unknown as DB;
@@ -88,12 +88,14 @@ export async function changeOrder(db: DB, scope: Scope, id: string, next: Status
       }
       issued = await issueTx(tx, scope, { name: o.name, phone: o.phone, mode, lines: o.lines, paid: o.total, round: false, token: o.id, studentId }, o, ip, now);
     } else if (next === "Cancelled") {
+      if (opts.expectedStatus !== o.status && opts.expectedPaid === undefined)
+        throw new UserError("Order changed. Reload before cancelling.");
       reason = opts.reason?.trim() ?? "";
       if (reason.length < 3 || reason.length > 200) throw new UserError("Give a cancellation reason in 3–200 characters.");
       if (o.status === "New") await restock(tx, o.branchId, o.lines);
       else {
         const [b] = await tx.select({ id: bills.id }).from(bills).where(and(eq(bills.orderId, o.id), eq(bills.branchId, o.branchId)));
-        await reverseTx(tx, scope, b.id, reason, !!opts.credit, ip);
+        await reverseTx(tx, scope, b.id, reason, !!opts.credit, opts.expectedPaid ?? o.total, ip);
       }
     }
     await tx.update(orders).set({ status: next, studentId, mode, reason, timeline: [...o.timeline, stamp(next, now)] }).where(eq(orders.id, id));
@@ -102,11 +104,11 @@ export async function changeOrder(db: DB, scope: Scope, id: string, next: Status
   });
 }
 
-export async function reverseBill(db: DB, scope: Scope, id: string, reason: string, credit: boolean, ip = "") {
+export async function reverseBill(db: DB, scope: Scope, id: string, reason: string, credit: boolean, expectedPaid: number, ip = "") {
   const b = await billById(db, scope, id);
   if (!b) throw new UserError("Bill unavailable.");
-  if (b.orderId) await changeOrder(db, scope, b.orderId, "Cancelled", { reason, credit }, ip);
-  else await db.transaction((raw) => reverseTx(raw as unknown as DB, scope, id, reason, credit, ip));
+  if (b.orderId) await changeOrder(db, scope, b.orderId, "Cancelled", { reason, credit, expectedPaid }, ip);
+  else await db.transaction((raw) => reverseTx(raw as unknown as DB, scope, id, reason, credit, expectedPaid, ip));
 }
 
 export async function orderPage(db: DB, scope: Scope, params: { status?: string; q?: string; method?: string; mode?: string; page?: string; date?: string; view?: string }) {
