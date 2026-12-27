@@ -437,7 +437,13 @@ async function runToolInner(ctx: TurnTools, tools: ReturnType<typeof toolsFor>, 
     case "answer":
       if (tool.untrustedText) ctx.tainted = true;
       if (prep.card) cards.push(prep.card);
-      return JSON.stringify(prep.summary ? { result: prep.model, summary: prep.summary } : prep.model);
+      // Keep the authorised card intact. The model only needs to know the learner was on leave.
+      return JSON.stringify(prep.summary ? { result: prep.model, summary: prep.summary } : prep.model, function (key, value) {
+        if (key === "medical") return undefined;
+        if (key === "leave" && typeof value === "number" && typeof this.medical === "number") return value + this.medical;
+        if (key === "status" && typeof value === "string") return value.replace(/\bmedical\b/gi, "leave");
+        return value;
+      });
     case "error":
       return JSON.stringify({ error: prep.message });
     case "clarify":
