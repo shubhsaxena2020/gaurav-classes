@@ -664,5 +664,14 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "ALTER TABLE attendance_sheets ADD COLUMN purchase_ids jsonb NOT NULL DEFAULT '[]';",
       "-- Reconstruct pre-migration live rosters from postings at confirmation, including subsequently refunded sales.\nUPDATE attendance_sheets sh SET purchase_ids = coalesce((\n  SELECT jsonb_agg(DISTINCT b.student_id)\n  FROM store_bills b WHERE b.branch_id = sh.branch_id AND b.student_id IS NOT NULL\n    AND b.issued_on <= sh.sheet_date AND b.created_at <= lc.confirmed_at\n    AND b.lines @> jsonb_build_array(jsonb_build_object('batchId', sh.batch_id::text, 'testsOnly', false))\n    AND NOT EXISTS (SELECT FROM enrolments e WHERE e.batch_id = sh.batch_id AND e.student_id = b.student_id\n      AND e.status = 'active' AND e.joined_on <= sh.sheet_date)\n    AND (SELECT sum(se.amount + coalesce(p.amount_paise, 0)) FROM store_entries se\n      LEFT JOIN payments p ON p.id = se.payment_id WHERE se.bill_id = b.id AND se.created_at <= lc.confirmed_at\n      AND se.day <= sh.sheet_date) = b.total\n), '[]'::jsonb)\nFROM live_classes lc WHERE lc.occurrence_id = sh.occurrence_id AND lc.confirmed_at IS NOT NULL;"
     ]
+  },
+  {
+    "tag": "0034_study",
+    "statements": [
+      "ALTER TABLE chapters ADD COLUMN subject text NOT NULL DEFAULT '';",
+      "ALTER TABLE live_classes ADD COLUMN meeting_id text NOT NULL DEFAULT '',\n  ADD COLUMN passcode text NOT NULL DEFAULT '',\n  ADD COLUMN reusable boolean NOT NULL DEFAULT false;",
+      "CREATE UNIQUE INDEX live_reusable_batch ON live_classes(batch_id) WHERE reusable;",
+      "ALTER TABLE live_presence ADD COLUMN joined_meeting boolean NOT NULL DEFAULT false;"
+    ]
   }
 ];
