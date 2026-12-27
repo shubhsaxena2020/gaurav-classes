@@ -3,13 +3,17 @@ import { createTestDb, type DB } from "@/db";
 import { DEMO_IDS as ids } from "@/db/seed";
 import { storeReport } from "@/server/store-reports";
 import { calculate, financialYear, inWords, single } from "@/lib/store";
-import { todayIST } from "@/lib/money";
+import { addOrderExamples } from "../fixtures/store-orders";
+import { validGstin } from "@/lib/gst";
+import { getBranch, updateBranch } from "@/server/branches";
+import { saveFeePlan } from "@/server/fees";
+import { formatINR, todayIST } from "@/lib/money";
 import { makeScope } from "@/server/scope";
 import { studentContext, viewerContext } from "@/server/access";
 import { closeCashDay, getCashDay, getLedger } from "@/server/fees";
 import { catalogue, feeChoices } from "@/server/store-products";
-import { changeOrder, placeOrder, reverseBill, selectedOrders, trackOrder } from "@/server/store-orders";
-import { billById, collectBalance, issueBill } from "@/server/store-bills";
+import { orderPage, changeOrder, placeOrder, reverseBill, selectedOrders, trackOrder } from "@/server/store-orders";
+import { billById, collectBalance, issueBill, sharedBill } from "@/server/store-bills";
 
 let db: DB;
 const admin = makeScope({ id: ids.adminGeeta, name: "Demo", role: "branch_admin", branchIds: [ids.geeta] });
@@ -25,6 +29,54 @@ it("discounts before tax, allocates odd paise exactly and rounds once", () => {
   expect(inWords(123456789)).toBe("Rupees twelve lakh thirty four thousand five hundred sixty seven and eighty nine paise only");
   expect(financialYear("2027-03-31")).toBe("2026-27");
   expect(financialYear("2027-04-01")).toBe("2027-28");
+});
+
+it("uses a leading minus and validates the state, structure and check character", () => {
+  expect(formatINR(-4980)).toBe("−₹49.80");
+  expect(formatINR(-0)).toBe("₹0");
+  expect(validGstin("09DEMPC1234A1Z2")).toBe(true);
+  for (const bad of ["09DEMPC1234A1Z1", "09DEMPC1234A1", "00DEMPC1234A1Z2", "09DEMPC1234A0Z2"]) expect(validGstin(bad)).toBe(false);
+});
+
+it("displays the 40 order board and filters down to no orders in the selected scope", async () => {
+  await addOrderExamples(db,ids.geeta);
+  const board = await orderPage(db,admin,{});
+  expect(board.rows).toHaveLength(40);
+  expect(board.counts.map((c) => c.n)).toEqual([8,8,8,8,8]);
+  expect((await orderPage(db,admin,{ view:"table",status:"Paid" })).rows).toHaveLength(8);
+  expect((await orderPage(db,admin,{ date:"2020-01-01" })).rows).toHaveLength(0);
+  expect((await orderPage(db,{ ...admin, branchIds:[ids.kalyanpur] },{})).counts).toEqual([]);
+  expect((await orderPage(db,admin,{ q:"GC-SAMPLE1001" })).rows).toHaveLength(1);
+});
+
+it("requires owner registration, rejects stale GST and keeps the supply snapshot", async () => {
+  const owner = makeScope({ id:ids.owner, name:"Owner", role:"super_admin", branchIds:[] });
+  const centre = (await getBranch(db,owner,ids.geeta))!;
+  const { name, code, address, phone, receiptPrefix } = centre;
+  const details = { name,code,address,phone,receiptPrefix };
+  const gstin = "09DEMPC1234A1Z2";
+  const lines = [{ ...single("Service",10000), rate:1800, hsn:"9992" }];
+  await expect(issueBill(db,admin,{ ...sale(),lines })).rejects.toThrow(/GSTIN/);
+  await expect(saveFeePlan(db,admin,{branchId:ids.geeta,name:"Test plan",totalPaise:1000,instalments:1,firstDueDays:0,gapDays:1,gstPercent:5})).rejects.toThrow(/GSTIN/);
+  await expect(updateBranch(db,admin,ids.geeta,{...details,gstin})).rejects.toThrow();
+  await expect(updateBranch(db,owner,ids.geeta,{...details,gstin:"09DEMPC1234A1Z1"})).rejects.toThrow();
+  await updateBranch(db,owner,ids.geeta,{...details,gstin});
+  const b = await issueBill(db,admin,{...sale(),lines,gstin,supply:"07",paid:0});
+  expect(b).toMatchObject({gstin,supply:"07",total:11800});
+  expect(calculate(b.lines,false,true)).toMatchObject({cgst:0,sgst:0,igst:1800});
+  expect(calculate(b.lines,false)).toMatchObject({cgst:900,sgst:900,igst:0});
+  await updateBranch(db,owner,ids.geeta,{...details,gstin:""});
+  await expect(issueBill(db,admin,{...sale(),gstin,lines})).rejects.toThrow(/changed/);
+  expect(await billById(db,admin,b.id)).toMatchObject({gstin,supply:"07"});
+});
+
+it("shares one masked projection without the private IDs, phone or cancellation note", async () => {
+  const b = await issueBill(db,admin,{...sale(),paid:0});
+  await reverseBill(db,admin,b.id,"Private cancellation",false);
+  for (const key of [b.id,b.token,"bad",crypto.randomUUID()]) expect(await sharedBill(db,key)).toBeNull();
+  const share = await sharedBill(db,b.shareToken);
+  expect(share).toMatchObject({number:b.number,phone:"",name:"D•••"});
+  for (const value of [b.phone,b.name,b.id,b.studentId!,b.token,b.branchId,"Private cancellation"]) expect(JSON.stringify(share)).not.toContain(value);
 });
 
 it("reserves once, never accepts a typed price, scopes reads and reverses paid orders once", async () => {

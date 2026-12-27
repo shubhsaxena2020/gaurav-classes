@@ -110,12 +110,12 @@ export async function orderPage(db: DB, scope: Scope, params: { status?: string;
   for (const s of board ? statuses : [status]) {
     if (!counts.some((c) => c.status === s)) continue;
     rows.push(...await db.select().from(orders).where(and(where, eq(orders.status, s)))
-      .orderBy(desc(orders.createdAt), desc(orders.id)).limit(board ? 8 : 30).offset(board ? 0 : (page - 1) * 30));
+      .orderBy(desc(orders.createdAt), desc(orders.id)).limit(board ? 12 : 30).offset(board ? 0 : (page - 1) * 30));
   }
   return { rows, counts, status, page, board };
 }
 
 export async function selectedOrders(db: DB, scope: Scope, ids: string[]) {
   manage(scope);
-  return db.select().from(orders).where(and(branchCond(scope, orders.branchId), inArray(orders.id, ids.filter(isUuid).slice(0, 30))));
+  return db.select().from(orders).where(and(branchCond(scope, orders.branchId), inArray(orders.id, ids.filter(isUuid).slice(0, 60))));
 }
