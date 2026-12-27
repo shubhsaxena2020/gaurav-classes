@@ -10,6 +10,16 @@ export const chartPalette = ["#c62828", "#2655a6", "#00746d", "#925500", "#7542a
 const colour = (index: number) => chartPalette[index % chartPalette.length];
 const number = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
 const compact = new Intl.NumberFormat("en-IN", { notation: "compact", maximumFractionDigits: 1 });
+const month = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" });
+
+function axisLabel(label: string, limit: number) {
+  const date = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(label);
+  if (date) {
+    const name = month.format(new Date(Date.UTC(+date[1], +date[2] - 1, 1)));
+    return date[3] ? Number(date[3]) + " " + name : name + " " + date[1].slice(2);
+  }
+  return label.length > limit ? label.slice(0, limit - 1) + "…" : label;
+}
 
 function value(chart: ChartCard, n: number, short = false) {
   const digits = (short && Math.abs(n) >= 10000 ? compact : number).format(n);
@@ -77,9 +87,11 @@ function Plot({ chart }: { chart: ChartCard }) {
     observer.observe(frame.current!);
     return () => observer.disconnect();
   }, []);
-  const width = Math.max(available, labels.length * (line ? 56 : Math.max(72, stacked ? 72 : series.length * 24)));
-  const step = width / labels.length;
-  const x = (i: number) => (i + 0.5) * step;
+  const width = Math.max(available, line ? 48 + labels.length * 8 : labels.length * (stacked ? 52 : Math.max(52, series.length * 22)));
+  const margin = line && width / labels.length < 52 ? 24 : 0;
+  const step = (width - margin * 2) / labels.length;
+  const interval = Math.ceil(52 / step);
+  const x = (i: number) => margin + (i + 0.5) * step;
   const y = (n: number) => 185 - (n - low) / (high - low) * 155;
   const bar = Math.min(44, step * 0.7 / (stacked ? 1 : series.length));
   const description = (i: number) => [labels[i], ...series.map((s, j) => s.name + " " + value(chart, groups[i][j]))].join(", ");
@@ -99,13 +111,13 @@ function Plot({ chart }: { chart: ChartCard }) {
         {groups.map((row, i) => {
           let pos = 0, neg = 0;
           const label = labels[i];
-          const limit = Math.floor(step / 7);
+          const limit = Math.floor(step * interval / 7);
           const top = stacked ? row.reduce((a, b) => a + b, 0) : row[0];
           return <g key={i} tabIndex={0} role="button" aria-label={description(i)} aria-pressed={i === active} className="cursor-pointer"
             onPointerEnter={() => select(i)} onClick={() => select(i)} onFocus={() => select(i)}
             onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(i); } }}>
             <title>{description(i)}</title>
-            <rect x={i * step} y="3" width={step} height="219" fill="#44474f" opacity={active === i ? 0.055 : 0} rx="6" />
+            <rect x={margin + i * step} y="3" width={step} height="219" fill="#44474f" opacity={active === i ? 0.055 : 0} rx="6" />
             {row.map((n, j) => {
               if (line) return <circle key={j} cx={x(i)} cy={y(n)} r={active === i ? 5 : 3.5} stroke="white" strokeWidth="1.5" fill={colour(j)} />;
               const from = stacked ? (n < 0 ? neg : pos) : 0;
@@ -113,8 +125,9 @@ function Plot({ chart }: { chart: ChartCard }) {
               const left = x(i) + bar * (stacked ? -0.5 : j - series.length / 2);
               return <rect key={j} x={left + 1} y={Math.min(y(from), y(from + n))} width={bar - 2} height={Math.abs(y(from) - y(from + n))} rx={stacked ? 1 : 3} fill={colour(j)} />;
             })}
-            {(series.length === 1 || stacked) && <text x={x(i)} y={y(top) + (top < 0 ? 15 : -10)} textAnchor="middle" fontSize="12" fontWeight="600">{value(chart, top, true)}</text>}
-            <text x={x(i)} y="217" fontSize="12" textAnchor="middle">{label.length > limit ? label.slice(0, limit - 1) + "…" : label}</text>
+            {(series.length === 1 || stacked) && (interval === 1 || active === i || (i % interval === 0 && Math.abs(active - i) >= interval)) &&
+              <text x={x(i)} y={y(top) + (top < 0 ? 15 : -10)} textAnchor="middle" fontSize="12" fontWeight="600" stroke="white" strokeWidth="3" paintOrder="stroke">{value(chart, top, true)}</text>}
+            {i % interval === 0 && <text x={x(i)} y="217" fontSize="12" textAnchor="middle">{axisLabel(label, limit)}</text>}
           </g>;
         })}
       </svg>

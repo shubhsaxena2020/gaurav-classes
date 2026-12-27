@@ -27,14 +27,19 @@ async function switchOn(page: Page) {
   }
 }
 
+async function newChat(page: Page) {
+  const clear = page.getByRole("button", { name: "New chat", exact: true });
+  await expect(page.getByText("Opening chat…")).toHaveCount(0);
+  if (await clear.isEnabled()) {
+    await clear.click();
+    await page.getByRole("button", { name: "Start new chat" }).click();
+  }
+  await expect(clear).toBeDisabled();
+}
+
 async function ask(page: Page, text: string) {
   await page.goto("/assistant");
-  // start from an empty conversation so only this turn's cards are on the page
-  const clear = page.getByRole("button", { name: "Clear history" });
-  await page.getByTestId("assistant-input").waitFor();
-  await page.waitForTimeout(800);
-  if (await clear.isEnabled()) await clear.click();
-  await expect(clear).toBeDisabled();
+  await newChat(page);
   await page.getByTestId("assistant-input").fill(text);
   await page.getByTestId("assistant-send").click();
 }
@@ -111,12 +116,20 @@ test.describe("assistant (scripted model)", () => {
     await expect(page.getByTestId("assistant-preview")).toHaveCount(0);
   });
 
-  test("students and parents do not get the assistant", async ({ page }) => {
-    await loginAs(page, ACCOUNTS.student);
-    await page.goto("/assistant");
-    await expect(page.getByTestId("assistant-chat")).toHaveCount(0);
-    await expect(page.getByTestId("assistant-open")).toHaveCount(0);
-  });
+  for (const role of ["student", "parent"] as const) {
+    test(role + " can open Ask AI from the phone layout @mobile", async ({ page }) => {
+      await loginAs(page, ACCOUNTS[role]);
+      await page.goto("/home");
+      await page.getByRole("link", { name: "Ask AI", exact: true }).first().click();
+      await expect(page.getByTestId("assistant-chat")).toBeVisible();
+      if (role === "student") {
+        await page.getByRole("link", { name: "Open study tutor" }).click();
+        await expect(page.getByRole("heading", { name: "Study assistant" })).toBeVisible();
+      } else await page.goto("/parent/results");
+      await page.getByRole("button", { name: "Ask AI", exact: true }).click();
+      await expect(page.getByRole("dialog", { name: "Ask AI" }).getByTestId("assistant-input")).toBeVisible();
+    });
+  }
 
   test("Ctrl+J opens the panel on any staff page", async ({ page }) => {
     await loginAs(page, ACCOUNTS.adminGeeta);
@@ -191,16 +204,14 @@ test.describe("assistant offline", () => {
     }
     await page.goto(`${OFFLINE_URL}/assistant`);
     // the owner's earlier conversation (same database) is on this page: start clean
-    const clear = page.getByRole("button", { name: "Clear history" });
-    await page.getByTestId("assistant-input").waitFor();
-    await page.waitForTimeout(800);
-    if (await clear.isEnabled()) await clear.click();
-    await expect(clear).toBeDisabled();
-    const t0 = Date.now();
-    await page.getByTestId("assistant-input").fill("add student Offline Tester phone 9876512345");
-    await page.getByTestId("assistant-send").click();
-    await expect(page.getByTestId("assistant-reply").last()).toContainText("AI assistant is offline right now");
-    expect(Date.now() - t0).toBeLessThan(15_000);
+    await newChat(page);
+    await expect(page.getByText("Offline", { exact: true })).toBeVisible();
+    const message = "add student Offline Tester phone 9876512345";
+    await page.getByTestId("assistant-input").fill(message);
+    await expect(page.getByTestId("assistant-send")).toBeDisabled();
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByText("Offline", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("assistant-input")).toHaveValue(message);
     await expect(page.getByTestId("assistant-preview")).toHaveCount(0);
   });
 });

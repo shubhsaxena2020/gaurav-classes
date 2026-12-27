@@ -194,7 +194,6 @@ export function AppShell({
             </p>
           </div>
           {demo && <span className="rounded-full bg-warn-tint px-3 py-1 text-xs font-bold text-warn ring-1 ring-inset ring-warn/30">Sample data</span>}
-          {assistant}
           <PaletteButton className="max-sm:hidden" />
           <IconButton label="Find anything" onClick={openPalette} className="sm:hidden" data-testid="palette-open-phone">
             <Search className="size-5" aria-hidden />
@@ -202,6 +201,7 @@ export function AppShell({
           {bell && <NotificationBell items={bell.items} unread={bell.unread} />}
           <ProfileMenu name={user.name} roleLabel={user.roleLabel} />
         </header>
+        {assistant}
         <main id="main" className="mx-auto w-full max-w-[88rem] flex-1 px-4 pb-28 pt-5 sm:px-6 lg:px-6 lg:pb-6 lg:pt-4">
           <PendingPage>{children}</PendingPage>
         </main>

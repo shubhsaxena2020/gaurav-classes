@@ -194,6 +194,7 @@ export default function HomePage({ home }: { home: Home }) {
         <title>{`${t("tab.home")} | Gaurav Classes`}</title>
       </Head>
       <StaticShell tabs={tabs} rail={rail} labels={{ tagline: home.sample ? "Sample data" : "", signOut: t("common.signOut"), menu: t("common.menu") }}>
+        <a href="/assistant" className="no-print fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-20 inline-flex min-h-12 items-center gap-2 rounded-full border border-brand/20 bg-surface px-4 text-sm font-bold text-brand shadow-pop hover:bg-brand-tint lg:right-6 lg:bottom-6">Ask AI</a>
         {!home.hasChild ? (
           <EmptyState title={t("parent.noChild")} body={t("parent.noChildBody")} />
         ) : student && !home.enrolled ? (
