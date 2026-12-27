@@ -9,6 +9,7 @@ import { toolsFor, toolDefs, type ToolCtx } from "@/server/ai/agent/tools";
 import { WorkResults } from "@/server/ai/agent/work";
 import { datasetsFor } from "@/server/ai/agent/data";
 import { refreshReport } from "@/server/ai/agent/reports";
+import { Boundary, outbound, rosterNames } from "@/server/ai/boundary";
 
 let db: DB, owner: ToolCtx;
 async function context(id: string): Promise<ToolCtx> {
@@ -102,4 +103,33 @@ it("returns correction hints, handles dates and matches incomplete names", async
   expect(r.rows).toHaveLength(1);
   await expect(read(owner, "payments", { from: "2026-02-30" })).rejects.toThrow(/date/);
   expect((await refreshReport(owner, { tool: "collections", args: {} })).type).toBe("chart");
+});
+
+it("keeps student names behind the outbound model boundary", async () => {
+  const result = await run(owner, "query_data", { dataset: "students", filters: [{ column: "student", op: "is", value: "Aarav" }] });
+  if (result.kind !== "answer") throw Error("Missing student");
+  const boundary = new Boundary({ names: new Set(await rosterNames(db, owner.scope)) });
+  const text = JSON.stringify(result.model);
+  expect(text).toContain("Aarav Demo Sharma");
+  const messages = outbound(boundary, [{ role: "tool", tool_call_id: "example", content: text }]);
+  expect(JSON.stringify(messages)).not.toMatch(/Aarav|Sharma/i);
+});
+
+it("supports all filter operators and rejects an untrusted chart input", async () => {
+  const all = await read(owner, "payments");
+  for (const [op, value, expected] of [
+    ["is", "cash", all.rows.filter(r => r.mode === "cash")],
+    ["not", "cash", all.rows.filter(r => r.mode !== "cash")],
+    ["contains", "as", all.rows.filter(r => r.mode === "cash")],
+    ["in", ["cash", "upi"], all.rows.filter(r => r.mode === "cash" || r.mode === "upi")],
+    ["gt", 9000, all.rows.filter(r => Number(r.net) > 9000)],
+    ["gte", 9000, all.rows.filter(r => Number(r.net) >= 9000)],
+    ["lt", 9000, all.rows.filter(r => Number(r.net) < 9000)],
+    ["lte", 9000, all.rows.filter(r => Number(r.net) <= 9000)],
+    ["between", [9000,10000], all.rows.filter(r => Number(r.net) >= 9000 && Number(r.net) <= 10000)],
+  ] as const) {
+    const column = ["is", "not", "contains", "in"].includes(op) ? "mode" : "net";
+    expect((await read(owner, "payments", { filters: [{ column, op, value }] })).rows).toEqual(expected);
+  }
+  await expect(refreshReport(owner, { tool: "make_chart", args: { input: { tool: "record_fee", args: {} } } })).rejects.toThrow();
 });

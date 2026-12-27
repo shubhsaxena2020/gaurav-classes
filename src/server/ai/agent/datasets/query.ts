@@ -156,16 +156,17 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   });
   const sample = result.rows.slice(0, Math.min(q.limit ?? 30, 30));
   const missing = selected.filter(c => rows.some(r => r[c.key] == null)).map(c => c.key);
-  const totals = Object.fromEntries(selected.filter(numeric).map(c => {
-    const vs = rows.map(r => r[c.key]).filter((v): v is number => typeof v === "number");
-    return [c.key, rows.length && !vs.length ? null : sum(vs, c.type)];
+  const totals = Object.fromEntries(ds.columns.filter(numeric).map(c => {
+    const vs = input.map(r => r[c.key]).filter((v): v is number => typeof v === "number");
+    return [c.key, input.length && !vs.length ? null : sum(vs, c.type)];
   }));
+  const students = ds.columns.some(c => c.key === "student_id") ? new Set(input.map(r => r.student_id).filter(Boolean)).size : undefined;
   return { kind: "answer" as const, model: {
-    ref: result.ref, row_count: input.length, result_count: rows.length, totals, basis: result.basis,
+    ref: result.ref, row_count: input.length, distinct_students: students, result_count: rows.length, totals, basis: result.basis,
     columns: Object.fromEntries(selected.map(c => [c.key, c.type])),
     not_recorded: !input.length ? "No matching records" : missing, sample, groups: grouped ? result.rows : undefined,
   }, card: { type: "report" as const, title: result.title, asOf: result.asOf, source: result.source, subtitle: result.basis,
-    stats: [{ label: "Matching records", value: String(input.length) }],
+    stats: [{ label: "Matching records", value: String(input.length) }, ...(students === undefined ? [] : [{ label: "Distinct students", value: String(students) }])],
     sections: [{ heading: sample.length < rows.length ? "First " + sample.length + " of " + rows.length : "Results",
       text: !input.length ? "No matching records." : undefined, columns: selected.map(c => c.label),
       rows: sample.map(r => selected.map(c => display(r[c.key], c.type))) }],
