@@ -74,7 +74,7 @@ export async function classes(ctx: ToolCtx, range: Range, child?: StudentContext
 }
 
 // An older attendance sheet without an occurrence covers its whole batch and date.
-export async function classAlerts(ctx: ToolCtx, today: string): Promise<Row[]> {
+export async function classAlerts(ctx: ToolCtx, today: string, includeMarked = false): Promise<Row[]> {
   const ids = (await workableBatches(ctx.db, ctx.scope)).map(b => b.id);
   if (!ids.length) return [];
   const yesterday = addDays(today, -1);
@@ -86,8 +86,8 @@ export async function classAlerts(ctx: ToolCtx, today: string): Promise<Row[]> {
         or (sh.occurrence_id is null and sh.batch_id=${occurrence.batchId} and sh.sheet_date=${occurrence.date}))`
     ));
     const unmarked = new Set(missing.map(r => r.id));
-    return classes.filter(s => inScope(ctx.scope, s.branchId) && (s.date === today || unmarked.has(s.id)))
-      .map(s => ({ ...slot(s), date: s.date, status: s.status, reason: s.reasonCode }));
+    return classes.filter(s => inScope(ctx.scope, s.branchId) && (includeMarked || s.date === today || unmarked.has(s.id)))
+      .map(s => ({ ...slot(s), date: s.date, status: s.status, reason: s.reasonCode, unmarked: Number(unmarked.has(s.id)) }));
   });
 }
 

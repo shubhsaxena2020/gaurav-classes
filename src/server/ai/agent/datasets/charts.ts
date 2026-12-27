@@ -40,8 +40,10 @@ registerTool(defineTool({
     if (a.kind === "donut" && values.some(c => rows.some(r => Number(r[c.key]) < 0) || !rows.some(r => Number(r[c.key]) > 0)))
       throw new UserError("A donut needs non-negative values and a positive total.");
     const dates = label.type === "date" || rows.every(r => /^\d{4}-\d{2}(-\d{2})?$/.test(String(r[label.key])));
-    const cap = a.kind === "donut" ? 6 : a.kind === "line" ? 62 : 16;
-    const limit = Math.min(a.top ?? cap, cap);
+    const kind = dates && !a.top ? "line" : a.kind === "line" && !dates ? "bar" : a.kind;
+    const cap = kind === "donut" ? 6 : kind === "line" ? 62 : kind === "stacked" ? 8 : Math.floor(8 / values.length);
+    if (cap === 1 && rows.length > 1) throw new UserError("Choose up to four measures for a comparison.");
+    const limit = Math.min(a.top ?? cap, kind !== "line" && rows.length > cap ? cap - 1 : cap);
     const additive = unit !== "percent" && !values.some(c => /^(avg_|min_|max_|rank$|batch_average$|rating$)/.test(c.key));
     if (!additive && (rows.length > limit || a.kind === "donut" || a.kind === "stacked"))
       throw new UserError("These figures cannot be added. Use a bar or line chart with a smaller range.");
@@ -61,8 +63,12 @@ registerTool(defineTool({
       const n = sum(s.values, type);
       return s.name + " " + (type === "rupees" ? formatINR(Math.round(n * 100)) : n.toLocaleString("en-IN", { maximumFractionDigits: 6 }));
     });
-    const note = (additive ? "Total " + total.join(", ") : rows.length + " recorded values per series") + ". " + data.basis;
-    const card: ChartCard = { type: "chart", title: data.title + " by " + label.label.toLowerCase(), unit, kind: a.kind,
+    const note = rows.length.toLocaleString("en-IN") + " records. " + (additive ? "Total " + total.join(", ") : rows.length + " recorded values per series") + ". " + data.basis;
+    const first = values[0], peak = rows.reduce((best,r) => Number(r[first.key]) > Number(best[first.key]) ? r : best);
+    const high = Number(peak[first.key]);
+    const amount = type === "rupees" ? formatINR(Math.round(high*100)) : high.toLocaleString("en-IN",{maximumFractionDigits:2}) + (type === "percent" ? "%" : "");
+    const title = first.label + " reached " + amount + " · " + peak[label.key];
+    const card: ChartCard = { type: "chart", title, unit, kind,
       labels, series, note, asOf: data.asOf, source: { tool: "make_chart", args: { ...a, input: data.source } } };
     return { kind: "answer", card, model: { ref: data.ref, title: card.title, unit, note, labels, series } };
   },
