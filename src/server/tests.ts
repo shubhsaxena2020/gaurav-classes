@@ -656,13 +656,19 @@ async function writeAnswerLocked(x: DB, a: AttemptRow, testQuestionId: string, r
 }
 
 /** Autosave of one answer, under the attempt lock. Refused once the attempt is submitted or its deadline has passed. */
-export async function saveAnswer(db: DB, ctx: StudentContext, attemptId: string, testQuestionId: string, raw: unknown, now = new Date(), times?: Record<string, number>) {
+export async function saveAnswer(db: DB, ctx: StudentContext, attemptId: string, testQuestionId: string, raw: unknown, now = new Date()) {
+  return saveProgress(db, ctx, attemptId, { [testQuestionId]: raw }, now);
+}
+
+/** Apply a reconnect batch atomically. A stale device cannot overwrite unrelated answers. */
+export async function saveProgress(db: DB, ctx: StudentContext, attemptId: string, answers: Record<string, unknown>, now = new Date(), times?: Record<string, number>) {
   await ownAttempt(db, ctx, attemptId);
   await db.transaction(async (tx) => {
     const x = tx as unknown as DB;
     const a = await lockAttempt(x, attemptId);
     if (!a || a.studentId !== ctx.studentId) throw new AuthzError();
-    await writeAnswerLocked(x, a, testQuestionId, raw, now);
+    if (a.submittedAt || now >= a.deadlineAt) throw new UserError("This attempt is closed.");
+    for (const [qid, raw] of Object.entries(answers)) await writeAnswerLocked(x, a, qid, raw, now);
     await recordTimes(x, a, times, now);
   });
 }

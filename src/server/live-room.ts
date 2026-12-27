@@ -72,6 +72,12 @@ export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command) {
     const [me] = await tx.select().from(people).where(and(mine, active));
     if (!staff && !me) throw new UserError("Reconnect to the class first.");
     if (["camera", "watch", "signal", "stroke"].includes(cmd.type) && r.source !== "board") throw new AuthzError();
+    // A dropped response can cause a retry after the write committed. The room lock serialises this check.
+    if ((cmd.type === "chat" || cmd.type === "stroke") && cmd.clientId) {
+      const [seen] = await tx.select({ id: messages.id }).from(messages).where(and(eq(messages.classId, id),
+        eq(messages.userId, s.userId), sql`${messages.body}->>'clientId' = ${cmd.clientId}`)).limit(1);
+      if (seen) return;
+    }
     switch (cmd.type) {
       case "end": {
         const link = cmd.recording || (r.source === "youtube" ? r.link : "");
@@ -83,7 +89,7 @@ export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command) {
       }
       case "chat":
         if (me?.muted) throw new UserError("Your teacher has muted you.");
-        await tx.insert(messages).values({ ...from, kind: cmd.kind, body: { text: cmd.kind === "hand" ? "Raised a hand" : cmd.text } });
+        await tx.insert(messages).values({ ...from, kind: cmd.kind, body: { text: cmd.kind === "hand" ? "Raised a hand" : cmd.text, clientId: cmd.clientId } });
         return;
       case "answer":
         await tx.update(messages).set({ answered: true }).where(and(eq(messages.classId, id), eq(messages.id, cmd.id), inArray(messages.kind, ["doubt", "hand"])));
@@ -118,7 +124,7 @@ export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command) {
             .where(and(page, sql`${messages.body}->>'tool' in ('grid','plain')`)).orderBy(desc(messages.id)).limit(1);
           await tx.delete(messages).where(and(page, sql`${messages.id} not in ${paper}`));
         }
-        await tx.insert(messages).values({ ...from, kind: "stroke", body: cmd.stroke });
+        await tx.insert(messages).values({ ...from, kind: "stroke", body: { ...cmd.stroke, clientId: cmd.clientId } });
         return;
       case "camera":
         if (s.userId !== r.hostId) throw new AuthzError();

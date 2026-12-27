@@ -74,7 +74,7 @@ export function PracticeReview({ data: { history, active, schedule, averages }, 
     <Card className="space-y-3 p-4">
       <h2 className="font-bold">Pace & mistakes · {label(index)}</h2>
       <div className="space-y-1 text-sm">
-        <p><strong>{fmtMarks(selected.lost)} marks lost</strong> to wrong answers · {selected.seconds}s per question</p>
+        <p><strong>{fmtMarks(selected.lost)} {selected.lost === 100 ? "mark" : "marks"} lost</strong> to wrong answers · {selected.seconds}s per question</p>
         {selected.lost > 0 && <p>Attempted but should have skipped · <strong>{list(selected.shouldSkip)}</strong>. Leaving these blank would have saved the penalty.</p>}
         {selected.weak.length > 0 && <p className="break-words"><strong>Weak topics</strong> · {selected.weak.map(t => t.chapter).join(", ")}</p>}
       </div>

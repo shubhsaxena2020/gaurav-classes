@@ -88,6 +88,7 @@ export const areas = [
     item("Question bank", "/tests/bank", staff, "Add, edit or import questions from a CSV file."),
     item("Timed tests", "/tests", staff, "Build and publish a test with a time limit and marking rules."),
     item("Saved attempts", "/tests", "Students", "Sign in as a student to take a timed test that saves each answer."),
+    item("Connection recovery", "/classes", "Teachers and students", "Keep the tab open during an outage. Test answers and live class work retry when the connection returns."),
     item("Published results", "/tests", all, "Release marks, rank and topic scores after a test closes."),
     item("Retakes", "/tests", "Students", "Repeat a released test under the same time limit and compare attempts without changing the official rank."),
     item("Mistake review", "/tests", "Students", "Compare pace and penalties, then revisit wrong and skipped questions after 1, 3 and 7 days."),

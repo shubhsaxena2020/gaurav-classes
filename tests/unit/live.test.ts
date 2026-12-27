@@ -4,7 +4,7 @@ import { createTestDb, type DB } from "@/db";
 import { DEMO_IDS as ids } from "@/db/seed";
 import { attendanceSheets, contentItems, liveEvents, liveMessages, livePresence, notificationRecipients } from "@/db/schema";
 import { AuthzError } from "@/lib/errors";
-import { boardPage, command, type BoardMark } from "@/lib/live";
+import { boardPage, command, queueCommand, type BoardMark } from "@/lib/live";
 import { activityText, recentEvents } from "@/components/live/activity";
 import { makeScope } from "@/server/scope";
 import { attended, createRoom, rollCall, roomFor } from "@/server/live-classes";
@@ -93,6 +93,24 @@ describe("live classroom", () => {
     await roomCommand(db, teacher, id, { type: "closePoll", pollId });
     expect(await roomCommand(db, student, id, sync)).toMatchObject({ poll: { correct: "B", closed: true, counts: [0, 1, 0, 0] } });
     await expect(roomCommand(db, student, id, { type: "vote", pollId, vote: "C" })).rejects.toThrow(AuthzError);
+  });
+  it("rejoins after 60 seconds before replaying work, deduplicates messages and keeps the last vote", async () => {
+    const room = await createRoom(db, teacher, input);
+    await roomCommand(db, student, room, sync);
+    const filter = and(eq(livePresence.classId, room), eq(livePresence.userId, student.userId));
+    await db.update(livePresence).set({ seenAt: new Date(Date.now() - 60000) }).where(filter);
+    const chat = { type: "chat", kind: "doubt", clientId: crypto.randomUUID(), text: "Could you repeat this?" } as const;
+    await expect(roomCommand(db, student, room, chat)).rejects.toThrow(/Reconnect/);
+    await roomCommand(db, student, room, sync);
+    await roomCommand(db, student, room, chat);
+    await roomCommand(db, student, room, chat);
+    expect((await roomCommand(db, student, room, sync))?.messages).toHaveLength(1);
+    const vote = { type: "vote", pollId: crypto.randomUUID(), vote: "A" } as const;
+    const latest = { ...vote, vote: "B" } as const;
+    expect(queueCommand([vote, chat], latest)).toEqual([chat, latest]);
+    await expect(roomCommand(db, student, room, latest)).rejects.toThrow(AuthzError);
+    await roomCommand(db, teacher, room, { type: "end", recording: "" });
+    await expect(roomCommand(db, student, room, chat)).rejects.toThrow("not live");
   });
   it("counts half the elapsed class and ignores gaps in heartbeats", async () => {
     expect(attended(29999, 60000)).toBe(false);

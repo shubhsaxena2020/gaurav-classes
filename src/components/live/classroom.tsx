@@ -6,14 +6,17 @@ import { useRouter } from "next/navigation";
 import { Hand, Radio } from "lucide-react";
 import { Badge, Button, Card, Field, FormMessage, Input, LinkButton, PageHeader, Panel, Select, buttonClass } from "@/components/ui";
 import { VideoPlayer } from "@/components/player";
-import { appendMarks, choices, indiaTime, replaySize, type BoardMark, type Command, type Snapshot, type Stroke } from "@/lib/live";
+import { appendMarks, choices, indiaTime, queueCommand, replaySize, type BoardMark, type Command, type PendingCommand, type Snapshot, type Stroke } from "@/lib/live";
+import { keepDraft, readDraft } from "@/lib/device-drafts";
 import { formatDate, todayIST } from "@/lib/money";
 import type { Room, rollCall } from "@/server/live-classes";
 import { Board } from "./board";
 import { Camera } from "./camera";
 
+class Refused extends Error {}
 async function post(id: string, cmd: Command) {
   const res = await fetch("/api/live/" + id, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cmd), signal: AbortSignal.timeout(cmd.type === "sync" ? 12000 : 30000) });
+  if (res.status === 400 || res.status === 403) throw new Refused((await res.json().catch(() => null))?.error ?? "This action is no longer available.");
   if (!res.ok) throw Error((await res.json().catch(() => null))?.error ?? "Cannot reach the room. Sign in again or check your connection.");
   return await res.json() as Snapshot;
 }
@@ -43,20 +46,41 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
     changing.current = Date.now();
     router.refresh();
   }, [router]);
-  const queue = useRef(Promise.resolve());
+  const draftKey = "gc.live." + userId + "." + room.id;
+  const queue = useRef<PendingCommand[]>([]);
+  const [outbox, setOutbox] = useState<PendingCommand[]>([]);
+  const [stored, setStored] = useState(true);
+  const [sent, setSent] = useState(false);
+  const saveQueue = useCallback((next: PendingCommand[]) => {
+    queue.current = next;
+    setStored(keepDraft(draftKey, next.length ? next : null));
+    setOutbox(next);
+  }, [draftKey]);
+  const enqueue = (cmd: PendingCommand) => {
+    const next = cmd.type === "vote" ? cmd : { ...cmd, clientId: crypto.randomUUID() };
+    saveQueue(queueCommand(queue.current, next));
+    setSent(false);
+    setError("");
+    refresh.current();
+  };
   const chat = useRef<HTMLDivElement>(null);
   const status = room.endedAt ? "ended" : room.startedAt ? "live" : "planned";
   useEffect(() => {
-    if (status === "ended") return;
+    if (status === "ended") {
+      keepDraft(draftKey, null);
+      return;
+    }
+    queue.current = readDraft<PendingCommand[]>(draftKey) ?? [];
     let after = 0, lastBeat = 0, timer = 0, failures = 0, busy = false, stopped = false, requested = false;
     const board = room.source === "board" && status === "live";
     async function read() {
       if (document.hidden || stopped) return;
+      if (!navigator.onLine) { setOffline(true); return; }
       if (busy) { requested = true; return; }
       busy = true;
       clearTimeout(timer);
       const started = Date.now();
-      const heartbeat = !board || requested || started - lastBeat >= 2700;
+      const heartbeat = !board || requested || queue.current.length > 0 || started - lastBeat >= 2700;
       let more = false;
       requested = false;
       try {
@@ -64,7 +88,14 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
         if (stopped) return;
         failures = 0;
         setOffline(false);
-        if (data.status !== status) { refreshStatus(); return; }
+        if (data.status !== status) {
+          if (data.status === "ended" && queue.current.length) {
+            saveQueue([]);
+            setError("Class ended before your pending work could be sent.");
+          }
+          refreshStatus();
+          return;
+        }
         if (status === "planned") return;
         if (heartbeat) lastBeat = started;
         if (data.updates.length) {
@@ -76,6 +107,22 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
           if (added.length) setStrokes(old => appendMarks(old, added));
         }
         if (heartbeat || data.updates.length) setState(old => ({ ...old, ...data }));
+        // Restore presence before replay. Never transfer an old answer to a replacement poll.
+        for (const item of heartbeat ? queue.current.slice(0, 20) : []) {
+          if (stopped || !queue.current.includes(item)) continue;
+          try {
+            if (item.type === "vote" && (!data.poll || data.poll.id !== item.pollId || data.poll.closed)) {
+              throw new Refused("The poll closed or changed before your answer arrived.");
+            }
+            await post(room.id, item);
+            setSent(true);
+          } catch (e) {
+            if (!(e instanceof Refused)) throw e;
+            setError(e.message);
+          }
+          saveQueue(queue.current.filter(c => c !== item));
+          requested = true;
+        }
       } catch {
         if (!stopped) setOffline(true);
         failures++;
@@ -86,10 +133,19 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
     }
     refresh.current = () => { requested = true; void read(); };
     const resume = () => { clearTimeout(timer); refresh.current(); };
+    const pause = () => { clearTimeout(timer); setOffline(true); };
+    window.addEventListener("online", resume);
+    window.addEventListener("offline", pause);
     document.addEventListener("visibilitychange", resume);
-    void read();
-    return () => { stopped = true; clearTimeout(timer); document.removeEventListener("visibilitychange", resume); };
-  }, [room.id, room.source, status, refreshStatus, userId]);
+    timer = window.setTimeout(() => { setOutbox(queue.current); void read(); }, 0);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("online", resume);
+      window.removeEventListener("offline", pause);
+    };
+  }, [room.id, room.source, status, refreshStatus, userId, draftKey, saveQueue]);
   const send = useCallback(async (cmd: Command) => {
     try {
       await post(room.id, cmd);
@@ -108,6 +164,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
     if (chat.current) chat.current.scrollTop = chat.current.scrollHeight;
   }, [lastMessage, tab]);
   const poll = state.poll;
+  const pendingVote = outbox.find(c => c.type === "vote" && c.pollId === poll?.id);
   const count = poll?.counts.reduce((a, b) => a + b, 0) ?? 0;
   const muted = state.people.find(p => p.id === userId)?.muted;
   return <>
@@ -123,7 +180,12 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
         {staff && status === "live" && <Button size="sm" onClick={() => setEnding(!ending)}>{ending ? "Keep teaching" : "End class"}</Button>}
         {staff && status === "planned" && <Button onClick={() => send({ type: "start" })}>Start class</Button>}
       </div>} />}
-    {offline && <p role="status" className="mb-3 text-warn">Updates paused. Reconnecting…</p>}
+    {status === "live" && (offline || outbox.length > 0 || sent) && <p role="status" data-testid="room-sync"
+      className={"mb-3 rounded-xl p-3 text-sm font-semibold " + (offline || outbox.length ? "bg-warn-tint text-warn" : "bg-ok-tint text-ok")}>
+      {offline && "Connection lost. Reconnecting… "}
+      {outbox.length ? <>{outbox.length} pending · {stored ? "Saved on this device" : "Kept in memory only"}. Keep this tab open. Poll answers must arrive before the poll closes.</> :
+        offline ? "Your last board is still here." : "Sent to class"}
+    </p>}
     <FormMessage state={{ error }} />
     {status === "planned" && <Card className="p-5">Waiting for the teacher to start this class.</Card>}
     {staff && (ending || (status === "ended" && !room.recording)) &&
@@ -155,7 +217,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
         {room.source === "board" ? <Card className="overflow-hidden">
           <Board staff={staff} strokes={strokes} laser={laser} userId={userId} cameraOff={!staff && !state.camera} send={stroke => {
             if (stroke.tool === "laser") { void send({ type: "stroke", stroke }); return; }
-            queue.current = queue.current.then(async () => { await send({ type: "stroke", stroke }); });
+            enqueue({ type: "stroke", stroke });
           }} />
           {(staff || state.camera) && <Camera host={userId === room.hostId} student={!staff} userId={userId} state={state} send={send} />}
         </Card> : room.source === "youtube" ? <VideoPlayer itemId={room.id} videoId={room.link} start={0} track={false} watermark={watermark} /> :
@@ -179,7 +241,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
                   const pct = count ? Math.round(poll.counts[i] * 100 / count) : 0;
                   const right = poll.correct === v;
                   return <button key={v} disabled={staff || poll.closed}
-                    aria-pressed={poll.vote === v} onClick={() => send({ type: "vote", pollId: poll.id, vote: v })}
+                    aria-pressed={(pendingVote?.type === "vote" ? pendingVote.vote : poll.vote) === v} onClick={() => enqueue({ type: "vote", pollId: poll.id, vote: v })}
                     className={"relative overflow-hidden rounded-xl border p-3 text-left " + (right ? "border-ok bg-ok/10 text-ok" : "border-line enabled:hover:border-brand aria-pressed:border-brand aria-pressed:bg-brand-tint")}>
                     <span className="sr-only">Vote </span><span className="flex items-start gap-2"><strong>{v}</strong><span className="min-w-0 flex-1 wrap-anywhere">{poll.options[i]}{right && " ✓ Correct"}</span><strong>{pct}%</strong></span>
                     <span className={"absolute bottom-0 left-0 h-1 transition-[width] " + (right ? "bg-ok" : "bg-brand")} style={{ width: pct + "%" }} />
@@ -214,7 +276,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
             </div>)}
           </div>
           {muted ? <p role="status">Your teacher has muted you.</p> :
-            <form action={async () => { if (await send({ type: "chat", text: message, kind })) setMessage(""); }} className="space-y-2">
+            <form action={() => { if (message.trim()) { enqueue({ type: "chat", text: message, kind }); setMessage(""); } }} className="space-y-2">
               <Input required value={message} onChange={e => setMessage(e.target.value)} maxLength={360} aria-label="Message" placeholder="Write a message" />
               <div className="flex gap-2">
                 <Select aria-label="Message type" value={kind} onChange={e => setKind(e.target.value === "doubt" ? "doubt" : "chat")}><option value="chat">Chat</option><option value="doubt">Doubt</option></Select>

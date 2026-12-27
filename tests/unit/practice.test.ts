@@ -7,7 +7,9 @@ import * as s from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
 import { studentContext, type StudentContext } from "@/server/access";
 import { compareAttempts, mistakeSchedule, practiceHistory, practicePaper, startPractice, submittedPace, writePractice } from "@/server/practice";
-import { attemptPaper, boundedTimes, startAttempt, studentResult, submitAttempt, testResults } from "@/server/tests";
+import { attemptPaper, boundedTimes, saveProgress, startAttempt, studentResult, submitAttempt, testResults } from "@/server/tests";
+import { keepDraft, readDraft } from "@/lib/device-drafts";
+import { vi } from "vitest";
 import { makeScope } from "@/server/scope";
 
 let db: DB;
@@ -45,6 +47,36 @@ it("shows only own timings while a result is sealed and enforces access again on
   expect(JSON.stringify(rows)).not.toMatch(/answer|verdict|score|average|explanation/);
   expect(await studentResult(db, me, tests.geometry, now)).toBeNull();
   await expect(startPractice(db, me, tests.geometry, now)).rejects.toThrow(AuthzError);
+});
+
+it("restores per-tab drafts, clears acknowledgements and reports unavailable storage", () => {
+  const store = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", { getItem: (key: string) => store.get(key), setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) });
+  try {
+    const packet = { answers: { a: null, b: { value: "7" } }, times: { a: 42 }, submit: true };
+    expect(keepDraft("mine", packet)).toBe(true);
+    expect(readDraft("other")).toBeNull();
+    expect(readDraft("mine")).toEqual(packet);
+    keepDraft("mine", null);
+    expect(readDraft("mine")).toBeNull();
+    vi.stubGlobal("sessionStorage", null);
+    expect(keepDraft("mine", packet)).toBe(false);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it("applies reconnect batches atomically, never after the server deadline", async () => {
+  const learner = { ...me, studentId: DEMO_IDS.stuDiya };
+  const a = await startAttempt(db, learner, tests.geometry);
+  const [q1, q2] = (await attemptPaper(db, learner, tests.geometry))!.questions;
+  const answers = { [q1.id]: { options: [1] }, [q2.id]: { value: "5" } };
+  const reconnect = new Date(+a.startedAt + 60000);
+  await expect(saveProgress(db, learner, a.id, { ...answers, [test]: null }, reconnect)).rejects.toThrow(UserError);
+  expect((await attemptPaper(db, learner, tests.geometry, reconnect))?.saved).toEqual({});
+  await saveProgress(db, learner, a.id, answers, reconnect, { [q1.id]: 30000, [q2.id]: 25000 });
+  expect((await attemptPaper(db, learner, tests.geometry, reconnect))?.saved).toEqual(answers);
+  await expect(saveProgress(db, learner, a.id, { [q1.id]: null }, a.deadlineAt)).rejects.toThrow(UserError);
+  await expect(submitAttempt(db, learner, a.id, { [q1.id]: null }, a.deadlineAt)).rejects.toThrow("Time was over");
+  expect((await submitAttempt(db, learner, a.id, {}, a.deadlineAt)).attempt.correct).toBe(2);
 });
 
 it("keeps wrong and skipped questions due at 1, 3 and 7 day intervals, resetting the correct streak", () => {

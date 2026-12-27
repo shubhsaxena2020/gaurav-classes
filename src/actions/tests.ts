@@ -10,7 +10,7 @@ import { limitUser } from "@/lib/rate-limit";
 import { parseIstLocal } from "@/lib/money";
 import { viewerContext } from "@/server/access";
 import { startPractice, writePractice } from "@/server/practice";
-import { createQuestion, createTest, importQuestions, publishResults, removeQuestion, removeTest, saveAnswer, setTestPublished, startAttempt, submitAttempt, updateQuestion, updateTest } from "@/server/tests";
+import { createQuestion, createTest, importQuestions, publishResults, removeQuestion, removeTest, saveProgress, setTestPublished, startAttempt, submitAttempt, updateQuestion, updateTest } from "@/server/tests";
 import { parseMarks, parseNumber, type QuestionType, type StoredAnswer } from "@/server/tests-core";
 
 const uuid = z.string().uuid();
@@ -215,29 +215,22 @@ export async function startPracticeAction(fd: FormData): Promise<ActionState> {
   }
 }
 
-const timings = z.record(uuid, z.number().int().nonnegative());
+const progress = z.object({
+  attemptId: uuid, practice: z.boolean(), submit: z.boolean(),
+  answers: z.record(uuid, z.union([z.object({ options: z.array(z.int()).max(6) }), z.object({ value: z.string().max(100) }), z.null()])),
+  times: z.record(uuid, z.number().int().nonnegative()),
+});
 
-/** Autosave of one answer; `raw` is {options:[...]} or {value:"..."} or null to clear. */
-export async function saveAnswerAction(attemptId: string, testQuestionId: string, raw: unknown, times: Record<string, number>, practice: boolean): Promise<{ ok: boolean; error?: string }> {
+export async function syncAttemptAction(input: z.infer<typeof progress>) {
   try {
-    if (practice) await writePractice(await getDb(), await me(), attemptId, { [testQuestionId]: raw }, timings.parse(times), false);
-    else await saveAnswer(await getDb(), await me(), attemptId, testQuestionId, raw, new Date(), timings.parse(times));
-    return { ok: true };
+    const { attemptId, practice, submit, answers, times } = progress.parse(input);
+    const ctx = await me();
+    const db = await getDb();
+    if (practice) await writePractice(db, ctx, attemptId, answers, times, submit);
+    else if (submit) await submitAttempt(db, ctx, attemptId, answers, new Date(), times);
+    else await saveProgress(db, ctx, attemptId, answers, new Date(), times);
+    return { ok: true, serverNow: Date.now() } as const;
   } catch (e) {
-    if (e instanceof UserError || e instanceof AuthzError) return { ok: false, error: e.message };
-    console.error("autosave failed:", (e as Error)?.name);
-    return { ok: false, error: "Could not save." };
-  }
-}
-
-export async function submitAttemptAction(attemptId: string, answers: Record<string, unknown>, times: Record<string, number>, practice: boolean): Promise<{ ok: boolean; error?: string }> {
-  try {
-    if (practice) await writePractice(await getDb(), await me(), attemptId, answers, timings.parse(times), true);
-    else await submitAttempt(await getDb(), await me(), attemptId, answers, new Date(), timings.parse(times));
-    return { ok: true };
-  } catch (e) {
-    if (e instanceof UserError || e instanceof AuthzError) return { ok: false, error: e.message };
-    console.error("submit failed:", (e as Error)?.name);
-    return { ok: false, error: "Could not submit." };
+    return { ok: false, error: toActionError(e).error, serverNow: Date.now() } as const;
   }
 }

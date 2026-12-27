@@ -220,7 +220,7 @@ So the two costs were hydration and the web font (blocking the font alone took t
 - A student's login is created by staff from the student page (phase 10); parent logins likewise.
 - Parent screens do not show announcements (phase 8) and show the UPI ID as text rather than a QR.
 - The deployed demo keeps data per serverless instance, so starting a test there can land on an instance that does not know the attempt; run the attempt flow locally or in CI (all such e2e tests skip on `*.vercel.app`).
-- Offline: only the shell is available offline, by design (nothing private is cached), so notes cannot be read without a connection.
+- A loaded test or class can recover from a dropped connection. Pending answers, votes, chat and board marks use tab-scoped session storage until acknowledged. Keep the tab open and reconnect before the server deadline or poll closure. Private pages and notes are not cached for offline navigation.
 
 ## Known limits
 
