@@ -1,3 +1,4 @@
+import { clientId } from "@/lib/client-id";
 import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { nowMinIST } from "@/lib/dashboard-math";
 import { addDays, todayIST } from "@/lib/money";
@@ -27,7 +28,7 @@ export async function seedExamLive(db: DB, now: Date) {
   const recordings = ["/sample-percent.mp4", "/sample-ratio.mp4"];
   const rows = await db.insert(liveClasses).values([
     { ...common, id: roomId, title: "Speed maths · Squares ending in 5", plannedAt: times[0], startedAt: times[0],
-      question: "What is 65²?", pollOptions: ["4025", "4225", "4325", "4425"], correctAnswer: "B", pollId: crypto.randomUUID() },
+      question: "What is 65²?", pollOptions: ["4025", "4225", "4325", "4425"], correctAnswer: "B", pollId: clientId() },
     { ...common, id: examId(9001), title: "Bank PO · Reading a bar chart", batchId: groups[1].id, plannedAt: times[1] },
     { ...common, id: examId(9002), title: "SSC · Time and work", plannedAt: times[2] },
     ...recordings.map((recording, i) => ({ ...common, id: examId(9003 + i), title: ["Successive percentage changes", "Sharing in a ratio"][i],
@@ -132,7 +133,7 @@ export async function shiftSampleDay(db: DB, now: Date) {
       if (room.confirmedAt) {
         const [fresh] = await tx.insert(liveClasses).values({ ...timing, rehearsalOf: root, branchId, batchId: room.batchId,
           hostId, title: room.title, source: "board", recording: i < 3 ? "" : room.recording,
-          ...(!i && { question: "What is 65²?", pollOptions: ["4025", "4225", "4325", "4425"], correctAnswer: "B", pollId: crypto.randomUUID() }),
+          ...(!i && { question: "What is 65²?", pollOptions: ["4025", "4225", "4325", "4425"], correctAnswer: "B", pollId: clientId() }),
         }).returning();
         if (!i) await seedBoard(tx, fresh.id);
         continue;

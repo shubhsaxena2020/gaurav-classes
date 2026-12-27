@@ -1,3 +1,4 @@
+import { clientId } from "@/lib/client-id";
 import type { DB } from "./index";
 import { liveClasses, liveEvents, liveMessages } from "./schema";
 import { todayIST } from "@/lib/money";
@@ -9,7 +10,7 @@ export async function seedLive(db: DB, ids: { geeta: string; teacherMath: string
   const later = new Date(Math.min(now + 75 * 60000, +new Date(todayIST() + "T23:59:59+05:30")));
   const common = { batchId: ids.batchGnMaths10, branchId: ids.geeta, hostId: ids.teacherMath, source: "board" as const };
   const [live] = await db.insert(liveClasses).values([
-    { ...common, id: "00000000-0000-4000-8000-000000026001", title: "Speed maths · Squaring numbers", plannedAt: ago(21), startedAt: ago(21), question: "What is 65²?", pollOptions: ["4025", "4225", "4325", "4425"], correctAnswer: "B", pollId: crypto.randomUUID() },
+    { ...common, id: "00000000-0000-4000-8000-000000026001", title: "Speed maths · Squaring numbers", plannedAt: ago(21), startedAt: ago(21), question: "What is 65²?", pollOptions: ["4025", "4225", "4325", "4425"], correctAnswer: "B", pollId: clientId() },
     { ...common, id: "00000000-0000-4000-8000-000000026002", title: "Ratios and percentages", plannedAt: later },
   ]).returning();
   const room = { branchId: ids.geeta, classId: live.id, userId: ids.teacherMath };

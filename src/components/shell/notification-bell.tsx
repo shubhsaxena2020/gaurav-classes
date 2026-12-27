@@ -74,7 +74,7 @@ export function useNotifications(initial: BellFeed, refresh: () => void) {
       clearTimeout(timer);
       if (!document.hidden) void poll();
     }
-    timer = window.setTimeout(poll, 20_000);
+    timer = window.setTimeout(poll, location.pathname === "/home" ? 0 : 20_000);
     if ("BroadcastChannel" in window) {
       channel.current = new BroadcastChannel("gc-inbox-" + initial.userId);
       channel.current.onmessage = resume;

@@ -3,7 +3,14 @@ import { getDb } from "@/db";
 import { sql } from "drizzle-orm";
 import { drainAll } from "./drain";
 import { pushEnabled } from "./push";
+import { whatsappEnabled } from "./live-whatsapp";
 import { rowsOf } from "./rows";
+import type { Scope } from "./scope";
+import { checkBranchBroadcasts } from "./live-room";
+
+export function kickLiveChecks(scope: Scope) {
+  kickDrain({ checkScope: scope });
+}
 
 /**
  * Hobby crons run once a day, which is far too late for "today's class is cancelled". So code that has just enqueued urgent work calls this:
@@ -11,12 +18,15 @@ import { rowsOf } from "./rows";
  * failed once), it waits for that and tries again, at most twice. Everything it leaves behind is picked up by the next kick, the daily cron or
  * "Run jobs now" on the System page. It never throws and never delays the response.
  */
-export function kickDrain(opts: { always?: boolean } = {}) {
-  if (!opts.always && !pushEnabled()) return; // push is the only urgent job unless the caller says its job is urgent too (an import just confirmed)
+export function kickDrain(opts: { always?: boolean; checkScope?: Scope } = {}) {
+  const deliver = opts.always || pushEnabled() || whatsappEnabled();
+  if (!opts.checkScope && !deliver) return;
   try {
     after(async () => {
       try {
         const db = await getDb();
+        if (opts.checkScope && !(await checkBranchBroadcasts(db, opts.checkScope))) return;
+        if (!deliver) return;
         for (let round = 0; round < 3; round++) {
           await drainAll(db, { budgetMs: 25_000 });
           const res = await db.execute(sql`select (extract(epoch from (min(run_after) - now())) * 1000)::int as ms from jobs where status = 'queued' and run_after > now() and run_after < now() + interval '20 seconds'`);

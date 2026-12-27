@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
   try {
     const event = String(fd.get("event") ?? "");
     const student = String(fd.get("student") ?? "");
-    await markWhatsappSent(await getDb(), makeScope(u), event, student, (req.headers.get("x-forwarded-for")?.split(",")[0] ?? "unknown").trim());
+    await markWhatsappSent(await getDb(), makeScope(u), event, student, (req.headers.get("x-forwarded-for")?.split(",")[0] ?? "unknown").trim(), req.nextUrl.origin);
     // The page's Content-Security-Policy has form-action 'self', which also blocks a redirect from a form POST to another site, so the wa.me
     // link is opened by a same-site page that reads the (now recorded) link and moves on by itself.
     return NextResponse.redirect(new URL(`/notifications/${encodeURIComponent(event)}/open?student=${encodeURIComponent(student)}`, req.url), 303);
