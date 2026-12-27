@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DB } from "@/db";
-import { batches, notificationEvents, notificationRecipients, students } from "@/db/schema";
+import { batches, liveClasses, liveWa, liveWaConsent, notificationEvents, notificationRecipients, students } from "@/db/schema";
+import { liveAudience, queueWhatsapp } from "./live-whatsapp";
 import { audit } from "@/lib/audit";
 import { UserError } from "@/lib/errors";
 import { normalizePhone } from "@/lib/phone";
@@ -16,7 +17,7 @@ import { branchCond, type Scope } from "./scope";
  * Notification centre (ERP-STUDY 3.5). Publishing a schedule change or an announcement writes ONE event and the recipient rows in the same
  * transaction, set-based (INSERT ... SELECT, never a loop per student): one row per affected student (the family-level row, with or without a login),
  * one per linked parent and one per teacher. Everything after that reads these rows: the in-app inbox, the unread badge on the home screen and the
- * staff "not yet informed" WhatsApp list. Nothing is sent by the system; WhatsApp is a wa.me link a person presses.
+ * staff "not yet informed" WhatsApp list. Live classes can also queue approved templates for consenting families.
  */
 type Kind = (typeof notificationEvents.$inferInsert)["kind"];
 type Actor = { userId: string; userName: string };
@@ -123,6 +124,7 @@ export async function notifyClassChange(tx: DB, actor: Actor, e: EventInput & { 
   const audience = members(sql`${e.batchId}::uuid`, sql`${live ? todayIST() : e.startsOn}::date`, sql`${live}::boolean`);
   await fanOutFamilies(tx, eventId, sql`s.branch_id = ${e.branchId}::uuid and (s.id, s.branch_id) in ${audience}`, { students: true, parents: e.kind !== "class_started" });
   await fanOutTeachers(tx, eventId, e.branchId, actor, teacherIds);
+  if (e.liveClassId) await queueWhatsapp(tx, eventId);
   await enqueuePush(tx, [eventId]);
   return eventId;
 }
@@ -555,14 +557,30 @@ export async function listEvents(db: DB, scope: Scope, opts: { cursor?: string |
 async function loadEvent(db: DB, scope: Scope, eventId: string) {
   if (!isUuid(eventId) || !STAFF.includes(scope.role)) return null;
   const [e] = await db.select().from(notificationEvents).where(and(eq(notificationEvents.id, eventId), eventVisible(scope)));
-  return e ?? null;
+  if (!e) return null;
+  const [room] = e.liveClassId ? await db.select({ origin: liveClasses.origin }).from(liveClasses).where(eq(liveClasses.id, e.liveClassId)) : [];
+  return { ...e, url: room?.origin ? room.origin + "/classes/" + e.liveClassId : "" };
 }
 
 export type FamilyShow = "pending" | "seen" | "sent";
-export type FamilyRow = { studentId: string; name: string; sendTo: "guardian" | "student" | null; phone: string; link: string | null; seen: boolean; sentAt: Date | null; sentByName: string };
+export type FamilyRow = { studentId: string; name: string; sendTo: "guardian" | "student" | null; phone: string; link: string | null; seen: boolean; sentAt: Date | null; sentByName: string; consent: boolean; delivery?: string };
 
 /** The WhatsApp text for an event (short, one template; a person reads it before pressing send). */
-export const waText = (e: { title: string; body: string }) => `${e.title}\n${e.body}`.trim().slice(0, 900) + "\n- Gaurav Classes";
+export const waText = (e: { title: string; body: string; url?: string }) => `${e.title}\n${e.body}`.trim().slice(0, 900) + (e.url ? "\n" + e.url : "") + "\n- Gaurav Classes";
+
+export async function recordLiveConsent(db: DB, scope: Scope, eventId: string, studentId: string, phone: string, agreed: boolean) {
+  const event = await loadEvent(db, scope, eventId);
+  if (!event?.liveClassId || !event.batchId || !isUuid(studentId)) throw new UserError("Live notice not found.");
+  const r = notificationRecipients;
+  const [row] = await db.select({ phone: students.phone, guardian: students.guardianPhone }).from(r)
+    .innerJoin(students, eq(students.id, r.studentId)).where(and(eq(r.eventId, event.id), eq(r.studentId, studentId),
+      eq(r.role, "student"), branchCond(scope, r.branchId), liveAudience(event.batchId)));
+  if (!row || (normalizePhone(row.guardian) ?? normalizePhone(row.phone)) !== phone) throw new UserError("Refresh the family details first.");
+  if (agreed) {
+    const values = { phone, recordedBy: scope.userId, createdAt: new Date() };
+    await db.insert(liveWaConsent).values({ studentId, ...values }).onConflictDoUpdate({ target: liveWaConsent.studentId, set: values });
+  } else await db.delete(liveWaConsent).where(eq(liveWaConsent.studentId, studentId));
+}
 
 /**
  * Families of one event for the staff list, by name: `pending` = not told yet, `seen` = opened in the app but no WhatsApp, `sent` = a staff member
@@ -580,15 +598,23 @@ export async function listFamilies(db: DB, scope: Scope, eventId: string, opts: 
     .select({ studentId: r.studentId, name: students.name, phone: students.phone, guardianPhone: students.guardianPhone, seen: sql<boolean>`${r.familySeenAt} is not null`, sentAt: r.waSentAt, sentByName: r.waSentByName })
     .from(r)
     .innerJoin(students, eq(students.id, r.studentId))
-    .where(and(eq(r.eventId, event.id), eq(r.role, "student"), branchCond(scope, r.branchId), cond, afterCursor([sql`${students.name}`, sql`${r.studentId}`], cur, "asc", ["text", "uuid"])))
+    .where(and(eq(r.eventId, event.id), eq(r.role, "student"), branchCond(scope, r.branchId), event.liveClassId && event.batchId ? liveAudience(event.batchId) : undefined, cond, afterCursor([sql`${students.name}`, sql`${r.studentId}`], cur, "asc", ["text", "uuid"])))
     .orderBy(students.name, r.studentId)
     .limit(size + 1);
   const page = finishPage(rows, size, (x) => [x.name, x.studentId!]);
   const text = waText(event);
+  const consents = event.liveClassId && page.rows.length ? await db.select().from(liveWaConsent)
+    .where(inArray(liveWaConsent.studentId, page.rows.map(x => x.studentId!))) : [];
+  const deliveries = event.liveClassId ? await db.select().from(liveWa).where(eq(liveWa.eventId, event.id)) : [];
   const families = page.rows.map((x): FamilyRow => {
     const g = normalizePhone(x.guardianPhone);
     const s = normalizePhone(x.phone);
-    return { studentId: x.studentId!, name: x.name, sendTo: g ? "guardian" : s ? "student" : null, phone: g ?? s ?? "", link: g ? waLink(x.guardianPhone, text) : s ? waLink(x.phone, text) : null, seen: x.seen, sentAt: x.sentAt, sentByName: x.sentByName };
+    const phone = g ?? s ?? "";
+    const consent = consents.some(c => c.studentId === x.studentId && c.phone === phone);
+    const delivery = deliveries.find(d => d.phone === phone)?.status;
+    const reserved = delivery && !["failed", "skipped"].includes(delivery);
+    return { studentId: x.studentId!, name: x.name, sendTo: g ? "guardian" : s ? "student" : null, phone, consent, delivery,
+      link: reserved ? null : waLink(phone, text), seen: x.seen, sentAt: x.sentAt, sentByName: x.sentByName };
   });
   return { event, rows: families, next: page.next, size };
 }
@@ -609,11 +635,16 @@ export async function markWhatsappSent(db: DB, scope: Scope, eventId: string, st
       .select({ id: r.id, branchId: r.branchId, waSentAt: r.waSentAt, waSentByName: r.waSentByName, phone: students.phone, guardianPhone: students.guardianPhone })
       .from(r)
       .innerJoin(students, eq(students.id, r.studentId))
-      .where(and(eq(r.eventId, event.id), eq(r.role, "student"), eq(r.studentId, studentId), branchCond(scope, r.branchId)));
+      .where(and(eq(r.eventId, event.id), eq(r.role, "student"), eq(r.studentId, studentId), branchCond(scope, r.branchId), event.liveClassId && event.batchId ? liveAudience(event.batchId) : undefined));
     if (!row) throw new UserError("Family not found.");
     const link = waLink(row.guardianPhone, waText(event)) ?? waLink(row.phone, waText(event));
     if (!link) throw new UserError("This family has no valid mobile number.");
     if (row.waSentAt) throw new UserError(`Already messaged by ${row.waSentByName || "staff"}. Not sending twice.`);
+    if (event.liveClassId) {
+      const phone = normalizePhone(row.guardianPhone) ?? normalizePhone(row.phone)!;
+      const [auto] = await tx.select().from(liveWa).where(and(eq(liveWa.eventId, event.id), eq(liveWa.phone, phone)));
+      if (auto && !["failed", "skipped"].includes(auto.status)) throw new UserError("Already queued or sent. Check the WhatsApp status.");
+    }
     // Compare-and-set, so two people tapping together cannot both win.
     const won = await tx
       .update(r)
@@ -652,7 +683,8 @@ export async function sentWhatsappLink(db: DB, scope: Scope, eventId: string, st
     .select({ name: students.name, phone: students.phone, guardianPhone: students.guardianPhone, sentByName: r.waSentByName })
     .from(r)
     .innerJoin(students, eq(students.id, r.studentId))
-    .where(and(eq(r.eventId, event.id), eq(r.role, "student"), eq(r.studentId, studentId), branchCond(scope, r.branchId), sql`${r.waSentAt} is not null`));
+    .where(and(eq(r.eventId, event.id), eq(r.role, "student"), eq(r.studentId, studentId), branchCond(scope, r.branchId), sql`${r.waSentAt} is not null`,
+      event.liveClassId && event.batchId ? liveAudience(event.batchId) : undefined));
   const link = row && (waLink(row.guardianPhone, waText(event)) ?? waLink(row.phone, waText(event)));
   return row && link ? { name: row.name, link, sentByName: row.sentByName } : null;
 }

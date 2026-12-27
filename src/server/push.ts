@@ -4,6 +4,8 @@ import { pushSubscriptions } from "@/db/schema";
 import { UserError } from "@/lib/errors";
 import { enqueue, registerJob } from "./jobs";
 import { rowsOf } from "./rows";
+import { members } from "./live-members";
+import { todayIST } from "@/lib/money";
 
 /**
  * Web push (ERP-STUDY 4.5, phase F). The notification centre (phase E) stays the source of truth: publishing a change writes the event and its
@@ -132,20 +134,31 @@ async function createDeliveries(db: DB, groupKey: string, eventIds: string[]) {
     on conflict (group_key, subscription_id) do nothing`);
 }
 
-type Pending = { id: string; subscriptionId: string; title: string; body: string; attempts: number; endpoint: string; p256dh: string; auth: string };
+type Pending = { id: string; subscriptionId: string; title: string; body: string; attempts: number; endpoint: string; p256dh: string; auth: string; url: string };
 type Tally = { sent: number; failed: number; gone: number; retry: number };
 
-async function pendingBatch(db: DB, groupKey: string): Promise<Pending[]> {
+async function pendingBatch(db: DB, groupKey: string, eventId: string): Promise<Pending[]> {
+  // Delivery may be retried after a device changed hands or the family left the batch.
   const res = await db.execute(sql`
-    select d.id, d.subscription_id as "subscriptionId", d.title, d.body, d.attempts, s.endpoint, s.p256dh, s.auth
+    select d.id, d.subscription_id as "subscriptionId", d.title, d.body, d.attempts, s.endpoint, s.p256dh, s.auth,
+      case when e.live_class_id is not null and u.role = 'student' then '/classes/' || e.live_class_id else '/inbox' end as url
     from push_deliveries d join push_subscriptions s on s.id = d.subscription_id
+    join users u on u.id = s.user_id and u.active and u.deleted_at is null
+    join notification_events e on e.id = ${eventId}::uuid
     where d.group_key = ${groupKey} and d.status = 'pending' and d.attempts < ${PUSH_MAX_ATTEMPTS}
+      and (e.live_class_id is null or exists (
+        select from notification_recipients r join students st on st.id = r.student_id and st.active and st.deleted_at is null
+        join ${members(sql`e.batch_id`, sql`${todayIST()}::date`)} m on m.student_id = st.id and m.branch_id = st.branch_id
+        where r.event_id = e.id and r.user_id = s.user_id and st.branch_id = e.branch_id
+          and ((r.role = 'student' and st.user_id = s.user_id) or (r.role = 'parent' and exists (
+            select from parent_links pl where pl.student_id = st.id and pl.parent_user_id = s.user_id and pl.branch_id = st.branch_id)))
+      ))
     order by d.id limit ${BATCH}`);
   return rowsOf<Pending>(res);
 }
 
 async function deliverOne(db: DB, groupKey: string, d: Pending, tally: Tally) {
-  const payload = JSON.stringify({ title: d.title, body: d.body, url: "/inbox", tag: groupKey });
+  const payload = JSON.stringify({ title: d.title, body: d.body, url: d.url, tag: groupKey });
   let out: PushOutcome;
   try {
     out = await transport({ endpoint: d.endpoint, p256dh: d.p256dh, auth: d.auth }, payload);
@@ -182,7 +195,7 @@ registerJob("push", async (db, job, ctx) => {
   if (!eventIds.length || !pushEnabled()) return { result: { skipped: true } };
   await createDeliveries(db, groupKey, eventIds);
   const tally: Tally = { sent: 0, failed: 0, gone: 0, retry: 0 };
-  const batch = await pendingBatch(db, groupKey);
+  const batch = await pendingBatch(db, groupKey, eventIds[0]);
   let more = batch.length === BATCH;
   for (let i = 0; i < batch.length; i += CONCURRENCY) {
     if (Date.now() > ctx.deadline) {

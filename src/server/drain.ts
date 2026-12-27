@@ -4,6 +4,7 @@ import { enqueueDailyJobs } from "./retention";
 // Importing the modules registers their job handlers.
 import "./push";
 import "./live-room";
+import "./live-whatsapp";
 import "./retention";
 import "./imports";
 import "./report-export";

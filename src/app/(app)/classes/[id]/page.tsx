@@ -5,6 +5,11 @@ import { AuthzError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
 import { roomFor, rollCall } from "@/server/live-classes";
 import { Classroom } from "@/components/live/classroom";
+import { and, eq } from "drizzle-orm";
+import { notificationEvents } from "@/db/schema";
+import { CopyMessage } from "@/components/live/copy-message";
+import { LinkButton } from "@/components/ui";
+import { waText } from "@/server/notifications";
 
 export default async function RoomPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requirePath("/classes");
@@ -16,5 +21,13 @@ export default async function RoomPage({ params }: { params: Promise<{ id: strin
   });
   const staff = can(user.role, "live.host");
   const roster = staff && room.endedAt && !room.confirmedAt ? await rollCall(db, scope, room) : [];
-  return <Classroom key={room.id + String(room.startedAt) + String(room.endedAt)} room={{ ...room, correctAnswer: null }} staff={staff} roster={roster} userId={user.id} watermark={user.name + " · ••" + user.phone.slice(-4)} />;
+  const [notice] = staff && !room.endedAt ? await db.select().from(notificationEvents)
+    .where(and(eq(notificationEvents.liveClassId, room.id), eq(notificationEvents.kind, room.startedAt ? "class_started" : "class_planned"))) : [];
+  return <>
+    {notice && <div className="mb-3 flex flex-wrap items-center gap-2">
+      <LinkButton variant="secondary" size="sm" href={"/notifications/" + notice.id}>WhatsApp families</LinkButton>
+      <CopyMessage text={waText({ ...notice, url: room.origin + "/classes/" + room.id })} />
+    </div>}
+    <Classroom key={room.id + String(room.startedAt) + String(room.endedAt)} room={{ ...room, correctAnswer: null }} staff={staff} roster={roster} userId={user.id} watermark={user.name + " · ••" + user.phone.slice(-4)} />
+  </>;
 }

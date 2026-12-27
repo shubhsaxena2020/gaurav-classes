@@ -109,6 +109,7 @@ export async function restoreBackup(db: DB, zip: Buffer): Promise<Record<string,
       const raw = files.get(`data/${name}.json`);
       // Earlier format-1 backups explicitly excluded presence.
       if (!raw && name === "live_presence" && manifest.excluded?.tables?.includes(name)) continue;
+      if (!raw && (name === "live_wa" || name === "live_wa_consent") && !manifest.excluded?.tables?.includes("live_google")) continue;
       if (!raw) throw new BackupError(`data/${name}.json is missing from the backup.`);
       const rows = JSON.parse(raw.toString("utf8")) as Record<string, Json>[];
       const cols = getTableColumns(table);

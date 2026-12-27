@@ -2,14 +2,15 @@ import { beforeAll, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb, type DB } from "@/db";
 import { DEMO_IDS as ids } from "@/db/seed";
-import { enrolments, students } from "@/db/schema";
+import { enrolments, liveWa, notificationEvents, students } from "@/db/schema";
 import { AuthzError } from "@/lib/errors";
 import { safePath } from "@/lib/same-origin";
 import { todayIST } from "@/lib/money";
 import { makeScope } from "@/server/scope";
 import { createRoom, roomFor } from "@/server/live-classes";
 import { roomCommand } from "@/server/live-room";
-import { listInbox } from "@/server/notifications";
+import { listFamilies, listInbox, markWhatsappSent, recordLiveConsent } from "@/server/notifications";
+import { queueWhatsapp } from "@/server/live-whatsapp";
 import { saveSubscription, setPushTransport } from "@/server/push";
 import { drain } from "@/server/jobs";
 
@@ -55,6 +56,51 @@ it("plans and starts once, includes late enrolments and respects the parent rule
     expect((await roomFor(db, student, id)).recording).toBe(input.link);
   } finally {
     setPushTransport();
+    vi.unstubAllEnvs();
+  }
+});
+
+it("prepares a manual link, queues only consenting phones, retries a rejection and never repeats an accepted send", async () => {
+  const origin = "https://school.test";
+  const id = await createRoom(db, teacher, input, origin);
+  const [event] = await db.select().from(notificationEvents).where(eq(notificationEvents.liveClassId, id));
+  const families = await listFamilies(db, teacher, event.id);
+  const family = families.rows.find(f => f.studentId === ids.stuDemo)!;
+  const message = new URL(family.link!).searchParams.get("text");
+  expect(message).toContain(origin + "/classes/" + id);
+  expect(message).toContain("Class 10 Morning");
+  expect(message).toContain("IST");
+  expect(message).toContain(input.title);
+  expect(message).not.toContain(input.link);
+  await recordLiveConsent(db, teacher, event.id, family.studentId, family.phone, true);
+  for (const name of ["WHATSAPP_TOKEN", "WHATSAPP_PHONE_ID", "WHATSAPP_TEMPLATE"]) vi.stubEnv(name, "local");
+  const fake = vi.fn().mockResolvedValueOnce(new Response(null, { status: 429 }))
+    .mockResolvedValueOnce(Response.json({ messages: [{ id: "fake-accepted" }] }));
+  vi.stubGlobal("fetch", fake);
+  try {
+    const next = await createRoom(db, teacher, input, origin);
+    const [notice] = await db.select().from(notificationEvents).where(eq(notificationEvents.liveClassId, next));
+    await queueWhatsapp(db, notice.id);
+    expect(await db.select().from(liveWa)).toHaveLength(1);
+    await expect(markWhatsappSent(db, teacher, notice.id, family.studentId)).rejects.toThrow(/queued/);
+    await drain(db);
+    expect((await db.select().from(liveWa))[0].status).toBe("retry");
+    await drain(db, { now: new Date(Date.now() + 20000) });
+    await queueWhatsapp(db, notice.id);
+    await drain(db, { now: new Date(Date.now() + 60000) });
+    expect(fake).toHaveBeenCalledTimes(2);
+    const body = JSON.parse(fake.mock.calls[1][1].body);
+    expect(body.to).toBe("91" + family.phone);
+    expect(body.template.components[0].parameters[2].text).toBe(origin + "/classes/" + next);
+    expect((await listFamilies(db, teacher, notice.id, { show: "sent" })).rows[0].delivery).toBe("accepted");
+    const withdrawn = await createRoom(db, teacher, input, origin);
+    await recordLiveConsent(db, teacher, event.id, family.studentId, family.phone, false);
+    await drain(db);
+    expect(fake).toHaveBeenCalledTimes(2);
+    const [skipped] = await db.select().from(notificationEvents).where(eq(notificationEvents.liveClassId, withdrawn));
+    expect((await db.select().from(liveWa).where(eq(liveWa.eventId, skipped.id)))[0].status).toBe("skipped");
+  } finally {
+    vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   }
 });

@@ -3,13 +3,24 @@ import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
 import { MessageCircle } from "lucide-react";
 import { getDb } from "@/db";
-import { requirePath, scopeOf } from "@/lib/auth";
+import { requirePath, requirePerm, scopeOf } from "@/lib/auth";
+import { revalidatePath } from "next/cache";
+import { CopyMessage } from "@/components/live/copy-message";
+import { whatsappEnabled } from "@/server/live-whatsapp";
 import { UserError } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
 import { isUuid } from "@/server/access";
-import { eventCounts, listFamilies, type FamilyShow } from "@/server/notifications";
+import { eventCounts, listFamilies, recordLiveConsent, waText, type FamilyShow } from "@/server/notifications";
 import { Pager } from "@/components/pager";
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
+
+async function consent(form: FormData) {
+  "use server";
+  const user = await requirePerm("notifications.view");
+  const id = String(form.get("event"));
+  await recordLiveConsent(await getDb(), scopeOf(user), id, String(form.get("student")), String(form.get("phone")), form.get("agreed") === "yes");
+  revalidatePath("/notifications/" + id);
+}
 
 export const metadata: Metadata = { title: "Notice" };
 export const dynamic = "force-dynamic";
@@ -51,6 +62,10 @@ export default async function NotificationPage({ params, searchParams }: { param
           </Link>
         }
       />
+      {data.event.liveClassId && <div className="mb-4 space-y-2">
+        <CopyMessage text={waText(data.event)} />
+        <p className="text-sm text-muted">{whatsappEnabled() ? "Automatic WhatsApp is on. Accepted means Meta received the message. Refresh to check progress." : "Manual WhatsApp only. You review and send each message."} Record consent only after the family agrees to live class updates at this number. Changes apply to future notices.</p>
+      </div>}
       {sp.notice && (
         <p role="alert" className="mb-4 rounded-lg bg-warn-tint px-3 py-2 text-sm font-medium text-warn" data-testid="wa-notice">
           {sp.notice}
@@ -81,6 +96,15 @@ export default async function NotificationPage({ params, searchParams }: { param
                 </p>
               </div>
               {f.seen && !f.sentAt && <Badge tone="ok">Opened in the app</Badge>}
+              {f.delivery && <Badge tone={f.delivery === "accepted" ? "ok" : "warn"}>WhatsApp · {f.delivery === "unknown" ? "check with Meta" : f.delivery}</Badge>}
+              {data.event.liveClassId && f.phone && <form action={consent}>
+                <input type="hidden" name="event" value={id} />
+                <input type="hidden" name="student" value={f.studentId} />
+                <input type="hidden" name="phone" value={f.phone} />
+                <button className="min-h-10 text-sm font-semibold text-brand" name="agreed" value={f.consent ? "no" : "yes"}>
+                  {f.consent ? "Withdraw consent" : "Confirm family agreed"}
+                </button>
+              </form>}
               {!f.sentAt && f.link && (
                 <form method="post" action="/api/notifications/wa" target="_blank">
                   <input type="hidden" name="event" value={id} />

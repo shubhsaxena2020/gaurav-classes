@@ -3,6 +3,7 @@ import { getDb } from "@/db";
 import { sql } from "drizzle-orm";
 import { drainAll } from "./drain";
 import { pushEnabled } from "./push";
+import { whatsappEnabled } from "./live-whatsapp";
 import { rowsOf } from "./rows";
 
 /**
@@ -12,7 +13,7 @@ import { rowsOf } from "./rows";
  * "Run jobs now" on the System page. It never throws and never delays the response.
  */
 export function kickDrain(opts: { always?: boolean } = {}) {
-  if (!opts.always && !pushEnabled()) return; // push is the only urgent job unless the caller says its job is urgent too (an import just confirmed)
+  if (!opts.always && !pushEnabled() && !whatsappEnabled()) return;
   try {
     after(async () => {
       try {
