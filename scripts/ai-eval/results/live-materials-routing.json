@@ -1,0 +1,100 @@
+{
+  "mode": "live",
+  "when": "2026-12-27T20:50:07.903Z",
+  "answerCorrect": 2,
+  "passed": 2,
+  "total": 4,
+  "firstMedianMs": 13243.5,
+  "firstP90Ms": 20284,
+  "medianMs": 13353,
+  "p90Ms": 20284,
+  "slowestMs": 20284,
+  "slowest": [
+    {
+      "id": "competing",
+      "ms": 20284,
+      "calls": 1,
+      "modelMs": 20025,
+      "otherMs": 259
+    },
+    {
+      "id": "meridian-syllabus",
+      "ms": 15518,
+      "calls": 2,
+      "modelMs": 15017,
+      "otherMs": 501
+    },
+    {
+      "id": "meridian-study",
+      "ms": 11188,
+      "calls": 2,
+      "modelMs": 4570,
+      "otherMs": 6618
+    },
+    {
+      "id": "meridian-date",
+      "ms": 4000,
+      "calls": 2,
+      "modelMs": 3375,
+      "otherMs": 625
+    }
+  ],
+  "calls": 7,
+  "elapsedMs": 51234,
+  "rows": [
+    {
+      "id": "competing",
+      "role": "owner",
+      "pass": false,
+      "firstMs": 20284,
+      "ms": 20284,
+      "modelMs": 20025,
+      "calls": 1,
+      "failures": [
+        "missing research",
+        "offline",
+        "slow",
+        "missing date",
+        "missing fixture evidence",
+        "missing source",
+        "answer"
+      ]
+    },
+    {
+      "id": "meridian-date",
+      "role": "reception",
+      "pass": false,
+      "firstMs": 3402,
+      "ms": 4000,
+      "modelMs": 3375,
+      "calls": 2,
+      "failures": [
+        "missing research",
+        "missing date",
+        "missing fixture evidence",
+        "missing source",
+        "answer"
+      ]
+    },
+    {
+      "id": "meridian-study",
+      "role": "student",
+      "pass": true,
+      "firstMs": 11188,
+      "ms": 11188,
+      "modelMs": 4570,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "meridian-syllabus",
+      "role": "teacher",
+      "pass": true,
+      "firstMs": 15299,
+      "ms": 15518,
+      "modelMs": 15017,
+      "calls": 2,
+      "failures": []
+    }
+  ]
+}

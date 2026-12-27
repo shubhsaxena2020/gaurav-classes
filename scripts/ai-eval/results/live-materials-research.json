@@ -1,0 +1,132 @@
+{
+  "mode": "live",
+  "when": "2026-12-27T20:42:34.640Z",
+  "answerCorrect": 1,
+  "passed": 1,
+  "total": 6,
+  "firstMedianMs": 6772,
+  "firstP90Ms": 26112,
+  "medianMs": 7665,
+  "p90Ms": 29009,
+  "slowestMs": 29009,
+  "slowest": [
+    {
+      "id": "live-notice",
+      "ms": 29009,
+      "calls": 3,
+      "modelMs": 10539,
+      "otherMs": 18470
+    },
+    {
+      "id": "live-calendar",
+      "ms": 14892,
+      "calls": 2,
+      "modelMs": 4340,
+      "otherMs": 10552
+    },
+    {
+      "id": "meridian-syllabus",
+      "ms": 8414,
+      "calls": 3,
+      "modelMs": 7694,
+      "otherMs": 720
+    },
+    {
+      "id": "meridian-study",
+      "ms": 6916,
+      "calls": 2,
+      "modelMs": 5877,
+      "otherMs": 1039
+    },
+    {
+      "id": "competing",
+      "ms": 5739,
+      "calls": 2,
+      "modelMs": 5019,
+      "otherMs": 720
+    }
+  ],
+  "calls": 14,
+  "elapsedMs": 70232,
+  "rows": [
+    {
+      "id": "live-calendar",
+      "role": "owner",
+      "pass": false,
+      "firstMs": 14661,
+      "ms": 14892,
+      "modelMs": 4340,
+      "calls": 2,
+      "failures": [
+        "missing date",
+        "missing source"
+      ]
+    },
+    {
+      "id": "competing",
+      "role": "owner",
+      "pass": false,
+      "firstMs": 4728,
+      "ms": 5739,
+      "modelMs": 5019,
+      "calls": 2,
+      "failures": [
+        "missing research",
+        "missing date",
+        "missing fixture evidence",
+        "missing source",
+        "answer"
+      ]
+    },
+    {
+      "id": "meridian-date",
+      "role": "reception",
+      "pass": false,
+      "firstMs": 3809,
+      "ms": 4668,
+      "modelMs": 4099,
+      "calls": 2,
+      "failures": [
+        "missing research",
+        "missing date",
+        "missing fixture evidence",
+        "missing source",
+        "answer"
+      ]
+    },
+    {
+      "id": "meridian-syllabus",
+      "role": "teacher",
+      "pass": false,
+      "firstMs": 6628,
+      "ms": 8414,
+      "modelMs": 7694,
+      "calls": 3,
+      "failures": [
+        "missing research"
+      ]
+    },
+    {
+      "id": "meridian-study",
+      "role": "student",
+      "pass": true,
+      "firstMs": 6916,
+      "ms": 6916,
+      "modelMs": 5877,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "live-notice",
+      "role": "teacher",
+      "pass": false,
+      "firstMs": 26112,
+      "ms": 29009,
+      "modelMs": 10539,
+      "calls": 3,
+      "failures": [
+        "slow"
+      ]
+    }
+  ]
+}
