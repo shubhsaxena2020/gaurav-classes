@@ -31,7 +31,7 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
   }
   function prose(title: string, value: string) {
     const chunks = value.match(/[\s\S]{1,380}(?:\s|$)|[\s\S]{1,380}/g) ?? [empty];
-    for (const chunk of chunks) slide(title).addText(chunk.trim(), { ...fit, x: .64, y: 2, w: width, h: 4.3,
+    for (const chunk of chunks.slice(0, doc.slideLimit ? doc.slideLimit - parts : undefined)) slide(title).addText(chunk.trim(), { ...fit, x: .64, y: 2, w: width, h: 4.3,
       fontSize: chunk.length > 180 ? 21 : 27, color: navy, paraSpaceAfter: 12 });
   }
   function table(g: Grid) {
@@ -148,7 +148,7 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
     }
     heading = "";
   }
-  if (heading) slide(heading);
+  if (heading && (!doc.slideLimit || parts < doc.slideLimit)) slide(heading);
   // PptxGenJS declares a master per slide even when all slides share one master.
   const files = unzipSync(await deck.write({ outputType: "nodebuffer" }) as Uint8Array);
   const manifest = "[Content_Types].xml";
