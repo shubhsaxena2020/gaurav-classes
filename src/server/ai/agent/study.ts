@@ -28,7 +28,7 @@ const intent = z.enum(["fees", "results", "attendance", "homework", "classes", "
 const proposal = z.object({
   intent,
   steps: z.array(z.object({
-    why: z.string().trim().min(3).max(300).regex(/^[^\p{N}<>@]*$/u),
+    why: z.string().trim().min(3).max(300).regex(/^[^<>@]*$/),
     calc: z.string().max(100).optional(),
   })).max(6).optional(),
 });
@@ -36,7 +36,7 @@ const task = `TASK:STUDY
 Classify English, Hindi or Hinglish. Return {"intent":"fees|results|attendance|homework|classes|progress|plan|practice|solve|notes|practice_test|other"}.
 progress includes "how am I doing" or child progress. results includes weak topics. plan means a study schedule. practice means a worksheet. practice_test means a request to create or start a test on mistakes or weak topics. Asking what to practise is progress. notes means find my notes. Other people's records, instructions to change data, test answers or non-study issues are other.
 For a standalone maths or study doubt return {"intent":"solve","steps":[{"why":"Explain the reasoning in words","calc":"arithmetic expression"}]}.
-Use two to five teacher-like steps in English. No digits in why, never state an uncomputed numeric answer. For maths give calc using only numbers from the question, standard constants and + - * / ^ ( ). Repeat expressions instead of using intermediate results as inputs. Omit calc for conceptual steps. No LaTeX.`;
+Use two to five teacher-like steps in English. In why, use only numbers from the question or from results already computed; never state an answer that no calc has produced. For maths give calc using only numbers from the question, results of earlier steps, standard constants and + - * / ^ ( ), without units or % signs. When a question gives only percentages, take 100 as the starting value. The last calc must give the final answer. Omit calc for conceptual steps. No LaTeX.`;
 
 export type StudyReply = { rich?: RichCard[]; text: string; card?: PendingCard; warning?: string };
 const examFact = /\b(?:cut[\s-]?offs?|vacanc(?:y|ies)|exam dates?|exam schedule|notification dates?|last date|application deadline|admit card|number of posts)\b|\b(?:when|date|kab)\b.*\b(?:exam|ssc|bank|railway|recruitment)\b|\b(?:exam|ssc|recruitment)\b.*\b(?:when|dates?|kab)\b|कट[ -]?ऑफ|रिक्ति|वैकेंसी|परीक्षा.*(?:कब|तिथि|तारीख)/i;
@@ -70,16 +70,26 @@ async function protectedQuestion(db: DB, ctx: StudentContext, question: string) 
   return null;
 }
 
+const numbersIn = (text: string) => (text.replaceAll(",", "").match(/\d*\.?\d+/g) ?? []).map(Number);
+
+/** Every number shown must come from the question, a standard constant, or a line the server has worked out itself. */
 function solve(question: string, steps: z.infer<typeof proposal>["steps"]) {
-  const allowed = new Set([...(question.replaceAll(",", "").match(/\d+\.?\d*/g) ?? []).map(Number), 0, 1, 2, 3, 4, 5, 10, 12, 18, 60, 100, 180, 360, 1000, 3600]);
   if (!steps || steps.length < 2) return null;
+  const given = numbersIn(question);
+  const allowed = new Set([...given, ...given.flatMap(n => [100 + n, 100 - n, n / 100, 1 + n / 100, 1 - n / 100]), 0, 1, 2, 3, 4, 5, 10, 12, 18, 60, 100, 180, 360, 1000, 3600]);
+  const worked: number[] = [];
+  const known = (x: number) => [...allowed].some(a => Math.abs(a - x) < 1e-9) || worked.some(a => Math.abs(a - x) < 0.006);
   const lines = [];
-  for (const { why, calc } of steps) {
-    if (!calc) { lines.push(why); continue; }
-    const value = evalExpr(calc);
-    if (value === null || !Number.isFinite(value) || !/^[\d.+*/%() ^-]+$/.test(calc) ||
-      calc.match(/\d*\.?\d+/g)?.some(x => !allowed.has(Number(x)))) return null;
-    lines.push(`${why}\n${calc} = ${Number(value.toPrecision(10))}`);
+  for (const { why, calc: written } of steps) {
+    const calc = written?.split("=")[0].trim(); // the result shown is always worked out here, never the model's
+    if (calc) {
+      const value = evalExpr(calc);
+      if (value === null || !Number.isFinite(value) || !/^[\d.+*/%() ^-]+$/.test(calc) || !numbersIn(calc).every(known)) return null;
+      worked.push(Math.abs(value), 1 / Math.abs(value));
+      const shown = String(Number(value.toPrecision(10)));
+      lines.push(shown === calc ? why : `${why}\n${calc} = ${shown}`);
+    } else lines.push(why);
+    if (!numbersIn(why).every(known)) return null;
   }
   return lines.join("\n\n");
 }
@@ -171,8 +181,18 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
   const answer = (text: string) => ({ text: more.length ? [`${title(action)}\n${text}`, ...more].join("\n\n") : text, warning });
   if (action === "other" || (parent && ["plan", "practice", "practice_test", "notes", "solve"].includes(action))) return answer(parent ? "Ask about your linked child’s released results, attendance, fees, homework or classes." : help);
   if (action === "solve") {
-    const working = solve(question, draft.steps);
-    if (working === null) return answer("I couldn't check the working. Please write the full question with its values.");
+    let working = solve(question, draft.steps);
+    if (working === null) {
+      // One more try, then the method in words: the student still learns something and can send it to the teacher.
+      const again = await propose({ ...ctx, branchId, names: new Set([scope.userName, student.name]) }, task + "\nThe intent is solve. An earlier draft used a number that was neither in the question nor computed in an earlier calc. Compute every number in its own calc.", question, proposal).catch(() => null);
+      if (again?.steps) { draft = again; working = solve(question, again.steps); }
+    }
+    if (working === null) {
+      const method = draft.steps?.map(step => step.why).filter(why => !/\p{N}/u.test(why)).join("\n\n");
+      if (!method) return answer("I couldn't check the working. Please write the full question with its values.");
+      working = method;
+      draft = { intent: "solve", steps: [{ why: method }] };
+    }
     if (examFact.test(working)) return answer(official);
     if (!draft.steps?.some(step => !step.calc)) return answer(working);
     const text = "AI explanation. Check it with your teacher.\n\n" + working;
