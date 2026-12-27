@@ -14,9 +14,9 @@ const choices = [
   ["youtube", "YouTube Live", PlayCircle], ["board", "In-app board", Presentation],
 ] as const;
 
-export function NewClass({ action, batches, slot, timetable, now, saved, initial, request, youtube, meet }: {
-  timetable: { id: string; batchId: string; subject: string; time: string; now: boolean }[];
-  now: string; youtube: boolean; meet: boolean;
+export function NewClass({ action, batches, slot, timetable, saved, initial, request, youtube, meet }: {
+  timetable: { id: string; batchId: string; subject: string; time: string; now: boolean; future: boolean }[];
+  youtube: boolean; meet: boolean;
   request: string;
   action: (state: Result, data: FormData) => Promise<Result>;
   batches: { id: string; name: string }[]; slot?: string;
@@ -35,7 +35,7 @@ export function NewClass({ action, batches, slot, timetable, now, saved, initial
   const [broadcasts, setBroadcasts] = useState<Awaited<ReturnType<typeof loadBroadcasts>>["value"]>();
   const [title, setTitle] = useState<string>();
   const [when, setTime] = useState<string>();
-  const lesson = timetable.find(o => slot ? o.id === slot : (!chosen || o.batchId === chosen) && (plan ? o.time > now : o.now));
+  const lesson = timetable.find(o => slot ? o.id === slot : (!chosen || o.batchId === chosen) && (plan ? o.future : o.now));
   const batch = chosen || lesson?.batchId || batches[0].id;
   const time = plan ? when ?? lesson?.time ?? "" : "";
   const selected = batches.find(b => b.id === batch)!;
@@ -46,7 +46,7 @@ export function NewClass({ action, batches, slot, timetable, now, saved, initial
   const key = batch + source;
   const text = drafts[key] ?? defaultText;
   const info = meeting && parseMeeting(text, source);
-  return <form {...keepForm(submit)} onChange={() => dismiss(state)} className="space-y-3.5">
+  return <form {...keepForm(submit)} onChange={() => dismiss(state)} className="space-y-2.5 sm:space-y-3.5">
     {!slot && <div className="flex gap-1 rounded-xl bg-background p-1">
       {["Start a class now", "Plan a class"].map((label, i) => <button type="button" key={label} aria-pressed={plan === !!i}
         onClick={() => { setPlan(!!i); setTime(undefined); dismiss(state); }}
@@ -58,7 +58,7 @@ export function NewClass({ action, batches, slot, timetable, now, saved, initial
     {meeting && <input type="hidden" name="provider" value={source} />}
     <div className="grid grid-cols-2 gap-2">
       {choices.map(([value, name, Icon]) => <button type="button" key={value} aria-pressed={source === value}
-        onClick={() => { dismiss(state); setSource(value); setError(""); }} className="flex min-h-12 items-center gap-2 rounded-xl border border-line px-3 text-left text-sm font-bold hover:border-brand aria-pressed:border-brand aria-pressed:bg-brand-tint aria-pressed:text-brand">
+        onClick={() => { dismiss(state); setSource(value); setError(""); }} className="flex min-h-11 items-center gap-2 rounded-xl border border-line px-3 text-left text-sm font-bold hover:border-brand aria-pressed:border-brand aria-pressed:bg-brand-tint aria-pressed:text-brand">
         <Icon size={18} className="shrink-0" /> {name}
       </button>)}
     </div>
@@ -71,12 +71,12 @@ export function NewClass({ action, batches, slot, timetable, now, saved, initial
       })}>Create a Meet link</Button> : <a href={source === "meet" ? "https://meet.google.com/new" : "https://zoom.us/start/videomeeting"} target="_blank" rel="noopener noreferrer" className={buttonClass("secondary", "md", "w-full")}>
         {source === "meet" ? "Create a Meet link" : "Start a Zoom meeting"} <ExternalLink size={15} />
       </a>}
-      <Field label="Paste the meeting link or full invitation" hint={info ? "Found " + (info.provider === "meet" ? "Google Meet" : "Zoom") + (info.meetingId ? " · ID " + info.meetingId : "") + (info.passcode ? " · Passcode included" : "") : "Copy the invitation from the new tab, then paste it here."}>
+      <Field label="Paste the meeting link or full invitation" hint={info ? "Found " + (info.provider === "meet" ? "Google Meet" : "Zoom") + (info.meetingId ? " · ID " + info.meetingId : "") + (info.passcode ? " · Passcode included" : "") : meet && source === "meet" ? "Create a link above or paste your own." : "Copy the invitation from the new tab, then paste it here."}>
         <Textarea name="link" required maxLength={12000} rows={2} value={text} onChange={e => setDrafts({ ...drafts, [key]: e.target.value })} placeholder={source === "meet" ? "https://meet.google.com/…" : "https://zoom.us/j/…"} />
       </Field>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="reuse" value="yes" defaultChecked={!!stored} className="size-5 accent-brand" />Use the same link every day</label>
     </div>}
-    {source === "youtube" && <div className="space-y-2 rounded-xl bg-background p-3">
+    {source === "youtube" && <div className="space-y-1.5">
       {youtube && <Field label="YouTube broadcast"><Select name="youtubeMode" value={mode} onChange={e => {
         setMode(e.target.value); setError("");
         if (e.target.value === "existing") run(async () => {
@@ -101,7 +101,7 @@ export function NewClass({ action, batches, slot, timetable, now, saved, initial
         {broadcasts?.map(b => <option key={b.id} value={b.id}>{b.live ? "Live" : "Upcoming"} · {b.title} · {b.privacy}</option>)}
       </Select>}
       {mode !== "create" && <Field label="YouTube Live link or ID"><Input required name="link" value={video} onChange={e => setVideo(e.target.value)} /></Field>}
-      <p className="text-sm text-muted">{mode === "manual" ? "Use an embeddable, unlisted video. Start and stop the stream yourself on YouTube." : "The class opens when YouTube goes live. Anyone with an unlisted video link can forward it."}</p>
+      <p className="text-xs text-muted">{mode === "manual" ? "Use an unlisted video with embedding on. Start and stop it on YouTube." : "The class opens when YouTube goes live. Anyone with an unlisted video link can forward it."}</p>
     </div>}
     <Field label="Class title"><Input name="title" required minLength={2} maxLength={100} value={title ?? (lesson?.subject || selected.name)} onChange={e => setTitle(e.target.value)} /></Field>
     {plan && <Field label="Start time (IST)"><Input type="datetime-local" required name="time" value={time} onChange={e => setTime(e.target.value)} /></Field>}

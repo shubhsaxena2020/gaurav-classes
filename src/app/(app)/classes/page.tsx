@@ -12,7 +12,7 @@ import { workableBatches } from "@/server/access";
 import { createRoom, listRooms, RunningClass, savedMeetings } from "@/server/live-classes";
 import { liveFeed } from "@/server/live-events";
 import { listOccurrences } from "@/server/occurrences";
-import { inLiveWindow } from "@/lib/dashboard-math";
+import { inLiveWindow, nowMinIST } from "@/lib/dashboard-math";
 import { Badge, Card, LinkButton, PageHeader } from "@/components/ui";
 import { FeedRefresh } from "@/components/live/feed";
 import { NewClass } from "./new-class";
@@ -55,17 +55,17 @@ export default async function Classes({ searchParams }: { searchParams: Promise<
   if (existing) redirect("/classes/" + existing.id);
   const inProgress = rooms.filter(r => r.startedAt && !r.endedAt);
   const options = batches.filter(b => b.active && (!slot || b.id === current?.batchId)).map(({ id, name }) => ({ id, name }));
-  const timetable = slots.filter(o => o.live && o.status !== "completed" && !rooms.some(r => r.occurrenceId === o.id))
-    .map(o => ({ id: o.id, batchId: o.batchId, subject: o.subject, now: inLiveWindow(o),
+  const minute = nowMinIST();
+  const timetable = slots.filter(o => o.live && o.status !== "completed" && options.some(b => b.id === o.batchId) && !rooms.some(r => r.occurrenceId === o.id))
+    .map(o => ({ id: o.id, batchId: o.batchId, subject: o.subject, now: inLiveWindow(o, minute), future: o.startMin > minute,
       time: today + "T" + String(Math.floor(o.startMin / 60)).padStart(2, "0") + ":" + String(o.startMin % 60).padStart(2, "0") }));
-  const future = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 16);
   return <>
     <PageHeader title="Live classes" subtitle={isDemoMode() || process.env.DEMO_PILOT === "1" ? "Sample classes · India time" : "India time"} />
     <FeedRefresh cursor={events[0]?.id ?? 0} />
     <div className="grid items-start gap-3 sm:gap-5 lg:grid-cols-5">
       {connection && <Card className="min-w-0 p-4 sm:p-5 lg:col-span-2 lg:row-span-3">
         {options.length ? <NewClass request={crypto.randomUUID()} action={create} saved={saved} initial={initial} batches={options} slot={current?.id}
-          timetable={timetable} now={future} youtube={connection.youtube} meet={connection.meet} /> : "Choose an active batch or a class starting within 30 minutes."}
+          timetable={timetable} youtube={connection.youtube} meet={connection.meet} /> : "Choose an active batch or a class starting within 30 minutes."}
         <aside className="mt-5 space-y-2 border-t border-line pt-4 text-sm">
           {google === "failed" && <p role="alert">Google could not connect. Try again and allow the requested access.</p>}
           {google === "revoke-failed" && <p role="alert">Could not revoke Google access. Try disconnecting again.</p>}
@@ -73,6 +73,7 @@ export default async function Classes({ searchParams }: { searchParams: Promise<
             <h3 className="font-bold">Connect YouTube and Google Meet</h3>
             <p className="text-muted wrap-anywhere">Paste links for now. Your administrator needs to set {connection.missing.join(", ")} on the server.</p>
           </> : <>
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- OAuth requires a full document navigation to Google's redirect, without prefetch. */}
             {(!connection.youtube || !connection.meet) && <a href="/api/live/google?connect=1" className="font-bold text-brand">{connection.youtube ? "Connect Google Meet" : "Connect YouTube"}{!connection.youtube && !connection.meet && " and Google Meet"}</a>}
             {(connection.youtube || connection.meet) && <form action={disconnect} className="flex flex-wrap justify-between gap-2">
               <span>{[connection.youtube && "YouTube", connection.meet && "Google Meet"].filter(Boolean).join(" and ")} connected</span>
