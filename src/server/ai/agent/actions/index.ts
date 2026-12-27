@@ -3,6 +3,8 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { aiPendingActions, auditLog } from "@/db/schema";
 import type { DB } from "@/db";
+import { can, type Permission } from "@/lib/permissions";
+import { listPayments } from "../../../fees";
 import { AuthzError, UserError } from "@/lib/errors";
 import { saveStudentEdits, studentsById } from "../../../students";
 import { isUuid } from "../../../access";
@@ -34,6 +36,33 @@ export class Changed extends Error {
     super("These records changed. Check the new preview before confirming.");
   }
 }
+const screens: Record<string, [Permission, string, string]> = {
+  add_staff: ["staff.manage","staff/new","Create the login on the Staff page. Keep passwords out of chat."],
+  change_password: ["account.manage","account","Change your password on the Account page. Keep passwords out of chat."],
+  reset_password: ["staff.manage","staff","Select the staff member and reset their password privately."],
+  student_login: ["students.manage","students","Select the student to issue a login or reset a password privately."],
+  sign_in: ["account.manage","account","You are signed in. Check your account here. To switch accounts, sign out first."],
+  connect_account: ["live.host","classes","Connect Google Meet or YouTube on the Classes page and approve access with Google."],
+  delete_branch: ["branches.manage","centre","Branch deletion is unavailable. You can review centre details here."],
+  refund: ["fees.refund","fees/payments","Find the receipt and open its ledger to review and issue the refund."],
+};
+async function onScreen(ctx: ToolCtx, action: string, receipt?: unknown) {
+  const [perm,page,message] = screens[action];
+  if (!can(ctx.scope.role,perm)) throw new AuthzError();
+  const card = pageFor(ctx,page);
+  let summary = message;
+  if (action==="refund" && typeof receipt==="string" && receipt.trim()) {
+    const payments = await listPayments(ctx.db,await aiScope(ctx.db,ctx.scope,"assistant"),{receipt:receipt.trim()});
+    if (payments.length===1) {
+      card.href = "/fees/ledger/"+payments[0].enrolmentId;
+      card.title = "Fee ledger";
+      card.label = "Review refund";
+      summary = "Check the receipt and issue the refund on the fee ledger.";
+    }
+  }
+  return {kind:"answer" as const,model:{page:card.href.slice(1),message:summary},card,summary};
+}
+
 registerTool(
   defineTool({
     name: "action_help",
@@ -43,19 +72,12 @@ registerTool(
     schema: z.strictObject({ action: z.string().optional() }),
     async prepare(ctx, { action }) {
       const list = actions.filter((a) => a.allowed(ctx.scope.role)).map((a) => [a.name, a.purpose]);
-      if (action === "add_staff" && ["super_admin", "branch_admin"].includes(ctx.scope.role)) {
-        return {
-          kind: "answer",
-          model: { page: "staff/new" },
-          card: pageFor(ctx, "staff/new"),
-          summary: "Create the login on the Staff page. Keep passwords out of chat.",
-        };
-      }
+      if (action && Object.hasOwn(screens,action)) return onScreen(ctx,action);
       if (action && action !== "undo") {
         const e = entry(ctx, action);
         return { kind: "answer", model: { action, purpose: e.purpose, fields: z.toJSONSchema(e.schema) } };
       }
-      if (["super_admin", "branch_admin"].includes(ctx.scope.role)) list.push(["add_staff", "Open staff/new to set the initial password privately."]);
+      for (const [name,[perm,,message]] of Object.entries(screens)) if (can(ctx.scope.role,perm)) list.push([name,message]);
       return { kind: "answer", model: Object.fromEntries([...list, ["undo", "Undo the last supported change. Pass empty values."]]) };
     },
   }),
@@ -123,17 +145,13 @@ registerTool(
       "Preview one dashboard action, or up to 50 of the same action as a values array. Check action_help first. Only for an explicit request in the user's own message. Use undo for Undo that.",
     async prepare(ctx, req) {
       try {
-        if (req.action === "add_staff")
-          return {
-            kind: "answer",
-            model: { page: "staff/new" },
-            card: pageFor(ctx, "staff/new"),
-            summary: "Add this account on the Staff page. Keep passwords out of chat.",
-          };
-        if (req.action !== "undo") entry(ctx, req.action);
+        const screen = Object.hasOwn(screens,req.action);
+        if (!screen && req.action !== "undo") entry(ctx, req.action);
+        if (screen && req.action!=="refund") return onScreen(ctx,req.action);
         const values = Array.isArray(req.values) ? req.values : [req.values];
         if (readOnlyRequest(ctx.userText ?? "", ctx.recentUserText, !!ctx.tainted || !!ctx.attachments?.length, req.action, values))
           return { kind: "error", message: "Please ask for this change in your own message." };
+        if (screen) return onScreen(ctx,req.action,values[0]?.receipt);
         return (await build(ctx, req)).preview;
       } catch (e) {
         if (e instanceof Ask) return { kind: "clarify", question: e.message, options: e.options };

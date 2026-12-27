@@ -43,6 +43,17 @@ async function pending(c: ToolCtx, msg: string, action: string, values: unknown)
   if (r.kind !== "preview") throw Error(JSON.stringify(r));
   return createPending(db, c.scope, tool.name, r.payload, r.preview);
 }
+it("offers permitted screen controls without creating a refund preview or exposing passwords",async()=>{
+  const [p]=await listPayments(db,desk.scope,{limit:1});
+  expect(actions.some(a=>a.name==="refund")).toBe(false);
+  expect(await prepare(desk,"Refund this receipt","refund",{receipt:p.receiptLabel})).toMatchObject({
+    kind:"answer",card:{href:"/fees/ledger/"+p.enrolmentId}});
+  await expect(prepare(await context(ids.teacherMath),"Refund this receipt","refund",{receipt:p.receiptLabel})).rejects.toThrow();
+  for(const [action,href] of Object.entries({sign_in:"/account",change_password:"/account",student_login:"/students",
+    reset_password:"/staff",delete_branch:"/centre",connect_account:"/classes",refund:"/fees/payments"}))
+    expect(await toolByName("action_help")!.prepare(owner,{action})).toMatchObject({kind:"answer",card:{href}});
+});
+
 it("restricts the help and every action before any lookup", async () => {
   for (const role of ROLES) {
     const c = { ...owner, scope: { ...owner.scope, role } };
@@ -329,7 +340,8 @@ it.each([ids.owner, ids.adminGeeta, ids.teacherMath, ids.student, ids.parent])("
           status: "New",
           timeline: [],
         });
-      const receipt = (await listPayments(tx, desk.scope, { studentId: student }))[0].receiptLabel;
+      await tx.insert(s.studentNotes).values({branchId,batchId:batch,studentId:ids.stuDemo,title:"Shared formulas",
+        status:"pending",fileType:"pdf",storageKind:"local",storageRef:"pending-fixture"});
       const cases: Record<string, Record<string, unknown>> = {
         live_class: { operation: "plan", batch, date: day, time: "18:00", subject: "Percentage", provider: "youtube", link: "https://youtu.be/abcdefghijk" },
         add_student: { name: "Sample Learner", phone: "9001234556", branch },
@@ -337,7 +349,7 @@ it.each([ids.owner, ids.adminGeeta, ids.teacherMath, ids.student, ids.parent])("
         student_active: { student: ids.stuKabir, active: false },
         enrol_student: { student: ids.stuMeera, batch },
         assign_fee_plan: { student: ids.stuMeera, batch, plan: "Class 10 Annual" },
-        refund: { receipt, amount: 1, reason: "Correction" },
+        moderate_note: { note: "Shared formulas", decision: "approve" },
         leave_batch: { student: ids.stuMeera, batch, status: "completed" },
         save_course: { name: "New course" },
         course_active: { course: "New course", active: false },

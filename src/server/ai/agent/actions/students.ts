@@ -6,7 +6,7 @@ import type { Undo } from "./base";
 import { z } from "zod";
 import { addDays, formatINR, todayIST } from "@/lib/money";
 import { clean, enrolStudent, moveEnrolment, getStudent, listEnrolments, setEnrolmentStatus, setStudentActive, updateStudent } from "../../../students";
-import { computeFee, restoreFeeTx, getFeePlan, type FeeSnapshot, enrolmentFees, listFeePlans, listPayments, refundPayment, setEnrolmentFee } from "../../../fees";
+import { computeFee, restoreFeeTx, getFeePlan, type FeeSnapshot, enrolmentFees, listFeePlans, listPayments, setEnrolmentFee } from "../../../fees";
 import { toolByName, type ToolCtx } from "../tools";
 import { action, Ask, batch, change, day, describe, money, need, pick, student, text } from "./base";
 
@@ -206,40 +206,6 @@ export const students = [
           await setEnrolmentFee(db, c.scope, e.id, { feePlanId: plan.id, discountPaise, discountReason: v.reason ?? "" });
           return (await db.select().from(enrolments).where(eq(enrolments.id,e.id)))[0];
         }, reverse("assign_fee_plan",{fee,schedule}),
-      );
-    },
-  ),
-  action(
-    "refund",
-    "Refund a receipt",
-    "fees.refund",
-    z.strictObject({
-      receipt: text,
-      amount: money,
-      reason: text.min(3),
-      mode: z.enum(["cash", "upi", "bank", "cheque"]).optional(),
-      date: day.optional(),
-    }),
-    async (c, v) => {
-      const rows = await listPayments(c.db, c.scope, { receipt: v.receipt });
-      if (rows.length !== 1)
-        throw new Ask(
-          "Which printed receipt?",
-          rows.map((r) => r.receiptLabel),
-        );
-      const p = rows[0],
-        left = p.amountPaise - p.refundedPaise,
-        amountPaise = Math.round(v.amount * 100);
-      if (!amountPaise || amountPaise > left) throw new Ask("Enter an amount up to " + formatINR(left) + ".");
-      const mode = v.mode ?? p.mode,
-        refundedOn = v.date ?? todayIST(c.now);
-      return change(
-        p.studentName + " · " + p.receiptLabel,
-        formatINR(left),
-        formatINR(left - amountPaise) + " after refund of " + formatINR(amountPaise) + " by " + mode + " on " + refundedOn + " (" + v.reason + ")",
-        p,
-        (db) =>
-          refundPayment(db, c.scope, { paymentId: p.id, reason: v.reason, amountPaise, mode, refundedOn, idempotencyKey: "ai-" + c.actionId }, c.ip),
       );
     },
   ),

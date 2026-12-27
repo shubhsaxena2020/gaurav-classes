@@ -3,7 +3,9 @@ import { enrolments, feeInstalments, payments, refunds, students } from "@/db/sc
 import { todayIST } from "@/lib/money";
 import { listBatches, listProgrammes } from "../../../academic";
 import { workableBatches } from "../../../access";
-import { allocateInstalments, overduePaiseFor, listCashCloses, pagePayments } from "../../../fees";
+import { reviewQueue } from "../../../notes";
+import { listInbox } from "../../../notifications";
+import { listFeePlans, allocateInstalments, overduePaiseFor, listCashCloses, pagePayments } from "../../../fees";
 import { branchCond } from "../../../scope";
 import { listEnrolments, listStudents, pageStudents } from "../../../students";
 import type { ToolCtx } from "../tools";
@@ -66,6 +68,18 @@ export async function roster(ctx: ToolCtx, studentId?: string) {
 }
 
 export const records = [
+  dataset("fee_plans", "Fee plans before discounts and tax.", "fees.view",
+    { plan:"text", branch:"text", amount:"rupees", gst:"percent", instalments:"number", status:"text" },
+    async ({db,scope})=>(await listFeePlans(db,scope)).map(p=>({plan:p.name,branch:p.branchName,amount:p.totalPaise/100,
+      gst:p.gstPercent,instalments:p.instalments,status:status(p.active)}))),
+  dataset("note_reviews", "Pending and shared student notes for your batches.", "notes.review",
+    { id:"text", title:"text", student:"text", batch:"text", status:"text", date:"date" },
+    async ({db,scope})=>(await reviewQueue(db,scope)).map(n=>({id:n.id,title:n.title,student:n.studentName,
+      batch:n.batchName,status:n.status,date:todayIST(n.createdAt)}))),
+  dataset("inbox", "Notices received by your staff login.", "inbox.view",
+    { title:"text", kind:"text", date:"date", status:"text" },
+    async ({db,scope})=>(await pages(cursor=>listInbox(db,scope.userId,{cursor,size:100}))).map(n=>({
+      title:n.title,kind:n.kind,date:todayIST(n.createdAt),status:n.read?"read":"unread"}))),
   dataset("students", "One student, including inactive. Filter status for active only. Date added in India.", "progress.view",
     { student_id: "text", student: "text", branch: "text", class: "text", school: "text", status: "text", date: "date", batches: "text", enrolled: "number" }, async ctx => {
       const { db, scope } = ctx;
