@@ -12,7 +12,7 @@ import { Board } from "./board";
 import { Camera } from "./camera";
 
 async function post(id: string, cmd: Command) {
-  const res = await fetch("/api/live/" + id, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cmd), signal: AbortSignal.timeout(12000) });
+  const res = await fetch("/api/live/" + id, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cmd), signal: AbortSignal.timeout(cmd.type === "sync" ? 12000 : 30000) });
   if (!res.ok) throw Error((await res.json().catch(() => null))?.error ?? "Cannot reach the room. Sign in again or check your connection.");
   return await res.json() as Snapshot;
 }
@@ -41,7 +41,8 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
       if (busy) { requested = true; return; }
       busy = true;
       clearTimeout(timer);
-      const heartbeat = !board || requested || Date.now() - lastBeat >= 2700;
+      const started = Date.now();
+      const heartbeat = !board || requested || started - lastBeat >= 2700;
       requested = false;
       try {
         const data = await post(room.id, { type: "sync", after, heartbeat });
@@ -50,7 +51,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
         setOffline(false);
         if (data.status !== status) { router.refresh(); return; }
         if (status === "planned") return;
-        if (heartbeat) lastBeat = Date.now();
+        if (heartbeat) lastBeat = started;
         if (data.updates.length) {
           after = data.updates.at(-1)!.id;
           const added = data.updates.filter(u => u.kind === "stroke").map(u => u.body as Stroke);
