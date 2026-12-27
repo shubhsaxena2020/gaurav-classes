@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { batches, enrolments, homework, homeworkDone, students, testQuestions, tests, users } from "@/db/schema";
+import { attemptAnswers, batches, enrolments, homework, homeworkDone, students, testQuestions, tests, users } from "@/db/schema";
 import { attendancePercent } from "@/lib/attendance-rules";
 import { addDays, todayIST } from "@/lib/money";
 import { workableBatches, type StudentContext } from "../../../access";
@@ -10,14 +10,14 @@ import { listStaffHomework } from "../../../homework";
 import { sheetMembers } from "../../../live-members";
 import { occurrencesForBatches, MAX_WINDOW_DAYS } from "../../../occurrences";
 import { branchCond, inScope } from "../../../scope";
-import { listTests, loadResponses, reviewAnswers, studentResult, studentTests, testResults } from "../../../tests";
+import { listTests, reviewAnswers, studentResult, studentTests, testResults } from "../../../tests";
 import { formatHm, listSlots, WEEKDAYS } from "../../../timetable";
 import type { ToolCtx } from "../tools";
 import { dataset, pages, type Range, type Row } from "./base";
 
 const daily = { batch: "text", batch_id: "text", date: "date", classes: "number", present: "number", late: "number", absent: "number", leave: "number", medical: "number", percent: "percent" } as const;
 export const personalAttendance = { student: "text", student_id: "text", ...daily, status: "text" } as const;
-export async function attendance({ db, scope }: ToolCtx, range: Range, child?: StudentContext, batchOnly = false) {
+export async function attendance({ db, scope }: ToolCtx, range: Range, child?: StudentContext, batchOnly = false, studentId?: string) {
   const ids = child ? child.batchIds : (await workableBatches(db, scope)).map(b => b.id);
   if (!ids.length) return [];
   // The same roster as rebuildMonthly, including purchases saved with the sheet. Multiple lessons can fall on the same day.
@@ -34,6 +34,7 @@ export async function attendance({ db, scope }: ToolCtx, range: Range, child?: S
     left join attendance_exceptions x on x.sheet_id=sh.id and x.student_id=st.id
     where sh.counts and sh.batch_id in (${sql.join(ids.map(id => sql`${id}::uuid`), sql`, `)})
     ${child ? sql`and st.id=${child.studentId} and sh.branch_id=${child.branchId}` : sql``}
+    ${studentId ? sql`and st.id=${studentId}` : sql``}
     ${range.from ? sql`and sh.sheet_date >= ${range.from}` : sql``} ${range.to ? sql`and sh.sheet_date <= ${range.to}` : sql``}
     group by 1,2,3,4,5 order by 5,3,1`));
   return rows.map(r => ({ ...r, percent: attendancePercent(r.present, r.late, r.absent, r.leave, r.medical),
@@ -44,7 +45,7 @@ const exam = { test_id: "text", test: "text", batch: "text", date: "date" } as c
 const pupil = { student: "text", student_id: "text" } as const;
 export const scores = { ...exam, score: "number", maximum: "number", rank: "number", batch_average: "number", participants: "number" } as const;
 export const topics = { ...exam, subject: "text", topic: "text", score: "number", maximum: "number" } as const;
-export async function results(ctx: ToolCtx, byTopic: boolean, child?: StudentContext) {
+export async function results(ctx: ToolCtx, byTopic: boolean, child?: StudentContext, studentId?: string) {
   const { db, scope, now } = ctx;
   const rows: Row[] = [];
   const exams = child ? (await studentTests(db, child, now)).filter(t => t.state === "results")
@@ -59,11 +60,18 @@ export async function results(ctx: ToolCtx, byTopic: boolean, child?: StudentCon
       if (r) rows.push(...(byTopic ? parts(r.topics) : [marks(r, r.max, r.average, r.participants)]));
     } else {
       const r = await testResults(db, scope, t.id, now);
+      const relevant = r.rows.filter(a => !studentId || a.studentId === studentId);
+      if (!relevant.length) continue;
       const qs = byTopic ? await db.select().from(testQuestions).where(eq(testQuestions.testId, t.id)) : [];
-      for (const a of r.rows) {
+      const answers = byTopic ? await db.select().from(attemptAnswers).where(inArray(attemptAnswers.attemptId, relevant.map(a => a.attemptId))) : [];
+      const responses = Map.groupBy(answers, a => a.attemptId);
+      for (const a of relevant) {
         const person = { student_id: a.studentId, student: a.name };
         if (!byTopic) rows.push({ ...person, ...marks(a, r.max, r.average, r.rows.length) });
-        else for (const p of parts(reviewAnswers(qs, await loadResponses(db, a.attemptId)).topics)) rows.push({ ...person, ...p });
+        else {
+          const response = new Map((responses.get(a.attemptId) ?? []).map(v => [v.testQuestionId, v.response]));
+          for (const p of parts(reviewAnswers(qs, response).topics)) rows.push({ ...person, ...p });
+        }
       }
     }
   }
@@ -105,11 +113,11 @@ export async function submissions(ctx: ToolCtx, child?: StudentContext) {
 export const learning = [
   dataset("attendance", "Counted lessons per student, batch and day. Only absence lowers attendance.", "attendance.mark", personalAttendance, attendance),
   dataset("batch_attendance", "Student lesson counts per batch and day. Leave and late count as attended.", "attendance.mark", daily, (ctx, range) => attendance(ctx, range, undefined, true)),
-  dataset("tests", "All tests by end date, including drafts.", "tests.manage", { ...exam, teacher_id: "text", teacher: "text", status: "text", questions: "number", submitted: "number" }, async ({ db, scope, now }) => {
+  dataset("tests", "All tests by end date, including drafts.", "tests.manage", { ...exam, batch_id: "text", teacher_id: "text", teacher: "text", status: "text", questions: "number", submitted: "number" }, async ({ db, scope, now }) => {
     const rows = await listTests(db, scope, now);
     const authors = await db.select({ id: tests.id, teacher_id: tests.createdBy, teacher: users.name }).from(tests).leftJoin(users, eq(users.id, tests.createdBy)).where(inArray(tests.id, rows.map(t => t.id)));
     const byId = new Map(authors.map(t => [t.id, t]));
-    return rows.map(t => ({ test_id: t.id, test: t.title, batch: t.batchName, date: todayIST(t.endsAt), teacher: byId.get(t.id)?.teacher ?? null,
+    return rows.map(t => ({ test_id: t.id, test: t.title, batch: t.batchName, batch_id: t.batchId, date: todayIST(t.endsAt), teacher: byId.get(t.id)?.teacher ?? null,
       teacher_id: byId.get(t.id)?.teacher_id ?? null, status: t.phase, questions: t.questions, submitted: t.submitted }));
   }),
   dataset("test_results", "Submitted tests per student with rank and batch average, by test end date.", "tests.manage", { ...pupil, ...scores }, ctx => results(ctx, false)),
