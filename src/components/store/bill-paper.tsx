@@ -55,20 +55,22 @@ export function BillPaper({ bill: b, payee, demo }: { bill: Sheet; payee: Payee;
         </tr>)}</tbody>
       </table>
       {!t.items.length && <p className="py-7 text-center">Add an item to see it here.</p>}
-      <div className="bill-summary">
-        {balance > 0 && <PayQR payee={payee} amount={balance} />}
-        <div className="bill-totals">
-          {money("Subtotal",t.gross)}
-          {!!t.discount && money("Discount",-t.discount)}
-          {b.gstin && (interstate ? money("IGST",t.igst) : <>{money("CGST",t.cgst)}{money("SGST",t.sgst)}</>)}
-          {b.round && money("Round-off",t.adjustment)}
-          {money(credit ? "Credit total" : "Total",t.total,true)}
-          {money((b.reversedOn ? "Refunded" : b.number ? "Received" : "Payment") + " · " + (b.receivedModes || b.mode).toUpperCase(), b.paid)}
-          {!b.reversedOn && money("Balance",balance,true)}
+      <div className="bill-footer">
+        <div className="bill-summary">
+          {balance > 0 && <PayQR payee={payee} amount={balance} />}
+          <div className="bill-totals">
+            {money("Subtotal",t.gross)}
+            {!!t.discount && money("Discount",-t.discount)}
+            {b.gstin && (interstate ? money("IGST",t.igst) : <>{money("CGST",t.cgst)}{money("SGST",t.sgst)}</>)}
+            {b.round && money("Round-off",t.adjustment)}
+            {money(credit ? "Credit total" : "Total",t.total,true)}
+            {money((b.reversedOn ? "Refunded" : b.number ? "Received" : "Payment") + " · " + (b.receivedModes || b.mode).toUpperCase(), b.paid)}
+            {!b.reversedOn && money("Balance",balance,true)}
+          </div>
         </div>
+        <div className="bill-words">{inWords(t.total)}</div>
+        {demo && balance > 0 && payee.vpa && <small>Sample QR. Do not send money.</small>}
       </div>
-      <div className="bill-words">{inWords(t.total)}</div>
-      {demo && balance > 0 && payee.vpa && <small>Sample QR. Do not send money.</small>}
     </article>
   </section>;
 }

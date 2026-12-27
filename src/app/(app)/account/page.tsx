@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { requirePath } from "@/lib/auth";
-import { ROLE_LABEL } from "@/lib/permissions";
-import { PageHeader } from "@/components/ui";
+import { can, ROLE_LABEL } from "@/lib/permissions";
+import { LinkButton, PageHeader } from "@/components/ui";
 import { Avatar } from "@/components/ui/avatar";
 import { ChangePasswordForm } from "./change-password-form";
 
@@ -11,7 +11,7 @@ export default async function AccountPage() {
   const user = await requirePath("/account");
   return (
     <>
-      <PageHeader title="Account" subtitle="Your sign-in details." />
+      <PageHeader title="Account" subtitle="Your sign-in details." actions={can(user.role, "branches.manage") && <LinkButton href="/centre" variant="secondary">Centre settings · GSTIN</LinkButton>} />
       <div className="mb-6 flex items-center gap-4">
         <Avatar name={user.name} size={56} />
         <div>

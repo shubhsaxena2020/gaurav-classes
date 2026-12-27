@@ -11,11 +11,13 @@ import type { Product } from "@/server/store-products";
 import { PayQR, type Payee } from "./pay-qr";
 import "./store.css";
 
+const centreItem = (p: Product) => p.kind === "Centre item" || /\b(id card|study bag)\b/i.test(p.name);
+
 function Cover({ p }: { p: Product }) {
   const [exam, ...title] = p.name.split(" ");
   const colour = exam === "SSC" ? "brand" : exam === "Bank" ? "ink" : exam === "Police" ? "ok" : "warn";
   if (p.photo) return <div className="store-art"><Image unoptimized src={p.photo} alt="" width={240} height={180} className="size-full object-contain" /></div>;
-  if (p.kind === "Centre item" || /\b(id card|study bag)\b/i.test(p.name)) return <div className="store-art ink" aria-hidden>
+  if (centreItem(p)) return <div className="store-art ink" aria-hidden>
     <svg viewBox="0 0 180 158" className="h-full max-w-full" fill="var(--surface)" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
       {p.name.toLowerCase().includes("bag") ? <g transform="rotate(6 90 80)">
         <path d="M77 28V18q13-12 26 0v10 M49 50Q20 50 36 129h13 M131 50q29 0 13 79h-13" fill="none" strokeWidth="6" />
@@ -78,7 +80,7 @@ export function Catalogue({ items, payee, token, demo, viewer, readOnly = false 
   const total = selected.reduce((n,p) => n + p.price * cart[p.id], 0);
   const physical = selected.some((p) => !p.batchId);
   const groups = ["All", "Books & notes", "Digital", "Centre items"];
-  const group = (p: Product) => p.batchId ? groups[2] : p.kind === "Centre item" || /\b(id card|study bag)\b/i.test(p.name) ? groups[3] : groups[1];
+  const group = (p: Product) => p.batchId ? groups[2] : centreItem(p) ? groups[3] : groups[1];
   const update = (p: Product, delta: number) => setCart({ ...cart, [p.id]: (cart[p.id] || 0) + delta });
   const limit = (p: Product) => p.batchId ? 1 : Math.min(99, p.stock);
   if (state.ok) return <Card className="mx-auto mt-8 max-w-lg space-y-4 p-7 text-center">

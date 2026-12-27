@@ -1,14 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui";
 
 export function BillShare({ token, phone, message }: { token: string; phone: string; message: string }) {
-  const [url, setUrl] = useState("");
+  const origin = useSyncExternalStore(() => () => {}, () => location.origin, () => "");
+  const url = origin ? origin + "/shared/bill/" + token : "";
   const [status, setStatus] = useState("");
-  useEffect(() => {
-    setUrl(new URL("/shared/bill/" + token, location.origin).href);
-  }, [token]);
   async function copy() {
     try {
       await navigator.clipboard.writeText(url);

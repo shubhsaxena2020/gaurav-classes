@@ -20,7 +20,14 @@
 .bill-totals>div {padding:.22em 0}
 .bill-totals .major {font-weight:800;font-size:1.14em;margin-top:.35em;border-top:1px solid #ddd}
 .bill-words {border-top:1px dashed #aaa;padding:.85em 0;font-weight:600;break-inside:avoid}
-.bill-paper tr {break-inside:avoid}
+.bill-paper tr,.bill-footer {break-inside:avoid}
+.bill-paper.a5 :is(th,td) {padding:.26em .32em}
+.bill-paper.a5 .bill-summary {padding:.6em 0}
+.bill-paper.thermal :is(th,td) {padding:.28em .12em}
+.bill-paper.thermal :is(th,td):first-child {width:50%}
+.bill-paper.thermal .bill-customer {padding:.75em 0}
+.bill-paper.thermal .bill-totals>div {padding:.12em 0}
+.bill-paper.thermal .bill-summary svg {width:92px;height:92px}
 @container (max-width:355px) {
   .bill-head {font-size:.9em}
   .bill-head b {font-size:1.3em}

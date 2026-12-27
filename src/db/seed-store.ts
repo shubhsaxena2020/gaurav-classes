@@ -38,6 +38,7 @@ export async function seedStore(db: DB) {
     if (status !== "Paid") await changeOrder(db, scope, order.id, "Ready");
     if (status === "Handed over") await changeOrder(db, scope, order.id, status);
   }
+  if (process.env.NODE_ENV === "development" && process.env.STORE_TEST_40 === "1") await (await import("../../tests/fixtures/store-orders")).addOrderExamples(db, branchId);
   await issueBill(db, scope, {
     token: crypto.randomUUID(), name: "", phone: "", studentId: ids.stuDemo, mode: "upi", paid: 15000, round: true,
     lines: [ { ...single(items[0].name, items[0].price), productId: items[0].id, qty: 2, percent: true, discount: 1000 },
