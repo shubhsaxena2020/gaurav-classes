@@ -619,6 +619,12 @@ export const practiceRuns = pgTable("practice_runs", {
   uniqueIndex("practice_open_uq").on(t.attemptId).where(sql`${t.submittedAt} is null`),
 ]);
 
+export const boardReviews = pgTable("board_reviews", {
+  batchId: uuid("batch_id").primaryKey().references(() => batches.id, { onDelete: "cascade" }),
+  branchId: uuid("branch_id").notNull().references(() => branches.id),
+  testQuestionId: uuid("test_question_id").notNull().references(() => testQuestions.id, { onDelete: "cascade" }),
+});
+
 export const attemptAnswers = pgTable(
   "attempt_answers",
   {

@@ -14,6 +14,7 @@ import { addChapter, addItem, parseYoutubeId } from "./content";
 import { emitLive, liveBatchIds } from "./live-events";
 import { notifyClassChange } from "./notifications";
 import { branchCond, type Scope } from "./scope";
+import { placeBoardReview } from "./board-review";
 
 export type Room = typeof rooms.$inferSelect;
 
@@ -82,6 +83,7 @@ export async function startRoom(tx: DB, s: Scope, r: Room) {
   if (!can(s.role, "live.host")) throw new AuthzError();
   if (r.startedAt) throw new UserError("This class has already started.");
   await tx.update(rooms).set({ startedAt: new Date(), hostId: s.userId }).where(eq(rooms.id, r.id));
+  if (r.source === "board") await placeBoardReview(tx, s, r);
   await notifyClassChange(tx, s, { kind: "class_started", title: "Live now", body: r.title + " has started. Join from Home or Live classes.", branchId: r.branchId, batchId: r.batchId, startsOn: todayIST() }, []);
   await emitLive(tx, r.branchId, "class_started", r);
   await logRoom(tx, s, r, "start");

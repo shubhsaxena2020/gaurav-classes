@@ -1,5 +1,5 @@
-import { eq } from "drizzle-orm";
-import { beforeAll, expect, it } from "vitest";
+import { eq, sql } from "drizzle-orm";
+import { beforeAll, expect, it, vi } from "vitest";
 import { createTestDb, type DB } from "@/db";
 import { DEMO_IDS } from "@/db/seed";
 import { DEMO_TEST_IDS as tests } from "@/db/seed-phase67";
@@ -9,7 +9,10 @@ import { studentContext, type StudentContext } from "@/server/access";
 import { compareAttempts, mistakeSchedule, practiceHistory, practicePaper, startPractice, submittedPace, writePractice } from "@/server/practice";
 import { attemptPaper, boundedTimes, saveProgress, startAttempt, studentResult, submitAttempt, testResults } from "@/server/tests";
 import { keepDraft, readDraft } from "@/lib/device-drafts";
-import { vi } from "vitest";
+import { boardPlan, questionStrokes, queueBoardReview, reviewPriorities } from "@/server/board-review";
+import { createRoom } from "@/server/live-classes";
+import { roomCommand } from "@/server/live-room";
+import { boardPage, stroke } from "@/lib/live";
 import { makeScope } from "@/server/scope";
 
 let db: DB;
@@ -19,6 +22,14 @@ const test = tests.algebra;
 beforeAll(async () => {
   db = await createTestDb("multi");
   me = (await studentContext(db, DEMO_IDS.student))!;
+});
+
+it("enables row security and leaves no public table grants on practice or board queues", async () => {
+  const rows = await db.select({ name: sql<string>`relname`, secured: sql<boolean>`relrowsecurity`,
+    exposed: sql<boolean>`exists (select 1 from aclexplode(relacl) where grantee = 0)` })
+    .from(sql`pg_class`).where(sql`relname in ('practice_runs', 'board_reviews')`);
+  expect(rows).toHaveLength(2);
+  expect(rows.every(row => row.secured && !row.exposed)).toBe(true);
 });
 
 it("requires a released test, a completed official attempt and current access", async () => {
@@ -154,4 +165,54 @@ it("keeps the paper, section, penalty and timer, resumes, compares, and leaves a
   expect((await practiceHistory(db, me, test, deadline)).history[2].score).toBe(400);
   const [row] = await db.select().from(s.practiceRuns).where(eq(s.practiceRuns.id, next));
   expect(row.submittedAt).toEqual(deadline);
+});
+
+it("prioritises official errors and at most five non-perfect scores, with stable ties", async () => {
+  const r = await testResults(db, teacher, test);
+  const rows = [10, 100, 300, 200, 800, 500, 10, 0].map((score, i) => ({ ...r.rows[0], score, wrong: i, skipped: 1 }));
+  const { missed, attention } = reviewPriorities({ questions: r.questions, rows });
+  expect(attention.map(r => r.score)).toEqual([0, 10, 10, 100, 200]);
+  expect(attention[1].wrong).toBe(6);
+  expect(missed.every(q => q.wrong > 0)).toBe(true);
+  expect(missed.map(q => q.wrong)).toEqual(missed.map(q => q.wrong).sort((a,b) => b-a));
+});
+
+it("wraps a long board question across pages and returns to page one", () => {
+  const marks = questionStrokes({ ord: 2, body: "a".repeat(2000), options: ["one", "two"] });
+  expect(marks.every(m => stroke.safeParse(m).success)).toBe(true);
+  expect(marks.some(m => m.page > 1)).toBe(true);
+  expect(marks.at(-1)).toMatchObject({ tool: "page", page: 1 });
+});
+
+it("queues an authorised missed question for the next board exactly once and never sends the key", async () => {
+  const r = await testResults(db, teacher, test);
+  const question = reviewPriorities(r).missed[0];
+  for (const scope of [{ ...teacher, userId: DEMO_IDS.teacherPhysics }, { ...teacher, role: "student" as const }, { ...teacher, branchIds: [DEMO_IDS.kalyanpur] }]) {
+    await expect(queueBoardReview(db, scope, test, question.id)).rejects.toThrow(AuthzError);
+    await expect(boardPlan(db, scope, r.batch.id)).rejects.toThrow(AuthzError);
+  }
+  await expect(queueBoardReview(db, teacher, tests.geometry, question.id)).rejects.toThrow("Release results");
+  await expect(queueBoardReview(db, teacher, test, tests.geometry)).rejects.toThrow("Choose a missed");
+  const input = { title: "Review", batchId: r.batch.id, source: "board" };
+  const old = await createRoom(db, teacher, input);
+  await queueBoardReview(db, teacher, test, question.id);
+  await queueBoardReview(db, teacher, test, question.id);
+  expect((await boardPlan(db, teacher, r.batch.id)).queued.id).toBe(question.id);
+  const next = await createRoom(db, teacher, input);
+  expect((await boardPlan(db, teacher, r.batch.id)).queued).toBeUndefined();
+  const later = await createRoom(db, teacher, input);
+  const student = makeScope({ role: "student", id: DEMO_IDS.student, name: "Learner", branchIds: [DEMO_IDS.geeta] });
+  const read = (id: string) => roomCommand(db, student, id, { type: "sync", heartbeat: true, after: 0 });
+  for (const id of [old, later]) expect((await read(id))?.updates).toEqual([]);
+  const updates = (await read(next))!.updates;
+  const board = boardPage(updates.map(u => ({ ...stroke.parse(u.body), author: u.userId })));
+  expect(board.items[0].text).toBe("Test review · Q" + question.ord);
+  expect(board.items.map(i => i.text).join(" ")).toContain(question.body);
+  expect(JSON.stringify(updates)).not.toMatch(/"answer"|"explanation"|"correct"/);
+  await queueBoardReview(db, teacher, test, question.id);
+  await db.update(s.tests).set({ resultsPublishedAt: null }).where(eq(s.tests.id, test));
+  const hidden = await createRoom(db, teacher, input);
+  expect((await read(hidden))?.updates).toEqual([]);
+  await expect(practiceHistory(db, me, test)).rejects.toThrow(AuthzError);
+  await db.update(s.tests).set({ resultsPublishedAt: r.test.resultsPublishedAt }).where(eq(s.tests.id, test));
 });

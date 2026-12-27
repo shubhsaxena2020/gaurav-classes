@@ -1,4 +1,5 @@
 // Run with tsx against an isolated DEMO_DATASET=exam instance on 3312.
+// Use a fresh instance and run modes offline, review, teacher, board in order. SHOTS_DIR is optional.
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, expect, type Page } from "@playwright/test";
@@ -20,7 +21,7 @@ async function shot(page: Page, name: string, fullPage = false) {
 
 async function sizesFor(page: Page, name: string, full = false) {
   for (const width of sizes) {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 940 });
+    await page.setViewportSize({ width, height: width === 390 ? (name === "teacher" || name === "queued" ? 1890 : 844) : 940 });
     await shot(page, name, full);
   }
 }
@@ -31,11 +32,40 @@ async function main() {
   try {
     const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 940 }, serviceWorkers: "block" });
     context.setDefaultTimeout(30000);
+    context.setDefaultNavigationTimeout(60000);
     const page = await context.newPage();
     context.on("page", p => p.on("pageerror", e => console.warn("Page error", e.message)));
-    await login(page, ACCOUNTS.student);
-    await expect(page).not.toHaveURL(/\/login/, { timeout: 60000 });
-    console.log("Student signed in", page.url());
+    await login(page, mode === "teacher" || mode === "overview" ? ACCOUNTS.teacher : ACCOUNTS.student);
+    await page.waitForURL(/\/(portal|home)/, { waitUntil: "commit", timeout: 60000 });
+    console.log("Signed in", page.url());
+    if (mode === "teacher" || mode === "overview") {
+      await page.goto("/tests/" + paperId(0, 0) + "/results");
+      await expect(page.getByTestId("attention-row")).toHaveCount(5, { timeout: 15000 });
+      const top = page.getByTestId("missed-question").first();
+      const question = await top.locator("p").first().innerText();
+      await sizesFor(page, "teacher");
+      await top.getByRole("button", { name: "Put on next board" }).click();
+      await top.getByText("On next board", { exact: true }).waitFor();
+      await sizesFor(page, "queued");
+      if (mode === "overview") return;
+      await page.getByRole("link", { name: /SSC · Time and work/ }).click();
+      await page.getByRole("button", { name: "Start class", exact: true }).click();
+      const text = page.getByRole("log", { name: "Whiteboard text" });
+      await expect(text).toContainText("Test review", { timeout: 20000 });
+      expect((await text.locator("p").allTextContents()).join(" ")).toContain(question);
+      await sizesFor(page, "teacher-board");
+      console.log("Five students and the queued question on the next whiteboard verified.");
+      return;
+    }
+    if (mode === "board") {
+      await page.goto("/classes/" + examId(9002));
+      const shared = page.getByRole("log", { name: "Whiteboard text" });
+      await expect(shared).toContainText("Test review", { timeout: 20000 });
+      expect((await shared.locator("p").allTextContents()).join(" ")).toContain("A price rises by 25% and then falls by 20%.");
+      await sizesFor(page, "student-board");
+      console.log("The student sees the same question.");
+      return;
+    }
     if (mode === "offline" || mode === "warm") {
       await page.goto("/learn/tests/" + paperId(0, 2));
       if (await page.getByTestId("start-test").count()) await page.getByTestId("start-test").click();
@@ -50,8 +80,10 @@ async function main() {
       const before = await seconds();
       const start = Date.now();
       await context.setOffline(true);
+      await page.getByRole("radio").first().check();
       await page.getByRole("radio").nth(3).check();
       await page.getByTestId("next").click();
+      await page.getByRole("radio").first().check();
       await page.getByRole("radio").nth(1).check();
       await expect(page.getByTestId("save-state")).toContainText("Saved on this device");
       await vote.click();

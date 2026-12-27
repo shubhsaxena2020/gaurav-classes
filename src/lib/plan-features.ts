@@ -92,6 +92,7 @@ export const areas = [
     item("Published results", "/tests", all, "Release marks, rank and topic scores after a test closes."),
     item("Retakes", "/tests", "Students", "Repeat a released test under the same time limit and compare attempts without changing the official rank."),
     item("Mistake review", "/tests", "Students", "Compare pace and penalties, then revisit wrong and skipped questions after 1, 3 and 7 days."),
+    item("Class review", "/tests", staff, "See frequently missed questions and the five lowest scores. Put a question on the next live whiteboard."),
     item("Homework", "/homework", all, "Teachers set homework and families mark it complete."),
     item("Syllabus coverage", "/syllabus", staff, "Plan topics and mark what each batch has covered."),
     item("Teacher remarks", "/remarks", staff, "Add and review comments on a student’s work."),

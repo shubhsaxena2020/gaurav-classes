@@ -10,6 +10,7 @@ import { limitUser } from "@/lib/rate-limit";
 import { parseIstLocal } from "@/lib/money";
 import { viewerContext } from "@/server/access";
 import { startPractice, writePractice } from "@/server/practice";
+import { queueBoardReview } from "@/server/board-review";
 import { createQuestion, createTest, importQuestions, publishResults, removeQuestion, removeTest, saveProgress, setTestPublished, startAttempt, submitAttempt, updateQuestion, updateTest } from "@/server/tests";
 import { parseMarks, parseNumber, type QuestionType, type StoredAnswer } from "@/server/tests-core";
 
@@ -165,6 +166,18 @@ export async function removeTestAction(fd: FormData): Promise<ActionState> {
     revalidatePath("/tests");
     redirect("/tests");
     return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
+export async function queueBoardAction(fd: FormData): Promise<ActionState> {
+  try {
+    const user = await requirePerm("tests.manage");
+    const id = uuid.parse(fd.get("testId"));
+    await queueBoardReview(await getDb(), scopeOf(user), id, uuid.parse(fd.get("questionId")));
+    revalidatePath(`/tests/${id}/results`);
+    return { ok: true, message: "Question saved for the next live board." };
   } catch (e) {
     return toActionError(e);
   }
