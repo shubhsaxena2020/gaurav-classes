@@ -104,6 +104,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   if (can(user.role, "store.read")) items.push({ href: "/products", label: "Store", icon: "store", section: "Money" });
   if (can(user.role, "store.manage")) items.push({ href: "/orders", label: "Orders", icon: "orders", section: "Money" }, { href: "/bills", label: "Bills", icon: "bills", section: "Money" });
+  if (can(user.role, "plan.manage")) items.push({ href: "/plan", label: "Centre plan", icon: "tests", section: t("nav.section.manage") });
 
   // Sidebar groups (Overview / Academics / Money / People); anything not listed here folds under "More (n)". Order inside a group follows this list.
   const GROUP: [string, string][] = [["/dashboard", "Overview"], ["/portal", "Overview"], ["/assistant", "Overview"], ["/batches", "Academics"], ["/attendance", "Academics"], ["/timetable", "Academics"], ["/tests", "Academics"], ["/tests/generator", "Academics"], ["/homework", "Academics"], ["/fees", "Money"], ["/reports", "Money"], ["/students", "People"], ["/admissions", "People"], ["/approvals", "People"], ["/announcements", "People"], ["/inbox", "People"], ["/staff", "People"]];

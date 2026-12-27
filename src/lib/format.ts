@@ -65,6 +65,7 @@ const ACTION_LABELS: Record<string, string> = {
   "student.login_issue": "Student login created",
   "student.password_reset": "Student password reset",
   "backup.export": "Backup downloaded",
+  "plan.save": "Centre plan answer saved",
   "parent.link": "Parent linked to student",
   "parent.unlink": "Parent unlinked from student",
   "announcement.create": "Announcement posted",

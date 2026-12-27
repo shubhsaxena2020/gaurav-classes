@@ -95,6 +95,8 @@ export const PERMISSIONS = {
   "store.manage": ADMINS,
   "store.family": ["student", "parent"],
   "store.read": STAFF_ROLES,
+  // The demo pilot enters through the seeded Owner login. Switching roles drops access.
+  "plan.manage": SUPER,
 } as const satisfies Record<string, Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -159,6 +161,7 @@ export const ROUTE_RULES: { prefix: string; perm: Permission }[] = [
   { prefix: "/orders", perm: "store.manage" },
   { prefix: "/bills", perm: "store.manage" },
   { prefix: "/shop", perm: "store.family" },
+  { prefix: "/plan", perm: "plan.manage" },
 ];
 
 export function canAccessPath(role: Role | undefined | null, pathname: string): boolean {

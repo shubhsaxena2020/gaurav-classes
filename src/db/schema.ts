@@ -1738,3 +1738,13 @@ export const storeEntries = pgTable("store_entries", {
   mode: paymentModeEnum("mode").notNull(),
   amount: integer("amount").notNull(),
 }, (t) => [index("store_close").on(t.branchId, t.day), index("store_entries_bill").on(t.billId)]);
+export const planAnswers = pgTable("plan_answers", {
+  branchId: uuid("branch_id").notNull().references(() => branches.id),
+  question: text("question").notNull(),
+  answer: text("answer").notNull(),
+  note: text("note").notNull(),
+  later: boolean("later").notNull(),
+  confirmed: boolean("confirmed").notNull(),
+  savedBy: uuid("saved_by").notNull().references(() => users.id),
+  savedAt: timestamp("saved_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.branchId, t.question] })]);

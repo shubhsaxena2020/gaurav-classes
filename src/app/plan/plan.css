@@ -1,0 +1,114 @@
+.plan-paper { display: none; }
+.omr { overflow: clip; }
+.omr-key, .omr-key > div { display: flex; align-items: center; }
+.omr-key {
+  flex-wrap: wrap;
+  gap: .6rem 2.2rem;
+  padding: 1rem 1.5rem;
+  border-bottom: 2px solid var(--brand);
+}
+.omr-key h2 { margin-right: auto; }
+.omr-key > div { gap: .45rem; font-size: .95rem; }
+.omr-key strong { font: 700 1.4rem var(--font-heading); }
+.omr-mark {
+  display: inline-flex;
+  flex: none;
+  width: 1.32rem;
+  height: 1.32rem;
+  border-radius: 50%;
+  border: 1.5px solid var(--brand);
+  padding: 2px;
+}
+.omr-mark::before { content: ""; flex: 1; border-radius: 50%; background: var(--brand); }
+.omr-mark.empty::before { background: transparent; }
+.omr-mark.needs::before { clip-path: inset(0 50% 0 0); }
+.omr-grid { display: grid; grid-template-columns: 1.7fr 1fr; }
+.omr-rows { padding: .5rem 1.4rem 1rem; }
+.omr-row {
+  display: grid;
+  grid-template-columns: minmax(10rem, 1fr) repeat(8, minmax(2.3rem, 3.5rem));
+  align-items: center;
+  font-size: .95rem;
+  font-weight: 600;
+}
+.omr-row + .omr-row { border-top: 1px solid var(--line); }
+.omr-row > span:first-child { display: flex; gap: .9rem; align-items: center; padding-left: .5rem; }
+.omr-row b { color: var(--brand); width: 1em; font-family: var(--font-heading); }
+.omr-guide { height: 2rem; font-size: .85rem; text-align: center; color: var(--muted); }
+.omr-row button {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  height: 2.6rem;
+  border-radius: .55rem;
+}
+.omr-row.current, .omr-row button:hover { background: var(--brand-tint); }
+.omr-row button[aria-pressed="true"] .omr-mark { outline: 2px solid var(--foreground); outline-offset: 3px; }
+.omr-aside { display: flex; flex-direction: column; justify-content: space-between; gap: 2rem; background: var(--background); padding: 2rem 2rem 1.4rem; border-left: 1px solid var(--line); }
+#feature-detail { position: sticky; top: 1.5rem; line-height: 1.5; }
+#feature-detail dt { font-size: .88rem; color: var(--muted); font-weight: 600; margin-bottom: .12rem; }
+.plan-group { background: var(--surface); margin-bottom: 1.2rem; border-radius: 1rem; border: 1px solid var(--line); }
+.plan-group h3 { font-size: 1.18rem; padding: 1rem 1.5rem; font-weight: 700; }
+.plan-question { border-top: 1px solid var(--line); padding: 1.3rem 1.5rem; display: grid; grid-template-columns: 2fr 3fr; gap: 0 2rem; }
+.plan-question input[type="checkbox"] { accent-color: var(--brand); width: 1.12rem; height: 1.12rem; }
+.plan-question:focus-within { background: color-mix(in srgb, var(--brand-tint) 35%, var(--surface)); }
+.plan-question:last-child { border-radius: 0 0 1rem 1rem; }
+.plan-question :is(input, textarea) { scroll-margin-top: 4rem; }
+.plan-question textarea { field-sizing: content; }
+.plan-answers:focus { outline: none; }
+.plan-question label:has(input) { display: inline-flex; align-items: center; gap: .5rem; min-height: 2rem; cursor: pointer; }
+.plan-question input[type="checkbox"]:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.source, .plan-stamp { font-size: .875rem; color: var(--muted); }
+.source { margin-top: .3rem; color: var(--brand); }
+.plan-stamp { grid-column: 2; }
+.plan-stages li { border-top: 2px solid var(--brand); padding-top: .8rem; }
+@media screen and (max-width: 880px) {
+  .omr-grid { display: block; }
+  .omr-aside { display: none; }
+  .omr-key { gap: .5rem 1rem; padding: .9rem; justify-content: space-between; }
+  .omr-key h2 { flex-basis: 100%; }
+  .omr-row { grid-template-columns: minmax(9rem, 1fr) repeat(8, minmax(2rem, 3rem)); }
+}
+@media screen and (max-width: 620px) {
+  .centre-plan > .no-print:first-child :is(button, a) { padding-inline: .65rem; gap: .3rem; }
+  .centre-plan > .no-print:first-child svg { width: .9rem; }
+  .omr-key { display: grid; grid-template-columns: repeat(3, 1fr); gap: .65rem; }
+  .omr-key h2 { grid-column: 1/-1; }
+  .omr-key > div { display: grid; grid-template-columns: auto 1fr; font-size: .8rem; gap: .1rem .4rem; }
+  .omr-key > div > span:last-child { grid-column: 1/-1; }
+  .omr-row { grid-template-columns: repeat(8, 1fr); padding-top: .5rem; }
+  .omr-row > span:first-child { grid-column: 1/-1; gap: .55rem; }
+  .omr-row button { height: 2.65rem; }
+  .omr-guide { display: none; }
+  .omr-rows { padding: 0 .5rem .4rem; }
+  .omr-row:nth-child(2) { border-top: 0; }
+  .plan-question { display: block; padding: .85rem 1rem; }
+  .plan-question label:has(input) { min-height: 2.6rem; }
+  .plan-question fieldset { margin-top: .7rem; }
+  .plan-group h3 { padding: 1rem; }
+}
+@media print {
+  .centre-plan { display: flex; flex-direction: column; color: var(--foreground); font-size: 9.5pt; line-height: 1.16; }
+  :root:has(.centre-plan) { color-scheme: light; --foreground: #1a1a1d; --muted: #595c63; --line: #e3e3e6; --brand: #c62828; }
+  .centre-plan h1 { font-size: 18pt; margin-bottom: 4mm; }
+  .plan-paper { display: block; }
+  .omr, .plan-group { border: 0; box-shadow: none; background: transparent; }
+  .omr-key { padding: 1mm 0 3mm; gap: 6mm; }
+  .omr-key > div, .omr-key h2 { font-size: 11pt; }
+  .feature-list { columns: 3; column-gap: 5mm; }
+  .feature-list section, .plan-question, .plan-stages { break-inside: avoid; }
+  .feature-list section { padding-top: 2mm; }
+  .feature-list h3, .plan-group h3 { color: var(--brand); font-weight: bold; font-size: 11pt; padding: 1mm 0; break-after: avoid; }
+  .feature-list section > div { display: flex; gap: 1.5mm; align-items: center; margin: .7mm 0; }
+  .omr-mark { width: 3.5mm; height: 3.5mm; padding: .3mm; border-width: .3mm; }
+  .plan-answers { order: 1; break-before: page; margin: 0; }
+  .plan-answers::before { content: "Gaurav Classes · Centre plan"; display: block; margin-bottom: 2mm; color: var(--muted); }
+  .plan-answers h2, .plan-stages h2 { font-size: 15pt; }
+  .plan-group { margin: 1.2mm 0; }
+  .plan-question { grid-template-columns: 1.2fr 1fr; padding: 1mm 0; column-gap: 5mm; font-size: 9pt; background: transparent !important; }
+  .plan-question p { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .source, .plan-stamp { font-size: 8pt; margin: 0; }
+  .plan-stages { margin: 4mm 0 0; }
+  .plan-stages ol { margin-top: 2mm; grid-template-columns: repeat(3, 1fr); }
+  .plan-stages p { font-size: 9pt; }
+}
