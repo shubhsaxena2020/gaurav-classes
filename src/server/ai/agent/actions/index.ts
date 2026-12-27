@@ -11,8 +11,11 @@ import { students } from "./students";
 import { academic } from "./academic";
 import { schedule } from "./schedule";
 import { teaching } from "./teaching";
+import { office } from "./office";
+import { family } from "./family";
+import { pageFor } from "../operations";
 
-export const actions = [...students, ...academic, ...schedule, ...teaching];
+export const actions = [...students, ...academic, ...schedule, ...teaching, ...office, ...family];
 const entry = (ctx: ToolCtx, name: string) => {
   const e = actions.find(a => a.name === name);
   if (!e?.allowed(ctx.scope.role)) throw new AuthzError();
@@ -31,10 +34,14 @@ registerTool(defineTool({
   schema: z.strictObject({ action: z.string().optional() }),
   async prepare(ctx, { action }) {
     const list = actions.filter(a => a.allowed(ctx.scope.role)).map(a => [a.name,a.purpose]);
+    if (action === "add_staff" && ["super_admin","branch_admin"].includes(ctx.scope.role)) {
+      return { kind:"answer",model:{page:"staff/new"},card:pageFor(ctx,"staff/new"),summary:"Create the login on the Staff page. Keep passwords out of chat." };
+    }
     if (action && action !== "undo") {
       const e = entry(ctx, action);
       return { kind: "answer", model: { action, purpose: e.purpose, fields: z.toJSONSchema(e.schema) } };
     }
+    if (["super_admin","branch_admin"].includes(ctx.scope.role)) list.push(["add_staff","Open staff/new to set the initial password privately."]);
     return { kind: "answer", model: Object.fromEntries([...list, ["undo","Undo the last supported change. Pass empty values."]]) };
   },
 }));
@@ -48,6 +55,7 @@ async function last(ctx: ToolCtx) {
 }
 async function build(c: ToolCtx, req: Request) {
   const ctx = { ...c, scope: await aiScope(c.db, c.scope, "assistant") };
+  if (!ctx.scope.branchIds.length) throw new AuthzError();
   const rows = Array.isArray(req.values) ? req.values : [req.values];
   const items = req.action === "undo" ? await last(ctx) : rows.map(values => ({ action: req.action, values }));
   if (!items?.length) throw new Ask("This change has no automatic undo. Open the affected record and edit it there. For a payment, use its receipt to request a refund.");
@@ -72,9 +80,12 @@ registerTool(defineTool({
   description: "Preview one dashboard action, or up to 50 of the same action as a values array. Check action_help first. Only for an explicit request in the user's own message. Use undo for Undo that.",
   async prepare(ctx, req) {
     try {
+      if (req.action === "add_staff") return {kind:"answer",model:{page:"staff/new"},card:pageFor(ctx,"staff/new"),
+        summary:"Add this account on the Staff page. Keep passwords out of chat."};
       const intent = req.action === "undo" ? /\b(undo|revert)\b/i : entry(ctx, req.action).intent;
       const message = (ctx.userText ?? "").split(/\r?\n/)[0];
-      if (!intent.test(message) || /\b(do not|don't|never|how (to|can|do)|explain|summari[sz]e|what if|without)\b/i.test(message))
+      if (!intent.test(message) || /\b(do not|don't|never|how (to|can|do)|explain|summari[sz]e|what if|without)\b/i.test(message) ||
+          !requested(req,message,!!ctx.tainted || !!ctx.attachments?.length))
         return { kind: "error", message: "Please ask for this change in your own message." };
       return (await build(ctx, req)).preview;
     } catch (e) {
@@ -106,7 +117,27 @@ registerTool(defineTool({
       }
     }
     if (!successes) throw new UserError(messages.join(" "));
-    return { message: plans.length === 1 ? preview.preview.title + " — saved." : messages.join(" "), link,
+    return { message: plans.length === 1 ? preview.preview.title + " — saved." : messages.join(" "), link, kick:true,
       undo: successes === undo.length ? undo : undefined };
   },
 }));
+
+// Data may fill fields, but a verb in an unrelated request must not authorise another operation.
+function requested(req: Request, message: string, external: boolean) {
+  if (/^(?:please )?(?:read|list|show|find|describe|review|analyse|analyze|check|what|which|who|when|is|has|did)\b/i.test(message.trim()) &&
+      !/\b(and|then|also)\b/i.test(message)) return false;
+  if (external && req.action !== "undo") {
+    const subjects = req.action.split("_").filter(k => !["add","edit","remove","save","change","ask","request","set","start"].includes(k));
+    if (!subjects.some(k => message.toLowerCase().includes(k)) &&
+        !/\b(admit|enrol|enroll|refund|substitute)\b/i.test(message)) return false;
+  }
+  const rows = Array.isArray(req.values) ? req.values : [req.values];
+  return rows.every(v => {
+    if (req.action === "decide_request") return (v.decision === "approve" ? /\b(approve|accept)\b/i : /\b(reject|deny|decline)\b/i).test(message);
+    if (req.action === "change_class") return (v.action === "cancel" ? /\bcancel\b/i : /\b(change|move|shift|reschedule|switch)\b/i).test(message);
+    if (req.action.endsWith("_active")) return (v.active ? /\b(activate|reactivate|active|enable|open)\b/i : /\b(deactivate|inactive|disable|close)\b/i).test(message);
+    if (req.action === "order_status" && v.status === "Cancelled") return /\bcancel\b/i.test(message);
+    if (v.allowDuplicatePhone) return /\b(anyway|duplicate|same (phone|mobile))\b/i.test(message);
+    return true;
+  });
+}

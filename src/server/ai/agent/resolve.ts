@@ -3,7 +3,7 @@ import type { DB } from "@/db";
 import { branches } from "@/db/schema";
 import { isUuid, workableBatches, type BatchLite } from "../../access";
 import { getSheet } from "../../attendance";
-import { listStudents } from "../../students";
+import { getStudent, listStudents } from "../../students";
 import { branchCond, type Scope } from "../../scope";
 
 /** A lookup that could not be settled by the code: ask the person, never guess. */
@@ -82,15 +82,15 @@ export async function resolveBranch(db: DB, scope: Scope, text: string | undefin
 export type StudentLite = { id: string; name: string; branchId: string; branchName: string; className: string; phoneLast4: string };
 
 /** Students of the caller's branches whose name matches. More than one match is a question, not a guess. */
-export async function resolveStudent(db: DB, scope: Scope, text: string, opts: { batchId?: string; branchId?: string; userText?: string } = {}): Promise<Found<StudentLite>> {
+export async function resolveStudent(db: DB, scope: Scope, text: string, opts: { batchId?: string; branchId?: string; userText?: string; includeInactive?: boolean } = {}): Promise<Found<StudentLite>> {
   if (isUuid(text)) {
-    const rows = await listStudents(db, scope, { limit: 500 });
-    const s = rows.find((x) => x.id === text);
-    return s ? { ok: true, value: lite(s) } : { ok: false, error: "That student is outside your access." };
+    const s = await getStudent(db, scope, text);
+    return s && (s.active || opts.includeInactive) && (!opts.branchId || opts.branchId === s.branchId)
+      ? { ok: true, value: lite(s) } : { ok: false, error: "That student is outside your access." };
   }
   const q = tokens(text);
   const longest = [...q].sort((a, b) => b.length - a.length)[0] ?? text;
-  const rows = await listStudents(db, scope, { q: longest, batchId: opts.batchId, branchId: opts.branchId, limit: 300 });
+  const rows = await listStudents(db, scope, { q: longest, batchId: opts.batchId, branchId: opts.branchId, includeInactive:opts.includeInactive, limit: 300 });
   const r = pick(rows, text, (s) => `${s.name}${s.className ? `, ${s.className}` : ""}, ${s.branchName}, phone ending ${s.phone.slice(-4)}`, (s) => s.name, "student");
   if ("ok" in r && r.ok) {
     const rivals = rivalsOf(opts.userText, r.value.name, rows.map((x) => x.name));
