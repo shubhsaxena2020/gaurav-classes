@@ -149,6 +149,26 @@ export async function billById(db: DB, viewer: Scope | StudentContext, id: strin
   return { ...row, receivedModes: modes.map((m) => m.mode).sort().join(" + ") };
 }
 
+// The independent random token is the only public capability. Project on the server,
+// including each JSON line, so the client payload contains no private record IDs.
+export async function sharedBill(db: DB, token: string) {
+  if (!isUuid(token)) return null;
+  const [b] = await db.select({
+    number: bills.number, issuedOn: bills.issuedOn, paid: bills.paid, lines: bills.lines, mode: bills.mode,
+    gstin: bills.gstin, supply: bills.supply, round: bills.round, reversedOn: bills.reversedOn, credit: bills.credit,
+    initial: sql<string>`left(trim(${bills.name}), 1)`, id: bills.id, branchId: bills.branchId,
+  }).from(bills).where(eq(bills.shareToken, token));
+  if (!b) return null;
+  const { initial, id, branchId, lines, ...sheet } = b;
+  const modes = await db.selectDistinct({ mode: entries.mode }).from(entries).where(and(eq(entries.branchId, branchId), eq(entries.billId, id)));
+  return {
+    ...sheet, name: initial + "•••", phone: "", receivedModes: modes.map((m) => m.mode).sort().join(" + "),
+    lines: lines.map(({ name, qty, price, discount, percent, rate, hsn }) => ({
+      name: name.replace(/(?:\d[\s-]*){10,}/g, "•••"), qty, price, discount, percent, rate, hsn,
+    })),
+  };
+}
+
 export async function purchases(db: DB, ctx: StudentContext) {
   const mine = await db.select().from(orders).where(and(eq(orders.branchId, ctx.branchId), eq(orders.studentId, ctx.studentId))).orderBy(desc(orders.createdAt)).limit(50);
   const issued = await db.select().from(bills).where(and(eq(bills.branchId, ctx.branchId), eq(bills.studentId, ctx.studentId))).orderBy(desc(bills.createdAt)).limit(50);

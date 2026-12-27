@@ -5,6 +5,7 @@ import { formatINR, paiseToInput } from "@/lib/money";
 import { billById } from "@/server/store-bills";
 import { billReceipts } from "@/server/store-reports";
 import { centre } from "@/server/store-products";
+import { BillShare } from "@/components/store/bill-share";
 import { BillPaper } from "@/components/store/bill-paper";
 import { Mode } from "@/components/store/staff";
 import { updateBill } from "@/actions/store";
@@ -30,7 +31,7 @@ export default async function BillDetail({ params }: { params: Promise<{ id: str
             <LinkButton size="sm" variant="secondary" href={"/bills?copy=" + b.id}>Duplicate</LinkButton>
             {b.orderId && <LinkButton size="sm" variant="secondary" href={"/orders/" + b.orderId}>Order</LinkButton>}
           </div>
-          <a className="inline-block text-sm font-bold text-brand" target="_blank" rel="noreferrer" href={"https://wa.me/" + (b.phone ? "91" + b.phone : "") + "?text=" + encodeURIComponent(message)}>Share via WhatsApp</a>
+          <BillShare token={b.shareToken} phone={b.phone} message={message} />
           {entries.map((e,i) => <div key={i} className="border-t border-line pt-2 text-sm">{e.day} · {e.mode.toUpperCase()} · {formatINR(e.fee ?? e.amount)}
             {e.id && <Link className="block font-semibold text-brand" href={"/receipts/" + e.id}>Fee receipt {e.label}</Link>}
           </div>)}
