@@ -24,8 +24,9 @@ function inline(line: string): ReactNode {
 }
 
 export function DataTable({ columns, rows, label }: { columns?: string[]; rows: string[][]; label: string }) {
-  return <div className="overflow-x-auto rounded-xl border border-line print:overflow-visible">
-    <table aria-label={label} className="tabular w-full text-left text-sm">
+  return <div className="@container overflow-x-auto rounded-xl border border-line print:overflow-visible">
+    {(columns?.length ?? 0) >= 5 && <p className="no-print sticky left-0 hidden px-3 py-1.5 text-xs text-muted @max-[25rem]:block">Swipe left for more columns</p>}
+    <table aria-label={label} className="tabular w-full text-left text-sm [overflow-wrap:normal] print:[overflow-wrap:anywhere]">
       {columns?.length ? <thead className="bg-surface-2 text-muted"><tr>
         {columns.map((cell, i) => <th className="min-w-20 px-3 py-2 font-semibold print:min-w-0" scope="col" key={i}>{inline(cell)}</th>)}
       </tr></thead> : null}
