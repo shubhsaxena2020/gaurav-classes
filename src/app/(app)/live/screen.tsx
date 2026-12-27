@@ -55,11 +55,10 @@ export function LiveDashboard({ data, sample }: { data: Data; sample: boolean })
   const { offline, incoming } = useLive(cursor, true);
   const activity = recentEvents(data.events, incoming);
   useEffect(() => {
-    const change = () => setWall(document.fullscreenElement === ref.current);
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setWall(false); };
-    document.addEventListener("fullscreenchange", change);
+    // A browser leaving native fullscreen by itself must not expose the fee list.
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.fullscreenElement) setWall(false); };
     document.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("fullscreenchange", change); document.removeEventListener("keydown", esc); };
+    return () => document.removeEventListener("keydown", esc);
   }, []);
   const running = data.classes.filter(c => c.running);
   const next = data.classes.filter(c => !c.running);
