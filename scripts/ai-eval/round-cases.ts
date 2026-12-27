@@ -7,6 +7,8 @@ export type Case = {
   card?: TurnCard["type"]; link?: string; preview?: string; file?: "pdf" | "xlsx" | "pptx" | "csv";
   chart?: "net" | "byBatch" | "attendance" | "dues";
   source?: string; injection?: boolean;
+  refresh?: boolean; attachment?: boolean; activeTest?: boolean; forbidden?: RegExp;
+  rankedDues?: boolean; sscOnly?: boolean;
 };
 const cases: Case[] = [];
 const as = (role: Persona) => (id: string, say: string, check: Omit<Case, "role" | "id" | "say">) =>
