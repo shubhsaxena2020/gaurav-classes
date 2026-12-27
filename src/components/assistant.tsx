@@ -341,6 +341,14 @@ export function AssistantChat({ name, role, compact = false }: Viewer & { compac
                 : c.type === "preview" ? <PreviewCard key={c.actionId} c={c} settled={settled[c.actionId]} onSettled={onSettled} />
                 : c.type === "choices" ? <ChoicesCard key={i} c={c} onPick={send} disabled={disabled} />
                 : <RichResult key={i} card={c} />)}
+              {index === msgs.length - 1 && !pending && m.cards.map((c, i) =>
+                c.type === "report" && c.source?.tool === "person_report" && <div key={i} className="flex flex-wrap gap-2">
+                  <Button variant="secondary" disabled={disabled} onClick={() => send("Make a PDF of this person report.")}>Make PDF</Button>
+                  {c.source.args.kind === "student" && <>
+                    {role !== "student" && role !== "parent" && <Button variant="secondary" disabled={disabled} onClick={() => send("Draft a message to the parent about this report. Do not send it.")}>Draft parent message</Button>}
+                    <Button variant="secondary" disabled={disabled} onClick={() => send("Make a practice test on the weak topics in this report.")}>Practise weak topics</Button>
+                  </>}
+                </div>)}
               {m.error && <p className="text-sm text-muted" role="status">{m.error}</p>}
               {index === msgs.length - 1 && !pending && !m.error && !m.offline && !!m.suggestions.length &&
                 <div className="flex flex-wrap gap-2">{m.suggestions.map((item, j) =>
