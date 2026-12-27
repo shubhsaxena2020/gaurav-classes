@@ -40,6 +40,115 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1366, height: 768 
       await expect(button(page, "Disconnect Google")).toBeVisible();
     });
 
+    test("assistant plans, confirms, notifies, ends and reports missed attendance", async ({ page, browser, baseURL }, info) => {
+      test.skip(process.env.LIVE_CHAT_E2E !== "1", "Enable the local chat provider on both processes");
+      const owner = await browser.newPage({ baseURL, viewport });
+      const student = await browser.newPage({ baseURL, viewport });
+      const title = "Percentage " + Math.random().toString(36).slice(2, 10).replace(/\d/g, "x");
+      const ask = async (text: string) => {
+        await page.getByTestId("assistant-input").fill(text);
+        await page.getByTestId("assistant-send").click();
+      };
+      try {
+        await loginAs(owner, ACCOUNTS.owner);
+        await owner.goto("/ai");
+        const enable = owner.getByRole("button", { name: "Switch on AI assistant (chat)" });
+        for (let i = await enable.count(); i > 0; i--) {
+          await enable.first().click();
+          await expect(enable).toHaveCount(i - 1);
+        }
+        await owner.close();
+        await student.route("https://www.youtube-nocookie.com/**", route => route.fulfill({ body: "<body style='color:white'>Local lesson</body>", contentType: "text/html" }));
+        await page.goto("/assistant");
+        await expect(page.getByText("Opening chat…")).toHaveCount(0);
+        await ask("Plan a YouTube live class for Class 10 Morning in ten minutes on " + title);
+        const preview = page.getByTestId("assistant-preview").last();
+        await expect(preview).toContainText(title);
+        await expect(preview).toContainText("WhatsApp is not set up");
+        await preview.screenshot({ path: info.outputPath("preview.png") });
+        await preview.getByTestId("assistant-confirm").click();
+        const settled = page.getByTestId("assistant-settled").last();
+        await expect(settled).toContainText("Class planned");
+        const href = await settled.getByRole("link", { name: "Open the class" }).getAttribute("href");
+        await loginAs(student, ACCOUNTS.student);
+        await student.goto("/inbox");
+        await expect(student.getByText("Scheduled · " + title).first()).toBeVisible();
+        state("live");
+        await student.goto("/home");
+        const join = student.locator('main a[href="' + href + '"]');
+        await expect(join).toContainText("Join now", { timeout: 65000 });
+        await join.click();
+        await expect(student.frameLocator("iframe[title='Lecture video']").getByText("Local lesson")).toBeVisible();
+        await expect(button(student, "Raise hand")).toBeVisible();
+        await student.screenshot({ path: info.outputPath("student.png") });
+        expect(await student.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+        await ask("End the live class " + title);
+        await expect(preview).toContainText("End now");
+        await preview.getByTestId("assistant-confirm").click();
+        await expect(settled).toContainText("Class ended");
+        await ask("Who missed it? " + title);
+        await expect(page.getByTestId("assistant-report").last()).toContainText("absent");
+        await expect(page.locator("body")).not.toContainText(/private-(grant|stream|access)-marker/);
+        await expect(student.getByText("Class ended", { exact: true })).toBeVisible();
+        await student.getByRole("link", { name: "View recording in study material" }).click();
+        await expect(student.locator("main").getByText(title).first()).toBeVisible();
+      } finally {
+        state("ready");
+        if (!owner.isClosed()) await owner.close();
+        await student.close();
+      }
+    });
+
+    if (viewport.width === 390) test("slow phone can join and use the classroom controls", async ({ page, browser, baseURL }, info) => {
+      const student = await browser.newPage({ baseURL, viewport });
+      const check = async (p: Page) => {
+        expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+        if (await p.getByTestId("assistant-open").count()) await expect(p.getByTestId("assistant-open")).toHaveCSS("position", "static");
+        const small = await p.locator("main button:visible, main a.press:visible").evaluateAll(controls =>
+          controls.filter(c => c.getBoundingClientRect().width < 44 || c.getBoundingClientRect().height < 44).map(c => c.textContent || c.ariaLabel));
+        expect(small).toEqual([]);
+      };
+      try {
+        await student.route("https://www.youtube-nocookie.com/**", route => route.fulfill({ body: "Local lesson", contentType: "text/html" }));
+        await button(page, "YouTube Live").click();
+        await batch(page);
+        await page.getByLabel("Class title").fill("Slow connection lesson");
+        await check(page);
+        await page.screenshot({ path: info.outputPath("teacher.png"), fullPage: true });
+        await button(page, "Set up YouTube Live").click();
+        await expect(button(page, "I am live, open the class")).toBeVisible();
+        state("live");
+        await loginAs(student, ACCOUNTS.student);
+        await student.goto("/classes");
+        const join = student.locator('main a[href="' + new URL(page.url()).pathname + '"]');
+        await expect(join).toHaveText("Join class", { timeout: 65000 });
+        await check(student);
+        await student.screenshot({ path: info.outputPath("classes.png") });
+        const session = await student.context().newCDPSession(student);
+        await session.send("Network.enable");
+        await session.send("Network.emulateNetworkConditions", { offline: false, latency: 150, downloadThroughput: 200000, uploadThroughput: 93750 });
+        const start = Date.now();
+        await join.click();
+        await button(student, "Poll").click();
+        await expect(student.getByText("Quick poll", { exact: true })).toBeVisible();
+        const elapsed = Date.now() - start;
+        console.log("Join to interactive poll on slow phone (ms)", elapsed);
+        await check(student);
+        await student.screenshot({ path: info.outputPath("poll.png") });
+        await button(student, "Chat").click();
+        await expect(button(student, "Raise hand")).toBeVisible();
+        await button(student, "Send").click({ trial: true });
+        await student.screenshot({ path: info.outputPath("chat.png") });
+        await check(student);
+        await session.detach();
+        await finish(page);
+        expect(elapsed).toBeLessThan(4000);
+      } finally {
+        state("ready");
+        await student.close();
+      }
+    });
+
     if (viewport.width === 390) test("host opens the batch from home when Google is down", async ({ page }) => {
       await button(page, "YouTube Live").click();
       await batch(page);

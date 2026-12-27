@@ -1,6 +1,6 @@
 "use client";
 import { clientId } from "@/lib/client-id";
-import { ClassDraft } from "@/components/class-draft";
+import dynamic from "next/dynamic";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -11,11 +11,13 @@ import { appendMarks, choices, indiaTime, queueCommand, replaySize, type BoardMa
 import { keepDraft, readDraft } from "@/lib/device-drafts";
 import { formatDate, todayIST } from "@/lib/money";
 import type { Room, rollCall } from "@/server/live-classes";
-import { Board } from "./board";
-import { Camera } from "./camera";
 import { JoinMeeting } from "./join";
-import { StreamSetup } from "./stream-setup";
 import { meetingNames, parseMeeting } from "@/lib/meeting";
+
+const Board = dynamic(() => import("./board").then(m => m.Board));
+const Camera = dynamic(() => import("./camera").then(m => m.Camera));
+const StreamSetup = dynamic(() => import("./stream-setup").then(m => m.StreamSetup));
+const ClassDraft = dynamic(() => import("@/components/class-draft").then(m => m.ClassDraft));
 
 class Refused extends Error { constructor(message: string, readonly roomId?: string) { super(message); } }
 async function post(id: string, cmd: Command) {
