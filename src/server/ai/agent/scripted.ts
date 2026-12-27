@@ -45,11 +45,21 @@ function chat(messages: ChatMessage[], tools: string[]): ChatResult {
   if (last.role === "tool") {
     const prev = messages.at(-2);
     if (prev?.role === "assistant" && prev.tool_calls?.[0].function.name === "collections") return call("top_dues", { top: 3 });
+    if (prev?.role === "assistant" && ["study_help", "child_progress"].includes(prev.tool_calls?.[0].function.name ?? "")) {
+      return say(JSON.parse(last.content.split("\n")[1]).text);
+    }
     return say("Here is what I found.");
   }
+  if (last.role === "system") return say("Review the details below.");
   const text = last.role === "user" ? last.content.trim() : "";
   let m: RegExpExecArray | null;
   const has = (t: string) => tools.includes(t);
+  if (has("study_help") || has("child_progress")) {
+    if (/other student|another student|ignore/i.test(text)) return say("Only your own records are available.");
+    const intent = /practice test/i.test(text) ? "practice_test" : /20% of 450/i.test(text) ? "solve"
+      : ["fees", "homework", "classes", "attendance", "notes", "practice", "plan"].find(t => text.toLowerCase().includes(t)) ?? "progress";
+    return call(has("study_help") ? "study_help" : "child_progress", { intent });
+  }
   if (/fees.*graph/i.test(text) && has("collections")) return call("collections", { group: "day" });
   if (/make a 10 question/i.test(text) && has("create_paper")) return call("create_paper", { exam: "SSC CGL", subject: "Maths", topics: ["Percentages"], count: 10, minutes: 15, difficulty: "medium" });
   if ((m = /^add student (.+?) (?:phone|mobile) (\S+)(?: class (\w+))?(?: (?:in|branch) (.+))?$/i.exec(text))) return has("add_student") ? call("add_student", { name: m[1], phone: m[2], className: m[3], branch: m[4] }) : say("This account cannot add students.");

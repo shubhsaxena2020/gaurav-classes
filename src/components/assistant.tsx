@@ -1,16 +1,16 @@
 "use client";
+import { clientId } from "@/lib/client-id";
 
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import Link from "@/components/ui/link";
-import { ArrowDown, ArrowUpRight, BookOpen, ChartColumn, Check, ClipboardCheck, ClipboardList, Clock3, FilePenLine, GraduationCap, History, IndianRupee, MessageSquarePlus, NotebookText, Paperclip, Sparkles, Users, X, type LucideIcon } from "lucide-react";
+import { Copy, ArrowDown, ArrowUpRight, BookOpen, ChartColumn, Check, ClipboardCheck, ClipboardList, Clock3, FilePenLine, GraduationCap, History, IndianRupee, MessageSquarePlus, NotebookText, Paperclip, Sparkles, Users, X, type LucideIcon } from "lucide-react";
 import { assistantHistoryAction, cancelAssistantAction, clearAssistantHistoryAction, confirmAssistantAction } from "@/actions/assistant";
-import { assistantStatus } from "@/app/(app)/assistant/status";
 import type { ChatCard } from "@/server/ai/agent/loop";
 import type { Role } from "@/lib/permissions";
 import { Badge, Button, Card, IconButton } from "@/components/ui";
 import { ConfirmDialog, Dialog } from "@/components/ui/dialog";
-import { applyEvent, readTurn, type Reply } from "./assistant-stream";
+import { emptyReply, requestTurn, type Reply } from "./assistant-stream";
 import { Answer, DataTable } from "./assistant-markdown";
 import { RichResult } from "./assistant-cards";
 import { Composer } from "./assistant-composer";
@@ -151,43 +151,29 @@ function ChoicesCard({ c, onPick, disabled }: { c: Extract<ChatCard, { type: "ch
 
 const offlineMessage = "AI is offline right now. Your message will stay here.";
 
-class AttachmentError extends Error {}
-
-async function upload(file: File, signal: AbortSignal) {
-  const data = new FormData();
-  data.set("file", file);
-  const response = await fetch("/api/assistant/files", { method: "POST", body: data, signal });
-  const result = await response.json().catch(() => null);
-  if (!response.ok || !result?.id) throw new AttachmentError(result?.error || "Couldn’t attach " + file.name + ". Try a different file.");
-  return result.id as string;
-}
-
-const emptyReply: Reply = { content: "", cards: [], steps: [], suggestions: [] };
-
-async function requestTurn(text: string, files: File[], signal: AbortSignal, render: (reply: Reply) => void) {
-  const started = performance.now();
-  let reply = emptyReply;
-  try {
-    const attachments: string[] = [];
-    for (const file of files) attachments.push(await upload(file, signal));
-    const response = await fetch("/api/assistant/turn", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, attachments }), signal,
-    });
-    if (!response.ok || !response.body) {
-      const result = await response.json().catch(() => null);
-      reply = { ...reply, error: result?.error || "Couldn’t send this message. Please try again." };
-    } else {
-      await readTurn(response.body, event => {
-        reply = applyEvent(reply, event);
-        render(reply);
-      });
-    }
-  } catch (error) {
-    if (signal.aborted) reply = { ...reply, error: "Stopped." };
-    else if (error instanceof TypeError || !navigator.onLine) reply = { ...reply, offline: true };
-    else reply = { ...reply, error: error instanceof AttachmentError ? error.message : "The answer was interrupted. Please try again." };
+function CopyAnswer({ text }: { text: string }) {
+  const [label, setLabel] = useState("Copy");
+  async function copy() {
+    try {
+      if (navigator.clipboard) await navigator.clipboard.writeText(text);
+      else {
+        const input = document.createElement("textarea");
+        input.value = text;
+        input.style.position = "fixed";
+        input.style.opacity = "0";
+        document.body.append(input);
+        try {
+          input.select();
+          if (!document.execCommand("copy")) throw new Error();
+        } finally { input.remove(); }
+      }
+      setLabel("Copied");
+    } catch { setLabel("Select the text to copy"); }
+    setTimeout(() => setLabel("Copy"), 2000);
   }
-  return { ...reply, seconds: Math.round((performance.now() - started) / 1000) };
+  return <button type="button" className="inline-flex min-h-10 items-center gap-1.5 text-sm text-muted hover:text-foreground" onClick={copy}>
+    <Copy size={15} aria-hidden /> {label}
+  </button>;
 }
 
 export function AssistantChat({ name, role, compact = false }: Viewer & { compact?: boolean }) {
@@ -205,7 +191,7 @@ export function AssistantChat({ name, role, compact = false }: Viewer & { compac
   const log = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const request = useRef<AbortController | null>(null);
-  const disabled = !loaded || pending || clearing || status !== null;
+  const disabled = !loaded || pending || clearing || !!status;
 
   useEffect(() => {
     let live = true;
@@ -215,11 +201,7 @@ export function AssistantChat({ name, role, compact = false }: Viewer & { compac
       if (live) setNotice("Couldn’t load earlier messages. Refresh to try again.");
     }).finally(() => { if (live) setLoaded(true); });
 
-    function check() {
-      assistantStatus().then(reason => {
-        if (live) setStatus(navigator.onLine ? reason : offlineMessage);
-      }).catch(() => { if (live) setStatus(offlineMessage); });
-    }
+    function check() { setStatus(navigator.onLine ? null : offlineMessage); }
     function offline() { setStatus(offlineMessage); }
     if (navigator.onLine) check(); else offline();
     window.addEventListener("offline", offline);
@@ -242,14 +224,18 @@ export function AssistantChat({ name, role, compact = false }: Viewer & { compac
     } else thread.scrollTop = thread.scrollHeight;
   }, [msgs, pending]);
 
+  const retry = useRef<{ id: string; message: string; files: File[]; attachments: string[] } | null>(null);
   async function send(prompt?: string) {
     const message = (prompt ?? text).trim();
     if (!message || disabled || request.current) return;
     const attached = prompt ? [] : files;
+    const previous = retry.current;
+    const resume = !prompt && previous?.message === message && previous.files.length === attached.length && attached.every((f, i) => f === previous.files[i]);
+    const { id, attachments } = resume ? previous : { id: clientId(), attachments: [] as string[] };
+    retry.current = null;
     const controller = new AbortController();
     request.current = controller;
     const { signal } = controller;
-    const id = crypto.randomUUID();
     const update = (next: Reply) => {
       setMsgs(prev => prev.map(m => m.id === id ? { ...next, id, role: "assistant" } : m));
     };
@@ -258,16 +244,20 @@ export function AssistantChat({ name, role, compact = false }: Viewer & { compac
     setPending(true);
     setNotice("");
     if (!prompt) { setText(""); setFiles([]); }
-    setMsgs(prev => [...prev, { id: id + "-user", role: "user", content: message, files: attached.map(f => f.name) }, { ...emptyReply, role: "assistant", id }]);
-    const reply = await requestTurn(message, attached, signal, update);
-    update(reply);
-    if (reply.offline) setStatus(offlineMessage);
-    if (!prompt && (reply.offline || reply.error)) {
-      setText(current => current || message);
-      setFiles(attached);
+    if (resume) update(emptyReply);
+    else setMsgs(prev => [...prev, { id: id + "-user", role: "user", content: message, files: attached.map(f => f.name) }, { ...emptyReply, role: "assistant", id }]);
+    try {
+      const reply = await requestTurn(message, attached, signal, update, id, attachments);
+      update(reply);
+      if (reply.offline || reply.error) {
+        retry.current = { id, message, files: attached, attachments };
+        setText(current => current || message);
+        if (attached.length) setFiles(attached);
+      }
+    } finally {
+      request.current = null;
+      setPending(false);
     }
-    request.current = null;
-    setPending(false);
   }
 
   async function newChat() {
@@ -275,6 +265,7 @@ export function AssistantChat({ name, role, compact = false }: Viewer & { compac
     try {
       if (!(await clearAssistantHistoryAction()).ok) throw new Error();
       setMsgs([]);
+      retry.current = null;
       setSettled({});
       setText("");
       setFiles([]);
@@ -299,7 +290,7 @@ export function AssistantChat({ name, role, compact = false }: Viewer & { compac
         {!compact && <h1 className="mr-2 flex items-center gap-2 text-lg font-bold"><Sparkles className="size-5 text-brand" aria-hidden /> Ask AI</h1>}
         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted" role="status">
           <span className={"size-2 rounded-full " + (status === undefined ? "bg-muted" : status ? "bg-warn" : "bg-ok")} />
-          {status === undefined ? "Checking…" : status ? "Offline" : "Online"}
+          {status === undefined ? "Checking…" : status ? "Offline" : "Connected"}
         </span>
         <div className="ml-auto" />
         {compact && <Link className="grid size-10 place-items-center rounded-xl text-muted hover:bg-surface-2" href="/assistant" aria-label="Open full chat" title="Open full chat"><ArrowUpRight size={19} aria-hidden /></Link>}
@@ -313,10 +304,7 @@ export function AssistantChat({ name, role, compact = false }: Viewer & { compac
       <ConfirmDialog open={reset} onClose={() => setReset(false)} onConfirm={newChat} title="Start a new chat?" body="This clears your earlier messages and cancels unconfirmed previews." confirmLabel="Start new chat" />
       {notice && <p role="alert" className="mb-2 text-sm text-warn">{notice}</p>}
       {status && <div role="alert" className="mb-3 flex items-center justify-between gap-2 rounded-xl bg-warn-tint px-3 py-2 text-sm text-warn">
-        <span>{status}</span><Button variant="secondary" onClick={async () => {
-          setStatus(undefined);
-          setStatus(navigator.onLine ? await assistantStatus().catch(() => offlineMessage) : offlineMessage);
-        }}>Try again</Button>
+        <span>{status}</span>
       </div>}
       {!loaded && <p role="status" className="my-auto text-center text-sm text-muted">Opening chat…</p>}
       {active && <div className="relative min-h-0 flex-1">
@@ -341,6 +329,9 @@ export function AssistantChat({ name, role, compact = false }: Viewer & { compac
                 : c.type === "preview" ? <PreviewCard key={c.actionId} c={c} settled={settled[c.actionId]} onSettled={onSettled} />
                 : c.type === "choices" ? <ChoicesCard key={i} c={c} onPick={send} disabled={disabled} />
                 : <RichResult key={i} card={c} />)}
+              {m.content && !m.offline && (!pending || index !== msgs.length - 1) && <CopyAnswer text={m.content} />}
+              {index === msgs.length - 1 && !pending && (m.offline || m.error) && text.trim() &&
+                <Button variant="secondary" disabled={disabled} onClick={() => send()}>Retry</Button>}
               {m.error && <p className="text-sm text-muted" role="status">{m.error}</p>}
               {index === msgs.length - 1 && !pending && !m.error && !m.offline && !!m.suggestions.length &&
                 <div className="flex flex-wrap gap-2">{m.suggestions.map((item, j) =>

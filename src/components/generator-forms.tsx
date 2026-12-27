@@ -1,4 +1,5 @@
 "use client";
+import { clientId } from "@/lib/client-id";
 
 import { useActionState, useRef, useEffect, useState } from "react";
 import { addSourceAction, editGeneratedQuestionAction, generateTestAction } from "@/actions/assistant";
@@ -13,7 +14,7 @@ type BatchOpt = { id: string; name: string; branchName: string; aiOn: boolean };
 export function GeneratorForm({ batches, defaultExam }: { batches: BatchOpt[]; defaultExam?: string }) {
   const [state, action, pending] = useActionState(generateTestAction, init);
   // One work id per form: submitting the same form again after a failure resumes that job instead of starting (and paying for) a second one.
-  const [workId] = useState(() => crypto.randomUUID());
+  const [workId] = useState(() => clientId());
   return (
     <Card className="p-5">
       <h2 className="mb-1 text-base font-bold">Generate a test</h2>

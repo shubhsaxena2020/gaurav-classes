@@ -24,10 +24,10 @@ function inline(line: string): ReactNode {
 }
 
 export function DataTable({ columns, rows, label }: { columns?: string[]; rows: string[][]; label: string }) {
-  return <div className="@container overflow-x-auto rounded-xl border border-line print:overflow-visible">
+  return <div className="@container max-h-[60vh] overflow-auto rounded-xl border border-line print:max-h-none print:overflow-visible">
     {(columns?.length ?? 0) >= 5 && <p className="no-print sticky left-0 hidden px-3 py-1.5 text-xs text-muted @max-[25rem]:block">Swipe left for more columns</p>}
     <table aria-label={label} className="tabular w-full text-left text-sm [overflow-wrap:normal] print:[overflow-wrap:anywhere]">
-      {columns?.length ? <thead className="bg-surface-2 text-muted"><tr>
+      {columns?.length ? <thead className="sticky top-0 bg-surface-2 text-muted"><tr>
         {columns.map((cell, i) => <th className="min-w-20 px-3 py-2 font-semibold print:min-w-0" scope="col" key={i}>{inline(cell)}</th>)}
       </tr></thead> : null}
       <tbody className="divide-y divide-line">
@@ -46,6 +46,12 @@ export function Answer({ text }: { text: string }) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (!line.trim()) continue;
+    if (/^\s*```/.test(line)) {
+      const code = [];
+      while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
+      blocks.push(<pre key={i} className="max-h-[60vh] overflow-auto rounded-xl bg-surface-2 p-4 text-sm leading-6"><code>{code.join("\n")}</code></pre>);
+      continue;
+    }
     const item = line.match(list);
     if (line.includes("|") && lines[i + 1]?.includes("|") && cells(lines[i + 1]).every(c => /^:?-{3,}:?$/.test(c))) {
       const rows = [];

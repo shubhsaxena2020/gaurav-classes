@@ -49,6 +49,7 @@ export type SourcesCard = { type: "sources"; items: { title: string; url: string
 export type RichCard = ChartCard | ReportCard | PaperCard | LinkCard | FileCard | SourcesCard;
 
 export type AgentEvent<C = unknown> =
+  | { type: "ping" }
   | { type: "step"; step: AgentStep }
   | { type: "card"; card: C }
   /** The answer so far (replace, do not append). */

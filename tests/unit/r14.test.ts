@@ -207,12 +207,12 @@ describe("RI-07 transport feature and probe", () => {
       expect(await gatewayUp("https://x.test/v1", "k", mk(status, []), Date.now(), {}, "assistant")).toBe(up);
     }
   });
-  it("the feature name reaches the header of the probe and of the completion", async () => {
+  it("the completion sends the feature header without a probe", async () => {
     resetGatewayProbe();
     const seen: Record<string, string>[] = [];
     const llm = openAiChat({ baseUrl: "https://x.test/v1", apiKey: "k", model: "m", extraHeaders: { "x-opencode-session": "gc-{feature}" } }, mk(200, seen));
     await llm.chat([{ role: "user", content: "hi" }], { feature: "test_generator" });
-    expect(seen.map((h) => h["x-opencode-session"])).toEqual(["gc-test_generator", "gc-test_generator"]);
+    expect(seen.map((h) => h["x-opencode-session"])).toEqual(["gc-test_generator"]);
     await llm.chat([{ role: "user", content: "hi" }]);
     expect(seen[seen.length - 1]["x-opencode-session"]).toBe("gc-assistant");
     resetGatewayProbe();

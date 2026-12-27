@@ -1,4 +1,5 @@
 "use client";
+import { clientId } from "@/lib/client-id";
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, ChevronRight, Check } from "lucide-react";
@@ -49,12 +50,12 @@ export function Show() {
   const [running, setRunning] = useState(false);
   const [done, setDone] = useState<string[]>([]);
   const [error, setError] = useState("");
-  const [refresh, refreshDay, refreshing] = useActionState(() => runDemoStep(-1, crypto.randomUUID()), {});
+  const [refresh, refreshDay, refreshing] = useActionState(() => runDemoStep(-1, clientId()), {});
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
   function start() {
-    const run = crypto.randomUUID();
+    const run = clientId();
     setRunning(true);
     setDone([]);
     setError("");

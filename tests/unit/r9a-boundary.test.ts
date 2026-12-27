@@ -13,7 +13,7 @@ import { setSwitch } from "@/server/ai/service";
 import type { AiProvider } from "@/server/ai/provider";
 import type { ChatLlm, ChatMessage, ChatResult } from "@/server/ai/agent/llm";
 import { Boundary, DataBoundaryError, guardLlm, outbound, outboundText, rosterNames } from "@/server/ai/boundary";
-import { chatHistory, clearHistory, OMITTED_ANSWER, runTurn, systemPrompt } from "@/server/ai/agent/loop";
+import { chatHistory, clearHistory, runTurn, systemPrompt } from "@/server/ai/agent/loop";
 import { confirmPending } from "@/server/ai/agent/pending";
 import { scriptedLlm } from "@/server/ai/agent/scripted";
 import { draftFeeReminders } from "@/server/ai/fee-reminders";
@@ -270,7 +270,7 @@ describe("M1: text other people wrote is marked, kept out of write planning and 
     expect(r.cards.some((c) => c.type === "preview")).toBe(true);
   });
 
-  it("an answer from a tainted turn stays visible to the person but is withheld from the model next turn", async () => {
+  it("an answer from a tainted turn returns as delimited data on the next turn", async () => {
     await clearHistory(db, adminGeeta.userId);
     const first = spy(call("attendance_status", { batch: "Class 10 Morning" }), say("SECRET-FROM-TAINTED-TURN absent: someone"));
     await runTurn(ctx(adminGeeta, first), "attendance of Class 10 Morning");
@@ -279,8 +279,7 @@ describe("M1: text other people wrote is marked, kept out of write planning and 
     expect((await db.select().from(s.aiChatMessages).where(and(eq(s.aiChatMessages.userId, adminGeeta.userId), eq(s.aiChatMessages.role, "assistant"))))[0].tainted).toBe(true);
     const second = spy(say("ok"));
     await runTurn(ctx(adminGeeta, second), "thanks");
-    expect(second.wire()).not.toContain("SECRET-FROM-TAINTED-TURN");
-    expect(second.wire()).toContain(OMITTED_ANSWER.slice(0, 30));
+    expect(second.wire()).toMatch(/<<<TOOL_DATA[\s\S]*SECRET-FROM-TAINTED-TURN[\s\S]*TOOL_DATA>>>/);
   });
 });
 
