@@ -1,4 +1,7 @@
-import { formatDate, isRealDate, todayIST } from "@/lib/money";
+import { addDays, formatDate, isRealDate, todayIST } from "@/lib/money";
+import { and, asc, eq, gte, lte, or } from "drizzle-orm";
+import { batches, timetableOccurrences as occ, timetableSlots as slot, users } from "@/db/schema";
+import { branchCond } from "@/server/scope";
 import { listTests } from "@/server/tests";
 import type { CardSource, ChartCard } from "../events";
 import { refreshReport } from "../reports";
@@ -41,8 +44,39 @@ function personSummary(tables: WorkResult[]): Grid | undefined {
     const rows = t.rows.filter(row => typeof row[value] === "number").slice(0, 6);
     if (!label || !series || rows.length < 3) continue;
     if (key === "month") rows.reverse();
-    return grid({ ...t, rows, basis: "Up to six recorded entries" }, [label, series], section === "Batches" ? "Students by batch" : section, "bar");
+    return grid({ ...t, rows, basis: "" }, [label, series], section === "Batches" ? "Students by batch" : section, "bar");
   }
+}
+
+function weekly(g: Grid) {
+  const days = [...new Set(g.rows.map(r => String(r[0])))];
+  const minutes = (s: Cell) => {
+    const [h, m, period] = String(s).split(/[: ]/);
+    return (Number(h) % 12 + (period === "pm" ? 12 : 0)) * 60 + Number(m);
+  };
+  const slots = Map.groupBy(g.rows.sort((a, b) => minutes(a[1]) - minutes(b[1])), r => r[1] + " – " + r[2]);
+  g.columns = ["Time", ...days].map(label => ({ key: label, label, type: "text" }));
+  g.rows = Array.from(slots, ([time, rows]) => [time, ...days.map(day =>
+    rows.filter(r => r[0] === day).map(r => r.slice(3).filter(Boolean).join("\n")).join("\n"))]);
+}
+
+async function changes(ctx: ToolCtx, id: string): Promise<Block> {
+  const from = todayIST(ctx.now);
+  const rows = await ctx.db.select({ o: occ, batch: batches.name, regular: slot.teacherId, room: slot.room, teacher: users.name })
+    .from(occ).innerJoin(batches, eq(occ.batchId, batches.id)).leftJoin(slot, eq(occ.slotId, slot.id)).leftJoin(users, eq(users.id, occ.teacherId))
+    .where(and(branchCond(ctx.scope, occ.branchId), or(eq(occ.teacherId, id), eq(slot.teacherId, id)),
+      gte(occ.date, from), lte(occ.date, addDays(from, 13)))).orderBy(asc(occ.date), asc(occ.startMin));
+  const time = (m: number) => (Math.floor(m / 60) % 12 || 12) + ":" + String(m % 60).padStart(2, "0") + (m < 720 ? " am" : " pm");
+  const data = rows.flatMap(({ o, batch, regular, teacher, room }) => {
+    const change = o.status === "cancelled" ? "Cancelled" : o.status === "rescheduled" ? "Moved away" :
+      o.movedFromId ? "Moved here" : o.source === "exception" ? "Extra class" :
+      regular && regular !== o.teacherId ? "Covered by " + (teacher ?? "another teacher") :
+      room != null && room !== o.room ? "Room changed to " + o.room : "";
+    return change ? [[o.date, time(o.startMin) + " – " + time(o.endMin), batch, change]] : [];
+  });
+  return data.length ? { type: "table", title: "Timetable changes in the next 14 days", basis: "", rows: data,
+    columns: ["Date", "Time", "Batch", "Change"].map((label, i) => ({ label, key: label, type: i ? "text" : "date" })) }
+    : { type: "paragraph", text: "Next 14 days follow the weekly timetable." };
 }
 
 /** Only the read descriptor comes from the browser. Never accept cached card content. */
@@ -55,10 +89,13 @@ export async function reportDocument(ctx: ToolCtx, source: CardSource): Promise<
   const tables = results.all();
   const topics = tables.find(t => t.source.args.table === "Weak and strong topics");
   const stats = card.stats.filter(s => !/^(Lowest|Highest) topic$/.test(s.label) || (topics?.rows.length ?? 0) >= 2);
-  if (stats.length) blocks.push({ type: "stats", items: stats.map(s => ({ label: s.label, ...parse(s.value) })) });
+  const teacher = source.tool === "person_report" && source.args.kind === "teacher";
+  const noClasses = teacher && !tables.find(t => t.source.args.table === "Classes and attendance")?.rows.length;
+  if (stats.length) blocks.push({ type: "stats", items: stats.map(s => ({ label: s.label === "Covered" ? "Covered for others" : s.label,
+    ...parse(noClasses && ["Classes taken", "Cancelled", "Covered"].includes(s.label) ? "Not recorded" : s.value) })) });
   if (source.tool === "person_report") {
     const filled = tables.filter(t => t.rows.length);
-    const missing = tables.filter(t => !t.rows.length).map(t => t.source.args.table);
+    const missing = tables.filter(t => !t.rows.length && t.source.args.table !== "Upcoming classes").map(t => t.source.args.table);
     if (!stats.length) blocks.push({ type: "stats", items: tables.filter(t => t.source.args.table !== "Profile").slice(0, 3).map(t => ({
       label: String(t.source.args.table), value: t.rows.length, unit: "number" })) });
     const overdue = tables.find(t => t.source.args.table === "Instalments")?.rows
@@ -69,12 +106,18 @@ export async function reportDocument(ctx: ToolCtx, source: CardSource): Promise<
       alerts = alerts.replace(" overdue.", " overdue" + since + formatDate(overdue[0]) + ". Please contact the accounts team.");
     }
     blocks.push({ type: "heading", text: "Needs attention" },
-      { type: "paragraph", text: readableMonths(alerts) || "No alerts were recorded for this report." });
+      { type: "paragraph", text: [readableMonths(alerts), missing.length ? "Not recorded — " + missing.join(", ") + "." : ""].filter(Boolean).join(" ") || "No alerts were recorded for this report." });
     const summary = personSummary(tables);
     if (summary && summary.rows.length >= 3) blocks.push(summary);
     for (const t of filled) {
       const title = String(t.source.args.table);
+      if (teacher && title === "Upcoming classes") continue;
       const g = grid({ ...t, basis: card.sections.find(s => s.heading === title)?.text ?? "" }, t.columns, title);
+      if (teacher && title === "Weekly timetable" && g.columns[0].key === "weekday") weekly(g);
+      if (title === "Tests made") {
+        g.rows.sort((a, b) => String(b[0]).localeCompare(String(a[0])));
+        g.columns = g.columns.map(c => c.key === "date" ? { ...c, label: "Last day" } : c);
+      }
       if (title === "Profile" && source.args.kind === "student")
         g.columns = g.columns.map(c => c.key === "date" ? { ...c, label: "Joined" } : c);
       if (title === "Other batch tests") {
@@ -90,8 +133,10 @@ export async function reportDocument(ctx: ToolCtx, source: CardSource): Promise<
       }
       blocks.push(g);
     }
-    if (missing.length) blocks.push({ type: "paragraph", text: "Not recorded — " + missing.join(", ") + "." });
-    return { title: card.title, subtitle: card.subtitle, date, blocks };
+    if (teacher && tables.some(t => t.source.args.table === "Upcoming classes"))
+      blocks.push(await changes(ctx, String(tables[0].source.args.name)));
+    return { title: card.title, subtitle: card.subtitle, date, blocks,
+      landscape: blocks.some(b => b.type === "table" && b.columns.length > 8) };
   }
   for (const section of card.sections) {
     if (section.text && (!tables.length || !section.columns)) blocks.push({ type: "heading", text: section.heading }, { type: "paragraph", text: section.text });

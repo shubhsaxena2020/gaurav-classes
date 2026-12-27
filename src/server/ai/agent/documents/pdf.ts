@@ -22,8 +22,12 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
   });
   let y = 0, w = 0, bottom = 0, wide = false;
   const face = (size: number, strong = false) => d.font(strong ? "b" : "r").fontSize(size);
-  const height = (text: string, width: number, size: number, strong = false) =>
-    face(size, strong).heightOfString(text || " ", { width });
+  const measured = new Map<string, number>();
+  function height(text: string, width: number, size: number, strong = false) {
+    const key = [strong, size, width, text].join("/");
+    if (!measured.has(key)) measured.set(key, face(size, strong).heightOfString(text || " ", { width }));
+    return measured.get(key)!;
+  }
   function text(s: string, x: number, top: number, width: number, size: number, strong = false, color = navy, right = false) {
     face(size, strong).fillColor(color).text(s, x, top, { width, align: right ? "right" : "left" });
   }
@@ -60,17 +64,19 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     y += h + gap;
   }
   function table(headers: string[], rows: string[][], right: boolean[], title = "", basis = "", register = false) {
-    const font = headers.length > 9 ? 8 : 9.5;
+    const font = headers.length > 6 ? 8 : 9.5;
     const weights = headers.map((s, i) => Math.min(2.4, Math.max(1, ...rows.slice(0, 40).map(row => Math.max(row[i].length, s.length) / 14))));
     const widths = register ? weights.map((_, i) => i ? (w - 132) / (headers.length - 1) : 132) : weights.map(v => w * v / weights.reduce((a, b) => a + b));
     const pad = register ? 2 : 6;
-    const rowHeight = (row: string[], head = false) => Math.max(...row.map((v, i) => height(v, widths[i] - 2 * pad, font, head))) + 6;
+    const blank = basis === "Blank fields to fill in";
+    const rowHeight = (row: string[], head = false) => blank && !head ? 34 :
+      Math.max(...row.map((v, i) => height(v, widths[i] - 2 * pad, font, head))) + 6;
     function draw(row: string[], h: number, index: number) {
       rect(margin, y, w, h, index < 0 ? navy : index % 2 ? light : "#FFFFFF");
       let x = margin;
       row.forEach((v, i) => {
-        if (register && i) rect(x, y, .35, h, "#BDD2DB");
-        text(v, x + pad, y + 3.5, widths[i] - 2 * pad, font, index < 0, index < 0 ? "#FFFFFF" : navy, right[i]);
+        if ((register || blank) && i) rect(x, y, .35, h, "#BDD2DB");
+        if (v) text(v, x + pad, y + 3.5, widths[i] - 2 * pad, font, index < 0, index < 0 ? "#FFFFFF" : navy, right[i]);
         x += widths[i];
       });
       y += h;
@@ -158,7 +164,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
         }
         subset.forEach((label, i) => {
           const x = x0 + labelW * i;
-          text(label, x + 2, top + plot + 6, labelW - 4, 8);
+          face(8, false).fillColor(navy).text(label, x + 2, top + plot + 6, { width: labelW - 4, align: "center" });
           let pos = 0, neg = 0;
           values[i + offset].forEach((v, j) => {
             if (g.kind === "line") {
