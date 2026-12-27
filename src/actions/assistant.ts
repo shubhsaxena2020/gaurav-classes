@@ -24,7 +24,13 @@ export type ConfirmReply = { ok: boolean; message?: string; link?: { href: strin
 /** One message to the assistant. Never throws to the client: failures come back as text. */
 export async function sendAssistantMessage(text: string): Promise<AssistantReply> {
   try {
-    return await runTurn(await assistantContext(), String(text ?? ""));
+    const r = await runTurn(await assistantContext(), String(text ?? ""));
+    return { ...r, cards: r.cards.map((c): ChatCard => {
+      if (c.type === "chart") return { type: "result", title: c.title, text: c.note, columns: ["Period", ...c.series.map(s => s.name)], rows: c.labels.map((l, i) => [l, ...c.series.map(s => String(s.values[i]))]) };
+      if (c.type === "report") return { type: "result", title: c.title, rows: c.stats.map(s => [s.label, s.value]) };
+      if (c.type === "paper" || c.type === "link") return { type: "result", title: c.title, text: c.href };
+      return c;
+    }) };
   } catch (e) {
     const err = toActionError(e).error ?? "Something went wrong.";
     return { text: err, cards: [], error: err };
@@ -64,6 +70,7 @@ export async function cancelAssistantAction(id: string): Promise<{ ok: boolean }
 export async function assistantHistoryAction() {
   try {
     const u = await requirePerm("assistant.use");
+    if (u.role === "student" || u.role === "parent") return [];
     return (await chatHistory(await getDb(), u.id)).map((m) => ({ id: m.id, role: m.role, content: m.content, cards: m.cards }));
   } catch {
     return [];

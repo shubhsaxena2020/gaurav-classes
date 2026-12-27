@@ -9,10 +9,11 @@ import { AI_OFF_MESSAGE, isAiEnabled } from "../service";
 import { isUuid } from "../../access";
 import type { Scope } from "../../scope";
 import "../testgen/tool";
+import "./authoring";
 import { assertAiSwitches } from "./call";
 import { authRevision, maskPreview, scrubPending } from "./lifecycle";
 import { bindingFor } from "./bindings";
-import { askTeacher, saveStudy } from "./study";
+import { askTeacher, saveStudy, startStudyPractice } from "./study";
 import { answerDoubt, dispatchBrief } from "./brief";
 import { toolByName, type ExecResult, type PreviewLines, type ToolCtx } from "./tools";
 
@@ -105,6 +106,7 @@ export async function confirmPending(db: DB, scope: Scope, id: string, opts: { i
   if (row.payloadHash !== payloadHash(row.userId, row.tool, row.payload)) return { ok: false, error: "This confirmation does not match what was shown, so nothing was done." };
   // Guided previews cannot be requested by the general staff model.
   const tool: Tool | undefined = row.tool === "save_study" ? { kind: "write", perm: "study.save", execute: saveStudy }
+    : row.tool === "start_practice" ? { kind: "write", perm: "study.save", execute: startStudyPractice }
     : row.tool === "ask_teacher" ? { kind: "write", perm: "study.save", execute: askTeacher }
     : row.tool === "answer_doubt" ? { kind: "write", perm: "brief.manage", execute: answerDoubt }
     : row.tool === "dispatch_brief" ? { kind: "write", perm: "brief.manage", execute: dispatchBrief }
