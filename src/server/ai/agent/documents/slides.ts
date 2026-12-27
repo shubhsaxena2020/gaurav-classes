@@ -98,7 +98,8 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
         s.addText(label, { ...fit, x: 9.4, y: y + .61, w: 3.25, h: .55, fontSize: 15, color: muted });
       });
       s.addChart(donut ? deck.ChartType.doughnut : line ? deck.ChartType.line : deck.ChartType.bar, series, {
-        x: .65, y: 2.22, w: 8.08, h: 4.38, chartColors: colors, showLegend: true, legendPos: donut ? "r" : "b",
+        x: .65, y: 2.22, w: 8.08, h: 4.38, chartColors: !donut && series.length === 1 ? [colors[0]] : colors,
+        showLegend: donut || series.length > 1, legendPos: donut ? "r" : "b",
         legendFontSize: 13, showPercent: donut, showValue: !donut && series.length === 1, dataLabelFormatCode: fmt, dataLabelPosition: line ? "t" : "outEnd",
         valAxisLabelFormatCode: fmt, catAxisLabelFontSize: 12, valAxisLabelFontSize: 12, lineSize: 3,
         ...(Math.min(...series.flatMap(s => s.values)) >= 0 ? { valAxisMinVal: 0 } : {}),

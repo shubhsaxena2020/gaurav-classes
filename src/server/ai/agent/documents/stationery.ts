@@ -11,7 +11,7 @@ function infer(title: string) {
   if (/joining letter/i.test(title)) return "letter";
   if (/admission form/i.test(title)) return "form";
   if (/^fee receipt( book)?$/i.test(title)) return "receipt";
-  if (/time ?table|study plan|handout|comparing fractions/i.test(title)) return "poster";
+  if (/time ?table|study plan|handout/i.test(title)) return "poster";
 }
 
 // A single set of printable rows drives both the editable Word document and its PDF counterpart.
@@ -46,7 +46,8 @@ export function printLayout(spec: Spec, blocks: Block[], date: string): PrintLay
       add("centre", centre, 48, 26);
       add("title", spec.title, 68, 34);
       add("text", "This is to certify that", 36, 16);
-      add("name", get(/^(awarded to|name|student|student name|recipient)$/i), 60, 30);
+      const recipient = get(/^(awarded to|name|student|student name|recipient)$/i);
+      add("name", recipient, 60, Math.min(30, Math.max(12, Math.floor((landscape ? 2250 : 1500) / recipient.length))));
       add("text", spec.blocks.find(b => b.type === "paragraph")?.text || "has successfully completed", 34, 15);
       add("section", get(/^(course|programme|batch)$/i), 43, 21);
       add("text", fields.find(f => /date/i.test(f.label))?.value || date, 34, 13);
@@ -69,10 +70,10 @@ export function printLayout(spec: Spec, blocks: Block[], date: string): PrintLay
         add("text", "We are pleased to welcome you to " + centre + " as " + get(/^(position|role)$/i) +
           ". Your joining date is " + get(/^joining date$/i) + ". Please arrive by " + get(/^reporting time$/i) + ".", 68, 13);
       } else add("title", spec.title, notice ? 112 : receipt ? 28 : 58, notice ? 40 : receipt ? 17 : 26);
-      if (layout === "form") add("photo", ["Attach a recent passport-size photograph", "Photo"], 90, 11);
+      if (layout === "form") add("photo", ["Attach a recent passport-size photograph", "Photo"], 78, 11);
       let grid = 0;
       for (const b of spec.blocks) {
-        if (b.type === "heading") add("section", b.text, notice ? 70 : 37, notice ? 26 : 15);
+        if (b.type === "heading") add("section", b.text, notice ? 70 : layout === "form" ? 28 : 37, notice ? 26 : 15);
         if (b.type === "paragraph" || b.type === "list") {
           for (const text of b.type === "paragraph" ? [b.text] : b.items) {
             const size = notice ? 23 : 13;
@@ -83,20 +84,25 @@ export function printLayout(spec: Spec, blocks: Block[], date: string): PrintLay
           const stride = notice ? 1 : 2;
           for (let i = 0; i < b.labels.length; i += stride)
             add("field", b.labels.slice(i, i + stride).map((s, j) => [s, b.values?.[i + j]].filter(Boolean).join("   ")),
-              notice ? 67 : receipt ? 27 : 31, notice ? 19 : receipt ? 10 : 11);
+              notice ? 67 : receipt ? 27 : 29, notice ? 19 : receipt ? 10 : 11);
         }
         if (b.type === "table" || b.type === "blank_table") {
           const g = grids[grid++];
           if (b.type === "blank_table" || b.caption) add("section", g.title, receipt ? 20 : 35, receipt ? 11 : 15);
-          add("head", labels(g), receipt ? 21 : 32, receipt ? 9 : 11, true);
-          for (const r of g.rows) add("cell", cells(g, r), receipt ? 21 : 39, receipt ? 10 : 11, true);
+          add("head", labels(g), timetable ? 44 : receipt ? 21 : 32, timetable ? 15 : receipt ? 9 : 11, true);
+          for (const r of g.rows) add("cell", cells(g, r), timetable ? 52 : receipt ? 21 : 39, timetable ? 15 : receipt ? 10 : 11, true);
         }
       }
       if (layout === "letter") add("text", "Yours sincerely,", 52, 13);
       if (layout === "form") {
-        gap(28);
-        add("section", "Declaration", 34, 15);
-        add("text", "I confirm that the details given above are correct to the best of my knowledge.", 46, 12);
+        const extra = ["Date of birth", "Gender", "Category", "Mobile", "WhatsApp number", "Father’s name",
+          "Mother’s name", "Last school and marks", "ID type", "Batch time", "Fee agreed", "How did you hear about us?"]
+          .filter(label => !fields.some(f => f.label.toLowerCase() === label.toLowerCase()));
+        for (let i = 0; i < extra.length; i += 2) add("field", extra.slice(i, i + 2), 29, 11);
+        gap(10);
+        add("cell", ["Office use     /     Admission no. __________________     Verified by __________________"], 38, 11);
+        add("section", "Declaration", 28, 15);
+        add("text", "I confirm that the details given above are correct to the best of my knowledge.", 36, 12);
       }
       if (receipt || signs.length || layout === "form" || layout === "letter") {
         fill(start + (receipt ? 306 : room - 65));

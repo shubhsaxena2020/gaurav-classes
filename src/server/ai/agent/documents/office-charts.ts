@@ -38,7 +38,7 @@ function chart(g: Grid, sheet: string, word: boolean) {
     <c:chart><c:autoTitleDeleted val="1"/><c:plotArea><c:${style}>
     ${donut ? '<c:varyColors val="1"/>' : line ? '<c:grouping val="standard"/>' : '<c:barDir val="col"/><c:grouping val="' + (stacked ? "stacked" : "clustered") + '"/>'}
     ${series}${stacked ? '<c:overlap val="100"/>' : ""}${donut ? '<c:holeSize val="55"/>' : '<c:axId val="1"/><c:axId val="2"/>'}
-    </c:${style}>${donut ? "" : axes}</c:plotArea><c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend><c:plotVisOnly val="1"/></c:chart>
+    </c:${style}>${donut ? "" : axes}</c:plotArea>${donut || g.columns.length > 2 ? '<c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>' : ""}<c:plotVisOnly val="1"/></c:chart>
     ${word ? '<c:externalData r:id="rId1"><c:autoUpdate val="0"/></c:externalData>' : ""}</c:chartSpace>`;
 }
 
