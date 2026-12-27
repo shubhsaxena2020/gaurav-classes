@@ -64,6 +64,7 @@ export type GenerateResult = { testId: string; runId: string; stats: GenStats; n
 
 export type GenCtx = AgentCtx & { search?: SearchProvider | null; solver?: ChatLlm;
   material?: string;
+  signal?: AbortSignal;
   phase?: (step: "setting" | "checking" | "saving") => void;
 };
 
@@ -273,6 +274,7 @@ async function buildAndSave(ctx: GenCtx, plan: Plan, jobId: string): Promise<Gen
         notes.push("The time budget ran out; the draft has fewer questions than asked.");
         break;
       }
+      ctx.signal?.throwIfAborted();
       const need = sec.count - have;
       const count = Math.min(2 * chunkSize, need + (round ? 1 : 0));
       const split = count > chunkSize ? [Math.ceil(count / 2), Math.floor(count / 2)] : [count];
@@ -322,6 +324,7 @@ async function buildAndSave(ctx: GenCtx, plan: Plan, jobId: string): Promise<Gen
   if (!accepted.length) throw new UserError("The AI could not produce any question that passed the checks, so no test was made. Please try again or change the request.");
 
   // 4. Independent solving pass (the solver never sees the key)
+  ctx.signal?.throwIfAborted();
   ctx.phase?.("checking");
   const verdicts = new Map<string, SolverVerdict>();
   const sctx = solverCtx(gctx);
@@ -344,6 +347,7 @@ async function buildAndSave(ctx: GenCtx, plan: Plan, jobId: string): Promise<Gen
   for (let i = 0; i < accepted.length; i += 2 * CHUNK) {
     await Promise.all([verify(i), i + CHUNK < accepted.length && verify(i + CHUNK)]);
   }
+  ctx.signal?.throwIfAborted();
   ctx.phase?.("saving");
   const flags = accepted.map((a, i) => reviewFlags(a.q, verdicts.get(ids[i])));
   stats.accepted = accepted.length;

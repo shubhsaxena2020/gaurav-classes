@@ -24,7 +24,7 @@ export type Prepared =
   | { kind: "error"; message: string }
   | { kind: "preview"; payload: Record<string, unknown>; preview: PreviewLines };
 export type ExecResult = { message: string; link?: { href: string; label: string }; kick?: boolean };
-export type ToolCtx = { child?: string; attachments?: string[]; emit?: (event: import("./events").AgentEvent) => void; /** set by the loop once a tool in this turn returned text written by other people (see ToolDefn.untrustedText) */ tainted?: boolean; /** the user's own message, used to catch a model completing a half-typed name */ userText?: string; /** set by the loop when the model reached for a tool or action this account does not hold */ denied?: boolean; db: DB; scope: Scope; ip: string; now: Date; /** the pending action id, used as an idempotency key */ actionId?: string; llm?: ChatLlm; calls?: { n: number } };
+export type ToolCtx = { signal?: AbortSignal; child?: string; attachments?: string[]; emit?: (event: import("./events").AgentEvent) => void; /** set by the loop once a tool in this turn returned text written by other people (see ToolDefn.untrustedText) */ tainted?: boolean; /** the user's own message, used to catch a model completing a half-typed name */ userText?: string; /** set by the loop when the model reached for a tool or action this account does not hold */ denied?: boolean; db: DB; scope: Scope; ip: string; now: Date; /** the pending action id, used as an idempotency key */ actionId?: string; llm?: ChatLlm; calls?: { n: number } };
 
 export type ToolDefn<S extends z.ZodType = z.ZodType> = {
   name: string;
@@ -452,7 +452,8 @@ const publishTest = defineTool({
   async prepare(ctx, a) {
     const rows = (await listTests(ctx.db, ctx.scope, ctx.now)).filter((t) => t.phase === "draft");
     const q = a.test.toLowerCase();
-    const hits = rows.filter((t) => t.title.toLowerCase().includes(q));
+    const exact = rows.filter(t => t.title.toLowerCase() === q);
+    const hits = exact.length ? exact : rows.filter((t) => t.title.toLowerCase().includes(q));
     if (!hits.length) return err(`No draft test matches "${a.test}".`);
     if (hits.length > 1) return { kind: "clarify", question: `Which test do you mean by "${a.test}"?`, options: hits.slice(0, 6).map((t) => `${t.title} (${t.batchName})`) };
     const t = hits[0];

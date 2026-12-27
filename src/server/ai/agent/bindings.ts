@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import type { DB } from "@/db";
-import { batches, enrolments, payments, refunds, testQuestions, tests } from "@/db/schema";
+import { batches, enrolments, feePlans, payments, refunds, testQuestions, tests, timetableOccurrences } from "@/db/schema";
 import { formatINR } from "@/lib/money";
 import type { PreviewLines } from "./tools";
 
@@ -9,7 +9,6 @@ import type { PreviewLines } from "./tools";
  * What a preview was showing, as a fingerprint of the live rows behind it. It is computed when the card is prepared and again at Confirm,
  * inside the transaction that does the write and after taking the same row lock the business function takes, so nothing can change between
  * the check and the write. A different fingerprint means the card is stale: it is refreshed and the person confirms again.
- * Tools with no entry here (add student, generate test) show nothing that can drift.
  */
 export type Bound = { key: string; /** the preview lines that depend on the live state, rebuilt from it */ refresh?: (p: PreviewLines) => PreviewLines; gone?: string };
 
