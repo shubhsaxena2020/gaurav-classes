@@ -14,7 +14,7 @@ import { makeScope, type Scope } from "@/server/scope";
 import { runTurn } from "@/server/ai/agent/loop";
 import { scriptedLlm } from "@/server/ai/agent/scripted";
 import { refreshReport } from "@/server/ai/agent/reports";
-import { attachment, parseAttachment, saveAttachment, notesPdf } from "@/server/ai/agent/files";
+import { attachment, paperMaterial, parseAttachment, saveAttachment, notesPdf } from "@/server/ai/agent/files";
 import { confirmPending } from "@/server/ai/agent/pending";
 import { listTests } from "@/server/tests";
 import type { AgentEvent } from "@/server/ai/agent/events";
@@ -30,8 +30,9 @@ beforeAll(async () => {
   [owner, desk, teacher, student, parent] = await Promise.all(pilotAccounts.map(async a => makeScope((await loadAuthedUser(db, a.id))!)));
 }, 180000);
 
-function propose(scope: Scope, name: string, args: object, text = "Please prepare this") {
-  return runTurn({ ...ctx(scope), llm: { name: "test", model: "test", async chat(messages) {
+function propose(scope: Scope, name: string, args: object, text = "Please prepare this", attachments: string[] = []) {
+  return runTurn({ ...ctx(scope), attachments, llm: { name: "test", model: "test", async chat(messages, opts) {
+    if (messages[0]?.content?.startsWith("TASK:")) return scriptedLlm().chat(messages, opts);
     if (messages.at(-1)?.role === "tool") return { content: "Done", toolCalls: [] };
     return { content: null, toolCalls: [{ type: "function" as const, id: "one", function: { name, arguments: JSON.stringify(args) } }] };
   } } }, text);
@@ -140,6 +141,22 @@ describe("streaming assistant", () => {
     expect(p?.tool).toBe("start_practice");
     expect((await confirmPending(db, parent, p!.actionId)).ok).toBe(false);
     expect(await confirmPending(db, student, p!.actionId)).toMatchObject({ ok: true, result: { link: { label: "Open practice" } } });
+  });
+
+  it("uses an attachment and the confirmed library PDF as paper sources", async () => {
+    const batch = "SSC CGL Morning", chapter = "Class materials", title = "Successive discounts";
+    const [b] = await db.select().from(batches).where(eq(batches.name, batch));
+    const text = "A second discount applies to the reduced price.";
+    const file = await saveAttachment(db, teacher, new File([text], "discounts.txt"));
+    const files = [file.id];
+    expect(await paperMaterial({ ...ctx(teacher), attachments: files }, b.id)).toBe(text);
+    const preview = (await propose(teacher, "publish_material", { batch, chapter, title }, "Share this file", files)).cards.find(c => c.type === "preview");
+    expect(preview?.tool).toBe("publish_material");
+    await expect(paperMaterial(ctx(teacher), b.id, title)).rejects.toThrow();
+    expect(await confirmPending(db, teacher, preview!.actionId)).toMatchObject({ ok: true });
+    expect(await paperMaterial(ctx(teacher), b.id, title)).toContain(text);
+    const result = await propose(teacher, "create_paper", { batch, count: 2, material: title }, "Make a test from saved notes on successive discounts");
+    expect(result.cards.find(c => c.type === "paper")?.questions, result.text).toHaveLength(2);
   });
 
   it("validates files and restricts retrieval to their uploader", async () => {
