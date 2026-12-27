@@ -314,7 +314,9 @@ describe("private assistant downloads", () => {
     const tool = toolByName("query_data")!;
     for (const [type, dataset] of Object.entries({ fee_reminders: "fees", attendance_register: "attendance", marksheet: "test_results", daily_receipts: "payments" })) {
       const results = new WorkResults();
-      await tool.prepare({ ...ctx(owner), results }, tool.schema.parse({ dataset }));
+      // An unrestricted test-results lookup now defaults to a period summary. A marksheet needs individual marks.
+      const columns = dataset === "test_results" ? ["student", "test_id", "test", "score", "maximum", "rank", "batch"] : undefined;
+      await tool.prepare({ ...ctx(owner), results }, tool.schema.parse({ dataset, columns }));
       const r = results.all()[0];
       if (dataset === "attendance") r.rows = r.rows.filter(x => x.batch_id === r.rows[0].batch_id && String(x.date).slice(0, 7) === String(r.rows[0].date).slice(0, 7));
       if (dataset === "test_results") r.rows = r.rows.filter(x => x.test_id === r.rows[0].test_id);

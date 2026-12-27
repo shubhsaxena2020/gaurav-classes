@@ -400,10 +400,16 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
         ["source", "href", "actionId", "testId", "asOf"].includes(key) ? undefined : v),
         JSON.stringify(workResults.all().map(r => r.rows))).join("\n");
     }
-    const unknown = searched ? checkPages(final, pages).unknown : facts ? checkNumbers(final, facts).unknown : [];
+    const tables = workResults.all();
+    const unknown = searched ? checkPages(final, pages).unknown : facts ? checkNumbers(final, facts, tables).unknown : [];
     if (unknown.length) {
+      // Only numeric facts and field names belong in the correction. Names stay in the masked tool messages.
+      const figures = tables.map(r => ({
+        ref: r.ref, count: r.rows.length, sums: Object.fromEntries(r.columns.filter(c => c.type === "rupees").map(c =>
+          [c.key, r.rows.reduce((n, row) => n + Math.round(Number(row[c.key]) * 100), 0) / 100])),
+      }));
       messages.push({ role: "assistant", content: wrapToolResult(final) }, {
-        role: "system", content: searched ? "Check the dates and figures against the passages you read. Omit unsupported claims. Recheck: " + unknown.join(", ") : "Correct this answer once. Use calculate for any sum, difference or share, with only recorded operands. Otherwise replace unsupported figures or say which could not be verified: " + unknown.join(", "),
+        role: "system", content: searched ? "Check the dates and figures against the passages you read. Omit unsupported claims. Recheck: " + unknown.join(", ") : "Correct this answer once. Use calculate for any sum, difference or share, with only recorded operands. Otherwise replace unsupported figures or say which could not be verified: " + unknown.join(", ") + ". Exact typed totals: " + JSON.stringify(figures),
       });
       try {
         remainingTools = tools.filter(t => t.name === "calculate");
@@ -421,7 +427,11 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
       } catch (e) {
         if (!(e instanceof AssistantOffline)) throw e;
       }
-      if (!searched) final = checkedAnswer(final, facts);
+      if (!searched) {
+        const corrected = checkedAnswer(final, facts, tables);
+        final = corrected !== final && corrected && !corrected.startsWith("I couldn’t verify")
+          ? corrected + "\n\nI couldn’t verify part of this answer. Please narrow the lookup." : corrected;
+      }
     }
   } catch (e) {
     if (!(e instanceof AssistantOffline)) throw e;
