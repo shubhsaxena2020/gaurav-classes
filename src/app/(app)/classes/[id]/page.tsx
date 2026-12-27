@@ -22,6 +22,7 @@ export default async function RoomPage({ params }: { params: Promise<{ id: strin
     throw e;
   });
   const staff = can(user.role, "live.host");
+  if (room.endedAt && !room.startedAt) return <h1 className="text-xl font-bold">This class was cancelled.</h1>;
   const [failedStop] = staff && room.managed && room.endedAt ? await db.select({ id: auditLog.entityId }).from(auditLog)
     .where(and(eq(auditLog.entityId, room.id), eq(auditLog.action, "live.youtube_stop_failed"))).limit(1) : [];
   const roster = staff && room.endedAt && !room.confirmedAt ? await rollCall(db, scope, room) : [];

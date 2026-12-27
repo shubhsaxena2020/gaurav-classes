@@ -217,7 +217,7 @@ export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Pr
     </header> : <PageHeader title={room.title} subtitle={status === "ended" ? "Class ended" : formatDate(todayIST(room.plannedAt)) + " · " + indiaTime(room.plannedAt) + " IST"}
       actions={<div className="flex flex-wrap gap-2">
         <LinkButton size="sm" variant="secondary" href="/classes">Live classes</LinkButton>
-        {staff && !room.managed && status === "planned" && <Button onClick={() => send({ type: "start" })}>Start class</Button>}
+        {staff && !room.managed && status === "planned" && (room.source === "board" || room.link) && <Button onClick={() => send({ type: "start" })}>Start class</Button>}
       </div>} />}
     {status === "live" && (offline || outbox.length > 0 || sent) && <p role="status" data-testid="room-sync"
       className={"mb-3 rounded-xl p-3 text-sm font-semibold " + (offline || outbox.length ? "bg-warn-tint text-warn" : "bg-ok-tint text-ok")}>
@@ -228,6 +228,8 @@ export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Pr
     <FormMessage state={{ error }} />
     {warning && <FormMessage state={{ error: warning }} />}
     {room.managed && staff && userId === room.hostId && status === "planned" && <StreamSetup id={room.id} />}
+    {staff && status === "planned" && !room.link && room.source !== "board" &&
+      <p role="status" className="mb-4 rounded-xl bg-warn-tint p-4">No joining link yet. Ask the assistant to add your {room.source === "youtube" ? "YouTube live" : "Meet"} link to this class before opening it.</p>}
     {running && <LinkButton href={"/classes/" + running}>Open running class</LinkButton>}
     {status === "planned" && <Countdown start={room.plannedAt} />}
     {staff && (ending || (status === "ended" && !room.recording)) &&

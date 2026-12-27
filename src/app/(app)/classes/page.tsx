@@ -90,7 +90,7 @@ export default async function Classes({ searchParams }: { searchParams: Promise<
         <h2 className="text-lg font-bold">{["Live now", "Up next", "Past classes"][i]}</h2>
         {group.map(r => <Card key={r.id} className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
           <div className="min-w-0">
-            <Badge tone={r.endedAt ? "neutral" : r.startedAt ? "brand" : "ok"}>{r.endedAt ? "Ended" : r.startedAt ? "Live now" : "Scheduled"}</Badge>
+            <Badge tone={r.endedAt ? "neutral" : r.startedAt ? "brand" : "ok"}>{r.endedAt ? r.startedAt ? "Ended" : "Cancelled" : r.startedAt ? "Live now" : "Scheduled"}</Badge>
             <span className="ml-2 text-xs font-semibold text-muted">{r.provider === "meet" ? "Google Meet" : r.provider ? "Zoom" : r.source === "youtube" ? "YouTube Live" : "In-app board"}</span>
             <h3 className="my-1 text-xl font-bold wrap-anywhere">{r.title}</h3>
             <p className="text-sm text-muted">{r.batch} · {formatDate(todayIST(r.plannedAt))} · {indiaTime(r.startedAt ?? r.plannedAt)}</p>

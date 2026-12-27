@@ -120,7 +120,7 @@ async function fanOutTeachers(tx: DB, eventId: string, branchId: string | null, 
  */
 export async function notifyClassChange(tx: DB, actor: Actor, e: EventInput & { batchId: string; startsOn: string }, teacherIds: string[]) {
   const eventId = await insertEvent(tx, actor, e);
-  const live = e.kind === "class_started" || e.kind === "class_planned";
+  const live = !!e.liveClassId || e.kind === "class_started" || e.kind === "class_planned";
   const audience = members(sql`${e.batchId}::uuid`, sql`${live ? todayIST() : e.startsOn}::date`, sql`${live}::boolean`);
   await fanOutFamilies(tx, eventId, sql`s.branch_id = ${e.branchId}::uuid and (s.id, s.branch_id) in ${audience}`, { students: true, parents: e.kind !== "class_started" });
   await fanOutTeachers(tx, eventId, e.branchId, actor, teacherIds);

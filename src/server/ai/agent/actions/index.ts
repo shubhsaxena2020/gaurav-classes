@@ -13,9 +13,10 @@ import { schedule } from "./schedule";
 import { teaching } from "./teaching";
 import { office } from "./office";
 import { family } from "./family";
+import { live } from "./live";
 import { pageFor } from "../operations";
 
-export const actions = [...students, ...academic, ...schedule, ...teaching, ...office, ...family];
+export const actions = [...students, ...academic, ...schedule, ...teaching, ...office, ...family, ...live];
 const entry = (ctx: ToolCtx, name: string) => {
   const e = actions.find((a) => a.name === name);
   if (!e?.allowed(ctx.scope.role)) throw new AuthzError();

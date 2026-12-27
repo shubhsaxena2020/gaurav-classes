@@ -145,7 +145,15 @@ registerJob("youtube", async (db, job, ctx) => {
   return { again: 30 };
 });
 
-export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command) {
+export async function stopBroadcast(db: DB, s: Scope, room: Room) {
+  try { await broadcastState(db, room.hostId, room.link, true); }
+  catch {
+    await logRoom(db, s, room, "youtube_stop_failed");
+    return stopWarning;
+  }
+}
+
+export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command, deferStop = false) {
   if (cmd.type === "sync") {
     const room = await roomFor(db, s, id);
     let warning = room.managed && !room.endedAt && room.hostId === s.userId && Date.now() >= watchUntil(room) ? expired : "";
@@ -166,13 +174,8 @@ export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command) {
       await endRoom(tx, s, r, cmd.recording);
       return r;
     });
-    if (room.managed) {
-      try { await broadcastState(db, room.hostId, room.link, true); }
-      catch {
-        await logRoom(db, s, room, "youtube_stop_failed");
-        return { status: "ended", updates: [], people: undefined, messages: undefined, poll: undefined, camera: undefined, changed: true, warning: stopWarning };
-      }
-    }
+    const warning = room.managed && !deferStop && await stopBroadcast(db, s, room);
+    if (warning) return { status: "ended", updates: [], people: undefined, messages: undefined, poll: undefined, camera: undefined, changed: true, warning };
     return;
   }
   return db.transaction(async raw => {
@@ -189,7 +192,7 @@ export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command) {
       return startRoom(tx, s, r);
     }
     if (cmd.type === "confirm") return confirmRoll(tx, s, r, cmd.present);
-    if (cmd.type === "recording" && r.endedAt) return publishRecording(tx, s, r, cmd.recording);
+    if (cmd.type === "recording" && r.startedAt && r.endedAt) return publishRecording(tx, s, r, cmd.recording);
     if (!r.startedAt || r.endedAt) throw new UserError("This class is not live.");
     const where = eq(rooms.id, r.id);
     const from = { branchId: r.branchId, classId: id, userId: s.userId };

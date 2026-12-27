@@ -53,7 +53,8 @@ async function deliver(db: DB, eventId: string, phones: string[]) {
     .from(notificationEvents).innerJoin(liveClasses, eq(liveClasses.id, notificationEvents.liveClassId)).where(eq(notificationEvents.id, eventId));
   const room = event?.room;
   const origin = process.env.LIVE_ORIGIN || room?.origin;
-  const valid = room && origin && !room.endedAt && !(room.startedAt && event.kind === "class_planned");
+  const valid = room && origin && (event.kind === "class_cancelled" ? room.endedAt && !room.startedAt :
+    !room.endedAt && !(room.startedAt && event.kind !== "class_started"));
   const families = valid ? await db.select({ id: recipients.id, phone: students.phone, guardian: students.guardianPhone, consent: liveWaConsent.phone })
     .from(recipients).innerJoin(students, eq(students.id, recipients.studentId))
     .innerJoin(liveWaConsent, eq(liveWaConsent.studentId, students.id))
