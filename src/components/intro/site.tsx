@@ -98,6 +98,9 @@ function Footer() {
 export function Site({ children, course = false }: { children: ReactNode; course?: boolean }) {
   return (
     <div className={`${s.site} ${poster.variable} ${script.variable} ${course ? s.course : ""}`}>
+      <style href="gc-course-transitions" precedence="default">
+        {"@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }"}
+      </style>
       <Navigation />
       <main id="main">{children}</main>
       <Footer />

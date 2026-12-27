@@ -100,9 +100,8 @@
 .ride .streaks { position: absolute; width: 130%; left: -14%; top: 6%; fill: var(--gold); transition: transform .5s; }
 .ride:hover .streaks { transform: scale(1.1); }
 @media (prefers-reduced-motion: no-preference) {
-  @view-transition { navigation: auto; }
   .grid img { view-transition-name: var(--object); }
-  .landmark img { view-transition-name: gc-ssc; }
+  .grid > :first-child img, .landmark img { view-transition-name: gc-ssc; }
   .streaks path { transform-box: fill-box; transform-origin: center; animation: flash .55s .18s both; }
   .streaks path:nth-child(2) { animation-delay: .28s; transform-origin: left; }
   .try path { stroke-dasharray: 220; animation: draw .55s .4s both; }

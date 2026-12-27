@@ -54,8 +54,9 @@ export function Journey() {
         frame = replayStart = 0;
         return;
       }
-      const distance = (innerHeight - top) / (innerHeight + height);
-      seek((distance - .22) / .52);
+      // Finish while the school sign is still in view, before the street leaves the top.
+      const entry = innerHeight - Math.min(height * .58, innerHeight * .48);
+      seek(1 - top / entry);
     }
     function startDrag(event: PointerEvent) {
       if (!event.isPrimary) return;
@@ -78,7 +79,7 @@ export function Journey() {
     }
     async function load() {
       if (reduced.matches) return stop();
-      if (pending || street || disposed) return;
+      if (pending || street || disposed || surface.getBoundingClientRect().top > innerHeight + 400) return;
       const context = surface.getContext("webgl2", { antialias: true, alpha: true });
       if (!context) return;
       pending = true;
