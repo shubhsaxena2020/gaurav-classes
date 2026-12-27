@@ -22,6 +22,7 @@ export function Sheet({ preview }: { preview: PreviewLines }) {
 
 function Review({ card }: { card: PendingCard }) {
   const router = useRouter();
+  const ask = card.tool === "ask_teacher", doubt = card.tool === "answer_doubt";
   const study = card.tool === "save_study";
   const icons: Record<string, typeof NotebookPen> = { Cover: CalendarClock, Fees: IndianRupee, Attendance: TrendingDown, Stock: PackageOpen, Doubt: MessageCircleQuestion, Admission: ClipboardList };
   const Icon = study ? NotebookPen : icons[card.preview.lines[0].label] ?? NotebookPen;
@@ -35,17 +36,17 @@ function Review({ card }: { card: PendingCard }) {
     }
   }, {} as ActionState);
   return <article className="flex min-w-0 flex-col rounded-2xl border border-line bg-surface p-4 shadow-card [overflow-wrap:anywhere] sm:p-5">
-    <div className="flex items-center gap-2 text-xs font-bold text-brand"><Icon size={16}/>{study ? "Private draft" : card.preview.lines[0].label}</div>
+    {!ask && <><div className="flex items-center gap-2 text-xs font-bold text-brand"><Icon size={16}/>{study ? "Private draft" : card.preview.lines[0].label}</div>
     <h3 className="mt-2 text-xl font-bold">{card.preview.title}</h3>
-    {study ? <Sheet preview={card.preview}/> : <>
+    {study || doubt ? <Sheet preview={card.preview}/> : <>
       <blockquote className="my-4 flex-1 border-l-2 border-brand/40 pl-3 text-sm leading-relaxed">{card.preview.lines[0].value}</blockquote>
       <p className="mb-3 text-xs font-semibold text-muted">To · {card.preview.lines[1].value}</p>
-    </>}
+    </>}</>}
     {state.ok ? <p role="status" className="flex items-center gap-2 text-sm font-bold text-ok"><Check size={16}/>{state.message}</p> :
       <form action={action} className="mt-auto space-y-2">
         <FormMessage state={state}/>
         <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
-          <Button loading={pending} name="choice" value="confirm">Confirm</Button>
+          <Button loading={pending} name="choice" value="confirm">{ask ? "Ask Gaurav Sir" : doubt ? "Mark answered" : "Confirm"}</Button>
           <Button disabled={pending} variant="ghost" name="choice" value="dismiss">Dismiss</Button>
         </div>
       </form>}

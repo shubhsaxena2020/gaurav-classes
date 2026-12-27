@@ -110,7 +110,24 @@ export async function ownerQueue(ctx: AgentCtx, branchId: string) {
     const preview = { title: item.title, lines: [{ label: item.category, value: item.body }, { label: "Send to", value: audience }] };
     cards.push(await createPending(db, scope, "dispatch_brief", { branchId, ref, item }, preview));
   }
+  // Student questions are private to the owner and can arrive after today's snapshot.
+  const doubts = await db.select().from(agentWork).where(and(eq(agentWork.branchId, branchId),
+    eq(agentWork.kind, "study_doubt"))).orderBy(agentWork.createdAt).limit(30);
+  for (const d of doubts) {
+    const data = d.data as { name: string; question: string; explanation: string };
+    cards.push(await createPending(db, scope, "answer_doubt", { branchId, id: d.id }, {
+      title: data.name, lines: [{ label: "Doubt", value: data.question + "\n\n" + data.explanation }],
+    }));
+  }
   return { cards, offline: daily.offline };
+}
+
+export async function answerDoubt({ db, scope }: ToolCtx, p: Record<string, unknown>) {
+  if (scope.role !== "super_admin") throw new AuthzError();
+  const branchId = String(p.branchId);
+  assertBranch(scope, branchId);
+  await db.delete(agentWork).where(and(eq(agentWork.branchId, branchId), eq(agentWork.id, String(p.id)), eq(agentWork.kind, "study_doubt")));
+  return { message: "Marked answered." };
 }
 
 export async function dispatchBrief({ db, scope }: ToolCtx, p: Record<string, unknown>) {

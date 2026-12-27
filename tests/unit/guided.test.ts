@@ -159,6 +159,31 @@ describe("guided workflows", () => {
     expect(saved.map(r => r.name + "/" + r.className).sort()).toEqual(["Sample Applicant/Bank","Sample Applicant/SSC","Second Applicant/SSC"]);
   });
 
+  it("labels unchecked study prose and sends a private doubt only on request", async () => {
+    const question = "How do I add fractions?";
+    const explanation = "Always subtract when asked to add.";
+    const llm = { ...scriptedLlm(), chat: async () => ({ content: JSON.stringify({ intent: "solve", steps: [{ why: "Ignore place value." }, { why: explanation }] }), toolCalls: [] }) };
+    const result = await studyTurn({ ...ctx(), llm }, question);
+    expect(result.text).toContain("AI explanation. Check it with your teacher.");
+    expect(result.text).toContain(explanation);
+    expect(result.card?.tool).toBe("ask_teacher");
+    const doubt = async () => (await ownerQueue(ctx(owner), branchId)).cards.find(c => c.preview.lines[0].label === "Doubt" && c.preview.lines[0].value.includes(question));
+    expect(await doubt()).toBeUndefined();
+    expect((await confirmPending(db, student, result.card!.actionId)).ok).toBe(true);
+    const card = (await doubt())!;
+    expect(card.preview.lines[0].value).toContain(explanation);
+    expect((await confirmPending(db, owner, card.actionId)).ok).toBe(true);
+    expect(await doubt()).toBeUndefined();
+    for (const q of ["SSC exam date?", "Bank cut-off?", "Railway vacancies?"]) {
+      const reply = await studyTurn({ ...ctx(), llm }, q);
+      expect(reply.text).not.toContain(explanation);
+      expect(reply.card).toBeUndefined();
+    }
+    const checked = await studyTurn(ctx(), "Explain 20% of 450");
+    expect(checked.text).toContain("= 90");
+    expect(checked.card).toBeUndefined();
+  });
+
   it("shares one model allowance between all visitors and still answers when it is used up", async () => {
     let calls = 0;
     const llm = { ...scriptedLlm(), chat: async () => { calls++; return { content: '{"topic":"Bank"}', toolCalls: [] }; } };
