@@ -15,6 +15,21 @@ function Cover({ p }: { p: Product }) {
   const [exam, ...title] = p.name.split(" ");
   const colour = exam === "SSC" ? "brand" : exam === "Bank" ? "ink" : exam === "Police" ? "ok" : "warn";
   if (p.photo) return <div className="store-art"><Image unoptimized src={p.photo} alt="" width={240} height={180} className="size-full object-contain" /></div>;
+  if (p.kind === "Centre item") return <div className="store-art ink" aria-hidden>
+    <svg viewBox="0 0 180 158" className="h-full max-w-full" fill="var(--surface)" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+      {p.name.toLowerCase().includes("bag") ? <g transform="rotate(6 90 80)">
+        <path d="M77 28V18q13-12 26 0v10 M49 50Q20 50 36 129h13 M131 50q29 0 13 79h-13" fill="none" strokeWidth="6" />
+        <path d="M37 82Q36 24 90 23q54 1 53 59v49q-1 12-17 12H54q-17 0-17-12Z" />
+        <path d="M46 76q1-44 44-44t44 44 M51 90h78v37H51z" /><path d="M51 97h78 M113 97v10" stroke="var(--brand)" strokeWidth="4" />
+      </g> : <g transform="rotate(-7 90 80)">
+        <path d="M84 48 65-6h12l13 38 15-38h12L96 48Z" fill="var(--brand)" stroke="none" />
+        <rect x="23" y="40" width="134" height="88" rx="7"/><path d="M80 48h20" strokeWidth="4" />
+        <circle cx="53" cy="81" r="12" fill="var(--brand-tint)"/><path d="M34 110q2-28 19-17 17-11 19 17Z" fill="var(--brand-tint)"/>
+        <path d="M81 88h60 M81 96h44 M81 104h51" strokeWidth="3" />
+      </g>}
+      <text x={p.name.toLowerCase().includes("bag") ? 75 : 80} y="73" fontSize="20" fontWeight="bold" stroke="none" fill="var(--brand)">GC</text>
+    </svg>
+  </div>;
   return <div className={"store-art " + colour} aria-hidden>
     <div className={"store-cover " + (p.batchId ? "screen" : "")}>
       <div className="flex items-center justify-between text-[7px] font-black tracking-widest"><span>GAURAV CLASSES</span><span>GC</span></div>
@@ -81,6 +96,9 @@ export function Catalogue({ items, payee, token, demo, viewer, readOnly = false 
     <div className="mb-5 flex flex-wrap items-center gap-2">
       {groups.map((g) => <Button key={g} size="sm" variant={filter === g ? "primary" : "secondary"} aria-pressed={filter === g} onClick={() => setFilter(g)}>{g}</Button>)}
     </div>
+    {!!selected.length && <div className={"sticky z-20 mb-4 bg-background py-2 lg:hidden " + (viewer ? "top-14" : "top-0")}>
+      <a className="flex items-center justify-between rounded-xl bg-brand px-4 py-3 text-sm font-bold text-brand-fg" href="#cart"><span>View cart</span><span>{formatINR(total)}</span></a>
+    </div>}
     <div className={readOnly ? "" : "grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]"}>
       <div className="store-grid">
         {items.filter((p) => filter === "All" || group(p) === filter).map((p) => <Card key={p.id} className="store-product flex min-w-0 flex-col overflow-hidden">
@@ -97,7 +115,7 @@ export function Catalogue({ items, payee, token, demo, viewer, readOnly = false 
         </Card>)}
         {!items.some((p) => filter === "All" || group(p) === filter) && <EmptyState title="No items available" />}
       </div>
-      {!readOnly && <Card id="cart" className="scroll-mt-24 p-5 lg:sticky lg:top-16 lg:max-h-[calc(100dvh-6rem)] lg:overflow-auto">
+      {!readOnly && <Card id="cart" className="scroll-mt-32 p-5 lg:sticky lg:top-16 lg:max-h-[calc(100dvh-6rem)] lg:overflow-auto">
         <h2 className="flex items-center gap-2 text-lg font-bold"><ShoppingBag size={19} />Your cart</h2>
         {!selected.length ? <p className="mt-3 text-sm text-muted">Choose an item to start your order.</p> :
           <form action={action} className="mt-4 space-y-3">
@@ -125,6 +143,6 @@ export function Catalogue({ items, payee, token, demo, viewer, readOnly = false 
           </form>}
       </Card>}
     </div>
-    {!!selected.length && <a className={"fixed right-5 z-20 rounded-full bg-brand px-5 py-3 text-sm font-bold text-brand-fg shadow-pop lg:hidden " + (viewer ? "bottom-20" : "bottom-4")} href="#cart">View cart · {formatINR(total)}</a>}
+}
   </>;
 }

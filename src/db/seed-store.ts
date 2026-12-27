@@ -9,7 +9,7 @@ import { issueBill } from "@/server/store-bills";
 const samples: [string, typeof kinds[number], number, number, number, string?][] = [
   ["SSC Speed Maths Workbook", "Book", 249, 320, 26],
   ["Bank Reasoning Practice", "Test series", 399, 499, 0, ids.batchGnMaths10],
-  ["Police Arithmetic Notes", "Printed notes", 120, 150, 4],
+  ["Police Arithmetic Notes", "Printed notes", 120, 150, 14],
   ["Railway Number Systems", "Recorded course", 699, 850, 0, ids.batchKdBank],
   ["SSC Maths Workshop", "Live course", 499, 600, 0, ids.batchGnScience12],
   ["Bank Data Interpretation", "Book", 275, 330, 15],

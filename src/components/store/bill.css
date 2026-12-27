@@ -1,0 +1,37 @@
+.bill-area {min-width:0}
+.bill-paper {width:100%;max-width:186mm;margin:auto;padding:clamp(14px,2vw,34px);color:#1a1a1d;background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:var(--shadow-pop);font-size:14px;line-height:1.45;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;container-type:inline-size}
+.bill-paper.a5 {max-width:132mm;font-size:13px}
+.bill-paper.thermal {max-width:74mm;font-size:11px;padding:10px}
+.bill-head,.bill-customer,.bill-summary,.bill-totals>div {display:flex;justify-content:space-between;gap:.6em}
+.bill-head {align-items:start;border-bottom:2px solid #c62828;padding-bottom:1em}
+.bill-head b {font:700 1.6em/1.2 var(--font-heading),sans-serif;letter-spacing:-.03em}
+.bill-head>div:last-child {text-align:right}
+.bill-head strong,.bill-totals .major:last-child {color:#a61f1f}
+.bill-customer {align-items:center;padding:1.2em 0}
+.bill-customer span {border:1px solid;padding:.2em .65em;border-radius:4px;font-weight:700;white-space:nowrap}
+.bill-paper small {display:block;color:#595c63;font-size:.86em}
+.bill-paper table {width:100%;border-collapse:collapse}
+.bill-paper th,.bill-paper td {padding:.65em .32em;text-align:right;vertical-align:top;border-bottom:1px solid #dedee1}
+.bill-paper th {border-top:1px solid #dedee1;background:#f4f4f5}
+.bill-paper :is(th,td):first-child {text-align:left;width:47%;font-weight:700}
+.bill-paper td small {font-weight:400}
+.bill-summary {padding:1em 0;align-items:center;break-inside:avoid}
+.bill-totals {margin-left:auto;flex:1;max-width:65%}
+.bill-totals>div {padding:.22em 0}
+.bill-totals .major {font-weight:800;font-size:1.14em;margin-top:.35em;border-top:1px solid #ddd}
+.bill-words {border-top:1px dashed #aaa;padding:.85em 0;font-weight:600;break-inside:avoid}
+.bill-paper tr {break-inside:avoid}
+@container (max-width:355px) {
+  .bill-head {font-size:.9em}
+  .bill-head b {font-size:1.3em}
+  .bill-paper :is(th,td) {font-size:10.5px;padding:.55em .12em}
+  .bill-paper :is(th,td):first-child {width:39%}
+  .bill-summary {flex-direction:column-reverse}
+  .bill-totals {max-width:none;width:100%}
+}
+@media print {
+  body:has(.bill-paper),body:has(.bill-paper) *:has(.bill-paper) {display:block!important;min-height:0!important;max-height:none!important;margin:0!important;padding:0!important;background:white!important;overflow:visible!important}
+  body:has(.bill-paper) *:not(.bill-paper,.bill-paper *):not(:has(.bill-paper)) {display:none!important}
+  .bill-paper,.bill-paper.thermal {print-color-adjust:exact;-webkit-print-color-adjust:exact;padding:0;border:none;box-shadow:none;max-width:none}
+  .bill-paper.a4 {font-size:16px}
+}

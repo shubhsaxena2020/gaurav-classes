@@ -114,10 +114,10 @@ export async function reverseTx(tx: DB, scope: Scope, id: string, reason: string
   if (reason.trim().length < 3 || reason.length > 200) throw new UserError("Give a reason in 3–200 characters.");
   const { branchId } = b;
   const day = todayIST();
+  await lockFees(tx, scope, b.lines);
   await restock(tx, branchId, b.lines);
   const movements = await tx.select({ entry: entries, fee: payments.amountPaise }).from(entries)
     .leftJoin(payments, eq(entries.paymentId, payments.id)).where(and(eq(entries.billId, id), eq(entries.branchId, branchId)));
-  await lockFees(tx, scope, b.lines);
   if (b.paid) {
     await lockBranchLedger(tx, branchId);
     await assertDayOpen(tx, branchId, day);
@@ -136,7 +136,9 @@ export async function billById(db: DB, viewer: Scope | StudentContext, id: strin
   if ("role" in viewer) manage(viewer);
   const [row] = await db.select().from(bills).where(and(eq(bills.id, id), "role" in viewer ? branchCond(viewer, bills.branchId)
     : and(eq(bills.branchId, viewer.branchId), eq(bills.studentId, viewer.studentId))));
-  return row ?? null;
+  if (!row) return null;
+  const modes = await db.selectDistinct({ mode: entries.mode }).from(entries).where(and(eq(entries.branchId, row.branchId), eq(entries.billId, row.id)));
+  return { ...row, receivedModes: modes.map((m) => m.mode).sort().join(" + ") };
 }
 
 export async function purchases(db: DB, ctx: StudentContext) {

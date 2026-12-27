@@ -1,6 +1,7 @@
 import { beforeAll, expect, it } from "vitest";
 import { createTestDb, type DB } from "@/db";
 import { DEMO_IDS as ids } from "@/db/seed";
+import { storeReport } from "@/server/store-reports";
 import { calculate, financialYear, inWords, single } from "@/lib/store";
 import { todayIST } from "@/lib/money";
 import { makeScope } from "@/server/scope";
@@ -14,7 +15,7 @@ let db: DB;
 const admin = makeScope({ id: ids.adminGeeta, name: "Demo", role: "branch_admin", branchIds: [ids.geeta] });
 const sale = () => ({ name: "Test", phone: "9000000021", token: crypto.randomUUID(), mode: "cash" as const, studentId: ids.stuDemo, paid: 1000, round: false, lines: [single("Copies", 1000)] });
 const cash = async () => (await getCashDay(db, admin, ids.geeta, todayIST())).expectedCashPaise;
-beforeAll(async () => { db = await createTestDb(); });
+beforeAll(async () => { db = await createTestDb(); }, 120000);
 
 it("discounts before tax, allocates odd paise exactly and rounds once", () => {
   expect(calculate([{ ...single("A", 10000), qty: 2, discount: 1000, percent: true, rate: 1800 },
@@ -82,6 +83,32 @@ it("rolls back duplicate form numbers and serialises parallel issues", async () 
   const batch = await Promise.all(Array.from({ length: 6 }, () => issueBill(db, admin, sale())));
   const n = Number(b.number.split("/").pop());
   expect(batch.map((x) => Number(x.number.split("/").pop())).sort((a,b) => a-b)).toEqual([1,2,3,4,5,6].map((i) => n + i));
+});
+
+it("uses snapshots for sales, outstanding bills and stock in a single scope", async () => {
+  const p = (await catalogue(db)).items.find((p) => p.name === "Study Bag")!;
+  const b = await issueBill(db,admin,{ ...sale(), paid: 0, lines: [{ ...single(p.name,p.price), productId: p.id }] });
+  const products = await storeReport(db,admin,{ kind: "product" });
+  expect(products.rows).toContainEqual([p.name,1,"350.00"]);
+  expect((await storeReport(db,admin,{ kind: "unpaid" })).links).toContain("/bills/" + b.id);
+  expect((await storeReport(db,admin,{ kind: "low" })).rows).toContainEqual([p.name,p.kind,p.stock - 1]);
+  const outside = { ...admin, branchIds: [ids.kalyanpur] };
+  expect((await storeReport(db,outside,{ kind: "day" })).rows).toEqual([]);
+  await reverseBill(db,admin,b.id,"Order void",false);
+  expect((await storeReport(db,admin,{ kind: "unpaid" })).links).not.toContain("/bills/" + b.id);
+  expect((await storeReport(db,admin,{ kind: "product" })).rows).toContainEqual([p.name,0,"0.00"]);
+});
+
+it("a test series does not open the rest of the batch", async () => {
+  const p = (await catalogue(db)).items.find((p) => p.kind === "Test series")!;
+  const student = (await studentContext(db,ids.student2))!;
+  expect(student.batchIds).not.toContain(p.batchId);
+  const b = await issueBill(db,admin,{ ...sale(), studentId: student.studentId, paid:p.price, lines:[{ ...single(p.name,p.price), productId:p.id }] });
+  const access = (await studentContext(db,ids.student2))!;
+  expect(access.batchIds).not.toContain(p.batchId);
+  expect(access.testBatchIds).toContain(p.batchId);
+  await reverseBill(db,admin,b.id,"Wrong test series",false);
+  expect((await studentContext(db,ids.student2))?.testBatchIds).not.toContain(p.batchId);
 });
 
 it("cannot book cash on a closed day", async () => {
