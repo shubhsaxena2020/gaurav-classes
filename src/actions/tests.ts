@@ -9,6 +9,7 @@ import { AuthzError, toActionError, UserError, type ActionState } from "@/lib/ac
 import { limitUser } from "@/lib/rate-limit";
 import { parseIstLocal } from "@/lib/money";
 import { viewerContext } from "@/server/access";
+import { startPractice, writePractice } from "@/server/practice";
 import { createQuestion, createTest, importQuestions, publishResults, removeQuestion, removeTest, saveAnswer, setTestPublished, startAttempt, submitAttempt, updateQuestion, updateTest } from "@/server/tests";
 import { parseMarks, parseNumber, type QuestionType, type StoredAnswer } from "@/server/tests-core";
 
@@ -204,10 +205,23 @@ export async function startAttemptAction(fd: FormData) {
   redirect(`/learn/tests/${encodeURIComponent(testId)}`);
 }
 
-/** Autosave of one answer; `raw` is {options:[...]} or {value:"..."} or null to clear. */
-export async function saveAnswerAction(attemptId: string, testQuestionId: string, raw: unknown): Promise<{ ok: boolean; error?: string }> {
+export async function startPracticeAction(fd: FormData): Promise<ActionState> {
   try {
-    await saveAnswer(await getDb(), await me(), attemptId, testQuestionId, raw);
+    const testId = uuid.parse(fd.get("testId"));
+    const id = await startPractice(await getDb(), await me(), testId);
+    redirect(`/learn/tests/${testId}?attempt=${id}`);
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
+const timings = z.record(uuid, z.number().int().nonnegative());
+
+/** Autosave of one answer; `raw` is {options:[...]} or {value:"..."} or null to clear. */
+export async function saveAnswerAction(attemptId: string, testQuestionId: string, raw: unknown, times: Record<string, number>, practice: boolean): Promise<{ ok: boolean; error?: string }> {
+  try {
+    if (practice) await writePractice(await getDb(), await me(), attemptId, { [testQuestionId]: raw }, timings.parse(times), false);
+    else await saveAnswer(await getDb(), await me(), attemptId, testQuestionId, raw, new Date(), timings.parse(times));
     return { ok: true };
   } catch (e) {
     if (e instanceof UserError || e instanceof AuthzError) return { ok: false, error: e.message };
@@ -216,9 +230,10 @@ export async function saveAnswerAction(attemptId: string, testQuestionId: string
   }
 }
 
-export async function submitAttemptAction(attemptId: string, answers: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {
+export async function submitAttemptAction(attemptId: string, answers: Record<string, unknown>, times: Record<string, number>, practice: boolean): Promise<{ ok: boolean; error?: string }> {
   try {
-    await submitAttempt(await getDb(), await me(), attemptId, answers);
+    if (practice) await writePractice(await getDb(), await me(), attemptId, answers, timings.parse(times), true);
+    else await submitAttempt(await getDb(), await me(), attemptId, answers, new Date(), timings.parse(times));
     return { ok: true };
   } catch (e) {
     if (e instanceof UserError || e instanceof AuthzError) return { ok: false, error: e.message };

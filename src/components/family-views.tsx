@@ -195,18 +195,18 @@ export function ResultsListView({ rows, base, t, locale }: { rows: ResultSummary
 
 type ResultData = NonNullable<Awaited<ReturnType<typeof studentResult>>>;
 
-export function ResultView({ r, t }: { r: ResultData; t: Translate }) {
+export function ResultView({ r, t, practice = false }: { r: ResultData; t: Translate; practice?: boolean }) {
   const icon = { correct: CheckCircle2, wrong: CircleX, skipped: MinusCircle } as const;
   const tone = { correct: "text-ok", wrong: "text-bad", skipped: "text-muted" } as const;
   return (
     <div className="space-y-5">
       <Card className="p-4">
-        <p className="text-xs font-bold uppercase tracking-wide text-muted">{t("result.score")}</p>
+        <p className="text-xs font-bold uppercase tracking-wide text-muted">{practice ? "Practice score" : t("result.score")}</p>
         <p className="tabular text-4xl font-extrabold" data-testid="result-score">
           {fmtMarks(r.score)}
           <span className="text-base font-semibold text-muted"> {t("result.outOf", { max: fmtMarks(r.max) })}</span>
         </p>
-        <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
+        {!practice && <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
           <div className="min-w-0 rounded-xl bg-brand-tint p-3">
             <p className="text-[11px] font-bold uppercase text-brand">{t("result.rank")}</p>
             <p className="tabular text-lg font-extrabold" data-testid="result-rank">
@@ -217,7 +217,7 @@ export function ResultView({ r, t }: { r: ResultData; t: Translate }) {
             <p className="text-[11px] font-bold uppercase text-muted">{t("result.average")}</p>
             <p className="tabular text-lg font-extrabold">{fmtMarks(r.average)}</p>
           </div>
-        </div>
+        </div>}
         <p className="mt-3 flex flex-wrap gap-2">
           <Badge tone="ok">
             {t("result.correct")} {r.correct}

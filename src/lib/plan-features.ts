@@ -89,6 +89,7 @@ export const areas = [
     item("Timed tests", "/tests", staff, "Build and publish a test with a time limit and marking rules."),
     item("Saved attempts", "/tests", "Students", "Sign in as a student to take a timed test that saves each answer."),
     item("Published results", "/tests", all, "Release marks, rank and topic scores after a test closes."),
+    item("Retakes", "/tests", "Students", "Repeat a released test under the same time limit and compare attempts without changing the official rank."),
     item("Homework", "/homework", all, "Teachers set homework and families mark it complete."),
     item("Syllabus coverage", "/syllabus", staff, "Plan topics and mark what each batch has covered."),
     item("Teacher remarks", "/remarks", staff, "Add and review comments on a student’s work."),
@@ -140,7 +141,6 @@ export const areas = [
     gap("App store download", family, "Families could install a native app from a phone store.", "A separate app would need development. The web app works on phones."),
   ] },
   { name: "Not built yet: learning and money", items: [
-    gap("Retakes", "Students", "Students could practise a test more than once.", "Agree on repeat attempts and scoring."),
     gap("Handwritten answers", "Teachers and students", "Teachers could mark uploaded handwritten answers.", "Build uploads and manual marking for tests."),
     gap("Lesson transcripts", "Teachers and students", "Students could read a written version of a video lesson.", "Agree on transcription and teacher review."),
     gap("Automatic WhatsApp", all, "A service could send notices automatically.", "Outside this plan. A person sends each message."),

@@ -300,7 +300,8 @@ describe("attempts: one chance, server-side time, no reopening", () => {
     await expect(publishResults(db, teacherMath, geometry, true)).rejects.toThrow(/after the test window closes/);
     const later = new Date(Date.now() + 21 * DAY);
     await publishResults(db, teacherMath, geometry, true, later);
-    expect((await studentResult(db, demo, geometry))!.score).toBe(700);
+    expect(await studentResult(db, demo, geometry)).toBeNull();
+    expect((await studentResult(db, demo, geometry, later))!.score).toBe(700);
   });
 
   it("enforces the window server-side: not before it opens, not after it closes, deadline never beyond the window end", async () => {
@@ -415,7 +416,7 @@ describe("parents see only their own child", () => {
   it("a parent's results, fees and classes are their child's, not another student's", async () => {
     const kid = (await viewerContext(db, { id: DEMO_IDS.parent, role: "parent" }))!;
     // Geometry results were published by an earlier test in this file; both belong to this child, nothing else does.
-    expect((await resultsList(db, kid)).map((r) => r.title).sort()).toEqual(["Algebra Unit Test 1", "Geometry Quick Test"]);
+    expect((await resultsList(db, kid, new Date(Date.now() + 21 * DAY))).map((r) => r.title).sort()).toEqual(["Algebra Unit Test 1", "Geometry Quick Test"]);
     const fees = await feeView(db, kid, DEMO_IDS.parent);
     expect(fees.ledgers).toHaveLength(1);
     expect(fees.ledgers[0].studentId).toBe(DEMO_IDS.stuDemo);

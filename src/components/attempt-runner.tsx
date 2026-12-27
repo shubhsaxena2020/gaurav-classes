@@ -7,7 +7,7 @@ import { fmtMarks } from "@/server/tests-core";
 import { cn } from "@/lib/utils";
 import { Button, Card } from "@/components/ui";
 
-export type RunnerQuestion = { id: string; ord: number; type: "mcq_single" | "mcq_multi" | "numeric"; body: string; options: string[]; marks: number; negative: number };
+import type { PaperQuestion as RunnerQuestion } from "@/server/tests";
 export type RunnerLabels = {
   timeLeft: string;
   question: string; // "Question {n} of {total}"
@@ -44,7 +44,7 @@ const isAnswered = (r: Resp | undefined) => !!r && ("options" in r ? r.options.l
  * to it (corrected for the browser's clock offset) and the server refuses any save or submit after it. Every answer is
  * autosaved as it changes, so closing the tab or losing the network loses at most the last second of typing.
  */
-export function AttemptRunner({ attemptId, title, questions, saved, deadlineAt, serverNow, labels }: { attemptId: string; title: string; questions: RunnerQuestion[]; saved: Record<string, unknown>; deadlineAt: number; serverNow: number; labels: RunnerLabels }) {
+export function AttemptRunner({ attemptId, title, questions, saved, deadlineAt, serverNow, labels, elapsedMs, practice }: { attemptId: string; title: string; questions: RunnerQuestion[]; saved: Record<string, unknown>; deadlineAt: number; serverNow: number; labels: RunnerLabels; elapsedMs: Record<string, number>; practice: boolean }) {
   const router = useRouter();
   const [idx, setIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, Resp>>(() => {
@@ -66,19 +66,37 @@ export function AttemptRunner({ attemptId, title, questions, saved, deadlineAt, 
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const done = useRef(false);
   const msLeft = useRef(deadlineAt - serverNow); // updated by the clock tick below
+  const spent = useRef({ ...elapsedMs });
+  const entered = useRef(0);
+  const current = useRef(questions[0].id);
+  const capture = useCallback(() => {
+    const now = performance.now();
+    const id = current.current;
+    if (entered.current) spent.current[id] = (spent.current[id] ?? 0) + Math.round(now - entered.current);
+    entered.current = now;
+    return { ...spent.current };
+  }, []);
+  useEffect(() => {
+    entered.current = performance.now();
+  }, []);
+  const go = (i: number) => {
+    capture();
+    current.current = questions[i].id;
+    setIdx(i);
+  };
 
   const persist = useCallback(
     (qid: string, resp: Resp) => {
       inflight.current++;
       setSave("saving");
-      saveAnswerAction(attemptId, qid, resp)
+      saveAnswerAction(attemptId, qid, resp, capture(), practice)
         .then((r) => setSave(r.ok ? (inflight.current <= 1 ? "saved" : "saving") : "error"))
         .catch(() => setSave("error"))
         .finally(() => {
           inflight.current--;
         });
     },
-    [attemptId],
+    [attemptId, capture, practice],
   );
 
   const change = (qid: string, resp: Resp, delay = 0) => {
@@ -96,7 +114,7 @@ export function AttemptRunner({ attemptId, title, questions, saved, deadlineAt, 
     done.current = true;
     setSubmitting(true);
     Object.values(timers.current).forEach(clearTimeout);
-    const r = await submitAttemptAction(attemptId, answersRef.current).catch(() => ({ ok: false, error: labels.saveFailed }));
+    const r = await submitAttemptAction(attemptId, answersRef.current, capture(), practice).catch(() => ({ ok: false, error: labels.saveFailed }));
     setError(!r.ok && r.error ? r.error : "");
     // A failed submit (network drop) must be retryable while time is left; after the deadline the server closes the attempt by itself.
     if (!r.ok && msLeft.current > 0) {
@@ -104,7 +122,7 @@ export function AttemptRunner({ attemptId, title, questions, saved, deadlineAt, 
       setSubmitting(false);
     }
     router.refresh();
-  }, [attemptId, labels.saveFailed, router]);
+  }, [attemptId, capture, practice, labels.saveFailed, router]);
 
   useEffect(() => {
     offset.current = serverNow - Date.now();
@@ -150,7 +168,7 @@ export function AttemptRunner({ attemptId, title, questions, saved, deadlineAt, 
       </div>
 
       <Card className="p-4">
-        <p className="text-xs font-bold uppercase tracking-wide text-muted">{fill(labels.question, { n: idx + 1, total: questions.length })}</p>
+        <p className="text-xs font-bold uppercase tracking-wide text-muted">{q.section && <span className="text-brand">{q.section} · </span>}{fill(labels.question, { n: idx + 1, total: questions.length })}</p>
         <p className="mt-2 whitespace-pre-wrap break-words text-base font-semibold leading-relaxed" data-testid="question-body">
           {q.body}
         </p>
@@ -166,7 +184,7 @@ export function AttemptRunner({ attemptId, title, questions, saved, deadlineAt, 
               autoComplete="off"
               aria-label={labels.numericPlaceholder}
               placeholder={labels.numericPlaceholder}
-              defaultValue={cur && "value" in cur ? cur.value : ""}
+              value={cur && "value" in cur ? cur.value : ""}
               onChange={(e) => change(q.id, e.target.value.trim() ? { value: e.target.value } : null, 600)}
               className="h-12 w-full rounded-xl border border-line bg-surface px-4 text-lg font-semibold focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/10"
               data-testid="numeric-input"
@@ -193,10 +211,10 @@ export function AttemptRunner({ attemptId, title, questions, saved, deadlineAt, 
       </Card>
 
       <div className="flex items-center gap-2">
-        <Button type="button" variant="secondary" className="h-11 flex-1" disabled={idx === 0} onClick={() => setIdx(idx - 1)}>
+        <Button type="button" variant="secondary" className="h-11 flex-1" disabled={idx === 0} onClick={() => go(idx - 1)}>
           {labels.prev}
         </Button>
-        <Button type="button" variant="secondary" className="h-11 flex-1" disabled={idx === questions.length - 1} onClick={() => setIdx(idx + 1)} data-testid="next">
+        <Button type="button" variant="secondary" className="h-11 flex-1" disabled={idx === questions.length - 1} onClick={() => go(idx + 1)} data-testid="next">
           {labels.next}
         </Button>
       </div>
@@ -205,7 +223,7 @@ export function AttemptRunner({ attemptId, title, questions, saved, deadlineAt, 
         <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">{labels.palette}</p>
         <div className="flex flex-wrap gap-2">
           {questions.map((x, i) => (
-            <button key={x.id} type="button" onClick={() => setIdx(i)} aria-label={`${i + 1}`} aria-current={i === idx ? "true" : undefined} className={cn("tabular grid size-10 place-items-center rounded-lg border text-sm font-bold", i === idx ? "border-brand bg-brand text-brand-fg" : isAnswered(answers[x.id]) ? "border-ok/40 bg-ok-tint text-ok" : "border-line bg-surface text-muted")}>
+            <button key={x.id} type="button" onClick={() => go(i)} title={x.section} aria-label={`${i + 1}`} aria-current={i === idx ? "true" : undefined} className={cn("tabular grid size-10 place-items-center rounded-lg border text-sm font-bold", i === idx ? "border-brand bg-brand text-brand-fg" : isAnswered(answers[x.id]) ? "border-ok/40 bg-ok-tint text-ok" : "border-line bg-surface text-muted")}>
               {i + 1}
             </button>
           ))}
