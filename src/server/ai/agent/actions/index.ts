@@ -4,6 +4,8 @@ import { z } from "zod";
 import { aiPendingActions, auditLog } from "@/db/schema";
 import type { DB } from "@/db";
 import { AuthzError, UserError } from "@/lib/errors";
+import { studentsById } from "../../../students";
+import { isUuid } from "../../../access";
 import { readOnlyRequest } from "../change-request";
 import { aiScope } from "../call";
 import { defineTool, registerTool, type Prepared, type ToolCtx } from "../tools";
@@ -80,6 +82,11 @@ async function build(c: ToolCtx, req: Request) {
     );
   const plans: Plan[] = [];
   const e = entry(ctx, items[0].action);
+  if (req.action === "edit_student" || req.action === "student_active") {
+    const ids = rows.map(r=>r.student).filter((id): id is string => typeof id === "string" && isUuid(id));
+    if (new Set(ids).size !== ids.length) throw new Ask("Combine changes for the same student on one line.");
+    if (ids.length) ctx.editRows = new Map((await studentsById(ctx.db,ctx.scope,ids)).map(s=>[s.id,s]));
+  }
   for (const item of items) {
     const index = plans.length;
     const action = entry(ctx, item.action);

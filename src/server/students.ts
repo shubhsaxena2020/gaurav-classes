@@ -101,6 +101,10 @@ export async function listStudents(db: DB, scope: Scope, opts: StudentListOpts &
 /** Null (never the row) when the student is outside the caller scope. */
 export async function getStudent(db: DB, scope: Scope, id: string): Promise<StudentRow | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  return (await studentsById(db,scope,[id]))[0] ?? null;
+}
+
+export async function studentsById(db:DB,scope:Scope,ids:string[]):Promise<StudentRow[]> {
   const rows = await db
     .select({
       s: students,
@@ -110,10 +114,8 @@ export async function getStudent(db: DB, scope: Scope, id: string): Promise<Stud
     })
     .from(students)
     .innerJoin(branches, eq(branches.id, students.branchId))
-    .where(and(eq(students.id, id), isNull(students.deletedAt), branchCond(scope, students.branchId)))
-    .limit(1);
-  const r = rows[0];
-  return r ? { ...r.s, branchName: r.branchName, activeEnrolments: r.activeEnrolments, createdKey: r.createdKey } : null;
+    .where(and(inArray(students.id,ids), isNull(students.deletedAt), branchCond(scope, students.branchId)));
+  return rows.map(r => ({ ...r.s, branchName:r.branchName, activeEnrolments:r.activeEnrolments, createdKey:r.createdKey }));
 }
 
 export function clean(input: StudentInput) {

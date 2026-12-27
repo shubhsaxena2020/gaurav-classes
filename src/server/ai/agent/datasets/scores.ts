@@ -45,7 +45,7 @@ export async function examRows({ db, scope, now }: ToolCtx, range: Range, child?
   const paperIds = [...new Set(selected.map(x => x.r.test))];
   const [questions, answers] = await Promise.all([
     db.select().from(testQuestions).where(inArray(testQuestions.testId, paperIds)),
-    topics ? db.select().from(attemptAnswers).where(inArray(attemptAnswers.attemptId, selected.map(x => x.r.attempt))) : [],
+    topics ? db.select().from(attemptAnswers).where(sql`${attemptAnswers.attemptId} in (select jsonb_array_elements_text(${JSON.stringify(selected.map(x => x.r.attempt))}::jsonb)::uuid)`) : [],
   ]);
   const qs = Map.groupBy(questions, q => q.testId);
   const responses = Map.groupBy(answers, r => r.attemptId);

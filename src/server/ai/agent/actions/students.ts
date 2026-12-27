@@ -89,7 +89,8 @@ export const students = [
     "students.manage",
     z.strictObject({ student: text, changes: z.strictObject(fields).partial() }),
     async (c, { student: key, changes }) => {
-      const s = need(await getStudent(c.db, c.scope, (await student(c, key)).id), "Which student?");
+      const s = need(c.editRows?.get(key) ?? await getStudent(c.db, c.scope, (await student(c, key)).id), "Which student?");
+      if (!s.active) throw new Ask("Activate this student before editing.");
       const values = clean({ ...s, ...changes });
       const keys = Object.keys(changes) as (keyof typeof changes)[];
       if (!keys.length) throw new Ask("What should change?");
@@ -104,7 +105,7 @@ export const students = [
     "students.manage",
     z.strictObject({ student: text, active: z.boolean() }),
     async (c, v) => {
-      const s = need(await getStudent(c.db, c.scope, (await student(c, v.student, undefined, true)).id), "Which student?");
+      const s = need(c.editRows?.get(v.student) ?? await getStudent(c.db, c.scope, (await student(c, v.student, undefined, true)).id), "Which student?");
       return change(s.name, s.active ? "Active" : "Inactive", v.active ? "Active" : "Inactive", s, (db) =>
         setStudentActive(db, c.scope, s.id, v.active, c.ip), reverse("student_active", {active:s.active}),
       );
