@@ -10,7 +10,7 @@ import { setSwitch } from "@/server/ai/service";
 import { checkNumbers, followUps, splitAnswer } from "@/server/ai/agent/answer";
 import { runTurn, chatHistory, clearHistory, turnTools } from "@/server/ai/agent/loop";
 import { cancelTurn } from "@/server/ai/agent/turn-state";
-import { recall, recentMessages } from "@/server/ai/agent/memory";
+import { recall, recentMessages, pastChats, switchChat } from "@/server/ai/agent/memory";
 import type { AgentEvent } from "@/server/ai/agent/events";
 import type { ChatLlm, ChatResult } from "@/server/ai/agent/llm";
 import { defineTool, registerTool, toolByName } from "@/server/ai/agent/tools";
@@ -80,6 +80,35 @@ it("checks grouped rupees, percentages, counts and decimals without flagging dat
   const good = "On 2026-10-22 at 15:30, 140 students paid ₹1,23,456.50. In 2024 it was 8.5%.";
   const bad = " It grew 12%. Another 384 joined. Missing ₹4.";
   expect(checkNumbers(good + bad, "140 123456.5 8.5")).toEqual({ text: good, unknown: ["12%", "384", "₹4"] });
+});
+
+it("keeps the first report available after forty long messages", () => {
+  const first = { ref: "R1", title: "First learner report", basis: "Term", source: { tool: "person_report", args: { name: "First learner" } } };
+  const history = recall(Array.from({ length: 42 }, (_, i) => ({
+    id: String(i), userId: scope.userId, createdAt: new Date(), tainted: false, role: i % 2 ? "user" : "assistant",
+    content: i === 41 ? "Find the first learner" : "Recent chat ".repeat(140),
+    cards: [{ type: "assistant_results", branches: [], results: i === 40 ? [first] : [] }],
+  })), []);
+  const text = history.history.map(m => m.content).join("");
+  expect(text).toContain("First learner report");
+  expect(text).toContain("Find the first learner");
+  expect(text.length).toBeLessThanOrEqual(24000);
+  expect(history.saved.get("R1")).toEqual(first);
+});
+
+it("archives, reopens and fully clears a titled conversation without mixing earlier turns", async () => {
+  await clearHistory(db, scope.userId);
+  await runTurn(ctx(script(say("Hello"))), "First conversation");
+  await switchChat(db, scope.userId);
+  expect(await recentMessages(db, scope.userId)).toHaveLength(0);
+  const [first] = await pastChats(db, scope.userId);
+  expect(first.title).toBe("First conversation");
+  await runTurn(ctx(script(say("Hi"))), "Second conversation");
+  await switchChat(db, scope.userId, undefined, first.id);
+  expect((await chatHistory(db, scope.userId)).map(m => m.content)).toEqual(["First conversation", "Hello"]);
+  expect((await pastChats(db, scope.userId))[0].title).toBe("Second conversation");
+  await clearHistory(db, scope.userId);
+  expect(await pastChats(db, scope.userId)).toEqual([]);
 });
 
 it("keeps newest history within 24k and excludes a different child", async () => {
@@ -178,7 +207,7 @@ it("can verify a new total using only calculate during correction", async () => 
   expect(vi.mocked(model.chat).mock.calls[2][1]?.tools?.map(t => t.function.name)).toEqual(["calculate"]);
 });
 
-it.each([["234 x 567?", "132678"], ["15% off Rs 4,000", "₹3400"], ["Draft an example notice", "Please pay ₹800."],
+it.each([["234 x 567?", "132678"], ["15% off Rs 4,000", "₹3,400"], ["Draft an example notice", "Please pay ₹800."],
   ["Explain a share", "Half of ₹650 is ₹325."]])("keeps non-record numbers for %s", async (request, reply) => {
   expect((await runTurn(ctx(script(say(reply))), request)).text).toBe(reply);
 });
