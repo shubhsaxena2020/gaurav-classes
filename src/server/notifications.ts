@@ -23,6 +23,7 @@ type Kind = (typeof notificationEvents.$inferInsert)["kind"];
 type Actor = { userId: string; userName: string };
 
 export type EventInput = {
+  id?: string;
   liveClassId?: string;
   kind: Kind;
   branchId: string | null;
@@ -55,6 +56,7 @@ async function insertEvent(tx: DB, actor: Actor, e: EventInput): Promise<string>
   const [row] = await tx
     .insert(notificationEvents)
     .values({
+      id: e.id,
       kind: e.kind,
       liveClassId: e.liveClassId,
       branchId: e.branchId,

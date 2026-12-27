@@ -11,6 +11,7 @@ import { stopWarning } from "@/server/live-room";
 import { CopyMessage } from "@/components/live/copy-message";
 import { LinkButton } from "@/components/ui";
 import { waText } from "@/server/notifications";
+import { liveWarning } from "@/server/live-schedule";
 import { liveOrigin } from "@/server/live-origin";
 
 export default async function RoomPage({ params }: { params: Promise<{ id: string }> }) {
@@ -23,6 +24,7 @@ export default async function RoomPage({ params }: { params: Promise<{ id: strin
   });
   const staff = can(user.role, "live.host");
   if (room.endedAt && !room.startedAt) return <h1 className="text-xl font-bold">This class was cancelled.</h1>;
+  const issue = staff && room.managed && !room.endedAt && !room.startedAt ? await liveWarning(db, room.id, room.plannedAt) : null;
   const [failedStop] = staff && room.managed && room.endedAt ? await db.select({ id: auditLog.entityId }).from(auditLog)
     .where(and(eq(auditLog.entityId, room.id), eq(auditLog.action, "live.youtube_stop_failed"))).limit(1) : [];
   const roster = staff && room.endedAt && !room.confirmedAt ? await rollCall(db, scope, room) : [];
@@ -34,6 +36,7 @@ export default async function RoomPage({ params }: { params: Promise<{ id: strin
       <LinkButton variant="secondary" size="sm" href={"/notifications/" + notice.id}>WhatsApp families</LinkButton>
       <CopyMessage text={waText({ ...notice, url: await liveOrigin() + "/classes/" + room.id })} />
     </div>}
+    {issue && <p role="alert" className="mb-4 rounded-xl bg-warn-tint p-4 font-semibold text-warn">{issue}</p>}
     {failedStop && <p role="alert" className="mb-4 rounded-xl bg-warn-tint p-4 font-semibold text-warn">{stopWarning}</p>}
     <Classroom key={room.id + String(room.startedAt) + String(room.endedAt)} room={{ ...room, correctAnswer: null }} staff={staff}
       canEnd={staff && (!room.managed || user.role !== "teacher" || room.hostId === user.id)}
