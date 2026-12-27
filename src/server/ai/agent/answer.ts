@@ -11,6 +11,13 @@ const calendar = /\b(?:\d{4}[-/]\d\d?[-/]\d\d?|\d\d?[-/]\d\d?[-/]\d{4}|\d\d?:\d\
 const quantity = /(?<![\w.])(?:(₹|rs\.?|inr|\$)\s*)?([-−+]?\d+(?:,\d{2,3})*(?:\.\d+)?)\s*(%|percent\b|per cent\b|rupees?\b|inr\b)?/gi;
 const value = (token: string) => Number(token.replaceAll(",", "").replace("−", "-"));
 
+/** Carry forward only values actually shown and grounded in records or user input, never the rows. */
+export function supportedNumbers(answer: string, evidence: string) {
+  const values = (text: string) => new Set(Array.from(text.replace(calendar, " ").matchAll(quantity), m => value(m[2])));
+  const known = values(evidence);
+  return [...values(answer)].filter(n => known.has(n));
+}
+
 /** Compare numeric values, allowing both Indian and international digit grouping. */
 export function checkNumbers(answer: string, evidence: string) {
   const known = new Set(Array.from(evidence.replace(calendar, " ").matchAll(quantity), m => value(m[2])));

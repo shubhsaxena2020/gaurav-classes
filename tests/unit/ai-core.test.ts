@@ -12,7 +12,7 @@ import { runTurn, chatHistory, clearHistory } from "@/server/ai/agent/loop";
 import { recall, recentMessages } from "@/server/ai/agent/memory";
 import type { AgentEvent } from "@/server/ai/agent/events";
 import type { ChatLlm, ChatResult } from "@/server/ai/agent/llm";
-import { defineTool, registerTool } from "@/server/ai/agent/tools";
+import { defineTool, registerTool, toolByName } from "@/server/ai/agent/tools";
 
 let db: DB, scope: Scope;
 const ctx = (llm: ChatLlm) => ({ db, scope, ip: "", llm });
@@ -58,7 +58,7 @@ it("restores only requested results under current permissions, excluding rows fr
       reads++;
       const result = c.results!.add({ title: "Class sizes", basis: "Today", asOf: "", source: { tool: "sample_read", args: {} },
         rows: [{ value: "private-row-" + reads }], columns: [] });
-      return { kind: "answer", summary: "One result", model: { ref: result.ref } };
+      return { kind: "answer", summary: "One result", model: { ref: result.ref, paid: 500 } };
     },
   }));
   registerTool(defineTool({
@@ -110,16 +110,94 @@ it("requests one correction and removes an unsupported sentence even after corre
   expect(vi.mocked(model.chat).mock.calls[1][0].at(-1)?.content).toContain("801");
 });
 
+it("accepts a previously verified amount in a pronoun follow-up without another correction", async () => {
+  registerTool(defineTool({
+    name: "sample_payment", description: "paid", kind: "read", perm: "fees.view", schema: z.object({}),
+    async prepare() { return { kind: "answer", model: { paid: 500 } }; },
+  }));
+  const model = script({ content: null, toolCalls: [call("sample_payment")] }, say("He paid ₹500."), say("He paid ₹500."));
+  await runTurn(ctx(model), "Check Aarav's payment");
+  const r = await runTurn(ctx(model), "How much did he pay?");
+  expect(r.text).toBe("He paid ₹500.");
+  expect(model.chat).toHaveBeenCalledTimes(3);
+});
+
+it("does not infer a person's role from a masked surname and replays a report table only once", async ({ onTestFinished }) => {
+  const lookups: object[] = [];
+  const report = defineTool({
+    name: "person_report", description: "report", kind: "read", perm: "assistant.use",
+    schema: z.strictObject({ name: z.string(), kind: z.string().optional() }),
+    async prepare(c, args) {
+      lookups.push(args);
+      for (const table of ["Classes", "Feedback"]) {
+        c.results!.add({ title: table, basis: "Today", asOf: "", rows: [{ table }], columns: [],
+          source: { tool: "person_report", args: { name: "staff-id", kind: "teacher", table } } });
+      }
+      return { kind: "answer", model: { kind: "teacher" } };
+    },
+  });
+  const registered = toolByName(report.name);
+  if (registered) {
+    const mock = vi.spyOn(registered, "prepare").mockImplementation(report.prepare);
+    onTestFinished(() => { mock.mockRestore(); });
+  } else registerTool(report);
+  registerTool(defineTool({
+    name: "sample_tables", description: "export", kind: "read", perm: "assistant.use",
+    schema: z.object({ refs: z.array(z.string()) }),
+    async prepare(c, a) { return { kind: "answer", model: a.refs.map(r => c.results?.get(r)?.title) }; },
+  }));
+  await clearHistory(db, scope.userId);
+  const model = script({ content: null, toolCalls: [call("person_report", { name: "Abhishek Verma", kind: "student" })] },
+    say("Teacher report."), { content: null, toolCalls: [call("sample_tables", { refs: ["R2", "R1"] })] }, say("Ready."));
+  await runTurn(ctx(model), "Give me a report on Abhishek Verma");
+  await runTurn(ctx(model), "Make a PDF of that");
+  expect(lookups).toEqual([{ name: "Abhishek Verma" }, { name: "staff-id", kind: "teacher" }]);
+  expect(vi.mocked(model.chat).mock.calls.at(-1)?.[0].at(-1)?.content).toContain('["Feedback","Classes"]');
+});
+
 it("completes other calls before a clarification and a preview, then summarises without tools", async () => {
   const model = script({ content: null, toolCalls: [
-    call("ask_user", { question: "Which batch?" }), call("list_batches"),
+    call("ask_user", { question: "Which batch?" }), call("open_page", { page: "dashboard" }),
     call("post_notice", { title: "Office hours", body: "The desk opens early today.", target: "batch", batch: "Class 10 Morning" }),
   ] }, say("I found the classes and drafted the notice. Which batch needs homework?"));
   const r = await runTurn(ctx(model), "List classes and draft the notice for Class 10 Morning and set homework");
-  expect(r.cards.map(c => c.type)).toEqual(expect.arrayContaining(["choices", "result", "preview"]));
+  expect(r.cards.map(c => c.type)).toEqual(expect.arrayContaining(["choices", "link", "preview"]));
   expect(r.text).toContain("drafted the notice");
   expect(r.text).toContain("press Confirm");
   expect(vi.mocked(model.chat).mock.calls[1][1]?.tools).toBeUndefined();
+});
+
+it("can repair a failed read after a parallel preview without being allowed another write", async () => {
+  const notice = call("post_notice", { title: "Class reminder", body: "Please bring notebooks.", target: "batch", batch: "Class 10 Morning" });
+  const model = script({ content: null, toolCalls: [call("open_page", { page: "unknown" }), notice] },
+    { content: null, toolCalls: [call("open_page", { page: "dashboard" })] }, say("The dashboard link and notice are ready."));
+  const result = await runTurn(ctx(model), "Find the dashboard and draft a notice for Class 10 Morning");
+  expect(result.cards.map(c => c.type)).toEqual(["preview", "link"]);
+  const remaining = vi.mocked(model.chat).mock.calls[1][1]?.tools?.map(t => t.function.name);
+  expect(remaining).toContain("open_page");
+  expect(remaining).not.toContain("post_notice");
+  expect(result.text).toContain("press Confirm");
+});
+
+it("retains grouped measures and includes refunds for net collections but honours gross receipts", async ({ onTestFinished }) => {
+  const inputs: unknown[] = [];
+  const query = defineTool({
+    name: "query_data", description: "query", kind: "read", perm: "fees.view", schema: z.looseObject({}),
+    async prepare(_ctx, args) { inputs.push(args); return { kind: "answer", model: { ref: "R1" } }; },
+  });
+  const registered = toolByName(query.name);
+  if (registered) {
+    const mock = vi.spyOn(registered, "prepare").mockImplementation(query.prepare);
+    onTestFinished(() => { mock.mockRestore(); });
+  } else registerTool(query);
+  const filters = [{ column: "kind", op: "is", value: "payment" }];
+  const params = { dataset: "payments", columns: ["date"], group_by: ["date"], measures: [{ column: "net", fn: "sum" }], filters };
+  for (const request of ["Graph fees collected", "Graph gross fees collected"]) {
+    await runTurn(ctx(script({ content: null, toolCalls: [call("query_data", params)] }, say("Ready"))), request);
+  }
+  expect(inputs[0]).not.toHaveProperty("columns");
+  expect(inputs[0]).toMatchObject({ filters: [] });
+  expect(inputs[1]).toMatchObject({ filters });
 });
 
 it("accepts 12,000 characters and enforces the branch ceiling across users until midnight IST", async () => {

@@ -44,7 +44,7 @@ export async function aiScope(db: DB, scope: Scope, feature: AiFeature): Promise
 /** The first call reserves one message. Further calls remain in the cost log as assistant_step. */
 export const LIMITS = { assistant: 60, test_generator: 40 };
 
-export async function assertWithinCap(db: DB, userId: string, feature: keyof typeof LIMITS, now = new Date(), branchId?: string) {
+export async function assertWithinCap(db: DB, userId: string, feature: keyof typeof LIMITS, now = new Date(), branchId?: string, chat = false) {
   const hour = new Date(now.getTime() - 3600_000);
   const rows = await db.select({ at: aiCalls.createdAt }).from(aiCalls)
     .where(and(eq(aiCalls.userId, userId), eq(aiCalls.feature, feature), gt(aiCalls.createdAt, hour)))
@@ -53,6 +53,10 @@ export async function assertWithinCap(db: DB, userId: string, feature: keyof typ
     const opens = new Date(rows[rows.length - 1].at.getTime() + 3600_000);
     const time = opens.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" });
     throw new UserError(`You have reached the hourly limit of ${LIMITS[feature]} ${feature === "assistant" ? "messages" : "requests"}. Try again at ${time} IST.`);
+  }
+  // Public admissions and standalone guided forms retain their burst brake.
+  if (!chat && rows[39] && rows[39].at.getTime() > now.getTime() - 60_000) {
+    throw new UserError("You are sending requests too fast. Try again in one minute.");
   }
   if (feature !== "assistant" || !branchId) return;
   const configured = Number(process.env.AI_BRANCH_DAILY_LIMIT);
@@ -84,12 +88,12 @@ export async function assertAiAllowed(db: DB, scope: Scope, feature: "assistant"
  * Checks the caps and books the call in one step. A per-user advisory lock serialises the check and the insert, so parallel requests
  * cannot all pass the check before any of them has a row; the row exists (status "pending") before the provider is called.
  */
-async function reserveCall(db: DB, userId: string, feature: "assistant" | "test_generator", row: typeof aiCalls.$inferInsert, now: Date): Promise<string> {
+async function reserveCall(db: DB, userId: string, feature: "assistant" | "test_generator", row: typeof aiCalls.$inferInsert, now: Date, chat: boolean): Promise<string> {
   return db.transaction(async (rawTx) => {
     const tx = rawTx as unknown as DB;
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`gc-ai-cap:${userId}:${feature}`}))`);
     if (feature === "assistant") await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"gc-ai-day:" + row.branchId}))`);
-    await assertWithinCap(tx, userId, feature, now, row.branchId);
+    await assertWithinCap(tx, userId, feature, now, row.branchId, chat);
     const [r] = await tx.insert(aiCalls).values({ ...row, status: "pending" }).returning({ id: aiCalls.id });
     return r.id;
   });
@@ -127,7 +131,7 @@ export async function callModel(ctx: AgentCtx, feature: "assistant" | "test_gene
   const message = feature === "assistant" ? ctx.message : undefined;
   const callId = message?.reserved
     ? (await ctx.db.insert(aiCalls).values({ ...row, feature: "assistant_step" }).returning({ id: aiCalls.id }))[0].id
-    : await reserveCall(ctx.db, ctx.scope.userId, feature, row, now);
+    : await reserveCall(ctx.db, ctx.scope.userId, feature, row, now, !!message);
   if (message) message.reserved = true;
   if (ctx.calls) ctx.calls.n++;
   try {
