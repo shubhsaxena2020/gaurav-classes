@@ -91,7 +91,10 @@ export function WeekGrid({ monday, today, minute, rows, role, learner, filters, 
     </>;
     const cls = period ? "flex w-full flex-col items-center gap-0.5 p-1.5 text-center wrap-anywhere" : "flex w-full items-start gap-3 py-2 text-left wrap-anywhere";
     return <div key={c.id} data-status={c.status} data-testid={period ? (c.live ? "week-class" : "week-class-off") : undefined} className={cn("lesson", !c.live && "text-muted", now && "bg-ok-tint")}>
-      {change ? <button onClick={() => setEdit(c)} aria-label={`Change ${c.batchName}, ${c.subject}, ${dayName(c.date)} ${span(c)}`} className={cn(cls, "hover:bg-brand-tint hover:text-brand")}>{info}</button> : <div className={cls}>{info}</div>}
+      {change ? <button onClick={() => setEdit(c)} className={cn(cls, "hover:bg-brand-tint hover:text-brand")}>
+        <span className="sr-only">Change {dayName(c.date)}{!showTime && ` ${span(c)}`}: </span>
+        {info}
+      </button> : <div className={cls}>{info}</div>}
       {c.live && <div className="no-print flex flex-wrap justify-center gap-x-3 text-xs font-bold text-brand [&_a]:pb-2 [&_a]:hover:underline">
         {staff && c.date <= clock.today && <Link href={`/attendance/${c.batchId}?date=${c.date}&class=${c.id}`}>Attendance</Link>}
         {liveRooms[c.id] ? <Link href={"/classes/" + liveRooms[c.id]}>Join live class</Link> :
