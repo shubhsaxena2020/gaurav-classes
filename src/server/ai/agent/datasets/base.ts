@@ -34,7 +34,7 @@ export const status = (active: boolean) => active ? "active" : "inactive";
 export function display(value: Cell, type: CellType) {
   if (value == null || value === "") return "not recorded";
   if (type === "rupees") return formatINR(Math.round(Number(value) * 100));
-  return type === "percent" ? value + "%" : String(value);
+  return type === "percent" ? Math.round(Number(value) * 10) / 10 + "%" : String(value);
 }
 export function sum(values: number[], type: CellType) {
   return type === "rupees" ? values.reduce((a, b) => a + Math.round(b * 100), 0) / 100 : values.reduce((a, b) => a + b, 0);
