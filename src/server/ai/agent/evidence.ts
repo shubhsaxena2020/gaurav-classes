@@ -57,8 +57,12 @@ export function checkPages(answer: string, pages: PageEvidence[]) {
 }
 
 export function webAnswer(answer: string, pages: PageEvidence[]) {
-  return (pages.length && checkPages(answer, pages).text) ||
-    "I couldn’t verify that from a public page. Please send the official exam notice or public page.";
+  if (!pages.length) return "I couldn’t verify that from a public page. Please send the official exam notice or public page.";
+  const checked = checkPages(answer, pages);
+  const prose = checked.text.replace(/\[[^\]]+\]\([^)]+\)|https?:\/\/\S+|[*#]/g, "").trim();
+  if (!prose || (checked.unknown.length && !/\d/.test(prose) && !/[.!?]/.test(prose)))
+    return "I couldn’t verify the requested details on this page. [Source](" + pages[0].url + ")";
+  return checked.text;
 }
 
 export function indianMoney(text: string) {
