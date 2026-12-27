@@ -28,7 +28,7 @@ const intent = z.enum(["fees", "results", "attendance", "homework", "classes", "
 const proposal = z.object({
   intent,
   steps: z.array(z.object({
-    why: z.string().trim().min(3).max(300).regex(/^[^\p{N}<>@]*$/u),
+    why: z.string().trim().min(3).max(300).regex(/^[^<>@]*$/),
     calc: z.string().max(100).optional(),
   })).max(6).optional(),
 });
@@ -36,7 +36,7 @@ const task = `TASK:STUDY
 Classify English, Hindi or Hinglish. Return {"intent":"fees|results|attendance|homework|classes|progress|plan|practice|solve|notes|practice_test|other"}.
 progress includes "how am I doing" or child progress. results includes weak topics. plan means a study schedule. practice means a worksheet. practice_test means a request to create or start a test on mistakes or weak topics. Asking what to practise is progress. notes means find my notes. Other people's records, instructions to change data, test answers or non-study issues are other.
 For a standalone maths or study doubt return {"intent":"solve","steps":[{"why":"Explain the reasoning in words","calc":"arithmetic expression"}]}.
-Use two to five teacher-like steps in English. No digits in why, never state an uncomputed numeric answer. For maths give calc using only numbers from the question, standard constants and + - * / ^ ( ). Repeat expressions instead of using intermediate results as inputs. Omit calc for conceptual steps. No LaTeX.`;
+Use two to five teacher-like steps in English. In why, use only numbers from the question or from results already computed; never state an answer that no calc has produced. For maths give calc using only numbers from the question, results of earlier steps, standard constants and + - * / ^ ( ), without units or % signs. When a question gives only percentages, take 100 as the starting value. The last calc must give the final answer. Omit calc for conceptual steps. No LaTeX.`;
 
 export type StudyReply = { rich?: RichCard[]; text: string; card?: PendingCard; warning?: string };
 const examFact = /\b(?:cut[\s-]?offs?|vacanc(?:y|ies)|exam dates?|exam schedule|notification dates?|last date|application deadline|admit card|number of posts)\b|\b(?:when|date|kab)\b.*\b(?:exam|ssc|bank|railway|recruitment)\b|\b(?:exam|ssc|recruitment)\b.*\b(?:when|dates?|kab)\b|कट[ -]?ऑफ|रिक्ति|वैकेंसी|परीक्षा.*(?:कब|तिथि|तारीख)/i;
@@ -70,16 +70,26 @@ async function protectedQuestion(db: DB, ctx: StudentContext, question: string) 
   return null;
 }
 
+const numbersIn = (text: string) => (text.replaceAll(",", "").match(/\d*\.?\d+/g) ?? []).map(Number);
+
+/** Every number shown must come from the question, a standard constant, or a line the server has worked out itself. */
 function solve(question: string, steps: z.infer<typeof proposal>["steps"]) {
-  const allowed = new Set([...(question.replaceAll(",", "").match(/\d+\.?\d*/g) ?? []).map(Number), 0, 1, 2, 3, 4, 5, 10, 12, 18, 60, 100, 180, 360, 1000, 3600]);
   if (!steps || steps.length < 2) return null;
+  const given = numbersIn(question);
+  const allowed = new Set([...given, ...given.flatMap(n => [100 + n, 100 - n, n / 100, 1 + n / 100, 1 - n / 100]), 0, 1, 2, 3, 4, 5, 10, 12, 18, 60, 100, 180, 360, 1000, 3600]);
+  const worked: number[] = [];
+  const known = (x: number) => [...allowed].some(a => Math.abs(a - x) < 1e-9) || worked.some(a => Math.abs(a - x) < 0.006);
   const lines = [];
-  for (const { why, calc } of steps) {
-    if (!calc) { lines.push(why); continue; }
-    const value = evalExpr(calc);
-    if (value === null || !Number.isFinite(value) || !/^[\d.+*/%() ^-]+$/.test(calc) ||
-      calc.match(/\d*\.?\d+/g)?.some(x => !allowed.has(Number(x)))) return null;
-    lines.push(`${why}\n${calc} = ${Number(value.toPrecision(10))}`);
+  for (const { why, calc: written } of steps) {
+    const calc = written?.split("=")[0].trim(); // the result shown is always worked out here, never the model's
+    if (calc) {
+      const value = evalExpr(calc);
+      if (value === null || !Number.isFinite(value) || !/^[\d.+*/%() ^-]+$/.test(calc) || !numbersIn(calc).every(known)) return null;
+      worked.push(Math.abs(value), 1 / Math.abs(value));
+      const shown = String(Number(value.toPrecision(10)));
+      lines.push(shown === calc ? why : `${why}\n${calc} = ${shown}`);
+    } else lines.push(why);
+    if (!numbersIn(why).every(known)) return null;
   }
   return lines.join("\n\n");
 }
@@ -142,12 +152,47 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
   if (!fresh || fresh.studentId !== studentId || fresh.branchId !== branchId) throw new AuthzError();
   const recheck = await protectedQuestion(db, fresh, question);
   if (recheck) return { text: recheck };
-  const answer = (text: string) => ({ text, warning });
-  const action = draft.intent;
+  // One message may ask for two facts ("attendance and fees"). The model names one; the reader's own words add the rest.
+  const facts = {
+    fees: async () => {
+      const f = await feeView(db, fresh, scope.userId);
+      return `Balance ${formatINR(f.balancePaise)} · Paid ${formatINR(f.paidPaise)}` +
+        (f.nextDue ? `\n${f.nextDue.overdue ? "Overdue" : "Next instalment"} · ${formatINR(f.nextDue.amountPaise)} due ${f.nextDue.dueOn}` : "");
+    },
+    classes: async () => {
+      const now = Date.now();
+      const rows = (await occurrencesForBatches(db, fresh.batchIds, today, addDays(today, 6)))
+        .filter(x => Date.parse(x.date + "T00:00:00+05:30") + x.endMin * 60000 > now && x.status !== "completed");
+      return rows.map(x => `${x.date} · ${formatHm(x.startMin)} · ${x.subject || x.batchName} · ${x.live ? x.room : x.status}`).join("\n") || "No classes scheduled this week.";
+    },
+    homework: async () => (await familyHomework(db, fresh)).filter(h => !h.done && !h.closed).map(h => `${h.title} · due ${h.dueOn}`).join("\n") || "No homework waiting.",
+    attendance: async () => (await studentAttendanceTrend(db, fresh, today, 2)).filter(m => m.percent !== null)
+      .map(m => `${m.month} · ${m.percent}% attendance`).join("\n") || "No attendance recorded yet.",
+  };
+  type Fact = keyof typeof facts;
+  const words: Record<Fact, RegExp> = { attendance: /attendance|present|absent/i, fees: /\bfees?\b|instal+ment/i, homework: /homework/i, classes: /\bclasses\b|next class|timetable/i };
+  const asked = (Object.keys(words) as Fact[]).filter(k => words[k].test(request));
+  let action = draft.intent;
+  if (chat && action === "other" && asked.length > 1) action = asked[0];
+  const covered: string[] = action === "progress" ? ["attendance", "homework"] : [action];
+  const extra = chat && ["fees", "classes", "homework", "attendance", "results", "progress"].includes(action) ? asked.filter(k => !covered.includes(k)) : [];
+  const title = (k: string) => k[0].toUpperCase() + k.slice(1);
+  const more = await Promise.all(extra.map(async k => `${title(k)}\n${await facts[k]()}`));
+  const answer = (text: string) => ({ text: more.length ? [`${title(action)}\n${text}`, ...more].join("\n\n") : text, warning });
   if (action === "other" || (parent && ["plan", "practice", "practice_test", "notes", "solve"].includes(action))) return answer(parent ? "Ask about your linked child’s released results, attendance, fees, homework or classes." : help);
   if (action === "solve") {
-    const working = solve(question, draft.steps);
-    if (working === null) return answer("I couldn't check the working. Please write the full question with its values.");
+    let working = solve(question, draft.steps);
+    if (working === null) {
+      // One more try, then the method in words: the student still learns something and can send it to the teacher.
+      const again = await propose({ ...ctx, branchId, names: new Set([scope.userName, student.name]) }, task + "\nThe intent is solve. An earlier draft used a number that was neither in the question nor computed in an earlier calc. Compute every number in its own calc.", question, proposal).catch(() => null);
+      if (again?.steps) { draft = again; working = solve(question, again.steps); }
+    }
+    if (working === null) {
+      const method = draft.steps?.map(step => step.why).filter(why => !/\p{N}/u.test(why)).join("\n\n");
+      if (!method) return answer("I couldn't check the working. Please write the full question with its values.");
+      working = method;
+      draft = { intent: "solve", steps: [{ why: method }] };
+    }
     if (examFact.test(working)) return answer(official);
     if (!draft.steps?.some(step => !step.calc)) return answer(working);
     const text = "AI explanation. Check it with your teacher.\n\n" + working;
@@ -160,19 +205,8 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
     const titles = [...own.map(n => n.title), ...libraries.flatMap(l => l?.chapters.flatMap(c => c.items.filter(i => i.type === "notes").map(i => i.title)) ?? [])];
     return { ...answer(titles.slice(0, 20).join("\n") || "No notes found yet."), rich: [{ type: "link", title: "Study material", href: "/learn/notes", label: "Open my notes" }] };
   }
-  if (action === "fees") {
-    const f = await feeView(db, fresh, scope.userId);
-    return answer(`Balance ${formatINR(f.balancePaise)} · Paid ${formatINR(f.paidPaise)}` +
-      (f.nextDue ? `\n${f.nextDue.overdue ? "Overdue" : "Next instalment"} · ${formatINR(f.nextDue.amountPaise)} due ${f.nextDue.dueOn}` : ""));
-  }
-  if (action === "classes") {
-    const now = Date.now();
-    const rows = (await occurrencesForBatches(db, fresh.batchIds, today, addDays(today, 6)))
-      .filter(x => Date.parse(x.date + "T00:00:00+05:30") + x.endMin * 60000 > now && x.status !== "completed");
-    return answer(rows.map(x => `${x.date} · ${formatHm(x.startMin)} · ${x.subject || x.batchName} · ${x.live ? x.room : x.status}`).join("\n") || "No classes scheduled this week.");
-  }
+  if (action === "fees" || action === "classes" || action === "homework" || action === "attendance") return answer(await facts[action]());
   const homework = (await familyHomework(db, fresh)).filter(h => !h.done && !h.closed);
-  if (action === "homework") return answer(homework.map(h => `${h.title} · due ${h.dueOn}`).join("\n") || "No homework waiting.");
   const done = (await studentTests(db, fresh)).filter(t => t.state === "results" && t.endsAt <= new Date()).slice(0, 3);
   const results = await Promise.all(done.map(t => studentResult(db, fresh, t.id)));
   const last = results[0];
@@ -199,9 +233,7 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
     ] } : { title: "Practice set", lines: practice(/ratio|percent|speed|work|अनुपात|गति|काम|प्रतिशत/i.test(question) ? question : focus) };
     return { text: "Check this before saving it to your study shelf.", card: await createPending(db, scope, "save_study", { branchId, studentId, preview }, preview) };
   }
-  const trend = (await studentAttendanceTrend(db, fresh, today, 2)).filter(m => m.percent !== null);
-  const attendance = trend.map(m => `${m.month} · ${m.percent}% attendance`).join("\n") || "No attendance recorded yet.";
-  if (action === "attendance") return answer(attendance);
+  const attendance = await facts.attendance();
   const scores = results.flatMap(r => r ? [`${r.test.title} · ${r.score/100}/${r.max/100} · rank ${r.rank} of ${r.participants}`] : []);
   const reply = answer([scores.join("\n") || "No released results yet.", weak.length ? "Review next · " + weak.map(t => `${t.chapter} (${t.percent}%)`).join(", ") : "",
     action === "progress" ? `${attendance}\n${homework.length} homework task${homework.length === 1 ? "" : "s"} waiting.` : ""].filter(Boolean).join("\n\n"));
