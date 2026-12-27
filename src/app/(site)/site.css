@@ -153,7 +153,31 @@
 .omr .steps button[aria-pressed=true] b { color:white; background:var(--red) }
 .omr .note { font-size:15px }
 .omr .world[data-ready] ~ section .still { display:none }
-.omr .sum { width:fit-content; margin:auto; font:clamp(48px,8vw,105px)/1.14 var(--press); text-align:right; transform:rotate(-6deg); color:var(--red); text-shadow:2px 3px var(--ink) }
+.omr #maths { color:var(--paper) }
+.omr #maths::after { content:""; position:absolute; inset:0; z-index:-2; background:radial-gradient(ellipse at center,#183f78,#081937 76%) }
+.omr .world[data-ready] ~ #maths { min-height:340svh }
+.omr #maths .frame { flex-direction:column; padding-block:6svh; align-items:stretch; justify-content:space-between }
+.omr #maths header { display:flex; justify-content:space-between; align-items:center }
+.omr #maths h2 { margin:.24em 0 0; font-size:min(5.1vw,8svh) }
+.omr #maths .art { width:100%; height:0; margin:0 }
+.omr .example-time { font:700 12px monospace; text-align:center; text-transform:uppercase }
+.omr .example-time b { display:grid; place-content:center; font:400 4svh var(--press); width:10svh; aspect-ratio:1; margin:0 auto 10px; border:3px dotted; border-radius:50%; color:#ffcb61 }
+.omr .equation { font:700 clamp(18px,2vw,32px) var(--font-body); white-space:pre-wrap; text-align:center }
+.omr :is(#maths,#system,#day) .steps { display:flex; margin:3svh 0 0 }
+.omr :is(#maths,#system,#day) .steps button { display:block; text-align:center; font-size:17px; border-top:1px solid #ffffff66; padding:14px 0 }
+.omr #maths .steps button:is([aria-pressed=true],:hover) { color:#ffcb61; box-shadow:inset 0 3px; transform:none }
+.omr #maths :focus-visible { outline-color:#ffcb61 }
+.omr .world[data-ready] ~ #maths .art { position:absolute; inset:0; width:100%; height:100% }
+.omr .fraction { text-align:center; font:400 min(7vw,11svh)/1.4 var(--press); color:#ffcb61; margin:7svh auto }
+.omr .fraction div { border-top:3px solid; width:fit-content; min-width:65%; margin:auto }
+@media(max-width:800px), (max-aspect-ratio:4/5) {
+  .omr #maths .frame { padding-block:12svh }
+  .omr #maths .equation { font-size:clamp(14px,3.9vw,21px) }
+  .omr #maths h2 { font-size:10vw }
+  .omr .example-time { font-size:10px; width:72px }
+  .omr .example-time b { width:62px; font-size:26px }
+  .omr :is(#maths,#system,#day) .steps button { font-size:14px; padding:10px 4px }
+}
 @media(max-width:800px), (max-aspect-ratio:4/5) {
   .omr .steps { margin:14px 0 }
   .omr .steps button { padding:7px 0 }

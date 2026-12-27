@@ -1,28 +1,26 @@
-"use client";
-
 import { centre } from "./centre";
+import { Chapters } from "./chapters";
 
 export function Maths() {
   return (
     <section id="maths" className="hold">
       <div className="frame">
-        <div className="copy">
-          <p className="caption"><i/>03 / 08 · Maths with {centre.teacher}</p>
-          <h2>Make <em>a hundred.</em></h2>
-          <p>Before you add, look for pairs. Which number goes with 18?</p>
-          <div className="steps">
-            {["18 + 27 + 73 + 82", "(18 + 82) + (27 + 73)", "100 + 100 = 200"].map((line,i) => (
-              <button key={line} onClick={e=>{
-                const section = e.currentTarget.closest("section")!;
-                const height = section.offsetHeight - section.firstElementChild!.clientHeight;
-                if (height > 5) window.scrollTo({top:section.offsetTop + i * height / 2, behavior:"smooth"});
-                else section.querySelector(".sum")!.textContent = line;
-              }}><b>0{i+1}</b>{line}</button>
-            ))}
+        <header>
+          <div>
+            <p className="caption"><i/>03 / 08 · Maths with {centre.teacher}</p>
+            <h2>Skip the squares.</h2>
           </div>
-          <p className="note"><small>Sample</small> 58 s to 6 s illustrates the shortcut.</p>
-        </div>
-        <div className="art" aria-hidden><div className="still sum">18 + 82<br/>27 + 73<hr/>200</div></div>
+          <div className="example-time"><b>58s</b>Illustrative time</div>
+        </header>
+        <div className="art" aria-hidden />
+        <footer>
+          <p className="equation">[(856 + 167)² + (856 − 167)²] ÷ (856² + 167²) = 2</p>
+          <Chapters titles={["The sum", "Long way", "Spot the pair", "Cancel", "Answer"]}
+            stills={["(856 + 167)² + (856 − 167)²", "1,046,529 + 474,721", "(a + b)² + (a − b)²", "2(a² + b²)", "2"].map((top,i) =>
+              <div key={top} className="fraction">{i===2 && <p className="note">a = 856, b = 167</p>}{top}
+                {i<4 && <div>{["856² + 167²", "732,736 + 27,889", "a² + b²", "a² + b²"][i]}</div>}
+              </div>)} />
+        </footer>
       </div>
     </section>
   );
