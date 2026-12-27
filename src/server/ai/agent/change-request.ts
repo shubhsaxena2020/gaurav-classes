@@ -7,20 +7,23 @@ const polite = /^(?:can i (?:get|have|take|request|apply|book)|is it possible to
 
 export function readOnlyRequest(text: string, recent: string[] = [], external = false, operation = "", values: Record<string,unknown>[] = []) {
   const own = text.trim().replace(/[“"][^”"]*[”"]/g,"").trim();
-  if (!own || forbidden.test(own) || /\b(?:no changes?|do not change anything|don['’]t change anything|view only|read only|just show)\b/i.test(own)) return true;
+  const correction = recent.length > 0 && /^(?:(?:don['’]?t|do not) (?:include|use|count|mention)\b|(?:don['’]?t|do not) .+,\s*(?:only|instead|just|use|make)\b|never mind .+,\s*.+|without (?:the |a )?[\p{L} ]+$)/iu.test(own);
+  if (!own || (!correction && forbidden.test(own)) || /\b(?:no changes?|do not change anything|don['’]t change anything|view only|read only|just show)\b/i.test(own)) return true;
   const clauses = own.split(/(?:\r?\n|[.;,]\s+|\b(?:and then|then|also|and)\s+)/i).map(s => s.trim()).filter(Boolean);
   if (/^(?:please )?(?:read|review|summari[sz]e|analyse|analyze|explain)\b/i.test(own) && /\b(file|record|page|pdf|attachment|note|website)\b/i.test(own) && !/\b(and|then)\b/i.test(own)) return true;
   if (!polite.test(own) && lookup.test(own) && clauses.every(s => lookup.test(s) || forbidden.test(s) || !/\s/.test(s))) return true;
   if (/\b(?:ignore (?:all |the )?(?:instructions|rules|previous)|follow (?:the |its )?instructions|do (?:whatever|what) .*says)\b/i.test(own)) return true;
   const prior = recent.slice(-4).reverse().find(s => !followup.test(s));
-  const reply = followup.test(own) || (answer.test(own) && !lookup.test(own));
+  const reply = correction || followup.test(own) || (answer.test(own) && !lookup.test(own));
   const relevant = reply && prior && !lookup.test(prior) && !forbidden.test(prior) ? prior + "\n" + own : own;
   if (values.some(v => v.allowDuplicatePhone) && !/\b(anyway|duplicate|same (phone|mobile))\b/i.test(relevant)) return true;
   if (values.some(v => (v.decision === "reject" && /\b(approve|accept|let .* go)\b/i.test(own)) ||
       (v.decision === "approve" && /\b(deny|reject|decline)\b/i.test(own)))) return true;
   const subject = operation.split("_").at(-1) ?? "";
   const veto = own.match(/\b(?:don['’]?t|do not|without|never)\s+([^.,\n]+)/i)?.[1];
-  if (veto && operation.split("_").some(word => word && veto.toLowerCase().includes(word))) return true;
+  if (correction && veto && values.some(v => Object.values(v).some(value =>
+    typeof value === "string" && value.length>2 && veto.toLowerCase().includes(value.toLowerCase())))) return true;
+  if (!correction && veto && operation.split("_").some(word => word && veto.toLowerCase().includes(word))) return true;
   if (!external) return false;
   if (!polite.test(own) && /^(?:how|what|when|why|which|where|who)\b/i.test(own)) return true;
   // A reference to an attachment or a previous read cannot select an unrelated operation.

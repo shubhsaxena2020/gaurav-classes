@@ -50,3 +50,11 @@ it.each(["riya sharma","2nd one","both","evening","tomorrow","6 pm","2000"])("co
 });
 it.each(["No","Stop","No thanks","How do I move Riya?","Who can cancel the class?","Show the student record and their guardian"])
 ("respects cancellation and lookups: %s",text=>expect(readOnlyRequest(text,[],true,"add_student")).toBe(true));
+it.each(["Don't include Aman","Don't send it to parents, only students","Never mind the date, make it Friday","Without the discount please"])
+("allows a narrower replacement preview for %s",text=>{
+  expect(readOnlyRequest(text,["Prepare the notice"],false,"post_notice")).toBe(false);
+});
+it("keeps an explicit veto on the actual operation",()=>{
+  expect(readOnlyRequest("Don't send it",["Prepare the notice"],false,"post_notice")).toBe(true);
+  expect(readOnlyRequest("Don't include Aman",["Move the group"],false,"move_batch",[{student:"Aman"}])).toBe(true);
+});
