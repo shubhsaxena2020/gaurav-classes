@@ -93,7 +93,8 @@ it("scopes file history, stores typed tables, prepares one preview and blocks ac
   const scope = scopes.student;
   const studentPhoto = (await saveAttachment(db, scope, await documents.photo())).id;
   fetcher.mockImplementationOnce(async () => Response.json({ choices: [{ message: { content: "731 + 46 = ?" } }] }));
-  const worked = await read.prepare({ ...ctx, scope, attachments: [studentPhoto], userText: "Solve the maths problem in this photo" }, {});
+  const worked = await read.prepare({ ...ctx, scope, attachments: [studentPhoto], userText: "Can you help?" }, { purpose: "solve" });
+  await expect(read.prepare({ ...ctx, scope, attachments: [studentPhoto] }, { purpose: "preview_test" })).rejects.toThrow();
   expect(JSON.stringify(worked)).toContain("731 + 46 = 777");
   expect(events).toHaveLength(1);
   const student = await viewerContext(db, { id: scope.userId, role: scope.role });
