@@ -3,11 +3,11 @@ import { z } from "zod";
 import type { DB } from "@/db";
 import { aiSourceDocs, batches, feePlans } from "@/db/schema";
 import { UserError } from "@/lib/errors";
-import { addDays, formatDate, formatINR, isRealDate, todayIST } from "@/lib/money";
+import { addDays, formatDate, formatINR, isRealDate, splitAmount, todayIST } from "@/lib/money";
 import { can, type Permission } from "@/lib/permissions";
 import { ANNOUNCEMENT_CATEGORIES, createAnnouncement } from "../../announcements";
 import { getSheet, saveSheet, TEACHER_EDIT_DAYS } from "../../attendance";
-import { duesSummary, listStudentFees, pageDues, PAYMENT_MODES, recordPayment, type PaymentMode } from "../../fees";
+import { computeFee, duesSummary, listStudentFees, pageDues, PAYMENT_MODES, recordPayment, type PaymentMode } from "../../fees";
 import { clean, createStudent, enrolStudent, findDuplicatePhone, listEnrolments, listStudents } from "../../students";
 import { listTests, setTestPublished, unreviewedCount } from "../../tests";
 import { workableBatches } from "../../access";
@@ -19,20 +19,20 @@ import { resolveBatch, resolveBranch, resolveRoster, resolveStudent, type Clarif
 export type Card = { type: "result"; title: string; text?: string; columns?: string[]; rows?: string[][] };
 export type PreviewLines = { title: string; lines: { label: string; value: string }[]; warnings?: string[] };
 export type Prepared =
-  | { kind: "answer"; model: unknown; card?: Card }
+  | { kind: "answer"; model: unknown; summary?: string; card?: Card | import("./events").RichCard }
   | ({ kind: "clarify" } & Omit<Clarify, "clarify">)
   | { kind: "error"; message: string }
   | { kind: "preview"; payload: Record<string, unknown>; preview: PreviewLines };
 export type ExecResult = { message: string; link?: { href: string; label: string }; kick?: boolean };
-export type ToolCtx = { /** set by the loop once a tool in this turn returned text written by other people (see ToolDefn.untrustedText) */ tainted?: boolean; /** the user's own message, used to catch a model completing a half-typed name */ userText?: string; /** set by the loop when the model reached for a tool or action this account does not hold */ denied?: boolean; db: DB; scope: Scope; ip: string; now: Date; /** the pending action id, used as an idempotency key */ actionId?: string; llm?: ChatLlm; calls?: { n: number } };
+export type ToolCtx = { child?: string; attachments?: string[]; emit?: (event: import("./events").AgentEvent) => void; /** set by the loop once a tool in this turn returned text written by other people (see ToolDefn.untrustedText) */ tainted?: boolean; /** the user's own message, used to catch a model completing a half-typed name */ userText?: string; /** set by the loop when the model reached for a tool or action this account does not hold */ denied?: boolean; db: DB; scope: Scope; ip: string; now: Date; /** the pending action id, used as an idempotency key */ actionId?: string; llm?: ChatLlm; calls?: { n: number } };
 
 export type ToolDefn<S extends z.ZodType = z.ZodType> = {
   name: string;
   description: string;
   perm: Permission;
-  kind: "read" | "write";
+  kind: "read" | "write" | "draft";
   schema: S;
-  /** The tool returns free text written by other people (test titles, paper titles, student names). A turn that read it cannot prepare a write. */
+  /** The tool returns free text written by other people (test titles, paper titles, student names). Withhold the answer from future model context. */
   untrustedText?: boolean;
   prepare(ctx: ToolCtx, args: z.infer<S>): Promise<Prepared>;
   /** Runs a confirmed write through the same server function the screens use. `payload` is exactly what the preview showed. */
@@ -52,7 +52,7 @@ const err = (message: string): Prepared => ({ kind: "error", message });
 const rupees = (paise: number) => formatINR(paise);
 /** A write is only prepared where the assistant is switched on for the branch it touches (the branch of the batch, student or test). */
 const gate = (ctx: ToolCtx, branchId: string) => assertAiSwitches(ctx.db, ctx.scope, "assistant", { branchId });
-const defineTool = <S extends z.ZodType>(t: ToolDefn<S>): ToolDefn => t as unknown as ToolDefn;
+export const defineTool = <S extends z.ZodType>(t: ToolDefn<S>): ToolDefn => t as unknown as ToolDefn;
 
 // ---------------------------------------------------------------------------------------------
 // Reads
@@ -127,7 +127,7 @@ const topDues = defineTool({
   description: "List the students with fee dues, most overdue first: name, batch, pending, overdue and next due date. Use for 'who has dues' questions. For totals only, use fee_dues.",
   perm: "fees.view",
   kind: "read",
-  // Student names are text other people wrote, so (like find_students) a turn that read this cannot prepare a write. No phone numbers are returned.
+  // Student names are untrusted. No phone numbers are returned.
   untrustedText: true,
   schema: z.object({ top: z.number().int().min(1).max(20).optional().describe("How many students to list (default 5)"), branch: z.string().optional().describe("Branch name; leave out for every branch the user can see") }),
   async prepare(ctx, a) {
@@ -207,7 +207,7 @@ const sourcesTool = defineTool({
 // ---------------------------------------------------------------------------------------------
 const addStudent = defineTool({
   name: "add_student",
-  description: "Add a new student, optionally enrolling them in a batch. Needs a name and a 10-digit mobile number.",
+  description: "Admit a new student and quote the first instalment. Only name and mobile reference are required. Pass their requested course as batch. All school and guardian fields are optional.",
   perm: "students.manage",
   kind: "write",
   schema: z.object({
@@ -259,16 +259,23 @@ const addStudent = defineTool({
     await gate(ctx, branchId);
     const dups = await findDuplicatePhone(ctx.db, ctx.scope, c.phone);
     if (dups.length && !a.allowDuplicatePhone) return { kind: "clarify", question: `A student with this phone number already exists (${dups.map((d) => `${d.name}, ${d.branchName}`).join("; ")}). Add this student anyway?`, options: ["Yes, add anyway", "No, cancel"] };
-    const planName = feePlanId ? ((await ctx.db.select({ n: feePlans.name }).from(feePlans).where(eq(feePlans.id, feePlanId)))[0]?.n ?? "") : "";
+    const plan = feePlanId ? (await ctx.db.select().from(feePlans).where(and(eq(feePlans.id, feePlanId), eq(feePlans.branchId, branchId), eq(feePlans.active, true), isNull(feePlans.deletedAt))))[0] : null;
+    if (feePlanId && !plan) return err("This fee plan is unavailable. Check the batch settings first.");
+    const total = plan && computeFee(plan.totalPaise, 0, plan.gstPercent).totalPaise;
     const lines = [
       { label: "Name", value: c.name },
       { label: "Mobile", value: c.phone },
       ...(c.className ? [{ label: "Exam or level", value: c.className }] : []),
       ...(c.school ? [{ label: "Institution", value: c.school }] : []),
       ...(c.guardianName || c.guardianPhone ? [{ label: "Guardian", value: `${c.guardianName}${c.guardianPhone ? ` ${c.guardianPhone}` : ""}`.trim() }] : []),
-      ...(batchName ? [{ label: "Enrol in batch", value: batchName }, { label: "Fee plan", value: planName || "none set on this batch" }] : []),
+      ...(batchName ? [{ label: "Enrol in batch", value: batchName }, { label: "Fee plan", value: plan?.name || "none set on this batch" }] : []),
+      ...(plan && total != null ? [
+        { label: "Total fee", value: rupees(total) },
+        { label: "First instalment", value: rupees(splitAmount(total, plan.instalments)[0]) + " due " + addDays(todayIST(ctx.now), plan.firstDueDays) },
+        { label: "Payment", value: "No fee will be collected by this admission." },
+      ] : []),
     ];
-    return { kind: "preview", payload: { ...c, branchId, batchId: batchId ?? null, feePlanId, confirmDuplicate: dups.length > 0 }, preview: { title: "Add student", lines, warnings: dups.length ? ["This phone number is already used by another student."] : [] } };
+    return { kind: "preview", payload: { ...c, branchId, batchId: batchId ?? null, feePlanId, planVersion: plan?.updatedAt.toISOString(), confirmDuplicate: dups.length > 0 }, preview: { title: "Add student", lines, warnings: dups.length ? ["This phone number is already used by another student."] : [] } };
   },
   async execute(ctx, p) {
     // The student and the enrolment commit together or not at all (a nested transaction inside enrolStudent is a savepoint).
@@ -417,6 +424,7 @@ const postNotice = defineTool({
       if ("clarify" in b) return { kind: "clarify", question: b.question, options: b.options };
       if (!b.ok) return err(b.error);
       batchId = b.value.id;
+      branchId = b.value.branchId;
       where = b.value.name;
     } else if (a.target === "branch") {
       const b = await resolveBranch(ctx.db, ctx.scope, a.branch);
@@ -482,7 +490,7 @@ export const registerTool = (t: ToolDefn) => {
 export const allTools = (): ToolDefn[] => [...BASE_TOOLS, ...extra];
 
 /** Only the tools this role may use. A teacher is never even shown the fee tools. */
-export const toolsFor = (role: string): ToolDefn[] => allTools().filter((t) => can(role as never, t.perm));
+export const toolsFor = (role: string): ToolDefn[] => role === "student" || role === "parent" ? [] : allTools().filter((t) => can(role as never, t.perm));
 export const toolByName = (name: string) => allTools().find((t) => t.name === name);
 
 export function toolDefs(tools: ToolDefn[], cfg?: { toolDescriptions: Record<string, string> }): ToolDef[] {

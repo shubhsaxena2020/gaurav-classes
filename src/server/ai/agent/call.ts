@@ -99,7 +99,7 @@ export async function callModel(ctx: AgentCtx, feature: "assistant" | "test_gene
   const now = ctx.now ?? new Date();
   const branchId = await assertAiSwitches(ctx.db, ctx.scope, feature, { branchId: ctx.branchId });
   const llm = ctx.llm ?? (await chatLlmFromEnv());
-  if (!llm) throw new AssistantOffline(AI_OFFLINE_MESSAGE);
+  if (!llm) throw new AssistantOffline("The AI assistant is offline. Ask the administrator to check the model and gateway settings.");
   const started = Date.now();
   // The data boundary is applied to the messages that are actually sent. What is logged is that same minimised copy (or only its size).
   const boundary = ctx.boundary ?? new Boundary({ names: ctx.names });
@@ -123,6 +123,9 @@ export async function callModel(ctx: AgentCtx, feature: "assistant" | "test_gene
   } catch (e) {
     const offline = e instanceof AiOfflineError;
     await ctx.db.update(aiCalls).set({ status: "error", latencyMs: Date.now() - started, error: e instanceof AiProviderError ? e.message.slice(0, 120) : "unexpected error" }).where(eq(aiCalls.id, callId));
-    throw new AssistantOffline(offline ? AI_OFFLINE_MESSAGE : AI_FAILED_MESSAGE);
+    if (offline) throw new AssistantOffline(e.message.startsWith("The AI gateway") ? "AI assistant is offline. " + e.message + " Please try again later." : AI_OFFLINE_MESSAGE);
+    if (e instanceof AiProviderError && /^HTTP \d{3}$/.test(e.message)) throw new AssistantOffline(`The AI service could not answer (${e.message}). Please try again later.`);
+    if (e instanceof AiProviderError && e.message === "timeout") throw new AssistantOffline("The AI service took too long to reply. Please try again.");
+    throw new AssistantOffline(AI_FAILED_MESSAGE);
   }
 }

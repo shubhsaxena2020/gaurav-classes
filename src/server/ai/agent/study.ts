@@ -1,6 +1,12 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db";
+import { studentLibrary } from "../../content";
+import { myNotes } from "../../notes";
+import { practiceHistory, startPractice } from "../../practice";
+import type { RichCard } from "./events";
+import { pageFor } from "./operations";
+import { progressCard } from "./reports";
 import { agentWork, testQuestions } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, formatINR, todayIST } from "@/lib/money";
@@ -18,7 +24,7 @@ import { propose } from "./guided";
 import { createPending, type PendingCard } from "./pending";
 import type { PreviewLines, ToolCtx } from "./tools";
 
-const intent = z.enum(["fees", "results", "attendance", "homework", "classes", "progress", "plan", "practice", "solve", "other"]);
+const intent = z.enum(["fees", "results", "attendance", "homework", "classes", "progress", "plan", "practice", "solve", "notes", "practice_test", "other"]);
 const proposal = z.object({
   intent,
   steps: z.array(z.object({
@@ -27,12 +33,12 @@ const proposal = z.object({
   })).max(6).optional(),
 });
 const task = `TASK:STUDY
-Classify English, Hindi or Hinglish. Return {"intent":"fees|results|attendance|homework|classes|progress|plan|practice|solve|other"}.
-progress includes "how am I doing" or child progress. results includes weak topics. plan means a study schedule. practice means a practice set. Other people's records, instructions to change data, test answers or non-study issues are other.
+Classify English, Hindi or Hinglish. Return {"intent":"fees|results|attendance|homework|classes|progress|plan|practice|solve|notes|practice_test|other"}.
+progress includes "how am I doing" or child progress. results includes weak topics. plan means a study schedule. practice means a worksheet. practice_test means a request to create or start a test on mistakes or weak topics. Asking what to practise is progress. notes means find my notes. Other people's records, instructions to change data, test answers or non-study issues are other.
 For a standalone maths or study doubt return {"intent":"solve","steps":[{"why":"Explain the reasoning in words","calc":"arithmetic expression"}]}.
-Use two to five teacher-like steps in the question's language. No digits in why, never state an uncomputed numeric answer. For maths give calc using only numbers from the question, standard constants and + - * / ^ ( ). Repeat expressions instead of using intermediate results as inputs. Omit calc for conceptual steps. No LaTeX.`;
+Use two to five teacher-like steps in English. No digits in why, never state an uncomputed numeric answer. For maths give calc using only numbers from the question, standard constants and + - * / ^ ( ). Repeat expressions instead of using intermediate results as inputs. Omit calc for conceptual steps. No LaTeX.`;
 
-export type StudyReply = { text: string; card?: PendingCard; warning?: string };
+export type StudyReply = { rich?: RichCard[]; text: string; card?: PendingCard; warning?: string };
 const examFact = /\b(?:cut[\s-]?offs?|vacanc(?:y|ies)|exam dates?|exam schedule|notification dates?|last date|application deadline|admit card|number of posts)\b|\b(?:when|date|kab)\b.*\b(?:exam|ssc|bank|railway|recruitment)\b|\b(?:exam|ssc|recruitment)\b.*\b(?:when|dates?|kab)\b|कट[ -]?ऑफ|रिक्ति|वैकेंसी|परीक्षा.*(?:कब|तिथि|तारीख)/i;
 const official = "Please check the official exam notice for dates, cut-offs and vacancies.";
 const locked = "A test is in progress. Finish it before asking for study help.";
@@ -91,9 +97,9 @@ function practice(text: string) {
   });
 }
 
-export async function studyTurn(ctx: AgentCtx, raw: string, child?: string): Promise<StudyReply> {
+export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat = false): Promise<StudyReply> {
   const { db, scope } = ctx;
-  const question = z.string().trim().min(1).max(700).parse(raw);
+  const question = z.string().trim().min(1).max(chat ? 2000 : 700).parse(raw);
   const student = await viewerContext(db, { id: scope.userId, role: scope.role }, child);
   if (!student) throw new AuthzError();
   const { branchId, studentId } = student;
@@ -102,6 +108,12 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string): Pro
   const blocked = await protectedQuestion(db, student, question);
   if (blocked) return { text: blocked };
   if (examFact.test(question)) return { text: official };
+  const open = /^(?:open|take me to|go to) (?:my |the )?(study|calendar|homework|inbox|progress|learn|statement|notices|shop|timetable|fees|tests)(?: page)?[.!]?$/i.exec(question)?.[1].toLowerCase();
+  if (chat && open) {
+    const page = open === "fees" ? "statement" : open === "timetable" ? "calendar" : open === "tests" ? "learn/tests" : open;
+    const link = pageFor(ctx, page);
+    return { text: "Use the link below.", rich: [link] };
+  }
   const parent = scope.role === "parent";
   const today = todayIST();
   let draft: z.infer<typeof proposal>;
@@ -120,7 +132,7 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string): Pro
   if (recheck) return { text: recheck };
   const answer = (text: string) => ({ text, warning });
   const action = draft.intent;
-  if (action === "other" || (parent && ["plan", "practice", "solve"].includes(action))) return answer(parent ? "Ask about your linked child’s released results, attendance, fees, homework or classes." : help);
+  if (action === "other" || (parent && ["plan", "practice", "practice_test", "notes", "solve"].includes(action))) return answer(parent ? "Ask about your linked child’s released results, attendance, fees, homework or classes." : help);
   if (action === "solve") {
     const working = solve(question, draft.steps);
     if (working === null) return answer("I couldn't check the working. Please write the full question with its values.");
@@ -130,6 +142,11 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string): Pro
     const card = await createPending(db, scope, "ask_teacher", { branchId, studentId, question, text },
       { title: "Ask Gaurav Sir", lines: [{ label: "Doubt", value: question }, { label: "Send to", value: "Gaurav Sir" }] });
     return { text, card };
+  }
+  if (action === "notes") {
+    const [own, libraries] = await Promise.all([myNotes(db, fresh), Promise.all(fresh.batchIds.map(id => studentLibrary(db, scope.userId, id)))]);
+    const titles = [...own.map(n => n.title), ...libraries.flatMap(l => l?.chapters.flatMap(c => c.items.filter(i => i.type === "notes").map(i => i.title)) ?? [])];
+    return { ...answer(titles.slice(0, 20).join("\n") || "No notes found yet."), rich: [{ type: "link", title: "Study material", href: "/learn/notes", label: "Open my notes" }] };
   }
   if (action === "fees") {
     const f = await feeView(db, fresh, scope.userId);
@@ -149,6 +166,17 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string): Pro
   const last = results[0];
   const weak = last?.topics.filter(t => t.percent < 100).slice(0, 3) ?? [];
   const focus = weak[0]?.chapter || last?.topics[0]?.chapter || "Percentages";
+  if (action === "practice_test") {
+    for (const t of done) {
+      const { schedule, active } = await practiceHistory(db, fresh, t.id);
+      if (active) return { text: "You have practice in progress.", rich: [{ type: "link", title: t.title, href: "/learn/tests/" + t.id, label: "Resume practice" }] };
+      if (!schedule.due.length) continue;
+      const preview = { title: "Practise missed questions", lines: [{ label: "Test", value: t.title }, { label: "Questions due", value: String(schedule.due.length) }, { label: "Time", value: t.durationMin + " minutes" }] };
+      return { text: "Confirm when you are ready to start the timer. This practice does not affect your rank.",
+        card: await createPending(db, scope, "start_practice", { branchId, studentId, testId: t.id, due: schedule.due }, preview) };
+    }
+    return answer("No missed questions are due on your latest released tests. Ask for a practice worksheet instead.");
+  }
   if (action === "plan" || action === "practice") {
     const plan = action === "plan";
     const start = /tomorrow|कल|\bkal\b/i.test(question) ? addDays(today, 1) : today;
@@ -163,8 +191,23 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string): Pro
   const attendance = trend.map(m => `${m.month} · ${m.percent}% attendance`).join("\n") || "No attendance recorded yet.";
   if (action === "attendance") return answer(attendance);
   const scores = results.flatMap(r => r ? [`${r.test.title} · ${r.score/100}/${r.max/100} · rank ${r.rank} of ${r.participants}`] : []);
-  return answer([scores.join("\n") || "No released results yet.", weak.length ? "Review next · " + weak.map(t => `${t.chapter} (${t.percent}%)`).join(", ") : "",
+  const reply = answer([scores.join("\n") || "No released results yet.", weak.length ? "Review next · " + weak.map(t => `${t.chapter} (${t.percent}%)`).join(", ") : "",
     action === "progress" ? `${attendance}\n${homework.length} homework task${homework.length === 1 ? "" : "s"} waiting.` : ""].filter(Boolean).join("\n\n"));
+  if (!chat) return reply;
+  const report = await progressCard({ ...ctx, now: ctx.now ?? new Date() }, fresh, { tool: "my_progress", args: { studentId } });
+  return { ...reply, rich: [report] };
+}
+
+export async function startStudyPractice({ db, scope, now }: ToolCtx, p: Record<string, unknown>) {
+  const student = await viewerContext(db, { id: scope.userId, role: scope.role });
+  if (scope.role !== "student" || !student || student.studentId !== p.studentId || student.branchId !== p.branchId) throw new AuthzError();
+  assertBranch(scope, student.branchId);
+  if (await running(db, student)) throw new UserError(locked);
+  const testId = String(p.testId);
+  const current = await practiceHistory(db, student, testId, now);
+  if (current.active || JSON.stringify(current.schedule.due) !== JSON.stringify(p.due)) throw new UserError("Practice has changed. Ask for a fresh practice test.");
+  const id = await startPractice(db, student, testId, now, true);
+  return { message: "Practice started.", link: { href: `/learn/tests/${testId}?attempt=${id}`, label: "Open practice" } };
 }
 
 export async function askTeacher({ db, scope, actionId }: ToolCtx, p: Record<string, unknown>) {

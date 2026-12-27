@@ -42,10 +42,16 @@ function solve(prompt: string): ChatResult {
 
 function chat(messages: ChatMessage[], tools: string[]): ChatResult {
   const last = messages[messages.length - 1];
-  if (last.role === "tool") return say("Here is what I found.");
+  if (last.role === "tool") {
+    const prev = messages.at(-2);
+    if (prev?.role === "assistant" && prev.tool_calls?.[0].function.name === "collections") return call("top_dues", { top: 3 });
+    return say("Here is what I found.");
+  }
   const text = last.role === "user" ? last.content.trim() : "";
   let m: RegExpExecArray | null;
   const has = (t: string) => tools.includes(t);
+  if (/fees.*graph/i.test(text) && has("collections")) return call("collections", { group: "day" });
+  if (/make a 10 question/i.test(text) && has("create_paper")) return call("create_paper", { exam: "SSC CGL", subject: "Maths", topics: ["Percentages"], count: 10, minutes: 15, difficulty: "medium" });
   if ((m = /^add student (.+?) (?:phone|mobile) (\S+)(?: class (\w+))?(?: (?:in|branch) (.+))?$/i.exec(text))) return has("add_student") ? call("add_student", { name: m[1], phone: m[2], className: m[3], branch: m[4] }) : say("This account cannot add students.");
   if ((m = /^record fee of (\d+(?:\.\d+)?) (cash|upi|bank|cheque) for (.+?)(?: in (.+))?$/i.exec(text))) return has("record_fee") ? call("record_fee", { student: m[3], amountRupees: Number(m[1]), mode: m[2].toLowerCase(), batch: m[4] }) : say("This account cannot record fees. Please ask the branch admin or the owner.");
   if ((m = /^mark (.+?) absent in (.+?)(?: on (\S+))?$/i.exec(text))) return has("mark_attendance") ? call("mark_attendance", { batch: m[2], absent: [m[1]], date: m[3] }) : say("This account cannot mark attendance.");
@@ -62,6 +68,7 @@ export function scriptedLlm(): ChatLlm {
     async chat(messages, opts = {}) {
       const sys = messages[0]?.role === "system" ? messages[0].content : "";
       const user = [...messages].reverse().find((m) => m.role === "user");
+      if (sys.startsWith("TASK:REVISION_NOTES")) return say("Percent means per hundred. For example, 10% of 80 is 8.");
       if (sys.startsWith("TASK:BRIEF")) return say('{"first":"Cover"}');
       if (sys.startsWith("TASK:RECAP")) return say(JSON.stringify({
         summary: "Each successive discount uses the price left after the previous discount.",
@@ -76,6 +83,8 @@ export function scriptedLlm(): ChatLlm {
           { why: "Convert the percentage to a fraction.", calc: "20/100" },
           { why: "Multiply by the whole amount.", calc: "20/100*450" },
         ] }));
+        if (/practice test|weak topics.*test/i.test(q)) return say('{"intent":"practice_test"}');
+        if (/notes/i.test(q)) return say('{"intent":"notes"}');
         const intent = ["practice", "plan", "homework", "classes", "attendance", "fees", "results"].find(x => q.toLowerCase().includes(x));
         return say(JSON.stringify({ intent: intent ?? "progress" }));
       }

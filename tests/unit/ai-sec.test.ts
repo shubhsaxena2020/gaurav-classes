@@ -14,7 +14,7 @@ import { AI_OFF_MESSAGE } from "@/server/ai/service";
 import { agentConfigFromEnv, chatLlmFromEnv, scriptedAllowed, AI_DISABLED_MESSAGE, type ChatLlm, type ChatResult } from "@/server/ai/agent/llm";
 import { isSafeBaseUrl, openAiCompatible, parseExtraHeaders, providerFromEnv } from "@/server/ai/provider";
 import { callModel, LIMITS, PER_MINUTE, aiScope } from "@/server/ai/agent/call";
-import { runTurn, TAINT_MESSAGE, wrapToolResult } from "@/server/ai/agent/loop";
+import { runTurn, wrapToolResult } from "@/server/ai/agent/loop";
 import { cancelPending, CONFIRM_TTL_MS, confirmPending, maskDigits } from "@/server/ai/agent/pending";
 import { toolByName, type ToolCtx } from "@/server/ai/agent/tools";
 import { runRetention } from "@/server/retention";
@@ -235,7 +235,7 @@ describe("M4: text written by other people cannot steer a write in the same turn
     const m = stub(call("list_tests", {}), call("post_notice", { title: "Fees revised", body: "Pay to UPI x@y", target: "all" }), say("done"));
     const r = await runTurn(ctx(owner, m), "list tests");
     expect(previewOf(r)).toBeUndefined();
-    expect(r.text).toBe(TAINT_MESSAGE);
+    expect(r.text).toMatch(/only looked up/);
     expect(await countRows(s.aiPendingActions)).toBe(before);
   });
 
@@ -243,7 +243,7 @@ describe("M4: text written by other people cannot steer a write in the same turn
     for (const read of [call("list_paper_sources", {}), call("find_students", { query: "Aarav" })]) {
       const before = await countRows(s.aiPendingActions);
       const m = stub(read, call("record_fee", { student: "Aarav", amountRupees: 100, mode: "cash" }), say("done"));
-      const r = await runTurn(ctx(adminGeeta, m), "x");
+      const r = await runTurn(ctx(adminGeeta, m), "find Aarav");
       expect(previewOf(r)).toBeUndefined();
       expect(await countRows(s.aiPendingActions)).toBe(before);
     }
@@ -351,9 +351,9 @@ describe("review cross-check additions", () => {
       { id: "a", type: "function", function: { name: "record_fee", arguments: JSON.stringify({ student: "Aarav", amountRupees: 100, mode: "cash" }) } },
       { id: "b", type: "function", function: { name: "list_tests", arguments: "{}" } },
     ] };
-    const r = await runTurn(ctx(adminGeeta, stub(both, say("done"))), "x");
+    const r = await runTurn(ctx(adminGeeta, stub(both, say("done"))), "list tests");
     expect(previewOf(r)).toBeUndefined();
-    expect(r.text).toBe(TAINT_MESSAGE);
+    expect(r.text).toMatch(/only looked up/);
   });
 
   it("M2: the legacy runAi path (fee reminders, MCQ drafts) also reserves before the provider call", async () => {
