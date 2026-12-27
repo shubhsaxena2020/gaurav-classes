@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { createTestDb, schema as s, type DB } from "@/db";
-import { branchId, pilotAccounts, paperId } from "@/db/exam-config";
+import { branchId, examId, pilotAccounts, paperId } from "@/db/exam-config";
 import { seedExam } from "@/db/seed-exam";
 import { makeScope } from "@/server/scope";
 import { studentContext } from "@/server/access";
@@ -128,6 +128,60 @@ describe("guided workflows", () => {
       const item = cards.find(c => c.preview.lines[0].label === key)!;
       expect(await confirmPending(db, owner, item.actionId)).toMatchObject({ ok: true });
     }
+  });
+
+  it("uses only surviving board text as recap evidence", async () => {
+    const classId = examId(98001);
+    const mark = (tool: string, page: number, text?: string, userId = teacher.userId) =>
+      ({ classId, branchId, userId, kind: "stroke", body: { tool, page, text, ink: "#1a1a1d", points: [50, 50] } });
+    await db.insert(s.liveMessages).values([
+      mark("text", 1, "Keep this"), mark("pen", 1), mark("undo", 1),
+      mark("text", 2, "Obsolete example 867"), mark("text", 2, "Other author", owner.userId), mark("undo", 2),
+    ]);
+    let source = "";
+    const llm = { ...scriptedLlm(), chat: async (messages: unknown) => {
+      source = JSON.stringify(messages);
+      return { content: JSON.stringify({ summary: "Use the number 867", points: ["Start here", "End here"], questions: ["alpha","bravo","gamma","delta","omega"] }), toolCalls: [] };
+    } };
+    await expect(classDraft({ ...ctx(teacher), llm }, classId)).rejects.toThrow("verify");
+    expect(source).not.toContain("Obsolete example");
+    expect(source).toContain("Keep this");
+    expect(source).toContain("Other author");
+  });
+
+  it("deduplicates identical enquiries but keeps a new course or applicant", async () => {
+    const visitor = crypto.randomUUID(), phone = "9000009999";
+    for (const [name, course] of [["Sample Applicant","SSC"], ["Sample Applicant","SSC"], ["Sample Applicant","Bank"], ["Second Applicant","SSC"]]) {
+      const card = await previewVisitor(db, visitor, { name, phone, course });
+      expect(await confirmVisitor(db, visitor, card.actionId, "")).toBeUndefined();
+    }
+    const saved = await db.select().from(s.registrationRequests).where(eq(s.registrationRequests.phone, phone));
+    expect(saved.map(r => r.name + "/" + r.className).sort()).toEqual(["Sample Applicant/Bank","Sample Applicant/SSC","Second Applicant/SSC"]);
+  });
+
+  it("labels unchecked study prose and sends a private doubt only on request", async () => {
+    const question = "How do I add fractions?";
+    const explanation = "Always subtract when asked to add.";
+    const llm = { ...scriptedLlm(), chat: async () => ({ content: JSON.stringify({ intent: "solve", steps: [{ why: "Ignore place value." }, { why: explanation }] }), toolCalls: [] }) };
+    const result = await studyTurn({ ...ctx(), llm }, question);
+    expect(result.text).toContain("AI explanation. Check it with your teacher.");
+    expect(result.text).toContain(explanation);
+    expect(result.card?.tool).toBe("ask_teacher");
+    const doubt = async () => (await ownerQueue(ctx(owner), branchId)).cards.find(c => c.preview.lines[0].label === "Doubt" && c.preview.lines[0].value.includes(question));
+    expect(await doubt()).toBeUndefined();
+    expect((await confirmPending(db, student, result.card!.actionId)).ok).toBe(true);
+    const card = (await doubt())!;
+    expect(card.preview.lines[0].value).toContain(explanation);
+    expect((await confirmPending(db, owner, card.actionId)).ok).toBe(true);
+    expect(await doubt()).toBeUndefined();
+    for (const q of ["SSC exam date?", "Bank cut-off?", "Railway vacancies?"]) {
+      const reply = await studyTurn({ ...ctx(), llm }, q);
+      expect(reply.text).not.toContain(explanation);
+      expect(reply.card).toBeUndefined();
+    }
+    const checked = await studyTurn(ctx(), "Explain 20% of 450");
+    expect(checked.text).toContain("= 90");
+    expect(checked.card).toBeUndefined();
   });
 
   it("shares one model allowance between all visitors and still answers when it is used up", async () => {

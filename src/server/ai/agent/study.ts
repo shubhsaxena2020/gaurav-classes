@@ -33,6 +33,8 @@ For a standalone maths or study doubt return {"intent":"solve","steps":[{"why":"
 Use two to five teacher-like steps in the question's language. No digits in why, never state an uncomputed numeric answer. For maths give calc using only numbers from the question, standard constants and + - * / ^ ( ). Repeat expressions instead of using intermediate results as inputs. Omit calc for conceptual steps. No LaTeX.`;
 
 export type StudyReply = { text: string; card?: PendingCard; warning?: string };
+const examFact = /\b(?:cut[\s-]?offs?|vacanc(?:y|ies)|exam dates?|exam schedule|notification dates?|last date|application deadline|admit card|number of posts)\b|\b(?:when|date|kab)\b.*\b(?:exam|ssc|bank|railway|recruitment)\b|\b(?:exam|ssc|recruitment)\b.*\b(?:when|dates?|kab)\b|कट[ -]?ऑफ|रिक्ति|वैकेंसी|परीक्षा.*(?:कब|तिथि|तारीख)/i;
+const official = "Please check the official exam notice for dates, cut-offs and vacancies.";
 const locked = "A test is in progress. Finish it before asking for study help.";
 const help = "I can explain a study doubt or check your own released results, fees, attendance, homework and classes.";
 
@@ -100,6 +102,7 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string): Pro
   await assertAiSwitches(db, scope, "assistant", { branchId });
   const blocked = await protectedQuestion(db, student, question);
   if (blocked) return { text: blocked };
+  if (examFact.test(question)) return { text: official };
   const parent = scope.role === "parent";
   const today = todayIST();
   let draft: z.infer<typeof proposal>;
@@ -119,7 +122,15 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string): Pro
   const answer = (text: string) => ({ text, warning });
   const action = draft.intent;
   if (action === "other" || (parent && ["plan", "practice", "solve"].includes(action))) return answer(parent ? "Ask about your linked child’s released results, attendance, fees, homework or classes." : help);
-  if (action === "solve") return answer(solve(question, draft.steps));
+  if (action === "solve") {
+    const working = solve(question, draft.steps);
+    if (examFact.test(working)) return answer(official);
+    if (!draft.steps?.some(step => !step.calc) || working.startsWith("I couldn't check")) return answer(working);
+    const text = "AI explanation. Check it with your teacher.\n\n" + working;
+    const card = await createPending(db, scope, "ask_teacher", { branchId, studentId, question, text },
+      { title: "Ask Gaurav Sir", lines: [{ label: "Doubt", value: question }, { label: "Send to", value: "Gaurav Sir" }] });
+    return { text, card };
+  }
   if (action === "fees") {
     const f = await feeView(db, fresh, scope.userId);
     return answer(`Balance ${formatINR(f.balancePaise)} · Paid ${formatINR(f.paidPaise)}` +
@@ -154,6 +165,17 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string): Pro
   const scores = results.flatMap(r => r ? [`${r.test.title} · ${r.score/100}/${r.max/100} · rank ${r.rank} of ${r.participants}`] : []);
   return answer([scores.join("\n") || "No released results yet.", weak.length ? "Review next · " + weak.map(t => `${t.chapter} (${t.percent}%)`).join(", ") : "",
     action === "progress" ? `${attendance}\n${homework.length} homework task${homework.length === 1 ? "" : "s"} waiting.` : ""].filter(Boolean).join("\n\n"));
+}
+
+export async function askTeacher({ db, scope, actionId }: ToolCtx, p: Record<string, unknown>) {
+  const student = await viewerContext(db, { id: scope.userId, role: scope.role });
+  if (scope.role !== "student" || !student || student.studentId !== p.studentId || student.branchId !== p.branchId) throw new AuthzError();
+  assertBranch(scope, student.branchId);
+  const blocked = await protectedQuestion(db, student, String(p.question));
+  if (blocked) throw new UserError(blocked);
+  await db.insert(agentWork).values({ branchId: student.branchId, userId: scope.userId, kind: "study_doubt", ref: actionId!,
+    data: { name: student.name, question: p.question, explanation: p.text } });
+  return { message: "Sent to Gaurav Sir." };
 }
 
 export async function saveStudy({ db, scope, actionId }: ToolCtx, p: Record<string, unknown>) {

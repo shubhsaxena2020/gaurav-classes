@@ -66,7 +66,7 @@ export async function runRetention(db: DB, opts: { now?: Date; chunk?: number } 
     removed[name] = count(await db.execute(q));
   };
 
-  await run("agent_work", sql`with d as (delete from agent_work where id in (select id from agent_work where kind in ('brief','sent','question') and created_at < ${cutoff(now, 30)} limit ${chunk}) returning 1) select count(*)::int as n from d`);
+  await run("agent_work", sql`with d as (delete from agent_work where id in (select id from agent_work where kind in ('brief','sent','question','study_doubt') and created_at < ${cutoff(now, 30)} limit ${chunk}) returning 1) select count(*)::int as n from d`);
   await run("live_events", sql`with d as (delete from live_events where id in (select id from live_events where created_at < ${cutoff(now, 7)} limit ${chunk}) returning 1) select count(*)::int as n from d`);
   await run("live_messages", sql`with d as (delete from live_messages where id in (select id from live_messages where created_at < ${cutoff(now, 7)} or (kind='signal' and created_at < ${cutoff(now, 1)}) limit ${chunk}) returning 1) select count(*)::int as n from d`);
   await run("live_presence", sql`with d as (delete from live_presence where (class_id,user_id) in (select p.class_id,p.user_id from live_presence p join live_classes c on c.id=p.class_id where coalesce(c.ended_at,p.seen_at) < ${cutoff(now, 30)} limit ${chunk}) returning 1) select count(*)::int as n from d`);

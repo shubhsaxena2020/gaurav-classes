@@ -57,7 +57,9 @@ export async function submitRegistration(db: DB, input: RequestInput, ip = "", h
   const [dup] = await db
     .select({ id: registrationRequests.id })
     .from(registrationRequests)
-    .where(and(eq(registrationRequests.branchId, b.id), eq(registrationRequests.phone, phone), eq(registrationRequests.status, "pending")))
+    .where(and(eq(registrationRequests.branchId, b.id), eq(registrationRequests.phone, phone), eq(registrationRequests.status, "pending"),
+      hideDuplicate ? and(eq(registrationRequests.name, name), eq(registrationRequests.className, input.className.trim().slice(0, 40)),
+        input.batchId ? eq(registrationRequests.batchId, input.batchId) : isNull(registrationRequests.batchId)) : undefined))
     .limit(1);
   if (dup && hideDuplicate) return dup;
   if (dup) throw new UserError("We already have a request from this number. The centre will contact you soon.");
