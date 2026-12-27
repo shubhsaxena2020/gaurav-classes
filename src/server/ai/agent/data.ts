@@ -6,13 +6,14 @@ import { centre } from "./datasets/centre";
 import { learning } from "./datasets/learning";
 import { teaching } from "./datasets/teaching";
 import { familyDatasets } from "./datasets/family";
+import { liveDatasets, liveQuery, liveTeaching } from "./datasets/live";
 import "./people";
 import "./datasets/charts";
 export { familyDatasets };
 
-const staffDatasets = [...records, ...centre, ...learning, ...teaching];
+const staffDatasets = [...records, ...centre, ...learning, ...liveTeaching(teaching)];
 export function datasetsFor(role: Role) {
-  return (role === "student" || role === "parent" ? familyDatasets : staffDatasets).filter(d => can(role, d.perm));
+  return (role === "student" || role === "parent" ? [...familyDatasets, ...liveDatasets] : staffDatasets).filter(d => can(role, d.perm));
 }
 
 const description = "Read all matching records. Money in rupees. Grouped columns are fn_column or count for *. Use the returned ref for charts and files.";
@@ -23,6 +24,6 @@ registerTool(defineTool({
     const visible = datasetsFor(ctx.scope.role);
     const ds = visible.find(d => d.name === q.dataset);
     if (!ds) return { kind: "error", message: "Choose a dataset from " + visible.map(d => d.name).join(", ") + "." };
-    return query(ctx, ds, q);
+    return ds.name.startsWith("live_") ? liveQuery(ctx, ds, q) : query(ctx, ds, q);
   },
 }));

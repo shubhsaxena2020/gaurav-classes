@@ -1,0 +1,146 @@
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { and, eq, sql } from "drizzle-orm";
+import { createTestDb, type DB } from "@/db";
+import { DEMO_IDS as ids } from "@/db/seed";
+import { auditLog, batches, contentItems, liveClasses, liveGoogle, livePresence, liveWaConsent, notificationEvents, students } from "@/db/schema";
+import { addDays, todayIST } from "@/lib/money";
+import { loadAuthedUser } from "@/server/auth-core";
+import { makeScope } from "@/server/scope";
+import { setSwitch } from "@/server/ai/service";
+import { runTurn } from "@/server/ai/agent/loop";
+import type { ChatLlm } from "@/server/ai/agent/llm";
+import { confirmPending, createPending } from "@/server/ai/agent/pending";
+import { toolByName, type ToolCtx } from "@/server/ai/agent/tools";
+import { finishLiveAction } from "@/server/live-changes";
+import { seal } from "@/server/live-google";
+import { roomCommand } from "@/server/live-room";
+import { roomFor } from "@/server/live-classes";
+
+let db: DB, owner: ToolCtx, teacher: ToolCtx, student: ToolCtx, parent: ToolCtx;
+const tomorrow = addDays(todayIST(), 1);
+const plan = { operation: "plan", batch: "SSC Morning", subject: "Percentage", provider: "youtube", date: tomorrow, time: "18:00" };
+const request = "start a live class for SSC Morning at 6 pm on percentage";
+const write = toolByName("do_action")!;
+const read = toolByName("query_data")!;
+const prepare = (c: ToolCtx, userText: string, values: object) =>
+  write.prepare({ ...c, userText }, write.schema.parse({ action: "live_class", values }));
+async function confirm(c: ToolCtx, message: string, values: object) {
+  const prep = await prepare(c, message, values);
+  if (prep.kind !== "preview") throw Error(JSON.stringify(prep));
+  const card = await createPending(db, c.scope, "do_action", prep.payload, prep.preview);
+  const out = await confirmPending(db, c.scope, card.actionId);
+  if (!out.ok) throw Error(out.error);
+  expect((await confirmPending(db, c.scope, card.actionId))).toMatchObject({ ok: true, replayed: true });
+  return out.result;
+}
+async function rows(c: ToolCtx, dataset: string, id: string) {
+  const q = { dataset, filters: [{ column: "room", op: "is", value: id }] };
+  const answer = await read.prepare(c, read.schema.parse(q));
+  if (answer.kind !== "answer") throw Error("Missing answer");
+  return (answer.model as { sample: Record<string, unknown>[] }).sample;
+}
+function turn(c: ToolCtx, message: string, args: object, tool = "do_action") {
+  const sent: string[] = [];
+  const llm: ChatLlm = { name: "local", model: "local", async chat(messages) {
+    sent.push(JSON.stringify(messages));
+    if (sent.length > 1) return { content: "Check the details below.", toolCalls: [] };
+    return { content: null, toolCalls: [{ id: "local", type: "function", function: { name: tool, arguments: JSON.stringify(args) } }] };
+  } };
+  return runTurn({ ...c, llm }, message).then(r => ({ ...r, sent }));
+}
+
+beforeAll(async () => {
+  db = await createTestDb("multi");
+  const context = async (id: string) => ({ db, scope: makeScope((await loadAuthedUser(db, id))!), ip: "", now: new Date() });
+  await db.execute(sql`insert into user_branches(user_id,branch_id) values (${ids.parent},${ids.geeta}) on conflict do nothing`);
+  [owner, teacher, student, parent] = await Promise.all([ids.owner, ids.teacherMath, ids.student, ids.parent].map(context));
+  await setSwitch(db, owner.scope, ids.geeta, "assistant", true);
+  await db.update(batches).set({ name: plan.batch }).where(eq(batches.id, ids.batchGnMaths10));
+  await db.update(students).set({ name: "Riya Demo" }).where(eq(students.id, ids.stuDemo));
+  await db.insert(liveWaConsent).values({ studentId: ids.stuDemo, phone: "9000000031", recordedBy: ids.teacherMath });
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+it("previews the audience, refreshes changed recipients and rejects timetable and family writes", async () => {
+  const fake = vi.fn();
+  vi.stubGlobal("fetch", fake);
+  for (const name of ["WHATSAPP_TOKEN", "WHATSAPP_PHONE_ID", "WHATSAPP_TEMPLATE"]) vi.stubEnv(name, "local");
+  const preview = await prepare(teacher, request, plan);
+  if (preview.kind !== "preview") throw Error(JSON.stringify(preview));
+  expect(preview.preview.lines[0].value).toMatch(/students of SSC Morning see a notice.*WhatsApp: 1 numbers with consent/);
+  const card = await createPending(db, teacher.scope, "do_action", preview.payload, preview.preview);
+  await db.delete(liveWaConsent).where(eq(liveWaConsent.studentId, ids.stuDemo));
+  expect(await confirmPending(db, teacher.scope, card.actionId)).toMatchObject({ ok: false, refreshed: expect.anything() });
+  expect(await db.select().from(liveClasses).where(eq(liveClasses.title, plan.subject))).toHaveLength(0);
+  expect(fake).not.toHaveBeenCalled();
+  await expect(prepare(student, request, plan)).rejects.toThrow();
+  await expect(prepare(parent, request, plan)).rejects.toThrow();
+  expect(await prepare(teacher, "What is on the timetable tomorrow?", plan)).toMatchObject({ kind: "error" });
+  expect(await prepare(teacher, "Schedule an ordinary lesson tomorrow", plan)).toMatchObject({ kind: "error" });
+});
+
+it("keeps a class on provider failure, changes time, attaches a link and cancels with one notice", async () => {
+  vi.stubEnv("GOOGLE_CLIENT_ID", "local");
+  vi.stubEnv("GOOGLE_CLIENT_SECRET", "private-client-marker");
+  vi.stubEnv("GOOGLE_TOKEN_KEY", Buffer.alloc(32, 3).toString("base64"));
+  await db.insert(liveGoogle).values({ userId: teacher.scope.userId, token: seal("private-grant-marker", teacher.scope.userId), youtube: true, meet: true });
+  const fake = vi.fn(async () => new Response(null, { status: 503 }));
+  vi.stubGlobal("fetch", fake);
+  const result = await confirm(teacher, request, plan);
+  expect(fake).not.toHaveBeenCalled();
+  const id = result.link!.href.split("/").pop()!;
+  await finishLiveAction(db, teacher.scope, result);
+  expect(result.message).toContain("Paste your joining link");
+  expect(fake).toHaveBeenCalledTimes(1);
+  expect(await roomFor(db, student.scope, id)).toMatchObject({ link: "", startedAt: null });
+  const move = { operation: "move", room: id, date: tomorrow, time: "19:00" };
+  await confirm(teacher, "make it 7 instead", move);
+  await confirm(teacher, "move the live class again", { ...move, time: "19:30" });
+  const link = "https://youtu.be/abcdefghijk";
+  await confirm(teacher, "use this YouTube link " + link, { operation: "link", room: id, link });
+  expect((await roomFor(db, teacher.scope, id)).link).toBe("abcdefghijk");
+  await confirm(teacher, "cancel tomorrow's live class and tell the students", { operation: "cancel", room: id });
+  const notices = await db.select().from(notificationEvents).where(eq(notificationEvents.liveClassId, id));
+  expect(notices.filter(n => n.kind === "class_cancelled")).toHaveLength(1);
+  await expect(roomCommand(db, teacher.scope, id, { type: "start" })).rejects.toThrow();
+  expect(JSON.stringify([result, notices, await db.select().from(auditLog)])).not.toMatch(/private-(client|grant)-marker/);
+});
+
+it("uses real confirmed changes, scoped reads, links, doubts, vote totals, attendance and replay removal", async () => {
+  const link = "https://youtu.be/zyxwvutsrqp";
+  const result = await confirm(teacher, request + " " + link, { ...plan, subject: "Fractions", link });
+  const id = result.link!.href.split("/").pop()!;
+  await db.update(batches).set({ name: "Police batch" }).where(eq(batches.id, ids.batchGnMaths10));
+  await confirm(teacher, "I am going live now for the police batch", { operation: "open", batch: "Police batch" });
+  const sync = { type: "sync", heartbeat: true, after: 0 } as const;
+  await roomCommand(db, student.scope, id, sync);
+  await roomCommand(db, student.scope, id, { type: "chat", kind: "doubt", text: "Why divide?" });
+  await roomCommand(db, teacher.scope, id, { type: "poll", question: "Ten plus ten?", options: ["10","20","30","40"], correct: "B" });
+  const r = await roomFor(db, teacher.scope, id);
+  await roomCommand(db, student.scope, id, { type: "vote", pollId: r.pollId!, vote: "B" });
+  expect(await rows(teacher, "live_polls", id)).toContainEqual(expect.objectContaining({ option: "B · 20", votes: 1 }));
+  expect(await rows(parent, "live_doubts", id)).toHaveLength(1);
+  const other = { ...teacher, scope: { ...teacher.scope, userId: ids.owner } };
+  expect(await rows(other, "live_classes", id)).toHaveLength(0);
+  const q = { dataset: "live_classes", filters: [{ column: "status", op: "is", value: "live" }] };
+  const answer = await turn(student, "is any class live?", q, "query_data");
+  expect(answer.cards).toContainEqual(expect.objectContaining({ type: "link", label: "Join now", href: "/classes/" + id }));
+  await db.update(livePresence).set({ elapsedMs: 65000 }).where(and(eq(livePresence.classId, id), eq(livePresence.userId, ids.student)));
+  await confirm(teacher, "end the live class", { operation: "end", room: id });
+  expect(await rows(teacher, "live_replays", id)).toHaveLength(1);
+  await confirm(teacher, "remove the replay", { operation: "remove_replay", room: id });
+  expect(await rows(student, "live_replays", id)).toHaveLength(0);
+  expect((await db.select().from(contentItems).where(eq(contentItems.storageRef, "zyxwvutsrqp")))[0].deletedAt).toBeTruthy();
+  await confirm(teacher, "put the recording in the notes", { operation: "publish_replay", room: id });
+  expect(await rows(student, "live_replays", id)).toHaveLength(1);
+  const yesterday = addDays(todayIST(), -1);
+  await db.update(liveClasses).set({ startedAt: new Date(yesterday + "T12:00:00+05:30"), endedAt: new Date(yesterday + "T12:02:00+05:30") }).where(eq(liveClasses.id, id));
+  expect(await rows(parent, "live_attendance", id)).toMatchObject([{ student: "Riya Demo", seconds: 65, status: "present" }]);
+  const family = await turn(parent, "did Riya attend the live class", { dataset: "live_attendance", show: true }, "query_data");
+  expect(JSON.stringify(family.sent)).not.toMatch(/Riya Demo|zyxwvutsrqp/);
+  const missed = await turn(teacher, "who missed yesterday's live class", { dataset: "live_attendance", from: yesterday, to: yesterday, filters: [{ column: "status", op: "is", value: "absent" }], show: true }, "query_data");
+  expect(missed.cards.some(c => c.type === "report")).toBe(true);
+  expect(JSON.stringify(missed.sent)).not.toMatch(/Riya Demo|Aarav Demo Sharma|zyxwvutsrqp/);
+  await expect(rows({ ...parent, child: ids.stuAarav }, "live_attendance", id)).rejects.toThrow();
+  await db.update(batches).set({ name: plan.batch }).where(eq(batches.id, ids.batchGnMaths10));
+});
