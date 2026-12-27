@@ -35,6 +35,9 @@ export function applyEvent(reply: Reply, event: TurnEvent): Reply {
 export async function readTurn(body: ReadableStream<Uint8Array>, receive: (event: TurnEvent) => void) {
   const reader = body.getReader();
   const decoder = new TextDecoder();
+  // Match the turn route's five-minute limit even if the connection never closes.
+  const cancel = () => { void reader.cancel().catch(() => {}); };
+  const timeout = setTimeout(cancel, 300_000);
   let buffer = "";
   try {
     for (;;) {
@@ -50,6 +53,7 @@ export async function readTurn(body: ReadableStream<Uint8Array>, receive: (event
       if (done) throw new Error("Incomplete answer");
     }
   } finally {
-    await reader.cancel().catch(() => {});
+    clearTimeout(timeout);
+    cancel();
   }
 }
