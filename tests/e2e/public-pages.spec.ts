@@ -63,7 +63,7 @@ test("phone navigation keeps call, class and login actions at hand @mobile", asy
   await expect(page.locator("main").getByText("Book a free demo class").first()).toBeInViewport();
   await page.getByRole("button", { name: "Open menu" }).click();
   await page.getByRole("dialog", { name: "Menu" }).getByText("Timetable & batches").click();
-  await expect(page.getByText("Sample", { exact: true })).toBeVisible();
+  await expect(page.getByText("Sample", { exact: true }).first()).toBeVisible();
   await expect(page.locator("tbody tr")).toHaveCount(6);
   await page.locator("footer").scrollIntoViewIfNeeded();
   await expect(dock).toBeInViewport();
