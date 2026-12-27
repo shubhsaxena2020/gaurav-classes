@@ -30,8 +30,8 @@ beforeAll(async () => {
 });
 
 const cases: [string, Record<string,unknown>, number][] = [
-  ["student", { name: "Aarav Demo Sharma" }, 42],
-  ["teacher", { name: "Demo Teacher Maths" }, 45],
+  ["student", { name: "Aarav Demo Sharma" }, 36],
+  ["teacher", { name: "Demo Teacher Maths" }, 34],
   ["test_results", { dataset: "test_results", filters: [{ column: "student", op: "is", value: "Aarav" }] }, 8],
   ["attendance", { dataset: "attendance", group_by: [{ column: "date",period: "month" }], measures: [{fn:"sum",column:"absent"}] }, 8],
   ["fees", { dataset: "fees", group_by: ["batch"], measures: [{fn:"sum",column:"balance"}] }, 10],
