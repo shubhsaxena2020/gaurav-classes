@@ -7,6 +7,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { sameOrigin } from "@/lib/same-origin";
 import { RunningClass } from "@/server/live-classes";
 import { roomCommand } from "@/server/live-room";
+import { kickDrain } from "@/server/kick";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   if (!sameOrigin(req) || !req.headers.get("content-type")?.startsWith("application/json")) return new Response(null, { status: 403 });
@@ -19,7 +20,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const rate = rateLimit("live:" + type + ":" + user.id, limit, 60000);
   if (!rate.ok) return Response.json({ error: "Slow down and try again shortly." }, { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } });
   try {
-    return Response.json(await roomCommand(await getDb(), scopeOf(user), (await params).id, input.data) ?? {});
+    const result = await roomCommand(await getDb(), scopeOf(user), (await params).id, input.data);
+    if (type === "start" || (type === "sync" && result?.changed)) kickDrain();
+    return Response.json(result ?? {});
   } catch (e) {
     if (e instanceof RunningClass) return Response.json({ error: e.message, roomId: e.roomId }, { status: 409 });
     if (e instanceof AuthzError || e instanceof UserError) return Response.json({ error: e.message }, { status: e instanceof AuthzError ? 403 : 400 });

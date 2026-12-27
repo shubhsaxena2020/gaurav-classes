@@ -50,15 +50,20 @@ export const getUser = cache(async (): Promise<SessionUser | null> => userFromTo
 /** For pages: redirect to login when signed out, to /forbidden when the role lacks the permission. */
 export async function requirePage(perm?: Permission): Promise<SessionUser> {
   const u = await getUser();
-  if (!u) redirect("/login");
+  if (!u) return signIn();
   if (perm && !can(u.role, perm)) redirect("/forbidden");
   return u;
+}
+
+async function signIn(): Promise<never> {
+  const path = (await headers()).get("x-class-return");
+  redirect(path && /^\/classes\/[\da-f-]{36}$/i.test(path) ? "/login?next=" + encodeURIComponent(path) : "/login");
 }
 
 /** Path-based guard using the same ROUTE_RULES table the tests exercise. */
 export async function requirePath(pathname: string): Promise<SessionUser> {
   const u = await getUser();
-  if (!u) redirect("/login");
+  if (!u) return signIn();
   if (!canAccessPath(u.role, pathname)) redirect(can(u.role, "dashboard.view") ? "/forbidden" : homeFor(u.role));
   return u;
 }

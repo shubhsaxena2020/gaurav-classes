@@ -331,6 +331,7 @@ it.each([ids.owner, ids.adminGeeta, ids.teacherMath, ids.student, ids.parent])("
         });
       const receipt = (await listPayments(tx, desk.scope, { studentId: student }))[0].receiptLabel;
       const cases: Record<string, Record<string, unknown>> = {
+        live_class: { operation: "plan", batch, date: day, time: "18:00", subject: "Percentage", provider: "youtube", link: "https://youtu.be/abcdefghijk" },
         add_student: { name: "Sample Learner", phone: "9001234556", branch },
         edit_student: edit,
         student_active: { student: ids.stuKabir, active: false },

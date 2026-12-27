@@ -13,6 +13,7 @@ import { assistantContext } from "@/server/ai/agent/request";
 import { chatHistory, clearHistory, runTurn, type ChatCard, type TurnCard } from "@/server/ai/agent/loop";
 import { cancelPending, confirmPending, type PendingCard } from "@/server/ai/agent/pending";
 import { kickDrain } from "@/server/kick";
+import { finishLiveAction } from "@/server/live-changes";
 import { addSourceDocument, removeSourceDoc } from "@/server/ai/testgen/bank";
 import { generateTest, GenerateParams } from "@/server/ai/testgen/generate";
 import { editQuestion, markReviewed } from "@/server/ai/testgen/review";
@@ -48,6 +49,7 @@ export async function confirmAssistantAction(id: string, omit?: number[]): Promi
     const u = await requirePerm("assistant.use");
     const out = await confirmPending(await getDb(), scopeOf(u), String(id), { ip: await clientIp(), omit });
     if (!out.ok) return { ok: false, error: out.error, refreshed: out.refreshed };
+    if (!out.replayed && out.result.link?.href.startsWith("/classes/")) await finishLiveAction(await getDb(), scopeOf(u), out.result, String(id));
     for (const p of ["/students", "/batches", "/attendance", "/announcements", "/tests", "/dashboard", "/admissions", "/homework", "/timetable", "/classes", "/inbox", "/study"]) revalidatePath(p);
     revalidatePath("/assistant");
     revalidatePath("/fees", "layout");

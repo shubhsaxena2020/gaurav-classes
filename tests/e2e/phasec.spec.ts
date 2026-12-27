@@ -26,23 +26,25 @@ test.describe("phase C: closures and bulk changes", () => {
   const bulkDay = classDay(48);
 
   test("closure: preview lists the classes, publishing cancels them, teacher and student see it, undo restores", async ({ page, browser }) => {
+    const title = "E2E Founders Day " + Date.now();
     await loginAs(page, ACCOUNTS.adminGeeta);
     await page.goto("/timetable/closures");
     await page.getByLabel("First day", { exact: true }).fill(closed);
-    await page.getByLabel("Name", { exact: true }).fill("E2E Founders Day");
+    await page.getByLabel("Name", { exact: true }).fill(title);
     await page.getByRole("button", { name: "Preview what it cancels" }).click();
     await expect(page.getByTestId("closure-preview-summary")).toContainText(/\d+ classes? would be cancelled/);
     await expect(page.getByTestId("closure-classes")).toContainText("Class 10 Morning");
+    const preview = page.url();
     // Previewing changed nothing: the class on that day is still live.
     await page.goto(`/timetable?date=${closed}`);
     const cls = weekClasses(page, closed, "Class 10 Morning");
     await expect(cls).toHaveAttribute("data-status", "scheduled");
 
-    await page.goto(`/timetable/closures?branch=00000000-0000-4000-8000-000000000101&from=${closed}&to=${closed}&title=E2E+Founders+Day&kind=holiday&preview=1`);
+    await page.goto(preview);
     await page.getByRole("button", { name: /^Publish and cancel/ }).click();
     await expect(page.getByText(/Closure published: \d+ classes? cancelled/)).toBeVisible();
     await page.goto("/timetable/closures");
-    await expect(page.getByTestId("closures")).toContainText("E2E Founders Day");
+    await expect(page.getByTestId("closures")).toContainText(title);
 
     await page.goto(`/timetable?date=${closed}`);
     await expect(cls).toHaveAttribute("data-status", "cancelled");
@@ -51,39 +53,39 @@ test.describe("phase C: closures and bulk changes", () => {
     // The teacher sees the cancelled class and the calendar entry, but cannot open the admin screen.
     const t = await inNewContext(browser, ACCOUNTS.teacher);
     await t.page.goto(`/timetable?date=${closed}`);
-    await expect(t.page.locator(`tbody[data-date="${closed}"]`).getByTestId("closure-calendar")).toContainText("E2E Founders Day");
+    await expect(t.page.locator(`tbody[data-date="${closed}"]`).getByTestId("closure-calendar")).toContainText(title);
     const teacherClass = weekClasses(t.page, closed, "Class 10 Morning");
     await expect(teacherClass).toBeVisible();
     await expect(teacherClass).toHaveAttribute("data-status", "cancelled");
     await t.page.goto("/timetable/closures");
     await expect(t.page).toHaveURL(/\/portal$/); // turned away to the teacher home
     await t.page.goto("/inbox");
-    await expect(t.page.getByTestId("inbox-item").first()).toContainText("E2E Founders Day");
+    await expect(t.page.getByTestId("inbox-item").first()).toContainText(title);
     await t.ctx.close();
 
     // The student and a parent get exactly one notice for the closure.
     for (const who of [ACCOUNTS.student, ACCOUNTS.parent]) {
       const s = await inNewContext(browser, who);
       await s.page.goto("/inbox");
-      await expect(s.page.getByTestId("inbox-item").filter({ hasText: "E2E Founders Day" })).toHaveCount(1);
+      await expect(s.page.getByTestId("inbox-item").filter({ hasText: title })).toHaveCount(1);
       await s.ctx.close();
     }
 
     // R7: one centre, so the second admin login sees the closure too.
     const k = await inNewContext(browser, ACCOUNTS.adminKalyanpur);
     await k.page.goto("/timetable/closures");
-    await expect(k.page.getByText("E2E Founders Day").first()).toBeVisible();
+    await expect(k.page.getByText(title).first()).toBeVisible();
     await k.ctx.close();
 
     // Undo restores the class and tells people.
     await page.goto("/timetable/closures");
     await page.getByRole("button", { name: "Undo closure" }).first().click();
-    await expect(page.getByText(/Undone recently:.*E2E Founders Day/)).toBeVisible(); // it left the calendar
+    await expect(page.getByText(new RegExp("Undone recently:.*" + title))).toBeVisible(); // it left the calendar
     await page.goto(`/timetable?date=${closed}`);
     await expect(cls).toHaveAttribute("data-status", "scheduled");
     const s2 = await inNewContext(browser, ACCOUNTS.student);
     await s2.page.goto("/inbox");
-    await expect(s2.page.getByTestId("inbox-item").filter({ hasText: "Closure cancelled: E2E Founders Day" })).toHaveCount(1);
+    await expect(s2.page.getByTestId("inbox-item").filter({ hasText: "Closure cancelled: " + title })).toHaveCount(1);
     await s2.ctx.close();
   });
 

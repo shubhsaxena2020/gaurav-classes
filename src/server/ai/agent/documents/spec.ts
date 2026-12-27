@@ -56,6 +56,7 @@ export const fileRequest = fileSpec.partial({ format: true, title: true, blocks:
 type Input = Spec["blocks"][number];
 export type Questions = Extract<Input, { type: "questions" }>;
 export type Paper = { type: "paper"; title: string; minutes: number; marks: number; each?: number; sheet?: boolean; keyOnly?: boolean; penalty: string;
+  warning?: string;
   origin?: { bank: number; written: number; review: number[]; repeated?: number; pattern?: string };
   questions: { section: string; stem: string; options: string[]; solution?: string }[] };
 export type Grid = { type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds>; register?: boolean };

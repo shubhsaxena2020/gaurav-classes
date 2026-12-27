@@ -681,6 +681,19 @@ export const migrations: { tag: string; statements: string[] }[] = [
     ]
   },
   {
+    "tag": "0035_live_connections",
+    "statements": [
+      "ALTER TYPE notification_kind ADD VALUE IF NOT EXISTS 'class_planned';",
+      "ALTER TABLE live_classes\n  ADD COLUMN origin text NOT NULL DEFAULT '',\n  ADD COLUMN request_id uuid UNIQUE,\n  ADD COLUMN managed boolean NOT NULL DEFAULT false,\n  ADD COLUMN check_after timestamptz;",
+      "ALTER TABLE notification_events ADD COLUMN live_class_id uuid;",
+      "CREATE UNIQUE INDEX live_notice_once ON notification_events(live_class_id, kind);",
+      "CREATE TABLE live_google (\n  user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,\n  token text NOT NULL,\n  youtube boolean NOT NULL,\n  meet boolean NOT NULL\n);",
+      "CREATE TABLE live_wa_consent (\n  student_id uuid PRIMARY KEY REFERENCES students(id) ON DELETE CASCADE,\n  phone text NOT NULL,\n  recorded_by uuid NOT NULL REFERENCES users(id),\n  created_at timestamptz NOT NULL DEFAULT now()\n);",
+      "CREATE TABLE live_wa (\n  event_id uuid NOT NULL REFERENCES notification_events(id) ON DELETE CASCADE,\n  phone text NOT NULL,\n  status text NOT NULL DEFAULT 'queued',\n  attempts integer NOT NULL DEFAULT 0,\n  PRIMARY KEY (event_id, phone)\n);",
+      "DO $$\nDECLARE t text;\nBEGIN\n  FOREACH t IN ARRAY ARRAY['live_google','live_wa_consent','live_wa'] LOOP\n    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);\n    IF EXISTS (SELECT FROM pg_roles WHERE rolname='anon') THEN\n      EXECUTE format('REVOKE ALL ON TABLE public.%I FROM anon', t);\n    END IF;\n    IF EXISTS (SELECT FROM pg_roles WHERE rolname='authenticated') THEN\n      EXECUTE format('REVOKE ALL ON TABLE public.%I FROM authenticated', t);\n    END IF;\n  END LOOP;\nEND $$;"
+    ]
+  },
+  {
     "tag": "0036_attendance_and_preferences",
     "statements": [
       "-- A transfer affects only future rosters. Keep the student's membership on already saved sheets.\nALTER TABLE attendance_sheets ADD COLUMN transfer_roster jsonb NOT NULL DEFAULT '{}';",

@@ -1,4 +1,5 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { clientId } from "@/lib/client-id";
 import { and, eq, sql } from "drizzle-orm";
 import { createTestDb, type DB } from "@/db";
 import { DEMO_IDS as ids } from "@/db/seed";
@@ -19,6 +20,17 @@ const teacher = makeScope({ id: ids.teacherMath, name: "Teacher", role: "teacher
 const student = makeScope({ id: ids.student, name: "Student", role: "student", branchIds: [ids.geeta] });
 const input = { batchId: ids.batchGnMaths10, title: "Live maths", source: "board" };
 const sync = { type: "sync", after: 0, heartbeat: true } as const;
+
+it("generates classroom command IDs on plain HTTP without randomUUID", () => {
+  vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
+  try {
+    const id = clientId();
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(clientId()).not.toBe(id);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 it("sorts by displayed time, deduplicates refreshes and redacts wall payments", () => {
   const fee = { id: 3, createdAt: new Date(1000), kind: "payment_recorded", payload: { name: "Diya Demo Verma", paise: 250000, batch: "Morning" } };
@@ -84,7 +96,7 @@ describe("live classroom", () => {
     expect((await liveFeed(db, student, 0)).some(e => e.payload.paise || e.payload.name)).toBe(false);
   });
   it("keeps the answer secret until close and rejects missing options, early disclosure and late votes", async () => {
-    const poll = { type: "poll", question: "What is 65²?", options: ["4025", "4225", "4325", "4425"], correct: "B" } as const;
+    const poll = { type: "poll", clientId: clientId(), previous: null, question: "What is 65²?", options: ["4025", "4225", "4325", "4425"], correct: "B" } as const;
     expect(command.safeParse({ ...poll, options: ["1", "2", "3", " "] }).success).toBe(false);
     await roomCommand(db, teacher, id, command.parse(poll));
     const open = await roomCommand(db, student, id, sync);
@@ -94,6 +106,8 @@ describe("live classroom", () => {
     await expect(roomCommand(db, student, id, { type: "closePoll", pollId })).rejects.toThrow(AuthzError);
     await roomCommand(db, student, id, { type: "vote", pollId, vote: "B" });
     await roomCommand(db, teacher, id, { type: "closePoll", pollId });
+    await roomCommand(db, teacher, id, command.parse(poll));
+    await expect(roomCommand(db, teacher, id, command.parse({ ...poll, clientId: clientId() }))).rejects.toThrow(/newer poll/);
     expect(await roomCommand(db, student, id, sync)).toMatchObject({ poll: { correct: "B", closed: true, counts: [0, 1, 0, 0] } });
     await expect(roomCommand(db, student, id, { type: "vote", pollId, vote: "C" })).rejects.toThrow(AuthzError);
   });
@@ -103,13 +117,17 @@ describe("live classroom", () => {
     await roomCommand(db, student, room, sync);
     const filter = and(eq(livePresence.classId, room), eq(livePresence.userId, student.userId));
     await db.update(livePresence).set({ seenAt: new Date(Date.now() - 60000) }).where(filter);
-    const chat = { type: "chat", kind: "doubt", clientId: crypto.randomUUID(), text: "Could you repeat this?" } as const;
+    const chat = { type: "chat", kind: "doubt", clientId: clientId(), text: "Could you repeat this?" } as const;
     await expect(roomCommand(db, student, room, chat)).rejects.toThrow(/Reconnect/);
     await roomCommand(db, student, room, sync);
     await roomCommand(db, student, room, chat);
     await roomCommand(db, student, room, chat);
     expect((await roomCommand(db, student, room, sync))?.messages).toHaveLength(1);
-    const vote = { type: "vote", pollId: crypto.randomUUID(), vote: "A" } as const;
+    const hand = { ...chat, kind: "hand", clientId: clientId() } as const;
+    await roomCommand(db, student, room, hand);
+    await roomCommand(db, student, room, hand);
+    expect((await roomCommand(db, student, room, sync))?.messages?.filter(m => m.kind === "hand")).toHaveLength(1);
+    const vote = { type: "vote", pollId: clientId(), vote: "A" } as const;
     const latest = { ...vote, vote: "B" } as const;
     expect(queueCommand([vote, chat], latest)).toEqual([chat, latest]);
     await expect(roomCommand(db, student, room, latest)).rejects.toThrow(AuthzError);
@@ -182,7 +200,7 @@ describe("live classroom", () => {
   it("restores unconfirmed attendance time without reconnecting viewers", async () => {
     const db = isolated;
     const classId = await createRoom(db, teacher, input);
-    await db.insert(livePresence).values({ classId, branchId: ids.geeta, userId: student.userId, elapsedMs: 60000, peerId: crypto.randomUUID() });
+    await db.insert(livePresence).values({ classId, branchId: ids.geeta, userId: student.userId, elapsedMs: 60000, peerId: clientId() });
     await roomCommand(db, teacher, classId, { type: "end", recording: "" });
     const room = await roomFor(db, teacher, classId);
     const before = await rollCall(db, teacher, room);

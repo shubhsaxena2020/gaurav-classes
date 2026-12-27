@@ -19,7 +19,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
   const page = await listEvents(db, scope, { cursor: after });
   return (
     <>
-      <PageHeader title="Sent notices" subtitle="Schedule changes and announcements, and which families still need a WhatsApp message. Nothing is sent automatically: you press each link." />
+      <PageHeader title="Sent notices" subtitle="See who opened a notice and which families still need a WhatsApp message." />
       {page.rows.length === 0 ? (
         <EmptyState title="Nothing sent yet" body="Cancel or move a class, or post an announcement, and it will show here." />
       ) : (
