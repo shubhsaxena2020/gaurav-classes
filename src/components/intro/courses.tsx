@@ -14,7 +14,7 @@ export function Courses() {
           const guide = guides[name];
           // The browser carries each miniature into its course page on document navigation.
           return (
-            <a key={id} href={`/courses/${id}`} aria-label={`${name} course`}>
+            <a key={id} href={`/courses/${id}`}>
               <span>{name}</span>
               <picture>
                 <source media="(max-width: 480px)" srcSet={`/brand/thumbs/${id}.webp`} />
