@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { saveAnswerAction, submitAttemptAction } from "@/actions/tests";
+import { syncAttemptAction } from "@/actions/tests";
+import { keepDraft, readDraft } from "@/lib/device-drafts";
 import { fmtMarks } from "@/server/tests-core";
 import { cn } from "@/lib/utils";
 import { Button, Card } from "@/components/ui";
 
-export type RunnerQuestion = { id: string; ord: number; type: "mcq_single" | "mcq_multi" | "numeric"; body: string; options: string[]; marks: number; negative: number };
+import type { PaperQuestion as RunnerQuestion } from "@/server/tests";
 export type RunnerLabels = {
   timeLeft: string;
   question: string; // "Question {n} of {total}"
@@ -39,12 +40,10 @@ const clock = (ms: number) => {
 };
 const isAnswered = (r: Resp | undefined) => !!r && ("options" in r ? r.options.length > 0 : r.value.trim() !== "");
 
-/**
- * The timed attempt screen. The server owns the clock: `deadlineAt` comes from the server, the browser only counts down
- * to it (corrected for the browser's clock offset) and the server refuses any save or submit after it. Every answer is
- * autosaved as it changes, so closing the tab or losing the network loses at most the last second of typing.
- */
-export function AttemptRunner({ attemptId, title, questions, saved, deadlineAt, serverNow, labels }: { attemptId: string; title: string; questions: RunnerQuestion[]; saved: Record<string, unknown>; deadlineAt: number; serverNow: number; labels: RunnerLabels }) {
+type Draft = { answers: Record<string, Resp>; times: Record<string, number>; submit: boolean };
+
+/** The server owns the deadline. Only changes that it acknowledges leave the device queue. */
+export function AttemptRunner({ attemptId, title, questions, saved, deadlineAt, serverNow, labels, elapsedMs, practice }: { attemptId: string; title: string; questions: RunnerQuestion[]; saved: Record<string, unknown>; deadlineAt: number; serverNow: number; labels: RunnerLabels; elapsedMs: Record<string, number>; practice: boolean }) {
   const router = useRouter();
   const [idx, setIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<string, Resp>>(() => {
@@ -52,82 +51,144 @@ export function AttemptRunner({ attemptId, title, questions, saved, deadlineAt, 
     for (const q of questions) o[q.id] = (saved[q.id] as Resp) ?? null;
     return o;
   });
-  const offset = useRef(0); // browser clock minus server clock, measured when the page loads
+  const offset = useRef(0);
   const [left, setLeft] = useState(() => deadlineAt - serverNow);
-  const [save, setSave] = useState<"saved" | "saving" | "error">("saved");
+  const [save, setSave] = useState<"saved" | "saving" | "offline" | "memory">("saved");
   const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const answersRef = useRef(answers);
-  useEffect(() => {
-    answersRef.current = answers;
-  }, [answers]);
-  const inflight = useRef(0);
-  const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
-  const done = useRef(false);
-  const msLeft = useRef(deadlineAt - serverNow); // updated by the clock tick below
+  const key = "gc.attempt." + attemptId;
+  const pending = useRef<Draft | null>(null);
+  const sending = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const spent = useRef<Record<string, number>>(Object.fromEntries(questions.map(q => [q.id, elapsedMs[q.id] ?? 0])));
+  const entered = useRef(0);
+  const current = useRef(questions[0].id);
+  const finished = useRef(false);
+  const capture = useCallback(() => {
+    const now = performance.now();
+    const id = current.current;
+    if (entered.current) spent.current[id] = (spent.current[id] ?? 0) + Math.round(now - entered.current);
+    entered.current = now;
+    return { ...spent.current };
+  }, []);
 
-  const persist = useCallback(
-    (qid: string, resp: Resp) => {
-      inflight.current++;
-      setSave("saving");
-      saveAnswerAction(attemptId, qid, resp)
-        .then((r) => setSave(r.ok ? (inflight.current <= 1 ? "saved" : "saving") : "error"))
-        .catch(() => setSave("error"))
-        .finally(() => {
-          inflight.current--;
-        });
-    },
-    [attemptId],
-  );
-
-  const change = (qid: string, resp: Resp, delay = 0) => {
-    setAnswers((a) => ({ ...a, [qid]: resp }));
-    setConfirming(false);
-    clearTimeout(timers.current[qid]);
-    if (delay) {
-      setSave("saving");
-      timers.current[qid] = setTimeout(() => persist(qid, resp), delay);
-    } else persist(qid, resp);
-  };
-
-  const submit = useCallback(async () => {
-    if (done.current) return;
-    done.current = true;
-    setSubmitting(true);
-    Object.values(timers.current).forEach(clearTimeout);
-    const r = await submitAttemptAction(attemptId, answersRef.current).catch(() => ({ ok: false, error: labels.saveFailed }));
-    setError(!r.ok && r.error ? r.error : "");
-    // A failed submit (network drop) must be retryable while time is left; after the deadline the server closes the attempt by itself.
-    if (!r.ok && msLeft.current > 0) {
-      done.current = false;
-      setSubmitting(false);
+  const flush = useCallback(async () => {
+    const packet = pending.current;
+    if (sending.current || !packet || finished.current) return;
+    const retry = () => setSave(keepDraft(key, pending.current) ? "offline" : "memory");
+    if (!navigator.onLine) return retry();
+    sending.current = true;
+    if (packet.submit || Object.keys(packet.answers).length) setSave("saving");
+    try {
+      const r = await syncAttemptAction({ attemptId, practice, ...packet });
+      offset.current = r.serverNow - Date.now();
+      if (r.serverNow >= deadlineAt || (r.ok && packet.submit)) {
+        finished.current = true;
+        pending.current = null;
+        keepDraft(key, null);
+        window.scrollTo(0, 0);
+        router.refresh();
+        return;
+      }
+      if (!r.ok) {
+        setError(r.error || labels.saveFailed);
+        retry();
+        return;
+      }
+      setError("");
+      // An edit during this request created a newer packet. Never discard it on an old acknowledgement.
+      if (pending.current === packet) {
+        pending.current = null;
+        keepDraft(key, null);
+        setSave("saved");
+      }
+    } catch {
+      retry();
+    } finally {
+      sending.current = false;
     }
-    router.refresh();
-  }, [attemptId, labels.saveFailed, router]);
+  }, [attemptId, practice, key, deadlineAt, labels.saveFailed, router]);
+
+  const enqueue = useCallback((answers: Record<string, Resp>, submit = false, delay = 0) => {
+    if (finished.current || pending.current?.submit) return;
+    const packet = { answers: { ...pending.current?.answers, ...answers }, times: capture(), submit };
+    pending.current = packet;
+    const stored = keepDraft(key, packet);
+    if (submit) setSubmitting(true);
+    if (!navigator.onLine) setSave(stored ? "offline" : "memory");
+    else if (submit || Object.keys(packet.answers).length) setSave("saving");
+    clearTimeout(timer.current);
+    timer.current = setTimeout(flush, delay);
+  }, [capture, flush, key]);
+
+  const go = (i: number) => {
+    enqueue({});
+    current.current = questions[i].id;
+    setIdx(i);
+  };
+  const change = (qid: string, resp: Resp, delay = 0) => {
+    if (submitting) return;
+    answersRef.current = { ...answersRef.current, [qid]: resp };
+    setAnswers(answersRef.current);
+    setConfirming(false);
+    enqueue({ [qid]: resp }, false, delay);
+  };
+  const submit = useCallback(() => enqueue(answersRef.current, true), [enqueue]);
 
   useEffect(() => {
     offset.current = serverNow - Date.now();
+    entered.current = performance.now();
     const tick = () => {
       const remaining = deadlineAt - (Date.now() + offset.current);
       setLeft(remaining);
-      msLeft.current = remaining;
-      if (remaining <= 0) void submit();
+      if (remaining <= 0) submit();
     };
-    tick();
+    const offline = () => setSave(pending.current && !keepDraft(key, pending.current) ? "memory" : "offline");
+    const online = () => {
+      if (pending.current) void flush();
+      else setSave("saved");
+    };
+    const init = setTimeout(() => {
+      const draft = readDraft<Draft>(key);
+      if (draft && !pending.current) {
+        pending.current = draft;
+        answersRef.current = { ...answersRef.current, ...draft.answers };
+        setAnswers(answersRef.current);
+        spent.current = draft.times;
+        setSubmitting(draft.submit);
+        void flush();
+      }
+      if (!navigator.onLine) offline();
+      tick();
+    }, 0);
     const h = setInterval(tick, 1000);
-    return () => clearInterval(h);
-  }, [deadlineAt, serverNow, submit]);
+    const retry = setInterval(() => { if (navigator.onLine && pending.current) void flush(); }, 2000);
+    const pace = setInterval(() => { if (!pending.current) enqueue({}); }, 15000);
+    window.addEventListener("online", online);
+    window.addEventListener("offline", offline);
+    return () => {
+      clearTimeout(init);
+      clearTimeout(timer.current);
+      clearInterval(h);
+      clearInterval(retry);
+      clearInterval(pace);
+      window.removeEventListener("online", online);
+      window.removeEventListener("offline", offline);
+    };
+  }, [deadlineAt, serverNow, submit, flush, enqueue, key]);
 
   const q = questions[idx];
   const cur = answers[q.id];
   const answeredCount = useMemo(() => questions.filter((x) => isAnswered(answers[x.id])).length, [answers, questions]);
   const low = left < 5 * 60_000;
 
+  const waiting = save === "offline" || save === "memory";
   if (left <= 0)
     return (
       <Card className="p-5 text-center" role="status">
-        <p className="font-bold">{labels.timeUp}</p>
+        <p className="font-bold">{waiting ? "Time is up. Only answers received by the server before the deadline count. Reconnecting…" : labels.timeUp}</p>
         {error && <p className="mt-2 text-sm text-muted">{error}</p>}
       </Card>
     );
@@ -149,8 +210,13 @@ export function AttemptRunner({ attemptId, title, questions, saved, deadlineAt, 
         </p>
       </div>
 
+      <div role="status" className={cn("text-sm font-semibold", waiting ? "rounded-xl bg-warn-tint p-3 text-warn" : "text-muted")}>
+        <span data-testid="save-state">{save === "saved" ? labels.saved : save === "saving" ? labels.saving : save === "offline" ? "Waiting for connection · Saved on this device" : "Kept in memory only · Keep this tab open"}</span>
+        {save === "saved" && " on the server"}
+        {waiting && <p className="mt-1 text-xs">Keep this tab open. {submitting ? "Submission" : "Changes"} will retry automatically. The timer keeps running. Only answers received before time runs out count.</p>}
+      </div>
       <Card className="p-4">
-        <p className="text-xs font-bold uppercase tracking-wide text-muted">{fill(labels.question, { n: idx + 1, total: questions.length })}</p>
+        <p className="text-xs font-bold uppercase tracking-wide text-muted">{q.section && <span className="text-brand">{q.section} · </span>}{fill(labels.question, { n: idx + 1, total: questions.length })}</p>
         <p className="mt-2 whitespace-pre-wrap break-words text-base font-semibold leading-relaxed" data-testid="question-body">
           {q.body}
         </p>
@@ -162,11 +228,13 @@ export function AttemptRunner({ attemptId, title, questions, saved, deadlineAt, 
           {q.type === "numeric" ? (
             <input
               key={q.id}
+              maxLength={100}
+              disabled={submitting}
               inputMode="decimal"
               autoComplete="off"
               aria-label={labels.numericPlaceholder}
               placeholder={labels.numericPlaceholder}
-              defaultValue={cur && "value" in cur ? cur.value : ""}
+              value={cur && "value" in cur ? cur.value : ""}
               onChange={(e) => change(q.id, e.target.value.trim() ? { value: e.target.value } : null, 600)}
               className="h-12 w-full rounded-xl border border-line bg-surface px-4 text-lg font-semibold focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/10"
               data-testid="numeric-input"
@@ -176,7 +244,7 @@ export function AttemptRunner({ attemptId, title, questions, saved, deadlineAt, 
               const on = !!cur && "options" in cur && cur.options.includes(i);
               return (
                 <label key={i} className={cn("flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border px-3 py-3 text-sm font-medium", on ? "border-brand bg-brand-tint" : "border-line bg-surface hover:border-brand/40")}>
-                  <input type={q.type === "mcq_single" ? "radio" : "checkbox"} name={`q-${q.id}`} checked={on} onChange={() => toggle(i)} className="mt-0.5 size-5 shrink-0 accent-[var(--brand)]" />
+                  <input disabled={submitting} type={q.type === "mcq_single" ? "radio" : "checkbox"} name={`q-${q.id}`} checked={on} onChange={() => toggle(i)} className="mt-0.5 size-5 shrink-0 accent-[var(--brand)]" />
                   <span className="min-w-0 break-words">
                     <span className="font-bold">{String.fromCharCode(65 + i)}.</span> {o}
                   </span>
@@ -193,10 +261,10 @@ export function AttemptRunner({ attemptId, title, questions, saved, deadlineAt, 
       </Card>
 
       <div className="flex items-center gap-2">
-        <Button type="button" variant="secondary" className="h-11 flex-1" disabled={idx === 0} onClick={() => setIdx(idx - 1)}>
+        <Button type="button" variant="secondary" className="h-11 flex-1" disabled={idx === 0} onClick={() => go(idx - 1)}>
           {labels.prev}
         </Button>
-        <Button type="button" variant="secondary" className="h-11 flex-1" disabled={idx === questions.length - 1} onClick={() => setIdx(idx + 1)} data-testid="next">
+        <Button type="button" variant="secondary" className="h-11 flex-1" disabled={idx === questions.length - 1} onClick={() => go(idx + 1)} data-testid="next">
           {labels.next}
         </Button>
       </div>
@@ -205,7 +273,7 @@ export function AttemptRunner({ attemptId, title, questions, saved, deadlineAt, 
         <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">{labels.palette}</p>
         <div className="flex flex-wrap gap-2">
           {questions.map((x, i) => (
-            <button key={x.id} type="button" onClick={() => setIdx(i)} aria-label={`${i + 1}`} aria-current={i === idx ? "true" : undefined} className={cn("tabular grid size-10 place-items-center rounded-lg border text-sm font-bold", i === idx ? "border-brand bg-brand text-brand-fg" : isAnswered(answers[x.id]) ? "border-ok/40 bg-ok-tint text-ok" : "border-line bg-surface text-muted")}>
+            <button key={x.id} type="button" onClick={() => go(i)} title={x.section} aria-label={`${i + 1}`} aria-current={i === idx ? "true" : undefined} className={cn("tabular grid size-10 place-items-center rounded-lg border text-sm font-bold", i === idx ? "border-brand bg-brand text-brand-fg" : isAnswered(answers[x.id]) ? "border-ok/40 bg-ok-tint text-ok" : "border-line bg-surface text-muted")}>
               {i + 1}
             </button>
           ))}
@@ -214,13 +282,10 @@ export function AttemptRunner({ attemptId, title, questions, saved, deadlineAt, 
       </Card>
 
       <div className="space-y-2">
-        <p className={cn("text-center text-xs font-semibold", save === "error" ? "text-bad" : "text-muted")} role="status" data-testid="save-state">
-          {save === "saved" ? labels.saved : save === "saving" ? labels.saving : labels.saveFailed}
-        </p>
         {confirming && <p className="rounded-lg bg-warn-tint px-3 py-2 text-center text-sm font-semibold text-warn">{labels.confirm}</p>}
         {error && <p className="rounded-lg bg-bad-tint px-3 py-2 text-center text-sm font-semibold text-bad">{error}</p>}
         <Button type="button" size="lg" variant={confirming ? "danger" : "primary"} className="h-12 w-full" disabled={submitting} onClick={() => (confirming ? void submit() : setConfirming(true))} data-testid="submit">
-          {labels.submit}
+          {submitting ? "Submitting…" : labels.submit}
         </Button>
       </div>
     </div>

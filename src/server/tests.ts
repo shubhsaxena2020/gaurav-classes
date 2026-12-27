@@ -391,7 +391,7 @@ export async function getTestForStaff(db: DB, scope: Scope, testId: string, now 
 type TQ = typeof testQuestions.$inferSelect;
 const gradable = (q: TQ): GradableQuestion => ({ id: q.id, type: q.type, options: q.options, answer: q.answer, marks: q.marks, negative: q.negative });
 
-async function loadResponses(db: DB, attemptId: string) {
+export async function loadResponses(db: DB, attemptId: string) {
   const rows = await db.select().from(attemptAnswers).where(eq(attemptAnswers.attemptId, attemptId));
   return new Map(rows.map((r) => [r.testQuestionId, r.response as unknown]));
 }
@@ -514,7 +514,7 @@ export async function publishResults(db: DB, scope: Scope, testId: string, publi
 export type StudentTestState = "upcoming" | "open" | "in_progress" | "submitted" | "missed" | "results";
 export type StudentTestRow = { id: string; title: string; batchId: string; batchName: string; startsAt: Date; endsAt: Date; durationMin: number; questions: number; state: StudentTestState; attemptId: string | null };
 
-async function visibleTest(db: DB, ctx: Pick<StudentContext, "batchIds" | "testBatchIds">, testId: string) {
+export async function visibleTest(db: DB, ctx: Pick<StudentContext, "batchIds" | "testBatchIds">, testId: string) {
   const ids = [...ctx.batchIds, ...(ctx.testBatchIds ?? [])];
   if (!isUuid(testId) || !ids.length) return null;
   const [t] = await db.select().from(tests).where(and(eq(tests.id, testId), eq(tests.status, "published"), isNull(tests.deletedAt), inArray(tests.batchId, ids)));
@@ -541,7 +541,7 @@ export async function studentTests(db: DB, ctx: StudentContext, now = new Date()
   return rows.map((r): StudentTestRow => {
     const over = r.deadlineAt && r.deadlineAt <= now;
     let state: StudentTestState;
-    if (r.attemptId && (r.submittedAt || over)) state = r.t.resultsPublishedAt ? "results" : "submitted";
+    if (r.attemptId && (r.submittedAt || over)) state = r.t.resultsPublishedAt && r.t.resultsPublishedAt <= now && r.t.endsAt <= now ? "results" : "submitted";
     else if (r.attemptId) state = "in_progress";
     else if (now < r.t.startsAt) state = "upcoming";
     else if (now < r.t.endsAt) state = "open";
@@ -579,7 +579,7 @@ export async function startAttempt(db: DB, ctx: StudentContext, testId: string, 
 async function ownAttempt(db: DB, ctx: StudentContext, attemptId: string) {
   if (!isUuid(attemptId)) throw new AuthzError();
   const [a] = await db.select().from(attempts).where(and(eq(attempts.id, attemptId), eq(attempts.studentId, ctx.studentId)));
-  if (!a) throw new AuthzError();
+  if (!a || a.branchId !== ctx.branchId || !(await visibleTest(db, ctx, a.testId))) throw new AuthzError();
   return a;
 }
 
@@ -591,7 +591,28 @@ export async function markingOf(db: DB, ctx: StudentContext, testId: string) {
   return q ?? null;
 }
 
-export type PaperQuestion = { id: string; ord: number; type: QuestionType; body: string; options: string[]; marks: number; negative: number };
+export function paperQuestion(q: TQ) {
+  return { id: q.id, ord: q.ord, section: q.subjectName, type: q.type, body: q.body, options: q.options as string[], marks: q.marks, negative: q.negative };
+}
+export type PaperQuestion = ReturnType<typeof paperQuestion>;
+
+// Dwell time is only a study aid. Never use it to determine the deadline or score.
+export function boundedTimes(times: Record<string, number>, ids: string[], budget: number) {
+  const out: Record<string, number> = {};
+  for (const id of ids) {
+    if (!Number.isSafeInteger(times[id]) || times[id] < 0) continue;
+    out[id] = Math.min(times[id], Math.max(0, budget));
+    budget -= out[id];
+  }
+  return out;
+}
+
+async function recordTimes(db: DB, a: AttemptRow, times: Record<string, number> | undefined, now: Date) {
+  if (!times) return;
+  const qs = await db.select({ id: testQuestions.id }).from(testQuestions).where(eq(testQuestions.testId, a.testId));
+  const elapsedMs = boundedTimes(times, qs.map(q => q.id), +now - +a.startedAt);
+  await db.update(attempts).set({ elapsedMs }).where(eq(attempts.id, a.id));
+}
 
 /**
  * What the student sees while writing: the questions without answers or explanations, their saved responses and the
@@ -612,14 +633,15 @@ export async function attemptPaper(db: DB, ctx: StudentContext, testId: string, 
     attemptId: a.id,
     deadlineAt: a.deadlineAt,
     serverNow: now,
-    questions: qs.map((q): PaperQuestion => ({ id: q.id, ord: q.ord, type: q.type, body: q.body, options: q.options as string[], marks: q.marks, negative: q.negative })),
+    questions: qs.map(paperQuestion),
+    elapsedMs: a.elapsedMs,
     saved: Object.fromEntries(saved) as Record<string, unknown>,
   };
 }
 
 /** Writes one answer. The caller holds the attempt row lock; a closed or late attempt changes nothing. */
 async function writeAnswerLocked(x: DB, a: AttemptRow, testQuestionId: string, raw: unknown, now: Date) {
-  if (a.submittedAt || now > a.deadlineAt) throw new UserError("This attempt is closed. Your earlier saved answers were kept.");
+  if (a.submittedAt || now >= a.deadlineAt) throw new UserError("This attempt is closed. Your earlier saved answers were kept.");
   const [q] = isUuid(testQuestionId) ? await x.select().from(testQuestions).where(and(eq(testQuestions.id, testQuestionId), eq(testQuestions.testId, a.testId))) : [];
   if (!q) throw new UserError("Question not found.");
   const clean = cleanResponse(q.type, (q.options as unknown[]).length, raw);
@@ -635,12 +657,19 @@ async function writeAnswerLocked(x: DB, a: AttemptRow, testQuestionId: string, r
 
 /** Autosave of one answer, under the attempt lock. Refused once the attempt is submitted or its deadline has passed. */
 export async function saveAnswer(db: DB, ctx: StudentContext, attemptId: string, testQuestionId: string, raw: unknown, now = new Date()) {
+  return saveProgress(db, ctx, attemptId, { [testQuestionId]: raw }, now);
+}
+
+/** Apply a reconnect batch atomically. A stale device cannot overwrite unrelated answers. */
+export async function saveProgress(db: DB, ctx: StudentContext, attemptId: string, answers: Record<string, unknown>, now = new Date(), times?: Record<string, number>) {
   await ownAttempt(db, ctx, attemptId);
   await db.transaction(async (tx) => {
     const x = tx as unknown as DB;
     const a = await lockAttempt(x, attemptId);
     if (!a || a.studentId !== ctx.studentId) throw new AuthzError();
-    await writeAnswerLocked(x, a, testQuestionId, raw, now);
+    if (a.submittedAt || now >= a.deadlineAt) throw new UserError("This attempt is closed.");
+    for (const [qid, raw] of Object.entries(answers)) await writeAnswerLocked(x, a, qid, raw, now);
+    await recordTimes(x, a, times, now);
   });
 }
 
@@ -649,18 +678,19 @@ export async function saveAnswer(db: DB, ctx: StudentContext, attemptId: string,
  * (all or none) and the score is computed from exactly those rows and stored. After the deadline the request is rejected and nothing it
  * carries is used; the attempt is closed from the answers autosaved before the deadline. Submitting twice returns the same stored result.
  */
-export async function submitAttempt(db: DB, ctx: StudentContext, attemptId: string, answers: Record<string, unknown> | undefined, now = new Date()) {
+export async function submitAttempt(db: DB, ctx: StudentContext, attemptId: string, answers: Record<string, unknown> | undefined, now = new Date(), times?: Record<string, number>) {
   await ownAttempt(db, ctx, attemptId);
   const out = await db.transaction(async (tx) => {
     const x = tx as unknown as DB;
     const a = await lockAttempt(x, attemptId);
     if (!a || a.studentId !== ctx.studentId) throw new AuthzError();
     if (a.submittedAt) return { kind: "already" as const, attempt: a, closed: false };
-    if (now > a.deadlineAt) {
+    if (now >= a.deadlineAt) {
       const f = await finalizeLocked(x, a, { auto: true, at: a.deadlineAt });
       return { kind: "late" as const, attempt: f.row, closed: f.closed };
     }
     if (answers) for (const [qid, raw] of Object.entries(answers)) await writeAnswerLocked(x, a, qid, raw, now);
+    await recordTimes(x, a, times, now);
     const f = await finalizeLocked(x, a, { auto: false, at: now });
     return { kind: "done" as const, attempt: f.row, closed: f.closed };
   });
@@ -678,33 +708,34 @@ function describe(type: QuestionType, options: string[], v: unknown) {
   return ((v as { options: number[] }).options ?? []).map((i) => `${optLetter(i)}. ${options[i] ?? ""}`).join(", ");
 }
 
-/** The student's own result. Null until the teacher publishes results, so answers and ranks never leak early. */
-export async function studentResult(db: DB, ctx: StudentContext, testId: string, now = new Date()) {
-  const t = await visibleTest(db, ctx, testId);
-  if (!t || !t.resultsPublishedAt) return null;
-  await finalizeExpired(db, t.id, now);
-  const { qs, ranked, byAttempt } = await resultRows(db, t.id);
-  const mine = ranked.find((r) => r.studentId === ctx.studentId);
-  if (!mine) return null;
-  const resp = byAttempt.get(mine.attemptId) ?? new Map<string, unknown>();
+export function reviewAnswers(qs: TQ[], resp: Map<string, unknown>) {
   const scored = scoreAttempt(qs.map(gradable), resp);
   const review: QuestionReview[] = qs.map((q, i) => {
     const cl = cleanResponse(q.type, (q.options as unknown[]).length, resp.get(q.id));
     return { ord: q.ord, body: q.body, options: q.options as string[], type: q.type, chapter: q.chapter, verdict: scored.per[i].verdict, delta: scored.per[i].delta, marks: q.marks, yourAnswer: describe(q.type, q.options as string[], cl), correctAnswer: describe(q.type, q.options as string[], q.type === "numeric" ? { value: (q.answer as { value: number }).value } : q.answer), explanation: q.explanation };
   });
+  return {
+    score: scored.score, correct: scored.correct, wrong: scored.wrong, skipped: scored.skipped, max: maxMarks(qs), review,
+    topics: topicAnalysis(review.map((r, i) => ({ subject: qs[i].subjectName, chapter: r.chapter || "General", verdict: r.verdict, delta: r.delta, marks: r.marks }))),
+  };
+}
+
+/** The student's own result. Null until the teacher publishes results, so answers and ranks never leak early. */
+export async function studentResult(db: DB, ctx: StudentContext, testId: string, now = new Date()) {
+  const t = await visibleTest(db, ctx, testId);
+  if (!t || !t.resultsPublishedAt || t.resultsPublishedAt > now || t.endsAt > now) return null;
+  await finalizeExpired(db, t.id, now);
+  const { qs, ranked, byAttempt } = await resultRows(db, t.id);
+  const mine = ranked.find((r) => r.studentId === ctx.studentId);
+  if (!mine) return null;
   const [b] = await db.select({ name: batches.name }).from(batches).where(eq(batches.id, t.batchId));
   return {
+    ...reviewAnswers(qs, byAttempt.get(mine.attemptId) ?? new Map()),
     test: { id: t.id, title: t.title, batchName: b?.name ?? "", endsAt: t.endsAt },
     score: mine.score,
-    max: maxMarks(qs),
     rank: mine.rank,
     participants: ranked.length,
     average: Math.round(ranked.reduce((s, r) => s + r.score, 0) / ranked.length),
-    correct: mine.correct,
-    wrong: mine.wrong,
-    skipped: mine.skipped,
-    topics: topicAnalysis(review.map((r, i) => ({ subject: qs[i].subjectName, chapter: r.chapter || "General", verdict: r.verdict, delta: r.delta, marks: r.marks }))),
-    review,
   };
 }
 

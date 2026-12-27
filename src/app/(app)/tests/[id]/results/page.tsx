@@ -6,9 +6,12 @@ import { getDb } from "@/db";
 import { requirePath, scopeOf } from "@/lib/auth";
 import { AuthzError, UserError } from "@/lib/errors";
 import { testResults } from "@/server/tests";
+import { boardPlan, reviewPriorities } from "@/server/board-review";
+import { queueBoardAction } from "@/actions/tests";
+import { fmtDateTime } from "@/lib/i18n";
 import { fmtMarks } from "@/server/tests-core";
 import { Bar } from "@/components/family-views";
-import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
+import { ActionForm, Badge, Button, Card, EmptyState, PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Test results" };
 export const dynamic = "force-dynamic";
@@ -23,6 +26,8 @@ export default async function TestResultsPage({ params }: { params: Promise<{ id
     if (e instanceof AuthzError || e instanceof UserError) notFound();
     throw e;
   }
+  const { missed, attention } = reviewPriorities(r);
+  const { next, queued } = await boardPlan(await getDb(), scopeOf(user), r.batch.id);
   return (
     <>
       <Link href={`/tests/${r.test.id}`} className="mb-3 inline-flex items-center gap-1 text-sm font-semibold text-muted hover:text-brand">
@@ -30,7 +35,7 @@ export default async function TestResultsPage({ params }: { params: Promise<{ id
       </Link>
       <PageHeader title="Results" subtitle={`${r.test.title} · ${r.batch.name}`} actions={r.test.resultsPublishedAt ? <Badge tone="ok">Published to students</Badge> : <Badge tone="warn">Not published yet</Badge>} />
 
-      <div className="mb-6 grid gap-3 sm:grid-cols-4">
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
           ["Submitted", String(r.rows.length)],
           ["Not attempted", String(r.notAttempted)],
@@ -48,6 +53,55 @@ export default async function TestResultsPage({ params }: { params: Promise<{ id
         <EmptyState title="No submitted attempts yet" body="Ranks and analysis appear once students submit." />
       ) : (
         <>
+          <div className="mb-7 grid items-start gap-5 lg:grid-cols-[1.2fr_1fr]">
+            <section className="min-w-0">
+              <h2 className="text-base font-bold">Most wrong answers</h2>
+              <p className="mb-3 mt-1 text-xs text-muted">Ranked by wrong answers on the official test. Skips are counted separately.</p>
+              <Card className="divide-y divide-line">
+                {!missed.length && <p className="p-4 text-sm text-muted">No wrong answers on this paper.</p>}
+                {missed.map(q => (
+                  <div key={q.id} className="space-y-2 p-4" data-testid="missed-question">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="break-words text-xs font-bold text-muted">Q{q.ord} · {q.chapter || "General"}</span>
+                      <Badge tone="bad">{q.wrong} of {r.rows.length} wrong</Badge>
+                    </div>
+                    <p className="wrap-anywhere text-sm font-semibold">{q.body}</p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs text-muted">{q.skipped} skipped</span>
+                      {r.test.resultsPublishedAt && (queued?.id === q.id ? <Badge tone="ok">On next board</Badge> :
+                        <ActionForm action={queueBoardAction} confirm={queued ? { title: "Replace the board question?", body: `This replaces Q${queued.ord} from ${queued.title} for this batch.`, label: "Replace question" } : undefined}>
+                          <input type="hidden" name="testId" value={id} />
+                          <input type="hidden" name="questionId" value={q.id} />
+                          <Button type="submit" size="sm" variant="secondary">Put on next board</Button>
+                        </ActionForm>)}
+                    </div>
+                  </div>
+                ))}
+                {missed.length > 0 && <div className="space-y-1 p-4 text-sm">
+                  {r.test.resultsPublishedAt ? <>
+                    <p className="text-xs text-muted">One question opens on this batch’s next live whiteboard.</p>
+                    {queued && <p className="break-words font-semibold">Queued · Q{queued.ord} from {queued.title}</p>}
+                    {next ? <Link href={`/classes/${next.id}`} className="block break-words font-semibold text-brand hover:underline">{next.title} · {fmtDateTime(next.when, "en")} →</Link> :
+                      <Link href="/classes" className="block font-semibold text-brand">Plan a whiteboard class →</Link>}
+                  </> : <p className="text-muted">Release results to put a question on the next live board.</p>}
+                </div>}
+              </Card>
+            </section>
+            <section className="min-w-0">
+              <h2 className="text-base font-bold">Students to check in with</h2>
+              <p className="mb-3 mt-1 text-xs text-muted">Up to five lowest scores with mistakes or skips. More wrong answers break a tie.</p>
+              <Card className="divide-y divide-line">
+                {!attention.length && <p className="p-4 text-sm text-muted">Everyone who submitted got full marks.</p>}
+                {attention.map(student => <div key={student.studentId} data-testid="attention-row" className="flex items-center justify-between gap-3 p-4">
+                  <div className="min-w-0">
+                    <p className="break-words text-sm font-bold">{student.name}</p>
+                    <p className="mt-1 text-xs text-muted">{student.wrong} wrong · {student.skipped} skipped</p>
+                  </div>
+                  <span className="tabular shrink-0 text-sm font-bold">{fmtMarks(student.score)} / {fmtMarks(r.max)}</span>
+                </div>)}
+              </Card>
+            </section>
+          </div>
           <h2 className="mb-3 text-base font-bold">Ranks in the batch</h2>
           <Card className="mb-8 overflow-x-auto" data-testid="rank-table">
             <table className="w-full min-w-[34rem] text-sm">

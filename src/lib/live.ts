@@ -45,19 +45,25 @@ export const command = z.discriminatedUnion("type", [
   z.object({ type: z.literal("end"), recording: z.string().trim().max(1500) }),
   z.object({ type: z.literal("recording"), recording: z.string().trim().min(1).max(1500) }),
   z.object({ type: z.literal("confirm"), present: z.array(id).max(5000) }),
-  z.object({ type: z.literal("chat"), kind: z.enum(["chat", "doubt", "hand"]), text: line }),
+  z.object({ type: z.literal("chat"), kind: z.enum(["chat", "doubt", "hand"]), text: line, clientId: id.optional() }),
   z.object({ type: z.literal("answer"), id: z.int().positive() }),
   z.object({ type: z.literal("mute"), userId: id, muted: z.boolean() }),
   z.object({ type: z.literal("clear") }),
   z.object({ type: z.literal("poll"), question: line, options: z.array(z.string().trim().min(1).max(100)).length(4), correct: z.enum(choices) }),
   z.object({ type: z.literal("closePoll"), pollId: id }),
   z.object({ type: z.literal("vote"), pollId: id, vote: z.enum(choices) }),
-  z.object({ type: z.literal("stroke"), stroke }),
+  z.object({ type: z.literal("stroke"), stroke, clientId: id.optional() }),
   z.object({ type: z.literal("camera"), on: z.boolean() }),
   z.object({ type: z.literal("watch"), on: z.boolean() }),
   z.object({ type: z.literal("signal"), to: id, camera: id, peer: id, sdp: z.string().max(24000) }),
 ]);
 export type Command = z.infer<typeof command>;
+export type PendingCommand = Extract<Command, { type: "chat" | "vote" | "stroke" }>;
+
+/** A replacement vote supersedes a queued vote for the same poll, never a later poll. */
+export function queueCommand(queue: PendingCommand[], cmd: PendingCommand) {
+  return [...queue.filter(c => cmd.type !== "vote" || c.type !== "vote" || c.pollId !== cmd.pollId), cmd];
+}
 export type Signal = { camera: string; peer: string; sdp: string };
 export type Snapshot = {
   status: "planned" | "live" | "ended";

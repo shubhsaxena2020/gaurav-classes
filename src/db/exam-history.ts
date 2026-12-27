@@ -99,6 +99,7 @@ async function seedPapers(db: DB, joined: number[], day: (offset: number) => str
   const questions: (typeof s.testQuestions.$inferInsert)[] = [];
   const attempts: (typeof s.attempts.$inferInsert)[] = [];
   const answers: (typeof s.attemptAnswers.$inferInsert)[] = [];
+  const practice: (typeof s.practiceRuns.$inferInsert)[] = [];
   groups.forEach((g, b) => {
     const batchId = g.id;
     const course = courses[g.course];
@@ -129,8 +130,18 @@ async function seedPapers(db: DB, joined: number[], day: (offset: number) => str
           answers.push({ attemptId, testQuestionId: q.id, branchId, response, updatedAt: new Date(+startedAt + 90000) });
         }
         const { correct, wrong, skipped, score } = scoreAttempt(qs, responses);
+        const duration = Math.floor(150000 + random() * 400000);
+        const weights = qs.map((_, k) => 3 + (i + k * 3) % 7);
+        const total = weights.reduce((a, b) => a + b, 0);
+        const elapsedMs = Object.fromEntries(qs.map((q, k) => [q.id, Math.floor(duration * weights[k] / total)]));
         attempts.push({ id: attemptId, testId, studentId: studentId(i), batchId, branchId, startedAt, deadlineAt: new Date(+startedAt + 600000),
-          submittedAt: new Date(+startedAt + Math.floor(150000 + random() * 400000)), scoreHundredths: score, correct, wrong, skipped });
+          submittedAt: new Date(+startedAt + duration), elapsedMs, scoreHundredths: score, correct, wrong, skipped });
+        if (!i && !b && round === 0) {
+          const start = +endsAt + 86400000;
+          practice.push({ id: examId(40001), attemptId, branchId, startedAt: new Date(start), deadlineAt: new Date(start + 600000),
+            submittedAt: new Date(start + 260000), elapsedMs: Object.fromEntries(qs.map((q, k) => [q.id, [50000, 72000, 98000, 40000][k]])),
+            responses: Object.fromEntries(qs.map(q => [q.id, q.subjectName === "English" ? null : q.answer])) });
+        }
       });
     });
   });
@@ -138,5 +149,6 @@ async function seedPapers(db: DB, joined: number[], day: (offset: number) => str
   await db.insert(s.testQuestions).values(questions);
   await db.insert(s.attempts).values(attempts);
   await db.insert(s.attemptAnswers).values(answers);
+  if (practice.length) await db.insert(s.practiceRuns).values(practice);
   await rebuildTestStats(db);
 }

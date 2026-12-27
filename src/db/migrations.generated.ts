@@ -637,5 +637,19 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "REVOKE ALL ON agent_work FROM PUBLIC;",
       "DO $$\nBEGIN\n  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN\n    REVOKE ALL ON agent_work FROM anon;\n  END IF;\n  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN\n    REVOKE ALL ON agent_work FROM authenticated;\n  END IF;\nEND $$;"
     ]
+  },
+  {
+    "tag": "0030_practice",
+    "statements": [
+      "ALTER TABLE attempts ADD COLUMN elapsed_ms jsonb NOT NULL DEFAULT '{}';",
+      "CREATE TABLE practice_runs (\n  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  branch_id uuid NOT NULL REFERENCES branches(id),\n  attempt_id uuid NOT NULL REFERENCES attempts(id) ON DELETE CASCADE,\n  started_at timestamptz NOT NULL,\n  deadline_at timestamptz NOT NULL,\n  submitted_at timestamptz,\n  question_ids jsonb,\n  responses jsonb NOT NULL DEFAULT '{}',\n  elapsed_ms jsonb NOT NULL DEFAULT '{}'\n);",
+      "CREATE INDEX practice_history_idx ON practice_runs(attempt_id, started_at);",
+      "CREATE UNIQUE INDEX practice_open_uq ON practice_runs(attempt_id) WHERE submitted_at IS NULL;",
+      "CREATE TABLE board_reviews (\n  batch_id uuid PRIMARY KEY REFERENCES batches(id) ON DELETE CASCADE,\n  branch_id uuid NOT NULL REFERENCES branches(id),\n  test_question_id uuid NOT NULL REFERENCES test_questions(id) ON DELETE CASCADE\n);",
+      "ALTER TABLE board_reviews ENABLE ROW LEVEL SECURITY;",
+      "ALTER TABLE practice_runs ENABLE ROW LEVEL SECURITY;",
+      "REVOKE ALL ON practice_runs, board_reviews FROM PUBLIC;",
+      "DO $$\nBEGIN\n  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN\n    REVOKE ALL ON practice_runs, board_reviews FROM anon;\n  END IF;\n  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN\n    REVOKE ALL ON practice_runs, board_reviews FROM authenticated;\n  END IF;\nEND $$;"
+    ]
   }
 ];

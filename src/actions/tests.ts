@@ -9,7 +9,9 @@ import { AuthzError, toActionError, UserError, type ActionState } from "@/lib/ac
 import { limitUser } from "@/lib/rate-limit";
 import { parseIstLocal } from "@/lib/money";
 import { viewerContext } from "@/server/access";
-import { createQuestion, createTest, importQuestions, publishResults, removeQuestion, removeTest, saveAnswer, setTestPublished, startAttempt, submitAttempt, updateQuestion, updateTest } from "@/server/tests";
+import { startPractice, writePractice } from "@/server/practice";
+import { queueBoardReview } from "@/server/board-review";
+import { createQuestion, createTest, importQuestions, publishResults, removeQuestion, removeTest, saveProgress, setTestPublished, startAttempt, submitAttempt, updateQuestion, updateTest } from "@/server/tests";
 import { parseMarks, parseNumber, type QuestionType, type StoredAnswer } from "@/server/tests-core";
 
 const uuid = z.string().uuid();
@@ -169,6 +171,18 @@ export async function removeTestAction(fd: FormData): Promise<ActionState> {
   }
 }
 
+export async function queueBoardAction(fd: FormData): Promise<ActionState> {
+  try {
+    const user = await requirePerm("tests.manage");
+    const id = uuid.parse(fd.get("testId"));
+    await queueBoardReview(await getDb(), scopeOf(user), id, uuid.parse(fd.get("questionId")));
+    revalidatePath(`/tests/${id}/results`);
+    return { ok: true, message: "Question saved for the next live board." };
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
 export async function publishResultsAction(fd: FormData): Promise<ActionState> {
   try {
     const u = await requirePerm("tests.manage");
@@ -204,25 +218,32 @@ export async function startAttemptAction(fd: FormData) {
   redirect(`/learn/tests/${encodeURIComponent(testId)}`);
 }
 
-/** Autosave of one answer; `raw` is {options:[...]} or {value:"..."} or null to clear. */
-export async function saveAnswerAction(attemptId: string, testQuestionId: string, raw: unknown): Promise<{ ok: boolean; error?: string }> {
+export async function startPracticeAction(fd: FormData): Promise<ActionState> {
   try {
-    await saveAnswer(await getDb(), await me(), attemptId, testQuestionId, raw);
-    return { ok: true };
+    const testId = uuid.parse(fd.get("testId"));
+    const id = await startPractice(await getDb(), await me(), testId, new Date(), fd.get("mode") === "mistakes");
+    redirect(`/learn/tests/${testId}?attempt=${id}`);
   } catch (e) {
-    if (e instanceof UserError || e instanceof AuthzError) return { ok: false, error: e.message };
-    console.error("autosave failed:", (e as Error)?.name);
-    return { ok: false, error: "Could not save." };
+    return toActionError(e);
   }
 }
 
-export async function submitAttemptAction(attemptId: string, answers: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {
+const progress = z.object({
+  attemptId: uuid, practice: z.boolean(), submit: z.boolean(),
+  answers: z.record(uuid, z.union([z.object({ options: z.array(z.int()).max(6) }), z.object({ value: z.string().max(100) }), z.null()])),
+  times: z.record(uuid, z.number().int().nonnegative()),
+});
+
+export async function syncAttemptAction(input: z.infer<typeof progress>) {
   try {
-    await submitAttempt(await getDb(), await me(), attemptId, answers);
-    return { ok: true };
+    const { attemptId, practice, submit, answers, times } = progress.parse(input);
+    const ctx = await me();
+    const db = await getDb();
+    if (practice) await writePractice(db, ctx, attemptId, answers, times, submit);
+    else if (submit) await submitAttempt(db, ctx, attemptId, answers, new Date(), times);
+    else await saveProgress(db, ctx, attemptId, answers, new Date(), times);
+    return { ok: true, serverNow: Date.now() } as const;
   } catch (e) {
-    if (e instanceof UserError || e instanceof AuthzError) return { ok: false, error: e.message };
-    console.error("submit failed:", (e as Error)?.name);
-    return { ok: false, error: "Could not submit." };
+    return { ok: false, error: toActionError(e).error, serverNow: Date.now() } as const;
   }
 }

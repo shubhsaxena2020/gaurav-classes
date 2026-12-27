@@ -14,6 +14,8 @@ import { studentStatement } from "@/server/ledger";
 import { reconcileSummaries } from "@/server/summaries";
 import { grade } from "@/server/tests-core";
 import { validateQuestion } from "@/server/tests";
+import { studentContext } from "@/server/access";
+import { practiceHistory } from "@/server/practice";
 import { receiptLabel, todayIST } from "@/lib/money";
 import { pilotEnabled, pilotLogin, pilotOwner, pilotStep } from "@/server/demo-pilot";
 import { runDemoStep, signInDemo } from "@/app/demo/actions";
@@ -49,6 +51,19 @@ describe("exam centre", () => {
     expect(days.n).toBeGreaterThanOrEqual(90);
     const [monthly] = await db.select({ slots: sum(s.attendanceMonthly.classes) }).from(s.attendanceMonthly);
     expect(monthly.slots).toBe(days.slots);
+  });
+
+  it("shows comparable practice, official pace and pending mistakes for the sample learner", async () => {
+    const learner = (await studentContext(db, examId(21)))!;
+    const { history, schedule, averages } = await practiceHistory(db, learner, paperId(0, 0));
+    expect(history).toHaveLength(2);
+    expect(history[1]).toMatchObject({ correct: 3, skipped: 1, seconds: 65 });
+    expect(schedule.once).toBe(2);
+    expect(schedule.due.sort()).toEqual(history[1].questions.slice(1).map(q => q.id).sort());
+    const official = await db.select().from(s.attempts).where(eq(s.attempts.testId, paperId(0, 0)));
+    for (const q of history[0].questions) {
+      expect(averages[q.id]).toBe(Math.round(official.reduce((n, a) => n + a.elapsedMs[q.id], 0) / official.length));
+    }
   });
 
   it("transfers the generated store into an empty pitch database without losing ledger rows", async () => {

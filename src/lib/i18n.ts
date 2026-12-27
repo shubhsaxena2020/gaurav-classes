@@ -126,7 +126,7 @@ const en = {
   "tests.continue": "Continue test",
   "tests.seeResult": "See result",
   "tests.rules": "Please read before you start",
-  "tests.rule1": "You get only one attempt. After you start, the timer keeps running even if you close the app.",
+  "tests.rule1": "You get one official attempt. The timer keeps running if you close the app. Practice opens after results are released.",
   "tests.rule2": "Your answers are saved automatically. Submit before the time is over. A late submission is not accepted.",
   "tests.rule3": "Correct answer: +{marks} marks. Wrong answer: -{neg} marks. Not answered: 0 marks.",
   "tests.waitingResults": "Your test is submitted",

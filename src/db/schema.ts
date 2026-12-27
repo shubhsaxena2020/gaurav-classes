@@ -593,6 +593,7 @@ export const attempts = pgTable(
     deadlineAt: timestamp("deadline_at", { withTimezone: true }).notNull(),
     submittedAt: timestamp("submitted_at", { withTimezone: true }),
     autoSubmitted: boolean("auto_submitted").notNull().default(false),
+    elapsedMs: jsonb("elapsed_ms").$type<Record<string, number>>().notNull().default({}),
     scoreHundredths: integer("score_hundredths"),
     correct: integer("correct"),
     wrong: integer("wrong"),
@@ -601,6 +602,28 @@ export const attempts = pgTable(
   // One attempt per student per test: a submitted attempt can never be reopened or restarted.
   (t) => [uniqueIndex("attempts_test_student_uq").on(t.testId, t.studentId), index("attempts_branch_idx").on(t.branchId), index("attempts_student_idx").on(t.studentId)],
 );
+
+// A practice run belongs to one official attempt. Only official attempts feed ranks and reports.
+export const practiceRuns = pgTable("practice_runs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  branchId: uuid("branch_id").notNull().references(() => branches.id),
+  attemptId: uuid("attempt_id").notNull().references(() => attempts.id, { onDelete: "cascade" }),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+  deadlineAt: timestamp("deadline_at", { withTimezone: true }).notNull(),
+  submittedAt: timestamp("submitted_at", { withTimezone: true }),
+  questionIds: jsonb("question_ids").$type<string[]>(),
+  responses: jsonb("responses").$type<Record<string, unknown>>().notNull().default({}),
+  elapsedMs: jsonb("elapsed_ms").$type<Record<string, number>>().notNull().default({}),
+}, t => [
+  index("practice_history_idx").on(t.attemptId, t.startedAt),
+  uniqueIndex("practice_open_uq").on(t.attemptId).where(sql`${t.submittedAt} is null`),
+]);
+
+export const boardReviews = pgTable("board_reviews", {
+  batchId: uuid("batch_id").primaryKey().references(() => batches.id, { onDelete: "cascade" }),
+  branchId: uuid("branch_id").notNull().references(() => branches.id),
+  testQuestionId: uuid("test_question_id").notNull().references(() => testQuestions.id, { onDelete: "cascade" }),
+});
 
 export const attemptAnswers = pgTable(
   "attempt_answers",

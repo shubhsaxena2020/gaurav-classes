@@ -9,13 +9,16 @@ import { attemptPaper, markingOf, studentResult, studentTests } from "@/server/t
 import { fmtMarks } from "@/server/tests-core";
 import { AttemptRunner } from "@/components/attempt-runner";
 import { ResultView } from "@/components/family-views";
+import { practiceHistory, practicePaper, submittedPace } from "@/server/practice";
+import { Pace, PracticeReview } from "@/components/practice-review";
 import { ActionForm, Badge, Button, Card } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Test" };
 export const dynamic = "force-dynamic";
 
-export default async function StudentTestPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function StudentTestPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ attempt?: string }> }) {
   const { id } = await params;
+  const { attempt } = await searchParams;
   const { user, db, ctx, t, locale } = await requireFamily("/learn");
   if (user.role !== "student") redirect(`/tests/${id}`);
   if (!ctx) notFound();
@@ -38,23 +41,31 @@ export default async function StudentTestPage({ params }: { params: Promise<{ id
     </div>
   );
 
-  if (row.state === "results") {
+  const practice = row.state === "results" && !!attempt;
+  const openRun = practice ? await practicePaper(db, ctx, id, now) : null;
+  if (row.state === "results" && (!openRun || openRun.attemptId !== attempt)) {
     const r = await studentResult(db, ctx, id, now);
     if (!r) notFound();
+    const data = await practiceHistory(db, ctx, id, now);
+    const index = Math.max(0, data.history.findIndex(a => a.id === attempt));
     return (
       <>
         {back}
         {head}
-        <ResultView r={r} t={t} />
+        <PracticeReview data={data} index={index} official={r} />
+        <ResultView r={index ? { ...r, ...data.history[index] } : r} t={t} practice={index > 0} />
       </>
     );
   }
 
-  if (row.state === "in_progress") {
-    const paper = await attemptPaper(db, ctx, id, now);
+  if (row.state === "in_progress" || openRun) {
+    const paper = openRun ?? await attemptPaper(db, ctx, id, now);
     if (!paper) redirect(`/learn/tests/${id}`); // the attempt just expired and was closed; the page now shows the submitted state
     return (
       <AttemptRunner
+        key={paper.attemptId}
+        practice={practice}
+        elapsedMs={paper.elapsedMs}
         attemptId={paper.attemptId}
         title={paper.test.title}
         questions={paper.questions}
@@ -97,6 +108,7 @@ export default async function StudentTestPage({ params }: { params: Promise<{ id
           <Badge tone="ok">{t("tests.state.submitted")}</Badge>
           <h2 className="mt-3 text-base font-bold">{t("tests.waitingResults")}</h2>
           <p className="mt-1 text-sm text-muted">{t("tests.waitingResultsBody")}</p>
+          <Pace rows={await submittedPace(db, ctx, id, now)} />
         </Card>
       )}
       {row.state === "missed" && (
