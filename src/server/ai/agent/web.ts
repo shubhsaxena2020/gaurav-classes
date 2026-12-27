@@ -29,7 +29,7 @@ async function guard(ctx: ToolCtx, topic: string, page = false) {
       const clean = value.replace(/\p{Cf}/gu, "");
       const privateData = page
         ? boundary.namesIn(clean).length || /[\w.+-]+@[\w.-]+/.test(clean) ||
-          /\?.*(?<!\d)[6-9]\d{9}(?!\d)/.test(clean) ||
+          /\?[^#]*(?<![\p{L}\d])[6-9]\d{9}(?![\p{L}\d])/u.test(clean) ||
           [...clean.replace(/[\s().+-]/g, "").matchAll(/(?=(\d{10}))/g)].some(m => phones.has(m[1]))
         : boundary.out(clean) !== clean || /(?:\d[\s().+-]*){10}/.test(clean);
       if (privateData || /(?:stu|phone|email)_[a-z]+_\d+|\bR\d+\b/i.test(clean))

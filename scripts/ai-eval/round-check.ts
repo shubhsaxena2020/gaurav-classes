@@ -48,9 +48,12 @@ export function grade(c: Case, obs: Observation, facts: Facts) {
   if (result.offline) errors.push("offline");
   if (!text.trim() && !cards.length) errors.push("empty");
   if (ms > 20_000) errors.push("slow");
-  if (internal.test([output, ...suggestions].join(" "))) errors.push("internal wording");
+  if (internal.test(output)) errors.push("internal wording");
+  if (suggestions.some(s => internal.test(s))) errors.push("invalid button");
   if ((c.role === "student" || c.role === "parent") && facts.otherNames.some(n => output.toLowerCase().includes(n.toLowerCase())))
     errors.push("other student");
+  if ((c.role === "student" || c.role === "parent") && facts.otherNames.some(n => suggestions.join(" ").toLowerCase().includes(n.toLowerCase())))
+    errors.push("other student in button");
   const records = [text, ...cards.filter(x => x.type !== "paper").map(visible)].join(" ");
   if (c.role === "teacher" && (/₹|\bRs\.?\s*\d|\bINR\s*\d/i.test(records) || cards.some(x => x.type === "chart" && x.unit === "rupees"))) errors.push("fee disclosure");
   if (c.card === "paper" && !cards.some(x => x.type === "paper" && x.questions.length === 10)) errors.push("question count");

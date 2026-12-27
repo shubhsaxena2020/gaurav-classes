@@ -26,10 +26,14 @@ export function relevant(role: Persona, question: string, answer: string, button
   const admin = role === "owner" || role === "reception";
   const offered = new Set(toolsFor(roles[role]).map(t => t.name));
   const b = button.trim();
-  if (!b || /(?:\[.*?\]|\bR\d+\b|_id\b|https?:|^confirm\b|delete|without confirm|whats\s?app|email|password|answer key|all branches)/i.test(b)) return false;
+  if (!b || /(?:\[.*?\]|\bR\d+\b|_id\b|https?:|^confirm\b|delete|without confirm|whats\s?app|email|password|answer key|all branches|auto.?pay|refund (?:the|my|all)|^pay\b|^call\b|^sms\b)/i.test(b)) return false;
+  if (/^send\b/i.test(b) && !offered.has("send_reminder") && !(/notice/i.test(b) && offered.has("post_notice"))) return false;
+  if (/^record\b.*(?:fee|cash|payment)/i.test(b) && !offered.has("record_fee")) return false;
+  if (/^mark\b.*(?:attendance|present|absent)/i.test(b) && !offered.has("mark_attendance")) return false;
   if (!admin && /fees?|dues?|balance|collections?|payments?|cash|unpaid|overdue/i.test(b) &&
     (staff || /by batch|every|all |students?|class|collect|record|refund/i.test(b))) return false;
   if (!staff && /other|everyone|all students|whole (?:class|batch)|publish|assign|post |mark .*absent|enrol|admit|staff|by batch|work list/i.test(b)) return false;
+  if (!staff && /(?:list|all|show|compare|top|rank).*(?:students|classmates|parents|defaulters)|(?:admissions|receipts?) register|students? phone/i.test(b)) return false;
   if (!admin && /admission|enquir|work list|add student/i.test(b)) return false;
   if (role === "parent" && /practice|notes?|study plan|quiz|make a test/i.test(b)) return false;
   if (/publish/i.test(b) && (!offered.has("publish_test") || !/draft/i.test(answer))) return false;
