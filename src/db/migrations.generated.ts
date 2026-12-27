@@ -666,7 +666,7 @@ export const migrations: { tag: string; statements: string[] }[] = [
     ]
   },
   {
-    "tag": "0034_study",
+    "tag": "0032_study",
     "statements": [
       "ALTER TABLE chapters ADD COLUMN subject text NOT NULL DEFAULT '';",
       "ALTER TABLE live_classes ADD COLUMN meeting_id text NOT NULL DEFAULT '',\n  ADD COLUMN passcode text NOT NULL DEFAULT '',\n  ADD COLUMN reusable boolean NOT NULL DEFAULT false;",
