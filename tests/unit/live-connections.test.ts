@@ -1,4 +1,5 @@
 import { beforeAll, expect, it, vi } from "vitest";
+import { clientId } from "@/lib/client-id";
 import { eq } from "drizzle-orm";
 import { createTestDb, type DB } from "@/db";
 import { DEMO_IDS as ids } from "@/db/seed";
@@ -34,7 +35,7 @@ it("plans and starts once, includes late enrolments and respects the parent rule
       endpoint: "https://fcm.googleapis.com/fcm/send/" + id, keys: { p256dh: "a".repeat(32), auth: "b".repeat(32) },
     });
     await db.update(students).set({ active: false }).where(eq(students.id, ids.stuDiya));
-    const plan = { ...input, requestId: crypto.randomUUID() };
+    const plan = { ...input, requestId: clientId() };
     const id = await createRoom(db, teacher, plan);
     expect(await createRoom(db, teacher, plan)).toBe(id);
     const notices = async (user: string) => (await listInbox(db, user)).rows.filter(r => r.liveClassId === id).map(r => r.kind);
@@ -124,7 +125,7 @@ it("reuses one Meet link for a batch and records the join only during class", as
 });
 
 it("delivers 200 consenting families in under a minute, five concurrent sends at most", async () => {
-  const rows = Array.from({ length: 200 }, (_, i) => ({ id: crypto.randomUUID(), userId: crypto.randomUUID(),
+  const rows = Array.from({ length: 200 }, (_, i) => ({ id: clientId(), userId: clientId(),
     phone: String(8100000000 + i), name: "Test " + i, branchId: ids.geeta }));
   await db.insert(users).values(rows.map(r => ({ id: r.userId, name: r.name, phone: r.phone, role: "student" as const, passwordHash: "disabled" })));
   await db.insert(students).values(rows);

@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { clientId } from "@/lib/client-id";
 import { afterEach, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "@/db";
@@ -76,7 +77,7 @@ it("uses state and PKCE, checks privacy, binds a stream, watches real status, en
   expect(b.status.privacyStatus).toBe("private");
   await prepareBroadcast(db, user.id, "Maths", new Date(), b.id, b.id);
   expect(b.status.privacyStatus).toBe("unlisted");
-  const input = { batchId: ids.batchGnMaths10, source: "youtube", youtubeMode: "create", title: "Maths", requestId: crypto.randomUUID() };
+  const input = { batchId: ids.batchGnMaths10, source: "youtube", youtubeMode: "create", title: "Maths", requestId: clientId() };
   const id = await createRoom(db, teacher, input);
   expect(await createRoom(db, teacher, input)).toBe(id);
   expect(created).toBe(1);
@@ -106,7 +107,7 @@ it("uses state and PKCE, checks privacy, binds a stream, watches real status, en
   const admin = makeScope({ id: ids.adminGeeta, name: "Admin", role: "branch_admin", branchIds: [ids.geeta] });
   b.status.lifeCycleStatus = "ready";
   b.id = "ab123456789";
-  const fallback = await createRoom(db, teacher, { ...input, requestId: crypto.randomUUID() });
+  const fallback = await createRoom(db, teacher, { ...input, requestId: clientId() });
   offline = true;
   await expect(watchBroadcast(db, await roomFor(db, teacher, fallback))).rejects.toThrow();
   await roomCommand(db, teacher, fallback, { type: "start", confirmed: true });
