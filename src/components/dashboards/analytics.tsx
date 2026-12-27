@@ -1,7 +1,8 @@
 import Link from "@/components/ui/link";
 import { getDb } from "@/db";
 import { formatINR } from "@/lib/money";
-import { admissionsByMonth, attendanceSeries, batchFill, collectionsSeries, duesAgeing, RANGES, scoreDistribution, type Range } from "@/server/analytics";
+import { dashboardDues, headline, type DashCtx } from "./context";
+import { dailySeries, admissionsByMonth, attendanceSeries, batchFill, collectionsSeries, duesAgeing, RANGES, scoreDistribution, type Range } from "@/server/analytics";
 import type { Scope } from "@/server/scope";
 import { cn } from "@/lib/utils";
 import { DashCard } from "./parts";
@@ -65,8 +66,10 @@ export async function AnalyticsTop({ scope, range }: { scope: Scope; range: Rang
 }
 
 /** The dashboard's one main chart: collections, full width, with axes and gridlines. */
-export async function AnalyticsMain({ scope, range }: { scope: Scope; range: Range }) {
-  const coll = await collectionsSeries(await getDb(), scope, { range });
+export async function AnalyticsMain({ ctx, range }: { ctx: DashCtx; range: Range }) {
+  const db = await getDb();
+  const coll = range<=30 ? dailySeries((await headline(ctx,db)).daily.slice(-range))
+    : await collectionsSeries(db,ctx.scope,{ range,today:ctx.today });
   return (
     <section aria-label="Collections trend" className="min-w-0 [&>div]:h-full">
       <CollectionsCard coll={coll} total={coll.points.reduce((a, p) => a + (p.value ?? 0), 0)} range={range} tall />
@@ -75,22 +78,25 @@ export async function AnalyticsMain({ scope, range }: { scope: Scope; range: Ran
 }
 
 /** The other five charts, for the collapsed "More charts" section of the dashboard: attendance, dues ageing, admissions, batch fill, scores. */
-export async function AnalyticsRest({ scope, range }: { scope: Scope; range: Range }) {
-  const att = await attendanceSeries(await getDb(), scope, { range });
+export async function AnalyticsRest({ ctx, range }: { ctx: DashCtx; range: Range }) {
+  const att = await attendanceSeries(await getDb(), ctx.scope, { range, today:ctx.today });
   return (
     <>
       <section aria-label="Attendance trend">
         <AttendanceCard att={att} range={range} />
       </section>
-      <AnalyticsMore scope={scope} range={range} />
+      <AnalyticsMore scope={ctx.scope} range={range} ctx={ctx} />
     </>
   );
 }
 
 /** The four supporting charts: dues ageing, admissions, batch fill rate, test score distribution. */
-export async function AnalyticsMore({ scope, range }: { scope: Scope; range: Range }) {
+export async function AnalyticsMore({ scope, range, ctx }: { scope: Scope; range: Range; ctx?: DashCtx }) {
   const db = await getDb();
-  const [ageing, adm, fill, bands] = await Promise.all([duesAgeing(db, scope), admissionsByMonth(db, scope), batchFill(db, scope), scoreDistribution(db, scope, { range })]);
+  const [ageing, adm, fill, bands] = await Promise.all([
+    ctx ? dashboardDues(ctx,db).then(d=>d.ageing) : duesAgeing(db,scope),
+    admissionsByMonth(db, scope,{today:ctx?.today}), batchFill(db, scope), scoreDistribution(db, scope, { range,today:ctx?.today }),
+  ]);
   return (
     <section aria-label="More analytics" className="grid gap-3 lg:grid-cols-2" data-testid="analytics-more">
       <DashCard title="Dues ageing" href="/fees/dues" linkLabel="All dues" testId="chart-card-ageing">
