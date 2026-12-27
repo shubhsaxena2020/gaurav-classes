@@ -5,7 +5,7 @@ import { applyEvent, readTurn, requestTurn, type Reply, type TurnEvent } from "@
 import { clientId } from "@/lib/client-id";
 import { Answer } from "@/components/assistant-markdown";
 import { chartPalette } from "@/components/assistant-chart";
-import { reportCsv } from "@/components/assistant-cards";
+import { reportCsv, RichResult } from "@/components/assistant-cards";
 
 function stream(events: TurnEvent[]) {
   const bytes = new TextEncoder().encode(events.map(e => JSON.stringify(e)).join("\r\n"));
@@ -84,6 +84,16 @@ test("reconnects once after a dropped stream, replacing the partial reply", asyn
     expect(JSON.parse(fetcher.mock.calls[0][1].body).clientId).toBeTruthy();
     expect(fetcher.mock.calls[0][1].body).toBe(fetcher.mock.calls[1][1].body);
   } finally { vi.unstubAllGlobals(); }
+});
+
+test("person reports leave summary, alerts and two tables open and count the rest", () => {
+  const html = renderToStaticMarkup(createElement(RichResult, { card: {
+    type: "report", title: "Staff", stats: [], asOf: "2026-12-28", source: { tool: "person_report", args: {} },
+    sections: [{ heading: "Summary", text: "Teacher" }, { heading: "Alerts", text: "Check classes" },
+      ...["Batches", "Attendance", "Feedback"].map(heading => ({ heading, columns: ["Name"], rows: [["A"], ["B"]] }))],
+  } }));
+  expect(html.match(/<details/g)).toHaveLength(1);
+  expect(html).toMatch(/Summary.*Alerts.*Batches.*Attendance.*<details.*Feedback \(2\)/s);
 });
 
 test("plain HTTP still produces distinct v4 form IDs", () => {

@@ -43,6 +43,7 @@ function printCard(element: HTMLElement) {
   const sheet = element.cloneNode(true) as HTMLElement;
   sheet.classList.add("assistant-print", "print-sheet");
   sheet.querySelectorAll(".no-print").forEach(node => node.remove());
+  sheet.querySelectorAll("details").forEach(node => { node.open = true; });
   document.body.appendChild(sheet);
   window.addEventListener("afterprint", () => sheet.remove(), { once: true });
   window.print();
@@ -60,12 +61,20 @@ function Report({ report }: { report: ReportCard }) {
         <dd className={'tabular mt-1 text-xl font-bold ' + (s.tone === "warn" ? "text-warn" : s.tone === "bad" ? "text-bad" : s.tone === "good" ? "text-ok" : "")}>{s.value}</dd>
       </div>)}
     </dl>}
-    {report.sections.map((s, i) => <section className="space-y-2 border-t border-line pt-4" key={i}>
-      <h4 className="font-bold">{s.heading}</h4>
+    {report.sections.map((s, i) => {
+      const content = <>
       {s.text && <Answer text={s.text} />}
       {s.chart && <Chart chart={s.chart} />}
       {s.rows && <DataTable label={s.heading} columns={s.columns} rows={s.rows} />}
-    </section>)}
+      </>;
+      if (report.source?.tool === "person_report" && s.rows && report.sections.slice(0, i).filter(t => t.rows).length >= 2)
+        return <details className="space-y-2 border-t border-line pt-4" key={i}>
+          <summary className="cursor-pointer font-bold">{s.heading} ({s.rows.length})</summary>{content}
+        </details>;
+      return <section className="space-y-2 border-t border-line pt-4" key={i}>
+        <h4 className="font-bold">{s.heading}</h4>{content}
+      </section>;
+    })}
   </div>;
 }
 
