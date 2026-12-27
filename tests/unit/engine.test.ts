@@ -11,7 +11,8 @@ import { seedExam } from "@/db/seed-exam";
 import { pilotAccounts } from "@/db/exam-config";
 import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope, type Scope } from "@/server/scope";
-import { runTurn } from "@/server/ai/agent/loop";
+import { runTurn, clearHistory } from "@/server/ai/agent/loop";
+import { AiProviderError } from "@/server/ai/provider";
 import { scriptedLlm } from "@/server/ai/agent/scripted";
 import { refreshReport } from "@/server/ai/agent/reports";
 import { attachment, paperMaterial, parseAttachment, saveAttachment, notesPdf } from "@/server/ai/agent/files";
@@ -104,8 +105,20 @@ describe("streaming assistant", () => {
 
   it("keeps the collection period and net amount when regrouping the graph", async () => {
     const payments = { dataset: "payments", measures: [{ column: "net", fn: "sum" }], from: todayIST().slice(0, 8) + "01", to: todayIST() };
-    const daily = await propose(owner, "query_data", { ...payments, group_by: ["date"] }, "Graph net collections this month");
-    const grouped = await propose(owner, "query_data", { ...payments, group_by: ["batch"] }, "Graph by batch");
+    async function graph(label: string, text: string) {
+      const calls = [
+        { name: "query_data", arguments: JSON.stringify({ ...payments, group_by: [label] }) },
+        { name: "make_chart", arguments: JSON.stringify({ ref: "R1", label, values: ["sum_net"], kind: "bar" }) },
+      ];
+      await clearHistory(db, owner.userId);
+      return runTurn({ ...ctx(owner), llm: { name: "test", model: "test", async chat() {
+        const fn = calls.shift();
+        return fn ? { content: null, toolCalls: [{ id: fn.name, type: "function" as const, function: fn }] }
+          : { content: "Ready.", toolCalls: [] };
+      } } }, text);
+    }
+    const daily = await graph("date", "Graph net collections this month");
+    const grouped = await graph("batch", "Graph by batch");
     const total = (reply: typeof daily) => {
       const chart = reply.cards.find(c => c.type === "chart");
       expect(chart?.unit).toBe("rupees");
@@ -113,6 +126,18 @@ describe("streaming assistant", () => {
     };
     expect(total(grouped)).toBe(total(daily));
     expect(JSON.stringify(grouped.cards)).toMatch(/batch/i);
+  });
+
+  it("keeps the completed active batch count if the writing call times out", async () => {
+    const result = await runTurn({ ...ctx(owner), llm: { name: "test", model: "test", async chat(messages) {
+      if (messages.at(-1)?.role === "tool") throw new AiProviderError("timeout");
+      return { content: null, toolCalls: [{ id: "count", type: "function" as const, function: { name: "query_data",
+        arguments: JSON.stringify({ dataset: "batches", filters: [{ column: "status", op: "is", value: "active" }],
+          measures: [{ column: "*", fn: "count" }] }) } }] };
+    } } }, "How many running batches are there?");
+    expect(result.text).toMatch(/count.*[1-9]/i);
+    expect(result.text).toContain("took too long");
+    expect(result.offline).toBeFalsy();
   });
 
   it("limits classroom operations and live reports by role", async () => {

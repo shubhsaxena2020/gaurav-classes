@@ -240,7 +240,7 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   }
   const input = remote ? [] : filtered(data, ds.columns, filters, basis);
   const count = remote?.n ?? input.length;
-  const active = ds.name === "students" ? input.filter(r => r.status === "active").length : undefined;
+  const active = ["students", "batches"].includes(ds.name) ? input.filter(r => r.status === "active").length : undefined;
   const output = grouped ? aggregate(input, ds.columns, q, basis) : { rows: input, columns: ds.columns };
   const { columns } = output;
   if(overdueFilter) for(const c of columns) {

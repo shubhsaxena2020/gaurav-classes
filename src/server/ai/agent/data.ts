@@ -22,7 +22,7 @@ const description = "Read all matching records. Money in rupees. Grouped columns
 registerTool(defineTool({
   name: "query_data", kind: "read", perm: "assistant.use", untrustedText: true, description, schema: querySchema,
   forRole: role => [description, ...datasetsFor(role).map(d => d.name + "(" + d.columns.map(c => c.key).join(" ") + ")" +
-    (["fees", "payments", "attendance", "batch_attendance", "test_results"].includes(d.name) ? " " + d.description : ""))].join("\n"),
+    (["fees", "payments", "attendance", "batch_attendance", "test_results", "batches"].includes(d.name) ? " " + d.description : ""))].join("\n"),
   async prepare(ctx, q) {
     const visible = datasetsFor(ctx.scope.role);
     const ds = visible.find(d => d.name === q.dataset);

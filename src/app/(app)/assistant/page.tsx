@@ -29,6 +29,6 @@ export default async function AssistantPage() {
         </li>)}
       </ul>
     </details>}
-    <AssistantChat initial={initial} name={user.name} role={user.role} />
+    <AssistantChat key={initial?.child ?? user.id} initial={initial} name={user.name} role={user.role} />
   </>;
 }

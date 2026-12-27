@@ -118,7 +118,7 @@ export const records = [
     { branch: "text", date: "date", expected: "rupees", counted: "rupees", difference: "rupees", cashier: "text" },
     async ({ db, scope }) => (await listCashCloses(db, scope, { limit: 2147483647 })).map(c => ({ branch: c.branchName, date: c.closeDate,
       expected: c.expectedPaise / 100, counted: c.countedPaise / 100, difference: (c.countedPaise - c.expectedPaise) / 100, cashier: c.closedByName }))),
-  dataset("batches", "Assigned batches with active enrolment counts.", "attendance.mark",
+  dataset("batches", "Scoped classes. Running means status is active. No date filter. Enrolled is the active student count.", "attendance.mark",
     { batch_id: "text", batch: "text", branch: "text", course: "text", status: "text", enrolled: "number", teachers: "text", capacity: "number" },
     async ({ db, scope }) => {
       const allowed = new Set((await workableBatches(db, scope)).map(b => b.id));

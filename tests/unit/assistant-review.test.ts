@@ -125,6 +125,7 @@ it("requires a page for a public figure and keeps its link alongside it", () => 
   const pages = [{ url: "https://example.org/notice", text: "There are 3,421 vacancies." }];
   expect(webAnswer("3,421 vacancies.", pages)).toContain(pages[0].url);
   expect(webAnswer("3,424 vacancies.", pages)).not.toContain("3,424");
+  expect(webAnswer("[Official notice](https://example.org/notice)", pages)).toContain("couldn’t verify");
 });
 it.each(["Total collected here?", "How many students do we have?", "My attendance percentage?", "When is her fee due?"])("recognises ungrounded records in %s", s => expect(recordQuestion(s)).toBe(true));
 
