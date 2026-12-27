@@ -3,6 +3,31 @@ import { ACCOUNTS, expectNoHorizontalScroll, login } from "./helpers";
 
 test.use({ channel: "chrome", launchOptions: { args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] } });
 
+test("owner compares a conflicting draft after reload and chooses either answer", async ({ page, context }) => {
+  await login(page, ACCOUNTS.owner);
+  await page.waitForURL("**/dashboard");
+  const other = await context.newPage();
+  await page.goto("/plan");
+  await other.goto("/plan");
+  for (const choice of ["Use saved answer", "Save my draft"]) {
+    const draft = "Local " + Date.now();
+    const remote = "Remote " + Date.now();
+    await page.route("**/api/plan", route => route.abort());
+    await page.locator("#address").fill(draft);
+    await expect(page.getByText(/Waiting for a connection/)).toBeVisible();
+    await other.locator("#address").fill(remote);
+    await expect(other.getByText("Changes saved")).toBeVisible();
+    await page.unroute("**/api/plan");
+    await page.reload();
+    await expect(page.locator("#address")).toHaveValue(draft);
+    await expect(page.getByRole("group", { name: /full address/ }).getByRole("alert")).toContainText(remote);
+    await page.getByRole("button", { name: choice }).click();
+    await expect(page.getByText("Changes saved")).toBeVisible();
+    await other.reload();
+    await expect(other.locator("#address")).toHaveValue(choice === "Save my draft" ? draft : remote);
+  }
+});
+
 test("centre plan saves through a reload and reconnects without losing a note", async ({ page, context, baseURL }) => {
   test.skip(!baseURL || !["localhost", "127.0.0.1"].includes(new URL(baseURL).hostname), "Local demo only");
   expect((await page.goto("/plan"))?.status()).toBe(404);

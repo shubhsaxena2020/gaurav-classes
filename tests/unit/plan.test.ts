@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { createTestDb } from "@/db";
-import { auditLog } from "@/db/schema";
+import { auditLog, branches, users } from "@/db/schema";
 import { DEMO_IDS } from "@/db/seed";
 import { AuthzError } from "@/lib/errors";
 import { canAccessPath, ROLES } from "@/lib/permissions";
@@ -46,6 +46,18 @@ describe("centre plan", () => {
     for (const role of [...ROLES, null]) expect(canAccessPath(role, "/plan")).toBe(role === "super_admin");
   });
 
+  it("preserves newer answers when an offline draft retries", async () => {
+    const db = await createTestDb(false);
+    await db.insert(branches).values({ id: DEMO_IDS.geeta, code: "GC", name: "Sample centre" });
+    await db.insert(users).values({ id: DEMO_IDS.owner, name: "Demo Owner", passwordHash: "!", role: "super_admin", phone: "9000000001" });
+    const owner = makeScope({ id: DEMO_IDS.owner, role: "super_admin", name: "Demo Owner", branchIds: [] });
+    const save = (data: unknown) => savePlanAnswer(db, owner, DEMO_IDS.geeta, data);
+    const newer = { ...answer, answer: "New location", note: "New note" };
+    const stamp = await save(newer);
+    expect(await save(answer)).toMatchObject({ conflict: { ...newer, ...stamp } });
+    expect(await loadPlan(db, owner, DEMO_IDS.geeta)).toEqual([{ ...newer, ...stamp }]);
+  });
+
   it("scopes reads and updates, stamps the actor and audits without answer text", async () => {
     const db = await createTestDb("multi");
     const { geeta, kalyanpur } = DEMO_IDS;
@@ -58,9 +70,11 @@ describe("centre plan", () => {
     }
     await expect(savePlanAnswer(db, scope, geeta, { ...answer, question: "unknown" })).rejects.toThrow();
     await expect(savePlanAnswer(db, scope, geeta, { ...answer, savedBy: "spoof" })).rejects.toThrow();
-    await savePlanAnswer(db, scope, geeta, answer);
+    const initial = await savePlanAnswer(db, scope, geeta, answer);
     const revised = { ...answer, later: true, note: "Review later" };
-    const stamp = await savePlanAnswer(db, scope, geeta, revised);
+    const stamp = await savePlanAnswer(db, scope, geeta, { ...revised, expectedVersion: initial.version });
+    expect(stamp.version).not.toBe(initial.version);
+    expect(await savePlanAnswer(db, scope, geeta, { ...answer, expectedVersion: initial.version })).toMatchObject({ conflict: revised });
     expect(stamp).toMatchObject({ by: owner.userName, when: expect.any(String) });
     expect(await loadPlan(db, scope, geeta)).toEqual([{ ...revised, ...stamp }]);
     expect(await loadPlan(db, owner, kalyanpur)).toEqual([]);

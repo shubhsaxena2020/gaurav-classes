@@ -19,7 +19,8 @@ export async function POST(req: NextRequest) {
   if (!centre || req.headers.get("x-plan-centre") !== centre.id) return new NextResponse(null, { status: 404 });
   try {
     const input = await req.json();
-    return NextResponse.json(await savePlanAnswer(db, scope, centre.id, input));
+    const result = await savePlanAnswer(db, scope, centre.id, input);
+    return NextResponse.json(result, { status: result.conflict ? 409 : 200 });
   } catch (e) {
     if (e instanceof AuthzError) return new NextResponse(null, { status: 404 });
     if (e instanceof ZodError || e instanceof SyntaxError) return new NextResponse(null, { status: 400 });
