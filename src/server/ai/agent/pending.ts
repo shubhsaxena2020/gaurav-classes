@@ -61,12 +61,12 @@ export async function reconcileUnknown(db: DB, userId: string, now = new Date())
 }
 
 /** Stores a proposed write. Nothing is executed. */
-export async function createPending(db: DB, scope: Scope, tool: string, payload: Record<string, unknown>, preview: PreviewLines, now = new Date()): Promise<PendingCard> {
+export async function createPending(db: DB, scope: Pick<Scope, "userId">, tool: string, payload: Record<string, unknown>, preview: PreviewLines, now = new Date()): Promise<PendingCard> {
   const expiresAt = new Date(now.getTime() + CONFIRM_TTL_MS);
   // A write that names a branch can only be prepared where the owner switched the assistant on for that branch.
   if (typeof payload.branchId === "string" && payload.branchId && !(await isAiEnabled(db, payload.branchId, "assistant"))) throw new UserError(AI_OFF_MESSAGE);
   if (FINANCIAL_TOOLS.includes(tool) && (await reconcileUnknown(db, scope.userId, now))) throw new UserError("An earlier payment from the assistant has not finished yet. Check the receipts list, then try again in a few minutes.");
-  const [authRev, bound] = await Promise.all([authRevision(db, scope.userId), bindingFor(db, tool, payload, { lock: false })]);
+  const [authRev, bound] = await Promise.all([tool === "public_request" ? "visitor" : authRevision(db, scope.userId), bindingFor(db, tool, payload, { lock: false })]);
   const [row] = await db.insert(aiPendingActions).values({ userId: scope.userId, tool, payload, payloadHash: payloadHash(scope.userId, tool, payload), preview, expiresAt, authRev, binding: bound.key }).returning({ id: aiPendingActions.id });
   return { type: "preview", actionId: row.id, tool, preview, expiresAt: expiresAt.toISOString() };
 }

@@ -46,7 +46,7 @@ async function main() {
     const [q, expected] = cases[i];
     const calls = { n: 0 };
     const result = await studyTurn({ db, scope, ip: "", llm, calls }, q);
-    const output = result.card?.preview.title ?? result.text;
+    const output = result.card ? JSON.stringify(result.card.preview) : result.text;
     console.log(JSON.stringify({ i, q, pass: calls.n === 1 && !result.warning && expected.test(output), calls: calls.n, output, warning: result.warning }));
   }
 }

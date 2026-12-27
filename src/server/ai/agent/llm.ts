@@ -56,8 +56,11 @@ export async function gatewayUp(baseUrl: string, apiKey: string, fetchImpl: type
   if (hit && now - hit.at < (hit.ok ? 20_000 : 5_000)) return hit.ok;
   let ok = false;
   try {
-    const res = await fetchImpl(`${baseUrl.replace(/\/+$/, "")}/models`, { headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(extraHeaders, feature), Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(3_000), redirect: "manual" });
+    // Local 9Router aggregates a large model list and can take longer than a completion.
+    const timeout = /^http:\/\/(localhost|127\.0\.0\.1):20128\//.test(baseUrl) ? 10_000 : 3_000;
+    const res = await fetchImpl(`${baseUrl.replace(/\/+$/, "")}/models`, { headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(extraHeaders, feature), Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(timeout), redirect: "manual" });
     ok = !isRedirect(res) && res.ok;
+    await res.body?.cancel();
   } catch {
     ok = false;
   }

@@ -5,6 +5,9 @@ import { getT } from "@/lib/locale";
 import { listPublicBatches, listPublicBranches } from "@/server/admissions";
 import { Brand } from "@/components/brand";
 import { RegisterForm } from "@/components/academic-forms";
+import { SiteAgent } from "@/components/site-agent";
+import { isAiEnabled } from "@/server/ai/service";
+import { agentDisabled } from "@/server/ai/agent/llm";
 
 export const metadata = { title: "Request admission", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -26,6 +29,7 @@ export default async function RegisterPage() {
       <div className="mx-auto max-w-3xl px-4 py-8 sm:px-8 sm:py-12">
         <h1 className="text-3xl font-extrabold tracking-tight">{t("register.title")}</h1>
         <p className="mt-2 text-sm text-muted">{t("register.subtitle")}</p>
+        {branches[0] && !agentDisabled() && await isAiEnabled(db, branches[0].id, "assistant") && <SiteAgent/>}
         <div className="mt-8 rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-8">
           <RegisterForm
             branches={branches}

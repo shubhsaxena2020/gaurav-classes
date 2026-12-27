@@ -11,7 +11,7 @@ export async function propose<T>(ctx: AgentCtx, task: string, input: string, sch
     { role: "user", content: input },
   ], { maxTokens: 1100, timeoutMs: 24000 });
   try {
-    return schema.parse(JSON.parse((answer.content ?? "").replace(/^\`\`\`(?:json)?\s*|\s*\`\`\`$/gi, "")));
+    return schema.parse(JSON.parse((answer.content ?? "").replace(/^```(?:json)?\s*|\s*```$/gi, "")));
   } catch {
     throw new UserError("The assistant could not verify that draft. Please try again.");
   }

@@ -102,7 +102,9 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string): Pro
       (f.nextDue ? `\n${f.nextDue.overdue ? "Overdue" : "Next instalment"} · ${formatINR(f.nextDue.amountPaise)} due ${f.nextDue.dueOn}` : ""));
   }
   if (action === "classes") {
-    const rows = await occurrencesForBatches(db, fresh.batchIds, today, addDays(today, 6));
+    const now = Date.now();
+    const rows = (await occurrencesForBatches(db, fresh.batchIds, today, addDays(today, 6)))
+      .filter(x => Date.parse(x.date + "T00:00:00+05:30") + x.endMin * 60000 > now && x.status !== "completed");
     return answer(rows.map(x => `${x.date} · ${formatHm(x.startMin)} · ${x.subject || x.batchName} · ${x.live ? x.room : x.status}`).join("\n") || "No classes scheduled this week.");
   }
   const homework = (await familyHomework(db, fresh)).filter(h => !h.done && !h.closed);
@@ -114,10 +116,11 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string): Pro
   const focus = weak[0]?.chapter || last?.topics[0]?.chapter || "Percentages";
   if (action === "plan" || action === "practice") {
     const plan = action === "plan";
+    const start = /tomorrow|कल|\bkal\b/i.test(question) ? addDays(today, 1) : today;
     const preview: PreviewLines = plan ? { title: "Revision plan", lines: [
-      { label: today, value: `Review ${focus}. Write down the first step you missed.` },
-      { label: addDays(today, 1), value: homework[0] ? `Finish ${homework[0].title} (due ${homework[0].dueOn}).` : `Practise ${weak[1]?.chapter || focus} without notes.` },
-      { label: addDays(today, 2), value: `Redo ${focus} under a timer. Check each error against your method.` },
+      { label: start, value: `Review ${focus}. Write down the first step you missed.` },
+      { label: addDays(start, 1), value: homework[0] ? `Finish ${homework[0].title} (due ${homework[0].dueOn}).` : `Practise ${weak[1]?.chapter || focus} without notes.` },
+      { label: addDays(start, 2), value: `Redo ${focus} under a timer. Check each error against your method.` },
     ] } : { title: "Practice set", lines: practice(/ratio|percent|speed|work|अनुपात|गति|काम|प्रतिशत/i.test(question) ? question : focus) };
     return { text: "Check this before saving it to your study shelf.", card: await createPending(db, scope, "save_study", { branchId, studentId, preview }, preview) };
   }
@@ -126,7 +129,7 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string): Pro
   if (action === "attendance") return answer(attendance);
   const scores = results.flatMap(r => r ? [`${r.test.title} · ${r.score/100}/${r.max/100} · rank ${r.rank} of ${r.participants}`] : []);
   return answer([scores.join("\n") || "No released results yet.", weak.length ? "Review next · " + weak.map(t => `${t.chapter} (${t.percent}%)`).join(", ") : "",
-    action === "progress" ? `${attendance}\n${homework.length} homework tasks waiting.` : ""].filter(Boolean).join("\n\n"));
+    action === "progress" ? `${attendance}\n${homework.length} homework task${homework.length === 1 ? "" : "s"} waiting.` : ""].filter(Boolean).join("\n\n"));
 }
 
 export async function saveStudy({ db, scope, actionId }: ToolCtx, p: Record<string, unknown>) {

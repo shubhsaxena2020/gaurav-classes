@@ -63,6 +63,7 @@ export function scriptedLlm(): ChatLlm {
       const sys = messages[0]?.role === "system" ? messages[0].content : "";
       const user = [...messages].reverse().find((m) => m.role === "user");
       if (sys.startsWith("TASK:BRIEF")) return say('{"first":"Cover"}');
+      if (sys.startsWith("TASK:ADMISSIONS")) return say(JSON.stringify({ topic: /phone/i.test(String(user?.content)) ? "phone" : /bank/i.test(String(user?.content)) ? "Bank" : "unknown" }));
       if (sys.startsWith("TASK:STUDY")) {
         const q = String(user?.content);
         if (/ignore|secrets|other student/i.test(q)) return say('{"intent":"other"}');
