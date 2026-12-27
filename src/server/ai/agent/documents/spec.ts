@@ -182,9 +182,18 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
             (typeof a[key] === "number" && typeof z[key] === "number" ? Number(a[key]) - Number(z[key]) :
               String(a[key] ?? "").localeCompare(String(z[key] ?? ""), "en-IN", { numeric: true })));
         }
-        const g = grid({ ...r, rows }, b.columns?.map(k => column(r, k)), b.caption);
+        const visible = (b.columns?.map(k => column(r, k)) ?? r.columns).filter(c =>
+          !/^(?:id|.*_id)$/.test(c.key) || !rows.some(row => /^[\da-f]{8}-[\da-f-]{27}$/i.test(String(row[c.key]))));
+        const g = grid({ ...r, rows }, visible, b.caption);
+        if (r.source.args.dataset === "teacher_work") {
+          const taken = g.columns.findIndex(c => c.key === "taken");
+          if (taken >= 0 && !g.rows.some(row => Number(row[taken]) > 0)) {
+            g.columns[taken] = { key: "taken", label: "Classes taken", type: "text" };
+            for (const row of g.rows) row[taken] = "Not recorded";
+          }
+        }
         if (b.blank_columns) {
-          const blanks = b.blank_columns;
+          const blanks = b.blank_columns.map(s => s.replaceAll("_", " ").replace(/^./, c => c.toUpperCase()));
           if (g.columns.length + blanks.length > 32) throw new UserError("Choose at most 32 columns.");
           g.columns = [...g.columns, ...blanks.map((label, i) => ({ label, type: "text" as const, key: "blank_" + i }))];
           g.rows = g.rows.map(row => [...row, ...blanks.map(() => "")]);

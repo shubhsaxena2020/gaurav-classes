@@ -11,6 +11,7 @@ import { reportDocument } from "./documents/report";
 import { meeting } from "./documents/meeting";
 import { listBranches } from "@/server/branches";
 import { printLayout } from "./documents/stationery";
+import { award } from "./documents/records";
 
 export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number[] = [], state: Selection = {}) {
   if (args.format === "pptx" && (args.blocks.some(b => b.type === "parents_meeting") ||
@@ -19,9 +20,12 @@ export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number
     if (args.slide_limit === 5) doc.blocks.splice(0, 2);
     return createFile(ctx, { ...doc, slideLimit: args.slide_limit }, args.format, { spec: { format: "pptx", title: "Parents’ meeting", slide_limit: args.slide_limit, blocks: [{ type: "parents_meeting" }] }, sources: [] });
   }
+  args = await award(ctx, args);
   const results = await fileResults(ctx, args);
   const refs = new Set(args.blocks.flatMap(b => "ref" in b ? [b.ref] : b.type === "stats" ? b.items.map(s => s.ref) : []).map(s => s.toUpperCase()));
   const records = results.all().filter(r => refs.has(r.ref));
+  if (records.some(r => r.source.args.dataset === "classes") && /\b(?:classes? (?:taken|taught|completed)|teaching hours)\b/i.test(args.title))
+    throw new UserError("Scheduled classes are not proof of classes taken. Use teacher_work with from and to, no date filter, and columns teacher and taken.");
   const prose = [args.title, args.subtitle, ...args.blocks.flatMap(b => "text" in b ? [b.text] :
     b.type === "list" ? b.items : b.type === "stats" ? b.items.map(i => i.label) : b.type === "table" ? [b.caption, ...b.blank_columns ?? []] :
     b.type === "blank_table" ? [b.caption, ...b.columns] : "labels" in b ? [...b.labels, ...b.type === "fields" ? b.values ?? [] : []] : [])].join("\n");
@@ -87,6 +91,8 @@ registerTool(defineTool({
     const { edit, formats, ...input } = args;
     const previous = edit ? await revise(ctx, args) : undefined;
     const base = previous?.spec ?? fileSpec.parse({ ...input, format: args.format ?? formats?.[0] });
+    if (base.blocks.some(b => b.type === "fee_reminders") && /\b(?:two|2)\s+(?:letters?\s+)?(?:per|on (?:one|a)|to (?:one|a))\s+(?:a4\s+)?page\b/i.test(ctx.userText ?? ""))
+      base.half_page = true;
     const cards: (FileCard & { origin?: string })[] = [], failed: string[] = [];
     const state = { edition: previous?.edition };
     for (const format of new Set(formats ?? [base.format])) {

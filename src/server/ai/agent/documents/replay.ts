@@ -13,6 +13,7 @@ type Plan = { recipe: Recipe; revision: string; student?: string };
 
 export async function replay(ctx: ToolCtx, id?: string, target?: string) {
   const restored = new WorkResults();
+  if (target && /^(?:the )?(?:last|latest|previous|current)(?: file| download)?$/i.test(target.trim())) target = undefined;
   const { db, scope } = ctx;
   // Only assistant cards in this conversation qualify for edits. A button supplies its own exact ID.
   let refs: string[] | undefined;
