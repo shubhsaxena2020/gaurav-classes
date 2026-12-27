@@ -18,7 +18,9 @@ import { dataset, pages, type Range, type Row } from "./base";
 const daily = { batch: "text", batch_id: "text", date: "date", classes: "number", present: "number", late: "number", absent: "number", leave: "number", medical: "number", percent: "percent" } as const;
 export const personalAttendance = { student: "text", student_id: "text", ...daily, status: "text" } as const;
 export async function attendance({ db, scope }: ToolCtx, range: Range, child?: StudentContext, batchOnly = false, studentId?: string) {
-  const ids = child ? child.batchIds : (await workableBatches(db, scope)).map(b => b.id).filter(id => !range.batchIds || range.batchIds.includes(id));
+  const previous = child ? execRows<{id:string}>(await db.execute(sql`select distinct batch_id id from attendance_sheets
+    where branch_id=${child.branchId} and transfer_roster->>${child.studentId}::text='true'`)) : [];
+  const ids = child ? [...new Set([...child.batchIds,...previous.map(r=>r.id)])] : (await workableBatches(db, scope)).map(b => b.id).filter(id => !range.batchIds || range.batchIds.includes(id));
   if (!ids.length) return [];
   // The same roster as rebuildMonthly, including purchases saved with the sheet. Multiple lessons can fall on the same day.
   const rows = execRows<{ student: string; student_id: string; batch: string; batch_id: string; date: string; classes: number;
@@ -30,7 +32,7 @@ export async function attendance({ db, scope }: ToolCtx, range: Range, child?: S
       count(*) filter(where x.code='medical')::int as medical
     from attendance_sheets sh join batches b on b.id=sh.batch_id and b.branch_id=sh.branch_id
     join students st on st.branch_id=sh.branch_id and st.active and st.deleted_at is null
-      and (exists (select from enrolments en where en.batch_id=sh.batch_id and en.student_id=st.id and en.status='active' and en.joined_on<=sh.sheet_date)
+      and (coalesce((sh.transfer_roster->>st.id::text)::boolean,exists (select from enrolments en where en.batch_id=sh.batch_id and en.student_id=st.id and en.status='active' and en.joined_on<=sh.sheet_date))
         or (sh.occurrence_id is not null and sh.purchase_ids ? st.id::text))
     left join attendance_exceptions x on x.sheet_id=sh.id and x.student_id=st.id
     where sh.counts and sh.batch_id in (${sql.join(ids.map(id => sql`${id}::uuid`), sql`, `)})

@@ -20,6 +20,7 @@ import { setSwitch } from "@/server/ai/service";
 import { confirmPending, createPending } from "@/server/ai/agent/pending";
 import { toolByName, type ToolCtx } from "@/server/ai/agent/tools";
 import { actions } from "@/server/ai/agent/actions";
+import { studyTurn } from "@/server/ai/agent/study";
 import { runTurn } from "@/server/ai/agent/loop";
 import type { ChatLlm } from "@/server/ai/agent/llm";
 import { getStudent } from "@/server/students";
@@ -76,11 +77,11 @@ it("routes staff tools and guarded family chat to the same pending action", asyn
       return {content:JSON.stringify({action:"request_document", values:{type:"bonafide",purpose:"Scholarship"}}),toolCalls:[]};
     }
   };
-  for (const [user, message] of [[ids.owner,"Change Aarav's school to Demo School"],[ids.parent,"Request a bonafide certificate for a scholarship"]] as const) {
-    const result = await runTurn({...await context(user),llm}, message);
-    expect(result.cards).toContainEqual(expect.objectContaining({type:"preview",tool:"do_action"}));
-  }
+  const result = await runTurn({...owner,llm}, "Change Aarav's school to Demo School");
+  expect(result.cards).toContainEqual(expect.objectContaining({type:"preview",tool:"do_action"}));
   const parent = await context(ids.parent);
+  const family = await studyTurn({...parent,llm}, "Request a bonafide certificate for a scholarship", ids.stuDemo, true);
+  expect(family.card).toMatchObject({type:"preview",tool:"do_action"});
   await expect(prepare({...parent,child:ids.stuAarav},"Request a document","request_document",{type:"bonafide"})).rejects.toThrow();
 });
 it("refuses instructions from data, missing names, unclear names and other branches", async () => {
@@ -309,7 +310,7 @@ it.each([ids.owner, ids.adminGeeta, ids.teacherMath, ids.student, ids.parent])("
         remove_contact: { branch, name: "Front Desk" },
         link_parent: { student, parent: "Demo Parent" },
         unlink_parent: { student, parent: "Demo Parent" },
-        move_batch: { student: "ALL", from: batch, to: ids.batchGnScience12 },
+        move_batch: { fees: "carry", student: "ALL", from: batch, to: ids.batchGnScience12 },
         ask_leave: { from: day, to: day, kind: "leave", reason: "Travel" },
         request_document: { type: "bonafide", purpose: "Scholarship" },
         withdraw_request: { id: "Scholarship" },

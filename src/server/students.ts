@@ -1,9 +1,10 @@
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { afterCursor, decodeCursor, finishPage, pageSize, studentSearchCond, type Page } from "./paging";
 import type { DB } from "@/db";
 import { batches, branches, enrolments, programmes, registrationRequests, students, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
-import { UserError } from "@/lib/errors";
+import { can } from "@/lib/permissions";
+import { AuthzError, UserError } from "@/lib/errors";
 import { normalizePhone } from "@/lib/phone";
 import { todayIST } from "@/lib/money";
 import { applyFeePlanTx, type FeeAssignment } from "./fees";
@@ -287,6 +288,43 @@ export async function enrolStudent(db: DB, scope: Scope, input: EnrolInput, ip =
     if (input.fee) await applyFeePlanTx(tx as unknown as DB, scope, row.id, input.fee);
     await audit(tx as unknown as DB, { userId: scope.userId, userName: scope.userName, branchId: batch.branchId, action: "enrolment.create", entity: "enrolment", entityId: row.id, details: { batchId: batch.id, studentId: student.id }, ip });
     return row;
+  });
+}
+
+/** Moving the fee account preserves its primary key, instalments, receipts and refunds.
+ * Lock batches in stable order and check the original batch to reject stale forms. */
+export async function moveEnrolment(db: DB, scope: Scope, input: {
+  id: string; from: string; to: string; restoreJoinedOn?: string;
+}, ip = "") {
+  if (!can(scope.role, "students.manage")) throw new AuthzError();
+  return db.transaction(async tx => {
+    const sites = await tx.select().from(batches).where(and(
+      inArray(batches.id,[input.from,input.to]), branchCond(scope,batches.branchId), isNull(batches.deletedAt)
+    )).orderBy(batches.id).for("update");
+    const target = sites.find(b => b.id === input.to);
+    if (sites.length !== 2 || !target?.active || sites.some(b=>b.branchId !== target.branchId))
+      throw new UserError("Choose a different open batch in the same branch.");
+    const [e] = await tx.select().from(enrolments).where(and(eq(enrolments.id,input.id),
+      eq(enrolments.branchId,target.branchId),eq(enrolments.batchId,input.from),eq(enrolments.status,"active"))).for("update");
+    if (!e) throw new UserError("The original enrolment has changed. Check the student and try again.");
+    const [roster] = await tx.select({
+      taken:sql<number>`count(*) filter (where status='active')::int`,
+      exists:sql<boolean>`bool_or(student_id=${e.studentId})`
+    }).from(enrolments).where(eq(enrolments.batchId,target.id));
+    if (roster.exists) throw new UserError("An enrolment already exists in the target batch. Review both accounts first.");
+    if (roster.taken >= target.capacity) throw new UserError("The target batch is full.");
+    const joinedOn = input.restoreJoinedOn ?? todayIST();
+    // Preserve only this pupil's membership on saved sheets, including classes marked earlier today.
+    await tx.execute(sql`update attendance_sheets set transfer_roster = transfer_roster ||
+      jsonb_build_object(${e.studentId}::text,batch_id=${input.from}::uuid)
+      where branch_id=${e.branchId} and not (transfer_roster ? ${e.studentId}::text)
+      and ((batch_id=${input.from} and sheet_date>=${e.joinedOn}) or
+           (batch_id=${input.to} and sheet_date>=${joinedOn}))`);
+    const [moved] = await tx.update(enrolments).set({batchId:target.id,joinedOn,updatedAt:new Date()})
+      .where(eq(enrolments.id,e.id)).returning();
+    await audit(tx as unknown as DB,{userId:scope.userId,userName:scope.userName,branchId:e.branchId,
+      action:"enrolment.move",entity:"enrolment",entityId:e.id,details:{studentId:e.studentId,from:e.batchId,to:target.id,joinedOn,previousJoinedOn:e.joinedOn},ip});
+    return moved;
   });
 }
 

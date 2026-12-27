@@ -194,6 +194,10 @@ export type EnrolmentFeeRow = {
   feePlanId: string | null;
 };
 
+export function enrolmentFees(db: DB, scope: Scope, ids: string[]) {
+  return feeRows(db, scope, [inArray(enrolments.id, ids)]);
+}
+
 /** Fee rows in (student name, enrolment id) order. `limit`/`cursor` make it one keyset page; without them every match is read (small, bounded callers only). */
 async function feeRows(db: DB, scope: Scope, where: (SQL | undefined)[], opts: { limit?: number; cursor?: CursorValue[] | null } = {}): Promise<EnrolmentFeeRow[]> {
   const base = db

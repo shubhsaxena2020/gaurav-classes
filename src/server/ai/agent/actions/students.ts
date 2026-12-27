@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { addDays, formatINR, todayIST } from "@/lib/money";
-import { clean, enrolStudent, getStudent, listEnrolments, setEnrolmentStatus, setStudentActive, updateStudent } from "../../../students";
-import { computeFee, listFeePlans, listPayments, refundPayment, setEnrolmentFee } from "../../../fees";
+import { clean, enrolStudent, moveEnrolment, getStudent, listEnrolments, setEnrolmentStatus, setStudentActive, updateStudent } from "../../../students";
+import { computeFee, enrolmentFees, listFeePlans, listPayments, refundPayment, setEnrolmentFee } from "../../../fees";
 import { toolByName, type ToolCtx } from "../tools";
 import { action, Ask, batch, change, day, describe, edit, money, need, pick, student, text } from "./base";
 
@@ -93,7 +93,9 @@ export const students = [
     z.strictObject({ ...member, status: z.enum(["dropped", "completed"]) }),
     async (c, v) => {
       const e = await enrolment(c, v);
-      return change(e.studentName, e.batchName + " active", v.status, e, (db) => setEnrolmentStatus(db, c.scope, e.id, v.status, c.ip));
+      const [fee] = await enrolmentFees(c.db, c.scope, [e.id]);
+      return change(e.studentName, e.batchName + " active, " + formatINR(fee.netPaidPaise) + " paid",
+        v.status + ". " + formatINR(fee.balancePaise) + " unpaid leaves Dues and reminders. Collection stops. No message sent.", [e, fee], (db) => setEnrolmentStatus(db, c.scope, e.id, v.status, c.ip));
     },
   ),
   action(
@@ -101,7 +103,7 @@ export const students = [
     "Move a student or an entire active roster",
     "students.manage",
     /\b(move|transfer|shift|switch)\b/i,
-    z.strictObject({ student: text.describe("Name or exactly ALL if explicitly requested"), from: text, to: text }),
+    z.strictObject({ student: text.describe("Name or exactly ALL if explicitly requested"), from: text, to: text, fees: z.enum(["carry","keep"]).optional().describe("Ask first unless explicitly told to preserve fees. Keep cancels the move.") }),
     async (c, v) => {
       const from = await batch(c, v.from),
         to = await batch(c, v.to);
@@ -112,18 +114,21 @@ export const students = [
           ? await listEnrolments(c.db, c.scope, { batchId: from.id, status: "active" })
           : [await enrolment(c, { student: v.student, batch: v.from })];
       const existing = await listEnrolments(c.db, c.scope, { batchId: to.id });
-      return rows.map((e) =>
-        change(
-          e.studentName,
-          from.name,
-          to.name + " from " + todayIST(c.now) + ". Old enrolment dropped. Fees stay on their original accounts.",
-          [e, to, existing.find((r) => r.studentId === e.studentId)],
-          async (db) => {
-            await enrolStudent(db, c.scope, { studentId: e.studentId, batchId: to.id, joinedOn: todayIST(c.now) }, c.ip);
-            await setEnrolmentStatus(db, c.scope, e.id, "dropped", c.ip);
-          },
-        ),
-      );
+      const fees = await enrolmentFees(c.db, c.scope, rows.map(e => e.id));
+      const money = (f: typeof fees[number]) => formatINR(f.balancePaise) + " unpaid, " + formatINR(f.netPaidPaise) + " paid on " + from.name;
+      const affected = fees.filter(f => f.balancePaise || f.paidPaise);
+      if (v.fees === "keep") throw new Ask("The original enrolments and fees stay unchanged. No move.");
+      if (affected.length && !c.actionId && !v.fees && !/without changing (?:her |his |their |the )?fees|carry (?:the )?fee accounts?/i.test(c.userText ?? ""))
+        throw new Ask(affected.map(f => f.studentName + ": " + money(f)).join("\n") +
+          "\nCarry the fee accounts to " + to.name + " or leave the enrolments unchanged?", ["Carry fee accounts", "Keep unchanged"]);
+      const byId = new Map(fees.map(f => [f.enrolmentId, f]));
+      return rows.map(e => {
+        const fee = byId.get(e.id)!;
+        return change(e.studentName, money(fee), to.name + " from " + todayIST(c.now) +
+          ". Same account, payments and instalments. Earlier attendance stays with " + from.name + ".",
+          [e, fee, to, existing.find(r => r.studentId === e.studentId)],
+          db => moveEnrolment(db, c.scope, { id: e.id, from: from.id, to: to.id }, c.ip));
+      });
     },
   ),
   action(
