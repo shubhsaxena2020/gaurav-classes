@@ -1,7 +1,7 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db";
-import { agentWork } from "@/db/schema";
+import { agentWork, testQuestions } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, formatINR, todayIST } from "@/lib/money";
 import { viewerContext, type StudentContext } from "../../access";
@@ -40,6 +40,28 @@ async function running(db: DB, ctx: StudentContext) {
   return (await studentTests(db, ctx)).some(t => t.state === "in_progress");
 }
 
+// A learner can also paste a classmate's open question before starting their
+// own attempt. Compare locally, without reading keys or sending paper text.
+async function protectedQuestion(db: DB, ctx: StudentContext, question: string) {
+  const now = new Date();
+  const papers = await studentTests(db, ctx, now);
+  if (papers.some(t => t.state === "in_progress")) return locked;
+  const ids = papers.filter(t => t.startsAt <= now && t.endsAt > now).map(t => t.id);
+  if (!ids.length) return null;
+  const rows = await db.select({ body: testQuestions.body }).from(testQuestions)
+    .where(and(eq(testQuestions.branchId, ctx.branchId), inArray(testQuestions.testId, ids)));
+  const normal = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
+  const numbers = (s: string) => (s.match(/\d+(?:\.\d+)?/g) ?? []).map(Number).sort().join(",");
+  const input = normal(question);
+  const values = numbers(question);
+  for (const row of rows) {
+    const body = normal(row.body);
+    if ((body && input.includes(body)) || (input.length >= 24 && body.includes(input)) ||
+      (values.includes(",") && values === numbers(row.body))) return "This looks like a question from an open test. Ask again after the test closes.";
+  }
+  return null;
+}
+
 function solve(question: string, steps: z.infer<typeof proposal>["steps"]) {
   const allowed = new Set([...(question.replaceAll(",", "").match(/\d+\.?\d*/g) ?? []).map(Number), 0, 1, 2, 3, 4, 5, 10, 12, 18, 60, 100, 180, 360, 1000, 3600]);
   const bad = "I couldn't check the working. Please write the full question with its values.";
@@ -62,7 +84,7 @@ function practice(text: string) {
   return [1, 2, 3].map(i => {
     const a = i + 2, b = i + 5, n = 12 * (i + 1);
     if (ratio) return { label: `Split ${n * (a + b)} in the ratio ${a} : ${b}.`, value: `${n} per part → ${a*n} and ${b*n}` };
-    if (speed) return { label: `A train covers ${n * 10} m in ${n / 2} s. Find its speed in km/h.`, value: `${n * 10} ÷ ${n/2} × 3.6 = 72 km/h` };
+    if (speed) return { label: `A train covers ${n * a} m in ${n / 2} s. Find its speed in km/h.`, value: `${n * a} ÷ ${n/2} × 3.6 = ${a * 72 / 10} km/h` };
     if (work) return { label: `A takes ${n} days and B takes ${n/2} days. How long together?`, value: `Add rates, then invert → ${n/3} days` };
     return { label: `Find ${a * 5}% of ${n * 10}.`, value: `${a * 5} × ${n * 10} ÷ 100 = ${a * n / 2}` };
   });
@@ -76,7 +98,8 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string): Pro
   const { branchId, studentId } = student;
   assertBranch(scope, branchId);
   await assertAiSwitches(db, scope, "assistant", { branchId });
-  if (await running(db, student)) return { text: locked };
+  const blocked = await protectedQuestion(db, student, question);
+  if (blocked) return { text: blocked };
   const parent = scope.role === "parent";
   const today = todayIST();
   let draft: z.infer<typeof proposal>;
@@ -91,7 +114,8 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string): Pro
   }
   const fresh = await viewerContext(db, { id: scope.userId, role: scope.role }, studentId);
   if (!fresh || fresh.studentId !== studentId || fresh.branchId !== branchId) throw new AuthzError();
-  if (await running(db, fresh)) return { text: locked };
+  const recheck = await protectedQuestion(db, fresh, question);
+  if (recheck) return { text: recheck };
   const answer = (text: string) => ({ text, warning });
   const action = draft.intent;
   if (action === "other" || (parent && ["plan", "practice", "solve"].includes(action))) return answer(parent ? "Ask about your linked child’s released results, attendance, fees, homework or classes." : help);

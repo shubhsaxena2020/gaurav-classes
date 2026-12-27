@@ -29,7 +29,7 @@ async function scan(db: DB, scope: Scope, branchId: string, today: string) {
     title: d.studentName + " · " + d.batchName,
     body: `Hello ${d.studentName}, ${formatINR(d.overduePaise)} is overdue for ${d.batchName}. Please visit the front desk or bring your receipt if already paid.` });
   const previous = alias(month, "previous");
-  const pct = (m: typeof month | typeof previous) => sql<number>`round(100.0 * (${m.present} + ${m.late}) / nullif(${m.classes},0))::int`;
+  const pct = (m: typeof month | typeof previous) => sql<number>`round(100.0 * (${m.classes} - ${m.absent}) / nullif(${m.classes},0))::int`;
   const falling = await db.select({ id: students.id, name: students.name, before: pct(previous), after: pct(month) }).from(month)
     .innerJoin(previous, and(eq(previous.studentId, month.studentId), eq(previous.batchId, month.batchId), eq(previous.branchId, branchId),
       eq(previous.month, addDays(today.slice(0, 7) + "-01", -1).slice(0, 7))))

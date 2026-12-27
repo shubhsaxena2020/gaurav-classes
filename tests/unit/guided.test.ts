@@ -52,6 +52,9 @@ describe("guided workflows", () => {
   });
 
   it("stops before inference and confirmation during a live attempt", async () => {
+    const initial = await db.$count(s.aiCalls);
+    expect((await studyTurn(ctx(), "A alone takes 12 days, B takes 18 days. Together how long?")).text).toContain("open test");
+    expect(await db.$count(s.aiCalls)).toBe(initial);
     const card = (await studyTurn(ctx(), "practice")).card!;
     const c = (await studentContext(db, student.userId))!;
     await startAttempt(db, c, paperId(0, 2));

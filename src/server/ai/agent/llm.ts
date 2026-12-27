@@ -47,7 +47,7 @@ export const scriptedAllowed = (env: NodeJS.ProcessEnv = process.env) => env.AI_
 const probeCache = new Map<string, { ok: boolean; at: number }>();
 
 /**
- * A fast check of the gateway (3 s). Cached for 20 s when up and 5 s when down, so an outage never makes pages hang. Only a 2xx answer counts as up:
+ * A fast check of the gateway (3 s, 10 s on local 9Router). Cached for 20 s when up and 5 s when down. Only a 2xx answer counts as up:
  * a 401/403 (bad key or missing header), a 404 or a 5xx means a completion would fail too. The feature name goes into the header the same way as on a real call.
  */
 export async function gatewayUp(baseUrl: string, apiKey: string, fetchImpl: typeof fetch = fetch, now = Date.now(), extraHeaders: Record<string, string> = {}, feature = "assistant"): Promise<boolean> {
