@@ -54,10 +54,10 @@ export function PhoneLink({ index = 0 }) {
   return <a className={s.phone} href={`tel:+91${number}`}><Phone aria-hidden />{number.slice(0, 5)} {number.slice(5)}</a>;
 }
 
-export function Questions({ items }: { items: [string, ReactNode][] }) {
+export function Questions({ items, help }: { items: [string, ReactNode][]; help?: ReactNode }) {
   return (
     <section className={s.questions}>
-      <h2>FAQs</h2>
+      <div><h2>FAQs</h2>{help}</div>
       <div>
         {items.map(([question, answer]) => (
           <details key={question}>
