@@ -19,7 +19,7 @@ it.each(["no headers", "stalled", "slow"])("handles a %s provider and cancels th
           c.enqueue(chunk(main ? "Slow but valid" : "Recovered"));
           c.enqueue(new TextEncoder().encode("data: [DONE]\n\n"));
           c.close();
-        }, main ? 4100 : 30);
+        }, main ? 3900 : 30);
       },
     }), { headers: { "Content-Type": "text/event-stream" } });
   };
@@ -44,10 +44,11 @@ it.each(["", "main", "backup"])("lets a nine-second response win even with fallb
   const answer = llm.chat([]);
   await vi.advanceTimersByTimeAsync(9100);
   expect((await answer).content).toBe("Completed");
-  expect(models).toEqual(["main", fallback || "main"]);
+  expect(models.slice(0, 2)).toEqual(["main", fallback || "main"]);
+  expect(models.length).toBeLessThanOrEqual(3);
 });
 
-it("ends two silent requests at the shared deadline", async () => {
+it("ends three silent requests at the shared deadline", async () => {
   vi.useFakeTimers();
   vi.stubEnv("AI_FALLBACK_MODEL", "backup");
   const budget = new AbortController();
@@ -58,7 +59,29 @@ it("ends two silent requests at the shared deadline", async () => {
   });
   const answer = expect(llm.chat([], { signal: budget.signal })).rejects.toThrow(/timeout/i);
   await vi.advanceTimersByTimeAsync(59000);
-  expect(calls).toBe(2);
+  expect(calls).toBe(3);
   budget.abort();
   await answer;
+});
+
+it("ignores keep-alives and reasoning and lets the third reply end both stalled requests", async () => {
+  vi.useFakeTimers();
+  const signals: AbortSignal[] = [];
+  const llm = openAiChat({ baseUrl: "https://example.com", apiKey: "fixture", model: "main" }, async (_, init) => {
+    signals.push(init!.signal!);
+    if (signals.length === 3) return Response.json({ choices: [{ message: { content: "Ready" } }] });
+    return new Response(new ReadableStream({
+      start(c) {
+        const blank = new TextEncoder().encode(': ping\n\ndata: {"choices":[{"delta":{"role":"assistant","reasoning":"wait"}}]}\n\n');
+        for (const ms of [1000, 2500, 3700]) setTimeout(() => c.enqueue(blank), ms);
+      },
+    }), { headers: { "Content-Type": "text/event-stream" } });
+  });
+  const reply = llm.chat([]);
+  await vi.advanceTimersByTimeAsync(4050);
+  expect(signals).toHaveLength(2);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect((await reply).content).toBe("Ready");
+  expect(signals).toHaveLength(3);
+  expect(signals.every(s => s.aborted)).toBe(true);
 });
