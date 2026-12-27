@@ -224,6 +224,27 @@ test("drains a full board replay page before the next one-second poll", async ({
   }, { timeout: 5000 }).toBe(true);
 });
 
+test("places board text by keyboard and exposes the current text to students", async ({ browser, page: teacher }) => {
+  const student = await browser.newPage();
+  try {
+    const path = "/classes/00000000-0000-4000-8000-000000026001";
+    await signInTo(teacher, ACCOUNTS.teacher, path);
+    await signInTo(student, ACCOUNTS.student, path);
+    await teacher.getByRole("button", { name: "Text", exact: true }).press("Enter");
+    const input = teacher.getByLabel("Board text", { exact: true });
+    await input.fill("x² + y² = 25");
+    await input.press("Tab");
+    await expect(teacher.getByRole("button", { name: "Place text at top left" })).toBeFocused({ timeout: 3000 });
+    await teacher.keyboard.press("Enter");
+    const transcript = student.getByRole("log", { name: "Whiteboard text" });
+    await expect(transcript).toContainText("x² + y² = 25");
+    await teacher.getByRole("button", { name: "Undo", exact: true }).press("Enter");
+    await expect(transcript).not.toContainText("x² + y² = 25");
+  } finally {
+    await student.close();
+  }
+});
+
 test("local demo direct video", async ({ browser, page: teacher }) => {
   test.skip(!process.env.PW_GPU || !process.env.LIVE_MEDIA, "Explicit local run with simulated camera and microphone");
   const student = await browser.newPage();
