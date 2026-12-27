@@ -34,7 +34,6 @@ async function newChat(page: Page) {
   await expect(page.getByText("Opening chat…")).toHaveCount(0);
   if (await clear.isEnabled()) {
     await clear.click();
-    await page.getByRole("button", { name: "Start new chat" }).click();
     await expect(page.getByRole("dialog", { name: "Start a new chat?" })).toBeHidden();
   }
   await expect(clear).toBeDisabled();

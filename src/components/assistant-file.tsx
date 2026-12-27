@@ -84,7 +84,7 @@ export function DocumentCard({ initial, role, download }: {
     {bank && schedule && <form className="space-y-3" onSubmit={e => { e.preventDefault(); void run("draft", new FormData(e.currentTarget)); }}>
       <p className="text-sm">Only a draft will be made. Students won’t see it until you publish.</p>
       {["start", "end"].map(field => <label key={field} className="block text-sm font-medium">{field === "start" ? "Starts" : "Ends"} (IST)
-        <input className="mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-line bg-surface px-2" required type="datetime-local" name={field} />
+        <input className="mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-line bg-surface px-2" required type="datetime-local" name={field} onChange={() => setError("")} />
       </label>)}
       <div className="flex gap-2"><Button type="submit" disabled={!!busy}>Create draft</Button>
         <Button type="button" variant="secondary" disabled={!!busy} onClick={() => { setError(""); setSchedule(false); }}>Cancel</Button></div>
