@@ -59,7 +59,7 @@ describe("assistant documents", () => {
   it("keeps write-in cells blank in the workbook and flags the fields for staff", async () => {
     const doc = await resolve([{ ...table, columns: ["name"], blank_columns: ["Book", "Date", "Signature"] }]);
     const book = new Workbook();
-    await book.xlsx.load((await xlsx(doc)).bytes as Parameters<typeof book.xlsx.load>[0]);
+    await book.xlsx.load(Uint8Array.from((await xlsx(doc)).bytes).buffer);
     const sheet = book.worksheets[0];
     expect(sheet.getCell("A2").text).toContain("Blank fields to fill in");
     expect(sheet.getCell("D3").text).toBe("Signature");

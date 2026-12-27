@@ -13,12 +13,12 @@ type Request = z.infer<typeof fileRequest>;
 
 export async function revise(ctx: ToolCtx, request: Request) {
   const { edit, formats, blocks, ...options } = request;
-  const saved = await replay(ctx);
+  const saved = await replay(ctx, undefined, edit?.target);
   const { results, spec } = saved;
   const change = edit ?? {};
   if (blocks?.length && !options.slide_limit) delete spec.slide_limit;
   const table = spec.blocks.find(b => b.type === "table");
-  if (Object.keys(change).length) {
+  if (Object.keys(change).some(k => k !== "target")) {
     if (!table) throw new UserError("Choose a file with a records table to change its columns or order.");
     const source = results.get(table.ref)!;
     const remove = new Set(change.remove_columns?.map(s => s.toLowerCase()));
@@ -44,7 +44,8 @@ export async function revise(ctx: ToolCtx, request: Request) {
     if (b.type === "stats") for (const item of b.items) item.ref = append(item.ref);
     spec.blocks.push(b);
   }
-  return { results, userNumbers: saved.userNumbers, spec: fileSpec.parse({ ...spec, ...options, format: formats?.[0] ?? options.format ?? spec.format }) };
+  return { results, userNumbers: saved.userNumbers, edition: saved.edition,
+    spec: fileSpec.parse({ ...spec, ...options, format: formats?.[0] ?? options.format ?? spec.format }) };
 }
 
 // Contact numbers are read for the export only. They never enter the model's result cache.

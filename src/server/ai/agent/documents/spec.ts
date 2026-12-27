@@ -9,6 +9,8 @@ const short = z.string().trim().min(1).max(180);
 const labelsList = z.array(short).min(1).max(24);
 const ref = z.string().trim().regex(/^R\d+$/i);
 const kinds = z.enum(["bar", "line", "donut", "stacked"]);
+const section = z.strictObject({ subject: short, chapter: short.optional(), count: z.number().int().min(1).max(100),
+  marks: z.number().positive().max(100).optional(), negative: z.number().min(0).max(100).optional() });
 const stat = z.strictObject({ label: short, ref, measure: short.describe("count, sum:column, avg:column, min:column or max:column") });
 export const formats = z.enum(["pdf", "xlsx", "docx", "pptx", "csv"]);
 export type Format = z.infer<typeof formats>;
@@ -34,11 +36,8 @@ export const fileSpec = z.strictObject({
     z.strictObject({ type: z.enum(templates), ref }),
     z.strictObject({ type: z.literal("parents_meeting") }),
     z.strictObject({ type: z.literal("questions"), test: short.optional().describe("Saved test title or ID"),
-      bank: z.strictObject({ batch: short, subject: short, chapter: short.optional(), count: z.number().int().min(1).max(100),
-        minutes: z.number().int().min(1).max(600).optional() }).optional(),
-      new_questions: z.array(z.strictObject({ body: z.string().trim().min(3).max(8000),
-        options: z.array(z.string().trim().min(1).max(1000)).min(2).max(6).optional(),
-        answer: z.number().describe("Zero-based option index or numerical answer if no options"), explanation: z.string().trim().min(1).max(4000) })).max(100).optional(),
+      bank: section.partial().extend({ batch: short, pattern: z.literal("SSC CGL Tier 1").optional(),
+        sections: z.array(section).min(1).max(12).optional(), minutes: z.number().int().min(1).max(600).optional() }).optional(),
       with_answers: z.boolean().optional().describe("Also deliver a separate answer key. Never puts answers in the paper."),
       sets: z.array(z.enum(["A", "B", "C"])).min(1).max(3).optional(),
       answer_sheet: z.boolean().optional(), key_only: z.boolean().optional().describe("Make a separate staff answer key with solutions") }),
@@ -49,6 +48,7 @@ export type Spec = z.infer<typeof fileSpec>;
 export const fileRequest = fileSpec.partial({ format: true, title: true, blocks: true }).extend({
   formats: z.array(formats).min(1).max(5).optional().describe("All downloads requested for the same content"),
   edit: z.strictObject({
+    target: short.optional().describe("Named file title, kind or ID from this chat. Omit for the last file."),
     add_columns: labelsList.optional(), remove_columns: labelsList.optional(), unpaid_only: z.boolean().optional(),
     sort_by: short.optional(), descending: z.boolean().optional(),
   }).optional().describe("Revise the last download. Use {} to change format, layout or address. Supplied blocks are appended."),
@@ -56,7 +56,7 @@ export const fileRequest = fileSpec.partial({ format: true, title: true, blocks:
 type Input = Spec["blocks"][number];
 export type Questions = Extract<Input, { type: "questions" }>;
 export type Paper = { type: "paper"; title: string; minutes: number; marks: number; each?: number; sheet?: boolean; keyOnly?: boolean; penalty: string;
-  origin?: { bank: number; written: number; review: number[] };
+  origin?: { bank: number; written: number; review: number[]; repeated?: number; pattern?: string };
   questions: { section: string; stem: string; options: string[]; solution?: string }[] };
 export type Grid = { type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds>; register?: boolean };
 export type Stat = { label: string; value: Cell; unit: CellType };
