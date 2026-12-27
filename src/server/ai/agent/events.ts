@@ -55,5 +55,5 @@ export type AgentEvent<C = unknown> =
   /** The answer so far (replace, do not append). */
   | { type: "text"; text: string }
   | { type: "suggestions"; items: string[] }
-  | { type: "done"; outcome: string; offline?: boolean }
+  | { type: "done"; outcome: string; cards?: C[]; offline?: boolean }
   | { type: "error"; message: string };

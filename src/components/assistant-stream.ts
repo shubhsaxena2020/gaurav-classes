@@ -27,7 +27,7 @@ export function applyEvent(reply: Reply, event: TurnEvent): Reply {
     case "suggestions": return { ...reply, suggestions: event.items.filter(item =>
       !reply.cards.some(c => c.type === "choices" && c.options.includes(item))) };
     case "error": return { ...reply, error: event.message };
-    case "done": return { ...reply, offline: event.offline || event.outcome === "offline" };
+    case "done": return { ...reply, cards: event.cards ?? reply.cards, offline: event.offline || event.outcome === "offline" };
     default: return reply;
   }
 }

@@ -170,7 +170,7 @@ export async function runTurn(ctx: TurnContext, userText: string, emit: Emit = (
   });
   emit({ type: "text", text: result.text });
   if (items?.length) emit({ type: "suggestions", items });
-  emit({ type: "done", outcome: result.outcome, offline: result.offline });
+  emit({ type: "done", outcome: result.outcome, cards: result.cards, offline: result.offline });
   return result;
 }
 
