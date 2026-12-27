@@ -23,7 +23,7 @@ function observe(page: Page) {
   page.on("console", msg => {
     if (msg.type() !== "error") return;
     const message = msg.text();
-    console.log("CONSOLE", path(page.url()), message.slice(-1900));
+    console.log("CONSOLE", path(page.url()), msg.location().url.split(/[?#]/)[0].replace(/shared\/bill\/.*/, "shared/bill/…"), message.slice(-1900));
     if (!message.includes("/_next/static/development/_clientMiddlewareManifest.js")) errors.push(message.slice(0, 280));
   });
   page.on("pageerror", e => errors.push(e.message));
@@ -100,10 +100,9 @@ if (process.env.PITCH === "1" && process.env.DEMO_DATASET === "exam" && process.
   for (const viewport of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) {
     test.describe(String(viewport.width), () => {
       test.use({ viewport, hasTouch: viewport.width === 390 });
-      test.beforeEach(async ({ page }) => {
-        const errors = observe(page);
-        page.on("close", () => { if (errors.length) console.log("ERROR", errors); });
-      });
+      let errors: string[];
+      test.beforeEach(async ({ page }) => { errors = observe(page); });
+      test.afterEach(() => { expect.soft(errors).toEqual([]); });
 
       test("public catalogue, front desk, order and bill", async ({ page }) => {
         await page.goto("/store");
@@ -150,9 +149,14 @@ if (process.env.PITCH === "1" && process.env.DEMO_DATASET === "exam" && process.
 
       test("site, admission, owner pilot, wall and centre plan", async ({ page }) => {
         await page.goto("/");
-        await expect(page.locator("body")).toContainText(/Gaurav Classes/i);
-        await capture(page, "site");
-        await page.locator('a[href^="/register"]:visible').first().click();
+        if (new URL(page.url()).pathname === "/login") {
+          console.log("PUBLIC SITE pending, root redirects to sign-in");
+          await page.goto("/register");
+        } else {
+          await expect(page.locator("body")).toContainText(/Gaurav Classes/i);
+          await capture(page, "site");
+          await page.locator('a[href^="/register"]:visible').first().click();
+        }
         await expect(page.locator("form").first()).toBeVisible();
         await capture(page, "admission");
         await pilot(page, "super_admin");
@@ -180,8 +184,10 @@ if (process.env.PITCH === "1" && process.env.DEMO_DATASET === "exam" && process.
         await link(page, "Centre plan").click();
         const address = page.getByRole("textbox", { name: /^1\. What is the full address/ });
         await expect(address).toBeEditable();
-        await page.getByTitle("Daily dashboard", { exact: true }).press("ArrowRight");
+        if (mobile(page)) await page.getByTitle("Centre details", { exact: true }).click();
+        else await page.getByTitle("Daily dashboard", { exact: true }).press("ArrowRight");
         await expect(page.getByRole("heading", { name: "Centre details" })).toBeVisible();
+        if (mobile(page)) await page.keyboard.press("Escape");
         const sample = "Sample location " + Date.now();
         const saved = page.waitForResponse(r => r.url().endsWith("/api/plan") && r.ok());
         await address.fill(sample);
@@ -250,6 +256,27 @@ if (process.env.PITCH === "1" && process.env.DEMO_DATASET === "exam" && process.
           await capture(student, "orders-mine");
           expect(errors).toEqual([]);
         } finally { await context.close(); }
+      });
+
+      test("centre settings, stock, bill history and student store", async ({ page }) => {
+        await pilot(page, "super_admin");
+        await page.goto("/dashboard");
+        await nav(page, "/centre");
+        await expect(page.locator('[name="upiVpa"]')).toHaveValue("sample.do-not-pay@invalid");
+        await expect(page.locator('[name="upiName"]')).toHaveValue(/Sample/);
+        await expect(page.locator('[name="gstin"]')).toHaveValue("");
+        await capture(page, "settings");
+        await nav(page, "/products");
+        await expect(page.locator("main")).toContainText(book);
+        await capture(page, "stock");
+        await nav(page, "/bills");
+        await link(page, "Bill history").click();
+        await expect(page.locator('main a[href^="/bills/"]').filter({ hasText: /^B\// }).first()).toBeVisible();
+        await capture(page, "history");
+        await pilot(page, "student");
+        await page.locator('a[href="/shop"]:visible').first().click();
+        await expect(page.getByRole("heading", { name: book, exact: true })).toBeVisible();
+        await capture(page, "shop");
       });
 
       test("owner records and fee receipt", async ({ page }) => {

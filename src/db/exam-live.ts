@@ -3,7 +3,6 @@ import { nowMinIST } from "@/lib/dashboard-math";
 import { addDays, todayIST } from "@/lib/money";
 import { audit } from "@/lib/audit";
 import { ensureOccurrences } from "@/server/occurrences";
-import { emitLive } from "@/server/live-events";
 import type { DB } from "./index";
 import { branchId, examId, groups, owner, paperId, pilotAccounts, teachers } from "./exam-config";
 import { chapters, contentItems, liveClasses, liveEvents, liveMessages, tests } from "./schema";
@@ -91,7 +90,10 @@ export async function shiftSampleDay(db: DB, now: Date) {
         cameraId: null, pollClosed: i === 0 ? false : undefined })
         .where(and(eq(liveClasses.branchId, branchId), eq(liveClasses.id, examId(9000 + i)))).returning();
       if (!room) throw new Error("Missing sample room");
-      if (!i) await emitLive(tx, branchId, "class_started", room);
+      // Moving the clock is not another start. Keep the existing event in sync.
+      if (!i) await tx.update(liveEvents).set({ createdAt: plannedAt }).where(and(
+        eq(liveEvents.branchId, branchId), eq(liveEvents.kind, "class_started"),
+        sql`${liveEvents.payload}->>'classId' = ${room.id}`));
     }
     await tx.update(tests).set({ endsAt: new Date(addDays(today, 7) + "T00:00:00+05:30") })
       .where(and(eq(tests.branchId, branchId), eq(tests.id, paperId(0, 2))));

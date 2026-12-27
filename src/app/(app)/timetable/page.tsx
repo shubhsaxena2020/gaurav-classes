@@ -89,17 +89,17 @@ export default async function TimetablePage({ searchParams }: { searchParams: Pr
           <Link href={q(addDays(date, -1))} prefetch={false} aria-label="Previous day" className="grid size-10 place-items-center rounded-lg border border-line bg-surface hover:bg-background">
             <ChevronLeft className="size-4" aria-hidden />
           </Link>
-          <form method="get" className="flex min-w-0 flex-1 flex-wrap items-end gap-2 sm:flex-initial">
+          <form method="get" className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-end gap-2 md:flex md:flex-initial">
             <label htmlFor="tt-date" className="sr-only">
               Day
             </label>
-            <Input id="tt-date" type="date" name="date" defaultValue={date} className="w-40" />
+            <Input id="tt-date" type="date" name="date" defaultValue={date} className="min-w-0 md:w-44" />
             {(manage || change) && (
               <>
                 <label htmlFor="tt-batch" className="sr-only">
                   Show batch
                 </label>
-                <Select id="tt-batch" name="batch" defaultValue={batchFilter ?? ""} className="max-w-xs">
+                <Select id="tt-batch" name="batch" defaultValue={batchFilter ?? ""} className="col-span-2 row-start-2 min-w-0 md:w-72">
                   <option value="">All batches</option>
                   {pickable.map((b) => (
                     <option key={b.id} value={b.id}>

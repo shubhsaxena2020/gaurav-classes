@@ -1,10 +1,9 @@
 import { and, desc, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
-import { inLiveWindow } from "@/lib/dashboard-math";
 import { z } from "zod";
 import type { DB } from "@/db";
 import { batches, chapters, enrolments, liveClasses as rooms, livePresence as presence, students, timetableOccurrences as occurrences } from "@/db/schema";
 import { audit } from "@/lib/audit";
-import { nowMinIST } from "@/lib/dashboard-math";
+import { inLiveWindow, nowMinIST } from "@/lib/dashboard-math";
 import { AuthzError, UserError } from "@/lib/errors";
 import { parseIstLocal, todayIST } from "@/lib/money";
 import { can } from "@/lib/permissions";

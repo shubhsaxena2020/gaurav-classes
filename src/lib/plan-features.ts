@@ -110,7 +110,7 @@ export const areas = [
     item("WhatsApp lists", "/announcements/whatsapp", staff, "Prepare a message and open each family’s chat to send it yourself."),
     item("Phone alerts", "/inbox/alerts", all, "People can opt in to alerts on a supported device.", "Set up push delivery and test it on a phone."),
     item("Public results", "/wins", admin, "Choose which achievements and names appear publicly.", "Check the result and written permission before publication."),
-    item("3D public website", "/", "New families", "Visitors can explore exams, try a maths round and request admission.", "Approve the photos, domain and centre details. Open the home page in a signed-out window."),
+    item("3D public website", "/register", "New families", "The public admission form is open. The replacement website is still in progress.", "Review the new site and confirm the photos, domain and centre details."),
   ] },
   { name: "Records", items: [
     item("Reports", "/reports", admin, "Compare collections, unpaid fees, attendance and test results."),

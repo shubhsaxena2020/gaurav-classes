@@ -284,7 +284,7 @@ export function AssistantDock() {
         data-testid="assistant-open"
         aria-label="Open the AI assistant (Ctrl+J)"
         title="AI assistant (Ctrl+J)"
-        className={`fixed bottom-20 right-4 z-30 size-12 place-items-center rounded-full bg-brand text-brand-fg shadow-pop transition hover:scale-105 lg:bottom-6 ${dense ? "hidden" : "grid"}`}
+        className={`fixed bottom-6 right-4 z-30 hidden size-12 place-items-center rounded-full bg-brand text-brand-fg shadow-pop transition hover:scale-105 ${dense ? "" : "lg:grid"}`}
       >
         <Sparkles className="size-5" aria-hidden />
       </button>

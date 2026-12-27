@@ -16,7 +16,7 @@ export function CollectionsChart(props: React.ComponentProps<typeof InteractiveC
   return <div className="relative [&:has([data-chart])>.preview]:hidden [&:has(p)>.preview]:hidden">
     <InteractiveCollections {...props} />
     <div className="preview">
-      <div aria-hidden className="flex items-end gap-[1%] px-3 py-4" style={{ height: props.tall ? "13rem" : "11rem" }}>
+      <div aria-hidden className="flex items-end px-3 py-4" style={{ gap: 20 / Math.max(1, values.length) + "%", height: props.tall ? "13rem" : "11rem" }}>
         {props.points.map(({ key, label }, i) => <span key={key} title={label} className="flex-1 rounded-t-sm bg-brand"
           style={{ height: Math.abs(values[i]) * 100 / span + "%", position: "relative", bottom: (Math.min(values[i], 0) - min) * 100 / span + "%" }} />)}
       </div>
