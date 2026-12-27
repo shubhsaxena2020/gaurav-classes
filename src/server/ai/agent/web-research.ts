@@ -109,6 +109,8 @@ async function track<T>(ctx: ToolCtx, label: string, run: () => Promise<T>, deta
   catch (e) { step("failed"); throw e; }
 }
 
+// A planner may try several searches in one answer. They share the original time budget.
+const deadlines = new WeakMap<ToolCtx, number>();
 async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: AbortSignal) {
   const { question, depth = "standard" } = args;
   const [queries, limit] = depth === "deep" ? [5,10] : depth === "quick" ? [2,4] : [3,7];
@@ -118,27 +120,37 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
   plan.forEach(clean);
   const check = await guard(ctx, question, true);
   const stop = new AbortController();
-  signal = AbortSignal.any([signal, stop.signal, AbortSignal.timeout(depth === "deep" ? 25000 : depth === "quick" ? 9500 : 15500)]);
+  const end = deadlines.get(ctx) ?? Date.now() + (depth === "deep" ? 25000 : depth === "quick" ? 9500 : 15500);
+  deadlines.set(ctx, end);
+  const left = end - Date.now();
+  if (left < 3500) throw new UserError("Research time is up. Use only the pages already read and say what is still missing. Do not search again.");
+  signal = AbortSignal.any([signal, stop.signal, AbortSignal.timeout(left)]);
   const terms = topicTerms(question);
   const pages = new Map<string,Page>();
   const tried = new Set<string>();
   const leads = new Map<string,{ url:string; title:string }>();
-  let scanned = false, connected = false, good = 0;
+  let scanned = false, connected = false, good = 0, searching = true, officialSettled = false;
+  function enough() {
+    if (searching || depth === "deep" || good < 3 || scanned) return;
+    if (!officialSettled && [...leads.keys()].some(url => rank(url) === 2)) return;
+    stop.abort();
+  }
   async function scan(bytes: Buffer, signal: AbortSignal) {
     if (scanned) return "";
     scanned = true;
-    const parts = [{ label: "Page 1", text: "" }];
-    await readPictures({ ...ctx, signal }, { pdf: bytes.toString("base64") }, parts);
+    const parts = [1,2].map(i => ({ label: "Page " + i, text: "" }));
+    await readPictures({ ...ctx, signal }, { pdf: bytes.toString("base64") }, parts, true);
     return parts[0].text;
   }
   async function read(url: string, host?: string) {
     if (signal.aborted || tried.has(url) || tried.size >= limit) return;
     tried.add(url);
-    const page = await track(ctx, "Reading " + publicUrl(url).hostname + " …", () => researchPage(url, check, signal, host, host ? scan : undefined), p => p.url);
+    const page = await track(ctx, "Reading " + publicUrl(url).hostname + " …", () => researchPage(url, check, signal, host, searching ? undefined : scan), p => p.url)
+      .finally(() => { if (rank(url) === 2) officialSettled = true; });
     if (pages.has(page.url)) return;
     pages.set(page.url, page);
     if (page.body.length > 400 && overlap(page.body, terms) >= 2 && factsFrom([page], question).length) good++;
-    if (depth !== "deep" && good >= 3 && !scanned) stop.abort();
+    enough();
   }
   const order = (a: {url:string; title:string}, b: {url:string; title:string}) =>
     rank(b.url) - rank(a.url) || overlap(b.title, terms) - overlap(a.title, terms);
@@ -154,6 +166,8 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
       if (first && tried.size < limit-1) early.push(read(first.url).catch(() => {}));
     }));
   }
+  searching = false;
+  enough();
   await Promise.allSettled(early);
   if (!connected) throw new UserError("Web search is unavailable. I couldn’t verify this. Please send a public notice or PDF.");
   const main = [...leads.values()].filter(h => !tried.has(h.url)).sort(order);
@@ -162,7 +176,9 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
   const linked = [...pages.values()].flatMap(p => p.links.map(l => ({ ...l, host: publicUrl(p.url).hostname,
     score: overlap(l.text + " " + l.url, terms) + Number(/\.pdf\b/i.test(l.url)) })))
     .filter(l => l.score && !tried.has(l.url)).sort((a,b) => rank(b.url) - rank(a.url) || b.score - a.score);
-  const rest = [...linked.slice(0,1), ...main.map(l => ({ ...l, host: undefined })), ...linked.slice(1)];
+  const primary = !officialSettled && main[0] && rank(main[0].url) === 2 ? main.shift() : undefined;
+  const rest = [...(primary ? [{ ...primary, host: undefined }] : []), ...linked.slice(0,1),
+    ...main.map(l => ({ ...l, host: undefined })), ...linked.slice(1)];
   for (let i = 0; i < rest.length && tried.size < limit && !signal.aborted; i += 3)
     await Promise.allSettled(rest.slice(i,i+3).map(l => read(l.url, l.host)));
   ctx.signal?.throwIfAborted();
@@ -171,7 +187,7 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
 
 registerTool(defineTool({
   name: "research", kind: "read", perm: "assistant.use", untrustedText: true, schema: input,
-  description: "Use first for research, exam calendars, notifications, comparisons, current affairs and topic weightage (default SSC CGL to Tier 1, offer Tier 2). Give a question (3–250 characters) and optionally up to 5 targeted queries (2–300 characters each). Include a broad query as well as official sites. Cite URLs and dates. For a handout use make_file for a one-page PDF with plain formulas.",
+  description: "Use first for research, exam calendars, notifications, comparisons, current affairs and topic weightage (default SSC CGL to Tier 1, offer Tier 2). Give a question (3–250 characters) and optionally up to 5 queries (2–300 characters each). Include a broad query alongside official sites. Use one year per query. Cite URLs and dates. For a handout use make_file for a one-page PDF with plain formulas.",
   async prepare(ctx, args) {
     const timeout = AbortSignal.timeout(60000);
     const signal = ctx.signal ? AbortSignal.any([timeout, ctx.signal]) : timeout;
@@ -191,7 +207,7 @@ registerTool(defineTool({
       const card = group.sent ? undefined : group.card;
       group.sent = true;
       return { kind: "answer", card, model: { ref: result?.ref, searched, opened, facts,
-        instruction: "Use only the passages. Link every fact. Compare figures, periods and dates yourself even when note is empty. Prefer current official evidence. State disagreements and missing facts. Count only verified points and offer Find more if short. For SSC CGL weightage state Tier 1 by default and offer Tier 2. Do not infer dates or complete unclear scans." } };
+        instruction: "Answer now, without another search. Use only the passages. Link every fact. Compare figures, periods and dates yourself even when note is empty. Prefer current official evidence. State disagreements and missing facts. Count only verified points and offer Find more if short. For SSC CGL weightage state Tier 1 by default and offer Tier 2. Do not infer dates or complete unclear scans." } };
     } catch (e) {
       ctx.signal?.throwIfAborted();
       const summary = e instanceof UserError ? e.message : "The search did not finish. I could not verify these facts.";
