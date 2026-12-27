@@ -673,5 +673,11 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "CREATE UNIQUE INDEX live_reusable_batch ON live_classes(batch_id) WHERE reusable;",
       "ALTER TABLE live_presence ADD COLUMN joined_meeting boolean NOT NULL DEFAULT false;"
     ]
+  },
+  {
+    "tag": "0033_announcement_dismissal",
+    "statements": [
+      "ALTER TABLE \"notification_recipients\" ADD COLUMN \"dismissed_at\" timestamp with time zone;"
+    ]
   }
 ];

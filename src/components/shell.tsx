@@ -8,7 +8,8 @@ import { Brand } from "@/components/brand";
 import { Dialog } from "@/components/ui/dialog";
 import { IconButton } from "@/components/ui/button";
 import { CommandPalette, PaletteButton, openPalette, type PaletteAction } from "@/components/shell/command-palette";
-import { NotificationBell, type BellItem } from "@/components/shell/notification-bell";
+import { useAppNotifications } from "@/components/shell/notification-bell";
+import type { BellFeed } from "@/server/notifications";
 import { ProfileMenu } from "@/components/shell/profile-menu";
 import { PendingPage } from "@/components/ui/nav-pending";
 import { cn } from "@/lib/utils";
@@ -113,13 +114,13 @@ function NavList({ items, rail, onNavigate, moreOpen }: { items: NavItem[]; rail
 export type PhoneTab = { href: string; label: string; icon: keyof typeof ICONS };
 
 export function AppShell({
-  items,
+  items: nav,
   tabs,
   user,
   demo,
   canSearch,
   actions,
-  bell,
+  initial,
   defaultRail,
   assistant,
   labels,
@@ -131,12 +132,14 @@ export function AppShell({
   demo: boolean;
   canSearch: boolean;
   actions: PaletteAction[];
-  bell: { items: BellItem[]; unread: number } | null;
+  initial: BellFeed;
   defaultRail: boolean;
   assistant: React.ReactNode;
   labels: { tagline: string; signOut: string; openMenu: string; closeMenu: string };
   children: React.ReactNode;
 }) {
+  const { bell, bar, unread } = useAppNotifications(initial);
+  const items = nav.map(item => item.href === "/inbox" ? { ...item, badge: unread } : item);
   const [more, setMore] = useState(false);
   const [rail, setRail] = useState(defaultRail);
   const pathname = usePathname() ?? "";
@@ -199,9 +202,10 @@ export function AppShell({
           <IconButton label="Find anything" onClick={openPalette} className="sm:hidden" data-testid="palette-open-phone">
             <Search className="size-5" aria-hidden />
           </IconButton>
-          {bell && <NotificationBell items={bell.items} unread={bell.unread} />}
+          {bell}
           <ProfileMenu name={user.name} roleLabel={user.roleLabel} />
         </header>
+        {bar}
         <main id="main" className="mx-auto w-full max-w-[88rem] flex-1 px-4 pb-28 pt-5 sm:px-6 lg:px-6 lg:pb-6 lg:pt-4">
           <PendingPage>{children}</PendingPage>
         </main>

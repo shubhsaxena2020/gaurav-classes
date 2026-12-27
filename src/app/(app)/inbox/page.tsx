@@ -26,7 +26,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
     <>
       <PageHeader
         title="Inbox"
-        subtitle={unread > 0 ? `${unread >= 100 ? "99+" : unread} new` : "You are up to date."}
+        subtitle={unread > 0 ? `${unread >= 100 ? "99+" : unread} new · Mark important announcements individually.` : "You are up to date."}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {pushEnabled() && (
@@ -56,6 +56,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <Badge tone={KIND_TONE[n.kind]}>{KIND_LABEL[n.kind]}</Badge>
+                  {n.important && <Badge tone="warn">Important</Badge>}
                   {!n.read && <Badge tone="brand">New</Badge>}
                   {n.studentName && <span className="text-xs font-semibold text-muted">{n.studentName}</span>}
                 </div>

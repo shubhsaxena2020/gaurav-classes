@@ -208,7 +208,7 @@ export type ReadCounts = { students: ReadCount; parents: ReadCount; teachers: Re
 /**
  * Read receipts for notices the caller can already see: how many of each kind of login were told and how many opened it. These are the same
  * notification rows the inbox marks read, so an open in the inbox, on the home screen or "Mark all read" is exactly what is counted.
- * A parent linked to two students of the batch has two rows. One grouped statement for the whole page of notices.
+ * Count a parent with multiple linked students once. The staff total includes reception and owners.
  */
 export async function readCountsFor(db: DB, ids: string[]): Promise<Map<string, ReadCounts>> {
   const out = new Map<string, ReadCounts>();
@@ -219,15 +219,15 @@ export async function readCountsFor(db: DB, ids: string[]): Promise<Map<string, 
   const rows = await db
     .select({
       announcementId: e.announcementId,
-      role: r.role,
-      recipients: sql<number>`(count(*) filter (where ${r.userId} is not null))::int`,
-      opened: sql<number>`(count(*) filter (where ${r.readAt} is not null))::int`,
+      role: sql<string>`case when ${r.role} = 'admin' then 'teacher' else ${r.role}::text end`,
+      recipients: sql<number>`count(distinct ${r.userId})::int`,
+      opened: sql<number>`(count(distinct ${r.userId}) filter (where ${r.readAt} is not null))::int`,
       noLogin: sql<number>`(count(*) filter (where ${r.userId} is null))::int`,
     })
     .from(e)
     .innerJoin(r, eq(r.eventId, e.id))
     .where(inArray(e.announcementId, valid))
-    .groupBy(e.announcementId, r.role);
+    .groupBy(e.announcementId, sql`2`);
   for (const x of rows) {
     if (!x.announcementId) continue;
     const c = out.get(x.announcementId) ?? { students: { recipients: 0, opened: 0 }, parents: { recipients: 0, opened: 0 }, teachers: { recipients: 0, opened: 0 }, noLogin: 0 };

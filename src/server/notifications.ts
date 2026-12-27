@@ -224,6 +224,21 @@ export async function notifyAnnouncement(
     await enqueuePush(tx, [eventId]);
     return eventId;
   }
+  // Batch and course staff are their assigned teachers. General staff notices also reach
+  // the owner and reception at the addressed branches, excluding the sender.
+  if (!a.batchId && !programmeId) {
+    await tx.execute(sql`
+      insert into notification_recipients (event_id, role, user_id, student_id, branch_id)
+      select ${eventId}::uuid, 'admin', u.id, null, b.id
+      from users u cross join lateral (
+        select br.id from branches br where br.deleted_at is null
+          ${a.branchId ? sql`and br.id = ${a.branchId}::uuid` : sql``}
+          and (u.role = 'super_admin' or exists (select from user_branches ub where ub.user_id = u.id and ub.branch_id = br.id))
+        order by br.id limit 1
+      ) b
+      where u.role in ('super_admin','branch_admin') and u.active and u.deleted_at is null and u.id <> ${actor.userId}::uuid
+      on conflict do nothing`);
+  }
   const teachers = a.batchId
     ? sql`select bt.teacher_id as id from batch_teachers bt where bt.batch_id = ${a.batchId}::uuid`
     : programmeId
@@ -296,10 +311,47 @@ export async function notifyHomeworkReminder(tx: DB, actor: Actor, e: { homework
 const currentFamily = sql`(r.role <> 'parent' or exists (select from parent_links pl
   where pl.parent_user_id = r.user_id and pl.student_id = r.student_id and pl.branch_id = r.branch_id))`;
 
+export type BellItem = { id: string; title: string; body: string; kind: Kind; read: boolean; important: boolean; at: string };
+export type BellFeed = { userId: string; items: BellItem[]; unread: number; notice: BellItem | null; more: number };
+
+/** One indexed inbox page and one scan of this login's unread rows, even when a notice is older than the last five items. */
+export async function bellFeed(db: DB, userId: string): Promise<BellFeed> {
+  const visible = sql`r.user_id = ${userId}::uuid and ${currentFamily}
+    and a.deleted_at is null and (a.expires_at is null or a.expires_at > now())`;
+  const source = sql`from notification_recipients r join notification_events e on e.id = r.event_id
+    left join announcements a on a.id = e.announcement_id`;
+  const item = sql`r.id, e.title, e.body, e.kind, r.read_at is not null as read, coalesce(a.pinned, false) as important, r.created_at as at`;
+  const result = await db.execute(sql`
+    with recent as (
+      select ${item} ${source} where ${visible} order by r.created_at desc, r.id desc limit 5
+    ), pending as (
+      select r.id, r.created_at, e.id as event_id, e.kind = 'announcement' and r.dismissed_at is null as show
+      ${source} where ${visible} and r.read_at is null
+    ), banner as (
+      select ${item} ${source} where r.id = (select id from pending where show order by created_at desc, id desc limit 1)
+    )
+    select coalesce((select json_agg(recent order by recent.at desc, recent.id desc) from recent), '[]') as items,
+      (select row_to_json(banner) from banner) as notice,
+      least(count(*), 100)::int as unread,
+      greatest(count(distinct event_id) filter (where show) - 1, 0)::int as more from pending`);
+  return { userId, ...rowsOf<Omit<BellFeed, "userId">>(result)[0] };
+}
+
+/** Dismissal only affects the banner. Important notices require an individual open. */
+export async function dismissAnnouncement(db: DB, userId: string, id: string) {
+  if (!isUuid(id)) return;
+  await db.execute(sql`
+    update notification_recipients r set dismissed_at = now()
+    from notification_events e left join announcements a on a.id = e.announcement_id
+    where r.event_id = e.id and e.kind = 'announcement' and not coalesce(a.pinned, false)
+      and r.user_id = ${userId}::uuid and ${currentFamily} and r.read_at is null
+      and e.id = (select r.event_id from notification_recipients r where r.id = ${id}::uuid and r.user_id = ${userId}::uuid and ${currentFamily})`);
+}
+
 /** Unread items for one login (for a parent, optionally one child). Capped at 100 so the badge never counts a long backlog. */
 export async function unreadCount(db: DB, userId: string, studentId?: string | null): Promise<number> {
   const rows = await db.execute<{ n: number }>(
-    sql`select count(*)::int as n from (select 1 from notification_recipients r where r.user_id = ${userId}::uuid and ${currentFamily} and r.read_at is null ${studentId ? sql`and r.student_id = ${studentId}::uuid` : sql``} and not exists (select 1 from notification_events ev join announcements an on an.id = ev.announcement_id where ev.id = r.event_id and an.expires_at is not null and an.expires_at <= now()) limit 100) x`,
+    sql`select count(*)::int as n from (select 1 from notification_recipients r where r.user_id = ${userId}::uuid and ${currentFamily} and r.read_at is null ${studentId ? sql`and r.student_id = ${studentId}::uuid` : sql``} and not exists (select 1 from notification_events ev join announcements an on an.id = ev.announcement_id where ev.id = r.event_id and (an.deleted_at is not null or an.expires_at <= now())) limit 100) x`,
   );
   return Number(firstRow<{ n: number }>(rows)?.n ?? 0);
 }
@@ -312,6 +364,7 @@ const firstRow = <T>(res: unknown) => rowsOf<T>(res)[0];
 
 export type InboxRow = {
   id: string;
+  important: boolean;
   kind: Kind;
   title: string;
   body: string;
@@ -331,6 +384,7 @@ export async function listInbox(db: DB, userId: string, opts: { cursor?: string 
     .select({
       id: r.id,
       kind: notificationEvents.kind,
+      important: sql<boolean>`exists (select from announcements a where a.id = ${notificationEvents.announcementId} and a.pinned)`,
       title: notificationEvents.title,
       body: notificationEvents.body,
       startsOn: notificationEvents.startsOn,
@@ -348,14 +402,14 @@ export async function listInbox(db: DB, userId: string, opts: { cursor?: string 
         sql`(${r.role} <> 'parent' or exists (select from parent_links pl where pl.parent_user_id = ${r.userId}
           and pl.student_id = ${r.studentId} and pl.branch_id = ${r.branchId}))`,
         // An expired notice drops off the list (the read receipt row stays, so the staff counts do not change).
-        sql`not exists (select 1 from announcements an where an.id = ${notificationEvents.announcementId} and an.expires_at is not null and an.expires_at <= now())`,
+        sql`not exists (select 1 from announcements an where an.id = ${notificationEvents.announcementId} and (an.deleted_at is not null or an.expires_at <= now()))`,
         afterCursor([sql`${r.createdAt}`, sql`${r.id}`], cur, "desc", ["timestamptz", "uuid"]),
       ),
     )
     .orderBy(desc(r.createdAt), desc(r.id))
     .limit(size + 1);
   const page = finishPage(rows, size, (x) => [x.createdText, x.id]);
-  return { ...page, rows: page.rows.map((x) => ({ id: x.id, kind: x.kind, title: x.title, body: x.body, startsOn: x.startsOn, createdAt: x.createdAt, read: !!x.readAt, studentName: x.studentName })) };
+  return { ...page, rows: page.rows.map((x) => ({ id: x.id, important: x.important, kind: x.kind, title: x.title, body: x.body, startsOn: x.startsOn, createdAt: x.createdAt, read: !!x.readAt, studentName: x.studentName })) };
 }
 
 /**
@@ -368,7 +422,11 @@ export async function markRead(db: DB, userId: string, ids: string[] | "all"): P
   const res = await db.execute<{ n: number }>(sql`
     with u as (
       update notification_recipients r set read_at = now()
-      where user_id = ${userId}::uuid and ${currentFamily} and read_at is null ${valid ? sql`and id in (${uuidList(valid)})` : sql``}
+      where user_id = ${userId}::uuid and ${currentFamily} and read_at is null
+      ${valid ? sql`and (r.id in (${uuidList(valid)}) or r.event_id in (
+        select r.event_id from notification_recipients r join notification_events e on e.id = r.event_id
+        where r.user_id = ${userId}::uuid and r.id in (${uuidList(valid)}) and ${currentFamily} and e.kind = 'announcement'
+      ))` : sql`and not exists (select from notification_events e join announcements a on a.id = e.announcement_id where e.id = r.event_id and a.pinned)`}
       returning event_id, student_id
     ), f as (
       update notification_recipients r set family_seen_at = now()

@@ -9,21 +9,18 @@ import { SESSION_COOKIE, userFromToken } from "@/server/session-user";
 import { Bar, TestCard } from "@/components/ui-parts";
 import { classBuffer, nowMinIST } from "@/lib/dashboard-math";
 import { R3_FAMILY_LINKS, type RailItem } from "@/components/family-rail";
+import type { BellFeed } from "@/server/notifications";
 import { StaticShell } from "@/components/static-shell";
 import { Badge, Card, EmptyState } from "@/components/ui";
 import type { StudentTestRow } from "@/server/tests";
 
-/**
- * Student and parent home. This one page is a Pages Router page rendered on the server with NO client JavaScript at all
- * (`unstable_runtimeJS: false`): it is read-only, so the page weighs a few KB of HTML and CSS, paints at once and has
- * nothing to hydrate. Every other screen is a normal App Router page. Language, child and sign-out are plain forms
- * (/api/session/*). Access goes through the same gate as the rest of the app (viewerContext).
- */
-export const config = { unstable_runtimeJS: false } as { maxDuration?: number };
+/** The family home is server rendered. Its header also hydrates for live inbox updates.
+ * Child selection, sign-out and the notice board still work as ordinary forms without JavaScript. */
 
 type ClassView = { id: string; date: string; startMin: number; endMin: number; subject: string; batchName: string; room: string; teacherName: string; live: boolean; badges: { kind: string; text: string }[]; /** A change to this class that this login has not opened in the inbox yet. */ isNew: boolean };
 
 type Home = {
+  feed: BellFeed;
   role: "student" | "parent";
   sample: boolean;
   locale: Locale;
@@ -37,7 +34,7 @@ type Home = {
   attPct: number | null;
   /** Unread inbox items (a parent: for the chosen child), capped at 100. */
   unread: number;
-  /** Phone alerts (web push) are configured: show the link to the opt-in page. A plain link, so this page stays free of client script. */
+  /** Phone alerts (web push) are configured: show the link to the opt-in page. */
   alerts: boolean;
   classes: ClassView[];
   /** Changed classes in the next 7 days (cancelled, moved, extra, substitute, room). */
@@ -89,7 +86,8 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
   const kids = user.role === "parent" ? await access.parentChildren(db, user.id) : [];
   const remembered = kids.find((k) => k.studentId === cookieOf(req.headers.cookie, "gc_child"))?.studentId;
   const ctx = await access.viewerContext(db, user, remembered);
-  const base = { role: user.role, sample: user.email?.endsWith("@demo.gauravclasses.test") ?? false, locale, name: user.name, kids: kids.map((k) => ({ studentId: k.studentId, name: k.name })), selectedId: ctx?.studentId ?? null, alerts: (await import("@/server/push")).pushEnabled() };
+  const feed = await notifications.bellFeed(db, user.id);
+  const base = { feed, role: user.role, sample: user.email?.endsWith("@demo.gauravclasses.test") ?? false, locale, name: user.name, kids: kids.map((k) => ({ studentId: k.studentId, name: k.name })), selectedId: ctx?.studentId ?? null, alerts: (await import("@/server/push")).pushEnabled() };
   const dash = await import("@/server/dashboards");
   const empty = { enrolled: false, hasChild: !!ctx, balancePaise: 0, nextDue: null, attPct: null, unread: 0, classes: [], changes: [], tests: [], fresh: [], notices: [], rate: [], rateMore: 0, wins: [], hw: { open: 0, overdue: 0 }, syllabus: [], subjects: [], latest: [], trend: [], buffer: null, today: todayIST(), nowMin: nowMinIST(), flash: null };
   if (!ctx) return { props: { home: { ...base, ...empty, name: user.name } } };
@@ -195,7 +193,7 @@ export default function HomePage({ home }: { home: Home }) {
       <Head>
         <title>{`${t("tab.home")} | Gaurav Classes`}</title>
       </Head>
-      <StaticShell tabs={tabs} rail={rail} labels={{ tagline: home.sample ? "Sample data" : "", signOut: t("common.signOut"), menu: t("common.menu") }}>
+      <StaticShell initial={home.feed} tabs={tabs} rail={rail} labels={{ tagline: home.sample ? "Sample data" : "", signOut: t("common.signOut"), menu: t("common.menu") }}>
         {!home.hasChild ? (
           <EmptyState title={t("parent.noChild")} body={t("parent.noChildBody")} />
         ) : student && !home.enrolled ? (
@@ -450,7 +448,7 @@ function Body({ home, t }: { home: Home; t: Translate }) {
                 {unreadFirst.map((n) => (
                   <article key={n.id} className={`rounded-xl border bg-surface p-4 shadow-card ${n.recipientId && !n.read ? "border-brand/40" : "border-line"}`}>
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      {n.pinned && <Badge tone="warn">{t("notice.pinned")}</Badge>}
+                      {n.pinned && <Badge tone="warn">Important</Badge>}
                       {n.recipientId && !n.read && <Badge tone="brand">New</Badge>}
                       {n.category !== "general" && <Badge tone="neutral">{n.category.charAt(0).toUpperCase() + n.category.slice(1)}</Badge>}
                       <Badge tone={n.target === "all" ? "brand" : "neutral"}>{n.target === "all" ? t("notice.all") : n.target === "branch" ? t("notice.forBranch", { name: n.branchName }) : n.target === "course" ? n.programmeName : t("notice.forBatch", { name: n.batchName })}</Badge>

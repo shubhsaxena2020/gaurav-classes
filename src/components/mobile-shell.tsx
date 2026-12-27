@@ -5,6 +5,8 @@ import { usePathname } from "next/navigation";
 import { BarChart3, CalendarDays, ClipboardCheck, GraduationCap, Home, IndianRupee, PlayCircle, type LucideIcon } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { FamilyMore, FamilyRail, type RailItem } from "@/components/family-rail";
+import { useAppNotifications } from "@/components/shell/notification-bell";
+import type { BellFeed } from "@/server/notifications";
 import { ProfileMenu } from "@/components/shell/profile-menu";
 import { cn } from "@/lib/utils";
 
@@ -20,7 +22,8 @@ export type Tab = { href: string; label: string; icon: keyof typeof ICONS; /** P
  * Student and parent layout: a slim top bar and a thumb-reach bottom tab bar. Built for 360 px phones;
  * on a wide screen it stays a centred column.
  */
-export function MobileShell({ tabs, rail, labels, user, children }: { tabs: Tab[]; rail: RailItem[]; labels: { tagline: string; signOut: string; menu: string }; user: { name: string; roleLabel: string }; children: React.ReactNode }) {
+export function MobileShell({ initial, tabs, rail, labels, user, children }: { initial: BellFeed; tabs: Tab[]; rail: RailItem[]; labels: { tagline: string; signOut: string; menu: string }; user: { name: string; roleLabel: string }; children: React.ReactNode }) {
+  const { bell, bar } = useAppNotifications(initial);
   const pathname = usePathname() ?? "";
   const active = [...tabs].sort((a, b) => Math.max(...b.match.map((m) => m.length)) - Math.max(...a.match.map((m) => m.length))).find((t) => t.match.some((m) => pathname === m || pathname.startsWith(m + "/")));
   const railActive = [...rail].sort((a, b) => b.href.length - a.href.length).find((r) => pathname === r.href || pathname.startsWith(r.href + "/"))?.href;
@@ -32,9 +35,11 @@ export function MobileShell({ tabs, rail, labels, user, children }: { tabs: Tab[
           <a href="/home" className="min-w-0 flex-1">
             <Brand tagline={labels.tagline} onDark={false} />
           </a>
+          {bell}
           <ProfileMenu name={user.name} roleLabel={user.roleLabel} />
         </div>
       </header>
+      {bar}
       <div className="lg:grid lg:grid-cols-[14.5rem_minmax(0,1fr)] print:block">
         <FamilyRail items={rail.map((r) => ({ ...r, active: r.href === railActive }))} label={labels.menu} />
         <main id="main" className={cn("mx-auto w-full min-w-0 max-w-2xl px-4 pb-28 pt-5 lg:px-8 lg:pb-12 lg:pt-8", pathname.startsWith("/classes/") || pathname === "/timetable" || pathname === "/calendar/week" ? "lg:max-w-[88rem]" : "lg:max-w-5xl")}>

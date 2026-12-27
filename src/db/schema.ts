@@ -1039,6 +1039,8 @@ export const notificationRecipients = pgTable(
     branchId: uuid("branch_id").notNull(),
     createdAt: ts(),
     readAt: timestamp("read_at", { withTimezone: true }),
+    /** Hides an ordinary banner for this recipient without reporting a read receipt. */
+    dismissedAt: timestamp("dismissed_at", { withTimezone: true }),
     /** Student rows only: set when anyone in the family opened it in the app. */
     familySeenAt: timestamp("family_seen_at", { withTimezone: true }),
     /** Student rows only: a staff member tapped the WhatsApp link for this family. */

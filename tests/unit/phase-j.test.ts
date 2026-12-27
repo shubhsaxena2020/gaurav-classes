@@ -15,7 +15,7 @@ import { linkParent } from "@/server/parents";
 import { issueStudentLogin } from "@/server/student-login";
 import { studentContext, viewerContext, type StudentContext } from "@/server/access";
 import { announcementsFor, createAnnouncement, listStaffAnnouncements, readCountsFor, removeAnnouncement } from "@/server/announcements";
-import { listInbox, markRead, unreadCount } from "@/server/notifications";
+import { bellFeed, dismissAnnouncement, listInbox, markRead, unreadCount } from "@/server/notifications";
 import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, todayIST } from "@/lib/money";
 
@@ -182,6 +182,40 @@ describe("structured notices: pinned, category, expiry", () => {
 });
 
 describe("structured notices: read receipts", () => {
+  it("keeps dismissal private, excludes important notices from bulk read and drops removed posts", async () => {
+    const f = await classFixture();
+    const post = (title: string, pinned = false) => createAnnouncement(db, adminGeeta, { target: "batch", batchId: f.batchId, title, body: "New times", pinned });
+    const important = await post("Important update", true);
+    const ordinary = await post("Regular update");
+    const a = await bellFeed(db, f.userA);
+    expect(a).toMatchObject({ unread: 2, more: 1, notice: { title: ordinary.title, important: false, read: false } });
+    await dismissAnnouncement(db, f.userB, a.notice!.id);
+    expect((await bellFeed(db, f.userB)).notice?.title).toBe(ordinary.title);
+    await dismissAnnouncement(db, f.userA, a.notice!.id);
+    const left = await bellFeed(db, f.userA);
+    expect(left).toMatchObject({ unread: 2, more: 0, notice: { title: important.title, important: true } });
+    expect((await readCountsFor(db, [ordinary.id])).get(ordinary.id)!.students.opened).toBe(0);
+    await dismissAnnouncement(db, f.userA, left.notice!.id);
+    await markRead(db, f.userA, "all");
+    expect(await bellFeed(db, f.userA)).toMatchObject({ unread: 1, notice: { id: left.notice!.id } });
+    await markRead(db, f.userA, [left.notice!.id]);
+    expect((await bellFeed(db, f.userA)).notice).toBeNull();
+    await removeAnnouncement(db, adminGeeta, ordinary.id);
+    expect(await bellFeed(db, f.userB)).toMatchObject({ unread: 1, notice: { title: important.title } });
+    expect(await unreadCount(db, f.userB)).toBe(1);
+    expect((await listInbox(db, f.userB)).rows).toHaveLength(1);
+  });
+
+  it("delivers general staff notices to the addressed reception and owner, excluding sender and families", async () => {
+    const f = await classFixture();
+    const audience = { students: false, parents: false, teachers: true };
+    const n = await createAnnouncement(db, owner, { target: "branch", branchId: f.branchId, audience, title: "Staff briefing", body: "Meet at noon" });
+    expect((await bellFeed(db, adminGeeta.userId)).notice?.title).toBe(n.title);
+    for (const id of [adminKalyanpur.userId, f.userA, f.parentUser, owner.userId]) expect((await bellFeed(db, id)).notice?.title).not.toBe(n.title);
+    await createAnnouncement(db, adminGeeta, { target: "branch", branchId: f.branchId, audience, title: "Desk meeting", body: "Meet at noon" });
+    expect((await bellFeed(db, owner.userId)).notice?.title).toBe("Desk meeting");
+  });
+
   it("read counts equal the opens, per kind of login, and an inbox open, a home 'mark read' and 'mark all read' each count once", async () => {
     const f = await classFixture();
     const n = await createAnnouncement(db, adminGeeta, { target: "batch", batchId: f.batchId, title: `RC${++seq}`, body: "xx" });
