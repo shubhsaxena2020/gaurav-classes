@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { UserError } from "@/lib/errors";
 import { addDays, isRealDate } from "@/lib/money";
+import { preferences, expandAlias } from "../preferences";
 import { matchRank } from "../resolve";
 import { and, isNull, sql } from "drizzle-orm";
 import { students as roster, batchTeachers } from "@/db/schema";
@@ -15,13 +16,13 @@ const key = z.string().trim().min(1);
 export const sort = z.strictObject({ column: key, direction: z.enum(["asc", "desc"]).optional() });
 const scalar = z.union([z.string(), z.number()]);
 export const querySchema = z.strictObject({
-  dataset: key, columns: z.array(key).min(1).optional(),
+  dataset: key, columns: z.array(key).optional().describe("Omit to return all valid columns. For grouped results omit this field or use group keys and fn_column only."),
   filters: z.array(z.strictObject({ column: key, op: z.enum(["is", "not", "contains", "gt", "gte", "lt", "lte", "between", "in"]),
     value: z.union([scalar, z.array(scalar).min(1)]) })).optional(),
   group_by: z.array(z.union([key, z.strictObject({ column: key, period: z.enum(["day", "week", "month"]).optional() })])).max(2).optional(),
   measures: z.array(z.strictObject({ column: key.describe("Use * for row count"), fn: z.enum(["count", "count_distinct", "sum", "avg", "min", "max"]) })).optional(),
   sort: z.union([sort, z.array(sort)]).optional(), limit: z.number().int().positive().optional().describe("Display only. The reference always includes every result."),
-  from: key.optional(), to: key.optional(), show: z.boolean().optional().describe("Show a table only for a requested list or table."),
+  from: z.string().trim().optional(), to: z.string().trim().optional(), show: z.boolean().optional().describe("Show a table only for a requested list or table."),
 });
 export type Query = z.infer<typeof querySchema>;
 
@@ -140,6 +141,11 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
     basis.push((from ?? "Start") + " through " + (to ?? "latest") + " (India)");
   }
   const range: Range = { from, to };
+  if (q.filters?.some(f=>f.column==="batch")) {
+    const facts = await preferences(ctx.db,ctx.scope.userId);
+    const expand = (v:string|number)=>typeof v==="string" ? expandAlias(facts,v) : v;
+    q = {...q,filters:q.filters.map(f=>f.column!=="batch" ? f : {...f,value:Array.isArray(f.value)?f.value.map(expand):expand(f.value)})};
+  }
   const filters = [...(q.filters ?? [])];
   if (["test_results", "topics", "attendance", "batch_attendance", "submissions"].includes(ds.name) &&
       ctx.scope.role !== "parent" && ctx.scope.role !== "student") {
@@ -177,7 +183,7 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
     const k = findColumn(columns, s.column).key;
     rows.sort((a, b) => compare(a[k], b[k]) * (s.direction === "desc" ? -1 : 1));
   }
-  const selected = q.columns ? q.columns.map(k => findColumn(columns, k)) : columns;
+  const selected = q.columns?.length ? q.columns.map(k => findColumn(columns, k)) : columns;
   if (new Set(selected.map(c => c.key)).size !== selected.length) throw new UserError("Choose each column or measure once.");
   const result = (ctx.results ??= new WorkResults()).add({
     title: column(ds.name).label, basis: basis.join(". ").replaceAll("..", "."), asOf: ctx.now.toISOString(),
