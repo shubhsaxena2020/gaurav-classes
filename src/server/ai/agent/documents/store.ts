@@ -34,7 +34,7 @@ export async function render(doc: DocumentSpec, format: Format): Promise<Output>
     case "pdf": return (await import("./pdf")).pdf(doc);
     case "docx": return (await import("./word")).word(doc);
     case "pptx": return (await import("./slides")).slides(doc);
-    case "xlsx": return (await import("./sheets")).xlsx(doc);
+    case "xlsx": return doc.fill ? doc.fill() : (await import("./sheets")).xlsx(doc);
     case "csv": return (await import("./sheets")).csv(doc);
   }
 }
