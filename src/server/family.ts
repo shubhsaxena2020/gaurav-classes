@@ -57,7 +57,7 @@ export async function newContent(db: DB, ctx: StudentContext, now = new Date(), 
   return rows.map((r) => ({ id: r.i.id, type: r.i.type, title: r.i.title, chapter: r.chapter, batchName: r.batchName, at: r.i.publishAt ?? r.i.createdAt }));
 }
 
-export type FeeView = { ledgers: Ledger[]; totalFeePaise: number; paidPaise: number; balancePaise: number; nextDue: { dueOn: string; amountPaise: number; overdue: boolean } | null; upi: { vpa: string; name: string } | null };
+export type FeeView = { overduePaise: number; ledgers: Ledger[]; totalFeePaise: number; paidPaise: number; balancePaise: number; nextDue: { dueOn: string; amountPaise: number; overdue: boolean } | null; upi: { vpa: string; name: string } | null };
 
 /** Fees for one student: every active enrolment's ledger, the overall balance and the next instalment due. */
 export async function feeView(db: DB, ctx: StudentContext, userId: string, today = todayIST()): Promise<FeeView> {
@@ -76,6 +76,7 @@ export async function feeView(db: DB, ctx: StudentContext, userId: string, today
     totalFeePaise: ledgers.reduce((s, l) => s + l.totalFeePaise, 0),
     paidPaise: ledgers.reduce((s, l) => s + l.netPaidPaise, 0),
     balancePaise: ledgers.reduce((s, l) => s + l.balancePaise, 0),
+    overduePaise: open.reduce((n, i) => n + (i.status === "overdue" ? i.amountPaise - i.paidPaise : 0), 0),
     nextDue: next ? { dueOn: next.dueOn, amountPaise: next.amountPaise - next.paidPaise, overdue: next.status === "overdue" } : null,
     upi: b?.vpa ? { vpa: b.vpa, name: b.name } : null,
   };

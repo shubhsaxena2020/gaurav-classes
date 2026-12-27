@@ -183,7 +183,7 @@ registerTool(defineTool({
   },
 }));
 
-const destinations = ["assistant", "account", "staff", "staff/new", "fees/close", "ai", "system", "imports", "backup", "centre", "students", "admissions", "fees", "fees/dues", "fees/reminders", "fees/collect", "attendance", "timetable", "classes", "content", "homework", "tests", "tests/generator", "announcements", "reports", "orders", "dashboard", "batches", "calendar", "inbox", "study", "progress", "learn", "learn/tests", "learn/notes", "learn/attendance", "learn/fees", "statement", "notices", "shop"] as const;
+export const destinations = ["system/live", "assistant", "account", "staff", "staff/new", "fees/close", "ai", "system", "imports", "backup", "centre", "students", "admissions", "fees", "fees/dues", "fees/reminders", "fees/collect", "attendance", "timetable", "classes", "content", "homework", "tests", "tests/generator", "announcements", "reports", "orders", "dashboard", "batches", "calendar", "inbox", "study", "progress", "learn", "learn/tests", "learn/notes", "learn/attendance", "learn/fees", "statement", "notices", "shop"] as const;
 const onScreen: Record<string,string> = {
   assistant: "Choose New chat to clear earlier messages and cancel unconfirmed previews.",
   account: "Change your password on the Account page. Keep passwords out of chat.",
@@ -196,6 +196,7 @@ const onScreen: Record<string,string> = {
 };
 export function pageFor(ctx: Pick<ToolCtx, "scope">, page: string) {
   const href = "/" + page;
+  if (page === "system/live" && ctx.scope.role !== "super_admin") throw new AuthzError();
   if (!destinations.some(p => p === page) || !canAccessPath(ctx.scope.role, href)) throw new AuthzError();
   const title = page === "staff/new" ? "New staff member" : page === "fees/close" ? "Cash closing" : page.split("/").pop()!.replace(/^./, c => c.toUpperCase());
   return { type: "link" as const, title, href, label: "Open " + title };

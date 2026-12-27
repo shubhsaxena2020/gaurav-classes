@@ -135,6 +135,13 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   const to = q.to ? toDate(q.to, ctx.now) : undefined;
   if ((from && !isRealDate(from)) || (to && !isRealDate(to)) || (from && to && from > to)) throw new UserError("Use valid dates in order, YYYY-MM-DD.");
   const basis = [ds.description];
+  if (ds.name === "fees" && q.filters?.some(f => f.column === "overdue")) {
+    basis.push("Overdue counts only past-due instalments. Balance includes future instalments for the same enrolments.");
+    if (q.measures?.some(m => m.fn === "sum" && ["balance", "overdue"].includes(m.column))) {
+      for (const column of ["overdue", "balance"]) if (!q.measures.some(m => m.fn === "sum" && m.column === column))
+        q.measures.push({ column, fn: "sum" });
+    }
+  }
   const date = ds.columns.find(c => c.type === "date");
   if ((from || to) && !date) {
     if (ds.name !== "teacher_work") throw new UserError("This dataset has no date. Choose a dated dataset.");
