@@ -19,6 +19,8 @@ export type Attachment = { name: string; size: number; kind: "pdf" | "txt" | "do
 const cutoff = () => new Date(Date.now() - 3600_000);
 const kind = "assistant_file";
 export const ATTACHMENT_BYTES = 5 * 1024 * 1024;
+// Generated downloads share the chat lifetime, but are not one-hour input attachments.
+const uploads = and(eq(agentWork.kind, kind), eq(agentWork.ref, sql`${agentWork.id}::text`));
 
 async function pdfText(bytes: Buffer) {
   if (bytes.length > MAX_SOURCE_BYTES || sniffNoteFile(bytes) !== "pdf") throw new UserError("Choose a PDF up to 3 MB.");
@@ -71,12 +73,12 @@ export async function saveAttachment(db: DB, scope: Scope, file: File) {
   const id = randomUUID();
   await db.transaction(async tx => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('gc-assistant-uploads'))`);
-    await tx.delete(agentWork).where(and(eq(agentWork.kind, kind), lt(agentWork.createdAt, cutoff())));
+    await tx.delete(agentWork).where(and(uploads, lt(agentWork.createdAt, cutoff())));
     const [used] = await tx.select({
       count: sql<number>`count(*)::int`,
       mine: sql<number>`count(*) filter (where user_id = ${scope.userId})::int`,
       bytes: sql<number>`coalesce(sum((data->>'size')::int),0)::int`,
-    }).from(agentWork).where(eq(agentWork.kind, kind));
+    }).from(agentWork).where(uploads);
     if (used.mine >= MAX_UPLOADS_PER_USER_HOUR || used.count >= MAX_CENTRE_SOURCE_DOCS || used.bytes + data.size > MAX_CENTRE_SOURCE_BYTES)
       throw new UserError("The upload allowance is full. Try again in an hour.");
     await tx.insert(agentWork).values({ id, ref: id, kind, branchId, userId: scope.userId, data });
@@ -86,7 +88,7 @@ export async function saveAttachment(db: DB, scope: Scope, file: File) {
 
 export async function attachment(db: DB, scope: Scope, id: string): Promise<Attachment> {
   const [row] = await db.select({ data: agentWork.data }).from(agentWork).where(and(
-    eq(agentWork.id, id), eq(agentWork.userId, scope.userId), eq(agentWork.kind, kind),
+    eq(agentWork.id, id), eq(agentWork.userId, scope.userId), uploads,
     branchCond(scope, agentWork.branchId), gt(agentWork.createdAt, cutoff())));
   if (!row) throw new UserError("This file is unavailable or expired. Please attach it again.");
   return row.data as Attachment;

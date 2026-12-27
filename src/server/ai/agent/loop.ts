@@ -14,6 +14,7 @@ import "./operations";
 import "./web";
 import "./web-research";
 import "./read-attachment";
+import "./make-file";
 import { attachment } from "./files";
 import { readOnlyRequest } from "./intent";
 import type { AgentEvent, RichCard } from "./events";
