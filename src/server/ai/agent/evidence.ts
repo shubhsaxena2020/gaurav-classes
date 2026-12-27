@@ -3,13 +3,17 @@ import type { WorkResult } from "./work";
 export function numericColumns(results: WorkResult[]) {
   const figures: number[] = [];
   for (const { columns, rows } of results) {
+    const totals: number[] = [];
     for (const c of columns) {
       if (c.type !== "number" && c.type !== "rupees") continue;
       const numbers = rows.map(row => row[c.key]).filter((n): n is number => typeof n === "number");
       if (numbers.length < 2) continue;
       const total = numbers.reduce((sum, n) => sum + n, 0);
       figures.push(total, total / numbers.length);
+      totals.push(total);
     }
+    for (const [i, a] of totals.entries()) for (const b of totals.slice(i + 1))
+      figures.push(a + b, a - b, b - a);
   }
   return figures;
 }
@@ -27,20 +31,39 @@ export function cleanLinks(text: string, links: string[]) {
 }
 
 export type PageEvidence = { url: string; text: string };
-export function webAnswer(answer: string, pages: PageEvidence[]) {
-  const unavailable = "I couldn’t verify that from a public page. Please send the official exam notice or public page.";
-  if (!pages.length) return unavailable;
+export function checkPages(answer: string, pages: PageEvidence[]) {
   const figures = (s: string) => s.replace(/https?:\/\/\S+/g, "").replace(/(\d),(?=\d)/g, "$1").match(/\d+(?:\.\d+)?/g) ?? [];
-  const sources = pages.map(p => ({ ...p, numbers: new Set(figures(p.text)) }));
-  return answer.split("\n").map(line => {
+  const words = (s: string) => s.toLowerCase().replace(/\b(?:post|vacanc)(?:s|y|ies)?\b/g, "vacancy")
+    .match(/[a-z]{3,}/g)?.filter(w => !/^(the|and|are|was|for|has|from|with|this|that|there|source)$/.test(w)) ?? [];
+  const rows = pages.flatMap(p => p.text.split(/\n|(?<=[.!?])\s+/).map(row =>
+    ({ url: p.url, numbers: new Set(figures(row)), terms: new Set(words(row)) })));
+  const unknown = new Set<string>();
+  const text = answer.split("\n").flatMap(line => {
     const numbers = figures(line.replace(/^\s*\d+[.)]\s+/, ""));
-    if (!numbers.length) return line;
+    if (!numbers.length) return [line];
+    const terms = words(line);
+    const focus = terms.filter(w => /^(date|deadline|last|closing|start|opening|vacancy|fees?|cost|charge|amount)$/.test(w));
     const cited = new Set<string>();
     for (const n of numbers) {
-      const hit = sources.find(p => p.numbers.has(n));
-      if (!hit) return "I couldn’t verify this figure in the pages I read.";
+      const hit = rows.find(row => row.numbers.has(n) &&
+        (!focus.length || focus.some(t => row.terms.has(t))) &&
+        (!terms.length || terms.some(t => row.terms.has(t))));
+      if (!hit) { unknown.add(n); return []; }
       if (!line.includes(hit.url)) cited.add(hit.url);
     }
-    return [line, ...Array.from(cited, url => "[Source](" + url + ")")].join(" ");
-  }).join("\n");
+    return [[line, ...Array.from(cited, url => "[Source](" + url + ")")].join(" ")];
+  }).join("\n").trim();
+  return { text, unknown: [...unknown] };
+}
+
+export function webAnswer(answer: string, pages: PageEvidence[]) {
+  return (pages.length && checkPages(answer, pages).text) ||
+    "I couldn’t verify that from a public page. Please send the official exam notice or public page.";
+}
+
+export function indianMoney(text: string) {
+  return text.replace(/(₹\s*[-−]?)(\d[\d,]*\d)(?!\d)/g, (all, currency, digits) => {
+    const amount = Number(digits.replaceAll(",", ""));
+    return Number.isSafeInteger(amount) ? currency + amount.toLocaleString("en-IN") : all;
+  });
 }

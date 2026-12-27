@@ -11,6 +11,8 @@ export type Shortage = { subject: string; chapter?: string; count: number; avoid
 
 // Reuse create_paper's setter, blind solver and arithmetic checks without creating a dashboard draft on a read.
 export async function writeShortages(ctx: ToolCtx, branchId: string, exam: string, requests: Shortage[]) {
+  if (requests.reduce((sum, r) => sum + Math.ceil(r.count / 5), 0) > 2)
+    throw new UserError("Writing and checking that many new questions would take too long. Use more bank questions or request five new questions at a time.");
   await assertAiAllowed(ctx.db, ctx.scope, "test_generator", { branchId, now: ctx.now });
   await assertModelConfigured(ctx);
   const boundary = new Boundary({ names: await rosterNames(ctx.db, ctx.scope), inbound: "neutral" });

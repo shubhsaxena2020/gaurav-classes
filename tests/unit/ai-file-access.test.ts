@@ -46,6 +46,23 @@ beforeAll(async () => {
 });
 
 describe("private assistant downloads", () => {
+  it("bounds simultaneous renders and refuses oversized work before loading a renderer", async () => {
+    const responses = await Promise.allSettled(Array.from({ length: 10 }, () => createFile(ctx(owner), file, "pdf")));
+    expect(responses.filter(r => r.status === "fulfilled")).toHaveLength(2);
+    for (const r of responses) if (r.status === "rejected") expect(r.reason.message).toMatch(/busy.*try again/i);
+    await expect(createFile(ctx(owner), { ...file, blocks: [{ type: "table", title: "Register", basis: "",
+      columns: [], rows: Array.from({ length: 5000 }, () => Array(12).fill(1)) }] }, "pdf")).rejects.toThrow(/one batch or one month/);
+  });
+  it("purges expired bytes on download while a chat remake still works", async () => {
+    vi.mocked(assistantContext).mockResolvedValue({ db, scope: owner, child: undefined, ip: "" });
+    const card = await makeFile(ctx(owner), { ...file, format: "pdf" });
+    const id = card.href.split("/").pop()!;
+    await db.insert(aiChatMessages).values({ userId: owner.userId, role: "assistant", cards: [card] });
+    await db.update(agentWork).set({ createdAt: new Date(Date.now() - 31 * 86400000) }).where(eq(agentWork.id, id));
+    expect(await download(db, owner, id, false)).toBeNull();
+    expect(await db.select().from(agentWork).where(eq(agentWork.id, id))).toEqual([]);
+    expect(await remakeFileAction(id)).toHaveProperty("card");
+  });
   it("edits a scoped projection, preserves older files and keeps contacts out of the model", async () => {
     const query = toolByName("query_data")!, file = toolByName("make_file")!, results = new WorkResults();
     await query.prepare({ ...ctx(owner), results }, query.schema.parse({ dataset: "fees", columns: ["student", "balance"] }));

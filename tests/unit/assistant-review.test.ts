@@ -2,6 +2,53 @@ import { expect, it } from "vitest";
 import { checkedAnswer, checkNumbers, cleanLinks, recordQuestion, webAnswer } from "@/server/ai/agent/answer";
 import { directReads } from "@/server/ai/agent/direct";
 import { restrictedRequest, readOnlyRequest } from "@/server/ai/agent/intent";
+import { nextSteps, chooseStep } from "@/server/ai/agent/next-steps";
+import { rivalsOf } from "@/server/ai/agent/resolve";
+import type { Scope } from "@/server/scope";
+import type { WorkResult } from "@/server/ai/agent/work";
+import { indianMoney, numericColumns } from "@/server/ai/agent/evidence";
+
+it("does not combine unrelated records or round money and headcounts", () => {
+  for (const answer of ["Attendance 72.6%", "Received ₹428", "There are 428 students."])
+    expect(checkNumbers(answer, "180 ; 248").unknown).toHaveLength(1);
+  expect(checkNumbers("Paid ₹123 and 123 students", "123.4").unknown).toHaveLength(2);
+  expect(checkNumbers("180 of 248 attended (72.6%).", "180 ; 248").unknown).toEqual([]);
+  expect(checkNumbers("Attendance 72.6%", '{"present":180,"held":248}').unknown).toEqual([]);
+});
+
+it("checks dates and vacancies in context, without repeating warnings", () => {
+  const page = { url: "https://example.org/jobs", text: "Published 15 January. Last date 22 January. Posts available: 250." };
+  const reply = webAnswer("Last date 15 January.\n15 vacancies.\nLast date 22 January.", [page]);
+  expect(reply).not.toMatch(/15|couldn.t verify/);
+  expect(reply).toContain("22 January");
+  expect(reply).toContain(page.url);
+});
+
+it("resolves surname prefixes without presenting unrelated first-name matches", () => {
+  expect(rivalsOf("find Aditi Tiw", "Aditi Tiwari", ["Aditi Dixit", "Aditi Tiwari"])).toEqual([]);
+  expect(rivalsOf("find Aditi", "Aditi Tiwari", ["Aditi Dixit", "Aditi Tiwari"])).toEqual(["Aditi Dixit"]);
+});
+it("presses every offered action on the current record and rechecks permissions", () => {
+  const scope = { role: "super_admin" } as Scope;
+  const rows: WorkResult[] = [{ title: "Dues", ref: "R9", source: { tool: "query_data", args: { dataset: "fees" } },
+    columns: [{ key: "batch", label: "Batch", type: "text" }, { key: "due", label: "Dues", type: "rupees" }],
+    rows: [{ batch: "Evening", due: 350 }, { batch: "Day", due: 200 }], asOf: "", basis: "" }];
+  const tools = ["open_page", "make_chart", "make_file"];
+  const steps = nextSteps(scope, "Show dues", [], rows, tools);
+  expect(steps).toHaveLength(3);
+  for (const step of steps) {
+    const called = chooseStep(step.label, steps, tools)!.function;
+    expect(called.name).toBe(step.tool);
+    expect(called.arguments).toContain(called.name === "open_page" ? "fees" : "R9");
+    expect(chooseStep(step.label, steps, [])).toBeUndefined();
+  }
+  expect(numericColumns(rows)).toEqual([550, 275]);
+  expect(chooseStep("Send a notice", steps, tools)).toBeUndefined();
+});
+it("offers the second tier only after research and with the original question", () => {
+  const steps = nextSteps({role:"student"} as Scope, "Maths weightage", [{ type: "sources", items: [] }], [], ["research"]);
+  expect(steps[1].args.question).toContain("Maths weightage Tier 2");
+});
 
 it("sends staff queries, charts, totals and context back to the planner", () => {
   for (const question of ["Net collections today", "Group by batch", "Graph pending dues by batch", "Front desk tasks", "Count students with pending fees"])
@@ -33,3 +80,7 @@ it("requires a page for a public figure and keeps its link alongside it", () => 
   expect(webAnswer("3,424 vacancies.", pages)).not.toContain("3,424");
 });
 it.each(["Total collected here?", "How many students do we have?", "My attendance percentage?", "When is her fee due?"])("recognises ungrounded records in %s", s => expect(recordQuestion(s)).toBe(true));
+
+it("groups rupees without changing paise or other numbers", () => {
+  expect(indianMoney("₹997,700.25 and ₹-145000, receipt 123456")).toBe("₹9,97,700.25 and ₹-1,45,000, receipt 123456");
+});
