@@ -19,28 +19,27 @@ export const checkoutSchema = z.object({
   address: z.string().trim().max(300), mode: z.enum(["cash", "upi"]), utr: z.string().trim().max(35),
   items: z.array(z.object({ id: z.uuid(), qty: z.number().int().min(1).max(99), price: amount.positive() })).min(1).max(40),
 });
-const stamp = (status: Status) => ({ status, at: new Date().toISOString() });
+const stamp = (status: Status, at: Date) => ({ status, at: at.toISOString() });
 
-export async function placeOrder(db: DB, actor: { ctx: StudentContext; userId: string } | null, data: z.input<typeof checkoutSchema>, ip = "") {
+export async function placeOrder(db: DB, actor: { ctx: StudentContext; userId: string } | null, data: z.input<typeof checkoutSchema>, ip = "", now = new Date()) {
   const p = checkoutSchema.parse(data);
   const branch = await centre(db);
   if (actor && actor.ctx.branchId !== branch.id) throw new UserError("This catalogue is for another centre.");
   if (p.mode === "upi" && (!branch.vpa || !/^[a-zA-Z0-9]{6,35}$/.test(p.utr))) throw new UserError("Enter the UPI reference from your payment app.");
   if (p.address && p.address.length < 8) throw new UserError("Enter the complete delivery address.");
   const branchId = branch.id;
-  const order = await db.transaction(async (raw) => {
+  return db.transaction(async (raw) => {
     const tx = raw as unknown as DB;
     const lines = await reserve(tx, branchId, p.items.map((i) => ({ ...single("", i.price), productId: i.id, qty: i.qty })));
     const number = "GC-" + randomBytes(6).toString("hex").toUpperCase();
     const [row] = await tx.insert(orders).values({
       number, branchId, lines, token: p.token, studentId: actor?.ctx.studentId, name: actor?.ctx.name ?? p.name, phone: actor?.ctx.phone ?? p.phone,
-      address: p.address, mode: p.mode, utr: p.mode === "upi" ? p.utr : "", status: "New", timeline: [stamp("New")], total: calculate(lines, false).total,
+      address: p.address, mode: p.mode, utr: p.mode === "upi" ? p.utr : "", status: "New", createdAt: now, timeline: [stamp("New", now)], total: calculate(lines, false).total,
     }).returning();
     await audit(tx, { userId: actor?.userId, branchId, action: "order.place", entity: "order", entityId: row.id, details: { total: row.total }, ip });
+    await emitStoreEvent(tx, "order.placed", branchId);
     return row;
   });
-  emitStoreEvent("order.placed", branchId, order.id);
-  return order;
 }
 
 export async function trackOrder(db: DB, number: string, phone: string) {
@@ -50,9 +49,9 @@ export async function trackOrder(db: DB, number: string, phone: string) {
   return row ?? null;
 }
 
-export async function changeOrder(db: DB, scope: Scope, id: string, next: Status, opts: { studentId?: string; mode?: Order["mode"]; reason?: string; credit?: boolean } = {}, ip = "") {
+export async function changeOrder(db: DB, scope: Scope, id: string, next: Status, opts: { studentId?: string; mode?: Order["mode"]; reason?: string; credit?: boolean } = {}, ip = "", now = new Date()) {
   manage(scope);
-  const bill = await db.transaction(async (raw) => {
+  return db.transaction(async (raw) => {
     const tx = raw as unknown as DB;
     const [o] = await tx.select().from(orders).where(and(eq(orders.id, z.uuid().parse(id)), branchCond(scope, orders.branchId))).for("update");
     if (!o || o.status === "Cancelled" || (next !== "Cancelled" && statuses.indexOf(next) !== statuses.indexOf(o.status) + 1))
@@ -67,7 +66,7 @@ export async function changeOrder(db: DB, scope: Scope, id: string, next: Status
         await customer(tx, o.branchId, studentId);
       }
       mode = modeSchema.parse(opts.mode ?? mode);
-      issued = await issueTx(tx, scope, { name: o.name, phone: o.phone, mode, lines: o.lines, paid: o.total, round: false, token: o.id, studentId }, o, ip);
+      issued = await issueTx(tx, scope, { name: o.name, phone: o.phone, mode, lines: o.lines, paid: o.total, round: false, token: o.id, studentId }, o, ip, now);
     } else if (next === "Cancelled") {
       reason = opts.reason?.trim() ?? "";
       if (reason.length < 3 || reason.length > 200) throw new UserError("Give a cancellation reason in 3–200 characters.");
@@ -77,12 +76,10 @@ export async function changeOrder(db: DB, scope: Scope, id: string, next: Status
         await reverseTx(tx, scope, b.id, reason, !!opts.credit, ip);
       }
     }
-    await tx.update(orders).set({ status: next, studentId, mode, reason, timeline: [...o.timeline, stamp(next)] }).where(eq(orders.id, id));
+    await tx.update(orders).set({ status: next, studentId, mode, reason, timeline: [...o.timeline, stamp(next, now)] }).where(eq(orders.id, id));
     await audit(tx, { ...scope, branchId: o.branchId, action: "order.status", entity: "order", entityId: id, details: { next, studentId }, ip });
     return issued;
   });
-  if (bill) emitStoreEvent("bill.paid", bill.branchId, bill.id);
-  return bill;
 }
 
 export async function reverseBill(db: DB, scope: Scope, id: string, reason: string, credit: boolean, ip = "") {

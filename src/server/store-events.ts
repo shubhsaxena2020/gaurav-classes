@@ -1,4 +1,6 @@
-/** Connect emitLive here once the live lane lands. Called only after commit. */
-export function emitStoreEvent(event: "order.placed" | "bill.paid", branchId: string, id: string) {
-  void [event, branchId, id];
+import type { DB } from "@/db";
+import { emitLive } from "./live-events";
+
+export function emitStoreEvent(tx: DB, event: "order.placed" | "bill.paid", branchId: string) {
+  return emitLive(tx, branchId, event === "order.placed" ? "order_placed" : "bill_paid");
 }
