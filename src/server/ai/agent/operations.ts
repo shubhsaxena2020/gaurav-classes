@@ -39,7 +39,7 @@ registerTool(defineTool({
 }));
 
 registerTool(defineTool({
-  name: "change_class", kind: "write", perm: "timetable.change",
+  hidden: true, name: "change_class", kind: "write", perm: "timetable.change",
   description: "Cancel, move or change the room of one class. Use 24-hour HH:MM in India. Date and start identify the original class.",
   schema: z.strictObject({
     batch: label, date: day, start: hm.optional(), action: z.enum(["cancel", "move", "room"]),

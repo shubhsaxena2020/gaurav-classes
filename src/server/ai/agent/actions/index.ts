@@ -8,8 +8,11 @@ import { aiScope } from "../call";
 import { defineTool, registerTool, type Prepared, type ToolCtx } from "../tools";
 import { Ask, type Plan, type Undo, type Values } from "./base";
 import { students } from "./students";
+import { academic } from "./academic";
+import { schedule } from "./schedule";
+import { teaching } from "./teaching";
 
-export const actions = [...students];
+export const actions = [...students, ...academic, ...schedule, ...teaching];
 const entry = (ctx: ToolCtx, name: string) => {
   const e = actions.find(a => a.name === name);
   if (!e?.allowed(ctx.scope.role)) throw new AuthzError();

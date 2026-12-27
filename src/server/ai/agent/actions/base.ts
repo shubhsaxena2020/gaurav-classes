@@ -3,6 +3,8 @@ import type { DB } from "@/db";
 import { UserError, AuthzError } from "@/lib/errors";
 import { can, type Permission, type Role } from "@/lib/permissions";
 import { matchRank, resolveBatch, resolveBranch, resolveStudent } from "../resolve";
+import { searchStaffStudents, staffStudent } from "../../../student-access";
+import { isUuid } from "../../../access";
 import type { ToolCtx } from "../tools";
 
 export const text = z.string().trim().min(1).max(500);
@@ -20,8 +22,13 @@ function found<T>(r: { ok: true; value: T } | { ok: false; error: string } | { c
   if (!r.ok) throw new Ask(r.error);
   return r.value;
 }
-export const student = async (c: ToolCtx, name: string, batchId?: string) =>
-  found(await resolveStudent(c.db, c.scope, name, { userText: c.userText, batchId }));
+export async function student(c: ToolCtx, name: string, batchId?: string) {
+  if (c.scope.role === "teacher") {
+    if (isUuid(name)) return need(await staffStudent(c.db,c.scope,name),"Which student from your batch?");
+    return pick(await searchStaffStudents(c.db,c.scope,name,100),name,r=>r.name,"student from your batch");
+  }
+  return found(await resolveStudent(c.db, c.scope, name, { userText: c.userText, batchId }));
+}
 export const batch = async (c: ToolCtx, name: string) => found(await resolveBatch(c.db, c.scope, name, c.userText));
 export const branch = async (c: ToolCtx, name?: string) => found(await resolveBranch(c.db, c.scope, name));
 export function pick<T extends { id: string }>(rows: T[], key: string, label: (r: T) => string, kind: string) {
@@ -56,7 +63,7 @@ export function action<S extends z.ZodType>(name: string, purpose: string, perm:
     return prepare(ctx, parsed.data);
   } };
 }
-export const describe = (values: object) => Object.entries(values).filter(([, v]) => v !== undefined)
+export const describe = (values: object) => Object.entries(values).sort(([a],[b]) => a.localeCompare(b)).filter(([, v]) => v !== undefined)
   .map(([k, v]) => k + " " + (v === null || v === "" ? "empty" : String(v))).join(", ");
 export const edit = /\b(edit|change|set|update|rename|correct|assign|replace)\b/i;
 export const remove = /\b(delete|remove|drop|cancel)\b/i;
