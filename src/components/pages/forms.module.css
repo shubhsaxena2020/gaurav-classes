@@ -81,3 +81,37 @@
   .ticket h2 { font-size: 43px; }
   .stub { font-size: 15px; }
 }
+
+.admission { background: var(--sky); padding: 4vw var(--gutter) 7vw; }
+.flight, .desk { max-width: 1320px; margin: auto; }
+.flight { position: relative; padding-block: 1vw 3.4vw; }
+.flight h1 { font-size: min(9.3vw, 133px); }
+.flight svg { position: absolute; right: 0; top: -8%; width: 27%; }
+.desk { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 5vw; align-items: start; }
+.desk h2, .help section h3 { font-size: clamp(30px, 3.2vw, 54px); margin-bottom: 14px; }
+.desk p { max-width: 43ch; }
+.request, .help section { border-radius: 22px; padding: clamp(23px, 3vw, 48px); }
+.request { background: var(--paper); box-shadow: 0 9px #063e321a; }
+.request > span { margin-top: 16px; }
+.request form { margin-top: 22px; }
+.request summary { font-size: 16px; font-weight: 700; padding: 10px 0; }
+.request select { text-overflow: ellipsis; }
+.request button { min-height: 52px; }
+.help { padding-top: 2vw; --site-paper: var(--gold); --site-line: var(--green); }
+.help > a { display: inline-block; font-weight: 800; text-decoration: underline; text-underline-offset: 4px; padding-block: 12px; }
+.help section { margin: 22px 0 0; border: none; }
+.help section :is(h2,h3) { font-size: clamp(28px, 2.6vw, 44px); }
+.help label, .help section p { font-size: 16px; }
+.help section :is(input, select) { background: var(--surface); }
+.help button[type=button] { background: var(--paper); }
+@media (max-width: 950px) {
+  .desk { grid-template-columns: minmax(0, 1fr); gap: 34px; max-width: 680px; }
+  .help { padding: 0; }
+  .help section { margin-top: 12px; }
+}
+@media (max-width: 700px) {
+  .flight { padding: 10px 0 26px; }
+  .flight h1 { font-size: 15vw; max-width: 5em; }
+  .flight svg { width: 42%; top: 10%; right: -2%; }
+  .desk { padding-bottom: 25px; }
+}

@@ -1,9 +1,11 @@
 import Link from "@/components/ui/link";
 import { branchId } from "@/db/exam-config";
-import { getDb } from "@/db";
+import { getDb, isDemoMode } from "@/db";
 import { getT } from "@/lib/locale";
 import { listPublicBatches, listPublicBranches } from "@/server/admissions";
-import { Brand } from "@/components/brand";
+import { Site } from "@/components/intro/site";
+import intro from "@/components/intro/intro.module.css";
+import s from "@/components/pages/forms.module.css";
 import { RegisterForm } from "@/components/academic-forms";
 import { SiteAgent } from "@/components/site-agent";
 import { isAiEnabled } from "@/server/ai/service";
@@ -16,28 +18,39 @@ export default async function RegisterPage() {
   const { t } = await getT();
   const db = await getDb();
   const [branches, batches] = await Promise.all([listPublicBranches(db), listPublicBatches(db)]);
+  const sample = isDemoMode() || branches.some(b => b.id === branchId);
+  const assistant = branches[0] && !agentDisabled() && await isAiEnabled(db, branches[0].id, "assistant");
   return (
-    <main className="min-h-screen bg-background">
-      <header className="border-b border-line bg-surface px-4 py-5 sm:px-8">
-        <div className="mx-auto flex max-w-3xl items-center justify-between">
-          <Brand tagline={branches.some(b => b.id === branchId) ? "Sample batches" : t("app.tagline")} />
-          <Link href="/login" className="text-sm font-semibold text-muted hover:text-foreground">
-            {t("register.back")}
-          </Link>
+    <Site course>
+      <div className={`${s.fields} ${s.admission}`}>
+        <div className={s.flight}>
+          <h1>{t("register.title")}</h1>
+          <svg viewBox="0 0 420 200" aria-hidden>
+            <path d="M5 134C145 230 193 79 120 109S158 231 290 88" fill="none" stroke="currentColor" strokeDasharray="9 9" strokeWidth="3" />
+            <path fill="var(--red)" d="M206 56 411 6 276 89Z" />
+            <path fill="#9f210f" d="m276 89 135-83-115 129Z" />
+            <path fill="var(--paper)" d="m291 86 120-80-115 129Z" />
+            <path fill="var(--gold)" d="M291 86 411 6l-45 117Z" />
+          </svg>
         </div>
-      </header>
-      <div className="mx-auto max-w-3xl px-4 py-8 sm:px-8 sm:py-12">
-        <h1 className="text-3xl font-extrabold tracking-tight">{t("register.title")}</h1>
-        <p className="mt-2 text-sm text-muted">{t("register.subtitle")}</p>
-        {branches[0] && !agentDisabled() && await isAiEnabled(db, branches[0].id, "assistant") && <SiteAgent/>}
-        <div className="mt-8 rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-8">
-          <RegisterForm
-            branches={branches}
-            batches={batches.map((b) => ({ id: b.id, branchId: b.branchId, label: `${b.name} (${b.programmeName}${b.timing ? `, ${b.timing}` : ""})` }))}
-          />
+        <div className={s.desk}>
+          <div className={s.request}>
+            <h2>Student details</h2>
+            <p>Enter your name and mobile number. You can choose a batch later.</p>
+            {sample && <span className={intro.sample}>Sample batches</span>}
+            <RegisterForm
+              branches={branches}
+              batches={batches.map((b) => ({ id: b.id, branchId: b.branchId, label: `${b.name} (${b.programmeName}${b.timing ? `, ${b.timing}` : ""})` }))}
+            />
+          </div>
+          <div className={s.help}>
+            <h2>What happens next?</h2>
+            <p>The centre will call to confirm your batch, fees and admission. No payment is due here.</p>
+            <Link href="/contact">Call the centre</Link>
+            {assistant && <SiteAgent />}
+          </div>
         </div>
-        <p className="mt-6 text-xs text-muted">This form only sends a request. Fees are confirmed by the centre; nothing is paid online.</p>
       </div>
-    </main>
+    </Site>
   );
 }
