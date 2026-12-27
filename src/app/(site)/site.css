@@ -109,3 +109,37 @@
   .omr .opening { min-height:0 }
   .omr *, .omr *::before, .omr *::after { transition:none !important; animation:none !important }
 }
+.omr section:not(.opening) { position:relative; border-top:1px solid #101f4540 }
+.omr section:not(.opening)::before {
+  content:""; position:absolute; top:0; left:var(--edge); width:100px; height:9px;
+  background:repeating-linear-gradient(90deg,var(--red) 0 6px,transparent 6px 10px);
+}
+.omr h2 { font-size:min(5.65vw,10.4svh); margin:22px 0 30px }
+.omr .options { display:flex; flex-wrap:wrap; gap:9px }
+.omr .options button { padding:9px 19px; border:1px solid #101f4566; border-radius:50px; font-weight:700; font-size:16px }
+.omr .options button[aria-pressed=true],.omr .options button:hover { background:var(--ink); color:white }
+.omr .description { margin-top:28px; padding-top:20px; border-top:1px dashed #101f4566; min-height:211px }
+.omr h3 { font-size:26px; font-weight:700; line-height:1.15; margin-bottom:10px }
+.omr small { display:inline-block; border:1px solid; color:var(--red); padding:3px 6px; font: bold 12px/1.2 monospace; letter-spacing:.04em; text-transform:uppercase; vertical-align:2px }
+.omr p+p { margin-top:14px }
+.omr .deck { pointer-events:auto; touch-action:pan-y; cursor:grab; user-select:none; position:relative }
+.omr .deck:active { cursor:grabbing }
+.omr .deck .caption { display:block; position:absolute; bottom:-15px; left:0; width:100%; text-align:center }
+.omr .stub {
+  display:grid; place-items:center; position:absolute; inset:15% 20%; transform:rotate(-7deg);
+  background:var(--paper); box-shadow:0 16px 36px #101f4526,12px 8px var(--red),24px 16px var(--ink);
+  border:3px solid var(--ink); color:var(--red); text-transform:uppercase; font: 6vw var(--press);
+}
+.omr .stub::before,.omr .stub::after { content:"SAMPLE ADMIT CARD"; font:bold 13px monospace; color:var(--ink); letter-spacing:.07em }
+.omr .stub::after { content:"Ⓐ   Ⓑ   Ⓒ   Ⓓ"; font-size:24px }
+.omr .world[data-ready] ~ section .stub { display:none }
+@media(max-width:800px), (max-aspect-ratio:4/5) {
+  .omr { font-size:16px }
+  .omr h2 { font-size:clamp(38px,10.8vw,62px); margin:15px 0 22px }
+  .omr h3 { font-size:21px }
+  .omr .options { gap:6px }
+  .omr .options button { font-size:14px; padding:9px 13px }
+  .omr .description { min-height:168px; margin-top:18px; padding-top:14px }
+  .omr .deck { height:min(34svh,76vw) }
+  .omr .stub { font-size:11vw }
+}

@@ -1,6 +1,15 @@
 import * as T from "three";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
 export const ink = "#101f45", red = "#d92032", paper = "#faf9f4";
+
+export function slab(w: number, h: number, depth: number, radius: number, color: string, metalness = 0) {
+  return new T.Mesh(new RoundedBoxGeometry(w, h, depth, 3, radius), new T.MeshStandardMaterial({ color, metalness, roughness:.36 }));
+}
+
+export function label(w: number, h: number, map: T.Texture) {
+  return new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map, transparent:true }));
+}
 
 export function print(width = 1024, height = 512) {
   const canvas = document.createElement("canvas");

@@ -1,8 +1,9 @@
 import * as T from "three";
 import { opening } from "./opening";
+import { exams } from "./exams";
 import { unit } from "./paper";
 
-const stations = [opening];
+const stations = [opening, exams];
 
 export function start(canvas: HTMLCanvasElement) {
   const gl = canvas.getContext("webgl2", { alpha: true, antialias: true, powerPreference: "high-performance" });

@@ -3,6 +3,7 @@ import { getUser } from "@/lib/auth";
 import { homeFor } from "@/lib/permissions";
 import { Anton } from "next/font/google";
 import { Stage } from "@/site/stage";
+import { Exams } from "@/site/exam-picker";
 import { centre } from "@/site/centre";
 import "./site.css";
 
@@ -56,6 +57,7 @@ export default async function Home() {
           <div className="folio cue" aria-hidden>01 / 08 <i/></div>
         </div>
       </section>
+      <Exams />
     </main>
   );
 }
