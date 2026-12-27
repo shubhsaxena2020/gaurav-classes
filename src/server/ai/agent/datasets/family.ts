@@ -26,8 +26,8 @@ export const familyDatasets = [
   dataset("attendance", "Your counted lessons per batch and day. Only absence lowers attendance.", "progress.view",
     { batch: "text", date: "date", status: "text", classes: "number", present: "number", late: "number", absent: "number", leave: "number", medical: "number", percent: "percent" },
     async (ctx, range) => attendance(ctx, range, await viewer(ctx))),
-  dataset("results", "Your released results and ranks by test end date.", "progress.view", scores, async ctx => results(ctx, false, await viewer(ctx))),
-  dataset("topics", "Your released topic marks.", "progress.view", topics, async ctx => results(ctx, true, await viewer(ctx))),
+  dataset("results", "Your released results and ranks by test end date.", "progress.view", scores, async (ctx, range) => results(ctx, false, await viewer(ctx), range)),
+  dataset("topics", "Your released topic marks.", "progress.view", topics, async (ctx, range) => results(ctx, true, await viewer(ctx), range)),
   dataset("fees", "Your active fees. Dates filter the first unpaid instalment.", "statement.view",
     { batch: "text", total: "rupees", paid: "rupees", balance: "rupees", overdue: "rupees", next_due: "date" }, async ctx => {
       const view = await feeView(ctx.db, await viewer(ctx), ctx.scope.userId, todayIST(ctx.now));

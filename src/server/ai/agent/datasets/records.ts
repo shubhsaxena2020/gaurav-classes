@@ -30,11 +30,11 @@ export async function movements({ db, scope }: ToolCtx, studentId?: string) {
   ];
 }
 
-export async function balances(ctx: ToolCtx, studentId?: string) {
+export async function balances(ctx: ToolCtx, studentId?: string, transactions?: Awaited<ReturnType<typeof movements>>) {
   const { db, scope, now } = ctx;
   const all = await listEnrolments(db, scope, { studentId, status: "active" });
   const paid = new Map<string, number>();
-  for (const p of await movements(ctx, studentId)) paid.set(p.enrolment_id, (paid.get(p.enrolment_id) ?? 0) + Math.round(p.net * 100));
+  for (const p of transactions ?? await movements(ctx, studentId)) paid.set(p.enrolment_id, (paid.get(p.enrolment_id) ?? 0) + Math.round(p.net * 100));
   const schedule = await db.select({ i: feeInstalments }).from(feeInstalments).innerJoin(enrolments, eq(enrolments.id, feeInstalments.enrolmentId))
     .where(and(branchCond(scope, enrolments.branchId), eq(enrolments.status, "active"), studentId ? eq(enrolments.studentId, studentId) : undefined));
   const byId = Map.groupBy(schedule.map(r => r.i), i => i.enrolmentId);

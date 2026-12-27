@@ -200,7 +200,7 @@ export async function refreshReport(ctx: ToolCtx, source: CardSource): Promise<L
   }
   const read = toolByName(tool);
   if (!read || read.kind !== "read" || !can(ctx.scope.role, read.perm)) throw new AuthzError();
-  let request = args;
+  let request = tool === "query_data" ? { ...args, show: true } : args;
   if (tool === "make_chart") {
     // Never accept rows, a caller-supplied reference, or nested chart sources from the browser.
     const { input, ...chart } = args;

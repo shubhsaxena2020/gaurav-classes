@@ -48,6 +48,27 @@ it("offers only permitted datasets and hides legacy tools", async () => {
     for (const row of r.rows) expect(Object.values(row), d.name).not.toContain(undefined);
   }
 });
+it("keeps text untrusted, avoids incidental tables and never sums percentages", async () => {
+  const args = { dataset: "attendance", measures: [{ fn: "avg", column: "percent" }] };
+  const result = await run(owner, "query_data", args);
+  expect(result).toMatchObject({ kind: "answer", model: { untrusted_data: expect.any(String) } });
+  if (result.kind !== "answer") throw Error();
+  expect(result.card).toBeUndefined();
+  expect((result.model as { totals: object }).totals).not.toHaveProperty("percent");
+  expect(await run({ ...owner, userText: "List attendance" }, "query_data", args)).toMatchObject({ card: { type: "report" } });
+  expect(await run(owner, "query_data", { ...args, show: true })).toMatchObject({ card: { type: "report" } });
+});
+it("returns person highlights for each role, keeping fees out of teacher reports", async () => {
+  for (const id of [ids.owner, ids.adminGeeta, ids.teacherMath, ids.student, ids.parent]) {
+    const ctx = await context(id);
+    const pupils = await read(ctx, id === ids.student || id === ids.parent ? "fees" : "students");
+    const name = id === ids.student || id === ids.parent ? (await import("@/server/ai/agent/datasets/family")).viewer(ctx).then(s => s.name)
+      : String(pupils.rows[0].student_id);
+    const answer = await run(ctx, "person_report", { name: await name, kind: "student" });
+    expect(answer).toMatchObject({ kind: "answer", model: { highlights: { attendance: expect.any(Array), tests: expect.any(Array), weakest: expect.any(Array) } } });
+    if (id === ids.teacherMath) expect(JSON.stringify(answer)).not.toContain("next_due");
+  }
+});
 it("reads only the role catalogue and checks the selected child", async () => {
   const assigned = execRows<{ id: string }>(await db.execute(sql`select batch_id id from batch_teachers where teacher_id=${ids.teacherMath}`)).map(r => r.id);
   for (const id of [ids.teacherMath, ids.adminGeeta, ids.student, ids.parent]) {
