@@ -83,7 +83,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
           <div>
             <p className="text-xs font-bold uppercase tracking-wide text-muted">Course</p>
             <p className="mt-0.5 text-base font-bold">{r.batchName}</p>
-            <p className="text-sm text-muted">{r.programmeName}{r.className ? ` · Class ${r.className}` : ""}</p>
+            <p className="text-sm text-muted">{r.programmeName}{r.className && r.className !== r.programmeName ? ` · ${r.className}` : ""}</p>
           </div>
         </section>
 

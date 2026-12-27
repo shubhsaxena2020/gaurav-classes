@@ -37,7 +37,7 @@ export async function getBranch(db: DB, scope: Scope, id: string) {
 }
 
 function requireSuper(scope: Scope) {
-  if (!scope.all) throw new AuthzError("Only the super admin can change branches.");
+  if (!scope.all) throw new AuthzError("Only the owner can change branches.");
 }
 
 async function assertUnique(db: DB, code: string, exceptId?: string) {

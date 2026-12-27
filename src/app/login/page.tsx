@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { isDemoMode } from "@/db";
 import { DEMO_LOGINS, DEMO_PASSWORD } from "@/db/seed";
+import { pilotAccounts } from "@/db/exam-config";
 import { getUser } from "@/lib/auth";
 import { homeFor } from "@/lib/permissions";
 import { getT } from "@/lib/locale";
@@ -36,7 +37,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             </div>
             <div className="min-w-0">
               <p className="text-sm font-bold">Attendance this month</p>
-              <p className="mt-0.5 text-xs text-muted">Physics, Class 12 - Batch A</p>
+              <p className="mt-0.5 text-xs text-muted">Sample · SSC CGL Morning</p>
               <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-brand-tint px-2.5 py-0.5 text-xs font-bold text-brand">
                 <svg viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8.5l3.2 3L13 4.5" /></svg>
                 On track
@@ -56,7 +57,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           </div>
           <h1 className="text-3xl font-bold tracking-tight">{t("login.title")}</h1>
           <p className="mt-2 text-sm text-muted">{t("login.subtitle")}</p>
-          <LoginForm next={next ?? ""} labels={{ identifier: t("login.identifier"), password: t("login.password"), submit: t("login.submit"), submitting: t("login.submitting") }} demo={demo ? { accounts: DEMO_LOGINS.map((d) => ({ role: d.role, phone: d.phone })), password: DEMO_PASSWORD, note: t("login.demoNote") } : null} />
+          <LoginForm next={next ?? ""} labels={{ identifier: t("login.identifier"), password: t("login.password"), submit: t("login.submit"), submitting: t("login.submitting") }} demo={demo ? { accounts: process.env.DEMO_DATASET === "exam" ? pilotAccounts.map(a => ({ role: a.label, phone: a.phone })) : DEMO_LOGINS.map((d) => ({ role: d.role, phone: d.phone })), password: DEMO_PASSWORD, note: t("login.demoNote") } : null} />
           <p className="mt-8 text-sm text-muted"><a href="/results" className="font-semibold text-brand hover:underline">See our students&apos; results</a></p>
         </div>
       </section>

@@ -21,6 +21,7 @@ export const maxDuration = 300;
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requirePage();
   const { t } = await getT();
+  const sample = user.email?.endsWith("@demo.gauravclasses.test") ?? false;
 
   // Students and parents get the phone-first layout with a bottom tab bar.
   if (user.role === "student" || user.role === "parent") {
@@ -45,7 +46,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         ? [...tabs.map((x) => ({ href: x.href, label: x.label, icon: x.icon })), { href: "/learn/notes", label: "My notes", icon: "notes" as const }, { href: "/requests", label: "Requests", icon: "requests" as const }, { href: "/inbox", label: "Inbox", icon: "inbox" as const }, ...R3_FAMILY_LINKS]
         : [...tabs.map((x) => ({ href: x.href, label: x.label, icon: x.icon })), { href: "/requests", label: "Requests", icon: "requests" as const }, { href: "/inbox", label: "Inbox", icon: "inbox" as const }, ...R3_FAMILY_LINKS];
     return (
-      <MobileShell tabs={tabs} rail={rail} user={{ name: user.name, roleLabel: ROLE_LABEL[user.role] }} labels={{ tagline: t("app.tagline"), signOut: t("common.signOut"), menu: t("common.menu") }}>
+      <MobileShell tabs={tabs} rail={rail} user={{ name: user.name, roleLabel: ROLE_LABEL[user.role] }} labels={{ tagline: sample ? "Sample data" : "", signOut: t("common.signOut"), menu: t("common.menu") }}>
         {children}
       </MobileShell>
     );
@@ -135,7 +136,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       defaultRail={defaultRail}
       bell={feed ? { unread: unreadInbox, items: feed.rows.map((r) => ({ id: r.id, title: r.title, body: r.body, kind: r.kind, read: r.read, when: formatDateTime(r.createdAt) })) } : null}
       user={{ name: user.name, roleLabel: ROLE_LABEL[user.role] }}
-      demo={isDemoMode()}
+      demo={isDemoMode() || sample}
       labels={{ tagline: t("app.tagline"), signOut: t("header.signOut"), openMenu: t("header.openMenu"), closeMenu: t("header.closeMenu") }}
     >
       {children}

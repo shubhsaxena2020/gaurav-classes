@@ -34,7 +34,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
         }
       />
       <form className="mb-4 flex flex-wrap gap-2" role="search">
-        <div className="relative min-w-0 flex-1 sm:max-w-md">
+        <div className="relative min-w-44 flex-1 sm:max-w-md">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
           <Input name="q" defaultValue={q} placeholder="Search name or phone" aria-label="Search students" className="h-11 pl-9" />
         </div>
@@ -77,7 +77,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
                 </p>
                 <p className="tabular truncate text-xs text-muted">
                   {s.phone}
-                  {s.className ? ` · Class ${s.className}` : ""}
+                  {s.className ? ` · ${s.className}` : ""}
                   {s.school ? ` · ${s.school}` : ""}
                 </p>
               </div>

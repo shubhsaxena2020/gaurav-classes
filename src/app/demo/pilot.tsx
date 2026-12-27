@@ -1,0 +1,77 @@
+"use client";
+
+import { useActionState, useEffect, useRef, useState } from "react";
+import { ArrowUpRight, ChevronRight, Check } from "lucide-react";
+import { Button, FormMessage } from "@/components/ui";
+import { signInDemo, runDemoStep } from "./actions";
+
+export function Accounts({ accounts }: { accounts: { role: string; name: string; label: string }[] }) {
+  const [state, action, pending] = useActionState(signInDemo, {});
+  return (
+    <form action={action} className="mt-4">
+      <FormMessage state={state} />
+      <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
+        {accounts.map(a => (
+          <button key={a.role} name="role" value={a.role} disabled={pending} className="press flex w-full items-center gap-3 p-4 text-left hover:bg-brand-tint disabled:opacity-60">
+            <span className="grid size-10 place-items-center rounded-full bg-brand-tint text-sm font-bold text-brand">{a.name.split(" ").map(n => n[0]).join("")}</span>
+            <span className="flex-1"><strong className="block text-sm">{a.label}</strong><span className="text-sm text-muted">{a.name}</span></span>
+            <ChevronRight className="size-4 text-muted" aria-hidden />
+          </button>
+        ))}
+      </div>
+    </form>
+  );
+}
+
+const steps = ["Collect ₹500", "Save attendance", "Request admission", "Submit a test"];
+
+export function Show() {
+  const [running, setRunning] = useState(false);
+  const [done, setDone] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  function start() {
+    const run = crypto.randomUUID();
+    setRunning(true);
+    setDone([]);
+    setError("");
+    const startTime = Date.now();
+    async function next(i: number) {
+      try {
+        const result = await runDemoStep(i, run);
+        if (!result.ok) {
+          setError(result.error ?? "The demo stopped.");
+          setRunning(false);
+          return;
+        }
+        setDone(prev => [...prev, result.message!]);
+        if (i === steps.length - 1) setRunning(false);
+        else timer.current = setTimeout(() => next(i + 1), Math.max(0, startTime + (i + 1) * 40000 - Date.now()));
+      } catch {
+        setRunning(false);
+        setError("Connection interrupted. Check the dashboard before restarting.");
+      }
+    }
+    void next(0);
+  }
+
+  return (
+    <section className="space-y-3 rounded-2xl border border-line bg-surface p-5 shadow-card">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-bold">Gaurav Sir</h2>
+        <a className="inline-flex items-center gap-1 text-sm font-bold text-brand" href="/dashboard" target="_blank" rel="noopener">Open dashboard <ArrowUpRight className="size-4" aria-hidden /></a>
+      </div>
+      <p className="text-sm text-muted">Keep this tab open and stay signed in as owner. Watch the dashboard in another tab as four sample records are saved over two minutes.</p>
+      <ol aria-live="polite" className="space-y-2">
+        {steps.map((step, i) => <li className="flex items-center gap-2 text-sm" key={step}>
+          {done[i] ? <Check aria-hidden className="size-4 text-ok" /> : <span className="w-4 text-center text-muted">{i + 1}</span>}
+          {done[i] ?? step}
+        </li>)}
+      </ol>
+      {error && <FormMessage state={{ error }} />}
+      <Button className="w-full" onClick={start} loading={running}>{running ? "Demo in progress" : "Bring the centre to life"}</Button>
+    </section>
+  );
+}

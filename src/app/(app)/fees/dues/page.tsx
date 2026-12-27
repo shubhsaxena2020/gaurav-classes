@@ -42,7 +42,7 @@ export default async function DuesPage({ searchParams }: { searchParams: Promise
         </Card>
       </div>
       <form className="mb-4 flex flex-wrap gap-2" role="search">
-        <div className="relative min-w-0 flex-1 sm:max-w-md">
+        <div className="relative min-w-44 flex-1 sm:max-w-md">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
           <Input name="q" defaultValue={q} placeholder="Search name or phone" aria-label="Search dues" className="h-11 pl-9" />
         </div>

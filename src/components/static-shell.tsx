@@ -12,13 +12,13 @@ import { cn } from "@/lib/utils";
 const ICONS: Record<string, LucideIcon> = { home: Home, learn: PlayCircle, tests: GraduationCap, fees: IndianRupee, attendance: ClipboardCheck, results: BarChart3 };
 export type StaticTab = { href: string; label: string; icon: keyof typeof ICONS; active?: boolean };
 
-export function StaticShell({ tabs, rail, labels, children }: { tabs: StaticTab[]; /** Desktop menu: the tabs plus the pages that sit under "More" on a phone. */ rail: RailItem[]; labels: { signOut: string; menu: string }; children: React.ReactNode }) {
+export function StaticShell({ tabs, rail, labels, children }: { tabs: StaticTab[]; /** Desktop menu: the tabs plus the pages that sit under "More" on a phone. */ rail: RailItem[]; labels: { tagline: string; signOut: string; menu: string }; children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-background">
       <header className="sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-4 lg:max-w-none lg:px-6">
           <Link href="/home" className="min-w-0 flex-1">
-            <Brand tagline="" onDark={false} />
+            <Brand tagline={labels.tagline} onDark={false} />
           </Link>
           {/* Both icons are in the HTML; CSS shows the one for the theme in effect, so no script is needed. The form posts the opposite choice. */}
           <form method="post" action="/api/session/theme" className="contents">

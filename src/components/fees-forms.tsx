@@ -260,7 +260,7 @@ export function PlanForm({
         <div className="grid gap-4 sm:grid-cols-2">
           <input type="hidden" name="branchId" value={plan?.branchId ?? defaultBranchId ?? branches[0]?.id ?? ""} />
           <Field label="Plan name" error={fe.name}>
-            <Input name="name" defaultValue={plan?.name} required maxLength={80} placeholder="e.g. Class 10 Annual" />
+            <Input name="name" defaultValue={plan?.name} required maxLength={80} placeholder="e.g. SSC Foundation" />
           </Field>
           <Field label="Total fee (Rs)" error={fe.total} hint="Before any discount or GST">
             <Input name="total" defaultValue={plan?.totalRupees} inputMode="decimal" required />

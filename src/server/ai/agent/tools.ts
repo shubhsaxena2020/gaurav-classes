@@ -90,7 +90,7 @@ const findStudents = defineTool({
     const rows = await listStudents(ctx.db, ctx.scope, { q: a.query, batchId, limit: 10 });
     const enr = rows.length ? (await listEnrolments(ctx.db, ctx.scope, { status: "active" })).filter((x) => rows.some((r) => r.id === x.studentId)) : [];
     const out = rows.map((s) => ({ name: s.name, className: s.className, branch: s.branchName, batches: enr.filter((e) => e.studentId === s.id).map((e) => e.batchName) }));
-    return { kind: "answer", model: { count: out.length, students: out }, card: { type: "result", title: `Students matching "${a.query}" (${out.length})`, columns: ["Name", "Class", "Batches", "Phone"], rows: rows.map((s, i) => [s.name, s.className || "-", out[i].batches.join(", ") || "-", `******${s.phone.slice(-4)}`]) } };
+    return { kind: "answer", model: { count: out.length, students: out }, card: { type: "result", title: `Students matching "${a.query}" (${out.length})`, columns: ["Name", "Exam or level", "Batches", "Phone"], rows: rows.map((s, i) => [s.name, s.className || "-", out[i].batches.join(", ") || "-", `******${s.phone.slice(-4)}`]) } };
   },
 });
 
@@ -263,8 +263,8 @@ const addStudent = defineTool({
     const lines = [
       { label: "Name", value: c.name },
       { label: "Mobile", value: c.phone },
-      ...(c.className ? [{ label: "Class", value: c.className }] : []),
-      ...(c.school ? [{ label: "School", value: c.school }] : []),
+      ...(c.className ? [{ label: "Exam or level", value: c.className }] : []),
+      ...(c.school ? [{ label: "Institution", value: c.school }] : []),
       ...(c.guardianName || c.guardianPhone ? [{ label: "Guardian", value: `${c.guardianName}${c.guardianPhone ? ` ${c.guardianPhone}` : ""}`.trim() }] : []),
       ...(batchName ? [{ label: "Enrol in batch", value: batchName }, { label: "Fee plan", value: planName || "none set on this batch" }] : []),
     ];
@@ -327,7 +327,7 @@ const recordFee = defineTool({
     return {
       kind: "preview",
       payload: { branchId: st.value.branchId, enrolmentId: target.enrolmentId, studentName: st.value.name, batchName: target.batchName, amountPaise: paise, mode: a.mode, receivedOn: on, reference: a.reference ?? "", note: a.note ?? "" },
-      preview: { title: "Record fee payment", lines: [{ label: "Student", value: `${st.value.name}${st.value.className ? `, class ${st.value.className}` : ""}` }, { label: "Batch", value: target.batchName }, { label: "Amount", value: rupees(paise) }, { label: "Paid by", value: a.mode }, { label: "Date", value: formatDate(on) }, { label: "Balance after", value: rupees(target.balancePaise - paise) }, ...(clear(a.reference) ? [{ label: "Reference", value: clear(a.reference) }] : []), ...(clear(a.note) ? [{ label: "Note on receipt", value: clear(a.note) }] : [])] },
+      preview: { title: "Record fee payment", lines: [{ label: "Student", value: `${st.value.name}${st.value.className ? `, ${st.value.className}` : ""}` }, { label: "Batch", value: target.batchName }, { label: "Amount", value: rupees(paise) }, { label: "Paid by", value: a.mode }, { label: "Date", value: formatDate(on) }, { label: "Balance after", value: rupees(target.balancePaise - paise) }, ...(clear(a.reference) ? [{ label: "Reference", value: clear(a.reference) }] : []), ...(clear(a.note) ? [{ label: "Note on receipt", value: clear(a.note) }] : [])] },
     };
   },
   async execute(ctx, p) {

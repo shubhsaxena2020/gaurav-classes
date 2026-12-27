@@ -26,6 +26,7 @@ type ClassView = { id: string; date: string; startMin: number; endMin: number; s
 
 type Home = {
   role: "student" | "parent";
+  sample: boolean;
   locale: Locale;
   name: string;
   kids: { studentId: string; name: string }[];
@@ -89,7 +90,7 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
   const kids = user.role === "parent" ? await access.parentChildren(db, user.id) : [];
   const remembered = kids.find((k) => k.studentId === cookieOf(req.headers.cookie, "gc_child"))?.studentId;
   const ctx = await access.viewerContext(db, user, remembered);
-  const base = { role: user.role, locale, name: user.name, kids: kids.map((k) => ({ studentId: k.studentId, name: k.name })), selectedId: ctx?.studentId ?? null, alerts: (await import("@/server/push")).pushEnabled() };
+  const base = { role: user.role, sample: user.email?.endsWith("@demo.gauravclasses.test") ?? false, locale, name: user.name, kids: kids.map((k) => ({ studentId: k.studentId, name: k.name })), selectedId: ctx?.studentId ?? null, alerts: (await import("@/server/push")).pushEnabled() };
   const dash = await import("@/server/dashboards");
   const empty = { enrolled: false, hasChild: !!ctx, balancePaise: 0, nextDue: null, attPct: null, unread: 0, classes: [], changes: [], tests: [], fresh: [], notices: [], rate: [], rateMore: 0, wins: [], hw: { open: 0, overdue: 0 }, syllabus: [], subjects: [], latest: [], trend: [], buffer: null, today: todayIST(), nowMin: nowMinIST(), flash: null };
   if (!ctx) return { props: { home: { ...base, ...empty, name: user.name } } };
@@ -193,7 +194,7 @@ export default function HomePage({ home }: { home: Home }) {
       <Head>
         <title>{`${t("tab.home")} | Gaurav Classes`}</title>
       </Head>
-      <StaticShell tabs={tabs} rail={rail} labels={{ signOut: t("common.signOut"), menu: t("common.menu") }}>
+      <StaticShell tabs={tabs} rail={rail} labels={{ tagline: home.sample ? "Sample data" : "", signOut: t("common.signOut"), menu: t("common.menu") }}>
         {!home.hasChild ? (
           <EmptyState title={t("parent.noChild")} body={t("parent.noChildBody")} />
         ) : student && !home.enrolled ? (

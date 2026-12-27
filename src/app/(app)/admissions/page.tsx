@@ -39,7 +39,7 @@ export default async function AdmissionsPage() {
                     <p className="text-base font-extrabold">{r.name}</p>
                     <p className="tabular text-sm text-muted">
                       {r.phone}
-                      {r.className ? ` · Class ${r.className}` : ""}
+                      {r.className ? ` · ${r.className}` : ""}
                       {r.school ? ` · ${r.school}` : ""}
                     </p>
                   </div>

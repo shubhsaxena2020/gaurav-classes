@@ -32,7 +32,7 @@ export function GeneratorForm({ batches, defaultExam }: { batches: BatchOpt[]; d
           </Select>
         </Field>
         <Field label="Exam style">
-          <Input name="exam" maxLength={80} defaultValue={defaultExam ?? "SSC CGL"} placeholder="e.g. SSC CGL, Bank PO, Class 10 Maths" />
+          <Input name="exam" maxLength={80} defaultValue={defaultExam ?? "SSC CGL"} placeholder="e.g. SSC CGL, Bank PO, Railway NTPC" />
         </Field>
         <Field label="Test title" hint="Leave empty to name it automatically.">
           <Input name="title" maxLength={160} />

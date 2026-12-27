@@ -186,10 +186,10 @@ export function AssistantChat({ compact = false }: { compact?: boolean }) {
           <div className="rounded-xl bg-surface-2 p-4 text-sm text-muted">
             <p className="mb-2 font-semibold text-foreground">Ask me to look something up or do a task.</p>
             <ul className="list-disc space-y-1 pl-5">
-              <li>Who has fees due in Class 10 Morning?</li>
-              <li>Add student Riya Singh, phone 9876500001, class 9</li>
-              <li>Kabir ko absent mark karo Class 12 Science Evening me</li>
-              <li>Make a 20 question SSC mock test for Bank PO Foundation</li>
+              <li>Who has fees due in SSC CGL Morning?</li>
+              <li>Add student Riya Singh, phone 9000098101, for SSC</li>
+              <li>Show the attendance for Bank PO Morning</li>
+              <li>Make a 20-question mock test for SSC CGL Morning</li>
             </ul>
             <p className="mt-2 text-xs">Anything that changes data shows a preview first. Nothing is saved until you press Confirm.</p>
           </div>

@@ -127,7 +127,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
               </Select>
             </Field>
             <Field label="What is it for? (optional)">
-              <Input name="purpose" maxLength={300} placeholder="School form, scholarship, bank" />
+              <Input name="purpose" maxLength={300} placeholder="Exam application, scholarship, bank" />
             </Field>
             <Button type="submit">Send certificate request</Button>
           </form>

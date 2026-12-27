@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { addDays, todayIST } from "@/lib/money";
 import { UserError } from "@/lib/errors";
 import { createAnnouncement } from "@/server/announcements";
+import { createCertificateRequest, createLeaveRequest } from "@/server/requests";
 import { makeScope } from "@/server/scope";
 import { formatHm } from "@/server/timetable";
 import { demoSeedFile } from "@/server/storage/demo-files";
@@ -62,7 +63,7 @@ export async function seedExam(db: DB) {
     await tx.insert(s.feePlans).values(plans);
     await tx.insert(s.batches).values(groups.map(({ id, course, startMin, name }) => ({
       id, branchId, programmeId: examId(100 + course), name, timing: `Daily · ${formatHm(startMin)}–${formatHm(startMin + 90)}`,
-      capacity: 25, feePlanId: plans[course].id, startDate: day(-95), endDate: day(90),
+      capacity: [30, 24, 28, 20, 22, 26, 20, 24][course], feePlanId: plans[course].id, startDate: day(-95), endDate: day(90),
     })));
     await tx.insert(s.batchTeachers).values(groups.flatMap(g => [...new Set(courses[g.course].subjects.map(teacherFor))].map(t => ({ batchId: g.id, teacherId: t.id }))));
     await tx.insert(s.timetableSlots).values(groups.flatMap((g, i) => Array.from({ length: 7 }, (_, j) => {
@@ -98,7 +99,7 @@ async function seedLearning(db: DB, day: (offset: number) => string) {
     return { branchId, batchId: g.id, ord, title, subject, teacher, storageRef, id: examId(5000 + 2 * i + ord) };
   }));
   await db.insert(s.chapters).values(lessons.map(({ id, batchId, title, ord }) => ({ id, branchId, batchId, title, ord })));
-  await db.insert(s.contentItems).values(lessons.map(({ id, batchId, title, teacher, storageRef, ord }, i) => ({
+  await db.insert(s.contentItems).values(lessons.map<typeof s.contentItems.$inferInsert>(({ id, batchId, title, teacher, storageRef, ord }, i) => ({
     id: examId(5100 + i), branchId, batchId, chapterId: id, type: ord ? "dpp" : "notes", title: title + (ord ? " practice set" : " revision sheet"), lang: "en", status: "published",
     storageKind: "demo", storageRef, sizeBytes: demoSeedFile(storageRef)!.length, allowDownload: true, createdBy: teacher.id, createdAt: ago(ord ? 1 : 5),
   })));
@@ -114,14 +115,14 @@ async function seedLearning(db: DB, day: (offset: number) => string) {
     return { branchId, studentId: studentId(i), teacherId: t.id, teacherName: t.name, createdAt: ago(2),
       body: i === 6 ? "Good grasp of agreement. Review collective nouns before the next drill." : "Your ratio work is accurate. Try the same set in five minutes and note where you lose time." };
   }));
-  await db.insert(s.wins).values([0, 1].map(i => ({ branchId, studentName: pilotAccounts[3].name, showName: true, exam: "Sample · SSC CGL",
+  await db.insert(s.wins).values([0, 1].map(i => ({ branchId, studentName: i ? "Aman Yadav" : pilotAccounts[3].name, showName: true, exam: i ? "Bank PO" : "SSC CGL",
     result: i ? "Sample · Completed a week of timed practice" : "Sample · Perfect score in the ratio drill", createdBy: owner.id, createdByName: owner.name, createdAt: ago(3 + i * 5) })));
   await db.insert(s.registrationRequests).values(["Aparna Bajpai", "Naman Rathore", "Anshika Pal", "Mohit Shukla", "Sahil Khan", "Preeti Yadav"].map((name, i) => ({
     branchId, batchId: groups[i].id, name, phone: demoPhone(7000 + i), className: courses[i].name, message: i % 2 ? "Can I attend a trial session this week?" : "Please share the instalment dates.", createdAt: i ? ago(i) : new Date(),
   })));
   const file = "demo/ratio.pdf";
-  await db.insert(s.studentNotes).values([0, 10].map((i) => ({ branchId, batchId: groups[0].id, studentId: studentId(i), title: "Ratio shortcuts", fileType: "pdf", storageKind: "demo", storageRef: file, sizeBytes: demoSeedFile(file)!.length, status: i ? "pending" : "private" })));
+  await db.insert(s.studentNotes).values([0, 10, 20].map<typeof s.studentNotes.$inferInsert>((i) => ({ branchId, batchId: groups[0].id, studentId: studentId(i), title: "Ratio shortcuts", fileType: "pdf", storageKind: "demo", storageRef: file, sizeBytes: demoSeedFile(file)!.length, status: i === 20 ? "shared" : i ? "pending" : "private", reviewedAt: i === 20 ? new Date() : null, reviewedBy: i === 20 ? teachers[0].id : null })));
   await db.insert(s.studentDocuments).values({ branchId, studentId: studentId(0), category: "other", filename: "Practice record.pdf", contentType: "application/pdf", storageKind: "demo", storageKey: file, sizeBytes: demoSeedFile(file)!.length, uploadedBy: pilotAccounts[3].id });
-  await db.insert(s.serviceRequests).values([3, 4].map((n, i) => ({ branchId, studentId: studentId(0), requestedBy: pilotAccounts[n].id, requestedByName: pilotAccounts[n].name,
-    kind: "certificate", subtype: i ? "fee_paid" : "attendance", reason: i ? "Family records" : "Scholarship application" })));
+  await createCertificateRequest(db, pilotAccounts[3], { type: "attendance", purpose: "Scholarship application" });
+  await createLeaveRequest(db, pilotAccounts[4], { childId: studentId(0), kind: "leave", from: day(3), to: day(3), reason: "University practical exam" });
 }
