@@ -1,3 +1,4 @@
+import { roomCommand } from "./live-room";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { aiPendingActions, auditLog, chapters, contentItems, jobs, liveClasses, liveWa, liveWaConsent, notificationEvents, students } from "@/db/schema";

@@ -183,19 +183,26 @@ registerTool(defineTool({
   },
 }));
 
-const destinations = ["assistant", "account", "staff", "staff/new", "fees/close", "ai", "system", "imports", "backup", "centre", "students", "admissions", "fees", "fees/dues", "fees/reminders", "fees/collect", "attendance", "timetable", "classes", "content", "homework", "tests", "tests/generator", "announcements", "reports", "orders", "dashboard", "batches", "calendar", "inbox", "study", "progress", "learn", "learn/tests", "learn/notes", "learn/attendance", "learn/fees", "statement", "notices", "shop"] as const;
+export const destinations = ["assistant", "account", "staff", "staff/new", "fees/close", "ai", "system", "imports", "backup", "centre", "students", "admissions", "fees", "fees/dues", "fees/reminders", "fees/collect", "attendance", "timetable", "classes", "content", "homework", "tests", "tests/generator", "announcements", "reports", "orders", "dashboard", "batches", "calendar", "inbox", "study", "progress", "learn", "learn/tests", "learn/notes", "learn/attendance", "learn/fees", "statement", "notices", "shop",
+  "announcements/whatsapp", "approvals", "audit", "batches/new", "bills", "bills/history", "brief", "calendar/week",
+  "contacts", "documents", "feedback", "fees/payments", "fees/plans", "fees/plans/new", "inbox/alerts", "live", "notes",
+  "notifications", "orders/reports", "orders/slips", "parent/attendance", "parent/fees", "parent/results", "portal",
+  "products", "programmes", "remarks", "requests", "shop/orders", "students/new", "syllabus", "system/live", "tests/ai",
+  "tests/bank", "tests/new", "timetable/bulk", "timetable/closures", "wins", "plan"] as const;
 const onScreen: Record<string,string> = {
   assistant: "Choose New chat to clear earlier messages and cancel unconfirmed previews.",
   account: "Change your password on the Account page. Keep passwords out of chat.",
   staff: "Manage staff logins on the Staff page. Keep passwords out of chat.",
   "staff/new": "Set up the new login privately on the Staff page.",
   "fees/close": "Review the cash totals and close or reopen the day on this page.",
+  "fees/payments": "Find the receipt, open its ledger and review the refund there.",
   ai: "Review branch access and change AI switches on the AI page.",
   system: "Review system settings on the System page.",
   imports: "Check the column mapping and review the rows on the Imports page.",
 };
 export function pageFor(ctx: Pick<ToolCtx, "scope">, page: string) {
   const href = "/" + page;
+  if (page === "system/live" && ctx.scope.role !== "super_admin") throw new AuthzError();
   if (!destinations.some(p => p === page) || !canAccessPath(ctx.scope.role, href)) throw new AuthzError();
   const title = page === "staff/new" ? "New staff member" : page === "fees/close" ? "Cash closing" : page.split("/").pop()!.replace(/^./, c => c.toUpperCase());
   return { type: "link" as const, title, href, label: "Open " + title };
@@ -203,7 +210,7 @@ export function pageFor(ctx: Pick<ToolCtx, "scope">, page: string) {
 
 registerTool(defineTool({
   name: "open_page", kind: "read", perm: "assistant.use",
-  description: "Open a permitted screen. Passwords use account or staff, new staff use staff/new, clearing history uses assistant, cash closing and reopening use fees/close, AI switches use ai, settings use system, imports use imports. Never request passwords in chat.",
+  description: "Open a permitted screen. Passwords use account or staff, new staff use staff/new, clearing history uses assistant, cash closing and reopening use fees/close, AI switches use ai, settings use system, imports use imports. Refunds use fees/payments, connecting Google uses classes, sign-in details use account. Never request passwords in chat.",
   schema: z.strictObject({ page: z.enum(destinations) }),
   async prepare(ctx, a) {
     const card = pageFor(ctx, a.page);

@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { batches, enrolments, homework, homeworkDone, students, tests, users } from "@/db/schema";
+import { timetableOccurrences as occurrence, batches, enrolments, homework, homeworkDone, students, tests, users } from "@/db/schema";
 import { attendancePercent } from "@/lib/attendance-rules";
 import { addDays, todayIST } from "@/lib/money";
 import { workableBatches, type StudentContext } from "../../../access";
@@ -27,7 +27,7 @@ export async function attendance({ db, scope }: ToolCtx, range: Range, child?: S
   const rows = execRows<{ student: string; student_id: string; batch: string; batch_id: string; date: string; classes: number;
     present: number; late: number; absent: number; leave: number; medical: number }>(await db.execute(sql`
     select ${batchOnly ? sql`null` : sql`st.name`} as student, ${batchOnly ? sql`null` : sql`st.id`} as student_id,
-      b.name as batch, b.id as batch_id, sh.sheet_date::text as date, count(*)::int as classes,
+      b.name as batch, b.id as batch_id, ${range.summary ? sql`null::text` : sql`sh.sheet_date::text`} as date, count(*)::int as classes,
       count(*) filter(where x.code is null)::int as present, count(*) filter(where x.code='late')::int as late,
       count(*) filter(where x.code='absent')::int as absent, count(*) filter(where x.code='leave')::int as "leave",
       count(*) filter(where x.code='medical')::int as medical
@@ -73,6 +73,24 @@ export async function classes(ctx: ToolCtx, range: Range, child?: StudentContext
   return rows;
 }
 
+// An older attendance sheet without an occurrence covers its whole batch and date.
+export async function classAlerts(ctx: ToolCtx, today: string): Promise<Row[]> {
+  const ids = (await workableBatches(ctx.db, ctx.scope)).map(b => b.id);
+  if (!ids.length) return [];
+  const yesterday = addDays(today, -1);
+  return calendarPreview(ctx.db, async db => {
+    const classes = await occurrencesForBatches(db, ids, yesterday, today);
+    const missing = await db.select({ id: occurrence.id }).from(occurrence).where(and(
+      inArray(occurrence.batchId, ids), eq(occurrence.date, yesterday), eq(occurrence.countsForAttendance, true),
+      sql`not exists (select from attendance_sheets sh where sh.occurrence_id=${occurrence.id}
+        or (sh.occurrence_id is null and sh.batch_id=${occurrence.batchId} and sh.sheet_date=${occurrence.date}))`
+    ));
+    const unmarked = new Set(missing.map(r => r.id));
+    return classes.filter(s => inScope(ctx.scope, s.branchId) && (s.date === today || unmarked.has(s.id)))
+      .map(s => ({ ...slot(s), date: s.date, status: s.status, reason: s.reasonCode }));
+  });
+}
+
 export const task = { batch: "text", subject: "text", homework: "text", date: "date", status: "text", submitted: "date" } as const;
 export async function submissions(ctx: ToolCtx, child?: StudentContext, range: Range = {}) {
   const ids = child ? child.batchIds : (await workableBatches(ctx.db, ctx.scope)).map(b => b.id).filter(id => !range.batchIds || range.batchIds.includes(id));
@@ -89,8 +107,8 @@ export async function submissions(ctx: ToolCtx, child?: StudentContext, range: R
 }
 
 export const learning = [
-  dataset("attendance", "Counted lessons per student, batch and day. Only absence lowers attendance.", "attendance.mark", personalAttendance, attendance),
-  dataset("batch_attendance", "Student lesson counts per batch and day. Leave and late count as attended.", "attendance.mark", daily, (ctx, range) => attendance(ctx, range, undefined, true)),
+  dataset("attendance", "Counted lessons. Defaults to this month. Over 31 days, totals per student and batch. Only absence lowers attendance.", "attendance.mark", personalAttendance, attendance),
+  dataset("batch_attendance", "Student lesson counts by batch. Defaults to this month. Leave and late count as attended.", "attendance.mark", daily, (ctx, range) => attendance(ctx, range, undefined, true)),
   dataset("tests", "All tests by end date, including drafts.", "tests.manage", { ...exam, starts: "date", batch_id: "text", teacher_id: "text", teacher: "text", status: "text", questions: "number", submitted: "number" }, async ({ db, scope, now }) => {
     const rows = await listTests(db, scope, now);
     const authors = await db.select({ id: tests.id, teacher_id: tests.createdBy, teacher: users.name }).from(tests).leftJoin(users, eq(users.id, tests.createdBy)).where(inArray(tests.id, rows.map(t => t.id)));

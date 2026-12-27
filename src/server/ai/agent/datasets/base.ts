@@ -5,13 +5,13 @@ import type { Cell, CellType, Column } from "../work";
 import type { Page } from "../../../paging";
 
 export type Row = Record<string, Cell>;
-export type Range = { from?: string; to?: string; studentIds?: string[]; batchIds?: string[]; teacherId?: string };
+export type Range = { summary?: boolean; from?: string; to?: string; studentIds?: string[]; batchIds?: string[]; teacherId?: string };
 export type Dataset = {
   name: string; description: string; perm: Permission; columns: Column[];
   load(ctx: ToolCtx, range: Range): Promise<Row[]>;
 };
 export function column(key: string, type: CellType = "text"): Column {
-  const label = key.replaceAll("_", " ");
+  const label = key === "count_distinct_student_id" ? "Students" : key.replaceAll("_", " ");
   return { key, type, label: label[0].toUpperCase() + label.slice(1) };
 }
 
@@ -34,7 +34,7 @@ export const status = (active: boolean) => active ? "active" : "inactive";
 export function display(value: Cell, type: CellType) {
   if (value == null || value === "") return "not recorded";
   if (type === "rupees") return formatINR(Math.round(Number(value) * 100));
-  return type === "percent" ? value + "%" : String(value);
+  return type === "percent" ? Math.round(Number(value) * 10) / 10 + "%" : String(value);
 }
 export function sum(values: number[], type: CellType) {
   return type === "rupees" ? values.reduce((a, b) => a + Math.round(b * 100), 0) / 100 : values.reduce((a, b) => a + b, 0);

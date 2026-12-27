@@ -1,6 +1,6 @@
 import { addDays, formatDate, isRealDate, todayIST } from "@/lib/money";
-import { and, asc, eq, gte, lte, or } from "drizzle-orm";
-import { batches, timetableOccurrences as occ, timetableSlots as slot, users } from "@/db/schema";
+import { and, asc, eq, gte, isNotNull, lte, or, sql } from "drizzle-orm";
+import { attempts, batches, tests, testQuestions, timetableOccurrences as occ, timetableSlots as slot, users } from "@/db/schema";
 import { branchCond } from "@/server/scope";
 import { listTests } from "@/server/tests";
 import type { CardSource, ChartCard } from "../events";
@@ -54,7 +54,11 @@ function weekly(g: Grid) {
     const [h, m, period] = String(s).split(/[: ]/);
     return (Number(h) % 12 + (period === "pm" ? 12 : 0)) * 60 + Number(m);
   };
-  const slots = Map.groupBy(g.rows.sort((a, b) => minutes(a[1]) - minutes(b[1])), r => r[1] + " – " + r[2]);
+  const short = (v: Cell) => String(v).replace(":00", "");
+  const slots = Map.groupBy(g.rows.sort((a, b) => minutes(a[1]) - minutes(b[1])), r => {
+    const start = short(r[1]), end = short(r[2]);
+    return (start.slice(-2) === end.slice(-2) ? start.slice(0, -3) : start) + "–" + end;
+  });
   g.columns = ["Time", ...days].map(label => ({ key: label, label, type: "text" }));
   g.rows = Array.from(slots, ([time, rows]) => [time, ...days.map(day =>
     rows.filter(r => r[0] === day).map(r => r.slice(3).filter(Boolean).join("\n")).join("\n"))]);
@@ -88,11 +92,12 @@ export async function reportDocument(ctx: ToolCtx, source: CardSource): Promise<
   if (card.type === "chart") return { title: card.title, date, blocks: [chart(card)] };
   const tables = results.all();
   const topics = tables.find(t => t.source.args.table === "Weak and strong topics");
-  const stats = card.stats.filter(s => !/^(Lowest|Highest) topic$/.test(s.label) || (topics?.rows.length ?? 0) >= 2);
   const teacher = source.tool === "person_report" && source.args.kind === "teacher";
   const noClasses = teacher && !tables.find(t => t.source.args.table === "Classes and attendance")?.rows.length;
+  const stats = card.stats.filter(s => (!/^(Lowest|Highest) topic$/.test(s.label) || (topics?.rows.length ?? 0) >= 2)
+    && !(noClasses && ["Classes taken", "Cancelled", "Covered", "Covered for others"].includes(s.label)) && s.value !== "Not recorded");
   if (stats.length) blocks.push({ type: "stats", items: stats.map(s => ({ label: s.label === "Covered" ? "Covered for others" : s.label,
-    ...parse(noClasses && ["Classes taken", "Cancelled", "Covered"].includes(s.label) ? "Not recorded" : s.value) })) });
+    ...parse(s.value) })) });
   if (source.tool === "person_report") {
     const filled = tables.filter(t => t.rows.length);
     const missing = tables.filter(t => !t.rows.length && t.source.args.table !== "Upcoming classes").map(t => t.source.args.table);
@@ -118,8 +123,33 @@ export async function reportDocument(ctx: ToolCtx, source: CardSource): Promise<
         g.rows.sort((a, b) => String(b[0]).localeCompare(String(a[0])));
         g.columns = g.columns.map(c => c.key === "date" ? { ...c, label: "Last day" } : c);
       }
-      if (title === "Profile" && source.args.kind === "student")
-        g.columns = g.columns.map(c => c.key === "date" ? { ...c, label: "Joined" } : c);
+      if (title === "Results by batch" && teacher && g.columns[2]?.key === "average") {
+        const maxima = await ctx.db.select({ batch: batches.name, maximum: sql<number>`sum(${testQuestions.marks}) / 100.0` })
+          .from(tests).innerJoin(batches, eq(tests.batchId, batches.id)).innerJoin(testQuestions, eq(testQuestions.testId, tests.id))
+          .where(and(branchCond(ctx.scope, tests.branchId), eq(tests.createdBy, String(t.source.args.name)),
+            sql`exists (select 1 from ${attempts} where ${attempts.testId} = ${tests.id} and ${isNotNull(attempts.submittedAt)})`))
+          .groupBy(tests.id, batches.name);
+        g.columns[2] = { ...g.columns[2], label: "Average marks", type: "text" };
+        for (const row of g.rows) {
+          const max = new Set(maxima.filter(m => m.batch === row[0]).map(m => Number(m.maximum)));
+          if (typeof row[2] === "number") row[2] = row[2].toFixed(1) + (max.size === 1 ? " of " + [...max][0] : "");
+        }
+      }
+      if (source.args.kind === "student") {
+        if (title === "Profile") {
+          const joined = tables.find(t => t.source.args.table === "Batches")?.rows.map(r => r.date).filter(Boolean).sort()[0];
+          const date = g.columns.findIndex(c => c.key === "date");
+          if (date >= 0) {
+            g.columns = g.columns.map(c => c.key === "date" ? { ...c, label: "Joined" } : c);
+            for (const row of g.rows) row[date] = joined ?? null;
+          }
+        }
+        if (title === "Batches") g.columns = g.columns.map(c => c.key === "date" ? { ...c, label: "Since" } : c);
+        if (title.startsWith("Absences") && g.columns.at(-1)?.key === "absent" && g.rows.every(r => r.at(-1) === 1)) {
+          g.columns = g.columns.slice(0, -1);
+          g.rows = g.rows.map(row => row.slice(0, -1));
+        }
+      }
       if (title === "Other batch tests") {
         const tests = await listTests(ctx.db, ctx.scope, ctx.now);
         g.columns = [{ key: "batch", label: "Batch", type: "text" }, { key: "test", label: "Test", type: "text" },

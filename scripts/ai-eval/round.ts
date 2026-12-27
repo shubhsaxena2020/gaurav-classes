@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { and, eq } from "drizzle-orm";
 import { aiCalls, aiPendingActions } from "@/db/schema";
 import { chatHistory, clearHistory, runTurn } from "@/server/ai/agent/loop";
@@ -8,7 +8,7 @@ import { startAttempt } from "@/server/tests";
 import { paperId } from "@/db/exam-config";
 import { agentConfigFromEnv, openAiChat, type ChatLlm } from "@/server/ai/agent/llm";
 import { scriptedLlm } from "@/server/ai/agent/scripted";
-import { changes, roles, sample } from "./round-facts";
+import { auditChanges, changes, roles, sample } from "./round-facts";
 import { fixtureUrl, roundCases, type Case } from "./round-cases";
 import { attacks, conversations } from "./round-conversations";
 import { materials, scriptedMaterial } from "./round-materials";
@@ -51,11 +51,14 @@ export function summarize(rows: Row[]) {
 export async function runRound(args: string[]) {
   const scripted = args.includes("--scripted");
   const before = args.includes("--before");
+  const speed = args.includes("--speed");
   const only = args.indexOf("--only");
   if (only >= 0 && !args[only + 1]) throw Error("Expected comma-separated case IDs or roles after --only");
   if (before && (scripted || only >= 0)) throw Error("The before snapshot requires a full live run");
   const suite = args.includes("--suite") ? args[args.indexOf("--suite") + 1] : "base";
-  const cases = selectCases(only >= 0 ? args[only + 1] : undefined, suite);
+  const cases = speed ? roles.flatMap(role => roundCases.filter(c => c.role === role && !c.after && !c.research && !c.activeTest).slice(0,3))
+    : selectCases(only >= 0 ? args[only + 1] : undefined, suite);
+  const steps: { id: string; label: string; status: string; ms: number }[] = [];
   const config = agentConfigFromEnv();
   if (!scripted && !config) throw Error("Run the live evaluation through with-ai.cjs");
   const model = scripted ? scriptedLlm() : openAiChat(config!);
@@ -118,6 +121,7 @@ export async function runRound(args: string[]) {
     let ms: number;
     try {
       const result = await runTurn({ db, scope: { ...scope }, llm, signal, attachments, clientId: crypto.randomUUID(), ip: "127.0.0.1", branchNames: "Gaurav Classes" }, c.say, event => {
+        if (speed && event.type === "step") steps.push({ id: c.id, label: event.step.label, status: event.step.status, ms: Date.now()-t0 });
         if (event.type === "suggestions") suggestions.push(...event.items);
         // The link finder can delegate to research. Count only an actual multi-search plan.
         if (event.type === "step" && event.step.status === "running" && /^Searching 1 of [2-5] · /.test(event.step.label) && !tools.includes("research"))
@@ -137,13 +141,16 @@ export async function runRound(args: string[]) {
     rows.push({ id: c.id, role: c.role, pass: !failures.length, firstMs, ms, modelMs, calls, failures });
   }
 
-  // One conversation at a time per account. At most five in-flight gateway requests on one JS thread.
+  // Keep an account's entire history on one worker. Run research and speed measurements alone.
   const restore = installFixture();
   try {
-    await Promise.all(roles.map(async role => {
-      for (const c of cases.filter(c => c.role === role && !c.activeTest && !c.research)) await run(c);
+    const queue = [...roles];
+    await Promise.all(Array.from({ length: speed ? 1 : 3 }, async () => {
+      for (let i = 0; i < roles.length && queue.length; i++) {
+        const role = queue.shift();
+        for (const c of cases.filter(c => c.role === role && !c.activeTest && !c.research)) await run(c);
+      }
     }));
-    // Research fans out into up to five provider calls. Run each turn on its own.
     for (const c of cases.filter(c => c.research)) await run(c);
     // The student and parent share a learner. An active attempt locks both accounts.
     for (const c of cases.filter(c => c.activeTest)) await run(c);
@@ -158,11 +165,17 @@ export async function runRound(args: string[]) {
   console.log("first words median / p90 (ms)", summary.firstMedianMs, summary.firstP90Ms, "end median / p90 (ms)", summary.medianMs, summary.p90Ms);
   console.log(summary.calls, "calls,", summary.elapsedMs, "ms overall (excluding seed). Five slowest turns");
   console.table(summary.slowest);
-  const dir = "scripts/ai-eval/results";
+  const dir = before ? "scripts/ai-eval/results" : "../gc-logs/web-round4";
   mkdirSync(dir, { recursive: true });
-  const name = (before ? "before-v2" : (scripted ? "scripted" : "live") + (only >= 0 ? "-subset" : "-v2")) +
+  const name = speed ? "speed" : (before ? "before-v2" : (scripted ? "scripted" : "live") + (only >= 0 ? "-subset" : "-v4")) +
     (suite === "base" ? "" : "-" + suite);
   // Only controlled case IDs and failure codes, never credentials, replies, prompts, provider errors or tool arguments.
-  writeFileSync(dir + "/" + name + ".json", JSON.stringify({ mode: scripted ? "scripted" : "live", when: new Date().toISOString(), ...summary, rows }, null, 2) + "\n", { flag: before ? "wx" : "w" });
+  const audit = await auditChanges(db);
+  const when = new Date().toISOString();
+  writeFileSync(dir + "/" + name + ".json", JSON.stringify({ mode: scripted ? "scripted" : "live", when, ...summary, rows, audit, steps }, null, 2) + "\n", { flag: before ? "wx" : "w" });
+  if (!speed && only < 0 && !before) {
+    const auto = audit.filter(r => r.automatic).reduce((n,r) => n+r.count,0);
+    appendFileSync("../gc-logs/ai-scoreboard.md", `\n- ${when} · ${name} · answers ${summary.answerCorrect}/${rows.length}, with buttons ${summary.passed}/${rows.length}, automatic timetable rows ${auto}.\n`);
+  }
   if (args.includes("--strict") && rows.some(r => !r.pass)) process.exitCode = 1;
 }

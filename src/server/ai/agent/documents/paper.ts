@@ -1,73 +1,40 @@
 import { createHash } from "node:crypto";
 import { AuthzError, UserError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
-import { aiQuestionMeta, batches, questions as bank, subjects } from "@/db/schema";
-import { getTestForStaff, listTests, validateQuestion, type QuestionInput } from "@/server/tests";
-import { resolveBatch } from "../resolve";
-import { reviewDigest } from "@/server/review-digest";
+import { getTestForStaff, listTests } from "@/server/tests";
+import { agrees, selectBank, type Selection } from "./bank";
 import type { ToolCtx } from "../tools";
 import type { Paper, Questions } from "./spec";
 
-async function snapshot(ctx: ToolCtx, block: Questions) {
+async function snapshot(ctx: ToolCtx, block: Questions, state: Selection) {
   if (!can(ctx.scope.role, "tests.manage")) throw new AuthzError();
-  if (block.bank && !block.test) {
-    const { batch, subject, chapter, count, minutes } = block.bank;
-    const found = await resolveBatch(ctx.db, ctx.scope, batch);
-    if ("clarify" in found) throw new UserError(found.question);
-    if (!found.ok) throw new UserError(found.error);
-    const candidates = await ctx.db.select({ q: bank, subjectName: subjects.name, meta: aiQuestionMeta }).from(bank)
-      .innerJoin(subjects, eq(subjects.id, bank.subjectId))
-      .innerJoin(batches, eq(batches.programmeId, subjects.programmeId))
-      .leftJoin(aiQuestionMeta, eq(aiQuestionMeta.questionId, bank.id))
-      .where(and(eq(batches.id, found.value.id), eq(bank.branchId, found.value.branchId), isNull(bank.deletedAt), isNull(subjects.deletedAt),
-        sql`lower(${subjects.name}) = lower(${subject})`, chapter ? sql`lower(${bank.chapter}) = lower(${chapter})` : undefined))
-      .orderBy(asc(bank.createdAt), asc(bank.id));
-    const picked: Item[] = [];
-    const seen = new Set<string>();
-    const key = (body: string) => body.toLowerCase().trim().replace(/\s+/g, " ");
-    for (const { q, subjectName, meta } of candidates) {
-      if (seen.has(key(q.body)) || (meta?.flagged && meta.reviewedDigest !== reviewDigest(q))) continue;
-      seen.add(key(q.body));
-      picked.push({ ...q, subjectName, marks: 100, negative: 0 });
-      if (picked.length === count) break;
-    }
-    const available = picked.length;
-    for (const q of block.new_questions ?? []) {
-      if (picked.length === count) break;
-      if (seen.has(key(q.body))) continue;
-      const item: Pick<QuestionInput, "type" | "body" | "options" | "answer"> = { body: q.body,
-        type: q.options ? "mcq_single" : "numeric", options: q.options ?? [],
-        answer: q.options ? { options: [q.answer] } : { value: q.answer, tolerance: 0 } };
-      validateQuestion(item);
-      seen.add(key(q.body));
-      picked.push({ ...item, subjectName: subject, explanation: q.explanation, marks: 100, negative: 0, written: true });
-    }
-    if (picked.length < count) throw new UserError(available + " from the bank. Retry with " + (count - available) + " distinct new_questions for the shortage.");
-    return { test: { title: [subject, chapter, found.value.name].filter(Boolean).join(" · "), durationMin: minutes ?? count }, questions: picked };
-  }
+  if (block.bank && !block.test) return selectBank(ctx, block.bank, state);
   const name = block.test;
-  if (!name || block.bank || block.new_questions?.length) throw new UserError("Choose either a saved test or a question bank request.");
+  if (!name || block.bank) throw new UserError("Choose either a saved test or a question bank request.");
   const matches = (await listTests(ctx.db, ctx.scope, ctx.now)).filter(t =>
     t.id === name || t.title.toLowerCase() === name.toLowerCase());
   if (matches.length !== 1) throw new UserError(matches.length ? "Several tests have that title. Use the test ID." : "Choose a saved test from your classes.");
   const { test, questions } = await getTestForStaff(ctx.db, ctx.scope, matches[0].id, ctx.now);
   if (!questions.length) throw new UserError("Add questions to this test first.");
-  return { test, questions };
+  return { test, questions, repeated: 0, pattern: undefined };
 }
 
 // One snapshot for every set and its separate key, even if the bank changes mid-render.
-export function paperReader(ctx: ToolCtx) {
+export function paperReader(ctx: ToolCtx, state: Selection = {}) {
   let saved: Awaited<ReturnType<typeof snapshot>> | undefined;
   return async (block: Questions) => {
-    saved ??= await snapshot(ctx, block);
-    return arrange(saved.test, saved.questions, block);
+    saved ??= await snapshot(ctx, block, state);
+    const paper = arrange(saved.test, saved.questions, block);
+    if (paper.origin) Object.assign(paper.origin, { repeated: saved.repeated, pattern: saved.pattern });
+    return paper;
   };
 }
 export const loadPaper = (ctx: ToolCtx, block: Questions) => paperReader(ctx)(block);
 
 type Snapshot = Awaited<ReturnType<typeof getTestForStaff>>;
-type Item = Pick<Snapshot["questions"][number], "type" | "subjectName" | "marks" | "negative" | "options" | "answer" | "body" | "explanation"> & { written?: boolean };
+export type Item = Pick<Snapshot["questions"][number], "type" | "subjectName" | "marks" | "negative" | "options" | "answer" | "body" | "explanation"> & {
+  written?: boolean; questionId?: string | null; newInput?: Pick<import("@/server/tests").QuestionInput, "branchId" | "subjectId" | "chapter" | "difficulty">;
+};
 export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
   questions: Item[],
   block: Questions): Paper {
@@ -96,7 +63,7 @@ export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
       const n = out.length + 1, options = q.type === "numeric" ? [] : q.options as string[];
       const choice = (i: number) => String.fromCharCode(i + 65) + ". " + options[i];
       const entry: Paper["questions"][number] = { section, stem: n + ".  " + q.body + (each == null ? "   [" + q.marks / 100 + "]" : ""), options: options.map((_, i) => choice(i)) };
-      if (q.written) {
+      if (q.written || (!block.bank && !agrees(q))) {
         review.push(n);
       }
       if (block.key_only) {
@@ -113,6 +80,7 @@ export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
     "Deduction for a wrong answer: " + [...penalties].map(([p, nums]) => p / 100 + (p === 100 ? " mark" : " marks") +
       (penalties.size > 1 ? " on questions " + nums.join(", ") : "")).join(". ") + ".";
   return { type: "paper", title: test.title + " · Set " + set, each, minutes: test.durationMin, marks: questions.reduce((n, q) => n + q.marks, 0) / 100,
+    warning: !block.bank && review.length ? "Check saved answers for questions " + review.join(", ") : undefined,
     origin: block.bank ? { bank: questions.length - review.length, written: review.length, review } : undefined,
     sheet: !block.key_only && block.answer_sheet, keyOnly: block.key_only, penalty, questions: out };
 }

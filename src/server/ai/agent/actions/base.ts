@@ -63,7 +63,7 @@ export function change(
     },
   };
 }
-export type Plan = ReturnType<typeof change>;
+export type Plan = ReturnType<typeof change> & { edit?: import("../../../students").StudentEdit; reverse?: (row:unknown)=>Saved };
 export type Entry = {
   name: string;
   purpose: string;

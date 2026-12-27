@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import https from "node:https";
 import { Readable } from "node:stream";
-import { allowed } from "@/server/ai/agent/web-robots";
+import { allowed, checkSite } from "@/server/ai/agent/web-robots";
 import { day, factsFrom, searches } from "@/server/ai/agent/web-research";
 import { toolByName, type ToolCtx } from "@/server/ai/agent/tools";
 import { WorkResults } from "@/server/ai/agent/work";
@@ -12,6 +12,18 @@ vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "93.184.21
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("research", () => {
+  it("accepts missing rules and HTML, but never treats an access refusal or server error as permission", async () => {
+    vi.spyOn(https, "get").mockImplementation(((url: URL, _: unknown, done: (r: Readable) => void) => {
+      const statusCode = Number(url.hostname.split(".")[0]);
+      const stream = Readable.from([Buffer.from("<!doctype html><html>Home</html>")]);
+      done(Object.assign(stream, { statusCode, headers: { "content-type": "text/html" } }));
+      return stream;
+    }) as never);
+    for (const status of [200, 400, 404, 410, 451])
+      await expect(checkSite("https://" + status + ".example.org/", AbortSignal.timeout(2000))).resolves.toBeUndefined();
+    for (const status of [401, 403, 429, 500, 503])
+      await expect(checkSite("https://" + status + ".example.org/", AbortSignal.timeout(2000))).rejects.toThrow();
+  });
   it("keeps calendar days independent of time zone", () => {
     for (const tz of ["UTC", "Asia/Kolkata"]) {
       vi.stubEnv("TZ", tz);

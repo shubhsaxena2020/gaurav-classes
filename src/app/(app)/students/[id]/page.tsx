@@ -144,14 +144,17 @@ export default async function StudentPage({ params, searchParams }: { params: Pr
                   {manage && e.status === "active" && targets.length > 0 && (
                     <ActionForm action={moveEnrolmentAction} success="Batch changed" confirm={{
                       title: "Move from " + e.batchName + "?",
-                      body: (canFees && f ? formatINR(f.balancePaise) + " unpaid. " : "") + "The same fee account and instalments move with the student. Past attendance stays here.",
+                      body: (canFees && f ? formatINR(f.balancePaise) + " unpaid. The fee stays " + formatINR(f.totalFeePaise) + ". " : "") + "The same fee account and instalments move with the student. Past attendance stays here.",
                       label: "Move",
                     }}>
                       <input type="hidden" name="id" value={e.id} />
                       <input type="hidden" name="from" value={e.batchId} />
                       <select required name="to" aria-label="Move to batch" defaultValue="" className="max-w-44 rounded border p-1 text-sm">
                         <option value="" disabled>Move to…</option>
-                        {targets.map(b => <option key={b.id} value={b.id}>{b.label}</option>)}
+                        {targets.map(b => {
+                          const plan = plans.find(p => p.id === b.feePlanId && p.id !== f?.feePlanId);
+                          return <option key={b.id} value={b.id}>{b.label}{canFees && plan ? " · plan " + formatINR(plan.totalPaise) + " before tax" : ""}</option>;
+                        })}
                       </select>
                       <Button type="submit" variant="secondary" size="sm">Move</Button>
                     </ActionForm>

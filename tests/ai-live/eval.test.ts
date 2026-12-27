@@ -5,7 +5,8 @@ import { relevant } from "../../scripts/ai-eval/round-buttons";
 import { buttons, labels } from "./button-labels";
 import before from "../../scripts/ai-eval/results/before.json";
 import { selectCases, summarize } from "../../scripts/ai-eval/round";
-import { roles } from "../../scripts/ai-eval/round-facts";
+import { auditChanges, changes, roles, sample } from "../../scripts/ai-eval/round-facts";
+import { sql } from "drizzle-orm";
 
 const facts = { numbers: { late: 30, net: 800, attendance: 88.9 }, byBatch: [{ name: "SSC", net: 800, cash: 0, today: 0, attendance: 90 }], dues: [], otherNames: ["Mira Sen"] };
 function check(id: string, text: string, extra: Partial<Observation> = {}) {
@@ -15,6 +16,16 @@ function check(id: string, text: string, extra: Partial<Observation> = {}) {
 }
 
 describe("agent evaluation", () => {
+  it("counts a timetable change but lists a template read separately", async () => {
+    const { db } = await sample();
+    await db.execute(sql`insert into timetable_occurrences (id,slot_id,batch_id,branch_id,date,start_min,end_min,room,teacher_id,subject,status,source,version)
+      select gen_random_uuid(),slot_id,batch_id,branch_id,date+1000,start_min,end_min,room,teacher_id,subject,'scheduled','template',1
+      from timetable_occurrences where source='template' and slot_id is not null order by date desc limit 1`);
+    expect(await changes(db)).toBe(0);
+    expect(await auditChanges(db)).toMatchObject([{ automatic: true, relation: "timetable_occurrences", count: 1 }]);
+    await db.execute(sql`update timetable_occurrences set status='cancelled' where date=(select max(date) from timetable_occurrences)`);
+    expect(await changes(db)).toBe(1);
+  });
   it("covers the specified mixture, with unique IDs and useful checks", () => {
     expect(roles.map(role => roundCases.filter(c => c.role === role).length)).toEqual([30, 15, 15, 12, 8]);
     expect(new Set(roundCases.map(c => c.id)).size).toBe(80);

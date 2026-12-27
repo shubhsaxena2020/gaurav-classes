@@ -38,8 +38,7 @@ export function reusesRecords(request: string, answer: string, verified: number[
 export function checkedAnswer(answer: string, facts: string) {
   const { text, unknown } = checkNumbers(answer, facts);
   if (!unknown.length) return text;
-  const explanation = "I couldn’t verify " + unknown.join(", ") + " from the records.";
-  return [text, explanation].filter(Boolean).join("\n\n");
+  return text || "I couldn’t verify the requested figure from the records. Please try a narrower date range.";
 }
 
 /** Carry forward only values actually shown and grounded in records or user input, never the rows. */
@@ -52,18 +51,34 @@ export function supportedNumbers(answer: string, evidence: string) {
 /** Compare numeric values, allowing both Indian and international digit grouping. */
 export function checkNumbers(answer: string, evidence: string) {
   const known = new Set(Array.from(evidence.replace(calendar, " ").matchAll(quantity), m => value(m[2])));
+  const inputs = [...known].filter(n => Math.abs(n) < 1e10).slice(0, 80);
+  function matches(n: number, digits: string, percentage: boolean) {
+    if (known.has(n)) return true;
+    const places = digits.split(".")[1]?.length ?? 0;
+    const near = (x: number) => Math.abs(x - n) <= 0.5 * 10 ** -places + 1e-9;
+    if (inputs.some(x => near(x) || percentage && Math.abs(x - n) <= 0.05 + 1e-9)) return true;
+    return inputs.some((a, i) => inputs.some((b, j) => i !== j &&
+      (percentage ? b !== 0 && near(100 * a / b) || near((a + b) / 2) : near(a + b) || near(a - b) || near((a + b) / 2))));
+  }
   const unknown = new Set<string>();
   const kept = answer.split(/(?<!\bRs\.)(?<=[.!?])(?=\s)|(?=\n)/i).filter(sentence => {
     let valid = true;
     for (const [token, money, digits, unit] of sentence.replace(calendar, " ").matchAll(quantity)) {
       const n = value(digits);
       if (!money && !unit && (Math.abs(n) < 100 || /^(19|20)\d\d$/.test(digits))) continue;
-      if (!known.has(n)) {
+      if (!matches(n, digits, !!unit && /%|per/i.test(unit))) {
         unknown.add(token.trim());
         valid = false;
       }
     }
     return valid;
   });
-  return { unknown: [...unknown], text: kept.join("").trim() };
+  let text = kept.join("").trim();
+  if (unknown.size) {
+    text = text.replace(/^\|[^\n]+\|\n\|[- :|]+\|[ \t]*(?:\n(?!\|)|$)/gm, "")
+      .replace(/^(?:#{1,6}\s+.*|[^\n]*:)\s*$(?=\n\n|$)/gm, "").trim();
+  }
+  return { unknown: [...unknown], text };
 }
+
+export { cleanLinks, recordQuestion, webAnswer } from "./evidence";

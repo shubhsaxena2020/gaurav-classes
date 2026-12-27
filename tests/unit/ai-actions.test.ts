@@ -11,7 +11,7 @@ import { createLeaveRequest } from "@/server/requests";
 import { addRemark } from "@/server/remarks";
 import { listPayments } from "@/server/fees";
 import { listSlots, formatHm } from "@/server/timetable";
-import { addExtraClass } from "@/server/occurrences";
+import { addExtraClass, ensureOccurrences } from "@/server/occurrences";
 import { single } from "@/lib/store";
 import { aiScope } from "@/server/ai/agent/call";
 import { ROLES, can } from "@/lib/permissions";
@@ -43,6 +43,17 @@ async function pending(c: ToolCtx, msg: string, action: string, values: unknown)
   if (r.kind !== "preview") throw Error(JSON.stringify(r));
   return createPending(db, c.scope, tool.name, r.payload, r.preview);
 }
+it("offers permitted screen controls without creating a refund preview or exposing passwords",async()=>{
+  const [p]=await listPayments(db,desk.scope,{limit:1});
+  expect(actions.some(a=>a.name==="refund")).toBe(false);
+  expect(await prepare(desk,"Refund this receipt","refund",{receipt:p.receiptLabel})).toMatchObject({
+    kind:"answer",card:{href:"/fees/ledger/"+p.enrolmentId}});
+  await expect(prepare(await context(ids.teacherMath),"Refund this receipt","refund",{receipt:p.receiptLabel})).rejects.toThrow();
+  for(const [action,href] of Object.entries({sign_in:"/account",change_password:"/account",student_login:"/students",
+    reset_password:"/staff",delete_branch:"/centre",connect_account:"/classes",refund:"/fees/payments"}))
+    expect(await toolByName("action_help")!.prepare(owner,{action})).toMatchObject({kind:"answer",card:{href}});
+});
+
 it("restricts the help and every action before any lookup", async () => {
   for (const role of ROLES) {
     const c = { ...owner, scope: { ...owner.scope, role } };
@@ -108,16 +119,32 @@ it("restores enrolment, status, plan and transfer details through a second confi
   await undo();
   const original = await read();
   expect(original?.status).toBe("active");
-  await expect(pending(owner,"Move her", "move_batch",{student,from:batch,to:ids.batchGnScience12,fees:"carry"}).then(
+  await expect(pending(owner,"Move her", "move_batch",{student,from:batch,to:ids.batchGnScience12}).then(
     async p => { const result = await confirmPending(db,owner.scope,p.actionId); if (!result.ok) throw Error(result.error); }
   )).rejects.toThrow(/already exists/);
   const before = await db.select().from(s.enrolments).where(eq(s.enrolments.studentId,ids.stuAarav));
-  await run("move_batch",{student:ids.stuAarav,from:batch,to:ids.batchGnScience12,fees:"carry"});
+  await run("move_batch",{student:ids.stuAarav,from:batch,to:ids.batchGnScience12});
   await undo();
   const after = await db.select().from(s.enrolments).where(eq(s.enrolments.studentId,ids.stuAarav));
   expect(after[0]).toMatchObject({id:before[0].id,joinedOn:before[0].joinedOn,batchId:before[0].batchId,status:"active"});
   await run("leave_batch",{student,batch,status:"dropped"});
 });
+it("changes the next weekly class only once when today is already marked",async () => {
+  const today = todayIST(), weekday = new Date(today).getUTCDay() || 7;
+  const batch = ids.batchGnMaths10;
+  const [slot] = await db.insert(s.timetableSlots).values({branchId:ids.geeta,batchId:batch,weekday,startMin:1020,endMin:1050,subject:"Marked weekly"}).returning();
+  const [lesson] = await db.insert(s.timetableOccurrences).values({branchId:ids.geeta,batchId:batch,slotId:slot.id,date:today,startMin:1020,endMin:1050,status:"completed"}).returning();
+  await db.insert(s.attendanceSheets).values({branchId:ids.geeta,batchId:batch,occurrenceId:lesson.id,sheetDate:today,rosterSize:3});
+  const card = await pending(owner,"Shift the class to 6","change_slot",{batch,weekday,start:"17:00",changes:{start:"18:00",end:"18:30"}});
+  expect(JSON.stringify(card)).toContain("Already marked today");
+  const result=await confirmPending(db,owner.scope,card.actionId);
+  expect(result.ok,JSON.stringify(result)).toBe(true);
+  await ensureOccurrences(db,{from:today,to:addDays(today,7),batchIds:[batch]});
+  const rows=await db.select().from(s.timetableOccurrences).where(eq(s.timetableOccurrences.batchId,batch));
+  expect(rows.find(r=>r.id===lesson.id)?.status).toBe("completed");
+  expect(rows.filter(r=>r.subject==="Marked weekly").map(r=>r.date)).toEqual([addDays(today,7)]);
+});
+
 it("opens sensitive settings on the authorised dashboard screen", async () => {
   for (const page of ["account","staff/new","assistant","system","fees/close","ai","imports"]) {
     expect(await toolByName("open_page")!.prepare(owner,{page})).toMatchObject({kind:"answer",card:{href:"/"+page},summary:expect.any(String)});
@@ -313,7 +340,8 @@ it.each([ids.owner, ids.adminGeeta, ids.teacherMath, ids.student, ids.parent])("
           status: "New",
           timeline: [],
         });
-      const receipt = (await listPayments(tx, desk.scope, { studentId: student }))[0].receiptLabel;
+      await tx.insert(s.studentNotes).values({branchId,batchId:batch,studentId:ids.stuDemo,title:"Shared formulas",
+        status:"pending",fileType:"pdf",storageKind:"local",storageRef:"pending-fixture"});
       const cases: Record<string, Record<string, unknown>> = {
         live_class: { operation: "plan", batch, date: day, time: "18:00", subject: "Percentage", provider: "youtube", link: "https://youtu.be/abcdefghijk" },
         add_student: { name: "Sample Learner", phone: "9001234556", branch },
@@ -321,7 +349,7 @@ it.each([ids.owner, ids.adminGeeta, ids.teacherMath, ids.student, ids.parent])("
         student_active: { student: ids.stuKabir, active: false },
         enrol_student: { student: ids.stuMeera, batch },
         assign_fee_plan: { student: ids.stuMeera, batch, plan: "Class 10 Annual" },
-        refund: { receipt, amount: 1, reason: "Correction" },
+        moderate_note: { note: "Shared formulas", decision: "approve" },
         leave_batch: { student: ids.stuMeera, batch, status: "completed" },
         save_course: { name: "New course" },
         course_active: { course: "New course", active: false },
@@ -373,7 +401,7 @@ it.each([ids.owner, ids.adminGeeta, ids.teacherMath, ids.student, ids.parent])("
         remove_contact: { branch, name: "Front Desk" },
         link_parent: { student, parent: "Demo Parent" },
         unlink_parent: { student, parent: "Demo Parent" },
-        move_batch: { fees: "carry", student: "ALL", from: batch, to: ids.batchGnScience12 },
+        move_batch: { student: "ALL", from: batch, to: ids.batchGnScience12 },
         ask_leave: { from: day, to: day, kind: "leave", reason: "Travel" },
         request_document: { type: "bonafide", purpose: "Scholarship" },
         withdraw_request: { id: "Scholarship" },

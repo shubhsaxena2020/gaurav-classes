@@ -507,8 +507,12 @@ const validation = new Set(["$schema", "minimum", "maximum", "exclusiveMinimum",
 export function toolDefs(tools: ToolDefn[], cfg?: { toolDescriptions: Record<string, string> }): ToolDef[] {
   return tools.filter(t => !t.hidden).map((t) => {
     const schema = z.toJSONSchema(t.schema, { target: "draft-7" });
-    const parameters = JSON.parse(JSON.stringify(schema, (k, v) =>
-      (validation.has(k) && typeof v !== "object") || (k === "additionalProperties" && v === false) ? undefined : v));
+    const parameters = JSON.parse(JSON.stringify(schema, function (k, v) {
+      // A literal or an enumerated set already specifies the allowed types.
+      if (k === "type" && typeof v === "string" && ("const" in this || Array.isArray(this.enum))) return;
+      if (validation.has(k) && typeof v !== "object" || k === "additionalProperties" && v === false) return;
+      return v;
+    }));
     return { type: "function", function: { name: t.name, description: cfg?.toolDescriptions[t.name] ?? t.description, parameters } };
   });
 }

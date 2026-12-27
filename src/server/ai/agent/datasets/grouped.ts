@@ -4,11 +4,13 @@ import { workableBatches } from "../../../access";
 import { execRows } from "../../../attendance";
 import type { ToolCtx } from "../tools";
 import type { Dataset, Range, Row } from "./base";
+import { scoreFacts } from "./scores";
 import type { Query } from "./query";
 
 // Only catalogue columns and fixed operators enter this statement. Group the day rows, not individual exceptions.
 export async function groupedRows(ctx: ToolCtx, ds: Dataset, range: Range, q: Query) {
-  if (!["attendance", "batch_attendance", "submissions"].includes(ds.name) || !ds.columns.some(c => c.key === "student_id" || c.key === "batch_id")) return;
+  const exams = ds.name === "test_results" || ds.name === "topics";
+  if ((!exams && !["attendance", "batch_attendance", "submissions"].includes(ds.name)) || !ds.columns.some(c => c.key === "student_id" || c.key === "batch_id")) return;
   const allowed = new Set(ds.columns.map(c => c.key));
   const groups = (q.group_by ?? []).map(g => typeof g === "string" ? { column: g, period: undefined } : g);
   const measures = q.measures?.length ? q.measures : [{ column: "*", fn: "count" } as const];
@@ -24,10 +26,14 @@ export async function groupedRows(ctx: ToolCtx, ds: Dataset, range: Range, q: Qu
     const alias = sql.identifier(m.column === "*" ? "count" : m.fn + "_" + m.column);
     if (m.fn === "count_distinct") return sql`count(distinct ${k})::int as ${alias}`;
     if (m.fn === "count") return sql`count(${m.column === "*" ? sql`*` : k})::int as ${alias}`;
+    if (!exams && ds.name!=="submissions" && m.column==="percent" && m.fn==="avg")
+      return sql`round(100.0*(sum(classes)-sum(absent))/nullif(sum(classes),0),1)::float8 as ${alias}`;
+    if (exams && m.column==="score" && m.fn==="avg")
+      return sql`floor(avg(score)*100+0.5)/100 as ${alias}`;
     const expr = sql`${sql.raw(m.fn)}(${k})`;
     return ds.columns.find(c => c.key === m.column)?.type === "date" ? sql`${expr} as ${alias}` : sql`${expr}::float8 as ${alias}`;
   });
-  const ids = (await workableBatches(ctx.db, ctx.scope)).map(b => b.id).filter(id => !range.batchIds || range.batchIds.includes(id));
+  const ids = exams ? [] : (await workableBatches(ctx.db, ctx.scope)).map(b => b.id).filter(id => !range.batchIds || range.batchIds.includes(id));
   const list = (items: string[]) => items.length ? sql.join(items.map(id => sql`${id}::uuid`), sql`,`) : sql`null`;
   const dates = (date: SQL) => sql`${range.from ? sql`and ${date}>=${range.from}` : sql``} ${range.to ? sql`and ${date}<=${range.to}` : sql``}`;
   const pupil = range.studentIds ? sql`and st.id in (${list(range.studentIds)})` : sql``;
@@ -35,7 +41,7 @@ export async function groupedRows(ctx: ToolCtx, ds: Dataset, range: Range, q: Qu
   const tasks = ds.name === "submissions";
   const sheets = sql`select id,batch_id,branch_id,sheet_date,occurrence_id,purchase_ids,transfer_roster from attendance_sheets
       where counts and batch_id in (${list(ids)}) ${dates(sql`sheet_date`)}`;
-  let source = tasks ? sql`
+  let source = exams ? await scoreFacts(ctx,range,ds.name==="topics") : tasks ? sql`
     select b.name batch, st.id student_id, st.name student, h.title homework,h.subject,h.due_on::text date,
       case when d.done_at is not null then 'done' when h.due_on<${todayIST(ctx.now)} then 'overdue' else 'pending' end status,
       (d.done_at at time zone 'Asia/Kolkata')::date::text submitted
@@ -82,7 +88,7 @@ export async function groupedRows(ctx: ToolCtx, ds: Dataset, range: Range, q: Qu
   // For additive reports, a cohort joining on the same date contributes one count per sheet.
   // Purchased lessons can have a different roster each time and need the full day grouping.
   let n = sql`count(*)::int`, distinct = sql`count(distinct student_id)::int`;
-  if (!tasks && !batchOnly && !filters.length && groups.every(g => ["date","batch","batch_id"].includes(g.column)) &&
+  if (!exams && !tasks && !batchOnly && !filters.length && groups.every(g => ["date","batch","batch_id"].includes(g.column)) &&
       measures.every(m => (m.fn === "sum" && m.column !== "percent") || m.fn === "count") &&
       !execRows(await ctx.db.execute(sql`select from (${sheets}) s where transfer_roster <> '{}'::jsonb or (occurrence_id is not null and jsonb_array_length(purchase_ids)>0) limit 1`)).length) {
     const roster = sql`select en.batch_id,en.joined_on,st.id from enrolments en join students st on st.id=en.student_id
@@ -107,7 +113,7 @@ export async function groupedRows(ctx: ToolCtx, ds: Dataset, range: Range, q: Qu
     distinct = sql`(select count(distinct r.id)::int from (${roster}) r join
       (select batch_id,max(date)::date last_day from filtered group by 1) d on d.batch_id=r.batch_id and r.joined_on<=d.last_day)`;
   }
-  const totals = ds.columns.filter(c => c.type === "number").map(c => sql`coalesce(sum(${sql.identifier(c.key)}),0)::float8 as ${sql.identifier(c.key)}`);
+  const totals = ds.columns.filter(c => c.type === "number" && (!exams || c.key==="score")).map(c => sql`coalesce(sum(${sql.identifier(c.key)}),0)::float8 as ${sql.identifier(c.key)}`);
   const data = execRows<{ rows: Row[]; totals: Record<string, number>; n: number; students: number }>(await ctx.db.execute(sql`
     with facts as (${source}), filtered as (select * from facts ${filters.length ? sql`where ${sql.join(filters,sql` and `)}` : sql``}),
     grouped as (select ${sql.join([...keys,...values],sql`,`)} from filtered

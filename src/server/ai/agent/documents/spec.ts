@@ -3,11 +3,14 @@ import { UserError } from "@/lib/errors";
 import { formatDate, formatINR, isRealDate, todayIST } from "@/lib/money";
 import type { Cell, CellType, Column, WorkResult, WorkResults } from "../work";
 import { templates, officeBlocks } from "./templates";
+import { printLayout, type PrintLayout } from "./stationery";
 
 const short = z.string().trim().min(1).max(180);
 const labelsList = z.array(short).min(1).max(24);
 const ref = z.string().trim().regex(/^R\d+$/i);
 const kinds = z.enum(["bar", "line", "donut", "stacked"]);
+const section = z.strictObject({ subject: short, chapter: short.optional(), count: z.number().int().min(1).max(100),
+  marks: z.number().positive().max(100).optional(), negative: z.number().min(0).max(100).optional() });
 const stat = z.strictObject({ label: short, ref, measure: short.describe("count, sum:column, avg:column, min:column or max:column") });
 export const formats = z.enum(["pdf", "xlsx", "docx", "pptx", "csv"]);
 export type Format = z.infer<typeof formats>;
@@ -15,6 +18,8 @@ export const fileSpec = z.strictObject({
   format: formats, title: short, subtitle: z.string().max(400).optional(),
   landscape: z.boolean().optional(), half_page: z.boolean().optional().describe("Two fee reminders per A4 page"),
   address: z.boolean().optional().describe("Include the centre address from branch settings"),
+  layout: z.enum(["certificate", "form", "notice", "letter", "receipt", "poster"]).optional(),
+  blank: z.boolean().optional().describe("Only for an explicitly requested blank timetable"),
   slide_limit: z.number().int().min(2).max(200).optional(),
   blocks: z.array(z.discriminatedUnion("type", [
     z.strictObject({ type: z.literal("heading"), text: short }),
@@ -22,7 +27,7 @@ export const fileSpec = z.strictObject({
     z.strictObject({ type: z.literal("list"), items: z.array(z.string().max(800)).min(1).max(100) }),
     z.strictObject({ type: z.literal("table"), ref, columns: z.array(short).min(1).max(32).optional(), caption: short.optional(),
       blank_columns: labelsList.optional(), unpaid_only: z.boolean().optional(), sort_by: short.optional(), descending: z.boolean().optional() }),
-    z.strictObject({ type: z.literal("fields"), labels: labelsList }),
+    z.strictObject({ type: z.literal("fields"), labels: labelsList, values: z.array(z.string().trim().max(180)).max(24).optional() }),
     z.strictObject({ type: z.literal("signatures"), labels: labelsList }),
     z.strictObject({ type: z.literal("blank_table"), caption: short, columns: labelsList, rows: z.number().int().min(1).max(500) }),
     z.strictObject({ type: z.literal("chart"), ref, kind: kinds, label: short, values: z.array(short).min(1).max(6) }),
@@ -31,11 +36,8 @@ export const fileSpec = z.strictObject({
     z.strictObject({ type: z.enum(templates), ref }),
     z.strictObject({ type: z.literal("parents_meeting") }),
     z.strictObject({ type: z.literal("questions"), test: short.optional().describe("Saved test title or ID"),
-      bank: z.strictObject({ batch: short, subject: short, chapter: short.optional(), count: z.number().int().min(1).max(100),
-        minutes: z.number().int().min(1).max(600).optional() }).optional(),
-      new_questions: z.array(z.strictObject({ body: z.string().trim().min(3).max(8000),
-        options: z.array(z.string().trim().min(1).max(1000)).min(2).max(6).optional(),
-        answer: z.number().describe("Zero-based option index or numerical answer if no options"), explanation: z.string().trim().min(1).max(4000) })).max(100).optional(),
+      bank: section.partial().extend({ batch: short, pattern: z.literal("SSC CGL Tier 1").optional(),
+        sections: z.array(section).min(1).max(12).optional(), minutes: z.number().int().min(1).max(600).optional() }).optional(),
       with_answers: z.boolean().optional().describe("Also deliver a separate answer key. Never puts answers in the paper."),
       sets: z.array(z.enum(["A", "B", "C"])).min(1).max(3).optional(),
       answer_sheet: z.boolean().optional(), key_only: z.boolean().optional().describe("Make a separate staff answer key with solutions") }),
@@ -46,6 +48,7 @@ export type Spec = z.infer<typeof fileSpec>;
 export const fileRequest = fileSpec.partial({ format: true, title: true, blocks: true }).extend({
   formats: z.array(formats).min(1).max(5).optional().describe("All downloads requested for the same content"),
   edit: z.strictObject({
+    target: short.optional().describe("Named file title, kind or ID from this chat. Omit for the last file."),
     add_columns: labelsList.optional(), remove_columns: labelsList.optional(), unpaid_only: z.boolean().optional(),
     sort_by: short.optional(), descending: z.boolean().optional(),
   }).optional().describe("Revise the last download. Use {} to change format, layout or address. Supplied blocks are appended."),
@@ -53,12 +56,13 @@ export const fileRequest = fileSpec.partial({ format: true, title: true, blocks:
 type Input = Spec["blocks"][number];
 export type Questions = Extract<Input, { type: "questions" }>;
 export type Paper = { type: "paper"; title: string; minutes: number; marks: number; each?: number; sheet?: boolean; keyOnly?: boolean; penalty: string;
-  origin?: { bank: number; written: number; review: number[] };
+  warning?: string;
+  origin?: { bank: number; written: number; review: number[]; repeated?: number; pattern?: string };
   questions: { section: string; stem: string; options: string[]; solution?: string }[] };
 export type Grid = { type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds>; register?: boolean };
 export type Stat = { label: string; value: Cell; unit: CellType };
 export type Block = Exclude<Input, { ref: string } | { type: "stats" | "questions" | "parents_meeting" | "fields" | "signatures" | "blank_table" }> | Grid | { type: "stats"; items: Stat[] } | Paper;
-export type DocumentSpec = { title: string; subtitle?: string; date: string; blocks: Block[]; landscape?: boolean; letters?: "full" | "half"; slideLimit?: number };
+export type DocumentSpec = { title: string; subtitle?: string; date: string; blocks: Block[]; landscape?: boolean; letters?: "full" | "half"; slideLimit?: number; print?: PrintLayout };
 export type Output = { bytes: Buffer; parts?: number };
 export const centre = "Gaurav Classes";
 const month = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
@@ -158,7 +162,7 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
         }
         break;
       case "fields": case "signatures":
-        for (const label of b.labels) add({ type: "paragraph", text: label + "    ___________________________________" });
+        b.labels.forEach((label, i) => add({ type: "paragraph", text: label + "    " + (b.type === "fields" && b.values?.[i] || "___________________________________") }));
         break;
       case "blank_table":
         add({ type: "table", title: b.caption, basis: "Blank fields to fill in", columns: b.columns.map((label, i) => ({ label, key: String(i), type: "text" })),
@@ -223,7 +227,8 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
   }
   const first = blocks[0];
   const letters = spec.blocks[0].type === "fee_reminders" && first?.type === "heading";
-  return { title: first?.type === "paper" ? (first.keyOnly ? "Answer key and solutions" : "Question paper") : letters ? "Fee reminders" : readableMonths(spec.title),
+  const print = !letters && ["pdf", "docx"].includes(spec.format) ? printLayout(spec, blocks, formatDate(todayIST(now))) : undefined;
+  return { print, title: first?.type === "paper" ? (first.keyOnly ? "Answer key and solutions" : "Question paper") : letters ? "Fee reminders" : readableMonths(spec.title),
     subtitle: first?.type === "paper" || letters ? undefined : spec.subtitle, date: formatDate(todayIST(now)), blocks,
     letters: letters ? spec.half_page ? "half" : "full" : undefined, landscape: spec.landscape };
 }

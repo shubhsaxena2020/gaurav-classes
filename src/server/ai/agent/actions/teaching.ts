@@ -2,6 +2,7 @@ import { todayIST } from "@/lib/money";
 import { z } from "zod";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { announcements, questions } from "@/db/schema";
+import { moderateNote, reviewQueue } from "../../../notes";
 import { listRequests, rejectRequest } from "../../../admissions";
 import { listApprovalQueue, decideRequest } from "../../../requests";
 import { listStaffAnnouncements, removeAnnouncement, republishAnnouncement } from "../../../announcements";
@@ -50,6 +51,15 @@ const local = z
   .describe("YYYY-MM-DDTHH:MM in India");
 const stamp = (d: Date) => new Date(+d + 330 * 60000).toISOString().slice(0, 16).replace("T", " ") + " IST";
 export const teaching = [
+  action("moderate_note", "Approve a pending note or return it to private use", "notes.review",
+    z.strictObject({ note: text, decision: z.enum(["approve","reject"]) }),
+    async (c,v) => {
+      const rows = (await reviewQueue(c.db,c.scope)).filter(r=>r.status==="pending");
+      const note = pick(rows,v.note,r=>[r.title,r.batchName,r.studentName].join(" · "),"pending note");
+      return change(note.title+" · "+note.studentName+" · "+note.batchName,note.status,
+        v.decision==="approve" ? "Shared with the batch" : "Rejected",note,
+        db=>moderateNote(db,c.scope,note.id,v.decision,c.ip));
+    }),
   action(
     "decide_request",
     "Approve or reject a pending request, including leave",
@@ -121,7 +131,7 @@ export const teaching = [
   action("remove_homework", "Remove homework", "homework.manage", z.strictObject(hw), async (c, v) => {
     const h = await homework(c, v);
     return change(h.batchName, h.title + " due " + h.dueOn + ", " + h.done + " submissions from " + h.total +
-      " active students. Teacher checks are not recorded.", "Hidden from the class. No alert sent.", h, (db) => removeHomework(db, c.scope, h.id, c.ip));
+      " active students.", "Hidden from the class. No alert sent.", h, (db) => removeHomework(db, c.scope, h.id, c.ip));
   }),
   action(
     "lock_homework",

@@ -72,7 +72,7 @@ export async function confirmAssistantAction(id: string, omit?: number[]): Promi
 export async function forgetPreferenceAction(fd: FormData): Promise<ActionState> {
   try {
     const u = await requirePerm("assistant.use");
-    await updatePreference(await getDb(),u.id,z.string().min(1).max(300).parse(fd.get("fact")),true);
+    await updatePreference(await getDb(),scopeOf(u),z.string().min(1).max(300).parse(fd.get("fact")),true);
     revalidatePath("/assistant");
     return { ok: true };
   } catch (e) {

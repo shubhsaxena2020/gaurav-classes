@@ -175,6 +175,11 @@ export async function setEnrolmentFee(db: DB, scope: Scope, enrolmentId: string,
 export type InstalmentView = { id: string; seq: number; dueOn: string; amountPaise: number; paidPaise: number; status: "paid" | "partial" | "due" | "overdue" };
 
 /** Money received is applied to instalments oldest-first, so the schedule always agrees with the payments. */
+/** Sum every past-due remainder in paise. One partially paid instalment is only part of the arrears. */
+export function overduePaiseFor(items: InstalmentView[]) {
+  return items.reduce((n,i)=>n+(i.status==="overdue" ? i.amountPaise-i.paidPaise : 0),0);
+}
+
 export function allocateInstalments(list: { id: string; seq: number; dueOn: string; amountPaise: number }[], netPaidPaise: number, today: string): InstalmentView[] {
   let left = Math.max(0, netPaidPaise);
   return [...list]
@@ -329,7 +334,7 @@ async function toDueRows(db: DB, rows: EnrolmentFeeRow[], today: string): Promis
   return open.map((r) => {
     const view = allocateInstalments(inst.filter((i) => i.enrolmentId === r.enrolmentId), r.netPaidPaise, today);
     const overdue = view.filter((v) => v.status === "overdue");
-    const overduePaise = overdue.reduce((a, v) => a + (v.amountPaise - v.paidPaise), 0);
+    const overduePaise = overduePaiseFor(view);
     const firstOpen = view.find((v) => v.status !== "paid");
     const oldest = overdue[0]?.dueOn;
     return {

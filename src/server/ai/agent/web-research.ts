@@ -5,6 +5,7 @@ import { guard, sourceGroup } from "./web";
 import { bounded, publicUrl } from "./web-fetch";
 import { official, researchPage } from "./web-reader";
 import { search } from "./web-search";
+import { readPictures } from "./attachment-vision";
 
 type Page = Awaited<ReturnType<typeof researchPage>>;
 const input = z.strictObject({ question: z.string().trim().min(3).max(250),
@@ -37,9 +38,17 @@ export function day(text: string) {
   const date = new Date(Date.UTC(y, m - 1, d));
   return date.getUTCDate() === d && date.getUTCMonth() === m - 1 ? date.toISOString().slice(0,10) : null;
 }
-const tokens = (s: string) => new Set((s.toLowerCase().match(/[\p{L}\d]{3,}/gu) ?? [])
+const tokens = (s: string) => new Set((s.toLowerCase().match(/[\p{L}\p{M}\d]{3,}/gu) ?? [])
   .filter(t => !/^(the|and|for|are|make|report|this|from|what|compare|find|with|latest|official|please|research|about|that|give|page)$/.test(t)));
 const overlap = (s: string, terms: Set<string>) => [...tokens(s)].filter(t => terms.has(t)).length;
+function topicTerms(question: string) {
+  const terms = tokens(question);
+  if (/\bpolice\b/i.test(question)) terms.add("पुलिस");
+  if (/\b(?:SI|sub.inspector)\b/i.test(question)) terms.add("उपनिरीक्षक");
+  if (/\b(?:vacancies|posts)\b/i.test(question)) terms.add("पदों");
+  if (/\bCGL\b/i.test(question)) for (const t of ["combined","graduate","level"]) terms.add(t);
+  return terms;
+}
 
 // Prefer whole lines (including table rows) and keep short headings with what follows.
 function excerpts(body: string, terms: Set<string>, budget: number) {
@@ -69,7 +78,7 @@ function excerpts(body: string, terms: Set<string>, budget: number) {
 }
 
 export function factsFrom(pages: Page[], question: string, total = 9000) {
-  const terms = tokens(question);
+  const terms = topicTerms(question);
   const facts = pages.flatMap(page => {
     const sought = question.match(/\b(?:SSC\s+(?:CGL|CHSL)|UPSSSC\s+PET|IBPS\s+PO|Bank\s+PO|UPSC|RRB\s+NTPC)\b/gi);
     if (sought && !sought.some(exam => (page.title + " " + page.body + " " + page.url).toLowerCase().includes(exam.toLowerCase())) &&
@@ -92,11 +101,11 @@ export function factsFrom(pages: Page[], question: string, total = 9000) {
   });
 }
 
-async function track<T>(ctx: ToolCtx, label: string, run: () => Promise<T>) {
+async function track<T>(ctx: ToolCtx, label: string, run: () => Promise<T>, detail?: (value:T) => string) {
   const id = crypto.randomUUID();
-  const step = (status: "running" | "done" | "failed") => ctx.emit?.({ type: "step", step: { id, label, status } });
+  const step = (status: "running" | "done" | "failed", detail?: string) => ctx.emit?.({ type: "step", step: { id, label, status, detail } });
   step("running");
-  try { const result = await run(); step("done"); return result; }
+  try { const result = await run(); step("done", detail?.(result)); return result; }
   catch (e) { step("failed"); throw e; }
 }
 
@@ -108,39 +117,61 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
   clean(question);
   plan.forEach(clean);
   const check = await guard(ctx, question, true);
-  const hits = [];
-  for (let i = 0; i < plan.length; i += 3)
-    hits.push(...await Promise.all(plan.slice(i,i+3).map((q, j) => track(ctx, "Searching " + (i+j+1) + " of " + plan.length + " · " + q,
-      () => search(q, signal)))));
-  if (hits.every(h => h === null)) throw new UserError("Web search is unavailable. I couldn’t verify this. Please send a public notice or PDF.");
-  const terms = tokens(question);
-  const leads = [...new Map(hits.flatMap(h => h ?? []).map(h => [h.url, h])).values()]
-    .sort((a,b) => rank(b.url) - rank(a.url) || overlap(b.title, terms) - overlap(a.title, terms));
+  const stop = new AbortController();
+  signal = AbortSignal.any([signal, stop.signal, AbortSignal.timeout(depth === "deep" ? 25000 : depth === "quick" ? 9500 : 15500)]);
+  const terms = topicTerms(question);
   const pages = new Map<string,Page>();
   const tried = new Set<string>();
-  async function read(url: string, host?: string) {
-    if (tried.has(url) || tried.size >= limit) return;
-    tried.add(url);
-    const page = await track(ctx, "Reading " + publicUrl(url).hostname + " …", () => researchPage(url, check, signal, host));
-    pages.set(page.url, page);
+  const leads = new Map<string,{ url:string; title:string }>();
+  let scanned = false, connected = false, good = 0;
+  async function scan(bytes: Buffer, signal: AbortSignal) {
+    if (scanned) return "";
+    scanned = true;
+    const parts = [{ label: "Page 1", text: "" }];
+    await readPictures({ ...ctx, signal }, { pdf: bytes.toString("base64") }, parts);
+    return parts[0].text;
   }
-  const main = leads.slice(0, limit - 1);
-  for (let i = 0; i < main.length; i += 3)
-    await Promise.allSettled(main.slice(i,i+3).map(hit => read(hit.url)));
+  async function read(url: string, host?: string) {
+    if (signal.aborted || tried.has(url) || tried.size >= limit) return;
+    tried.add(url);
+    const page = await track(ctx, "Reading " + publicUrl(url).hostname + " …", () => researchPage(url, check, signal, host, host ? scan : undefined), p => p.url);
+    if (pages.has(page.url)) return;
+    pages.set(page.url, page);
+    if (page.body.length > 400 && overlap(page.body, terms) >= 2 && factsFrom([page], question).length) good++;
+    if (depth !== "deep" && good >= 3 && !scanned) stop.abort();
+  }
+  const order = (a: {url:string; title:string}, b: {url:string; title:string}) =>
+    rank(b.url) - rank(a.url) || overlap(b.title, terms) - overlap(a.title, terms);
+  // Start a read for each completed query while other searches are still in flight.
+  const early: Promise<unknown>[] = [];
+  for (let i = 0; i < plan.length && !signal.aborted; i += 3) {
+    await Promise.allSettled(plan.slice(i,i+3).map(async (q,j) => {
+      const hits = await track(ctx, "Searching " + (i+j+1) + " of " + plan.length + " · " + q, () => search(q, signal));
+      if (!hits) return;
+      connected = true;
+      for (const h of hits) leads.set(h.url, h);
+      const first = hits.sort(order).find(h => !tried.has(h.url));
+      if (first && tried.size < limit-1) early.push(read(first.url).catch(() => {}));
+    }));
+  }
+  await Promise.allSettled(early);
+  if (!connected) throw new UserError("Web search is unavailable. I couldn’t verify this. Please send a public notice or PDF.");
+  const main = [...leads.values()].filter(h => !tried.has(h.url)).sort(order);
+  if (!pages.size) await Promise.allSettled(main.slice(0,2).map(hit => read(hit.url)));
   // Only the first set of pages can supply a link. Never recurse from a follow-up.
   const linked = [...pages.values()].flatMap(p => p.links.map(l => ({ ...l, host: publicUrl(p.url).hostname,
     score: overlap(l.text + " " + l.url, terms) + Number(/\.pdf\b/i.test(l.url)) })))
     .filter(l => l.score && !tried.has(l.url)).sort((a,b) => rank(b.url) - rank(a.url) || b.score - a.score);
-  const rest = [...linked, ...leads.slice(main.length).map(l => ({ ...l, host: undefined }))];
+  const rest = [...linked.slice(0,1), ...main.map(l => ({ ...l, host: undefined })), ...linked.slice(1)];
   for (let i = 0; i < rest.length && tried.size < limit && !signal.aborted; i += 3)
     await Promise.allSettled(rest.slice(i,i+3).map(l => read(l.url, l.host)));
-  signal.throwIfAborted();
+  ctx.signal?.throwIfAborted();
   return { facts: factsFrom([...pages.values()], question, depth === "quick" ? 3000 : depth === "deep" ? 9000 : 7000), opened: pages.size, searched: plan.length };
 }
 
 registerTool(defineTool({
   name: "research", kind: "read", perm: "assistant.use", untrustedText: true, schema: input,
-  description: "Use first for research, exam calendars, notifications, comparisons, current affairs or previous-year topics. Give a question (3–250 characters) and optionally up to 5 targeted queries (2–300 characters each). Cite URLs and dates. Prefer official then newer evidence. Use the reference for reports, slides and charts.",
+  description: "Use first for research, exam calendars, notifications, comparisons, current affairs and topic weightage (default SSC CGL to Tier 1, offer Tier 2). Give a question (3–250 characters) and optionally up to 5 targeted queries (2–300 characters each). Include a broad query as well as official sites. Cite URLs and dates. For a handout use make_file for a one-page PDF with plain formulas.",
   async prepare(ctx, args) {
     const timeout = AbortSignal.timeout(60000);
     const signal = ctx.signal ? AbortSignal.any([timeout, ctx.signal]) : timeout;
@@ -160,11 +191,12 @@ registerTool(defineTool({
       const card = group.sent ? undefined : group.card;
       group.sent = true;
       return { kind: "answer", card, model: { ref: result?.ref, searched, opened, facts,
-        instruction: "Use only the passages. Link every fact to its page. Compare figures, periods and dates yourself across sources even when note is empty. Prefer current official evidence. State disagreements and missing facts. Never infer currency or completeness." } };
+        instruction: "Use only the passages. Link every fact. Compare figures, periods and dates yourself even when note is empty. Prefer current official evidence. State disagreements and missing facts. Count only verified points and offer Find more if short. For SSC CGL weightage state Tier 1 by default and offer Tier 2. Do not infer dates or complete unclear scans." } };
     } catch (e) {
       ctx.signal?.throwIfAborted();
       const summary = e instanceof UserError ? e.message : "The search did not finish. I could not verify these facts.";
-      return { kind: "answer", summary, model: { unavailable: true, message: summary } };
+      return { kind: "answer", summary, model: { unavailable: true, message: summary,
+        instruction: "No supporting pages. Answer only that you could not verify it. Never fill gaps from memory. Offer Find more." } };
     }
   },
 }));
