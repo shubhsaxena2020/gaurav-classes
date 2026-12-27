@@ -1,5 +1,6 @@
 import type { DB } from "@/db";
 import type { StudentContext } from "./access";
+import type { Scope } from "./scope";
 import { studentAttendanceTrend, type MonthPoint } from "./dashboards";
 import { studentResult, studentTests } from "./tests";
 
@@ -15,7 +16,7 @@ export const MAX_PROGRESS_TESTS = 12;
  * beside it, a percentage per subject per test (from the per-topic analysis), and attendance for the last six months. Only results the teacher has
  * published are used, exactly as the student's own result page. The ctx comes from viewerContext (family) or staffStudent plus studentContextById (staff).
  */
-export async function studentProgress(db: DB, ctx: StudentContext, now = new Date()): Promise<Progress> {
+export async function studentProgress(db: DB, ctx: StudentContext, now = new Date(), scope?: Scope): Promise<Progress> {
   const done = (await studentTests(db, ctx, now)).filter((t) => t.state === "results").sort((a, b) => b.endsAt.getTime() - a.endsAt.getTime()).slice(0, MAX_PROGRESS_TESTS);
   const results = await Promise.all(done.map(async (t) => ({ t, r: await studentResult(db, ctx, t.id, now) })));
   const tests: ProgressPoint[] = [];
@@ -37,7 +38,7 @@ export async function studentProgress(db: DB, ctx: StudentContext, now = new Dat
       bySubject.set(subject, series);
     }
   }
-  const attendance = await studentAttendanceTrend(db, ctx, istDay(now), 6);
+  const attendance = await studentAttendanceTrend(db, ctx, istDay(now), 6, scope);
   return { tests, subjects: [...bySubject.values()].sort((a, b) => a.subject.localeCompare(b.subject)), attendance };
 }
 

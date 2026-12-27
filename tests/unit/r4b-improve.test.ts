@@ -10,6 +10,8 @@ import type { ChatLlm, ChatResult } from "@/server/ai/agent/llm";
 import { runTurn, systemPrompt } from "@/server/ai/agent/loop";
 import { applyOverrides, AGENT_CONFIG } from "@/server/ai/agent/config";
 import { rivalsOf } from "@/server/ai/agent/resolve";
+import { refreshReport } from "@/server/ai/agent/reports";
+import { todayIST } from "@/lib/money";
 
 let db: DB;
 let owner: Scope;
@@ -112,6 +114,30 @@ describe("multiple changes per message, and structured outcomes", () => {
     const r = await runTurn({ db, scope: adminGeeta, ip: "", llm: stub(call("list_batches", {}), { content: "Here they are.", toolCalls: [] }), branchNames: "Geeta Nagar" }, "my batches");
     expect(r.outcome).toBe("answer");
   });
+});
+
+it("restricts a two-batch student's progress and refreshed attendance to the teacher's own class", async () => {
+  const scope = makeScope((await loadAuthedUser(db, DEMO_IDS.teacherPhysics))!);
+  const branchId = DEMO_IDS.geeta;
+  const [student] = await db.insert(s.students).values({ branchId, name: "Two Batches", phone: "9000070707" }).returning();
+  const studentId = student.id;
+  const batchId = DEMO_IDS.batchGnMaths10;
+  const both = [DEMO_IDS.batchGnScience12, batchId].map(id => ({ branchId, studentId, batchId: id }));
+  await db.insert(s.enrolments).values(both.map(row => ({ ...row, joinedOn: todayIST() })));
+  await db.insert(s.attendanceMonthly).values(both.map((row, i) => ({ ...row, month: todayIST().slice(0, 7), classes: 1, absent: i, present: 1 - i })));
+  const startsAt = new Date(Date.now() - 7200000), endsAt = new Date(Date.now() - 3600000);
+  const [test] = await db.insert(s.tests).values({ batchId, branchId, title: "Maths only", status: "published", startsAt, endsAt, durationMin: 60, resultsPublishedAt: endsAt }).returning();
+  await db.insert(s.testQuestions).values({ testId: test.id, branchId, ord: 1, type: "numeric", body: "One plus one", answer: { value: 2 }, marks: 100 });
+  await db.insert(s.attempts).values({ testId: test.id, ...both[1], startedAt: startsAt, deadlineAt: endsAt, submittedAt: endsAt, scoreHundredths: 0 });
+  const source = { tool: "student_progress", args: { student: studentId } };
+  const report = (scope: Scope) => refreshReport({ db, scope, ip: "", now: new Date() }, source);
+  const all = await report(adminGeeta);
+  expect(all.type === "report" && all.sections[0].rows?.[0][0]).toBe("Maths only");
+  const card = (await runTurn({ db, scope, ip: "", llm: stub(call(source.tool, source.args), { content: "Here", toolCalls: [] }) }, "Show progress")).cards[0];
+  for (const result of [card, await report(scope)]) {
+    expect(result.type === "report" && result.sections[0].rows).toEqual([]);
+    expect(result.type === "report" && result.sections[2].chart?.series[0].values).toEqual([100]);
+  }
 });
 
 describe("the versioned prompt config", () => {

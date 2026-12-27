@@ -3,7 +3,7 @@ import { lastMonths } from "@/lib/dashboard-math";
 import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, formatINR, todayIST } from "@/lib/money";
 import { assertBranch } from "../../scope";
-import { viewerContext, studentContextById, type StudentContext } from "../../access";
+import { viewerContext, studentContextById, workableBatches, type StudentContext } from "../../access";
 import { attendancePercent, monthlyReport } from "../../attendance";
 import { attendanceTrend, branchComparison } from "../../dashboards";
 import { listDues } from "../../fees";
@@ -123,7 +123,12 @@ registerTool(defineTool({
 }));
 
 export async function progressCard(ctx: ToolCtx, student: StudentContext, source: CardSource): Promise<ReportCard> {
-  const p = await studentProgress(ctx.db, student, ctx.now);
+  if (ctx.scope.role === "teacher") {
+    const assigned = new Set((await workableBatches(ctx.db, ctx.scope)).map(b => b.id));
+    student = { ...student, batchIds: student.batchIds.filter(id => assigned.has(id)), testBatchIds: student.testBatchIds?.filter(id => assigned.has(id)) };
+    if (!student.batchIds.length) throw new AuthzError();
+  }
+  const p = await studentProgress(ctx.db, student, ctx.now, ctx.scope);
   const last = p.tests.at(-1);
   const result = last && await studentResult(ctx.db, student, last.testId, ctx.now);
   const months = p.attendance.filter(m => m.percent !== null);
