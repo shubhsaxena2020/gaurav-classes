@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Browser, type Page } from "@playwright/test";
 
 export const DEMO_PASSWORD = "Demo@1234";
 export const ACCOUNTS = {
@@ -33,6 +33,36 @@ export async function login(page: Page, identifier: string, password = DEMO_PASS
 export async function loginAs(page: Page, identifier: string) {
   await login(page, identifier, DEMO_PASSWORD);
   await expect(page).not.toHaveURL(/\/login/);
+}
+
+export async function signInWithoutScripts(browser: Browser, who: string) {
+  const page = await browser.newPage();
+  await loginAs(page, who);
+  const storageState = await page.context().storageState();
+  await page.close();
+  return browser.newPage({ storageState, javaScriptEnabled: false });
+}
+
+export function weekClasses(page: Page, date: string, batch: string) {
+  return page.getByTestId("week").locator(`tbody[data-date="${date}"] [data-status]`).filter({ hasText: batch });
+}
+
+export async function cancelForHoliday(page: Page, date: string, batch: string) {
+  const lesson = weekClasses(page, date, batch);
+  await expect(lesson).toBeVisible();
+  await lesson.getByRole("button", { name: /^Change / }).click();
+  const dialog = page.getByRole("dialog", { name: "Change class" });
+  const cancel = dialog.locator("form").filter({ has: page.getByRole("button", { name: "Cancel this class" }) });
+  await cancel.getByLabel("Reason").selectOption("holiday");
+  await cancel.getByRole("button", { name: "Cancel this class" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(lesson).toHaveAttribute("data-status", "cancelled");
+  await expect(lesson).toContainText("Cancelled (Holiday)");
+}
+
+export async function openTimetableOption(page: Page, name: string) {
+  await page.getByTestId("week-grid").getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("region", { name: "More timetable options" }).getByRole("link", { name, exact: true }).click();
 }
 
 /** No horizontal scroll: nothing is wider than the viewport. */
