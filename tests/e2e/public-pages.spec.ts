@@ -63,6 +63,7 @@ test("phone navigation keeps call, class and login actions at hand @mobile", asy
   await expect(page.locator("main").getByText("Book a free demo class").first()).toBeInViewport();
   await page.getByRole("button", { name: "Open menu" }).click();
   await page.getByRole("dialog", { name: "Menu" }).getByText("Timetable & batches").click();
+  await expect(page).toHaveURL(/\/batches-and-timetable$/);
   await expect(page.getByText("Sample", { exact: true })).toBeVisible();
   await expect(page.locator("tbody tr")).toHaveCount(6);
   await page.locator("footer").scrollIntoViewIfNeeded();
@@ -84,7 +85,7 @@ for (const exam of exams) {
     await expect(quiz.locator("details")).toHaveCount(5);
     await quiz.locator("summary").first().click();
     await expect(quiz.locator("details[open] p")).toBeVisible();
-    await expect(page.getByLabel("Exam", { exact: true })).toHaveValue(exam);
+    await expect(page.getByRole("combobox", { name: "Exam", exact: true })).toHaveValue(exam);
     await expectNoHorizontalScroll(page);
   });
 }

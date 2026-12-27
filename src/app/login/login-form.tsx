@@ -40,7 +40,7 @@ export function LoginForm({
         <div className="mt-5 border-t border-line pt-4">
           <p className="text-sm font-bold">{demo.note}</p>
           <p className="mt-1 text-sm text-muted">
-            Tap an account to fill the form. Shared password: <span className="font-mono font-semibold text-foreground">{demo.password}</span>
+            Tap a sample account to fill in its mobile number and password.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {demo.accounts.map((a) => (
