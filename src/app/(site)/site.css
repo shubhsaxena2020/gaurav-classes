@@ -109,10 +109,26 @@
   .omr .opening { min-height:0 }
   .omr *, .omr *::before, .omr *::after { transition:none !important; animation:none !important }
 }
-.omr #system .steps b { display:inline-block; margin-right:10px }
-.omr #system .still img { border:9px solid #22232a; border-radius:14px; box-shadow:0 14px 0 #9e9daa,0 30px 40px #101f4533; transform:perspective(900px) rotateY(-8deg); margin-bottom:34px }
-.omr #system .under { display:inline-block; font-size:16px }
-.omr #system .steps button { padding-block:13px }
+.omr #system::after { content:""; position:absolute; inset:0; z-index:-2; background:linear-gradient(125deg,#a7cec4,#e3f2e1 48%,#8ab5b9) }
+.omr #system .frame { flex-direction:column; align-items:stretch; justify-content:space-between; padding-block:3svh }
+.omr .world[data-ready] ~ #system { min-height:460svh }
+.omr #system header { display:flex; align-items:center; justify-content:space-between }
+.omr #system h2 { margin:0; font-size:min(5vw,6svh); transform:translateY(calc(var(--zoom,0) * -20svh)) }
+.omr #system .caption { background:var(--paper); padding:6px 10px; transform:translateY(calc(var(--zoom,0) * -1.5svh)) }
+.omr #system .under { font-size:16px; transform:translateY(calc(var(--zoom,0) * -20svh)) }
+.omr #system .art { position:absolute; width:100%; height:100%; inset:0; margin:0 }
+.omr #system .steps { order:3; background:var(--ink); color:white; margin:0; box-shadow:0 5px 18px #101f4525 }
+.omr #system .steps button { padding-block:1.5svh; transform:none }
+.omr #system .steps button:is(:hover,[aria-pressed=true]) { color:white; background:var(--red) }
+.omr #system .steps :focus-visible { outline-color:white; outline-offset:-4px }
+.omr #system .still img { height:auto; max-height:66svh; width:auto; margin:auto; border:9px solid #22232a; border-radius:14px; box-shadow:0 14px 0 #9e9daa,0 30px 40px #101f4533 }
+@media(max-width:800px), (max-aspect-ratio:4/5) {
+  .omr #system header { flex-wrap:wrap; gap:12px }
+  .omr #system .caption { font-size:9px; gap:5px }
+  .omr #system .caption i { display:none }
+  .omr #system h2 { order:3; width:100%; font-size:9vw; text-align:center }
+  .omr #system .under { font-size:14px }
+}
 .omr #day { color:white }
 .omr #day::after { content:""; position:absolute; z-index:-2; inset:0; background:linear-gradient(var(--sky,#194269),var(--light,#cee6ef) 38%); background-size:100% 100svh; background-attachment:fixed }
 .omr #day .frame { flex-direction:column; justify-content:space-between; align-items:stretch; padding-block:5svh }

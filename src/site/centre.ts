@@ -2,11 +2,12 @@ export const centre = {
   name: "Gaurav Classes",
   city: "Kanpur",
   screens: [
-    ["home", "Student home"],
-    ["live", "Live class"],
-    ["fees", "Fee statement"],
-    ["parent", "Parent view"],
+    { key:"dashboard", title:"Dashboard", at:.18 },
+    { key:"live", title:"Live class", at:.38 },
+    { key:"bill", title:"Fee bill", at:.58 },
+    { key:"timetable", title:"Timetable", at:.78 },
   ],
+  screen: (key:string,phone:boolean) => "/site/screens/"+key+(phone?"-phone":"")+".webp",
   time: (hour: number) => (hour % 12 || 12) + (hour<12 ? " AM" : " PM"),
   sampleDay: [
     { hour: 8, title: "SSC · Arithmetic" },
