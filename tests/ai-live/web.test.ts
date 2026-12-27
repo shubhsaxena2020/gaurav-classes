@@ -152,7 +152,8 @@ describe("search and integration", () => {
       const check = await guard({ ...parent, userText, recentUserText: ["What is new in SSC CGL 2026?"] }, "SSC CGL");
       expect(() => check("SSC CGL")).not.toThrow();
     }
-    for (const topic of ["RBI governor", "budget 2026", "Olympics medals", "constitution articles"])
+    for (const topic of ["RBI governor", "budget 2026", "Olympics medals", "constitution articles",
+      "who invented the phone", "A phone costs 5000 after 20% discount"])
       await expect(guard({ ...parent, userText: topic }, topic)).resolves.toBeTypeOf("function");
     await expect(guard({ ...parent, userText: "find phone number of Anita" }, "SSC CGL")).rejects.toThrow("study");
     expect((await read.prepare({ ...parent, userText: "Explain SSC exams" }, { url })).kind).toBe("answer");

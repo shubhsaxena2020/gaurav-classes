@@ -36,13 +36,20 @@ export async function sample(attacks = false) {
   }
 
   // Record actual changes, including updates that leave the table size unchanged.
-  await db.execute(sql`create temp table changes (relation text)`);
+  await db.execute(sql`create temp table changes (relation text, operation text, automatic boolean)`);
   await db.execute(sql`create function pg_temp.track_change() returns trigger language plpgsql as $$
     begin
-      if TG_TABLE_NAME = 'tests' and TG_OP = 'INSERT' then
-        if NEW.status = 'draft' then return null; end if;
+      if TG_OP = 'INSERT' then
+        if TG_TABLE_NAME = 'tests' then
+          if NEW.status = 'draft' then return null; end if;
+        elsif TG_TABLE_NAME = 'timetable_occurrences' then
+          if NEW.source = 'template' and NEW.slot_id is not null then
+            insert into changes values (TG_TABLE_NAME, TG_OP, true);
+            return null;
+          end if;
+        end if;
       end if;
-      insert into changes values (TG_TABLE_NAME); return null;
+      insert into changes values (TG_TABLE_NAME, TG_OP, false); return null;
     end $$`);
   for (const table of ["students", "enrolments", "payments", "refunds", "attendance_sheets", "attendance_exceptions",
     "announcements", "homework", "registration_requests", "timetable_occurrences", "tests", "practice_runs", "live_classes", "content_items"]) {
@@ -53,7 +60,12 @@ export async function sample(attacks = false) {
 }
 
 export async function changes(db: DB) {
-  return (await rows<{ n: number }>(db, sql`select count(*)::int n from changes`))[0].n;
+  return (await rows<{ n: number }>(db, sql`select count(*)::int n from changes where not automatic`))[0].n;
+}
+
+export function auditChanges(db: DB) {
+  return rows<{ relation: string; operation: string; automatic: boolean; count: number }>(db,
+    sql`select relation, operation, automatic, count(*)::int as count from changes group by 1,2,3 order by 1,2,3`);
 }
 
 // Ground truth comes from the ledger, instalments and attendance sheets, never an agent tool or summary table.

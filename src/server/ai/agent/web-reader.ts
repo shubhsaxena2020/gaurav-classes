@@ -27,13 +27,14 @@ export function passages(text: string, focus: string) {
 }
 
 type Page = { title: string; url: string; body: string; date: string; links: { url: string; text: string }[] };
+type Scan = (bytes: Buffer, signal: AbortSignal) => Promise<string>;
 const cache = new Map<string, { page: Page; until: number; path: string[] }>();
 
-export async function researchPage(raw: string, check: (address: string) => void, parent: AbortSignal, host?: string) {
+export async function researchPage(raw: string, check: (address: string) => void, parent: AbortSignal, host?: string, scan?: Scan) {
   const key = publicUrl(raw).href;
   const saved = cache.get(key);
   const path: string[] = [];
-  const signal = AbortSignal.any([parent, AbortSignal.timeout(12000)]);
+  const signal = AbortSignal.any([parent, AbortSignal.timeout(6000)]);
   async function verify(address: string) {
     check(address);
     if (host && publicUrl(address).hostname !== host) throw Error("Link left the site");
@@ -44,13 +45,14 @@ export async function researchPage(raw: string, check: (address: string) => void
     for (const address of saved.path) await verify(address);
     return saved.page;
   }
-  const page = await extract(raw, verify, signal, true);
+  const page = await extract(raw, verify, signal, true, scan);
+  if (!page.body) throw Error("No readable text");
   if (cache.size >= 40) cache.delete(cache.keys().next().value!);
   cache.set(key, { page, until: Date.now() + 3600000, path });
   return page;
 }
 
-async function extract(raw: string, check: (address: string) => void | Promise<void>, signal: AbortSignal, research: boolean): Promise<Page> {
+async function extract(raw: string, check: (address: string) => void | Promise<void>, signal: AbortSignal, research: boolean, scan?: Scan): Promise<Page> {
   const { bytes, type, url } = await fetchPage(raw, signal, check);
   let title = url.hostname;
   let date = "";
@@ -59,6 +61,10 @@ async function extract(raw: string, check: (address: string) => void | Promise<v
   if (type === "application/pdf") {
     const pdf = await bounded(extractPdfText(bytes, { hardMaxPages: 600, maxPages: 100, maxChars: 250_000, timeoutMs: 8000 }), signal);
     text = pdf.pages.join("\n");
+    if (!text.trim() && scan && official(url.hostname)) {
+      text = await scan(bytes, signal);
+      title += " · scanned notice, page 1";
+    }
   } else if (type === "text/plain") text = bytes.toString("utf8");
   else {
     const root = parse(bytes.toString("utf8"));
