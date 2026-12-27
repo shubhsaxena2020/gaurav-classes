@@ -1,15 +1,5 @@
 import { expect, it } from "vitest";
-import { readOnlyRequest, restrictedRequest } from "@/server/ai/agent/intent";
-import { directReads } from "@/server/ai/agent/direct";
-
-it("leaves questions to permitted tools and resolves only page navigation", () => {
-  expect(restrictedRequest("teacher", "Prepare a worksheet with questions on fees", false)).toBeUndefined();
-  expect(restrictedRequest("student", "Compare my marks with his", true)).toContain("your own");
-  expect(restrictedRequest("parent", "List all students by rank", false)).toContain("linked child");
-  expect(directReads("Open my tests", "student")[0].function.arguments).toContain("learn/tests");
-  for (const question of ["Report for Maya Singh", "My fees and attendance", "Can I pay the fees in cash?"])
-    expect(directReads(question, "student")).toEqual([]);
-});
+import { readOnlyRequest } from "@/server/ai/agent/change-request";
 
 for (const action of ["edit the address", "remove that entry", "approve the admission", "reject this application",
   "refund her fee", "deactivate this account", "reschedule the class", "assign a teacher", "close the enquiry"]) {

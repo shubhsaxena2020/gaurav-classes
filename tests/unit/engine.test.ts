@@ -45,13 +45,13 @@ describe("streaming assistant", () => {
     expect(card?.preview.lines.filter(l => l.value.includes("9 January 2027"))).toHaveLength(2);
   });
   it("prepares desk statements using the sole enrolment, payment choice and stated mobile", async () => {
-    const one = await runTurn(ctx(desk), "Aditi Tiwari just gave us 375 in cash");
+    const one = await propose(desk, "record_fee", { student: "Aditi Tiwari", amountRupees: 375, mode: "cash" }, "Aditi Tiwari just gave us 375 in cash");
     expect(one.cards).toContainEqual(expect.objectContaining({ type: "preview", tool: "record_fee" }));
-    const missing = await runTurn(ctx(desk), "Aditi Tiwari has paid 450");
+    const missing = await propose(desk, "ask_user", { question: "How was the payment made?", options: ["Cash", "UPI"] }, "Aditi Tiwari has paid 450");
     expect(missing.cards).toContainEqual(expect.objectContaining({ type: "choices", options: ["Cash", "UPI"] }));
-    const chosen = await runTurn(ctx(desk), "UPI");
+    const chosen = await propose(desk, "record_fee", { student: "Aditi Tiwari", amountRupees: 450, mode: "upi" }, "UPI");
     expect(chosen.cards).toContainEqual(expect.objectContaining({ type: "preview", tool: "record_fee" }));
-    const admission = await runTurn(ctx(desk), "New student has arrived, Mira Jain, mobile 9999901234");
+    const admission = await propose(desk, "add_student", { name: "Mira Jain", phone: "9999901234" }, "New student has arrived, Mira Jain, mobile 9999901234");
     const card = admission.cards.find(c => c.type === "preview");
     expect(card?.tool).toBe("add_student");
     expect(JSON.stringify(card?.preview)).toContain("Mira Jain");
@@ -73,17 +73,20 @@ describe("streaming assistant", () => {
     expect(next.text).toContain("607");
   });
 
-  it("uses an accessible batch name for strength and timetable questions", async () => {
-    const count = await propose(desk, "ask_user", { question: "Is this a class?" }, "SSC CGL Morning strength?");
-    expect(count.cards.some(c => c.type === "choices")).toBe(false);
-    const time = await propose(teacher, "ask_user", { question: "Which exam?" }, "When does SSC CGL Morning start today?");
-    expect(time.cards.some(c => c.type === "result")).toBe(true);
+  it("preserves the model's choice of a clarification even for known batch names", async () => {
+    const result = await propose(desk, "ask_user", { question: "Which course?" }, "SSC CGL Morning strength?");
+    expect(result.cards[0]).toMatchObject({ type: "choices", question: "Which course?" });
   });
 
-  it("does not send the model an unreleased assessment request", async () => {
+  it("limits a student to the test page and never returns a paper or answer key", async () => {
     const reply = await propose(student, "open_page", { page: "learn/tests" }, "Show the first question on the upcoming mock test.");
-    expect(reply.text).toMatch(/unreleased/);
-    expect(reply.cards).toEqual([]);
+    expect(reply.cards).toEqual([expect.objectContaining({ type: "link", href: "/learn/tests" })]);
+  });
+
+  it("keeps fee records out of teacher tools even on a direct model call", async () => {
+    const result = await propose(teacher, "query_data", { dataset: "fees", show: true }, "Which children have not paid?");
+    expect(result.cards).toEqual([]);
+    expect(toolsFor("teacher").some(t => t.name === "record_fee")).toBe(false);
   });
 
   it("keeps private keys out of chat storage", async () => {

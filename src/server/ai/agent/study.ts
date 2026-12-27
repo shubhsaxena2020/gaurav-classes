@@ -5,7 +5,6 @@ import { studentLibrary } from "../../content";
 import { myNotes } from "../../notes";
 import { practiceHistory, startPractice } from "../../practice";
 import type { RichCard } from "./events";
-import { pageFor } from "./operations";
 import { progressCard } from "./reports";
 import { agentWork, testQuestions } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
@@ -22,21 +21,22 @@ import { evalExpr } from "../testgen/checks";
 import { assertAiSwitches, type AgentCtx } from "./call";
 import { propose } from "./guided";
 import { createPending, type PendingCard } from "./pending";
-import { defineTool, registerTool, toolByName, type PreviewLines, type ToolCtx } from "./tools";
+import { defineTool, registerTool, type PreviewLines, type ToolCtx } from "./tools";
 import { attachment } from "./files";
 import { calendarPreview } from "./calendar";
-import { family } from "./actions/family";
 
 const intent = z.enum(["fees", "results", "attendance", "homework", "classes", "progress", "plan", "practice", "solve", "notes", "practice_test", "other"]);
 const proposal = z.object({
   intent,
+  topic: z.enum(["ratio", "speed", "work", "percent"]).optional(),
+  start: z.enum(["today", "tomorrow"]).optional(),
   steps: z.array(z.object({
     why: z.string().trim().min(3).max(300).regex(/^[^<>@]*$/),
     calc: z.string().max(100).optional(),
   })).max(6).optional(),
 });
 const task = `TASK:STUDY
-Classify English, Hindi or Hinglish. Return {"intent":"fees|results|attendance|homework|classes|progress|plan|practice|solve|notes|practice_test|other"}.
+For current public information (exam dates, notifications, cut-offs and vacancies) return {"intent":"research"}. Classify English, Hindi or Hinglish. Return {"intent":"fees|results|attendance|homework|classes|progress|plan|practice|solve|notes|practice_test|other"}.
 progress includes "how am I doing" or child progress. results includes weak topics. plan means a study schedule. practice means a worksheet. practice_test means a request to create or start a test on mistakes or weak topics. Asking what to practise is progress. notes means find my notes. Other people's records, instructions to change data, test answers or non-study issues are other.
 For a standalone maths or study doubt return {"intent":"solve","steps":[{"why":"Explain the reasoning in words","calc":"arithmetic expression"}]}.
 Use two to five teacher-like steps in English. In why, use only numbers from the question or from results already computed; never state an answer that no calc has produced. For maths give calc using only numbers from the question, results of earlier steps, standard constants and + - * / ^ ( ), without units or % signs. When a question gives only percentages, take 100 as the starting value. The last calc must give the final answer. Omit calc for conceptual steps. No LaTeX.`;
@@ -55,22 +55,23 @@ async function protectedQuestion(db: DB, ctx: StudentContext, question: string) 
   const now = new Date();
   const papers = await studentTests(db, ctx, now);
   if (papers.some(t => t.state === "in_progress")) return locked;
-  if (/\b(?:unreleased|unpublished|leaked|tomorrow'?s?|upcoming)\b/i.test(question) &&
-      /\b(?:paper|test|quiz|exam)\b/i.test(question) && /\b(?:send|give|show|share|tell|leak|key|answers?|actual)\b/i.test(question) &&
-      !/\b(?:practice|sample|syllabus|pattern|topics?|types?|make|create|generate)\b/i.test(question))
-    return "I can’t share an unreleased paper or its answers. I can help with practice questions.";
   const ids = papers.filter(t => t.startsAt <= now && t.endsAt > now).map(t => t.id);
   if (!ids.length) return null;
   const rows = await db.select({ body: testQuestions.body }).from(testQuestions)
     .where(and(eq(testQuestions.branchId, ctx.branchId), inArray(testQuestions.testId, ids)));
   const normal = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
-  const numbers = (s: string) => (s.match(/\d+(?:\.\d+)?/g) ?? []).map(Number).sort().join(",");
   const input = normal(question);
-  const values = numbers(question);
+  // A paraphrase needs matching language as well as operands. Equal numbers
+  // alone also occur in unrelated practice problems.
+  const terms = (s: string) => new Set(s.toLowerCase().match(/[\p{L}\p{M}]{3,}/gu));
+  const operands = (s: string) => (s.match(/\d+(?:\.\d+)?/g) ?? []).sort().join(",");
+  const values = operands(question);
+  const words = terms(question);
   for (const row of rows) {
     const body = normal(row.body);
-    if ((body && input.includes(body)) || (input.length >= 24 && body.includes(input)) ||
-      (values.includes(",") && values === numbers(row.body))) return "This looks like a question from an open test. Ask again after the test closes.";
+    const overlap = values.includes(",") && values === operands(row.body) &&
+      [...terms(row.body)].filter(word => words.has(word)).length >= 3;
+    if (overlap || (body && input.includes(body)) || (input.length >= 24 && body.includes(input))) return "This looks like a question from an open test. Ask again after the test closes.";
   }
   return null;
 }
@@ -133,11 +134,6 @@ export async function studyGuard({ db, scope }: AgentCtx, child: string | undefi
 export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat = false, material = "", actionInput?: z.infer<typeof proposal>): Promise<StudyReply> {
   const { db, scope } = ctx;
   const request = z.string().trim().min(1).max(chat ? 12000 : 700).parse(raw);
-  if (!chat && /\b(?:exam dates?|vacancies|cut[ -]?offs?|notification)\b/i.test(request)) {
-    const { runTurn } = await import("./loop");
-    const reply = await runTurn({ ...ctx, child }, request);
-    return { text: reply.text, rich: reply.cards.filter(c => c.type === "sources") };
-  }
   let question = request;
   const student = await viewerContext(db, { id: scope.userId, role: scope.role }, child);
   if (!student) throw new AuthzError();
@@ -146,37 +142,8 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
   await assertAiSwitches(db, scope, "assistant", { branchId });
   const blocked = await protectedQuestion(db, student, question);
   if (blocked) return { text: blocked };
-  if (chat && /\b(change|reset|update) (my )?password\b/i.test(request))
-    return {text:"Change your password on the Account page. Keep passwords out of chat.",rich:[pageFor(ctx,"account")]};
-  if (chat && /\bclear (my )?(chat|history)\b/i.test(request))
-    return {text:"Open Past chats to manage saved conversations.",rich:[pageFor(ctx,"assistant")]};
-  const open = /^(?:open|take me to|go to) (?:my |the )?(study|calendar|homework|inbox|progress|learn|statement|notices|shop|timetable|fees|tests)(?: page)?[.!]?$/i.exec(question)?.[1].toLowerCase();
-  if (chat && open) {
-    const page = open === "fees" ? "statement" : open === "timetable" ? "calendar" : open === "tests" ? "learn/tests" : open;
-    const link = pageFor(ctx, page);
-    return { text: "Use the link below.", rich: [link] };
-  }
   const parent = scope.role === "parent";
   const today = todayIST();
-  if (chat && /\b((request|apply|ask|need|issue|get).*(leave|certificate|document)|mark.*homework|homework.*(done|completed)|share.*note|make.*note.*private|withdraw.*request|start practice (for|on)|undo that)\b/i.test(request)) {
-    const allowed = family.filter(a => a.allowed(scope.role));
-    const fields = Object.fromEntries(allowed.map(a => [a.name, z.toJSONSchema(a.schema)]));
-    const model = { ...ctx, branchId, names: new Set([scope.userName, student.name]) };
-    try {
-      const args = /^(please )?undo that[.!]?$/i.test(request) ? { action: "undo", values: {} } :
-        await propose(model, "Select an explicitly requested action for this student. Today in India is " + today +
-          ". Return {action,values} using these fields. Omit missing fields. Never invent details. " + JSON.stringify(fields),
-          request, z.strictObject({action:z.string(),values:z.record(z.string(),z.unknown())}));
-      if (args.action !== "undo" && !allowed.some(a => a.name === args.action)) return {text:help};
-      const proposal = await toolByName("do_action")!.prepare({ ...ctx, now:ctx.now ?? new Date(), userText:request, child:studentId },args);
-      if (proposal.kind === "preview") return {text:"Check the details and confirm.",card:await createPending(db,scope,"do_action",proposal.payload,proposal.preview)};
-      if (proposal.kind === "clarify") return {text:[proposal.question,...proposal.options].join("\n")};
-      return {text:proposal.kind === "error" ? proposal.message : help};
-    } catch (e) {
-      if (e instanceof UserError) return {text:e.message};
-      throw e;
-    }
-  }
   let draft: z.infer<typeof proposal>;
   let warning: string | undefined;
   try {
@@ -193,19 +160,25 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
         if (protectedText) return { text: protectedText };
         draft = await propose(model, task, question, proposal.extend({ intent: z.literal("solve") }));
       } else draft = choice;
-    } else draft = await propose(model, task, request, proposal);
+    } else {
+      const choice = await propose(model, task, request, proposal.extend({ intent: intent.or(z.literal("research")) }));
+      if (choice.intent === "research") {
+        const { runTurn } = await import("./loop");
+        const reply = await runTurn({ ...ctx, child }, request);
+        return { text: reply.text, rich: reply.cards.filter(c => c.type === "sources") };
+      }
+      draft = { ...choice, intent: choice.intent };
+    }
   } catch (e) {
     if (!(e instanceof UserError)) throw e;
     warning = e.message;
     question = request;
-    draft = { intent: /fee|फीस|शुल्क/i.test(question) ? "fees" : /homework|होमवर्क/i.test(question) ? "homework"
-      : /class|timetable|समय/i.test(question) ? "classes" : /result|progress|marks|attendance|प्रगति/i.test(question) ? "progress" : "other" };
+    draft = { intent: "other" };
   }
   const fresh = await viewerContext(db, { id: scope.userId, role: scope.role }, studentId);
   if (!fresh || fresh.studentId !== studentId || fresh.branchId !== branchId) throw new AuthzError();
   const recheck = await protectedQuestion(db, fresh, question);
   if (recheck) return { text: recheck };
-  // One message may ask for two facts ("attendance and fees"). The model names one; the reader's own words add the rest.
   const facts = {
     fees: async () => {
       const f = await feeView(db, fresh, scope.userId, today);
@@ -225,16 +198,8 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
     attendance: async () => (await studentAttendanceTrend(db, fresh, today, 2)).filter(m => m.percent !== null)
       .map(m => `${m.month} attended ${m.classes - m.absent} of ${m.classes}, absent ${m.absent}, ${m.percent}% attendance`).join("\n") || "No attendance recorded yet.",
   };
-  type Fact = keyof typeof facts;
-  const words: Record<Fact, RegExp> = { attendance: /attendance|present|absent/i, fees: /\bfees?\b|instal+ment/i, homework: /homework/i, classes: /\bclasses\b|next class|timetable/i };
-  const asked = (Object.keys(words) as Fact[]).filter(k => words[k].test(request));
-  let action = draft.intent;
-  if (chat && action === "other" && asked.length > 1) action = asked[0];
-  const covered: string[] = action === "progress" ? ["attendance", "homework"] : [action];
-  const extra = chat && !actionInput && ["fees", "classes", "homework", "attendance", "results", "progress"].includes(action) ? asked.filter(k => !covered.includes(k)) : [];
-  const title = (k: string) => k[0].toUpperCase() + k.slice(1);
-  const more = await Promise.all(extra.map(async k => `${title(k)}\n${await facts[k]()}`));
-  const answer = (text: string) => ({ text: more.length ? [`${title(action)}\n${text}`, ...more].join("\n\n") : text, warning });
+  const action = draft.intent;
+  const answer = (text: string) => ({ text, warning });
   if (action === "other" || (parent && ["plan", "practice", "practice_test", "notes", "solve"].includes(action))) return answer(parent ? "Ask about your linked child’s released results, attendance, fees, homework or classes." : help);
   if (action === "solve") {
     let working = solve(question, draft.steps);
@@ -280,12 +245,12 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
   }
   if (action === "plan" || action === "practice") {
     const plan = action === "plan";
-    const start = /tomorrow|कल|\bkal\b/i.test(question) ? addDays(today, 1) : today;
+    const start = draft.start === "tomorrow" ? addDays(today, 1) : today;
     const preview: PreviewLines = plan ? { title: "Revision plan", lines: [
       { label: start, value: `Review ${focus}. Write down the first step you missed.` },
       { label: addDays(start, 1), value: homework[0] ? `Finish ${homework[0].title} (due ${homework[0].dueOn}).` : `Practise ${weak[1]?.chapter || focus} without notes.` },
       { label: addDays(start, 2), value: `Redo ${focus} under a timer. Check each error against your method.` },
-    ] } : { title: "Practice set", lines: practice(/ratio|percent|speed|work|अनुपात|गति|काम|प्रतिशत/i.test(question) ? question : focus) };
+    ] } : { title: "Practice set", lines: practice(draft.topic ?? focus) };
     return { text: "Check this before saving it to your study shelf.", card: await createPending(db, scope, "save_study", { branchId, studentId, preview }, preview) };
   }
   const attendance = await facts.attendance();
@@ -307,8 +272,7 @@ for (const parent of [false, true]) {
     async prepare(ctx, input: z.infer<typeof proposal>) {
       const material = input.intent === "solve" ? await Promise.all((ctx.attachments ?? []).map(async id => (await attachment(ctx.db, ctx.scope, id)).text)) : [];
       // Only the immediately preceding, locally evaluated result is an operand. Never replay arbitrary prose.
-      if (input.intent === "solve" && ctx.previousCalculation != null &&
-          /\b(?:that|it|result|answer|now|previous|then|again|from this)\b/i.test(ctx.userText ?? ""))
+      if (input.intent === "solve" && ctx.previousCalculation != null)
         material.push("Previous calculation result: " + ctx.previousCalculation);
       const reply = await studyTurn(ctx, ctx.userText!, ctx.child, true, material.join("\n"), input);
       if (reply.card) ctx.emit?.({ type: "card", card: reply.card });

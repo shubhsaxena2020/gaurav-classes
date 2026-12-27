@@ -65,8 +65,8 @@ it("takes over a dead worker and saves exactly one answer", async () => {
 
 it("offers dashboard actions without superseded individual tools", () => {
   const names = turnTools("super_admin").map(t => t.name);
-  expect(names).toEqual(expect.arrayContaining(["do_action", "action_help", "query_data", "person_report"]));
-  for (const removed of ["add_student", "change_class", "fee_dues", "find_students"]) expect(names).not.toContain(removed);
+  expect(names).toEqual(expect.arrayContaining(["do_action", "action_help", "query_data", "person_report", "add_student"]));
+  for (const removed of ["change_class", "fee_dues", "find_students"]) expect(names).not.toContain(removed);
   expect(turnTools("student").map(t => t.name)).toEqual(expect.arrayContaining(["do_action", "action_help", "remember"]));
 });
 
@@ -225,7 +225,7 @@ it("accepts a previously verified amount in a pronoun follow-up without another 
   expect(model.chat).toHaveBeenCalledTimes(3);
 });
 
-it("does not infer a person's role from a masked surname and replays a report table only once", async ({ onTestFinished }) => {
+it("passes the proposed role to the resolver and restores its matching report tables only once", async ({ onTestFinished }) => {
   const lookups: object[] = [];
   const report = defineTool({
     name: "person_report", description: "report", kind: "read", perm: "assistant.use",
@@ -254,7 +254,7 @@ it("does not infer a person's role from a masked surname and replays a report ta
     say("Teacher report."), { content: null, toolCalls: [call("sample_tables", { refs: ["R2", "R1"] })] }, say("Ready."));
   await runTurn(ctx(model), "Give me a report on Abhishek Verma and highlight the classes");
   await runTurn(ctx(model), "Make a PDF of that");
-  expect(lookups).toEqual([{ name: "Abhishek Verma" }, { name: "staff-id", kind: "teacher" }]);
+  expect(lookups).toEqual([{ name: "Abhishek Verma", kind: "student" }, { name: "staff-id", kind: "teacher" }]);
   expect(vi.mocked(model.chat).mock.calls.at(-1)?.[0].at(-1)?.content).toContain('["Feedback","Classes"]');
 });
 
@@ -298,7 +298,7 @@ it("deduplicates proposals across steps, blocks a dependent fee and caps preview
   expect(result.text).toContain("up to five");
 });
 
-it("retains grouped measures and includes refunds for net collections but honours gross receipts", async ({ onTestFinished }) => {
+it("keeps the model-selected payment filters independent of the wording", async ({ onTestFinished }) => {
   const inputs: unknown[] = [];
   const query = defineTool({
     name: "query_data", description: "query", kind: "read", perm: "fees.view", schema: z.looseObject({}),
@@ -315,7 +315,7 @@ it("retains grouped measures and includes refunds for net collections but honour
     await runTurn(ctx(script({ content: null, toolCalls: [call("query_data", params)] }, say("Ready"))), request);
   }
   expect(inputs[0]).not.toHaveProperty("columns");
-  expect(inputs[0]).toMatchObject({ filters: [] });
+  expect(inputs[0]).toMatchObject({ filters });
   expect(inputs[1]).toMatchObject({ filters });
 });
 
