@@ -92,7 +92,7 @@ registerTool(defineTool({
     const dueOn = when(ctx, a.dueOn);
     if (dueOn < todayIST(ctx.now)) throw new UserError("Please choose a due date from today onwards.");
     return { kind: "preview", payload: { branchId: b.value.branchId, batchId: b.value.id, title: a.title, subject: a.subject, details: a.details ?? "", dueOn },
-      preview: { title: "Assign homework", lines: [{ label: "Batch", value: b.value.name }, { label: "Subject", value: a.subject },
+      preview: { title: "Assign homework", lines: [{ label: "Status", value: "Not assigned → Assigned" }, { label: "Batch", value: b.value.name }, { label: "Subject", value: a.subject },
         { label: "Task", value: a.title }, { label: "Details", value: a.details ?? "—" }, { label: "Due", value: dueOn }] } };
   },
   async execute(ctx, p) {

@@ -337,7 +337,7 @@ const recordFee = defineTool({
     return {
       kind: "preview",
       payload: { branchId: st.value.branchId, enrolmentId: target.enrolmentId, studentName: st.value.name, batchName: target.batchName, amountPaise: paise, mode: a.mode, receivedOn: on, reference: a.reference ?? "", note: a.note ?? "" },
-      preview: { title: "Record fee payment", lines: [{ label: "Student", value: `${st.value.name}${st.value.className ? `, ${st.value.className}` : ""}` }, { label: "Batch", value: target.batchName }, { label: "Amount", value: rupees(paise) }, { label: "Paid by", value: a.mode }, { label: "Date", value: formatDate(on) }, { label: "Balance after", value: rupees(target.balancePaise - paise) }, ...(clear(a.reference) ? [{ label: "Reference", value: clear(a.reference) }] : []), ...(clear(a.note) ? [{ label: "Note on receipt", value: clear(a.note) }] : [])] },
+      preview: { title: "Record fee payment", lines: [{ label: "Student", value: `${st.value.name}${st.value.className ? `, ${st.value.className}` : ""}` }, { label: "Batch", value: target.batchName }, { label: "Amount", value: rupees(paise) }, { label: "Paid by", value: a.mode }, { label: "Date", value: formatDate(on) }, { label: "Balance before", value: rupees(target.balancePaise) }, { label: "Balance after", value: rupees(target.balancePaise - paise) }, ...(clear(a.reference) ? [{ label: "Reference", value: clear(a.reference) }] : []), ...(clear(a.note) ? [{ label: "Note on receipt", value: clear(a.note) }] : [])] },
     };
   },
   async execute(ctx, p) {
@@ -355,6 +355,7 @@ const markAttendance = defineTool({
   schema: z.object({
     batch: z.string().min(1),
     date: date.optional().describe("Default today"),
+    allPresentExcept: z.boolean().optional().describe("Only if explicitly asked to mark everybody else present"),
     absent: z.array(z.string()).optional(),
     late: z.array(z.string()).optional(),
     leave: z.array(z.string()).optional(),
@@ -382,11 +383,19 @@ const markAttendance = defineTool({
     for (const [code, list] of groups) {
       for (const typed of list) {
         const hit = r.found.find((f) => f.typed === typed)!;
+        if (changes.some(c => c.id === hit.id)) return err("Choose one status per student.");
         changes.push({ id: hit.id, name: hit.name, from: status.get(hit.id) ?? "present", to: code });
         status.set(hit.id, code);
       }
     }
     await gate(ctx, b.value.branchId);
+    if (a.allPresentExcept) {
+      for (const row of r.sheet.rows) {
+        if (row.status === "present" || changes.some(c => c.id === row.studentId)) continue;
+        changes.push({id:row.studentId,name:row.name,from:row.status,to:"present"});
+        status.set(row.studentId,"present");
+      }
+    }
     const ids = (c: string) => [...status].filter(([, s]) => s === c).map(([id]) => id);
     const counts = { present: ids("present").length, absent: ids("absent").length, late: ids("late").length, leave: ids("leave").length, medical: ids("medical").length };
     return {
@@ -399,7 +408,7 @@ const markAttendance = defineTool({
     // Only the named students change, applied inside the class lock on the sheet as it is at that moment (a colleague's save is never overwritten).
     const batchId = String(p.batchId);
     const date = String(p.date);
-    const patch = (p.changes as { id: string; to: string }[]).map((c) => ({ studentId: c.id, to: c.to as "present" | "absent" | "late" | "leave" | "medical" }));
+    const patch = (p.changes as { id: string; from: string; to: string }[]).map((c) => ({ studentId: c.id, from:c.from, to: c.to as "present" | "absent" | "late" | "leave" | "medical" }));
     const res = await saveSheet(ctx.db, ctx.scope, batchId, date, { absentIds: [], lateIds: [], patch }, ctx.ip);
     return { message: `Attendance saved for ${p.batchName}: ${res.present} present, ${res.absent} absent, ${res.late} late.` };
   },
@@ -438,7 +447,8 @@ const postNotice = defineTool({
       where = b.value.name;
     } else if (ctx.scope.role !== "super_admin") return err("Only the owner can post to everyone; name a batch instead.");
     const audience = batchId ? "students, parents and teachers" : "students, parents, teachers, reception and the owner";
-    return { kind: "preview", payload: { target: a.target, branchId, batchId, title: displayDates(a.title.trim()), body: displayDates(a.body.trim()), category: a.category ?? "general" }, preview: { title: "Post notice", lines: [{ label: "To", value: `${where}: ${audience}` }, { label: "Category", value: a.category ?? "general" }, { label: "Title", value: displayDates(a.title.trim()) }, { label: "Message", value: displayDates(a.body.trim()) }] } };
+    const title = displayDates(a.title.trim()), body = displayDates(a.body.trim());
+    return { kind: "preview", payload: { target: a.target, branchId, batchId, title, body, category: a.category ?? "general" }, preview: { title: "Post notice", lines: [{ label: "Status", value: "Not posted → Posted" }, { label: "To", value: `${where}: ${audience}` }, { label: "Category", value: a.category ?? "general" }, { label: "Title", value: title }, { label: "Message", value: body }] } };
   },
   async execute(ctx, p) {
     await createAnnouncement(ctx.db, ctx.scope, { target: p.target as "all" | "branch" | "batch", branchId: String(p.branchId), batchId: String(p.batchId), title: String(p.title), body: String(p.body), category: p.category as (typeof ANNOUNCEMENT_CATEGORIES)[number] }, ctx.ip);
@@ -467,7 +477,7 @@ const publishTest = defineTool({
     const tb = await workableBatches(ctx.db, ctx.scope, t.batchId);
     if (!tb.length) return err(`No draft test matches "${a.test}".`);
     await gate(ctx, tb[0].branchId);
-    return { kind: "preview", payload: { branchId: tb[0].branchId, testId: t.id, title: t.title }, preview: { title: "Publish test", lines: [{ label: "Test", value: t.title }, { label: "Batch", value: t.batchName }, { label: "Window", value: `${t.startsAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} to ${t.endsAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}` }, { label: "Questions", value: String(t.questions) }] } };
+    return { kind: "preview", payload: { branchId: tb[0].branchId, testId: t.id, title: t.title }, preview: { title: "Publish test", lines: [{ label: "Status", value: "Draft → Published" }, { label: "Test", value: t.title }, { label: "Batch", value: t.batchName }, { label: "Window", value: `${t.startsAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} to ${t.endsAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}` }, { label: "Questions", value: String(t.questions) }] } };
   },
   async execute(ctx, p) {
     await setTestPublished(ctx.db, ctx.scope, String(p.testId), true, ctx.ip);

@@ -233,6 +233,7 @@ export const registrationRequests = pgTable(
     className: text("class_name").notNull().default(""),
     school: text("school").notNull().default(""),
     message: text("message").notNull().default(""),
+    source: text("source"),
     status: requestStatusEnum("status").notNull().default("pending"),
     reviewedBy: uuid("reviewed_by"),
     reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
@@ -247,6 +248,28 @@ export const registrationRequests = pgTable(
 // Phase 3: fees, payments, receipts, refunds, daily cash close. Amounts are integer paise.
 // ---------------------------------------------------------------------------------------------
 export const paymentModeEnum = pgEnum("payment_mode", ["cash", "upi", "bank", "cheque"]);
+
+export const expenses = pgTable("expenses", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  branchId: uuid("branch_id").notNull().references(() => branches.id),
+  recordedBy: uuid("recorded_by").notNull().references(() => users.id),
+  spentOn: date("spent_on").notNull(),
+  purpose: text("purpose").notNull(),
+  amountPaise: integer("amount_paise").notNull(),
+  createdAt: ts(),
+});
+
+export const offlineMarks = pgTable("offline_marks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  batchId: uuid("batch_id").notNull().references(() => batches.id),
+  studentId: uuid("student_id").notNull().references(() => students.id),
+  recordedBy: uuid("recorded_by").notNull().references(() => users.id),
+  takenOn: date("taken_on").notNull(),
+  test: text("test").notNull(),
+  score: integer("score").notNull(),
+  maximum: integer("maximum").notNull(),
+  createdAt: ts(),
+}, t => [unique().on(t.batchId, t.studentId, t.takenOn, t.test)]);
 
 export const feePlans = pgTable(
   "fee_plans",
