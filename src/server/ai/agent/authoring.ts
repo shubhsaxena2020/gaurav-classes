@@ -27,7 +27,7 @@ registerTool(defineTool({
   schema: paper,
   async prepare(ctx, a) {
     if (!/\b(test|tests|paper|papers|quiz|mock|questions?|mcqs?|worksheet|exam)\b/i.test(ctx.userText ?? "")) {
-      return { kind: "clarify", question: "Which test should I draft?" };
+      return { kind: "clarify", question: "Which test should I draft?", options: [] };
     }
     const target = a.batch || a.exam;
     const available = (await workableBatches(ctx.db, ctx.scope)).filter(b => b.active);

@@ -163,7 +163,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit): Promise<Tur
   const now = ctx.now ?? new Date();
   const text = userText.trim().slice(0, MAX_USER_CHARS);
   if (!text) return { text: "Type what you want to do.", cards: [], outcome: "answer" };
-  const files = [];
+  const files: Awaited<ReturnType<typeof attachment>>[] = [];
   for (const id of ctx.attachments ?? []) files.push(await attachment(ctx.db, ctx.scope, id));
   if (ctx.scope.role === "student" || ctx.scope.role === "parent") {
     // Family questions use the guarded study tools. Never expose staff tools, history or model-written record summaries.
