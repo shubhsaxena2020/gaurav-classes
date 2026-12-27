@@ -87,8 +87,8 @@ export const PERMISSIONS = {
   /** R3: score progress (family: own; staff: a student they may see) and teacher remarks (teachers write, admins read; parents see them on Progress). */
   "progress.view": ["super_admin", "branch_admin", "teacher", "student", "parent"],
   "remarks.view": ["super_admin", "branch_admin", "teacher"],
-  /** R4b: the AI assistant panel and the test generator (staff only; each tool inside also checks its own permission). */
-  "assistant.use": ["super_admin", "branch_admin", "teacher"],
+  /** Chat access is separate from staff tools and test generation. */
+  "assistant.use": ["super_admin", "branch_admin", "teacher", "student", "parent"],
   "study.use": ["student", "parent"],
   "study.save": ["student"],
   "brief.manage": SUPER,

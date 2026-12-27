@@ -83,6 +83,26 @@ export function parseExtraHeaders(raw: string | undefined): Record<string, strin
 export const expandHeaders = (h: Record<string, string> | undefined, feature: string): Record<string, string> =>
   Object.fromEntries(Object.entries(h ?? {}).map(([k, v]) => [k, v.replaceAll("{feature}", feature)]));
 
+/** One bounded retry. The same timeout, endpoint and credentials apply to both attempts. */
+export async function postCompletion(fetchImpl: typeof fetch, url: string, init: RequestInit, body: Record<string, unknown>, fallback = process.env.AI_FALLBACK_MODEL) {
+  const post = () => fetchImpl(url, { ...init, body: JSON.stringify(body), redirect: "manual", method: "POST" });
+  const first = await post();
+  if ((first.status === 429 || first.status >= 500) && fallback && fallback !== body.model) {
+    await first.body?.cancel();
+    body.model = fallback;
+    return post();
+  }
+  if (first.status === 400 || first.status === 422) {
+    const reason = (await first.text()).slice(0, 4096);
+    const fields = ["temperature", "max_tokens"].filter(key => key in body && reason.includes(key));
+    if (fields.length) {
+      for (const key of fields) delete body[key];
+      return post();
+    }
+  }
+  return first;
+}
+
 export function openAiCompatible(cfg: { baseUrl: string; apiKey: string; model: string; extraHeaders?: Record<string, string> }, fetchImpl: typeof fetch = fetch): AiProvider {
   const url = `${cfg.baseUrl.replace(/\/+$/, "")}/chat/completions`;
   return {
@@ -92,13 +112,10 @@ export function openAiCompatible(cfg: { baseUrl: string; apiKey: string; model: 
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), opts?.timeoutMs ?? 25_000);
       try {
-        const res = await fetchImpl(url, {
-          method: "POST",
+        const res = await postCompletion(fetchImpl, url, {
           headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(cfg.extraHeaders, req.feature), "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` },
-          body: JSON.stringify({ model: cfg.model, stream: false, temperature: 0.4, messages: [{ role: "system", content: req.system }, { role: "user", content: req.prompt }] }),
           signal: ctl.signal,
-          redirect: "manual",
-        });
+        }, { model: cfg.model, stream: false, temperature: 0.4, messages: [{ role: "system", content: req.system }, { role: "user", content: req.prompt }] });
         if (isRedirect(res)) throw new AiProviderError("redirect refused");
         if (!res.ok) throw new AiProviderError(`HTTP ${res.status}`);
         const data = (await res.json()) as { choices?: { message?: { content?: unknown } }[] };

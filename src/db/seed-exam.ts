@@ -55,7 +55,7 @@ export async function seedExam(db: DB, loadStore = seedExamStore) {
     const users = [owner, desk, ...teachers, ...learners.map(l => l.student), ...families.map(l => l.parent)];
     const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
     await tx.insert(s.users).values(users.map(u => ({ ...u, passwordHash })));
-    await tx.insert(s.aiSwitches).values({ branchId, feature: "assistant", enabled: true, updatedBy: owner.id });
+    await tx.insert(s.aiSwitches).values(["assistant", "test_generator"].map(feature => ({ branchId, feature, enabled: true, updatedBy: owner.id })));
     await tx.insert(s.userBranches).values(users.slice(1).map(u => ({ userId: u.id, branchId })));
     await tx.insert(s.branchContacts).values({ branchId, officePhone: phone, timings: "Sample · 06:00 to 21:00" });
     await tx.insert(s.branchKeyContacts).values({ branchId, role: "Front desk", name: desk.name, phone: desk.phone });

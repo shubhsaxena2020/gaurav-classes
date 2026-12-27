@@ -2,15 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { branches } from "@/db/schema";
 import { clientIp, requirePerm, scopeOf } from "@/lib/auth";
 import { toActionError, type ActionState } from "@/lib/action";
 import { UserError } from "@/lib/errors";
 import { limitUser } from "@/lib/rate-limit";
-import { branchCond } from "@/server/scope";
+import { assistantContext } from "@/server/ai/agent/request";
 import { chatHistory, clearHistory, runTurn, type ChatCard } from "@/server/ai/agent/loop";
 import { cancelPending, confirmPending, type PendingCard } from "@/server/ai/agent/pending";
 import { kickDrain } from "@/server/kick";
@@ -26,12 +24,13 @@ export type ConfirmReply = { ok: boolean; message?: string; link?: { href: strin
 /** One message to the assistant. Never throws to the client: failures come back as text. */
 export async function sendAssistantMessage(text: string): Promise<AssistantReply> {
   try {
-    const u = await requirePerm("assistant.use");
-    limitUser("assistant", u.id, "assistant messages");
-    const db = await getDb();
-    const scope = scopeOf(u);
-    const names = await db.select({ name: branches.name }).from(branches).where(and(branchCond(scope, branches.id), eq(branches.active, true))).orderBy(asc(branches.name));
-    return await runTurn({ db, scope, ip: await clientIp(), branchNames: names.map((n) => n.name).join(", ") || "none" }, String(text ?? ""));
+    const r = await runTurn(await assistantContext(), String(text ?? ""));
+    return { ...r, cards: r.cards.map((c): ChatCard => {
+      if (c.type === "chart") return { type: "result", title: c.title, text: c.note, columns: ["Period", ...c.series.map(s => s.name)], rows: c.labels.map((l, i) => [l, ...c.series.map(s => String(s.values[i]))]) };
+      if (c.type === "report") return { type: "result", title: c.title, rows: c.stats.map(s => [s.label, s.value]) };
+      if (c.type === "paper" || c.type === "link") return { type: "result", title: c.title, text: c.href };
+      return c;
+    }) };
   } catch (e) {
     const err = toActionError(e).error ?? "Something went wrong.";
     return { text: err, cards: [], error: err };
@@ -71,6 +70,7 @@ export async function cancelAssistantAction(id: string): Promise<{ ok: boolean }
 export async function assistantHistoryAction() {
   try {
     const u = await requirePerm("assistant.use");
+    if (u.role === "student" || u.role === "parent") return [];
     return (await chatHistory(await getDb(), u.id)).map((m) => ({ id: m.id, role: m.role, content: m.content, cards: m.cards }));
   } catch {
     return [];
