@@ -11,6 +11,7 @@ import "./data";
 import "./actions";
 import "./authoring";
 import "./operations";
+import "./make-file";
 import { attachment } from "./files";
 import { readOnlyRequest } from "./intent";
 import type { AgentEvent, RichCard } from "./events";
