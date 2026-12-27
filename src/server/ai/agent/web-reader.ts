@@ -58,7 +58,7 @@ async function extract(raw: string, check: (address: string) => void | Promise<v
   let text: string;
   if (type === "application/pdf") {
     const pdf = await bounded(extractPdfText(bytes, { hardMaxPages: 600, maxPages: 100, maxChars: 250_000, timeoutMs: 8000 }), signal);
-    text = pdf.pages.join(" ");
+    text = pdf.pages.join("\n");
   } else if (type === "text/plain") text = bytes.toString("utf8");
   else {
     const root = parse(bytes.toString("utf8"));
@@ -82,9 +82,17 @@ async function extract(raw: string, check: (address: string) => void | Promise<v
       }
     }
     for (const tag of root.querySelectorAll("script, style, noscript, svg, template, head")) tag.remove();
-    text = (root.querySelector("main") ?? root).structuredText;
+    const main = root.querySelector("main") ?? root;
+    if (research) {
+      for (const el of main.querySelectorAll("nav, footer, aside")) el.remove();
+      for (const row of main.querySelectorAll("tr")) {
+        const cells = row.querySelectorAll("th, td").map(cell => cell.text.replace(/\s+/g, " ").trim());
+        if (cells.length) row.set_content("\n" + cells.join(" | ").replaceAll("<", "&lt;") + "\n");
+      }
+    }
+    text = main.structuredText;
   }
-  const body = text.replace(/\s+/g, " ").trim().slice(0, 250_000);
+  const body = (research ? text.replace(/[^\S\n]+/g, " ").replace(/ *\n[ \n]*/g, "\n") : text.replace(/\s+/g, " ")).trim().slice(0, 250_000);
   if (research && /\b(?:access denied|verify you are human|enable cookies to continue|sign in to continue|automated access is prohibited)\b/i.test(body))
     throw Error("Restricted page");
   signal.throwIfAborted();
