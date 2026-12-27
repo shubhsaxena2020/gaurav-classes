@@ -10,6 +10,7 @@ import { isUuid } from "../../access";
 import type { Scope } from "../../scope";
 import "../testgen/tool";
 import "./authoring";
+import "./operations";
 import { assertAiSwitches } from "./call";
 import { authRevision, maskPreview, scrubPending } from "./lifecycle";
 import { bindingFor } from "./bindings";

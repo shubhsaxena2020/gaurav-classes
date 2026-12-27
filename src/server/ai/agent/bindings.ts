@@ -16,6 +16,19 @@ export type Bound = { key: string; /** the preview lines that depend on the live
 const h = (...p: unknown[]) => createHash("sha256").update(p.map(String).join("|")).digest("hex").slice(0, 24);
 
 export async function bindingFor(db: DB, tool: string, payload: Record<string, unknown>, opts: { lock: boolean }): Promise<Bound> {
+  if (tool === "change_class") {
+    const query = db.select().from(timetableOccurrences).where(eq(timetableOccurrences.id, String(payload.occurrenceId)));
+    const [row] = await (opts.lock ? query.for("update") : query);
+    if (!row || row.version !== payload.version || row.branchId !== payload.branchId) return { key: "gone", gone: "The class changed. Ask for a fresh timetable." };
+    return { key: h(row.id, row.version) };
+  }
+  if (tool === "add_student" && payload.feePlanId) {
+    const query = db.select().from(feePlans).where(eq(feePlans.id, String(payload.feePlanId)));
+    const [plan] = await (opts.lock ? query.for("update") : query);
+    if (!plan || plan.deletedAt || !plan.active || plan.branchId !== payload.branchId || plan.updatedAt.toISOString() !== payload.planVersion)
+      return { key: "gone", gone: "This fee plan changed. Request a new admission preview." };
+    return { key: h(plan.id, plan.updatedAt) };
+  }
   if (tool === "record_fee") {
     const q = db.select().from(enrolments).where(eq(enrolments.id, String(payload.enrolmentId)));
     const [enr] = await (opts.lock ? q.for("update") : q);
@@ -44,7 +57,7 @@ export async function bindingFor(db: DB, tool: string, payload: Record<string, u
       }),
     };
   }
-  if (tool === "post_notice" && payload.batchId) {
+  if (["post_notice", "create_homework", "start_live_class", "write_notes", "publish_material"].includes(tool) && payload.batchId) {
     const [b] = await db.select({ active: batches.active, branchId: batches.branchId, name: batches.name }).from(batches).where(and(eq(batches.id, String(payload.batchId))));
     if (!b || !b.active) return { key: "gone", gone: "That batch is no longer active." };
     return { key: h(b.branchId, b.name), refresh: (p) => ({ ...p, warnings: [...(p.warnings ?? []), "The batch changed since you first saw this."] }) };

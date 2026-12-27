@@ -1,0 +1,200 @@
+import { z } from "zod";
+import { AuthzError, UserError } from "@/lib/errors";
+import { addDays, formatINR, todayIST } from "@/lib/money";
+import { canAccessPath } from "@/lib/permissions";
+import { SCHEDULE_REASONS } from "@/lib/schedule-reasons";
+import { approveRequest, listRequests } from "../../admissions";
+import { dayOps } from "../../dashboards";
+import { duesSummary } from "../../fees";
+import { createHomework } from "../../homework";
+import { createRoom } from "../../live-classes";
+import { remindFamily } from "../../notifications";
+import { cancelOccurrence, changeRoom, listOccurrences, rescheduleOccurrence } from "../../occurrences";
+import { orderPage } from "../../store-orders";
+import { staffStudent } from "../../student-access";
+import { formatHm } from "../../timetable";
+import { resolveBatch, resolveStudent } from "./resolve";
+import { defineTool, registerTool, toDate, type ToolCtx } from "./tools";
+
+const label = z.string().trim().min(2).max(120);
+const day = z.union([z.iso.date(), z.enum(["today", "tomorrow", "yesterday"])]);
+const when = (ctx: ToolCtx, value?: string) => value === "tomorrow" ? addDays(todayIST(ctx.now), 1) : toDate(value, ctx.now);
+const hm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const time = (n: number) => String(Math.floor(n / 60)).padStart(2, "0") + ":" + String(n % 60).padStart(2, "0");
+
+registerTool(defineTool({
+  name: "timetable", kind: "read", perm: "timetable.view", untrustedText: true,
+  description: "Look up today's classes or a timetable for up to seven days. Optionally narrow to one batch.",
+  schema: z.strictObject({ date: day.optional(), days: z.number().int().min(1).max(7).optional(), batch: label.optional() }),
+  async prepare(ctx, a) {
+    const from = when(ctx, a.date);
+    const b = a.batch ? await resolveBatch(ctx.db, ctx.scope, a.batch) : null;
+    if (b && "clarify" in b) return { kind: "clarify", ...b };
+    if (b && !b.ok) throw new UserError(b.error);
+    const rows = await listOccurrences(ctx.db, ctx.scope, { from, to: addDays(from, (a.days ?? 1) - 1), batchId: b?.value.id });
+    const card = { type: "result" as const, title: "Classes from " + from, columns: ["Date", "Time", "Batch", "Subject", "Room", "Status"],
+      rows: rows.map(r => [r.date, formatHm(r.startMin) + " – " + formatHm(r.endMin), r.batchName, r.subject, r.room, r.status]) };
+    return { kind: "answer", model: card, card };
+  },
+}));
+
+registerTool(defineTool({
+  name: "change_class", kind: "write", perm: "timetable.change",
+  description: "Cancel, move or change the room of one class. Use 24-hour HH:MM in India. Date and start identify the original class.",
+  schema: z.strictObject({
+    batch: label, date: day, start: hm.optional(), action: z.enum(["cancel", "move", "room"]),
+    newDate: day.optional(), newStart: hm.optional(), newEnd: hm.optional(), room: label.optional(),
+    reason: z.enum(Object.keys(SCHEDULE_REASONS) as [keyof typeof SCHEDULE_REASONS, ...(keyof typeof SCHEDULE_REASONS)[]]).optional(),
+  }),
+  async prepare(ctx, a) {
+    const b = await resolveBatch(ctx.db, ctx.scope, a.batch, ctx.userText);
+    if ("clarify" in b) return { kind: "clarify", ...b };
+    if (!b.ok) throw new UserError(b.error);
+    const date = when(ctx, a.date);
+    const matches = (await listOccurrences(ctx.db, ctx.scope, { from: date, to: date, batchId: b.value.id }))
+      .filter(o => o.live && (!a.start || time(o.startMin) === a.start) && (ctx.scope.role !== "teacher" || o.teacherId === ctx.scope.userId));
+    if (!matches.length) throw new UserError("No matching class you can change. Check the timetable.");
+    if (matches.length > 1) return { kind: "clarify", question: "Which class should change?", options: matches.map(o => time(o.startMin) + " " + o.subject).slice(0, 6) };
+    const o = matches[0];
+    if (a.action === "move" && (!a.newStart || !a.newEnd)) return { kind: "clarify", question: "What are the new start and end times?" };
+    if (a.action === "room" && !a.room) return { kind: "clarify", question: "Which room should the class move to?" };
+    const reasonCode = a.reason ?? "other";
+    const newDate = a.newDate ? when(ctx, a.newDate) : date;
+    const room = a.room ?? o.room;
+    const change = a.action === "cancel" ? "Cancel this class" : a.action === "room" ? "Room " + room : [newDate, a.newStart + "–" + a.newEnd, room].join(" · ");
+    return { kind: "preview", payload: { branchId: o.branchId, occurrenceId: o.id, version: o.version, action: a.action, reasonCode, date: newDate, start: a.newStart, end: a.newEnd, room },
+      preview: { title: "Change one class", lines: [{ label: "Batch", value: o.batchName }, { label: "Class", value: [o.subject, date, formatHm(o.startMin), o.room].join(" · ") },
+        { label: "Change", value: change }, { label: "Reason", value: SCHEDULE_REASONS[reasonCode] }], warnings: ["This change will notify the class."] } };
+  },
+  async execute(ctx, p) {
+    const input = { occurrenceId: String(p.occurrenceId), reasonCode: String(p.reasonCode) };
+    if (p.action === "cancel") await cancelOccurrence(ctx.db, ctx.scope, input, ctx.ip);
+    else if (p.action === "room") await changeRoom(ctx.db, ctx.scope, { ...input, room: String(p.room) }, ctx.ip);
+    else await rescheduleOccurrence(ctx.db, ctx.scope, { ...input, date: String(p.date), start: String(p.start), end: String(p.end), room: String(p.room) }, ctx.ip);
+    return { message: "The timetable has been updated.", link: { href: "/timetable", label: "Open timetable" }, kick: true };
+  },
+}));
+
+registerTool(defineTool({
+  name: "create_homework", kind: "write", perm: "homework.manage",
+  description: "Create homework for one batch. Include the task, subject and due date.",
+  schema: z.strictObject({ batch: label, title: label.min(3), subject: label.max(60), details: z.string().trim().max(1000).optional(), dueOn: day }),
+  async prepare(ctx, a) {
+    const b = await resolveBatch(ctx.db, ctx.scope, a.batch, ctx.userText);
+    if ("clarify" in b) return { kind: "clarify", ...b };
+    if (!b.ok) throw new UserError(b.error);
+    const dueOn = when(ctx, a.dueOn);
+    if (dueOn < todayIST(ctx.now)) throw new UserError("Please choose a due date from today onwards.");
+    return { kind: "preview", payload: { branchId: b.value.branchId, batchId: b.value.id, title: a.title, subject: a.subject, details: a.details ?? "", dueOn },
+      preview: { title: "Assign homework", lines: [{ label: "Batch", value: b.value.name }, { label: "Subject", value: a.subject },
+        { label: "Task", value: a.title }, { label: "Details", value: a.details ?? "—" }, { label: "Due", value: dueOn }] } };
+  },
+  async execute(ctx, p) {
+    await createHomework(ctx.db, ctx.scope, { batchId: String(p.batchId), title: String(p.title), subject: String(p.subject), details: String(p.details), dueOn: String(p.dueOn), linkUrl: "" }, ctx.ip);
+    return { message: "Homework assigned.", link: { href: "/homework", label: "Open homework" } };
+  },
+}));
+
+registerTool(defineTool({
+  name: "start_live_class", kind: "write", perm: "live.host",
+  description: "Start a live class now on the teaching board. Confirmation notifies the batch.",
+  schema: z.strictObject({ batch: label, title: label.max(100) }),
+  async prepare(ctx, a) {
+    const b = await resolveBatch(ctx.db, ctx.scope, a.batch, ctx.userText);
+    if ("clarify" in b) return { kind: "clarify", ...b };
+    if (!b.ok) throw new UserError(b.error);
+    return { kind: "preview", payload: { branchId: b.value.branchId, batchId: b.value.id, title: a.title },
+      preview: { title: "Start a live class now", lines: [{ label: "Notify batch", value: b.value.name }, { label: "Class", value: a.title }, { label: "Room", value: "Teaching board" }] } };
+  },
+  async execute(ctx, p) {
+    const id = await createRoom(ctx.db, ctx.scope, { batchId: p.batchId, title: p.title, source: "board" });
+    return { message: "The class is live.", link: { href: "/classes/" + id, label: "Join class" }, kick: true };
+  },
+}));
+
+registerTool(defineTool({
+  name: "work_list", kind: "read", perm: "admissions.manage", untrustedText: true,
+  description: "Today's front desk work list, including pending enquiries, overdue fees, orders and attendance.",
+  schema: z.strictObject({}),
+  async prepare(ctx) {
+    const today = todayIST(ctx.now);
+    const [requests, dues, classes, orders] = await Promise.all([
+      listRequests(ctx.db, ctx.scope, { status: "pending" }), duesSummary(ctx.db, ctx.scope, { today }),
+      dayOps(ctx.db, ctx.scope, today), orderPage(ctx.db, ctx.scope, { view: "table" }),
+    ]);
+    const rows = [["Waiting for admission", String(requests.length), requests.slice(0, 5).map(r => r.name).join(", ")],
+      ["Overdue fees", String(dues.overdueCount), formatINR(dues.overduePaise)],
+      ["Attendance pending", String(classes.pending), "Check class sheets"],
+      ["New orders", String(orders.counts.find(c => c.status === "New")?.n ?? 0), "Check orders"]];
+    return { kind: "answer", model: rows, card: { type: "result", title: "Today's work · " + today, columns: ["Task", "Count", "Details"], rows } };
+  },
+}));
+
+registerTool(defineTool({
+  name: "approve_enquiry", kind: "write", perm: "admissions.manage",
+  description: "Convert an existing pending registration enquiry into an admission. For a new walk-in with a phone use add_student.",
+  schema: z.strictObject({ name: label }),
+  async prepare(ctx, a) {
+    const hits = (await listRequests(ctx.db, ctx.scope, { status: "pending", limit: 500 })).filter(r => r.name.toLowerCase().includes(a.name.toLowerCase()));
+    if (!hits.length) throw new UserError("No matching pending enquiry. For a new student, provide their name and mobile.");
+    if (hits.length > 1) return { kind: "clarify", question: "Which enquiry?", options: hits.slice(0, 6).map(r => r.name + " · " + r.batchName) };
+    const r = hits[0];
+    if (r.duplicates.length) throw new UserError("This mobile is already in use. Open Admissions to link the existing record.");
+    return { kind: "preview", payload: { branchId: r.branchId, requestId: r.id }, preview: { title: "Approve admission", lines: [
+      { label: "Name", value: r.name }, { label: "Mobile", value: "******" + r.phone.slice(-4) }, { label: "Branch", value: r.branchName },
+      { label: "Batch", value: r.batchName ?? "No batch requested" }], warnings: ["This does not take a payment."] } };
+  },
+  async execute(ctx, p) {
+    const r = await approveRequest(ctx.db, ctx.scope, String(p.requestId), { ip: ctx.ip });
+    return { message: "Admission approved.", link: { href: "/students/" + r.studentId, label: "Open student" } };
+  },
+}));
+
+registerTool(defineTool({
+  name: "order_status", kind: "read", perm: "store.manage", untrustedText: true,
+  description: "Look up store order status by order number or customer name.",
+  schema: z.strictObject({ query: label }),
+  async prepare(ctx, a) {
+    const orders = await orderPage(ctx.db, ctx.scope, { q: a.query });
+    const rows = orders.rows.map(o => [o.number, o.status, o.address ? "Delivery" : "Pickup"]);
+    return { kind: "answer", model: rows, card: { type: "result", title: "Matching orders", columns: ["Order", "Status", "Method"], rows } };
+  },
+}));
+
+registerTool(defineTool({
+  name: "send_reminder", kind: "write", perm: "brief.manage",
+  description: "Send an individual inbox reminder to a student and linked parents. For class reminders use post_notice.",
+  schema: z.strictObject({ student: label, title: label, message: label.max(1000) }),
+  async prepare(ctx, a) {
+    const match = await resolveStudent(ctx.db, ctx.scope, a.student, { userText: ctx.userText });
+    if ("clarify" in match) return { kind: "clarify", ...match };
+    if (!match.ok) throw new UserError(match.error);
+    const s = match.value;
+    return { kind: "preview", payload: { studentId: s.id, branchId: s.branchId, title: a.title, message: a.message },
+      preview: { title: "Send an inbox reminder", lines: [{ label: "To", value: s.name + " and linked parents" }, { label: "Title", value: a.title }, { label: "Message", value: a.message }] } };
+  },
+  async execute(ctx, p) {
+    const s = await staffStudent(ctx.db, ctx.scope, String(p.studentId));
+    if (!s || s.branchId !== p.branchId) throw new AuthzError();
+    await remindFamily(ctx.db, ctx.scope, s.branchId, s.id, String(p.title), String(p.message));
+    return { message: "Reminder sent to the family inbox." };
+  },
+}));
+
+const destinations = ["students", "admissions", "fees", "fees/dues", "fees/reminders", "fees/collect", "attendance", "timetable", "classes", "content", "homework", "tests", "tests/generator", "announcements", "reports", "orders", "dashboard", "batches", "calendar", "inbox", "study", "progress", "learn", "learn/tests", "learn/notes", "learn/attendance", "learn/fees", "statement", "notices", "shop"] as const;
+export function pageFor(ctx: Pick<ToolCtx, "scope">, page: string) {
+  const href = "/" + page;
+  if (!destinations.some(p => p === page) || !canAccessPath(ctx.scope.role, href)) throw new AuthzError();
+  const title = page.split("/").pop()!.replace(/^./, c => c.toUpperCase());
+  return { type: "link" as const, title, href, label: "Open " + title };
+}
+
+registerTool(defineTool({
+  name: "open_page", kind: "read", perm: "assistant.use",
+  description: "Give a link to an authorised screen when someone asks where or how to do something.",
+  schema: z.strictObject({ page: z.enum(destinations) }),
+  async prepare(ctx, a) {
+    const card = pageFor(ctx, a.page);
+    return { kind: "answer", model: { title: card.title }, card };
+  },
+}));

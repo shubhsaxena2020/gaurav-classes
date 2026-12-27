@@ -1,3 +1,9 @@
+import { and, eq } from "drizzle-orm";
+import { batches, feePlans, students } from "@/db/schema";
+import { getLibrary } from "@/server/content";
+import { todayIST, addDays } from "@/lib/money";
+import { listOccurrences } from "@/server/occurrences";
+import { toolsFor } from "@/server/ai/agent/tools";
 import { beforeAll, describe, expect, it } from "vitest";
 import { strToU8, zipSync } from "fflate";
 import { createTestDb, type DB } from "@/db";
@@ -24,7 +30,74 @@ beforeAll(async () => {
   [owner, desk, teacher, student, parent] = await Promise.all(pilotAccounts.map(async a => makeScope((await loadAuthedUser(db, a.id))!)));
 }, 180000);
 
+function propose(scope: Scope, name: string, args: object, text = "Please prepare this") {
+  return runTurn({ ...ctx(scope), llm: { name: "test", model: "test", async chat(messages) {
+    if (messages.at(-1)?.role === "tool") return { content: "Done", toolCalls: [] };
+    return { content: null, toolCalls: [{ type: "function" as const, id: "one", function: { name, arguments: JSON.stringify(args) } }] };
+  } } }, text);
+}
+
 describe("streaming assistant", () => {
+  it("limits classroom operations and live reports by role", async () => {
+    expect(toolsFor("teacher").map(t => t.name)).not.toContain("order_status");
+    expect(toolsFor("branch_admin").map(t => t.name)).not.toContain("centre_overview");
+    for (const [scope, tool, args] of [
+      [owner, "dues_by_batch", {}], [owner, "centre_overview", {}], [desk, "work_list", {}], [desk, "order_status", { query: "sample" }],
+      [teacher, "attendance_trend", { batch: "SSC CGL" }], [teacher, "test_results", { batch: "SSC CGL" }],
+      [teacher, "student_progress", { student: "Aditi Tiwari" }], [teacher, "timetable", { days: 2 }], [teacher, "open_page", { page: "homework" }],
+    ] as const) {
+      const card = (await propose(scope, tool, args)).cards[0];
+      expect(card, tool).toBeDefined();
+      if (card.type === "chart" || card.type === "report") expect((await refreshReport(ctx(scope), card.source!)).type).toBe(card.type);
+    }
+    expect((await propose(teacher, "open_page", { page: "fees" })).outcome).toBe("denied");
+  });
+
+  it("binds an admission to the quoted plan and needs confirmation", async () => {
+    const name = "Test Admission";
+    const args = { name, batch: "SSC CGL", phone: "9000011111" };
+    const find = () => db.select().from(students).where(eq(students.name, name));
+    const admission = async () => (await propose(desk, "add_student", args)).cards.find(c => c.type === "preview");
+    const p = await admission();
+    expect(p?.preview.lines.find(l => l.label === "First instalment")?.value).toContain("4,000");
+    expect(await find()).toHaveLength(0);
+    const [batch] = await db.select().from(batches).where(eq(batches.name, "SSC CGL Morning"));
+    await db.update(feePlans).set({ updatedAt: new Date(Date.now() + 1000) }).where(eq(feePlans.id, batch.feePlanId!));
+    expect((await confirmPending(db, desk, p!.actionId)).ok).toBe(false);
+    expect(await find()).toHaveLength(0);
+    expect((await confirmPending(db, desk, (await admission())!.actionId)).ok).toBe(true);
+    expect(await find()).toHaveLength(1);
+  });
+
+  it("previews and confirms homework and notes through the normal library", async () => {
+    const batch = "SSC CGL Morning";
+    const [b] = await db.select().from(batches).where(and(eq(batches.name, batch), eq(batches.active, true)));
+    const chapter = "Assistant revision";
+    const library = async () => (await getLibrary(db, teacher, b.id)).chapters.find(c => c.title === chapter);
+    for (const [tool, args] of [["create_homework", { batch, subject: "Maths", title: "Review percentages", dueOn: "tomorrow" }],
+      ["write_notes", { batch, chapter, topic: "Percentages" }]] as const) {
+      const p = (await propose(teacher, tool, args)).cards.find(c => c.type === "preview");
+      expect(p?.tool).toBe(tool);
+      expect(await library()).toBeUndefined();
+      expect(await confirmPending(db, teacher, p!.actionId)).toMatchObject({ ok: true });
+    }
+    expect((await library())?.items[0].visibility).toBe("live");
+    const live = await propose(teacher, "start_live_class", { batch, title: "Maths review" });
+    expect(live.outcome).toBe("preview");
+  });
+
+  it("refuses a stale class preview after a one-off room change", async () => {
+    const from = addDays(todayIST(), 1);
+    const list = await listOccurrences(db, teacher, { from, to: addDays(from, 6) });
+    const o = list.find(r => r.live && r.teacherId === teacher.userId)!;
+    const start = String(Math.floor(o.startMin / 60)).padStart(2,"0") + ":" + String(o.startMin % 60).padStart(2,"0");
+    const args = { batch: o.batchName, date: o.date, start, action: "room", room: "Lab 88" };
+    const preview = async () => (await propose(teacher, "change_class", args)).cards.find(c => c.type === "preview")!;
+    const first = await preview(), old = await preview();
+    expect(await confirmPending(db, teacher, first.actionId)).toMatchObject({ ok: true });
+    expect((await confirmPending(db, teacher, old.actionId)).ok).toBe(false);
+  });
+
   it("streams two reads across model calls and refreshes only authorised reports", async () => {
     const events: AgentEvent[] = [];
     const out = await runTurn(ctx(owner), "Show me this month's fees with a graph and who I should call", e => events.push(e));

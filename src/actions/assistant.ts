@@ -43,8 +43,10 @@ export async function confirmAssistantAction(id: string): Promise<ConfirmReply> 
     const u = await requirePerm("assistant.use");
     const out = await confirmPending(await getDb(), scopeOf(u), String(id), { ip: await clientIp() });
     if (!out.ok) return { ok: false, error: out.error, refreshed: out.refreshed };
-    for (const p of ["/students", "/batches", "/attendance", "/announcements", "/tests", "/dashboard"]) revalidatePath(p);
+    for (const p of ["/students", "/batches", "/attendance", "/announcements", "/tests", "/dashboard", "/admissions", "/homework", "/timetable", "/classes", "/inbox", "/study"]) revalidatePath(p);
     revalidatePath("/fees", "layout");
+    revalidatePath("/content", "layout");
+    revalidatePath("/learn", "layout");
     if (out.result.kick) {
       try {
         kickDrain();
