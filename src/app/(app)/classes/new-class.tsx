@@ -13,12 +13,14 @@ const choices = [
   ["youtube", "YouTube Live", PlayCircle], ["board", "In-app board", Presentation],
 ] as const;
 
-export function NewClass({ action, batches, slot, subject, saved, initial }: {
+export function NewClass({ action, batches, slot, subject, saved, initial, request }: {
+  request: string;
   action: (state: Result, data: FormData) => Promise<Result>;
   batches: { id: string; name: string }[]; slot?: string; subject?: string;
   saved: Awaited<ReturnType<typeof savedMeetings>>; initial: string;
 }) {
   const [state, submit, pending] = useActionState(action, {});
+  const [requestId] = useState(request);
   const [dismissed, dismiss] = useState<Result>();
   const [source, setSource] = useState(initial);
   const [batch, setBatch] = useState(batches[0].id);
@@ -33,6 +35,7 @@ export function NewClass({ action, batches, slot, subject, saved, initial }: {
   return <form {...keepForm(submit)} onChange={() => dismiss(state)} className="space-y-3.5">
     <h2 className="text-xl font-bold">Where will you teach?</h2>
     <input type="hidden" name="slot" value={slot ?? ""} />
+    <input type="hidden" name="requestId" value={requestId} />
     <input type="hidden" name="source" value={meeting ? "meeting" : source} />
     {meeting && <input type="hidden" name="provider" value={source} />}
     <div className="grid grid-cols-2 gap-2">

@@ -989,7 +989,7 @@ export const attendanceMonthly = pgTable(
 // Phase E: notification centre. One event per published change (or announcement); one recipient row per student, linked parent and teacher,
 // inserted set-based in the same transaction as the change. In-app inbox, unread counts and the staff WhatsApp "not yet informed" list read these.
 // ---------------------------------------------------------------------------------------------
-export const notificationKindEnum = pgEnum("notification_kind", ["class_cancelled", "class_moved", "class_extra", "class_substitute", "class_room", "class_restored", "announcement", "request_new", "request_decided", "homework_reminder", "class_started"]);
+export const notificationKindEnum = pgEnum("notification_kind", ["class_cancelled", "class_moved", "class_extra", "class_substitute", "class_room", "class_restored", "announcement", "request_new", "request_decided", "homework_reminder", "class_started", "class_planned"]);
 export const notificationRoleEnum = pgEnum("notification_role", ["student", "parent", "teacher", "admin"]);
 
 export const notificationEvents = pgTable(
@@ -997,6 +997,7 @@ export const notificationEvents = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     kind: notificationKindEnum("kind").notNull(),
+    liveClassId: uuid("live_class_id"),
     /** Null only for an announcement to every branch. */
     branchId: uuid("branch_id").references(() => branches.id),
     batchId: uuid("batch_id").references(() => batches.id),
@@ -1018,7 +1019,7 @@ export const notificationEvents = pgTable(
     closureId: uuid("closure_id"),
     bulkId: uuid("bulk_id"),
   },
-  (t) => [index("notification_events_branch_created_idx").on(t.branchId, t.createdAt, t.id), index("notification_events_batch_idx").on(t.batchId), index("notification_events_announcement_idx").on(t.announcementId).where(sql`${t.announcementId} is not null`)],
+  (t) => [uniqueIndex("live_notice_once").on(t.liveClassId, t.kind), index("notification_events_branch_created_idx").on(t.branchId, t.createdAt, t.id), index("notification_events_batch_idx").on(t.batchId), index("notification_events_announcement_idx").on(t.announcementId).where(sql`${t.announcementId} is not null`)],
 );
 
 /**
@@ -1671,7 +1672,32 @@ export const liveEvents = pgTable("live_events", {
   createdAt: ts(),
 }, (t) => [index("live_events_branch_idx").on(t.branchId, t.id), index("live_events_age_idx").on(t.createdAt)]);
 
+export const liveGoogle = pgTable("live_google", {
+  userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  token: text("token").notNull(),
+  youtube: boolean("youtube").notNull(),
+  meet: boolean("meet").notNull(),
+});
+
+export const liveWaConsent = pgTable("live_wa_consent", {
+  studentId: uuid("student_id").primaryKey().references(() => students.id, { onDelete: "cascade" }),
+  phone: text("phone").notNull(),
+  recordedBy: uuid("recorded_by").notNull().references(() => users.id),
+  createdAt: ts(),
+});
+
+export const liveWa = pgTable("live_wa", {
+  eventId: uuid("event_id").notNull().references(() => notificationEvents.id, { onDelete: "cascade" }),
+  phone: text("phone").notNull(),
+  status: text("status").notNull().default("queued"),
+  attempts: integer("attempts").notNull().default(0),
+}, t => [primaryKey({ columns: [t.eventId, t.phone] })]);
+
 export const liveClasses = pgTable("live_classes", {
+  origin: text("origin").notNull().default(""),
+  requestId: uuid("request_id").unique(),
+  managed: boolean("managed").notNull().default(false),
+  checkAfter: timestamp("check_after", { withTimezone: true }),
   meetingId: text("meeting_id").notNull().default(""),
   passcode: text("passcode").notNull().default(""),
   reusable: boolean("reusable").notNull().default(false),

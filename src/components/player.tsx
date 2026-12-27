@@ -19,15 +19,16 @@ export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s
 export type PlayerLabels = { title: string; resumed: string; saved: string; fullscreen: string };
 const EN_LABELS: PlayerLabels = { title: "Lecture video", resumed: "Resumed from {time}.", saved: "Playback position is saved automatically.", fullscreen: "Fullscreen" };
 
-export function VideoPlayer({ itemId, videoId, start, watermark, track, labels = EN_LABELS }: { itemId: string; videoId: string; start: number; watermark: string; track: boolean; labels?: PlayerLabels }) {
+export function VideoPlayer({ itemId, videoId, start, watermark, track, live, labels = EN_LABELS }: { itemId: string; videoId: string; start: number; watermark: string; track: boolean; live?: boolean; labels?: PlayerLabels }) {
   const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const pos = useRef({ t: start, dur: 0, done: false, sent: -1 });
   const src = useMemo(() => {
     const q = new URLSearchParams({ rel: "0", modestbranding: "1", playsinline: "1", fs: "0", enablejsapi: "1", iv_load_policy: "3" });
     if (start > 3) q.set("start", String(Math.floor(start)));
+    if (live) { q.set("autoplay", "1"); q.set("mute", "1"); }
     return `${YT_ORIGIN}/embed/${encodeURIComponent(videoId)}?${q.toString()}`;
-  }, [videoId, start]);
+  }, [videoId, start, live]);
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
@@ -67,7 +68,7 @@ export function VideoPlayer({ itemId, videoId, start, watermark, track, labels =
 
   return (
     <div>
-      <div ref={box} className="relative aspect-video w-full overflow-hidden rounded-2xl bg-black shadow-card" data-testid="player-box">
+      <div ref={box} className="relative aspect-video min-h-[200px] w-full overflow-hidden rounded-2xl bg-black shadow-card" data-testid="player-box">
         {
           <iframe
             ref={frame}
@@ -80,15 +81,15 @@ export function VideoPlayer({ itemId, videoId, start, watermark, track, labels =
           />
         }
         {/* Deterrent watermark: the signed-in viewer's name, drifting so it cannot be cropped out of a screen recording. */}
-        <div className="pointer-events-none absolute inset-0 select-none overflow-hidden" aria-hidden data-testid="watermark-layer">
+        {track && <div className="pointer-events-none absolute inset-0 select-none overflow-hidden" aria-hidden data-testid="watermark-layer">
           <span className="wm wm-a" data-testid="watermark">
             {watermark}
           </span>
           <span className="wm wm-b">{watermark}</span>
-        </div>
+        </div>}
       </div>
       <div className="mt-2 flex items-center justify-between gap-2">
-        <p className="text-xs text-muted">{start > 3 ? labels.resumed.replace("{time}", clock(start)) : labels.saved}</p>
+        <p className="text-xs text-muted">{live ? "Tap play or unmute to hear the class." : !track ? "YouTube may still be processing the recording." : start > 3 ? labels.resumed.replace("{time}", clock(start)) : labels.saved}</p>
         <Button type="button" variant="ghost" size="sm" onClick={() => box.current?.requestFullscreen?.().catch(() => {})}>
           <Maximize2 className="size-4" aria-hidden /> {labels.fullscreen}
         </Button>

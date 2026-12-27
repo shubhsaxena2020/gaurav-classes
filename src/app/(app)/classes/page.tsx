@@ -1,4 +1,5 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { kickDrain } from "@/server/kick";
 import { JoinMeeting } from "@/components/live/join";
 import { redirect } from "next/navigation";
 import { getDb, isDemoMode } from "@/db";
@@ -21,7 +22,9 @@ async function create(_: { error?: string }, data: FormData) {
   let id: string;
   try {
     const user = await requirePerm("live.host");
-    id = await createRoom(await getDb(), scopeOf(user), Object.fromEntries(data));
+    const origin = new URL(process.env.LIVE_ORIGIN || (await headers()).get("origin")!).origin;
+    id = await createRoom(await getDb(), scopeOf(user), Object.fromEntries(data), origin);
+    kickDrain();
     (await cookies()).set("gc-teach-" + user.id, String(data.get("provider") ?? data.get("source")), { httpOnly: true, sameSite: "lax", path: "/classes", maxAge: 31536000 });
   } catch (e) {
     if (e instanceof RunningClass) return { error: e.message, roomId: e.roomId };
@@ -52,7 +55,7 @@ export default async function Classes({ searchParams }: { searchParams: Promise<
     <FeedRefresh cursor={events[0]?.id ?? 0} />
     <div className="grid items-start gap-3 sm:gap-5 lg:grid-cols-5">
       {staff && <Card className="p-4 sm:p-5 lg:col-span-2 lg:row-span-2">
-        {options.length ? <NewClass action={create} saved={saved} initial={initial} batches={options} slot={current?.id} subject={current?.subject} /> : "Choose an active batch or a class starting within 30 minutes."}
+        {options.length ? <NewClass request={crypto.randomUUID()} action={create} saved={saved} initial={initial} batches={options} slot={current?.id} subject={current?.subject} /> : "Choose an active batch or a class starting within 30 minutes."}
         {s.role === "super_admin" && <aside className="mt-5 border-t border-line pt-4 text-sm">
           <h3 className="font-bold">Connect Zoom or Google account</h3>
           <p className="mt-1 text-muted">Automatic meeting creation is not connected. Needs the centre&apos;s account. Links work without it.</p>

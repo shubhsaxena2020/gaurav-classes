@@ -27,6 +27,23 @@ async function post(id: string, cmd: Command) {
   return await res.json() as Snapshot;
 }
 
+function Countdown({ start }: { start: Date }) {
+  const [seconds, setSeconds] = useState<number>();
+  useEffect(() => {
+    const tick = () => setSeconds(Math.max(0, Math.ceil((start.getTime() - Date.now()) / 1000)));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [start]);
+  return <Card className="space-y-2 p-6 text-center">
+    {!!seconds && <p className="text-sm font-semibold text-muted">Starts in</p>}
+    {!!seconds && <p role="timer" className="text-4xl font-bold tabular-nums">
+      {[Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(n => String(n).padStart(2, "0")).join(":")}
+    </p>}
+    <p>Waiting for the teacher to start this class. This page updates automatically.</p>
+  </Card>;
+}
+
 type Props = { room: Room; staff: boolean; roster: Awaited<ReturnType<typeof rollCall>>; userId: string; watermark: string };
 export function Classroom({ room, staff, roster, userId, watermark }: Props) {
   const router = useRouter();
@@ -204,7 +221,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
     </p>}
     <FormMessage state={{ error }} />
     {running && <LinkButton href={"/classes/" + running}>Open running class</LinkButton>}
-    {status === "planned" && <Card className="p-5">Waiting for the teacher to start this class.</Card>}
+    {status === "planned" && <Countdown start={room.plannedAt} />}
     {staff && (ending || (status === "ended" && !room.recording)) &&
       <form className="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface p-4" action={async fd => {
         const recording = String(fd.get("recording") ?? "");
@@ -233,6 +250,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
       </form>}
     {status === "ended" && <div className="space-y-4">
       {staff && <ClassDraft id={room.id}/>}
+      {room.source === "youtube" && room.recording === room.link && <VideoPlayer itemId={room.id} videoId={room.link} start={0} track={false} watermark={watermark} />}
       {room.recording && <LinkButton href={staff ? "/content/" + room.batchId : "/learn/" + room.batchId}>View recording in study material</LinkButton>}
       {staff && (room.confirmedAt ? <p className="font-bold text-ok">Attendance confirmed</p> :
         <Panel title="Review attendance">
@@ -268,7 +286,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
             enqueue({ type: "stroke", stroke });
           }} />
           {room.source === "board" && (staff || state.camera) && <Camera host={userId === room.hostId} student={!staff} userId={userId} state={state} send={send} />}
-        </Card> : <VideoPlayer itemId={room.id} videoId={room.link} start={0} track={false} watermark={watermark} />}
+        </Card> : <VideoPlayer live itemId={room.id} videoId={room.link} start={0} track={false} watermark={watermark} />}
       </div>
       <div className="min-w-0 space-y-3">
         <nav className="flex gap-1 rounded-xl border border-line bg-surface p-1" aria-label="Classroom">

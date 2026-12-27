@@ -7,13 +7,14 @@ import { members } from "./live-members";
 import { audit } from "@/lib/audit";
 import { inLiveWindow, nowMinIST } from "@/lib/dashboard-math";
 import { AuthzError, UserError } from "@/lib/errors";
-import { parseIstLocal, todayIST } from "@/lib/money";
+import { formatDate, parseIstLocal, todayIST } from "@/lib/money";
+import { indiaTime } from "@/lib/live";
 import { can } from "@/lib/permissions";
 import { isUuid, workableBatch } from "./access";
 import { saveSheet } from "./attendance";
 import { addChapter, addItem, parseYoutubeId } from "./content";
 import { emitLive, liveBatchIds } from "./live-events";
-import { notifyClassChange } from "./notifications";
+import { batchLabel, notifyClassChange } from "./notifications";
 import { branchCond, type Scope } from "./scope";
 import { placeBoardReview } from "./board-review";
 
@@ -63,15 +64,16 @@ export function logRoom(db: DB, s: Scope, r: Room, action: string) {
 }
 
 const createSchema = z.object({
+  requestId: z.string().uuid().optional(),
   batchId: z.string().uuid(), title: z.string().trim().min(2).max(100), source: z.enum(["board", "meeting", "youtube"]),
   provider: z.enum(["meet", "zoom"]).optional(), reuse: z.literal("yes").optional(),
   link: z.string().trim().max(12000).default(""), slot: z.string().uuid().or(z.literal("")).default(""), time: z.string().default(""),
 });
 
-export async function createRoom(db: DB, s: Scope, raw: unknown) {
+export async function createRoom(db: DB, s: Scope, raw: unknown, origin = "") {
   const parsed = createSchema.safeParse(raw);
   if (!parsed.success) throw new UserError("Choose a batch, source and title of 2 to 100 characters.");
-  const { batchId, title, source, slot, time, link } = parsed.data;
+  const { batchId, title, source, slot, time, link, requestId } = parsed.data;
   const batch = await workableBatch(db, s, batchId);
   if (!batch?.active) throw new AuthzError();
   const plannedAt = time ? parseIstLocal(time) : new Date();
@@ -82,6 +84,11 @@ export async function createRoom(db: DB, s: Scope, raw: unknown) {
   if (source === "meeting" && !meeting) throw new UserError("Paste a joining link or invitation for the selected Google Meet or Zoom meeting.");
   return db.transaction(async rawTx => {
     const tx = rawTx as unknown as DB;
+    if (requestId) {
+      await tx.select({ id: batches.id }).from(batches).where(eq(batches.id, batchId)).for("no key update");
+      const [prior] = await tx.select({ id: rooms.id }).from(rooms).where(and(eq(rooms.requestId, requestId), eq(rooms.hostId, s.userId), eq(rooms.batchId, batchId)));
+      if (prior) return prior.id;
+    }
     const reusable = !!meeting && parsed.data.reuse === "yes";
     if (meeting) {
       await tx.select({ id: batches.id }).from(batches).where(eq(batches.id, batchId)).for("no key update");
@@ -95,14 +102,25 @@ export async function createRoom(db: DB, s: Scope, raw: unknown) {
       if (!inLiveWindow(o)) throw new UserError("Start a live class from 30 minutes before it begins until it ends.");
       duration = o.endMin - o.startMin;
     }
-    const [room] = await tx.insert(rooms).values({ batchId, branchId: batch.branchId, title, source, link: video ?? meeting?.url ?? "",
+    const [room] = await tx.insert(rooms).values({ batchId, branchId: batch.branchId, title, source, origin, requestId, link: video ?? meeting?.url ?? "",
       meetingId: meeting?.meetingId, passcode: meeting?.passcode, reusable, hostId: s.userId, occurrenceId: slot || null, plannedAt, duration }).onConflictDoNothing().returning();
     if (!room) throw new UserError("This slot already has a room. Open it from Live classes.");
     await logRoom(tx, s, room, "create");
     if (!time) await startRoom(tx, s, room);
-    else await emitLive(tx, room.branchId, "class_planned", room);
+    else await classNotice(tx, s, room, "class_planned");
     return room.id;
   });
+}
+
+async function classNotice(tx: DB, s: Scope, room: Room, kind: "class_planned" | "class_started") {
+  const when = kind === "class_started" ? new Date() : room.plannedAt;
+  const batch = await batchLabel(tx, room.batchId);
+  await notifyClassChange(tx, s, {
+    kind, liveClassId: room.id, branchId: room.branchId, batchId: room.batchId, startsOn: todayIST(when),
+    title: (kind === "class_started" ? "Live now · " : "Scheduled · ") + room.title,
+    body: batch + " · " + formatDate(todayIST(when)) + " · " + indiaTime(when) + " IST",
+  }, []);
+  await emitLive(tx, room.branchId, kind, room);
 }
 
 export async function startRoom(tx: DB, s: Scope, r: Room) {
@@ -114,8 +132,7 @@ export async function startRoom(tx: DB, s: Scope, r: Room) {
   if (running) throw new RunningClass(running.id);
   await tx.update(rooms).set({ startedAt: new Date(), hostId: s.userId }).where(eq(rooms.id, r.id));
   if (r.source === "board") await placeBoardReview(tx, s, r);
-  await notifyClassChange(tx, s, { kind: "class_started", title: "Live now", body: r.title + " has started. Join from Home or Live classes.", branchId: r.branchId, batchId: r.batchId, startsOn: todayIST() }, []);
-  await emitLive(tx, r.branchId, "class_started", r);
+  await classNotice(tx, s, r, "class_started");
   await logRoom(tx, s, r, "start");
 }
 

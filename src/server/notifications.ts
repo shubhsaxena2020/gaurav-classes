@@ -4,6 +4,7 @@ import { batches, notificationEvents, notificationRecipients, students } from "@
 import { audit } from "@/lib/audit";
 import { UserError } from "@/lib/errors";
 import { normalizePhone } from "@/lib/phone";
+import { todayIST } from "@/lib/money";
 import { waLink } from "@/lib/whatsapp";
 import { isUuid } from "./access";
 import { members } from "./live-members";
@@ -21,6 +22,7 @@ type Kind = (typeof notificationEvents.$inferInsert)["kind"];
 type Actor = { userId: string; userName: string };
 
 export type EventInput = {
+  liveClassId?: string;
   kind: Kind;
   branchId: string | null;
   batchId?: string | null;
@@ -53,6 +55,7 @@ async function insertEvent(tx: DB, actor: Actor, e: EventInput): Promise<string>
     .insert(notificationEvents)
     .values({
       kind: e.kind,
+      liveClassId: e.liveClassId,
       branchId: e.branchId,
       batchId: e.batchId ?? null,
       exceptionId: e.exceptionId ?? null,
@@ -116,8 +119,9 @@ async function fanOutTeachers(tx: DB, eventId: string, branchId: string | null, 
  */
 export async function notifyClassChange(tx: DB, actor: Actor, e: EventInput & { batchId: string; startsOn: string }, teacherIds: string[]) {
   const eventId = await insertEvent(tx, actor, e);
-  const audience = members(sql`${e.batchId}::uuid`, sql`${e.startsOn}::date`, sql`${e.kind === "class_started"}::boolean`);
-  await fanOutFamilies(tx, eventId, sql`(s.id, s.branch_id) in ${audience}`, { students: true, parents: e.kind !== "class_started" });
+  const live = e.kind === "class_started" || e.kind === "class_planned";
+  const audience = members(sql`${e.batchId}::uuid`, sql`${live ? todayIST() : e.startsOn}::date`, sql`${live}::boolean`);
+  await fanOutFamilies(tx, eventId, sql`s.branch_id = ${e.branchId}::uuid and (s.id, s.branch_id) in ${audience}`, { students: true, parents: e.kind !== "class_started" });
   await fanOutTeachers(tx, eventId, e.branchId, actor, teacherIds);
   await enqueuePush(tx, [eventId]);
   return eventId;
@@ -363,6 +367,7 @@ export function rowsOf<T>(res: unknown): T[] {
 const firstRow = <T>(res: unknown) => rowsOf<T>(res)[0];
 
 export type InboxRow = {
+  liveClassId: string | null;
   id: string;
   important: boolean;
   kind: Kind;
@@ -384,6 +389,7 @@ export async function listInbox(db: DB, userId: string, opts: { cursor?: string 
     .select({
       id: r.id,
       kind: notificationEvents.kind,
+      liveClassId: notificationEvents.liveClassId,
       important: sql<boolean>`exists (select from announcements a where a.id = ${notificationEvents.announcementId} and a.pinned)`,
       title: notificationEvents.title,
       body: notificationEvents.body,
@@ -409,7 +415,7 @@ export async function listInbox(db: DB, userId: string, opts: { cursor?: string 
     .orderBy(desc(r.createdAt), desc(r.id))
     .limit(size + 1);
   const page = finishPage(rows, size, (x) => [x.createdText, x.id]);
-  return { ...page, rows: page.rows.map((x) => ({ id: x.id, important: x.important, kind: x.kind, title: x.title, body: x.body, startsOn: x.startsOn, createdAt: x.createdAt, read: !!x.readAt, studentName: x.studentName })) };
+  return { ...page, rows: page.rows.map((x) => ({ id: x.id, liveClassId: x.liveClassId, important: x.important, kind: x.kind, title: x.title, body: x.body, startsOn: x.startsOn, createdAt: x.createdAt, read: !!x.readAt, studentName: x.studentName })) };
 }
 
 /**
