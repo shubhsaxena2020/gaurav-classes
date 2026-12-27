@@ -14,8 +14,11 @@ export function Courses() {
           return (
             <a key={id} href={`/courses/${id}`} aria-label={`${name} course`}>
               <span>{name}</span>
-              <Image src={`/brand/${id}.webp`} alt="" width={420} height={420} unoptimized
-                style={{ "--object": `gc-${id}` } as React.CSSProperties} />
+              <picture>
+                <source media="(max-width: 480px)" srcSet={`/brand/thumbs/${id}.webp`} />
+                <Image src={`/brand/${id}.webp`} alt="" width={420} height={420} unoptimized fetchPriority="low"
+                  style={{ "--object": `gc-${id}` } as React.CSSProperties} />
+              </picture>
               <ArrowUpRight aria-hidden />
             </a>
           );

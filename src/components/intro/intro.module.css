@@ -175,6 +175,7 @@
 .grid > :is(:nth-child(3),:nth-child(5)) { color: var(--paper); background: var(--red); }
 .grid > :is(:nth-child(4),:nth-child(6)) { color: var(--paper); background: var(--green); }
 .grid span { font: 400 4.3vw/1.1 var(--display); text-transform: uppercase; }
+.grid picture { display: contents; }
 .grid img { width: 81%; transform: rotate(-6deg); transition: transform .55s cubic-bezier(.3,1.5,.45,1); filter: drop-shadow(2px 12px 6px #30140e30); }
 .grid > :nth-child(even) img { transform: rotate(6deg); }
 .grid > :is(:hover,:focus-visible) img { transform: translateY(-8%) rotateY(-14deg) rotateZ(5deg) scale(1.15); }
