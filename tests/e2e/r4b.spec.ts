@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { PDFDocument } from "pdf-lib";
 import { ACCOUNTS, loginAs } from "./helpers";
 import { PAPERS, paperPdf } from "../../scripts/ai-eval/fixtures/papers";
 
@@ -44,6 +46,44 @@ async function ask(page: Page, text: string) {
   await page.getByTestId("assistant-input").fill(text);
   await page.getByTestId("assistant-send").click();
 }
+
+test("the report PDF button downloads a readable document", async ({ page, baseURL }) => {
+  const code = process.env.E2E_EXAM_CODE;
+  test.skip(!scripted && !code, "needs the scripted demo or a local exam pilot");
+  if (code) {
+    expect(new URL(baseURL!).hostname).toMatch(/^(localhost|127\.0\.0\.1)$/);
+    await page.goto("/demo");
+    await page.locator("[name=code]").fill(code);
+    await page.locator("[name=code]").press("Enter");
+    const owner = page.locator("button[value=super_admin]");
+    // A fresh sample pilot seeds the in-memory exam database on the first login.
+    await expect(owner).toBeVisible({ timeout: 90_000 });
+    const login = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/demo"));
+    await owner.click();
+    await (await login).finished();
+    // Reproduce the failing pilot card without requiring a model or a particular wording.
+    // Only the chat stream is stubbed. The action refreshes the teacher from the sample DB.
+    const card = { type: "report", title: "Abhishek Verma", asOf: new Date().toISOString(), stats: [], sections: [],
+      source: { tool: "person_report", args: { kind: "teacher", name: "Abhishek Verma" } } };
+    await page.route("**/api/assistant/turn", route => route.fulfill({
+      contentType: "application/x-ndjson",
+      body: [{ type: "card", card }, { type: "done", outcome: "answer", cards: [card] }]
+        .map(event => JSON.stringify(event) + "\n").join(""),
+    }));
+  } else {
+    await switchOn(page);
+  }
+  await ask(page, code ? "Show the full teacher report for Abhishek Verma." : "Show this month's fees in a graph.");
+  const pdf = page.getByTestId("assistant-reply").last().getByRole("button", { name: "PDF", exact: true }).last();
+  await expect(pdf).toBeVisible({ timeout: 45_000 });
+  const pending = page.waitForEvent("download");
+  await pdf.click();
+  const file = await pending;
+  expect(file.suggestedFilename()).toMatch(/\.pdf$/i);
+  const bytes = await readFile(await file.path());
+  expect(bytes.subarray(0, 5).toString()).toBe("%PDF-");
+  expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(0);
+});
 
 test.describe("assistant (scripted model)", () => {
   test.skip(!scripted, "needs a server started with AI_TEST_PROVIDER=scripted");
