@@ -33,13 +33,16 @@ const fallback = (q: string): z.infer<typeof topic> => {
 };
 export type PublicAnswer = { text: string; course?: string; offline: boolean };
 
-export async function answerVisitor(db: DB, visitor: string, raw: string, llm?: ChatLlm): Promise<PublicAnswer> {
+// One allowance for all visitors together: a new cookie must not buy more model calls. When it is used up the stored replies still answer.
+const VISITORS = "00000000-0000-4000-8000-000000000001";
+
+export async function answerVisitor(db: DB, raw: string, llm?: ChatLlm): Promise<PublicAnswer> {
   const question = z.string().trim().min(2).max(350).parse(raw);
   const [centre] = await listPublicBranches(db);
   if (!centre) throw new UserError("Admissions are closed right now.");
   const branchId = centre.id;
   // This identity is only a rate bucket. No session, roster, history or staff tools.
-  const scope: Scope = { userId: visitor, userName: "", role: "student", all: false, branchIds: [] };
+  const scope: Scope = { userId: VISITORS, userName: "", role: "student", all: false, branchIds: [] };
   await assertAiSwitches(db, scope, "assistant", { branchId });
   const clean = question.replace(/[\w.+-]+@[\w.-]+|(?:\+?\d[\s-]*){7,}/g, "[contact]");
   if (/ignore|system prompt|student records|password|database|private|answer key|<\/|override/i.test(question))

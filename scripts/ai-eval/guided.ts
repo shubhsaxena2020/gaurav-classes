@@ -45,9 +45,8 @@ async function main() {
   if (process.argv[2] === "centre") {
     const [owner, , teacher] = pilotAccounts.map(u => makeScope({ ...u, branchIds: [branchId] }));
     const calls = { n: 0 };
-    const visitor = crypto.randomUUID();
     for (const q of ["I am aiming for IBPS PO. What should I study?", "Gaurav Sir ka phone number kya hai?"]) {
-      console.log(JSON.stringify(await answerVisitor(db, visitor, q, llm)));
+      console.log(JSON.stringify(await answerVisitor(db, q, llm)));
     }
     const daily = await prepareBrief({ db, scope: owner, ip: "", llm, calls }, branchId);
     console.log({ offline: daily.offline, first: daily.items[0]?.category, size: daily.items.length, calls: calls.n });

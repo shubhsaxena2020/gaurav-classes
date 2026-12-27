@@ -19,7 +19,7 @@ export async function siteAction(action: "ask" | "review" | "confirm", value: un
     const visitor = isUuid(existing) ? existing : crypto.randomUUID();
     if (!existing || visitor !== existing) jar.set("gc_visitor", visitor, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", maxAge: 3600, path: "/" });
     const db = await getDb();
-    if (action === "ask" && typeof value === "string") return await answerVisitor(db, visitor, value);
+    if (action === "ask" && typeof value === "string") return await answerVisitor(db, value);
     enforceLimit("site-request:" + ip, 10, 600000, "admission actions");
     if (action === "review") return { card: await previewVisitor(db, visitor, value) };
     if (action !== "confirm" || !isUuid(value)) return { error: "Check the request and try again." };
