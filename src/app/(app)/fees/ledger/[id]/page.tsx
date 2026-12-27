@@ -65,7 +65,7 @@ export default async function LedgerPage({ params }: { params: Promise<{ id: str
               <span className="tabular text-muted">
                 {formatINR(i.paidPaise)} of {formatINR(i.amountPaise)}
               </span>
-              <Badge tone={TONE[i.status]}>{i.status}</Badge>
+              <Badge tone={TONE[i.status]}>{i.status === "due" && i.dueOn > todayIST() ? "upcoming" : i.status}</Badge>
             </div>
           ))}
           {!l.instalments.length && <p className="px-5 py-6 text-sm text-muted">No fee has been assigned yet.</p>}

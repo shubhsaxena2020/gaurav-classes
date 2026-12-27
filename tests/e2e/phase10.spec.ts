@@ -51,7 +51,7 @@ test("full flow: admission, student login, content, test, results and fee dues",
   await expect(card).toBeVisible();
   await card.getByRole("button", { name: /Approve/ }).click();
   await expect(a.locator("li", { hasText: NAME })).toHaveCount(0);
-  await a.getByText(NAME).locator("..").getByRole("link", { name: "Open student and issue login" }).first().click();
+  await a.getByText(NAME).locator("..").getByRole("link", { name: "Open student: set the fee and login" }).first().click();
   await expect(a.getByRole("heading", { name: NAME })).toBeVisible();
   const loginCard = a.getByTestId("student-login-card");
   await expect(loginCard).toContainText(PHONE);

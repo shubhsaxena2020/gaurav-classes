@@ -187,6 +187,7 @@ const en = {
   "fees.noBatch": "No fee records yet",
   "fees.instalments": "Instalments",
   "fees.dueOn": "Due {date}",
+  "fees.left": "{amount} left",
   "fees.discount": "Discount {amount}",
   "inst.paid": "Paid",
   "inst.partial": "Part paid",

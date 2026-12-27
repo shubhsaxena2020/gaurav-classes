@@ -97,7 +97,7 @@ export default async function AdmissionsPage() {
                 <span className="font-semibold">{r.name}</span>
                 {r.status === "approved" && r.studentId ? (
                   <Link href={`/students/${r.studentId}`} prefetch={false} className="text-xs font-semibold text-brand underline">
-                    Open student and issue login
+                    Open student: set the fee and login
                   </Link>
                 ) : (
                   <span />

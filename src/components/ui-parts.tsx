@@ -20,7 +20,7 @@ const STATE_TONE = { upcoming: "neutral", open: "brand", in_progress: "warn", su
 
 export function TestCard({ test, href, t, locale }: { test: StudentTestRow; href: string } & V) {
   const when =
-    test.state === "upcoming" ? t("tests.opensOn", { date: fmtDateTime(test.startsAt, locale) }) : test.state === "open" || test.state === "in_progress" ? t("tests.openUntil", { date: fmtDateTime(test.endsAt, locale) }) : t("tests.closedOn", { date: fmtDateTime(test.endsAt, locale) });
+    test.state === "upcoming" ? t("tests.opensOn", { date: fmtDateTime(test.startsAt, locale) }) : test.state === "open" || test.state === "in_progress" || new Date(test.endsAt) > new Date() ? t("tests.openUntil", { date: fmtDateTime(test.endsAt, locale) }) : t("tests.closedOn", { date: fmtDateTime(test.endsAt, locale) });
   return (
     <Link href={href} prefetch={false} className="block rounded-2xl border border-line bg-surface p-4 shadow-card hover:border-brand/40" data-testid="test-card">
       <div className="flex items-start gap-3">

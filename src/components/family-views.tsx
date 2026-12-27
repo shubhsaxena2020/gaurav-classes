@@ -126,7 +126,7 @@ export function FeesView({ fee, t, locale }: { fee: FeeView } & V) {
             {l.instalments.map((i) => (
               <li key={i.id} className="flex items-center gap-3 px-4 py-3">
                 <div className="min-w-0 flex-1">
-                  <p className="tabular text-sm font-bold">{formatINR(i.amountPaise)}</p>
+                  <p className="tabular text-sm font-bold">{formatINR(i.amountPaise)}{i.paidPaise > 0 && i.paidPaise < i.amountPaise && <span className="font-medium text-muted"> · {t("fees.left", { amount: formatINR(i.amountPaise - i.paidPaise) })}</span>}</p>
                   <p className="text-xs text-muted">{t("fees.dueOn", { date: fmtDate(i.dueOn, locale) })}</p>
                 </div>
                 <Badge tone={instTone[i.status]}>{t(`inst.${i.status}` as "inst.paid")}</Badge>
