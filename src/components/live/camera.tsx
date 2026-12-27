@@ -28,6 +28,9 @@ export function Camera({ host, student, userId, state, send }: {
   const [sharing, setSharing] = useState(false);
   const [busy, setBusy] = useState(false);
   const mine = state.people.find(p => p.id === userId)?.peer;
+  // A viewer mounted with a lease has reloaded and lost the old peer connection.
+  const [inherited] = useState(student ? mine : null);
+  const renewed = useRef(false);
   useEffect(() => {
     const connections = peers.current;
     return () => {
@@ -45,6 +48,13 @@ export function Camera({ host, student, userId, state, send }: {
       if (!camera || !viewers.some(v => v.peer === key)) { pc.close(); connections.delete(key); }
     }
     if (!camera || (!host && !student)) return;
+    if (inherited && mine === inherited) {
+      if (!renewed.current) {
+        renewed.current = true;
+        void send({ type: "watch", on: true });
+      }
+      return;
+    }
     function connect(peer: string) {
       const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
       connections.set(peer, pc);
@@ -82,7 +92,7 @@ export function Camera({ host, student, userId, state, send }: {
     for (const u of state.updates) if (u.kind === "signal" && (u.body as Signal).camera === camera) {
       void handle(u.body as Signal, u.userId).catch(() => setError(failure));
     }
-  }, [host, student, mine, state, send]);
+  }, [host, student, mine, inherited, state, send]);
 
   useEffect(() => {
     if (!mine || host) return;

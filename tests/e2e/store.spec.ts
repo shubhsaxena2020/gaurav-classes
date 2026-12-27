@@ -153,6 +153,35 @@ async function saveGstin(page: Page, value: string) {
   await expect(page.getByLabel("Apply GST per item")).toHaveCount(value ? 1 : 0);
 }
 
+test("duplicate bill uses today's catalogue rate and preserves the original", async ({ page, baseURL }) => {
+  test.skip(!baseURL || !["localhost", "127.0.0.1"].includes(new URL(baseURL).hostname), "Local demo only");
+  await signIn(page, ACCOUNTS.adminGeeta, "/bills");
+  await page.getByRole("button", { name: /Bank Data Interpretation/ }).click();
+  await page.getByRole("button", { name: /Issue bill/ }).click();
+  const duplicate = page.getByRole("link", { name: "Duplicate" });
+  await expect(duplicate).toBeVisible();
+  const original = page.url();
+  async function price(value: string) {
+    await page.goto("/products");
+    await page.getByRole("row").filter({ hasText: "Bank Data Interpretation" }).getByRole("link", { name: "Edit" }).click();
+    await page.getByLabel(/Selling price/).first().fill(value);
+    await page.getByRole("button", { name: "Save product" }).click();
+    await page.waitForURL("**/products");
+  }
+  await price("280");
+  try {
+    await page.goto(original);
+    await expect(page.getByTestId("bill-paper")).toContainText("₹275");
+    await duplicate.click();
+    await expect(page.getByTestId("bill-line").locator("output").first()).toHaveText("₹280");
+    await page.getByRole("button", { name: /Issue bill/ }).click();
+    await expect(duplicate).toBeVisible();
+    await expect(page.getByTestId("bill-paper")).toContainText("₹280");
+  } finally {
+    await price("275");
+  }
+});
+
 const sampleGstin = "09DEMPC1234A1Z2";
 test("keyboard bill, owner settings, live totals and paper sizes", async ({ page, baseURL }) => {
   test.skip(!shots || !baseURL || !["localhost","127.0.0.1"].includes(new URL(baseURL).hostname), "Local print evidence");

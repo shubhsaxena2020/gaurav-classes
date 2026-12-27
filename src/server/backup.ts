@@ -6,11 +6,11 @@ import { toCsv } from "@/lib/csv";
 import { createZip, readZip } from "@/lib/zip";
 
 /** Columns never written to a backup (password hashes). Restored users get an unusable hash and need a password reset. */
-export const EXCLUDED_COLUMNS: Record<string, string[]> = { users: ["passwordHash"], ai_calls: ["prompt"] };
+export const EXCLUDED_COLUMNS: Record<string, string[]> = { users: ["passwordHash"], ai_calls: ["prompt"], live_presence: ["peerId", "seenAt"] };
 /** Tables never written to a backup: login sessions are secrets and are meaningless after a restore. */
 /** report_exports holds transient gzip files (rebuilt on request, purged after 3 days); the summary tables ARE backed up (they equal what the ledger would rebuild). */
 /** R9: the assistant's chat history and previews (names, amounts, free text) are working state with their own 30-day lifecycle, not records to keep; a backup does not carry them. */
-export const EXCLUDED_TABLES = ["user_sessions", "report_exports", "ai_chat_messages", "ai_pending_actions", "ai_user_state", "auth_throttle", "ai_jobs", "live_events", "live_messages", "live_presence"];
+export const EXCLUDED_TABLES = ["user_sessions", "report_exports", "ai_chat_messages", "ai_pending_actions", "ai_user_state", "auth_throttle", "ai_jobs", "live_events", "live_messages"];
 /** Stored in place of a password hash on restore. It is not a valid bcrypt hash, so nobody can sign in until a reset. */
 export const RESTORED_PASSWORD_HASH = "!restored-reset-required";
 export const BACKUP_FORMAT = 1;
@@ -95,7 +95,7 @@ export async function restoreBackup(db: DB, zip: Buffer): Promise<Record<string,
   const files = new Map(readZip(zip).map((f) => [f.name, f.data]));
   const manifestRaw = files.get("manifest.json");
   if (!manifestRaw) throw new BackupError("manifest.json is missing: this is not a Gaurav Classes backup.");
-  const manifest = JSON.parse(manifestRaw.toString("utf8")) as { format: number; app: string };
+  const manifest = JSON.parse(manifestRaw.toString("utf8")) as { format: number; app: string; excluded?: { tables?: string[] } };
   if (manifest.app !== "gaurav-classes" || manifest.format !== BACKUP_FORMAT) throw new BackupError("This backup was made by a different version of the app.");
   const tables = orderedTables();
   for (const t of [schema.users, schema.branches]) {
@@ -107,6 +107,8 @@ export async function restoreBackup(db: DB, zip: Buffer): Promise<Record<string,
     for (const table of tables) {
       const name = getTableName(table);
       const raw = files.get(`data/${name}.json`);
+      // Earlier format-1 backups explicitly excluded presence.
+      if (!raw && name === "live_presence" && manifest.excluded?.tables?.includes(name)) continue;
       if (!raw) throw new BackupError(`data/${name}.json is missing from the backup.`);
       const rows = JSON.parse(raw.toString("utf8")) as Record<string, Json>[];
       const cols = getTableColumns(table);
@@ -116,6 +118,10 @@ export async function restoreBackup(db: DB, zip: Buffer): Promise<Record<string,
           if (k in r) o[k] = r[k] !== null && col.dataType === "date" ? new Date(r[k] as string) : r[k];
         }
         if (name === "users") o.passwordHash = RESTORED_PASSWORD_HASH;
+        if (name === "live_presence") {
+          o.peerId = null;
+          o.seenAt = new Date(0);
+        }
         return o;
       });
       for (let i = 0; i < revived.length; i += 500) await tx.insert(table).values(revived.slice(i, i + 500) as never);

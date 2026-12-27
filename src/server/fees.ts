@@ -1,8 +1,8 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import type { DB } from "@/db";
-import { batches, branchCounters, branches, cashCloses, storeEntries, collectionsDaily, enrolments, feeInstalments, feePlans, payments, programmes, refunds, students } from "@/db/schema";
+import { batches, branchCounters, branches, cashCloses, storeBills, storeEntries, collectionsDaily, enrolments, feeInstalments, feePlans, payments, programmes, refunds, students } from "@/db/schema";
 import { audit } from "@/lib/audit";
-import { AuthzError, UserError } from "@/lib/errors";
+import { AuthzError, BillError, UserError } from "@/lib/errors";
 import { REOPEN_REASONS, type ReopenReason } from "@/lib/cash-reasons";
 import { addDays, formatINR, gstOn, receiptLabel, splitAmount, todayIST, isRealDate } from "@/lib/money";
 import { afterCursor, decodeCursor, finishPage, pageSize, searchText, studentSearchCond, type CursorValue, type Page } from "./paging";
@@ -618,12 +618,19 @@ export async function assertDayOpen(tx: Tx, branchId: string, day: string) {
   if (c) throw new UserError(`The cash for ${day} is already closed${c.coverage === "centre" ? " for this centre" : " (closed before the centres were merged, for a former branch)"}. Record this on today's date instead, or ask the owner to reopen the day.`);
 }
 
+async function checkOpenBill(tx: Tx, branchId: string, enrolmentId: string) {
+  const [bill] = await tx.select({ id: storeBills.id, number: storeBills.number }).from(storeBills)
+    .where(and(eq(storeBills.branchId, branchId), isNull(storeBills.reversedOn),
+      sql`${storeBills.paid} < ${storeBills.total} and ${storeBills.lines} @> ${JSON.stringify([{ enrolmentId }])}::jsonb`)).limit(1);
+  if (bill) throw new BillError("Collect or cancel bill " + bill.number + " before changing this fee.", bill.id);
+}
+
 /**
  * Records a payment atomically. Inside one transaction it: locks the enrolment row, checks the amount against
  * the balance (so two simultaneous payments can never overpay), takes the next receipt number for the branch
  * (a row-locked counter, so numbers are unique and gap-free per branch) and inserts the payment.
  */
-export async function recordPayment(db: DB, scope: Scope, input: PaymentInput, ip = "") {
+export async function recordPayment(db: DB, scope: Scope, input: PaymentInput, ip = "", collectingBillId?: string) {
   const key = (input.idempotencyKey ?? "").trim().slice(0, 64) || null;
   if (!Number.isInteger(input.amountPaise) || input.amountPaise <= 0) throw new UserError("Enter an amount greater than zero.");
   if (!PAYMENT_MODES.includes(input.mode)) throw new UserError("Pick how the money was received.");
@@ -646,6 +653,7 @@ export async function recordPayment(db: DB, scope: Scope, input: PaymentInput, i
     }
     if (enr.status !== "active") throw new UserError("This enrolment is not active.");
     if (enr.totalFeePaise <= 0) throw new UserError("No fee is set for this enrolment yet. Assign a fee plan first.");
+    if (!collectingBillId) await checkOpenBill(tx, enr.branchId, enr.id);
     // Taking the branch counter first doubles as the branch-wide ledger lock: a cash close cannot slip in between the checks and the insert.
     const [counter] = await tx
       .insert(branchCounters)
@@ -790,7 +798,7 @@ export async function refundPayment(db: DB, scope: Scope, input: RefundInput, ip
     const [pay] = await tx.select().from(payments).where(and(eq(payments.id, input.paymentId), branchCond(scope, payments.branchId))).for("update");
     if (!pay) throw new UserError("Payment not found.");
     const [linked] = await tx.select({ id: storeEntries.billId }).from(storeEntries).where(eq(storeEntries.paymentId, pay.id));
-    if (linked && linked.id !== reversingBillId) throw new UserError("Refund this receipt from its bill under Bills so the sale is reversed too.");
+    if (linked && linked.id !== reversingBillId) throw new BillError("Reverse the bill to refund this receipt.", linked.id);
     if (refundedOn < pay.receivedOn) throw new UserError(`A refund cannot be dated before the payment it returns (received ${pay.receivedOn}).`);
     // Same lock order as recordPayment (enrolment, then the branch counter). Without this a refund and a payment on one enrolment could deadlock: the refund holds the
     // counter and its insert wants a key-share lock on the enrolment, while the payment holds the enrolment and wants the counter. Found by the phase I concurrency test.
@@ -805,6 +813,7 @@ export async function refundPayment(db: DB, scope: Scope, input: RefundInput, ip
         return Object.assign(seen, { replayed: true });
       }
     }
+    if (!reversingBillId) await checkOpenBill(tx, pay.branchId, pay.enrolmentId);
     await assertDayOpen(tx, pay.branchId, refundedOn);
     const [{ done }] = await tx.select({ done: sql<number>`coalesce(sum(${refunds.amountPaise}), 0)::int` }).from(refunds).where(eq(refunds.paymentId, pay.id));
     const left = pay.amountPaise - done;

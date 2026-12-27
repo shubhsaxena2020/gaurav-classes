@@ -97,6 +97,9 @@ export function Board({ staff, strokes, userId, laser, send, cameraOff }: { staf
       </button>)}
       {tool === "text" && <div className="w-full">
         <Input aria-label="Board text" value={text} maxLength={150} onChange={e => setText(e.target.value)} placeholder="Type here, then tap the board" />
+        <Button type="button" size="sm" disabled={!text.trim()} onClick={() => send({ tool: "text", ink, page, text, points: [60, 80] })}>
+          Place text at top left
+        </Button>
         {Array.from("π√²³×÷±≤≥≠θ∞∑").map(char => <button className="size-9 text-lg" key={char} onClick={() => setText(t => (t + char).slice(0, 150))}>{char}</button>)}
       </div>}
     </div>}
@@ -104,6 +107,9 @@ export function Board({ staff, strokes, userId, laser, send, cameraOff }: { staf
       backgroundImage: "linear-gradient(#ccdaee 1px,transparent 1px),linear-gradient(90deg,#ccdaee 1px,transparent 1px)", backgroundSize: "3.125% 5.55556%",
     } : undefined}>
       <canvas ref={canvas} width={1200} height={675} className="block w-full" aria-label="Live whiteboard" data-strokes={items.length} />
+      <div role="log" aria-label="Whiteboard text" className="sr-only">
+        {items.filter(s => s.tool === "text").map((s, i) => <p key={i}>{s.text}</p>)}
+      </div>
       {pointer?.page === page && <span aria-label="Laser spot" className="pointer-events-none absolute size-4 -translate-x-1/2 -translate-y-1/2 rounded-full bg-red-600 ring-4 ring-red-500/30" style={{ left: pointer.points[0] / 12 + "%", top: pointer.points[1] / 6.75 + "%" }} />}
       {staff && <canvas ref={overlay} className="absolute inset-0 w-full touch-none cursor-crosshair" width={1200} height={675} aria-label="Draw on board"
         onPointerDown={e => {

@@ -30,6 +30,17 @@ export async function placeOrder(db: DB, actor: { ctx: StudentContext; userId: s
   const branchId = branch.id;
   return db.transaction(async (raw) => {
     const tx = raw as unknown as DB;
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${p.token}))`);
+    const [old] = await tx.select().from(orders).where(eq(orders.token, p.token));
+    if (old) {
+      const sameCart = old.lines.length === p.items.length && old.lines.every((line, i) =>
+        line.productId === p.items[i].id && line.qty === p.items[i].qty && line.price === p.items[i].price);
+      if (!sameCart || old.branchId !== branchId || old.studentId !== (actor?.ctx.studentId ?? null)
+        || old.name !== (actor?.ctx.name ?? p.name) || old.phone !== (actor?.ctx.phone ?? p.phone)
+        || old.address !== p.address || old.mode !== p.mode || old.utr !== (p.mode === "upi" ? p.utr : ""))
+        throw new UserError("This form was already used for another order.");
+      return old;
+    }
     const lines = await reserve(tx, branchId, p.items.map((i) => ({ ...single("", i.price), productId: i.id, qty: i.qty })));
     const number = "GC-" + randomBytes(6).toString("hex").toUpperCase();
     const [row] = await tx.insert(orders).values({

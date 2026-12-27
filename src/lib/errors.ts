@@ -7,3 +7,7 @@ export class AuthzError extends Error {
 
 /** An expected, user-facing error. */
 export class UserError extends Error {}
+
+export class BillError extends UserError {
+  constructor(message: string, readonly billId: string) { super(message); }
+}

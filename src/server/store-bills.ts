@@ -53,7 +53,7 @@ async function collectTx(tx: DB, scope: Scope, bill: Bill, received: number, mod
     if (!part) continue;
     const current = await feeLine(tx, scope, bill.studentId!, l.enrolmentId);
     if (!current || current.instalmentId !== l.instalmentId || current.price !== l.price - applied) throw new UserError("The fee balance changed. Review the ledger before continuing.");
-    const receipt = await recordPayment(tx, scope, { enrolmentId: l.enrolmentId, amountPaise: part, mode, receivedOn: day, note: bill.number }, ip);
+    const receipt = await recordPayment(tx, scope, { enrolmentId: l.enrolmentId, amountPaise: part, mode, receivedOn: day, note: bill.number }, ip, billId);
     await tx.insert(entries).values({ branchId, billId, paymentId: receipt.id, day, mode, amount: 0 });
     remaining -= part;
   }
