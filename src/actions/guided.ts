@@ -9,6 +9,17 @@ import { limitUser } from "@/lib/rate-limit";
 import { studyTurn, type StudyReply } from "@/server/ai/agent/study";
 import { cancelPending, confirmPending } from "@/server/ai/agent/pending";
 import { kickDrain } from "@/server/kick";
+import { classDraft } from "@/server/ai/agent/recap";
+
+export async function draftLesson(id: string): Promise<{ text?: string; error?: string }> {
+  try {
+    const u = await requirePerm("live.host");
+    limitUser("assistant", u.id);
+    return { text: await classDraft({ db: await getDb(), scope: scopeOf(u), ip: await clientIp() }, id) };
+  } catch (e) {
+    return { error: toActionError(e).error };
+  }
+}
 
 export async function askStudy(text: string): Promise<StudyReply> {
   try {

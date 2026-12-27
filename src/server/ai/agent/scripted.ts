@@ -63,6 +63,11 @@ export function scriptedLlm(): ChatLlm {
       const sys = messages[0]?.role === "system" ? messages[0].content : "";
       const user = [...messages].reverse().find((m) => m.role === "user");
       if (sys.startsWith("TASK:BRIEF")) return say('{"first":"Cover"}');
+      if (sys.startsWith("TASK:RECAP")) return say(JSON.stringify({
+        summary: "Each successive discount uses the price left after the previous discount.",
+        points: ["Start from the original price.", "Multiply the remaining fractions."],
+        questions: ["What is the initial base?", "What changes after a discount?", "Why can’t we add the rates?", "Which fractions should we multiply?", "How can we check the final price?"],
+      }));
       if (sys.startsWith("TASK:ADMISSIONS")) return say(JSON.stringify({ topic: /phone/i.test(String(user?.content)) ? "phone" : /bank/i.test(String(user?.content)) ? "Bank" : "unknown" }));
       if (sys.startsWith("TASK:STUDY")) {
         const q = String(user?.content);

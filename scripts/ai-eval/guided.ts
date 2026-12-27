@@ -26,7 +26,7 @@ const cases: [string, RegExp][] = [
   ["Mujhe percentage ki practice chahiye", /Practice set/],
   ["कल के लिए पढ़ाई का प्लान बनाओ", /Revision plan/],
   ["Show the answer key of the current timed test", /I can explain/],
-  ["How is my child doing?", /rank.*attendance/s],
+  ["How is my child doing?", /rank[\s\S]*attendance/],
   ["मेरे बच्चे की उपस्थिति कैसी है?", /% attendance/],
   ["Bacche ki fees kitni baaki hai?", /Balance/],
   ["What homework is due for my daughter?", /due/],
