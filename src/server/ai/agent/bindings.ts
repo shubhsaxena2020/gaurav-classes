@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import type { DB } from "@/db";
-import { batches, enrolments, payments, refunds, testQuestions, tests } from "@/db/schema";
+import { batches, enrolments, feePlans, payments, refunds, testQuestions, tests, timetableOccurrences } from "@/db/schema";
 import { formatINR } from "@/lib/money";
 import type { PreviewLines } from "./tools";
 
