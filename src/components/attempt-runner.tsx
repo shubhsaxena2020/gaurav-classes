@@ -80,7 +80,7 @@ export function AttemptRunner({ attemptId, title, questions, saved, deadlineAt, 
     const retry = () => setSave(keepDraft(key, pending.current) ? "offline" : "memory");
     if (!navigator.onLine) return retry();
     sending.current = true;
-    setSave("saving");
+    if (packet.submit || Object.keys(packet.answers).length) setSave("saving");
     try {
       const r = await syncAttemptAction({ attemptId, practice, ...packet });
       offset.current = r.serverNow - Date.now();
@@ -117,7 +117,8 @@ export function AttemptRunner({ attemptId, title, questions, saved, deadlineAt, 
     pending.current = packet;
     const stored = keepDraft(key, packet);
     if (submit) setSubmitting(true);
-    setSave(navigator.onLine ? "saving" : stored ? "offline" : "memory");
+    if (!navigator.onLine) setSave(stored ? "offline" : "memory");
+    else if (submit || Object.keys(packet.answers).length) setSave("saving");
     clearTimeout(timer.current);
     timer.current = setTimeout(flush, delay);
   }, [capture, flush, key]);
