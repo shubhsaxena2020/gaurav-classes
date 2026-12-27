@@ -12,6 +12,18 @@ vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "93.184.21
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("research", () => {
+  it("ranks requested quantities above repeated exam headings across a long notice", () => {
+    const prefix = Array.from({length:2500},(_,i)=>"SSC CGL new notification page "+i+" application dates and instructions.").join("\n");
+    const body = prefix+"\nTentative vacancies: There are approx.12,256 vacancies.\nApplication fee: Rs. 100\nAge limit: 18 to 27 years.";
+    const page = {title:"SSC CGL 2026",date:"",url:"https://ssc.gov.in/notice.pdf",body,links:[]};
+    expect(factsFrom([page],"How many posts in the new SSC CGL notification?")[0].vacancies).toBe(12256);
+    expect(factsFrom([page],"SSC CGL fee")[0].quote).toContain("Rs. 100");
+    expect(factsFrom([page],"SSC CGL age")[0].quote).toContain("27 years");
+  });
+  it("orders recent cut-offs by supported year even when the older notice was official", () => {
+    const page = {title:"IBPS PO 2023",date:"",url:"https://ibps.in/notice.pdf",body:"IBPS PO cut-off 47 marks",links:[]};
+    expect(factsFrom([page,{...page,title:"IBPS PO 2025",url:"https://example.org/po"}],"Last IBPS PO cut-off")[0].year).toBe(2025);
+  });
   it("accepts missing rules and HTML, but never treats an access refusal or server error as permission", async () => {
     vi.spyOn(https, "get").mockImplementation(((url: URL, _: unknown, done: (r: Readable) => void) => {
       const statusCode = Number(url.hostname.split(".")[0]);
@@ -130,13 +142,14 @@ describe("research", () => {
     await tool.prepare({ ...ctx }, args);
     expect(fetched.filter(p => p === "/main" || p === "/notice.pdf")).toHaveLength(2);
     const calls = fake.mock.calls.length;
-    const delegated = await toolByName("web_search")!.prepare({ ...ctx }, { query: args.question });
-    expect(delegated).toMatchObject({ model: { searched: 3, opened: 2 } });
-    expect(fake.mock.calls.length - calls).toBe(3);
+    const links = await toolByName("web_search")!.prepare({ ...ctx }, { query: args.question });
+    // The chosen tool owns the call even when the message includes "research".
+    expect(links).toMatchObject({ model: { linksToRead: expect.any(Array) } });
+    expect(fake.mock.calls.length - calls).toBe(1);
     await tool.prepare(ctx, { ...args, queries: ["specific marks by topic"] });
-    expect(fake.mock.calls.length - calls).toBe(4);
+    expect(fake.mock.calls.length - calls).toBe(2);
     expect(JSON.stringify(fake.mock.calls.at(-1))).toContain("specific marks by topic");
     await tool.prepare(ctx, { ...args, queries: ["valid words", "9876543210"] });
-    expect(fake.mock.calls.length - calls).toBe(4);
+    expect(fake.mock.calls.length - calls).toBe(2);
   });
 });

@@ -28,6 +28,8 @@ export function publicUrl(raw: string) {
     || /\.(localhost|local|localdomain|internal|intranet|private|corp|lan|home|test|example|invalid|onion|arpa)$/.test(host)
     || host === "kubernetes.default") throw Error("Public websites only");
   url.hash = "";
+  for (const key of [...url.searchParams.keys()])
+    if (/^(?:utm_|gclid$|fbclid$|msclkid$)/i.test(key)) url.searchParams.delete(key);
   return url;
 }
 

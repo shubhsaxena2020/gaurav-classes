@@ -3,7 +3,7 @@ import { UserError } from "@/lib/errors";
 import { defineTool, registerTool, type ToolCtx } from "./tools";
 import { guard, sourceGroup } from "./web";
 import { bounded, publicUrl } from "./web-fetch";
-import { official, researchPage } from "./web-reader";
+import { fieldScore, official, researchPage, vacancyCount } from "./web-reader";
 import { search } from "./web-search";
 import { readPictures } from "./attachment-vision";
 
@@ -51,7 +51,7 @@ function topicTerms(question: string) {
 }
 
 // Prefer whole lines (including table rows) and keep short headings with what follows.
-function excerpts(body: string, terms: Set<string>, budget: number) {
+function excerpts(body: string, terms: Set<string>, budget: number, question: string) {
   const parts: string[] = [];
   let current = "";
   for (const line of body.split("\n")) {
@@ -64,7 +64,7 @@ function excerpts(body: string, terms: Set<string>, budget: number) {
     }
   }
   if (current) parts.push(current);
-  const ranked = [...new Set(parts)].map((part,i) => ({ part, i, score: overlap(part, terms) }))
+  const ranked = [...new Set(parts)].map((part,i) => ({ part, i, score: fieldScore(part, question) + overlap(part, terms) }))
     .sort((a,b) => b.score - a.score);
   if (!ranked[0]?.score) return;
   const chosen = [];
@@ -74,25 +74,32 @@ function excerpts(body: string, terms: Set<string>, budget: number) {
     chosen.push({ i: item.i, text });
     budget -= text.length;
   }
-  return { quote: chosen[0].text.slice(0,175), passages: chosen.sort((a,b) => a.i - b.i).map(p => p.text) };
+  return { quote: chosen[0].text, passages: chosen.sort((a,b) => a.i - b.i).map(p => p.text) };
+}
+
+function sourceYear(text: string) {
+  return Math.max(0, ...(text.match(/\b20\d{2}\b/g) ?? []).map(Number));
 }
 
 export function factsFrom(pages: Page[], question: string, total = 9000) {
   const terms = topicTerms(question);
+  const latest = /\b(?:latest|last|newest|current|recent)\b/i.test(question);
   const facts = pages.flatMap(page => {
     const sought = question.match(/\b(?:SSC\s+(?:CGL|CHSL)|UPSSSC\s+PET|IBPS\s+PO|Bank\s+PO|UPSC|RRB\s+NTPC)\b/gi);
     if (sought && !sought.some(exam => (page.title + " " + page.body + " " + page.url).toLowerCase().includes(exam.toLowerCase())) &&
         !official(publicUrl(page.url).hostname)) return [];
-    const evidence = excerpts(page.body, terms, Math.min(1200, Math.floor(total / pages.length)));
+    const evidence = excerpts(page.body, terms, Math.min(1200, Math.floor(total / pages.length)), question);
     if (!evidence) return [];
     const { quote, passages } = evidence;
     const date = day(page.date) ?? day(page.body.match(/(?:issued|published|updated|dated|posted|notice date)\s*(?:on)?\s*[:.-]?\s*.{0,25}/i)?.[0] ?? "");
-    const metric = /(\d[\d,]*)\s+(?:vacancies|posts|openings)\b|(?:vacancies|posts|openings)\s*[:–-]?\s*(\d[\d,]*)/i.exec(quote);
+    const metric = vacancyCount.exec(quote.replace(/approx\.(?=\d)/gi, "approx. "));
     const amount = metric ? Number((metric[1] ?? metric[2]).replaceAll(",", "")) : null;
     const eventDate = day(quote);
     const subject = (quote.match(/\b(?:SSC\s+(?:CGL|CHSL)|UPSSSC\s+PET|IBPS\s+PO|Bank\s+PO|UPSC|RRB\s+NTPC)\b/i)?.[0] ?? "").toUpperCase();
-    return [{ title: page.title, url: page.url, official: rank(page.url) === 2, date, quote, passages, eventDate, vacancies: amount, subject }];
-  }).sort((a,b) => Number(b.official) - Number(a.official) || (b.date ?? "").localeCompare(a.date ?? ""));
+    const year = sourceYear(page.title) || sourceYear(date ?? "") || sourceYear(quote) || null;
+    return [{ title: page.title, url: page.url, official: rank(page.url) === 2, date, year, quote, passages, eventDate, vacancies: amount, subject }];
+  }).sort((a,b) => (latest ? (b.year ?? 0) - (a.year ?? 0) : 0) ||
+    Number(b.official) - Number(a.official) || (b.date ?? "").localeCompare(a.date ?? ""));
   return facts.map((f, i) => {
     const conflict = facts.slice(0, i).find(g => f.subject && g.subject === f.subject &&
       (f.vacancies !== null && g.vacancies !== null && f.vacancies !== g.vacancies ||
@@ -142,7 +149,7 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
     scanned = true;
     const parts = [1,2].map(i => ({ label: "Page " + i, text: "" }));
     await readPictures({ ...ctx, signal }, { pdf: bytes.toString("base64") }, parts, true);
-    return parts[0].text;
+    return parts.map(p => p.text).join("\n");
   }
   async function read(url: string, host?: string) {
     if (signal.aborted || tried.has(url) || tried.size >= limit) return;
@@ -155,6 +162,7 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
     enough();
   }
   const order = (a: {url:string; title:string}, b: {url:string; title:string}) =>
+    (/\b(?:latest|last|newest|current|recent)\b/i.test(question) ? sourceYear(b.title) - sourceYear(a.title) : 0) ||
     rank(b.url) - rank(a.url) || overlap(b.title, terms) - overlap(a.title, terms);
   // Start a read for each completed query while other searches are still in flight.
   const early: Promise<unknown>[] = [];
@@ -209,7 +217,7 @@ registerTool(defineTool({
       const card = group.sent ? undefined : group.card;
       group.sent = true;
       return { kind: "answer", card, model: { ref: result?.ref, searched, opened, facts,
-        instruction: "Answer now, without another search. Use only the passages. Link every fact. Compare figures, periods and dates yourself even when note is empty. Prefer current official evidence. State disagreements and missing facts. Count only verified points and offer Find more if short. For SSC CGL weightage state Tier 1 by default and offer Tier 2. Do not infer dates or complete unclear scans." } };
+        instruction: "Answer now from the passages. Link every fact. For a cut-off lead with the newest supported exam year and stage. If a notice lacks a vacancy total, say what it actually states. Compare figures and dates, prefer current official evidence and state disagreements. Count verified points and offer Find more if short. Default SSC CGL weightage to Tier 1 and offer Tier 2. Never infer dates or unclear scans." } };
     } catch (e) {
       ctx.signal?.throwIfAborted();
       const summary = e instanceof UserError ? e.message : "The search did not finish. I could not verify these facts.";
