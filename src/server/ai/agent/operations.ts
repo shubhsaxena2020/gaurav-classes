@@ -56,8 +56,8 @@ registerTool(defineTool({
     if (!matches.length) throw new UserError("No matching class you can change. Check the timetable.");
     if (matches.length > 1) return { kind: "clarify", question: "Which class should change?", options: matches.map(o => time(o.startMin) + " " + o.subject).slice(0, 6) };
     const o = matches[0];
-    if (a.action === "move" && (!a.newStart || !a.newEnd)) return { kind: "clarify", question: "What are the new start and end times?" };
-    if (a.action === "room" && !a.room) return { kind: "clarify", question: "Which room should the class move to?" };
+    if (a.action === "move" && (!a.newStart || !a.newEnd)) return { kind: "clarify", question: "What are the new start and end times?", options: [] };
+    if (a.action === "room" && !a.room) return { kind: "clarify", question: "Which room should the class move to?", options: [] };
     const reasonCode = a.reason ?? "other";
     const newDate = a.newDate ? when(ctx, a.newDate) : date;
     const room = a.room ?? o.room;
