@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { DB } from "@/db";
 import { attempts } from "@/db/schema";
 import { branchId, demoPhone, enrolmentId, groups, owner, paperId, pilotAccounts, studentId } from "@/db/exam-config";
-import { DEMO_PASSWORD } from "@/db/seed";
+import { DEMO_PASSWORD, hasPilotAccess, pilotEnabled } from "./demo-access";
 import { AuthzError, UserError } from "@/lib/errors";
 import { enforceLimit } from "@/lib/rate-limit";
 import { todayIST } from "@/lib/money";
@@ -14,7 +14,7 @@ import { submitRegistration } from "./admissions";
 import { studentContextById } from "./access";
 import { attemptPaper, startAttempt, submitAttempt } from "./tests";
 
-export const pilotEnabled = () => process.env.DEMO_PILOT === "1";
+export { pilotEnabled };
 
 function matches(user: AuthedUser | null, account: typeof owner) {
   return user?.id === account.id && user.role === account.role && user.phone === account.phone && user.email === account.email;
@@ -22,18 +22,18 @@ function matches(user: AuthedUser | null, account: typeof owner) {
 
 export const pilotOwner = (user: AuthedUser | null) => pilotEnabled() && matches(user, owner);
 
-export async function pilotLogin(db: DB, role: string, ip: string) {
-  if (!pilotEnabled()) throw new AuthzError();
+export async function pilotLogin(db: DB, role: string, ip: string, token?: string) {
+  if (!await hasPilotAccess(token)) throw new AuthzError();
   enforceLimit("pilot-login:" + ip, 20, 60000, "demo sign-ins");
   const account = pilotAccounts.find(a => a.role === role);
   if (!account) throw new AuthzError();
-  const result = await attemptLogin(db, { identifier: account.email, password: DEMO_PASSWORD, ip });
+  const result = await attemptLogin(db, { identifier: account.email, password: DEMO_PASSWORD, ip }, token);
   if (!result.ok || !matches(result.user, account)) throw new AuthzError("This sample account is unavailable. Check the exam dataset.");
   return result.user;
 }
 
-export async function pilotStep(db: DB, user: AuthedUser | null, step: number, run: string, ip: string) {
-  if (!user || !pilotOwner(user)) throw new AuthzError();
+export async function pilotStep(db: DB, user: AuthedUser | null, step: number, run: string, ip: string, token?: string) {
+  if (!user || !pilotOwner(user) || !await hasPilotAccess(token)) throw new AuthzError();
   enforceLimit("pilot-step:" + user.id, 8, 60000, "demo actions");
   const scope = makeScope(user);
   switch (step) {

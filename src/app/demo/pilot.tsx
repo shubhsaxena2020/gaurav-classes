@@ -3,7 +3,28 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, ChevronRight, Check } from "lucide-react";
 import { Button, FormMessage } from "@/components/ui";
-import { signInDemo, runDemoStep } from "./actions";
+import { enterDemo, signInDemo, runDemoStep } from "./actions";
+
+export function CodeForm() {
+  const [state, action, pending] = useActionState(enterDemo, {});
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const code = new URLSearchParams(location.hash.slice(1)).get("code");
+    if (code && input.current) {
+      input.current.value = code;
+      history.replaceState(history.state, "", location.pathname);
+    }
+  }, []);
+  return <form action={action} className="space-y-4 rounded-2xl border border-line bg-surface p-6 shadow-card">
+    <h1 className="text-2xl font-bold">Centre demo</h1>
+    <label className="block text-sm font-semibold">Access code
+      <input ref={input} name="code" type="password" required autoComplete="off" className="mt-2 block w-full rounded-xl border border-line p-3" />
+    </label>
+    <FormMessage state={state} />
+    <Button className="w-full" loading={pending}>Open demo</Button>
+    <p className="text-sm text-muted">This browser will remember access for seven days.</p>
+  </form>;
+}
 
 export function Accounts({ accounts }: { accounts: { role: string; name: string; label: string }[] }) {
   const [state, action, pending] = useActionState(signInDemo, {});

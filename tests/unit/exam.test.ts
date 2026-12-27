@@ -12,6 +12,8 @@ import { validateQuestion } from "@/server/tests";
 import { receiptLabel } from "@/lib/money";
 import { pilotEnabled, pilotLogin, pilotOwner, pilotStep } from "@/server/demo-pilot";
 import { runDemoStep, signInDemo } from "@/app/demo/actions";
+import { DEMO_PASSWORD, demoCookieOptions, hasPilotAccess, unlockPilot } from "@/server/demo-access";
+import { attemptLogin } from "@/server/auth-core";
 
 describe("exam centre", () => {
   let db: DB;
@@ -76,18 +78,60 @@ describe("exam centre", () => {
     expect((await runDemoStep(0, crypto.randomUUID())).error).toMatch(/permission/);
   });
 
+  it("requires a configured code and a signed, unexpired cookie in pilot mode only", async () => {
+    const login = { identifier: owner.phone, password: DEMO_PASSWORD };
+    vi.stubEnv("DEMO_PILOT", undefined);
+    expect((await attemptLogin(db, login)).ok).toBe(true);
+    vi.stubEnv("DEMO_PILOT", "1");
+    vi.stubEnv("DEMO_CODE", undefined);
+    expect(pilotEnabled()).toBe(false);
+    await expect(unlockPilot(db, "local", "")).rejects.toThrow();
+    expect((await attemptLogin(db, login)).ok).toBe(false);
+    const code = crypto.randomUUID();
+    vi.stubEnv("DEMO_CODE", code);
+    const token = await unlockPilot(db, "local", code);
+    expect(demoCookieOptions).toMatchObject({ maxAge: 604800, httpOnly: true, sameSite: "lax" });
+    expect((await attemptLogin(db, login, token)).ok).toBe(true);
+    for (const bad of [undefined, token + "x"]) {
+      expect((await attemptLogin(db, login, bad)).ok).toBe(false);
+      await expect(pilotLogin(db, owner.role, "local", bad)).rejects.toThrow();
+      await expect(pilotStep(db, { ...owner, branchIds: [], sessionVersion: 1 }, 0, "run", "local", bad)).rejects.toThrow();
+    }
+    vi.useFakeTimers();
+    try {
+      vi.advanceTimersByTime(604800000);
+      expect(await hasPilotAccess(token)).toBe(false);
+    } finally { vi.useRealTimers(); }
+    vi.stubEnv("DEMO_CODE", crypto.randomUUID());
+    expect(await hasPilotAccess(token)).toBe(false);
+  });
+
+  it("reserves five attempts per address in the database and reopens after ten minutes", async () => {
+    vi.stubEnv("DEMO_PILOT", "1");
+    const code = crypto.randomUUID();
+    vi.stubEnv("DEMO_CODE", code);
+    for (let i = 0; i < 5; i++) await expect(unlockPilot(db, "a", "x")).rejects.toThrow(/Incorrect/);
+    await expect(unlockPilot(db, "a", code)).rejects.toThrow(/Too many/);
+    expect(await hasPilotAccess(await unlockPilot(db, "b", code))).toBe(true);
+    await db.update(s.authThrottle).set({ windowStart: new Date(Date.now() - 601000) }).where(eq(s.authThrottle.key, "pilot:a"));
+    expect(await hasPilotAccess(await unlockPilot(db, "a", code))).toBe(true);
+  });
+
   it("restricts the pilot to fixed demo logins, the exact owner and a limited number of calls", async () => {
     vi.stubEnv("DEMO_PILOT", "1");
-    const admin = await pilotLogin(db, "branch_admin", "desk");
-    await expect(pilotStep(db, admin, 0, "rejected", "local")).rejects.toThrow();
-    const user = await pilotLogin(db, "super_admin", "owner");
+    const code = crypto.randomUUID();
+    vi.stubEnv("DEMO_CODE", code);
+    const token = await unlockPilot(db, "desk", code);
+    const admin = await pilotLogin(db, "branch_admin", "desk", token);
+    await expect(pilotStep(db, admin, 0, "rejected", "local", token)).rejects.toThrow();
+    const user = await pilotLogin(db, "super_admin", "owner", token);
     expect(pilotOwner({ ...user, id: admin.id })).toBe(false);
     expect(pilotOwner({ ...user, email: null })).toBe(false);
-    for (let i = 0; i < 20; i++) await expect(pilotLogin(db, "arbitrary", "limited")).rejects.toThrow(/permission/);
-    await expect(pilotLogin(db, "super_admin", "limited")).rejects.toThrow(/Too many/);
+    for (let i = 0; i < 20; i++) await expect(pilotLogin(db, "arbitrary", "limited", token)).rejects.toThrow(/permission/);
+    await expect(pilotLogin(db, "super_admin", "limited", token)).rejects.toThrow(/Too many/);
     const before = await reconcileSummaries(db);
     const run = crypto.randomUUID();
-    for (const step of [0, 0, 1, 2, 3]) await pilotStep(db, user, step, run, "local");
+    for (const step of [0, 0, 1, 2, 3]) await pilotStep(db, user, step, run, "local", token);
     const after = await reconcileSummaries(db);
     expect(after.ok).toBe(true);
     expect(after.collections.receipts.source).toBe(before.collections.receipts.source + 1);

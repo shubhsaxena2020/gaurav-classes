@@ -16,7 +16,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const user = await getUser();
   if (user) redirect(homeFor(user.role));
   const { next } = await searchParams;
-  const demo = isDemoMode();
+  const demo = isDemoMode() && process.env.DEMO_PILOT !== "1";
   return (
     <main className="grid min-h-screen lg:grid-cols-[1.05fr_1fr]">
       <section className="relative hidden flex-col justify-between overflow-hidden border-r border-line bg-surface-2 p-12 text-foreground lg:flex">

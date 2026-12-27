@@ -7,7 +7,8 @@ import type { DB } from "./index";
 import { auditLog, batches, feePlans, batchTeachers, branches, enrolments, programmes, registrationRequests, students, subjects, userBranches, users } from "./schema";
 
 /** Fictional demo data only. Fixed ids so every serverless instance seeds an identical world. */
-export const DEMO_PASSWORD = "Demo@1234";
+import { DEMO_PASSWORD } from "@/server/demo-access";
+export { DEMO_PASSWORD };
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 export const DEMO_IDS = {

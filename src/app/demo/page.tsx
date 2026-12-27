@@ -3,13 +3,21 @@ import { getUser } from "@/lib/auth";
 import { Brand } from "@/components/brand";
 import { pilotEnabled, pilotOwner } from "@/server/demo-pilot";
 import { pilotAccounts } from "@/db/exam-config";
-import { Accounts, Show } from "./pilot";
+import { cookies } from "next/headers";
+import { DEMO_COOKIE, hasPilotAccess } from "@/server/demo-access";
+import { Accounts, CodeForm, Show } from "./pilot";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Centre demo", robots: { index: false, follow: false } };
 
 export default async function DemoPage() {
   if (!pilotEnabled()) notFound();
+  if (!await hasPilotAccess((await cookies()).get(DEMO_COOKIE)?.value)) {
+    return <main className="mx-auto max-w-md space-y-6 px-4 py-12">
+      <Brand tagline="Kanpur" />
+      <CodeForm />
+    </main>;
+  }
   const user = await getUser();
   return (
     <main className={`mx-auto grid items-start gap-6 px-4 py-8 sm:py-12 ${pilotOwner(user) ? "max-w-4xl md:grid-cols-2" : "max-w-xl"}`}>
