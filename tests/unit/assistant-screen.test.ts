@@ -92,7 +92,8 @@ test("person reports leave summary, alerts and two tables open and count the res
     sections: [{ heading: "Summary", text: "Teacher" }, { heading: "Alerts", text: "Check classes" },
       ...["Batches", "Attendance", "Feedback"].map(heading => ({ heading, columns: ["Name"], rows: [["A"], ["B"]] }))],
   } }));
-  expect(html.match(/<details/g)).toHaveLength(1);
+  expect(html.match(/<summary[^>]*>[^<]*\(\d+\)<\/summary>/g)).toHaveLength(1);
+  expect(html).toContain("Export report");
   expect(html.replace(/\s+/g, " ")).toMatch(/Summary.*Alerts.*Batches.*Attendance.*<details.*Feedback \(2\)/);
 });
 

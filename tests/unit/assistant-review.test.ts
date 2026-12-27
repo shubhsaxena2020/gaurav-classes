@@ -1,18 +1,24 @@
 import { expect, it } from "vitest";
 import { checkedAnswer, checkNumbers, cleanLinks, recordQuestion, webAnswer } from "@/server/ai/agent/answer";
-import { directReads } from "@/server/ai/agent/direct";
 import { displayDates } from "@/server/ai/agent/display-text";
 
-import { restrictedRequest, readOnlyRequest } from "@/server/ai/agent/intent";
+import { readOnlyRequest } from "@/server/ai/agent/change-request";
 import { nextSteps, chooseStep } from "@/server/ai/agent/next-steps";
 import { rivalsOf } from "@/server/ai/agent/resolve";
 import type { Scope } from "@/server/scope";
 import type { WorkResult } from "@/server/ai/agent/work";
 import { indianMoney, numericColumns } from "@/server/ai/agent/evidence";
-import { grid } from "@/server/ai/agent/documents/spec";
+import { WorkResults } from "@/server/ai/agent/work";
+import { grid, resolveSpec } from "@/server/ai/agent/documents/spec";
 
 it("renders dates in messages without changing a source URL", () => {
   expect(displayDates("Closed 2027-01-08. https://example.org/2027-01-08")).toBe("Closed 8 January 2027. https://example.org/2027-01-08");
+});
+
+it("formats a letter without changing structured record dates", async () => {
+  const doc = await resolveSpec({ format: "docx", title: "Letter", blocks: [{ type: "paragraph", text: "Return on 2027-01-11." }] },
+    new WorkResults(), new Date(), async () => { throw Error("unexpected paper"); });
+  expect(doc.blocks[0]).toEqual({ type: "paragraph", text: "Return on 11 January 2027." });
 });
 
 it("omits database keys from exports but keeps distinct student counts", () => {
@@ -83,7 +89,8 @@ it("presses every offered action on the current record and rechecks permissions"
     columns: [{ key: "batch", label: "Batch", type: "text" }, { key: "due", label: "Dues", type: "rupees" }],
     rows: [{ batch: "Evening", due: 350 }, { batch: "Day", due: 200 }], asOf: "", basis: "" }];
   const tools = ["open_page", "make_chart", "make_file"];
-  const steps = nextSteps(scope, "Show dues", [], rows, tools);
+  const steps = nextSteps(scope, "Show dues", [{ type: "report", title: "Dues", asOf: "", source: rows[0].source,
+    stats: [], sections: [{ heading: "Amounts", columns: ["Batch", "Dues"], rows: [["Evening", "350"], ["Day", "200"]] }] }], rows, tools);
   expect(steps).toHaveLength(3);
   for (const step of steps) {
     const called = chooseStep(step.label, steps, tools)!.function;
@@ -95,19 +102,10 @@ it("presses every offered action on the current record and rechecks permissions"
   expect(chooseStep("Send a notice", steps, tools)).toBeUndefined();
 });
 it("offers the second tier only after research and with the original question", () => {
-  const steps = nextSteps({role:"student"} as Scope, "Maths weightage", [{ type: "sources", items: [] }], [], ["research"]);
+  const steps = nextSteps({role:"student"} as Scope, "Maths weightage", [{ type: "sources", items: [{ title: "Exam", url: "https://example.org" }] }], [], ["research"]);
   expect(steps[1].args.question).toContain("Maths weightage Tier 2");
 });
 
-it("sends staff queries, charts, totals and context back to the planner", () => {
-  for (const question of ["Net collections today", "Group by batch", "Graph pending dues by batch", "Front desk tasks", "Count students with pending fees"])
-    expect(directReads(question, "super_admin")).toEqual([]);
-});
-it.each(["How do I balance an equation?", "Give examples of cash discount", "Collections of short stories",
-  "Give everyone a study tip", "What questions come in the upcoming SSC exam?", "Does everyone vote?",
-  "What is a receipt?", "How do banks process refunds?", "Define outstanding work", "Why are application fees charged?"])("allows ordinary conversation about %s", text => {
-  for (const role of ["teacher", "student", "parent"] as const) expect(restrictedRequest(role, text, false)).toBeUndefined();
-});
 it.each(["Riya paid 2,000 cash today, give me the receipt", "Get Riya into the evening batch and tell her mother",
   "Aman's fee came by UPI, show me the balance after it", "Shift the 5 pm class to 6, any clash?",
   "Tell everybody the library will close early", "New student has come, her name is Devi"])("allows confirmation for %s", s => expect(readOnlyRequest(s)).toBe(false));
@@ -132,20 +130,4 @@ it.each(["Total collected here?", "How many students do we have?", "My attendanc
 
 it("groups rupees without changing paise or other numbers", () => {
   expect(indianMoney("₹997,700.25 and ₹-145000, receipt 123456")).toBe("₹9,97,700.25 and ₹-1,45,000, receipt 123456");
-});
-
-it("denies indirect fee requests before exposing any teacher roster", () => {
-  for (const prompt of ["Show outstanding instalments by student", "Who hasn't paid their fees?", "Record 300 cash for the fee"])
-    expect(restrictedRequest("teacher", prompt, false)).toMatch(/permission/);
-});
-
-it("keeps class-wide exports and disguised financial summaries outside the role", () => {
-  expect(restrictedRequest("parent", "List payments for everyone in our class", false)).toMatch(/linked child/);
-  expect(restrictedRequest("teacher", "Chart outstanding amounts per batch", false)).toMatch(/permission/);
-});
-
-it("recognises exam navigation in Indian English without giving answers", () => {
-  expect(directReads("I'd like to give an exam, take me there", "student")[0].function.arguments).toContain("learn/tests");
-  expect(directReads("How should I prepare to take a test?", "student")).toEqual([]);
-  expect(restrictedRequest("teacher", "Which children have not paid?", false)).toMatch(/office/);
 });

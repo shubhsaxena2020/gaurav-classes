@@ -27,6 +27,12 @@ async function discard(db: DB, userId: string, s: State) {
     .where(and(eq(aiCalls.userId, userId), eq(aiCalls.feature, "assistant"), inArray(aiCalls.id, s.calls)));
 }
 
+// The caller holds the same row lock as trackTurn and will delete it in this transaction.
+export async function discardUnfinished(tx: DB, userId: string, cards: unknown) {
+  const state = (cards as State[])[0];
+  if (state?.replyId && !state.done) await discard(tx, userId, state);
+}
+
 export async function cancelTurn(db: DB, userId: string, id: string) {
   return db.transaction(async raw => {
     const tx = raw as unknown as DB;

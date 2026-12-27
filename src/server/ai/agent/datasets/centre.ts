@@ -26,10 +26,10 @@ export async function requests({ db, scope }: ToolCtx, child?: StudentContext) {
 // The admissions and closure screens cap unpaged reads at 500 and 200 respectively.
 export async function enquiries({ db, scope }: ToolCtx) {
   const q = registrationRequests;
-  const list = await db.select({ id: q.id, name: q.name, branch: branches.name, batch: batches.name, status: q.status, class: q.className,
+  const list = await db.select({ id: q.id, name: q.name, source: q.source, joined: q.studentId, branch: branches.name, batch: batches.name, status: q.status, class: q.className,
     school: q.school, message: q.message, created: q.createdAt, reviewed: q.reviewedAt, reason: q.rejectReason }).from(q)
     .innerJoin(branches, eq(q.branchId, branches.id)).leftJoin(batches, eq(q.batchId, batches.id)).where(branchCond(scope, q.branchId));
-  return list.map(({ created, reviewed, ...r }) => ({ ...r, date: todayIST(created), reviewed: reviewed ? todayIST(reviewed) : null }));
+  return list.map(({ created, reviewed, joined, ...r }) => ({ ...r, joined: Number(r.status === 'approved' && !!joined), date: todayIST(created), reviewed: reviewed ? todayIST(reviewed) : null }));
 }
 
 export async function parents({ db, scope }: ToolCtx) {
@@ -60,7 +60,7 @@ async function products({ db, scope }: ToolCtx) {
 
 export const centre = [
   dataset("enquiries", "Admission requests, including approved and rejected applications.", "admissions.manage",
-    { id: "text", name: "text", branch: "text", batch: "text", class: "text", school: "text", date: "date", reviewed: "date", status: "text", message: "text", reason: "text" }, enquiries),
+    { id: "text", name: "text", source: "text", joined: "number", branch: "text", batch: "text", class: "text", school: "text", date: "date", reviewed: "date", status: "text", message: "text", reason: "text" }, enquiries),
   dataset("parents", "Parent logins and linked students in scope.", "students.view", { id: "text", name: "text", student_id: "text", student: "text", branch: "text" }, parents),
   dataset("requests", "Requests including leave by date submitted.", "requests.decide", { student_id: "text", student: "text", ...requestFields }, ctx => requests(ctx)),
   dataset("remarks", "Teacher remarks by date written.", "remarks.view", { student_id: "text", student: "text", teacher: "text", date: "date", remark: "text" },

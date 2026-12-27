@@ -7,10 +7,11 @@ import { aiScope } from "./call";
 import { ensureAssistantRev } from "./lifecycle";
 import { viewerContext } from "../../access";
 import { AuthzError } from "@/lib/errors";
+import { discardUnfinished } from "./turn-state";
 import { inThread, threadKey } from "./chat-thread";
 import type { Scope } from "../../scope";
 
-type Meta = MemoryCard & { items?: string[]; stopped?: boolean; calls?: string[]; attachments?: string[] };
+type Meta = MemoryCard & { heartbeat?: number; done?: boolean; stopped?: boolean; calls?: string[]; attachments?: string[] };
 export type ChatSummary = { id: string; title: string };
 export type ChatAccess = { db: DB; scope: Scope; child?: string };
 export async function chatAccess({ db, scope, child }: ChatAccess): Promise<ChatAccess> {
@@ -57,7 +58,8 @@ export async function readConversation(ctx: ChatAccess, id: string) {
         state?.status === "cancelled" ? "Cancelled" : "This preview is no longer available." }];
     });
     return { id: row.id, role: row.role as "user" | "assistant", content: row.content, cards,
-      steps: [], suggestions: meta?.items ?? [], stopped: meta?.stopped };
+      steps: [], suggestions: meta?.steps?.map(step => step.label) ?? [], stopped: meta?.stopped,
+      working: row.role === "user" && !meta?.stopped && !meta?.done && (meta?.heartbeat ?? 0) > Date.now() - 35_000 };
   });
 }
 
@@ -65,12 +67,17 @@ export async function changeConversation(ctx: ChatAccess, id: string, title: str
   const where = and(owned(ctx), inThread(id));
   const user = ctx.scope.userId;
   if (title !== null) {
-    await ctx.db.update(chat).set({ cards: sql`jsonb_set(${chat.cards}, '{-1,title}', to_jsonb(${title}::text))` })
+    const legacy = [{ type: "assistant_results", results: [], branches: ctx.scope.branchIds, title }];
+    await ctx.db.update(chat).set({ cards: sql`case when ${chat.cards} = '[]'::jsonb then ${JSON.stringify(legacy)}::jsonb
+      else jsonb_set(${chat.cards}, '{-1,title}', to_jsonb(${title}::text)) end` })
       .where(and(where, eq(chat.role, "user")));
     return;
   }
   await ctx.db.transaction(async tx => {
-    const rows = await tx.select({ cards: chat.cards }).from(chat).where(where).for("update");
+    const rows = await tx.select({ role: chat.role, cards: chat.cards }).from(chat).where(where).for("update");
+    for (const row of rows) {
+      if (row.role === "user") await discardUnfinished(tx as unknown as DB, user, row.cards);
+    }
     const cards = rows.flatMap(r => r.cards as (TurnCard | Meta)[]);
     const tokens = cards.flatMap(c => c.type === "preview" ? [c.actionId] : []);
     const calls = cards.flatMap(c => c.type === "assistant_results" ? c.calls ?? [] : []);

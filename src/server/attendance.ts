@@ -139,7 +139,7 @@ export async function getSheet(db: DB, scope: Scope, batchId: string, date: stri
 }
 
 /** `patch` changes only the named students on the sheet as it is when the class lock is held (the assistant uses it); the four id lists are then empty. */
-export type SaveInput = { absentIds: string[]; lateIds: string[]; leaveIds?: string[]; medicalIds?: string[]; occurrenceId?: string | null; patch?: { studentId: string; to: AttendanceCode }[]; createOnly?: boolean };
+export type SaveInput = { absentIds: string[]; lateIds: string[]; leaveIds?: string[]; medicalIds?: string[]; occurrenceId?: string | null; patch?: { studentId: string; from?: string; to: AttendanceCode }[]; createOnly?: boolean };
 
 /**
  * Saves a sheet in one transaction: the sheet row, one exception row per student who was not present, and the monthly summary for that batch and month.
@@ -187,6 +187,7 @@ export async function saveSheet(db: DB, scope: Scope, batchId: string, date: str
       else for (const [sid, code] of await premarksFor(tx, date, people.map((p) => p.studentId))) codeOf.set(sid, code as Exclude<AttendanceCode, "present">); // an unsaved sheet starts from the approved leaves, as the screen shows it
       for (const c of input.patch) {
         if (!ids.has(c.studentId)) throw new UserError("A student you named is no longer in this batch on that date, so nothing was saved. Ask the assistant again.");
+        if (c.from && c.from !== (codeOf.get(c.studentId) ?? "present")) throw new UserError("Attendance has changed. Check the sheet and ask again. Nothing was saved.");
         if (c.to === "present") codeOf.delete(c.studentId);
         else codeOf.set(c.studentId, c.to);
       }

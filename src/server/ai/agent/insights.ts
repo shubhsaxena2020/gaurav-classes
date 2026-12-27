@@ -1,3 +1,4 @@
+import { review, reviews } from "./analysis";
 import { z } from "zod";
 import { addDays, formatDate, formatINR, todayIST } from "@/lib/money";
 import { LOW_ATTENDANCE_PERCENT } from "@/lib/attendance-rules";
@@ -9,7 +10,7 @@ import type { Row } from "./datasets/base";
 import { defineTool, registerTool } from "./tools";
 
 const topics = ["dues", "attendance", "risk", "topics", "batches", "enquiries", "homework", "classes"] as const;
-const schema = z.strictObject({ topic: z.enum(topics).optional(), period: z.enum(["today", "this_month", "month"]).optional() });
+const schema = z.strictObject({ topic: z.enum([...topics,...reviews]).optional(), period: z.enum(["today", "this_month", "month"]).optional() });
 const total = (rows: Row[], key: string) => rows.reduce((sum, r) => sum + Number(r[key]), 0);
 const by = (rows: Row[], key: string) => Map.groupBy(rows, (r) => String(r[key] ?? "self"));
 const percent = (part: number, whole: number) => Math.round((part * 1000) / whole) / 10;
@@ -210,8 +211,10 @@ registerTool(
     perm: "assistant.use",
     untrustedText: true,
     schema,
-    description: "Only on request, show what needs attention today or this month. Never run on a greeting. Up to five examples per topic.",
+    description: "Only on request, show what needs attention today or this month. Never run on a greeting. Use money for monthly and batch dues vs collected, repeated late payments and next 30 days, teaching for weaker batches, topics, common mistakes and missing cover or registers, students for calls and improvement, growth for enquiry sources, joins and seats.",
     async prepare(ctx, q) {
+      const reviewTopic = reviews.find(t => t === q.topic);
+      if (reviewTopic) return review(ctx,reviewTopic);
       const { role } = ctx.scope,
         family = role === "student" || role === "parent";
       const catalogue = new Map(datasetsFor(role).map((d) => [d.name, d]));
