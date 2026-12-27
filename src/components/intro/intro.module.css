@@ -50,7 +50,7 @@
 .action svg { stroke-width: 2.5; }
 .action:hover { transform: translateY(-3px) rotate(-2deg); }
 .action:hover svg { transform: translate(2px,-2px); }
-.header .action { padding: 12px 21px; gap: 12px; font-size: inherit; }
+.header .action { padding: 12px 21px; gap: 12px; font-size: inherit; background: var(--header-button,var(--gold)); color: var(--header-label,var(--green)); }
 .menu { display: none; }
 .hero {
   position: relative;
@@ -100,7 +100,9 @@
 .ride .streaks { position: absolute; width: 130%; left: -14%; top: 6%; fill: var(--gold); transition: transform .5s; }
 .ride:hover .streaks { transform: scale(1.1); }
 @media (prefers-reduced-motion: no-preference) {
-  .grid > :first-child img, .landmark img { view-transition-name: ssc-building; }
+  @view-transition { navigation: auto; }
+  .grid img { view-transition-name: var(--object); }
+  .landmark img { view-transition-name: gc-ssc; }
   .streaks path { transform-box: fill-box; transform-origin: center; animation: flash .55s .18s both; }
   .streaks path:nth-child(2) { animation-delay: .28s; transform-origin: left; }
   .try path { stroke-dasharray: 220; animation: draw .55s .4s both; }
@@ -177,8 +179,7 @@
 .grid img { width: 81%; transform: rotate(-6deg); transition: transform .55s cubic-bezier(.3,1.5,.45,1); filter: drop-shadow(2px 12px 6px #30140e30); }
 .grid > :nth-child(even) img { transform: rotate(6deg); }
 .grid > :is(:hover,:focus-visible) img { transform: translateY(-8%) rotateY(-14deg) rotateZ(5deg) scale(1.15); }
-.grid svg { position: absolute; right: 6%; bottom: 6%; width: 1.5vw; min-width: 18px; }
-.grid > :first-child svg { width: 2.1vw; height: auto; }
+.grid svg { position: absolute; right: 6%; bottom: 6%; width: 2.1vw; min-width: 18px; height: auto; }
 .teacher, .questions { display: grid; align-items: center; grid-template-columns: 1fr 1fr; gap: 5vw; }
 .teacher { background: var(--green); color: var(--paper); }
 .teacher figure {
@@ -244,8 +245,8 @@
 .site dialog::backdrop, .drawer::backdrop { background: #11201bbb; }
 .site dialog :is(h2,h3) { font-size: clamp(36px,5vw,58px); margin: 16px 0; }
 .close, .drawer button { position: absolute; right: 14px; top: 14px; padding: 10px; }
-.enquiry a { display: inline-flex; align-items: center; margin-top: 24px; gap: 8px; font-weight: 750; }
-.enquiry a + a { margin-left: 20px; }
+
+
 .sample { display: inline-block; background: var(--gold); padding: 4px 10px; border-radius: 5px; font-size: 14px; font-weight: 800; }
 .speeds { display: flex; gap: 8px; margin-block: 22px; }
 .speeds button { flex: 1; font-weight: 750; padding: 12px 3px; border-radius: 10px; border: solid 2px; }
@@ -357,7 +358,7 @@
   .footLinks nav { display: grid; justify-items: start; }
   .site dialog { padding: 34px 20px 20px; }
   .speeds button { font-size: 15px; }
-  .enquiry a + a { margin-left: 0; display: flex; }
+
   .ssc { padding: 6vw var(--gutter) 44px; }
   .ssc h1 { font-size: 46vw; margin: 5vw 0 0; }
   .ssc h1 span { font-size: 11vw; right: -34%; }

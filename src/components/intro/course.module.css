@@ -1,6 +1,6 @@
 .course[data-course="bank"] { --wash: #ffb9c3; --pen: #631832; --title: 18vw; --angle: -6deg; }
 .course[data-course="police"] { --wash: #f3bd77; --pen: #182650; --title: 15.4vw; --angle: 6deg; }
-.course[data-course="railway"] { --wash: #ffda51; --pen: #133970; --title: 13.5vw; --angle: -9deg; }
+.course[data-course="railway"] { --wash: #ffda51; --pen: #133970; --title: 13.5vw; --angle: -9deg; --header-button: var(--pen); --header-label: #fff3d6; }
 .course[data-course="upsssc"] { --wash: #a2dec1; --pen: #054236; --title: 14.6vw; --angle: 8deg; }
 .course[data-course="airforce"] { --wash: #283d8a; --pen: #fff3d6; --title: 12.6vw; --angle: -8deg; }
 .course[data-course="tgt"] { --wash: #d5c4ff; --pen: #40225f; --title: 21vw; --angle: -6deg; }
@@ -65,8 +65,8 @@
   .course .hero { padding: 6vw var(--gutter) 44px; }
   .hero h1 { font-size: calc(1.98 * var(--title)); margin: 5vw 0 0; }
   .hero h1 span { font-size: 10vw; right: -4%; }
-  .object { position: relative; width: 91%; margin: 5vw auto 0; top: auto; right: auto; translate: none; }
-  .object img { width: min(76%,310px); margin: 6vw auto; }
+  .object { position: relative; width: min(88%,390px); margin: 6vw auto 4vw; top: auto; right: auto; translate: none; aspect-ratio: 1; display: grid; place-items: center; }
+  .object img { width: 79%; margin: 0; }
   .copy { width: 100%; }
   .copy p { font-size: 19px; max-width: none; }
   .lab, .guide { grid-template-columns: 1fr; padding-block: 54px; gap: 32px; }
