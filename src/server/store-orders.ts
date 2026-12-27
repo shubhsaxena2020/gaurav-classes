@@ -1,5 +1,5 @@
 import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { DB } from "@/db";
 import { storeBills as bills, storeOrders as orders } from "@/db/schema";
@@ -28,6 +28,10 @@ export async function placeOrder(db: DB, actor: { ctx: StudentContext; userId: s
   if (p.mode === "upi" && (!branch.vpa || (p.utr && !/^[a-zA-Z0-9]{6,35}$/.test(p.utr)))) throw new UserError("Enter the UPI reference from your payment app.");
   if (p.address && p.address.length < 8) throw new UserError("Enter the complete delivery address.");
   const branchId = branch.id;
+  const checkoutHash = createHash("sha256").update(JSON.stringify([
+    branchId, actor?.userId, actor?.ctx.studentId, actor?.ctx.name ?? p.name, actor?.ctx.phone ?? p.phone,
+    p.address, p.mode, p.mode === "upi" ? p.utr.toUpperCase() : "", p.items,
+  ])).digest("hex");
   return db.transaction(async (raw) => {
     const tx = raw as unknown as DB;
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${p.token}))`);
@@ -35,7 +39,7 @@ export async function placeOrder(db: DB, actor: { ctx: StudentContext; userId: s
     if (old) {
       const sameCart = old.lines.length === p.items.length && old.lines.every((line, i) =>
         line.productId === p.items[i].id && line.qty === p.items[i].qty && line.price === p.items[i].price);
-      if (!sameCart || old.branchId !== branchId || old.studentId !== (actor?.ctx.studentId ?? null)
+      if (old.checkoutHash ? old.checkoutHash !== checkoutHash : !sameCart || old.branchId !== branchId || old.studentId !== (actor?.ctx.studentId ?? null)
         || old.name !== (actor?.ctx.name ?? p.name) || old.phone !== (actor?.ctx.phone ?? p.phone)
         || old.address !== p.address || old.mode !== p.mode || old.utr !== (p.mode === "upi" ? p.utr : ""))
         throw new UserError("This form was already used for another order.");
@@ -44,7 +48,7 @@ export async function placeOrder(db: DB, actor: { ctx: StudentContext; userId: s
     const lines = await reserve(tx, branchId, p.items.map((i) => ({ ...single("", i.price), productId: i.id, qty: i.qty })));
     const number = "GC-" + randomBytes(6).toString("hex").toUpperCase();
     const [row] = await tx.insert(orders).values({
-      number, branchId, lines, token: p.token, studentId: actor?.ctx.studentId, name: actor?.ctx.name ?? p.name, phone: actor?.ctx.phone ?? p.phone,
+      number, branchId, lines, checkoutHash, token: p.token, studentId: actor?.ctx.studentId, name: actor?.ctx.name ?? p.name, phone: actor?.ctx.phone ?? p.phone,
       address: p.address, mode: p.mode, utr: p.mode === "upi" ? p.utr : "", status: "New", createdAt: now, timeline: [stamp("New", now)], total: calculate(lines, false).total,
     }).returning();
     await audit(tx, { userId: actor?.userId, branchId, action: "order.place", entity: "order", entityId: row.id, details: { total: row.total }, ip });

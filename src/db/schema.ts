@@ -1725,6 +1725,7 @@ export const storeOrders = pgTable("store_orders", {
   ...sale(),
   address: text("address").notNull(),
   utr: text("utr").notNull(),
+  checkoutHash: text("checkout_hash"),
   legacyDuplicate: boolean("legacy_duplicate").notNull().default(false),
   status: text("status").$type<Status>().notNull(),
   timeline: jsonb("timeline").$type<{ status: Status; at: string }[]>().notNull(),

@@ -9,3 +9,5 @@ UPDATE store_orders SET legacy_duplicate = true WHERE id IN (SELECT id FROM rank
 --> statement-breakpoint
 CREATE UNIQUE INDEX store_settled_utr ON store_orders(branch_id, upper(trim(utr)))
   WHERE mode = 'upi' AND trim(utr) <> '' AND status NOT IN ('New', 'Cancelled') AND NOT legacy_duplicate;
+--> statement-breakpoint
+ALTER TABLE store_orders ADD COLUMN checkout_hash text;

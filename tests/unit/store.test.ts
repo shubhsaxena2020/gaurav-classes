@@ -276,6 +276,17 @@ it("reserves the last item before UPI, binds the reference and expires abandoned
   expect((await stock()).stock).toBe(p.stock);
 });
 
+it("replays the original guest cart after staff link a student and change mode", async () => {
+  const p = (await catalogue(db)).items.find(x => x.name === "Study Bag")!;
+  const data = { ...sale(), address: "", utr: "", items: [{ id: p.id, price: p.price, qty: 1 }] };
+  const o = await placeOrder(db, null, data);
+  await changeOrder(db, admin, o.id, "Paid", { studentId: ids.stuDemo, mode: "bank" });
+  expect((await placeOrder(db, null, data)).number).toBe(o.number);
+  await expect(placeOrder(db, null, { ...data, mode: "upi" })).rejects.toThrow(/already used/);
+  const ctx = (await studentContext(db, ids.student))!;
+  await expect(placeOrder(db, { ctx, userId: ids.student }, data)).rejects.toThrow(/already used/);
+});
+
 it("cannot book cash on a closed day", async () => {
   await closeCashDay(db, admin, { branchId: ids.geeta, date: todayIST(), countedPaise: await cash() });
   await expect(issueBill(db, admin, sale())).rejects.toThrow(/closed/);
