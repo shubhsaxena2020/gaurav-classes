@@ -13,8 +13,12 @@ test("a class link survives sign-in, refuses another batch and opens the player 
     await finishDemoBoard(page);
     await page.getByRole("button", { name: "Plan a class" }).click();
     await page.getByRole("button", { name: "YouTube Live" }).click();
+    await expect(page.getByText("What to set up")).toHaveCount(0);
+    await expect(page.locator("main")).not.toContainText("GOOGLE_CLIENT_ID");
     await page.getByRole("combobox", { name: "Batch" }).selectOption({ label: "Class 10 Morning" });
     await page.getByLabel("Class title").fill("Revision · Linear equations");
+    const mode = page.getByRole("combobox", { name: "YouTube broadcast" });
+    if (await mode.count()) await mode.selectOption("manual");
     await page.getByLabel("YouTube Live link or ID").fill("abcdefghijk");
     const time = new Date(Date.now() + 360 * 60000).toISOString().slice(0, 16);
     await page.getByLabel("Start time (IST)").fill(time);
@@ -46,6 +50,8 @@ test("a class link survives sign-in, refuses another batch and opens the player 
     await page.getByRole("button", { name: "Finish class" }).click();
     await expect(student.getByText("Class ended", { exact: true })).toBeVisible();
     await expect(frame).toBeVisible();
+    await student.goto(link);
+    await expect(frame).toHaveAttribute("src", /embed\/abcdefghijk/);
     await page.goto("/classes");
     await page.getByRole("button", { name: "Google Meet", exact: true }).click();
     await page.getByRole("combobox", { name: "Batch" }).selectOption({ label: "Class 12 Science Evening" });
@@ -54,10 +60,23 @@ test("a class link survives sign-in, refuses another batch and opens the player 
     await page.getByRole("button", { name: "Start live class" }).click();
     await expect(page.getByRole("link", { name: "Join on Google Meet" })).toBeVisible();
     await student.goto(page.url());
-    await expect(student.getByText(/Wrong turn|not available|could not find that page/i).first()).toBeVisible();
+    await expect(student.getByText(/class is not available to this account/i)).toBeVisible();
     await expect(student.getByText("Other batch only")).toHaveCount(0);
+    await expect(student.locator('a[href*="meet.google.com"]')).toHaveCount(0);
     await page.getByRole("button", { name: "End class" }).click();
     await page.getByRole("button", { name: "Finish class" }).click();
     await expect(page.getByText("Class ended", { exact: true })).toBeVisible();
   } finally { await phone.close(); }
+});
+
+test("only the owner sees the live setup checks", async ({ page, baseURL }, info) => {
+  test.skip(!baseURL || !/^http:\/\/(localhost|127\.0\.0\.1):/.test(baseURL), "Local demo only");
+  await loginAs(page, ACCOUNTS.owner);
+  await page.goto("/classes");
+  await page.getByRole("link", { name: "What to set up" }).click();
+  await expect(page).toHaveURL(/\/system\/live$/);
+  for (const name of ["YouTube connected", "Channel can stream", "Embedding allowed", "WhatsApp set up", "Alerts set up"]) {
+    await expect(page.getByRole("heading", { name })).toBeVisible();
+  }
+  await page.screenshot({ path: info.outputPath("owner-settings.png") });
 });

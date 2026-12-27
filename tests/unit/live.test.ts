@@ -84,7 +84,7 @@ describe("live classroom", () => {
     expect((await liveFeed(db, student, 0)).some(e => e.payload.paise || e.payload.name)).toBe(false);
   });
   it("keeps the answer secret until close and rejects missing options, early disclosure and late votes", async () => {
-    const poll = { type: "poll", question: "What is 65²?", options: ["4025", "4225", "4325", "4425"], correct: "B" } as const;
+    const poll = { type: "poll", clientId: crypto.randomUUID(), previous: null, question: "What is 65²?", options: ["4025", "4225", "4325", "4425"], correct: "B" } as const;
     expect(command.safeParse({ ...poll, options: ["1", "2", "3", " "] }).success).toBe(false);
     await roomCommand(db, teacher, id, command.parse(poll));
     const open = await roomCommand(db, student, id, sync);
@@ -94,6 +94,8 @@ describe("live classroom", () => {
     await expect(roomCommand(db, student, id, { type: "closePoll", pollId })).rejects.toThrow(AuthzError);
     await roomCommand(db, student, id, { type: "vote", pollId, vote: "B" });
     await roomCommand(db, teacher, id, { type: "closePoll", pollId });
+    await roomCommand(db, teacher, id, command.parse(poll));
+    await expect(roomCommand(db, teacher, id, command.parse({ ...poll, clientId: crypto.randomUUID() }))).rejects.toThrow(/newer poll/);
     expect(await roomCommand(db, student, id, sync)).toMatchObject({ poll: { correct: "B", closed: true, counts: [0, 1, 0, 0] } });
     await expect(roomCommand(db, student, id, { type: "vote", pollId, vote: "C" })).rejects.toThrow(AuthzError);
   });
@@ -109,6 +111,10 @@ describe("live classroom", () => {
     await roomCommand(db, student, room, chat);
     await roomCommand(db, student, room, chat);
     expect((await roomCommand(db, student, room, sync))?.messages).toHaveLength(1);
+    const hand = { ...chat, kind: "hand", clientId: crypto.randomUUID() } as const;
+    await roomCommand(db, student, room, hand);
+    await roomCommand(db, student, room, hand);
+    expect((await roomCommand(db, student, room, sync))?.messages?.filter(m => m.kind === "hand")).toHaveLength(1);
     const vote = { type: "vote", pollId: crypto.randomUUID(), vote: "A" } as const;
     const latest = { ...vote, vote: "B" } as const;
     expect(queueCommand([vote, chat], latest)).toEqual([chat, latest]);
