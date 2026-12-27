@@ -1,0 +1,170 @@
+import { z } from "zod";
+import { UserError } from "@/lib/errors";
+import { addDays, isRealDate } from "@/lib/money";
+import { matchRank } from "../resolve";
+import { toDate, type ToolCtx } from "../tools";
+import { WorkResults, type Cell, type Column } from "../work";
+import { column, display, sum, type Dataset, type Row } from "./base";
+
+const key = z.string().trim().min(1);
+export const sort = z.strictObject({ column: key, direction: z.enum(["asc", "desc"]).optional() });
+const scalar = z.union([z.string(), z.number()]);
+export const querySchema = z.strictObject({
+  dataset: key, columns: z.array(key).min(1).optional(),
+  filters: z.array(z.strictObject({ column: key, op: z.enum(["is", "not", "contains", "gt", "gte", "lt", "lte", "between", "in"]),
+    value: z.union([scalar, z.array(scalar).min(1)]) })).optional(),
+  group_by: z.array(z.union([key, z.strictObject({ column: key, period: z.enum(["day", "week", "month"]).optional() })])).max(2).optional(),
+  measures: z.array(z.strictObject({ column: key.describe("Use * for row count"), fn: z.enum(["count", "count_distinct", "sum", "avg", "min", "max"]) })).optional(),
+  sort: z.union([sort, z.array(sort)]).optional(), limit: z.number().int().positive().optional().describe("Display only. The reference always includes every result."),
+  from: key.optional(), to: key.optional(),
+});
+type Query = z.infer<typeof querySchema>;
+
+export function findColumn(columns: Column[], key: string) {
+  const c = columns.find(c => c.key === key);
+  if (!c) throw new UserError("Choose a column from " + columns.map(c => c.key).join(", ") + ".");
+  return c;
+}
+export const numeric = (c: Column) => ["rupees", "number", "percent"].includes(c.type);
+export function compare(a: Cell, b: Cell) {
+  if (a == null || b == null) return Number(a == null) - Number(b == null);
+  return typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), "en", { numeric: true, sensitivity: "base" });
+}
+
+function filtered(data: Row[], columns: Column[], filters: Query["filters"], basis: string[]) {
+  let rows = data;
+  for (const { column: k, op, value } of filters ?? []) {
+    const c = findColumn(columns, k);
+    const name = ["student", "name", "teacher", "parent", "staff", "batch", "batches", "branch", "course"].includes(k);
+    const values = (Array.isArray(value) ? value : [value]).map(v => {
+      if (numeric(c)) {
+        if (String(v).trim() === "" || !Number.isFinite(Number(v))) throw new UserError("Use a number for " + k + ".");
+        return Number(v);
+      }
+      if (c.type === "date" && !isRealDate(String(v))) throw new UserError("Use YYYY-MM-DD for " + k + ".");
+      return String(v).trim();
+    });
+    if (op === "between" ? values.length !== 2 || compare(values[0], values[1]) > 0 : op !== "in" && values.length !== 1)
+      throw new UserError("Use two ordered values for between, a list for in and one value otherwise.");
+    const matches = (x: Cell, v: Cell) => {
+      if (x == null) return false;
+      if (name) return matchRank(String(v), String(x)) > 0;
+      return op === "contains" ? String(x).toLowerCase().includes(String(v).toLowerCase()) : String(x).toLowerCase() === String(v).toLowerCase();
+    };
+    const choice = ["is", "in", "not", "contains"].includes(op);
+    const valid = [...new Set(data.map(r => r[k]).filter(v => v != null))];
+    if (choice && c.type === "text" && valid.length && values.some(v => !valid.some(x => matches(x, v))))
+      throw new UserError("No such " + k + ". Recorded values include " + valid.slice(0, 30).join(", ") + ".");
+    const hit = new Set<Cell>();
+    rows = rows.filter(r => {
+      const x = r[k];
+      if (x == null) return false;
+      if (choice) {
+        const ok = values.some(v => matches(x, v));
+        if (name && ok) hit.add(x);
+        return op === "not" ? !ok : ok;
+      }
+      const d = compare(x, values[0]);
+      return op === "gt" ? d > 0 : op === "gte" ? d >= 0 : op === "lt" ? d < 0 : op === "lte" ? d <= 0 : d >= 0 && compare(x, values[1]) <= 0;
+    });
+    basis.push(c.label + " " + op + " " + values.join(", ") + (hit.size ? " (matched " + [...hit].join(", ") + ")" : ""));
+  }
+  return rows;
+}
+
+function bucket(v: Cell, period?: string) {
+  if (!v || !period || period === "day") return v;
+  const day = String(v);
+  return period === "month" ? day.slice(0, 7) : addDays(day, -((new Date(day).getUTCDay() + 6) % 7));
+}
+
+function aggregate(input: Row[], columns: Column[], q: Query, basis: string[]) {
+  const groups = (q.group_by ?? []).map(g => typeof g === "string" ? { column: g, period: undefined } : g);
+  const keys = groups.map(g => {
+    const c = findColumn(columns, g.column);
+    if (g.period && c.type !== "date") throw new UserError("Choose a date column for a period.");
+    return c;
+  });
+  if (groups.length) basis.push("By " + groups.map(g => g.column + (g.period ? " (" + g.period + ")" : "")).join(" and "));
+  const measures = q.measures?.length ? q.measures : [{ column: "*", fn: "count" } as const];
+  const outputs = measures.map(({ fn, column: k }) => {
+    if (fn === "count" && k === "*") return column("count", "number");
+    const c = findColumn(columns, k);
+    if (!fn.startsWith("count") && !numeric(c) && !(c.type === "date" && (fn === "min" || fn === "max")))
+      throw new UserError("Choose a numeric column for " + fn + ".");
+    return column(fn + "_" + k, fn.startsWith("count") ? "number" : c.type);
+  });
+  const grouped = new Map<string, Row[]>();
+  if (!keys.length) grouped.set("[]", input);
+  else for (const r of input) {
+    const id = JSON.stringify(groups.map(g => bucket(r[g.column], g.period)));
+    if (!grouped.has(id)) grouped.set(id, []);
+    grouped.get(id)!.push(r);
+  }
+  const rows = Array.from(grouped, ([id, members]) => {
+    const labels: Cell[] = JSON.parse(id);
+    const row: Row = Object.fromEntries(keys.map((c, i) => [c.key, labels[i]]));
+    measures.forEach(({ column: k, fn }, i) => {
+      const out = outputs[i];
+      const vs = k === "*" ? [] : members.map(r => r[k]).filter(x => x != null);
+      let value: Cell = null;
+      if (fn === "count") value = k === "*" ? members.length : vs.length;
+      else if (fn === "count_distinct") value = new Set(vs).size;
+      else if (vs.length) {
+        if (fn === "min" || fn === "max") value = vs.reduce((a, b) => (fn === "max" ? compare(a, b) > 0 : compare(a, b) < 0) ? a : b);
+        else {
+          const total = sum(vs.map(Number), out.type);
+          value = fn === "sum" ? total : out.type === "rupees" ? Math.round(Math.round(total * 100) / vs.length) / 100 : total / vs.length;
+        }
+      }
+      row[out.key] = value;
+    });
+    return row;
+  });
+  return { rows, columns: [...keys, ...outputs] };
+}
+
+export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
+  const from = q.from ? toDate(q.from, ctx.now) : undefined;
+  const to = q.to ? toDate(q.to, ctx.now) : undefined;
+  if ((from && !isRealDate(from)) || (to && !isRealDate(to)) || (from && to && from > to)) throw new UserError("Use valid dates in order, YYYY-MM-DD.");
+  const basis = [ds.description];
+  const date = ds.columns.find(c => c.type === "date");
+  if ((from || to) && !date) throw new UserError("This dataset has no date. Choose a dated dataset.");
+  let data = await ds.load(ctx, { from, to });
+  if ((from || to) && date) {
+    basis.push(date.label + " " + (from ?? "start") + " through " + (to ?? "latest") + " (India)");
+    data = data.filter(r => r[date.key] && (!from || String(r[date.key]) >= from) && (!to || String(r[date.key]) <= to));
+  }
+  const input = filtered(data, ds.columns, q.filters, basis);
+  const grouped = !!(q.group_by?.length || q.measures?.length);
+  const { rows, columns } = grouped ? aggregate(input, ds.columns, q, basis) : { rows: input, columns: ds.columns };
+  const sorts = q.sort ? (Array.isArray(q.sort) ? q.sort : [q.sort]) : [];
+  for (const s of [...sorts].reverse()) {
+    const k = findColumn(columns, s.column).key;
+    rows.sort((a, b) => compare(a[k], b[k]) * (s.direction === "desc" ? -1 : 1));
+  }
+  const selected = q.columns ? q.columns.map(k => findColumn(columns, k)) : columns;
+  if (new Set(selected.map(c => c.key)).size !== selected.length) throw new UserError("Choose each column or measure once.");
+  const result = (ctx.results ??= new WorkResults()).add({
+    title: column(ds.name).label, basis: basis.join(". ").replaceAll("..", "."), asOf: ctx.now.toISOString(),
+    columns: selected, rows: rows.map(r => Object.fromEntries(selected.map(c => [c.key, r[c.key]]))),
+    source: { tool: "query_data", args: q },
+  });
+  const sample = result.rows.slice(0, Math.min(q.limit ?? 30, 30));
+  const missing = selected.filter(c => rows.some(r => r[c.key] == null)).map(c => c.key);
+  const totals = Object.fromEntries(selected.filter(numeric).map(c => {
+    const vs = rows.map(r => r[c.key]).filter((v): v is number => typeof v === "number");
+    return [c.key, rows.length && !vs.length ? null : sum(vs, c.type)];
+  }));
+  return { kind: "answer" as const, model: {
+    ref: result.ref, row_count: input.length, result_count: rows.length, totals, basis: result.basis,
+    columns: Object.fromEntries(selected.map(c => [c.key, c.type])),
+    not_recorded: !input.length ? "No matching records" : missing, sample, groups: grouped ? result.rows : undefined,
+  }, card: { type: "report" as const, title: result.title, asOf: result.asOf, source: result.source, subtitle: result.basis,
+    stats: [{ label: "Matching records", value: String(input.length) }],
+    sections: [{ heading: sample.length < rows.length ? "First " + sample.length + " of " + rows.length : "Results",
+      text: !input.length ? "No matching records." : undefined, columns: selected.map(c => c.label),
+      rows: sample.map(r => selected.map(c => display(r[c.key], c.type))) }],
+  } };
+}
