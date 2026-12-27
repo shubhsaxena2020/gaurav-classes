@@ -49,7 +49,7 @@ export function Composer({ active, pending, disabled, text, setText, files, setF
     mic.lang = "en-IN";
     mic.onresult = e => {
       const result = e.results[0][0].transcript;
-      setText([input.current?.value.trim(), result].filter(Boolean).join(" ").slice(0, 2000));
+      setText([input.current?.value.trim(), result].filter(Boolean).join(" ").slice(0, 12000));
       input.current?.focus();
     };
     mic.onerror = () => setError("Couldn’t hear you. Check microphone access or type your message.");
@@ -88,7 +88,7 @@ export function Composer({ active, pending, disabled, text, setText, files, setF
     </ul>}
     <textarea ref={input} data-autofocus data-testid="assistant-input" aria-label="Message Ask AI"
       className={"block max-h-[25dvh] w-full resize-none bg-transparent px-3 py-2 text-base leading-6 [field-sizing:content] placeholder:text-muted " + (active ? "min-h-10" : "min-h-14")}
-      rows={active ? 1 : 2} maxLength={2000} value={text} onChange={e => { setText(e.target.value); setError(""); }}
+      rows={active ? 1 : 2} maxLength={12000} value={text} onChange={e => { setText(e.target.value); setError(""); }}
       onKeyDown={e => {
         if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
           e.preventDefault();
@@ -106,7 +106,7 @@ export function Composer({ active, pending, disabled, text, setText, files, setF
         <Paperclip size={18} aria-hidden /> Attach
       </button>
       <div className="ml-auto" />
-      {text.length > 1800 && <span className="text-xs text-muted">{text.length}/2000</span>}
+      {text.length > 11000 && <span className="text-xs text-muted">{text.length}/12000</span>}
       {SpeechRecognition && !pending && <IconButton label={listening ? "Stop dictation" : "Dictate message"} type="button" aria-pressed={listening} className="size-11 rounded-full aria-pressed:bg-brand-tint aria-pressed:text-brand" onClick={dictate}><Mic size={20} aria-hidden /></IconButton>}
       {pending ? <IconButton key="stop" label="Stop" type="button" className="size-11 rounded-full bg-foreground text-background hover:bg-foreground hover:text-background" onClick={e => { e.preventDefault(); stop(); }}><Square size={16} fill="currentColor" aria-hidden /></IconButton>
         : <IconButton key="send" label="Send" type="submit" data-testid="assistant-send" variant="primary" disabled={!ready} className="size-11 rounded-full"><ArrowUp size={22} aria-hidden /></IconButton>}

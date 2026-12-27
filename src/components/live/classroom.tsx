@@ -1,4 +1,5 @@
 "use client";
+import { clientId } from "@/lib/client-id";
 import { ClassDraft } from "@/components/class-draft";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -68,7 +69,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
     setOutbox(next);
   }, [draftKey]);
   const enqueue = (cmd: PendingCommand) => {
-    const next = cmd.type === "vote" ? cmd : { ...cmd, clientId: crypto.randomUUID() };
+    const next = cmd.type === "vote" ? cmd : { ...cmd, clientId: clientId() };
     saveQueue(queueCommand(queue.current, next));
     setSent(false);
     setError("");

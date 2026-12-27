@@ -12,20 +12,46 @@ describe("assistant provider", () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
-  it.each(["temperature", "max_tokens", "429", "503"])("handles %s with one retry", async reason => {
-    resetGatewayProbe();
+  it.each(["temperature", "max_tokens", "reasoning_effort"])("drops unsupported %s without probing", async reason => {
+    const fetcher = vi.fn().mockResolvedValueOnce(new Response(reason, { status: 400 })).mockResolvedValueOnce(ok());
+    const text = vi.fn();
+    expect((await openAiChat(config, fetcher).chat([], { onText: text })).content).toBe("Hello");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(text).toHaveBeenCalledWith("Hello");
+    expect(JSON.parse(fetcher.mock.calls[0][1].body)).toMatchObject({ stream: true, reasoning_effort: process.env.AI_REASONING_EFFORT || "low" });
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).not.toHaveProperty(reason);
+    expect(fetcher.mock.calls[0][0]).toMatch(/chat\/completions$/);
+  });
+
+  it.each([429, 503, "network", "empty"])("retries %s once, then uses fallback", async problem => {
     vi.stubEnv("AI_FALLBACK_MODEL", "secondary");
     try {
-      const status = Number(reason) || 400;
-      const fetcher = vi.fn().mockResolvedValueOnce(new Response()).mockResolvedValueOnce(new Response(reason, { status })).mockResolvedValueOnce(ok());
-      expect((await openAiChat(config, fetcher).chat([])).content).toBe("Hello");
-      expect(fetcher).toHaveBeenCalledTimes(3);
-      const body = JSON.parse(fetcher.mock.calls[2][1].body);
-      expect(body.stream).toBe(false);
-      if (status === 400) expect(body).not.toHaveProperty(reason);
-      else expect(body.model).toBe("secondary");
-    } finally {
-      vi.unstubAllEnvs();
-    }
+      const models: string[] = [];
+      const llm = openAiChat(config, async (_, init) => {
+        models.push(JSON.parse(String(init?.body)).model);
+        if (models.length === 3) return ok();
+        if (problem === "network") throw new TypeError("offline");
+        return typeof problem === "number" ? new Response(null, { status: problem }) : Response.json({ choices: [] });
+      });
+      expect((await llm.chat([])).content).toBe("Hello");
+      expect(models).toEqual(["primary", "primary", "secondary"]);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it("decodes split SSE and interleaved tools without showing reasoning", async () => {
+    const chunks = [
+      { reasoning_content: "secret" }, { content: "Fee " }, { content: "₹" },
+      { tool_calls: [{ index: 1, id: "b", function: { name: "list", arguments: "{" } }] },
+      { tool_calls: [{ index: 0, id: "a", function: { name: "query", arguments: "{}" } }, { index: 1, function: { name: "_tests", arguments: "}" } }] },
+    ];
+    const source = chunks.map(delta => "data: " + JSON.stringify({ choices: [{ delta }] }) + "\r\n\r\n").join("") + "data: [DONE]";
+    const bytes = new TextEncoder().encode(source);
+    const llm = openAiChat(config, async () => new Response(new ReadableStream({
+      start(c) { for (const byte of bytes) c.enqueue(Uint8Array.of(byte)); c.close(); },
+    }), { headers: { "Content-Type": "text/event-stream" } }));
+    const shown: string[] = [];
+    const out = await llm.chat([], { onText: t => shown.push(t) });
+    expect(shown).toEqual(["Fee ", "Fee ₹"]);
+    expect(out.toolCalls.map(c => [c.id, c.function.name, c.function.arguments])).toEqual([["a", "query", "{}"], ["b", "list_tests", "{}"]]);
   });
 });

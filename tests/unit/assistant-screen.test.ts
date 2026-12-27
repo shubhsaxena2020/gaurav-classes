@@ -1,7 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
-import { applyEvent, readTurn, type Reply, type TurnEvent } from "@/components/assistant-stream";
+import { applyEvent, readTurn, requestTurn, type Reply, type TurnEvent } from "@/components/assistant-stream";
+import { clientId } from "@/lib/client-id";
 import { Answer } from "@/components/assistant-markdown";
 import { chartPalette } from "@/components/assistant-chart";
 import { reportCsv } from "@/components/assistant-cards";
@@ -49,12 +50,39 @@ test("a stalled turn ends even if the transport never acknowledges cancellation"
     const cancel = vi.fn(() => new Promise<void>(() => {}));
     const body = new ReadableStream<Uint8Array>({ cancel });
     const stopped = expect(readTurn(body, () => {})).rejects.toThrow("Incomplete answer");
-    await vi.advanceTimersByTimeAsync(300_000);
+    await vi.advanceTimersByTimeAsync(44_999);
+    expect(cancel).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
     await stopped;
     expect(cancel).toHaveBeenCalledOnce();
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("reconnects once after a dropped stream, replacing the partial reply", async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(new Response(stream([{ type: "text", text: "Partial" }])))
+    .mockResolvedValueOnce(new Response(stream([{ type: "text", text: "Complete" }, { type: "done", outcome: "answer" }])));
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    const answer = await requestTurn("hello", [], new AbortController().signal, () => {});
+    expect(answer.content).toBe("Complete");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test("plain HTTP still produces distinct v4 form IDs", () => {
+  vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
+  try {
+    expect(clientId()).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
+    expect(clientId()).not.toBe(clientId());
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test("code fences preserve whitespace and escape markup", () => {
+  const html = renderToStaticMarkup(createElement(Answer, { text: "```ts\n  <script>\n  2. code\n```" }));
+  expect(html).toContain("<code>  &lt;script&gt;\n  2. code</code>");
 });
 
 test("answers render maths, lists and tables without interpreting HTML or URLs", () => {

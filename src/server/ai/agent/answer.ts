@@ -1,0 +1,31 @@
+/** Keep even a partially streamed NEXT marker off screen. */
+export function splitAnswer(raw: string, streaming = false) {
+  const marker = /^[ \t]*NEXT:[ \t]*(.*)$/im.exec(raw);
+  const items = marker ? marker[1].split("|").map(s => s.trim()).filter(Boolean).slice(0, 3) : [];
+  let text = marker ? raw.slice(0, marker.index) : raw;
+  if (streaming) text = text.replace(/(?:^|\n)[ \t]*N(?:E(?:X(?:T)?)?)?$/i, "");
+  return { text: text.trim(), items };
+}
+
+const calendar = /\b(?:\d{4}[-/]\d\d?[-/]\d\d?|\d\d?[-/]\d\d?[-/]\d{4}|\d\d?:\d\d(?::\d\d)?)\b/g;
+const quantity = /(?<![\w.])(?:(₹|rs\.?|inr|\$)\s*)?([-−+]?\d+(?:,\d{2,3})*(?:\.\d+)?)\s*(%|percent\b|per cent\b|rupees?\b|inr\b)?/gi;
+const value = (token: string) => Number(token.replaceAll(",", "").replace("−", "-"));
+
+/** Compare numeric values, allowing both Indian and international digit grouping. */
+export function checkNumbers(answer: string, evidence: string) {
+  const known = new Set(Array.from(evidence.replace(calendar, " ").matchAll(quantity), m => value(m[2])));
+  const unknown = new Set<string>();
+  const kept = answer.split(/(?<!\bRs\.)(?<=[.!?])(?=\s)|(?=\n)/i).filter(sentence => {
+    let valid = true;
+    for (const [token, money, digits, unit] of sentence.replace(calendar, " ").matchAll(quantity)) {
+      const n = value(digits);
+      if (!money && !unit && (Math.abs(n) < 100 || /^(19|20)\d\d$/.test(digits))) continue;
+      if (!known.has(n)) {
+        unknown.add(token.trim());
+        valid = false;
+      }
+    }
+    return valid;
+  });
+  return { unknown: [...unknown], text: kept.join("").trim() };
+}
