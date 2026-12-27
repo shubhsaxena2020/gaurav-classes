@@ -11,6 +11,7 @@ import { stopWarning } from "@/server/live-room";
 import { CopyMessage } from "@/components/live/copy-message";
 import { LinkButton } from "@/components/ui";
 import { waText } from "@/server/notifications";
+import { liveOrigin } from "@/server/live-origin";
 
 export default async function RoomPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requirePath("/classes");
@@ -29,7 +30,7 @@ export default async function RoomPage({ params }: { params: Promise<{ id: strin
   return <>
     {notice && <div className="mb-3 flex flex-wrap items-center gap-2">
       <LinkButton variant="secondary" size="sm" href={"/notifications/" + notice.id}>WhatsApp families</LinkButton>
-      <CopyMessage text={waText({ ...notice, url: room.origin + "/classes/" + room.id })} />
+      <CopyMessage text={waText({ ...notice, url: await liveOrigin() + "/classes/" + room.id })} />
     </div>}
     {failedStop && <p role="alert" className="mb-4 rounded-xl bg-warn-tint p-4 font-semibold text-warn">{stopWarning}</p>}
     <Classroom key={room.id + String(room.startedAt) + String(room.endedAt)} room={{ ...room, correctAnswer: null }} staff={staff}

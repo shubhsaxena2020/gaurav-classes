@@ -554,14 +554,15 @@ export async function listEvents(db: DB, scope: Scope, opts: { cursor?: string |
   };
 }
 
-async function loadEvent(db: DB, scope: Scope, eventId: string) {
+async function loadEvent(db: DB, scope: Scope, eventId: string, currentOrigin?: string) {
   if (!isUuid(eventId) || !STAFF.includes(scope.role)) return null;
   const [e] = await db.select().from(notificationEvents).where(and(eq(notificationEvents.id, eventId), eventVisible(scope)));
   if (!e) return null;
   const [room] = e.liveClassId ? await db.select({ origin: liveClasses.origin, host: liveClasses.hostId, managed: liveClasses.managed,
     started: liveClasses.startedAt, ended: liveClasses.endedAt }).from(liveClasses).where(eq(liveClasses.id, e.liveClassId)) : [];
+  const origin = process.env.LIVE_ORIGIN || currentOrigin || room?.origin;
   return { ...e, canStart: room?.managed && room.host === scope.userId && !room.started && !room.ended,
-    url: room?.origin ? room.origin + "/classes/" + e.liveClassId : "" };
+    url: room && origin ? new URL("/classes/" + e.liveClassId, origin).href : "" };
 }
 
 export type FamilyShow = "pending" | "seen" | "sent";
@@ -588,8 +589,8 @@ export async function recordLiveConsent(db: DB, scope: Scope, eventId: string, s
  * Families of one event for the staff list, by name: `pending` = not told yet, `seen` = opened in the app but no WhatsApp, `sent` = a staff member
  * tapped the WhatsApp link. Keyset-paged. The wa.me link goes to the guardian's number, else the student's own.
  */
-export async function listFamilies(db: DB, scope: Scope, eventId: string, opts: { show?: FamilyShow; cursor?: string | null; size?: number } = {}) {
-  const event = await loadEvent(db, scope, eventId);
+export async function listFamilies(db: DB, scope: Scope, eventId: string, opts: { show?: FamilyShow; cursor?: string | null; size?: number; origin?: string } = {}) {
+  const event = await loadEvent(db, scope, eventId, opts.origin);
   if (!event) throw new UserError("Notification not found.");
   const show = opts.show ?? "pending";
   const size = pageSize(opts.size ?? 30);
@@ -626,11 +627,11 @@ export async function listFamilies(db: DB, scope: Scope, eventId: string, opts: 
  * this event; returns the wa.me link to open. Brothers and sisters on the same event with the same guardian number are marked too (one message
  * covers them). A second tap for the same family is refused, which is the double-send guard.
  */
-export async function markWhatsappSent(db: DB, scope: Scope, eventId: string, studentId: string, ip = ""): Promise<{ link: string; marked: number }> {
+export async function markWhatsappSent(db: DB, scope: Scope, eventId: string, studentId: string, ip = "", origin?: string): Promise<{ link: string; marked: number }> {
   if (!isUuid(studentId)) throw new UserError("Family not found.");
   return db.transaction(async (rawTx) => {
     const tx = rawTx as unknown as DB;
-    const event = await loadEvent(tx, scope, eventId);
+    const event = await loadEvent(tx, scope, eventId, origin);
     if (!event) throw new UserError("Notification not found.");
     const r = notificationRecipients;
     const [row] = await tx
@@ -677,8 +678,8 @@ export async function markWhatsappSent(db: DB, scope: Scope, eventId: string, st
 }
 
 /** The wa.me link for a family that has already been marked sent (so reading it again never sends or records anything). Null otherwise. */
-export async function sentWhatsappLink(db: DB, scope: Scope, eventId: string, studentId: string): Promise<{ name: string; link: string; sentByName: string } | null> {
-  const event = await loadEvent(db, scope, eventId);
+export async function sentWhatsappLink(db: DB, scope: Scope, eventId: string, studentId: string, origin?: string): Promise<{ name: string; link: string; sentByName: string } | null> {
+  const event = await loadEvent(db, scope, eventId, origin);
   if (!event || !isUuid(studentId)) return null;
   const r = notificationRecipients;
   const [row] = await db

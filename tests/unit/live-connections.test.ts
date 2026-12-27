@@ -2,7 +2,7 @@ import { beforeAll, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb, type DB } from "@/db";
 import { DEMO_IDS as ids } from "@/db/seed";
-import { enrolments, liveWa, notificationEvents, students } from "@/db/schema";
+import { enrolments, liveWa, liveWaConsent, notificationEvents, students, users } from "@/db/schema";
 import { AuthzError } from "@/lib/errors";
 import { safePath } from "@/lib/same-origin";
 import { todayIST } from "@/lib/money";
@@ -68,13 +68,15 @@ it("prepares a manual link, queues only consenting phones, retries a rejection a
   const family = families.rows.find(f => f.studentId === ids.stuDemo)!;
   const message = new URL(family.link!).searchParams.get("text");
   expect(message).toContain(origin + "/classes/" + id);
+  const moved = await listFamilies(db, teacher, event.id, { origin: "https://new.test" });
+  expect(new URL(moved.rows.find(f => f.studentId === ids.stuDemo)!.link!).searchParams.get("text")).toContain("https://new.test/classes/" + id);
   expect(message).toContain("Class 10 Morning");
   expect(message).toContain("IST");
   expect(message).toContain(input.title);
   expect(message).not.toContain(input.link);
   await recordLiveConsent(db, teacher, event.id, family.studentId, family.phone, true);
   for (const name of ["WHATSAPP_TOKEN", "WHATSAPP_PHONE_ID", "WHATSAPP_TEMPLATE"]) vi.stubEnv(name, "local");
-  const fake = vi.fn().mockResolvedValueOnce(new Response(null, { status: 429 }))
+  const fake = vi.fn().mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": "40" } }))
     .mockResolvedValueOnce(Response.json({ messages: [{ id: "fake-accepted" }] }));
   vi.stubGlobal("fetch", fake);
   try {
@@ -86,12 +88,14 @@ it("prepares a manual link, queues only consenting phones, retries a rejection a
     await drain(db);
     expect((await db.select().from(liveWa))[0].status).toBe("retry");
     await drain(db, { now: new Date(Date.now() + 20000) });
+    expect(fake).toHaveBeenCalledTimes(1);
+    vi.stubEnv("LIVE_ORIGIN", "https://new.test");
     await queueWhatsapp(db, notice.id);
     await drain(db, { now: new Date(Date.now() + 60000) });
     expect(fake).toHaveBeenCalledTimes(2);
     const body = JSON.parse(fake.mock.calls[1][1].body);
     expect(body.to).toBe("91" + family.phone);
-    expect(body.template.components[0].parameters[2].text).toBe(origin + "/classes/" + next);
+    expect(body.template.components[0].parameters[2].text).toBe("https://new.test/classes/" + next);
     expect((await listFamilies(db, teacher, notice.id, { show: "sent" })).rows[0].delivery).toBe("accepted");
     const withdrawn = await createRoom(db, teacher, input, origin);
     await recordLiveConsent(db, teacher, event.id, family.studentId, family.phone, false);
@@ -118,3 +122,34 @@ it("reuses one Meet link for a batch and records the join only during class", as
   await createRoom(db, teacher, { ...meeting, link: "https://meet.google.com/xyz-defg-hij" });
   expect((await savedMeetings(db, teacher)).filter(m => m.batchId === input.batchId)).toMatchObject([{ link: "https://meet.google.com/xyz-defg-hij" }]);
 });
+
+it("delivers 200 consenting families in under a minute, five concurrent sends at most", async () => {
+  const rows = Array.from({ length: 200 }, (_, i) => ({ id: crypto.randomUUID(), userId: crypto.randomUUID(),
+    phone: String(8100000000 + i), name: "Test " + i, branchId: ids.geeta }));
+  await db.insert(users).values(rows.map(r => ({ id: r.userId, name: r.name, phone: r.phone, role: "student" as const, passwordHash: "disabled" })));
+  await db.insert(students).values(rows);
+  await db.insert(enrolments).values(rows.map(r => ({ studentId: r.id, branchId: r.branchId, batchId: input.batchId, joinedOn: todayIST() })));
+  await db.insert(liveWaConsent).values(rows.map(r => ({ studentId: r.id, phone: r.phone, recordedBy: teacher.userId })));
+  let active = 0, peak = 0;
+  const sent: string[] = [];
+  for (const name of ["WHATSAPP_TOKEN", "WHATSAPP_PHONE_ID", "WHATSAPP_TEMPLATE"]) vi.stubEnv(name, "local");
+  vi.stubGlobal("fetch", async (_url: string, options: RequestInit) => {
+    peak = Math.max(peak, ++active);
+    sent.push(JSON.parse(String(options.body)).to);
+    await new Promise(done => setTimeout(done, 100));
+    active--;
+    return Response.json({ messages: [{ id: "local" }] });
+  });
+  try {
+    await createRoom(db, teacher, { ...input, time: "" }, "https://school.test");
+    const start = Date.now();
+    await drain(db, { budgetMs: 55000 });
+    expect(sent).toHaveLength(200);
+    expect(new Set(sent).size).toBe(200);
+    expect(peak).toBe(5);
+    expect(Date.now() - start).toBeLessThan(60000);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+}, 60000);

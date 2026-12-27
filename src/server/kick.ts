@@ -9,16 +9,7 @@ import type { Scope } from "./scope";
 import { checkBranchBroadcasts } from "./live-room";
 
 export function kickLiveChecks(scope: Scope) {
-  after(async () => {
-    try {
-      const db = await getDb();
-      if (await checkBranchBroadcasts(db, scope) && (pushEnabled() || whatsappEnabled())) {
-        await drainAll(db, { budgetMs: 25_000 });
-      }
-    } catch {
-      // The next page, bell refresh or scheduled job can retry.
-    }
-  });
+  kickDrain({ checkScope: scope });
 }
 
 /**
@@ -27,12 +18,15 @@ export function kickLiveChecks(scope: Scope) {
  * failed once), it waits for that and tries again, at most twice. Everything it leaves behind is picked up by the next kick, the daily cron or
  * "Run jobs now" on the System page. It never throws and never delays the response.
  */
-export function kickDrain(opts: { always?: boolean } = {}) {
-  if (!opts.always && !pushEnabled() && !whatsappEnabled()) return;
+export function kickDrain(opts: { always?: boolean; checkScope?: Scope } = {}) {
+  const deliver = opts.always || pushEnabled() || whatsappEnabled();
+  if (!opts.checkScope && !deliver) return;
   try {
     after(async () => {
       try {
         const db = await getDb();
+        if (opts.checkScope && !(await checkBranchBroadcasts(db, opts.checkScope))) return;
+        if (!deliver) return;
         for (let round = 0; round < 3; round++) {
           await drainAll(db, { budgetMs: 25_000 });
           const res = await db.execute(sql`select (extract(epoch from (min(run_after) - now())) * 1000)::int as ms from jobs where status = 'queued' and run_after > now() and run_after < now() + interval '20 seconds'`);

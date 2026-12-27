@@ -7,6 +7,7 @@ import { requirePath, requirePerm, scopeOf } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { CopyMessage } from "@/components/live/copy-message";
 import { HostStart } from "@/components/live/host-start";
+import { liveOrigin } from "@/server/live-origin";
 import { whatsappEnabled } from "@/server/live-whatsapp";
 import { UserError } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
@@ -44,7 +45,7 @@ export default async function NotificationPage({ params, searchParams }: { param
   const show: FamilyShow = sp.show === "seen" || sp.show === "sent" ? sp.show : "pending";
   const db = await getDb();
   const scope = scopeOf(user);
-  const data = await listFamilies(db, scope, id, { show, cursor: sp.after }).catch((e) => {
+  const data = await listFamilies(db, scope, id, { show, cursor: sp.after, origin: await liveOrigin() }).catch((e) => {
     if (e instanceof UserError) return null;
     throw e;
   });

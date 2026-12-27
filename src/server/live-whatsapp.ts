@@ -39,36 +39,48 @@ async function sendTemplate(phone: string, fields: string[]) {
   if (!res) return "unknown";
   const data = await res.json().catch(() => null);
   if (res.ok) return data?.messages?.[0]?.id ? "accepted" : "unknown";
-  return res.status === 429 || res.status >= 500 || data?.error?.is_transient ? "retry" : "failed";
+  if (res.status === 429) {
+    const value = res.headers.get("Retry-After") || "";
+    const seconds = Number(value) || Math.ceil((Date.parse(value) - Date.now()) / 1000);
+    return Math.max(15, seconds || 0);
+  }
+  return res.status >= 500 || data?.error?.is_transient ? "retry" : "failed";
 }
 
-async function deliver(db: DB, eventId: string, phone: string) {
-  const where = and(eq(liveWa.eventId, eventId), eq(liveWa.phone, phone));
+async function deliver(db: DB, eventId: string, phones: string[]) {
+  const where = and(eq(liveWa.eventId, eventId), inArray(liveWa.phone, phones), inArray(liveWa.status, ["queued", "retry"]));
   const [event] = await db.select({ title: notificationEvents.title, body: notificationEvents.body, kind: notificationEvents.kind, room: liveClasses })
     .from(notificationEvents).innerJoin(liveClasses, eq(liveClasses.id, notificationEvents.liveClassId)).where(eq(notificationEvents.id, eventId));
   const room = event?.room;
-  const valid = room?.origin && !room.endedAt && !(room.startedAt && event.kind === "class_planned");
-  const families = valid ? await db.select({ id: recipients.id, phone: students.phone, guardian: students.guardianPhone })
+  const origin = process.env.LIVE_ORIGIN || room?.origin;
+  const valid = room && origin && !room.endedAt && !(room.startedAt && event.kind === "class_planned");
+  const families = valid ? await db.select({ id: recipients.id, phone: students.phone, guardian: students.guardianPhone, consent: liveWaConsent.phone })
     .from(recipients).innerJoin(students, eq(students.id, recipients.studentId))
     .innerJoin(liveWaConsent, eq(liveWaConsent.studentId, students.id))
     .where(and(eq(recipients.eventId, eventId), eq(recipients.role, "student"), isNull(recipients.waSentAt),
-      eq(liveWaConsent.phone, phone), liveAudience(room.batchId))) : [];
-  const ids = families.filter(f => (normalizePhone(f.guardian) ?? normalizePhone(f.phone)) === phone).map(f => f.id);
-  if (!ids.length) {
-    await db.update(liveWa).set({ status: "skipped" }).where(where);
-    return;
-  }
-  const [claim] = await db.update(liveWa).set({ status: "sending", attempts: sql`${liveWa.attempts} + 1` })
-    .where(and(where, inArray(liveWa.status, ["queued", "retry"]))).returning();
-  if (!claim) return;
-  const result = await sendTemplate(phone, [event.title, event.body, room.origin + "/classes/" + room.id]);
-  const status = result === "retry" && claim.attempts >= 3 ? "failed" : result;
+      inArray(liveWaConsent.phone, phones), liveAudience(room.batchId))) : [];
+  const eligible = families.filter(f => (normalizePhone(f.guardian) ?? normalizePhone(f.phone)) === f.consent);
+  const skipped = phones.filter(phone => !eligible.some(f => f.consent === phone));
+  if (skipped.length) await db.update(liveWa).set({ status: "skipped" }).where(and(where, inArray(liveWa.phone, skipped)));
+  if (!eligible.length) return [];
+  const claims = await db.update(liveWa).set({ status: "sending", attempts: sql`${liveWa.attempts} + 1` }).where(where).returning();
+  const fields = [event.title, event.body, new URL("/classes/" + room.id, origin).href];
+  const results = await Promise.all(claims.map(async ({ phone, attempts }) => {
+    const result = await sendTemplate(phone, fields);
+    const retry = typeof result === "number" || result === "retry";
+    const status = retry ? attempts >= 3 ? "failed" : "retry" : result;
+    return { phone, status, delay: typeof result === "number" ? result : 0 };
+  }));
   await db.transaction(async tx => {
-    await tx.update(liveWa).set({ status }).where(where);
-    if (status === "accepted") await tx.update(recipients).set({ waSentAt: new Date(), waSentByName: "WhatsApp Cloud" })
-      .where(inArray(recipients.id, ids));
+    for (const status of new Set(results.map(r => r.status))) {
+      const group = results.filter(r => r.status === status).map(r => r.phone);
+      await tx.update(liveWa).set({ status }).where(and(eq(liveWa.eventId, eventId), inArray(liveWa.phone, group)));
+      const ids = eligible.filter(f => group.includes(f.consent)).map(f => f.id);
+      if (status === "accepted") await tx.update(recipients).set({ waSentAt: new Date(), waSentByName: "WhatsApp Cloud" })
+        .where(inArray(recipients.id, ids));
+    }
   });
-  return status;
+  return results;
 }
 
 registerJob("live_whatsapp", async (db, job, ctx) => {
@@ -76,14 +88,15 @@ registerJob("live_whatsapp", async (db, job, ctx) => {
   const eventId = String(job.payload.eventId);
   // The previous worker lost its lease after claiming these. Ask staff to check before resending.
   await db.update(liveWa).set({ status: "unknown" }).where(and(eq(liveWa.eventId, eventId), eq(liveWa.status, "sending")));
-  const rows = await db.select().from(liveWa).where(and(eq(liveWa.eventId, eventId), inArray(liveWa.status, ["queued", "retry"])))
-    .orderBy(liveWa.attempts, liveWa.phone).limit(40);
+  const rows = await db.select({ phone: liveWa.phone }).from(liveWa).where(and(eq(liveWa.eventId, eventId), inArray(liveWa.status, ["queued", "retry"])))
+    .orderBy(liveWa.attempts, liveWa.phone).limit(500);
   let retry = false;
-  for (const row of rows) {
+  for (let i = 0; i < rows.length; i += 5) {
     if (Date.now() >= ctx.deadline) return { again: 1 };
-    const status = await deliver(db, eventId, row.phone);
-    if (status === "retry") retry = true;
-    await new Promise(done => setTimeout(done, 250));
+    const results = await deliver(db, eventId, rows.slice(i, i + 5).map(r => r.phone));
+    const delay = Math.max(0, ...results.map(r => r.delay));
+    if (delay) return { again: delay };
+    if (results.some(r => r.status === "retry")) retry = true;
   }
-  if (retry || rows.length === 40) return { again: retry ? 15 : 1 };
+  if (retry || rows.length === 500) return { again: retry ? 15 : 1 };
 });
