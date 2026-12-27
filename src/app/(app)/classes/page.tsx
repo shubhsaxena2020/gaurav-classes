@@ -68,7 +68,7 @@ export default async function Classes({ searchParams }: { searchParams: Promise<
         {options.length ? <NewClass request={clientId()} action={create} saved={saved} initial={initial} batches={options} slot={current?.id}
           timetable={timetable} youtube={connection.youtube} meet={connection.meet} /> : "Choose an active batch or a class starting within 30 minutes."}
         <aside className="mt-5 space-y-2 border-t border-line pt-4 text-sm">
-          {s.role === "super_admin" && <LinkButton href="/system/live" variant="secondary">What to set up</LinkButton>}
+          {s.role === "super_admin" && <LinkButton href="/system/live" variant="secondary">Live classes setup</LinkButton>}
           {google === "failed" && <p role="alert">Google could not connect. Try again and allow the requested access.</p>}
           {google === "revoke-failed" && <p role="alert">Could not revoke Google access. Try disconnecting again.</p>}
           {connection.missing.length ? <>

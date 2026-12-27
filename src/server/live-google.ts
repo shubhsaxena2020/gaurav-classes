@@ -94,10 +94,10 @@ export async function disconnectGoogle(db: DB, id: string) {
   access.delete(id);
 }
 
-export async function googleApi(db: DB, id: string, service: "youtube" | "meet") {
+export async function googleApi(db: DB, id: string, service: "youtube" | "meet", refresh = false) {
   const grant = await credentials(db, id, service);
   let cached = access.get(id);
-  if (!cached || cached.grant !== grant || cached.until <= Date.now()) {
+  if (refresh || !cached || cached.grant !== grant || cached.until <= Date.now()) {
     const data = await tokenRequest({ grant_type: "refresh_token", refresh_token: openToken(grant, id) });
     cached = { grant, token: data.access_token, until: Date.now() + ((data.expires_in ?? 3600) - 60) * 1000 };
     access.set(id, cached);
@@ -110,6 +110,14 @@ export async function googleApi(db: DB, id: string, service: "youtube" | "meet")
       body: body ? JSON.stringify(body) : undefined, cache: "no-store", signal: AbortSignal.timeout(8000),
     }).catch(() => null);
     if (response?.status === 401) { access.delete(id); throw new UserError(reconnect); }
+    if (response?.status === 403) {
+      const reason = (await response.json().catch(() => null))?.error?.errors?.[0]?.reason;
+      if (["quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded"].includes(reason))
+        throw new UserError("The Google request limit has been reached. Use a pasted link now and try again when the quota resets.");
+      if (reason === "liveStreamingNotEnabled" || reason === "livePermissionBlocked")
+        throw new UserError("YouTube has not enabled live streaming on this channel. Check channel features in YouTube Studio.");
+      if (reason === "insufficientPermissions") throw new UserError(reconnect);
+    }
     if (!response?.ok) throw new UserError(service === "youtube"
       ? "YouTube could not complete this step. Check live access, embedding and quota in Studio, or paste a link."
       : "Google Meet could not make a link. Check account access or paste one.");
