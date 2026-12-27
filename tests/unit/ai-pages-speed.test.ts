@@ -1,3 +1,4 @@
+import { measureGaps } from "./ai-measure";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import React from "react";
 import { writeFileSync } from "node:fs";
@@ -10,6 +11,7 @@ import { loadAuthedUser, type AuthedUser } from "@/server/auth-core";
 import { makeScope } from "@/server/scope";
 import { scaleDatabase } from "./ai-scale";
 
+let gaps: ReturnType<typeof measureGaps>;
 let db: DB, user: AuthedUser;
 const queries: string[] = [];
 const timings: {role:Role;page:string;ms:number;sql:string[];warm:number[]}[]=[];
@@ -25,11 +27,13 @@ vi.mock("next/headers",()=>({cookies:async()=>({get:()=>undefined}),headers:asyn
 beforeAll(async()=>{
   vi.stubGlobal("React",React);
   db=(await scaleDatabase(q=>queries.push(q.replace(/\s+/g," ")))).db;
+  gaps = measureGaps();
 },120000);
 afterAll(()=>{
   vi.unstubAllGlobals();
-  console.table(timings.map(({sql,...t})=>({...t,queries:sql.length})));
-  if(process.env.GC_PAGE_TIMINGS) writeFileSync(join(tmpdir(),"gc4-"+process.env.GC_PAGE_TIMINGS+".json"),JSON.stringify(timings));
+  const timing = gaps?.stop();
+  console.table(timings.map(({sql,...t})=>({...t,...timing,queries:sql.length})));
+  if(process.env.GC_PAGE_TIMINGS) writeFileSync(join(tmpdir(),"gc4-"+process.env.GC_PAGE_TIMINGS+".json"),JSON.stringify({timing,timings}));
 });
 
 // Exercise the server page and all its async data sections, including those behind Suspense.
