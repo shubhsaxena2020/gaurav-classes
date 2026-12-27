@@ -11,6 +11,8 @@ export function Round() {
   const done = !seconds || answers.length === questions.length;
   const playing = !!deadline && !done;
   const question = questions[answers.length];
+  const last=answers.length-1;
+  const right=last>=0 && questions[last][1][answers[last]]===questions[last][2];
 
   useEffect(()=>{
     if (!playing) return;
@@ -28,7 +30,7 @@ export function Round() {
   }
 
   return (
-    <section id="round" data-seconds={seconds} data-answers={answers.join("")}>
+    <section id="round" data-playing={playing} data-seconds={seconds} data-answers={answers.join("")}>
       <div className="frame">
         <div className="copy" ref={box} tabIndex={-1} onKeyDown={e=>{
           const key="abcd".indexOf(e.key.toLowerCase());
@@ -41,14 +43,20 @@ export function Round() {
           <h2>{done ? "Pencils down." : "Sixty seconds."}</h2>
           {playing ? <>
             <div className="time"><span>Question {answers.length+1} of 10</span><b role="timer">{seconds} s</b></div>
-            <p className="sum-text" aria-live="polite">{question[0]} = ?</p>
+            <p className="sum-text" aria-live="polite">{question[0]}</p>
             <div className="choices">{question[1].map((value,i)=>
               <button key={i} onClick={()=>answer(i)}><b>{"ABCD"[i]}</b> {value}</button>)}</div>
-            <p className="note">Tap a bubble or press A, B, C or D.</p>
+            <p className="note" role="status">{last>=0 ? (right?"✓ Correct":"✗ Missed · See the shortcut after the round") : "Tap a bubble or press A, B, C or D."}</p>
           </> : <>
             {done ? <div role="status">
               <p className="sum-text">{score(answers)} / 10</p>
               <p>{answers.length} answered · {answers.length-score(answers)} incorrect · {10-answers.length} skipped</p>
+              {score(answers)<questions.length && <details className="review">
+                <summary>Review missed shortcuts</summary>
+                <ol>{questions.map(([sum,choices,answer,hint],i)=>
+                  choices[answers[i]]!==answer && <li key={sum}><b>{i+1}. {sum} → {answer}</b><br/>{hint}</li>
+                )}</ol>
+              </details>}
             </div> : <p>Ten questions. One minute. Tap a bubble or press A, B, C or D to mark your answer.</p>}
             <div className="actions">
               {done && <a className="action" href="/register">Get your plan <span aria-hidden>↗</span></a>}

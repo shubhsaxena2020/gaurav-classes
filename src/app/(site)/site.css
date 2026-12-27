@@ -160,7 +160,13 @@
 .omr #round :focus-visible { outline-color:white }
 .omr #round .copy:focus { outline:none }
 .omr .time { display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-block:1px dashed #ffffff80; font:bold 16px monospace }
-.omr .sum-text { font:400 clamp(36px,4vw,72px)/1.2 var(--press); margin:20px 0 }
+.omr .sum-text { font:400 clamp(30px,3.1vw,52px)/1.22 var(--press); margin:20px 0 }
+.omr .review { margin-top:20px }
+.omr .review summary { cursor:pointer; text-decoration:underline; text-underline-offset:4px }
+.omr .review ol { max-height:24svh; overflow:auto; padding:0 12px; list-style:decimal inside; font-size:16px }
+.omr .review li { padding-block:12px; border-bottom:1px dashed #ffffff66 }
+.omr .review li::marker { content:"" }
+.omr #round[data-playing=true] h2 { font-size:min(5.2vw,8svh) }
 .omr .choices { display:grid; grid-template-columns:1fr 1fr; margin-bottom:16px; gap:8px }
 .omr .choices button { display:flex; align-items:center; gap:16px; font-weight:700; font-size:22px; padding:10px; border-radius:50px; border:1px solid #ffffff66 }
 .omr .choices b { display:grid; place-content:center; border-radius:50%; width:40px; height:40px; border:2px solid }
@@ -169,6 +175,11 @@
   .omr #round .art { height:min(30svh,64vw) }
   .omr .counter { width:min(28vh,60vw); font-size:18vw }
   .omr #round .copy { min-height:365px }
+  .omr #round[data-playing=true] h2 { font-size:9vw }
+  .omr #round .frame { padding-block:5svh }
+  .omr .sum-text { font-size:26px; min-height:96px; margin:14px 0 }
+  .omr .choices button { padding:6px; font-size:19px }
+  .omr #round .actions { gap:16px }
 }
 .omr .world[data-ready] ~ section.hold { min-height:205svh }
 .omr .hold .frame { position:sticky; top:0 }
