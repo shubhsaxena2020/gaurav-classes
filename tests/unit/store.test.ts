@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { liveEvents, notificationRecipients } from "@/db/schema";
 import { createRoom, listRooms, rollCall, roomFor } from "@/server/live-classes";
 import { roomCommand } from "@/server/live-room";
-import { getSheet, recentMarks } from "@/server/attendance";
+import { getSheet, rebuildMonthly, recentMarks } from "@/server/attendance";
 import { centreNow } from "@/server/live-dashboard";
 import { storeReport } from "@/server/store-reports";
 import { calculate, financialYear, inWords, single } from "@/lib/store";
@@ -159,6 +159,8 @@ it("includes a settled course buyer in class notices, access and confirmed atten
   expect(sheet.rows).toContainEqual(expect.objectContaining({ studentId: ids.stuDemo, status: "absent" }));
   expect(await recentMarks(db, ids.stuDemo)).toContainEqual({ batchId: p.batchId, date: todayIST(), status: "absent" });
   await reverseBill(db, admin, bill.id, "Course returned", false, bill.total);
+  await rebuildMonthly(db, p.batchId!, todayIST().slice(0, 7));
+  expect(await recentMarks(db, ids.stuDemo)).toContainEqual({ batchId: p.batchId, date: todayIST(), status: "absent" });
   await expect(roomFor(db, student, first)).rejects.toThrow();
   expect((await listRooms(db, student)).map(r => r.id)).not.toContain(first);
 });
@@ -299,6 +301,19 @@ it("includes signed store money once in live net and hourly bars", async () => {
   expect(await snapshot()).toEqual(start.map(n => n + b.total));
   await reverseBill(db, admin, b.id, "Returned sale", false, b.paid);
   expect(await snapshot()).toEqual(start);
+});
+
+it("does not add a later buyer to a confirmed live sheet", async () => {
+  const p = (await catalogue(db)).items.find(x => x.kind === "Live course")!;
+  const id = await createRoom(db, admin, { batchId: p.batchId, title: "Before sale", source: "board" });
+  await roomCommand(db, admin, id, { type: "end", recording: "" });
+  await roomCommand(db, admin, id, { type: "confirm", present: [] });
+  const room = await roomFor(db, admin, id);
+  const sheet = async () => (await getSheet(db, admin, room.batchId, todayIST(), room.occurrenceId)).rows.map(r => r.studentId);
+  expect(await sheet()).not.toContain(ids.stuDemo);
+  const bill = await issueBill(db, admin, { ...sale(), paid: p.price, lines: [{ ...single(p.name, p.price), productId: p.id }] });
+  expect(await sheet()).not.toContain(ids.stuDemo);
+  await reverseBill(db, admin, bill.id, "Return course", false, bill.paid);
 });
 
 it("cannot book cash on a closed day", async () => {

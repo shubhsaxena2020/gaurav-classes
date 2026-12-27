@@ -914,6 +914,7 @@ export const attendanceSheets = pgTable(
     /** Copied from the occurrence when the sheet is saved: false keeps the class out of the percentage and the summary. */
     counts: boolean("counts").notNull().default(true),
     /** How many students were on the roster when the sheet was saved (the absentees are the only per-student rows). */
+    purchaseIds: jsonb("purchase_ids").$type<string[]>().notNull().default([]),
     rosterSize: integer("roster_size").notNull().default(0),
     markedBy: uuid("marked_by"),
     markedByName: text("marked_by_name").notNull().default(""),
