@@ -1,5 +1,5 @@
 import { test, expect, type Browser } from "@playwright/test";
-import { ACCOUNTS, loginAs } from "./helpers";
+import { ACCOUNTS, loginAs, openTimetableOption } from "./helpers";
 import { signFileToken } from "../../src/server/storage/token";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -60,7 +60,10 @@ test("a teacher cannot mark a batch they do not teach", async ({ page }) => {
   const res2 = await page.goto(`/content/${MATHS10}`);
   expect(res2?.status()).toBe(404);
   await page.goto("/content");
-  await expect(page.getByText("Class 12 Science Evening")).toBeVisible();
+  const classes = page.getByRole("combobox", { name: "Filter by class" });
+  await expect(classes).toBeVisible();
+  await classes.selectOption(id(302));
+  await expect(classes.locator("option:checked")).toContainText("Class 12 Science Evening");
   await expect(page.getByText("Class 10 Morning")).toHaveCount(0);
 });
 
@@ -68,11 +71,12 @@ test("timetable: clashing classes are refused (batch and teacher)", async ({ pag
   await loginAs(page, ACCOUNTS.adminGeeta);
   await page.goto("/timetable");
   await expect(page.getByTestId("week")).toBeVisible();
+  await openTimetableOption(page, "Weekly classes");
   await page.locator("select[name=batchId]").selectOption({ label: "Class 10 Morning" });
   await page.locator("select[name=weekday]").selectOption("1");
   await page.locator("input[name=start]").fill("08:00");
   await page.locator("input[name=end]").fill("09:30");
-  await page.getByRole("button", { name: "Add class" }).click();
+  await page.getByRole("button", { name: "Add class", exact: true }).click();
   await expect(page.locator("p[role=alert]")).toContainText("Clash:");
   await expect(page.locator("p[role=alert]")).toContainText("already has a class");
   // Teacher clash: same teacher, another batch, overlapping Monday 17:00-18:30.
@@ -80,7 +84,7 @@ test("timetable: clashing classes are refused (batch and teacher)", async ({ pag
   await page.locator("select[name=teacherId]").selectOption({ label: "Demo Teacher Maths" });
   await page.locator("input[name=start]").fill("17:30");
   await page.locator("input[name=end]").fill("18:00");
-  await page.getByRole("button", { name: "Add class" }).click();
+  await page.getByRole("button", { name: "Add class", exact: true }).click();
   await expect(page.locator("p[role=alert]")).toContainText("already teaches");
   // Typed values survive the error.
   await expect(page.locator("input[name=start]")).toHaveValue("17:30");

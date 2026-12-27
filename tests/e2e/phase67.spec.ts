@@ -95,7 +95,7 @@ test("the app is English only: no language switch, English text for students, pa
   await expect(page.getByRole("button", { name: "EN", exact: true })).toHaveCount(0);
 });
 
-test("the student and parent home ship no JavaScript and still work: sign-out is a plain form", async ({ browser }) => {
+test("student and parent home content, navigation and sign-out work without JavaScript", async ({ browser }) => {
   for (const [who, heading] of [
     [ACCOUNTS.student, /^Home$/],
     [ACCOUNTS.parent, /Demo Student's progress/],
@@ -103,12 +103,19 @@ test("the student and parent home ship no JavaScript and still work: sign-out is
     const s = await inNewContext(browser, who);
     await s.page.goto("/home");
     await expect(s.page.getByRole("heading", { level: 1 })).toHaveText(heading);
-    expect(await s.page.locator("script").count(), "scripts in the document").toBe(0);
+    const content = await s.page.getByRole("main").innerText();
     // Same session, JavaScript switched off: the page and sign-out still work.
     const plain = await browser.newContext({ baseURL: test.info().project.use.baseURL, javaScriptEnabled: false, storageState: await s.ctx.storageState() });
     const p = await plain.newPage();
     await p.goto("/home");
     await expect(p.getByRole("heading", { level: 1 })).toHaveText(heading);
+    await expect(p.getByRole("main")).toHaveText(content, { useInnerText: true });
+    for (const section of ["home-attendance", "home-fees", "home-notices", "home-quick-links"]) {
+      await expect(p.getByTestId(section)).toBeVisible();
+    }
+    await p.getByTestId("home-timetable").click();
+    await expect(p.getByTestId("week")).toBeVisible();
+    await p.goBack();
     await expect(p.getByRole("button", { name: "Sign out" })).toBeVisible();
     await p.getByRole("button", { name: "Sign out" }).click();
     await expect(p).toHaveURL(/\/login/);

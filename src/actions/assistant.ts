@@ -25,7 +25,8 @@ export type ConfirmReply = { ok: boolean; message?: string; link?: { href: strin
 function legacyCard(c: TurnCard): ChatCard {
   if (c.type === "chart") return { type: "result", title: c.title, text: c.note, columns: ["Period", ...c.series.map(s => s.name)], rows: c.labels.map((l, i) => [l, ...c.series.map(s => String(s.values[i]))]) };
   if (c.type === "report") return { type: "result", title: c.title, rows: c.stats.map(s => [s.label, s.value]) };
-  if (c.type === "paper" || c.type === "link") return { type: "result", title: c.title, text: c.href };
+  if (c.type === "paper" || c.type === "link" || c.type === "file") return { type: "result", title: c.title, text: c.href };
+  if (c.type === "sources") return { type: "result", title: "Sources", rows: c.items.map(s => [s.title, s.url]) };
   return c;
 }
 

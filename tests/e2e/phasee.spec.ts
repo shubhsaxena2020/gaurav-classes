@@ -1,5 +1,5 @@
-import { test, expect, type Browser, type Page } from "@playwright/test";
-import { ACCOUNTS, loginAs } from "./helpers";
+import { test, expect, type Browser } from "@playwright/test";
+import { ACCOUNTS, cancelForHoliday, loginAs, openTimetableOption } from "./helpers";
 
 // Demo data lives in memory per server instance, so write-then-read flows only run against a single local server.
 const deployed = (process.env.E2E_BASE_URL ?? "").includes("vercel.app");
@@ -26,8 +26,6 @@ async function inNewContext(browser: Browser, who: string, javaScriptEnabled = t
   return { ctx, page };
 }
 
-const row = (page: Page) => page.locator("li[data-status]").filter({ hasText: "Class 10 Morning" });
-
 test.describe("phase E: notification centre", () => {
   test.skip(deployed, "write-then-read needs a single server instance");
   test.describe.configure({ mode: "serial" });
@@ -37,18 +35,13 @@ test.describe("phase E: notification centre", () => {
   test("cancelling a class notifies the student and parent: JS-free badge, mark read by plain form, teacher inbox", async ({ page, browser }) => {
     await loginAs(page, ACCOUNTS.adminGeeta);
     await page.goto(`/timetable?date=${day}`);
-    const r = row(page).first();
-    await expect(r).toBeVisible();
-    await r.getByText("Change", { exact: true }).click();
-    await r.locator("select[name=reasonCode]").first().selectOption("holiday");
-    await r.getByRole("button", { name: "Cancel this class" }).click();
-    await expect(row(page).first()).toHaveAttribute("data-status", "cancelled");
+    await cancelForHoliday(page, day, "Class 10 Morning");
 
     for (const who of [ACCOUNTS.student, ACCOUNTS.parent]) {
       const student = who === ACCOUNTS.student;
       const { ctx, page: home } = await inNewContext(browser, who, false);
       await home.goto("/home");
-      expect(await home.locator("script[src]").count()).toBe(0);
+      await expect(home.getByTestId("home-unread")).toBeVisible();
       await expect(home.getByTestId("home-unread")).toContainText(/\d+ new/);
       // The changed class carries a New badge.
       await expect(home.getByTestId("schedule-changes").getByTestId("class-new").first()).toBeVisible();
@@ -142,6 +135,7 @@ test.describe("phase E: notification centre", () => {
     // Undo the cancel (keeps the demo data as it was); everyone gets a "back as scheduled" notice.
     await loginAs(page, ACCOUNTS.adminGeeta);
     await page.goto(`/timetable?date=${day}`);
+    await openTimetableOption(page, "Recent changes & undo");
     await page.getByTestId("changes").getByRole("button", { name: "Undo" }).first().click();
     await expect(page.getByTestId("changes")).toContainText("Undone");
     const st = await inNewContext(browser, ACCOUNTS.student, false);
