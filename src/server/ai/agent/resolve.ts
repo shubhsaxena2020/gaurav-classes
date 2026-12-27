@@ -35,7 +35,7 @@ export function rivalsOf(userText: string | undefined, chosen: string, names: st
   const said = norm(userText);
   if (said.includes(norm(chosen))) return [];
   const u = new Set(tokens(userText));
-  const hit = (n: string) => tokens(n).filter((t) => u.has(t));
+  const hit = (n: string) => [...u].filter(w => tokens(n).some(t => t === w || w.length >= 3 && t.startsWith(w)));
   const mine = hit(chosen);
   if (!mine.length) return [];
   return names.filter((n) => n !== chosen && !said.includes(norm(n)) && mine.every((t) => hit(n).includes(t)));

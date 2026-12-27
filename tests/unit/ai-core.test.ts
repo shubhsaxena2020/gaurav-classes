@@ -34,11 +34,12 @@ it("keeps a stop personal and cancels the preview even during a slow follow-up",
   await clearHistory(db, scope.userId);
   const clientId = crypto.randomUUID();
   const ready = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  const llm = script({ content: null, toolCalls: [call("post_notice", { title: "Office", body: "Office closed today", target: "all" })] });
-  vi.mocked(llm.chat).mockResolvedValueOnce({ content: null, toolCalls: [call("post_notice", { title: "Office", body: "Office closed today", target: "all" })] })
+  const llm = script({ content: null, toolCalls: [call("post_notice", { title: "Office", body: "Office closed today", target: "batch", batch: "Class 10 Morning" })] });
+  vi.mocked(llm.chat).mockResolvedValueOnce({ content: null, toolCalls: [call("post_notice", { title: "Office", body: "Office closed today", target: "batch", batch: "Class 10 Morning" })] })
     .mockImplementationOnce(async () => { ready.resolve(); await release.promise; return say("Do not keep this."); });
-  const turn = runTurn({ ...ctx(llm), clientId }, "Post notice to all, office closed today");
+  const turn = runTurn({ ...ctx(llm), clientId }, "Post notice to Class 10 Morning, office closed today");
   await ready.promise;
+  expect((await db.select().from(aiPendingActions).where(eq(aiPendingActions.userId, scope.userId))).some(p => p.status === "pending")).toBe(true);
   expect(await cancelTurn(db, DEMO_IDS.owner, clientId)).toBe(false);
   expect(await cancelTurn(db, scope.userId, clientId)).toBe(true);
   release.resolve();

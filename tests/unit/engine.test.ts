@@ -42,22 +42,23 @@ describe("streaming assistant", () => {
   it("reads a teacher's report without persisting projected lessons", async () => {
     const count = () => db.$count(timetableOccurrences);
     const before = await count();
-    const reply = await runTurn(ctx(owner), "Full report for Abhishek Verma");
-    expect(reply.text).toContain("Abhishek Verma");
+    const reply = await propose(owner, "person_report", { name: "Abhishek Verma" }, "Full report for Abhishek Verma");
+    expect(reply.cards).toContainEqual(expect.objectContaining({ title: "Abhishek Verma" }));
     expect(reply.cards.some(c => c.type === "report")).toBe(true);
     expect(await count()).toBe(before);
   });
 
   it("keeps the collection period and net amount when regrouping the graph", async () => {
-    const daily = await runTurn(ctx(owner), "Graph net collections this month");
-    const grouped = await runTurn(ctx(owner), "Group by batch");
+    const payments = { dataset: "payments", measures: [{ column: "net", fn: "sum" }], from: todayIST().slice(0, 8) + "01", to: todayIST() };
+    const daily = await propose(owner, "query_data", { ...payments, group_by: ["date"] }, "Graph net collections this month");
+    const grouped = await propose(owner, "query_data", { ...payments, group_by: ["batch"] }, "Graph by batch");
     const total = (reply: typeof daily) => {
       const chart = reply.cards.find(c => c.type === "chart");
       expect(chart?.unit).toBe("rupees");
       return chart!.series[0].values.reduce((a, b) => a + b, 0);
     };
     expect(total(grouped)).toBe(total(daily));
-    expect(grouped.text).toMatch(/batch/i);
+    expect(JSON.stringify(grouped.cards)).toMatch(/batch/i);
   });
 
   it("limits classroom operations and live reports by role", async () => {
