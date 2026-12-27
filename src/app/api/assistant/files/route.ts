@@ -4,17 +4,16 @@ import { AuthzError, toActionError, UserError } from "@/lib/action";
 import { requirePerm, scopeOf } from "@/lib/auth";
 import { limitUser, RateLimitError } from "@/lib/rate-limit";
 import { sameOrigin } from "@/lib/same-origin";
-import { saveAttachment } from "@/server/ai/agent/files";
-import { MAX_SOURCE_BYTES } from "@/server/ai/testgen/bank";
+import { ATTACHMENT_BYTES, saveAttachment } from "@/server/ai/agent/files";
 
 export async function POST(req: NextRequest) {
   if (!sameOrigin(req)) return new Response(null, { status: 403 });
   try {
     const user = await requirePerm("assistant.use");
     limitUser("uploads", user.id, "uploads");
-    if (Number(req.headers.get("content-length")) > MAX_SOURCE_BYTES + 65536) throw new UserError("Choose a file up to 3 MB.");
+    if (Number(req.headers.get("content-length")) > ATTACHMENT_BYTES + 65536) throw new UserError("Choose a file up to 5 MB.");
     const file = (await req.formData().catch(() => null))?.get("file");
-    if (!(file instanceof File)) throw new UserError("Choose a PDF, DOCX or TXT file.");
+    if (!(file instanceof File)) throw new UserError("Choose a document, spreadsheet, presentation or photo.");
     return Response.json(await saveAttachment(await getDb(), scopeOf(user), file), { headers: { "Cache-Control": "private, no-store" } });
   } catch (e) {
     return Response.json({ error: toActionError(e).error }, { status: e instanceof RateLimitError ? 429 : e instanceof AuthzError ? 403 : 400 });

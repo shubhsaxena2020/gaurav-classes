@@ -181,7 +181,11 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   if (new Set(selected.map(c => c.key)).size !== selected.length) throw new UserError("Choose each column or measure once.");
   const result = (ctx.results ??= new WorkResults()).add({
     title: column(ds.name).label, basis: basis.join(". ").replaceAll("..", "."), asOf: ctx.now.toISOString(),
-    columns: selected, rows: rows.map(r => Object.fromEntries(selected.map(c => [c.key, r[c.key]]))),
+    columns: selected, rows: rows.map(r => {
+      const row: Row = {};
+      for (const c of selected) row[c.key] = r[c.key];
+      return row;
+    }),
     source: { tool: "query_data", args: q },
   });
   const sample = result.rows.slice(0, Math.min(q.limit ?? 30, 30));

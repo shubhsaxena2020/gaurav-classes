@@ -246,6 +246,13 @@
       "when": 1796600001600,
       "tag": "0035_live_connections",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796600001700,
+      "tag": "0036_attendance_and_preferences",
+      "breakpoints": true
     }
   ]
 }

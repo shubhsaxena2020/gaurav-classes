@@ -5,7 +5,7 @@ import { toActionError } from "@/lib/action";
 import { aiScope, assertAiSwitches } from "../call";
 import type { CardSource, FileCard } from "../events";
 import { assistantContext } from "../request";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { agentWork } from "@/db/schema";
 import { UserError } from "@/lib/errors";
 import { viewerContext } from "@/server/access";
@@ -14,7 +14,7 @@ import { WorkResults } from "../work";
 import { toolsFor } from "../tools";
 import { makeFile } from "../make-file";
 import "../data";
-import { kind, expiry } from "./download";
+import { kind } from "./download";
 import { fileSpec } from "./spec";
 import { reportDocument } from "./report";
 import { createFile, type Recipe } from "./store";
@@ -42,7 +42,7 @@ export async function remakeFileAction(id: string): Promise<{ card: FileCard } |
     const ctx = await context();
     const { db, scope } = ctx;
     const [row] = await db.select({ data: agentWork.data }).from(agentWork).where(and(eq(agentWork.kind, kind),
-      eq(agentWork.ref, "remake:" + z.uuid().parse(id)), eq(agentWork.userId, scope.userId), gt(agentWork.createdAt, expiry())));
+      eq(agentWork.ref, "remake:" + z.uuid().parse(id)), eq(agentWork.userId, scope.userId)));
     const plan = row?.data as { recipe: Recipe; revision: string; student?: string } | undefined;
     const missing = new UserError("The original records are unavailable. Ask for a fresh report in chat.");
     if (!plan || plan.revision !== await authRevision(db, scope.userId)) throw missing;

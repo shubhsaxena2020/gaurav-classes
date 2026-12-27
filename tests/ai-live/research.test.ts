@@ -1,0 +1,102 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import https from "node:https";
+import { Readable } from "node:stream";
+import { allowed } from "@/server/ai/agent/web-robots";
+import { day, factsFrom, searches } from "@/server/ai/agent/web-research";
+import { toolByName, type ToolCtx } from "@/server/ai/agent/tools";
+import { WorkResults } from "@/server/ai/agent/work";
+import { makeScope } from "@/server/scope";
+import { makePagedPdf } from "../../scripts/ai-eval/fixtures/pdf";
+
+vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "93.184.216.34", family: 4 }] }));
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+describe("research", () => {
+  it("keeps calendar days independent of time zone", () => {
+    for (const tz of ["UTC", "Asia/Kolkata"]) {
+      vi.stubEnv("TZ", tz);
+      for (const raw of ["28 Dec 2026", "December 28, 2026", "28/12/2026", "2026-12-28T00:00:00+05:30"])
+        expect(day(raw)).toBe("2026-12-28");
+      expect(day("31 Feb 2026")).toBeNull();
+    }
+  });
+  it("keeps several ranked passages with rows and caps the total evidence", () => {
+    const body = Array.from({length: 100}, (_, i) => "Maths " + i + " | Arithmetic | Ratio | 15 marks").join("\n");
+    const pages = Array.from({length: 10}, (_, i) => ({ body, date: "", title: "Maths", links: [], url: "https://example.org/" + i }));
+    const facts = factsFrom(pages, "Maths ratio");
+    expect(facts[0].passages.length).toBeGreaterThanOrEqual(3);
+    expect(facts[0].passages[0]).toContain("Maths 0 | Arithmetic | Ratio | 15 marks");
+    expect(facts.flatMap(f => f.passages).join("").length).toBeLessThanOrEqual(9000);
+  });
+  it("honours agent-specific and most specific paths", () => {
+    const rules = "User-agent: *\nDisallow: /\nUser-agent: GauravClassesResearch\nDisallow: /papers/*\nAllow: /papers/notice$\n";
+    expect(allowed(rules, "/")).toBe(true);
+    expect(allowed(rules, "/papers/notice")).toBe(true);
+    expect(allowed(rules, "/papers/notice?download")).toBe(false);
+    expect(allowed("User-agent: *\nDisallow: /", "/exam")).toBe(false);
+  });
+  it("covers both syllabus queries and never plans more than five", () => {
+    const plan = searches("Compare UPSSSC PET and SSC CHSL syllabus", 5, new Date());
+    expect(plan).toHaveLength(5);
+    expect(plan[0]).toContain("UPSSSC PET");
+    expect(plan[1]).toContain("SSC CHSL");
+  });
+  it("reports disagreement with the official date and no made-up publication date", () => {
+    const p = { title: "Update", date: "", links: [] };
+    expect(factsFrom([{ ...p, url: "https://example.org/post", body: "Published 10 April 2026. The Bank PO test covers ratios." }], "Bank PO ratios")[0].date).toBe("2026-04-10");
+    const facts = factsFrom([
+      { ...p, url: "https://example.org/a", body: "SSC CGL reports 410 vacancies." },
+      { ...p, url: "https://ssc.gov.in/b", date: "2026-10-04T09:00:00", body: "SSC CGL has 405 vacancies." },
+      { ...p, url: "https://ssc.gov.in/c", date: "2026-09-22", body: "SSC CGL has 380 vacancies." },
+    ], "SSC CGL vacancies");
+    expect(facts.map(f => f.vacancies)).toEqual([405,380,410]);
+    expect(facts[0].date).toBe("2026-10-04");
+    expect(facts[1].note).toContain("https://ssc.gov.in/b");
+    expect(facts[2].date).toBeNull();
+    expect(facts[2].note).toContain("disagree");
+  });
+  it("runs parallel searches, respects robots and redirects, follows a PDF once and caches reads", async () => {
+    const pdf = makePagedPdf([["SSC CGL notice. There are 402 vacancies. This is a test source."]]);
+    vi.stubEnv("AI_API_KEY","test").stubEnv("AI_MODEL","demo").stubEnv("AI_BASE_URL","http://127.0.0.1:20128/v1");
+    const origin = "https://ssc.gov.in";
+    const fetched: string[] = [];
+    vi.spyOn(https, "get").mockImplementation(((url: URL, _: unknown, done: (r: Readable) => void) => {
+      fetched.push(url.pathname);
+      const robots = url.pathname === "/robots.txt", paper = url.pathname === "/notice.pdf", redirect = url.pathname === "/moved";
+      const stream = Readable.from([robots ? Buffer.from("User-agent: *\nDisallow: /private") : paper ? Buffer.from(pdf) :
+        Buffer.from('<meta name="date" content="2026-12-22"><main>SSC CGL has 402 vacancies. <a href="/notice.pdf">SSC CGL PDF</a><a href="https://example.org/wrong">SSC</a></main>')]);
+      done(Object.assign(stream, { statusCode: redirect ? 302 : 200, headers: { location: redirect ? "/private/redirect" : undefined,
+        "content-type": robots ? "text/plain" : paper ? "application/pdf" : "text/html" } }));
+      return stream;
+    }) as never);
+    const fake = vi.fn(async () => Response.json({ output: [{ type: "web_search_call", action: {
+      sources: ["/main", "/private", "/moved"].map(path => ({ url: origin + path })) } }] }));
+    vi.stubGlobal("fetch", fake);
+    const events: unknown[] = [];
+    const db = { select: () => ({ from: () => ({ where: async () => [] }) }) } as unknown as ToolCtx["db"];
+    const scope = makeScope({ role: "teacher", id: "demo", name: "Test", branchIds: [] });
+    const ctx: ToolCtx = { db, scope, userText: "Research SSC CGL", results: new WorkResults(), ip: "localhost", now: new Date(), emit: e => events.push(e) };
+    const tool = toolByName("research")!;
+    const args = { question: "SSC CGL vacancies", depth: "quick" };
+    const result = await tool.prepare(ctx, args);
+    expect(fake).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({ kind: "answer", card: { type: "sources" }, model: { ref: "R1", opened: 2 } });
+    expect(ctx.results!.get("R1")?.rows).toHaveLength(2);
+    expect(ctx.results!.get("R1")?.rows[0].vacancies).toBe(402);
+    expect(fetched).not.toContain("/private");
+    expect(fetched).not.toContain("/private/redirect");
+    expect(fetched).toContain("/notice.pdf");
+    expect(JSON.stringify(events)).toContain("Reading ssc.gov.in");
+    await tool.prepare({ ...ctx }, args);
+    expect(fetched.filter(p => p === "/main" || p === "/notice.pdf")).toHaveLength(2);
+    const calls = fake.mock.calls.length;
+    const delegated = await toolByName("web_search")!.prepare({ ...ctx }, { query: args.question });
+    expect(delegated).toMatchObject({ model: { searched: 3, opened: 2 } });
+    expect(fake.mock.calls.length - calls).toBe(3);
+    await tool.prepare(ctx, { ...args, queries: ["specific marks by topic"] });
+    expect(fake.mock.calls.length - calls).toBe(4);
+    expect(JSON.stringify(fake.mock.calls.at(-1))).toContain("specific marks by topic");
+    await tool.prepare(ctx, { ...args, queries: ["valid words", "9876543210"] });
+    expect(fake.mock.calls.length - calls).toBe(4);
+  });
+});

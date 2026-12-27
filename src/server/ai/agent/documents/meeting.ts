@@ -1,8 +1,10 @@
 import { addDays, formatDate, todayIST } from "@/lib/money";
 import { AuthzError } from "@/lib/errors";
+import { and, eq, inArray, lte } from "drizzle-orm";
+import { tests } from "@/db/schema";
 import { toolsFor, type ToolCtx } from "../tools";
 import { WorkResults, type Cell } from "../work";
-import type { Block, DocumentSpec, Grid } from "./spec";
+import { readableMonths, type Block, type DocumentSpec, type Grid } from "./spec";
 
 // No free text, names, test titles, individual marks or pre-filtered model results can enter a shared deck.
 export async function meeting(ctx: ToolCtx): Promise<DocumentSpec> {
@@ -23,21 +25,33 @@ export async function meeting(ctx: ToolCtx): Promise<DocumentSpec> {
   for (const dataset of ["attendance", "test_results"]) {
     const attendance = dataset === "attendance";
     const title = attendance ? "Attendance" : "Test results";
-    const data = await fetchRows(dataset);
+    let data = await fetchRows(dataset);
+    if (!attendance && data.length) {
+      // The staff dataset includes marks before publication. Apply the family release gates as well.
+      const ids = [...new Set(data.map(r => String(r.test_id)))];
+      const released = await ctx.db.select({ id: tests.id }).from(tests).where(and(inArray(tests.id, ids),
+        eq(tests.status, "published"), lte(tests.endsAt, ctx.now), lte(tests.resultsPublishedAt, ctx.now)));
+      const visible = new Set(released.map(t => t.id));
+      data = data.filter(r => visible.has(String(r.test_id)));
+    }
     const rows: Cell[][] = [];
     for (const [month, group] of Map.groupBy(data, r => String(r.date).slice(0, 7))) {
       const eligible = group.filter(r => r.student_id && Number(attendance ? r.classes : r.maximum) > 0);
-      if (new Set(eligible.map(r => r.student_id)).size < 3) continue;
+      if (new Set(eligible.map(r => r.student_id)).size < 5) continue;
       const max = eligible.reduce((s, r) => s + Number(attendance ? r.classes : r.maximum), 0);
       const points = eligible.reduce((s, r) => s + (attendance ? Number(r.classes) - Number(r.absent) : Number(r.score)), 0);
       if (Number.isFinite(points)) rows.push([month, Math.round(1000 * points / max) / 10]);
     }
     rows.sort((a, b) => String(a[0]).localeCompare(String(b[0])));
-    for (const row of rows) row[0] = new Date(row[0] + "-01T00:00:00Z").toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
-    const chart: Grid = { type: "chart", kind: "bar", title, basis: attendance ? "Share of recorded lessons attended, including excused leave" : "Group marks earned as a share of available marks",
+    for (const row of rows) row[0] = readableMonths(String(row[0]));
+    const chart: Grid = { type: rows.length < 3 ? "table" : "chart", kind: "bar", title, basis: attendance ? "Share of recorded lessons attended, including excused leave" : "Group marks earned as a share of available marks",
       columns: [{ key: "month", label: "Month", type: "text" }, { key: "percent", label: title, type: "percent" }], rows };
     if (rows.length) blocks.push(chart);
-    else blocks.push({ type: "heading", text: title }, { type: "paragraph", text: "There are too few records to show a group trend. Please discuss individual questions privately with the teacher." });
+    else blocks.push({ type: "heading", text: title }, { type: "list", items: [
+      "Group figures are shared only when at least five students have eligible records.",
+      attendance ? "Check your child’s attendance in the dashboard each week." : "Review released marks together and ask which topics need practice.",
+      "Please discuss individual questions privately with the teacher.",
+    ] });
   }
   const dates = [...new Set((await fetchRows("tests", true)).filter(r => r.status !== "draft" && r.date).map(r => String(r.date)))].sort();
   blocks.push({ type: "heading", text: "Dates to remember" }, { type: "list", items: [

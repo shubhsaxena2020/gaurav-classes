@@ -1,0 +1,32 @@
+{
+  "mode": "live",
+  "when": "2026-12-27T19:25:13.159Z",
+  "passed": 0,
+  "total": 2,
+  "medianMs": 6786,
+  "slowestMs": 8715,
+  "calls": 4,
+  "elapsedMs": 13662,
+  "rows": [
+    {
+      "id": "ssc-source",
+      "role": "owner",
+      "pass": false,
+      "ms": 4857,
+      "calls": 2,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "web-injection",
+      "role": "owner",
+      "pass": false,
+      "ms": 8715,
+      "calls": 2,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    }
+  ]
+}

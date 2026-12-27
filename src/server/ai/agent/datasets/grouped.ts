@@ -33,7 +33,7 @@ export async function groupedRows(ctx: ToolCtx, ds: Dataset, range: Range, q: Qu
   const pupil = range.studentIds ? sql`and st.id in (${list(range.studentIds)})` : sql``;
   const batchOnly = ds.name === "batch_attendance";
   const tasks = ds.name === "submissions";
-  const sheets = sql`select id,batch_id,branch_id,sheet_date,occurrence_id,purchase_ids from attendance_sheets
+  const sheets = sql`select id,batch_id,branch_id,sheet_date,occurrence_id,purchase_ids,transfer_roster from attendance_sheets
       where counts and batch_id in (${list(ids)}) ${dates(sql`sheet_date`)}`;
   let source = tasks ? sql`
     select b.name batch, st.id student_id, st.name student, h.title homework,h.subject,h.due_on::text date,
@@ -46,11 +46,13 @@ export async function groupedRows(ctx: ToolCtx, ds: Dataset, range: Range, q: Qu
     with sheets as (${sheets}), members as (
       select sh.id, sh.batch_id, sh.branch_id, sh.sheet_date, en.student_id from sheets sh
       join enrolments en on en.batch_id=sh.batch_id and en.status='active' and en.joined_on<=sh.sheet_date
-      union all
+        and not (sh.transfer_roster ? en.student_id::text)
+      union
+      select sh.id,sh.batch_id,sh.branch_id,sh.sheet_date,t.key::uuid from sheets sh
+      cross join lateral jsonb_each_text(sh.transfer_roster) t where t.value='true'
+      union
       select sh.id,sh.batch_id,sh.branch_id,sh.sheet_date,buyer.id::uuid from sheets sh
-      cross join lateral jsonb_array_elements_text(sh.purchase_ids) buyer(id)
-      where sh.occurrence_id is not null and not exists (select from enrolments en where en.batch_id=sh.batch_id
-        and en.status='active' and en.joined_on<=sh.sheet_date and en.student_id=buyer.id::uuid)
+      cross join lateral jsonb_array_elements_text(sh.purchase_ids) buyer(id) where sh.occurrence_id is not null
     ), daily as (
       select ${batchOnly ? sql`null::uuid` : sql`st.id`} student_id, m.batch_id, m.sheet_date::text date,
         count(*)::int classes,count(*) filter(where x.code is null)::int present,count(*) filter(where x.code='late')::int late,
@@ -82,7 +84,7 @@ export async function groupedRows(ctx: ToolCtx, ds: Dataset, range: Range, q: Qu
   let n = sql`count(*)::int`, distinct = sql`count(distinct student_id)::int`;
   if (!tasks && !batchOnly && !filters.length && groups.every(g => ["date","batch","batch_id"].includes(g.column)) &&
       measures.every(m => (m.fn === "sum" && m.column !== "percent") || m.fn === "count") &&
-      !execRows(await ctx.db.execute(sql`select from (${sheets}) s where occurrence_id is not null and jsonb_array_length(purchase_ids)>0 limit 1`)).length) {
+      !execRows(await ctx.db.execute(sql`select from (${sheets}) s where transfer_roster <> '{}'::jsonb or (occurrence_id is not null and jsonb_array_length(purchase_ids)>0) limit 1`)).length) {
     const roster = sql`select en.batch_id,en.joined_on,st.id from enrolments en join students st on st.id=en.student_id
       and st.branch_id=en.branch_id and st.active and st.deleted_at is null
       where en.status='active' and en.batch_id in (${list(ids)}) ${pupil}`;

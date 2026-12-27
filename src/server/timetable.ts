@@ -190,6 +190,7 @@ export async function removeSlot(db: DB, scope: Scope, id: string, ip = "") {
   // Upcoming classes generated from this slot that nobody has touched disappear with it; changed ones (cancelled, moved...) are kept as the record.
   await db
     .delete(timetableOccurrences)
-    .where(and(eq(timetableOccurrences.slotId, id), eq(timetableOccurrences.status, "scheduled"), eq(timetableOccurrences.source, "template"), gte(timetableOccurrences.date, todayIST()), sql`${timetableOccurrences.exceptionId} is null`));
+    .where(and(eq(timetableOccurrences.slotId, id), eq(timetableOccurrences.status, "scheduled"), eq(timetableOccurrences.source, "template"), gte(timetableOccurrences.date, todayIST()), sql`${timetableOccurrences.exceptionId} is null`,
+      sql`not exists(select from attendance_sheets sh where sh.occurrence_id = ${timetableOccurrences.id})`));
   await audit(db, { userId: scope.userId, userName: scope.userName, branchId: row.branchId, action: "timetable.remove", entity: "timetable_slot", entityId: id, ip });
 }

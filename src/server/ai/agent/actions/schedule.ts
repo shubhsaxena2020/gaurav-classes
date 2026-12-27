@@ -1,3 +1,4 @@
+import { addDays, todayIST, formatDate } from "@/lib/money";
 import { z } from "zod";
 import { SCHEDULE_REASONS } from "@/lib/schedule-reasons";
 import { addSlot, listSlots, removeSlot, WEEKDAYS } from "../../../timetable";
@@ -13,7 +14,7 @@ import {
   substituteTeacher,
 } from "../../../occurrences";
 import type { ToolCtx } from "../tools";
-import { action, add, Ask, batch, branch, change, day, describe, need, pick, remove, text } from "./base";
+import { action, Ask, batch, branch, change, day, describe, need, pick, text } from "./base";
 import { teacher } from "./academic";
 
 const time = z
@@ -34,10 +35,17 @@ async function weekly(c: ToolCtx, v: { batch: string; weekday: number; start: st
 }
 const label = (s: Awaited<ReturnType<typeof weekly>>) =>
   [WEEKDAYS[s.weekday - 1], hm(s.startMin), hm(s.endMin), s.subject, s.teacherName, s.room].join(" ");
+function weeklyImpact(c: ToolCtx, weekday: number) {
+  const today = todayIST(c.now);
+  const first = addDays(today, (weekday - new Date(today).getUTCDay() + 7) % 7);
+  return ". From " + formatDate(today) + ". Next weekly dates " +
+    [0, 7, 14].map(n => formatDate(addDays(first, n))).join(", ") +
+    ". Past classes, manual changes and attendance stay. Families are not notified.";
+}
 const reason = z.enum(Object.keys(SCHEDULE_REASONS) as [keyof typeof SCHEDULE_REASONS, ...(keyof typeof SCHEDULE_REASONS)[]]);
 const undoClass = (r: unknown) => ({ undo: { action: "undo_class", values: { change: (r as { exceptionId: string }).exceptionId } } });
 export const schedule = [
-  action("add_slot", "Add a weekly class", "timetable.manage", add, z.strictObject({ batch: text, ...slot }), async (c, v) => {
+  action("add_slot", "Add a weekly class", "timetable.manage", z.strictObject({ batch: text, ...slot }), async (c, v) => {
     const b = await batch(c, v.batch),
       t = await teacher(c, b.branchId, v.teacher);
     const slots = await listSlots(c.db, c.scope, { batchId: b.id });
@@ -49,7 +57,6 @@ export const schedule = [
     "change_slot",
     "Replace a weekly class",
     "timetable.manage",
-    /\b(change|move|update|edit|reschedule|shift)\b/i,
     z.strictObject({ ...original, changes: z.strictObject(slot).partial() }),
     async (c, v) => {
       const s = await weekly(c, v),
@@ -66,8 +73,8 @@ export const schedule = [
       };
       return change(
         s.batchName,
-        label(s),
-        [WEEKDAYS[input.weekday - 1], input.start, input.end, input.subject, t?.name ?? s.teacherName, input.room].join(" "),
+        label(s) + weeklyImpact(c, s.weekday),
+        [WEEKDAYS[input.weekday - 1], input.start, input.end, input.subject, t?.name ?? s.teacherName, input.room].join(" ") + weeklyImpact(c, input.weekday),
         [s, t],
         async (db) => {
           await removeSlot(db, c.scope, s.id, c.ip);
@@ -76,15 +83,14 @@ export const schedule = [
       );
     },
   ),
-  action("remove_slot", "Remove a weekly class", "timetable.manage", remove, z.strictObject(original), async (c, v) => {
+  action("remove_slot", "Remove a weekly class", "timetable.manage", z.strictObject(original), async (c, v) => {
     const s = await weekly(c, v);
-    return change(s.batchName, label(s), "Removed", s, (db) => removeSlot(db, c.scope, s.id, c.ip));
+    return change(s.batchName, label(s), "Removed" + weeklyImpact(c, s.weekday), s, (db) => removeSlot(db, c.scope, s.id, c.ip));
   }),
   action(
     "closure",
     "Publish a closure or holiday",
     "schedule.bulk",
-    /\b(close|declare|add|schedule|mark|publish|holiday)\b/i,
     z.strictObject({
       branch: text.optional(),
       dateFrom: day,
@@ -111,7 +117,6 @@ export const schedule = [
     "undo_closure",
     "Revert a published closure",
     "schedule.bulk",
-    /\b(undo|revert|cancel|remove)\b/i,
     z.strictObject({ closure: text }),
     async (c, v) => {
       const r = pick(
@@ -129,7 +134,6 @@ export const schedule = [
     "extra_class",
     "Schedule an extra class",
     "timetable.change",
-    add,
     z.strictObject({ batch: text, date: day, start: time, end: time, subject: text, room: text, teacher: text.optional(), reason }),
     async (c, v) => {
       const b = await batch(c, v.batch);
@@ -150,7 +154,6 @@ export const schedule = [
     "change_class",
     "Move, cancel or change the room of one class",
     "timetable.change",
-    /\b(change|move|shift|cancel|reschedule|switch)\b/i,
     z.strictObject({
       batch: text,
       date: day,
@@ -186,7 +189,6 @@ export const schedule = [
     "substitute",
     "Substitute a teacher for one class",
     "timetable.change",
-    /\b(substitute|replace|assign|cover|change)\b/i,
     z.strictObject({ batch: text, date: day, start: time, teacher: text, reason }),
     async (c, v) => {
       const o = await lesson(c, v),
@@ -202,7 +204,7 @@ export const schedule = [
     },
     ["super_admin", "branch_admin"],
   ),
-  action("undo_class", "Revert a class change", "timetable.change", /\b(undo|revert)\b/i, z.strictObject({ change: text }), async (c, v) => {
+  action("undo_class", "Revert a class change", "timetable.change", z.strictObject({ change: text }), async (c, v) => {
     const r = pick(
       (await listExceptions(c.db, c.scope, { limit: 100 })).filter((e) => e.revertable),
       v.change,

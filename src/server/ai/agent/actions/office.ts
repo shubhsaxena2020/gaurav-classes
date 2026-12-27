@@ -9,7 +9,7 @@ import { changeOrder } from "../../../store-orders";
 import { addKeyContact, removeKeyContact, saveBranchContact, staffContacts } from "../../../contacts";
 import { linkParent, listParents, unlinkParent } from "../../../parents";
 import type { ToolCtx } from "../tools";
-import { action, add, Ask, branch, change, describe, edit, money, need, pick, remove, student, text } from "./base";
+import { action, Ask, branch, change, describe, money, need, pick, student, text } from "./base";
 
 async function contact(c: ToolCtx, name?: string) {
   const b = await branch(c, name);
@@ -23,7 +23,6 @@ export const office = [
     "edit_product",
     "Change a product price or stock",
     "store.manage",
-    /\b(set|update|change|edit|raise|lower|increase|reduce|restock)\b/i,
     z.strictObject({
       product: text,
       price: money.optional(),
@@ -50,7 +49,6 @@ export const office = [
     "order_status",
     "Advance or cancel a store order",
     "store.manage",
-    /\b(mark|advance|cancel|update|set|change|confirm|hand over)\b/i,
     z.strictObject({
       order: text,
       status: z.enum(["Paid", "Ready", "Handed over", "Cancelled"]),
@@ -92,7 +90,6 @@ export const office = [
     "edit_contact",
     "Update branch contact details",
     "contacts.manage",
-    edit,
     z.strictObject({
       branch: text.optional(),
       officePhone: text.optional(),
@@ -115,7 +112,6 @@ export const office = [
     "add_contact",
     "Add a key contact",
     "contacts.manage",
-    add,
     z.strictObject({ branch: text.optional(), role: text, name: text, phone: text }),
     async (c, { branch: name, ...v }) => {
       const card = await contact(c, name);
@@ -126,7 +122,6 @@ export const office = [
     "remove_contact",
     "Remove a key contact",
     "contacts.manage",
-    remove,
     z.strictObject({ branch: text.optional(), name: text }),
     async (c, v) => {
       const card = await contact(c, v.branch),
@@ -138,7 +133,6 @@ export const office = [
     "link_parent",
     "Link an existing parent account",
     "students.manage",
-    /\b(link|connect|add)\b/i,
     z.strictObject({ student: text, parent: text }),
     async (c, v) => {
       const s = await student(c, v.student);
@@ -164,7 +158,6 @@ export const office = [
     "unlink_parent",
     "Remove a parent link",
     "students.manage",
-    /\b(unlink|disconnect|remove)\b/i,
     z.strictObject({ student: text, parent: text }),
     async (c, v) => {
       const s = await student(c, v.student);
@@ -174,7 +167,7 @@ export const office = [
         (r) => r.name,
         "linked parent",
       );
-      return change(s.name, p.name + " · phone ending " + p.phone.slice(-4), "Unlinked", [s, p], (db) => unlinkParent(db, c.scope, s.id, p.id, c.ip));
+      return change(s.name, p.name + " · phone ending " + p.phone.slice(-4), "Unlinked. This parent loses access to this child's records. The account and other links remain. No alert sent.", [s, p], (db) => unlinkParent(db, c.scope, s.id, p.id, c.ip));
     },
   ),
 ];

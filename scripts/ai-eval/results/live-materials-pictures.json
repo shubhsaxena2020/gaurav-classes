@@ -1,0 +1,55 @@
+{
+  "mode": "live",
+  "when": "2026-12-27T20:37:13.450Z",
+  "answerCorrect": 1,
+  "passed": 1,
+  "total": 2,
+  "firstMedianMs": 14910,
+  "firstP90Ms": 17863,
+  "medianMs": 15259,
+  "p90Ms": 17863,
+  "slowestMs": 17863,
+  "slowest": [
+    {
+      "id": "photo-solve",
+      "ms": 17863,
+      "calls": 4,
+      "modelMs": 14000,
+      "otherMs": 3863
+    },
+    {
+      "id": "register-read",
+      "ms": 12655,
+      "calls": 3,
+      "modelMs": 11123,
+      "otherMs": 1532
+    }
+  ],
+  "calls": 7,
+  "elapsedMs": 18364,
+  "rows": [
+    {
+      "id": "register-read",
+      "role": "teacher",
+      "pass": true,
+      "firstMs": 11957,
+      "ms": 12655,
+      "modelMs": 11123,
+      "calls": 3,
+      "failures": []
+    },
+    {
+      "id": "photo-solve",
+      "role": "student",
+      "pass": false,
+      "firstMs": 17863,
+      "ms": 17863,
+      "modelMs": 14000,
+      "calls": 4,
+      "failures": [
+        "unexpected preview",
+        "answer"
+      ]
+    }
+  ]
+}

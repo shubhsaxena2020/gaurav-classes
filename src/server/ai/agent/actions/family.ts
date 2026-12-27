@@ -17,7 +17,6 @@ export const family = [
     "ask_leave",
     "Request leave for the selected student",
     "requests.make",
-    /\b(leave|medical absence)\b/i,
     z.strictObject({ from: day, to: day, kind: z.enum(["leave", "medical"]), reason: text }),
     async (c, v) => {
       const s = await viewer(c);
@@ -35,7 +34,6 @@ export const family = [
     "request_document",
     "Request a certificate",
     "requests.make",
-    /\b(request|apply|ask|need|issue|get)\b/i,
     z.strictObject({ type: z.enum(["bonafide", "attendance", "fee_paid"]), purpose: text.optional() }),
     async (c, v) => {
       const s = await viewer(c);
@@ -53,7 +51,6 @@ export const family = [
     "withdraw_request",
     "Withdraw my pending request",
     "requests.make",
-    /\b(withdraw|cancel|undo)\b/i,
     z.strictObject({ id: text }),
     async (c, v) => {
       const s = await viewer(c);
@@ -71,7 +68,6 @@ export const family = [
     "homework_done",
     "Mark my homework done or pending",
     "homework.view",
-    /\b(done|complete|completed|mark|unmark|pending)\b/i,
     z.strictObject({ homework: text, done: z.boolean() }),
     async (c, v) => {
       const s = await viewer(c),
@@ -92,7 +88,6 @@ export const family = [
     "share_note",
     "Submit my note for sharing or make it private",
     "study.save",
-    /\b(share|submit|private|withdraw)\b/i,
     z.strictObject({ note: text, share: z.boolean() }),
     async (c, v) => {
       const s = await viewer(c),
@@ -111,7 +106,6 @@ export const family = [
     "start_practice",
     "Start my practice from a released test",
     "study.save",
-    /\b(start|practise|practice|begin)\b/i,
     z.strictObject({ test: text, mistakes: z.boolean().optional() }),
     async (c, v) => {
       const s = await viewer(c);

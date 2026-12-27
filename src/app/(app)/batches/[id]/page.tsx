@@ -5,9 +5,10 @@ import { Clock, Pencil } from "lucide-react";
 import { getDb } from "@/db";
 import { requirePath, scopeOf } from "@/lib/auth";
 import { can } from "@/lib/permissions";
-import { formatDate } from "@/lib/money";
+import { formatDate, formatINR } from "@/lib/money";
 import { getBatch } from "@/server/academic";
 import { pageEnrolments, pageStudents } from "@/server/students";
+import { enrolmentFees } from "@/server/fees";
 import { enrolmentStatusAction, toggleBatchAction } from "@/actions/academic";
 import { BatchEnrolForm } from "@/components/academic-forms";
 import { Pager } from "@/components/pager";
@@ -30,6 +31,9 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
     pageEnrolments(db, scope, { batchId: batch.id, q, cursor: after }),
     manage && sq.trim() ? pageStudents(db, scope, { branchId: batch.branchId, notInBatchId: batch.id, q: sq, size: 20, sort: "az" }) : Promise.resolve(null),
   ]);
+  const balances = new Map(manage && can(user.role, "fees.view")
+    ? (await enrolmentFees(db, scope, enrolments.map(e => e.id))).map(f => [f.enrolmentId, formatINR(f.balancePaise)])
+    : []);
   const candidates = (found?.rows ?? []).map((s) => ({ id: s.id, label: `${s.name} (${s.phone})` }));
   const full = batch.enrolled >= batch.capacity;
   return (
@@ -130,7 +134,11 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
               </div>
               <Badge tone={e.status === "active" ? "ok" : "neutral"}>{e.status}</Badge>
               {manage && e.status === "active" && (
-                <ActionForm action={enrolmentStatusAction} success="Enrolment updated">
+                <ActionForm action={enrolmentStatusAction} success="Enrolment updated" confirm={{
+                  title: "Drop " + e.studentName + "?",
+                  body: (balances.get(e.id) ?? "Any balance") + " will leave Dues and reminders. Collection stops. To change batches, use Move on the student page.",
+                  label: "Drop",
+                }}>
                   <input type="hidden" name="id" value={e.id} />
                   <input type="hidden" name="status" value="dropped" />
                   <Button type="submit" variant="ghost" size="sm">

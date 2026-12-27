@@ -1,35 +1,44 @@
 import { AlignmentType, BorderStyle, Document, Footer, Header, HeadingLevel, Packer, PageNumber, Paragraph,
   Table, TableCell, TableLayoutType, TableRow, TextRun, WidthType } from "docx";
 import { cells, centre, display, empty, labels, numeric, type DocumentSpec, type Output, type Paper } from "./spec";
-import { fields, instructions, longQuestion, sheetRows, signatures } from "./paper";
+import { fields, instructions, longQuestion, optionLines, sheetRows, signatures } from "./paper";
 import { addCharts, type OfficeChart } from "./office-charts";
 
 const navy = "173951", teal = "00796F", muted = "52697B";
 const none = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
-function table(rows: string[][], align: boolean[] = [], questions = false, omr = false, register = false) {
+function table(rows: string[][], align: boolean[] = [], questions = false, omr = false, register = false, blank = false) {
   const count = rows[0].length;
+  const rule = { style: BorderStyle.SINGLE, size: 4, color: "B2D3D6" };
+  const marks = new Map<string, TableCell>();
   const widths = register ? [2400, ...Array(count - 1).fill(Math.floor(12300 / (count - 1)))] : Array(count).fill(Math.floor(9870 / count));
   return new Table({
     width: { size: 100, type: WidthType.PERCENTAGE }, layout: TableLayoutType.FIXED, columnWidths: widths,
-    borders: { top: none, bottom: none, left: none, right: none, insideHorizontal: none,
-      insideVertical: questions ? { style: BorderStyle.SINGLE, size: 4, color: "B2D3D6" } : none },
-    margins: { top: omr ? 50 : 85, bottom: omr ? 50 : 85, left: register ? 20 : 90, right: register ? 20 : 90 },
+    borders: { top: none, bottom: blank ? rule : none, left: none, right: none, insideHorizontal: blank ? rule : none,
+      insideVertical: questions || blank ? rule : none },
+    margins: { top: blank ? 210 : questions ? 45 : 85, bottom: blank ? 210 : questions ? 45 : 85, left: register ? 20 : 90, right: register ? 20 : 90 },
     rows: rows.map((row, i) => {
       const head = !questions && i === 0;
-      return new TableRow({ tableHeader: head, cantSplit: true, children: row.map((s, j) => new TableCell({
+      return new TableRow({ tableHeader: head, cantSplit: true, children: row.map((s, j) => {
+        const key = register && !head && j ? (i % 2) + s : "";
+        if (key && marks.has(key)) return marks.get(key)!;
+        const cell = new TableCell({
         width: { size: widths[j], type: WidthType.DXA },
         shading: { fill: head ? navy : questions || i % 2 ? "FFFFFF" : "EDF4F6" },
         children: s.split("\n").map((line, n) => new Paragraph({
-          alignment: align[j] ? AlignmentType.RIGHT : AlignmentType.LEFT, spacing: { after: 0 },
+          alignment: align[j] ? AlignmentType.RIGHT : AlignmentType.LEFT, spacing: { after: 0, line: questions ? 244 : 270 },
           children: [new TextRun({ text: line, font: omr ? "Segoe UI Symbol" : undefined, bold: head || questions && !omr && n === 0, size: register ? 14 : questions ? 21 : count > 6 ? 17 : 19, color: head ? "FFFFFF" : navy })],
         })),
-      })) });
+        });
+        if (key) marks.set(key, cell);
+        return cell;
+      }) });
     }),
   });
 }
 
 export async function word(doc: DocumentSpec): Promise<Output> {
-  const children: (Paragraph | Table)[] = [];
+  let children: (Paragraph | Table)[] = [];
+  const sections: { title?: string; children: typeof children }[] = [];
   const charts: OfficeChart[] = [];
   const heading = (text: string, pageBreakBefore = false) => children.push(new Paragraph({ heading: HeadingLevel.HEADING_1, text, keepNext: true, pageBreakBefore }));
   const note = (text: string) => children.push(new Paragraph({ children: [new TextRun({ text, color: muted, size: 20 })] }));
@@ -50,7 +59,7 @@ export async function word(doc: DocumentSpec): Promise<Output> {
         }
         const pair = next && q.section === next.section && !longQuestion(next);
         const row = pair ? [q, next] : [q];
-        children.push(table([row.map(a => [a.stem, ...a.options.length ? a.options : Array(3).fill("_______________________________")].join("\n"))], [], true));
+        children.push(table([row.map(a => [a.stem, ...a.options.length ? optionLines(a.options) : Array(3).fill("_______________________________")].join("\n"))], [], true));
         i += row.length;
       }
       if (p.sheet) {
@@ -71,15 +80,32 @@ export async function word(doc: DocumentSpec): Promise<Output> {
       }
     }
   }
-  children.push(new Paragraph({ text: doc.title, heading: HeadingLevel.TITLE }));
+  const exam = doc.blocks.some(b => b.type === "paper");
+  if (!doc.letters && !exam) children.push(new Paragraph({ text: doc.title, heading: HeadingLevel.TITLE }));
+  const half = doc.letters === "half";
+  const letters: TableRow[] = [];
+  function finishLetter() {
+    letters.push(new TableRow({ cantSplit: true, height: { value: 7350, rule: "atLeast" }, children: [new TableCell({
+      children: [new Paragraph({ text: centre + "     /     " + doc.date }), ...children],
+    })] }));
+    children = [];
+  }
   if (doc.subtitle) note(doc.subtitle);
   for (const b of doc.blocks) {
     switch (b.type) {
-      case "heading": heading(b.text); break;
+      case "heading": heading(b.text, doc.letters === "full" && children.length > 0); break;
       case "paragraph": b.text.split("\n").forEach(paragraph); break;
       case "list": b.items.forEach(text => children.push(new Paragraph({ text, bullet: { level: 0 } }))); break;
-      case "page_break": children.push(new Paragraph({ pageBreakBefore: true })); break;
-      case "paper": paper(b); break;
+      case "page_break":
+        if (half) finishLetter();
+        else if (!exam && !doc.letters) children.push(new Paragraph({ pageBreakBefore: true }));
+        break;
+      case "paper":
+        if (b.keyOnly) heading(doc.title);
+        paper(b);
+        sections.push({ title: b.title, children });
+        children = [];
+        break;
       case "stats":
         for (let i = 0; i < b.items.length; i += 3) {
           const row = b.items.slice(i, i + 3);
@@ -95,25 +121,32 @@ export async function word(doc: DocumentSpec): Promise<Output> {
           const data = await xlsx({ ...doc, blocks: [{ ...b, type: "table", title: "Data" }] });
           charts.push({ grid: b, index: charts.length + 1, sheet: "1 Data", workbook: data.bytes });
           paragraph("rIdChart" + charts.length);
-        } else children.push(table([labels(b), ...b.rows.map(row => cells(b, row))], b.columns.map(c => numeric(c.type)), false, false, b.register));
+        } else children.push(table([labels(b), ...b.rows.map(row => cells(b, row))], b.columns.map(c => numeric(c.type)), false, false, b.register, b.basis === "Blank fields to fill in"));
         break;
     }
   }
-  const landscape = doc.blocks.some(b => b.type === "table" && b.register);
+  if (half) {
+    finishLetter();
+    children.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: letters,
+      borders: { top: none, bottom: none, left: none, right: none, insideVertical: none,
+        insideHorizontal: { style: BorderStyle.DASHED, color: "B2D3D6", size: 5 } } }));
+  }
+  if (!exam) sections.push({ children });
+  const landscape = !exam && !doc.letters && (doc.landscape ?? doc.blocks.some(b => b.type === "table" && b.columns.length > 6));
   const file = new Document({
     creator: centre, title: doc.title, styles: { default: {
       document: { run: { font: "Calibri", size: 22, color: navy }, paragraph: { spacing: { after: 125, line: 280 } } },
       title: { run: { size: 46, bold: true, color: navy }, paragraph: { spacing: { after: 140 } } },
       heading1: { run: { size: 28, bold: true, color: teal }, paragraph: { spacing: { before: 230, after: 85 } } },
     } },
-    sections: [{
-      properties: { page: { size: { width: 11906, height: 16838, orientation: landscape ? "landscape" : "portrait" }, margin: { top: 1200, bottom: 1100, left: 1018, right: 1018, header: 520, footer: 480 } } },
-      headers: { default: new Header({ children: [new Paragraph({ children: [new TextRun({ text: centre, bold: true, color: teal }),
+    sections: sections.map(({ children, title }) => ({
+      properties: { page: { pageNumbers: { start: 1 }, size: { width: 11906, height: 16838, orientation: landscape ? "landscape" : "portrait" }, margin: { top: half ? 700 : 1200, bottom: half ? 700 : 1100, left: 1018, right: 1018, header: 520, footer: 480 } } },
+      headers: half ? undefined : { default: new Header({ children: [new Paragraph({ children: [new TextRun({ text: centre, bold: true, color: teal }),
         new TextRun({ text: "     /     " + doc.date, color: muted, size: 18 })], border: { bottom: { style: BorderStyle.SINGLE, color: "B2D3D6", size: 7, space: 5 } } })] }) },
-      footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.RIGHT,
-        children: [new TextRun({ children: ["Page ", PageNumber.CURRENT, " of ", PageNumber.TOTAL_PAGES], size: 18, color: muted })] })] }) },
+      footers: doc.letters ? undefined : { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.RIGHT,
+        children: [new TextRun({ children: [title ? title + " · Page " : "Page ", PageNumber.CURRENT, " of ", PageNumber.TOTAL_PAGES_IN_SECTION], size: 18, color: muted })] })] }) },
       children,
-    }],
+    })),
   });
   return { bytes: addCharts(await Packer.toBuffer(file), charts) };
 }

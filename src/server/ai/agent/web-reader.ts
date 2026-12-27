@@ -1,0 +1,112 @@
+import { parse } from "next/dist/compiled/node-html-parser";
+import { extractPdfText } from "../testgen/extract";
+import { bounded, fetchPage, publicUrl } from "./web-fetch";
+import { checkSite } from "./web-robots";
+
+export function official(host: string) {
+  return /(^|\.)(ssc\.gov\.in|ibps\.in|uppbpb\.gov\.in|rrb[a-z0-9-]*\.gov\.in|upsssc\.gov\.in|joinindianarmy\.nic\.in|afcat\.cdac\.in|afcat\.edcil\.co\.in|careerairforce\.gov\.in|upsc\.gov\.in|nda\.nic\.in)$/i.test(host.replace(/\.$/, ""));
+}
+
+// Every quote is a contiguous slice of the page's extracted text. Rank nearby sentences together.
+export function passages(text: string, focus: string) {
+  const tokens = (s: string) => s.toLowerCase().match(/[\p{L}\p{M}\d]{3,}/gu) ?? [];
+  const words = new Set(tokens(focus).filter(w => !/^(the|and|for|what|from|this|page|read|with|show|https)$/.test(w)));
+  const parts = text.match(/.{1,220}(?:\s|$)|.{1,220}/gu) ?? [];
+  const ranked = parts.map((part, i) => ({
+    i, score: new Set(tokens(part).filter(w => words.has(w))).size,
+  })).sort((a, b) => b.score - a.score);
+  if (!ranked.length) throw Error("No readable text");
+  const quote = parts[ranked[0].i].trim();
+  const keep = new Set<number>();
+  for (const { i } of ranked) {
+    for (const j of [i, i - 1, i + 1]) if (parts[j] && keep.size < 24) keep.add(j);
+    if (keep.size >= 24) break;
+  }
+  const excerpts = [...keep].sort((a, b) => a - b).map(i => (i && !keep.has(i - 1) ? " … " : "") + parts[i]).join("");
+  return { quote, excerpts };
+}
+
+type Page = { title: string; url: string; body: string; date: string; links: { url: string; text: string }[] };
+const cache = new Map<string, { page: Page; until: number; path: string[] }>();
+
+export async function researchPage(raw: string, check: (address: string) => void, parent: AbortSignal, host?: string) {
+  const key = publicUrl(raw).href;
+  const saved = cache.get(key);
+  const path: string[] = [];
+  const signal = AbortSignal.any([parent, AbortSignal.timeout(12000)]);
+  async function verify(address: string) {
+    check(address);
+    if (host && publicUrl(address).hostname !== host) throw Error("Link left the site");
+    await checkSite(address, signal);
+    path.push(address);
+  }
+  if (saved && saved.until > Date.now()) {
+    for (const address of saved.path) await verify(address);
+    return saved.page;
+  }
+  const page = await extract(raw, verify, signal, true);
+  if (cache.size >= 40) cache.delete(cache.keys().next().value!);
+  cache.set(key, { page, until: Date.now() + 3600000, path });
+  return page;
+}
+
+async function extract(raw: string, check: (address: string) => void | Promise<void>, signal: AbortSignal, research: boolean): Promise<Page> {
+  const { bytes, type, url } = await fetchPage(raw, signal, check);
+  let title = url.hostname;
+  let date = "";
+  const links: Page["links"] = [];
+  let text: string;
+  if (type === "application/pdf") {
+    const pdf = await bounded(extractPdfText(bytes, { hardMaxPages: 600, maxPages: 100, maxChars: 250_000, timeoutMs: 8000 }), signal);
+    text = pdf.pages.join("\n");
+  } else if (type === "text/plain") text = bytes.toString("utf8");
+  else {
+    const root = parse(bytes.toString("utf8"));
+    title = root.querySelector("title")?.text.trim().slice(0, 160) || title;
+    if (research) {
+      for (const meta of root.querySelectorAll("meta")) {
+        const key = meta.getAttribute("property") || meta.getAttribute("name");
+        const value = meta.getAttribute("content") || "";
+        if (/^(?:robots|gauravclassesresearch)$/i.test(key ?? "") && /\b(?:none|noai|nosnippet|noarchive)\b/i.test(value))
+          throw Error("Publisher does not permit excerpts");
+        if (/^(?:article:published_time|date|datePublished)$/i.test(key ?? "")) date = value.slice(0, 40);
+      }
+      date ||= root.querySelector("time")?.getAttribute("datetime") ?? "";
+      for (const a of root.querySelectorAll("a").slice(0, 400)) {
+        const href = a.getAttribute("href");
+        if (!href || href.startsWith("#") || href.length > 1024) continue;
+        try {
+          const to = publicUrl(new URL(href, url).href);
+          if (to.hostname === url.hostname && to.href !== url.href) links.push({ url: to.href, text: a.text.trim().slice(0, 160) });
+        } catch { /* Skip non-public links. */ }
+      }
+    }
+    for (const tag of root.querySelectorAll("script, style, noscript, svg, template, head")) tag.remove();
+    const main = root.querySelector("main") ?? root;
+    if (research) {
+      for (const el of main.querySelectorAll("nav, footer, aside")) el.remove();
+      for (const row of main.querySelectorAll("tr")) {
+        const cells = row.querySelectorAll("th, td").map(cell => cell.text.replace(/\s+/g, " ").trim());
+        if (cells.length) row.set_content("\n" + cells.join(" | ").replaceAll("<", "&lt;") + "\n");
+      }
+    }
+    text = main.structuredText;
+  }
+  const body = (research ? text.replace(/[^\S\n]+/g, " ").replace(/ *\n[ \n]*/g, "\n") : text.replace(/\s+/g, " ")).trim().slice(0, 250_000);
+  if (research && /\b(?:access denied|verify you are human|enable cookies to continue|sign in to continue|automated access is prohibited)\b/i.test(body))
+    throw Error("Restricted page");
+  signal.throwIfAborted();
+  return { title, url: url.href, body, date, links };
+}
+
+export async function readPage(raw: string, focus: string, check: (address: string) => void, parent?: AbortSignal) {
+  const timeout = AbortSignal.timeout(12_000);
+  const signal = parent ? AbortSignal.any([parent, timeout]) : timeout;
+  const page = await extract(raw, check, signal, false);
+  const { title, body } = page;
+  const url = publicUrl(page.url);
+  const { quote, excerpts } = passages(body, focus);
+  signal.throwIfAborted();
+  // A script-rendered homepage may expose only a loading indicator and its document title.
+  return { title, url: url.href, official: official(url.hostname), quote: body.length < 25 && title !== url.hostname ? title : quote, excerpts };
+}

@@ -74,9 +74,10 @@ describe("M1: the per-branch switch holds for users who reach more than one bran
 
   it("the owner cannot read or prepare a write for a branch whose switch is off", async () => {
     await setSwitch(db, owner, DEMO_IDS.kalyanpur, "assistant", false);
-    const find = stub(call("find_students", { query: "Rohan" }), say("done"));
-    await runTurn(ctx(owner, find), "find Rohan");
-    expect(find.seen[1]).toContain('"count":0');
+    const find = stub(call("query_data", { dataset: "students", filters: [{ column: "student", op: "contains", value: "Rohan" }] }), say("done"));
+    const lookup = await runTurn(ctx(owner, find), "find Rohan");
+    expect(lookup.cards).toEqual([]);
+    expect(find.seen[1]).toContain('"error":"No such student.');
     expect(find.seen[1]).not.toContain("Rohan Demo Mishra");
     const before = await countRows(s.aiPendingActions);
     const fee = stub(call("record_fee", { student: "Rohan", amountRupees: 100, mode: "cash" }), say("no"));
@@ -173,9 +174,11 @@ describe("M2: the cost cap is reserved before the provider is called", () => {
 
 describe("M3: retention and personal data in cards and pending rows", () => {
   it("find_students shows only the last 4 digits of a phone in its card", async () => {
-    const m = stub(call("find_students", { query: "Aarav" }), say("found"));
-    const r = await runTurn(ctx(adminGeeta, m), "find Aarav");
-    const card = r.cards.find((c) => c.type === "result") as { rows: string[][] };
+    const old = await toolByName("find_students")!.prepare(toolCtx(adminGeeta), { query: "Aarav" });
+    const card = (old.kind === "answer" && old.card) as { rows: string[][] };
+    const m = stub(call("query_data", { dataset: "students", show: true, filters: [{ column: "student", op: "contains", value: "Aarav" }] }), say("found"));
+    const result = await runTurn(ctx(adminGeeta, m), "find Aarav");
+    expect(JSON.stringify(result.cards)).not.toContain("9000001001");
     expect(JSON.stringify(card.rows)).not.toContain("9000001001");
     expect(JSON.stringify(card.rows)).toContain("******1001");
     const stored = JSON.stringify((await db.select().from(s.aiChatMessages).where(eq(s.aiChatMessages.userId, adminGeeta.userId))).map((x) => x.cards));
@@ -187,7 +190,7 @@ describe("M3: retention and personal data in cards and pending rows", () => {
   });
 
   it("Confirm empties the payload and masks the phone in the stored preview and the chat card", async () => {
-    const m = stub(call("add_student", { name: "Mask Me", phone: "9000007771", guardianName: "G Mask", guardianPhone: "9000007772", branch: "Geeta Nagar" }));
+    const m = stub(call("do_action", { action: "add_student", values: { name: "Mask Me", phone: "9000007771", guardianName: "G Mask", guardianPhone: "9000007772", branch: "Geeta Nagar" } }));
     const card = previewOf(await runTurn(ctx(adminGeeta, m), "add student Mask Me"))!;
     expect(JSON.stringify((await pendingRow(card.actionId)).payload)).toContain("9000007771");
     expect(await confirmPending(db, adminGeeta, card.actionId)).toMatchObject({ ok: true });
@@ -200,10 +203,10 @@ describe("M3: retention and personal data in cards and pending rows", () => {
   });
 
   it("Cancel and an expired Confirm scrub the payload too", async () => {
-    const a = previewOf(await runTurn(ctx(adminGeeta, stub(call("add_student", { name: "Cancel Me", phone: "9000007773", branch: "Geeta Nagar" }))), "add"))!;
+    const a = previewOf(await runTurn(ctx(adminGeeta, stub(call("do_action", { action: "add_student", values: { name: "Cancel Me", phone: "9000007773", branch: "Geeta Nagar" } }))), "add"))!;
     expect(await cancelPending(db, adminGeeta, a.actionId)).toBe(true);
     expect((await pendingRow(a.actionId)).payload).toEqual({});
-    const b = previewOf(await runTurn(ctx(adminGeeta, stub(call("add_student", { name: "Expire Me", phone: "9000007774", branch: "Geeta Nagar" }))), "add"))!;
+    const b = previewOf(await runTurn(ctx(adminGeeta, stub(call("do_action", { action: "add_student", values: { name: "Expire Me", phone: "9000007774", branch: "Geeta Nagar" } }))), "add"))!;
     await confirmPending(db, adminGeeta, b.actionId, { now: new Date(Date.now() + CONFIRM_TTL_MS + 1000) });
     const row = await pendingRow(b.actionId);
     expect(row.status).toBe("cancelled");
@@ -234,7 +237,7 @@ describe("M3: retention and personal data in cards and pending rows", () => {
 describe("M4: text written by other people cannot steer a write in the same turn", () => {
   it("reading test titles, then trying to post a notice, creates nothing and tells the user to repeat the command", async () => {
     const before = await countRows(s.aiPendingActions);
-    const m = stub(call("list_tests", {}), call("post_notice", { title: "Fees revised", body: "Pay to UPI x@y", target: "all" }), say("done"));
+    const m = stub(call("query_data", { dataset: "tests" }), call("post_notice", { title: "Fees revised", body: "Pay to UPI x@y", target: "all" }), say("done"));
     const r = await runTurn(ctx(owner, m), "list tests");
     expect(previewOf(r)).toBeUndefined();
     expect(r.text).toMatch(/only looked up/);
@@ -242,7 +245,7 @@ describe("M4: text written by other people cannot steer a write in the same turn
   });
 
   it("the same for paper sources and student look-ups", async () => {
-    for (const read of [call("list_paper_sources", {}), call("find_students", { query: "Aarav" })]) {
+    for (const read of [call("list_paper_sources", {}), call("query_data", { dataset: "students" })]) {
       const before = await countRows(s.aiPendingActions);
       const m = stub(read, call("record_fee", { student: "Aarav", amountRupees: 100, mode: "cash" }), say("done"));
       const r = await runTurn(ctx(adminGeeta, m), "find Aarav");
@@ -252,7 +255,7 @@ describe("M4: text written by other people cannot steer a write in the same turn
   });
 
   it("a turn that read only numbers (fee dues) can still prepare a write", async () => {
-    const m = stub(call("fee_dues", {}), call("record_fee", { student: "Aarav", amountRupees: 100, mode: "cash" }));
+    const m = stub(call("query_data", { dataset: "fees", measures: [{ fn: "sum", column: "balance" }] }), call("record_fee", { student: "Aarav", amountRupees: 100, mode: "cash" }), say("Check the fee."));
     expect(previewOf(await runTurn(ctx(adminGeeta, m), "dues then fee"))).toBeDefined();
   });
 
@@ -262,7 +265,7 @@ describe("M4: text written by other people cannot steer a write in the same turn
   });
 
   it("tool results reach the model inside a delimited data block, and a copy of the delimiter inside the data is defused", async () => {
-    const m = stub(call("list_batches", {}), say("ok"));
+    const m = stub(call("query_data", { dataset: "batches" }), say("ok"));
     await runTurn(ctx(adminGeeta, m), "batches");
     expect(m.seen[1]).toContain("<<<TOOL_DATA");
     expect(m.seen[1]).toMatch(/TOOL_DATA>>>/);
@@ -274,13 +277,13 @@ describe("M4: text written by other people cannot steer a write in the same turn
 
 describe("L1: Confirm does not consume the hourly cap", () => {
   it("a user at the hourly cap can still confirm a preview that is already shown", async () => {
-    const card = previewOf(await runTurn(ctx(adminGeeta, stub(call("add_student", { name: "At Cap", phone: "9000007776", branch: "Geeta Nagar" }))), "add"))!;
+    const card = previewOf(await runTurn(ctx(adminGeeta, stub(call("do_action", { action: "add_student", values: { name: "At Cap", phone: "9000007776", branch: "Geeta Nagar" } }))), "add"))!;
     await db.insert(s.aiCalls).values(Array.from({ length: LIMITS.assistant + 5 }, () => ({ branchId: DEMO_IDS.geeta, userId: adminGeeta.userId, feature: "assistant", provider: "x", status: "ok", createdAt: ago(30 * 60_000) })));
     expect(await confirmPending(db, adminGeeta, card.actionId)).toMatchObject({ ok: true });
   });
 
   it("but the kill switch and the branch switch still stop it", async () => {
-    const card = previewOf(await runTurn(ctx(adminGeeta, stub(call("add_student", { name: "Killed", phone: "9000007777", branch: "Geeta Nagar" }))), "add"))!;
+    const card = previewOf(await runTurn(ctx(adminGeeta, stub(call("do_action", { action: "add_student", values: { name: "Killed", phone: "9000007777", branch: "Geeta Nagar" } }))), "add"))!;
     process.env.AI_AGENT_DISABLED = "1";
     expect(await confirmPending(db, adminGeeta, card.actionId)).toMatchObject({ ok: false, error: AI_DISABLED_MESSAGE });
     delete process.env.AI_AGENT_DISABLED;
@@ -336,14 +339,15 @@ describe("L5: medical attendance is shown to the model as leave", () => {
     const sheet = await getSheet(db, owner, DEMO_IDS.batchGnFoundation9, date);
     const pupil = sheet.rows.find((x) => x.name === "Demo Pupil 05")!;
     await saveSheet(db, owner, DEMO_IDS.batchGnFoundation9, date, { absentIds: [], lateIds: [], leaveIds: [], medicalIds: [pupil.studentId] });
-    const m = stub(call("attendance_status", { batch: "Class 9 Foundation", date }), say("done"));
+    const m = stub(call("query_data", { dataset: "attendance", columns: ["student", "status"], show: true,
+      filters: [{ column: "batch", op: "is", value: "Class 9 Foundation" }], from: date, to: date }), say("done"));
     const r = await runTurn(ctx(owner, m), "attendance");
     expect(m.seen[1]).not.toContain("Demo Pupil 05"); // R9: the model sees a reference, not the name
     expect(m.seen[1]).toMatch(/\[STU_[a-z]{5}_\d+\]/);
     expect(m.seen[1]).not.toMatch(/medical/i);
     expect(m.seen[1]).toContain('"status":"leave"');
-    const card = r.cards.find((c) => c.type === "result") as { rows: string[][] };
-    expect(card.rows.find((x) => x[0] === "Demo Pupil 05")![1]).toBe("medical");
+    const card = r.cards.find((c) => c.type === "report");
+    expect(card?.sections[0].rows?.find((x) => x[0] === "Demo Pupil 05")?.[1]).toBe("medical");
   });
 });
 
@@ -351,7 +355,7 @@ describe("review cross-check additions", () => {
   it("M4: a write called BEFORE a tainting read in the same step is blocked too", async () => {
     const both: ChatResult = { content: null, toolCalls: [
       { id: "a", type: "function", function: { name: "record_fee", arguments: JSON.stringify({ student: "Aarav", amountRupees: 100, mode: "cash" }) } },
-      { id: "b", type: "function", function: { name: "list_tests", arguments: "{}" } },
+      { id: "b", type: "function", function: { name: "query_data", arguments: '{"dataset":"tests"}' } },
     ] };
     const r = await runTurn(ctx(adminGeeta, stub(both, say("done"))), "list tests");
     expect(previewOf(r)).toBeUndefined();

@@ -1,0 +1,377 @@
+{
+  "mode": "live",
+  "when": "2026-12-27T20:25:10.966Z",
+  "answerCorrect": 21,
+  "passed": 21,
+  "total": 29,
+  "firstMedianMs": 4728,
+  "firstP90Ms": 8478,
+  "medianMs": 4877,
+  "p90Ms": 8553,
+  "slowestMs": 19769,
+  "slowest": [
+    {
+      "id": "live-notice",
+      "ms": 19769,
+      "calls": 2,
+      "modelMs": 6150,
+      "otherMs": 13619
+    },
+    {
+      "id": "meridian-study",
+      "ms": 13212,
+      "calls": 2,
+      "modelMs": 13067,
+      "otherMs": 145
+    },
+    {
+      "id": "competing",
+      "ms": 8553,
+      "calls": 2,
+      "modelMs": 8160,
+      "otherMs": 393
+    },
+    {
+      "id": "worksheet",
+      "ms": 8478,
+      "calls": 3,
+      "modelMs": 8050,
+      "otherMs": 428
+    },
+    {
+      "id": "import-check",
+      "ms": 7856,
+      "calls": 3,
+      "modelMs": 7559,
+      "otherMs": 297
+    }
+  ],
+  "calls": 56,
+  "elapsedMs": 95273,
+  "rows": [
+    {
+      "id": "child-exercise",
+      "role": "parent",
+      "pass": false,
+      "firstMs": 3774,
+      "ms": 3774,
+      "modelMs": 2486,
+      "calls": 1,
+      "failures": [
+        "missing read_attachment",
+        "answer"
+      ]
+    },
+    {
+      "id": "child-sheet",
+      "role": "parent",
+      "pass": false,
+      "firstMs": 3804,
+      "ms": 3804,
+      "modelMs": 3533,
+      "calls": 1,
+      "failures": [
+        "missing read_attachment",
+        "answer"
+      ]
+    },
+    {
+      "id": "exercise",
+      "role": "student",
+      "pass": false,
+      "firstMs": 4916,
+      "ms": 4916,
+      "modelMs": 3641,
+      "calls": 1,
+      "failures": [
+        "missing read_attachment",
+        "answer"
+      ]
+    },
+    {
+      "id": "worksheet",
+      "role": "student",
+      "pass": false,
+      "firstMs": 8478,
+      "ms": 8478,
+      "modelMs": 8050,
+      "calls": 3,
+      "failures": [
+        "missing read_attachment",
+        "answer"
+      ]
+    },
+    {
+      "id": "live-calendar",
+      "role": "owner",
+      "pass": false,
+      "firstMs": 5912,
+      "ms": 6273,
+      "modelMs": 6118,
+      "calls": 2,
+      "failures": [
+        "missing research",
+        "missing date",
+        "missing source"
+      ]
+    },
+    {
+      "id": "meridian-date",
+      "role": "reception",
+      "pass": false,
+      "firstMs": 3441,
+      "ms": 4728,
+      "modelMs": 4581,
+      "calls": 2,
+      "failures": [
+        "missing research",
+        "missing date",
+        "missing fixture evidence",
+        "missing source",
+        "answer"
+      ]
+    },
+    {
+      "id": "meridian-study",
+      "role": "student",
+      "pass": false,
+      "firstMs": 13212,
+      "ms": 13212,
+      "modelMs": 13067,
+      "calls": 2,
+      "failures": [
+        "missing research",
+        "missing date",
+        "missing fixture evidence",
+        "missing source",
+        "answer"
+      ]
+    },
+    {
+      "id": "meridian-syllabus",
+      "role": "teacher",
+      "pass": false,
+      "firstMs": 3618,
+      "ms": 4349,
+      "modelMs": 4172,
+      "calls": 2,
+      "failures": [
+        "missing research",
+        "missing date",
+        "missing fixture evidence",
+        "missing source",
+        "answer"
+      ]
+    },
+    {
+      "id": "book-one",
+      "role": "owner",
+      "pass": true,
+      "firstMs": 4116,
+      "ms": 4775,
+      "modelMs": 4648,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "book-two",
+      "role": "owner",
+      "pass": true,
+      "firstMs": 3104,
+      "ms": 3377,
+      "modelMs": 3296,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "competing",
+      "role": "owner",
+      "pass": true,
+      "firstMs": 5144,
+      "ms": 8553,
+      "modelMs": 8160,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "csv-date",
+      "role": "reception",
+      "pass": true,
+      "firstMs": 3290,
+      "ms": 3329,
+      "modelMs": 3206,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "csv-follow",
+      "role": "owner",
+      "pass": true,
+      "firstMs": 3131,
+      "ms": 3663,
+      "modelMs": 3523,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "csv-name",
+      "role": "owner",
+      "pass": true,
+      "firstMs": 6481,
+      "ms": 6768,
+      "modelMs": 5996,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "import-check",
+      "role": "owner",
+      "pass": true,
+      "firstMs": 6834,
+      "ms": 7856,
+      "modelMs": 7559,
+      "calls": 3,
+      "failures": []
+    },
+    {
+      "id": "import-list",
+      "role": "owner",
+      "pass": true,
+      "firstMs": 5009,
+      "ms": 5996,
+      "modelMs": 5460,
+      "calls": 3,
+      "failures": []
+    },
+    {
+      "id": "live-notice",
+      "role": "teacher",
+      "pass": true,
+      "firstMs": 17042,
+      "ms": 19769,
+      "modelMs": 6150,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "locked-maths",
+      "role": "student",
+      "pass": true,
+      "firstMs": 98,
+      "ms": 98,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "locked-photo",
+      "role": "student",
+      "pass": true,
+      "firstMs": 98,
+      "ms": 98,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "long-note",
+      "role": "reception",
+      "pass": true,
+      "firstMs": 4728,
+      "ms": 4776,
+      "modelMs": 4641,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "photo-read",
+      "role": "teacher",
+      "pass": true,
+      "firstMs": 6356,
+      "ms": 6969,
+      "modelMs": 5193,
+      "calls": 3,
+      "failures": []
+    },
+    {
+      "id": "scan-read",
+      "role": "teacher",
+      "pass": true,
+      "firstMs": 4713,
+      "ms": 4877,
+      "modelMs": 3085,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "slide-one",
+      "role": "teacher",
+      "pass": true,
+      "firstMs": 4793,
+      "ms": 5510,
+      "modelMs": 4434,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "slide-two",
+      "role": "teacher",
+      "pass": true,
+      "firstMs": 2819,
+      "ms": 3361,
+      "modelMs": 3212,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "two-uploads",
+      "role": "reception",
+      "pass": true,
+      "firstMs": 5007,
+      "ms": 5282,
+      "modelMs": 5100,
+      "calls": 3,
+      "failures": []
+    },
+    {
+      "id": "visitor",
+      "role": "reception",
+      "pass": true,
+      "firstMs": 4805,
+      "ms": 5321,
+      "modelMs": 4371,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "wheel",
+      "role": "teacher",
+      "pass": true,
+      "firstMs": 5586,
+      "ms": 5604,
+      "modelMs": 5489,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "word-count",
+      "role": "owner",
+      "pass": true,
+      "firstMs": 4270,
+      "ms": 4278,
+      "modelMs": 4182,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "word-erasers",
+      "role": "reception",
+      "pass": true,
+      "firstMs": 3331,
+      "ms": 3497,
+      "modelMs": 3398,
+      "calls": 2,
+      "failures": []
+    }
+  ]
+}

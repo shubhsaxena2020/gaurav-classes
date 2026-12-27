@@ -3,8 +3,12 @@ import { and, eq, inArray } from "drizzle-orm";
 import { batches, payments, refunds, serviceRequests } from "@/db/schema";
 import { attendancePercent, LOW_ATTENDANCE_PERCENT } from "@/lib/attendance-rules";
 import { UserError } from "@/lib/errors";
-import { addDays, formatINR, todayIST } from "@/lib/money";
+import { addDays, formatDate, formatINR, todayIST } from "@/lib/money";
 import { can } from "@/lib/permissions";
+import { listSlots, WEEKDAYS } from "../../timetable";
+import { occurrencesForBatches } from "../../occurrences";
+import { calendarPreview } from "./calendar";
+import { workableBatches } from "../../access";
 import { listBatches } from "../../academic";
 import { branchCond } from "../../scope";
 import { datasetsFor } from "./data";
@@ -18,6 +22,10 @@ import { matchRank, rivalsOf } from "./resolve";
 import { defineTool, registerTool, type ToolCtx } from "./tools";
 import type { ReportCard } from "./events";
 import { WorkResults, type CellType } from "./work";
+
+const clock = (minutes: number) => (Math.floor(minutes / 60) % 12 || 12) + ":" +
+  String(minutes % 60).padStart(2,"0") + (minutes < 720 ? " am" : " pm");
+const time = (s: {startMin:number;endMin:number}) => clock(s.startMin) + " – " + clock(s.endMin);
 
 const person = z.strictObject({
   name: z.string().trim().min(1).describe("As typed, without completing partial names. Use the selected option verbatim for a tie."),
@@ -62,7 +70,9 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     args.kind && ctx.userText.toLowerCase().includes(args.kind));
   const eligible = people.filter(p => !args.kind || !specified || p.kind === args.kind);
   const exactChoice = eligible.filter(p => option(p) === args.name || option(p) + " · " + p.id.slice(-6) === args.name || p.id === args.name);
-  const matches = exactChoice.length ? exactChoice : eligible.filter(p => matchRank(args.name, p.name));
+  // A fragment inside a different first name is not evidence of identity.
+  const matches = exactChoice.length ? exactChoice : eligible.filter(p => matchRank(args.name, p.name) &&
+    args.name.toLowerCase().trim().split(/\s+/).every(word => p.name.toLowerCase().split(/\s+/).some(part => part.startsWith(word))));
   if (!matches.length) throw new UserError("No matching person in your records.");
   if (matches.length === 1 && !exactChoice.length) {
     const rivals = rivalsOf(ctx.userText, matches[0].name, eligible.map(p => p.name));
@@ -92,7 +102,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
   const highlights: Record<string, unknown> = {};
   const mine = async (ds: string, key = "student_id") => (await read(ds, key === "student_id" ? { studentIds: [id] } : key === "teacher_id" ? { teacherId: id } : {})).filter(r => linked || r[key] === id);
   const stats = (label: string, n: number | string) => card.stats.push({ label, value: String(n) });
-  table("Profile", [profile], kind === "student" ? linked ? "student" : "student class school branch status date"
+  table("Profile", [{ ...profile, joined:profile.date }], kind === "student" ? linked ? "student" : "student class school branch status joined:date"
     : kind === "enquiry" ? "name class school branch batch date status reviewed reason message"
     : kind === "parent" ? "name branch" : "name role branch status subjects classes_per_week:number");
   if (kind === "student") {
@@ -114,7 +124,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
       const fees = rows.map(r => r.fee);
       const overdue = sum(fees.map(r => r.overdue), "rupees");
       if (fees.length) stats("Balance", formatINR(Math.round(sum(fees.map(r => r.balance), "rupees") * 100)));
-      if (overdue > 0) warnings.push(formatINR(Math.round(overdue * 100)) + " overdue.");
+      if (overdue > 0) warnings.push(formatINR(Math.round(overdue * 100)) + " overdue" + (next ? " since " + formatDate(next.date) : "") + ". Review the unpaid instalments.");
       table("Active fees", fees, "batch total:rupees paid:rupees balance:rupees overdue:rupees next_due:date");
       table("Instalments", rows.flatMap(r => r.instalments), "batch date amount:rupees paid:rupees balance:rupees status");
       table("Receipts and refunds", transactions.sort(order), "date batch receipt kind mode net:rupees");
@@ -132,26 +142,28 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     const scores = exams.marks.sort(order);
     highlights.attendance = months.slice(0, 3);
     highlights.tests = scores.slice(0, 3).map(({ date, test, score, maximum }) => ({ date, test, score, maximum }));
-    stats(linked ? "Released results" : "Tests submitted", scores.length);
+    stats(linked ? "Released tests" : "Tests taken", scores.length);
     table(linked ? "Released results" : "Test results", scores, "date batch test score:number maximum:number rank:number participants:number batch_average:number");
     if (!linked) {
       const taken = new Set(scores.map(s => s.test_id));
       const other = papers.filter(t => t.status !== "draft" && !taken.has(t.test_id) &&
         memberships.some(e => e.status === "active" && e.batch_id === t.batch_id && String(e.date) <= String(t.date)));
-      if (other.length) table("Other batch tests", other.sort(order), "date batch test status", "No submitted result recorded for this student.");
+      if (other.length) table("Other batch tests", other.sort(order).map(t => ({...t, status:
+        t.status === "upcoming" ? "Starts " + formatDate(String(t.starts)) :
+        (t.status === "open" ? "Open until " : "Ended ") + formatDate(String(t.date))})), "batch test status", "No submitted result recorded for this student.");
     }
     const areas = Array.from(Map.groupBy(exams.parts, r => JSON.stringify([r.subject, r.topic])), ([, rows]) => {
       const max = total(rows, "maximum"), score = total(rows, "score");
       return { subject: rows[0].subject, topic: rows[0].topic, percent: max ? Math.round(score / max * 1000) / 10 : null };
     }).sort((a, b) => Number(a.percent) - Number(b.percent));
     table("Weak and strong topics", areas, "subject topic percent:percent", "Lowest to highest share of available marks, across all recorded tests.");
-    if (areas.length) {
+    if (areas.length >= 2) {
       const topic = (r: Row) => [r.subject, r.topic].filter(Boolean).join(" · ");
       stats("Lowest topic", topic(areas[0]));
       stats("Highest topic", topic(areas[areas.length - 1]));
     }
-    highlights.weakest = areas.slice(0, 3);
-    highlights.strongest = areas.slice(-3).reverse();
+    highlights.weakest = areas.length >= 2 ? areas.slice(0, 3) : [];
+    highlights.strongest = areas.length >= 2 ? areas.slice(-3).reverse() : [];
     const late = tasks.filter(h => h.status === "overdue").length;
     if (late) warnings.push(late + " overdue homework items.");
     table("Homework", tasks.sort(order), "date batch subject homework status submitted:date");
@@ -168,24 +180,48 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     stats("Batches", batches.length);
     stats("Classes per week", Number(profile.classes_per_week));
     table("Batches", batches.map(b => ({ batch: b.name, course: b.programmeName, students: b.enrolled })), "batch course students:number");
-    table("Weekly timetable", await mine("timetable", "teacher_id"), "weekday start end batch subject room");
+    const weekly = can(scope.role,"timetable.view") ? (await listSlots(db,scope)).filter(s => s.teacherId === id) : [];
+    const days = WEEKDAYS.map(day => day.slice(0,3).toLowerCase());
+    const grid = new Map<string, Row>();
+    for (const slot of weekly.sort((a,b) => a.startMin-b.startMin || a.endMin-b.endMin)) {
+      const key = time(slot), day = days[slot.weekday-1];
+      const row: Row = grid.get(key) ?? { time:key, ...Object.fromEntries(days.map(d => [d,"–"])) };
+      row[day] = [slot.batchName,slot.subject,slot.room].filter(Boolean).join(" · ");
+      grid.set(key,row);
+    }
+    table("Weekly timetable", [...grid.values()], "time " + days.join(" "));
     const [lessons, tests, assignments] = await Promise.all([classHistory(ctx, id), mine("tests", "teacher_id"), mine("homework", "teacher_id")]);
     const history = lessons.filter(r => r.date <= today).sort(order);
     const completed = history.filter(h => h.status === "completed");
-    stats("Classes taken", completed.length);
+    const recorded = completed.length || history.some(h => h.students != null);
+    stats("Classes taken", recorded ? completed.length : "Not recorded");
     stats("Cancelled", history.filter(h => h.status === "cancelled").length);
-    stats("Covered", completed.filter(h => h.covered === "yes").length);
+    stats("Covered for others", recorded ? completed.filter(h => h.covered === "yes").length : "Not recorded");
     table("Classes and attendance", history, "date batch subject status covered students:number absent:number attendance:percent", "Taken means marked completed. A cover has a different teacher on the weekly timetable.");
-    table("Tests made", tests, "date batch test status submitted:number");
+    table("Tests made", tests.sort(order).map(t => ({...t,last_day:t.date})), "last_day:date batch test status submitted:number");
     if (can(scope.role, "tests.manage")) table("Results by batch", await teacherScores(ctx, tests),
       "batch attempts:number average:number percent:percent", "Average marks per submission. Percentage uses all available marks.");
     table("Homework set and checked", assignments, "date batch homework done:number total:number checked:number", "Done is student-reported. Teacher checks are not recorded.");
     table("Student feedback", await feedback(ctx, id), "batch subject responses:number rating:number status", "Anonymous ratings out of five. Small groups are withheld.");
     const rooms = await mine("live_classes", "teacher_id");
     table("Live classes and doubts", rooms, "date batch title status joined:number answered:number", "Doubts marked answered in hosted rooms. Who answered is not recorded.");
-    const upcoming = (await read("classes", { from: today, to: addDays(today, 30) })).filter(r => r.teacher_id === id &&
-      ["scheduled", "extra"].includes(String(r.status)) && Date.parse(r.date + "T" + r.start + ":00+05:30") > +now);
-    table("Upcoming classes", upcoming, "date start end batch subject room", "Next 30 days.");
+    if (can(scope.role,"timetable.view")) {
+      const regular = new Set(weekly.map(s => s.id));
+      const ids = (await workableBatches(db,scope)).map(b => b.id);
+      const upcoming = await calendarPreview(db, tx => occurrencesForBatches(tx, ids, today, addDays(today, 13)));
+      const changes = upcoming.flatMap(s => {
+        if (s.teacherId !== id && !(s.slotId && regular.has(s.slotId))) return [];
+        if (Date.parse(s.date+"T00:00:00+05:30") + s.startMin*60000 <= +now) return [];
+        const exceptions = s.badges.filter(b => b.kind !== "room").map(b => {
+          if (b.kind === "substitute") return s.teacherId === id ? "Covering for another teacher" : "Covered by " + (s.teacherName || "another teacher");
+          return b.text.replace(/(\d\d):(\d\d)-(\d\d):(\d\d)/g,(_,a,m,b,n)=>clock(+a*60 + +m)+" – "+clock(+b*60 + +n));
+        });
+        return exceptions.length ? [{date:s.date,time:time(s),batch:s.batchName,subject:s.subject,change:exceptions.join(". ")}] : [];
+      });
+      if (changes.length) table("Changes in the next 14 days",changes,"date time batch subject change");
+      else card.sections.push({heading:"Next 14 days",text:"Next 14 days follow the weekly timetable."});
+      highlights.upcoming_changes = changes;
+    } else unavailable.add("classes");
   } else if (kind === "parent") {
     const children = await mine("parents", "id");
     table("Linked students", children, "student branch");

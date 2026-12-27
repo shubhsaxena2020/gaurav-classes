@@ -24,6 +24,7 @@ import { propose } from "./guided";
 import { createPending, type PendingCard } from "./pending";
 import { defineTool, registerTool, toolByName, type PreviewLines, type ToolCtx } from "./tools";
 import { attachment } from "./files";
+import { calendarPreview } from "./calendar";
 import { family } from "./actions/family";
 
 const intent = z.enum(["fees", "results", "attendance", "homework", "classes", "progress", "plan", "practice", "solve", "notes", "practice_test", "other"]);
@@ -139,6 +140,10 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
   const blocked = await protectedQuestion(db, student, question);
   if (blocked) return { text: blocked };
   if (examFact.test(question)) return { text: official };
+  if (chat && /\b(change|reset|update) (my )?password\b/i.test(request))
+    return {text:"Change your password on the Account page. Keep passwords out of chat.",rich:[pageFor(ctx,"account")]};
+  if (chat && /\bclear (my )?(chat|history)\b/i.test(request))
+    return {text:"Choose New chat to clear earlier messages and cancel unconfirmed previews.",rich:[pageFor(ctx,"assistant")]};
   const open = /^(?:open|take me to|go to) (?:my |the )?(study|calendar|homework|inbox|progress|learn|statement|notices|shop|timetable|fees|tests)(?: page)?[.!]?$/i.exec(question)?.[1].toLowerCase();
   if (chat && open) {
     const page = open === "fees" ? "statement" : open === "timetable" ? "calendar" : open === "tests" ? "learn/tests" : open;
@@ -203,7 +208,7 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
     },
     classes: async () => {
       const now = Date.now();
-      const rows = (await occurrencesForBatches(db, fresh.batchIds, today, addDays(today, 6)))
+      const rows = (await calendarPreview(db, tx => occurrencesForBatches(tx, fresh.batchIds, today, addDays(today, 6))))
         .filter(x => Date.parse(x.date + "T00:00:00+05:30") + x.endMin * 60000 > now && x.status !== "completed");
       return rows.map(x => `${x.date} · ${formatHm(x.startMin)} · ${x.subject || x.batchName} · ${x.live ? x.room : x.status}`).join("\n") || "No classes scheduled this week.";
     },

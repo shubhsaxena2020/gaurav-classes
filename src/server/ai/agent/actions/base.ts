@@ -69,7 +69,6 @@ export type Entry = {
   purpose: string;
   perm: Permission;
   schema: z.ZodType;
-  intent: RegExp;
   allowed: (role: Role) => boolean;
   prepare: (ctx: ToolCtx, v: Values) => Promise<Plan | Plan[]>;
 };
@@ -77,7 +76,6 @@ export function action<S extends z.ZodType>(
   name: string,
   purpose: string,
   perm: Permission,
-  intent: RegExp,
   schema: S,
   prepare: (ctx: ToolCtx, values: z.infer<S>) => Promise<Plan | Plan[]>,
   roles?: Role[],
@@ -88,7 +86,6 @@ export function action<S extends z.ZodType>(
     purpose,
     perm,
     schema,
-    intent,
     allowed,
     async prepare(ctx, values) {
       if (!allowed(ctx.scope.role)) throw new AuthzError();
@@ -107,6 +104,3 @@ export const describe = (values: object) =>
     .filter(([, v]) => v !== undefined)
     .map(([k, v]) => k + " " + (v === null || v === "" ? "empty" : String(v)))
     .join(", ");
-export const edit = /\b(edit|change|set|update|rename|correct|assign|replace)\b/i;
-export const remove = /\b(delete|remove|drop|cancel)\b/i;
-export const add = /\b(add|create|make|new|schedule|set up)\b/i;
