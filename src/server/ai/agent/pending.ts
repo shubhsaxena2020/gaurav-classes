@@ -150,7 +150,7 @@ class Stop extends Error {
   }
 }
 
-async function confirmAtomic(db: DB, scope: Scope, row: Row, tool: Tool, now: Date, opts: Opts): Promise<ConfirmOutcome> {
+async function confirmAtomic(db: DB, scope: Scope, row: Row, tool: Tool, now: Date, opts: Opts, retry = true): Promise<ConfirmOutcome> {
   const id = row.id;
   let refreshed: ConfirmOutcome | null = null;
   try {
@@ -186,15 +186,23 @@ async function confirmAtomic(db: DB, scope: Scope, row: Row, tool: Tool, now: Da
         const card = await createPending(tx, scope, cur.tool, e.fresh.payload, e.fresh.preview, now);
         return { ok: false, error: e.message, refreshed: card };
       }
+      // Only the latest confirmation can be reversed. Discard superseded private snapshots.
+      await tx.update(aiPendingActions).set({ result: sql`${aiPendingActions.result} - 'undo'` })
+        .where(and(eq(aiPendingActions.userId,scope.userId),sql`${aiPendingActions.result}::jsonb ? 'undo'`));
       await tx.update(aiPendingActions).set({ status: "confirmed", result }).where(eq(aiPendingActions.id, id));
       await audit(tx, { userId: scope.userId, userName: scope.userName, action: "ai.confirm", entity: "ai_pending_action", entityId: id, details: { tool: cur.tool, via: "ai_assistant" }, ip: opts.ip });
       await scrubPending(tx, scope.userId, id);
-      return { ok: true, result };
+      return { ok: true, result: { message: result.message, link: result.link, kick: result.kick } };
     });
     if (!out.ok && !out.refreshed && /expired/.test(out.error)) await cancelRow(db, scope.userId, id);
     return out;
   } catch (e) {
     if (e instanceof Stop) return e.outcome;
+    const cause = e as { code?: string; cause?: { code?: string } };
+    if (cause?.code === "40001" || cause?.cause?.code === "40001") {
+      if (retry) return confirmAtomic(db, scope, row, tool, now, opts, false);
+      return { ok: false, error: "Someone else changed this. Please confirm again." };
+    }
     // The transaction rolled back, or (connection lost at commit) its outcome is unknown. The card row decides: it is only "confirmed" if the commit happened.
     if (e instanceof UserError || e instanceof AuthzError) {
       await markFailed(db, scope.userId, id, e.message);

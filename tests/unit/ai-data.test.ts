@@ -8,6 +8,7 @@ import { execRows } from "@/server/attendance";
 import { toolsFor, toolDefs, type ToolCtx } from "@/server/ai/agent/tools";
 import { WorkResults } from "@/server/ai/agent/work";
 import { datasetsFor } from "@/server/ai/agent/data";
+import { insightLines } from "@/server/ai/agent/insights";
 import { viewer } from "@/server/ai/agent/datasets/family";
 import { refreshReport } from "@/server/ai/agent/reports";
 import { Boundary, outbound, rosterNames } from "@/server/ai/boundary";
@@ -166,4 +167,44 @@ it("supports all filter operators and rejects an untrusted chart input", async (
     expect((await read(owner, "payments", { filters: [{ column, op, value }] })).rows).toEqual(expected);
   }
   await expect(refreshReport(owner, { tool: "make_chart", args: { input: { tool: "record_fee", args: {} } } })).rejects.toThrow();
+});
+
+it("compares like attendance windows, combines risk signals and gives concrete next steps", () => {
+  const days = ["01","02","03","08","09","10"].map((d,i)=>({
+    batch:"Morning",batch_id:"b",student:"Riya",student_id:"r",date:"2026-12-"+d,classes:i===3?4:1,absent:i===3?3:0
+  }));
+  const data = {
+    days,trend:[],dues:[],risk:[],
+    marks:[1,2].map(i=>({student_id:"r",score:i,maximum:10})),
+    fees:[{student_id:"r",student:"Riya",batch:"Morning",overdue:12.34,next_due:"2026-11-30"}],
+    parts:[1,2,3].map(i=>({student_id:i,test:"Mock",test_id:"t",subject:"Maths",topic:"Ratios",maximum:10,score:3})),
+    batches:[{status:"active",batch:"Morning",course:"Maths",capacity:30,enrolled:30}],
+    homework:[{teacher:"M",batch:"Morning",homework:"Fractions",total:20,done:8,date:"2026-12-10"}],
+    enquiries:[{name:"Riya",date:"2026-12-09",status:"pending"}],
+  };
+  const {lines,gaps} = insightLines(data,"2026-12-14","2026-12-08",false);
+  expect(lines).toHaveLength(7);
+  expect(lines.every(l=>l.next.length>5 && /\d/.test(l.detail))).toBe(true);
+  expect(lines.find(l=>l.topic==="Attendance")!.detail).toContain("100% to 50%");
+  expect(lines.find(l=>l.topic==="Student follow-up")!.detail).toMatch(/50% attendance.*15% marks.*12.34 overdue/);
+  expect(gaps.join(" ")).toContain("Teacher checks are not recorded");
+  const sparse = insightLines({days:days.slice(0,2),trend:[],parts:data.parts.slice(0,2)},"2026-12-14","2026-12-08",false);
+  expect(sparse.lines).toHaveLength(0);
+  expect(sparse.gaps).toHaveLength(2);
+});
+it("refreshes insights with current permissions and never ranks another child",async () => {
+  const all = await run(owner,"insights",{period:"this_month"});
+  if(all.kind!=="answer" || all.card?.type!=="report") throw Error();
+  expect((await refreshReport(owner,all.card.source!)).title).toBe("Needs attention");
+  const teacher = await context(ids.teacherMath);
+  expect(await run(teacher,"insights",{topic:"dues"})).toMatchObject({kind:"error"});
+  expect(JSON.stringify(await run(teacher,"insights",{}))).not.toMatch(/overdue fees|unpaid instalment|₹/i);
+  for(const user of [ids.parent,ids.student]) {
+    const ctx = await context(user);
+    expect(await run(ctx,"insights",{topic:"batches"})).toMatchObject({kind:"error"});
+    const result = await run(ctx,"insights",{});
+    expect(result.kind).toBe("answer");
+    expect(JSON.stringify(result)).not.toMatch(/rank|Aarav|Meera|batch_average|participants/i);
+  }
+  await expect(run({...await context(ids.parent),child:ids.stuAarav},"insights",{})).rejects.toThrow();
 });

@@ -4,10 +4,13 @@ import { z } from "zod";
 import { aiPendingActions, auditLog } from "@/db/schema";
 import type { DB } from "@/db";
 import { AuthzError, UserError } from "@/lib/errors";
+import { studentsById } from "../../../students";
+import { isUuid } from "../../../access";
+import { readOnlyRequest } from "../change-request";
 import { aiScope } from "../call";
 import { defineTool, registerTool, type Prepared, type ToolCtx } from "../tools";
-import { Ask, type Plan, type Undo, type Values } from "./base";
-import { students } from "./students";
+import { Ask, type Plan, type Undo } from "./base";
+import { students, restoreStudent } from "./students";
 import { academic } from "./academic";
 import { schedule } from "./schedule";
 import { teaching } from "./teaching";
@@ -59,28 +62,35 @@ registerTool(
 
 async function last(ctx: ToolCtx) {
   const [r] = await ctx.db
-    .select({ result: aiPendingActions.result })
+    .select({ id: aiPendingActions.id, result: aiPendingActions.result })
     .from(auditLog)
     .innerJoin(aiPendingActions, sql`${aiPendingActions.id}::text=${auditLog.entityId}`)
     .where(and(eq(auditLog.action, "ai.confirm"), eq(auditLog.userId, ctx.scope.userId), eq(aiPendingActions.userId, ctx.scope.userId)))
     .orderBy(desc(auditLog.createdAt))
     .limit(1);
-  return (r?.result as { undo?: Undo[] } | undefined)?.undo;
+  return { source: r?.id, items: (r?.result as { undo?: Undo[] } | undefined)?.undo };
 }
 async function build(c: ToolCtx, req: Request) {
   const ctx = { ...c, scope: await aiScope(c.db, c.scope, "assistant") };
   if (!ctx.scope.branchIds.length) throw new AuthzError();
   const rows = Array.isArray(req.values) ? req.values : [req.values];
-  const items = req.action === "undo" ? await last(ctx) : rows.map((values) => ({ action: req.action, values }));
+  const prior = req.action === "undo" ? await last(ctx) : null;
+  const items = prior ? prior.items : rows.map((values) => ({ action: req.action, values }));
   if (!items?.length)
     throw new Ask(
       "This change has no automatic undo. Open the affected record and edit it there. For a payment, use its receipt to request a refund.",
     );
   const plans: Plan[] = [];
   const e = entry(ctx, items[0].action);
+  if (req.action === "edit_student" || req.action === "student_active") {
+    const ids = rows.map(r=>r.student).filter((id): id is string => typeof id === "string" && isUuid(id));
+    if (new Set(ids).size !== ids.length) throw new Ask("Combine changes for the same student on one line.");
+    if (ids.length) ctx.editRows = new Map((await studentsById(ctx.db,ctx.scope,ids)).map(s=>[s.id,s]));
+  }
   for (const item of items) {
     const index = plans.length;
-    const result = await entry(ctx, item.action).prepare({ ...ctx, actionId: ctx.actionId && ctx.actionId + "-" + index }, item.values);
+    const action = entry(ctx, item.action);
+    const result = prior && item.values.version ? await restoreStudent(ctx,item) : await action.prepare({ ...ctx, actionId: ctx.actionId && ctx.actionId + "-" + index }, item.values);
     plans.push(...(Array.isArray(result) ? result : [result]));
     if (plans.length > 50) throw new Ask("Choose up to 50 changes at a time.");
   }
@@ -89,7 +99,7 @@ async function build(c: ToolCtx, req: Request) {
   const digest = createHash("sha256")
     .update(
       JSON.stringify(
-        plans.map((p) => [p.state, p.line]),
+        [prior?.source, plans.map((p) => [p.state, p.line])],
         (_, v) =>
           v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v,
       ),
@@ -98,7 +108,7 @@ async function build(c: ToolCtx, req: Request) {
   const preview: Preview = {
     kind: "preview",
     payload: { ...req, child: c.child, digest },
-    preview: { title: e.purpose + (lines.length > 1 ? " (" + lines.length + ")" : ""), lines },
+    preview: { title: (prior ? "Undo · " : "") + e.purpose + (lines.length > 1 ? " (" + lines.length + ")" : ""), lines },
   };
   return { preview, plans };
 }
@@ -119,13 +129,9 @@ registerTool(
             card: pageFor(ctx, "staff/new"),
             summary: "Add this account on the Staff page. Keep passwords out of chat.",
           };
-        const intent = req.action === "undo" ? /\b(undo|revert)\b/i : entry(ctx, req.action).intent;
-        const message = (ctx.userText ?? "").split(/\r?\n/)[0];
-        if (
-          !intent.test(message) ||
-          /\b(do not|don't|never|how (to|can|do)|explain|summari[sz]e|what if|without)\b/i.test(message) ||
-          !requested(req, message, !!ctx.tainted || !!ctx.attachments?.length)
-        )
+        if (req.action !== "undo") entry(ctx, req.action);
+        const values = Array.isArray(req.values) ? req.values : [req.values];
+        if (readOnlyRequest(ctx.userText ?? "", ctx.recentUserText, !!ctx.tainted || !!ctx.attachments?.length, req.action, values))
           return { kind: "error", message: "Please ask for this change in your own message." };
         return (await build(ctx, req)).preview;
       } catch (e) {
@@ -168,31 +174,8 @@ registerTool(
         message: plans.length === 1 ? preview.preview.title + " — saved." : messages.join(" "),
         link,
         kick: true,
-        undo: successes === undo.length ? undo : undefined,
+        undo: p.action !== "undo" && successes === undo.length ? undo : undefined,
       };
     },
   }),
 );
-
-// Data may fill fields, but a verb in an unrelated request must not authorise another operation.
-function requested(req: Request, message: string, external: boolean) {
-  if (
-    /^(?:please )?(?:read|list|show|find|describe|review|analyse|analyze|check|what|which|who|when|is|has|did)\b/i.test(message.trim()) &&
-    !/\b(and|then|also)\b/i.test(message)
-  )
-    return false;
-  if (external && req.action !== "undo") {
-    const subjects = req.action.split("_").filter((k) => !["add", "edit", "remove", "save", "change", "ask", "request", "set", "start"].includes(k));
-    if (!subjects.some((k) => message.toLowerCase().includes(k)) && !/\b(admit|enrol|enroll|refund|substitute)\b/i.test(message)) return false;
-  }
-  const rows = Array.isArray(req.values) ? req.values : [req.values];
-  return rows.every((v) => {
-    if (req.action === "decide_request") return (v.decision === "approve" ? /\b(approve|accept)\b/i : /\b(reject|deny|decline)\b/i).test(message);
-    if (req.action === "change_class") return (v.action === "cancel" ? /\bcancel\b/i : /\b(change|move|shift|reschedule|switch)\b/i).test(message);
-    if (req.action.endsWith("_active"))
-      return (v.active ? /\b(activate|reactivate|active|enable|open)\b/i : /\b(deactivate|inactive|disable|close)\b/i).test(message);
-    if (req.action === "order_status" && v.status === "Cancelled") return /\bcancel\b/i.test(message);
-    if (v.allowDuplicatePhone) return /\b(anyway|duplicate|same (phone|mobile))\b/i.test(message);
-    return true;
-  });
-}

@@ -147,6 +147,23 @@ export async function applyFeePlanTx(tx: Tx, scope: Scope, enrolmentId: string, 
   return { totalPaise, gstPaise };
 }
 
+export type FeeSnapshot = Pick<typeof enrolments.$inferSelect, "feePlanId" | "baseFeePaise" | "discountPaise" | "discountReason" | "gstPercent" | "gstPaise" | "totalFeePaise">;
+
+// Only called with a server-saved snapshot in the confirmation transaction. A plan may have changed since assignment.
+export async function restoreFeeTx(tx: DB, scope: Scope, id: string, snapshot: FeeSnapshot, schedule: (typeof feeInstalments.$inferSelect)[]) {
+  const [e] = await tx.select().from(enrolments).where(and(eq(enrolments.id,id),branchCond(scope,enrolments.branchId))).for("update");
+  if (!e || e.status !== "active") throw new UserError("Check this enrolment first.");
+  await checkOpenBill(tx,e.branchId,id);
+  const [paid] = await tx.select({id:payments.id}).from(payments).where(eq(payments.enrolmentId,id)).limit(1);
+  if (paid) throw new UserError("This fee has payments and cannot be undone.");
+  await checkFeeGst(tx,e.branchId,snapshot.gstPercent);
+  await tx.update(enrolments).set({...snapshot,updatedAt:new Date()}).where(eq(enrolments.id,id));
+  await tx.delete(feeInstalments).where(eq(feeInstalments.enrolmentId,id));
+  if (schedule.length) await tx.insert(feeInstalments).values(schedule);
+  await audit(tx,{userId:scope.userId,userName:scope.userName,branchId:e.branchId,action:"enrolment.fee",entity:"enrolment",entityId:id,
+    details:{feePlanId:snapshot.feePlanId,totalPaise:snapshot.totalFeePaise,undo:true}});
+}
+
 /** Changes the fee of an existing enrolment (only before any payment). */
 export async function setEnrolmentFee(db: DB, scope: Scope, enrolmentId: string, fee: FeeAssignment) {
   return db.transaction((tx) => applyFeePlanTx(tx as unknown as Tx, scope, enrolmentId, fee));
@@ -193,6 +210,10 @@ export type EnrolmentFeeRow = {
   balancePaise: number;
   feePlanId: string | null;
 };
+
+export function enrolmentFees(db: DB, scope: Scope, ids: string[]) {
+  return feeRows(db, scope, [inArray(enrolments.id, ids)]);
+}
 
 /** Fee rows in (student name, enrolment id) order. `limit`/`cursor` make it one keyset page; without them every match is read (small, bounded callers only). */
 async function feeRows(db: DB, scope: Scope, where: (SQL | undefined)[], opts: { limit?: number; cursor?: CursorValue[] | null } = {}): Promise<EnrolmentFeeRow[]> {

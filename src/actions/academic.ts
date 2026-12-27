@@ -8,7 +8,7 @@ import { clientIp, requirePerm, scopeOf } from "@/lib/auth";
 import { toActionError, type ActionState } from "@/lib/action";
 import { isRealDate, parseRupees } from "@/lib/money";
 import { addSubject, createBatch, removeSubject, saveProgramme, setBatchActive, setProgrammeActive, updateBatch } from "@/server/academic";
-import { DuplicatePhoneError, createStudent, enrolStudent, setEnrolmentStatus, setStudentActive, updateStudent } from "@/server/students";
+import { DuplicatePhoneError, createStudent, enrolStudent, moveEnrolment, setEnrolmentStatus, setStudentActive, updateStudent } from "@/server/students";
 import { approveRequest, rejectRequest } from "@/server/admissions";
 
 const obj = (fd: FormData) => Object.fromEntries([...fd.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("$ACTION")));
@@ -177,6 +177,19 @@ export async function enrolAction(_: ActionState, fd: FormData): Promise<ActionS
     revalidatePath("/students");
     revalidatePath("/batches");
     return { ok: true, message: "Enrolled." };
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
+export async function moveEnrolmentAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("students.manage");
+    const id = z.string().uuid();
+    const input = z.object({ id, from: id, to: id }).parse(Object.fromEntries(fd));
+    await moveEnrolment(await getDb(), scopeOf(u), input, await clientIp());
+    for (const path of ["/students", "/batches", "/fees"]) revalidatePath(path, "layout");
+    return { ok: true };
   } catch (e) {
     return toActionError(e);
   }

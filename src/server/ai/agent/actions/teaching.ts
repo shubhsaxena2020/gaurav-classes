@@ -1,3 +1,4 @@
+import { todayIST } from "@/lib/money";
 import { z } from "zod";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { announcements, questions } from "@/db/schema";
@@ -12,7 +13,7 @@ import { addRemark, editRemark, listRemarks, removeRemark } from "../../../remar
 import { getPlan, addUnit, removeUnit, markCovered, unmarkCovered, setTargetDate } from "../../../syllabus";
 import { pages } from "../datasets/base";
 import type { ToolCtx } from "../tools";
-import { action, add, Ask, batch, change, day, describe, edit, need, pick, remove, student, text } from "./base";
+import { action, Ask, batch, change, day, describe, need, pick, student, text } from "./base";
 
 const hw = { batch: text, homework: text };
 async function homework(c: ToolCtx, v: { batch: string; homework: string }) {
@@ -53,7 +54,6 @@ export const teaching = [
     "decide_request",
     "Approve or reject a pending request, including leave",
     "requests.decide",
-    /\b(approve|accept|reject|decline|deny)\b/i,
     z.strictObject({
       request: text.describe("Student name and request kind, or selected option"),
       decision: z.enum(["approve", "reject"]),
@@ -81,7 +81,6 @@ export const teaching = [
     "reject_enquiry",
     "Reject an admission enquiry with a reason",
     "admissions.manage",
-    /\b(reject|decline|deny)\b/i,
     z.strictObject({ name: text, reason: text.min(3) }),
     async (c, v) => {
       const r = pick(await listRequests(c.db, c.scope, { status: "pending", limit: 500 }), v.name, (r) => r.name, "enquiry");
@@ -93,7 +92,6 @@ export const teaching = [
       op + "_notice",
       op === "remove" ? "Remove a notice" : "Republish a frozen notice",
       "announcements.manage",
-      op === "remove" ? remove : /\b(republish|publish again)\b/i,
       z.strictObject({ notice: text }),
       async (c, v) => {
         const rows = await listStaffAnnouncements(c.db, c.scope, { includeExpired: true, limit: 500 });
@@ -120,15 +118,15 @@ export const teaching = [
       op === "republish" ? ["super_admin", "branch_admin"] : undefined,
     ),
   ),
-  action("remove_homework", "Remove homework", "homework.manage", remove, z.strictObject(hw), async (c, v) => {
+  action("remove_homework", "Remove homework", "homework.manage", z.strictObject(hw), async (c, v) => {
     const h = await homework(c, v);
-    return change(h.batchName, h.title + " due " + h.dueOn, "Removed", h, (db) => removeHomework(db, c.scope, h.id, c.ip));
+    return change(h.batchName, h.title + " due " + h.dueOn + ", " + h.done + " submissions from " + h.total +
+      " active students.", "Hidden from the class. No alert sent.", h, (db) => removeHomework(db, c.scope, h.id, c.ip));
   }),
   action(
     "lock_homework",
     "Lock or reopen homework submissions",
     "homework.manage",
-    /\b(lock|unlock|close|reopen)\b/i,
     z.strictObject({ ...hw, locked: z.boolean() }),
     async (c, v) => {
       const h = await homework(c, v);
@@ -146,7 +144,6 @@ export const teaching = [
     "edit_test",
     "Edit or schedule a draft test",
     "tests.manage",
-    /\b(edit|schedule|reschedule|rename|change|move|update)\b/i,
     z.strictObject({
       test: text,
       title: text.optional(),
@@ -177,7 +174,11 @@ export const teaching = [
           ),
         )
         .orderBy(questions.id);
-      if (bank.length !== picks.length || bank.some((q) => p.questions.find((s) => s.questionId === q.id)?.body !== q.body))
+      if (bank.length !== picks.length || bank.some((q) => {
+        const old = p.questions.find((s) => s.questionId === q.id);
+        return !old || old.body !== q.body || old.type !== q.type || old.chapter !== q.chapter || old.explanation !== q.explanation ||
+          JSON.stringify([old.options, old.answer]) !== JSON.stringify([q.options, q.answer]);
+      }))
         throw new Ask("Review the changed question bank in the test editor.");
       const input = {
         batchId: t.batchId,
@@ -197,7 +198,6 @@ export const teaching = [
     "test_results",
     "Release or hide test results",
     "tests.manage",
-    /\b(publish|release|hide|announce|out)\b/i,
     z.strictObject({ test: text, publish: z.boolean() }),
     async (c, v) => {
       const p = await paper(c, v.test),
@@ -212,16 +212,17 @@ export const teaching = [
       );
     },
   ),
-  action("remove_test", "Remove a test", "tests.manage", remove, z.strictObject({ test: text }), async (c, v) => {
+  action("remove_test", "Remove a test", "tests.manage", z.strictObject({ test: text }), async (c, v) => {
     const p = await paper(c, v.test);
-    return change(p.batch.name, p.test.title + " · " + p.phase, "Removed", p, (db) => removeTest(db, c.scope, p.test.id, c.ip));
+    const impact = p.attempts + " attempts, results " + (p.test.resultsPublishedAt && p.test.endsAt <= c.now ? "released" : "not released");
+    if (p.attempts) throw new Ask(p.test.title + " has " + impact + ". A test with attempts cannot be deleted.");
+    return change(p.batch.name, p.test.title + " · " + p.phase + ", " + impact, "Removed. No alert sent.", p, (db) => removeTest(db, c.scope, p.test.id, c.ip));
   }),
   ...(["hide", "remove"] as const).map((op) =>
     action(
       op + "_material",
       op === "hide" ? "Hide study material" : "Remove study material",
       "content.manage",
-      op === "hide" ? /\b(hide|unpublish)\b/i : remove,
       z.strictObject({ batch: text, item: text }),
       async (c, v) => {
         const b = await batch(c, v.batch);
@@ -242,7 +243,6 @@ export const teaching = [
     "add_remark",
     "Write a teacher remark",
     "remarks.view",
-    /\b(add|write|post|give)\b/i,
     z.strictObject({ student: text, body: text.min(3) }),
     async (c, v) => {
       const s = need(await staffStudent(c.db, c.scope, (await student(c, v.student)).id), "Choose a student from your batches.");
@@ -255,7 +255,6 @@ export const teaching = [
       op + "_remark",
       op === "edit" ? "Edit a teacher remark" : "Remove a teacher remark",
       "remarks.view",
-      op === "edit" ? edit : remove,
       z.strictObject({ student: text, remark: text, body: text.min(3).optional() }),
       async (c, v) => {
         const s = await student(c, v.student);
@@ -277,14 +276,13 @@ export const teaching = [
     "add_unit",
     "Add a syllabus unit",
     "syllabus.manage",
-    add,
     z.strictObject({ batch: text, subject: text, title: text, targetDate: day }),
     async (c, v) => {
       const b = await batch(c, v.batch);
       return change(b.name, "New unit", describe(v), b, (db) => addUnit(db, c.scope, { ...v, batchId: b.id }, c.ip));
     },
   ),
-  action("unit_date", "Change a syllabus target date", "syllabus.manage", edit, z.strictObject({ ...unit, targetDate: day }), async (c, v) => {
+  action("unit_date", "Change a syllabus target date", "syllabus.manage", z.strictObject({ ...unit, targetDate: day }), async (c, v) => {
     const { b, u } = await findUnit(c, v);
     return change(b.name + " · " + u.title, u.targetDate, v.targetDate, u, (db) => setTargetDate(db, c.scope, u.id, v.targetDate, c.ip));
   }),
@@ -292,7 +290,6 @@ export const teaching = [
     "cover_unit",
     "Mark a unit covered or pending",
     "syllabus.manage",
-    /\b(mark|cover|covered|unmark|complete|undo)\b/i,
     z.strictObject({ ...unit, covered: z.boolean() }),
     async (c, v) => {
       const { b, u } = await findUnit(c, v);
@@ -306,8 +303,10 @@ export const teaching = [
       );
     },
   ),
-  action("remove_unit", "Remove a syllabus unit", "syllabus.manage", remove, z.strictObject(unit), async (c, v) => {
+  action("remove_unit", "Remove a syllabus unit", "syllabus.manage", z.strictObject(unit), async (c, v) => {
     const { b, u } = await findUnit(c, v);
-    return change(b.name, u.title + " · " + u.subject, "Removed", u, (db) => removeUnit(db, c.scope, u.id, c.ip));
+    return change(b.name, u.title + " · " + u.subject +
+      (u.coveredAt ? ", covered " + todayIST(u.coveredAt) + " by " + u.coveredByName : ", pending, target " + u.targetDate),
+      "Removed from syllabus and coverage totals. No alert sent.", u, (db) => removeUnit(db, c.scope, u.id, c.ip));
   }),
 ];

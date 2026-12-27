@@ -679,5 +679,15 @@ export const migrations: { tag: string; statements: string[] }[] = [
     "statements": [
       "ALTER TABLE \"notification_recipients\" ADD COLUMN \"dismissed_at\" timestamp with time zone;"
     ]
+  },
+  {
+    "tag": "0036_attendance_and_preferences",
+    "statements": [
+      "-- A transfer affects only future rosters. Keep the student's membership on already saved sheets.\nALTER TABLE attendance_sheets ADD COLUMN transfer_roster jsonb NOT NULL DEFAULT '{}';",
+      "ALTER TABLE timetable_slots ADD COLUMN effective_from date;",
+      "CREATE TABLE assistant_preferences (\n  user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,\n  facts jsonb NOT NULL DEFAULT '[]',\n  CONSTRAINT assistant_preferences_limit CHECK (jsonb_typeof(facts) = 'array' AND jsonb_array_length(facts) <= 50)\n);",
+      "CREATE FUNCTION remove_assistant_preferences() RETURNS trigger LANGUAGE plpgsql AS $$\nBEGIN\n  DELETE FROM assistant_preferences WHERE user_id = NEW.id;\n  RETURN NEW;\nEND $$;",
+      "CREATE TRIGGER remove_assistant_preferences AFTER UPDATE OF deleted_at ON users\n  FOR EACH ROW WHEN (NEW.deleted_at IS NOT NULL) EXECUTE FUNCTION remove_assistant_preferences();"
+    ]
   }
 ];

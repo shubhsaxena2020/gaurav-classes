@@ -7,6 +7,8 @@ import { learning } from "./datasets/learning";
 import { teaching } from "./datasets/teaching";
 import { familyDatasets } from "./datasets/family";
 import "./people";
+import "./preference-tools";
+import "./insights";
 import "./datasets/charts";
 export { familyDatasets };
 
@@ -18,7 +20,8 @@ export function datasetsFor(role: Role) {
 const description = "Read all matching records. Money in rupees. Grouped columns are fn_column or count for *. Use the returned ref for charts and files.";
 registerTool(defineTool({
   name: "query_data", kind: "read", perm: "assistant.use", untrustedText: true, description, schema: querySchema,
-  forRole: role => [description, ...datasetsFor(role).map(d => d.name + " (" + d.columns.map(c => c.key).join(", ") + ") " + d.description)].join("\n"),
+  forRole: role => [description, ...datasetsFor(role).map(d => d.name + "(" + d.columns.map(c => c.key).join(" ") + ")" +
+    (["fees", "payments", "attendance", "batch_attendance", "test_results"].includes(d.name) ? " " + d.description : ""))].join("\n"),
   async prepare(ctx, q) {
     const visible = datasetsFor(ctx.scope.role);
     const ds = visible.find(d => d.name === q.dataset);

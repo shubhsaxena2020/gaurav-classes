@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { eq } from "drizzle-orm";
+import { userBranches } from "@/db/schema";
 import { AuthzError } from "@/lib/errors";
 import {
   addSubject,
@@ -13,12 +15,13 @@ import {
   setProgrammeActive,
   updateBatch,
 } from "../../../academic";
-import { listFeePlans } from "../../../fees";
+import { formatINR } from "@/lib/money";
+import { listEnrolments } from "../../../students";
+import { enrolmentFees, listFeePlans } from "../../../fees";
 import { listStaff, updateStaff } from "../../../staff";
 import type { ToolCtx } from "../tools";
-import { action, add, batch, branch, change, day, describe, edit, need, pick, remove, text } from "./base";
+import { action, batch, branch, change, day, describe, need, pick, text } from "./base";
 
-const active = /\b(open|close|activate|reactivate|deactivate|active|inactive|enable|disable)\b/i;
 const course = async (c: ToolCtx, name: string) => pick(await listProgrammes(c.db, c.scope), name, (r) => r.name, "course");
 // The programme catalogue is global. Only programmes.manage may use the owner's global scope.
 const globalCatalogue = (c: ToolCtx) => ({ ...c.scope, all: true });
@@ -30,7 +33,6 @@ export const academic = [
     "save_batch",
     "Create or edit a batch and assign its teachers",
     "batches.manage",
-    /\b(add|create|edit|assign|change|update|rename|set|replace)\b/i,
     z.strictObject({
       batch: text.optional().describe("Existing batch to edit. Omit for creation."),
       branch: text.optional(),
@@ -105,15 +107,18 @@ export const academic = [
       );
     },
   ),
-  action("batch_active", "Open or close a batch", "batches.manage", active, z.strictObject({ batch: text, active: z.boolean() }), async (c, v) => {
+  action("batch_active", "Open or close a batch", "batches.manage", z.strictObject({ batch: text, active: z.boolean() }), async (c, v) => {
     const b = pick(await listBatches(c.db, c.scope, { includeInactive: true }), v.batch, (r) => r.name, "batch");
-    return change(b.name, b.active ? "Open" : "Closed", v.active ? "Open" : "Closed", b, (db) => setBatchActive(db, c.scope, b.id, v.active, c.ip));
+    const active = await listEnrolments(c.db, c.scope, { batchId: b.id, status: "active" });
+    const accounts = await enrolmentFees(c.db, c.scope, active.map(e => e.id));
+    const unpaid = accounts.reduce((sum, f) => sum + f.balancePaise, 0);
+    return change(b.name, (b.active ? "Open" : "Closed") + ", " + active.length + " active students, " + formatINR(unpaid) + " unpaid",
+      (v.active ? "Open" : "Closed") + ". Enrolments and fees stay in place. No alerts sent.", [b, unpaid], (db) => setBatchActive(db, c.scope, b.id, v.active, c.ip));
   }),
   action(
     "save_course",
     "Create or edit a course",
     "programmes.manage",
-    /\b(create|add|edit|rename|change|update)\b/i,
     z.strictObject({ course: text.optional().describe("Current course, omit for new"), name: text, description: text.optional() }),
     async (c, v) => {
       const p = v.course ? await course(c, v.course) : null;
@@ -127,7 +132,6 @@ export const academic = [
     "course_active",
     "Activate or deactivate a course",
     "programmes.manage",
-    active,
     z.strictObject({ course: text, active: z.boolean() }),
     async (c, v) => {
       const p = await course(c, v.course);
@@ -136,7 +140,7 @@ export const academic = [
       );
     },
   ),
-  action("add_subject", "Add a subject to a course", "programmes.manage", add, z.strictObject({ course: text, subject: text }), async (c, v) => {
+  action("add_subject", "Add a subject to a course", "programmes.manage", z.strictObject({ course: text, subject: text }), async (c, v) => {
     const p = await course(c, v.course);
     return change(p.name, "New subject", v.subject, p, (db) => addSubject(db, globalCatalogue(c), p.id, v.subject, c.ip));
   }),
@@ -144,7 +148,6 @@ export const academic = [
     "remove_subject",
     "Remove a subject from a course",
     "programmes.manage",
-    remove,
     z.strictObject({ course: text, subject: text }),
     async (c, v) => {
       const p = await course(c, v.course),
@@ -156,7 +159,6 @@ export const academic = [
     "edit_staff",
     "Edit staff contact details or branches",
     "staff.manage",
-    edit,
     z.strictObject({
       staff: text,
       name: text.optional(),
@@ -167,6 +169,11 @@ export const academic = [
     async (c, v) => {
       const s = pick(await listStaff(c.db, c.scope), v.staff, (r) => r.name, "staff member");
       if (s.role !== "teacher" && c.scope.role !== "super_admin") throw new AuthzError();
+      // updateStaff requires owner scope for an admin. Never replace memberships hidden by an AI switch.
+      if (s.role === "branch_admin") {
+        const sites = await c.db.select({id:userBranches.branchId}).from(userBranches).where(eq(userBranches.userId,s.id));
+        if (sites.some(b=>!c.scope.branchIds.includes(b.id))) throw new AuthzError();
+      }
       const branches = v.branches ? await Promise.all(v.branches.map((b) => branch(c, b))) : s.branches;
       const input = {
         role: s.role,
@@ -177,7 +184,10 @@ export const academic = [
       };
       const show = (r: typeof input | typeof s, sites: typeof branches) =>
         [r.name, r.phone, r.email, ...sites.map((b) => b.name)].filter(Boolean).join(", ");
-      return change(s.name, show(s, s.branches), show(input, branches), [s, input], (db) => updateStaff(db, c.scope, s.id, input, c.ip));
+      const scope = s.role === "branch_admin" ? {...c.scope,all:true} : c.scope;
+      return change(s.name, show(s, s.branches), show(input, branches) +
+        (input.phone !== s.phone ? ". Sign-in phone changes too" : "") +
+        (input.email !== (s.email ?? "") ? ". Sign-in email changes too" : ""), [s, input], (db) => updateStaff(db, scope, s.id, input, c.ip));
     },
   ),
 ];

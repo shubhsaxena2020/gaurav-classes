@@ -149,7 +149,7 @@ async function checkClashes(tx: DB, c: SlotCore): Promise<Clash[]> {
 }
 
 /** Adds a slot, refusing when it clashes (batch, teacher or room). Clash check and insert share one lock, so two admins cannot both book the same slot. */
-export async function addSlot(db: DB, scope: Scope, input: SlotInput, ip = "") {
+export async function addSlot(db: DB, scope: Scope, input: SlotInput, ip = "", effectiveFrom?: string) {
   if (scope.role !== "super_admin" && scope.role !== "branch_admin") throw new AuthzError("Only admins can change the timetable.");
   const batch = await workableBatch(db, scope, input.batchId);
   if (!batch) throw new UserError("Batch not found.");
@@ -170,7 +170,7 @@ export async function addSlot(db: DB, scope: Scope, input: SlotInput, ip = "") {
     if (clashes.length) throw new UserError(`Clash: ${[...new Set(clashes.map((c) => c.message))].join(" ")}`);
     const [r] = await tx
       .insert(timetableSlots)
-      .values({ branchId: batch.branchId, batchId: batch.id, weekday: input.weekday, startMin, endMin, room: cand.room, teacherId: input.teacherId, subject: input.subject.trim().slice(0, 60) })
+      .values({ branchId: batch.branchId, batchId: batch.id, effectiveFrom, weekday: input.weekday, startMin, endMin, room: cand.room, teacherId: input.teacherId, subject: input.subject.trim().slice(0, 60) })
       .returning();
     return r;
   });
@@ -190,6 +190,7 @@ export async function removeSlot(db: DB, scope: Scope, id: string, ip = "") {
   // Upcoming classes generated from this slot that nobody has touched disappear with it; changed ones (cancelled, moved...) are kept as the record.
   await db
     .delete(timetableOccurrences)
-    .where(and(eq(timetableOccurrences.slotId, id), eq(timetableOccurrences.status, "scheduled"), eq(timetableOccurrences.source, "template"), gte(timetableOccurrences.date, todayIST()), sql`${timetableOccurrences.exceptionId} is null`));
+    .where(and(eq(timetableOccurrences.slotId, id), eq(timetableOccurrences.status, "scheduled"), eq(timetableOccurrences.source, "template"), gte(timetableOccurrences.date, todayIST()), sql`${timetableOccurrences.exceptionId} is null`,
+      sql`not exists(select from attendance_sheets sh where sh.occurrence_id = ${timetableOccurrences.id})`));
   await audit(db, { userId: scope.userId, userName: scope.userName, branchId: row.branchId, action: "timetable.remove", entity: "timetable_slot", entityId: id, ip });
 }

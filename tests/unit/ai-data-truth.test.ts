@@ -150,7 +150,15 @@ it("reports every person kind with references and safe refresh", async () => {
     const refs = (r.model as { tables: { ref: string; rows: number }[] }).tables;
     for (const t of refs) expect(ctx.results!.get(t.ref)?.rows).toHaveLength(t.rows);
     if (r.card.title === "Abhishek Verma") {
-      expect(r.card.stats.find(s => s.label === "Classes taken")?.value).toBe(String(execRows<{ n: number }>(await db.execute(sql`select count(*) n from timetable_occurrences where teacher_id=${teachers[0].id} and status='completed' and date<=${today}`))[0].n));
+      const n = Number(execRows<{ n: number }>(await db.execute(sql`select count(*) n from timetable_occurrences where teacher_id=${teachers[0].id} and status='completed' and date<=${today}`))[0].n);
+      expect(r.card.stats.find(s => s.label === "Classes taken")?.value).toBe(n ? String(n) : "Not recorded");
+      expect(r.card.stats.some(s=>s.label==="Covered for others")).toBe(true);
+      const weekly = r.card.sections.find(s=>s.heading==="Weekly timetable")!;
+      expect(weekly.columns).toEqual(["Time","Mon","Tue","Wed","Thu","Fri","Sat","Sun"]);
+      expect(weekly.rows?.[0][0]).toMatch(/\d.*–.* (am|pm)/);
+      expect(r.card.sections.some(s=>s.heading==="Upcoming classes")).toBe(false);
+      expect(r.card.sections.some(s=>s.heading.includes("14 days"))).toBe(true);
+      expect(r.card.sections.find(s=>s.heading==="Tests made")?.columns?.[0]).toBe("Last day");
       expect((await refreshReport(ctx, r.card.source!)).title).toBe("Abhishek Verma");
     }
     if (r.card.title === "Aditi Tiwari") expect(r.card.sections.map(s => s.heading)).toEqual(expect.arrayContaining(["Instalments", "Test results", "Monthly attendance", "Homework"]));

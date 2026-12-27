@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowUp, Mic, Paperclip, Square, X } from "lucide-react";
+import { ArrowUp, Camera, Mic, Paperclip, Square, X } from "lucide-react";
 import { IconButton } from "@/components/ui";
 
 type Recognition = {
@@ -34,6 +34,7 @@ type ComposerProps = {
 
 export function Composer({ active, pending, disabled, text, setText, files, setFiles, send, stop }: ComposerProps) {
   const picker = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const speech = useRef<Recognition | null>(null);
   const [listening, setListening] = useState(false);
@@ -67,8 +68,11 @@ export function Composer({ active, pending, disabled, text, setText, files, setF
   function addFiles(list: FileList) {
     if (pending) return;
     if (files.length + list.length > 5) return setError("Attach up to five files at a time.");
-    if (Array.from(list).some(file => !/\.(pdf|docx|txt)$/i.test(file.name))) return setError("Choose a text PDF, DOCX or TXT file.");
-    if (Array.from(list).some(file => !file.size || file.size > 3 * 1024 * 1024)) return setError("Choose a non-empty file up to 3 MB.");
+    for (const file of Array.from(list)) {
+      if (!/\.(pdf|docx|txt|xlsx|csv|pptx|jpe?g|png|webp)$/i.test(file.name)) return setError("Choose PDF, Word, Excel, CSV, PowerPoint, text, JPG, PNG or WebP.");
+      if (!file.size || (file.size > 5 * 1024 * 1024 && !/\.(jpe?g|png|webp)$/i.test(file.name)))
+        return setError(file.name + " must be a non-empty file up to 5 MB.");
+    }
     setError("");
     setFiles([...files, ...Array.from(list)]);
     input.current?.focus();
@@ -86,6 +90,9 @@ export function Composer({ active, pending, disabled, text, setText, files, setF
         <IconButton type="button" disabled={pending} label={"Remove " + file.name} onClick={() => { setFiles(files.filter((_, j) => j !== i)); setError(""); }}><X size={16} aria-hidden /></IconButton>
       </li>)}
     </ul>}
+    {files.length > 0 && <p className="px-3 pt-1 text-xs text-muted">
+      Photos and scanned pages go to the AI service for reading, including any visible names.
+    </p>}
     <textarea ref={input} data-autofocus data-testid="assistant-input" aria-label="Message Ask AI"
       className={"block max-h-[25dvh] w-full resize-none bg-transparent px-3 py-2 text-base leading-6 [field-sizing:content] placeholder:text-muted " + (active ? "min-h-10" : "min-h-14")}
       rows={active ? 1 : 2} maxLength={12000} value={text} onChange={e => { setText(e.target.value); setError(""); }}
@@ -101,10 +108,12 @@ export function Composer({ active, pending, disabled, text, setText, files, setF
       placeholder={dragging ? "Drop files here" : listening ? "Listening…" : pending ? "Write a follow-up" : "What would you like to do?"} />
     {error && <p className="px-3 py-1 text-sm text-bad" role="alert">{error}</p>}
     <div className="flex items-center gap-1">
-      <input ref={picker} hidden type="file" multiple accept=".pdf,.docx,.txt" onChange={e => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }} />
+      <input ref={picker} hidden type="file" multiple accept=".pdf,.docx,.txt,.xlsx,.csv,.pptx,image/jpeg,image/png,image/webp" onChange={e => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }} />
+      <input ref={camera} hidden type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={e => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }} />
       <button type="button" disabled={pending} onClick={() => picker.current?.click()} className="inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-sm font-semibold text-muted hover:bg-surface-2 disabled:opacity-50">
         <Paperclip size={18} aria-hidden /> Attach
       </button>
+      <IconButton label="Take a photo" type="button" className="size-11 rounded-full sm:hidden" disabled={pending} onClick={() => camera.current?.click()}><Camera size={19} aria-hidden /></IconButton>
       <div className="ml-auto" />
       {text.length > 11000 && <span className="text-xs text-muted">{text.length}/12000</span>}
       {SpeechRecognition && !pending && <IconButton label={listening ? "Stop dictation" : "Dictate message"} type="button" aria-pressed={listening} className="size-11 rounded-full aria-pressed:bg-brand-tint aria-pressed:text-brand" onClick={dictate}><Mic size={20} aria-hidden /></IconButton>}

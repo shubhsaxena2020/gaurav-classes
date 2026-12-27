@@ -183,7 +183,7 @@ registerTool(defineTool({
 }));
 
 export const refreshSource = z.strictObject({
-  tool: z.enum(["collections", "dues_by_batch", "attendance_trend", "test_results", "student_progress", "centre_overview", "my_progress", "query_data", "person_report", "make_chart"]),
+  tool: z.enum(["collections", "dues_by_batch", "attendance_trend", "test_results", "student_progress", "centre_overview", "my_progress", "query_data", "person_report", "insights", "make_chart"]),
   args: z.record(z.string(), z.unknown()),
 });
 

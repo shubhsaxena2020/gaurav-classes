@@ -280,7 +280,12 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     for (const rows of pages) {
       start();
       for (const row of rows) {
-        const { style, values, size, centred } = row;
+        const { style, values, centred } = row;
+        let size = row.size;
+        // A wrapped recipient name must leave room for the signature on the same certificate.
+        if (style === "name") {
+          while (size > 12 && height(values[0], w - 12, size, true) + 6 > row.height) size--;
+        }
         const strong = ["centre", "title", "name", "head", "section"].includes(style);
         const widths = values.map((_, i) => style === "photo" ? i ? w * .19 : w * .81 : w / values.length);
         const heights = values.map((v, i) => height(v, widths[i] - 12, size, strong));

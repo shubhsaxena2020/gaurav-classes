@@ -413,6 +413,7 @@ export const timetableSlots = pgTable(
     branchId: uuid("branch_id").notNull().references(() => branches.id),
     batchId: uuid("batch_id").notNull().references(() => batches.id),
     weekday: integer("weekday").notNull(),
+    effectiveFrom: date("effective_from", { mode: "string" }),
     startMin: integer("start_min").notNull(),
     endMin: integer("end_min").notNull(),
     room: text("room").notNull().default(""),
@@ -939,6 +940,7 @@ export const attendanceSheets = pgTable(
     counts: boolean("counts").notNull().default(true),
     /** How many students were on the roster when the sheet was saved (the absentees are the only per-student rows). */
     purchaseIds: jsonb("purchase_ids").$type<string[]>().notNull().default([]),
+    transferRoster: jsonb("transfer_roster").$type<Record<string,boolean>>().notNull().default({}),
     rosterSize: integer("roster_size").notNull().default(0),
     markedBy: uuid("marked_by"),
     markedByName: text("marked_by_name").notNull().default(""),
@@ -1652,6 +1654,11 @@ export const aiUserState = pgTable("ai_user_state", {
   userId: uuid("user_id").primaryKey(),
   authRev: text("auth_rev").notNull(),
   updatedAt: updated(),
+});
+
+export const assistantPreferences = pgTable("assistant_preferences", {
+  userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  facts: jsonb("facts").$type<string[]>().notNull().default([]),
 });
 
 /** Durable failed-sign-in counters per normalised account and per IP. */

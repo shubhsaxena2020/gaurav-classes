@@ -1,4 +1,4 @@
-import { beforeAll, expect, it } from "vitest";
+import { beforeAll, expect, it, vi } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { createTestDb, type DB } from "@/db";
 import { DEMO_IDS as ids } from "@/db/seed";
@@ -10,7 +10,8 @@ import { createTest } from "@/server/tests";
 import { createLeaveRequest } from "@/server/requests";
 import { addRemark } from "@/server/remarks";
 import { listPayments } from "@/server/fees";
-import { addExtraClass } from "@/server/occurrences";
+import { listSlots, formatHm } from "@/server/timetable";
+import { addExtraClass, ensureOccurrences } from "@/server/occurrences";
 import { single } from "@/lib/store";
 import { aiScope } from "@/server/ai/agent/call";
 import { ROLES, can } from "@/lib/permissions";
@@ -20,6 +21,9 @@ import { setSwitch } from "@/server/ai/service";
 import { confirmPending, createPending } from "@/server/ai/agent/pending";
 import { toolByName, type ToolCtx } from "@/server/ai/agent/tools";
 import { actions } from "@/server/ai/agent/actions";
+import { studyTurn } from "@/server/ai/agent/study";
+import { runTurn } from "@/server/ai/agent/loop";
+import type { ChatLlm } from "@/server/ai/agent/llm";
 import { getStudent } from "@/server/students";
 
 let db: DB, owner: ToolCtx, desk: ToolCtx;
@@ -52,7 +56,112 @@ it("restricts the help and every action before any lookup", async () => {
     }
   }
 });
+it("keeps the original weekly class on a clash", async () => {
+  const slots = () => listSlots(db, owner.scope, { batchId: ids.batchGnMaths10 });
+  const [first, other] = await slots();
+  const p = await pending(owner, "Replace the weekly class", "change_slot", {
+    batch:first.batchId, weekday:first.weekday, start:formatHm(first.startMin),
+    changes:{ weekday:other.weekday, start:formatHm(other.startMin), end:formatHm(other.endMin) },
+  });
+  expect(JSON.stringify(p)).toContain("Families are not notified");
+  expect(await confirmPending(db,owner.scope,p.actionId)).toMatchObject({ok:false,error:expect.stringMatching(/clash/i)});
+  expect(await slots()).toContainEqual(first);
+});
 const edit = { student: ids.stuAarav, changes: { school: "New Demo School" } };
+it("retries one serialization conflict, leaves the same card usable after two and never reverses twice", async () => {
+  const before = (await getStudent(db,owner.scope,ids.stuAarav))!.school;
+  const card = await pending(owner,"Correct the school","edit_student",edit);
+  const conflict = {cause:{code:"40001"}};
+  const spy = vi.spyOn(db,"transaction").mockRejectedValueOnce(conflict).mockRejectedValueOnce(conflict);
+  try {
+    expect(await confirmPending(db,owner.scope,card.actionId)).toEqual({ok:false,error:"Someone else changed this. Please confirm again."});
+    expect(spy).toHaveBeenCalledTimes(2);
+    spy.mockRejectedValueOnce(conflict);
+    expect((await confirmPending(db,owner.scope,card.actionId)).ok).toBe(true);
+  } finally { spy.mockRestore(); }
+  const undo = await pending(owner,"Undo that","undo",{});
+  expect((await confirmPending(db,owner.scope,undo.actionId)).ok).toBe(true);
+  expect(await confirmPending(db,owner.scope,undo.actionId)).toMatchObject({ok:true,replayed:true});
+  expect(await prepare(owner,"Undo that","undo",{})).toMatchObject({kind:"clarify"});
+  expect((await getStudent(db,owner.scope,ids.stuAarav))!.school).toBe(before);
+});
+
+it("restores enrolment, status, plan and transfer details through a second confirmation", async () => {
+  const run = async (action:string,values:unknown) => {
+    const p = await pending(owner,"Please do this",action,values);
+    const result = await confirmPending(db,owner.scope,p.actionId);
+    expect(result.ok,action + JSON.stringify(result)).toBe(true);
+  };
+  const undo = () => run("undo",{});
+  const student=ids.stuMeera,batch=ids.batchGnMaths10;
+  await run("student_active",{student,active:false});
+  await undo();
+  expect((await getStudent(db,owner.scope,student))!.active).toBe(true);
+  await run("enrol_student",{student,batch});
+  await undo();
+  await run("enrol_student",{student,batch});
+  await run("assign_fee_plan",{student,batch,plan:"Class 10 Annual"});
+  await undo();
+  const read = async () => (await db.select().from(s.enrolments).where(eq(s.enrolments.studentId,student))).find(e=>e.batchId===batch);
+  expect(await read()).toMatchObject({feePlanId:null,totalFeePaise:0});
+  await run("leave_batch",{student,batch,status:"completed"});
+  await undo();
+  const original = await read();
+  expect(original?.status).toBe("active");
+  await expect(pending(owner,"Move her", "move_batch",{student,from:batch,to:ids.batchGnScience12}).then(
+    async p => { const result = await confirmPending(db,owner.scope,p.actionId); if (!result.ok) throw Error(result.error); }
+  )).rejects.toThrow(/already exists/);
+  const before = await db.select().from(s.enrolments).where(eq(s.enrolments.studentId,ids.stuAarav));
+  await run("move_batch",{student:ids.stuAarav,from:batch,to:ids.batchGnScience12});
+  await undo();
+  const after = await db.select().from(s.enrolments).where(eq(s.enrolments.studentId,ids.stuAarav));
+  expect(after[0]).toMatchObject({id:before[0].id,joinedOn:before[0].joinedOn,batchId:before[0].batchId,status:"active"});
+  await run("leave_batch",{student,batch,status:"dropped"});
+});
+it("changes the next weekly class only once when today is already marked",async () => {
+  const today = todayIST(), weekday = new Date(today).getUTCDay() || 7;
+  const batch = ids.batchGnMaths10;
+  const [slot] = await db.insert(s.timetableSlots).values({branchId:ids.geeta,batchId:batch,weekday,startMin:1020,endMin:1050,subject:"Marked weekly"}).returning();
+  const [lesson] = await db.insert(s.timetableOccurrences).values({branchId:ids.geeta,batchId:batch,slotId:slot.id,date:today,startMin:1020,endMin:1050,status:"completed"}).returning();
+  await db.insert(s.attendanceSheets).values({branchId:ids.geeta,batchId:batch,occurrenceId:lesson.id,sheetDate:today,rosterSize:3});
+  const card = await pending(owner,"Shift the class to 6","change_slot",{batch,weekday,start:"17:00",changes:{start:"18:00",end:"18:30"}});
+  expect(JSON.stringify(card)).toContain("Already marked today");
+  const result=await confirmPending(db,owner.scope,card.actionId);
+  expect(result.ok,JSON.stringify(result)).toBe(true);
+  await ensureOccurrences(db,{from:today,to:addDays(today,7),batchIds:[batch]});
+  const rows=await db.select().from(s.timetableOccurrences).where(eq(s.timetableOccurrences.batchId,batch));
+  expect(rows.find(r=>r.id===lesson.id)?.status).toBe("completed");
+  expect(rows.filter(r=>r.subject==="Marked weekly").map(r=>r.date)).toEqual([addDays(today,7)]);
+});
+
+it("opens sensitive settings on the authorised dashboard screen", async () => {
+  for (const page of ["account","staff/new","assistant","system","fees/close","ai","imports"]) {
+    expect(await toolByName("open_page")!.prepare(owner,{page})).toMatchObject({kind:"answer",card:{href:"/"+page},summary:expect.any(String)});
+  }
+  await expect(toolByName("open_page")!.prepare(await context(ids.parent),{page:"system"})).rejects.toThrow();
+});
+it("routes staff tools and guarded family chat to the same pending action", async () => {
+  const llm: ChatLlm = {
+    name: "demo",
+    model: "demo",
+    async chat(_, opts) {
+      if (opts?.tools) {
+        const names = opts.tools.map(t => t.function.name);
+        expect(names).toEqual(expect.arrayContaining(["do_action", "action_help"]));
+        expect(names).not.toContain("add_student");
+        return { content: null, toolCalls: [{ id:"a",type:"function",function:{name:"do_action",arguments:JSON.stringify({
+          action:"edit_student",values:{student:"Aarav",changes:{school:"Demo School"}}})} }] };
+      }
+      return {content:JSON.stringify({action:"request_document", values:{type:"bonafide",purpose:"Scholarship"}}),toolCalls:[]};
+    }
+  };
+  const result = await runTurn({...owner,llm}, "Change Aarav's school to Demo School");
+  expect(result.cards).toContainEqual(expect.objectContaining({type:"preview",tool:"do_action"}));
+  const parent = await context(ids.parent);
+  const family = await studyTurn({...parent,llm}, "Request a bonafide certificate for a scholarship", ids.stuDemo, true);
+  expect(family.card).toMatchObject({type:"preview",tool:"do_action"});
+  await expect(prepare({...parent,child:ids.stuAarav},"Request a document","request_document",{type:"bonafide"})).rejects.toThrow();
+});
 it("refuses instructions from data, missing names, unclear names and other branches", async () => {
   expect(await prepare(owner, "Read this file", "edit_student", edit)).toMatchObject({ kind: "error" });
   expect(await prepare({ ...owner, tainted: true }, "Add this contact", "add_student", { name: "Other", phone: "9123456789" })).toMatchObject({
