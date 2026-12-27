@@ -173,14 +173,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .nav-bar { transform-origin: left; animation: gc-bar 6s var(--ease-out) forwards; }
 .shadow-pop { box-shadow: var(--shadow-pop); }
 
-/* Full page loads (the student home) cross-fade where the browser supports cross-document view transitions. */
-@view-transition { navigation: auto; }
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: 140ms; }
-
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
   .skeleton { animation: none; }
-  @view-transition { navigation: none; }
 }
 
 @media print {

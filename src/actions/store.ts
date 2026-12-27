@@ -12,7 +12,7 @@ import { formatINR, parseRupees } from "@/lib/money";
 import { kinds, modeSchema, statuses } from "@/lib/store";
 import { customers, feeChoices, saveProduct } from "@/server/store-products";
 import { collectBalance, issueBill } from "@/server/store-bills";
-import { changeOrder, placeOrder, reverseBill, trackOrder } from "@/server/store-orders";
+import { changeOrder, checkoutSchema, placeOrder, reverseBill, trackOrder } from "@/server/store-orders";
 
 function problem(error: unknown) {
   if (error instanceof z.ZodError) return { error: "Check " + error.issues[0].path.join(" ") + ". " + error.issues[0].message };
@@ -23,17 +23,18 @@ export async function checkout(_: ActionState, fd: FormData): Promise<ActionStat
   try {
     const f = formObject(fd);
     if (f.website) return { error: "Unable to place order." };
-    const ip = await clientIp();
-    enforceLimit("store:" + ip, 6, 3600000, "orders");
     const u = await getUser();
     const family = u && (u.role === "student" || u.role === "parent") ? await requireFamily("/shop") : null;
     const ctx = family?.ctx;
     if ((u && !ctx) || (ctx?.studentId ?? "") !== f.viewer) throw new UserError("Your login changed. Reload the catalogue.");
     if (f.method === "delivery" && !f.address?.trim()) throw new UserError("Enter a delivery address.");
-    const o = await placeOrder(await getDb(), ctx && u ? { ctx, userId: u.id } : null, {
+    const input = checkoutSchema.parse({
       token: f.token, name: ctx?.name ?? f.name, phone: ctx?.phone ?? f.phone,
-      mode: z.enum(["cash", "upi"]).parse(f.mode), utr: f.utr || "", address: f.method === "delivery" ? f.address : "", items: JSON.parse(f.items),
-    }, ip);
+      mode: f.mode, utr: f.utr || "", address: f.method === "delivery" ? f.address : "", items: JSON.parse(f.items),
+    });
+    const ip = await clientIp();
+    enforceLimit(u ? "store:user:" + u.id : "store:guest:" + ip, 6, 3600000, "orders");
+    const o = await placeOrder(await getDb(), ctx && u ? { ctx, userId: u.id } : null, input, ip);
     revalidatePath("/orders");
     return { ok: true, message: o.number };
   } catch (e) { return problem(e); }

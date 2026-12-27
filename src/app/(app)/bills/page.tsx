@@ -18,6 +18,6 @@ export default async function Bills({ searchParams }: { searchParams: Promise<{ 
   return <>
     <PageHeader title={copy ? "Duplicate bill" : "New bill"} subtitle={copy ? "Review prices and payment. Select any current fee instalment again." : "Find a student or use a walk-in name. Press Enter to add the first matching item."}
       actions={<>{scope.role === "super_admin" && <LinkButton href="/centre" variant="ghost">Settings</LinkButton>}<LinkButton href="/orders/reports?kind=unpaid" variant="ghost">Unpaid bills</LinkButton><LinkButton variant="secondary" href="/bills/history">Bill history</LinkButton></>} />
-    <BillEditor key={copy || "new"} copy={original} day={todayIST()} token={crypto.randomUUID()} payee={branch} demo={isDemoMode()} gstin={branch.gstin} products={products} />
+    <BillEditor key={copy || "new"} copy={original} day={todayIST()} token={crypto.randomUUID()} payee={branch} demo={isDemoMode() || process.env.DEMO_PILOT === "1"} gstin={branch.gstin} products={products} />
   </>;
 }

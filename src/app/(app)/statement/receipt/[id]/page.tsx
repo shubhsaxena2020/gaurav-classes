@@ -33,7 +33,7 @@ export default async function FamilyReceiptPage({ params }: { params: Promise<{ 
             {r.branch.address && <p className="max-w-xs text-xs text-muted">{r.branch.address}</p>}
           </div>
           <div className="text-right">
-            <p className="text-xs font-bold uppercase tracking-[0.14em] text-muted">Fee receipt</p>
+            <p className="text-xs font-bold uppercase tracking-[0.14em] text-muted">{user.email?.endsWith("@demo.gauravclasses.test") && "Sample · "}Fee receipt</p>
             <p className="tabular text-2xl font-extrabold">{r.receiptLabel}</p>
             <p className="text-sm text-muted">{formatDate(r.receivedOn)}</p>
           </div>

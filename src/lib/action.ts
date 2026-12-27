@@ -1,9 +1,9 @@
 import { ZodError } from "zod";
-import { AuthzError, UserError } from "./errors";
+import { AuthzError, BillError, UserError } from "./errors";
 
 export { AuthzError, UserError };
 
-export type ActionState = { ok?: boolean; error?: string; fieldErrors?: Record<string, string>; message?: string; data?: unknown; /** Values to put back in a form after an error (never passwords). */ fields?: Record<string, string> };
+export type ActionState = { billId?: string; ok?: boolean; error?: string; fieldErrors?: Record<string, string>; message?: string; data?: unknown; /** Values to put back in a form after an error (never passwords). */ fields?: Record<string, string> };
 
 /** Converts known errors into a form-friendly state, so no stack traces or personal data reach the client. */
 export function toActionError(e: unknown): ActionState {
@@ -16,6 +16,7 @@ export function toActionError(e: unknown): ActionState {
     }
     return { error: "Please fix the highlighted fields.", fieldErrors };
   }
+  if (e instanceof BillError) return { error: e.message, billId: e.billId };
   if (e instanceof UserError) return { error: e.message };
   // Re-throw Next.js redirect/notFound control-flow errors.
   if (e && typeof e === "object" && "digest" in e && typeof (e as { digest: unknown }).digest === "string" && (e as { digest: string }).digest.startsWith("NEXT_")) throw e;

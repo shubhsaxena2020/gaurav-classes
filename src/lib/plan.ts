@@ -42,7 +42,7 @@ export const groups: { title: string; questions: Question[] }[] = [
 
 export const questions = groups.flatMap(g => g.questions);
 export type Answer = { question: string; answer: string; note: string; later: boolean; confirmed: boolean };
-export type Stamp = { by: string; when: string };
+export type Stamp = { version: string; by: string; when: string };
 export type SavedAnswer = Answer & Stamp;
 
 export function status(q: Question, a: Answer) {

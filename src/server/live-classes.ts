@@ -1,9 +1,10 @@
-import { and, desc, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db";
-import { batches, chapters, enrolments, liveClasses as rooms, livePresence as presence, students, timetableOccurrences as occurrences } from "@/db/schema";
+import { batches, chapters, liveClasses as rooms, livePresence as presence, students, timetableOccurrences as occurrences } from "@/db/schema";
+import { members } from "./live-members";
 import { audit } from "@/lib/audit";
-import { nowMinIST } from "@/lib/dashboard-math";
+import { inLiveWindow, nowMinIST } from "@/lib/dashboard-math";
 import { AuthzError, UserError } from "@/lib/errors";
 import { parseIstLocal, todayIST } from "@/lib/money";
 import { can } from "@/lib/permissions";
@@ -29,7 +30,8 @@ export async function listRooms(db: DB, s: Scope, onlyLive = false) {
 export async function roomFor(db: DB, s: Scope, id: string, lock = false) {
   if (!isUuid(id) || !can(s.role, "live.join")) throw new AuthzError();
   const access = s.role === "student"
-    ? sql`exists (select from students st join enrolments en on en.student_id=st.id where st.user_id=${s.userId} and st.active and st.deleted_at is null and st.branch_id=${rooms.branchId} and en.batch_id=${rooms.batchId} and en.status='active' and en.joined_on<=${todayIST()})`
+    ? sql`exists (select from students st join ${members(sql`${rooms.batchId}`, sql`${todayIST()}::date`)} m on m.student_id=st.id and m.branch_id=st.branch_id
+        where st.user_id=${s.userId} and st.active and st.deleted_at is null and st.branch_id=${rooms.branchId})`
     : s.role === "teacher" ? sql`exists (select from batch_teachers bt where bt.teacher_id=${s.userId} and bt.batch_id=${rooms.batchId})` : undefined;
   const query = db.select().from(rooms).where(and(eq(rooms.id, id), branchCond(s, rooms.branchId), access,
     sql`exists (select from batches b where b.id=${rooms.batchId} and b.branch_id=${rooms.branchId} and b.deleted_at is null)`));
@@ -64,6 +66,7 @@ export async function createRoom(db: DB, s: Scope, raw: unknown) {
     if (slot) {
       const [o] = await tx.select().from(occurrences).where(and(eq(occurrences.id, slot), eq(occurrences.batchId, batchId), eq(occurrences.branchId, batch.branchId), eq(occurrences.date, todayIST()))).for("update");
       if (!o || time || !["scheduled", "extra"].includes(o.status)) throw new UserError("Choose an active class from today's timetable.");
+      if (!inLiveWindow(o)) throw new UserError("Start a live class from 30 minutes before it begins until it ends.");
       duration = o.endMin - o.startMin;
     }
     const [room] = await tx.insert(rooms).values({ batchId, branchId: batch.branchId, title, source, link: video ?? (source === "meeting" ? link : ""), hostId: s.userId, occurrenceId: slot || null, plannedAt, duration }).onConflictDoNothing().returning();
@@ -102,9 +105,10 @@ export async function rollCall(db: DB, s: Scope, room: Room) {
   if (!room.startedAt || !room.endedAt || !await workableBatch(db, s, room.batchId)) throw new AuthzError();
   const duration = room.endedAt.getTime() - room.startedAt.getTime();
   const rows = await db.select({ id: students.id, name: students.name, ms: presence.elapsedMs })
-    .from(enrolments).innerJoin(students, eq(students.id, enrolments.studentId))
+    .from(students)
     .leftJoin(presence, and(eq(presence.classId, room.id), eq(presence.userId, students.userId)))
-    .where(and(eq(enrolments.batchId, room.batchId), eq(enrolments.status, "active"), lte(enrolments.joinedOn, todayIST(room.startedAt)), eq(students.active, true), isNull(students.deletedAt)));
+    .where(and(eq(students.branchId, room.branchId), eq(students.active, true), isNull(students.deletedAt),
+      sql`(${students.id}, ${students.branchId}) in ${members(sql`${room.batchId}::uuid`, sql`${todayIST(room.startedAt)}::date`)}`));
   return rows.map(p => ({ ...p, ms: p.ms ?? 0, present: attended(p.ms ?? 0, duration) }));
 }
 
@@ -122,6 +126,6 @@ export async function confirmRoll(tx: DB, s: Scope, r: Room, present: string[]) 
     occurrenceId = o.id;
   }
   const ids = new Set(present);
-  await saveSheet(tx, s, r.batchId, date, { occurrenceId, createOnly: true, absentIds: roster.filter(p => !ids.has(p.id)).map(p => p.id), lateIds: [] });
   await tx.update(rooms).set({ confirmedAt: new Date(), occurrenceId }).where(eq(rooms.id, r.id));
+  await saveSheet(tx, s, r.batchId, date, { occurrenceId, createOnly: true, absentIds: roster.filter(p => !ids.has(p.id)).map(p => p.id), lateIds: [] });
 }

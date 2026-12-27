@@ -1,7 +1,7 @@
 import Link from "@/components/ui/link";
 import { BarChart3, ClipboardCheck, GraduationCap, Home, IndianRupee, LogOut, Moon, PlayCircle, Sun, type LucideIcon } from "lucide-react";
 import { Brand } from "@/components/brand";
-import { FamilyRail, type RailItem } from "@/components/family-rail";
+import { FamilyMore, FamilyRail, type RailItem } from "@/components/family-rail";
 import { cn } from "@/lib/utils";
 
 /**
@@ -38,7 +38,7 @@ export function StaticShell({ tabs, rail, labels, children }: { tabs: StaticTab[
         </div>
       </header>
       <div className="lg:grid lg:grid-cols-[14.5rem_1fr]">
-        <FamilyRail items={rail} label={labels.menu} />
+        <FamilyRail items={rail} label={labels.menu} staticLinks />
         <main id="main" className="mx-auto w-full min-w-0 max-w-2xl px-4 pb-28 pt-5 lg:max-w-6xl lg:px-8 lg:pb-12 lg:pt-8">{children}</main>
       </div>
       <nav aria-label={labels.menu} className="fixed inset-x-0 bottom-0 z-30 lg:hidden border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]">
@@ -51,11 +51,12 @@ export function StaticShell({ tabs, rail, labels, children }: { tabs: StaticTab[
                   <span className={cn("grid h-7 w-12 place-items-center rounded-full", t.active && "bg-brand-tint")}>
                     <Icon className="size-5" aria-hidden />
                   </span>
-                  <span className="max-w-full truncate">{t.label}</span>
+                  <span className="max-w-full truncate max-[420px]:text-[10px]">{t.label}</span>
                 </a>
               </li>
             );
           })}
+          <FamilyMore items={rail.filter(item => !tabs.some(tab => item.href === tab.href))} />
         </ul>
       </nav>
     </div>

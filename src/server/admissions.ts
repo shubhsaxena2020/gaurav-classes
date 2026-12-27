@@ -37,7 +37,7 @@ export type RequestInput = {
 };
 
 /** Stores a pending request. Nothing else is created until an admin approves it. */
-export async function submitRegistration(db: DB, input: RequestInput, ip = "") {
+export async function submitRegistration(db: DB, input: RequestInput, ip = "", hideDuplicate = false) {
   const name = input.name.trim();
   if (name.length < 2) throw new UserError("Enter the student's name.");
   const phone = normalizePhone(input.phone);
@@ -59,6 +59,7 @@ export async function submitRegistration(db: DB, input: RequestInput, ip = "") {
     .from(registrationRequests)
     .where(and(eq(registrationRequests.branchId, b.id), eq(registrationRequests.phone, phone), eq(registrationRequests.status, "pending")))
     .limit(1);
+  if (dup && hideDuplicate) return dup;
   if (dup) throw new UserError("We already have a request from this number. The centre will contact you soon.");
   const [row] = await db
     .insert(registrationRequests)

@@ -175,7 +175,14 @@ test("a saved payment reaches the owner in four seconds", async ({ page, baseURL
     await desk.goto("/fees/collect?q=Diya", { waitUntil: "domcontentloaded" });
     await desk.getByRole("link", { name: /Diya Demo Verma/ }).click();
     const amount = String(100 + Date.now() % 800);
-    await desk.getByLabel("Amount received (Rs)").fill(amount);
+    const field = desk.getByLabel("Amount received (Rs)");
+    const record = desk.getByRole("button", { name: "Record ₹" + amount });
+    // The server-rendered input can accept edits before React updates the button.
+    await expect(async () => {
+      await field.clear();
+      await field.fill(amount);
+      await expect(record).toBeEnabled({ timeout: 1000 });
+    }).toPass({ timeout: 15000 });
     await signInTo(page, ACCOUNTS.owner, "/live");
     const row = "Diya Demo Verma paid ₹" + amount;
     await page.waitForResponse(r => r.url().includes("/api/live?after=") && r.ok(), { timeout: 40000 });
@@ -190,7 +197,7 @@ test("a saved payment reaches the owner in four seconds", async ({ page, baseURL
       });
       observer.observe(list, { childList: true, subtree: true });
     }, row);
-    await desk.getByRole("button", { name: "Record ₹" + amount }).click();
+    await record.click();
     await expect(page.getByText(row, { exact: true }).first()).toBeVisible({ timeout: 35000 });
     await expect(desk.getByText("Payment recorded")).toBeVisible({ timeout: 45000 });
     const ms = Number(await page.locator("ol[data-delay]").getAttribute("data-delay"));
@@ -199,6 +206,49 @@ test("a saved payment reaches the owner in four seconds", async ({ page, baseURL
     expect(ms).toBeLessThanOrEqual(4000);
   } finally {
     await second.close();
+  }
+});
+
+test("drains a full board replay page before the next one-second poll", async ({ page }) => {
+  const path = "/classes/00000000-0000-4000-8000-000000026001";
+  await signInTo(page, ACCOUNTS.student, path);
+  await expect(page.getByLabel("Live whiteboard")).toHaveAttribute("data-strokes", "6");
+  await page.clock.install();
+  const cursors: number[] = [];
+  await page.route("**/api/live/*", async route => {
+    const { after } = route.request().postDataJSON();
+    if (!after) await page.clock.pauseAt(new Date(Date.now() + 100));
+    cursors.push(after);
+    const updates = Array.from({ length: after ? 1 : 150 }, (_, i) => ({
+      id: after + i + 1, kind: "stroke", userId: "sample", body: { page: 1, tool: "pen", ink: "#1a1a1d", points: [1, 2] },
+    }));
+    await route.fulfill({ json: { status: "live", updates } });
+  });
+  await page.reload();
+  await expect.poll(async () => {
+    await page.clock.runFor(10);
+    return cursors.includes(150);
+  }, { timeout: 5000 }).toBe(true);
+});
+
+test("places board text by keyboard and exposes the current text to students", async ({ browser, page: teacher }) => {
+  const student = await browser.newPage();
+  try {
+    const path = "/classes/00000000-0000-4000-8000-000000026001";
+    await signInTo(teacher, ACCOUNTS.teacher, path);
+    await signInTo(student, ACCOUNTS.student, path);
+    await teacher.getByRole("button", { name: "Text", exact: true }).press("Enter");
+    const input = teacher.getByLabel("Board text", { exact: true });
+    await input.fill("x² + y² = 25");
+    await input.press("Tab");
+    await expect(teacher.getByRole("button", { name: "Place text at top left" })).toBeFocused({ timeout: 3000 });
+    await teacher.keyboard.press("Enter");
+    const transcript = student.getByRole("log", { name: "Whiteboard text" });
+    await expect(transcript).toContainText("x² + y² = 25");
+    await teacher.getByRole("button", { name: "Undo", exact: true }).press("Enter");
+    await expect(transcript).not.toContainText("x² + y² = 25");
+  } finally {
+    await student.close();
   }
 });
 
@@ -240,6 +290,12 @@ test("local demo direct video", async ({ browser, page: teacher }) => {
     ]);
     expect(answer.status()).toBe(200);
     await expect.poll(() => student.locator("video").evaluate((v: HTMLVideoElement) => v.getVideoPlaybackQuality().totalVideoFrames), { timeout: 30000 }).toBeGreaterThan(2);
+    const oldPeer = answer.request().postDataJSON().peer;
+    const renewed = student.waitForResponse(r => r.url().includes("/api/live/") &&
+      r.request().postDataJSON()?.type === "signal" && r.request().postDataJSON()?.peer !== oldPeer, { timeout: 20000 });
+    await student.reload();
+    expect((await renewed).status()).toBe(200);
+    await expect.poll(() => student.locator("video").evaluate((v: HTMLVideoElement) => v.getVideoPlaybackQuality().totalVideoFrames), { timeout: 15000 }).toBeGreaterThan(2);
     await teacher.getByRole("button", { name: "Stop camera and mic" }).click();
     await expect(student.getByText("Teacher camera is off")).toBeVisible();
   } finally {

@@ -5,6 +5,8 @@ import { statuses, modeSchema } from "@/lib/store";
 import { formatINR } from "@/lib/money";
 import { formatDateTime } from "@/lib/format";
 import { orderPage } from "@/server/store-orders";
+import { liveFeed } from "@/server/live-events";
+import { FeedRefresh } from "@/components/live/feed";
 import type { Order } from "@/server/store-bills";
 import { updateOrder } from "@/actions/store";
 import { ActionForm, Button, Card, EmptyState, Input, LinkButton, PageHeader, Select } from "@/components/ui";
@@ -33,12 +35,15 @@ function NextStep({ order: o }: { order: Order }) {
 export default async function Orders({ searchParams }: { searchParams: Promise<Record<string,string>> }) {
   const scope = scopeOf(await requirePath("/orders"));
   const p = await searchParams;
-  const { rows, counts, status, page, board } = await orderPage(await getDb(), scope, p);
+  const db = await getDb();
+  const events = await liveFeed(db, scope);
+  const { rows, counts, status, page, board } = await orderPage(db, scope, p);
   const count = (s: string) => counts.find((c) => c.status === s)?.n ?? 0;
   const total = counts.reduce((sum,c) => sum + c.n, 0);
   const href = (s: string, n = 1, view = "table") => "/orders?" + new URLSearchParams({ ...p, view, status: s, page: String(n) });
   const filtered = p.q || p.date || p.method || p.mode;
   return <>
+    <FeedRefresh cursor={events[0]?.id ?? 0} />
     <PageHeader title="Orders" subtitle={(isDemoMode() ? "Sample · " : "") + "Check funds before confirming payment. Open an order to link a student."}
       actions={<><LinkButton variant="secondary" href="/products">Products</LinkButton><LinkButton href="/orders/reports">Sales reports</LinkButton></>} />
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">

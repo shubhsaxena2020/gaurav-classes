@@ -57,7 +57,9 @@ export const areas = [
     item("Cash close", "/fees/close", admin, "Compare cash with the register and close the day until an owner reopens it."),
     item("Study store", "/products", "Staff and families", "List study materials for families to order.", "Confirm titles, formats, prices and stock."),
     item("Orders", "/orders", admin, "Check payments and track orders through pickup or delivery."),
-    item("Bills", "/bills", admin, "Prepare and print a bill with its items and payments.", "Confirm the legal name, address, numbering and tax format with your accountant."),
+    item("Bill maker", "/bills", admin, "Prepare and print a bill with its items and payments.", "Confirm the legal name, address, numbering and tax format with your accountant."),
+    item("Bill sharing", "/bills/history", admin, "Open a private link for one bill or prepare a WhatsApp message for manual sending."),
+    item("Stock", "/products", admin, "Track stock as items are ordered, billed or returned."),
     item("Sales reports", "/orders/reports", admin, "Review sales and download the figures for checking."),
   ] },
   { name: "Classes", items: [
@@ -71,7 +73,9 @@ export const areas = [
     item("Class feedback", "/feedback", staff, "Review combined ratings after enough students respond."),
   ] },
   { name: "Live and online", items: [
-    item("Live classroom", "/classes", "Teachers and students", "Teach on a shared board and take questions and polls."),
+    item("Live classroom", "/classes", "Teachers and students", "Teach on a shared board with chat, student doubts and quick polls."),
+    item("Camera and microphone", "/classes", "Teachers and students", "Stream directly to up to eight students alongside the board.", "Check the camera, microphone and connection on a real phone."),
+    item("Automatic attendance", "/classes", staff, "Time in class suggests who attended, then the teacher confirms the register."),
     item("Live video", "/classes", "Teachers and students", "Connect a live class to a stream or meeting.", "Choose a platform, confirm account access and test joining from a student phone."),
     item("Live dashboard", "/live", admin, "Follow classes, attendance and activity as the day unfolds."),
     item("Wall display", "/live", admin, "Choose Wall mode on the live dashboard for a large-screen view."),
@@ -88,7 +92,7 @@ export const areas = [
     item("Homework", "/homework", all, "Teachers set homework and families mark it complete."),
     item("Syllabus coverage", "/syllabus", staff, "Plan topics and mark what each batch has covered."),
     item("Teacher remarks", "/remarks", staff, "Add and review comments on a student’s work."),
-    item("Exam practice data", "/programmes", staff, "The exam demo includes sample batches and checked practice questions.", "Confirm the course list before replacing sample records."),
+    item("Exam sample data", "/programmes", staff, "The exam demo includes sample batches and checked practice questions.", "Confirm the course list before replacing sample records."),
   ] },
   { name: "Families", items: [
     item("Family home", "/students", family, "Families see the linked student’s classes, tests and fee balance.", "Check family links in Students. Choose a student or parent login to see Home."),
@@ -106,7 +110,7 @@ export const areas = [
     item("WhatsApp lists", "/announcements/whatsapp", staff, "Prepare a message and open each family’s chat to send it yourself."),
     item("Phone alerts", "/inbox/alerts", all, "People can opt in to alerts on a supported device.", "Set up push delivery and test it on a phone."),
     item("Public results", "/wins", admin, "Choose which achievements and names appear publicly.", "Check the result and written permission before publication."),
-    item("Public website", "/", "New families", "Visitors can explore exams, try a maths round and request admission.", "Approve the photos, domain and centre details. Open the home page in a signed-out window."),
+    item("3D public website", "/register", "New families", "The public admission form is open. The replacement website is still in progress.", "Review the new site and confirm the photos, domain and centre details."),
   ] },
   { name: "Records", items: [
     item("Reports", "/reports", admin, "Compare collections, unpaid fees, attendance and test results."),
@@ -122,8 +126,12 @@ export const areas = [
     item("Question drafts", "/tests/ai", staff, "Review suggested questions before adding them to the bank.", "Approve an AI account and choose a reviewer."),
     item("Paper generator", "/tests/generator", staff, "Draft a test paper for a teacher to check and print.", "Agree on source material, account costs and teacher review."),
     item("Staff assistant", "/assistant", staff, "Ask about records and confirm supported changes before they happen.", "Approve the AI service and how staff may use it."),
+    item("Student question helper", "/study", family, "Explain a doubt, review released progress and save private revision work.", "Enable the assistant and review the sample answers."),
+    item("Owner brief", "/brief", "Owner", "Review daily follow-ups and confirm individual inbox reminders.", "Enable the assistant and configure the daily job."),
+    item("Admission questions", "/register", "Visitors", "Explore exams and review an admission request before sending it.", "Confirm the public details and enable the assistant."),
+    item("Class recap", "/classes", staff, "Draft a summary and five questions from typed board notes and chat.", "Enable the assistant and review each draft."),
   ] },
-  { name: "Access gaps", items: [
+  { name: "Not built yet: access", items: [
     gap("Two-step sign-in", "Staff", "A second check would protect staff logins.", "Choose and build a second sign-in step."),
     gap("Consent and deletion", "Families and admins", "Families could record consent and request removal of personal records.", "Agree the policy and build the full process before using real data."),
     gap("Cashier role", "Fee staff", "A cashier could collect fees without full admin access.", "Agree on the permissions and create the role."),
@@ -131,8 +139,7 @@ export const areas = [
     gap("Offline records", all, "Private records could be used without an internet connection.", "Keep a paper register during outages. Offline records are outside this plan."),
     gap("App store download", family, "Families could install a native app from a phone store.", "A separate app would need development. The web app works on phones."),
   ] },
-  { name: "Other gaps", items: [
-    gap("Student question helper", "Students", "A study assistant could answer questions from approved material.", "Build a student service and check its answers."),
+  { name: "Not built yet: learning and money", items: [
     gap("Retakes", "Students", "Students could practise a test more than once.", "Agree on repeat attempts and scoring."),
     gap("Handwritten answers", "Teachers and students", "Teachers could mark uploaded handwritten answers.", "Build uploads and manual marking for tests."),
     gap("Lesson transcripts", "Teachers and students", "Students could read a written version of a video lesson.", "Agree on transcription and teacher review."),

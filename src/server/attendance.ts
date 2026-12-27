@@ -1,6 +1,7 @@
-import { and, asc, desc, eq, inArray, isNull, lte, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { DB } from "@/db";
-import { attendanceExceptions, attendanceMonthly, attendancePremarks, attendanceSheets, enrolments, students, timetableOccurrences } from "@/db/schema";
+import { attendanceExceptions, attendanceMonthly, attendancePremarks, attendanceSheets, students, timetableOccurrences } from "@/db/schema";
+import { sheetMembers } from "./live-members";
 import { audit } from "@/lib/audit";
 import { ATTENDANCE_CODES, LOW_ATTENDANCE_PERCENT, attendancePercent, type AttendanceCode } from "@/lib/attendance-rules";
 import { AuthzError, UserError } from "@/lib/errors";
@@ -44,12 +45,12 @@ export type SheetRow = { studentId: string; name: string; phone: string; status:
 /** One class of the batch on the chosen date, as offered in the class picker. */
 export type DayClass = { id: string; startMin: number; endMin: number; subject: string; status: (typeof timetableOccurrences.$inferSelect)["status"]; live: boolean; marked: boolean };
 
-async function roster(db: DB, batchId: string, date: string) {
+async function roster(db: DB, batchId: string, date: string, occurrenceId: string | null) {
   return db
     .select({ studentId: students.id, name: students.name, phone: students.phone })
-    .from(enrolments)
-    .innerJoin(students, eq(students.id, enrolments.studentId))
-    .where(and(eq(enrolments.batchId, batchId), eq(enrolments.status, "active"), lte(enrolments.joinedOn, date), eq(students.active, true), isNull(students.deletedAt)))
+    .from(students)
+    .where(and(eq(students.active, true), isNull(students.deletedAt),
+      sql`(${students.id}, ${students.branchId}) in ${sheetMembers(sql`${batchId}::uuid`, sql`${date}::date`, sql`${occurrenceId}::uuid`)}`))
     .orderBy(asc(students.name));
 }
 
@@ -125,7 +126,7 @@ export async function getSheet(db: DB, scope: Scope, batchId: string, date: stri
   if (!isDate(date)) throw new UserError("Pick a valid date.");
   const target = await resolveTarget(db, batchId, date, occurrenceId);
   const sheet = await findSheet(db, batchId, date, target);
-  const people = await roster(db, batchId, date);
+  const people = await roster(db, batchId, date, target.occurrenceId);
   const marks = sheet ? await db.select({ studentId: attendanceExceptions.studentId, code: attendanceExceptions.code }).from(attendanceExceptions).where(eq(attendanceExceptions.sheetId, sheet.id)) : [];
   const byStudent = new Map(marks.map((m) => [m.studentId, m.code as AttendanceCode]));
   // A sheet nobody has saved yet starts a student with an approved leave (phase H) as leave or medical instead of present; a saved sheet is the truth.
@@ -150,7 +151,7 @@ export async function saveSheet(db: DB, scope: Scope, batchId: string, date: str
   if (scope.role === "teacher" && date < addDays(today, -TEACHER_EDIT_DAYS)) throw new AuthzError(`Teachers can mark or correct attendance only for the last ${TEACHER_EDIT_DAYS} days. Ask an admin.`);
   const target = await resolveTarget(db, batchId, date, input.occurrenceId);
   if (target.blocked) throw new UserError(target.blocked);
-  let people = await roster(db, batchId, date);
+  let people = await roster(db, batchId, date, target.occurrenceId);
   if (!people.length) throw new UserError("No active students in this batch on that date.");
   let ids = new Set(people.map((p) => p.studentId));
   const lists: [Exclude<AttendanceCode, "present">, string[]][] = [
@@ -177,7 +178,7 @@ export async function saveSheet(db: DB, scope: Scope, batchId: string, date: str
     if (existing && input.createOnly) throw new UserError("This sheet was already saved. Review it in Attendance.");
     if (input.patch) {
       // Roster and saved exceptions are read only now, under the class lock: a colleague's save that committed first is kept, and a student who left is caught.
-      people = await roster(tx, batchId, date);
+      people = await roster(tx, batchId, date, target.occurrenceId);
       ids = new Set(people.map((p) => p.studentId));
       codeOf.clear();
       if (existing) for (const m of await tx.select({ studentId: attendanceExceptions.studentId, code: attendanceExceptions.code }).from(attendanceExceptions).where(eq(attendanceExceptions.sheetId, existing.id))) codeOf.set(m.studentId, m.code as Exclude<AttendanceCode, "present">);
@@ -235,7 +236,7 @@ async function insertMonthly(tx: DB, filter: SQL) {
            (count(*) filter (where x.code is null))::int, (count(*) filter (where x.code = 'late'))::int, (count(*) filter (where x.code = 'absent'))::int,
            (count(*) filter (where x.code = 'leave'))::int, (count(*) filter (where x.code = 'medical'))::int
     from attendance_sheets sh
-    join enrolments e on e.batch_id = sh.batch_id and e.status = 'active' and e.joined_on <= sh.sheet_date
+    join lateral ${sheetMembers(sql`sh.batch_id`, sql`sh.sheet_date`, sql`sh.occurrence_id`)} e on e.branch_id = sh.branch_id
     join students st on st.id = e.student_id and st.active and st.deleted_at is null
     left join attendance_exceptions x on x.sheet_id = sh.id and x.student_id = e.student_id
     where ${filter} and sh.counts
@@ -332,9 +333,9 @@ export async function recentMarks(db: DB, studentId: string, limit = 14) {
   const rows = await db
     .select({ date: attendanceSheets.sheetDate, batchId: attendanceSheets.batchId, code: attendanceExceptions.code })
     .from(attendanceSheets)
-    .innerJoin(enrolments, and(eq(enrolments.batchId, attendanceSheets.batchId), eq(enrolments.studentId, studentId), eq(enrolments.status, "active"), sql`${enrolments.joinedOn} <= ${attendanceSheets.sheetDate}`))
     .leftJoin(attendanceExceptions, and(eq(attendanceExceptions.sheetId, attendanceSheets.id), eq(attendanceExceptions.studentId, studentId)))
-    .where(eq(attendanceSheets.counts, true))
+    .where(and(eq(attendanceSheets.counts, true), sql`(${studentId}::uuid, ${attendanceSheets.branchId}) in
+      ${sheetMembers(sql`${attendanceSheets.batchId}`, sql`${attendanceSheets.sheetDate}`, sql`${attendanceSheets.occurrenceId}`)}`))
     .orderBy(desc(attendanceSheets.sheetDate), desc(attendanceSheets.createdAt))
     .limit(limit);
   return rows.map((r) => ({ date: r.date, batchId: r.batchId, status: (r.code ?? "present") as AttendanceCode }));

@@ -16,7 +16,7 @@ export default async function Products({ searchParams }: { searchParams: Promise
   const scope = scopeOf(user);
   const { items, branch } = await catalogue(db, scope);
   const { edit } = await searchParams;
-  if (!can(user.role, "store.manage") || edit === "view") return <Catalogue readOnly items={items.filter((p) => p.active)} payee={branch} demo={isDemoMode()} token="" />;
+  if (!can(user.role, "store.manage") || edit === "view") return <Catalogue readOnly items={items.filter((p) => p.active)} payee={branch} demo={isDemoMode() || process.env.DEMO_PILOT === "1"} token="" />;
   if (edit) {
     const item = items.find((p) => p.id === edit);
     if (!item && edit !== "new") notFound();

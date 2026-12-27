@@ -12,6 +12,8 @@ import * as s from "./schema";
 import { DEMO_PASSWORD } from "./seed";
 import { account, branchId, courses, demoPhone, desk, examId, groupIndex, groups, owner, pilotAccounts, practice, studentId, teachers, topics, type Subject } from "./exam-config";
 import { seedHistory } from "./exam-history";
+import { seedExamStore } from "./exam-store";
+import { seedExamLive } from "./exam-live";
 
 const names = "Aditi Aman Anjali Prateek Isha Shivam Riya Aditya Shreya Danish Nisha Vivek Priya Ravi Sakshi Ashish Farah Yash Divya Mayank Saumya Akash Pooja Arjun Muskan Rohan Sneha Nikhil Prachi Kunal".split(" ");
 const surnames = "Tiwari Yadav Gupta Mishra Verma Singh Maurya Shukla Srivastava Pal Patel Dubey Pandey Tripathi Kushwaha Dixit Sahu Jain Nishad Chaurasia Awasthi Saxena Sharma".split(" ");
@@ -22,7 +24,7 @@ const teacherFor = (subject: Subject) => teachers[{
   "English literature": 2, "Data interpretation": 0,
 }[subject]];
 
-export async function seedExam(db: DB) {
+export async function seedExam(db: DB, loadStore = seedExamStore) {
   await db.transaction(async (raw) => {
     const tx = raw as unknown as DB;
     await tx.execute(sql`lock table users, branches, programmes in share row exclusive mode`);
@@ -53,6 +55,7 @@ export async function seedExam(db: DB) {
     const users = [owner, desk, ...teachers, ...learners.map(l => l.student), ...families.map(l => l.parent)];
     const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
     await tx.insert(s.users).values(users.map(u => ({ ...u, passwordHash })));
+    await tx.insert(s.aiSwitches).values({ branchId, feature: "assistant", enabled: true, updatedBy: owner.id });
     await tx.insert(s.userBranches).values(users.slice(1).map(u => ({ userId: u.id, branchId })));
     await tx.insert(s.branchContacts).values({ branchId, officePhone: phone, timings: "Sample · 06:00 to 21:00" });
     await tx.insert(s.branchKeyContacts).values({ branchId, role: "Front desk", name: desk.name, phone: desk.phone });
@@ -74,10 +77,25 @@ export async function seedExam(db: DB) {
     await tx.insert(s.students).values(learners.map(l => l.row));
     await tx.insert(s.parentLinks).values(families.map(l => ({ branchId, parentUserId: l.parent.id, studentId: l.row.id })));
     await seedHistory(tx, today, learners.map(l => l.joined), plans);
+    await tx.update(s.timetableOccurrences).set({ teacherId: null }).where(sql`batch_id = ${groups[1].id} and date = ${day(1)}`);
+    await tx.insert(s.storeProducts).values({ branchId, name: "Sample · SSC arithmetic workbook", kind: "Book", stock: 2, price: 15000, mrp: 15000 });
+    const classId = examId(98001);
+    const hostId = teachers[0].id;
+    await tx.insert(s.liveClasses).values({ id: classId, branchId, batchId: groups[0].id, hostId,
+      title: "Sample · Successive discounts", source: "board", plannedAt: new Date(day(-1) + "T06:00:00+05:30"),
+      startedAt: new Date(day(-1) + "T06:00:00+05:30"), endedAt: new Date(day(-1) + "T07:00:00+05:30") });
+    await tx.insert(s.liveMessages).values([
+      { branchId, classId, userId: hostId, kind: "stroke", body: { tool: "text", ink: "#1a1a1d", points: [50, 80], page: 1, text: "Successive discounts change the base. Start at 100. After 10% off, 90 remains. Another 20% off leaves 72." } },
+      { branchId, classId, userId: learners[0].student.id, kind: "doubt", body: { text: "Why can't we add the two discounts?" } },
+      { branchId, classId, userId: hostId, kind: "chat", body: { text: "Multiply the remaining fractions. Compare the final price with the original price." } },
+    ]);
     await seedLearning(tx, day);
+    const now = new Date();
+    await loadStore(tx, learners.map(l => l.row), now);
     const scope = makeScope({ ...owner, branchIds: [] });
     await createAnnouncement(tx, scope, { target: "branch", branchId, title: "Timed practice is open", body: "Open Tests for a fresh set. Keep rough paper ready and check the penalty for wrong answers before starting.", category: "exam", pinned: true });
     await createAnnouncement(tx, scope, { target: "batch", batchId: groups[0].id, title: "Bring your error log", body: "We will compare two ways to solve the train problem. Mark the step where you converted the units." });
+    await seedExamLive(tx, now);
   });
 }
 

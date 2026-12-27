@@ -33,7 +33,11 @@ export function BillEditor({ products, copy, token, day, payee, demo, gstin }: {
   const [gst, setGst] = useState(!!gstin && !!copy?.lines.some((l) => l.rate));
   const [supply, setSupply] = useState(copy?.supply || gstin.slice(0, 2));
   const [payment, setPayment] = useState("");
-  const [rows, setRows] = useState(() => (copy?.lines ?? []).filter((l) => !l.enrolmentId).map((line,i) => ({ key: i, line: gstin ? line : { ...line, rate: 0, hsn: "" } })));
+  const [rows, setRows] = useState(() => (copy?.lines ?? []).filter((l) => !l.enrolmentId).map((line, key) => {
+    const current = products.find(p => p.id === line.productId);
+    const draft = current ? { ...line, name: current.name, price: current.price } : line;
+    return { key, line: gstin ? draft : { ...draft, rate: 0, hsn: "" } };
+  }));
   const serial = useRef(rows.length);
   const search = useRef<HTMLInputElement>(null);
   const form = useRef<HTMLFormElement>(null);

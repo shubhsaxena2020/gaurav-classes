@@ -38,7 +38,7 @@ export function CentreForm({ branch }: { branch: { id: string; name: string; cod
           </Field>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="UPI ID for fee payments" error={fe.upiVpa} hint="e.g. gauravclasses@okaxis. Used on receipts and the collect screen.">
+          <Field label="UPI ID for fee payments" error={fe.upiVpa} hint="Used on receipts and the collect screen. Sample IDs cannot receive payments.">
             <Input name="upiVpa" defaultValue={branch.upiVpa} maxLength={80} autoCapitalize="none" spellCheck={false} />
           </Field>
           <Field label="Name shown in the UPI app" error={fe.upiName}>

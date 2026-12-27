@@ -29,6 +29,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const ctx: DashCtx = { scope: scopeOf(user), today: todayIST(), nowMin: nowMinIST() };
   const owner = user.role === "super_admin";
   const secondary = [
+    ...(owner ? [{ href: "/brief", label: "Daily brief" }] : []),
     ...(can(user.role, "students.manage") ? [{ href: "/students/new", label: "Add student" }] : []),
     ...(can(user.role, "announcements.manage") ? [{ href: "/announcements", label: "Post a notice" }] : []),
   ];
@@ -43,7 +44,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       <ActionBar secondary={secondary} primary={primary} />
       <div className="space-y-4" data-testid={owner ? "dash-owner" : "dash-branch"}>
         <Suspense fallback={<TilesSkeleton n={4} />}>{owner ? <OwnerKpis ctx={ctx} /> : <BranchKpis ctx={ctx} />}</Suspense>
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="t-section">Collections</h2>
           <RangePicker path="/dashboard" range={range} />
         </div>

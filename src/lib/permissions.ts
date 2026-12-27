@@ -89,6 +89,9 @@ export const PERMISSIONS = {
   "remarks.view": ["super_admin", "branch_admin", "teacher"],
   /** R4b: the AI assistant panel and the test generator (staff only; each tool inside also checks its own permission). */
   "assistant.use": ["super_admin", "branch_admin", "teacher"],
+  "study.use": ["student", "parent"],
+  "study.save": ["student"],
+  "brief.manage": SUPER,
   "live.view": ADMINS,
   "live.host": STAFF_ROLES,
   "live.join": ["super_admin", "branch_admin", "teacher", "student"],
@@ -155,6 +158,8 @@ export const ROUTE_RULES: { prefix: string; perm: Permission }[] = [
   { prefix: "/progress", perm: "progress.view" },
   { prefix: "/remarks", perm: "remarks.view" },
   { prefix: "/assistant", perm: "assistant.use" },
+  { prefix: "/study", perm: "study.use" },
+  { prefix: "/brief", perm: "brief.manage" },
   { prefix: "/live", perm: "live.view" },
   { prefix: "/classes", perm: "live.join" },
   { prefix: "/products", perm: "store.read" },

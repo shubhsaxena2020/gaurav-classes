@@ -8,13 +8,14 @@ import type { areas } from "@/lib/plan-features";
 import { Sheet } from "./sheet";
 
 type Props = { centre: string; user: string; initial: SavedAnswer[]; rows: typeof areas; demo: boolean };
-type Drafts = Record<string, Answer>;
+type Draft = Answer & { expectedVersion?: string | null };
+type Drafts = Record<string, Draft>;
 
 function useAnswers({ centre, user, initial }: Props) {
   const key = "gc-plan:" + centre + ":" + user;
   const [saved, setSaved] = useState<Record<string, SavedAnswer>>(() => Object.fromEntries(initial.map(a => [a.question, a])));
   const [drafts, setDrafts] = useState<Drafts | null>(null);
-  const [result, send, pending] = useActionState(async (_: { error?: string }, a: Answer) => {
+  const [result, send, pending] = useActionState(async (_: { error?: string }, a: Draft) => {
     try {
       const response = await fetch("/api/plan", {
         method: "POST", headers: { "Content-Type": "application/json", "X-Plan-Centre": centre },
@@ -22,12 +23,19 @@ function useAnswers({ centre, user, initial }: Props) {
       });
       if (response.status === 404) return { error: "Sign in again as owner. Your edits are still in this tab." };
       if (response.status === 400) return { error: "Check your answer and note, then edit to try again." };
+      if (response.status === 409) {
+        const { conflict }: { conflict: SavedAnswer } = await response.json();
+        setSaved(previous => ({ ...previous, [a.question]: conflict }));
+        return {};
+      }
       if (!response.ok) throw new Error();
       const stamp: Stamp = await response.json();
       setSaved(previous => ({ ...previous, [a.question]: { ...a, ...stamp } }));
       setDrafts(previous => {
         // Never clear newer keystrokes when an earlier request finishes.
-        if (previous?.[a.question] !== a) return previous;
+        const latest = previous?.[a.question];
+        if (!latest) return previous;
+        if (latest !== a) return { ...previous, [a.question]: { ...latest, expectedVersion: stamp.version } };
         const next = { ...previous };
         delete next[a.question];
         return next;
@@ -47,11 +55,17 @@ function useAnswers({ centre, user, initial }: Props) {
     queueMicrotask(() => setDrafts(restored));
   }, [key]);
 
-  const next = drafts && Object.values(drafts)[0];
+  function conflict(id: string) {
+    const draft = drafts?.[id];
+    return draft && (draft.expectedVersion ?? null) !== (saved[id]?.version ?? null) ? saved[id] : undefined;
+  }
+  const queue = Object.values(drafts ?? {});
+  const next = queue.find(a => !conflict(a.question));
+  const blocked = queue.some(a => conflict(a.question));
   useEffect(() => {
     if (!drafts) return;
     try {
-      if (next) sessionStorage.setItem(key, JSON.stringify(drafts));
+      if (Object.keys(drafts).length) sessionStorage.setItem(key, JSON.stringify(drafts));
       else sessionStorage.removeItem(key);
     } catch { /* The in-memory queue still retries. */ }
     if (!next || pending) return;
@@ -69,17 +83,28 @@ function useAnswers({ centre, user, initial }: Props) {
   }
   function edit(q: Question, changes: Partial<Answer>) {
     const { question, answer, note, confirmed, later } = read(q);
-    setDrafts(current => ({ ...current, [q.id]: { question, answer, note, confirmed, later, ...changes } }));
+    const expectedVersion = drafts?.[q.id] ? drafts[q.id].expectedVersion : saved[q.id]?.version ?? null;
+    setDrafts(current => ({ ...current, [q.id]: { question, answer, note, confirmed, later, expectedVersion, ...changes } }));
+  }
+  function choose(id: string, local: boolean) {
+    setDrafts(current => {
+      if (!current?.[id]) return current;
+      const next = { ...current };
+      if (local) next[id] = { ...current[id], expectedVersion: saved[id].version };
+      else delete next[id];
+      return next;
+    });
   }
   function stamp(id: string) {
+    if (conflict(id)) return "Choose an answer";
     if (drafts?.[id]) return result.error ? "Waiting to save" : "Saving…";
     return saved[id] ? `Saved by ${saved[id].by} · ${saved[id].when} IST` : "";
   }
-  return { read, edit, stamp, ready: drafts !== null, error: next ? result.error : undefined, pending: !!next, hasSaved: Object.keys(saved).length > 0 };
+  return { read, edit, stamp, conflict, choose, blocked, ready: drafts !== null, error: next ? result.error : undefined, pending: !!next, hasSaved: Object.keys(saved).length > 0 };
 }
 
 export function Plan(props: Props) {
-  const { read, edit, stamp, ready, error, pending, hasSaved } = useAnswers(props);
+  const { read, edit, stamp, conflict, choose, blocked, ready, error, pending, hasSaved } = useAnswers(props);
   const [copy, setCopy] = useState("");
   const done = questions.filter(q => status(q, read(q)) === "Answered").length;
   const caution = "Leave out passwords, Aadhaar, bank account numbers and student details.";
@@ -124,7 +149,7 @@ export function Plan(props: Props) {
       <p className="no-print mt-1 text-sm text-muted">Answers save automatically. {props.demo && "This demo resets on restart. Copy or print your answers before leaving."}</p>
       <div className="no-print sticky top-0 z-10 bg-background py-2" aria-live="polite">
         {error ? <FormMessage state={{ error }} /> : <span className="flex items-center gap-2 text-sm font-semibold text-muted">
-          {!ready ? "Loading answers…" : pending ? "Saving changes…" : <><Check className="size-4 text-ok" /> {hasSaved ? "Changes saved" : "Ready for your answers"}</>}
+          {!ready ? "Loading answers…" : blocked ? "Choose between your draft and the saved answer below." : pending ? "Saving changes…" : <><Check className="size-4 text-ok" /> {hasSaved ? "Changes saved" : "Ready for your answers"}</>}
         </span>}
       </div>
       <form onSubmit={e => e.preventDefault()} onChange={() => setCopy("")}>
@@ -132,6 +157,7 @@ export function Plan(props: Props) {
           <h3>{group.title}</h3>
           {group.questions.map(q => {
             const a = read(q);
+            const other = conflict(q.id);
             return <div key={q.id} className="plan-question" role="group" aria-labelledby={q.id + "-label"}>
               <div>
                 <label id={q.id + "-label"} htmlFor={q.id} className="font-semibold">{questions.indexOf(q) + 1}. {q.label}</label>
@@ -139,6 +165,13 @@ export function Plan(props: Props) {
                 {q.banner && <p className="source">From your banner{a.answer !== q.banner && " · " + q.banner}</p>}
               </div>
               <fieldset disabled={!ready} className="no-print min-w-0 space-y-2">
+                {other && <div role="alert" className="space-y-2 wrap-anywhere">
+                  <strong>This answer changed elsewhere. Your draft is paused.</strong>
+                  <p className="whitespace-pre-wrap">Saved answer — {other.answer || "(blank)"}{other.note && "\nNote — " + other.note}</p>
+                  <p className="whitespace-pre-wrap">Your draft — {a.answer || "(blank)"}{a.note && "\nNote — " + a.note}</p>
+                  <Button type="button" onClick={() => choose(q.id, true)}>Save my draft</Button>{" "}
+                  <Button type="button" variant="secondary" onClick={() => choose(q.id, false)}>Use saved answer</Button>
+                </div>}
                 <Textarea id={q.id} aria-describedby={q.hint ? q.id + "-help" : undefined} rows={2} maxLength={1200}
                   className="block min-h-16 text-base" value={a.answer}
                   onChange={e => edit(q, { answer: e.target.value, confirmed: false, later: false })} />
