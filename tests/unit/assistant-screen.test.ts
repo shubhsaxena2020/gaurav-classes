@@ -48,8 +48,13 @@ test("a stalled turn ends even if the transport never acknowledges cancellation"
   vi.useFakeTimers();
   try {
     const cancel = vi.fn(() => new Promise<void>(() => {}));
-    const body = new ReadableStream<Uint8Array>({ cancel });
+    let ping!: () => void;
+    const body = new ReadableStream<Uint8Array>({ cancel, start(c) {
+      ping = () => c.enqueue(new TextEncoder().encode('{"type":"ping"}\n'));
+    } });
     const stopped = expect(readTurn(body, () => {})).rejects.toThrow("Incomplete answer");
+    await vi.advanceTimersByTimeAsync(10_000);
+    ping();
     await vi.advanceTimersByTimeAsync(44_999);
     expect(cancel).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
@@ -69,6 +74,8 @@ test("reconnects once after a dropped stream, replacing the partial reply", asyn
     const answer = await requestTurn("hello", [], new AbortController().signal, () => {});
     expect(answer.content).toBe("Complete");
     expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetcher.mock.calls[0][1].body).clientId).toBeTruthy();
+    expect(fetcher.mock.calls[0][1].body).toBe(fetcher.mock.calls[1][1].body);
   } finally { vi.unstubAllGlobals(); }
 });
 

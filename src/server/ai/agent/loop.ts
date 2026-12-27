@@ -122,19 +122,59 @@ export async function withStep<T>(emit: (event: AgentEvent) => void, label: stri
   }
 }
 
-type TurnContext = AgentCtx & { historyCard?: (card: TurnCard) => ChatCard; branchNames?: string; config?: Partial<AgentConfig>; attachments?: string[]; child?: string };
+type TurnContext = AgentCtx & { clientId?: string; historyCard?: (card: TurnCard) => ChatCard; branchNames?: string; config?: Partial<AgentConfig>; attachments?: string[]; child?: string };
 type Emit = (event: AgentEvent) => void;
 type TurnTools = ToolCtx & { previews: Set<string>; saved: ReturnType<typeof recall>["saved"]; message: { reserved: boolean } };
 
+type Reply = TurnResult & { items?: string[] };
+type Ticket = { replyId?: string };
+
+/** The user row's primary key elects one worker. Never hold a transaction during inference. */
+async function claim(ctx: TurnContext, text: string, memory: MemoryCard, now: Date, ticket: Ticket): Promise<Reply | undefined> {
+  const { db, clientId, attachments = [], scope: { userId } } = ctx;
+  if (!clientId) return;
+  const replyId = crypto.randomUUID();
+  const inserted = await db.insert(aiChatMessages).values({ id: clientId, role: "user", userId, content: text,
+    cards: [{ ...memory, replyId, attachments }], createdAt: now }).onConflictDoNothing().returning({ id: aiChatMessages.id });
+  if (inserted.length) {
+    ticket.replyId = replyId;
+    return;
+  }
+  const lookup = async (id: string, role: string) => (await db.select().from(aiChatMessages).where(and(
+    eq(aiChatMessages.id, id), eq(aiChatMessages.userId, userId), eq(aiChatMessages.role, role))))[0];
+  const user = await lookup(clientId, "user");
+  const saved = (user?.cards as (MemoryCard & { replyId: string; attachments: string[] })[])?.[0];
+  if (!saved?.replyId || user.content !== text || saved.child !== memory.child ||
+      saved.branches.some(id => !memory.branches.includes(id)) || JSON.stringify(saved.attachments) !== JSON.stringify(attachments)) throw new AuthzError();
+  const end = Math.min(Date.now(), +user.createdAt) + TURN_DEADLINE_MS + 10_000;
+  do {
+    ctx.signal?.throwIfAborted();
+    const row = await lookup(saved.replyId, "assistant");
+    if (row) {
+      const cards = row.cards as (TurnCard | (MemoryCard & Pick<Reply, "items" | "outcome">))[];
+      const meta = cards.find(c => c.type === "assistant_results");
+      return { text: row.content, cards: cards.filter(c => c.type !== "assistant_results"), outcome: meta?.outcome ?? "answer", items: meta?.items };
+    }
+    await new Promise(resolve => setTimeout(resolve, 350));
+    if (!await lookup(clientId, "user")) break;
+  } while (Date.now() < end);
+  throw new UserError("The answer was interrupted. Please check your drafts before trying again.");
+}
+
 export async function runTurn(ctx: TurnContext, userText: string, emit: Emit = () => {}): Promise<TurnResult> {
-  const { items, ...result } = await work(ctx, userText, emit);
+  const ticket: Ticket = {};
+  const { items, ...result } = await work(ctx, userText, emit, ticket).finally(async () => {
+    // A failed request with no saved answer can be attempted again.
+    if (ticket.replyId && ctx.clientId) await ctx.db.delete(aiChatMessages).where(and(
+      eq(aiChatMessages.id, ctx.clientId), eq(aiChatMessages.userId, ctx.scope.userId)));
+  });
   emit({ type: "text", text: result.text });
   if (items?.length) emit({ type: "suggestions", items });
   emit({ type: "done", outcome: result.outcome, offline: result.offline });
   return result;
 }
 
-async function work(ctx: TurnContext, userText: string, emit: Emit): Promise<TurnResult & { items?: string[] }> {
+async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Ticket): Promise<Reply> {
   const now = ctx.now ?? new Date();
   const text = userText.trim();
   if (text.length > MAX_USER_CHARS) return { text: "Please shorten your message to 12,000 characters or fewer.", cards: [], outcome: "clarification" };
@@ -151,6 +191,11 @@ async function work(ctx: TurnContext, userText: string, emit: Emit): Promise<Tur
     ? await studyGuard({ ...ctx, scope }, ctx.child, text, files) : undefined;
   if (family?.blocked) return { text: family.blocked, cards: [], outcome: "answer" };
   const child = family?.student.studentId;
+  const replay = await claim(ctx, text, { type: "assistant_results", results: [], child, branches: scope.branchIds }, now, ticket);
+  if (replay) {
+    for (const card of replay.cards) emit({ type: "card", card });
+    return replay;
+  }
   const cfg = applyOverrides(AGENT_CONFIG, ctx.config);
   const available = toolsFor(scope.role);
   const tools = family ? (available.length ? available : allTools()).filter(t =>
@@ -311,9 +356,10 @@ async function work(ctx: TurnContext, userText: string, emit: Emit): Promise<Tur
   if (cards.some(c => c.type === "preview")) stopTexts.push("Check the details and press Confirm. Nothing is saved until you do.");
   if (!final) stopTexts.unshift(...cards.flatMap(c => c.type === "choices" ? [c.question] : []));
   final = [final, ...new Set(stopTexts)].filter(Boolean).join("\n\n") || "I couldn’t verify those details from the available records.";
-  await persist(ctx.db, scope.userId, text, final, ctx.historyCard ? cards.map(ctx.historyCard) : cards, now,
-    !!toolCtx.tainted || quotesOthers(boundary, final, text), { ...metadata(), verified: supportedNumbers(final, facts) });
   const outcome: Outcome = cards.some((c) => c.type === "preview") ? "preview" : cards.some((c) => c.type === "choices") ? "clarification" : toolCtx.denied ? "denied" : "answer";
+  await persist(ctx.db, scope.userId, text, final, ctx.historyCard ? cards.map(ctx.historyCard) : cards, now,
+    !!toolCtx.tainted || quotesOthers(boundary, final, text), { ...metadata(), verified: supportedNumbers(final, facts), outcome, items }, ticket.replyId);
+  ticket.replyId = undefined;
   return { text: final, cards, outcome, items };
 }
 
@@ -410,12 +456,12 @@ async function runToolInner(ctx: TurnTools, tools: ReturnType<typeof toolsFor>, 
   }
 }
 
-async function persist(db: DB, userId: string, userText: string, answer: string, cards: TurnCard[], now: Date, tainted: boolean, memory: MemoryCard) {
+async function persist(db: DB, userId: string, userText: string, answer: string, cards: TurnCard[], now: Date, tainted: boolean, memory: MemoryCard & Pick<Reply, "outcome" | "items">, replyId?: string) {
   const cutoff = new Date(now.getTime() - RETENTION_DAYS * 86_400_000);
   await db.delete(aiChatMessages).where(and(eq(aiChatMessages.userId, userId), lt(aiChatMessages.createdAt, cutoff)));
   const t0 = new Date(now.getTime());
   await db.insert(aiChatMessages).values([
-    { userId, role: "user", content: userText, cards: [{ type: memory.type, branches: memory.branches, child: memory.child, results: [] }], createdAt: t0 },
-    { userId, role: "assistant", content: answer, cards: [...cards, memory], tainted, createdAt: new Date(t0.getTime() + 1) },
+    ...replyId ? [] : [{ userId, role: "user", content: userText, cards: [{ type: memory.type, branches: memory.branches, child: memory.child, results: [] }], createdAt: t0 }],
+    { id: replyId, userId, role: "assistant", content: answer, cards: [...cards, memory], tainted, createdAt: new Date(t0.getTime() + 1) },
   ]);
 }

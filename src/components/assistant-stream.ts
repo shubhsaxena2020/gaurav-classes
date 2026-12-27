@@ -1,5 +1,6 @@
 import type { AgentEvent, AgentStep } from "@/server/ai/agent/events";
 import type { TurnCard } from "@/server/ai/agent/loop";
+import { clientId } from "@/lib/client-id";
 
 export type TurnEvent = AgentEvent<TurnCard>;
 export type Reply = {
@@ -48,7 +49,7 @@ export async function readTurn(body: ReadableStream<Uint8Array>, receive: (event
         const event: TurnEvent = JSON.parse(line);
         clearTimeout(timeout);
         timeout = setTimeout(cancel, 45_000);
-        receive(event);
+        if (event.type !== "ping") receive(event);
         if (event.type === "done" || event.type === "error") return;
       }
       if (done) throw new Error("Incomplete answer");
@@ -72,9 +73,8 @@ async function upload(file: File, signal: AbortSignal) {
 
 export const emptyReply: Reply = { content: "", cards: [], steps: [], suggestions: [] };
 
-export async function requestTurn(text: string, files: File[], signal: AbortSignal, render: (reply: Reply) => void) {
+export async function requestTurn(text: string, files: File[], signal: AbortSignal, render: (reply: Reply) => void, id = clientId(), attachments: string[] = []) {
   const started = performance.now();
-  const attachments: string[] = [];
   let reply = emptyReply;
   for (let attempt = 0; attempt < 2; attempt++) {
     const controller = new AbortController();
@@ -86,7 +86,7 @@ export async function requestTurn(text: string, files: File[], signal: AbortSign
       for (const file of files.slice(attachments.length)) attachments.push(await upload(file, controller.signal));
       const response = await fetch("/api/assistant/turn", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, attachments }), signal: controller.signal,
+        body: JSON.stringify({ text, attachments, clientId: id }), signal: controller.signal,
       });
       if (!response.ok || !response.body) {
         const result = await response.json().catch(() => null);
@@ -102,8 +102,7 @@ export async function requestTurn(text: string, files: File[], signal: AbortSign
     } catch (error) {
       if (signal.aborted) { reply = { ...reply, error: "Stopped." }; break; }
       if (error instanceof AttachmentError) { reply = { ...reply, error: error.message }; break; }
-      // Do not create a second draft or preview if the original is already on screen.
-      if (!attempt && !reply.cards.some(c => c.type === "paper" || c.type === "preview")) {
+      if (!attempt) {
         reply = { ...emptyReply, steps: [{ id: "retry", status: "running", label: "Reconnecting" }] };
         render(reply);
         reply = emptyReply;

@@ -224,11 +224,15 @@ export function AssistantChat({ name, role, compact = false }: Viewer & { compac
     } else thread.scrollTop = thread.scrollHeight;
   }, [msgs, pending]);
 
+  const retry = useRef<{ id: string; message: string; files: File[]; attachments: string[] } | null>(null);
   async function send(prompt?: string) {
     const message = (prompt ?? text).trim();
     if (!message || disabled || request.current) return;
     const attached = prompt ? [] : files;
-    const id = clientId();
+    const previous = retry.current;
+    const resume = !prompt && previous?.message === message && previous.files.length === attached.length && attached.every((f, i) => f === previous.files[i]);
+    const { id, attachments } = resume ? previous : { id: clientId(), attachments: [] as string[] };
+    retry.current = null;
     const controller = new AbortController();
     request.current = controller;
     const { signal } = controller;
@@ -240,11 +244,13 @@ export function AssistantChat({ name, role, compact = false }: Viewer & { compac
     setPending(true);
     setNotice("");
     if (!prompt) { setText(""); setFiles([]); }
-    setMsgs(prev => [...prev, { id: id + "-user", role: "user", content: message, files: attached.map(f => f.name) }, { ...emptyReply, role: "assistant", id }]);
+    if (resume) update(emptyReply);
+    else setMsgs(prev => [...prev, { id: id + "-user", role: "user", content: message, files: attached.map(f => f.name) }, { ...emptyReply, role: "assistant", id }]);
     try {
-      const reply = await requestTurn(message, attached, signal, update);
+      const reply = await requestTurn(message, attached, signal, update, id, attachments);
       update(reply);
       if (reply.offline || reply.error) {
+        retry.current = { id, message, files: attached, attachments };
         setText(current => current || message);
         if (attached.length) setFiles(attached);
       }
@@ -259,6 +265,7 @@ export function AssistantChat({ name, role, compact = false }: Viewer & { compac
     try {
       if (!(await clearAssistantHistoryAction()).ok) throw new Error();
       setMsgs([]);
+      retry.current = null;
       setSettled({});
       setText("");
       setFiles([]);

@@ -2,7 +2,7 @@ import { beforeAll, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { createTestDb, type DB } from "@/db";
-import { aiChatMessages } from "@/db/schema";
+import { aiChatMessages, aiPendingActions } from "@/db/schema";
 import { DEMO_IDS } from "@/db/seed";
 import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope, type Scope } from "@/server/scope";
@@ -214,6 +214,23 @@ it("retains grouped measures and includes refunds for net collections but honour
   expect(inputs[0]).not.toHaveProperty("columns");
   expect(inputs[0]).toMatchObject({ filters: [] });
   expect(inputs[1]).toMatchObject({ filters });
+});
+
+it.each(["reconnect", "concurrent"])("shares one user message, answer and draft on %s", async mode => {
+  await clearHistory(db, scope.userId);
+  const drafts = () => db.select().from(aiPendingActions).where(eq(aiPendingActions.userId, scope.userId));
+  const before = (await drafts()).length;
+  const clientId = crypto.randomUUID();
+  const model = script({ content: null, toolCalls: [call("post_notice", {
+    title: "Books", body: "Bring the workbook.", target: "batch", batch: "Class 10 Morning",
+  })] }, say("Please check the notice."));
+  const send = () => runTurn({ ...ctx(model), clientId }, "Draft a notice for Class 10 Morning");
+  const [first, second] = mode === "concurrent" ? await Promise.all([send(), send()]) : [await send(), await send()];
+  expect(second).toEqual(first);
+  expect(first.outcome).toBe("preview");
+  expect(model.chat).toHaveBeenCalledTimes(2);
+  expect((await chatHistory(db, scope.userId)).map(row => row.role)).toEqual(["user", "assistant"]);
+  expect(await drafts()).toHaveLength(before + 1);
 });
 
 it("accepts 12,000 characters and enforces the branch ceiling across users until midnight IST", async () => {
