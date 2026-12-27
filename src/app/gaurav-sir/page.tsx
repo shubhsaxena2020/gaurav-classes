@@ -1,7 +1,7 @@
 import Image from "next/image";
 import { ArrowUpRight, Plus } from "lucide-react";
 import { centre } from "@/components/intro/centre";
-import { Site } from "@/components/intro/site";
+import { Site } from "@/components/pages/site";
 import Link from "@/components/ui/link";
 import intro from "@/components/intro/intro.module.css";
 import s from "./teacher.module.css";

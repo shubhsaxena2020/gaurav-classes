@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { getUser } from "@/lib/auth";
-import { Site } from "@/components/intro/site";
+import { Site } from "@/components/pages/site";
 import intro from "@/components/intro/intro.module.css";
 import forms from "@/components/pages/forms.module.css";
 import s from "./demo.module.css";

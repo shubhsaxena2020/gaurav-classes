@@ -7,7 +7,7 @@ import { homeFor } from "@/lib/permissions";
 import { getT } from "@/lib/locale";
 import Image from "next/image";
 import Link from "@/components/ui/link";
-import { Site } from "@/components/intro/site";
+import { Site } from "@/components/pages/site";
 import s from "@/components/pages/forms.module.css";
 import { LoginForm } from "./login-form";
 

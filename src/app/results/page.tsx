@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { ArrowUpRight, Trophy } from "lucide-react";
 import { getDb, isDemoMode } from "@/db";
-import { Site } from "@/components/intro/site";
+import { Site } from "@/components/pages/site";
 import Link from "@/components/ui/link";
 import intro from "@/components/intro/intro.module.css";
 import s from "./results.module.css";
@@ -69,7 +69,7 @@ export default async function ResultsPage({ searchParams }: { searchParams: Prom
         {page.next && <a href={`/results?cursor=${encodeURIComponent(page.next)}`} className={intro.action}>More results <ArrowUpRight /></a>}
         <div className={s.private}>
           <h2>Looking for your marks?</h2>
-          <p>Sign in to see your test results once your teacher releases them.</p>
+          <p>Sign in to see your marks in the <Link className="font-bold underline underline-offset-4" href="/student-app">student app</Link> once your teacher releases them.</p>
           <Link className={intro.action} href="/login">Sign in <ArrowUpRight /></Link>
         </div>
       </div>

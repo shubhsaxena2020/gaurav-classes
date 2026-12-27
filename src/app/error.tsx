@@ -2,7 +2,7 @@
 
 import { RotateCw } from "lucide-react";
 import Link from "@/components/ui/link";
-import { Site } from "@/components/intro/site";
+import { Site } from "@/components/pages/site";
 import intro from "@/components/intro/intro.module.css";
 import s from "@/components/pages/detour.module.css";
 

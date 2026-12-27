@@ -3,7 +3,7 @@ import { getDb, isDemoMode } from "@/db";
 import { getUser } from "@/lib/auth";
 import { catalogue } from "@/server/store-products";
 import { Catalogue } from "@/components/store/catalogue";
-import { Site } from "@/components/intro/site";
+import { Site } from "@/components/pages/site";
 import forms from "@/components/pages/forms.module.css";
 import s from "@/components/pages/store.module.css";
 

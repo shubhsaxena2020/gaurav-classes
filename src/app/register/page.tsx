@@ -3,7 +3,7 @@ import { branchId } from "@/db/exam-config";
 import { getDb, isDemoMode } from "@/db";
 import { getT } from "@/lib/locale";
 import { listPublicBatches, listPublicBranches } from "@/server/admissions";
-import { Site } from "@/components/intro/site";
+import { Site } from "@/components/pages/site";
 import intro from "@/components/intro/intro.module.css";
 import s from "@/components/pages/forms.module.css";
 import { RegisterForm } from "@/components/academic-forms";
@@ -46,7 +46,7 @@ export default async function RegisterPage() {
           <div className={s.help}>
             <h2>What happens next?</h2>
             <p>The centre will call to confirm your batch, fees and admission. No payment is due here.</p>
-            <Link href="/contact">Call the centre</Link>
+            <Link href="/contact">Contact the centre</Link>
             {assistant && <SiteAgent />}
           </div>
         </div>

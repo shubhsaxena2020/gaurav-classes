@@ -1,6 +1,6 @@
 import { ArrowUpRight } from "lucide-react";
 import { centre } from "@/components/intro/centre";
-import { Site, PhoneLink, Questions } from "@/components/intro/site";
+import { Site, PhoneLink, Questions } from "@/components/pages/site";
 import intro from "@/components/intro/intro.module.css";
 import Link from "@/components/ui/link";
 import s from "./contact.module.css";
