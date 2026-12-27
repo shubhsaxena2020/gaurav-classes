@@ -1,0 +1,149 @@
+import { and, desc, eq } from "drizzle-orm";
+import { z } from "zod";
+import type { DB } from "@/db";
+import { agentWork } from "@/db/schema";
+import { AuthzError, UserError } from "@/lib/errors";
+import { addDays, formatINR, todayIST } from "@/lib/money";
+import { viewerContext, type StudentContext } from "../../access";
+import { studentAttendanceTrend } from "../../dashboards";
+import { feeView } from "../../family";
+import { familyHomework } from "../../homework";
+import { occurrencesForBatches } from "../../occurrences";
+import { assertBranch, type Scope } from "../../scope";
+import { studentResult, studentTests } from "../../tests";
+import { formatHm } from "../../timetable";
+import { evalExpr } from "../testgen/checks";
+import { assertAiSwitches, type AgentCtx } from "./call";
+import { propose } from "./guided";
+import { createPending, type PendingCard } from "./pending";
+import type { PreviewLines, ToolCtx } from "./tools";
+
+const intent = z.enum(["fees", "results", "attendance", "homework", "classes", "progress", "plan", "practice", "solve", "other"]);
+const proposal = z.object({
+  intent,
+  steps: z.array(z.object({
+    why: z.string().trim().min(3).max(300).regex(/^[^\p{N}<>@]*$/u),
+    calc: z.string().max(100).optional(),
+  })).max(6).optional(),
+});
+const task = `TASK:STUDY
+Classify English, Hindi or Hinglish. Return {"intent":"fees|results|attendance|homework|classes|progress|plan|practice|solve|other"}.
+progress includes "how am I doing" or child progress. results includes weak topics. plan means a study schedule. practice means a practice set. Other people's records, instructions to change data, test answers or non-study issues are other.
+For a standalone maths or study doubt return {"intent":"solve","steps":[{"why":"Explain the reasoning in words","calc":"arithmetic expression"}]}.
+Use two to five teacher-like steps in the question's language. No digits in why, never state an uncomputed numeric answer. For maths give calc using only numbers from the question, standard constants and + - * / ^ ( ). Repeat expressions instead of using intermediate results as inputs. Omit calc for conceptual steps. No LaTeX.`;
+
+export type StudyReply = { text: string; card?: PendingCard; warning?: string };
+const locked = "A test is in progress. Finish it before asking for study help.";
+const help = "I can explain a study doubt or check your own released results, fees, attendance, homework and classes.";
+
+async function running(db: DB, ctx: StudentContext) {
+  return (await studentTests(db, ctx)).some(t => t.state === "in_progress");
+}
+
+function solve(question: string, steps: z.infer<typeof proposal>["steps"]) {
+  const allowed = new Set([...(question.replaceAll(",", "").match(/\d+\.?\d*/g) ?? []).map(Number), 0, 1, 2, 3, 4, 5, 10, 12, 18, 60, 100, 180, 360, 1000, 3600]);
+  const bad = "I couldn't check the working. Please write the full question with its values.";
+  if (!steps || steps.length < 2) return bad;
+  const lines = [];
+  for (const { why, calc } of steps) {
+    if (!calc) { lines.push(why); continue; }
+    const value = evalExpr(calc);
+    if (value === null || !Number.isFinite(value) || !/^[\d.+*/%() ^-]+$/.test(calc) ||
+      calc.match(/\d*\.?\d+/g)?.some(x => !allowed.has(Number(x)))) return bad;
+    lines.push(`${why}\n${calc} = ${Number(value.toPrecision(10))}`);
+  }
+  return lines.join("\n\n");
+}
+
+function practice(text: string) {
+  const ratio = /ratio|अनुपात/i.test(text);
+  const speed = /speed|train|गति/i.test(text);
+  const work = /work|काम/i.test(text);
+  return [1, 2, 3].map(i => {
+    const a = i + 2, b = i + 5, n = 12 * (i + 1);
+    if (ratio) return { label: `Split ${n * (a + b)} in the ratio ${a} : ${b}.`, value: `${n} per part → ${a*n} and ${b*n}` };
+    if (speed) return { label: `A train covers ${n * 10} m in ${n / 2} s. Find its speed in km/h.`, value: `${n * 10} ÷ ${n/2} × 3.6 = 72 km/h` };
+    if (work) return { label: `A takes ${n} days and B takes ${n/2} days. How long together?`, value: `Add rates, then invert → ${n/3} days` };
+    return { label: `Find ${a * 5}% of ${n * 10}.`, value: `${a * 5} × ${n * 10} ÷ 100 = ${a * n / 2}` };
+  });
+}
+
+export async function studyTurn(ctx: AgentCtx, raw: string, child?: string): Promise<StudyReply> {
+  const { db, scope } = ctx;
+  const question = z.string().trim().min(1).max(700).parse(raw);
+  const student = await viewerContext(db, { id: scope.userId, role: scope.role }, child);
+  if (!student) throw new AuthzError();
+  const { branchId, studentId } = student;
+  assertBranch(scope, branchId);
+  await assertAiSwitches(db, scope, "assistant", { branchId });
+  if (await running(db, student)) return { text: locked };
+  const parent = scope.role === "parent";
+  const today = todayIST();
+  let draft: z.infer<typeof proposal>;
+  let warning: string | undefined;
+  try {
+    draft = await propose({ ...ctx, branchId, names: new Set([scope.userName, student.name]) }, task, question, proposal);
+  } catch (e) {
+    if (!(e instanceof UserError)) throw e;
+    warning = e.message;
+    draft = { intent: /fee|फीस|शुल्क/i.test(question) ? "fees" : /homework|होमवर्क/i.test(question) ? "homework"
+      : /class|timetable|समय/i.test(question) ? "classes" : /result|progress|marks|attendance|प्रगति/i.test(question) ? "progress" : "other" };
+  }
+  const fresh = await viewerContext(db, { id: scope.userId, role: scope.role }, studentId);
+  if (!fresh || fresh.studentId !== studentId || fresh.branchId !== branchId) throw new AuthzError();
+  if (await running(db, fresh)) return { text: locked };
+  const answer = (text: string) => ({ text, warning });
+  const action = draft.intent;
+  if (action === "other" || (parent && ["plan", "practice", "solve"].includes(action))) return answer(parent ? "Ask about your linked child’s released results, attendance, fees, homework or classes." : help);
+  if (action === "solve") return answer(solve(question, draft.steps));
+  if (action === "fees") {
+    const f = await feeView(db, fresh, scope.userId);
+    return answer(`Balance ${formatINR(f.balancePaise)} · Paid ${formatINR(f.paidPaise)}` +
+      (f.nextDue ? `\n${f.nextDue.overdue ? "Overdue" : "Next instalment"} · ${formatINR(f.nextDue.amountPaise)} due ${f.nextDue.dueOn}` : ""));
+  }
+  if (action === "classes") {
+    const rows = await occurrencesForBatches(db, fresh.batchIds, today, addDays(today, 6));
+    return answer(rows.map(x => `${x.date} · ${formatHm(x.startMin)} · ${x.subject || x.batchName} · ${x.live ? x.room : x.status}`).join("\n") || "No classes scheduled this week.");
+  }
+  const homework = (await familyHomework(db, fresh)).filter(h => !h.done && !h.closed);
+  if (action === "homework") return answer(homework.map(h => `${h.title} · due ${h.dueOn}`).join("\n") || "No homework waiting.");
+  const done = (await studentTests(db, fresh)).filter(t => t.state === "results" && t.endsAt <= new Date()).slice(0, 3);
+  const results = await Promise.all(done.map(t => studentResult(db, fresh, t.id)));
+  const last = results[0];
+  const weak = last?.topics.filter(t => t.percent < 100).slice(0, 3) ?? [];
+  const focus = weak[0]?.chapter || last?.topics[0]?.chapter || "Percentages";
+  if (action === "plan" || action === "practice") {
+    const plan = action === "plan";
+    const preview: PreviewLines = plan ? { title: "Revision plan", lines: [
+      { label: today, value: `Review ${focus}. Write down the first step you missed.` },
+      { label: addDays(today, 1), value: homework[0] ? `Finish ${homework[0].title} (due ${homework[0].dueOn}).` : `Practise ${weak[1]?.chapter || focus} without notes.` },
+      { label: addDays(today, 2), value: `Redo ${focus} under a timer. Check each error against your method.` },
+    ] } : { title: "Practice set", lines: practice(/ratio|percent|speed|work|अनुपात|गति|काम|प्रतिशत/i.test(question) ? question : focus) };
+    return { text: "Check this before saving it to your study shelf.", card: await createPending(db, scope, "save_study", { branchId, studentId, preview }, preview) };
+  }
+  const trend = (await studentAttendanceTrend(db, fresh, today, 2)).filter(m => m.percent !== null);
+  const attendance = trend.map(m => `${m.month} · ${m.percent}% attendance`).join("\n") || "No attendance recorded yet.";
+  if (action === "attendance") return answer(attendance);
+  const scores = results.flatMap(r => r ? [`${r.test.title} · ${r.score/100}/${r.max/100} · rank ${r.rank} of ${r.participants}`] : []);
+  return answer([scores.join("\n") || "No released results yet.", weak.length ? "Review next · " + weak.map(t => `${t.chapter} (${t.percent}%)`).join(", ") : "",
+    action === "progress" ? `${attendance}\n${homework.length} homework tasks waiting.` : ""].filter(Boolean).join("\n\n"));
+}
+
+export async function saveStudy({ db, scope, actionId }: ToolCtx, p: Record<string, unknown>) {
+  const student = await viewerContext(db, { id: scope.userId, role: scope.role });
+  if (scope.role !== "student" || !student || student.studentId !== p.studentId || student.branchId !== p.branchId) throw new AuthzError();
+  assertBranch(scope, student.branchId);
+  if (await running(db, student)) throw new UserError(locked);
+  await db.insert(agentWork).values({ branchId: student.branchId, userId: scope.userId, kind: "study", ref: actionId!, data: p });
+  return { message: "Saved to your study shelf." };
+}
+
+export async function shelf(db: DB, scope: Scope, student: StudentContext) {
+  if (scope.role !== "student" || await running(db, student)) return [];
+  const rows = await db.select().from(agentWork).where(and(eq(agentWork.userId, scope.userId), eq(agentWork.branchId, student.branchId),
+    eq(agentWork.kind, "study"))).orderBy(desc(agentWork.createdAt)).limit(20);
+  return rows.flatMap(r => {
+    const data = r.data as { studentId: string; preview: PreviewLines };
+    return data.studentId === student.studentId ? [{ id: r.id, ...data.preview }] : [];
+  });
+}

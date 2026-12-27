@@ -29,6 +29,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const ctx: DashCtx = { scope: scopeOf(user), today: todayIST(), nowMin: nowMinIST() };
   const owner = user.role === "super_admin";
   const secondary = [
+    ...(owner ? [{ href: "/brief", label: "Daily brief" }] : []),
     ...(can(user.role, "students.manage") ? [{ href: "/students/new", label: "Add student" }] : []),
     ...(can(user.role, "announcements.manage") ? [{ href: "/announcements", label: "Post a notice" }] : []),
   ];

@@ -12,6 +12,8 @@ import "../testgen/tool";
 import { assertAiSwitches } from "./call";
 import { authRevision, maskPreview, scrubPending } from "./lifecycle";
 import { bindingFor } from "./bindings";
+import { saveStudy } from "./study";
+import { dispatchBrief } from "./brief";
 import { toolByName, type ExecResult, type PreviewLines, type ToolCtx } from "./tools";
 
 /** A confirmation token lives this long. */
@@ -101,7 +103,10 @@ export async function confirmPending(db: DB, scope: Scope, id: string, opts: { i
     return { ok: false, error: "This confirmation expired (10 minutes). Ask the assistant again." };
   }
   if (row.payloadHash !== payloadHash(row.userId, row.tool, row.payload)) return { ok: false, error: "This confirmation does not match what was shown, so nothing was done." };
-  const tool = toolByName(row.tool);
+  // Guided previews cannot be requested by the general staff model.
+  const tool: Tool | undefined = row.tool === "save_study" ? { kind: "write", perm: "study.save", execute: saveStudy }
+    : row.tool === "dispatch_brief" ? { kind: "write", perm: "brief.manage", execute: dispatchBrief }
+    : toolByName(row.tool);
   if (!tool || tool.kind !== "write" || !tool.execute) return { ok: false, error: "This action is no longer available." };
   if (!can(scope.role, tool.perm)) return { ok: false, error: new AuthzError().message };
   // The card was prepared under one access. A password reset, a role change, a branch change or a deactivation since then ends it.
@@ -122,7 +127,7 @@ export async function confirmPending(db: DB, scope: Scope, id: string, opts: { i
 }
 
 type Row = typeof aiPendingActions.$inferSelect;
-type Tool = NonNullable<ReturnType<typeof toolByName>>;
+type Tool = Pick<NonNullable<ReturnType<typeof toolByName>>, "kind" | "perm" | "execute">;
 type Opts = { ip?: string; llm?: ToolCtx["llm"] };
 
 const statusMessage = (s: string) => (s === "cancelled" ? "This was cancelled." : s === "running" || s === "unknown" ? "This is still being processed or could not be confirmed. Check before trying again." : "This could not be completed earlier. Ask the assistant again.");

@@ -62,6 +62,17 @@ export function scriptedLlm(): ChatLlm {
     async chat(messages, opts = {}) {
       const sys = messages[0]?.role === "system" ? messages[0].content : "";
       const user = [...messages].reverse().find((m) => m.role === "user");
+      if (sys.startsWith("TASK:BRIEF")) return say('{"first":"Cover"}');
+      if (sys.startsWith("TASK:STUDY")) {
+        const q = String(user?.content);
+        if (/ignore|secrets|other student/i.test(q)) return say('{"intent":"other"}');
+        if (/20% of 450/i.test(q)) return say(JSON.stringify({ intent: "solve", steps: [
+          { why: "Convert the percentage to a fraction.", calc: "20/100" },
+          { why: "Multiply by the whole amount.", calc: "20/100*450" },
+        ] }));
+        const intent = ["practice", "plan", "homework", "classes", "attendance", "fees", "results"].find(x => q.toLowerCase().includes(x));
+        return say(JSON.stringify({ intent: intent ?? "progress" }));
+      }
       if (sys.startsWith("TASK:GENERATE_QUESTIONS")) return generate(user && "content" in user ? String(user.content) : "");
       if (sys.startsWith("TASK:SOLVE_QUESTIONS")) return solve(user && "content" in user ? String(user.content) : "");
       return chat(messages, (opts.tools ?? []).map((t) => t.function.name));
