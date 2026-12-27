@@ -2,7 +2,7 @@ import { it, expect } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "@/db";
 import { DEMO_IDS as ids } from "@/db/seed";
-import { users } from "@/db/schema";
+import { batches, users } from "@/db/schema";
 import { makeScope } from "@/server/scope";
 import { loadAuthedUser } from "@/server/auth-core";
 import { setSwitch } from "@/server/ai/service";
@@ -50,10 +50,17 @@ it("confirms per-user preferences, survives New chat, bounds the prompt and clea
     const card = await createPending(db, scope, name, p.payload, p.preview);
     expect((await confirmPending(db, scope, card.actionId)).ok).toBe(true);
   };
+  for (const [batch,alias] of [["Police","P1"],["SSC GD Evening","E1"],["Railway","R1"],["NDA","N1"]]) {
+    await db.update(batches).set({name:batch}).where(eq(batches.id,ids.batchGnMaths10));
+    expect(await save.prepare({...ctx,userText:"call the "+batch.toLowerCase()+" batch "+alias},{})).toMatchObject({kind:"preview"});
+  }
+  await db.update(batches).set({name:"Class 10 Morning"}).where(eq(batches.id,ids.batchGnMaths10));
   for (const userText of [
     "call me Gaurav Sir",
     "always show the phone number column",
     "SSC batches first",
+    "Always sort student reports by batch",
+    "Always include the parent contact column",
     "I check dues every Monday",
     "ask before you make a PDF",
     "call the Class 10 Morning batch M1",
