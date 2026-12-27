@@ -2,7 +2,7 @@
 
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowUp, BookOpenCheck, Check, NotebookPen } from "lucide-react";
+import { ArrowUp, BookOpenCheck, CalendarClock, Check, ClipboardList, IndianRupee, MessageCircleQuestion, NotebookPen, PackageOpen, TrendingDown } from "lucide-react";
 import { askStudy, decideCard } from "@/actions/guided";
 import { Button, FormMessage } from "@/components/ui";
 import type { ActionState } from "@/lib/action";
@@ -23,6 +23,8 @@ export function Sheet({ preview }: { preview: PreviewLines }) {
 function Review({ card }: { card: PendingCard }) {
   const router = useRouter();
   const study = card.tool === "save_study";
+  const icons: Record<string, typeof NotebookPen> = { Cover: CalendarClock, Fees: IndianRupee, Attendance: TrendingDown, Stock: PackageOpen, Doubt: MessageCircleQuestion, Admission: ClipboardList };
+  const Icon = study ? NotebookPen : icons[card.preview.lines[0].label] ?? NotebookPen;
   const [state, action, pending] = useActionState(async (_: ActionState, fd: FormData) => {
     try {
       const result = await decideCard(card.actionId, fd.get("choice") === "dismiss");
@@ -33,7 +35,7 @@ function Review({ card }: { card: PendingCard }) {
     }
   }, {} as ActionState);
   return <article className="flex min-w-0 flex-col rounded-2xl border border-line bg-surface p-4 shadow-card [overflow-wrap:anywhere] sm:p-5">
-    <div className="flex items-center gap-2 text-xs font-bold text-brand"><NotebookPen size={16}/>{study ? "Private draft" : card.preview.lines[0].label}</div>
+    <div className="flex items-center gap-2 text-xs font-bold text-brand"><Icon size={16}/>{study ? "Private draft" : card.preview.lines[0].label}</div>
     <h3 className="mt-2 text-xl font-bold">{card.preview.title}</h3>
     {study ? <Sheet preview={card.preview}/> : <>
       <blockquote className="my-4 flex-1 border-l-2 border-brand/40 pl-3 text-sm leading-relaxed">{card.preview.lines[0].value}</blockquote>

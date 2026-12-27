@@ -122,6 +122,10 @@ export const areas = [
     item("Question drafts", "/tests/ai", staff, "Review suggested questions before adding them to the bank.", "Approve an AI account and choose a reviewer."),
     item("Paper generator", "/tests/generator", staff, "Draft a test paper for a teacher to check and print.", "Agree on source material, account costs and teacher review."),
     item("Staff assistant", "/assistant", staff, "Ask about records and confirm supported changes before they happen.", "Approve the AI service and how staff may use it."),
+    item("Student question helper", "/study", family, "Explain a doubt, review released progress and save private revision work.", "Enable the assistant and review the sample answers."),
+    item("Owner brief", "/brief", "Owner", "Review daily follow-ups and confirm individual inbox reminders.", "Enable the assistant and configure the daily job."),
+    item("Admission questions", "/register", "Visitors", "Explore exams and review an admission request before sending it.", "Confirm the public details and enable the assistant."),
+    item("Class recap", "/classes", staff, "Draft a summary and five questions from typed board notes and chat.", "Enable the assistant and review each draft."),
   ] },
   { name: "Access gaps", items: [
     gap("Two-step sign-in", "Staff", "A second check would protect staff logins.", "Choose and build a second sign-in step."),
@@ -132,7 +136,6 @@ export const areas = [
     gap("App store download", family, "Families could install a native app from a phone store.", "A separate app would need development. The web app works on phones."),
   ] },
   { name: "Other gaps", items: [
-    gap("Student question helper", "Students", "A study assistant could answer questions from approved material.", "Build a student service and check its answers."),
     gap("Retakes", "Students", "Students could practise a test more than once.", "Agree on repeat attempts and scoring."),
     gap("Handwritten answers", "Teachers and students", "Teachers could mark uploaded handwritten answers.", "Build uploads and manual marking for tests."),
     gap("Lesson transcripts", "Teachers and students", "Students could read a written version of a video lesson.", "Agree on transcription and teacher review."),
