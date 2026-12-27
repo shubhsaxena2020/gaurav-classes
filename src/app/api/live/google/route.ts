@@ -12,11 +12,14 @@ export async function GET(req: NextRequest) {
   const origin = process.env.LIVE_ORIGIN || req.nextUrl.origin;
   const redirect = new URL(path, origin).href;
   const options = { path, httpOnly: true, secure: redirect.startsWith("https:"), sameSite: "lax" as const };
-  const back = new URL("/classes", origin);
+  const connecting = req.nextUrl.searchParams.get("connect") === "1";
+  const setup = can(user.role, "system.view") && (connecting ? req.nextUrl.searchParams.get("setup") === "1" : req.cookies.get("gc-live-setup")?.value === "1");
+  const back = new URL(setup ? "/system/live" : "/classes", origin);
   try {
-    if (req.nextUrl.searchParams.get("connect") === "1") {
+    if (connecting) {
       const flow = beginGoogle(redirect, user.sessionId);
       const response = NextResponse.redirect(flow.url);
+      response.cookies.set("gc-live-setup", setup ? "1" : "", { ...options, maxAge: setup ? 600 : 0 });
       response.cookies.set(cookie, flow.cookie, { ...options, maxAge: 600 });
       response.headers.set("Cache-Control", "no-store");
       return response;
@@ -27,6 +30,7 @@ export async function GET(req: NextRequest) {
     back.searchParams.set("google", "failed");
   }
   const response = NextResponse.redirect(back);
+  response.cookies.set("gc-live-setup", "", { ...options, maxAge: 0 });
   response.cookies.set(cookie, "", { ...options, maxAge: 0 });
   response.headers.set("Referrer-Policy", "no-referrer");
   response.headers.set("Cache-Control", "no-store");

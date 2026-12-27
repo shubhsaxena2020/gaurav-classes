@@ -87,6 +87,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
   const source = { tool: "person_report", args: { name: id, kind } };
   const card: ReportCard = { type: "report", title: name, subtitle: column(kind).label + " report", asOf: now.toISOString(), source, stats: [], sections: [] };
   const refs: { table: string; ref: string; rows: number; columns: string[] }[] = [];
+  const highlights: Record<string, unknown> = {};
   const table = (heading: string, rows: Row[], keys: string, note?: string) => {
     const columns = keys.split(" ").map(key => {
       const [k, t] = key.split(":");
@@ -95,11 +96,12 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     const result = (ctx.results ??= new WorkResults()).add({ title: name + " · " + heading, basis: [name, heading, note].filter(Boolean).join(". "),
       asOf: card.asOf, columns, rows: rows.map(r => Object.fromEntries(columns.map(c => [c.key, r[c.key] || (r[c.key] === 0 ? 0 : null)]))),
       source: { tool: source.tool, args: { ...source.args, table: heading } } });
+    if (["Batches", "Teacher remarks", "Homework", "Requests", "Active fees"].includes(heading))
+      highlights[heading] = result.rows.slice(0, heading === "Batches" ? 30 : 4);
     refs.push({ table: heading, ref: result.ref, rows: rows.length, columns: columns.map(c => c.key) });
     card.sections.push({ heading, text: rows.length ? note : "Not recorded.", columns: columns.map(c => c.label),
       rows: result.rows.map(r => columns.map(c => display(r[c.key], c.type))) });
   };
-  const highlights: Record<string, unknown> = {};
   const mine = async (ds: string, key = "student_id") => (await read(ds, key === "student_id" ? { studentIds: [id] } : key === "teacher_id" ? { teacherId: id } : {})).filter(r => linked || r[key] === id);
   const stats = (label: string, n: number | string) => card.stats.push({ label, value: String(n) });
   if (kind !== "student") table("Profile", [profile], kind === "enquiry" ? "name class school branch batch date status reviewed reason message"
@@ -125,6 +127,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
       highlights.next_due = next ? { date: next.date, amount_rupees: next.balance } : null;
       const fees = rows.map(r => r.fee);
       const overdue = sum(fees.map(r => r.overdue), "rupees");
+      highlights.total_overdue_rupees = overdue;
       highlights.overdue = { amount_rupees: overdue, since: open.find(i=>i.status==="overdue")?.date ?? null };
       if (fees.length) stats("Balance", formatINR(Math.round(sum(fees.map(r => r.balance), "rupees") * 100)));
       if (overdue > 0) warnings.push(formatINR(Math.round(overdue * 100)) + " overdue" + (open[0] ? " since " + formatDate(open[0].date) : "") + ". Review the unpaid instalments.");
@@ -170,7 +173,10 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
       stats("Lowest topic", topic(areas[0]));
       stats("Highest topic", topic(areas[areas.length - 1]));
     }
-    if (areas.some(a=>Number(a.percent)<0)) warnings.push("Negative topic scores mean marks were deducted for wrong answers.");
+    if (areas.some(a=>Number(a.percent)<0)) {
+      highlights.scoring = "A negative score means marks were lost for wrong answers.";
+      warnings.push(highlights.scoring as string);
+    }
     highlights.weakest = areas.length >= 2 ? areas.slice(0, 3) : [];
     highlights.strongest = areas.length >= 2 ? areas.slice(-3).reverse() : [];
     const late = tasks.filter(h => h.status === "overdue").length;

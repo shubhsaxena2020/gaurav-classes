@@ -148,10 +148,12 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
     basis.push("Current month to date");
   }
   const overdueFilter = ds.name==="fees" && q.filters?.some(f=>f.column==="overdue");
-  if (overdueFilter && q.measures?.some(m=>m.column==="balance" && m.fn==="sum")) {
+  if (overdueFilter && q.measures?.some(m=>["balance","overdue"].includes(m.column) && m.fn==="sum")) {
     basis.push("Overdue only is past due. Full unpaid balance also includes future instalments");
     if (!q.measures.some(m=>m.column==="overdue" && m.fn==="sum"))
       q={...q, measures:[{column:"overdue",fn:"sum"},...q.measures]};
+    else if(!q.measures.some(m=>m.column==="balance" && m.fn==="sum"))
+      q={...q,measures:[...q.measures,{column:"balance",fn:"sum"}]};
     if(q.columns?.includes("sum_balance") && !q.columns.includes("sum_overdue")) q={...q,columns:["sum_overdue",...q.columns]};
   }
   if(ds.name==="payments" && q.measures?.some(m=>m.fn==="sum" && m.column==="net") ) {

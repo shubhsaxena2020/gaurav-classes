@@ -11,7 +11,7 @@ export type Dataset = {
   load(ctx: ToolCtx, range: Range): Promise<Row[]>;
 };
 export function column(key: string, type: CellType = "text"): Column {
-  const label = key.replaceAll("_", " ");
+  const label = key === "count_distinct_student_id" ? "Students" : key.replaceAll("_", " ");
   return { key, type, label: label[0].toUpperCase() + label.slice(1) };
 }
 

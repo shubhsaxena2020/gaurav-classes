@@ -52,6 +52,7 @@ globalThis.fetch = async (input, init) => {
     snippet: { title: "Local lesson", scheduledStartTime: new Date().toISOString() },
     contentDetails: { enableEmbed: true, boundStreamId: "local-stream" },
   };
+  if (url.pathname.endsWith("/channels")) return Response.json({ items: [{ id: "local", status: { longUploadsStatus: "allowed" } }] });
   if (url.pathname.endsWith("/liveStreams")) return Response.json({ id: "local-stream", cdn: { ingestionInfo: { streamName: "private-stream-marker" } } });
   if (url.pathname.endsWith("/liveBroadcasts")) return Response.json(init?.method === "POST" ? broadcast : { items: [broadcast] });
   return Response.json({});

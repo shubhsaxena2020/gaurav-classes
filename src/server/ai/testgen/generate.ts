@@ -1,3 +1,4 @@
+import { trackTurn } from "../agent/turn-state";
 import { createHash } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
@@ -372,6 +373,7 @@ async function buildAndSave(ctx: GenCtx, plan: Plan, jobId: string): Promise<Gen
       await x.insert(aiQuestionMeta).values({ questionId: row.id, runId, aiGenerated: true, flagged: flags[i].length > 0, flagReasons: flags[i], difficultyNote: q.difficultyReason, sources: a.sources });
     }
     const test = await createTest(x, scope, { batchId: batch.id, title, startsAt: plan.startsAt, endsAt: plan.endsAt, durationMin: duration, marks: Math.round(p.marks * 100), negative: Math.round(p.negative * 100), picks: created.map((questionId) => ({ questionId })) }, ctx.ip);
+    await trackTurn(x, "papers", test.id);
     for (const id of created) await x.update(aiQuestionMeta).set({ testId: test.id }).where(eq(aiQuestionMeta.questionId, id));
     await x.update(aiGenerationRuns).set({ testId: test.id, stats: { ...stats, notes } }).where(eq(aiGenerationRuns.id, runId));
     await finishGenerationJob(x, jobId, { status: "done", runId, testId: test.id });

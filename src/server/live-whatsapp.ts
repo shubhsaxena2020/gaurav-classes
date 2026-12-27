@@ -27,7 +27,7 @@ export async function queueWhatsapp(tx: DB, eventId: string) {
   }
 }
 
-async function sendTemplate(phone: string, fields: string[]) {
+export async function sendTemplate(phone: string, fields: string[]) {
   const res = await fetch("https://graph.facebook.com/v27.0/" + encodeURIComponent(process.env.WHATSAPP_PHONE_ID!) + "/messages", {
     method: "POST", signal: AbortSignal.timeout(7000), cache: "no-store",
     headers: { Authorization: "Bearer " + process.env.WHATSAPP_TOKEN, "Content-Type": "application/json" },

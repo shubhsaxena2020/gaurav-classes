@@ -1,3 +1,4 @@
+import { currentTurn, trackTurn } from "./turn-state";
 import { createHash } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DB } from "@/db";
@@ -70,7 +71,12 @@ export async function createPending(db: DB, scope: Pick<Scope, "userId">, tool: 
   if (typeof payload.branchId === "string" && payload.branchId && !(await isAiEnabled(db, payload.branchId, "assistant"))) throw new UserError(AI_OFF_MESSAGE);
   if (FINANCIAL_TOOLS.includes(tool) && (await reconcileUnknown(db, scope.userId, now))) throw new UserError("An earlier payment from the assistant has not finished yet. Check the receipts list, then try again in a few minutes.");
   const [authRev, bound] = await Promise.all([tool === "public_request" ? "visitor" : authRevision(db, scope.userId), bindingFor(db, tool, payload, { lock: false })]);
-  const [row] = await db.insert(aiPendingActions).values({ userId: scope.userId, tool, payload, payloadHash: payloadHash(scope.userId, tool, payload), preview, expiresAt, authRev, binding: bound.key }).returning({ id: aiPendingActions.id });
+  const store = async (tx: DB) => {
+    const [row] = await tx.insert(aiPendingActions).values({ userId: scope.userId, tool, payload, payloadHash: payloadHash(scope.userId, tool, payload), preview, expiresAt, authRev, binding: bound.key }).returning({ id: aiPendingActions.id });
+    await trackTurn(tx, "previews", row.id);
+    return row;
+  };
+  const row = currentTurn.getStore()?.replyId ? await db.transaction(tx => store(tx as unknown as DB)) : await store(db);
   return { type: "preview", actionId: row.id, tool, preview, expiresAt: expiresAt.toISOString() };
 }
 

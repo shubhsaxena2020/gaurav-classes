@@ -232,6 +232,17 @@ export function AssistantChat({ name, role, compact = false }: Viewer & { compac
     } else thread.scrollTop = thread.scrollHeight;
   }, [msgs, pending]);
 
+  const activeId = useRef("");
+  async function stopTurn() {
+    const id = activeId.current;
+    if (!id) return;
+    request.current?.abort();
+    try {
+      const response = await fetch("/api/assistant/turn", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cancel: id }), keepalive: true });
+      if (!response.ok || !(await response.json()).stopped) setNotice("Couldn’t confirm Stop. Check the chat before sending again.");
+    } catch { setNotice("Couldn’t reach the server to stop this message."); }
+  }
   const retry = useRef<{ id: string; message: string; files: File[]; attachments: string[] } | null>(null);
   async function send(prompt?: string) {
     const message = (prompt ?? text).trim();
@@ -243,6 +254,7 @@ export function AssistantChat({ name, role, compact = false }: Viewer & { compac
     retry.current = null;
     const controller = new AbortController();
     request.current = controller;
+    activeId.current = id;
     const { signal } = controller;
     const update = (next: Reply) => {
       setMsgs(prev => prev.map(m => m.id === id ? { ...next, id, role: "assistant" } : m));
@@ -257,12 +269,13 @@ export function AssistantChat({ name, role, compact = false }: Viewer & { compac
     try {
       const reply = await requestTurn(message, attached, signal, update, id, attachments);
       update(reply);
-      if (reply.offline || reply.error) {
+      if (!signal.aborted && (reply.offline || reply.error)) {
         retry.current = { id, message, files: attached, attachments };
         setText(current => current || message);
         if (attached.length) setFiles(attached);
       }
     } finally {
+      activeId.current = "";
       request.current = null;
       setPending(false);
     }
@@ -350,7 +363,7 @@ export function AssistantChat({ name, role, compact = false }: Viewer & { compac
       </div>}
       <div className={active ? "shrink-0 pt-3" : "my-auto overflow-y-auto px-1 py-4"}>
         {loaded && !active && <h2 className={(compact ? "text-2xl" : "text-3xl sm:text-4xl") + " mb-6 text-center font-bold"}>Hello, {first}</h2>}
-        <Composer {...{ text, setText, files, setFiles, disabled, pending, active }} send={() => send()} stop={() => request.current?.abort()} />
+        <Composer {...{ text, setText, files, setFiles, disabled, pending, active }} send={() => send()} stop={stopTurn} />
         {loaded && !active && <div className="mx-auto mt-4 max-w-xl divide-y divide-line">
           {tasks.map(([Icon, label]) => <button type="button" key={label} disabled={disabled} onClick={() => send(label)}
             className="group flex min-h-13 w-full items-center gap-3 rounded-lg px-2 py-3 text-left text-[15px] font-medium hover:bg-surface disabled:opacity-65">

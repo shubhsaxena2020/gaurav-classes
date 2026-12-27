@@ -1,4 +1,5 @@
-import type { NextRequest } from "next/server";
+import { cancelTurn } from "@/server/ai/agent/turn-state";
+import { after, type NextRequest } from "next/server";
 import { z } from "zod";
 import { AuthzError, toActionError } from "@/lib/action";
 import { RateLimitError } from "@/lib/rate-limit";
@@ -13,10 +14,15 @@ export async function POST(req: NextRequest) {
   if (!sameOrigin(req) || !req.headers.get("content-type")?.startsWith("application/json")) return new Response(null, { status: 403 });
   try {
     const ctx = await assistantContext();
-    const body = input.safeParse(await req.json().catch(() => null));
+    const raw = await req.json().catch(() => null);
+    const cancel = z.strictObject({ cancel: z.uuid() }).safeParse(raw);
+    if (cancel.success) return Response.json({ stopped: await cancelTurn(ctx.db, ctx.scope.userId, cancel.data.cancel) });
+    const body = input.safeParse(raw);
     if (!body.success) return Response.json({ error: "Enter a message up to 12,000 characters and attach at most five files." }, { status: 400 });
     let cancelled = false;
     const encoder = new TextEncoder();
+    const finished = Promise.withResolvers<void>();
+    after(() => finished.promise);
     const stream = new ReadableStream({
       async start(controller) {
         const emit = (event: unknown) => {
@@ -31,6 +37,7 @@ export async function POST(req: NextRequest) {
           emit({ type: "error", message: toActionError(e).error });
         } finally {
           clearInterval(heartbeat);
+          finished.resolve();
           if (!cancelled) controller.close();
         }
       },
