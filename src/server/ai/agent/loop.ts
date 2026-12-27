@@ -12,6 +12,7 @@ import "./actions";
 import "./authoring";
 import "./operations";
 import "./web";
+import "./read-attachment";
 import { attachment } from "./files";
 import { readOnlyRequest } from "./intent";
 import type { AgentEvent, RichCard } from "./events";
