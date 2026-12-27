@@ -65,16 +65,23 @@ export async function groupedRows(ctx: ToolCtx, ds: Dataset, range: Range, q: Qu
   const filters: SQL[] = [];
   for (const f of q.filters ?? []) {
     if (["student", "student_id", "batch", "batch_id"].includes(f.column) && ["is", "in", "contains"].includes(f.op)) continue;
+    if (f.column === "status" && allowed.has(f.column) && ["is","not","in","contains"].includes(f.op)) {
+      const statuses = (Array.isArray(f.value) ? f.value : [f.value]).map(v => String(v).toLowerCase().trim());
+      if (!statuses.every(v => (tasks ? ["done","pending","overdue"] : ["present","late","absent","leave","medical"]).includes(v))) return;
+      const choices = sql.join(statuses.map(s => sql`${s}`),sql`,`);
+      filters.push(f.op === "contains" ? sql`strpos(status,${statuses[0]})>0` : f.op === "not" ? sql`status not in (${choices})` : sql`status in (${choices})`);
+      continue;
+    }
     if (!allowed.has(f.column) || !["is","not","lt","lte","gt","gte"].includes(f.op) || Array.isArray(f.value)) return;
     const op = { is: "=", not: "<>", lt: "<", lte: "<=", gt: ">", gte: ">=" }[f.op as "is"];
-    if (ds.columns.find(c => c.key === f.column)?.type !== "number" || !Number.isFinite(Number(f.value))) return;
+    if (!["number","percent"].includes(ds.columns.find(c => c.key === f.column)?.type ?? "") || !Number.isFinite(Number(f.value))) return;
     filters.push(sql`${sql.identifier(f.column)} ${sql.raw(op)} ${Number(f.value)}`);
   }
   // For additive reports, a cohort joining on the same date contributes one count per sheet.
   // Purchased lessons can have a different roster each time and need the full day grouping.
   let n = sql`count(*)::int`, distinct = sql`count(distinct student_id)::int`;
   if (!tasks && !batchOnly && !filters.length && groups.every(g => ["date","batch","batch_id"].includes(g.column)) &&
-      measures.every(m => m.fn === "sum" && m.column !== "percent") &&
+      measures.every(m => (m.fn === "sum" && m.column !== "percent") || m.fn === "count") &&
       !execRows(await ctx.db.execute(sql`select from (${sheets}) s where occurrence_id is not null and jsonb_array_length(purchase_ids)>0 limit 1`)).length) {
     const roster = sql`select en.batch_id,en.joined_on,st.id from enrolments en join students st on st.id=en.student_id
       and st.branch_id=en.branch_id and st.active and st.deleted_at is null
@@ -92,6 +99,9 @@ export async function groupedRows(ctx: ToolCtx, ds: Dataset, range: Range, q: Qu
         coalesce(sum(e.excused),0) "leave",coalesce(sum(e.medical),0) medical
         from sizes s join batches b on b.id=s.batch_id left join exceptions e on e.id=s.id group by 1,2,3`;
     n = sql`coalesce(sum(pupils),0)::int`;
+    measures.forEach((m,i) => {
+      if (m.fn === "count") values[i] = sql`${n} as ${sql.identifier(m.column === "*" ? "count" : "count_" + m.column)}`;
+    });
     distinct = sql`(select count(distinct r.id)::int from (${roster}) r join
       (select batch_id,max(date)::date last_day from filtered group by 1) d on d.batch_id=r.batch_id and r.joined_on<=d.last_day)`;
   }
