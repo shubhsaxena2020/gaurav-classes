@@ -44,7 +44,7 @@ export async function guard(ctx: ToolCtx, topic: string, page = false) {
 
 registerTool(defineTool({
   name: "web_search", kind: "read", perm: "assistant.use", untrustedText: true,
-  description: "Find public web pages, official exam sites first. Never search for students or contact details. Search hits are leads only. Call read_web_page for the best links in parallel. " + evidence,
+  description: "Locate a specific public link. For research, current notices, comparisons, or dated sources use research instead. Never search for students or contact details. Hits are leads only. Call read_web_page for the best links in parallel. " + evidence,
   schema: z.strictObject({ query: z.string().trim().min(2).max(300) }),
   async prepare(ctx, { query }) {
     const check = await guard(ctx, query);

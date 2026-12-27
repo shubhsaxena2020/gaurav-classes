@@ -5,6 +5,7 @@ import type { Cell, CellType, Column, WorkResult, WorkResults } from "../work";
 import { templates, officeBlocks } from "./templates";
 
 const short = z.string().trim().min(1).max(180);
+const labelsList = z.array(short).min(1).max(24);
 const ref = z.string().trim().regex(/^R\d+$/i);
 const kinds = z.enum(["bar", "line", "donut", "stacked"]);
 const stat = z.strictObject({ label: short, ref, measure: short.describe("count, sum:column, avg:column, min:column or max:column") });
@@ -12,11 +13,18 @@ export const formats = z.enum(["pdf", "xlsx", "docx", "pptx", "csv"]);
 export type Format = z.infer<typeof formats>;
 export const fileSpec = z.strictObject({
   format: formats, title: short, subtitle: z.string().max(400).optional(),
+  landscape: z.boolean().optional(), half_page: z.boolean().optional().describe("Two fee reminders per A4 page"),
+  address: z.boolean().optional().describe("Include the centre address from branch settings"),
+  slide_limit: z.number().int().min(2).max(200).optional(),
   blocks: z.array(z.discriminatedUnion("type", [
     z.strictObject({ type: z.literal("heading"), text: short }),
     z.strictObject({ type: z.literal("paragraph"), text: z.string().max(8000) }),
     z.strictObject({ type: z.literal("list"), items: z.array(z.string().max(800)).min(1).max(100) }),
-    z.strictObject({ type: z.literal("table"), ref, columns: z.array(short).min(1).max(32).optional(), caption: short.optional() }),
+    z.strictObject({ type: z.literal("table"), ref, columns: z.array(short).min(1).max(32).optional(), caption: short.optional(),
+      blank_columns: labelsList.optional(), unpaid_only: z.boolean().optional(), sort_by: short.optional(), descending: z.boolean().optional() }),
+    z.strictObject({ type: z.literal("fields"), labels: labelsList }),
+    z.strictObject({ type: z.literal("signatures"), labels: labelsList }),
+    z.strictObject({ type: z.literal("blank_table"), caption: short, columns: labelsList, rows: z.number().int().min(1).max(500) }),
     z.strictObject({ type: z.literal("chart"), ref, kind: kinds, label: short, values: z.array(short).min(1).max(6) }),
     z.strictObject({ type: z.literal("stats"), items: z.array(stat).min(1).max(24) }),
     z.strictObject({ type: z.literal("person_report"), ref }),
@@ -29,14 +37,21 @@ export const fileSpec = z.strictObject({
   ])).min(1).max(80),
 });
 export type Spec = z.infer<typeof fileSpec>;
+export const fileRequest = fileSpec.partial({ format: true, title: true, blocks: true }).extend({
+  formats: z.array(formats).min(1).max(5).optional().describe("All downloads requested for the same content"),
+  edit: z.strictObject({
+    add_columns: labelsList.optional(), remove_columns: labelsList.optional(), unpaid_only: z.boolean().optional(),
+    sort_by: short.optional(), descending: z.boolean().optional(),
+  }).optional().describe("Revise the last download. Use {} to change format, layout or address. Supplied blocks are appended."),
+});
 type Input = Spec["blocks"][number];
 export type Questions = Extract<Input, { type: "questions" }>;
-export type Paper = { type: "paper"; title: string; minutes: number; marks: number; sheet?: boolean; keyOnly?: boolean; penalty: string;
+export type Paper = { type: "paper"; title: string; minutes: number; marks: number; each?: number; sheet?: boolean; keyOnly?: boolean; penalty: string;
   questions: { section: string; stem: string; options: string[]; solution?: string }[] };
 export type Grid = { type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds>; register?: boolean };
 export type Stat = { label: string; value: Cell; unit: CellType };
-export type Block = Exclude<Input, { ref: string } | { type: "stats" | "questions" | "parents_meeting" }> | Grid | { type: "stats"; items: Stat[] } | Paper;
-export type DocumentSpec = { title: string; subtitle?: string; date: string; blocks: Block[] };
+export type Block = Exclude<Input, { ref: string } | { type: "stats" | "questions" | "parents_meeting" | "fields" | "signatures" | "blank_table" }> | Grid | { type: "stats"; items: Stat[] } | Paper;
+export type DocumentSpec = { title: string; subtitle?: string; date: string; blocks: Block[]; landscape?: boolean; letters?: "full" | "half"; slideLimit?: number };
 export type Output = { bytes: Buffer; parts?: number };
 export const centre = "Gaurav Classes";
 const month = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
@@ -78,6 +93,8 @@ function measure(r: WorkResult, { label, measure }: z.infer<typeof stat>): Stat 
   const scale = c.type === "rupees" ? 100 : 1;
   const sum = values.reduce((s, n) => s + (scale === 100 ? Math.round(n * scale) : n), 0) / scale;
   const op = match?.[1] ?? "sum";
+  if ((op === "avg" || op === "sum") && (c.type === "percent" || /(?:^|_)(avg|average|mean)(?:_|$)/i.test(c.key)))
+    throw new UserError("Use the underlying counts for a combined rate. Group averages and percentages cannot be added or averaged.");
   const value = op === "sum" ? sum : !values.length ? null : op === "avg" ? sum / values.length
     : values.reduce((a, b) => op === "max" ? Math.max(a, b) : Math.min(a, b));
   return { label, unit: c.type, value };
@@ -95,12 +112,12 @@ export function grid(r: WorkResult, columns = r.columns, title = r.title, kind?:
   const rows = r.rows.map(row => columns.map(c => cellValue(row[c.key] ?? null, c)));
   if (kind && rows.some(row => row.slice(1).some(v => typeof v !== "number" || (kind === "donut" && v < 0))))
     throw new UserError("Exclude missing values and use non-negative amounts for a doughnut.");
-  return { type: kind ? "chart" : "table", title: readableMonths(title), basis: readableMonths(r.basis), columns, rows,
+  return { type: kind && rows.length >= 3 ? "chart" : "table", title: readableMonths(title), basis: readableMonths(r.basis), columns, rows,
     kind: kind && chartKind(kind, rows.map(r => r[0]), columns[0]) };
 }
 
 export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, paper: (q: Questions) => Promise<Paper>,
-  person?: (r: WorkResult) => Promise<Block[]>): Promise<DocumentSpec> {
+  person?: (r: WorkResult) => Promise<Block[]>, phones?: Map<string, string>): Promise<DocumentSpec> {
   const get = (ref: string) => {
     const r = results.get(ref);
     if (!r) throw new UserError("Read the records again before using " + ref + ".");
@@ -117,7 +134,8 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
     switch (b.type) {
       case "parents_meeting": throw new UserError("Choose PowerPoint for the parents' meeting.");
       case "attendance_register": case "daily_receipts": case "marksheet": case "fee_reminders":
-        for (const block of officeBlocks(b.type, get(b.ref), spec.format)) {
+        if (b.type === "fee_reminders" && spec.blocks.length !== 1) throw new UserError("Make family letters in their own file.");
+        for (const block of officeBlocks(b.type, get(b.ref), spec.format, phones, spec.half_page)) {
           if (block.type === "table") {
             block.title = readableMonths(block.title);
             block.rows = block.rows.map(row => row.map((v, i) => cellValue(v, block.columns[i])));
@@ -125,9 +143,35 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
           add(block);
         }
         break;
+      case "fields": case "signatures":
+        for (const label of b.labels) add({ type: "paragraph", text: label + "    ___________________________________" });
+        break;
+      case "blank_table":
+        add({ type: "table", title: b.caption, basis: "Blank fields to fill in", columns: b.columns.map((label, i) => ({ label, key: String(i), type: "text" })),
+          rows: Array.from({ length: b.rows }, () => b.columns.map(() => "")) });
+        break;
       case "table": {
         const r = get(b.ref);
-        add(grid(r, b.columns?.map(k => column(r, k)), b.caption));
+        let rows = r.rows;
+        if (b.unpaid_only) {
+          const balance = column(r, "balance");
+          rows = rows.filter(row => Number(row[balance.key]) > 0);
+        }
+        if (b.sort_by) {
+          const key = column(r, b.sort_by).key;
+          rows = [...rows].sort((a, z) => (b.descending ? -1 : 1) *
+            (typeof a[key] === "number" && typeof z[key] === "number" ? Number(a[key]) - Number(z[key]) :
+              String(a[key] ?? "").localeCompare(String(z[key] ?? ""), "en-IN", { numeric: true })));
+        }
+        const g = grid({ ...r, rows }, b.columns?.map(k => column(r, k)), b.caption);
+        if (b.blank_columns) {
+          const blanks = b.blank_columns;
+          if (g.columns.length + blanks.length > 32) throw new UserError("Choose at most 32 columns.");
+          g.columns = [...g.columns, ...blanks.map((label, i) => ({ label, type: "text" as const, key: "blank_" + i }))];
+          g.rows = g.rows.map(row => [...row, ...blanks.map(() => "")]);
+          g.basis = [g.basis, "Blank fields to fill in — " + blanks.join(", ")].filter(Boolean).join(". ");
+        }
+        add(g);
         break;
       }
       case "chart": {
@@ -163,8 +207,10 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
     }
   }
   const first = blocks[0];
-  return { title: first?.type === "paper" ? (first.keyOnly ? "Answer key and solutions" : "Question paper") : spec.title,
-    subtitle: first?.type === "paper" ? undefined : spec.subtitle, date: formatDate(todayIST(now)), blocks };
+  const letters = spec.blocks[0].type === "fee_reminders" && first?.type === "heading";
+  return { title: first?.type === "paper" ? (first.keyOnly ? "Answer key and solutions" : "Question paper") : letters ? "Fee reminders" : readableMonths(spec.title),
+    subtitle: first?.type === "paper" || letters ? undefined : spec.subtitle, date: formatDate(todayIST(now)), blocks,
+    letters: letters ? spec.half_page ? "half" : "full" : undefined, landscape: spec.landscape };
 }
 
 export function lines(b: Extract<Block, { type: "heading" | "paragraph" | "list" }>) {

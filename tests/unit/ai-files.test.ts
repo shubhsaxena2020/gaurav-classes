@@ -49,6 +49,8 @@ describe("assistant documents", () => {
     expect(doc.blocks).toMatchObject([{ title: "Profile one" }, { title: "Batches one" }]);
   });
   it("uses only registered rows, typed aggregates and selected columns", async () => {
+    await expect(resolve([{ type: "stats", items: [{ label: "Rate", ref: "R1", measure: "avg:rate" }] }])).rejects.toThrow(/underlying counts/);
+    expect((await resolve([{ type: "chart", ref: "R1", label: "name", values: ["fee"], kind: "bar" }], 2)).blocks[0].type).toBe("table");
     expect(fileSpec.safeParse({ title: "T", format: "pdf", blocks: [{ ...table, rows: [[999]] }] }).success).toBe(false);
     await expect(resolve([{ ...table, ref: "R3" }])).rejects.toThrow(/again/);
     await expect(resolve([{ ...table, columns: ["wrong"] }])).rejects.toThrow(/Available/);

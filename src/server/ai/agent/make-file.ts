@@ -7,6 +7,7 @@ import { createFile } from "./documents/store";
 import { loadPaper } from "./documents/paper";
 import { reportDocument } from "./documents/report";
 import { meeting } from "./documents/meeting";
+import { listBranches } from "@/server/branches";
 
 export async function makeFile(ctx: ToolCtx, args: Spec) {
   if (args.format === "pptx" && (args.blocks.some(b => b.type === "parents_meeting") ||
@@ -25,13 +26,15 @@ export async function makeFile(ctx: ToolCtx, args: Spec) {
     if (unknown.length) throw new UserError("Unverified number in the file: " + unknown.join(", ") + ". Check the records or use a stats block.");
   }
   const only = args.blocks.length === 1 && args.blocks[0].type === "person_report";
+  const phones = args.blocks.some(b => b.type === "fee_reminders")
+    ? new Map((await listBranches(ctx.db, ctx.scope)).map(b => [b.name, b.phone])) : undefined;
   let person: DocumentSpec | undefined;
   const doc = await resolveSpec(args, results, ctx.now, q => loadPaper(ctx, q), async r => {
     const { name, kind } = r.source.args;
     const report = await reportDocument(ctx, { tool: "person_report", args: { name, kind } });
     if (only) person = report;
     return report.blocks;
-  });
+  }, phones);
   const question = args.blocks[0];
   if (question.type === "questions" && !question.key_only && (question.with_answers ||
     /\b(?:with|and|plus|include)\s+(?:an?\s+|the\s+)?(?:answer\s*key|answers|solutions)\b/i.test(ctx.userText ?? ""))) {
