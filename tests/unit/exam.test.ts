@@ -151,6 +151,7 @@ describe("exam centre", () => {
     vi.stubEnv("DEMO_PILOT", "1");
     const code = crypto.randomUUID();
     vi.stubEnv("DEMO_CODE", code);
+    for (let i = 0; i < 9; i++) await unlockPilot(db, "a", code); // a room full of people on one connection
     for (let i = 0; i < 5; i++) await expect(unlockPilot(db, "a", "x")).rejects.toThrow(/Incorrect/);
     await expect(unlockPilot(db, "a", code)).rejects.toThrow(/Too many/);
     expect(await hasPilotAccess(await unlockPilot(db, "b", code))).toBe(true);

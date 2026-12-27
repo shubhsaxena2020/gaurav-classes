@@ -8,7 +8,7 @@ import { PageSkeleton } from "@/components/ui/skeleton";
  * Instant page skeleton for sidebar / tab-bar clicks. Why not route `loading.tsx` files: they make Next stream the page, so the HTTP status is
  * committed as 200 before the page can call notFound() or redirect(), which broke every 404 / 403 / redirect status the app (and its tests) rely on.
  * Instead nav-progress marks the click as pending on the client, this component swaps the old page for a skeleton shaped like the target, and the
- * mark is cleared when the route changes (or after 10 s, so a failed navigation never leaves the page blank).
+ * mark is cleared when the route changes (or after 45 s; nav-progress offers "Try again" long before that).
  */
 let pending: string | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -18,7 +18,7 @@ const emit = () => listeners.forEach((l) => l());
 export function markNavPending(pathname: string) {
   pending = pathname;
   clearTimeout(timer);
-  timer = setTimeout(clearNavPending, 10_000);
+  timer = setTimeout(clearNavPending, 45_000);
   emit();
 }
 export function clearNavPending() {

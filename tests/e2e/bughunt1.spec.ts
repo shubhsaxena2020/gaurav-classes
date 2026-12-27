@@ -4,7 +4,7 @@ import { ACCOUNTS, loginAs } from "./helpers";
 /** Bug-hunt round 1 (docs/BUGHUNT-1.md). Stateful flows are skipped on demo deployments (data lives per instance). */
 const demoRemote = (process.env.E2E_BASE_URL ?? "").includes("vercel.app") && process.env.E2E_LIVE_DB !== "1";
 
-test("BH-5 a failed submit (network drop) can be retried; the button is not stuck disabled", async ({ page }) => {
+test("BH-5 a failed submit (network drop) is kept and sent when the connection returns", async ({ page }) => {
   test.skip(demoRemote, "stateful flow: needs a single server instance");
   test.skip(!!process.env.E2E_LIVE_DB, "uses a seeded demo test that can be attempted once");
   test.setTimeout(90_000);
@@ -21,10 +21,9 @@ test("BH-5 a failed submit (network drop) can be retried; the button is not stuc
   await page.getByTestId("submit").click();
   await page.getByTestId("submit").click();
   await expect(page.getByTestId("runner")).toBeVisible();
-  await expect(page.getByTestId("submit")).toBeEnabled({ timeout: 10_000 }); // BUG: stayed disabled forever
-  // The network is back: the retry goes through.
+  await expect(page.getByTestId("save-state")).toContainText("Waiting for connection");
+  // The network is back: the kept answers go through by themselves, nothing has to be pressed again.
   offline = false;
-  await page.getByTestId("submit").click();
   await expect(page.getByTestId("waiting-results")).toBeVisible({ timeout: 20_000 });
 });
 

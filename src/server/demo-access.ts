@@ -1,5 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { jwtVerify, SignJWT } from "jose";
 import type { DB } from "@/db";
 import { authThrottle } from "@/db/schema";
@@ -28,6 +28,8 @@ export async function unlockPilot(db: DB, ip: string, code: string) {
     } }).returning();
   if (row.failures > 5) throw new UserError("Too many attempts. Try again in ten minutes.");
   if (!timingSafeEqual(digest(code), digest(process.env.DEMO_CODE!))) throw new UserError("Incorrect access code.");
+  // Only wrong codes count: a whole room opening the demo on one Wi-Fi must not lock itself out.
+  await db.delete(authThrottle).where(eq(authThrottle.key, "pilot:" + ip));
   return new SignJWT({}).setProtectedHeader({ alg: "HS256" }).setAudience(DEMO_COOKIE)
     .setIssuedAt().setExpirationTime("7d").sign(key());
 }
