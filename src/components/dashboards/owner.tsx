@@ -1,13 +1,8 @@
 import Link from "@/components/ui/link";
 import { GraduationCap, Inbox, TrendingUp, Wallet } from "lucide-react";
 import { StatTile } from "@/components/ui/stat-tile";
-import { countPendingRequests } from "@/server/admissions";
-import { duesTotalOnce } from "@/server/dashboards";
-import { feeSummary } from "@/server/fees";
-import { pendingRequestCount } from "@/server/requests";
-import { countStudents } from "@/server/stats";
 import { formatINR } from "@/lib/money";
-import { getDb, type DashCtx } from "./context";
+import { headline, dashboardDues, getDb, type DashCtx } from "./context";
 
 function Tile({ href, ...p }: { href: string } & React.ComponentProps<typeof StatTile>) {
   return (
@@ -20,14 +15,8 @@ function Tile({ href, ...p }: { href: string } & React.ComponentProps<typeof Sta
 /** Four headline numbers (collections today fold into "this month"; classes today live on the timetable). Collections come from the daily summary and dues from one aggregate, so this stays fast at 10,000 students. */
 export async function OwnerKpis({ ctx }: { ctx: DashCtx }) {
   const db = await getDb();
-  const { scope, today } = ctx;
-  const [students, todayFees, monthFees, dues, admissions, requests] = await Promise.all([
-    countStudents(db, scope),
-    feeSummary(db, scope, { from: today, to: today }),
-    feeSummary(db, scope, { from: `${today.slice(0, 7)}-01`, to: today }),
-    duesTotalOnce(db, scope, today),
-    countPendingRequests(db, scope),
-    pendingRequestCount(db, scope),
+  const [{students, todayFees, monthFees, admissions, requests}, dues] = await Promise.all([
+    headline(ctx,db), dashboardDues(ctx,db),
   ]);
   const waiting = admissions + requests;
   return (

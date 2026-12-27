@@ -1,10 +1,8 @@
 import { LOW_ATTENDANCE_PERCENT } from "@/lib/attendance-rules";
 import { addDays, formatINR } from "@/lib/money";
-import { countPendingRequests } from "@/server/admissions";
-import { branchComparison, lowAttendanceBatches, unmarkedClasses } from "@/server/dashboards";
-import { pendingRequestCount } from "@/server/requests";
+import { lowAttendanceBatches, unmarkedClasses } from "@/server/dashboards";
 import { NeedsAttention, type AttentionRow } from "./parts";
-import { getDb, prepareToday, type DashCtx } from "./context";
+import { headline, dashboardDues, getDb, prepareToday, type DashCtx } from "./context";
 
 /** The "Needs attention" list for owner and branch admin: waiting admissions and requests, overdue fees, classes nobody marked, weak batches. Each row opens the place to fix it. */
 export async function NeedsAttentionList({ ctx }: { ctx: DashCtx }) {
@@ -12,15 +10,12 @@ export async function NeedsAttentionList({ ctx }: { ctx: DashCtx }) {
   const { scope, today, nowMin } = ctx;
   const yesterday = addDays(today, -1);
   await prepareToday(ctx);
-  const [admissions, requests, low, unmarked, branches] = await Promise.all([
-    countPendingRequests(db, scope),
-    pendingRequestCount(db, scope),
+  const [{admissions, requests}, low, unmarked, {overduePaise,overdueCount}] = await Promise.all([
+    headline(ctx,db),
     lowAttendanceBatches(db, scope, today, 3),
     unmarkedClasses(db, scope, { from: yesterday, to: yesterday, today, nowMin, limit: 1 }),
-    branchComparison(db, scope, today),
+    dashboardDues(ctx,db),
   ]);
-  const overduePaise = branches.reduce((a, b) => a + b.overduePaise, 0);
-  const overdueCount = branches.reduce((a, b) => a + b.overdueCount, 0);
   const rows: AttentionRow[] = [];
   if (overduePaise > 0) rows.push({ key: "dues", href: "/fees/dues", text: `Follow up ${overdueCount} overdue fee${overdueCount === 1 ? "" : "s"}`, meta: formatINR(overduePaise), tone: "bad", testId: "alert-dues" });
   if (admissions) rows.push({ key: "adm", href: "/admissions", text: `Review ${admissions} admission request${admissions === 1 ? "" : "s"}`, meta: "Waiting", tone: "warn" });
