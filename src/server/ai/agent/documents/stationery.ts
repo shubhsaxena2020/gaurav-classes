@@ -1,0 +1,110 @@
+import { UserError } from "@/lib/errors";
+import { cells, centre, labels, type Block, type Spec } from "./spec";
+
+type Style = "centre" | "title" | "name" | "section" | "text" | "field" | "signature" | "head" | "cell" | "photo" | "space";
+export type PrintRow = { values: string[]; style: Style; height: number; size: number; centred: boolean };
+export type PrintLayout = { pages: PrintRow[][]; landscape: boolean; framed: boolean };
+
+function infer(title: string) {
+  if (/certificate/i.test(title)) return "certificate";
+  if (/notice/i.test(title)) return "notice";
+  if (/joining letter/i.test(title)) return "letter";
+  if (/admission form/i.test(title)) return "form";
+  if (/^fee receipt( book)?$/i.test(title)) return "receipt";
+  if (/time ?table|study plan|handout|comparing fractions/i.test(title)) return "poster";
+}
+
+// A single set of printable rows drives both the editable Word document and its PDF counterpart.
+export function printLayout(spec: Spec, blocks: Block[], date: string): PrintLayout | undefined {
+  const layout = spec.layout ?? infer(spec.title);
+  if (!layout || spec.blocks.some(b => !["heading", "paragraph", "list", "fields", "signatures", "table", "blank_table"].includes(b.type))) return;
+  const certificate = layout === "certificate", notice = layout === "notice", receipt = layout === "receipt";
+  const timetable = /time ?table/i.test(spec.title);
+  const framed = certificate || notice;
+  const landscape = spec.landscape ?? (certificate || timetable);
+  const room = landscape ? 490 : 732;
+  const grids = blocks.flatMap(b => b.type === "table" ? [b] : []);
+  if (timetable && !spec.blank && (!grids.length || grids.every(g => g.rows.every(r => r.every(v => !v)))))
+    throw new UserError("Read timetable for the requested batch with query_data, then use a table with weekday, start, end, subject, teacher and room. Only use blank for an explicitly blank poster.");
+  const fields = spec.blocks.flatMap(b => b.type === "fields" ? b.labels.map((label, i) => ({ label, value: b.values?.[i] ?? "" })) : []);
+  const signs = spec.blocks.flatMap(b => b.type === "signatures" ? b.labels : []);
+  const roster = certificate ? grids[0] : undefined;
+  if (roster && (!roster.rows.length || roster.rows.length > 500)) throw new UserError("Choose between one and 500 certificate recipients.");
+  const pages = (roster?.rows ?? [[]]).map(row => {
+    const rows: PrintRow[] = [];
+    const add = (style: Style, value: string | string[], height: number, size: number, centred = framed) =>
+      rows.push({ style, values: Array.isArray(value) ? value : [value], height, size, centred });
+    const gap = (h: number) => { if (h > 0) add("space", "", h, 1); };
+    const fill = (remaining: number) => gap(Math.max(24, remaining - rows.reduce((s, r) => s + r.height, 0)));
+    const get = (pattern: RegExp) => {
+      const index = roster?.columns.findIndex(c => pattern.test(c.key) || pattern.test(c.label)) ?? -1;
+      return String(row[index] || fields.find(f => pattern.test(f.label))?.value || "____________________________");
+    };
+    const signature = (defaults: string[]) => add("signature", signs.length ? signs : defaults, receipt ? 31 : 44, receipt ? 10 : 12, true);
+    if (certificate) {
+      gap(16);
+      add("centre", centre, 48, 26);
+      add("title", spec.title, 68, 34);
+      add("text", "This is to certify that", 36, 16);
+      add("name", get(/^(awarded to|name|student|student name|recipient)$/i), 60, 30);
+      add("text", spec.blocks.find(b => b.type === "paragraph")?.text || "has successfully completed", 34, 15);
+      add("section", get(/^(course|programme|batch)$/i), 43, 21);
+      add("text", fields.find(f => /date/i.test(f.label))?.value || date, 34, 13);
+      fill(room - 56);
+      signature(["Course teacher", "Centre head"]);
+      return rows;
+    }
+    for (const copy of receipt ? ["Centre copy", "Student copy"] : [""]) {
+      const start = rows.reduce((s, r) => s + r.height, 0);
+      add("centre", [centre, copy || date].join("     /     "), notice ? 58 : receipt ? 21 : 30, notice ? 18 : receipt ? 10 : 12);
+      if (spec.subtitle) add("text", spec.subtitle, 28, 12);
+      if (layout === "letter") {
+        gap(32);
+        add("text", "To", 26, 13);
+        add("section", get(/^(name|to|recipient)$/i), 32, 15);
+        add("text", get(/^branch$/i), 30, 13);
+        gap(32);
+        add("section", "Subject  ·  " + spec.title, 44, 16);
+        add("text", "Dear " + get(/^(name|to|recipient)$/i) + ",", 46, 13);
+        add("text", "We are pleased to welcome you to " + centre + " as " + get(/^(position|role)$/i) +
+          ". Your joining date is " + get(/^joining date$/i) + ". Please arrive by " + get(/^reporting time$/i) + ".", 68, 13);
+      } else add("title", spec.title, notice ? 112 : receipt ? 28 : 58, notice ? 40 : receipt ? 17 : 26);
+      if (layout === "form") add("photo", ["Attach a recent passport-size photograph", "Photo"], 90, 11);
+      let grid = 0;
+      for (const b of spec.blocks) {
+        if (b.type === "heading") add("section", b.text, notice ? 70 : 37, notice ? 26 : 15);
+        if (b.type === "paragraph" || b.type === "list") {
+          for (const text of b.type === "paragraph" ? [b.text] : b.items) {
+            const size = notice ? 23 : 13;
+            add("text", text, Math.max(2, Math.ceil(text.length * size / (landscape ? 1250 : 850))) * size * 1.55, size);
+          }
+        }
+        if (b.type === "fields" && layout !== "letter") {
+          const stride = notice ? 1 : 2;
+          for (let i = 0; i < b.labels.length; i += stride)
+            add("field", b.labels.slice(i, i + stride).map((s, j) => [s, b.values?.[i + j]].filter(Boolean).join("   ")),
+              notice ? 67 : receipt ? 27 : 31, notice ? 19 : receipt ? 10 : 11);
+        }
+        if (b.type === "table" || b.type === "blank_table") {
+          const g = grids[grid++];
+          if (b.type === "blank_table" || b.caption) add("section", g.title, receipt ? 20 : 35, receipt ? 11 : 15);
+          add("head", labels(g), receipt ? 21 : 32, receipt ? 9 : 11, true);
+          for (const r of g.rows) add("cell", cells(g, r), receipt ? 21 : 39, receipt ? 10 : 11, true);
+        }
+      }
+      if (layout === "letter") add("text", "Yours sincerely,", 52, 13);
+      if (layout === "form") {
+        gap(28);
+        add("section", "Declaration", 34, 15);
+        add("text", "I confirm that the details given above are correct to the best of my knowledge.", 46, 12);
+      }
+      if (receipt || signs.length || layout === "form" || layout === "letter") {
+        fill(start + (receipt ? 306 : room - 65));
+        signature(layout === "form" ? ["Parent or guardian", "Admissions officer"] : ["Authorised signature"]);
+      }
+      if (copy === "Centre copy") gap(28);
+    }
+    return rows;
+  });
+  return { pages, framed, landscape };
+}
