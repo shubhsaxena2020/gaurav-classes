@@ -8,7 +8,6 @@ import { listPayments } from "../../../fees";
 import { AuthzError, UserError } from "@/lib/errors";
 import { saveStudentEdits, studentsById } from "../../../students";
 import { isUuid } from "../../../access";
-import { readOnlyRequest } from "../change-request";
 import { aiScope } from "../call";
 import { defineTool, registerTool, type Prepared, type ToolCtx } from "../tools";
 import { Ask, type Plan, type Undo } from "./base";
@@ -150,8 +149,8 @@ registerTool(
         if (!screen && req.action !== "undo") entry(ctx, req.action);
         if (screen && req.action!=="refund") return onScreen(ctx,req.action);
         const values = Array.isArray(req.values) ? req.values : [req.values];
-        if (readOnlyRequest(ctx.userText ?? "", ctx.recentUserText, !!ctx.tainted || !!ctx.attachments?.length, req.action, values))
-          return { kind: "error", message: "Please ask for this change in your own message." };
+        if ((ctx.tainted || ctx.attachments?.length) && values.length > 1)
+          return { kind: "error", message: "Prepare one change per call so each can be checked and confirmed separately." };
         if (screen) return onScreen(ctx,req.action,values[0]?.receipt);
         return (await build(ctx, req)).preview;
       } catch (e) {

@@ -14,8 +14,7 @@ import { printLayout } from "./documents/stationery";
 import { award } from "./documents/records";
 
 export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number[] = [], state: Selection = {}) {
-  if (args.format === "pptx" && (args.blocks.some(b => b.type === "parents_meeting") ||
-    /\bparents?['’]?\s*(?:teacher[s]?\s*)?meeting\b|\bptm\b/i.test([ctx.userText, args.title, args.subtitle].join(" ")))) {
+  if (args.format === "pptx" && args.blocks.length === 1 && args.blocks[0].type === "parents_meeting") {
     const doc = await meeting(ctx);
     if (args.slide_limit === 5) doc.blocks.splice(0, 2);
     return createFile(ctx, { ...doc, slideLimit: args.slide_limit }, args.format, { spec: { format: "pptx", title: "Parents’ meeting", slide_limit: args.slide_limit, blocks: [{ type: "parents_meeting" }] }, sources: [] });
@@ -63,8 +62,7 @@ export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number
   const warning = papers.flatMap(p => p.warning ? [p.title + " · " + p.warning] : []).join(". ");
   const preview = (card: FileCard) => origin ? { ...card, title: card.title + " · " + origin, origin }
     : warning ? { ...card, title: card.title + " · " + warning } : card;
-  if (question.type === "questions" && !question.key_only && (question.with_answers ||
-    /\b(?:with|and|plus|include)\s+(?:an?\s+|the\s+)?(?:answer\s*key|answers|solutions)\b/i.test(ctx.userText ?? ""))) {
+  if (question.type === "questions" && !question.key_only && question.with_answers) {
     const paper: Spec = { ...args, blocks: [{ ...question, with_answers: false }] };
     const key: Spec = { ...args, blocks: [{ ...question, key_only: true, with_answers: false }] };
     const answers = await resolveSpec(key, results, ctx.now, readPaper);
@@ -99,13 +97,11 @@ export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number
 
 registerTool(defineTool({
   name: "make_file", perm: "assistant.use", kind: "read", schema: fileRequest,
-  description: "Make downloads with title, blocks and format or formats. To change the last file use edit ({} for layout, format or appending blocks). Use query_data or person_report refs for records. Never invent rows. Use blank_columns for write-in columns. For forms use fields with labels and supplied values, signatures and blank_table. Certificate layout accepts a student and course table or Name and Course fields. Letter fields are Name, Position, Branch, Joining date and Reporting time. For timetable posters read the batch timetable first. Use parents_meeting alone for shared slides. For fee_reminders, attendance_register, marksheet or daily_receipts use ungrouped fees, attendance (one batch and month), test_results (one test) or payments with all columns. Use questions alone with test for saved papers or bank for new papers. For a mock pass bank.sections with subject, chapter, count, marks and negative, or bank.pattern. Shortages are generated and independently checked automatically. Report the source counts and review numbers. Use sets [A,B,C] if requested, with_answers for a separate key or key_only for just the key.",
+  description: "Make downloads with title, blocks and format or formats. To change the last file use edit ({} for layout, format or appending blocks). Use query_data or person_report refs for records. Never invent rows. Use blank_columns for write-in columns. For forms use fields with labels and supplied values, signatures and blank_table. Certificate layout accepts a student and course table or Name and Course fields. Letter fields are Name, Position, Branch, Joining date and Reporting time. For timetable posters read the batch timetable first. Use parents_meeting alone only for the standard slide deck. For custom slides specify the requested blocks. Use half_page for two letters per page. For fee_reminders, attendance_register, marksheet or daily_receipts use ungrouped fees, attendance (one batch and month), test_results (one test) or payments with all columns. Use questions alone with test for saved papers or bank for new papers. For a mock pass bank.sections with subject, chapter, count, marks and negative, or bank.pattern. Shortages are generated and independently checked automatically. Report the source counts and review numbers. Use sets [A,B,C] if requested, with_answers for a separate key or key_only for just the key.",
   async prepare(ctx, args) {
     const { edit, formats, ...input } = args;
     const previous = edit ? await revise(ctx, args) : undefined;
     const base = previous?.spec ?? fileSpec.parse({ ...input, format: args.format ?? formats?.[0] });
-    if (base.blocks.some(b => b.type === "fee_reminders") && /\b(?:two|2)\s+(?:letters?\s+)?(?:per|on (?:one|a)|to (?:one|a))\s+(?:a4\s+)?page\b/i.test(ctx.userText ?? ""))
-      base.half_page = true;
     const cards: (FileCard & { origin?: string; note?: string })[] = [], failed: string[] = [];
     const state = { edition: previous?.edition };
     for (const format of new Set(formats ?? [base.format])) {

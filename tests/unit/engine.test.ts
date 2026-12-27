@@ -59,6 +59,18 @@ describe("streaming assistant", () => {
     expect(JSON.stringify(card?.preview)).toContain("1234");
   });
 
+  it("flags external details, keeps the message visible and separates changes", async () => {
+    const attachment = await saveAttachment(db, owner, new File(["Closed on Friday."], "notice.txt"));
+    const answer = await propose(owner, "post_notice", { title: "Friday", body: "Closed on Friday.", target: "all" },
+      "Post a notice that there is no change in timing", [attachment.id]);
+    const card = answer.cards.find(c => c.type === "preview");
+    expect(card?.preview.warnings?.join(" ")).toContain("attachment");
+    expect(card?.preview.lines).toContainEqual({ label: "Message", value: "Closed on Friday." });
+    const tool = toolsFor("super_admin").find(t => t.name === "do_action")!;
+    expect(await tool.prepare({ ...ctx(owner), tainted: true }, { action: "add_student", values: [{}, {}] }))
+      .toMatchObject({ kind: "error", message: expect.stringContaining("separately") });
+  });
+
   it("keeps raw join keys out of visible query tables", async () => {
     const result = await propose(teacher, "query_data", { dataset: "tests", show: true }, "List my tests");
     const report = result.cards.find(c => c.type === "report");

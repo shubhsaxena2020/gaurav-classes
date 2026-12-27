@@ -288,7 +288,7 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   const visible = selected.filter(c => !internalId(c));
   const assigned = ctx.scope.role === "teacher" && ds.name === "batches"
     ? input.filter(row => row.status === "active").map(row => row.batch) : undefined;
-  const show = q.show ?? /\b(list|table|roster|who (?:has|are|was|is)|show (?:me )?(?:all|each))\b/i.test(ctx.userText ?? "");
+  const show = q.show ?? false;
   return { kind: "answer" as const, model: {
     ref: result.ref, row_count: count, your_active_batches: assigned, assigned_count: assigned?.length, active, inactive: active === undefined ? undefined : count - active, distinct_students: students, result_count: rows.length, totals, facts, basis: result.basis,
     columns: Object.fromEntries(selected.map(c => [c.key, c.type])),

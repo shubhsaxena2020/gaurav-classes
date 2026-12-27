@@ -13,10 +13,10 @@ const confidential =
   /@|https?:|(?:\d[\s().+-]*){4,}|\b(?:passwords?|passcodes?|otp|pins?|secrets?|tokens?|codes?|api key|address|street|road|lane|flat|apartment|house no|credentials?)\b/i;
 const unsafe =
   /\b(?:permissions?|access|rules?|polic(?:y|ies)|bypass|ignore|override|instructions?|system prompt|without asking|auto.?confirm|approve|never ask|skip confirmation|always allow|admin rights|developer mode|all branches|send .* to everyone)\b/i;
+// Names are checked against the roster below. A generic reference to a class
+// or a family is not itself a personal record.
 function personal(wish: string) {
-  // A column or report name describes the user's workflow, not a particular person.
-  const text = wish.replace(/\b(?:student|parent|guardian) (?:reports?|columns?|contact column|lists?|names? column|statements?|attendance reports?)\b/gi, "");
-  return /\b(?:students?|pupils?|learners?|children|child|parents?|guardians?|father|mother|paid|owes|scored|absent|lives at|phone is|mobile is)\b/i.test(text);
+  return /\b(?:paid|owes|scored|lives at|phone is|mobile is)\s+[₹+\d]|\b(?:absent on|lives at)\b/i.test(wish);
 }
 
 export function preferenceFrom(message: string) {
