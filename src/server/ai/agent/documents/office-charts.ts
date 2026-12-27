@@ -31,8 +31,9 @@ function chart(g: Grid, sheet: string, word: boolean) {
     return `<c:ser><c:idx val="${i}"/><c:order val="${i}"/><c:tx><c:v>${xml(c.label)}</c:v></c:tx>
       ${donut ? "" : "<c:spPr>" + paint + "</c:spPr>"}<c:cat>${cache(0, false)}</c:cat><c:val>${cache(i + 1, true)}</c:val></c:ser>`;
   }).join("");
+  const min = g.rows.every(row => row.slice(1).every(v => Number(v) >= 0)) ? '<c:min val="0"/>' : "";
   const axes = `<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:tickLblPos val="nextTo"/><c:crossAx val="2"/></c:catAx>
-    <c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/><c:numFmt formatCode="${fmt}" sourceLinked="0"/><c:tickLblPos val="nextTo"/><c:crossAx val="1"/></c:valAx>`;
+    <c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/>${min}</c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/><c:numFmt formatCode="${fmt}" sourceLinked="0"/><c:tickLblPos val="nextTo"/><c:crossAx val="1"/></c:valAx>`;
   return header + `<c:chartSpace xmlns:c="${drawing}/chart" xmlns:a="${drawing}/main" xmlns:r="${rel}">
     <c:chart><c:autoTitleDeleted val="1"/><c:plotArea><c:${style}>
     ${donut ? '<c:varyColors val="1"/>' : line ? '<c:grouping val="standard"/>' : '<c:barDir val="col"/><c:grouping val="' + (stacked ? "stacked" : "clustered") + '"/>'}

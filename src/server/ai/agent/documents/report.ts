@@ -3,7 +3,7 @@ import type { CardSource, ChartCard } from "../events";
 import { refreshReport } from "../reports";
 import type { ToolCtx } from "../tools";
 import { WorkResults, type Cell, type CellType, type WorkResult } from "../work";
-import { grid, type Block, type DocumentSpec, type Grid } from "./spec";
+import { cellValue, chartKind, grid, readableMonths, type Block, type DocumentSpec, type Grid } from "./spec";
 
 // Older refresh tools return formatted cells only. Rehydrate their units on the server.
 function parse(s: string): { value: Cell; unit: CellType } {
@@ -17,19 +17,20 @@ function parse(s: string): { value: Cell; unit: CellType } {
 }
 
 function chart(c: ChartCard): Grid {
-  return { type: "chart", kind: c.kind, title: c.title, basis: c.note ?? "",
+  return { type: "chart", kind: chartKind(c.kind, c.labels), title: readableMonths(c.title), basis: readableMonths(c.note ?? ""),
     columns: [{ key: "label", label: "Category", type: "text" }, ...c.series.map((s, i) => ({
       label: s.name, key: String(i), type: c.unit === "count" ? "number" as const : c.unit }))],
-    rows: c.labels.map((label, i) => [label, ...c.series.map(s => s.values[i])]) };
+    rows: c.labels.map((label, i) => [readableMonths(label), ...c.series.map(s => s.values[i])]) };
 }
 
-function personSummary(tables: WorkResult[]): Grid {
+function personSummary(tables: WorkResult[]): Grid | undefined {
   const payments = tables.find(t => t.source.args.table === "Collections and refunds handled");
   if (payments?.rows.length) {
     const groups = Map.groupBy(payments.rows, row => String(row.mode));
     return { type: "chart", title: "Net collections by payment method", basis: "Refunds deducted", kind: "bar",
       columns: [{ key: "mode", label: "Method", type: "text" }, { key: "amount", label: "Net", type: "rupees" }],
-      rows: Array.from(groups, ([mode, rows]) => [mode, rows.reduce((n, r) => n + Math.round(Number(r.amount) * 100), 0) / 100]) };
+      rows: Array.from(groups, ([mode, rows]) => [cellValue(mode, { key: "mode", label: "Method", type: "text" }),
+        rows.reduce((n, r) => n + Math.round(Number(r.amount) * 100), 0) / 100]) };
   }
   for (const [section, key, value] of [["Monthly attendance", "month", "percent"], ["Batches", "batch", "students"],
     ["Test results", "test", "score"], ["Active fees", "batch", "balance"]]) {
@@ -37,13 +38,10 @@ function personSummary(tables: WorkResult[]): Grid {
     if (!t) continue;
     const label = t.columns.find(c => c.key === key), series = t.columns.find(c => c.key === value);
     const rows = t.rows.filter(row => typeof row[value] === "number").slice(0, 6);
-    if (!label || !series || !rows.length) continue;
+    if (!label || !series || rows.length < 3) continue;
     if (key === "month") rows.reverse();
     return grid({ ...t, rows, basis: "Up to six recorded entries" }, [label, series], section === "Batches" ? "Students by batch" : section, "bar");
   }
-  return { type: "chart", title: "Records by section", basis: "", kind: "bar",
-    columns: [{ key: "section", label: "Section", type: "text" }, { key: "count", label: "Records", type: "number" }],
-    rows: tables.filter(t => t.source.args.table !== "Profile").slice(0, 5).map(t => [String(t.source.args.table), t.rows.length]) };
 }
 
 /** Only the read descriptor comes from the browser. Never accept cached card content. */
@@ -60,9 +58,17 @@ export async function reportDocument(ctx: ToolCtx, source: CardSource): Promise<
     const missing = tables.filter(t => !t.rows.length).map(t => t.source.args.table);
     if (!card.stats.length) blocks.push({ type: "stats", items: tables.filter(t => t.source.args.table !== "Profile").slice(0, 3).map(t => ({
       label: String(t.source.args.table), value: t.rows.length, unit: "number" })) });
-    const alerts = card.sections.filter(s => s.text && !s.columns).map(s => s.text).join(" ");
+    const overdue = tables.find(t => t.source.args.table === "Instalments")?.rows
+      .filter(r => r.status === "overdue" && Number(r.balance) > 0).map(r => String(r.date)).sort();
+    let alerts = card.sections.filter(s => s.heading === "Needs attention").map(s => s.text).join(" ");
+    if (overdue?.length) {
+      const since = new Set(overdue).size === 1 ? " since " : ", oldest instalment due on ";
+      alerts = alerts.replace(" overdue.", " overdue" + since + formatDate(overdue[0]) + ". Please contact the accounts team.");
+    }
     blocks.push({ type: "heading", text: "Needs attention" },
-      { type: "paragraph", text: alerts || "No alerts were recorded for this report." }, personSummary(tables), { type: "page_break" });
+      { type: "paragraph", text: readableMonths(alerts) || "No alerts were recorded for this report." });
+    const summary = personSummary(tables);
+    if (summary && summary.rows.length >= 3) blocks.push(summary);
     for (const t of filled) blocks.push(grid({ ...t, basis: card.sections.find(s => s.heading === t.source.args.table)?.text ?? "" },
       t.columns, String(t.source.args.table)));
     if (missing.length) blocks.push({ type: "paragraph", text: "Not recorded — " + missing.join(", ") + "." });

@@ -111,10 +111,19 @@ describe("assistant documents", () => {
     expect(pages.filter(p => p.includes("<a:tbl>"))).toHaveLength(pages.length - 1);
     expect(pages.join("").match(/₹\d+\.15/g)).toHaveLength(200);
   });
+  it("uses bars for comparisons, keeps lines for dates and never averages branch percentages", async () => {
+    const line = { type: "chart" as const, kind: "line" as const, ref: "R1", label: "name", values: ["rate"] };
+    const doc = await resolve([line]);
+    expect(doc.blocks[0]).toMatchObject({ kind: "bar" });
+    expect((await resolve([{ ...line, label: "date" }])).blocks[0]).toMatchObject({ kind: "line" });
+    const deck = unzipSync((await slides(doc)).bytes);
+    expect(strFromU8(deck["ppt/slides/slide2.xml"])).not.toContain("Mean of values");
+    expect(strFromU8(deck[Object.keys(deck).find(k => /^ppt\/charts\/chart\d+\.xml$/.test(k))!])).toContain("c:barChart");
+  });
   it("embeds chart values with an editable workbook", async () => {
     const doc = await resolve([{ type: "chart", ref: "R1", kind: "bar", label: "name", values: ["fee"] }]);
     const deck = unzipSync((await slides(doc)).bytes);
-    const chart = strFromU8(deck["ppt/charts/chart1.xml"]);
+    const chart = strFromU8(deck[Object.keys(deck).find(k => /^ppt\/charts\/chart\d+\.xml$/.test(k))!]);
     for (const r of records().all()[0].rows) expect(chart).toContain("<c:v>" + r.fee + "</c:v>");
     expect(Object.keys(deck).some(k => k.startsWith("ppt/embeddings/") && k.endsWith(".xlsx"))).toBe(true);
     const excel = unzipSync((await xlsx(doc)).bytes);

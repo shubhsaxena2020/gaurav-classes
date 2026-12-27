@@ -64,7 +64,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     const weights = headers.map((s, i) => Math.min(2.4, Math.max(1, ...rows.slice(0, 40).map(row => Math.max(row[i].length, s.length) / 14))));
     const widths = register ? weights.map((_, i) => i ? (w - 132) / (headers.length - 1) : 132) : weights.map(v => w * v / weights.reduce((a, b) => a + b));
     const pad = register ? 2 : 6;
-    const rowHeight = (row: string[], head = false) => Math.max(...row.map((v, i) => height(v, widths[i] - 2 * pad, font, head))) + 7;
+    const rowHeight = (row: string[], head = false) => Math.max(...row.map((v, i) => height(v, widths[i] - 2 * pad, font, head))) + 6;
     function draw(row: string[], h: number, index: number) {
       rect(margin, y, w, h, index < 0 ? navy : index % 2 ? light : "#FFFFFF");
       let x = margin;
@@ -76,14 +76,17 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
       y += h;
     }
     const head = rowHeight(headers, true);
-    room((title ? height(title, w, 13, true) + 3 : 0) + (basis ? height(basis, w, 9) + 6 : 0) + head + (rows.length ? rowHeight(rows[0]) : 26));
+    const daily = rows.at(-1)?.[0] === "Daily total";
+    const first = daily && rows.length <= 4 ? rows.reduce((sum, row) => sum + rowHeight(row), 0) : rows.length ? rowHeight(rows[0]) : 26;
+    room((title ? height(title, w, 13, true) + 3 : 0) + (basis ? height(basis, w, 9) + 6 : 0) + head + first);
     if (title) para(title, 13, true, navy, 3);
     if (basis) para(basis, 9, false, muted);
     draw(headers, head, -1);
     if (!rows.length) para(empty);
     rows.forEach((row, i) => {
       const h = rowHeight(row);
-      if (y + h > bottom) {
+      const keep = daily && i === rows.length - 2 ? rowHeight(rows[i + 1]) : 0;
+      if (y + h + keep > bottom) {
         page();
         room(head + h + (title ? height(title, w, 13, true) + 3 : 0));
         if (title) para(title, 13, true, navy, 3);
@@ -115,7 +118,8 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
       const heights = legend.map(l => height(l, legendW - 17, 9) + 4);
       const labelW = (w - 68) / subset.length;
       const labelH = Math.max(...subset.map(l => height(l, labelW - 4, 8)));
-      const h = donut ? Math.max(190, heights.reduce((a, b) => a + b)) : 171 + labelH + Math.max(...heights);
+      const plot = 122;
+      const h = donut ? Math.max(190, heights.reduce((a, b) => a + b)) : plot + 28 + labelH + Math.max(...heights);
       room(h + height(title, w, 13, true) + height(g.basis, w, 9) + 22);
       para(title, 13, true, navy, 2);
       if (g.basis) para(g.basis, 9, false, muted);
@@ -144,7 +148,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
         text(display(sum, unit), margin + 55, y + 83, 85, 11, true);
       } else {
         top += Math.max(...heights) + 11;
-        const scale = (v: number) => top + 143 * (max - v) / (max - min || 1);
+        const scale = (v: number) => top + plot * (max - v) / (max - min || 1);
         const x0 = margin + 68;
         for (let i = 0; i <= 4; i++) {
           const v = min + (max - min) * i / 4;
@@ -154,7 +158,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
         }
         subset.forEach((label, i) => {
           const x = x0 + labelW * i;
-          text(label, x + 2, top + 149, labelW - 4, 8);
+          text(label, x + 2, top + plot + 6, labelW - 4, 8);
           let pos = 0, neg = 0;
           values[i + offset].forEach((v, j) => {
             if (g.kind === "line") {

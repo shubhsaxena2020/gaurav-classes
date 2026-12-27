@@ -51,7 +51,8 @@ export function officeBlocks(template: Template, r: WorkResult, format: Format):
         }).filter(Boolean).join("/");
         return row;
       }).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
-      return [{ type: "table", columns, rows, title: first.batch + "   /   " + month,
+      const period = new Date(Date.UTC(year, m - 1, 1)).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+      return [{ type: "table", columns, rows, title: first.batch + "   /   " + period,
         basis: "P present   ·   L late   ·   A absent   ·   E excused leave   ·   M medical   ·   Blank means no record. Numbers count lessons.", register: true }];
     }
     case "marksheet": {

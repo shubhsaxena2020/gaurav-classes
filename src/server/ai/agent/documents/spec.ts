@@ -39,6 +39,20 @@ export type Block = Exclude<Input, { ref: string } | { type: "stats" | "question
 export type DocumentSpec = { title: string; subtitle?: string; date: string; blocks: Block[] };
 export type Output = { bytes: Buffer; parts?: number };
 export const centre = "Gaurav Classes";
+const month = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+export function readableMonths(text: string) {
+  return text.replace(/\b\d{4}-(?:0[1-9]|1[0-2])\b(?!-\d)/g, s => month.format(new Date(s + "-01T00:00:00Z")));
+}
+export function chartKind(kind: Grid["kind"], labels: Cell[], column?: Column) {
+  if (kind !== "line" || column?.type === "date" || /^(month|year|week|weekday|hour|quarter|time)$/i.test(column?.key ?? "")) return kind;
+  return labels.every(v => /^(?:\d{4}(?:-\d\d(?:-\d\d)?)?|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*(?: \d{4})?|\d{1,2} [A-Z][a-z]{2} \d{4})$/.test(String(v))) ? kind : "bar";
+}
+export function cellValue(value: Cell, column: Column): Cell {
+  if (typeof value !== "string" || column.type !== "text") return value;
+  if (column.key === "mode" && value.toLowerCase() === "upi") return "UPI";
+  if (["mode", "kind", "role", "status", "covered"].includes(column.key)) return value.charAt(0).toUpperCase() + value.slice(1);
+  return readableMonths(value);
+}
 export const numeric = (type: CellType) => type === "number" || type === "percent" || type === "rupees";
 export function display(v: Cell, type: CellType) {
   if (v == null) return "—";
@@ -78,10 +92,11 @@ export function grid(r: WorkResult, columns = r.columns, title = r.title, kind?:
       throw new UserError("Use numeric series of one unit and only one series for a doughnut.");
     if (r.rows.length > 60) throw new UserError("Group the results into at most 60 chart labels, or use a table.");
   }
-  const rows = r.rows.map(row => columns.map(c => row[c.key] ?? null));
+  const rows = r.rows.map(row => columns.map(c => cellValue(row[c.key] ?? null, c)));
   if (kind && rows.some(row => row.slice(1).some(v => typeof v !== "number" || (kind === "donut" && v < 0))))
     throw new UserError("Exclude missing values and use non-negative amounts for a doughnut.");
-  return { type: kind ? "chart" : "table", title, basis: r.basis, columns, rows, kind };
+  return { type: kind ? "chart" : "table", title: readableMonths(title), basis: readableMonths(r.basis), columns, rows,
+    kind: kind && chartKind(kind, rows.map(r => r[0]), columns[0]) };
 }
 
 export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, paper: (q: Questions) => Promise<Paper>,
@@ -102,7 +117,13 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
     switch (b.type) {
       case "parents_meeting": throw new UserError("Choose PowerPoint for the parents' meeting.");
       case "attendance_register": case "daily_receipts": case "marksheet": case "fee_reminders":
-        for (const block of officeBlocks(b.type, get(b.ref), spec.format)) add(block);
+        for (const block of officeBlocks(b.type, get(b.ref), spec.format)) {
+          if (block.type === "table") {
+            block.title = readableMonths(block.title);
+            block.rows = block.rows.map(row => row.map((v, i) => cellValue(v, block.columns[i])));
+          }
+          add(block);
+        }
         break;
       case "table": {
         const r = get(b.ref);

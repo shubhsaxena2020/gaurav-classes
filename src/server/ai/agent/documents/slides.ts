@@ -86,14 +86,12 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
           ? leader + " collected the most — " + best
           : leader + "   /   Highest " + primary.name.toLowerCase() + " at " + best;
       const s = slide(title, [g.title, g.basis].filter(Boolean).join("   /   "));
-      const detail = unit === "rupees" ? values.reduce((sum, n) => sum + Math.round(n * 100), 0) / 100
-        : values.reduce((sum, n) => sum + n, 0) / values.length;
       const figures = rows.length === 1 ? series.map(a => [a.name, display(a.values[0], unit)]) :
-        [[unit === "rupees" ? "Total shown" : "Mean of values shown", display(Math.round(detail * 100) / 100, unit)],
-          [tied ? "Joint highest" : leader, best], [labels[values.indexOf(low)], display(low, unit)]];
+        [[tied ? "Joint highest" : leader, best], [labels[values.indexOf(low)], display(low, unit)]];
+      if (rows.length > 1 && unit === "rupees") figures.unshift(["Total shown", display(values.reduce((sum, n) => sum + Math.round(n * 100), 0) / 100, unit)]);
       s.addShape(deck.ShapeType.line, { x: 9.01, y: 2.3, w: 0, h: 4.15, line: { color: "B6D5D5", width: 1.5 } });
       figures.slice(0, 3).forEach(([label, value], index) => {
-        const y = 2.34 + 1.4 * index;
+        const y = 2.34 + (index + .5) * 4.2 / Math.min(3, figures.length) - .7;
         s.addText(value, { ...fit, x: 9.4, y, w: 3.3, h: .6, bold: true, fontSize: 26, color: teal });
         s.addText(label, { ...fit, x: 9.4, y: y + .61, w: 3.25, h: .55, fontSize: 15, color: muted });
       });
@@ -101,6 +99,7 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
         x: .65, y: 2.22, w: 8.08, h: 4.38, chartColors: colors, showLegend: true, legendPos: donut ? "r" : "b",
         legendFontSize: 13, showPercent: donut, showValue: !donut && series.length === 1, dataLabelFormatCode: fmt, dataLabelPosition: line ? "t" : "outEnd",
         valAxisLabelFormatCode: fmt, catAxisLabelFontSize: 12, valAxisLabelFontSize: 12, lineSize: 3,
+        ...(Math.min(...series.flatMap(s => s.values)) >= 0 ? { valAxisMinVal: 0 } : {}),
         ...(unit === "percent" && Math.max(...series.flatMap(s => s.values)) <= 100 ? { valAxisMaxVal: 100 } : {}),
         barDir: labels.some(l => l.length > 15) ? "bar" : "col", barGrouping: g.kind === "stacked" ? "stacked" : "clustered",
       });
