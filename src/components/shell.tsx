@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import Link from "@/components/ui/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BookOpen, Building2, CalendarDays, ClipboardCheck, ClipboardList, Library, GraduationCap, IndianRupee, Inbox, Layers, LayoutDashboard, ScrollText, UserRound, Users, Activity, Megaphone, NotebookPen, ChartColumn, Sparkles, DatabaseBackup, Upload, PanelLeftClose, PanelLeftOpen, Search, Ellipsis, Settings, CircleHelp, ChevronRight, MessageSquareText, CheckCheck, BellRing, ListChecks, Phone, Trophy, FolderOpen, TrendingUp, ShoppingBag, Package, Receipt, type LucideIcon } from "lucide-react";
+import { BookOpen, Building2, CalendarDays, ClipboardCheck, ClipboardList, Library, GraduationCap, IndianRupee, Inbox, Layers, LayoutDashboard, ScrollText, UserRound, Users, Activity, Megaphone, NotebookPen, ChartColumn, Sparkles, DatabaseBackup, Upload, PanelLeftClose, PanelLeftOpen, Search, Ellipsis, Settings, CircleHelp, ChevronRight, MessageSquareText, CheckCheck, BellRing, ListChecks, Phone, Trophy, FolderOpen, TrendingUp, ShoppingBag, Package, Receipt, Radio, Video, ListTodo, type LucideIcon } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { Dialog } from "@/components/ui/dialog";
 import { IconButton } from "@/components/ui/button";
@@ -14,7 +14,7 @@ import { PendingPage } from "@/components/ui/nav-pending";
 import { cn } from "@/lib/utils";
 
 const ICONS: Record<string, LucideIcon> = {
-  dashboard: LayoutDashboard, branches: Building2, staff: Users, audit: ScrollText, portal: GraduationCap, programmes: BookOpen, batches: Layers, students: UserRound, admissions: Inbox, fees: IndianRupee, attendance: ClipboardCheck, timetable: CalendarDays, content: Library, tests: ClipboardList, announcements: Megaphone, notes: NotebookPen, reports: ChartColumn, ai: Sparkles, backup: DatabaseBackup, system: Activity, imports: Upload, inbox: BellRing, approvals: CheckCheck, notifications: Megaphone, syllabus: ListChecks, feedback: MessageSquareText, calendar: CalendarDays, contacts: Phone, wins: Trophy, homework: ClipboardList, remarks: MessageSquareText, documents: FolderOpen, progress: TrendingUp, store: ShoppingBag, orders: Package, bills: Receipt,
+  live: Radio, classes: Video, plan: ListTodo, dashboard: LayoutDashboard, branches: Building2, staff: Users, audit: ScrollText, portal: GraduationCap, programmes: BookOpen, batches: Layers, students: UserRound, admissions: Inbox, fees: IndianRupee, attendance: ClipboardCheck, timetable: CalendarDays, content: Library, tests: ClipboardList, announcements: Megaphone, notes: NotebookPen, reports: ChartColumn, ai: Sparkles, backup: DatabaseBackup, system: Activity, imports: Upload, inbox: BellRing, approvals: CheckCheck, notifications: Megaphone, syllabus: ListChecks, feedback: MessageSquareText, calendar: CalendarDays, contacts: Phone, wins: Trophy, homework: ClipboardList, remarks: MessageSquareText, documents: FolderOpen, progress: TrendingUp, store: ShoppingBag, orders: Package, bills: Receipt,
 };
 
 const MORE = "More";
@@ -46,7 +46,7 @@ function useIntentPrefetch() {
   };
 }
 
-const GROUPS = ["Overview", "Academics", "Money", "People"];
+
 
 function NavLink({ i, rail, onNavigate, active, intent }: { i: NavItem; rail?: boolean; onNavigate?: () => void; active: boolean; intent: ReturnType<typeof useIntentPrefetch> }) {
   const Icon = ICONS[i.icon];
@@ -76,7 +76,7 @@ function NavList({ items, rail, onNavigate, moreOpen }: { items: NavItem[]; rail
   const intent = useIntentPrefetch();
   const main = items.filter((i) => i.section !== MORE);
   const more = items.filter((i) => i.section === MORE);
-  const sections = [...GROUPS.filter((g) => main.some((i) => i.section === g)), ...new Set(main.map((i) => i.section).filter((s) => !GROUPS.includes(s)))];
+  const sections = [...new Set(main.map(i => i.section))];
   // Only the most specific match is active ("/tests/generator" must not light up "Tests" as well).
   const currentHref = [...items].sort((a, b) => b.href.length - a.href.length).find((i) => isActive(pathname, i.href))?.href;
   const moreActive = more.some((i) => i.href === currentHref);
@@ -176,7 +176,7 @@ export function AppShell({
       {/* Phone "More": the full menu in a bottom sheet. */}
       <Dialog open={more} onClose={() => setMore(false)} title="All pages" side="bottom" className="lg:hidden">
         <div className="-mx-5 -mb-5 bg-surface px-2 pb-4 pt-2">
-          <NavList items={items} onNavigate={() => setMore(false)} moreOpen />
+          <NavList items={items.filter(i => !tabs.some(t => t.href === i.href))} onNavigate={() => setMore(false)} moreOpen />
         </div>
       </Dialog>
 

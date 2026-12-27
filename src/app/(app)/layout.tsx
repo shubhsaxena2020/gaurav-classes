@@ -43,7 +43,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     // Desktop menu: the phone tabs plus the pages that a phone reaches from the home screen.
     const rail: RailItem[] =
       user.role === "student"
-        ? [...tabs.map((x) => ({ href: x.href, label: x.label, icon: x.icon })), { href: "/learn/notes", label: "My notes", icon: "notes" as const }, { href: "/requests", label: "Requests", icon: "requests" as const }, { href: "/inbox", label: "Inbox", icon: "inbox" as const }, ...R3_FAMILY_LINKS]
+        ? [...tabs.map((x) => ({ href: x.href, label: x.label, icon: x.icon })), { href: "/classes", label: "Live classes", icon: "classes" as const }, { href: "/learn/notes", label: "My notes", icon: "notes" as const }, { href: "/requests", label: "Requests", icon: "requests" as const }, { href: "/inbox", label: "Inbox", icon: "inbox" as const }, ...R3_FAMILY_LINKS]
         : [...tabs.map((x) => ({ href: x.href, label: x.label, icon: x.icon })), { href: "/requests", label: "Requests", icon: "requests" as const }, { href: "/inbox", label: "Inbox", icon: "inbox" as const }, ...R3_FAMILY_LINKS];
     return (
       <MobileShell tabs={tabs} rail={rail} user={{ name: user.name, roleLabel: ROLE_LABEL[user.role] }} labels={{ tagline: sample ? "Sample data" : "", signOut: t("common.signOut"), menu: t("common.menu") }}>
@@ -99,21 +99,26 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (can(user.role, "wins.view")) items.push({ href: "/wins", label: "Wins", icon: "wins", section: t("nav.section.communicate") });
   if (can(user.role, "contacts.view")) items.push({ href: "/contacts", label: "Contacts", icon: "contacts", section: t("nav.section.communicate") });
   if (can(user.role, "portal.view")) items.push({ href: "/portal", label: t("nav.portal"), icon: "portal", section: t("nav.section.manage") });
-  if (can(user.role, "live.view")) items.push({ href: "/live", label: "Live dashboard", icon: "dashboard", section: "Overview" });
-  if (can(user.role, "live.host")) items.push({ href: "/classes", label: "Live classes", icon: "content", section: "Academics" });
+  if (can(user.role, "live.view")) items.push({ href: "/live", label: "Live dashboard", icon: "live", section: "Overview" });
+  if (can(user.role, "live.host")) items.push({ href: "/classes", label: "Live classes", icon: "classes", section: "Academics" });
 
   if (can(user.role, "store.read")) items.push({ href: "/products", label: "Store", icon: "store", section: "Money" });
   if (can(user.role, "store.manage")) items.push({ href: "/orders", label: "Orders", icon: "orders", section: "Money" }, { href: "/bills", label: "Bills", icon: "bills", section: "Money" });
-  if (can(user.role, "plan.manage")) items.push({ href: "/plan", label: "Centre plan", icon: "tests", section: t("nav.section.manage") });
+  if (can(user.role, "plan.manage")) items.push({ href: "/plan", label: "Centre plan", icon: "plan", section: t("nav.section.manage") });
 
-  // Sidebar groups (Overview / Academics / Money / People); anything not listed here folds under "More (n)". Order inside a group follows this list.
-  const GROUP: [string, string][] = [["/dashboard", "Overview"], ["/portal", "Overview"], ["/assistant", "Overview"], ["/batches", "Academics"], ["/attendance", "Academics"], ["/timetable", "Academics"], ["/tests", "Academics"], ["/tests/generator", "Academics"], ["/homework", "Academics"], ["/fees", "Money"], ["/reports", "Money"], ["/students", "People"], ["/admissions", "People"], ["/approvals", "People"], ["/announcements", "People"], ["/inbox", "People"], ["/staff", "People"]];
-  GROUP.splice(1, 0, ["/live", "Overview"]);
-  GROUP.splice(GROUP.findIndex(([h]) => h === "/timetable") + 1, 0, ["/classes", "Academics"]);
-  GROUP.push(["/orders", "Money"], ["/bills", "Money"], ["/products", "Money"]);
-  const rank = (h: string) => { const i = GROUP.findIndex(([x]) => x === h); return i < 0 ? 999 : i; };
-  items.forEach((i) => { i.section = GROUP.find(([h]) => h === i.href)?.[1] ?? "More"; });
-  items.sort((a, b) => rank(a.href) - rank(b.href));
+  // Use one order for desktop, the phone sheet and keyboard navigation.
+  const sections = {
+    Overview: ["/dashboard", "/portal", "/live", "/plan"],
+    People: ["/students", "/admissions", "/approvals"],
+    Money: ["/fees", "/orders", "/bills", "/products", "/reports"],
+    Academics: ["/attendance", "/timetable", "/classes", "/batches", "/tests", "/homework", "/content"],
+    Messages: ["/inbox", "/announcements", "/notifications"],
+    More: ["/calendar", "/programmes", "/syllabus", "/notes", "/remarks", "/feedback", "/documents", "/wins",
+      "/contacts", "/staff", "/centre", "/imports", "/assistant", "/ai", "/backup", "/system", "/audit"],
+  };
+  const order = Object.values(sections).flat();
+  for (const item of items) item.section = Object.entries(sections).find(([, paths]) => paths.includes(item.href))?.[0] ?? "More";
+  items.sort((a, b) => order.indexOf(a.href) - order.indexOf(b.href));
 
   // Command palette quick actions for this role. The first is the primary one (Enter runs it); N makes a new student.
   const actions: PaletteAction[] = [
@@ -126,7 +131,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ];
 
   // Phone tab bar: the pages this role opens most; everything else is under "More".
-  const favourites = can(user.role, "dashboard.view") ? ["/dashboard", "/students", "/fees", "/timetable"] : ["/portal", "/attendance", "/timetable", "/inbox"];
+  const favourites = can(user.role, "dashboard.view") ? ["/dashboard", "/students", "/fees", "/attendance"] : ["/portal", "/attendance", "/timetable", "/classes"];
   const tabs = favourites.map((h) => items.find((i) => i.href === h)).filter((i): i is NavItem => !!i).map((i) => ({ href: i.href, label: i.label, icon: i.icon }));
   return (
     <AppShell

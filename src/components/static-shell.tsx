@@ -1,7 +1,7 @@
 import Link from "@/components/ui/link";
 import { BarChart3, ClipboardCheck, GraduationCap, Home, IndianRupee, LogOut, Moon, PlayCircle, Sun, type LucideIcon } from "lucide-react";
 import { Brand } from "@/components/brand";
-import { FamilyRail, type RailItem } from "@/components/family-rail";
+import { FamilyMore, FamilyRail, type RailItem } from "@/components/family-rail";
 import { cn } from "@/lib/utils";
 
 /**
@@ -51,11 +51,12 @@ export function StaticShell({ tabs, rail, labels, children }: { tabs: StaticTab[
                   <span className={cn("grid h-7 w-12 place-items-center rounded-full", t.active && "bg-brand-tint")}>
                     <Icon className="size-5" aria-hidden />
                   </span>
-                  <span className="max-w-full truncate">{t.label}</span>
+                  <span className="max-w-full truncate max-[420px]:text-[10px]">{t.label}</span>
                 </a>
               </li>
             );
           })}
+          <FamilyMore items={rail.filter(item => !tabs.some(tab => item.href === tab.href))} />
         </ul>
       </nav>
     </div>
