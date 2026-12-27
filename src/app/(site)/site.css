@@ -1,0 +1,197 @@
+.omr {
+  --ink: #101f45;
+  --red: #d92032;
+  --paper: #faf9f4;
+  --green: #136449;
+  --edge: 6vw;
+  color-scheme: light;
+  background: var(--paper);
+  color: var(--ink);
+  isolation: isolate;
+  position: relative;
+  overflow: clip;
+  font: 500 18px/1.45 var(--font-body), sans-serif;
+}
+.omr a, .omr button { transition: color .22s, background .22s, transform .22s; cursor: pointer }
+.omr :is(button, a):active { transform: scale(.97) }
+.omr :focus-visible { outline: 3px solid var(--green); outline-offset: 5px }
+.omr .world { position: fixed; z-index: -1; inset: 0; pointer-events:none; width:100%; height:100%; visibility:hidden }
+.world[data-ready] { visibility: visible }
+.omr .mast {
+  position:absolute; inset:0 var(--edge) auto; height:100px;
+  display:flex; align-items:center; justify-content:space-between; gap:24px;
+  border-bottom:1px solid #101f4545; z-index: 2;
+  font-size:16px; font-weight:700;
+}
+.imprint { display:flex; align-items:center; gap:10px; color:var(--red); text-transform:uppercase; font: 400 31px/1 var(--press), Impact, sans-serif }
+.omr nav, .omr .actions { display:flex; align-items:center; gap:clamp(24px,3vw,56px) }
+.omr :is(nav a, .under):hover { color:var(--red); transform: translateY(-2px) }
+.omr .login, .omr .action {
+  background:var(--ink); color:white; padding:12px 22px; display:inline-flex; align-items:center; gap:16px;
+  border-radius: 100px; line-height:1; font-weight:750;
+}
+.omr .action { background:var(--red); padding:20px 26px; gap:24px; font-size:18px }
+.omr :is(.action,.login) span { font: 23px/1 Arial; transition:transform .25s }
+.omr :is(.action,.login):hover span { transform: translate(3px,-3px) }
+.omr .action:hover { background:var(--ink) }
+.omr .login:hover { background:var(--red) }
+.omr .under { font-weight:750; text-decoration:underline; text-underline-offset:6px }
+.omr .frame {
+  position:relative; min-height:max(675px,100svh); display:flex; align-items:center;
+  padding: 100px var(--edge) 72px; justify-content:space-between;
+}
+.omr .copy { position:relative; width:45% }
+.omr .opening .copy { width: max-content }
+.omr .art { width:49%; height:min(68svh,52vw); pointer-events:none }
+.omr .opening .art { position:absolute; right:0; width:54%; height:100% }
+.omr .world[data-ready] ~ .opening { min-height:170svh }
+.omr .opening .frame { position:sticky; top:0 }
+.omr .opening .frame::before { content:""; position:absolute; inset:0; z-index:-1; background:center/100% 100% no-repeat url(/site/desktop-0.webp) }
+.omr .world[data-ready] ~ .opening .frame::before { display:none }
+.omr .world[data-ready] ~ .opening .frame::after {
+  content:""; position:absolute; pointer-events:none; inset:0; z-index:-1;
+  background:linear-gradient(90deg,var(--paper) 44%,transparent 54%);
+}
+.omr .cue, .omr .caption {
+  text-transform:uppercase; font: bold 13px/1.4 'Courier New', monospace; letter-spacing:.08em;
+  display:flex; gap:14px; align-items:center;
+}
+.omr .caption i, .omr .folio i { width:48px; height:14px; background:repeating-linear-gradient(90deg,currentColor 0 6px,transparent 6px 9px); color:var(--red) }
+.omr h1, .omr h2 {
+  text-transform:uppercase; font:400 min(6.7vw,11.3svh)/1.07 var(--press),Impact,sans-serif;
+  letter-spacing:-.018em; margin:26px 0 42px; text-wrap: initial;
+}
+.omr em { color:var(--red); font-style:normal }
+.omr h1 span { position:relative }
+.omr h1 svg { position:absolute; left:-3%; bottom:-.07em; width:111%; max-width:none; fill:none; stroke:#292932; stroke-width:3; stroke-linecap:round; stroke-linejoin:round; stroke-dasharray:900; animation:ink-line 1.3s ease-out }
+@keyframes ink-line { from { stroke-dashoffset:900 } to { stroke-dashoffset:0 } }
+.omr .opening h1 { margin-bottom:.62em }
+.omr .cue { position:absolute; bottom:4.8%; font-size:12px }
+.omr .cue b { display:grid; place-content:center; border:1px solid; border-radius:50%; width:36px; height:36px; font:20px Arial; transition: transform .3s }
+.omr .cue:hover b { transform:translateY(5px) }
+.omr .folio { right:var(--edge); bottom:calc(4.8% + 10px) }
+.omr .folio i { width:85px; color:inherit; height:20px; background:repeating-linear-gradient(90deg,currentColor 0 1px,transparent 1px 3px,currentColor 3px 6px,transparent 6px 8px,currentColor 8px 10px,transparent 10px 14px) }
+@media (max-width:950px) {
+  .omr nav { gap:18px; font-size:14px }
+  .omr .mast { height:82px }
+  .omr .imprint { font-size:25px }
+  .omr .imprint svg { width:36px }
+}
+@media (max-width:800px), (max-aspect-ratio: 4/5) {
+  .omr .frame { flex-direction:column; align-items:stretch; justify-content:center; padding-block:78px 54px; min-height:100svh }
+  .omr .opening .frame { justify-content:flex-start; padding-top:max(112px,14svh); min-height:max(720px,100svh) }
+  .omr .copy, .omr .opening .copy { width:100% }
+  .omr .art { width:100%; height:min(40svh,82vw); margin-top:16px }
+  .omr .opening .art { width:100%; top:50%; height:50%; margin:0 }
+  .omr .opening .frame::before { background-image:url(/site/phone-0.webp) }
+  .omr .world[data-ready] ~ .opening .frame::after {
+    background:linear-gradient(var(--paper) 46%,transparent 55%);
+  }
+  .omr .mast { height:74px; gap:10px; font-size:14px }
+  .omr nav a:not(:last-child) { display:none }
+  .omr nav { margin-left:auto }
+  .omr .login { padding:10px 15px; gap:6px }
+  .omr .imprint { gap:6px; font-size:clamp(18px,5.4vw,27px) }
+  .omr .imprint svg { width:30px }
+  .omr .caption { font-size:clamp(10px,2.65vw,13px); gap:9px; letter-spacing:.04em }
+  .omr .caption i { width:32px; height:11px }
+  .omr h1,.omr h2 { font-size:min(12.6vw,7.8svh); margin:16px 0 24px }
+  .omr .actions { gap:24px; font-size:16px }
+  .omr .action { font-size:16px; padding:14px 18px; gap:12px }
+  .omr .cue { font-size:10px; bottom:3%; gap:8px }
+  .omr .folio { display:none }
+}
+@media(max-width:370px) {
+  .omr .login span { display:none }
+  .omr .action { font-size:14px }
+}
+@media(prefers-reduced-motion:reduce) {
+  .omr .opening { min-height:0 }
+  .omr *, .omr *::before, .omr *::after { transition:none !important; animation:none !important }
+}
+.omr #system .steps b { display:inline-block; margin-right:10px }
+.omr #system .still img { border:9px solid #22232a; border-radius:14px; box-shadow:0 14px 0 #9e9daa,0 30px 40px #101f4533; transform:perspective(900px) rotateY(-8deg); margin-bottom:34px }
+.omr #system .under { display:inline-block; font-size:16px }
+.omr #system .steps button { padding-block:13px }
+.omr #day .steps span { display:flex; align-items:center; gap:16px; font-size:clamp(18px,1.65vw,26px) }
+.omr #day time { font:bold 16px monospace; width:70px; white-space:nowrap }
+.omr #day .steps small { background:var(--green); color:white }
+.omr .copy>.still { position:absolute; left:116%; width:105%; top:50%; transform:translateY(-50%) }
+.omr #day .counter { display:grid; place-items:center; width:min(40vw,58svh); font-size:min(9vw,120px); box-shadow:0 13px 0 var(--ink); transform:rotate(8deg) }
+@media(max-width:800px), (max-aspect-ratio:4/5) {
+  .omr #day .steps button { min-height:46px }
+  .omr #day .steps span { font-size:16px; gap:9px }
+  .omr #day time { width:50px; font-size:14px }
+  .omr #day h2 br { display:none }
+  .omr .copy>.still { position:static; margin:32px auto 0; transform:none; width:100% }
+  .omr #day .counter { width:52vw }
+  .omr .world:not([data-ready]) ~ :is(#day,#system) .art { display:none }
+}
+.omr #round { color:var(--paper) }
+.omr #round::after { content:""; position:absolute; inset:0; z-index:-2; background:var(--ink); mask:radial-gradient(circle at top,transparent 6px,#000 7px) 0 0/24px 100% }
+.omr #round .actions { margin-top:32px }
+.omr #round .action:hover, .omr .choices button:hover { background:var(--paper); color:var(--ink) }
+.omr #round :focus-visible { outline-color:white }
+.omr #round .copy:focus { outline:none }
+.omr .time { display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-block:1px dashed #ffffff80; font:bold 16px monospace }
+.omr .sum-text { font:400 clamp(36px,4vw,72px)/1.2 var(--press); margin:20px 0 }
+.omr .choices { display:grid; grid-template-columns:1fr 1fr; margin-bottom:16px; gap:8px }
+.omr .choices button { display:flex; align-items:center; gap:16px; font-weight:700; font-size:22px; padding:10px; border-radius:50px; border:1px solid #ffffff66 }
+.omr .choices b { display:grid; place-content:center; border-radius:50%; width:40px; height:40px; border:2px solid }
+.omr .counter { width:min(36vh,68vw); aspect-ratio:1; display:grid; place-content:center; background:var(--paper); border-radius:50%; color:var(--ink); border:12px dotted var(--red); font: 9vw var(--press); margin:auto; transform:rotate(-10deg) }
+@media(max-width:800px), (max-aspect-ratio:4/5) {
+  .omr #round .art { height:min(30svh,64vw) }
+  .omr .counter { width:min(28vh,60vw); font-size:18vw }
+  .omr #round .copy { min-height:365px }
+}
+.omr .world[data-ready] ~ section.hold { min-height:205svh }
+.omr .hold .frame { position:sticky; top:0 }
+.omr .steps { margin:24px 0 }
+.omr .steps button { display:flex; align-items:center; gap:18px; width:100%; text-align:left; font:700 clamp(18px,2.15vw,34px)/1.2 var(--font-body); padding:14px 0; border-top:1px dashed #101f4566 }
+.omr .steps b { font:bold 14px monospace; border:1px solid; padding:8px; border-radius:50%; color:var(--red) }
+.omr .steps button:is(:hover,[aria-pressed=true]) { color:var(--red); transform:translateX(6px) }
+.omr .steps button[aria-pressed=true] b { color:white; background:var(--red) }
+.omr .note { font-size:15px }
+.omr .world[data-ready] ~ section .still { display:none }
+.omr .sum { width:fit-content; margin:auto; font:clamp(48px,8vw,105px)/1.14 var(--press); text-align:right; transform:rotate(-6deg); color:var(--red); text-shadow:2px 3px var(--ink) }
+@media(max-width:800px), (max-aspect-ratio:4/5) {
+  .omr .steps { margin:14px 0 }
+  .omr .steps button { padding:7px 0 }
+  .omr .steps b { font-size:12px }
+  .omr .note { font-size:14px }
+  .omr .hold .art { height:min(36svh,72vw) }
+}
+.omr section:not(.opening) { position:relative; border-top:1px solid #101f4540 }
+.omr section:not(.opening)::before {
+  content:""; position:absolute; top:0; left:var(--edge); width:100px; height:9px;
+  background:repeating-linear-gradient(90deg,var(--red) 0 6px,transparent 6px 10px);
+}
+.omr h2 { font-size:min(5.65vw,10.4svh); margin:22px 0 30px }
+.omr .options { display:flex; flex-wrap:wrap; gap:9px }
+.omr .options button { padding:9px 19px; border:1px solid #101f4566; border-radius:50px; font-weight:700; font-size:16px }
+.omr .options button[aria-pressed=true],.omr .options button:hover { background:var(--ink); color:white }
+.omr .description { margin-top:28px; padding-top:20px; border-top:1px dashed #101f4566; min-height:211px }
+.omr h3 { font-size:26px; font-weight:700; line-height:1.15; margin-bottom:10px }
+.omr small { display:inline-block; border:1px solid; color:var(--red); padding:3px 6px; font: bold 12px/1.2 monospace; letter-spacing:.04em; text-transform:uppercase; vertical-align:2px }
+.omr p+p { margin-top:14px }
+.omr .deck { pointer-events:auto; touch-action:pan-y; cursor:grab; user-select:none; position:relative }
+.omr .deck:active { cursor:grabbing }
+.omr .deck .caption { display:block; position:absolute; bottom:-15px; left:0; width:100%; text-align:center }
+.omr .stub {
+  display:grid; place-items:center; position:absolute; inset:15% 20%; transform:rotate(-7deg);
+  background:var(--paper); box-shadow:0 16px 36px #101f4526,12px 8px var(--red),24px 16px var(--ink);
+  border:3px solid var(--ink); color:var(--red); text-transform:uppercase; font: 6vw var(--press);
+}
+.omr .stub::before,.omr .stub::after { content:"SAMPLE ADMIT CARD"; font:bold 13px monospace; color:var(--ink); letter-spacing:.07em }
+.omr .stub::after { content:"Ⓐ   Ⓑ   Ⓒ   Ⓓ"; font-size:24px }
+.omr .world[data-ready] ~ section .stub { display:none }
+@media(max-width:800px), (max-aspect-ratio:4/5) {
+  .omr { font-size:16px }
+  .omr h2 { font-size:clamp(38px,10.8vw,62px); margin:15px 0 22px }
+  .omr h3 { font-size:21px }
+  .omr .options { gap:6px }
+  .omr .options button { font-size:14px; padding:9px 13px }
+  .omr .description { min-height:168px; margin-top:18px; padding-top:14px }
+  .omr .deck { height:min(34svh,76vw) }
+  .omr .stub { font-size:11vw }
+}
