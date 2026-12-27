@@ -17,6 +17,7 @@ export default function SSCPage() {
   return (
     <Site course>
       <section className={s.ssc}>
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- A full navigation returns the shared building to its course tile. */}
         <a href="/#courses" className={s.back}><ArrowLeft /> All courses</a>
         <h1>SSC <span>coaching</span></h1>
         <div className={s.landmark}>
