@@ -17,8 +17,8 @@ export type Line = z.infer<typeof lineSchema> & { batchId?: string; testsOnly?: 
 export const single = (name: string, price: number): Line => ({ name, price, qty: 1, discount: 0, percent: false, rate: 0, hsn: "" });
 
 // Prices and flat discounts in paise. GST and percentage discounts in basis points.
-export function calculate(lines: Line[], round: boolean) {
-  let gross = 0, discount = 0, cgst = 0, sgst = 0;
+export function calculate(lines: Line[], round: boolean, interstate = false) {
+  let gross = 0, discount = 0, cgst = 0, sgst = 0, igst = 0;
   const items = lines.map((l) => {
     const base = l.price * l.qty;
     if (base > 2_000_000_000) throw new UserError("Line amount is too large.");
@@ -28,14 +28,17 @@ export function calculate(lines: Line[], round: boolean) {
     const central = Math.floor(tax / 2);
     gross += base;
     discount += off;
-    cgst += central;
-    sgst += tax - central;
+    if (interstate) igst += tax;
+    else {
+      cgst += central;
+      sgst += tax - central;
+    }
     return { ...l, off, tax, net: base - off + tax };
   });
-  const exact = gross - discount + cgst + sgst;
+  const exact = gross - discount + cgst + sgst + igst;
   const total = round ? Math.round(exact / 100) * 100 : exact;
   if (total > 2_000_000_000) throw new UserError("Bill amount is too large.");
-  return { items, gross, discount, cgst, sgst, adjustment: total - exact, total };
+  return { items, gross, discount, cgst, sgst, igst, adjustment: total - exact, total };
 }
 
 export function financialYear(date: string) {

@@ -247,9 +247,11 @@ export function PlanForm({
   defaultBranchId,
 }: {
   plan?: { id: string; branchId: string; name: string; totalRupees: string; instalments: number; firstDueDays: number; gapDays: number; gstPercent: number };
-  branches: { id: string; name: string }[];
+  branches: { id: string; name: string; gstEnabled: boolean }[];
   defaultBranchId?: string;
 }) {
+  const branchId = plan?.branchId ?? defaultBranchId ?? branches[0]?.id ?? "";
+  const gst = branches.find((b) => b.id === branchId)?.gstEnabled;
   const [state, action, pending] = useActionState(savePlanAction, init);
   const fe = state.fieldErrors ?? {};
   return (
@@ -258,11 +260,11 @@ export function PlanForm({
         {plan && <input type="hidden" name="id" value={plan.id} />}
         <FormMessage state={state} />
         <div className="grid gap-4 sm:grid-cols-2">
-          <input type="hidden" name="branchId" value={plan?.branchId ?? defaultBranchId ?? branches[0]?.id ?? ""} />
+          <input type="hidden" name="branchId" value={branchId} />
           <Field label="Plan name" error={fe.name}>
             <Input name="name" defaultValue={plan?.name} required maxLength={80} placeholder="e.g. SSC Foundation" />
           </Field>
-          <Field label="Total fee (Rs)" error={fe.total} hint="Before any discount or GST">
+          <Field label="Total fee (Rs)" error={fe.total} hint={gst ? "Before any discount or GST" : "Before any discount"}>
             <Input name="total" defaultValue={plan?.totalRupees} inputMode="decimal" required />
           </Field>
           <Field label="Number of instalments" error={fe.instalments}>
@@ -274,9 +276,9 @@ export function PlanForm({
           <Field label="Days between instalments" error={fe.gapDays}>
             <Input name="gapDays" type="number" min={1} max={365} defaultValue={plan?.gapDays ?? 30} required inputMode="numeric" />
           </Field>
-          <Field label="GST percent" error={fe.gstPercent} hint="Leave at 0 unless the centre charges GST. Added on top of the fee.">
+          {gst ? <Field label="GST percent" error={fe.gstPercent}>
             <Input name="gstPercent" type="number" min={0} max={28} defaultValue={plan?.gstPercent ?? 0} required inputMode="numeric" />
-          </Field>
+          </Field> : <input type="hidden" name="gstPercent" value="0" />}
         </div>
         <p className="text-xs text-muted">Changing a plan later does not change fees already given to students.</p>
         <div className="flex items-center gap-2 pt-2">

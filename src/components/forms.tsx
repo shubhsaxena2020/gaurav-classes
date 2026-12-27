@@ -9,7 +9,7 @@ import { Button, Card, Field, FormMessage, Input, Select, buttonClass } from "@/
 
 const init: ActionState = {};
 
-export function CentreForm({ branch }: { branch: { id: string; name: string; code: string; address: string; phone: string; receiptPrefix: string; upiVpa: string; upiName: string } }) {
+export function CentreForm({ branch }: { branch: { id: string; name: string; code: string; address: string; phone: string; receiptPrefix: string; upiVpa: string; upiName: string; gstin: string } }) {
   const [state, action, pending] = useActionState(saveCentreAction, init);
   const fe = state.fieldErrors ?? {};
   return (
@@ -23,6 +23,9 @@ export function CentreForm({ branch }: { branch: { id: string; name: string; cod
             <Input name="name" defaultValue={branch.name} required maxLength={80} />
           </Field>
         </div>
+        <Field label="GSTIN (optional)" error={fe.gstin} hint="Check rates with your accountant">
+          <Input name="gstin" defaultValue={branch.gstin} placeholder="15-character GSTIN" maxLength={15} className="uppercase" spellCheck={false} />
+        </Field>
         <Field label="Address" error={fe.address}>
           <Input name="address" defaultValue={branch.address} maxLength={300} />
         </Field>

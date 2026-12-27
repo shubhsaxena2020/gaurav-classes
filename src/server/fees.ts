@@ -6,6 +6,7 @@ import { AuthzError, UserError } from "@/lib/errors";
 import { REOPEN_REASONS, type ReopenReason } from "@/lib/cash-reasons";
 import { addDays, formatINR, gstOn, receiptLabel, splitAmount, todayIST, isRealDate } from "@/lib/money";
 import { afterCursor, decodeCursor, finishPage, pageSize, searchText, studentSearchCond, type CursorValue, type Page } from "./paging";
+import { validGstin } from "@/lib/gst";
 import { assertLiveBranch } from "./live-branch";
 import { assertBranch, branchCond, type Scope } from "./scope";
 import { bumpCollections } from "./summaries";
@@ -49,9 +50,16 @@ function checkPlan(input: FeePlanInput) {
   return name;
 }
 
+async function checkFeeGst(db: DB, branchId: string, percent: number) {
+  if (!percent) return;
+  const [b] = await db.select({ gstin: branches.gstin }).from(branches).where(eq(branches.id, branchId));
+  if (!b || !validGstin(b.gstin)) throw new UserError("GST requires a saved GSTIN in Centre settings.");
+}
+
 export async function saveFeePlan(db: DB, scope: Scope, input: FeePlanInput & { id?: string }, ip = "") {
   await assertLiveBranch(db, scope, input.branchId);
   const name = checkPlan(input);
+  await checkFeeGst(db, input.branchId, input.gstPercent);
   const values = { name, totalPaise: input.totalPaise, gstPercent: input.gstPercent, instalments: input.instalments, firstDueDays: input.firstDueDays, gapDays: input.gapDays };
   const dup = await db.select({ id: feePlans.id }).from(feePlans).where(and(eq(feePlans.branchId, input.branchId), sql`lower(${feePlans.name}) = ${name.toLowerCase()}`, isNull(feePlans.deletedAt)));
   if (dup.some((d) => d.id !== input.id)) throw new UserError(`This branch already has a plan named "${name}".`);
@@ -98,6 +106,7 @@ export async function applyFeePlanTx(tx: Tx, scope: Scope, enrolmentId: string, 
   if (!Number.isInteger(fee.discountPaise) || fee.discountPaise < 0) throw new UserError("Enter the discount as a positive amount.");
   if (fee.discountPaise > plan.totalPaise) throw new UserError("The discount is more than the fee.");
   if (fee.discountPaise > 0 && fee.discountReason.trim().length < 3) throw new UserError("Give a short reason for the discount.");
+  await checkFeeGst(tx, enr.branchId, plan.gstPercent);
   const { gstPaise, totalPaise } = computeFee(plan.totalPaise, fee.discountPaise, plan.gstPercent);
   await tx
     .update(enrolments)

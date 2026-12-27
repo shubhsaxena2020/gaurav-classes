@@ -3,7 +3,7 @@ import { getDb, isDemoMode } from "@/db";
 import { requirePath, scopeOf } from "@/lib/auth";
 import { todayIST } from "@/lib/money";
 import { catalogue } from "@/server/store-products";
-import { billById, storeGstin } from "@/server/store-bills";
+import { billById } from "@/server/store-bills";
 import { BillEditor } from "@/components/store/bill-editor";
 import { LinkButton, PageHeader } from "@/components/ui";
 
@@ -14,10 +14,10 @@ export default async function Bills({ searchParams }: { searchParams: Promise<{ 
   const { copy } = await searchParams;
   const original = copy ? await billById(db, scope, copy) : null;
   if (copy && !original) notFound();
-  const products = items.filter((p) => p.active).map(({ id, name, price, stock, batchId }) => ({ id, name, price, stock, batchId }));
+  const products = items.filter((p) => p.active).map(({ id, name, price, stock, batchId, kind }) => ({ id, name, price, stock, batchId, kind }));
   return <>
     <PageHeader title={copy ? "Duplicate bill" : "New bill"} subtitle={copy ? "Review prices and payment. Select any current fee instalment again." : "Find a student or use a walk-in name. Press Enter to add the first matching item."}
-      actions={<><LinkButton href="/orders/reports?kind=unpaid" variant="ghost">Unpaid bills</LinkButton><LinkButton variant="secondary" href="/bills/history">Bill history</LinkButton></>} />
-    <BillEditor key={copy || "new"} copy={original} day={todayIST()} token={crypto.randomUUID()} payee={branch} demo={isDemoMode()} gstin={storeGstin()} products={products} />
+      actions={<>{scope.role === "super_admin" && <LinkButton href="/centre" variant="ghost">Settings</LinkButton>}<LinkButton href="/orders/reports?kind=unpaid" variant="ghost">Unpaid bills</LinkButton><LinkButton variant="secondary" href="/bills/history">Bill history</LinkButton></>} />
+    <BillEditor key={copy || "new"} copy={original} day={todayIST()} token={crypto.randomUUID()} payee={branch} demo={isDemoMode()} gstin={branch.gstin} products={products} />
   </>;
 }

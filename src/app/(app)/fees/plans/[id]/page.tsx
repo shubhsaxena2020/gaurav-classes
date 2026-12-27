@@ -26,7 +26,7 @@ export default async function EditPlanPage({ params }: { params: Promise<{ id: s
       <PageHeader title={`Edit ${plan.name}`} />
       <PlanForm
         plan={{ id: plan.id, branchId: plan.branchId, name: plan.name, totalRupees: paiseToInput(plan.totalPaise), instalments: plan.instalments, firstDueDays: plan.firstDueDays, gapDays: plan.gapDays, gstPercent: plan.gstPercent }}
-        branches={branches.map((b) => ({ id: b.id, name: b.name }))}
+        branches={branches.map((b) => ({ id: b.id, name: b.name, gstEnabled: !!b.gstin }))}
       />
     </>
   );

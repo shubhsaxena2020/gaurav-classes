@@ -15,7 +15,7 @@ function Cover({ p }: { p: Product }) {
   const [exam, ...title] = p.name.split(" ");
   const colour = exam === "SSC" ? "brand" : exam === "Bank" ? "ink" : exam === "Police" ? "ok" : "warn";
   if (p.photo) return <div className="store-art"><Image unoptimized src={p.photo} alt="" width={240} height={180} className="size-full object-contain" /></div>;
-  if (p.kind === "Centre item") return <div className="store-art ink" aria-hidden>
+  if (p.kind === "Centre item" || /\b(id card|study bag)\b/i.test(p.name)) return <div className="store-art ink" aria-hidden>
     <svg viewBox="0 0 180 158" className="h-full max-w-full" fill="var(--surface)" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
       {p.name.toLowerCase().includes("bag") ? <g transform="rotate(6 90 80)">
         <path d="M77 28V18q13-12 26 0v10 M49 50Q20 50 36 129h13 M131 50q29 0 13 79h-13" fill="none" strokeWidth="6" />
@@ -78,7 +78,7 @@ export function Catalogue({ items, payee, token, demo, viewer, readOnly = false 
   const total = selected.reduce((n,p) => n + p.price * cart[p.id], 0);
   const physical = selected.some((p) => !p.batchId);
   const groups = ["All", "Books & notes", "Digital", "Centre items"];
-  const group = (p: Product) => p.batchId ? groups[2] : p.kind === "Centre item" ? groups[3] : groups[1];
+  const group = (p: Product) => p.batchId ? groups[2] : p.kind === "Centre item" || /\b(id card|study bag)\b/i.test(p.name) ? groups[3] : groups[1];
   const update = (p: Product, delta: number) => setCart({ ...cart, [p.id]: (cart[p.id] || 0) + delta });
   const limit = (p: Product) => p.batchId ? 1 : Math.min(99, p.stock);
   if (state.ok) return <Card className="mx-auto mt-8 max-w-lg space-y-4 p-7 text-center">
@@ -96,8 +96,8 @@ export function Catalogue({ items, payee, token, demo, viewer, readOnly = false 
     <div className="mb-5 flex flex-wrap items-center gap-2">
       {groups.map((g) => <Button key={g} size="sm" variant={filter === g ? "primary" : "secondary"} aria-pressed={filter === g} onClick={() => setFilter(g)}>{g}</Button>)}
     </div>
-    {!!selected.length && <div className={"sticky z-20 mb-4 bg-background py-2 lg:hidden " + (viewer ? "top-14" : "top-0")}>
-      <a className="flex items-center justify-between rounded-xl bg-brand px-4 py-3 text-sm font-bold text-brand-fg" href="#cart"><span>View cart</span><span>{formatINR(total)}</span></a>
+    {!!selected.length && <div className={"cart-bar fixed inset-x-0 z-20 bg-brand text-brand-fg shadow-pop lg:hidden " + (viewer ? "bottom-[calc(4rem+env(safe-area-inset-bottom))]" : "bottom-0 pb-[env(safe-area-inset-bottom)]")}>
+      <a className="mx-auto flex min-h-14 max-w-2xl items-center gap-2 px-5 text-sm font-bold" href="#cart"><ShoppingBag size={18}/>View cart<span className="ml-auto">{formatINR(total)}</span></a>
     </div>}
     <div className={readOnly ? "" : "grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]"}>
       <div className="store-grid">
@@ -115,7 +115,7 @@ export function Catalogue({ items, payee, token, demo, viewer, readOnly = false 
         </Card>)}
         {!items.some((p) => filter === "All" || group(p) === filter) && <EmptyState title="No items available" />}
       </div>
-      {!readOnly && <Card id="cart" className="scroll-mt-32 p-5 lg:sticky lg:top-16 lg:max-h-[calc(100dvh-6rem)] lg:overflow-auto">
+      {!readOnly && <Card id="cart" className="scroll-mt-20 p-5 max-lg:mb-16 lg:sticky lg:top-16 lg:max-h-[calc(100dvh-6rem)] lg:overflow-auto">
         <h2 className="flex items-center gap-2 text-lg font-bold"><ShoppingBag size={19} />Your cart</h2>
         {!selected.length ? <p className="mt-3 text-sm text-muted">Choose an item to start your order.</p> :
           <form action={action} className="mt-4 space-y-3">

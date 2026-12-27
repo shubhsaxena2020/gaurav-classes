@@ -18,7 +18,7 @@ export default async function NewPlanPage() {
   return (
     <>
       <PageHeader title="New fee plan" />
-      <PlanForm branches={branches.map((b) => ({ id: b.id, name: b.name }))} />
+      <PlanForm branches={branches.map((b) => ({ id: b.id, name: b.name, gstEnabled: !!b.gstin }))} />
     </>
   );
 }

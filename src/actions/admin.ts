@@ -7,6 +7,7 @@ import { getDb } from "@/db";
 import { clientIp, requirePerm, scopeOf } from "@/lib/auth";
 import { toActionError, type ActionState } from "@/lib/action";
 import { limitUser } from "@/lib/rate-limit";
+import { validGstin } from "@/lib/gst";
 import { updateBranch } from "@/server/branches";
 import { createStaff, resetStaffPassword, setStaffActive, updateStaff } from "@/server/staff";
 
@@ -17,6 +18,7 @@ const BranchSchema = z.object({
   phone: z.string().trim().max(20).default(""),
   receiptPrefix: z.string().trim().toUpperCase().max(8).default(""),
   upiVpa: z.string().trim().max(80).regex(/^([a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9]{2,32})?$/, "Use the form name@bank").default(""),
+  gstin: z.string().trim().toUpperCase().refine((v) => !v || validGstin(v), "Check the GSTIN format and checksum.").optional(),
   upiName: z.string().trim().max(80).default(""),
 });
 
@@ -30,6 +32,8 @@ export async function saveCentreAction(_: ActionState, fd: FormData): Promise<Ac
     const id = String(fd.get("id") ?? "");
     await updateBranch(await getDb(), scopeOf(u), id, input, await clientIp());
     revalidatePath("/centre");
+    revalidatePath("/bills");
+    revalidatePath("/fees/plans", "layout");
   } catch (e) {
     return toActionError(e);
   }

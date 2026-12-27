@@ -1,0 +1,9 @@
+.order-board {display:grid;grid-template-columns:repeat(5,minmax(190px,1fr));gap:12px;overflow-x:auto;padding:0 1px 1rem}
+@media(max-width:640px) {
+  .order-board {grid-template-columns:repeat(5,83%);scroll-snap-type:x mandatory}
+  .order-board section {scroll-snap-align:start}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .order-board section:first-child .order-card:first-of-type {animation:order-in .24s ease-out}
+  @keyframes order-in {from {opacity:0;transform:translateY(-10px)}}
+}
