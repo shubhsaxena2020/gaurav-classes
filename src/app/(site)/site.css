@@ -109,6 +109,23 @@
   .omr .opening { min-height:0 }
   .omr *, .omr *::before, .omr *::after { transition:none !important; animation:none !important }
 }
+.omr .world[data-ready] ~ section.hold { min-height:205svh }
+.omr .hold .frame { position:sticky; top:0 }
+.omr .steps { margin:24px 0 }
+.omr .steps button { display:flex; align-items:center; gap:18px; width:100%; text-align:left; font:700 clamp(18px,2.15vw,34px)/1.2 var(--font-body); padding:14px 0; border-top:1px dashed #101f4566 }
+.omr .steps b { font:bold 14px monospace; border:1px solid; padding:8px; border-radius:50%; color:var(--red) }
+.omr .steps button:is(:hover,[aria-pressed=true]) { color:var(--red); transform:translateX(6px) }
+.omr .steps button[aria-pressed=true] b { color:white; background:var(--red) }
+.omr .note { font-size:15px }
+.omr .world[data-ready] ~ section .still { display:none }
+.omr .sum { width:fit-content; margin:auto; font:clamp(48px,8vw,105px)/1.14 var(--press); text-align:right; transform:rotate(-6deg); color:var(--red); text-shadow:2px 3px var(--ink) }
+@media(max-width:800px), (max-aspect-ratio:4/5) {
+  .omr .steps { margin:14px 0 }
+  .omr .steps button { padding:7px 0 }
+  .omr .steps b { font-size:12px }
+  .omr .note { font-size:14px }
+  .omr .hold .art { height:min(36svh,72vw) }
+}
 .omr section:not(.opening) { position:relative; border-top:1px solid #101f4540 }
 .omr section:not(.opening)::before {
   content:""; position:absolute; top:0; left:var(--edge); width:100px; height:9px;
