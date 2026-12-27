@@ -1,0 +1,93 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { and, eq, sql } from "drizzle-orm";
+import { createTestDb, type DB } from "@/db";
+import { DEMO_IDS as ids } from "@/db/seed";
+import { attendanceSheets, contentItems, liveEvents, livePresence, notificationRecipients } from "@/db/schema";
+import { AuthzError } from "@/lib/errors";
+import { makeScope } from "@/server/scope";
+import { attended, createRoom, rollCall, roomFor } from "@/server/live-classes";
+import { centreNow } from "@/server/live-dashboard";
+import { liveFeed, emitLive } from "@/server/live-events";
+import { roomCommand } from "@/server/live-room";
+
+const admin = makeScope({ id: ids.adminGeeta, name: "Admin", role: "branch_admin", branchIds: [ids.geeta] });
+const teacher = makeScope({ id: ids.teacherMath, name: "Teacher", role: "teacher", branchIds: [ids.geeta] });
+const student = makeScope({ id: ids.student, name: "Student", role: "student", branchIds: [ids.geeta] });
+const input = { batchId: ids.batchGnMaths10, title: "Live maths", source: "board" };
+const sync = { type: "sync", after: 0, heartbeat: true } as const;
+
+describe("live classroom", () => {
+  let db: DB;
+  let id: string;
+  beforeAll(async () => {
+    db = await createTestDb("multi");
+    id = await createRoom(db, teacher, input);
+  });
+  it("enforces role, branch, teacher assignment and active enrolment", async () => {
+    expect((await roomFor(db, student, id)).id).toBe(id);
+    for (const s of [{ ...teacher, userId: ids.teacherEnglish }, { ...admin, branchIds: [ids.kalyanpur] },
+      { ...student, role: "parent" as const }, { ...student, userId: ids.student2 }]) {
+      await expect(roomCommand(db, s, id, sync)).rejects.toThrow(AuthzError);
+    }
+    await expect(createRoom(db, student, input)).rejects.toThrow(AuthzError);
+    await expect(roomCommand(db, student, id, { type: "end", recording: "" })).rejects.toThrow(AuthzError);
+    await expect(centreNow(db, teacher)).rejects.toThrow(AuthzError);
+    const notices = await db.select().from(notificationRecipients).where(eq(notificationRecipients.userId, student.userId));
+    expect(notices.length).toBeGreaterThan(0);
+  });
+  it("keeps administrative events and other batches out of student feeds, with transactional rollback", async () => {
+    const after = (await liveFeed(db, admin))[0].id;
+    await emitLive(db, ids.kalyanpur, "bill_paid");
+    await emitLive(db, ids.geeta, "order_placed");
+    await emitLive(db, ids.geeta, "class_planned", { batchId: ids.batchGnScience12, id });
+    await emitLive(db, ids.geeta, "class_started", { batchId: ids.batchGnMaths10, id });
+    expect((await liveFeed(db, admin, after)).map(e => e.kind)).toEqual(["order_placed", "class_planned", "class_started"]);
+    expect((await liveFeed(db, student, after)).map(e => e.kind)).toEqual(["class_started"]);
+    expect(await liveFeed(db, { ...student, role: "parent" }, after)).toEqual([]);
+    expect((await liveFeed(db, teacher, after)).map(e => e.kind)).toEqual(["class_planned", "class_started"]);
+    const n = (await db.select().from(liveEvents)).length;
+    await expect(db.transaction(async tx => {
+      await tx.execute(sql`insert into registration_requests (branch_id,name,phone) values (${ids.geeta},'Sample','9000000000')`);
+      throw Error("rollback");
+    })).rejects.toThrow("rollback");
+    expect(await db.select().from(liveEvents)).toHaveLength(n);
+    expect((await centreNow(db, admin)).orders).toBe(1);
+  });
+  it("counts half the elapsed class and ignores gaps in heartbeats", async () => {
+    expect(attended(29999, 60000)).toBe(false);
+    expect(attended(30000, 60000)).toBe(true);
+    expect(attended(0, 0)).toBe(false);
+    await roomCommand(db, student, id, sync);
+    const where = and(eq(livePresence.classId, id), eq(livePresence.userId, student.userId));
+    await db.update(livePresence).set({ seenAt: new Date(Date.now() - 90000) }).where(where);
+    await roomCommand(db, student, id, sync);
+    expect((await db.select().from(livePresence).where(where))[0].elapsedMs).toBe(0);
+    await db.update(livePresence).set({ seenAt: new Date(Date.now() - 5000) }).where(where);
+    await roomCommand(db, student, id, sync);
+    expect((await db.select().from(livePresence).where(where))[0].elapsedMs).toBeGreaterThanOrEqual(4900);
+  });
+  it("enforces mute, camera signalling and moderation permissions", async () => {
+    await roomCommand(db, teacher, id, { type: "mute", userId: student.userId, muted: true });
+    await expect(roomCommand(db, student, id, { type: "chat", kind: "doubt", text: "Why?" })).rejects.toThrow(/muted/);
+    await expect(roomCommand(db, student, id, { type: "camera", on: true })).rejects.toThrow(AuthzError);
+    await expect(roomCommand(db, student, id, { type: "clear" })).rejects.toThrow(AuthzError);
+    await roomCommand(db, teacher, id, { type: "camera", on: true });
+    await roomCommand(db, student, id, { type: "watch", on: true });
+    const camera = (await roomFor(db, teacher, id)).cameraId!;
+    const [viewer] = await db.select().from(livePresence).where(eq(livePresence.classId, id));
+    await roomCommand(db, teacher, id, { type: "signal", camera, to: student.userId, peer: viewer.peerId!, sdp: "offer" });
+    expect((await roomCommand(db, student, id, sync))?.updates).toHaveLength(1);
+    expect((await roomCommand(db, admin, id, sync))?.updates).toHaveLength(0);
+  });
+  it("publishes a recording once and saves a separate attendance sheet after confirmation", async () => {
+    await roomCommand(db, teacher, id, { type: "end", recording: "https://example.org/lesson" });
+    const room = await roomFor(db, teacher, id);
+    expect((await rollCall(db, teacher, room)).some(p => p.id === ids.stuDemo)).toBe(true);
+    await roomCommand(db, teacher, id, { type: "confirm", present: [ids.stuDemo] });
+    const finished = await roomFor(db, teacher, id);
+    expect(finished.confirmedAt).toBeTruthy();
+    expect(await db.select().from(attendanceSheets).where(eq(attendanceSheets.occurrenceId, finished.occurrenceId!))).toHaveLength(1);
+    expect(await db.select().from(contentItems).where(eq(contentItems.title, input.title))).toHaveLength(1);
+    await expect(roomCommand(db, teacher, id, { type: "confirm", present: [] })).rejects.toThrow(/unconfirmed/);
+  });
+});
