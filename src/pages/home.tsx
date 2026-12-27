@@ -64,6 +64,7 @@ type Home = {
   /** Classes that can still be missed (or must be attended) this month to stay at the 75% line. */
   buffer: { kind: "spare" | "need"; n: number } | null;
   today: string;
+  rooms?: { id: string; title: string }[];
   /** Minutes since midnight in India when the page was built: marks the class that is on now and the next one. */
   nowMin: number;
 };
@@ -124,6 +125,7 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
         ...base,
         name: ctx.name,
         enrolled: ctx.batchIds.length > 0,
+        rooms: student ? (await (await import("@/server/live-classes")).listRooms(db, (await import("@/server/scope")).makeScope(user), true)).map(({ id, title }) => ({ id, title })) : [],
         hasChild: true,
         balancePaise: fee.balancePaise,
         nextDue: fee.nextDue,
@@ -267,6 +269,7 @@ function Body({ home, t }: { home: Home; t: Translate }) {
   const primaryCta: { href: string; label: string; stake?: string } = student ? { href: "/learn", label: "Study material" } : { href: feesHref, label: "Fees", stake: home.balancePaise > 0 ? `${formatINR(home.balancePaise)} due` : undefined };
   return (
     <div className="stagger space-y-6">
+      {home.rooms?.map(r => <a key={r.id} className="block rounded-xl border border-line bg-surface p-4 font-bold text-brand" href={`/classes/${r.id}`}>Live now · {r.title} →</a>)}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <h1 className="t-page break-words">{student ? t("home.title") : t("parent.title", { name: home.name })}</h1>

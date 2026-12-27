@@ -1,0 +1,123 @@
+import { and, desc, eq, gt, inArray, isNotNull, or, sql } from "drizzle-orm";
+import type { DB } from "@/db";
+import { liveClasses as rooms, liveMessages as messages, livePresence as people, users } from "@/db/schema";
+import { AuthzError, UserError } from "@/lib/errors";
+import { choices, type Command, type Snapshot } from "@/lib/live";
+import { can } from "@/lib/permissions";
+import { confirmRoll, logRoom, publishRecording, roomFor, startRoom, type Room } from "./live-classes";
+import { emitLive } from "./live-events";
+import type { Scope } from "./scope";
+
+const chatKinds = ["chat", "hand", "doubt"];
+const active = sql`${people.seenAt} > now() - interval '12 seconds'`;
+const member = (room: string, user: string) => and(eq(people.classId, room), eq(people.userId, user));
+
+async function heartbeat(tx: DB, s: Scope, room: Room) {
+  const [row] = await tx.insert(people).values({ classId: room.id, branchId: room.branchId, userId: s.userId })
+    .onConflictDoUpdate({ target: [people.classId, people.userId], set: {
+      elapsedMs: sql`${people.elapsedMs} + case when ${active} then greatest(0, floor(extract(epoch from (now()-${people.seenAt}))*1000)::int) else 0 end`,
+      seenAt: sql`greatest(${people.seenAt}, now())`, peerId: sql`case when ${active} then ${people.peerId} end`,
+    } }).returning({ ms: people.elapsedMs });
+  if (s.role === "student" && row.ms === 0) await emitLive(tx, room.branchId, "viewer_joined");
+}
+
+async function sync(db: DB, s: Scope, r: Room, cmd: Extract<Command, { type: "sync" }>) {
+  const status = r.endedAt ? "ended" : r.startedAt ? "live" : "planned";
+  if (status !== "live") return { status, updates: [] };
+  if (cmd.heartbeat) await heartbeat(db, s, r);
+  const updates = r.source === "board" ? await db.select({ id: messages.id, kind: messages.kind, body: messages.body, userId: messages.userId })
+    .from(messages).where(and(eq(messages.classId, r.id), gt(messages.id, cmd.after),
+      or(eq(messages.kind, "stroke"), and(eq(messages.kind, "signal"), eq(messages.recipient, s.userId)))))
+    .orderBy(messages.id).limit(150) : [];
+  if (!cmd.heartbeat) return { status, updates };
+  const participants = await db.select({ id: users.id, name: users.name, student: sql<boolean>`${users.role}='student'`, muted: people.muted, peer: people.peerId,
+    poll: people.pollId, vote: people.vote, here: active })
+    .from(people).innerJoin(users, eq(users.id, people.userId))
+    .where(and(eq(people.classId, r.id), or(active, r.pollId ? eq(people.pollId, r.pollId) : undefined))).orderBy(users.name);
+  const chat = await db.select({ id: messages.id, userId: messages.userId, name: users.name, kind: messages.kind, text: sql<string>`${messages.body}->>'text'`, answered: messages.answered })
+    .from(messages).innerJoin(users, eq(users.id, messages.userId)).where(and(eq(messages.classId, r.id), inArray(messages.kind, chatKinds)))
+    .orderBy(desc(messages.id)).limit(50);
+  const votes = participants.filter(p => p.poll === r.pollId);
+  return {
+    status, camera: r.cameraId, updates: updates as Snapshot["updates"], messages: chat.reverse(),
+    people: participants.filter(p => p.here).map(({ id, name, student, muted, peer }) => ({ id, name: student && s.role === "student" && s.userId !== id ? name.split(" ")[0] : name,
+      student, muted, peer: s.userId === r.hostId || s.userId === id ? peer : null })),
+    poll: r.pollId ? { id: r.pollId, question: r.question, counts: choices.map(c => votes.filter(v => v.vote === c).length),
+      vote: votes.find(v => v.id === s.userId)?.vote ?? null } : null,
+  } satisfies Snapshot;
+}
+
+export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command) {
+  if (cmd.type === "sync") return sync(db, s, await roomFor(db, s, id), cmd);
+  return db.transaction(async raw => {
+    const tx = raw as unknown as DB;
+    const r = await roomFor(tx, s, id, true);
+    const staff = can(s.role, "live.host");
+    if (!staff && !["chat", "vote", "watch", "signal"].includes(cmd.type)) throw new AuthzError();
+    if (cmd.type === "start") return startRoom(tx, s, r);
+    if (cmd.type === "confirm") return confirmRoll(tx, s, r, cmd.present);
+    if (cmd.type === "recording" && r.endedAt) return publishRecording(tx, s, r, cmd.recording);
+    if (!r.startedAt || r.endedAt) throw new UserError("This class is not live.");
+    const where = eq(rooms.id, r.id);
+    const from = { branchId: r.branchId, classId: id, userId: s.userId };
+    const mine = member(id, s.userId);
+    const [me] = await tx.select().from(people).where(and(mine, active));
+    if (!staff && !me) throw new UserError("Reconnect to the class first.");
+    if (["camera", "watch", "signal", "stroke"].includes(cmd.type) && r.source !== "board") throw new AuthzError();
+    switch (cmd.type) {
+      case "end": {
+        const link = cmd.recording || (r.source === "youtube" ? r.link : "");
+        if (link) await publishRecording(tx, s, r, link);
+        await tx.update(rooms).set({ endedAt: new Date(), cameraId: null }).where(where);
+        await tx.delete(messages).where(and(eq(messages.classId, id), eq(messages.kind, "signal")));
+        await emitLive(tx, r.branchId, "class_ended", r);
+        break;
+      }
+      case "chat":
+        if (me?.muted) throw new UserError("Your teacher has muted you.");
+        await tx.insert(messages).values({ ...from, kind: cmd.kind, body: { text: cmd.kind === "hand" ? "Raised a hand" : cmd.text } });
+        return;
+      case "answer":
+        await tx.update(messages).set({ answered: true }).where(and(eq(messages.classId, id), eq(messages.id, cmd.id), inArray(messages.kind, ["doubt", "hand"])));
+        break;
+      case "mute":
+        await tx.update(people).set({ muted: cmd.muted }).where(and(member(id, cmd.userId), sql`exists(select from users u where u.id=${people.userId} and u.role='student')`));
+        break;
+      case "clear":
+        await tx.delete(messages).where(and(eq(messages.classId, id), inArray(messages.kind, chatKinds)));
+        break;
+      case "poll":
+        await tx.update(rooms).set({ question: cmd.question, pollId: crypto.randomUUID() }).where(where);
+        break;
+      case "vote":
+        if (staff || cmd.pollId !== r.pollId) throw new AuthzError();
+        await tx.update(people).set({ pollId: r.pollId, vote: cmd.vote }).where(mine);
+        return;
+      case "stroke":
+        await tx.insert(messages).values({ ...from, kind: "stroke", body: cmd.stroke });
+        return;
+      case "camera":
+        if (s.userId !== r.hostId) throw new AuthzError();
+        await tx.update(rooms).set({ cameraId: cmd.on ? crypto.randomUUID() : null }).where(where);
+        await tx.update(people).set({ peerId: null }).where(eq(people.classId, id));
+        await tx.delete(messages).where(and(eq(messages.classId, id), eq(messages.kind, "signal")));
+        break;
+      case "watch": {
+        if (staff || !r.cameraId) throw new AuthzError();
+        const watching = await tx.select({ id: people.userId }).from(people).where(and(eq(people.classId, id), active, isNotNull(people.peerId))).limit(8);
+        if (cmd.on && !me.peerId && watching.length >= 8) throw new UserError("All 8 camera places are taken. Board, chat and polls still work.");
+        await tx.update(people).set({ peerId: cmd.on ? crypto.randomUUID() : null }).where(mine);
+        return;
+      }
+      case "signal": {
+        if (r.cameraId !== cmd.camera || (staff ? s.userId !== r.hostId : cmd.to !== r.hostId)) throw new AuthzError();
+        const [viewer] = await tx.select().from(people).where(and(member(id, staff ? cmd.to : s.userId), active, eq(people.peerId, cmd.peer)));
+        if (!viewer) throw new AuthzError();
+        await tx.insert(messages).values({ ...from, kind: "signal", recipient: cmd.to, body: { sdp: cmd.sdp, camera: cmd.camera, peer: cmd.peer } });
+        return;
+      }
+      default: throw new UserError("That action is unavailable.");
+    }
+    await logRoom(tx, s, r, cmd.type);
+  });
+}

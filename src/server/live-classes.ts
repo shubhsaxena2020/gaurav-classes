@@ -1,0 +1,129 @@
+import { and, desc, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { z } from "zod";
+import type { DB } from "@/db";
+import { attendanceSheets, batches, chapters, enrolments, liveClasses as rooms, livePresence as presence, students, timetableOccurrences as occurrences } from "@/db/schema";
+import { audit } from "@/lib/audit";
+import { nowMinIST } from "@/lib/dashboard-math";
+import { AuthzError, UserError } from "@/lib/errors";
+import { parseIstLocal, todayIST } from "@/lib/money";
+import { can } from "@/lib/permissions";
+import { isUuid, workableBatch } from "./access";
+import { saveSheet } from "./attendance";
+import { addChapter, addItem, parseYoutubeId } from "./content";
+import { emitLive, liveBatchIds } from "./live-events";
+import { notifyClassChange } from "./notifications";
+import { branchCond, type Scope } from "./scope";
+
+export type Room = typeof rooms.$inferSelect;
+
+export async function listRooms(db: DB, s: Scope, onlyLive = false) {
+  const ids = await liveBatchIds(db, s);
+  if (!ids.length) return [];
+  return db.select({ id: rooms.id, title: rooms.title, batch: batches.name, batchId: rooms.batchId, plannedAt: rooms.plannedAt,
+    startedAt: rooms.startedAt, endedAt: rooms.endedAt, duration: rooms.duration, occurrenceId: rooms.occurrenceId, source: rooms.source })
+    .from(rooms).innerJoin(batches, eq(batches.id, rooms.batchId))
+    .where(and(branchCond(s, rooms.branchId), inArray(rooms.batchId, ids), onlyLive ? and(isNotNull(rooms.startedAt), isNull(rooms.endedAt)) : undefined))
+    .orderBy(sql`${rooms.endedAt} is null desc, ${rooms.startedAt} is not null desc, case when ${rooms.startedAt} is null then ${rooms.plannedAt} end asc`, desc(rooms.startedAt)).limit(60);
+}
+
+export async function roomFor(db: DB, s: Scope, id: string, lock = false) {
+  if (!isUuid(id) || !can(s.role, "live.join")) throw new AuthzError();
+  const access = s.role === "student"
+    ? sql`exists (select from students st join enrolments en on en.student_id=st.id where st.user_id=${s.userId} and st.active and st.deleted_at is null and st.branch_id=${rooms.branchId} and en.batch_id=${rooms.batchId} and en.status='active' and en.joined_on<=${todayIST()})`
+    : s.role === "teacher" ? sql`exists (select from batch_teachers bt where bt.teacher_id=${s.userId} and bt.batch_id=${rooms.batchId})` : undefined;
+  const query = db.select().from(rooms).where(and(eq(rooms.id, id), branchCond(s, rooms.branchId), access,
+    sql`exists (select from batches b where b.id=${rooms.batchId} and b.branch_id=${rooms.branchId} and b.deleted_at is null)`));
+  const [room] = await (lock ? query.for("update") : query);
+  if (!room) throw new AuthzError();
+  return room;
+}
+
+export function logRoom(db: DB, s: Scope, r: Room, action: string) {
+  return audit(db, { userId: s.userId, userName: s.userName, branchId: r.branchId, action: "live." + action, entity: "live_class", entityId: r.id, details: { batchId: r.batchId } });
+}
+
+const createSchema = z.object({
+  batchId: z.string().uuid(), title: z.string().trim().min(2).max(100), source: z.enum(["board", "meeting", "youtube"]),
+  link: z.string().trim().max(1500).default(""), slot: z.string().uuid().or(z.literal("")).default(""), time: z.string().default(""),
+});
+
+export async function createRoom(db: DB, s: Scope, raw: unknown) {
+  const parsed = createSchema.safeParse(raw);
+  if (!parsed.success) throw new UserError("Choose a batch, source and title of 2 to 100 characters.");
+  const { batchId, title, source, slot, time, link } = parsed.data;
+  const batch = await workableBatch(db, s, batchId);
+  if (!batch?.active) throw new AuthzError();
+  const plannedAt = time ? parseIstLocal(time) : new Date();
+  if (!plannedAt || (time && plannedAt.getTime() <= Date.now())) throw new UserError("Choose a future time in India, or leave it blank to go live now.");
+  const video = source === "youtube" ? parseYoutubeId(link) : null;
+  if (source === "youtube" && !video) throw new UserError("Paste a YouTube Live URL or video ID.");
+  if (source === "meeting" && !/^https:\/\/(meet\.google\.com|([a-z0-9-]+\.)*zoom\.(us|com))\/[^\s]+$/i.test(link)) throw new UserError("Paste an HTTPS Google Meet or Zoom meeting link.");
+  return db.transaction(async rawTx => {
+    const tx = rawTx as unknown as DB;
+    let duration = 60;
+    if (slot) {
+      const [o] = await tx.select().from(occurrences).where(and(eq(occurrences.id, slot), eq(occurrences.batchId, batchId), eq(occurrences.branchId, batch.branchId), eq(occurrences.date, todayIST()))).for("update");
+      if (!o || time || !["scheduled", "extra"].includes(o.status)) throw new UserError("Choose an active class from today's timetable.");
+      duration = o.endMin - o.startMin;
+    }
+    const [room] = await tx.insert(rooms).values({ batchId, branchId: batch.branchId, title, source, link: video ?? (source === "meeting" ? link : ""), hostId: s.userId, occurrenceId: slot || null, plannedAt, duration }).onConflictDoNothing().returning();
+    if (!room) throw new UserError("This slot already has a room. Open it from Live classes.");
+    await logRoom(tx, s, room, "create");
+    if (!time) await startRoom(tx, s, room);
+    else await emitLive(tx, room.branchId, "class_planned", room);
+    return room.id;
+  });
+}
+
+export async function startRoom(tx: DB, s: Scope, r: Room) {
+  if (!can(s.role, "live.host")) throw new AuthzError();
+  if (r.startedAt) throw new UserError("This class has already started.");
+  await tx.update(rooms).set({ startedAt: new Date(), hostId: s.userId }).where(eq(rooms.id, r.id));
+  await notifyClassChange(tx, s, { kind: "class_started", title: "Live now", body: r.title + " has started. Join from Home or Live classes.", branchId: r.branchId, batchId: r.batchId, startsOn: todayIST() }, []);
+  await emitLive(tx, r.branchId, "class_started", r);
+  await logRoom(tx, s, r, "start");
+}
+
+export async function publishRecording(tx: DB, s: Scope, r: Room, link: string) {
+  if (r.recording) throw new UserError("A recording is already published.");
+  const video = parseYoutubeId(link);
+  if (!video && !/^https:\/\//i.test(link)) throw new UserError("Paste an HTTPS recording URL.");
+  const [existing] = await tx.select().from(chapters).where(and(eq(chapters.batchId, r.batchId), eq(chapters.title, "Live recordings"), isNull(chapters.deletedAt)));
+  const chapter = existing ?? await addChapter(tx, s, r.batchId, "Live recordings");
+  await addItem(tx, s, r.batchId, { title: r.title, type: video ? "video" : "link", chapterId: chapter.id, source: video ?? link, lang: "en", publish: "now", allowDownload: false });
+  await tx.update(rooms).set({ recording: link }).where(eq(rooms.id, r.id));
+}
+
+export function attended(elapsedMs: number, durationMs: number) {
+  return durationMs > 0 && elapsedMs >= durationMs / 2;
+}
+
+export async function rollCall(db: DB, s: Scope, room: Room) {
+  if (!room.startedAt || !room.endedAt || !await workableBatch(db, s, room.batchId)) throw new AuthzError();
+  const duration = room.endedAt.getTime() - room.startedAt.getTime();
+  const rows = await db.select({ id: students.id, name: students.name, ms: presence.elapsedMs })
+    .from(enrolments).innerJoin(students, eq(students.id, enrolments.studentId))
+    .leftJoin(presence, and(eq(presence.classId, room.id), eq(presence.userId, students.userId)))
+    .where(and(eq(enrolments.batchId, room.batchId), eq(enrolments.status, "active"), lte(enrolments.joinedOn, todayIST(room.startedAt)), eq(students.active, true), isNull(students.deletedAt)));
+  return rows.map(p => ({ ...p, ms: p.ms ?? 0, present: attended(p.ms ?? 0, duration) }));
+}
+
+export async function confirmRoll(tx: DB, s: Scope, r: Room, present: string[]) {
+  if (r.confirmedAt || !r.startedAt || !r.endedAt) throw new UserError("Only an ended, unconfirmed class can be marked.");
+  const roster = await rollCall(tx, s, r);
+  const date = todayIST(r.startedAt);
+  let occurrenceId = r.occurrenceId;
+  // A standalone session gets its own historical occurrence, never another class's sheet.
+  if (!occurrenceId) {
+    const startMin = nowMinIST(r.startedAt);
+    const endMin = Math.min(1440, startMin + Math.max(1, Math.ceil((+r.endedAt - +r.startedAt) / 60000)));
+    const [o] = await tx.insert(occurrences).values({ branchId: r.branchId, batchId: r.batchId, date, startMin, endMin,
+      teacherId: s.role === "teacher" ? s.userId : null, status: "extra", source: "exception", subject: r.title.slice(0, 60) }).returning();
+    occurrenceId = o.id;
+  }
+  const [sheet] = await tx.select().from(attendanceSheets).where(eq(attendanceSheets.occurrenceId, occurrenceId));
+  if (sheet) throw new UserError("This sheet was already saved. Review it in Attendance.");
+  const ids = new Set(present);
+  await saveSheet(tx, s, r.batchId, date, { occurrenceId, absentIds: roster.filter(p => !ids.has(p.id)).map(p => p.id), lateIds: [] });
+  await tx.update(rooms).set({ confirmedAt: new Date(), occurrenceId }).where(eq(rooms.id, r.id));
+}
