@@ -51,13 +51,13 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
         )}
         {(item.type === "notes" || item.type === "dpp") && (
           <Card className="overflow-hidden">
-            <MaterialReader id={item.id} title={item.title} userId={user.id} picture={materialExtension(item.storageRef) !== "pdf"} />
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line p-3">
               <span className="text-sm text-muted">{materialExtension(item.storageRef).toUpperCase()} · {Math.max(1, Math.round(item.sizeBytes / 1024))} KB</span>
               {canDownload && <a href={`/api/content/${item.id}/file?d=attachment`} className={`${btn} bg-brand text-brand-fg`}>
                 <Download className="size-4" aria-hidden /> {t("item.download")}
               </a>}
             </div>
+            <MaterialReader id={item.id} title={item.title} userId={user.id} picture={materialExtension(item.storageRef) !== "pdf"} />
           </Card>
         )}
         {item.type === "link" && (

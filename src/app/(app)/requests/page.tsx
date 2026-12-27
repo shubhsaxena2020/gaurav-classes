@@ -5,6 +5,7 @@ import { todayIST, addDays, formatDate } from "@/lib/money";
 import { CERT_TYPES, CORRECTION_CODES, GRIEVANCE_CATEGORIES, REQUEST_BACK_DAYS, MAX_LEAVE_DAYS, correctableClasses, listMyRequests } from "@/server/requests";
 import { ChildSwitcher } from "@/components/child-switcher";
 import { Flash, RequestSummary } from "@/components/request-views";
+import { RequestForm } from "@/components/request-form";
 import { Pager } from "@/components/pager";
 import { Button, Card, EmptyState, Field, Input, Select } from "@/components/ui";
 
@@ -53,7 +54,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
 
       <div className="space-y-3">
         <Panel id="leave" title="Ask for leave" hint="Days off for an event or illness">
-          <form method="post" action="/api/requests/create" className="space-y-3">
+          <RequestForm>
             <input type="hidden" name="kind" value="leave" />
             {hidden}
             <div className="grid grid-cols-2 gap-3">
@@ -77,14 +78,14 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
               <Input name="note" maxLength={500} />
             </Field>
             <Button type="submit">Send leave request</Button>
-          </form>
+          </RequestForm>
         </Panel>
 
         <Panel id="correction" title="Correct an attendance mark" hint="A class you were marked wrongly for">
           {classes.length === 0 ? (
             <p className="text-sm text-muted">No marked classes in the last {REQUEST_BACK_DAYS} days.</p>
           ) : (
-            <form method="post" action="/api/requests/create" className="space-y-3">
+            <RequestForm>
               <input type="hidden" name="kind" value="correction" />
               {hidden}
               <Field label="Class">
@@ -109,12 +110,12 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
                 <textarea name="reason" required minLength={3} maxLength={500} rows={3} className={textarea} />
               </Field>
               <Button type="submit">Send correction request</Button>
-            </form>
+            </RequestForm>
           )}
         </Panel>
 
-        <Panel id="certificate" title="Ask for a certificate" hint="Bonafide, attendance or fee-paid">
-          <form method="post" action="/api/requests/create" className="space-y-3">
+        <Panel id="certificate" title="Ask for a certificate" hint="Proof of enrolment, attendance or fees paid">
+          <RequestForm>
             <input type="hidden" name="kind" value="certificate" />
             {hidden}
             <Field label="Certificate">
@@ -130,11 +131,11 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
               <Input name="purpose" maxLength={300} placeholder="Exam application, scholarship, bank" />
             </Field>
             <Button type="submit">Send certificate request</Button>
-          </form>
+          </RequestForm>
         </Panel>
 
         <Panel id="grievance" title="Tell the centre about a problem" hint="A complaint or suggestion goes to the administrators only">
-          <form method="post" action="/api/requests/create" className="space-y-3">
+          <RequestForm>
             <input type="hidden" name="kind" value="grievance" />
             {hidden}
             <Field label="About">
@@ -150,7 +151,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
               <textarea name="text" required minLength={3} maxLength={1500} rows={5} className={textarea} />
             </Field>
             <Button type="submit">Send complaint</Button>
-          </form>
+          </RequestForm>
         </Panel>
       </div>
 

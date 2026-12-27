@@ -28,7 +28,7 @@ export default async function HomeworkPage({ searchParams }: { searchParams: Pro
         <ChildSwitcher kids={family.kids} selectedId={family.ctx.studentId} label="Child" />
         <PageHeader title="Homework" subtitle={open.length ? `${open.length} to finish` : "Nothing pending."} />
         {!list.length ? (
-          <EmptyState title="No homework yet" body="Your teachers' homework and DPPs appear here with their due dates." />
+          <EmptyState title="No homework yet" body="Your teachers' assignments and practice problems will appear here with their due dates." />
         ) : (
           <div className="space-y-3" data-testid="homework-list">
             {list.map((h) => (
@@ -62,7 +62,7 @@ export default async function HomeworkPage({ searchParams }: { searchParams: Pro
   const canAssign = user.role === "teacher" || user.role === "branch_admin" || user.role === "super_admin";
   return (
     <>
-      <PageHeader title="Homework" subtitle="Assign homework or a DPP to a batch with a due date and see who has finished it." actions={<LinkButton href="/api/r3/export?kind=homework" variant="secondary" size="sm" prefetch={false}>Download CSV</LinkButton>} />
+      <PageHeader title="Homework" subtitle="Set a due date and see who has finished each assignment." actions={<LinkButton href="/api/r3/export?kind=homework" variant="secondary" size="sm" prefetch={false}>Download CSV</LinkButton>} />
       <div className="grid gap-6 xl:grid-cols-[minmax(0,26rem)_1fr]">
         {canAssign && batches.length > 0 ? (
           <SimpleForm
@@ -74,7 +74,7 @@ export default async function HomeworkPage({ searchParams }: { searchParams: Pro
               { name: "batchId", label: "Batch", type: "select", required: true, options: batches.map((b) => ({ v: b.id, label: `${b.name}` })), wide: true },
               { name: "subject", label: "Subject (optional)", max: 60 },
               { name: "dueOn", label: "Due on", type: "date", required: true, value: today },
-              { name: "title", label: "Title", required: true, max: 120, wide: true, placeholder: "Chapter 4 DPP" },
+              { name: "title", label: "Title", required: true, max: 120, wide: true, placeholder: "Chapter 4 practice problems" },
               { name: "details", label: "Details (optional)", type: "textarea", max: 1000 },
               { name: "linkUrl", label: "Attachment link (optional, https://)", type: "url", max: 400, wide: true },
               { name: "lockAfterDue", label: "Close submissions after the due date", hint: "Students can no longer mark it done once the due date has passed. You can also close or reopen it yourself at any time.", type: "checkbox" },
