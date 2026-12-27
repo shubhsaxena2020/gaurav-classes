@@ -143,6 +143,5 @@ export function Catalogue({ items, payee, token, demo, viewer, readOnly = false 
           </form>}
       </Card>}
     </div>
-}
   </>;
 }
