@@ -14,6 +14,9 @@ import { download } from "@/server/ai/agent/documents/download";
 import { createFile } from "@/server/ai/agent/documents/store";
 import { loadPaper } from "@/server/ai/agent/documents/paper";
 import { reportDocument } from "@/server/ai/agent/documents/report";
+import { makeFile } from "@/server/ai/agent/make-file";
+import { fileSpec, resolveSpec } from "@/server/ai/agent/documents/spec";
+import { strFromU8, unzipSync } from "fflate";
 import { listTests } from "@/server/tests";
 import { GET } from "@/app/api/assistant/files/[id]/route";
 import { getUser } from "@/lib/auth";
@@ -129,6 +132,55 @@ describe("private assistant downloads", () => {
     for (const b of [{ type: "paragraph", text: "Due ₹5,000" }, { type: "list", items: ["Due ₹5,000"] }])
       await expect(tool.prepare({ ...ctx(owner), results }, tool.schema.parse({ format: "pdf", title: "Fees", blocks: [b] }))).rejects.toThrow(/5,000/);
   });
+  it("puts a summary and chart ahead of scoped tables for all four kinds of person", async () => {
+    for (const [kind, name] of Object.entries({ student: DEMO_IDS.stuDemo, teacher: DEMO_IDS.teacherMath, staff: DEMO_IDS.adminGeeta, parent: DEMO_IDS.parent })) {
+      const doc = await reportDocument(ctx(owner), { tool: "person_report", args: { kind, name } });
+      const split = doc.blocks.findIndex(b => b.type === "page_break");
+      expect(doc.blocks.slice(0, split).map(b => b.type)).toEqual(["stats", "heading", "paragraph", "chart"]);
+      expect(doc.blocks[split + 1].type).toBe("table");
+      expect(doc.blocks.filter(b => b.type === "table" && !b.rows.length)).toEqual([]);
+      expect(doc.blocks.filter(b => b.type === "paragraph" && b.text.includes("Not recorded")).length).toBeLessThanOrEqual(1);
+    }
+  });
+  it("makes all four office templates from actual dataset references", async () => {
+    const tool = toolByName("query_data")!;
+    for (const [type, dataset] of Object.entries({ fee_reminders: "fees", attendance_register: "attendance", marksheet: "test_results", daily_receipts: "payments" })) {
+      const results = new WorkResults();
+      await tool.prepare({ ...ctx(owner), results }, tool.schema.parse({ dataset }));
+      const r = results.all()[0];
+      if (dataset === "attendance") r.rows = r.rows.filter(x => x.batch_id === r.rows[0].batch_id && String(x.date).slice(0, 7) === String(r.rows[0].date).slice(0, 7));
+      if (dataset === "test_results") r.rows = r.rows.filter(x => x.test_id === r.rows[0].test_id);
+      const spec = fileSpec.parse({ title: "Records", format: "pdf", blocks: [{ type, ref: r.ref }] });
+      const doc = await resolveSpec(spec, results, new Date(), async () => { throw Error(); });
+      const tables = doc.blocks.flatMap(b => b.type === "table" ? [b] : []);
+      expect(tables.length).toBeGreaterThan(0);
+      if (dataset === "fees") {
+        expect(tables).toHaveLength(new Set(r.rows.filter(x => Number(x.overdue) > 0).map(x => x.student_id)).size);
+        expect(doc.blocks.filter(b => b.type === "page_break")).toHaveLength(tables.length - 1);
+      }
+      if (dataset === "attendance") {
+        expect(tables[0].columns.length).toBeGreaterThanOrEqual(29);
+        expect(tables[0].rows[0].slice(1).join("")).not.toMatch(/\/\//);
+      }
+      if (dataset === "test_results") expect(tables[0].rows[0][0]).toBe(1);
+      if (dataset === "payments") for (const table of tables) {
+        expect(table.rows.at(-1)![0]).toBe("Daily total");
+        expect(table.rows.at(-1)![5]).toBeCloseTo(table.rows.slice(0, -1).reduce((sum, row) => sum + Number(row[5]), 0));
+      }
+      expect(await makeFile({ ...ctx(owner), results }, spec)).toMatchObject({ type: "file", format: "pdf" });
+    }
+  });
+  it("discards individual details and untrusted prose in a parents' meeting deck", async () => {
+    const args = fileSpec.parse({ format: "pptx", title: "Private child", blocks: [{ type: "paragraph", text: "PRIVATE MARKS" }] });
+    const userText = "make a ppt for the parents meeting";
+    const card = await makeFile({ ...ctx(owner), userText }, args);
+    const response = await download(db, owner, card.href.split("/").pop()!, false);
+    const deck = unzipSync(new Uint8Array(await response!.arrayBuffer()));
+    const xml = Object.keys(deck).filter(k => k.endsWith(".xml")).map(k => strFromU8(deck[k])).join("");
+    expect(xml).not.toMatch(/Private child|PRIVATE MARKS|Demo Student|Aarav|Diya/);
+    for (const s of ["agenda", "Attendance", "Test results", "Dates to remember", "How families can help"]) expect(xml).toContain(s);
+    await expect(makeFile({ ...ctx(student), userText }, args)).rejects.toThrow();
+  });
   it("reads staff test snapshots by title and ID and excludes answers unless requested", async () => {
     const tests = await listTests(db, teacher);
     const t = tests.find(t => t.questions > 0)!;
@@ -137,6 +189,12 @@ describe("private assistant downloads", () => {
     expect(p.questions.every(q => !q.solution)).toBe(true);
     const key = await loadPaper(ctx(teacher), { type: "questions", test: t.id, key_only: true });
     expect(key.questions.every(q => !!q.solution)).toBe(true);
+    const pair = await makeFile({ ...ctx(teacher), userText: "paper with answer key" },
+      { format: "pdf", title: "Paper", blocks: [{ type: "questions", test: t.id }] });
+    if (!("answerKey" in pair)) throw Error("Missing separate key");
+    expect(pair.answerKey.href).not.toBe(pair.href);
+    expect(pair.answerKey.name).toMatch(/Answer key/);
+    expect(await download(db, student, pair.answerKey.href.split("/").pop()!, false)).toBeNull();
     await expect(loadPaper(ctx(student), { type: "questions", test: t.id, with_answers: true })).rejects.toThrow();
   });
 });

@@ -79,11 +79,12 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
       const leader = labels[values.indexOf(high)];
       const best = display(high, unit);
       const tied = values.filter(v => v === high).length > 1;
-      const title = g.rows.length > chunk ? leader + "   /   Highest " + primary.name.toLowerCase() + " shown at " + best :
+      const title = g.rows.length === 1 ? primary.name + " for " + leader + " was " + best :
+        g.rows.length > chunk ? leader + "   /   Highest " + primary.name.toLowerCase() + " shown at " + best :
         tied ? primary.name + " peaks at " + best :
         unit === "rupees" && /collect|net fees/i.test(primary.name) && rows.length > 1 && g.kind !== "stacked" && /branch|batch|centre/i.test(g.columns[0].label)
           ? leader + " collected the most — " + best
-          : leader + "   /   " + (rows.length > 1 ? "Highest " : "") + primary.name.toLowerCase() + " at " + best;
+          : leader + "   /   Highest " + primary.name.toLowerCase() + " at " + best;
       const s = slide(title, [g.title, g.basis].filter(Boolean).join("   /   "));
       const detail = unit === "rupees" ? values.reduce((sum, n) => sum + Math.round(n * 100), 0) / 100
         : values.reduce((sum, n) => sum + n, 0) / values.length;

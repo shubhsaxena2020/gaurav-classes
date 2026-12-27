@@ -75,7 +75,7 @@ const updated = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-d
 const formats = { pdf: "PDF", xlsx: "Excel", docx: "Word", pptx: "PowerPoint" };
 type ExportFormat = keyof typeof formats;
 
-function FileButtons({ report, file }: { report?: ReportCard; file?: FileCard }) {
+function FileButtons({ report, file, label }: { report?: ReportCard; file?: FileCard & { answerKey?: FileCard }; label?: string }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [expired, setExpired] = useState(false);
@@ -116,11 +116,12 @@ function FileButtons({ report, file }: { report?: ReportCard; file?: FileCard })
     </div>}
     {file && !error && <>
       {expired && <p className="text-sm" role="status">This file has expired.</p>}
-      <Button type="button" className="min-h-11" disabled={!!busy} onClick={() => run()}><Download size={16} aria-hidden />{expired ? "Make it again" : "Download"}</Button>
+      <Button type="button" className="min-h-11" disabled={!!busy} onClick={() => run()}><Download size={16} aria-hidden />{expired ? "Make it again" : label ?? (file.answerKey ? "Download paper" : "Download")}</Button>
     </>}
     {busy && <p role="status" className="text-sm text-muted">{busy}…</p>}
     {error && <div role="alert" className="text-sm text-bad"><p>{error}</p><Button variant="secondary" type="button" onClick={() => run(last)}>Retry</Button></div>}
     {report && ready && !busy && !error && <a className="block break-words text-sm underline" href={ready.href} download={ready.name}>Download {ready.name}</a>}
+    {file?.answerKey && <FileButtons key={file.answerKey.href} file={file.answerKey} label="Download answer key" />}
   </div>;
 }
 

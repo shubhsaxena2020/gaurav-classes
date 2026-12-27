@@ -2,6 +2,7 @@ import { z } from "zod";
 import { UserError } from "@/lib/errors";
 import { formatDate, formatINR, isRealDate, todayIST } from "@/lib/money";
 import type { Cell, CellType, Column, WorkResult, WorkResults } from "../work";
+import { templates, officeBlocks } from "./templates";
 
 const short = z.string().trim().min(1).max(180);
 const ref = z.string().trim().regex(/^R\d+$/i);
@@ -19,7 +20,9 @@ export const fileSpec = z.strictObject({
     z.strictObject({ type: z.literal("chart"), ref, kind: kinds, label: short, values: z.array(short).min(1).max(6) }),
     z.strictObject({ type: z.literal("stats"), items: z.array(stat).min(1).max(24) }),
     z.strictObject({ type: z.literal("person_report"), ref }),
-    z.strictObject({ type: z.literal("questions"), test: short.describe("Saved test title or ID"), with_answers: z.boolean().optional().describe("Legacy. Never puts answers in a paper. Use a separate key_only file."),
+    z.strictObject({ type: z.enum(templates), ref }),
+    z.strictObject({ type: z.literal("parents_meeting") }),
+    z.strictObject({ type: z.literal("questions"), test: short.describe("Saved test title or ID"), with_answers: z.boolean().optional().describe("Also deliver a separate answer key. Never puts answers in the paper."),
       sets: z.array(z.enum(["A", "B", "C"])).min(1).max(3).optional(),
       answer_sheet: z.boolean().optional(), key_only: z.boolean().optional().describe("Make a separate staff answer key with solutions") }),
     z.strictObject({ type: z.literal("page_break") }),
@@ -30,9 +33,9 @@ type Input = Spec["blocks"][number];
 export type Questions = Extract<Input, { type: "questions" }>;
 export type Paper = { type: "paper"; title: string; minutes: number; marks: number; sheet?: boolean; keyOnly?: boolean; penalty: string;
   questions: { section: string; stem: string; options: string[]; solution?: string }[] };
-export type Grid = { type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds> };
+export type Grid = { type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds>; register?: boolean };
 export type Stat = { label: string; value: Cell; unit: CellType };
-export type Block = Exclude<Input, { ref: string } | { type: "stats" | "questions" }> | Grid | { type: "stats"; items: Stat[] } | Paper;
+export type Block = Exclude<Input, { ref: string } | { type: "stats" | "questions" | "parents_meeting" }> | Grid | { type: "stats"; items: Stat[] } | Paper;
 export type DocumentSpec = { title: string; subtitle?: string; date: string; blocks: Block[] };
 export type Output = { bytes: Buffer; parts?: number };
 export const centre = "Gaurav Classes";
@@ -92,11 +95,15 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
   let budget = 4 * 1024 * 1024;
   const add = (b: Block) => {
     budget -= Buffer.byteLength(JSON.stringify(b));
-    if (budget < 0 || blocks.length >= 200) throw new UserError("Split this report into smaller files.");
+    if (budget < 0 || blocks.length >= 5000) throw new UserError("Split this report into smaller files.");
     blocks.push(b);
   };
   for (const b of spec.blocks) {
     switch (b.type) {
+      case "parents_meeting": throw new UserError("Choose PowerPoint for the parents' meeting.");
+      case "attendance_register": case "daily_receipts": case "marksheet": case "fee_reminders":
+        for (const block of officeBlocks(b.type, get(b.ref), spec.format)) add(block);
+        break;
       case "table": {
         const r = get(b.ref);
         add(grid(r, b.columns?.map(k => column(r, k)), b.caption));
@@ -115,7 +122,7 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
         const { name, kind } = r.source.args;
         const related = results.all().filter(x => x.source.tool === "person_report" && x.source.args.name === name &&
           x.source.args.kind === kind && x.asOf === r.asOf);
-        if (person && related.length === 1) {
+        if (person) {
           // A follow-up can restore just one reference from the original report.
           for (const block of await person(r)) add(block);
         } else {

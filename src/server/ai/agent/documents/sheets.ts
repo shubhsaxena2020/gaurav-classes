@@ -3,14 +3,14 @@ import type { Cell, CellType } from "../work";
 import { centre, empty, labels, lines, type DocumentSpec, type Grid, type Output } from "./spec";
 import { addCharts, type OfficeChart } from "./office-charts";
 
-type Sheet = { title: string; note: string; labels: string[]; units: CellType[]; rows: Cell[][]; totals?: boolean[]; chart?: Grid };
+type Sheet = { title: string; note: string; labels: string[]; units: CellType[]; rows: Cell[][]; totals?: boolean[]; chart?: Grid; register?: boolean };
 function sheets(doc: DocumentSpec) {
   const out: Sheet[] = [];
   let notes: string[] = [];
   for (const b of doc.blocks) {
     if (b.type === "table" || b.type === "chart") {
       out.push({ title: b.title, note: [...notes, b.basis].filter(Boolean).join("\n"), labels: labels(b),
-        units: b.columns.map(c => c.type), rows: b.rows, chart: b.type === "chart" ? b : undefined,
+        units: b.columns.map(c => c.type), rows: b.rows, chart: b.type === "chart" ? b : undefined, register: b.register,
         totals: b.columns.map(c => b.type === "table" && (c.type === "rupees" || c.type === "number" &&
           !/^(rank|score|maximum|percent|participants|rating|instalment|.*average|avg_|min_|max_)/.test(c.key))) });
     } else if (b.type === "stats") {
@@ -52,12 +52,13 @@ export async function xlsx(doc: DocumentSpec): Promise<Output> {
   book.calcProperties.fullCalcOnLoad = true;
   for (const [index, data] of sheets(doc).entries()) {
     const name = (index + 1 + " " + data.title).replace(/[:\\/?*[\]']/g, " ").slice(0, 31).trim();
-    const ws = book.addWorksheet(name, { views: [{ state: "frozen", ySplit: 3, showGridLines: false }],
+    const ws = book.addWorksheet(name, { views: [{ state: "frozen", ySplit: 3, xSplit: data.register ? 1 : 0, showGridLines: false }],
       pageSetup: { orientation: data.chart || data.labels.length > 5 ? "landscape" : "portrait", fitToPage: true, fitToHeight: 0, printTitlesRow: "1:3" } });
     if (data.chart && data.rows.length) charts.push({ grid: data.chart, index: index + 1, sheet: name });
     const n = data.labels.length;
     ws.headerFooter.oddFooter = "&L" + centre + "&R&P / &N";
     ws.columns = data.labels.map((label, i) => {
+      if (data.register && i) return { width: 5.5 };
       let width = Math.max(17, label.length + 5, 65 / n);
       for (const row of data.rows) width = Math.max(width, String(row[i] ?? "").length + 4);
       return { width: Math.min(n === 1 ? 95 : 48, width) };
@@ -101,7 +102,8 @@ export async function xlsx(doc: DocumentSpec): Promise<Output> {
         row.height = Math.min(409, Math.max(row.height, Math.ceil(len / (ws.getColumn(i + 1).width! - 4)) * 17 + 5));
         cell.font = { name: "Calibri", size: 11, bold, color: { argb: header ? "FFFFFFFF" : "FF173454" } };
         cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: header ? "FF174660" : bold ? "FFD5F2EA" : r % 2 ? "FFEEF4F7" : "FFFFFFFF" } };
-        cell.alignment = { vertical: "middle", wrapText: true, indent: 1, horizontal: header || u === "text" ? "left" : "right" };
+        cell.alignment = data.register && i ? { vertical: "middle", horizontal: "center", shrinkToFit: true } :
+          { vertical: "middle", wrapText: true, indent: 1, horizontal: header || u === "text" ? "left" : "right" };
         if (!header) cell.numFmt = formats[u];
       });
     });
