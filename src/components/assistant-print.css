@@ -1,0 +1,24 @@
+.assistant-print { display: none; }
+
+@media print {
+  body:has(> .assistant-print) > :not(.assistant-print) { display: none !important; }
+  body:has(> .assistant-print) dialog::backdrop { display: none; }
+  body > .assistant-print {
+    display: block;
+    --surface: white;
+    --surface-2: #f4f4f5;
+    --line: #e3e3e6;
+    --muted: #44474f;
+    --foreground: #1a1a1d;
+    --ok: #17693d;
+    --warn: #8a5100;
+    --bad: #7a1414;
+    --warn-tint: #fcefd0;
+    color: var(--foreground);
+    color-scheme: light;
+    overflow-wrap: anywhere;
+  }
+  .assistant-print :is(figure, tr, dl) { break-inside: avoid; }
+  .assistant-print :is(h3, h4) { break-after: avoid; }
+  .assistant-print table { table-layout: fixed; font-size: 10pt; }
+}

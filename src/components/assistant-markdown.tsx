@@ -1,0 +1,73 @@
+import type { ReactNode } from "react";
+
+function formula(value: string) {
+  const symbols: Record<string, string> = { times: "×", div: "÷", cdot: "·", pm: "±", pi: "π", leq: "≤", geq: "≥", approx: "≈", "%": "%" };
+  return value.replace(/\\(times|div|cdot|pm|pi|leq|geq|approx|%)/g, (_, key) => symbols[key])
+    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "($1) / ($2)")
+    .replace(/\\sqrt\{([^{}]+)\}/g, "√($1)")
+    .split(/(\^(?:\{[^{}]+\}|\d+)|_(?:\{[^{}]+\}|\d+))/g)
+    .map((part, i) => {
+      if (!(i % 2)) return part;
+      const power = part.slice(1).replace(/[{}]/g, "");
+      return part.startsWith("^") ? <sup key={i}>{power}</sup> : <sub key={i}>{power}</sub>;
+    });
+}
+
+// Keep input as React text. No HTML parser, external images or model-supplied links.
+function inline(line: string): ReactNode {
+  return line.split(/(\*\*[^*]+\*\*|\$\$[^$]+\$\$|\$[^$]+\$|\\\(.+?\\\)|\\\[.+?\\\]|[a-zA-Z0-9]+\^\d+)/g).map((part, i) => {
+    if (!(i % 2)) return part;
+    if (part.startsWith("**")) return <strong key={i}>{inline(part.slice(2, -2))}</strong>;
+    const n = part.startsWith("$$") || part.startsWith("\\") ? 2 : part.startsWith("$") ? 1 : 0;
+    return <span key={i} className="font-serif text-[1.08em]">{formula(n ? part.slice(n, -n) : part)}</span>;
+  });
+}
+
+export function DataTable({ columns, rows, label }: { columns?: string[]; rows: string[][]; label: string }) {
+  return <div className="overflow-x-auto rounded-xl border border-line print:overflow-visible">
+    <table aria-label={label} className="tabular w-full text-left text-sm">
+      {columns?.length ? <thead className="bg-surface-2 text-muted"><tr>
+        {columns.map((cell, i) => <th className="min-w-20 px-3 py-2 font-semibold print:min-w-0" scope="col" key={i}>{inline(cell)}</th>)}
+      </tr></thead> : null}
+      <tbody className="divide-y divide-line">
+        {rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td className="px-3 py-2 align-top" key={j}>{inline(String(cell))}</td>)}</tr>)}
+      </tbody>
+    </table>
+  </div>;
+}
+
+const cells = (line: string) => line.trim().replace(/^\||\|$/g, "").split("|").map(s => s.trim());
+const list = /^\s*([-*+]|\d+[.)])\s+(.+)/;
+
+export function Answer({ text }: { text: string }) {
+  const lines = text.split(/\r?\n/);
+  const blocks: ReactNode[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line.trim()) continue;
+    const item = line.match(list);
+    if (line.includes("|") && lines[i + 1]?.includes("|") && cells(lines[i + 1]).every(c => /^:?-{3,}:?$/.test(c))) {
+      const rows = [];
+      i++;
+      while (lines[i + 1]?.includes("|")) rows.push(cells(lines[++i]));
+      blocks.push(<DataTable key={i} label="Answer" columns={cells(line)} rows={rows} />);
+    } else if (item) {
+      const ordered = /^\d/.test(item[1]);
+      const items = [item[2]];
+      let next;
+      while ((next = lines[i + 1]?.match(list)) && /^\d/.test(next[1]) === ordered) {
+        items.push(next[2]);
+        i++;
+      }
+      const List = ordered ? "ol" : "ul";
+      blocks.push(<List key={i} start={ordered ? parseInt(item[1]) : undefined} className={ordered ? "list-decimal pl-6" : "list-disc pl-6"}>
+        {items.map((s, j) => <li key={j}>{inline(s)}</li>)}
+      </List>);
+    } else if (/^#{1,4} /.test(line)) {
+      blocks.push(<h3 className="text-lg font-bold" key={i}>{inline(line.replace(/^#+ /, ""))}</h3>);
+    } else {
+      blocks.push(<p key={i}>{inline(line)}</p>);
+    }
+  }
+  return <div className="min-w-0 space-y-2 leading-relaxed [overflow-wrap:anywhere]">{blocks}</div>;
+}

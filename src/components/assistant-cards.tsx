@@ -1,0 +1,167 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { ArrowUpRight, Download, Printer, TriangleAlert } from "lucide-react";
+import { csvRows } from "@/lib/csv";
+import type { ChartCard, PaperCard, ReportCard, RichCard } from "@/server/ai/agent/events";
+import { Button, Card, buttonClass } from "@/components/ui";
+import { Chart, chartRows } from "./assistant-chart";
+import { Answer, DataTable } from "./assistant-markdown";
+import "./assistant-print.css";
+
+function localPage(href: string) {
+  return /^\/(?![\\/])/.test(href) && !/[\r\n\t\\]/.test(href);
+}
+
+export function reportCsv(report: ReportCard) {
+  const rows: (string | number)[][] = [[report.title], [report.asOf], ...report.stats.map(s => [s.label, s.value])];
+  if (report.subtitle) rows.splice(1, 0, [report.subtitle]);
+  for (const section of report.sections) {
+    rows.push([], [section.heading]);
+    if (section.text) rows.push([section.text]);
+    if (section.chart) {
+      const c = section.chart;
+      rows.push([c.title, ...c.series.map(s => s.name + " (" + c.unit + ")")], ...chartRows(c));
+    }
+    if (section.columns) rows.push(section.columns);
+    if (section.rows) rows.push(...section.rows);
+  }
+  return csvRows(rows);
+}
+
+function download(report: ReportCard) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\uFEFF", reportCsv(report)], { type: "text/csv;charset=utf-8" }));
+  a.download = (report.title.replace(/[^\w-]+/g, "-").slice(0, 80) || "Report") + ".csv";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// Print only this card, outside the scroll container and any open modal.
+function printCard(element: HTMLElement) {
+  const sheet = element.cloneNode(true) as HTMLElement;
+  sheet.classList.add("assistant-print", "print-sheet");
+  sheet.querySelectorAll(".no-print").forEach(node => node.remove());
+  document.body.appendChild(sheet);
+  window.addEventListener("afterprint", () => sheet.remove(), { once: true });
+  window.print();
+}
+
+function Report({ report }: { report: ReportCard }) {
+  return <div className="space-y-5" data-testid="assistant-report">
+    <header>
+      <h3 className="text-xl font-bold">{report.title}</h3>
+      {report.subtitle && <p className="mt-1 text-sm text-muted">{report.subtitle}</p>}
+    </header>
+    {!!report.stats.length && <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-2">
+      {report.stats.map((s, i) => <div className="rounded-xl bg-surface-2 p-3" key={i}>
+        <dt className="text-sm text-muted">{s.label}</dt>
+        <dd className={'tabular mt-1 text-xl font-bold ' + (s.tone === "warn" ? "text-warn" : s.tone === "bad" ? "text-bad" : s.tone === "good" ? "text-ok" : "")}>{s.value}</dd>
+      </div>)}
+    </dl>}
+    {report.sections.map((s, i) => <section className="space-y-2 border-t border-line pt-4" key={i}>
+      <h4 className="font-bold">{s.heading}</h4>
+      {s.text && <Answer text={s.text} />}
+      {s.chart && <Chart chart={s.chart} />}
+      {s.rows && <DataTable label={s.heading} columns={s.columns} rows={s.rows} />}
+    </section>)}
+  </div>;
+}
+
+const updated = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
+
+function LiveCard({ initial }: { initial: ReportCard | ChartCard }) {
+  const [card, setCard] = useState(initial);
+  const [live, setLive] = useState(!!initial.source);
+  const [failed, setFailed] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!initial.source || !live) return;
+    let visible = false;
+    let request: AbortController | undefined;
+    const refresh = async () => {
+      if (!visible || document.hidden || request) return;
+      request = new AbortController();
+      try {
+        const res = await fetch("/api/assistant/refresh", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source: initial.source }),
+          signal: AbortSignal.any([request.signal, AbortSignal.timeout(18000)]),
+        });
+        const data = await res.json();
+        if (!res.ok || data.card?.type !== initial.type) throw new Error();
+        if (!request.signal.aborted) {
+          setCard(data.card);
+          setFailed(false);
+        }
+      } catch {
+        if (!request.signal.aborted) setFailed(true);
+      } finally {
+        request = undefined;
+      }
+    };
+    const observer = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; });
+    observer.observe(root.current!);
+    const timer = setInterval(refresh, 20000);
+    return () => {
+      observer.disconnect();
+      clearInterval(timer);
+      request?.abort();
+    };
+  }, [initial, live]);
+
+  const date = new Date(card.asOf);
+  return <div ref={root} className="space-y-2 rounded-2xl border border-line bg-surface p-3 shadow-card sm:p-5">
+    <div className="flex flex-wrap items-center gap-x-3 text-xs text-muted">
+      {initial.source && <button type="button" aria-pressed={live} aria-label="Live updates" onClick={() => setLive(!live)} className="no-print inline-flex min-h-9 items-center gap-1.5 rounded-lg px-1 font-bold hover:bg-surface-2">
+        <span className={'size-2 rounded-full ' + (live && !failed ? "bg-ok" : "bg-muted")} />{live ? failed ? "Retrying" : "Live" : "Paused"}
+      </button>}
+      <time dateTime={card.asOf}>Updated {isNaN(date.getTime()) ? card.asOf : updated.format(date)}</time>
+    </div>
+    {card.type === "chart" ? <Chart chart={card} /> : <>
+      <Report report={card} />
+      <div className="no-print flex flex-wrap gap-2 border-t border-line pt-3">
+        <Button variant="secondary" onClick={() => printCard(root.current!)}><Printer size={16} aria-hidden /> Print / Save as PDF</Button>
+        <Button variant="ghost" onClick={() => download(card)}><Download size={16} aria-hidden /> Download CSV</Button>
+      </div>
+    </>}
+  </div>;
+}
+
+function Paper({ paper }: { paper: PaperCard }) {
+  const [answers, show] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const questions = [...paper.questions].sort((a, b) => Number(!!b.flagged) - Number(!!a.flagged) || a.n - b.n);
+  return <div ref={root} className="rounded-2xl border border-line bg-surface p-4 shadow-card sm:p-5" data-testid="assistant-paper">
+    <p className="mb-1 text-sm font-semibold text-muted">Draft paper · {questions.length} questions · {paper.minutes} min · {paper.marks} marks</p>
+    <h3 className="text-xl font-bold">{paper.title}</h3>
+    <div className="no-print my-3 flex flex-wrap gap-2">
+      {localPage(paper.href) && <Link className={buttonClass()} href={paper.href}>Open and edit <ArrowUpRight size={16} aria-hidden /></Link>}
+      {questions.some(q => q.answer || q.solution) && <Button variant="secondary" aria-pressed={answers} onClick={() => show(!answers)}>{answers ? "Hide answers" : "Show answers"}</Button>}
+      <Button variant="ghost" onClick={() => printCard(root.current!)}><Printer size={16} aria-hidden /> Print</Button>
+    </div>
+    <ol className="divide-y divide-line">
+      {questions.map(q => <li key={q.n} className="space-y-2 py-4 print:break-inside-avoid">
+        {q.flagged && <p className="flex items-start gap-2 rounded-lg bg-warn-tint p-2 text-sm font-semibold text-warn"><TriangleAlert className="size-4 shrink-0" aria-hidden /> Check this question · {q.flagged}</p>}
+        <p className="text-sm font-bold text-muted">{["Question " + q.n, q.topic, q.level].filter(Boolean).join(" · ")}</p>
+        <Answer text={q.body} />
+        {!!q.options.length && <ol className="list-[upper-alpha] space-y-1 pl-6 text-sm">{q.options.map((o, j) => <li key={j}><Answer text={o} /></li>)}</ol>}
+        {answers && (q.answer || q.solution) && <div className="rounded-lg bg-surface-2 p-3 text-sm">
+          {q.answer && <p className="font-bold">Answer · {q.answer}</p>}
+          {q.solution && <Answer text={q.solution} />}
+        </div>}
+      </li>)}
+    </ol>
+  </div>;
+}
+
+export function RichResult({ card }: { card: RichCard }) {
+  if (card.type === "paper") return <Paper paper={card} />;
+  if (card.type === "link") return <Card className="space-y-2 p-4">
+    <h3 className="font-bold">{card.title}</h3>
+    {card.text && <Answer text={card.text} />}
+    {localPage(card.href) && <Link className={buttonClass("secondary")} href={card.href}>{card.label} <ArrowUpRight size={16} aria-hidden /></Link>}
+  </Card>;
+  return <LiveCard initial={card} />;
+}

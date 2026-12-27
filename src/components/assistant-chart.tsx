@@ -1,0 +1,139 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { ChartNoAxesColumn, Table2 } from "lucide-react";
+import type { ChartCard } from "@/server/ai/agent/events";
+import { DataTable } from "./assistant-markdown";
+
+// Fixed on a white plot in either theme. Each swatch has at least 3:1 contrast with white.
+export const chartPalette = ["#c62828", "#2655a6", "#00746d", "#925500", "#7542a3", "#455569"];
+const colour = (index: number) => chartPalette[index % chartPalette.length];
+const number = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
+const compact = new Intl.NumberFormat("en-IN", { notation: "compact", maximumFractionDigits: 1 });
+
+function value(chart: ChartCard, n: number, short = false) {
+  const digits = (short && Math.abs(n) >= 10000 ? compact : number).format(n);
+  return chart.unit === "rupees" ? "₹" + digits : chart.unit === "percent" ? digits + "%" : digits;
+}
+
+export function chartRows(chart: ChartCard) {
+  return chart.labels.map((label, i) => [label, ...chart.series.map(s => s.values[i] ?? 0)]);
+}
+
+function Donut({ chart }: { chart: ChartCard }) {
+  const [series, setSeries] = useState(0);
+  const [picked, pick] = useState<number | null>(null);
+  const data = chart.series[series] ?? chart.series[0];
+  const values = chart.labels.map((_, i) => Math.max(0, data.values[i] ?? 0));
+  const sum = values.reduce((a, b) => a + b, 0);
+  const offsets = [0];
+  for (const n of values) offsets.push(offsets[offsets.length - 1] + (sum ? n / sum * 100 : 0));
+  return <>
+    {chart.series.length > 1 && <select className="mb-2 max-w-full rounded-lg border border-line bg-surface p-2 text-sm" aria-label="Series" value={series} onChange={e => { setSeries(Number(e.target.value)); pick(null); }}>
+      {chart.series.map((s, i) => <option key={i} value={i}>{s.name}</option>)}
+    </select>}
+    <div className="flex flex-wrap items-center justify-center gap-4 rounded-xl bg-white p-3 text-[#1a1a1d]">
+      <svg viewBox="0 0 180 180" className="size-44 shrink-0" role="img" aria-label={chart.title + " · " + data.name}>
+        <circle cx="90" cy="90" r="70" stroke="#e3e3e6" strokeWidth="22" fill="none" />
+        {values.map((n, i) => {
+          const length = sum ? n / sum * 100 : 0;
+          const offset = offsets[i];
+          return n > 0 && <circle key={i} cx="90" cy="90" r="70" pathLength="100" transform="rotate(-90 90 90)" fill="none"
+            stroke={colour(i)} strokeWidth={picked === i ? 30 : 24} strokeDasharray={length + " " + (100 - length)} strokeDashoffset={-offset}
+            className="cursor-pointer" onPointerEnter={() => pick(i)} onClick={() => pick(i)}>
+            <title>{chart.labels[i]} · {value(chart, n)}</title>
+          </circle>;
+        })}
+        <text x="90" y="87" textAnchor="middle" fontSize="17" fontWeight="700">{value(chart, picked === null ? sum : values[picked] ?? 0, true)}</text>
+        <text x="90" y="107" textAnchor="middle" fontSize="13">{picked === null ? "Total" : (sum ? number.format(100 * values[picked] / sum) : 0) + "%"}</text>
+      </svg>
+      <div className="min-w-0 flex-1 basis-44">
+        {chart.labels.map((label, i) => <button key={i} type="button" aria-pressed={picked === i} onFocus={() => pick(i)} onPointerEnter={() => pick(i)} onClick={() => pick(i)}
+          className="flex min-h-10 w-full items-center gap-2 rounded-lg px-2 text-left text-sm aria-pressed:bg-[#f4f4f5]">
+          <span className="size-3 shrink-0 rounded-sm" style={{ background: colour(i) }} />{label}
+          <strong className="tabular ml-auto">{value(chart, values[i])}</strong>
+        </button>)}
+      </div>
+    </div>
+  </>;
+}
+
+function Plot({ chart }: { chart: ChartCard }) {
+  const { labels, series, kind } = chart;
+  const [selection, select] = useState<number | null>(null);
+  const active = Math.min(selection ?? labels.length - 1, labels.length - 1);
+  const stacked = kind === "stacked";
+  const line = kind === "line";
+  const groups = labels.map((_, i) => series.map(s => s.values[i] ?? 0));
+  const extent = stacked ? groups.flatMap(row => [
+    row.reduce((a, b) => a + Math.min(b, 0), 0), row.reduce((a, b) => a + Math.max(b, 0), 0),
+  ]) : groups.flat();
+  const low = Math.min(0, ...extent);
+  const high = Math.max(0, ...extent) || (low === 0 ? 1 : 0);
+  const frame = useRef<HTMLDivElement>(null);
+  const [available, setAvailable] = useState(300);
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setAvailable(Math.floor(entry.contentRect.width)));
+    observer.observe(frame.current!);
+    return () => observer.disconnect();
+  }, []);
+  const width = Math.max(available, labels.length * (line ? 56 : Math.max(72, stacked ? 72 : series.length * 24)));
+  const step = width / labels.length;
+  const x = (i: number) => (i + 0.5) * step;
+  const y = (n: number) => 185 - (n - low) / (high - low) * 155;
+  const bar = Math.min(44, step * 0.7 / (stacked ? 1 : series.length));
+  const description = (i: number) => [labels[i], ...series.map((s, j) => s.name + " " + value(chart, groups[i][j]))].join(", ");
+
+  return <div className="rounded-xl bg-white px-2 py-3 text-[#1a1a1d]">
+    <div className="tabular flex flex-wrap items-baseline gap-x-4 gap-y-1 px-2 text-sm" aria-live="polite">
+      <strong>{labels[active]}</strong>
+      {series.map((s, j) => <span key={j}><span className="mr-1.5 inline-block size-2.5 rounded-sm" style={{ background: colour(j) }} />
+        {s.name} <strong>{value(chart, groups[active][j])}</strong></span>)}
+    </div>
+    <div ref={frame} className="overflow-x-auto print:overflow-visible">
+      <svg role="group" aria-label={chart.title} className="block h-[224px] w-full print:h-auto print:min-w-0!" style={{ minWidth: width }} viewBox={"0 0 " + width + " 224"} preserveAspectRatio="none">
+        {[0, .5, 1].map(k => <line key={k} x1="0" x2={width} y1={30 + k * 155} y2={30 + k * 155} stroke="#e3e3e6" strokeDasharray="4 4" />)}
+        <line x1="0" x2={width} y1={y(0)} y2={y(0)} stroke="#9ea1a8" />
+        {line && series.map((s, j) => <polyline key={j} fill="none" stroke={colour(j)} strokeWidth="2.5" strokeLinejoin="round"
+          points={groups.map((row, i) => x(i) + "," + y(row[j])).join(" ")} />)}
+        {groups.map((row, i) => {
+          let pos = 0, neg = 0;
+          const label = labels[i];
+          const limit = Math.floor(step / 7);
+          const top = stacked ? row.reduce((a, b) => a + b, 0) : row[0];
+          return <g key={i} tabIndex={0} role="button" aria-label={description(i)} aria-pressed={i === active} className="cursor-pointer"
+            onPointerEnter={() => select(i)} onClick={() => select(i)} onFocus={() => select(i)}
+            onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(i); } }}>
+            <title>{description(i)}</title>
+            <rect x={i * step} y="3" width={step} height="219" fill="#44474f" opacity={active === i ? 0.055 : 0} rx="6" />
+            {row.map((n, j) => {
+              if (line) return <circle key={j} cx={x(i)} cy={y(n)} r={active === i ? 5 : 3.5} stroke="white" strokeWidth="1.5" fill={colour(j)} />;
+              const from = stacked ? (n < 0 ? neg : pos) : 0;
+              if (n < 0) neg += n; else pos += n;
+              const left = x(i) + bar * (stacked ? -0.5 : j - series.length / 2);
+              return <rect key={j} x={left + 1} y={Math.min(y(from), y(from + n))} width={bar - 2} height={Math.abs(y(from) - y(from + n))} rx={stacked ? 1 : 3} fill={colour(j)} />;
+            })}
+            {(series.length === 1 || stacked) && <text x={x(i)} y={y(top) + (top < 0 ? 15 : -10)} textAnchor="middle" fontSize="12" fontWeight="600">{value(chart, top, true)}</text>}
+            <text x={x(i)} y="217" fontSize="12" textAnchor="middle">{label.length > limit ? label.slice(0, limit - 1) + "…" : label}</text>
+          </g>;
+        })}
+      </svg>
+    </div>
+  </div>;
+}
+
+export function Chart({ chart }: { chart: ChartCard }) {
+  const [table, setTable] = useState(false);
+  return <figure data-testid="assistant-chart" className="min-w-0 space-y-2">
+    <div className="flex items-center justify-between gap-2">
+      <figcaption className="font-bold">{chart.title}</figcaption>
+      <button className="no-print flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-brand hover:bg-brand-tint" onClick={() => setTable(!table)} type="button">
+        {table ? <ChartNoAxesColumn size={16} aria-hidden /> : <Table2 size={16} aria-hidden />}{table ? "Chart" : "Table"}
+      </button>
+    </div>
+    {!chart.labels.length || !chart.series.length ? <p className="text-sm text-muted">No figures for this period.</p>
+      : table ? <DataTable label={chart.title} columns={["Period or group", ...chart.series.map(s => s.name)]} rows={chartRows(chart).map(([label, ...row]) => [String(label), ...row.map(n => value(chart, Number(n)))])} />
+      : chart.kind === "donut" ? <Donut chart={chart} /> : <Plot chart={chart} />}
+    {chart.note && <p className="text-sm text-muted">{chart.note}</p>}
+  </figure>;
+}
