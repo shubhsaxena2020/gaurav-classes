@@ -3,7 +3,7 @@ import { join } from "node:path";
 import PDFDocument from "pdfkit";
 import { UserError } from "@/lib/errors";
 import { cells, centre, display, empty, labels, lines, numeric, type DocumentSpec, type Grid, type Output, type Paper } from "./spec";
-import { fields, instructions, longQuestion, signatures } from "./paper";
+import { fields, instructions, longQuestion, optionLines, signatures } from "./paper";
 
 // Hind, SIL OFL 1.1 (google/fonts, ofl/hind). Literal paths also let Next trace the assets.
 let regular: Buffer, bold: Buffer;
@@ -178,7 +178,9 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
       y += h + 12;
     }
   }
+  const sets: { title: string; start: number; end: number }[] = [];
   function paper(p: Paper) {
+    const startPage = d.bufferedPageRange().count - 1;
     if (!p.keyOnly) {
       if (p.title !== doc.title) para(p.title, 15, true);
       instructions(p).forEach(s => para(s, 10));
@@ -202,7 +204,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
         const two = pair && q.section === pair.section && !longQuestion(pair);
         const width = two ? (w - 24) / 2 : w;
         const group = two ? [q, pair] : [q];
-        const h = Math.max(...group.map(a => height(a.stem, width, 10.5, true) + (a.options.length ? height(a.options.join("\n"), width, 10) : 61))) + 12;
+        const h = Math.max(...group.map(a => height(a.stem, width, 10, true) + (a.options.length ? height(optionLines(a.options).join("\n"), width, 9.5) : 48))) + 7;
         if (section !== q.section || y + h > bottom) {
           section = q.section;
           room(h + height(section, w, 12, true) + 6);
@@ -212,10 +214,10 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
         if (two) rect(margin + w / 2, y, 0.55, h - 3, "#BCD3D8");
         group.forEach((a, j) => {
           const x = margin + j * (width + 24);
-          text(a.stem, x, y, width, 10.5, true);
-          const top = y + height(a.stem, width, 10.5, true) + 2;
-          if (a.options.length) text(a.options.join("\n"), x, top, width, 10);
-          else for (let k = 1; k <= 3; k++) rect(x, top + 18 * k, width, .4, "#B5C9CF");
+          text(a.stem, x, y, width, 10, true);
+          const top = y + height(a.stem, width, 10, true) + 1;
+          if (a.options.length) text(optionLines(a.options).join("\n"), x, top, width, 9.5);
+          else for (let k = 1; k <= 3; k++) rect(x, top + 15 * k, width, .4, "#B5C9CF");
         });
         i += group.length;
         y += h;
@@ -254,13 +256,16 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
         para(q.solution!, 10.5);
       }
     }
+    sets.push({ title: p.title, start: startPage, end: d.bufferedPageRange().count });
   }
 
-  const landscape = doc.blocks.some(b => b.type === "table" && b.columns.length > 6) && !doc.blocks.some(b => b.type === "paper");
-  page(landscape && !doc.blocks.some(b => b.type === "page_break"));
-  para(doc.title, 23, true, navy, 3);
+  const landscape = !doc.letters && !doc.blocks.some(b => b.type === "paper") &&
+    (doc.landscape ?? doc.blocks.some(b => b.type === "table" && b.columns.length > 6));
+  page(landscape);
+  if (!doc.letters) para(doc.title, 23, true, navy, 3);
   if (doc.subtitle) para(doc.subtitle, 11, false, muted);
-  y += 7;
+  if (!doc.letters) y += 7;
+  let letter = 0;
   for (const [i, b] of doc.blocks.entries()) {
     switch (b.type) {
       case "heading": room(45); para(b.text, 14, true, teal); break;
@@ -282,16 +287,28 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
         }
         break;
       case "paper": paper(b); break;
-      case "page_break": if (i < doc.blocks.length - 1 && y > 58) page(landscape); break;
+      case "page_break":
+        if (doc.letters === "half" && ++letter % 2) {
+          const mid = d.page.height / 2;
+          if (y > mid - 8) throw new UserError("These letters need full pages.");
+          rect(margin, mid, w, .5, "#BCD3D8");
+          text(centre, margin, mid + 21, 200, 12, true);
+          text(doc.date, margin + w - 150, mid + 23, 150, 9, false, muted, true);
+          y = mid + 58;
+        } else if (i < doc.blocks.length - 1 && y > 58) page(landscape);
+        break;
     }
   }
   const parts = d.bufferedPageRange().count;
   for (let i = 0; i < parts; i++) {
+    if (doc.letters) break;
     d.switchToPage(i);
     const foot = d.page.height - 40;
     rect(margin, foot, d.page.width - 2 * margin, 0.6, "#BCD3D8");
-    text("Page " + (i + 1) + " of " + parts, d.page.width - margin - 130, foot + 6, 130, 9, false, muted, true);
-    text(centre, margin, foot + 6, 200, 9, false, muted);
+    const set = sets.find(s => i >= s.start && i < s.end);
+    const pageLabel = set ? set.title + " · Page " + (i + 1 - set.start) + " of " + (set.end - set.start) : "Page " + (i + 1) + " of " + parts;
+    text(pageLabel, margin, foot + 6, d.page.width - margin * 2, 9, false, muted, true);
+    if (!set) text(centre, margin, foot + 6, 200, 9, false, muted);
   }
   d.end();
   return { bytes: await done, parts };

@@ -189,7 +189,7 @@ describe("private assistant downloads", () => {
         rows: Array.from({ length: 5 }, (_, i) => ({ test_id: test.id, student_id: "s" + i % count, date: "2026-12-01", score: 7, maximum: 10 })) });
       return { kind: "answer" as const, model: {} };
     });
-    const chart = async () => (await meeting(ctx(owner))).blocks.find(b => b.type === "chart" && b.title === "Test results");
+    const chart = async () => (await meeting(ctx(owner))).blocks.find(b => (b.type === "chart" || b.type === "table") && b.title === "Test results");
     try {
       expect(await chart()).toBeUndefined();
       count = 5;

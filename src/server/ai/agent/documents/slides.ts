@@ -44,6 +44,7 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
     const header = labels(g);
     const rows = g.rows.map(r => cells(g, r));
     for (let i = 0; i < rows.length;) {
+      if (doc.slideLimit && parts >= doc.slideLimit) break;
       const page = [header], rowH = [rowHeight(header)];
       let used = rowH[0];
       for (; i < rows.length; i++) {
@@ -71,6 +72,7 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
     if (donut && g.rows.length > 12) throw new UserError("Use at most 12 categories for a doughnut.");
     const chunk = donut ? 12 : 9;
     for (let i = 0; i < g.rows.length; i += chunk) {
+      if (doc.slideLimit && parts >= doc.slideLimit) break;
       const rows = g.rows.slice(i, i + chunk);
       const labels = rows.map(r => display(r[0], g.columns[0].type));
       const series = g.columns.slice(1).map((c, j) => ({ name: c.label, labels, values: rows.map(r => r[j + 1] as number) }));
@@ -108,6 +110,7 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
   slide(doc.title, doc.subtitle, true);
   let heading = "";
   for (const b of doc.blocks) {
+    if (doc.slideLimit && parts >= doc.slideLimit) break;
     if (b.type === "heading") {
       if (heading) slide(heading);
       heading = b.text;
@@ -116,6 +119,7 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
     if (b.type === "page_break") continue;
     if (b.type === "paragraph") prose(heading || doc.title, lines(b).join("\n"));
     if (b.type === "list") for (let k = 0; k < b.items.length; k += 4) {
+      if (doc.slideLimit && parts >= doc.slideLimit) break;
       const s = slide(heading || doc.title);
       const batch = b.items.slice(k, k + 4), h = 4.5 / batch.length;
       batch.forEach((value, j) => {
@@ -126,6 +130,7 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
     }
     if (b.type === "stats") {
       for (let i = 0; i < b.items.length; i += 3) {
+        if (doc.slideLimit && parts >= doc.slideLimit) break;
         const s = slide(heading || "At a glance");
         const items = b.items.slice(i, i + 3), w = width / items.length;
         items.forEach((item, j) => {
@@ -147,6 +152,11 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
   // PptxGenJS declares a master per slide even when all slides share one master.
   const files = unzipSync(await deck.write({ outputType: "nodebuffer" }) as Uint8Array);
   const manifest = "[Content_Types].xml";
+  // Native tables can reuse a text shape's ID. This deck has no connectors or shape animations.
+  for (const path of Object.keys(files).filter(p => /^ppt\/slides\/slide\d+\.xml$/.test(p))) {
+    let id = 0;
+    files[path] = strToU8(strFromU8(files[path]).replace(/<p:cNvPr id="\d+"/g, () => '<p:cNvPr id="' + ++id + '"'));
+  }
   files[manifest] = strToU8(strFromU8(files[manifest]).replace(/<Override PartName="\/(ppt\/slideMasters\/slideMaster\d+\.xml)"[^>]*\/>/g,
     (entry, path) => files[path] ? entry : ""));
   return { bytes: Buffer.from(zipSync(files, { level: 3 })), parts };
