@@ -15,7 +15,7 @@ import { Boundary, rosterNames } from "../boundary";
 import { aiScope, callModel, AssistantOffline, type AgentCtx } from "./call";
 import type { ChatMessage, ToolCall } from "./llm";
 import { AGENT_CONFIG, applyOverrides, type AgentConfig } from "./config";
-import { createPending, type PendingCard } from "./pending";
+import { createPending, payloadHash, type PendingCard } from "./pending";
 import { cancelAllPending, ensureAssistantRev } from "./lifecycle";
 import "../testgen/tool";
 import { allTools, toolByName, toolDefs, toolsFor, type Card, type ToolCtx } from "./tools";
@@ -149,6 +149,7 @@ const optionsText = (options: string[]) => options.map((o, i) => `${i + 1}. ${o}
  */
 type TurnContext = AgentCtx & { historyCard?: (card: TurnCard) => ChatCard; branchNames?: string; config?: Partial<AgentConfig>; attachments?: string[]; child?: string; signal?: AbortSignal };
 type Emit = (event: AgentEvent) => void;
+type TurnTools = ToolCtx & { previews: Set<string> };
 export async function runTurn(ctx: TurnContext, userText: string, emit: Emit = () => {}): Promise<TurnResult> {
   const result = await work(ctx, userText, emit);
   emit({ type: "text", text: result.text });
@@ -170,7 +171,8 @@ export async function runTurn(ctx: TurnContext, userText: string, emit: Emit = (
 
 async function work(ctx: TurnContext, userText: string, emit: Emit): Promise<TurnResult> {
   const now = ctx.now ?? new Date();
-  const text = userText.trim().slice(0, MAX_USER_CHARS);
+  const text = userText.trim();
+  if (text.length > MAX_USER_CHARS) return { text: "Please shorten your message to 2,000 characters or fewer.", cards: [], outcome: "clarification" };
   if (!text) return { text: "Type what you want to do.", cards: [], outcome: "answer" };
   const files: string[] = [];
   for (const id of ctx.attachments ?? []) files.push((await attachment(ctx.db, ctx.scope, id)).text);
@@ -189,7 +191,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit): Promise<Tur
   const defs = toolDefs(tools, cfg);
   // Everything the tools read or resolve is limited to the branches where the assistant is switched on (the owner and multi-branch admins included).
   const scope = await aiScope(ctx.db, ctx.scope, "assistant");
-  const toolCtx: ToolCtx = { emit, signal: ctx.signal, attachments: ctx.attachments, userText: text, db: ctx.db, scope, ip: ctx.ip, now, llm: ctx.llm, calls: ctx.calls };
+  const toolCtx: TurnTools = { previews: new Set(), emit, signal: ctx.signal, attachments: ctx.attachments, userText: text, db: ctx.db, scope, ip: ctx.ip, now, llm: ctx.llm, calls: ctx.calls };
   await ensureAssistantRev(ctx.db, ctx.scope.userId);
   const history = await loadHistory(ctx.db, ctx.scope.userId);
   // The data boundary of this turn: the whole roster of the caller's scope (not a page of it) is hidden behind per-turn opaque references on every
@@ -240,6 +242,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit): Promise<Tur
       const reads = calls.map(c => tools.some(t => t.name === c.function.name && t.kind === "read"));
       await Promise.all(calls.map((c, i) => reads[i] && run(c, i)));
       for (const [i, call] of calls.entries()) {
+        if (cards.some(c => c.type === "choices")) break;
         if (reads[i]) continue;
         if (call.function.name === "create_paper" && cards.some(c => c.type === "paper")) continue;
         if (cards.filter(c => c.type === "preview").length >= 5) {
@@ -268,14 +271,14 @@ function quotesOthers(boundary: Boundary, text: string, userText = ""): boolean 
 }
 
 /** Runs one tool call and returns what the model should read. Pushes cards, and stop-texts for previews and clarifications. */
-async function runTool(ctx: ToolCtx, tools: ReturnType<typeof toolsFor>, call: ToolCall, cards: TurnCard[], stop: string[], boundary: Boundary): Promise<string> {
+async function runTool(ctx: TurnTools, tools: ReturnType<typeof toolsFor>, call: ToolCall, cards: TurnCard[], stop: string[], boundary: Boundary): Promise<string> {
   const out = await runToolInner(ctx, tools, call, cards, stop);
   // Provenance is decided here for every tool, present and future: a result, error or question that quotes a student's name carries text other people wrote.
   if (quotesOthers(boundary, out, ctx.userText)) ctx.tainted = true;
   return out;
 }
 
-async function runToolInner(ctx: ToolCtx, tools: ReturnType<typeof toolsFor>, call: ToolCall, cards: TurnCard[], stop: string[]): Promise<string> {
+async function runToolInner(ctx: TurnTools, tools: ReturnType<typeof toolsFor>, call: ToolCall, cards: TurnCard[], stop: string[]): Promise<string> {
   const tool = tools.find((t) => t.name === call.function.name);
   if (!tool) {
     ctx.denied = true;
@@ -323,10 +326,13 @@ async function runToolInner(ctx: ToolCtx, tools: ReturnType<typeof toolsFor>, ca
         return JSON.stringify({ error: "Read-only request" });
       }
       // Only the server-rendered proposal crosses this boundary. Execution lives in confirmPending.
+      const key = payloadHash(ctx.scope.userId, tool.name, prep.payload);
+      if (ctx.previews.has(key)) return JSON.stringify({ status: "duplicate_preview_skipped" });
       if (ctx.tainted) prep.preview.warnings = [...(prep.preview.warnings ?? []), "Check these details against your request before confirming."];
       let card;
       try {
         card = await createPending(ctx.db, ctx.scope, tool.name, prep.payload, prep.preview, ctx.now);
+        ctx.previews.add(key);
       } catch (e) {
         if (e instanceof UserError) return JSON.stringify({ error: e.message });
         throw e;

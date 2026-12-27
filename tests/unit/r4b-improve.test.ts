@@ -61,6 +61,36 @@ describe("never guess between matches (enforced in code)", () => {
 });
 
 describe("multiple changes per message, and structured outcomes", () => {
+  it("rejects an oversized message before planning a truncated request", async () => {
+    const calls = { n: 0 };
+    const r = await runTurn({ db, scope: adminGeeta, ip: "", calls, llm: stub({ content: "OK", toolCalls: [] }) }, "x".repeat(2001));
+    expect(r.text).toContain("2,000");
+    expect(calls.n).toBe(0);
+  });
+
+  it("waits for clarification before preparing a guessed notice", async () => {
+    const before = await previews();
+    const llm = stub({ content: null, toolCalls: [
+      ...call("post_notice", { title: "Schedule", body: "No class today", target: "branch" }).toolCalls,
+      ...call("ask_user", { question: "Which batch?" }).toolCalls,
+    ] });
+    const r = await runTurn({ db, scope: adminGeeta, ip: "", llm }, "Post a notice about class");
+    expect(r.outcome).toBe("clarification");
+    expect(await previews()).toBe(before);
+  });
+
+  it("offers one confirmation when a model repeats the same notice", async () => {
+    const before = await previews();
+    const notice = { title: "Schedule", body: "No class today", target: "branch" };
+    const llm = stub({ content: null, toolCalls: [
+      ...call("post_notice", notice).toolCalls,
+      ...call("post_notice", { ...notice, branch: "Geeta Nagar" }).toolCalls,
+    ] });
+    const r = await runTurn({ db, scope: adminGeeta, ip: "", llm }, "Post one notice");
+    expect(r.cards.filter(c => c.type === "preview")).toHaveLength(1);
+    expect(await previews()).toBe(before + 1);
+  });
+
   it("six proposals produce at most five distinct confirmations", async () => {
     const llm = stub(
       { content: null, toolCalls: Array.from({ length: 6 }, (_, i) => call("post_notice", { title: "Notice " + i, body: "Notice body", target: "branch", branch: "Geeta Nagar" }).toolCalls[0]) },
