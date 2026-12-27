@@ -1,0 +1,156 @@
+import { beforeAll, expect, it } from "vitest";
+import { sql, type SQL } from "drizzle-orm";
+import { createTestDb, type DB } from "@/db";
+import { DEMO_IDS as ids } from "@/db/seed";
+import { loadAuthedUser } from "@/server/auth-core";
+import { makeScope } from "@/server/scope";
+import { execRows } from "@/server/attendance";
+import { toolsFor, toolDefs, type ToolCtx } from "@/server/ai/agent/tools";
+import { WorkResults } from "@/server/ai/agent/work";
+import { datasetsFor } from "@/server/ai/agent/data";
+import { refreshReport } from "@/server/ai/agent/reports";
+import { Boundary, outbound, rosterNames } from "@/server/ai/boundary";
+
+let db: DB, owner: ToolCtx;
+async function context(id: string): Promise<ToolCtx> {
+  return { db, scope: makeScope((await loadAuthedUser(db, id))!), ip: "", now: new Date(), results: new WorkResults() };
+}
+beforeAll(async () => {
+  db = await createTestDb("multi");
+  // The legacy multi-branch fixture links this child but omits the parent's branch membership.
+  await db.execute(sql`insert into user_branches(user_id,branch_id) values (${ids.parent}, ${ids.geeta}) on conflict do nothing`);
+  owner = await context(ids.owner);
+});
+async function run(ctx: ToolCtx, name: string, args: unknown) {
+  const t = toolsFor(ctx.scope.role).find(t => t.name === name)!;
+  return t.prepare(ctx, t.schema.parse(args));
+}
+async function read(ctx: ToolCtx, dataset: string, opts: object = {}) {
+  const r = await run(ctx, "query_data", { dataset, ...opts });
+  if (r.kind !== "answer") throw Error(JSON.stringify(r));
+  return ctx.results!.get((r.model as { ref: string }).ref)!;
+}
+async function number(q: SQL) {
+  return Number(execRows<{ n: string }>(await db.execute(q))[0].n);
+}
+it("retains all records, limits only the sample and refreshes with current access", async () => {
+  const r = await run(owner, "query_data", { dataset: "fees", limit: 1 });
+  expect(r).toMatchObject({ kind: "answer", model: { row_count: await number(sql`select count(*) n from enrolments where status='active'`), sample: [expect.anything()] } });
+  const source = owner.results!.all().at(-1)!.source;
+  expect((await refreshReport(owner, source)).type).toBe("report");
+  await expect(refreshReport(await context(ids.teacherMath), source)).rejects.toThrow();
+});
+it("offers only permitted datasets and hides legacy tools", async () => {
+  expect(toolDefs(toolsFor("teacher")).find(t => t.function.name === "query_data")!.function.description).not.toContain("fees");
+  expect(toolsFor("super_admin").some(t => t.name === "top_dues")).toBe(false);
+  for (const d of datasetsFor("super_admin")) {
+    const r = await read(owner, d.name);
+    for (const row of r.rows) expect(Object.values(row), d.name).not.toContain(undefined);
+  }
+});
+it("keeps text untrusted, avoids incidental tables and never sums percentages", async () => {
+  const args = { dataset: "attendance", measures: [{ fn: "avg", column: "percent" }] };
+  const result = await run(owner, "query_data", args);
+  expect(result).toMatchObject({ kind: "answer", model: { untrusted_data: expect.any(String) } });
+  if (result.kind !== "answer") throw Error();
+  expect(result.card).toBeUndefined();
+  expect((result.model as { totals: object }).totals).not.toHaveProperty("percent");
+  expect(await run({ ...owner, userText: "List attendance" }, "query_data", args)).toMatchObject({ card: { type: "report" } });
+  expect(await run(owner, "query_data", { ...args, show: true })).toMatchObject({ card: { type: "report" } });
+});
+it("returns person highlights for each role, keeping fees out of teacher reports", async () => {
+  for (const id of [ids.owner, ids.adminGeeta, ids.teacherMath, ids.student, ids.parent]) {
+    const ctx = await context(id);
+    const pupils = await read(ctx, id === ids.student || id === ids.parent ? "fees" : "students");
+    const name = id === ids.student || id === ids.parent ? (await import("@/server/ai/agent/datasets/family")).viewer(ctx).then(s => s.name)
+      : String(pupils.rows[0].student_id);
+    const answer = await run(ctx, "person_report", { name: await name, kind: "student" });
+    expect(answer).toMatchObject({ kind: "answer", model: { highlights: { attendance: expect.any(Array), tests: expect.any(Array), weakest: expect.any(Array) } } });
+    if (id === ids.teacherMath) expect(JSON.stringify(answer)).not.toContain("next_due");
+  }
+});
+it("reads only the role catalogue and checks the selected child", async () => {
+  const assigned = execRows<{ id: string }>(await db.execute(sql`select batch_id id from batch_teachers where teacher_id=${ids.teacherMath}`)).map(r => r.id);
+  for (const id of [ids.teacherMath, ids.adminGeeta, ids.student, ids.parent]) {
+    const ctx = await context(id);
+    for (const d of datasetsFor(ctx.scope.role)) {
+      const r = await read(ctx, d.name);
+      for (const row of r.rows) {
+        expect(Object.values(row), d.name).not.toContain(undefined);
+        if (id === ids.teacherMath && row.batch_id) expect(assigned).toContain(row.batch_id);
+      }
+    }
+    if (id === ids.teacherMath) expect((await read(ctx, "batches")).rows.map(r => r.batch_id).sort()).toEqual(assigned.sort());
+    if (id === ids.parent || id === ids.student) {
+      expect((await read(ctx, "fees")).rows.length).toBeGreaterThan(0);
+      expect(await run(ctx, "query_data", { dataset: "students" })).toMatchObject({ kind: "error" });
+    }
+  }
+  const parent = await context(ids.parent);
+  parent.child = ids.stuAarav;
+  await expect(read(parent, "fees")).rejects.toThrow();
+});
+
+it("computes from full references, orders dates, preserves paise and re-reads chart inputs", async () => {
+  const ref = (await read(owner, "payments", { group_by: ["date"], measures: [{ column: "net", fn: "sum" }], limit: 1, sort: { column: "date", direction: "desc" } })).ref;
+  const args = { ref, label: "date", values: ["sum_net"], kind: "line" };
+  const chart = await run(owner, "make_chart", args);
+  if (chart.kind !== "answer" || chart.card?.type !== "chart") throw Error("Missing chart");
+  expect(chart.card.labels).toEqual([...chart.card.labels].sort());
+  expect(chart.card.labels.length).toBeGreaterThan(1);
+  expect(chart.card.unit).toBe("rupees");
+  expect(await refreshReport(owner, chart.card.source!)).toMatchObject({ series: chart.card.series });
+  await expect(refreshReport(await context(ids.teacherMath), chart.card.source!)).rejects.toThrow();
+  const top = await run(owner, "make_chart", { ...args, top: 2, kind: "bar" });
+  if (top.kind !== "answer" || top.card?.type !== "chart") throw Error("Missing bar chart");
+  expect(top.card.labels.at(-1)).toBe("Others");
+  const total = await number(sql`select sum(amount_paise)/100.0 n from payments`);
+  expect(top.card.series[0].values.reduce((n, v) => n + v, 0)).toBe(total);
+  const operand = { ref, column: "sum_net" };
+  for (const [operation, values, value] of [
+    ["sum", [operand, 0.01, 0.02], total + 0.03], ["share", [operand, total], 100],
+    ["difference", [operand, 0.1], total - 0.1], ["percentage_change", [80, 100], 25],
+  ]) expect(await run(owner, "calculate", { operation, values })).toMatchObject({ model: { value } });
+  await expect(run(owner, "calculate", { operation: "share", values: [operand, 0] })).rejects.toThrow(/zero/);
+  const mixed = await read(owner, "instalments");
+  await expect(run(owner, "make_chart", { ...args, ref: mixed.ref, values: ["amount", "instalment"] })).rejects.toThrow(/unit/);
+});
+
+it("returns correction hints, handles dates and matches incomplete names", async () => {
+  await expect(read(owner, "fees", { columns: ["bogus"] })).rejects.toThrow(/overdue/);
+  await expect(read(owner, "enrolments", { filters: [{ column: "status", op: "is", value: "bogus" }] })).rejects.toThrow(/active/);
+  const r = await read(owner, "students", { filters: [{ column: "student", op: "is", value: "aar    sha" }] });
+  expect(r.basis).toContain("Aarav Demo Sharma");
+  expect(r.rows).toHaveLength(1);
+  await expect(read(owner, "payments", { from: "2026-02-30" })).rejects.toThrow(/date/);
+  expect((await refreshReport(owner, { tool: "collections", args: {} })).type).toBe("chart");
+});
+
+it("keeps student names behind the outbound model boundary", async () => {
+  const result = await run(owner, "query_data", { dataset: "students", filters: [{ column: "student", op: "is", value: "Aarav" }] });
+  if (result.kind !== "answer") throw Error("Missing student");
+  const boundary = new Boundary({ names: new Set(await rosterNames(db, owner.scope)) });
+  const text = JSON.stringify(result.model);
+  expect(text).toContain("Aarav Demo Sharma");
+  const messages = outbound(boundary, [{ role: "tool", tool_call_id: "example", content: text }]);
+  expect(JSON.stringify(messages)).not.toMatch(/Aarav|Sharma/i);
+});
+
+it("supports all filter operators and rejects an untrusted chart input", async () => {
+  const all = await read(owner, "payments");
+  for (const [op, value, expected] of [
+    ["is", "cash", all.rows.filter(r => r.mode === "cash")],
+    ["not", "cash", all.rows.filter(r => r.mode !== "cash")],
+    ["contains", "as", all.rows.filter(r => r.mode === "cash")],
+    ["in", ["cash", "upi"], all.rows.filter(r => r.mode === "cash" || r.mode === "upi")],
+    ["gt", 9000, all.rows.filter(r => Number(r.net) > 9000)],
+    ["gte", 9000, all.rows.filter(r => Number(r.net) >= 9000)],
+    ["lt", 9000, all.rows.filter(r => Number(r.net) < 9000)],
+    ["lte", 9000, all.rows.filter(r => Number(r.net) <= 9000)],
+    ["between", [9000,10000], all.rows.filter(r => Number(r.net) >= 9000 && Number(r.net) <= 10000)],
+  ] as const) {
+    const column = ["is", "not", "contains", "in"].includes(op) ? "mode" : "net";
+    expect((await read(owner, "payments", { filters: [{ column, op, value }] })).rows).toEqual(expected);
+  }
+  await expect(refreshReport(owner, { tool: "make_chart", args: { input: { tool: "record_fee", args: {} } } })).rejects.toThrow();
+});

@@ -24,7 +24,7 @@ export type Prepared =
   | { kind: "error"; message: string }
   | { kind: "preview"; payload: Record<string, unknown>; preview: PreviewLines };
 export type ExecResult = { message: string; link?: { href: string; label: string }; kick?: boolean };
-export type ToolCtx = { /** rows read in this conversation, by reference (see work.ts) */ results?: import("./work").WorkResults; signal?: AbortSignal; child?: string; attachments?: string[]; emit?: (event: import("./events").AgentEvent) => void; /** set by the loop once a tool in this turn returned text written by other people (see ToolDefn.untrustedText) */ tainted?: boolean; /** the user's own message, used to catch a model completing a half-typed name */ userText?: string; /** set by the loop when the model reached for a tool or action this account does not hold */ denied?: boolean; db: DB; scope: Scope; ip: string; now: Date; /** the pending action id, used as an idempotency key */ actionId?: string; llm?: ChatLlm; calls?: { n: number } };
+export type ToolCtx = { omit?: number[]; /** rows read in this conversation, by reference (see work.ts) */ results?: import("./work").WorkResults; signal?: AbortSignal; child?: string; attachments?: string[]; emit?: (event: import("./events").AgentEvent) => void; /** set by the loop once a tool in this turn returned text written by other people (see ToolDefn.untrustedText) */ tainted?: boolean; /** the user's own message, used to catch a model completing a half-typed name */ userText?: string; /** set by the loop when the model reached for a tool or action this account does not hold */ denied?: boolean; db: DB; scope: Scope; ip: string; now: Date; /** the pending action id, used as an idempotency key */ actionId?: string; llm?: ChatLlm; calls?: { n: number } };
 
 export type ToolDefn<S extends z.ZodType = z.ZodType> = {
   name: string;
@@ -32,6 +32,8 @@ export type ToolDefn<S extends z.ZodType = z.ZodType> = {
   perm: Permission;
   kind: "read" | "write" | "draft";
   schema: S;
+  hidden?: boolean;
+  forRole?: (role: import("@/lib/permissions").Role) => string;
   /** The tool returns free text written by other people (test titles, paper titles, student names). Withhold the answer from future model context. */
   untrustedText?: boolean;
   prepare(ctx: ToolCtx, args: z.infer<S>): Promise<Prepared>;
@@ -58,7 +60,7 @@ export const defineTool = <S extends z.ZodType>(t: ToolDefn<S>): ToolDefn => t a
 // Reads
 // ---------------------------------------------------------------------------------------------
 const listBatches = defineTool({
-  name: "list_batches",
+  hidden: true, name: "list_batches",
   description: "List the batches (classes) this user can work with, optionally filtered by a word in the name.",
   perm: "attendance.mark",
   kind: "read",
@@ -73,7 +75,7 @@ const listBatches = defineTool({
 });
 
 const findStudents = defineTool({
-  name: "find_students",
+  hidden: true, name: "find_students",
   description: "Search students by name (or part of a name). Returns class, branch and active batches.",
   perm: "students.view",
   kind: "read",
@@ -95,7 +97,7 @@ const findStudents = defineTool({
 });
 
 const duesTool = defineTool({
-  name: "fee_dues",
+  hidden: true, name: "fee_dues",
   description: "Fee dues. With a branch (or nothing): total pending and overdue money for that branch or all branches in reach. With a student: that student's fee status per batch.",
   perm: "fees.view",
   kind: "read",
@@ -123,7 +125,7 @@ const duesTool = defineTool({
 });
 
 const topDues = defineTool({
-  name: "top_dues",
+  hidden: true, name: "top_dues",
   description: "List the students with fee dues, most overdue first: name, batch, pending, overdue and next due date. Use for 'who has dues' questions. For totals only, use fee_dues.",
   perm: "fees.view",
   kind: "read",
@@ -147,7 +149,7 @@ const topDues = defineTool({
 });
 
 const attendanceStatus = defineTool({
-  name: "attendance_status",
+  hidden: true, name: "attendance_status",
   description: "Show the attendance sheet of a batch for a date: how many are present, and who is absent, late or on leave.",
   perm: "attendance.mark",
   kind: "read",
@@ -168,7 +170,7 @@ const attendanceStatus = defineTool({
 });
 
 const listTestsTool = defineTool({
-  name: "list_tests",
+  hidden: true, name: "list_tests",
   description: "List recent tests (drafts and published) of the user's batches.",
   perm: "tests.manage",
   kind: "read",
@@ -206,7 +208,7 @@ const sourcesTool = defineTool({
 // Writes: prepare() only builds a preview; execute() runs after the person confirms
 // ---------------------------------------------------------------------------------------------
 const addStudent = defineTool({
-  name: "add_student",
+  hidden: true, name: "add_student",
   description: "Admit a new student and quote the first instalment. Only name and mobile reference are required. Pass their requested course as batch. All school and guardian fields are optional.",
   perm: "students.manage",
   kind: "write",
@@ -490,14 +492,17 @@ const extra: ToolDefn[] = [];
 export const registerTool = (t: ToolDefn) => {
   if (!extra.some((x) => x.name === t.name)) extra.push(t);
 };
-export const allTools = (): ToolDefn[] => [...BASE_TOOLS, ...extra];
+export const allTools = (): ToolDefn[] => [...BASE_TOOLS, ...extra].filter(t => !t.hidden);
 
 /** Only the tools this role may use. A teacher is never even shown the fee tools. */
-export const toolsFor = (role: string): ToolDefn[] => role === "student" || role === "parent" ? [] : allTools().filter((t) => can(role as never, t.perm));
-export const toolByName = (name: string) => allTools().find((t) => t.name === name);
+export const toolsFor = (role: string): ToolDefn[] => [...BASE_TOOLS, ...extra].filter(t => !t.hidden || t.kind === "write")
+  .filter(t => can(role as never, t.perm))
+  .filter(t => !["parent", "student"].includes(role) || t.name !== "timetable")
+  .map(t => t.forRole ? { ...t, description: t.forRole(role as never) } : t);
+export const toolByName = (name: string) => [...BASE_TOOLS, ...extra].find(t => t.name === name);
 
 export function toolDefs(tools: ToolDefn[], cfg?: { toolDescriptions: Record<string, string> }): ToolDef[] {
-  return tools.map((t) => {
+  return tools.filter(t => !t.hidden).map((t) => {
     const js = z.toJSONSchema(t.schema, { target: "draft-7" }) as Record<string, unknown>;
     delete js.$schema;
     return { type: "function", function: { name: t.name, description: `${cfg?.toolDescriptions[t.name] ?? t.description}${t.kind === "write" ? " This does not change anything until the user confirms the preview." : ""}`, parameters: js } };
