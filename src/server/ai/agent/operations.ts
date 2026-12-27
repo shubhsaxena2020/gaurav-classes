@@ -194,7 +194,7 @@ export const destinations = ["assistant", "account", "staff", "staff/new", "fees
   "products", "programmes", "remarks", "requests", "shop/orders", "students/new", "syllabus", "system/live", "tests/ai",
   "tests/bank", "tests/new", "timetable/bulk", "timetable/closures", "wins", "plan"] as const;
 const onScreen: Record<string,string> = {
-  assistant: "Choose New chat to clear earlier messages and cancel unconfirmed previews.",
+  assistant: "New chat saves this conversation in Past chats. Use Clear history to erase all your chats.",
   account: "Change your password on the Account page. Keep passwords out of chat.",
   staff: "Manage staff logins on the Staff page. Keep passwords out of chat.",
   "staff/new": "Set up the new login privately on the Staff page.",
