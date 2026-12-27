@@ -54,7 +54,7 @@ export function opening(section: HTMLElement, wake: () => void, signal: AbortSig
         float dist=length(d-vec2(.93,.37)*s);
         float shade=exp(-dist*dist/(.018+s*.29))*.48/(1.+s*.2);
         float rule=(1.-smoothstep(.012,.035,abs(mod(p.x+2.5,4.)-2.)))*step(p.y,4.69);
-        float edge=smoothstep(-3.7,-1.,p.x+pow(zoom,6.)*32.);
+        float edge=smoothstep(-3.7,-1.,p.x+pow(zoom,3.)*32.);
         vec3 c=vec3(.99,.977,.952)+.014*sin(p.x*.84)+grain()*.047;
         float bar=step(.52,fract(p.x*3.))*step(5.16,p.y)*step(p.y,5.52)*smoothstep(-2.1,0.,p.x);
         float row=step(4.61,p.y)*step(p.y,4.69);
@@ -89,7 +89,7 @@ export function opening(section: HTMLElement, wake: () => void, signal: AbortSig
         float wet=exp(-length(tip-p)*1.7);
         graphite.rgb+=vec3(.075*wet*smoothstep(.33,.51,v.x+v.y*.27)*(1.-smoothstep(.51,.73,v.x+v.y*.27)));
         c=mix(c,graphite,smoothstep(0.,.08,fill-.77*distance(v,vec2(.5))));
-        c.a*=smoothstep(-3.4,-.65,p.x+pow(zoom,6.)*30.)*(1.-smoothstep(3.+zoom*5.,5.3+zoom*12.,abs(p.y)));
+        c.a*=smoothstep(-3.4,-.65,p.x+pow(zoom,3.)*30.)*(1.-smoothstep(3.+zoom*5.,5.3+zoom*12.,abs(p.y)));
         c.a*=mix(1.-blur*.82,.16,zoom*(1.-m.y));
         c.rgb+=grain()*.023;
         gl_FragColor=c;
@@ -125,13 +125,19 @@ export function opening(section: HTMLElement, wake: () => void, signal: AbortSig
     root,
     update(t, travel, phone, dt) {
       age += dt;
-      const lift = ease(t);
+      const lift = ease(t/.72);
+      section.style.setProperty("--leave",String(ease(t/.34)));
       zoom.value = lift;
       point.lerp(target, 1 - Math.exp(-dt * 7));
-      const a = 1 - ease(age / 1.35);
+      const a = 1 - ease(age / 1.07);
       sheet.position.set((-1.05 + lift) * (phone ? 2 : 1), (phone ? -1 : -1.56) * (1 - lift), 0);
       sheet.rotation.set(-1.03 + lift * 1.02, 0, .32 - lift * .32, "ZXY");
-      sheet.scale.setScalar(1 - .846 * lift);
+      const pixel=root.scale.x;
+      const fit=Math.min(innerWidth/60,innerHeight/25)/pixel;
+      sheet.scale.setScalar(T.MathUtils.lerp(1,fit,lift));
+      sheet.position.x-=lift*root.position.x/pixel;
+      sheet.position.y+=lift*(phone?innerHeight*.25/pixel:0);
+      pen.visible=lift<.98;
       contact.position.set(point.x, point.y, .04);
       pen.position.set(point.x, point.y, .05).applyEuler(sheet.rotation).multiplyScalar(sheet.scale.x).add(sheet.position);
       contact.material.opacity = (1 - a) * (1 - lift);
@@ -146,7 +152,7 @@ export function opening(section: HTMLElement, wake: () => void, signal: AbortSig
         states.setX(index, unit(states.getX(index) + dt * 2.4));
         states.needsUpdate = true;
       }
-      root.rotation.z = travel * .25;
+      root.rotation.z = 0;
       return filling || age < 1.5 || point.distanceToSquared(target) > .00001;
     },
   };

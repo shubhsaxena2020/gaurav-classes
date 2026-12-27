@@ -13,7 +13,7 @@ function glyph(char: string) {
     if (op==="q") path.quadraticCurveTo(x/cap,y/cap,u/cap,v/cap);
     if (op==="c") path.currentPath!.closePath();
   }
-  const geometry = new T.ExtrudeGeometry(path.toShapes(false), {
+  const geometry = new T.ExtrudeGeometry(path.toShapes(), {
     depth:.16, curveSegments:5, bevelSize:.009, bevelThickness:.015, bevelSegments:2,
   });
   geometry.translate(-width/(2*cap),-.5,-.08);

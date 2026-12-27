@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getUser } from "@/lib/auth";
 import { homeFor } from "@/lib/permissions";
 import { Anton } from "next/font/google";
+import { Rail } from "@/site/rail";
 import { Admission } from "@/site/admission-copy";
 import { Stage } from "@/site/stage";
 import { System } from "@/site/system-copy";
@@ -27,6 +28,7 @@ export default async function Home() {
   return (
     <main className={`omr ${display.variable}`} id="top">
       <Stage />
+      <Rail />
       <header className="mast">
         <a className="imprint" href="#top">
           <svg viewBox="0 0 48 48" width="46" aria-hidden>

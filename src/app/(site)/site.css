@@ -307,3 +307,27 @@
   .omr #admission footer .imprint { width:100%; justify-content:center }
   .omr #admission .pass { font-size:13px; gap:6px; min-height:175px }
 }
+.omr nav.rail { position:fixed; z-index:6; inset:50% 1vw auto auto; transform:translateY(-50%); flex-direction:column; gap:0; color:var(--ink) }
+.omr .rail::before { content:""; position:absolute; inset:16px 49%; width:1px; background:#747981; box-shadow:0 0 0 1px #ffffff6b }
+.omr .rail a { display:grid; place-items:center; width:34px; height:34px; position:relative }
+.omr .rail a::before { content:""; width:13px; height:13px; border-radius:50%; background:var(--paper); border:2px solid var(--ink); box-shadow:0 0 0 2px var(--paper) }
+.omr .rail a[data-filled=true]::before { background:var(--ink) }
+.omr .rail a[aria-current]::before { background:var(--red); border-color:var(--red); outline:1px solid var(--red); outline-offset:3px }
+.omr .rail span { display:none; position:absolute; right:105%; white-space:nowrap; background:var(--ink); color:white; padding:8px 15px; font:700 14px var(--font-body) }
+.omr .rail a:is(:hover,:focus-visible) span { display:block }
+.omr .rail a:hover { transform:scale(1.08) }
+.omr section:focus { outline:none }
+.omr .world[data-ready] ~ section { border:0 }
+.omr .world[data-ready] ~ section::before { display:none }
+.omr .world[data-ready] ~ section::after { position:fixed !important; inset:0; display:none; clip-path:var(--mask,none); pointer-events:none }
+.omr .world[data-ready] ~ section[data-on]::after { display:block }
+.omr .world[data-ready] ~ #teacher::after { content:""; z-index:-2; background:var(--paper) }
+.omr .world[data-ready] ~ section[data-on] .frame { translate:0 calc(-165svh * var(--travel,0)) }
+.omr .world[data-ready] ~ .opening { min-height:220svh }
+.omr .world[data-ready] ~ .opening .copy,.omr .world[data-ready] ~ .opening .cue { translate:0 calc(-110svh * var(--leave,0)) }
+.omr .world[data-ready] ~ .opening .frame::after { opacity:calc(1 - var(--leave,0)) }
+@media(max-width:800px), (max-aspect-ratio:4/5) {
+  .omr nav.rail { right:0 }
+  .omr .rail a { width:22px; height:30px }
+  .omr .rail a::before { width:9px; height:9px; border-width:1px }
+}
