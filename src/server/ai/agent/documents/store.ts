@@ -14,6 +14,38 @@ import { expiry, kind } from "./download";
 
 const MiB = 1024 * 1024;
 let rendering = 0;
+const waiting = new Set<() => void>();
+
+async function takeSlot({ signal, emit }: ToolCtx) {
+  signal?.throwIfAborted();
+  if (rendering < 2) {
+    rendering++;
+    return;
+  }
+  const step = { id: randomUUID(), label: "Your file is next in line" };
+  emit?.({ type: "step", step: { ...step, status: "running" } });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      function finish(error?: unknown) {
+        waiting.delete(start);
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", cancel);
+        if (error !== undefined) reject(error);
+        else resolve();
+      }
+      const start = () => finish();
+      const cancel = () => finish(signal?.reason);
+      const timer = setTimeout(() => finish(new UserError("The file service is busy. Please try again in a moment.")), 25_000);
+      waiting.add(start);
+      signal?.addEventListener("abort", cancel);
+      if (signal?.aborted) cancel();
+    });
+  } catch (error) {
+    emit?.({ type: "step", step: { ...step, status: "failed" } });
+    throw error;
+  }
+  return step;
+}
 
 // 28,800 short cells took 18 s in the annual PDF check. Allow room for cold start and storage.
 function checkSize(doc: DocumentSpec, format: Format) {
@@ -42,13 +74,16 @@ export async function render(doc: DocumentSpec, format: Format): Promise<Output>
 export type Recipe = { spec: Spec; sources: { ref: string; source: CardSource }[]; userNumbers?: number[]; edition?: import("./bank").Edition };
 
 export async function createFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?: Recipe): Promise<FileCard> {
-  if (rendering >= 2) throw new UserError("The file service is busy. Please try again in a moment.");
   checkSize(doc, format);
-  rendering++;
+  const step = await takeSlot(ctx);
   try {
+    if (step) ctx.emit?.({ type: "step", step: { ...step, status: "done" } });
     return await saveFile(ctx, doc, format, recipe);
   } finally {
-    rendering--;
+    // Transfer the slot directly so a new request cannot jump the queue.
+    const next = waiting.values().next().value;
+    if (next) next();
+    else rendering--;
   }
 }
 
@@ -65,6 +100,7 @@ async function saveFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?
     if (!child || !branches.includes(child.branchId)) throw new AuthzError();
     student = child.studentId;
   }
+  signal?.throwIfAborted();
   const { bytes, parts } = await render(doc, format);
   if (bytes.length > 3 * MiB) throw new UserError("This file exceeds 3 MB. Choose fewer records.");
   signal?.throwIfAborted();

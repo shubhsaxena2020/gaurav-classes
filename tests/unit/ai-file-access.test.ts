@@ -91,9 +91,17 @@ describe("private assistant downloads", () => {
     await expect(makeFile({ ...context, scope: teacher }, fileSpec.parse(spec))).rejects.toThrow();
   });
   it("bounds simultaneous renders and refuses oversized work before loading a renderer", async () => {
-    const responses = await Promise.allSettled(Array.from({ length: 10 }, () => createFile(ctx(owner), file, "pdf")));
-    expect(responses.filter(r => r.status === "fulfilled")).toHaveLength(2);
-    for (const r of responses) if (r.status === "rejected") expect(r.reason.message).toMatch(/busy.*try again/i);
+      const starts: number[] = [];
+      const requests = Array.from({ length: 10 }, (_, i) => createFile({ ...ctx(owner), emit(event) {
+        if (event.type === "step" && event.step.status === "done") starts.push(i);
+      } }, file, "pdf"));
+      const stop = new AbortController();
+      const cancelled = createFile({ ...ctx(owner), signal: stop.signal }, file, "pdf");
+      stop.abort();
+      await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
+      const files = await Promise.all(requests);
+      expect(new Set(files.map(f => f.href)).size).toBe(10);
+      expect(starts).toEqual([2, 3, 4, 5, 6, 7, 8, 9]);
     await expect(createFile(ctx(owner), { ...file, blocks: [{ type: "table", title: "Register", basis: "",
       columns: [], rows: Array.from({ length: 5000 }, () => Array(12).fill(1)) }] }, "pdf")).rejects.toThrow(/one batch or one month/);
   });
