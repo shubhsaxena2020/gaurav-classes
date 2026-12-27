@@ -23,7 +23,10 @@ export async function listRooms(db: DB, s: Scope, onlyLive = false) {
   return db.select({ id: rooms.id, title: rooms.title, batch: batches.name, batchId: rooms.batchId, plannedAt: rooms.plannedAt,
     startedAt: rooms.startedAt, endedAt: rooms.endedAt, duration: rooms.duration, occurrenceId: rooms.occurrenceId, source: rooms.source })
     .from(rooms).innerJoin(batches, eq(batches.id, rooms.batchId))
-    .where(and(branchCond(s, rooms.branchId), inArray(rooms.batchId, ids), onlyLive ? and(isNotNull(rooms.startedAt), isNull(rooms.endedAt)) : undefined))
+    .where(and(branchCond(s, rooms.branchId), inArray(rooms.batchId, ids),
+      s.role === "student" ? sql`not exists (select from live_classes newer where newer.rehearsal_of = coalesce(${rooms.rehearsalOf}, ${rooms.id})
+        and newer.created_at > ${rooms.createdAt})` : undefined,
+      onlyLive ? and(isNotNull(rooms.startedAt), isNull(rooms.endedAt)) : undefined))
     .orderBy(sql`${rooms.endedAt} is null desc, ${rooms.startedAt} is not null desc, case when ${rooms.startedAt} is null then ${rooms.plannedAt} end asc`, desc(rooms.startedAt)).limit(60);
 }
 

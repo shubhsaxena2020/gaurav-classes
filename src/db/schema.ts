@@ -535,6 +535,7 @@ export const questions = pgTable(
 export const tests = pgTable(
   "tests",
   {
+    rehearsalOf: uuid("rehearsal_of"),
     id: uuid("id").primaryKey().defaultRandom(),
     branchId: uuid("branch_id").notNull().references(() => branches.id),
     batchId: uuid("batch_id").notNull().references(() => batches.id),
@@ -1644,6 +1645,7 @@ export const liveEvents = pgTable("live_events", {
 }, (t) => [index("live_events_branch_idx").on(t.branchId, t.id), index("live_events_age_idx").on(t.createdAt)]);
 
 export const liveClasses = pgTable("live_classes", {
+  rehearsalOf: uuid("rehearsal_of"),
   id: uuid("id").primaryKey().defaultRandom(),
   branchId: uuid("branch_id").notNull().references(() => branches.id),
   batchId: uuid("batch_id").notNull().references(() => batches.id),

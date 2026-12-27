@@ -538,7 +538,14 @@ export async function studentTests(db: DB, ctx: StudentContext, now = new Date()
     .leftJoin(attempts, and(eq(attempts.testId, tests.id), eq(attempts.studentId, ctx.studentId)))
     .where(and(eq(tests.status, "published"), isNull(tests.deletedAt), inArray(tests.batchId, ids)))
     .orderBy(desc(tests.startsAt));
-  return rows.map((r): StudentTestRow => {
+  // Keep the latest released rehearsal on the list. Older results remain accessible by ID.
+  const released = new Set<string>();
+  return rows.filter(({ t }) => {
+    if (!t.rehearsalOf || !t.resultsPublishedAt) return true;
+    if (released.has(t.rehearsalOf)) return false;
+    released.add(t.rehearsalOf);
+    return true;
+  }).map((r): StudentTestRow => {
     const over = r.deadlineAt && r.deadlineAt <= now;
     let state: StudentTestState;
     if (r.attemptId && (r.submittedAt || over)) state = r.t.resultsPublishedAt ? "results" : "submitted";

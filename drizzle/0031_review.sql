@@ -11,3 +11,7 @@ CREATE UNIQUE INDEX store_settled_utr ON store_orders(branch_id, upper(trim(utr)
   WHERE mode = 'upi' AND trim(utr) <> '' AND status NOT IN ('New', 'Cancelled') AND NOT legacy_duplicate;
 --> statement-breakpoint
 ALTER TABLE store_orders ADD COLUMN checkout_hash text;
+--> statement-breakpoint
+ALTER TABLE tests ADD COLUMN rehearsal_of uuid;
+--> statement-breakpoint
+ALTER TABLE live_classes ADD COLUMN rehearsal_of uuid;

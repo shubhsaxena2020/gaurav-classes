@@ -644,7 +644,9 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "-- Preserve historical duplicate postings. New payments always participate in the index.\nALTER TABLE store_orders ADD COLUMN legacy_duplicate boolean NOT NULL DEFAULT false;",
       "WITH ranked AS (\n  SELECT id, row_number() OVER (PARTITION BY branch_id, upper(trim(utr)) ORDER BY created_at, id) AS n\n  FROM store_orders WHERE mode = 'upi' AND trim(utr) <> '' AND status NOT IN ('New', 'Cancelled')\n)\nUPDATE store_orders SET legacy_duplicate = true WHERE id IN (SELECT id FROM ranked WHERE n > 1);",
       "CREATE UNIQUE INDEX store_settled_utr ON store_orders(branch_id, upper(trim(utr)))\n  WHERE mode = 'upi' AND trim(utr) <> '' AND status NOT IN ('New', 'Cancelled') AND NOT legacy_duplicate;",
-      "ALTER TABLE store_orders ADD COLUMN checkout_hash text;"
+      "ALTER TABLE store_orders ADD COLUMN checkout_hash text;",
+      "ALTER TABLE tests ADD COLUMN rehearsal_of uuid;",
+      "ALTER TABLE live_classes ADD COLUMN rehearsal_of uuid;"
     ]
   }
 ];

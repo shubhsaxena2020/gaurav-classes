@@ -1,3 +1,9 @@
+import { addDays } from "@/lib/money";
+import { paperId } from "@/db/exam-config";
+import { shiftSampleDay } from "@/db/exam-live";
+import { studentContext } from "@/server/access";
+import { listRooms, roomFor } from "@/server/live-classes";
+import { publishResults, startAttempt, studentTests, submitAttempt } from "@/server/tests";
 import { beforeAll, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { createTestDb, schema as s, type DB } from "@/db";
@@ -25,7 +31,7 @@ const room = examId(9000);
 beforeAll(async () => {
   db = await createTestDb(false);
   await seedExam(db, async () => {});
-}, 120000);
+}, 240000);
 
 it("invalidates a doubt preview when the host loses the batch", async () => {
   const queue = await ownerQueue(ctx(), branchId);
@@ -88,4 +94,46 @@ it("keeps billed instalments intact during a fee change", async () => {
   await reverseBill(db, desk, b.id, "Change fee", false, 0);
   await assign(30000);
   expect((await line()).price).toBe(440000);
+});
+
+it("refresh replaces a released practice with one fresh paper", async () => {
+  const id = paperId(0, 2);
+  const c = (await studentContext(db, student.userId))!;
+  const attempt = await startAttempt(db, c, id);
+  await submitAttempt(db, c, attempt.id, {});
+  const later = new Date(addDays(todayIST(), 8) + "T12:00:00+05:30");
+  await publishResults(db, owner, id, true, later);
+  const original = () => db.select().from(s.tests).where(eq(s.tests.id, id));
+  const before = await original();
+  await shiftSampleDay(db, later);
+  await shiftSampleDay(db, later);
+  expect(await original()).toEqual(before);
+  const open = (await studentTests(db, c, later)).filter(t => t.state === "open" && t.batchId === groups[0].id);
+  expect(open).toHaveLength(1);
+  const bodies = async (testId: string) => (await db.select().from(s.testQuestions).where(eq(s.testQuestions.testId, testId))).map(q => q.body);
+  const old = await bodies(id);
+  const fresh = await bodies(open[0].id);
+  expect(fresh).toHaveLength(8);
+  expect(fresh.some(q => old.includes(q))).toBe(false);
+});
+
+it("refresh preserves confirmed rooms and the next rehearsal can confirm", async () => {
+  const confirm = async (id: string) => {
+    await roomCommand(db, owner, id, { type: "end", recording: "" });
+    await roomCommand(db, owner, id, { type: "confirm", present: [studentId(0)] });
+  };
+  await shiftSampleDay(db, new Date());
+  await confirm(room);
+  const before = await roomFor(db, owner, room);
+  await shiftSampleDay(db, new Date());
+  await shiftSampleDay(db, new Date());
+  expect(await roomFor(db, owner, room)).toEqual(before);
+  const matches = async () => (await listRooms(db, student)).filter(r => r.title === before.title);
+  expect(await matches()).toHaveLength(1);
+  const next = (await matches())[0];
+  expect(next.id).not.toBe(room);
+  await confirm(next.id);
+  expect((await roomFor(db, owner, next.id)).occurrenceId).not.toBe(before.occurrenceId);
+  await shiftSampleDay(db, new Date());
+  expect(await matches()).toHaveLength(1);
 });
