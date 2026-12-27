@@ -13,6 +13,16 @@ export function members(batch: SQL, day: SQL, live = sql`true`) {
   )`;
 }
 
+// One learner on an already saved sheet. Keep the same transfer and purchase
+// exceptions as sheetMembers without constructing the other learners' rows.
+export function savedMember(studentId: string, alias: "attendance_sheets" | "sh" = "attendance_sheets") {
+  const sh = sql.identifier(alias);
+  return sql`(coalesce((${sh}.transfer_roster->>${studentId}::text)::boolean, exists (
+    select from enrolments e where e.student_id=${studentId} and e.batch_id=${sh}.batch_id
+      and e.branch_id=${sh}.branch_id and e.status='active' and e.joined_on<=${sh}.sheet_date))
+    or (${sh}.occurrence_id is not null and ${sh}.purchase_ids ? ${studentId}::text))`;
+}
+
 export function sheetMembers(batch: SQL, day: SQL, occurrence: SQL) {
   const unsaved = sql`exists (select from live_classes lc where lc.occurrence_id = ${occurrence} and lc.batch_id = ${batch})
     and not exists (select from attendance_sheets saved where saved.occurrence_id = ${occurrence})`;
