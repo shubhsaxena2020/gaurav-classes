@@ -16,7 +16,6 @@ async function snapshot(ctx: ToolCtx, block: Questions, state: Selection) {
   if (matches.length !== 1) throw new UserError(matches.length ? "Several tests have that title. Use the test ID." : "Choose a saved test from your classes.");
   const { test, questions } = await getTestForStaff(ctx.db, ctx.scope, matches[0].id, ctx.now);
   if (!questions.length) throw new UserError("Add questions to this test first.");
-  if (!questions.every(agrees)) throw new UserError("A solution contradicts its stored answer. Correct the test before printing.");
   return { test, questions, repeated: 0, pattern: undefined };
 }
 
@@ -64,7 +63,7 @@ export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
       const n = out.length + 1, options = q.type === "numeric" ? [] : q.options as string[];
       const choice = (i: number) => String.fromCharCode(i + 65) + ". " + options[i];
       const entry: Paper["questions"][number] = { section, stem: n + ".  " + q.body + (each == null ? "   [" + q.marks / 100 + "]" : ""), options: options.map((_, i) => choice(i)) };
-      if (q.written) {
+      if (q.written || (!block.bank && !agrees(q))) {
         review.push(n);
       }
       if (block.key_only) {
@@ -81,6 +80,7 @@ export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
     "Deduction for a wrong answer: " + [...penalties].map(([p, nums]) => p / 100 + (p === 100 ? " mark" : " marks") +
       (penalties.size > 1 ? " on questions " + nums.join(", ") : "")).join(". ") + ".";
   return { type: "paper", title: test.title + " · Set " + set, each, minutes: test.durationMin, marks: questions.reduce((n, q) => n + q.marks, 0) / 100,
+    warning: !block.bank && review.length ? "Check saved answers for questions " + review.join(", ") : undefined,
     origin: block.bank ? { bank: questions.length - review.length, written: review.length, review } : undefined,
     sheet: !block.key_only && block.answer_sheet, keyOnly: block.key_only, penalty, questions: out };
 }

@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb, type DB } from "@/db";
-import { agentWork, aiChatMessages, tests as exams } from "@/db/schema";
+import { agentWork, aiChatMessages, testQuestions, tests as exams } from "@/db/schema";
 import { DEMO_IDS } from "@/db/seed";
 import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope, type Scope } from "@/server/scope";
@@ -99,12 +99,16 @@ describe("private assistant downloads", () => {
     const other = await anotherSetAction(id);
     if (!("card" in other)) throw Error(other.error);
     expect((await replay(context, other.card.href.split("/").pop()!)).edition?.seed).not.toEqual(original.edition?.seed);
-    const draft = await onlineDraftAction(id, new Date(Date.now() + 86400000).toISOString(), new Date(Date.now() + 172800000).toISOString());
+    const window = [new Date(Date.now() + 86400000).toISOString(), new Date(Date.now() + 172800000).toISOString()] as const;
+    const [draft, retry] = await Promise.all([onlineDraftAction(id, ...window), onlineDraftAction(id, ...window)]);
     if (!("testId" in draft)) throw Error(draft.error);
+    expect(retry).toEqual(draft);
     expect((await db.select().from(exams).where(eq(exams.id, draft.testId)))[0].status).toBe("draft");
+    await expect(remakeFileAction(id)).resolves.toMatchObject({ error: expect.stringContaining("fresh paper") });
+    await db.delete(exams).where(eq(exams.id, draft.testId));
   });
   it("uses the batch bank before new questions and marks only the teacher copy", async () => {
-    const bank = { batch: DEMO_IDS.batchGnMaths10, subject: "Maths", chapter: "Algebra", count: 6 };
+    const bank = { batch: DEMO_IDS.batchGnMaths10, subject: "Maths", chapter: "Algebra", count: 4 };
     const fill = { type: "questions" as const, bank };
     const spy = vi.spyOn(generation, "writeShortages").mockResolvedValueOnce([[{ type: "numeric", body: "Solve x + 5 = 12.",
       numericAnswer: 7, explanation: "Subtract five.", options: [], difficulty: "easy", topic: "Algebra", difficultyReason: "One subtraction", basedOn: [] }]]);
@@ -112,7 +116,8 @@ describe("private assistant downloads", () => {
     const paper = await paperReader(ctx(teacher), state)(fill);
     expect(spy.mock.calls[0][3][0].count).toBe(1);
     spy.mockRestore();
-    expect(paper.origin).toMatchObject({ bank: 5, written: 1 });
+    expect(paper.origin).toMatchObject({ bank: 3, written: 1 });
+    expect(JSON.stringify(paper.questions)).not.toMatch(/2x \+ 3|5x - 7/);
     expect(JSON.stringify(paper.questions)).not.toMatch(/Teacher review|Subtract five/);
     const key = await paperReader(ctx(teacher), state)({ ...fill, key_only: true });
     expect(key.questions.filter(q => q.solution?.includes("Teacher review"))).toHaveLength(1);
@@ -124,6 +129,17 @@ describe("private assistant downloads", () => {
     expect(mock.marks).toBe(7);
     expect(mock.penalty).toContain("0.5");
     expect(agrees({ body: "Solve x", type: "numeric", options: [], answer: { value: 6 }, explanation: "x = 7." })).toBe(false);
+    expect(agrees({ body: "Solve x", type: "numeric", options: [], answer: { value: 6 }, explanation: "Check: 3x + 2 = 20." })).toBe(true);
+  });
+  it("warns on the card but still prints a saved test with a suspect answer", async () => {
+    const [q] = await db.select().from(testQuestions).where(eq(testQuestions.type, "numeric")).limit(1);
+    await db.update(testQuestions).set({ explanation: "Answer is 99999." }).where(eq(testQuestions.id, q.id));
+    try {
+      const card = await makeFile(ctx(teacher), { format: "pdf", title: "Test", blocks: [{ type: "questions", test: q.testId }] });
+      expect(card.title).toContain("Check saved answers");
+    } finally {
+      await db.update(testQuestions).set({ explanation: q.explanation }).where(eq(testQuestions.id, q.id));
+    }
   });
   it("registers the tool, returns only file metadata, and checks the session and owner on each request", async () => {
     const tool = toolByName("make_file")!;
