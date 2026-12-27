@@ -1,6 +1,6 @@
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { DB } from "@/db";
-import { batches, batchTeachers, branches, enrolments, parentLinks, programmes, students } from "@/db/schema";
+import { batches, batchTeachers, branches, enrolments, storeBills, parentLinks, programmes, students } from "@/db/schema";
 import { branchCond, type Scope } from "./scope";
 
 export const isUuid = (s: unknown): s is string => typeof s === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
@@ -46,7 +46,7 @@ export async function workableBatch(db: DB, scope: Scope, batchId: string): Prom
   return (await workableBatches(db, scope, batchId))[0] ?? null;
 }
 
-export type StudentContext = { studentId: string; branchId: string; name: string; phone: string; batchIds: string[] };
+export type StudentContext = { studentId: string; branchId: string; name: string; phone: string; batchIds: string[]; testBatchIds?: string[] };
 
 async function contextOf(db: DB, studentWhere: ReturnType<typeof and>): Promise<StudentContext | null> {
   const [s] = await db
@@ -59,7 +59,15 @@ async function contextOf(db: DB, studentWhere: ReturnType<typeof and>): Promise<
     .from(enrolments)
     .innerJoin(batches, eq(batches.id, enrolments.batchId))
     .where(and(eq(enrolments.studentId, s.id), eq(enrolments.status, "active"), isNull(batches.deletedAt)));
-  return { studentId: s.id, branchId: s.branchId, name: s.name, phone: s.phone, batchIds: rows.map((r) => r.batchId) };
+  const sold = await db.select({ lines: storeBills.lines }).from(storeBills).where(and(
+    eq(storeBills.studentId, s.id), eq(storeBills.branchId, s.branchId), isNull(storeBills.reversedOn), eq(storeBills.paid, storeBills.total),
+  ));
+  const courses = new Set(rows.map((r) => r.batchId));
+  const series = new Set<string>();
+  for (const { lines } of sold) for (const l of lines) {
+    if (l.batchId) (l.testsOnly ? series : courses).add(l.batchId);
+  }
+  return { studentId: s.id, branchId: s.branchId, name: s.name, phone: s.phone, batchIds: [...courses], testBatchIds: [...series] };
 }
 
 /** The learner behind a student login, with the batches they are actively enrolled in. Null for any other role. */

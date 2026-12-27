@@ -514,14 +514,16 @@ export async function publishResults(db: DB, scope: Scope, testId: string, publi
 export type StudentTestState = "upcoming" | "open" | "in_progress" | "submitted" | "missed" | "results";
 export type StudentTestRow = { id: string; title: string; batchId: string; batchName: string; startsAt: Date; endsAt: Date; durationMin: number; questions: number; state: StudentTestState; attemptId: string | null };
 
-async function visibleTest(db: DB, ctx: Pick<StudentContext, "batchIds">, testId: string) {
-  if (!isUuid(testId) || !ctx.batchIds.length) return null;
-  const [t] = await db.select().from(tests).where(and(eq(tests.id, testId), eq(tests.status, "published"), isNull(tests.deletedAt), inArray(tests.batchId, ctx.batchIds)));
+async function visibleTest(db: DB, ctx: Pick<StudentContext, "batchIds" | "testBatchIds">, testId: string) {
+  const ids = [...ctx.batchIds, ...(ctx.testBatchIds ?? [])];
+  if (!isUuid(testId) || !ids.length) return null;
+  const [t] = await db.select().from(tests).where(and(eq(tests.id, testId), eq(tests.status, "published"), isNull(tests.deletedAt), inArray(tests.batchId, ids)));
   return t ?? null;
 }
 
 export async function studentTests(db: DB, ctx: StudentContext, now = new Date()): Promise<StudentTestRow[]> {
-  if (!ctx.batchIds.length) return [];
+  const ids = [...ctx.batchIds, ...(ctx.testBatchIds ?? [])];
+  if (!ids.length) return [];
   const rows = await db
     .select({
       t: tests,
@@ -534,7 +536,7 @@ export async function studentTests(db: DB, ctx: StudentContext, now = new Date()
     .from(tests)
     .innerJoin(batches, eq(batches.id, tests.batchId))
     .leftJoin(attempts, and(eq(attempts.testId, tests.id), eq(attempts.studentId, ctx.studentId)))
-    .where(and(eq(tests.status, "published"), isNull(tests.deletedAt), inArray(tests.batchId, ctx.batchIds)))
+    .where(and(eq(tests.status, "published"), isNull(tests.deletedAt), inArray(tests.batchId, ids)))
     .orderBy(desc(tests.startsAt));
   return rows.map((r): StudentTestRow => {
     const over = r.deadlineAt && r.deadlineAt <= now;

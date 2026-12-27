@@ -568,5 +568,29 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "ALTER TABLE \"ai_jobs\" ENABLE ROW LEVEL SECURITY;",
       "DO $$\nBEGIN\n  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN\n    EXECUTE 'REVOKE ALL ON TABLE public.ai_jobs FROM anon';\n  END IF;\n  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN\n    EXECUTE 'REVOKE ALL ON TABLE public.ai_jobs FROM authenticated';\n  END IF;\nEND $$;"
     ]
+  },
+  {
+    "tag": "0027_store",
+    "statements": [
+      "CREATE TABLE store_products (\n  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  branch_id uuid NOT NULL REFERENCES branches(id),\n  created_at timestamptz NOT NULL DEFAULT now(),\n  kind text NOT NULL, name text NOT NULL, price integer NOT NULL CHECK (price > 0),\n  mrp integer NOT NULL CHECK (mrp >= price), stock integer NOT NULL CHECK (stock >= 0),\n  photo text NOT NULL DEFAULT '', active boolean NOT NULL DEFAULT true, batch_id uuid REFERENCES batches(id)\n);",
+      "CREATE TABLE store_orders (\n  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  branch_id uuid NOT NULL REFERENCES branches(id),\n  created_at timestamptz NOT NULL DEFAULT now(),\n  student_id uuid REFERENCES students(id),\n  name text NOT NULL, phone text NOT NULL, number text NOT NULL,\n  lines jsonb NOT NULL, total integer NOT NULL CHECK (total > 0),\n  mode payment_mode NOT NULL, reason text NOT NULL DEFAULT '', token uuid NOT NULL UNIQUE,\n  address text NOT NULL, utr text NOT NULL, status text NOT NULL, timeline jsonb NOT NULL\n);",
+      "CREATE TABLE store_bills (\n  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  branch_id uuid NOT NULL REFERENCES branches(id),\n  created_at timestamptz NOT NULL DEFAULT now(),\n  student_id uuid REFERENCES students(id),\n  name text NOT NULL, phone text NOT NULL, number text NOT NULL,\n  lines jsonb NOT NULL, total integer NOT NULL CHECK (total > 0),\n  mode payment_mode NOT NULL, reason text NOT NULL DEFAULT '', token uuid NOT NULL UNIQUE,\n  order_id uuid UNIQUE REFERENCES store_orders(id), issued_on date NOT NULL,\n  paid integer NOT NULL CHECK (paid BETWEEN 0 AND total), round boolean NOT NULL,\n  gstin text NOT NULL, credit text, reversed_on date\n);",
+      "CREATE TABLE store_entries (\n  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  branch_id uuid NOT NULL REFERENCES branches(id),\n  created_at timestamptz NOT NULL DEFAULT now(),\n  bill_id uuid NOT NULL REFERENCES store_bills(id),\n  payment_id uuid UNIQUE REFERENCES payments(id), day date NOT NULL,\n  mode payment_mode NOT NULL, amount integer NOT NULL,\n  CHECK ((payment_id IS NULL) = (amount <> 0))\n);",
+      "CREATE INDEX store_catalogue ON store_products(branch_id, active);",
+      "CREATE UNIQUE INDEX store_order_number ON store_orders(number);",
+      "CREATE INDEX store_queue ON store_orders(branch_id, status, created_at);",
+      "CREATE INDEX store_buyer ON store_orders(student_id);",
+      "CREATE UNIQUE INDEX store_bill_number ON store_bills(branch_id, number);",
+      "CREATE UNIQUE INDEX store_credit_number ON store_bills(branch_id, credit);",
+      "CREATE INDEX store_sales ON store_bills(branch_id, issued_on);",
+      "CREATE INDEX store_customer ON store_bills(student_id);",
+      "CREATE INDEX store_close ON store_entries(branch_id, day);",
+      "CREATE INDEX store_entries_bill ON store_entries(bill_id);",
+      "ALTER TABLE store_products ENABLE ROW LEVEL SECURITY;",
+      "ALTER TABLE store_orders ENABLE ROW LEVEL SECURITY;",
+      "ALTER TABLE store_bills ENABLE ROW LEVEL SECURITY;",
+      "ALTER TABLE store_entries ENABLE ROW LEVEL SECURITY;",
+      "DO $$\nBEGIN\n  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN\n    EXECUTE 'REVOKE ALL ON TABLE store_products, store_orders, store_bills, store_entries FROM anon';\n  END IF;\n  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN\n    EXECUTE 'REVOKE ALL ON TABLE store_products, store_orders, store_bills, store_entries FROM authenticated';\n  END IF;\nEND $$;"
+    ]
   }
 ];

@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import type { DB } from "@/db";
-import { batches, branchCounters, branches, cashCloses, collectionsDaily, enrolments, feeInstalments, feePlans, payments, programmes, refunds, students } from "@/db/schema";
+import { batches, branchCounters, branches, cashCloses, storeEntries, collectionsDaily, enrolments, feeInstalments, feePlans, payments, programmes, refunds, students } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
 import { REOPEN_REASONS, type ReopenReason } from "@/lib/cash-reasons";
@@ -600,11 +600,11 @@ export type PaymentInput = {
 };
 
 /** Takes the branch's counter row lock without changing the number (held until the transaction ends). */
-async function lockBranchLedger(tx: Tx, branchId: string) {
+export async function lockBranchLedger(tx: Tx, branchId: string) {
   await tx.insert(branchCounters).values({ branchId, kind: "receipt", value: 0 }).onConflictDoUpdate({ target: [branchCounters.branchId, branchCounters.kind], set: { value: sql`${branchCounters.value}` } });
 }
 
-async function assertDayOpen(tx: Tx, branchId: string, day: string) {
+export async function assertDayOpen(tx: Tx, branchId: string, day: string) {
   const [c] = await tx.select({ id: cashCloses.id, coverage: cashCloses.coverage }).from(cashCloses).where(and(eq(cashCloses.branchId, branchId), eq(cashCloses.closeDate, day)));
   if (c) throw new UserError(`The cash for ${day} is already closed${c.coverage === "centre" ? " for this centre" : " (closed before the centres were merged, for a former branch)"}. Record this on today's date instead, or ask the owner to reopen the day.`);
 }
@@ -767,7 +767,7 @@ export type RefundInput = {
 };
 
 /** Returns money against one payment (never more than was paid and not yet refunded). Optionally drops the enrolment so the unpaid rest stops showing as dues. */
-export async function refundPayment(db: DB, scope: Scope, input: RefundInput, ip = "") {
+export async function refundPayment(db: DB, scope: Scope, input: RefundInput, ip = "", reversingBillId?: string) {
   if (!Number.isInteger(input.amountPaise) || input.amountPaise <= 0) throw new UserError("Enter the refund amount.");
   const reason = input.reason.trim();
   if (reason.length < 3) throw new UserError("Give a reason for the refund.");
@@ -780,6 +780,8 @@ export async function refundPayment(db: DB, scope: Scope, input: RefundInput, ip
     const tx = rawTx as unknown as Tx;
     const [pay] = await tx.select().from(payments).where(and(eq(payments.id, input.paymentId), branchCond(scope, payments.branchId))).for("update");
     if (!pay) throw new UserError("Payment not found.");
+    const [linked] = await tx.select({ id: storeEntries.billId }).from(storeEntries).where(eq(storeEntries.paymentId, pay.id));
+    if (linked && linked.id !== reversingBillId) throw new UserError("Refund this receipt from its bill under Bills so the sale is reversed too.");
     if (refundedOn < pay.receivedOn) throw new UserError(`A refund cannot be dated before the payment it returns (received ${pay.receivedOn}).`);
     // Same lock order as recordPayment (enrolment, then the branch counter). Without this a refund and a payment on one enrolment could deadlock: the refund holds the
     // counter and its insert wants a key-share lock on the enrolment, while the payment holds the enrolment and wants the counter. Found by the phase I concurrency test.
@@ -846,6 +848,17 @@ export async function getCashDay(db: DB, scope: Scope, branchId: string, date: s
     paymentCount += r.n;
   }
   for (const r of ref) refundsByMode[r.mode] = r.total;
+  const store = await db.select({
+    mode: storeEntries.mode,
+    received: sql<string>`sum(greatest(amount, 0))`,
+    returned: sql<string>`sum(greatest(-amount, 0))`,
+    n: sql<number>`(count(*) filter (where amount > 0))::int`,
+  }).from(storeEntries).where(and(eq(storeEntries.branchId, branchId), eq(storeEntries.day, date), isNull(storeEntries.paymentId))).groupBy(storeEntries.mode);
+  for (const r of store) {
+    byMode[r.mode] += Number(r.received);
+    refundsByMode[r.mode] += Number(r.returned);
+    paymentCount += r.n;
+  }
   const [close] = await db.select().from(cashCloses).where(and(eq(cashCloses.branchId, branchId), eq(cashCloses.closeDate, date)));
   return {
     branchId,
