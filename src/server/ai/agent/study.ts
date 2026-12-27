@@ -142,8 +142,33 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
   if (!fresh || fresh.studentId !== studentId || fresh.branchId !== branchId) throw new AuthzError();
   const recheck = await protectedQuestion(db, fresh, question);
   if (recheck) return { text: recheck };
-  const answer = (text: string) => ({ text, warning });
-  const action = draft.intent;
+  // One message may ask for two facts ("attendance and fees"). The model names one; the reader's own words add the rest.
+  const facts = {
+    fees: async () => {
+      const f = await feeView(db, fresh, scope.userId);
+      return `Balance ${formatINR(f.balancePaise)} · Paid ${formatINR(f.paidPaise)}` +
+        (f.nextDue ? `\n${f.nextDue.overdue ? "Overdue" : "Next instalment"} · ${formatINR(f.nextDue.amountPaise)} due ${f.nextDue.dueOn}` : "");
+    },
+    classes: async () => {
+      const now = Date.now();
+      const rows = (await occurrencesForBatches(db, fresh.batchIds, today, addDays(today, 6)))
+        .filter(x => Date.parse(x.date + "T00:00:00+05:30") + x.endMin * 60000 > now && x.status !== "completed");
+      return rows.map(x => `${x.date} · ${formatHm(x.startMin)} · ${x.subject || x.batchName} · ${x.live ? x.room : x.status}`).join("\n") || "No classes scheduled this week.";
+    },
+    homework: async () => (await familyHomework(db, fresh)).filter(h => !h.done && !h.closed).map(h => `${h.title} · due ${h.dueOn}`).join("\n") || "No homework waiting.",
+    attendance: async () => (await studentAttendanceTrend(db, fresh, today, 2)).filter(m => m.percent !== null)
+      .map(m => `${m.month} · ${m.percent}% attendance`).join("\n") || "No attendance recorded yet.",
+  };
+  type Fact = keyof typeof facts;
+  const words: Record<Fact, RegExp> = { attendance: /attendance|present|absent/i, fees: /\bfees?\b|instal+ment/i, homework: /homework/i, classes: /\bclasses\b|next class|timetable/i };
+  const asked = (Object.keys(words) as Fact[]).filter(k => words[k].test(request));
+  let action = draft.intent;
+  if (chat && action === "other" && asked.length > 1) action = asked[0];
+  const covered: string[] = action === "progress" ? ["attendance", "homework"] : [action];
+  const extra = chat && ["fees", "classes", "homework", "attendance", "results", "progress"].includes(action) ? asked.filter(k => !covered.includes(k)) : [];
+  const title = (k: string) => k[0].toUpperCase() + k.slice(1);
+  const more = await Promise.all(extra.map(async k => `${title(k)}\n${await facts[k]()}`));
+  const answer = (text: string) => ({ text: more.length ? [`${title(action)}\n${text}`, ...more].join("\n\n") : text, warning });
   if (action === "other" || (parent && ["plan", "practice", "practice_test", "notes", "solve"].includes(action))) return answer(parent ? "Ask about your linked child’s released results, attendance, fees, homework or classes." : help);
   if (action === "solve") {
     const working = solve(question, draft.steps);
@@ -160,19 +185,8 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
     const titles = [...own.map(n => n.title), ...libraries.flatMap(l => l?.chapters.flatMap(c => c.items.filter(i => i.type === "notes").map(i => i.title)) ?? [])];
     return { ...answer(titles.slice(0, 20).join("\n") || "No notes found yet."), rich: [{ type: "link", title: "Study material", href: "/learn/notes", label: "Open my notes" }] };
   }
-  if (action === "fees") {
-    const f = await feeView(db, fresh, scope.userId);
-    return answer(`Balance ${formatINR(f.balancePaise)} · Paid ${formatINR(f.paidPaise)}` +
-      (f.nextDue ? `\n${f.nextDue.overdue ? "Overdue" : "Next instalment"} · ${formatINR(f.nextDue.amountPaise)} due ${f.nextDue.dueOn}` : ""));
-  }
-  if (action === "classes") {
-    const now = Date.now();
-    const rows = (await occurrencesForBatches(db, fresh.batchIds, today, addDays(today, 6)))
-      .filter(x => Date.parse(x.date + "T00:00:00+05:30") + x.endMin * 60000 > now && x.status !== "completed");
-    return answer(rows.map(x => `${x.date} · ${formatHm(x.startMin)} · ${x.subject || x.batchName} · ${x.live ? x.room : x.status}`).join("\n") || "No classes scheduled this week.");
-  }
+  if (action === "fees" || action === "classes" || action === "homework" || action === "attendance") return answer(await facts[action]());
   const homework = (await familyHomework(db, fresh)).filter(h => !h.done && !h.closed);
-  if (action === "homework") return answer(homework.map(h => `${h.title} · due ${h.dueOn}`).join("\n") || "No homework waiting.");
   const done = (await studentTests(db, fresh)).filter(t => t.state === "results" && t.endsAt <= new Date()).slice(0, 3);
   const results = await Promise.all(done.map(t => studentResult(db, fresh, t.id)));
   const last = results[0];
@@ -199,9 +213,7 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
     ] } : { title: "Practice set", lines: practice(/ratio|percent|speed|work|अनुपात|गति|काम|प्रतिशत/i.test(question) ? question : focus) };
     return { text: "Check this before saving it to your study shelf.", card: await createPending(db, scope, "save_study", { branchId, studentId, preview }, preview) };
   }
-  const trend = (await studentAttendanceTrend(db, fresh, today, 2)).filter(m => m.percent !== null);
-  const attendance = trend.map(m => `${m.month} · ${m.percent}% attendance`).join("\n") || "No attendance recorded yet.";
-  if (action === "attendance") return answer(attendance);
+  const attendance = await facts.attendance();
   const scores = results.flatMap(r => r ? [`${r.test.title} · ${r.score/100}/${r.max/100} · rank ${r.rank} of ${r.participants}`] : []);
   const reply = answer([scores.join("\n") || "No released results yet.", weak.length ? "Review next · " + weak.map(t => `${t.chapter} (${t.percent}%)`).join(", ") : "",
     action === "progress" ? `${attendance}\n${homework.length} homework task${homework.length === 1 ? "" : "s"} waiting.` : ""].filter(Boolean).join("\n\n"));
