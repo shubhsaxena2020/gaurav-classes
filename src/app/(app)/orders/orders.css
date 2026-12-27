@@ -1,7 +1,10 @@
 .order-board {display:grid;grid-template-columns:repeat(5,minmax(190px,1fr));gap:12px;overflow-x:auto;padding:0 1px 1rem}
-@media(max-width:640px) {
-  .order-board {grid-template-columns:repeat(5,83%);scroll-snap-type:x mandatory}
+@media(max-width:639px) {
+  .order-board {grid-template-columns:repeat(5,100%);scroll-snap-type:x mandatory;align-items:start}
   .order-board section {scroll-snap-align:start}
+  .order-board .order-card {padding:16px}
+  .order-table td {padding-block:7px;align-items:center}
+  .order-table td:last-child {background:var(--surface-2)}
 }
 @media(prefers-reduced-motion:no-preference) {
   .order-board section:first-child .order-card:first-of-type {animation:order-in .24s ease-out}

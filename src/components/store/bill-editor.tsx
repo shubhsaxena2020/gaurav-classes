@@ -79,7 +79,7 @@ export function BillEditor({ products, copy, token, day, payee, demo, gstin }: {
       if (e.key === "F2") { e.preventDefault(); search.current?.focus(); }
     }}>
       <input type="hidden" name="draft" value={JSON.stringify(draft)} />
-      <Card className="space-y-3 p-4">
+      <Card className="space-y-3 p-3 sm:p-4">
         <StudentPicker student={student} choose={(s) => { setStudent(s); setFees([]); setName(""); setPhone(""); setRows(rows.filter((r) => !r.line.enrolmentId)); }} />
         {!student && <div className="grid grid-cols-2 gap-3">
           <Field label="Walk-in name"><Input placeholder="Walk-in" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} /></Field>
@@ -87,9 +87,9 @@ export function BillEditor({ products, copy, token, day, payee, demo, gstin }: {
         </div>}
         {fees.map((l) => <Button type="button" key={l.instalmentId} variant="secondary" className="h-auto min-h-10 whitespace-normal" disabled={lines.some((x) => x.enrolmentId === l.enrolmentId)} onClick={() => add(l)}>+ {l.name} · {formatINR(l.price)}</Button>)}
       </Card>
-      <Card className="space-y-3 p-4">
+      <Card className="space-y-3 p-3 sm:p-4">
         <div className="flex items-end gap-2">
-          <Field label="Add item · F2" className="min-w-0 flex-1"><Input ref={search} placeholder="Type a product or description" value={q} maxLength={100} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => {
+          <Field label="Add item · F2" className="min-w-0 flex-1"><Input ref={search} placeholder="Product or description" value={q} maxLength={100} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => {
             if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) {
               e.preventDefault();
               if (options.length) add(product(options[0])); else add(single(q,0));
@@ -97,8 +97,8 @@ export function BillEditor({ products, copy, token, day, payee, demo, gstin }: {
           }} /></Field>
           <Button type="button" variant="secondary" onClick={() => add(single(q,0))}>+ Custom</Button>
         </div>
-        <div className="flex max-h-32 flex-wrap gap-1.5 overflow-auto">
-          {options.map((p) => <Button type="button" variant="secondary" size="sm" className="h-auto min-h-8 whitespace-normal" key={p.id} onClick={() => add(product(p))}>{p.name} · {formatINR(p.price)}</Button>)}
+        <div className="max-h-27 divide-y divide-line overflow-y-auto rounded-xl border border-line empty:hidden">
+          {options.map((p) => <Button type="button" variant="ghost" size="sm" className="h-auto min-h-9 w-full justify-between rounded-none text-left whitespace-normal text-foreground" key={p.id} onClick={() => add(product(p))}><span className="wrap-anywhere">{p.name}</span><span className="shrink-0 tabular-nums text-brand">{formatINR(p.price)}</span></Button>)}
         </div>
         {gstin && <div className="flex flex-wrap items-end justify-between gap-2">
           <label className="flex min-h-10 items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={gst} onChange={(e) => {
@@ -117,7 +117,7 @@ export function BillEditor({ products, copy, token, day, payee, demo, gstin }: {
               <Input id={"custom-" + key} aria-label="Description" value={l.name} required maxLength={120} placeholder="Description" onChange={(e) => update(key, { name: e.target.value })} />}
             <IconButton type="button" label={"Remove " + l.name} onClick={() => setRows(rows.filter((r) => r.key !== key))}><Trash2 size={16} /></IconButton>
           </div>
-          <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[.66fr_1fr_1.1fr_1fr]" data-testid="bill-line">
+          <div className="grid grid-cols-2 items-end gap-2 min-[380px]:grid-cols-[.66fr_1fr_1.1fr_1fr]" data-testid="bill-line">
             <Field label="Qty"><Input type="number" min={1} max={999} disabled={!!l.enrolmentId} value={l.qty || ""} required onChange={(e) => update(key, { qty: Number(e.target.value) })} /></Field>
             {l.productId || l.enrolmentId ? <Field label="Rate"><output className="flex min-h-10 items-center text-sm tabular-nums">{formatINR(l.price)}</output></Field> :
               <Rupees label="Rate (₹)" value={l.price} onChange={(price) => update(key,{price})} />}
@@ -134,7 +134,7 @@ export function BillEditor({ products, copy, token, day, payee, demo, gstin }: {
           </details>}
         </div>)}
       </Card>
-      <Card className="space-y-3 p-4">
+      <Card className="space-y-3 p-3 sm:p-4">
         <div className="grid grid-cols-2 gap-3">
           <Field label="Payment mode"><Select value={mode} onChange={(e) => setMode(modeSchema.parse(e.target.value))}>{modeSchema.options.map((m) => <option key={m} value={m}>{m.toUpperCase()}</option>)}</Select></Field>
           <Field label="Received (₹)" hint="Blank for full payment, 0 for unpaid"><Input inputMode="decimal" placeholder={paiseToInput(total)} value={payment} onChange={(e) => setPayment(e.target.value)} /></Field>
@@ -142,7 +142,7 @@ export function BillEditor({ products, copy, token, day, payee, demo, gstin }: {
         <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={round} onChange={(e) => setRound(e.target.checked)} />Round to nearest rupee</label>
         <FormMessage state={state} />
         {error && <p role="alert" className="text-sm text-bad">{error}</p>}
-        <Button loading={busy} disabled={!total || !!error || lines.some((l) => !l.price)} className="w-full">Issue bill · {formatINR(total)} <span className="hidden text-xs sm:inline">Ctrl + Enter</span></Button>
+        <Button loading={busy} disabled={!total || !!error || lines.some((l) => !l.price)} className="w-full">Issue bill · {formatINR(total)} <kbd className="ml-2 hidden rounded border border-current/50 px-1.5 font-sans text-xs lg:inline">Ctrl + Enter</kbd></Button>
       </Card>
     </form>
     <div className="min-w-0 lg:sticky lg:top-16 lg:pr-6">

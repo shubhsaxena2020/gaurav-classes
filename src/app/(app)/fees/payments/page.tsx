@@ -26,7 +26,13 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const total = sum.netPaise;
   return (
     <>
-      <form className="mb-4 flex flex-wrap items-end gap-3 rounded-2xl border border-line bg-surface p-4">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h1 className="t-page">Payments</h1>
+        <p className="tabular text-sm text-muted">
+          {sum.count} receipts &middot; <strong className="font-display text-xl text-foreground">{formatINR(total)}</strong> net
+        </p>
+      </div>
+      <form className="mb-4 grid grid-cols-2 items-end gap-2 rounded-2xl border border-line bg-surface p-3 sm:flex sm:flex-wrap sm:gap-3 sm:p-4">
         <Field label="From">
           <Input type="date" name="from" defaultValue={from} max={today} />
         </Field>
@@ -45,9 +51,6 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         <Button type="submit" variant="secondary">
           Apply
         </Button>
-        <p className="tabular ml-auto text-sm text-muted">
-          {sum.count} receipts &middot; <span className="font-extrabold text-foreground">{formatINR(total)}</span> net
-        </p>
       </form>
       {!rows.length ? (
         <EmptyState title="No payments in this period" />
@@ -57,14 +60,14 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
             <Link key={p.id} href={`/receipts/${p.id}`} prefetch={false} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-background/60 sm:px-5">
               <span className="tabular w-24 shrink-0 text-xs font-bold text-muted">{p.receiptLabel}</span>
               <div className="min-w-0 flex-1 basis-40">
-                <p className="truncate text-sm font-bold">{p.studentName}</p>
-                <p className="truncate text-xs text-muted">
+                <p className="wrap-anywhere text-sm font-bold">{p.studentName}</p>
+                <p className="wrap-anywhere text-xs text-muted">
                   {p.batchName} &middot; {formatDate(p.receivedOn)}
                 </p>
               </div>
               {p.refundedPaise > 0 && <Badge tone="warn">Refunded {formatINR(p.refundedPaise)}</Badge>}
               <Badge className="uppercase">{p.mode}</Badge>
-              <span className="tabular w-24 text-right text-sm font-extrabold">{formatINR(p.amountPaise)}</span>
+              <span className="tabular ml-auto text-right font-bold sm:w-28">{formatINR(p.amountPaise)}</span>
             </Link>
           ))}
         </Card>

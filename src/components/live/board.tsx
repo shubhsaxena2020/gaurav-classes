@@ -88,7 +88,7 @@ export function Board({ staff, strokes, userId, laser, send, cameraOff }: { staf
     }
   }
   return <div>
-    {staff && <div className="flex flex-wrap items-center gap-1 border-b border-line p-2">
+    {staff && <div className="flex flex-wrap items-center gap-1 border-b border-line p-2 max-sm:justify-center max-sm:[&>button]:size-9 max-sm:[&>button]:px-0">
       {buttons.map(([key, Icon, title]) => <Button type="button" key={key} size="sm" title={title} aria-label={title} aria-pressed={tool === key}
         variant={tool === key ? "primary" : "ghost"} onClick={() => setTool(key)}><Icon className="size-4" /></Button>)}
       <Button type="button" variant="ghost" size="sm" title="Undo my last mark" aria-label="Undo" disabled={!items.some(m => m.author === userId)} onClick={() => send({ tool: "undo", ink, page, points: [0, 0] })}><Undo2 className="size-4" /></Button>
@@ -124,10 +124,10 @@ export function Board({ staff, strokes, userId, laser, send, cameraOff }: { staf
       <strong>Page {page}</strong>
       {cameraOff && <span className="text-muted">Teacher camera is off</span>}
       {staff && <div className="flex gap-1">
-        <Button size="sm" variant="ghost" aria-pressed={grid} onClick={() => send({ tool: grid ? "plain" : "grid", page, ink, points: [0, 0] })}><Grid2X2 className="size-4" />{grid ? "Plain paper" : "Squared paper"}</Button>
-        <Button size="sm" variant="ghost" disabled={!items.length} onClick={() => { if (confirm("Clear drawings by everyone on this page?")) send({ tool: "clear", page, ink, points: [0, 0] }); }}><Trash2 className="size-4" />Clear page</Button>
+        <Button size="sm" variant="ghost" aria-label={grid ? "Plain paper" : "Squared paper"} className="max-sm:size-9 max-sm:px-0" aria-pressed={grid} onClick={() => send({ tool: grid ? "plain" : "grid", page, ink, points: [0, 0] })}><Grid2X2 className="size-4" /><span className="max-sm:hidden">{grid ? "Plain paper" : "Squared paper"}</span></Button>
+        <Button size="sm" variant="ghost" className="max-sm:size-9 max-sm:px-0" aria-label="Clear page" disabled={!items.length} onClick={() => { if (confirm("Clear drawings by everyone on this page?")) send({ tool: "clear", page, ink, points: [0, 0] }); }}><Trash2 className="size-4" /><span className="max-sm:hidden">Clear page</span></Button>
       </div>}
-      {staff && <div className="flex gap-1">{[-1, 1].map(n => <Button key={n} variant="secondary" size="sm" disabled={page + n < 1 || page + n > 100}
+      {staff && <div className="flex gap-1">{[-1, 1].map(n => <Button key={n} variant="secondary" className="max-sm:px-2" size="sm" disabled={page + n < 1 || page + n > 100}
         onClick={() => send({ tool: "page", page: page + n, ink, points: [0, 0] })}>{n < 0 ? "Previous" : "Next page"}</Button>)}</div>}
     </div>
   </div>;

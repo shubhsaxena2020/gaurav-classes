@@ -1,6 +1,7 @@
 import type { AppProps } from "next/app";
 import { fontClass } from "@/lib/fonts";
 import "../app/globals.css";
+import "../app/(app)/signed-in.css";
 
 /**
  * Wrapper for the few Pages Router screens (currently only /home). Those pages are server-rendered with NO client

@@ -6,7 +6,7 @@ import { duesTotalOnce } from "@/server/dashboards";
 import { feeSummary } from "@/server/fees";
 import { pendingRequestCount } from "@/server/requests";
 import { countStudents } from "@/server/stats";
-import { inrCompact } from "./parts";
+import { formatINR } from "@/lib/money";
 import { getDb, type DashCtx } from "./context";
 
 function Tile({ href, ...p }: { href: string } & React.ComponentProps<typeof StatTile>) {
@@ -32,9 +32,9 @@ export async function OwnerKpis({ ctx }: { ctx: DashCtx }) {
   const waiting = admissions + requests;
   return (
     <section aria-label="Key numbers" className="stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <Tile href="/students" label="Active students" value={students} hint="Across the centre" icon={<GraduationCap aria-hidden />} tone="brand" />
-      <Tile href="/reports" label="Collected this month" value={Math.round(monthFees.collectedPaise / 100)} inr hint={`${inrCompact(todayFees.collectedPaise)} today, ${todayFees.paymentCount} receipt${todayFees.paymentCount === 1 ? "" : "s"}`} icon={<TrendingUp aria-hidden />} tone="ok" />
-      <Tile href="/fees/dues" label="Overdue fees" value={Math.round(dues.overduePaise / 100)} inr hint={`of ${inrCompact(dues.balancePaise)} outstanding`} icon={<Wallet aria-hidden />} tone={dues.overduePaise > 0 ? "bad" : "ok"} />
+      <Tile href="/students" label="Active students" value={students} hint="Enrolled at the centre" icon={<GraduationCap aria-hidden />} tone="brand" />
+      <Tile href="/reports" label="Collected this month" value={Math.round(monthFees.collectedPaise / 100)} inr hint={`${formatINR(todayFees.collectedPaise)} today, ${todayFees.paymentCount} receipt${todayFees.paymentCount === 1 ? "" : "s"}`} icon={<TrendingUp aria-hidden />} tone="ok" />
+      <Tile href="/fees/dues" label="Overdue fees" value={Math.round(dues.overduePaise / 100)} inr hint={`of ${formatINR(dues.balancePaise)} outstanding`} icon={<Wallet aria-hidden />} tone={dues.overduePaise > 0 ? "bad" : "ok"} />
       <Tile href={admissions ? "/admissions" : "/approvals"} label="Waiting for you" value={waiting} hint={`${admissions} admission${admissions === 1 ? "" : "s"}, ${requests} request${requests === 1 ? "" : "s"}`} icon={<Inbox aria-hidden />} tone="brand" />
     </section>
   );

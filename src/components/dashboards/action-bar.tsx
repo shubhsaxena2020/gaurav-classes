@@ -3,16 +3,17 @@ import { buttonClass } from "@/components/ui/button-class";
 import { can, type Permission } from "@/lib/permissions";
 import type { Role } from "@/lib/permissions";
 import { duesTotalOnce, unmarkedClasses } from "@/server/dashboards";
-import { addDays } from "@/lib/money";
-import { QuickLinks, inrCompact, type QuickLink } from "./parts";
+import { addDays, formatDate, formatINR, todayIST } from "@/lib/money";
+import { QuickLinks, type QuickLink } from "./parts";
 import { getDb, prepareToday, type DashCtx } from "./context";
 
 /** The top row of a dashboard: quiet outlined buttons on the left, ONE primary call to action on the right. The page's h1 is the top bar title, so it is screen-reader only here. */
 export function ActionBar({ secondary, primary }: { secondary: { href: string; label: string }[]; primary: React.ReactNode }) {
   return (
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-2" data-testid="action-bar">
+    <div className="mb-4 grid grid-cols-[1fr_auto] items-center gap-3 sm:flex sm:flex-wrap" data-testid="action-bar">
       <h1 className="sr-only">Dashboard</h1>
-      <div className="flex flex-wrap items-center gap-2">
+      <time className="mr-auto font-display text-xl font-bold">{formatDate(todayIST())}</time>
+      <div className="col-span-2 row-start-2 flex flex-wrap items-center gap-2">
         {secondary.map((a) => (
           <Link key={a.href} href={a.href} prefetch={false} className={buttonClass("secondary", "sm")}>
             {a.label}
@@ -28,7 +29,7 @@ export function ActionBar({ secondary, primary }: { secondary: { href: string; l
 export function PrimaryAction({ href, label, stake, testId = "primary-cta" }: { href: string; label: string; stake?: string; testId?: string }) {
   return (
     <div className="flex flex-col items-end gap-1 max-lg:items-stretch">
-      <Link href={href} prefetch={false} className={buttonClass("primary", "sm", "group min-w-28")} data-testid={testId}>
+      <Link href={href} prefetch={false} className={buttonClass("primary", "md", "group min-w-28")} data-testid={testId}>
         <span>{label}</span>
         {stake && (
           <span data-testid="primary-cta-stake" className="sr-only whitespace-pre lg:group-hover:not-sr-only lg:group-focus-visible:not-sr-only">
@@ -38,7 +39,7 @@ export function PrimaryAction({ href, label, stake, testId = "primary-cta" }: { 
         )}
       </Link>
       {stake && (
-        <span aria-hidden data-testid="primary-cta-caption" className="text-center text-[11px] text-muted lg:hidden">
+        <span aria-hidden data-testid="primary-cta-caption" className="text-center text-xs text-muted lg:hidden">
           {stake}
         </span>
       )}
@@ -49,7 +50,7 @@ export function PrimaryAction({ href, label, stake, testId = "primary-cta" }: { 
 /** "Collect fees", with the overdue amount shown on hover. Streams in after the rest of the page; until then the button works without the amount. */
 export async function CollectFeesCta({ ctx }: { ctx: DashCtx }) {
   const dues = await duesTotalOnce(await getDb(), ctx.scope, ctx.today);
-  return <PrimaryAction href="/fees/collect" label="Collect fees" stake={dues.overduePaise > 0 ? `${inrCompact(dues.overduePaise)} overdue` : undefined} />;
+  return <PrimaryAction href="/fees/collect" label="Collect fees" stake={dues.overduePaise > 0 ? `${formatINR(dues.overduePaise)} overdue` : undefined} />;
 }
 
 /** The teacher's version: "Mark attendance", with the number of finished classes still unmarked on hover. */

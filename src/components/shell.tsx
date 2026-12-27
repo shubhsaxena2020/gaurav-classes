@@ -64,7 +64,7 @@ function NavLink({ i, rail, onNavigate, active, intent }: { i: NavItem; rail?: b
       >
         <Icon className={cn("size-4 shrink-0", active ? "text-brand" : "text-muted")} aria-hidden />
         <span className={cn("truncate", rail && "sr-only")}>{i.label}</span>
-        {!!i.badge && (rail ? <span aria-label={`${i.badge} waiting`} className="absolute right-2 top-1.5 size-2 rounded-full bg-brand" /> : <span className="ml-auto grid min-w-5 place-items-center rounded-full bg-brand px-1.5 text-[11px] font-semibold text-brand-fg">{i.badge}</span>)}
+        {!!i.badge && (rail ? <span aria-label={`${i.badge} waiting`} className="absolute right-2 top-1.5 size-2 rounded-full bg-brand" /> : <span className="ml-auto grid min-w-5 place-items-center rounded-full bg-brand px-1.5 text-xs font-semibold text-brand-fg">{i.badge}</span>)}
       </Link>
     </li>
   );
@@ -121,6 +121,7 @@ export function AppShell({
   actions,
   bell,
   defaultRail,
+  assistant,
   labels,
   children,
 }: {
@@ -132,6 +133,7 @@ export function AppShell({
   actions: PaletteAction[];
   bell: { items: BellItem[]; unread: number } | null;
   defaultRail: boolean;
+  assistant: React.ReactNode;
   labels: { tagline: string; signOut: string; openMenu: string; closeMenu: string };
   children: React.ReactNode;
 }) {
@@ -145,7 +147,7 @@ export function AppShell({
   };
   const badgeTotal = items.reduce((n, i) => n + (i.badge ?? 0), 0);
   return (
-    <div className="min-h-screen transition-[grid-template-columns] duration-300 ease-[var(--ease-out)] lg:grid lg:grid-cols-[14rem_1fr] lg:data-[rail=true]:grid-cols-[4rem_1fr] print:block" data-rail={rail}>
+    <div className="gc-app min-h-screen transition-[grid-template-columns] duration-300 ease-[var(--ease-out)] lg:grid lg:grid-cols-[14rem_1fr] lg:data-[rail=true]:grid-cols-[4rem_1fr] print:block" data-rail={rail}>
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[90] focus:rounded-lg focus:bg-brand focus:px-4 focus:py-2 focus:font-bold focus:text-brand-fg">
         Skip to content
       </a>
@@ -192,6 +194,7 @@ export function AppShell({
             </p>
           </div>
           {demo && <span className="rounded-full bg-warn-tint px-3 py-1 text-xs font-bold text-warn ring-1 ring-inset ring-warn/30">Sample data</span>}
+          {assistant}
           <PaletteButton className="max-sm:hidden" />
           <IconButton label="Find anything" onClick={openPalette} className="sm:hidden" data-testid="palette-open-phone">
             <Search className="size-5" aria-hidden />
@@ -214,17 +217,17 @@ export function AppShell({
             const on = isActive(pathname, t.href);
             return (
               <li key={t.href} className="min-w-0 flex-1">
-                <Link href={t.href} aria-current={on ? "page" : undefined} className={cn("press flex h-16 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-bold", on ? "text-brand" : "text-muted")}>
+                <Link href={t.href} aria-current={on ? "page" : undefined} className={cn("press flex h-16 flex-col items-center justify-center gap-0.5 px-0.5 text-xs font-bold", on ? "text-brand" : "text-muted")}>
                   <span className={cn("grid h-7 w-12 place-items-center rounded-full transition-colors", on && "bg-brand-tint")}>
                     <Icon className="size-5" aria-hidden />
                   </span>
-                  <span className="max-w-full truncate">{t.label}</span>
+                  <span className="max-w-full text-center leading-tight">{t.label}</span>
                 </Link>
               </li>
             );
           })}
           <li className="min-w-0 flex-1">
-            <button type="button" onClick={() => setMore(true)} aria-haspopup="dialog" className="press relative flex h-16 w-full flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-bold text-muted" data-testid="tab-more">
+            <button type="button" onClick={() => setMore(true)} aria-haspopup="dialog" className="press relative flex h-16 w-full flex-col items-center justify-center gap-0.5 px-0.5 text-xs font-bold text-muted" data-testid="tab-more">
               <span className="relative grid h-7 w-12 place-items-center rounded-full">
                 <Ellipsis className="size-5" aria-hidden />
                 {badgeTotal > 0 && <span className="absolute right-2 top-0 size-2.5 rounded-full bg-brand" aria-hidden />}

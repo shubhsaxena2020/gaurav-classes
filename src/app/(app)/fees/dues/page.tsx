@@ -27,6 +27,7 @@ export default async function DuesPage({ searchParams }: { searchParams: Promise
   const over = sum.overduePaise;
   return (
     <>
+      <h1 className="t-page mb-4">Fee dues <span className="ml-2 text-sm font-normal text-muted">{formatDate(filter.today)}</span></h1>
       <div className="mb-4 grid grid-cols-2 gap-3 sm:max-w-xl">
         <Card className="p-4">
           <p className="text-xs font-bold uppercase tracking-wide text-muted">Outstanding</p>
@@ -63,10 +64,10 @@ export default async function DuesPage({ searchParams }: { searchParams: Promise
             return (
               <div key={r.enrolmentId} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3.5 sm:px-5">
                 <div className="min-w-0 flex-1 basis-48">
-                  <Link href={`/fees/ledger/${r.enrolmentId}`} prefetch={false} className="block truncate font-bold hover:text-brand">
+                  <Link href={`/fees/ledger/${r.enrolmentId}`} prefetch={false} className="block wrap-anywhere font-bold hover:text-brand">
                     {r.studentName}
                   </Link>
-                  <p className="tabular truncate text-xs text-muted">
+                  <p className="tabular wrap-anywhere text-xs text-muted">
                     {r.batchName}
                   </p>
                 </div>
@@ -74,7 +75,7 @@ export default async function DuesPage({ searchParams }: { searchParams: Promise
                   <p className="tabular font-extrabold">{formatINR(r.balancePaise)}</p>
                   {r.overduePaise > 0 ? (
                     <p className="text-xs font-semibold text-bad">
-                      {formatINR(r.overduePaise)} overdue &middot; {r.daysOverdue} d
+                      {formatINR(r.overduePaise)} overdue &middot; {r.daysOverdue} {r.daysOverdue === 1 ? "day" : "days"}
                     </p>
                   ) : (
                     <p className="text-xs text-muted">{r.nextDueOn ? `next ${formatDate(r.nextDueOn)}` : "not yet due"}</p>

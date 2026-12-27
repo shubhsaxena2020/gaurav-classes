@@ -60,29 +60,29 @@ export function LiveDashboard({ data, sample }: { data: Data; sample: boolean })
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
   }, []);
-  const running = data.classes.filter(c => c.running);
+  const running = data.classes.filter(c => c.running).sort((a, b) => Number(b.online) - Number(a.online));
   const next = data.classes.filter(c => !c.running);
   const metrics = [["Net collections", data.net], ["Admission requests", data.admissions], ["Orders placed", data.orders], ["Live viewers", data.viewers]] as const;
   const exit = () => { if (document.fullscreenElement) void document.exitFullscreen(); setWall(false); };
-  const numbers = metrics.map(([label, n], i) => <div className={wall ? "" : "bg-surface p-3 sm:p-5"} key={label}>
+  const numbers = metrics.map(([label, n], i) => <div className={wall ? "" : "relative bg-surface p-3 sm:p-5"} key={label}>
     <div className={wall ? "" : "text-sm font-semibold text-muted"}>{label}</div>
     <div className={wall ? "" : "mt-1 font-display text-2xl font-bold tracking-tight tabular-nums sm:text-4xl " + (i ? "" : "text-brand")}>
       <NumberChange value={n} money={!i} />
     </div>
-    {!i && <Hourly hours={data.hourly} />}
-    {!wall && <div className="mt-1 hidden text-xs text-muted sm:block">{["Hourly · 12 am to 11 pm", "Received today", "Since midnight", "Students online"][i]}</div>}
+    {!i && (wall ? <Hourly hours={data.hourly} /> : <div className="absolute right-5 bottom-5 hidden w-[30%] lg:block"><Hourly hours={data.hourly} /></div>)}
+    {!wall && <div className="mt-1 hidden text-xs text-muted sm:block">{["Today by hour", "Received today", "Since midnight", "Students online"][i]}</div>}
   </div>);
   return <div ref={ref}>
     {wall ? <Wall data={data} activity={activity} sample={sample} offline={offline} exit={exit} numbers={numbers} /> : <>
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="mb-4 flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h1 className="text-xl font-bold">{new Date(data.now).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Kolkata" })}</h1>
-        <span className="text-muted">{indiaTime(new Date(data.now))} IST{sample && " · Sample"}</span>
+        <span className="text-sm text-muted">{indiaTime(new Date(data.now))} IST</span>
         <Badge tone={offline ? "warn" : "ok"}><Radio className="size-4" />{offline ? "Reconnecting" : "Live"}</Badge>
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-2">
         <LinkButton size="sm" variant="secondary" href="/classes">Live classes</LinkButton>
-        <Button className="max-lg:hidden" size="sm" onClick={() => { setWall(true); void ref.current?.requestFullscreen?.().catch(() => {}); }}><Maximize2 className="size-4" />Wall mode</Button>
+        <Button className="max-lg:hidden" variant="secondary" size="sm" onClick={() => { setWall(true); void ref.current?.requestFullscreen?.().catch(() => {}); }}><Maximize2 className="size-4" />Wall mode</Button>
       </div>
     </div>
     <Card className="mb-5 grid grid-cols-2 gap-px overflow-hidden bg-line lg:grid-cols-[1.3fr_1fr_1fr_1fr]">{numbers}</Card>
@@ -94,12 +94,12 @@ export function LiveDashboard({ data, sample }: { data: Data; sample: boolean })
           {running.map(c => {
             const elapsed = Math.max(0, Math.floor((data.now - c.start) / 60000));
             const progress = Math.min(100, elapsed * 100 / c.duration);
-            return <Card key={c.id} className="space-y-3 p-4 sm:space-y-4 sm:p-6">
+            return <Card key={c.id} className="space-y-3 p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="flex items-center gap-2 font-bold text-brand">{c.online && <Radio className="size-5" />}{c.location}</span>
                 <span className="font-semibold tabular-nums text-muted">{elapsed} min {elapsed > c.duration ? "· overtime" : "of " + c.duration}</span>
               </div>
-              <div><h3 className="font-bold wrap-anywhere text-xl sm:text-3xl">{c.title}</h3>
+              <div><h3 className="font-bold wrap-anywhere text-xl sm:text-2xl">{c.title}</h3>
                 <p className="mt-1 text-muted">{c.batch}</p></div>
               <div>
                 <div role="progressbar" aria-label="Class progress" aria-valuenow={Math.round(progress)} className="h-2.5 rounded-full bg-surface-2">
@@ -110,9 +110,9 @@ export function LiveDashboard({ data, sample }: { data: Data; sample: boolean })
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
                 <div className="min-w-0 flex-1">
                   <p className="flex items-center gap-2 font-bold"><UsersRound className="size-5" />{c.present === null ? "Attendance pending" : c.present.length + " of " + c.enrolled + " present"}</p>
-                  {!!c.present?.length && <p className="mt-1 text-sm break-words text-muted">{c.present.join(", ")}</p>}
+                  {!!c.present?.length && <p className="mt-1 text-sm wrap-anywhere text-muted">{c.present.join(", ")}</p>}
                 </div>
-                {c.online && <LinkButton className="mr-12 sm:mr-0" size="sm" variant="secondary" href={"/classes/" + c.id}>Open room</LinkButton>}
+                {c.online && <LinkButton href={"/classes/" + c.id}>Open room</LinkButton>}
               </div>
             </Card>;
           })}

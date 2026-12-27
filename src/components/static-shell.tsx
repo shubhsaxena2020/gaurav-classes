@@ -14,7 +14,7 @@ export type StaticTab = { href: string; label: string; icon: keyof typeof ICONS;
 
 export function StaticShell({ tabs, rail, labels, children }: { tabs: StaticTab[]; /** Desktop menu: the tabs plus the pages that sit under "More" on a phone. */ rail: RailItem[]; labels: { tagline: string; signOut: string; menu: string }; children: React.ReactNode }) {
   return (
-    <div className="min-h-screen bg-background">
+    <div className="gc-app min-h-screen bg-background">
       <header className="sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-4 lg:max-w-none lg:px-6">
           <Link href="/home" className="min-w-0 flex-1">
@@ -46,12 +46,12 @@ export function StaticShell({ tabs, rail, labels, children }: { tabs: StaticTab[
           {tabs.map((t) => {
             const Icon = ICONS[t.icon];
             return (
-              <li key={t.href} className="min-w-0 flex-1">
-                <a href={t.href} aria-current={t.active ? "page" : undefined} className={cn("flex h-16 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-bold", t.active ? "text-brand" : "text-muted")}>
+              <li key={t.href} className={cn("flex-1", t.icon === "attendance" ? "min-w-[72px]" : "min-w-0")}>
+                <a href={t.href} aria-current={t.active ? "page" : undefined} className={cn("flex h-16 flex-col items-center justify-center gap-0.5 text-xs font-bold", t.active ? "text-brand" : "text-muted")}>
                   <span className={cn("grid h-7 w-12 place-items-center rounded-full", t.active && "bg-brand-tint")}>
                     <Icon className="size-5" aria-hidden />
                   </span>
-                  <span className="max-w-full truncate max-[420px]:text-[10px]">{t.label}</span>
+                  <span className="max-w-full text-center leading-tight">{t.label}</span>
                 </a>
               </li>
             );

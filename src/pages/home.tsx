@@ -7,7 +7,6 @@ import { formatINR, todayIST } from "@/lib/money";
 import { fmtMarks } from "@/server/tests-core";
 import { SESSION_COOKIE, userFromToken } from "@/server/session-user";
 import { Bar, TestCard } from "@/components/ui-parts";
-import { ProgressRing } from "@/components/ui/progress-ring";
 import { classBuffer, nowMinIST } from "@/lib/dashboard-math";
 import { R3_FAMILY_LINKS, type RailItem } from "@/components/family-rail";
 import { StaticShell } from "@/components/static-shell";
@@ -231,7 +230,7 @@ function MonthBars({ trend }: { trend: Home["trend"] }) {
       {trend.map((p, i) => (
         <div key={p.month} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1" title={`${MONTH(p.month)}: ${p.percent === null ? "no classes" : `${p.percent}%`}`}>
           <div className={`gc-grow-y w-full rounded-t-md ${p.percent === null ? "bg-line" : p.percent < LOW_ATTENDANCE_PERCENT ? "bg-bad" : "bg-ok"} ${i === trend.length - 1 ? "" : "opacity-55"}`} style={{ height: `${p.percent === null ? 6 : Math.max(8, p.percent * 0.62)}%` }} />
-          <span className="text-[10px] font-semibold text-muted">{MONTH(p.month)}</span>
+          <span className="text-xs font-semibold text-muted">{MONTH(p.month)}</span>
         </div>
       ))}
     </div>
@@ -269,21 +268,21 @@ function Body({ home, t }: { home: Home; t: Translate }) {
       ];
   const primaryCta: { href: string; label: string; stake?: string } = student ? { href: "/learn", label: "Study material" } : { href: feesHref, label: "Fees", stake: home.balancePaise > 0 ? `${formatINR(home.balancePaise)} due` : undefined };
   return (
-    <div className="stagger space-y-6">
-      {home.rooms?.map(r => <a key={r.id} className="block rounded-xl border border-line bg-surface p-4 font-bold text-brand" href={`/classes/${r.id}`}>Live now · {r.title} →</a>)}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="stagger space-y-4 lg:space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div className="min-w-0">
           <h1 className="t-page break-words">{student ? t("home.title") : t("parent.title", { name: home.name })}</h1>
+          <p className="mt-1 text-sm text-muted">{student && `${home.name} · `}{fmtDate(home.today, locale)}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2" data-testid="home-actions">
-          <a href="/shop" className="press inline-flex h-8 items-center rounded-xl border border-line bg-surface px-3 text-xs font-semibold">Store</a>
+        <div className="flex flex-wrap items-start gap-1.5 sm:gap-2" data-testid="home-actions">
+          <a href="/shop" className="press inline-flex h-9 items-center rounded-xl border border-line bg-surface px-2.5 text-xs font-semibold">Store</a>
           {links.slice(0, 2).map((l) => (
-            <a key={l.href + l.label} href={l.href} className="press inline-flex h-8 items-center rounded-xl border border-line bg-surface px-3 text-xs font-semibold hover:border-brand/30 hover:bg-brand-tint" data-testid={l.href === "/learn/notes" ? "home-notes" : undefined}>
+            <a key={l.href + l.label} href={l.href} className="press inline-flex h-9 items-center rounded-xl border border-line bg-surface px-2.5 text-xs font-semibold hover:border-brand/30 hover:bg-brand-tint" data-testid={l.href === "/learn/notes" ? "home-notes" : undefined}>
               {l.label}
             </a>
           ))}
           <div className="flex flex-col items-end gap-1 max-lg:items-stretch">
-            <a href={primaryCta.href} className="press group inline-flex h-8 min-w-28 items-center justify-center rounded-xl bg-brand px-3 text-xs font-semibold text-brand-fg hover:bg-brand-hover" data-testid="home-primary-cta">
+            <a href={primaryCta.href} className="press group inline-flex h-9 min-w-20 items-center justify-center rounded-xl bg-brand px-3 text-xs font-semibold text-brand-fg hover:bg-brand-hover" data-testid="home-primary-cta">
               <span>{primaryCta.label}</span>
               {primaryCta.stake && (
                 <span data-testid="primary-cta-stake" className="sr-only whitespace-pre lg:group-hover:not-sr-only lg:group-focus-visible:not-sr-only">
@@ -293,7 +292,7 @@ function Body({ home, t }: { home: Home; t: Translate }) {
               )}
             </a>
             {primaryCta.stake && (
-              <span aria-hidden data-testid="primary-cta-caption" className="text-center text-[11px] text-muted lg:hidden">
+              <span aria-hidden data-testid="primary-cta-caption" className="text-center text-xs text-muted lg:hidden">
                 {primaryCta.stake}
               </span>
             )}
@@ -304,7 +303,7 @@ function Body({ home, t }: { home: Home; t: Translate }) {
             <input type="hidden" name="back" value="/home" />
             <div role="group" aria-label={t("parent.child")} className="flex flex-wrap gap-2">
               {home.kids.map((k) => (
-                <button key={k.studentId} type="submit" name="child" value={k.studentId} aria-pressed={k.studentId === home.selectedId} className={`press min-h-10 max-w-full truncate rounded-full border px-4 text-sm font-bold ${k.studentId === home.selectedId ? "border-brand bg-brand text-brand-fg" : "border-line bg-surface text-muted hover:text-foreground"}`}>
+                <button key={k.studentId} type="submit" name="child" value={k.studentId} aria-pressed={k.studentId === home.selectedId} className={`press min-h-10 max-w-full wrap-anywhere rounded-full border px-4 text-sm font-bold ${k.studentId === home.selectedId ? "border-brand bg-brand text-brand-fg" : "border-line bg-surface text-muted hover:text-foreground"}`}>
                   {k.name}
                 </button>
               ))}
@@ -319,36 +318,34 @@ function Body({ home, t }: { home: Home; t: Translate }) {
         </p>
       )}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+      {home.rooms?.map(r => (
+        <a key={r.id} className="press flex items-center justify-between gap-3 rounded-xl border border-brand/30 bg-brand-tint px-4 py-3 text-sm font-bold text-brand" href={`/classes/${r.id}`}>
+          <span className="wrap-anywhere">Live now · {r.title}</span>
+          <span className="flex shrink-0 items-center gap-1">Join <ArrowRight size={16} aria-hidden /></span>
+        </a>
+      ))}
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 lg:gap-4">
         <a href={student ? "/learn/attendance" : "/parent/attendance"} className="lift block min-w-0 rounded-xl border border-line bg-surface p-4 shadow-card" data-testid="home-attendance">
-          <p className="t-label">{t("home.attendance")}</p>
-          <div className="mt-2 flex items-center gap-3">
-            <ProgressRing percent={home.attPct ?? 0} size={56} stroke={6} tone={home.attPct === null ? "brand" : low ? "bad" : "ok"} label={t("home.attendance")}>
-              <span className="text-xs">{home.attPct === null ? "-" : `${Math.round(home.attPct)}%`}</span>
-            </ProgressRing>
-            <div className="min-w-0">
-              <p className={`tabular t-kpi ${home.attPct === null ? "" : low ? "text-bad" : "text-ok"}`}>{home.attPct === null ? "-" : `${home.attPct}%`}</p>
-              <p className="text-[11px] text-muted">this month</p>
-            </div>
-          </div>
+          <p className="text-sm font-semibold text-muted">{t("home.attendance")}</p>
+          <p className={`mt-2 t-kpi ${home.attPct === null ? "" : low ? "text-bad" : "text-ok"}`}>{home.attPct === null ? "—" : `${home.attPct}%`}</p>
           <p className="mt-2 text-xs text-muted" data-testid="attendance-buffer">
             {home.buffer === null ? "No classes marked yet this month." : home.buffer.kind === "spare" && home.buffer.n === 0 ? `Attend every class to stay above ${LOW_ATTENDANCE_PERCENT}%.` : home.buffer.kind === "spare" ? `You can miss ${home.buffer.n} more class${home.buffer.n === 1 ? "" : "es"} and stay at ${LOW_ATTENDANCE_PERCENT}%.` : `Attend the next ${home.buffer.n} class${home.buffer.n === 1 ? "" : "es"} to get back to ${LOW_ATTENDANCE_PERCENT}%.`}
           </p>
         </a>
 
         <a href={feesHref} className="lift block min-w-0 rounded-xl border border-line bg-surface p-4 shadow-card" data-testid="home-fees">
-          <p className="t-label">{t("home.fees")}</p>
+          <p className="text-sm font-semibold text-muted">{home.balancePaise > 0 ? "Fee balance" : t("home.fees")}</p>
           {home.balancePaise <= 0 ? (
             <>
-              <p className="mt-2 t-kpi text-ok">{t("home.feesClear")}</p>
+              <p className="mt-2 text-lg font-bold text-ok">{t("home.feesClear")}</p>
               <p className="mt-2 text-xs text-muted">Nothing is due. Receipts are on the fees page.</p>
             </>
           ) : (
             <>
-              <p className="mt-2 text-[11px] text-muted">{t("home.balance")}</p>
-              <p className={`tabular break-words t-kpi ${home.nextDue?.overdue ? "text-bad" : "text-warn"}`}>{formatINR(home.balancePaise)}</p>
+              <p className={`mt-2 tabular break-words t-kpi ${home.nextDue?.overdue ? "text-bad" : "text-warn"}`}>{formatINR(home.balancePaise)}</p>
               {home.nextDue && (
-                <p className="mt-1 break-words text-xs text-muted">
+                <p className="mt-2 break-words text-xs text-muted">
                   {home.nextDue.overdue
                     ? <span className="font-bold text-bad">{t("home.overdue", { date: fmtDate(home.nextDue.dueOn, locale) })} · {formatINR(home.nextDue.amountPaise)}</span>
                     : t("home.nextDue", { amount: formatINR(home.nextDue.amountPaise), date: fmtDate(home.nextDue.dueOn, locale) })}
@@ -358,8 +355,8 @@ function Body({ home, t }: { home: Home; t: Translate }) {
           )}
         </a>
 
-        <div className="lift col-span-2 min-w-0 rounded-xl border border-line bg-surface p-4 shadow-card lg:col-span-1" data-testid="home-nextclass">
-          <p className="t-label">Classes today</p>
+        <div className="hidden min-w-0 rounded-xl border border-line bg-surface p-4 shadow-card lg:block" data-testid="home-nextclass">
+          <p className="text-sm font-semibold text-muted">Scheduled classes today</p>
           <p className="tabular mt-2 t-kpi">{home.classes.filter((c) => c.live).length}</p>
           <p className="mt-1 break-words text-xs text-muted">
             {liveNow ? (
@@ -371,17 +368,49 @@ function Body({ home, t }: { home: Home; t: Translate }) {
                 <b className="text-foreground">Next:</b> {next.subject || next.batchName} at {hm(next.startMin)}
               </>
             ) : home.classes.some((c) => c.live) ? (
-              "All of today's classes are done."
+              "No more scheduled classes today."
             ) : (
-              "No classes today."
+              "No classes on the timetable."
             )}
           </p>
         </div>
+      </div>
 
-        <div className="lift col-span-2 min-w-0 rounded-xl border border-line bg-surface p-4 shadow-card lg:col-span-1">
-          <p className="t-label">Attendance, 6 months</p>
-          <div className="mt-2">{home.trend.some((p) => p.percent !== null) ? <MonthBars trend={home.trend} /> : <p className="text-xs text-muted">Shows up once classes are marked.</p>}</div>
-          {monthly?.percent !== null && monthly !== undefined && <p className="sr-only">This month {monthly.percent}%.</p>}
+      <div className="grid gap-4 lg:grid-cols-3 lg:gap-6">
+        <div className="min-w-0 space-y-4 lg:col-span-2">
+          <Section title={t("home.classesToday")}>
+            {home.classes.length === 0 ? (
+              <Empty text={t("home.noClasses")} href={student ? "/learn" : "/parent/attendance"} link={student ? "Open study material" : "See attendance"} />
+            ) : (
+              <Card className="divide-y divide-line" data-testid="today-classes">
+                {home.classes.map((c) => (
+                  <ClassLine key={c.id} c={c} locale={locale} t={t} state={stateOf(c, home.today, home.nowMin, nextId)} />
+                ))}
+              </Card>
+            )}
+          </Section>
+          {home.changes.length > 0 && (
+            <Section title={t("home.changesTitle")}>
+              <Card className="divide-y divide-line" data-testid="schedule-changes">
+                {home.changes.map((c) => (
+                  <ClassLine key={c.id} c={c} locale={locale} showDate t={t} state={null} />
+                ))}
+              </Card>
+            </Section>
+          )}
+        </div>
+        <div className="min-w-0 space-y-3">
+          {student && home.hw.open > 0 && (
+            <a href="/homework" className={`lift flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-surface px-4 py-3 shadow-card ${home.hw.overdue ? "border-bad/50" : "border-line"}`} data-testid="home-homework">
+              <p className="t-label">Homework</p>
+              <p className="tabular text-lg font-bold">{home.hw.open} to finish</p>
+              {home.hw.overdue > 0 && <p className="text-xs font-bold text-bad">{home.hw.overdue} overdue</p>}
+            </a>
+          )}
+          <a href="/study" className="lift block rounded-xl border border-line bg-surface p-4 shadow-card">
+            <h2 className="font-bold text-brand">{student ? "Study assistant" : "Family assistant"} →</h2>
+            <p className="mt-1 text-sm text-muted">{student ? "Work through a doubt or plan your revision." : "Ask about progress, homework and classes."}</p>
+          </a>
         </div>
       </div>
 
@@ -411,27 +440,6 @@ function Body({ home, t }: { home: Home; t: Translate }) {
               </form>
             </Section>
           )}
-          <Section title={t("home.classesToday")}>
-            {home.classes.length === 0 ? (
-              <Empty text={t("home.noClasses")} href={student ? "/learn" : "/parent/attendance"} link={student ? "Open study material" : "See attendance"} />
-            ) : (
-              <Card className="divide-y divide-line" data-testid="today-classes">
-                {home.classes.map((c) => (
-                  <ClassLine key={c.id} c={c} locale={locale} t={t} state={stateOf(c, home.today, home.nowMin, nextId)} />
-                ))}
-              </Card>
-            )}
-          </Section>
-          {home.changes.length > 0 && (
-            <Section title={t("home.changesTitle")}>
-              <Card className="divide-y divide-line" data-testid="schedule-changes">
-                {home.changes.map((c) => (
-                  <ClassLine key={c.id} c={c} locale={locale} showDate t={t} state={null} />
-                ))}
-              </Card>
-            </Section>
-          )}
-
           <Section title={t("home.notices")}>
             {home.notices.length === 0 ? (
               <Empty text={t("home.noNotices")} />
@@ -448,7 +456,7 @@ function Body({ home, t }: { home: Home; t: Translate }) {
                     <h3 className="mt-2 break-words text-sm font-extrabold">{n.title}</h3>
                     <p className="mt-1 whitespace-pre-wrap break-words text-sm text-muted">{n.body}</p>
                     <div className="mt-2 flex items-center justify-between gap-3">
-                      <p className="text-[11px] text-muted">{fmtDate(n.at.slice(0, 10), locale)}</p>
+                      <p className="text-xs text-muted">{fmtDate(n.at.slice(0, 10), locale)}</p>
                       {n.recipientId && !n.read && (
                         <form method="post" action="/api/notifications/read">
                           <input type="hidden" name="id" value={n.recipientId} />
@@ -506,17 +514,11 @@ function Body({ home, t }: { home: Home; t: Translate }) {
         </div>
 
         <div className="min-w-0 space-y-6">
-          <a href="/study" className="lift block rounded-xl border border-line bg-surface p-4 shadow-card">
-            <h2 className="font-bold text-brand">{student ? "Study assistant" : "Family assistant"} →</h2>
-            <p className="mt-1 text-sm text-muted">{student ? "Work through a doubt or plan your revision." : "Ask about progress, homework and classes."}</p>
-          </a>
-          {student && home.hw.open > 0 && (
-            <a href="/homework" className={`lift block rounded-xl border bg-surface p-4 shadow-card ${home.hw.overdue ? "border-bad/50" : "border-line"}`} data-testid="home-homework">
-              <p className="t-label">Homework</p>
-              <p className="tabular mt-1 t-kpi">{home.hw.open} to finish</p>
-              {home.hw.overdue > 0 && <p className="text-xs font-bold text-bad">{home.hw.overdue} overdue</p>}
-            </a>
-          )}
+          <div className="min-w-0 rounded-xl border border-line bg-surface p-4 shadow-card">
+            <p className="t-label">Attendance, 6 months</p>
+            <div className="mt-2">{home.trend.some((p) => p.percent !== null) ? <MonthBars trend={home.trend} /> : <p className="text-xs text-muted">Shows up once classes are marked.</p>}</div>
+            {monthly?.percent !== null && monthly !== undefined && <p className="sr-only">This month {monthly.percent}%.</p>}
+          </div>
           {home.wins.length > 0 && (
             <Section title="Wins" more={{ href: "/wins", label: t("home.seeAll") }}>
               <ul className="space-y-2" data-testid="home-wins">
@@ -554,7 +556,7 @@ function Body({ home, t }: { home: Home; t: Translate }) {
                 {home.latest.map((r) => (
                   <a key={r.testId} href={resultHref(r.testId)} className="block px-4 py-3 hover:bg-surface-2">
                     <p className="break-words text-sm font-bold">{r.title}</p>
-                    <p className="truncate text-xs text-muted">{r.batchName}</p>
+                    <p className="wrap-anywhere text-xs text-muted">{r.batchName}</p>
                     <div className="mt-2 flex items-end justify-between gap-3">
                       <p className="tabular text-xl font-extrabold">
                         {fmtMarks(r.score)}
@@ -576,7 +578,7 @@ function Body({ home, t }: { home: Home; t: Translate }) {
                   return (
                     <div key={p.batchId} className="px-4 py-3" data-testid="syllabus-line">
                       <div className="flex items-baseline justify-between gap-3">
-                        <p className="min-w-0 truncate text-sm font-semibold">{p.batchName}</p>
+                        <p className="min-w-0 wrap-anywhere text-sm font-semibold">{p.batchName}</p>
                         <p className="tabular text-sm font-extrabold">{p.percent}%</p>
                       </div>
                       <div className="mt-2">
@@ -590,7 +592,7 @@ function Body({ home, t }: { home: Home; t: Translate }) {
                           {subs.map((x) => (
                             <li key={x.subject}>
                               <div className="flex items-baseline justify-between gap-3 text-xs">
-                                <span className="min-w-0 truncate font-semibold">{x.subject}</span>
+                                <span className="min-w-0 wrap-anywhere font-semibold">{x.subject}</span>
                                 <span className="tabular text-muted">
                                   {x.covered}/{x.total}
                                 </span>
@@ -619,8 +621,8 @@ function Body({ home, t }: { home: Home; t: Translate }) {
                       <a key={c.id} href={`/learn/item/${c.id}`} className="flex min-h-14 items-center gap-3 px-4 py-3 hover:bg-surface-2">
                         <Icon className="size-5 shrink-0 text-brand" aria-hidden />
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-semibold">{c.title}</span>
-                          <span className="block truncate text-xs text-muted">
+                          <span className="block wrap-anywhere text-sm font-semibold">{c.title}</span>
+                          <span className="block wrap-anywhere text-xs text-muted">
                             {t(`type.${c.type}` as "type.video")} &middot; {c.chapter} &middot; {fmtDate(c.at.slice(0, 10), locale)}
                           </span>
                         </span>
@@ -651,8 +653,8 @@ function ClassLine({ c, locale, showDate, t, state }: { c: ClassView; locale: Lo
         {hm(c.endMin)}
       </p>
       <div className="min-w-0 flex-1">
-        <p className={`truncate text-sm font-semibold ${c.live ? "" : "text-muted line-through"}`}>{c.subject || c.batchName}</p>
-        <p className="truncate text-xs text-muted">
+        <p className={`wrap-anywhere text-sm font-semibold ${c.live ? "" : "text-muted line-through"}`}>{c.subject || c.batchName}</p>
+        <p className="wrap-anywhere text-xs text-muted">
           {showDate ? `${fmtDate(c.date, locale)} · ` : ""}
           {c.batchName}
           {c.room ? ` · ${c.room}` : ""}

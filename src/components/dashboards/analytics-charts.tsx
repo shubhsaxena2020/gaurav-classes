@@ -7,7 +7,7 @@ import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartToo
 const inr = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
 const inrShort = (v: number) => (v >= 10000000 ? `₹${(v / 10000000).toFixed(1)}Cr` : v >= 100000 ? `₹${(v / 100000).toFixed(1)}L` : v >= 1000 ? `₹${Math.round(v / 1000)}k` : `₹${Math.round(v)}`);
 const H = "h-[11.5rem] w-full lg:h-[10.5rem]";
-const tick = { fontSize: 11 };
+const tick = { fontSize: 12 };
 
 function Empty({ text, height = H }: { text: string; height?: string }) {
   return <p className={`grid ${height} place-items-center rounded-xl border border-dashed border-line text-sm text-muted`}>{text}</p>;
@@ -48,7 +48,7 @@ export function AttendanceChart({ points }: { points: P[] }) {
         <CartesianGrid vertical={false} strokeDasharray="3 4" />
         <XAxis dataKey="label" tickLine={false} axisLine={false} tick={tick} minTickGap={24} />
         <YAxis tickLine={false} axisLine={false} tick={tick} width={36} domain={[lo, 100]} tickFormatter={(v) => `${v}%`} />
-        <ReferenceLine y={75} stroke="var(--chart-1)" strokeDasharray="4 4" label={{ value: "75% rule", position: "insideBottomRight", fontSize: 10, fill: "var(--muted)" }} />
+        <ReferenceLine y={75} stroke="var(--chart-1)" strokeDasharray="4 4" label={{ value: "75% rule", position: "insideBottomRight", fontSize: 12, fill: "var(--muted)" }} />
         <ChartTooltip content={<ChartTooltipContent formatter={(v) => `${v}%`} />} />
         <Line dataKey="value" type="monotone" stroke="var(--color-value)" strokeWidth={2} dot={points.length <= 31 ? { r: 2 } : false} connectNulls isAnimationActive={false} />
       </LineChart>
@@ -122,7 +122,7 @@ export function ScoreChart({ bands }: { bands: { key: string; label: string; stu
     <ChartContainer config={config} label="Test score distribution" className={H} data-testid="chart-scores">
       <BarChart data={bands} margin={{ left: 0, right: 8, top: 6, bottom: 0 }}>
         <CartesianGrid vertical={false} strokeDasharray="3 4" />
-        <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fontSize: 10 }} interval={0} />
+        <XAxis dataKey="label" tickLine={false} axisLine={false} tick={tick} interval={0} />
         <YAxis tickLine={false} axisLine={false} tick={tick} width={28} allowDecimals={false} />
         <ChartTooltip content={<ChartTooltipContent />} />
         <Bar dataKey="students" fill="var(--color-students)" radius={[3, 3, 0, 0]} isAnimationActive={false} />

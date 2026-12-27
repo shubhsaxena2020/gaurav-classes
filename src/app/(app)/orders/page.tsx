@@ -16,7 +16,7 @@ import "./orders.css";
 
 const method = (o: Order) => o.address ? "Delivery" : o.lines.every((l) => l.batchId) ? "Online" : "Pick up";
 const items = (o: Order) => o.lines.map((l) => l.qty + " × " + l.name).join(", ");
-const pack = (o: Order) => <input form="packing" type="checkbox" name="id" aria-label={"Pack " + o.number} value={o.id} />;
+const pack = (o: Order) => <input form="packing" type="checkbox" className="size-4 shrink-0 accent-brand" name="id" aria-label={"Pack " + o.number} value={o.id} />;
 const number = (o: Order) => <Link href={"/orders/" + o.id} className="font-bold text-brand hover:underline">{o.number}</Link>;
 const dots = ["bg-brand", "bg-ok", "bg-warn", "bg-foreground", "bg-muted"];
 
@@ -28,7 +28,7 @@ function NextStep({ order: o }: { order: Order }) {
   const label = next === "Paid" ? "Confirm paid" : next === "Ready" ? "Mark ready" : "Hand over";
   return <ActionForm action={updateOrder}>
     <input type="hidden" name="id" value={o.id} /><input type="hidden" name="status" value={next} />
-    <Button size="sm" variant="secondary" className="w-full" aria-label={"Next step · " + label + " · " + o.number}>{label} <ArrowRight size={14} /></Button>
+    <Button size="sm" variant="secondary" className="h-9 w-full text-brand" aria-label={"Next step · " + label + " · " + o.number}>{label} <ArrowRight size={14} /></Button>
   </ActionForm>;
 }
 
@@ -44,17 +44,17 @@ export default async function Orders({ searchParams }: { searchParams: Promise<R
   const filtered = p.q || p.date || p.method || p.mode;
   return <>
     <FeedRefresh cursor={events[0]?.id ?? 0} />
-    <PageHeader title="Orders" subtitle={(isDemoMode() ? "Sample · " : "") + "Check funds before confirming payment. Open an order to link a student."}
-      actions={<><LinkButton variant="secondary" href="/products">Products</LinkButton><LinkButton href="/orders/reports">Sales reports</LinkButton></>} />
+    <PageHeader title="Orders" subtitle={(isDemoMode() ? "Sample · " : "") + "Check your account before confirming payment."}
+      actions={<><LinkButton size="sm" variant="secondary" href="/products">Products</LinkButton><LinkButton size="sm" variant="secondary" href="/orders/reports">Sales reports</LinkButton></>} />
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <nav aria-label="Order view" className="flex gap-1">
         <LinkButton size="sm" href={href(status,1,"board")} variant={board ? "primary" : "secondary"}><Columns3 size={15}/> Board</LinkButton>
         <LinkButton size="sm" href={href(status)} variant={board ? "secondary" : "primary"}><Table2 size={15}/> Table</LinkButton>
       </nav>
-      <b className="text-sm" data-testid="order-count">{total} {total === 1 ? "order" : "orders"}</b>
+      <b className="text-sm max-sm:order-first" data-testid="order-count">{total} {total === 1 ? "order" : "orders"}</b>
       {!!rows.length && <form id="packing" action="/orders/slips"><Button size="sm" variant="secondary">Print selected slips</Button></form>}
     </div>
-    <form className="mb-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+    <form className="mb-3 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
       <input type="hidden" name="status" value={status} /><input type="hidden" name="view" value={board ? "board" : "table"} />
       <Input name="q" className="col-span-2 min-w-40 flex-1" aria-label="Search orders" placeholder="Order number, name, phone or UTR" defaultValue={p.q} />
       <Input name="date" aria-label="Order date" type="date" className="min-w-0 sm:w-auto" defaultValue={p.date} />
@@ -67,7 +67,9 @@ export default async function Orders({ searchParams }: { searchParams: Promise<R
     {!rows.length ? <EmptyState title={filtered ? "No matching orders" : total ? "No orders in this status" : "No orders yet"}
       body={filtered ? "Try a different date or search term." : "Orders appear here as customers check out."}
       action={total ? <LinkButton variant="secondary" href="/orders">All orders</LinkButton> : undefined} /> :
-      board ? <div className="order-board">{statuses.map((s,i) => {
+      board ? <>
+      <p className="mb-2 text-xs text-muted sm:hidden">Swipe to see the next order stage →</p>
+      <div className="order-board">{statuses.map((s,i) => {
         const cards = rows.filter((o) => o.status === s);
         return <section key={s} aria-label={s} className="min-w-0 space-y-2">
           <Link className="flex items-center gap-2 px-1 py-2 text-sm font-bold hover:underline" href={href(s)}>
@@ -77,21 +79,21 @@ export default async function Orders({ searchParams }: { searchParams: Promise<R
           {cards.map((o) => <Card key={o.id} className="order-card space-y-2 p-3 text-xs wrap-anywhere">
             <div className="flex items-center justify-between gap-1">{number(o)}{pack(o)}</div>
             <div><p className="text-sm font-bold">{o.name}</p><p className="mt-0.5 text-muted">{formatDateTime(o.createdAt)}</p></div>
-            <p className="line-clamp-2 min-h-8">{items(o)}</p>
-            <div className="flex flex-wrap items-center justify-between gap-1 border-t border-line pt-2"><span>{method(o)} · {o.mode.toUpperCase()}</span><b className="text-sm">{formatINR(o.total)}</b></div>
+            <p className="text-[13px] leading-snug sm:min-h-9">{items(o)}</p>
+            <div className="flex flex-wrap items-center justify-between gap-1 border-t border-line pt-2"><span>{method(o)} · {o.mode.toUpperCase()}</span><b className="text-base tabular-nums">{formatINR(o.total)}</b></div>
             {s === "New" && o.utr && <p className="text-muted">UTR {o.utr}</p>}
             <NextStep order={o} />
           </Card>)}
           {count(s) > cards.length && <LinkButton href={href(s)} variant="secondary" size="sm">View all {count(s)}</LinkButton>}
         </section>;
-      })}</div> : <>
-      <Table><thead><tr>{["Pack","Order","Customer","Items","Method","Total","Next step"].map((s) => <Th key={s}>{s}</Th>)}</tr></thead>
+      })}</div></> : <>
+      <Table className="order-table"><thead><tr>{["Pack","Order","Customer","Items","Method","Total","Next step"].map((s) => <Th key={s}>{s}</Th>)}</tr></thead>
         <tbody>{rows.map((o) => <tr key={o.id}>
           <Td label="Pack">{pack(o)}</Td>
-          <Td label="Order">{number(o)}<div className="text-xs text-muted">{formatDateTime(o.createdAt)}</div></Td>
-          <Td label="Customer">{o.name}<div className="text-xs text-muted">{o.phone}</div></Td>
+          <Td label="Order"><div>{number(o)}<div className="text-xs text-muted">{formatDateTime(o.createdAt)}</div></div></Td>
+          <Td label="Customer"><div className="wrap-anywhere">{o.name}<div className="text-xs text-muted">{o.phone}</div></div></Td>
           <Td label="Items" className="wrap-anywhere">{items(o)}</Td>
-          <Td label="Method">{method(o)} · {o.mode.toUpperCase()}<div className="text-xs text-muted">{o.utr}</div></Td>
+          <Td label="Method"><div className="wrap-anywhere">{method(o)} · {o.mode.toUpperCase()}<div className="text-xs text-muted">{o.utr}</div></div></Td>
           <Td label="Total" className="font-bold">{formatINR(o.total)}</Td>
           <Td label="Next step"><NextStep order={o}/></Td>
         </tr>)}</tbody>

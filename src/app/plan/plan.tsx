@@ -129,7 +129,7 @@ export function Plan(props: Props) {
 
   return <>
     <div className="no-print">
-      <PageHeader title="Centre plan" subtitle="Select a circle to see what works and what’s missing."
+      <PageHeader title="Centre plan" subtitle="Select a circle to see who uses it and what’s missing."
         actions={<>
           <Button variant="secondary" onClick={copyAnswers}><Copy size={16} /> Copy as text</Button>
           <Button variant="secondary" onClick={() => window.print()}><Printer size={16} /> Print</Button>
@@ -139,7 +139,7 @@ export function Plan(props: Props) {
     </div>
     <h1 className="plan-paper">Gaurav Classes · Centre plan</h1>
     <Sheet rows={props.rows} />
-    <p className="mt-3 text-sm text-muted">Half a circle means we need your details or a service account. Some empty circles are outside the agreed work.</p>
+    <p className="mt-3 text-sm text-muted">Half-filled circles need your input or a service account. Some empty circles are outside the agreed work.</p>
     <section className="plan-answers mt-9 scroll-mt-5" id="answers" tabIndex={-1}>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-2xl font-bold">We need this from you</h2>

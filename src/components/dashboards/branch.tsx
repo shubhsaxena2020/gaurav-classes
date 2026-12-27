@@ -1,5 +1,5 @@
 import Link from "@/components/ui/link";
-import { CalendarOff, ClipboardCheck, ClipboardX, Inbox, IndianRupee, MessageCircle, Wallet } from "lucide-react";
+import { CalendarDays, ChevronDown, CalendarOff, ClipboardCheck, ClipboardX, Inbox, IndianRupee, MessageCircle, Wallet } from "lucide-react";
 import { buttonClass } from "@/components/ui/button-class";
 import { StatTile } from "@/components/ui/stat-tile";
 import { Table, Td, Th } from "@/components/ui/table";
@@ -38,7 +38,7 @@ export async function BranchKpis({ ctx }: { ctx: DashCtx }) {
   return (
     <section aria-label="Key numbers" className="stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Tile href="/fees/payments" label="Collected today" value={Math.round(todayFees.collectedPaise / 100)} inr hint={`${inrCompact(monthFees.collectedPaise)} this month`} icon={<IndianRupee aria-hidden />} tone="ok" />
-      <Tile href="/fees/dues" label="Overdue fees" value={Math.round(dues.overduePaise / 100)} inr hint={`${inrCompact(dues.balancePaise)} outstanding in all`} icon={<Wallet aria-hidden />} tone={dues.overduePaise > 0 ? "bad" : "ok"} />
+      <Tile href="/fees/dues" label="Overdue fees" value={Math.round(dues.overduePaise / 100)} inr hint={`${formatINR(dues.balancePaise)} outstanding`} icon={<Wallet aria-hidden />} tone={dues.overduePaise > 0 ? "bad" : "ok"} />
       <Tile href="/attendance" label="Classes marked" value={`${ops.marked} of ${ops.running}`} hint={ops.running ? (ops.pending ? `${ops.pending} still to mark${ops.cancelled || ops.moved ? `, ${ops.cancelled} cancelled, ${ops.moved} moved` : ""}` : "All marked") : "No classes today"} icon={<ClipboardCheck aria-hidden />} tone={ops.pending ? "bad" : "ok"} />
       <Tile href={admissions ? "/admissions" : "/approvals"} label="Waiting for you" value={admissions + requests} hint={`${admissions} admission${admissions === 1 ? "" : "s"}, ${requests} request${requests === 1 ? "" : "s"}`} icon={<Inbox aria-hidden />} tone="brand" />
     </section>
@@ -50,9 +50,22 @@ export async function BranchToday({ ctx }: { ctx: DashCtx }) {
   const db = await getDb();
   await prepareToday(ctx);
   const rows = await classesOn(db, ctx.scope, ctx.today, 40);
+  const active = rows.filter(c => !["cancelled", "rescheduled"].includes(c.status));
+  const next = active.find(c => c.endMin > ctx.nowMin);
   const shown = rows.slice(0, 10);
   return (
-    <DashCard title="Today's classes" href="/timetable" linkLabel="Timetable" flush testId="branch-today">
+    <details className="group rounded-2xl border border-line bg-surface" data-testid="branch-today-section">
+      <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 hover:text-brand [&::-webkit-details-marker]:hidden">
+        <CalendarDays className="size-5 shrink-0 text-brand" aria-hidden />
+        <span className="min-w-0 flex-1 items-center gap-4 sm:flex">
+          <strong>Today&apos;s classes</strong>
+          <span className="block text-sm text-muted">{next
+            ? [next.startMin <= ctx.nowMin ? "Now" : "Next", formatHm(next.startMin) + " – " + formatHm(next.endMin), next.batchName, next.subject, next.room].filter(Boolean).join(" · ")
+            : active.length ? "Finished for today" : "No classes scheduled"}</span>
+        </span>
+        <ChevronDown className="size-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden />
+      </summary>
+      <div className="border-t border-line" data-testid="branch-today">
       {shown.length ? (
         <>
           <ul className="divide-y divide-line">
@@ -60,14 +73,15 @@ export async function BranchToday({ ctx }: { ctx: DashCtx }) {
               <ClassItem key={c.id} c={c} action={<Link href={`/attendance/${c.batchId}?date=${ctx.today}&class=${c.id}`} prefetch={false} className={buttonClass("secondary", "sm")}>Mark</Link>} />
             ))}
           </ul>
-          {rows.length > shown.length && <p className="border-t border-line px-4 py-3 text-[13px] text-muted">{rows.length - shown.length} more on the timetable.</p>}
+          <Link href="/timetable" className="block border-t border-line px-4 py-3 text-sm font-semibold text-brand">View full timetable →</Link>
         </>
       ) : (
         <div className="px-4 pb-4">
           <SoftEmpty text="No classes today. Weekly slots on the timetable show up here each morning." action={{ href: "/timetable", label: "Open the timetable" }} />
         </div>
       )}
-    </DashCard>
+      </div>
+    </details>
   );
 }
 

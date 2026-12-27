@@ -71,7 +71,7 @@ export function CollectForm({
   const over = paise > balancePaise;
   const label = paise > 0 && !over ? `Record ${formatINR(paise)}` : "Record payment";
   return (
-    <form {...keepForm(action)} className="space-y-5">
+    <form {...keepForm(action)} className="space-y-4 sm:space-y-5">
       <input type="hidden" name="enrolmentId" value={enrolmentId} />
       <input type="hidden" name="formToken" value={formToken} />
       <FormMessage state={state} />
@@ -93,7 +93,7 @@ export function CollectForm({
           className={cn("h-14 text-2xl font-extrabold tabular", over && "border-bad focus:border-bad focus:ring-bad/10")}
         />
         <div className="mt-2 flex flex-wrap gap-2">
-          {nextDuePaise > 0 && (
+          {nextDuePaise > 0 && nextDuePaise !== balancePaise && (
             <button type="button" onClick={() => setAmount(String(nextDuePaise / 100))} className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-bold hover:border-brand hover:text-brand">
               Next due {formatINR(nextDuePaise)}
             </button>

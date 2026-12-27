@@ -38,7 +38,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
               <Card className="flex h-full flex-col gap-3 p-5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <h2 className="truncate text-base font-bold">{batch.name}</h2>
+                    <h2 className="wrap-anywhere text-base font-bold">{batch.name}</h2>
                     <p className="text-xs text-muted">
                       {batch.programmeName}
                     </p>
@@ -64,10 +64,10 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
                   )}
                 </p>
                 <div className="mt-auto flex gap-2">
-                  <LinkButton href={`/attendance/${batch.id}`} className="flex-1">
+                  <LinkButton href={`/attendance/${batch.id}`} variant="secondary" className="flex-1 text-brand">
                     {markedToday ? "Review today" : "Mark today"} <ChevronRight className="size-4" aria-hidden />
                   </LinkButton>
-                  <LinkButton href={`/attendance/${batch.id}/report`} variant="secondary">
+                  <LinkButton href={`/attendance/${batch.id}/report`} variant="ghost">
                     Monthly
                   </LinkButton>
                 </div>

@@ -39,14 +39,14 @@ function Review({ card }: { card: PendingCard }) {
     {!ask && <><div className="flex items-center gap-2 text-xs font-bold text-brand"><Icon size={16}/>{study ? "Private draft" : card.preview.lines[0].label}</div>
     <h3 className="mt-2 text-xl font-bold">{card.preview.title}</h3>
     {study || doubt ? <Sheet preview={card.preview}/> : <>
-      <blockquote className="my-4 flex-1 border-l-2 border-brand/40 pl-3 text-sm leading-relaxed">{card.preview.lines[0].value}</blockquote>
-      <p className="mb-3 text-xs font-semibold text-muted">To · {card.preview.lines[1].value}</p>
+      <p className="mt-1 text-[13px] font-semibold text-muted">To {card.preview.lines[1].value}</p>
+      <blockquote className="my-4 flex-1 text-sm leading-relaxed">{card.preview.lines[0].value}</blockquote>
     </>}</>}
     {state.ok ? <p role="status" className="flex items-center gap-2 text-sm font-bold text-ok"><Check size={16}/>{state.message}</p> :
       <form action={action} className="mt-auto space-y-2">
         <FormMessage state={state}/>
         <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
-          <Button loading={pending} name="choice" value="confirm">{ask ? "Ask Gaurav Sir" : doubt ? "Mark answered" : "Confirm"}</Button>
+          <Button variant={study || ask || doubt ? "primary" : "secondary"} className={study || ask || doubt ? "" : "text-brand"} loading={pending} name="choice" value="confirm">{ask ? "Ask Gaurav Sir" : doubt ? "Mark answered" : "Confirm"}</Button>
           <Button disabled={pending} variant="ghost" name="choice" value="dismiss">Dismiss</Button>
         </div>
       </form>}
@@ -60,7 +60,7 @@ export function Queue({ cards }: { cards: PendingCard[] }) {
   return <>
     <div className="mb-5 flex flex-wrap gap-2">{tabs.map(t =>
       <Button key={t} size="sm" variant={filter === t ? "primary" : "secondary"} aria-pressed={filter === t} onClick={() => setFilter(t)}>{t} · {visible(t).length}</Button>)}</div>
-    <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">{cards.map(c => <div className={filter === "All" || c.preview.lines[0].label === filter ? "contents" : "hidden"} key={c.actionId}><Review card={c}/></div>)}</div>
+    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{cards.map(c => <div className={filter === "All" || c.preview.lines[0].label === filter ? "contents" : "hidden"} key={c.actionId}><Review card={c}/></div>)}</div>
   </>;
 }
 
@@ -80,9 +80,10 @@ export function StudyChat({ parent }: { parent: boolean }) {
       <form action={action} className="my-4 flex items-end gap-2 rounded-xl border border-line bg-background p-2 focus-within:border-brand">
         <textarea className="min-w-0 flex-1 resize-none bg-transparent p-2 outline-none" rows={2} name="question" aria-label="Your question" required maxLength={700} value={text} disabled={pending}
           placeholder="Ask in English, Hindi or Hinglish" onChange={e => setText(e.target.value)}/>
-        <Button loading={pending} disabled={!text.trim()} aria-label="Ask"><ArrowUp size={18}/></Button>
+        <Button loading={pending} disabled={!text.trim()} aria-label="Ask">Ask <ArrowUp size={16} aria-hidden/></Button>
       </form>
-      <div className="flex flex-wrap gap-2">{prompts.map(q => <Button key={q} variant="secondary" size="sm" disabled={pending} onClick={() => setText(q)}>{q}</Button>)}</div>
+      <p className="mb-2 text-sm text-muted">Choose a question to edit, then press Ask.</p>
+      <div className={`grid grid-cols-2 gap-2 ${parent ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}>{prompts.map(q => <Button key={q} variant="secondary" size="sm" className="h-auto min-h-10 whitespace-normal px-2 py-2" disabled={pending} onClick={() => setText(q)}>{q}</Button>)}</div>
     </div>
     <div aria-live="polite" className="space-y-5 [overflow-wrap:anywhere]">
       {pending && <p className="text-sm text-muted">Checking your question…</p>}
