@@ -1725,9 +1725,13 @@ export const storeOrders = pgTable("store_orders", {
   ...sale(),
   address: text("address").notNull(),
   utr: text("utr").notNull(),
+  legacyDuplicate: boolean("legacy_duplicate").notNull().default(false),
   status: text("status").$type<Status>().notNull(),
   timeline: jsonb("timeline").$type<{ status: Status; at: string }[]>().notNull(),
-}, (t) => [uniqueIndex("store_order_number").on(t.number), index("store_queue").on(t.branchId, t.status, t.createdAt), index("store_buyer").on(t.studentId)]);
+}, (t) => [
+  uniqueIndex("store_settled_utr").on(t.branchId, sql`upper(trim(${t.utr}))`)
+    .where(sql`${t.mode} = 'upi' and trim(${t.utr}) <> '' and ${t.status} not in ('New', 'Cancelled') and not ${t.legacyDuplicate}`),
+  uniqueIndex("store_order_number").on(t.number), index("store_queue").on(t.branchId, t.status, t.createdAt), index("store_buyer").on(t.studentId)]);
 
 export const storeBills = pgTable("store_bills", {
   ...sale(),

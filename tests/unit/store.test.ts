@@ -232,6 +232,17 @@ it("a test series does not open the rest of the batch", async () => {
   expect((await studentContext(db,ids.student2))?.testBatchIds).not.toContain(p.batchId);
 });
 
+it("claims a normalized UPI reference only at settlement and releases it on reversal", async () => {
+  const p = (await catalogue(db)).items.find(x => x.name === "Study Bag")!;
+  const order = (utr: string) => placeOrder(db, null, { ...sale(), mode: "upi", address: "", utr, items: [{ id: p.id, price: p.price, qty: 1 }] });
+  const a = await order("  TestOnly123 ");
+  const b = await order("TESTONLY123");
+  const bill = (await changeOrder(db, admin, a.id, "Paid"))!;
+  expect(await changeOrder(db, admin, b.id, "Paid").catch(toActionError)).toMatchObject({ billId: bill.id, error: expect.stringMatching(/reference/i) });
+  await reverseBill(db, admin, bill.id, "Return payment", false);
+  expect(await changeOrder(db, admin, b.id, "Paid")).toMatchObject({ paid: p.price });
+});
+
 it("cannot book cash on a closed day", async () => {
   await closeCashDay(db, admin, { branchId: ids.geeta, date: todayIST(), countedPaise: await cash() });
   await expect(issueBill(db, admin, sale())).rejects.toThrow(/closed/);

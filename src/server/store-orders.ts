@@ -5,7 +5,7 @@ import type { DB } from "@/db";
 import { storeBills as bills, storeOrders as orders } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { isRealDate, addDays } from "@/lib/money";
-import { UserError } from "@/lib/errors";
+import { BillError, UserError } from "@/lib/errors";
 import { amount, calculate, modeSchema, single, statuses, type Status } from "@/lib/store";
 import { isUuid, type StudentContext } from "./access";
 import { branchCond, type Scope } from "./scope";
@@ -77,6 +77,15 @@ export async function changeOrder(db: DB, scope: Scope, id: string, next: Status
         await customer(tx, o.branchId, studentId);
       }
       mode = modeSchema.parse(opts.mode ?? mode);
+      if (mode === "upi" && o.utr.trim()) {
+        const ref = o.utr.trim().toUpperCase();
+        // Serialize the friendly lookup with competing confirmations, including legacy duplicates.
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${o.branchId + ref}))`);
+        const [other] = await tx.select({ id: bills.id, number: bills.number }).from(orders)
+          .innerJoin(bills, eq(bills.orderId, orders.id)).where(and(eq(orders.branchId, o.branchId), eq(bills.branchId, o.branchId),
+            eq(orders.mode, "upi"), sql`upper(trim(${orders.utr})) = ${ref} and ${orders.status} not in ('New', 'Cancelled')`)).limit(1);
+        if (other) throw new BillError("This UPI reference already paid bill " + other.number + ".", other.id);
+      }
       issued = await issueTx(tx, scope, { name: o.name, phone: o.phone, mode, lines: o.lines, paid: o.total, round: false, token: o.id, studentId }, o, ip, now);
     } else if (next === "Cancelled") {
       reason = opts.reason?.trim() ?? "";
