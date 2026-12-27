@@ -89,6 +89,9 @@ export const PERMISSIONS = {
   "remarks.view": ["super_admin", "branch_admin", "teacher"],
   /** R4b: the AI assistant panel and the test generator (staff only; each tool inside also checks its own permission). */
   "assistant.use": ["super_admin", "branch_admin", "teacher"],
+  "live.view": ADMINS,
+  "live.host": STAFF_ROLES,
+  "live.join": ["super_admin", "branch_admin", "teacher", "student"],
 } as const satisfies Record<string, Role[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -147,6 +150,8 @@ export const ROUTE_RULES: { prefix: string; perm: Permission }[] = [
   { prefix: "/progress", perm: "progress.view" },
   { prefix: "/remarks", perm: "remarks.view" },
   { prefix: "/assistant", perm: "assistant.use" },
+  { prefix: "/live", perm: "live.view" },
+  { prefix: "/classes", perm: "live.join" },
 ];
 
 export function canAccessPath(role: Role | undefined | null, pathname: string): boolean {

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, boolean, customType, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uuid, uniqueIndex } from "drizzle-orm/pg-core";
+import { bigint, bigserial, boolean, customType, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uuid, uniqueIndex } from "drizzle-orm/pg-core";
 
 export const roleEnum = pgEnum("role", ["super_admin", "branch_admin", "teacher", "student", "parent"]);
 
@@ -952,7 +952,7 @@ export const attendanceMonthly = pgTable(
 // Phase E: notification centre. One event per published change (or announcement); one recipient row per student, linked parent and teacher,
 // inserted set-based in the same transaction as the change. In-app inbox, unread counts and the staff WhatsApp "not yet informed" list read these.
 // ---------------------------------------------------------------------------------------------
-export const notificationKindEnum = pgEnum("notification_kind", ["class_cancelled", "class_moved", "class_extra", "class_substitute", "class_room", "class_restored", "announcement", "request_new", "request_decided", "homework_reminder"]);
+export const notificationKindEnum = pgEnum("notification_kind", ["class_cancelled", "class_moved", "class_extra", "class_substitute", "class_room", "class_restored", "announcement", "request_new", "request_decided", "homework_reminder", "class_started"]);
 export const notificationRoleEnum = pgEnum("notification_role", ["student", "parent", "teacher", "admin"]);
 
 export const notificationEvents = pgTable(
@@ -1621,3 +1621,58 @@ export const authThrottle = pgTable("auth_throttle", {
   failures: integer("failures").notNull().default(0),
   windowStart: timestamp("window_start", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// Live centre and classrooms. Only IDs travel in the centre feed.
+export const liveEvents = pgTable("live_events", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  branchId: uuid("branch_id").references(() => branches.id),
+  audience: text("audience").notNull().default("admins"),
+  kind: text("kind").notNull(),
+  payload: jsonb("payload").$type<{ batchId?: string; classId?: string }>().notNull().default({}),
+  createdAt: ts(),
+}, (t) => [index("live_events_branch_idx").on(t.branchId, t.id), index("live_events_age_idx").on(t.createdAt)]);
+
+export const liveClasses = pgTable("live_classes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  branchId: uuid("branch_id").notNull().references(() => branches.id),
+  batchId: uuid("batch_id").notNull().references(() => batches.id),
+  hostId: uuid("host_id").notNull().references(() => users.id),
+  occurrenceId: uuid("occurrence_id").unique().references(() => timetableOccurrences.id),
+  title: text("title").notNull(),
+  source: text("source").$type<"board" | "youtube" | "meeting">().notNull(),
+  link: text("link").notNull().default(""),
+  plannedAt: timestamp("planned_at", { withTimezone: true }).notNull(),
+  duration: integer("duration").notNull().default(60),
+  startedAt: timestamp("started_at", { withTimezone: true }),
+  endedAt: timestamp("ended_at", { withTimezone: true }),
+  confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+  recording: text("recording").notNull().default(""),
+  pollId: uuid("poll_id"),
+  question: text("question").notNull().default(""),
+  cameraId: uuid("camera_id"),
+  createdAt: ts(),
+}, (t) => [index("live_classes_batch_idx").on(t.batchId, t.plannedAt)]);
+
+export const livePresence = pgTable("live_presence", {
+  classId: uuid("class_id").notNull().references(() => liveClasses.id, { onDelete: "cascade" }),
+  branchId: uuid("branch_id").notNull().references(() => branches.id),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  seenAt: timestamp("seen_at", { withTimezone: true }).notNull().defaultNow(),
+  elapsedMs: integer("elapsed_ms").notNull().default(0),
+  muted: boolean("muted").notNull().default(false),
+  pollId: uuid("poll_id"),
+  vote: text("vote"),
+  peerId: uuid("peer_id"),
+}, (t) => [primaryKey({ columns: [t.classId, t.userId] })]);
+
+export const liveMessages = pgTable("live_messages", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  classId: uuid("class_id").notNull().references(() => liveClasses.id, { onDelete: "cascade" }),
+  branchId: uuid("branch_id").notNull().references(() => branches.id),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  recipient: uuid("recipient").references(() => users.id),
+  kind: text("kind").notNull(),
+  body: jsonb("body").notNull(),
+  answered: boolean("answered").notNull().default(false),
+  createdAt: ts(),
+}, (t) => [index("live_messages_class_idx").on(t.classId, t.kind, t.id), index("live_messages_age_idx").on(t.createdAt)]);

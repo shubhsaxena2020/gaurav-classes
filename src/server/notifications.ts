@@ -108,7 +108,7 @@ async function fanOutTeachers(tx: DB, eventId: string, branchId: string | null, 
  */
 export async function notifyClassChange(tx: DB, actor: Actor, e: EventInput & { batchId: string; startsOn: string }, teacherIds: string[]) {
   const eventId = await insertEvent(tx, actor, e);
-  await fanOutFamilies(tx, eventId, sql`exists (select 1 from enrolments en where en.student_id = s.id and en.batch_id = ${e.batchId}::uuid and en.status = 'active' and en.joined_on <= ${e.startsOn}::date)`);
+  await fanOutFamilies(tx, eventId, sql`exists (select 1 from enrolments en where en.student_id = s.id and en.batch_id = ${e.batchId}::uuid and en.status = 'active' and en.joined_on <= ${e.startsOn}::date)`, { students: true, parents: e.kind !== "class_started" });
   await fanOutTeachers(tx, eventId, e.branchId, actor, teacherIds);
   await enqueuePush(tx, [eventId]);
   return eventId;

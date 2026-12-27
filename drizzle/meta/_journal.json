@@ -183,6 +183,13 @@
       "when": 1796600000400,
       "tag": "0025_r9d_review_snapshots_and_ai_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796600000500,
+      "tag": "0026_live",
+      "breakpoints": true
     }
   ]
 }
