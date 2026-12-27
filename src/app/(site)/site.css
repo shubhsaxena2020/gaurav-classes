@@ -201,32 +201,40 @@
   background:repeating-linear-gradient(90deg,var(--red) 0 6px,transparent 6px 10px);
 }
 .omr h2 { font-size:min(5.65vw,10.4svh); margin:22px 0 30px }
-.omr .options { display:flex; flex-wrap:wrap; gap:9px }
-.omr .options button { padding:9px 19px; border:1px solid #101f4566; border-radius:50px; font-weight:700; font-size:16px }
-.omr .options button[aria-pressed=true],.omr .options button:hover { background:var(--ink); color:white }
-.omr .description { margin-top:28px; padding-top:20px; border-top:1px dashed #101f4566; min-height:211px }
-.omr h3 { font-size:26px; font-weight:700; line-height:1.15; margin-bottom:10px }
-.omr small { display:inline-block; border:1px solid; color:var(--red); padding:3px 6px; font: bold 12px/1.2 monospace; letter-spacing:.04em; text-transform:uppercase; vertical-align:2px }
+.omr #exams { color:white }
+.omr #exams::after { content:""; position:absolute; inset:0; z-index:-2; background:radial-gradient(ellipse at center,#fd4238,#cc101f 68%,#a80b20) }
+.omr .world[data-ready] ~ #exams { min-height:148svh }
+.omr #exams .frame { flex-direction:column; justify-content:space-between; align-items:center; padding-block:4svh }
+.omr #exams header { display:flex; justify-content:space-between; width:100%; align-items:center; position:relative; z-index:1; pointer-events:none }
+.omr #exams h2 { margin:0; font-size:6.4svh }
+.omr #exams .caption i { color:white }
+.omr #exams :focus-visible { outline-color:#ffdb76 }
+.omr .options { display:flex; gap:9px; justify-content:center; flex-wrap:wrap; z-index:1 }
+.omr .options button { padding:9px 19px; border:1px solid #ffffffaa; border-radius:50px; font-weight:700; font-size:16px }
+.omr .options button[aria-pressed=true],.omr .options button:hover { background:var(--paper); color:var(--ink) }
+.omr small { display:inline-block; border:1px solid; color:var(--red); padding:3px 6px; font:bold 12px/1.2 monospace; letter-spacing:.04em; text-transform:uppercase; vertical-align:2px }
 .omr p+p { margin-top:14px }
-.omr .deck { pointer-events:auto; touch-action:pan-y; cursor:grab; user-select:none; position:relative }
-.omr .deck:active { cursor:grabbing }
-.omr .deck .caption { display:block; position:absolute; bottom:-15px; left:0; width:100%; text-align:center }
-.omr .stub {
-  display:grid; place-items:center; position:absolute; inset:15% 20%; transform:rotate(-7deg);
-  background:var(--paper); box-shadow:0 16px 36px #101f4526,12px 8px var(--red),24px 16px var(--ink);
-  border:3px solid var(--ink); color:var(--red); text-transform:uppercase; font: 6vw var(--press);
+.omr #exams .deck { pointer-events:auto; touch-action:pan-y; cursor:grab; user-select:none; position:relative; width:min(100%,45svh); height:63svh; margin:0 }
+.omr #exams .deck:active { cursor:grabbing }
+.omr .world[data-ready] ~ #exams .deck { position:absolute; inset:0; width:100%; height:100%; outline-offset:-8px }
+.omr .stub,.omr #exam-details {
+  display:grid; place-content:center; gap:22px; position:absolute; inset:0; padding:28px; text-align:center;
+  background:var(--paper); box-shadow:0 16px 36px #101f4526,0 5px #ccac8d;
+  border:3px solid var(--ink); color:var(--ink)
 }
-.omr .stub::before,.omr .stub::after { content:"SAMPLE ADMIT CARD"; font:bold 13px monospace; color:var(--ink); letter-spacing:.07em }
-.omr .stub::after { content:"Ⓐ   Ⓑ   Ⓒ   Ⓓ"; font-size:24px }
-.omr .world[data-ready] ~ section .stub { display:none }
+.omr .stub { text-transform:uppercase; font:400 min(7vw,10svh) var(--press) }
+.omr .stub::before,.omr .stub::after { content:"SAMPLE ADMIT CARD"; font:bold 15px monospace; color:var(--red); letter-spacing:.07em }
+.omr .stub::after { content:"Ⓐ   Ⓑ   Ⓒ   Ⓓ"; font-size:28px; border-top:2px dashed; padding-top:20px }
+.omr .world[data-ready] ~ #exams .stub,.omr [data-back=true] .stub { display:none }
+.omr .world[data-ready] ~ #exams #exam-details,.omr #exams[data-back=false] #exam-details { clip-path:inset(50%); width:1px; height:1px; overflow:hidden; padding:0 }
 @media(max-width:800px), (max-aspect-ratio:4/5) {
   .omr { font-size:16px }
   .omr h2 { font-size:clamp(38px,10.8vw,62px); margin:15px 0 22px }
-  .omr h3 { font-size:21px }
-  .omr .options { gap:6px }
-  .omr .options button { font-size:14px; padding:9px 13px }
-  .omr .description { min-height:168px; margin-top:18px; padding-top:14px }
-  .omr .deck { height:min(34svh,76vw) }
+  .omr #exams header { flex-direction:column; gap:12px }
+  .omr #exams h2 { font-size:min(10vw,6svh) }
+  .omr .options { gap:6px; max-width:410px }
+  .omr .options button { font-size:14px; padding:9px 12px }
+  .omr #exams .deck { height:54svh; width:min(85vw,37svh) }
   .omr .stub { font-size:11vw }
 }
 .omr #teacher .art { pointer-events:auto; background:center / contain no-repeat; mix-blend-mode:multiply; height:78svh }
