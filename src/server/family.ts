@@ -3,7 +3,7 @@ import type { DB } from "@/db";
 import { batches, branches, chapters, contentItems } from "@/db/schema";
 import { addDays, todayIST } from "@/lib/money";
 import type { StudentContext } from "./access";
-import { getLedger, listStudentFees, type Ledger } from "./fees";
+import { getLedger, listStudentFees, overduePaiseFor, type Ledger } from "./fees";
 import { occurrencesForBatches, type OccurrenceRow } from "./occurrences";
 import { makeScope, type Scope } from "./scope";
 
@@ -59,7 +59,7 @@ export async function newContent(db: DB, ctx: StudentContext, now = new Date(), 
 
 export type FeeView = { overduePaise: number; ledgers: Ledger[]; totalFeePaise: number; paidPaise: number; balancePaise: number; nextDue: { dueOn: string; amountPaise: number; overdue: boolean } | null; upi: { vpa: string; name: string } | null };
 
-/** Fees for one student: every active enrolment's ledger, the overall balance and the next instalment due. */
+/** Fees for one student: every active enrolment's ledger, the overall balance and all arrears with their oldest due date, or the next instalment when current. */
 export async function feeView(db: DB, ctx: StudentContext, userId: string, today = todayIST()): Promise<FeeView> {
   const scope = familyScope(ctx, userId);
   const rows = (await listStudentFees(db, scope, ctx.studentId)).filter((r) => r.status === "active");
@@ -70,14 +70,14 @@ export async function feeView(db: DB, ctx: StudentContext, userId: string, today
   }
   const open = ledgers.flatMap((l) => l.instalments).filter((i) => i.status !== "paid").sort((a, b) => a.dueOn.localeCompare(b.dueOn));
   const next = open[0];
+  const overduePaise = overduePaiseFor(open);
   const [b] = await db.select({ vpa: branches.upiVpa, name: branches.upiName }).from(branches).where(eq(branches.id, ctx.branchId));
   return {
-    ledgers,
+    ledgers, overduePaise,
     totalFeePaise: ledgers.reduce((s, l) => s + l.totalFeePaise, 0),
     paidPaise: ledgers.reduce((s, l) => s + l.netPaidPaise, 0),
     balancePaise: ledgers.reduce((s, l) => s + l.balancePaise, 0),
-    overduePaise: open.reduce((n, i) => n + (i.status === "overdue" ? i.amountPaise - i.paidPaise : 0), 0),
-    nextDue: next ? { dueOn: next.dueOn, amountPaise: next.amountPaise - next.paidPaise, overdue: next.status === "overdue" } : null,
+    nextDue: next ? { dueOn: next.dueOn, amountPaise: overduePaise || next.amountPaise - next.paidPaise, overdue: next.status === "overdue" } : null,
     upi: b?.vpa ? { vpa: b.vpa, name: b.name } : null,
   };
 }

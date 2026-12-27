@@ -122,14 +122,16 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     if (!linked) table("Batches", memberships.map(e => ({...e,since:e.date})), "batch course since:date status");
     else table("Batches", await db.select({ batch: batches.name }).from(batches).where(and(eq(batches.branchId, linked.branchId), inArray(batches.id, linked.batchIds))), "batch");
     if (finance) {
-      const next = rows.flatMap(r => r.instalments).filter(i => i.balance > 0).sort((a, b) => a.date.localeCompare(b.date))[0];
-      if (next) highlights[next.date < today ? "overdue_since" : "next_instalment"] = { date: next.date, instalment_rupees: next.balance };
+      const open = rows.flatMap(r => r.instalments).filter(i => i.balance > 0).sort((a, b) => a.date.localeCompare(b.date));
+      const next = open.find(i=>i.status!=="overdue");
+      highlights.next_due = next ? { date: next.date, amount_rupees: next.balance } : null;
       const fees = rows.map(r => r.fee);
       const overdue = sum(fees.map(r => r.overdue), "rupees");
       highlights.total_overdue_rupees = overdue;
+      highlights.overdue = { amount_rupees: overdue, since: open.find(i=>i.status==="overdue")?.date ?? null };
       if (fees.length) stats("Balance", formatINR(Math.round(sum(fees.map(r => r.balance), "rupees") * 100)));
-      if (overdue > 0) warnings.push(formatINR(Math.round(overdue * 100)) + " overdue" + (next ? " since " + formatDate(next.date) : "") + ". Review the unpaid instalments.");
-      table("Active fees", fees, "batch total:rupees paid:rupees balance:rupees overdue:rupees next_due:date");
+      if (overdue > 0) warnings.push(formatINR(Math.round(overdue * 100)) + " overdue" + (open[0] ? " since " + formatDate(open[0].date) : "") + ". Review the unpaid instalments.");
+      table("Active fees", fees, "batch total:rupees paid:rupees balance:rupees overdue:rupees overdue_since:date next_due:date");
       table("Instalments", rows.flatMap(r => r.instalments), "batch date amount:rupees paid:rupees balance:rupees status");
       table("Receipts and refunds", transactions.sort(order), "date batch receipt kind mode net:rupees");
     }
@@ -171,14 +173,20 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
       stats("Lowest topic", topic(areas[0]));
       stats("Highest topic", topic(areas[areas.length - 1]));
     }
-    if (areas.some(r => r.percent != null && r.percent < 0)) highlights.scoring = "A negative score means marks were lost for wrong answers.";
+    if (areas.some(a=>Number(a.percent)<0)) {
+      highlights.scoring = "A negative score means marks were lost for wrong answers.";
+      warnings.push(highlights.scoring as string);
+    }
     highlights.weakest = areas.length >= 2 ? areas.slice(0, 3) : [];
     highlights.strongest = areas.length >= 2 ? areas.slice(-3).reverse() : [];
     const late = tasks.filter(h => h.status === "overdue").length;
     if (late) warnings.push(late + " overdue homework items.");
+    highlights.untrusted_homework = tasks.sort(order).slice(0,3).map(({homework,status,date})=>({homework,status,date}));
+    highlights.untrusted_requests = requests.sort(order).slice(0,3).map(({kind,status,reason})=>({kind,status,reason}));
     table("Homework", tasks.sort(order), "date batch subject homework status submitted:date");
     if (!linked) {
       const [remarks, live, contacts] = await Promise.all([mine("remarks"), mine("live_joins"), mine("contacts")]);
+      highlights.untrusted_remarks = remarks.sort(order).slice(0,3).map(({date,remark})=>({date,remark}));
       table("Teacher remarks", remarks.sort(order), "date teacher remark");
       table("Live classes joined", live.sort(order), "date batch title teacher minutes:number");
       table("Last recorded contact", contacts.sort(order).slice(0, 1), "date title staff", "WhatsApp link marked sent. Delivery is not recorded.");

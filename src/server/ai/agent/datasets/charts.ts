@@ -64,7 +64,7 @@ registerTool(defineTool({
     const note = (additive ? "Total " + total.join(", ") : rows.length + " recorded values per series") + ". " + data.basis;
     const card: ChartCard = { type: "chart", title: data.title + " by " + label.label.toLowerCase(), unit, kind: a.kind,
       labels, series, note, asOf: data.asOf, source: { tool: "make_chart", args: { ...a, input: data.source } } };
-    return { kind: "answer", card, model: { ref: data.ref, title: card.title, unit, note } };
+    return { kind: "answer", card, model: { ref: data.ref, title: card.title, unit, note, labels, series } };
   },
 }));
 

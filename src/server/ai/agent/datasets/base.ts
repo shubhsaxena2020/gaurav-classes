@@ -5,7 +5,7 @@ import type { Cell, CellType, Column } from "../work";
 import type { Page } from "../../../paging";
 
 export type Row = Record<string, Cell>;
-export type Range = { from?: string; to?: string; studentIds?: string[]; batchIds?: string[]; teacherId?: string };
+export type Range = { summary?: boolean; from?: string; to?: string; studentIds?: string[]; batchIds?: string[]; teacherId?: string };
 export type Dataset = {
   name: string; description: string; perm: Permission; columns: Column[];
   load(ctx: ToolCtx, range: Range): Promise<Row[]>;

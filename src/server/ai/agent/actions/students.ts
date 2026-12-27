@@ -6,7 +6,7 @@ import type { Undo } from "./base";
 import { z } from "zod";
 import { addDays, formatINR, todayIST } from "@/lib/money";
 import { clean, enrolStudent, moveEnrolment, getStudent, listEnrolments, setEnrolmentStatus, setStudentActive, updateStudent } from "../../../students";
-import { computeFee, restoreFeeTx, getFeePlan, type FeeSnapshot, enrolmentFees, listFeePlans, listPayments, refundPayment, setEnrolmentFee } from "../../../fees";
+import { computeFee, restoreFeeTx, getFeePlan, type FeeSnapshot, enrolmentFees, listFeePlans, listPayments, setEnrolmentFee } from "../../../fees";
 import { toolByName, type ToolCtx } from "../tools";
 import { action, Ask, batch, change, day, describe, money, need, pick, student, text } from "./base";
 
@@ -95,8 +95,9 @@ export const students = [
       const keys = Object.keys(changes) as (keyof typeof changes)[];
       if (!keys.length) throw new Ask("What should change?");
       const show = (r: typeof values) => describe(Object.fromEntries(keys.map((k) => [k, r[k]])));
-      return change(s.name, show(s), show(values), s, (db) => updateStudent(db, c.scope, s.id, { ...values, branchId: s.branchId }, { ip: c.ip }),
-        reverse("edit_student", { fields: Object.fromEntries(keys.map(k => [k,s[k]])) }));
+      const undo = reverse("edit_student", { fields: Object.fromEntries(keys.map(k => [k,s[k]])) });
+      const plan = change(s.name, show(s), show(values), s, (db) => updateStudent(db, c.scope, s.id, { ...values, branchId: s.branchId }, { ip: c.ip }), undo);
+      return values.phone === s.phone ? { ...plan, edit: { student:s, values, active:s.active }, reverse:undo } : plan;
     },
   ),
   action(
@@ -106,9 +107,10 @@ export const students = [
     z.strictObject({ student: text, active: z.boolean() }),
     async (c, v) => {
       const s = need(c.editRows?.get(v.student) ?? await getStudent(c.db, c.scope, (await student(c, v.student, undefined, true)).id), "Which student?");
-      return change(s.name, s.active ? "Active" : "Inactive", v.active ? "Active" : "Inactive", s, (db) =>
-        setStudentActive(db, c.scope, s.id, v.active, c.ip), reverse("student_active", {active:s.active}),
-      );
+      const undo = reverse("student_active", {active:s.active});
+      const plan = change(s.name, s.active ? "Active" : "Inactive", v.active ? "Active" : "Inactive", s,
+        db => setStudentActive(db, c.scope, s.id, v.active, c.ip), undo);
+      return { ...plan, edit:{ student:s, values:s, active:v.active }, reverse:undo };
     },
   ),
   action(
@@ -204,40 +206,6 @@ export const students = [
           await setEnrolmentFee(db, c.scope, e.id, { feePlanId: plan.id, discountPaise, discountReason: v.reason ?? "" });
           return (await db.select().from(enrolments).where(eq(enrolments.id,e.id)))[0];
         }, reverse("assign_fee_plan",{fee,schedule}),
-      );
-    },
-  ),
-  action(
-    "refund",
-    "Refund a receipt",
-    "fees.refund",
-    z.strictObject({
-      receipt: text,
-      amount: money,
-      reason: text.min(3),
-      mode: z.enum(["cash", "upi", "bank", "cheque"]).optional(),
-      date: day.optional(),
-    }),
-    async (c, v) => {
-      const rows = await listPayments(c.db, c.scope, { receipt: v.receipt });
-      if (rows.length !== 1)
-        throw new Ask(
-          "Which printed receipt?",
-          rows.map((r) => r.receiptLabel),
-        );
-      const p = rows[0],
-        left = p.amountPaise - p.refundedPaise,
-        amountPaise = Math.round(v.amount * 100);
-      if (!amountPaise || amountPaise > left) throw new Ask("Enter an amount up to " + formatINR(left) + ".");
-      const mode = v.mode ?? p.mode,
-        refundedOn = v.date ?? todayIST(c.now);
-      return change(
-        p.studentName + " · " + p.receiptLabel,
-        formatINR(left),
-        formatINR(left - amountPaise) + " after refund of " + formatINR(amountPaise) + " by " + mode + " on " + refundedOn + " (" + v.reason + ")",
-        p,
-        (db) =>
-          refundPayment(db, c.scope, { paymentId: p.id, reason: v.reason, amountPaise, mode, refundedOn, idempotencyKey: "ai-" + c.actionId }, c.ip),
       );
     },
   ),

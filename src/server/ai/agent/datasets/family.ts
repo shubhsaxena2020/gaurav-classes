@@ -3,6 +3,7 @@ import { todayIST } from "@/lib/money";
 import { isUuid, viewerContext } from "../../../access";
 import { noticeBoard } from "../../../announcements";
 import { studentLibraries } from "../../../content";
+import { overduePaiseFor } from "../../../fees";
 import { feeView } from "../../../family";
 import { myNotes } from "../../../notes";
 import { assertBranch } from "../../../scope";
@@ -28,12 +29,12 @@ export const familyDatasets = [
     async (ctx, range) => attendance(ctx, range, await viewer(ctx))),
   dataset("results", "Your released results and ranks by test end date.", "progress.view", scores, async (ctx, range) => results(ctx, false, await viewer(ctx), range)),
   dataset("topics", "Your released topic marks.", "progress.view", topics, async (ctx, range) => results(ctx, true, await viewer(ctx), range)),
-  dataset("fees", "Your active fees. Dates filter the first unpaid instalment.", "statement.view",
-    { batch: "text", total: "rupees", paid: "rupees", balance: "rupees", overdue: "rupees", next_due: "date" }, async ctx => {
+  dataset("fees", "Your active fees. Late means overdue. Dates filter the next upcoming instalment.", "statement.view",
+    { batch: "text", total: "rupees", paid: "rupees", balance: "rupees", overdue: "rupees", next_due: "date", overdue_since: "date" }, async ctx => {
       const view = await feeView(ctx.db, await viewer(ctx), ctx.scope.userId, todayIST(ctx.now));
       return view.ledgers.map(l => ({ batch: l.batchName, total: l.totalFeePaise / 100, paid: l.netPaidPaise / 100, balance: l.balancePaise / 100,
-        overdue: l.instalments.reduce((n, i) => n + (i.status === "overdue" ? i.amountPaise - i.paidPaise : 0), 0) / 100,
-        next_due: l.instalments.find(i => i.status !== "paid")?.dueOn ?? null }));
+        overdue: overduePaiseFor(l.instalments) / 100, overdue_since:l.instalments.find(i=>i.status==="overdue")?.dueOn ?? null,
+        next_due: l.instalments.find(i => i.status !== "paid" && i.status !== "overdue")?.dueOn ?? null }));
     }),
   dataset("homework", "Your homework and completion status by due date.", "homework.view", task, async ctx => submissions(ctx, await viewer(ctx))),
   dataset("classes", "Your classes with timetable changes. Defaults to 30 days either side of today.", "timetable.view", classTypes, async (ctx, range) => classes(ctx, range, await viewer(ctx))),

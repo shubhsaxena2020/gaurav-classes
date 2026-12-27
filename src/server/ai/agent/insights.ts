@@ -24,7 +24,7 @@ export function insightLines(data: Record<string, Row[]>, today: string, start: 
     lines.push({ topic, detail, next, priority });
   }
   const fees =
-    data.fees?.filter((r) => Number(r.overdue) > 0 && r.next_due).sort((a, b) => String(a.next_due).localeCompare(String(b.next_due))) ?? [];
+    data.fees?.filter((r) => Number(r.overdue) > 0 && r.overdue_since).sort((a, b) => String(a.overdue_since).localeCompare(String(b.overdue_since))) ?? [];
   if (data.dues) {
     for (const f of fees)
       add(
@@ -33,9 +33,9 @@ export function insightLines(data: Record<string, Row[]>, today: string, start: 
           " has " +
           cash(Number(f.overdue)) +
           " overdue. Oldest unpaid instalment due " +
-          formatDate(String(f.next_due)) +
+          formatDate(String(f.overdue_since)) +
           " (" +
-          age(today, String(f.next_due)) +
+          age(today, String(f.overdue_since)) +
           " days ago).",
         family ? "Show my fee statement" : "Show unpaid instalments for " + f.student,
       );
@@ -87,7 +87,7 @@ export function insightLines(data: Record<string, Row[]>, today: string, start: 
         reasons.push(rate(a) + "% attendance below " + LOW_ATTENDANCE_PERCENT + "% in " + total(a, "classes") + " lessons");
       const mark = hasTests ? percent(total(m, "score"), total(m, "maximum")) : 0;
       if (hasTests && mark < 50) reasons.push(mark + "% marks below 50% across " + m.length + " released test" + (m.length === 1 ? "" : "s"));
-      if (f.length) reasons.push(cash(total(f, "overdue")) + " overdue since " + formatDate(String(f[0].next_due)));
+      if (f.length) reasons.push(cash(total(f, "overdue")) + " overdue since " + formatDate(String(f[0].overdue_since)));
       const name = family ? "Your selected learner" : String((a[0] ?? m[0] ?? f[0]).student);
       const strong = missed >= 3 || (hasDays && rate(a) < 60) || (hasTests && mark < 35);
       if (strong || reasons.length >= 2)
