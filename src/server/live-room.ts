@@ -6,7 +6,7 @@ import { AuthzError, UserError } from "@/lib/errors";
 import { parseMeeting } from "@/lib/meeting";
 import { choices, replaySize, watchUntil, type Command, type Snapshot } from "@/lib/live";
 import { can } from "@/lib/permissions";
-import { confirmRoll, logRoom, publishRecording, roomFor, startRoom, type Room } from "./live-classes";
+import { confirmRoll, logRoom, publishRecording, roomAccess, roomFor, startRoom, type Room } from "./live-classes";
 import { emitLive } from "./live-events";
 import { branchCond, makeScope, type Scope } from "./scope";
 import { loadAuthedUser } from "./auth-core";
@@ -17,13 +17,14 @@ const chatKinds = ["chat", "hand", "doubt"];
 const active = sql<boolean>`${people.seenAt} > now() - interval '12 seconds'`;
 const member = (room: string, user: string) => and(eq(people.classId, room), eq(people.userId, user));
 
-async function heartbeat(tx: DB, s: Scope, room: Room) {
+export async function heartbeat(tx: DB, s: Scope, room: Room) {
   const [row] = await tx.insert(people).values({ classId: room.id, branchId: room.branchId, userId: s.userId })
     .onConflictDoUpdate({ target: [people.classId, people.userId], set: {
       elapsedMs: sql`${people.elapsedMs} + case when ${active} then greatest(0, floor(extract(epoch from (now()-${people.seenAt}))*1000)::int) else 0 end`,
       seenAt: sql`greatest(${people.seenAt}, now())`, peerId: sql`case when ${active} then ${people.peerId} end`,
-    } }).returning({ arrived: sql<boolean>`not exists (select from live_presence old where old.class_id=${room.id} and old.user_id=${s.userId} and old.seen_at > now() - interval '12 seconds')` });
+    } }).returning({ voted: people.pollId, vote: people.vote, muted: people.muted, arrived: sql<boolean>`not exists (select from live_presence old where old.class_id=${room.id} and old.user_id=${s.userId} and old.seen_at > now() - interval '12 seconds')` });
   if (s.role === "student" && row.arrived) await emitLive(tx, room.branchId, "viewer_joined", room, s.userName);
+  return row;
 }
 
 export async function joinMeeting(db: DB, s: Scope, id: string) {
@@ -39,17 +40,17 @@ export async function joinMeeting(db: DB, s: Scope, id: string) {
   });
 }
 
-async function sync(db: DB, s: Scope, r: Room, cmd: Extract<Command, { type: "sync" }>) {
+export async function sync(db: DB, s: Scope, r: Room, cmd: Extract<Command, { type: "sync" }>, shared = false) {
   const status = r.endedAt ? "ended" : r.startedAt ? "live" : "planned";
   if (status !== "live") return { status, updates: [] };
-  if (cmd.heartbeat) await heartbeat(db, s, r);
+  if (cmd.heartbeat && !shared) await heartbeat(db, s, r);
   const updates = r.source !== "youtube" ? await db.select({ id: messages.id, kind: messages.kind, body: messages.body, userId: messages.userId })
     .from(messages).where(and(eq(messages.classId, r.id), gt(messages.id, cmd.after),
       or(eq(messages.kind, "stroke"), and(eq(messages.kind, "signal"), eq(messages.recipient, s.userId)),
         and(eq(messages.kind, "laser"), sql`${messages.createdAt} > now() - interval '2 seconds'`))))
     .orderBy(messages.id).limit(replaySize) : [];
   if (!cmd.heartbeat) return { status, updates };
-  const visibleName = s.role === "student"
+  const visibleName = shared ? sql<string>`case when ${users.role}='student' then split_part(${users.name}, ' ', 1) else ${users.name} end` : s.role === "student"
     ? sql<string>`case when ${users.role}='student' and ${users.id}<>${s.userId} then split_part(${users.name}, ' ', 1) else ${users.name} end`
     : users.name;
   const participants = await db.select({ id: users.id, name: visibleName, student: sql<boolean>`${users.role}='student'`, muted: people.muted, peer: people.peerId,
@@ -69,10 +70,10 @@ async function sync(db: DB, s: Scope, r: Room, cmd: Extract<Command, { type: "sy
   return {
     status, camera: r.cameraId, updates: updates as Snapshot["updates"], messages: chat.reverse().concat(pending),
     people: participants.filter(p => p.here || p.joined).map(({ id, name, student, muted, peer, joined, here }) => ({ id, name, joined, here,
-      student, muted, peer: s.userId === r.hostId || s.userId === id ? peer : null })),
+      student, muted, peer: !shared && (s.userId === r.hostId || s.userId === id) ? peer : null })),
     poll: r.pollId ? { id: r.pollId, question: r.question, options: r.pollOptions, closed: r.pollClosed,
       correct: r.pollClosed ? r.correctAnswer : null, counts: !r.pollClosed && s.role === "student" ? [] : choices.map(c => votes.filter(v => v.vote === c).length),
-      vote: votes.find(v => v.id === s.userId)?.vote ?? null } : null,
+      vote: shared ? null : votes.find(v => v.id === s.userId)?.vote ?? null } : null,
   } satisfies Snapshot;
 }
 
@@ -164,6 +165,21 @@ export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command, de
     const data = await sync(db, s, changed ? await roomFor(db, s, id) : room, cmd);
     return { ...data, changed, warning };
   }
+  if (cmd.type === "vote") {
+    if (s.role !== "student") throw new AuthzError();
+    const access = roomAccess(s, id);
+    // Voters share the poll lock. Closing or replacing the poll requires an exclusive lock.
+    const [saved] = await db.update(people).set({ pollId: cmd.pollId, vote: cmd.vote }).where(and(
+      member(id, s.userId), sql`${people.seenAt} > now() - interval '45 seconds'`,
+      sql`exists(select from live_classes where ${access} and poll_id=${cmd.pollId} and not poll_closed and started_at is not null and ended_at is null for share)`
+    )).returning({ id: people.userId });
+    if (!saved) {
+      const r = await roomFor(db, s, id);
+      if (cmd.pollId !== r.pollId || r.pollClosed || !r.startedAt || r.endedAt) throw new AuthzError();
+      throw new UserError("Reconnect to the class first.");
+    }
+    return;
+  }
   if (cmd.type === "end") {
     if (!can(s.role, "live.host")) throw new AuthzError();
     const room = await db.transaction(async raw => {
@@ -182,7 +198,7 @@ export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command, de
     const tx = raw as unknown as DB;
     const r = await roomFor(tx, s, id, true);
     const staff = can(s.role, "live.host");
-    if (!staff && !["chat", "vote", "watch", "signal"].includes(cmd.type)) throw new AuthzError();
+    if (!staff && !["chat", "watch", "signal"].includes(cmd.type)) throw new AuthzError();
     if (cmd.type === "start") {
       if (r.managed) {
         if (r.hostId !== s.userId) throw new AuthzError();
@@ -197,7 +213,10 @@ export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command, de
     const where = eq(rooms.id, r.id);
     const from = { branchId: r.branchId, classId: id, userId: s.userId };
     const mine = member(id, s.userId);
-    const [me] = await tx.select().from(people).where(and(mine, active));
+    // A queued reply can wait behind the rest of the class after reconnect.
+    // This grace affects submission only. It never credits time away from the room.
+    const recent = cmd.type === "chat" ? sql`${people.seenAt} > now() - interval '45 seconds'` : active;
+    const [me] = await tx.select().from(people).where(and(mine, recent));
     if (!staff && !me) throw new UserError("Reconnect to the class first.");
     if ((["camera", "watch", "signal"].includes(cmd.type) && r.source !== "board") || (cmd.type === "stroke" && r.source === "youtube")) throw new AuthzError();
     // A dropped response can cause a retry after the write committed. The room lock serialises this check.
@@ -230,10 +249,6 @@ export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command, de
         if (r.pollClosed) return;
         await tx.update(rooms).set({ pollClosed: true }).where(where);
         break;
-      case "vote":
-        if (staff || cmd.pollId !== r.pollId || r.pollClosed) throw new AuthzError();
-        await tx.update(people).set({ pollId: r.pollId, vote: cmd.vote }).where(mine);
-        return;
       case "stroke":
         if (cmd.stroke.tool === "laser") {
           await tx.delete(messages).where(and(eq(messages.classId, id), eq(messages.userId, s.userId), eq(messages.kind, "laser")));
