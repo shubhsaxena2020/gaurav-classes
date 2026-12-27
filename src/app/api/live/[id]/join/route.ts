@@ -15,7 +15,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const href = url.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
     return new Response(`<!doctype html><html lang="en"><meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
-      <title>Joining class</title><p>Attendance recorded. <a id="meeting" rel="noreferrer" href="${href}">Open meeting</a></p>
+      <title>Joining class</title><p>Join tap recorded. <a id="meeting" rel="noreferrer" href="${href}">Open meeting</a></p>
       <a id="companion" href="/classes/${id}">Class companion</a>
       <script src="/class-companion.js"></script></html>`, {
       headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" },
