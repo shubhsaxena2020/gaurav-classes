@@ -13,6 +13,7 @@ import type { Room, rollCall } from "@/server/live-classes";
 import { Board } from "./board";
 import { Camera } from "./camera";
 import { JoinMeeting } from "./join";
+import { StreamSetup } from "./stream-setup";
 import { meetingNames, parseMeeting } from "@/lib/meeting";
 
 class Refused extends Error { constructor(message: string, readonly roomId?: string) { super(message); } }
@@ -24,7 +25,7 @@ async function post(id: string, cmd: Command) {
   }
   if (res.status === 400 || res.status === 403) throw new Refused((await res.json().catch(() => null))?.error ?? "This action is no longer available.");
   if (!res.ok) throw Error((await res.json().catch(() => null))?.error ?? "Cannot reach the room. Sign in again or check your connection.");
-  return await res.json() as Snapshot;
+  return await res.json() as Snapshot & { warning?: string };
 }
 
 function Countdown({ start }: { start: Date }) {
@@ -57,6 +58,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
     return () => clearTimeout(timer);
   }, [laser]);
   const [error, setError] = useState("");
+  const [warning, setWarning] = useState("");
   const [running, setRunning] = useState("");
   const meeting = room.source === "meeting" ? parseMeeting(room.link) : null;
   const noteKey = "gc.notes." + userId + "." + room.id;
@@ -118,6 +120,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
         const data = await post(room.id, { type: "sync", after, heartbeat });
         if (stopped) return;
         failures = 0;
+        if (data.warning) setWarning(data.warning);
         setOffline(false);
         if (data.status !== status) {
           if (data.status === "ended" && queue.current.length) {
@@ -206,12 +209,12 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
       <div className="mt-1 flex shrink-0 flex-wrap items-center gap-2 text-sm">
         <span className="mr-auto flex items-center gap-1.5 font-semibold text-brand"><Radio className="size-4" /> Live now · {indiaTime(room.startedAt!)} IST</span>
         <LinkButton size="sm" variant="secondary" href="/classes">Live classes</LinkButton>
-        {staff && <Button size="sm" disabled={saving} onClick={() => setEnding(!ending)}>{ending ? "Keep teaching" : "End class"}</Button>}
+        {staff && (!room.managed || userId === room.hostId) && <Button size="sm" disabled={saving} onClick={() => setEnding(!ending)}>{ending ? "Keep teaching" : "End class"}</Button>}
       </div>
     </header> : <PageHeader title={room.title} subtitle={status === "ended" ? "Class ended" : formatDate(todayIST(room.plannedAt)) + " · " + indiaTime(room.plannedAt) + " IST"}
       actions={<div className="flex flex-wrap gap-2">
         <LinkButton size="sm" variant="secondary" href="/classes">Live classes</LinkButton>
-        {staff && status === "planned" && <Button onClick={() => send({ type: "start" })}>Start class</Button>}
+        {staff && !room.managed && status === "planned" && <Button onClick={() => send({ type: "start" })}>Start class</Button>}
       </div>} />}
     {status === "live" && (offline || outbox.length > 0 || sent) && <p role="status" data-testid="room-sync"
       className={"mb-3 rounded-xl p-3 text-sm font-semibold " + (offline || outbox.length ? "bg-warn-tint text-warn" : "bg-ok-tint text-ok")}>
@@ -220,6 +223,8 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
         offline ? "Your last board is still here." : "Sent to class"}
     </p>}
     <FormMessage state={{ error }} />
+    {warning && <FormMessage state={{ error: warning }} />}
+    {room.managed && staff && userId === room.hostId && status === "planned" && <StreamSetup id={room.id} />}
     {running && <LinkButton href={"/classes/" + running}>Open running class</LinkButton>}
     {status === "planned" && <Countdown start={room.plannedAt} />}
     {staff && (ending || (status === "ended" && !room.recording)) &&

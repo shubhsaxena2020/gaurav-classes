@@ -8,6 +8,10 @@ import { can } from "@/lib/permissions";
 import { confirmRoll, logRoom, publishRecording, roomFor, startRoom, type Room } from "./live-classes";
 import { emitLive } from "./live-events";
 import type { Scope } from "./scope";
+import { makeScope } from "./scope";
+import { loadAuthedUser } from "./auth-core";
+import { broadcastState } from "./live-youtube";
+import { registerJob } from "./jobs";
 
 const chatKinds = ["chat", "hand", "doubt"];
 const active = sql<boolean>`${people.seenAt} > now() - interval '12 seconds'`;
@@ -72,14 +76,71 @@ async function sync(db: DB, s: Scope, r: Room, cmd: Extract<Command, { type: "sy
   } satisfies Snapshot;
 }
 
+async function endRoom(tx: DB, s: Scope, r: Room, recording: string) {
+  const link = recording || (r.source === "youtube" ? r.link : "");
+  if (link) await publishRecording(tx, s, r, link);
+  await tx.update(rooms).set({ endedAt: new Date(), cameraId: null }).where(eq(rooms.id, r.id));
+  await tx.delete(messages).where(and(eq(messages.classId, r.id), eq(messages.kind, "signal")));
+  await emitLive(tx, r.branchId, "class_ended", r);
+  await logRoom(tx, s, r, "end");
+}
+
+// One poll per room across all viewers and cron workers. Never hold a room lock across a poll.
+export async function watchBroadcast(db: DB, room: Room) {
+  if (!room.managed || room.endedAt || (room.checkAfter && +room.checkAfter > Date.now())) return false;
+  const delay = room.startedAt ? 30000 : +room.plannedAt - Date.now() > 1800000 ? 300000 : 12000;
+  const [claimed] = await db.update(rooms).set({ checkAfter: new Date(Date.now() + delay) })
+    .where(and(eq(rooms.id, room.id), sql`${rooms.endedAt} is null and (${rooms.checkAfter} is null or ${rooms.checkAfter} <= now())`))
+    .returning({ id: rooms.id });
+  if (!claimed) return false;
+  const host = await loadAuthedUser(db, room.hostId);
+  if (!host || !can(host.role, "live.host")) return false;
+  const scope = makeScope(host);
+  await roomFor(db, scope, room.id);
+  const state = await broadcastState(db, host.id, room.link);
+  if (state !== "live" && state !== "complete") return false;
+  return db.transaction(async raw => {
+    const tx = raw as unknown as DB;
+    const r = await roomFor(tx, scope, room.id, true);
+    if (r.endedAt) return false;
+    if (state === "complete") await endRoom(tx, scope, r, "");
+    else if (!r.startedAt) await startRoom(tx, scope, r);
+    else return false;
+    return true;
+  });
+}
+
+registerJob("youtube", async (db, job) => {
+  const [room] = await db.select().from(rooms).where(eq(rooms.id, String(job.payload.id)));
+  if (!room || room.endedAt || (!room.startedAt && Date.now() - +room.plannedAt > 12 * 3600000)) return;
+  try { await watchBroadcast(db, room); }
+  catch (e) {
+    if (!(e instanceof UserError || e instanceof AuthzError)) throw e;
+    return { again: 120, result: { error: e.message } };
+  }
+  return { again: 30 };
+});
+
 export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command) {
-  if (cmd.type === "sync") return sync(db, s, await roomFor(db, s, id), cmd);
+  if (cmd.type === "sync") {
+    const room = await roomFor(db, s, id);
+    let warning = "";
+    const changed = await watchBroadcast(db, room).catch(e => {
+      if (room.hostId === s.userId) warning = e instanceof UserError ? e.message : "Could not check YouTube. Retrying.";
+      return false;
+    });
+    const data = await sync(db, s, changed ? await roomFor(db, s, id) : room, cmd);
+    return { ...data, changed, warning };
+  }
   return db.transaction(async raw => {
     const tx = raw as unknown as DB;
     const r = await roomFor(tx, s, id, true);
     const staff = can(s.role, "live.host");
     if (!staff && !["chat", "vote", "watch", "signal"].includes(cmd.type)) throw new AuthzError();
-    if (cmd.type === "start") return startRoom(tx, s, r);
+    if (cmd.type === "start") {
+      if (r.managed) throw new UserError("Start streaming on YouTube. This room opens automatically.");
+      return startRoom(tx, s, r);
+    }
     if (cmd.type === "confirm") return confirmRoll(tx, s, r, cmd.present);
     if (cmd.type === "recording" && r.endedAt) return publishRecording(tx, s, r, cmd.recording);
     if (!r.startedAt || r.endedAt) throw new UserError("This class is not live.");
@@ -97,12 +158,11 @@ export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command) {
     }
     switch (cmd.type) {
       case "end": {
-        const link = cmd.recording || (r.source === "youtube" ? r.link : "");
-        if (link) await publishRecording(tx, s, r, link);
-        await tx.update(rooms).set({ endedAt: new Date(), cameraId: null }).where(where);
-        await tx.delete(messages).where(and(eq(messages.classId, id), eq(messages.kind, "signal")));
-        await emitLive(tx, r.branchId, "class_ended", r);
-        break;
+        if (r.managed) {
+          if (r.hostId !== s.userId) throw new AuthzError();
+          await broadcastState(tx, r.hostId, r.link, true);
+        }
+        return endRoom(tx, s, r, cmd.recording);
       }
       case "chat":
         if (me?.muted) throw new UserError("Your teacher has muted you.");

@@ -21,7 +21,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!rate.ok) return Response.json({ error: "Slow down and try again shortly." }, { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } });
   try {
     const result = await roomCommand(await getDb(), scopeOf(user), (await params).id, input.data);
-    if (type === "start") kickDrain();
+    if (type === "start" || result?.changed) kickDrain();
     return Response.json(result ?? {});
   } catch (e) {
     if (e instanceof RunningClass) return Response.json({ error: e.message, roomId: e.roomId }, { status: 409 });

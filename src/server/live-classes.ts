@@ -17,6 +17,8 @@ import { emitLive, liveBatchIds } from "./live-events";
 import { batchLabel, notifyClassChange } from "./notifications";
 import { branchCond, type Scope } from "./scope";
 import { placeBoardReview } from "./board-review";
+import { prepareBroadcast } from "./live-youtube";
+import { enqueue } from "./jobs";
 
 export type Room = typeof rooms.$inferSelect;
 
@@ -65,6 +67,8 @@ export function logRoom(db: DB, s: Scope, r: Room, action: string) {
 
 const createSchema = z.object({
   requestId: z.string().uuid().optional(),
+  youtubeMode: z.enum(["create", "existing", "manual"]).default("manual"),
+  unlist: z.string().optional(),
   batchId: z.string().uuid(), title: z.string().trim().min(2).max(100), source: z.enum(["board", "meeting", "youtube"]),
   provider: z.enum(["meet", "zoom"]).optional(), reuse: z.literal("yes").optional(),
   link: z.string().trim().max(12000).default(""), slot: z.string().uuid().or(z.literal("")).default(""), time: z.string().default(""),
@@ -79,7 +83,8 @@ export async function createRoom(db: DB, s: Scope, raw: unknown, origin = "") {
   const plannedAt = time ? parseIstLocal(time) : new Date();
   if (!plannedAt || (time && plannedAt.getTime() <= Date.now())) throw new UserError("Choose a future time in India, or leave it blank to go live now.");
   const video = source === "youtube" ? parseYoutubeId(link) : null;
-  if (source === "youtube" && !video) throw new UserError("Paste a YouTube Live URL or video ID.");
+  const managed = source === "youtube" && parsed.data.youtubeMode !== "manual";
+  if (source === "youtube" && !video && parsed.data.youtubeMode !== "create") throw new UserError("Paste a YouTube Live URL or video ID.");
   const meeting = source === "meeting" ? parseMeeting(link, parsed.data.provider) : null;
   if (source === "meeting" && !meeting) throw new UserError("Paste a joining link or invitation for the selected Google Meet or Zoom meeting.");
   return db.transaction(async rawTx => {
@@ -98,15 +103,19 @@ export async function createRoom(db: DB, s: Scope, raw: unknown, origin = "") {
     let duration = 60;
     if (slot) {
       const [o] = await tx.select().from(occurrences).where(and(eq(occurrences.id, slot), eq(occurrences.batchId, batchId), eq(occurrences.branchId, batch.branchId), eq(occurrences.date, todayIST()))).for("update");
-      if (!o || time || !["scheduled", "extra"].includes(o.status)) throw new UserError("Choose an active class from today's timetable.");
-      if (!inLiveWindow(o)) throw new UserError("Start a live class from 30 minutes before it begins until it ends.");
+      if (!o || !["scheduled", "extra"].includes(o.status) || (time && (todayIST(plannedAt) !== o.date || nowMinIST(plannedAt) !== o.startMin))) throw new UserError("Choose an active class from today's timetable.");
+      if (!time && !inLiveWindow(o)) throw new UserError("Start a live class from 30 minutes before it begins until it ends.");
       duration = o.endMin - o.startMin;
     }
-    const [room] = await tx.insert(rooms).values({ batchId, branchId: batch.branchId, title, source, origin, requestId, link: video ?? meeting?.url ?? "",
+    const broadcast = managed ? await prepareBroadcast(tx, s.userId, title, plannedAt,
+      parsed.data.youtubeMode === "create" ? null : video, parsed.data.unlist) : null;
+    const [room] = await tx.insert(rooms).values({ batchId, branchId: batch.branchId, title, source, origin, requestId, managed, link: broadcast?.id ?? video ?? meeting?.url ?? "",
       meetingId: meeting?.meetingId, passcode: meeting?.passcode, reusable, hostId: s.userId, occurrenceId: slot || null, plannedAt, duration }).onConflictDoNothing().returning();
     if (!room) throw new UserError("This slot already has a room. Open it from Live classes.");
     await logRoom(tx, s, room, "create");
-    if (!time) await startRoom(tx, s, room);
+    if (managed) await enqueue(tx, { kind: "youtube", key: "youtube:" + room.id, payload: { id: room.id },
+      runAfter: new Date(Math.max(Date.now(), +plannedAt - 30 * 60000)) });
+    if (broadcast ? broadcast.live : !time) await startRoom(tx, s, room);
     else await classNotice(tx, s, room, "class_planned");
     return room.id;
   });
