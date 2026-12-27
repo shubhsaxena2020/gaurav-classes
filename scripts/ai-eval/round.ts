@@ -129,8 +129,10 @@ export async function runRound(args: string[]) {
   const restore = installFixture();
   try {
     await Promise.all(roles.map(async role => {
-      for (const c of cases.filter(c => c.role === role)) await run(c);
+      for (const c of cases.filter(c => c.role === role && !c.activeTest)) await run(c);
     }));
+    // The student and parent share a learner. An active attempt locks both accounts.
+    for (const c of cases.filter(c => c.activeTest)) await run(c);
   } finally {
     restore();
   }
