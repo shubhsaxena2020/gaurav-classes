@@ -24,7 +24,7 @@ export type Prepared =
   | { kind: "error"; message: string }
   | { kind: "preview"; payload: Record<string, unknown>; preview: PreviewLines };
 export type ExecResult = { message: string; link?: { href: string; label: string }; kick?: boolean };
-export type ToolCtx = { /** rows read in this conversation, by reference (see work.ts) */ results?: import("./work").WorkResults; signal?: AbortSignal; child?: string; attachments?: string[]; emit?: (event: import("./events").AgentEvent) => void; /** set by the loop once a tool in this turn returned text written by other people (see ToolDefn.untrustedText) */ tainted?: boolean; /** the user's own message, used to catch a model completing a half-typed name */ userText?: string; /** set by the loop when the model reached for a tool or action this account does not hold */ denied?: boolean; db: DB; scope: Scope; ip: string; now: Date; /** the pending action id, used as an idempotency key */ actionId?: string; llm?: ChatLlm; calls?: { n: number } };
+export type ToolCtx = { omit?: number[]; /** rows read in this conversation, by reference (see work.ts) */ results?: import("./work").WorkResults; signal?: AbortSignal; child?: string; attachments?: string[]; emit?: (event: import("./events").AgentEvent) => void; /** set by the loop once a tool in this turn returned text written by other people (see ToolDefn.untrustedText) */ tainted?: boolean; /** the user's own message, used to catch a model completing a half-typed name */ userText?: string; /** set by the loop when the model reached for a tool or action this account does not hold */ denied?: boolean; db: DB; scope: Scope; ip: string; now: Date; /** the pending action id, used as an idempotency key */ actionId?: string; llm?: ChatLlm; calls?: { n: number } };
 
 export type ToolDefn<S extends z.ZodType = z.ZodType> = {
   name: string;
@@ -208,7 +208,7 @@ const sourcesTool = defineTool({
 // Writes: prepare() only builds a preview; execute() runs after the person confirms
 // ---------------------------------------------------------------------------------------------
 const addStudent = defineTool({
-  name: "add_student",
+  hidden: true, name: "add_student",
   description: "Admit a new student and quote the first instalment. Only name and mobile reference are required. Pass their requested course as batch. All school and guardian fields are optional.",
   perm: "students.manage",
   kind: "write",
@@ -495,7 +495,7 @@ export const registerTool = (t: ToolDefn) => {
 export const allTools = (): ToolDefn[] => [...BASE_TOOLS, ...extra].filter(t => !t.hidden);
 
 /** Only the tools this role may use. A teacher is never even shown the fee tools. */
-export const toolsFor = (role: string): ToolDefn[] => allTools()
+export const toolsFor = (role: string): ToolDefn[] => [...BASE_TOOLS, ...extra].filter(t => !t.hidden || t.kind === "write")
   .filter(t => can(role as never, t.perm))
   .filter(t => !["parent", "student"].includes(role) || t.name !== "timetable")
   .map(t => t.forRole ? { ...t, description: t.forRole(role as never) } : t);

@@ -4,14 +4,13 @@ import { todayIST } from "@/lib/money";
 import { statuses } from "@/lib/store";
 import { workableBatches, type StudentContext } from "../../../access";
 import { listStaffAnnouncements } from "../../../announcements";
-import { listEvents, listFamilies } from "../../../notifications";
 import { listRemarks } from "../../../remarks";
 import { listApprovalQueue, listMyRequests } from "../../../requests";
 import { branchCond } from "../../../scope";
 import { orderPage } from "../../../store-orders";
 import { recentBills } from "../../../store-reports";
 import type { ToolCtx } from "../tools";
-import { dataset, pages, status } from "./base";
+import { dataset, pages, status, type Range } from "./base";
 import { roster } from "./records";
 
 export const requestFields = { date: "date", kind: "text", subtype: "text", status: "text", start: "date", end: "date", reason: "text", decision: "text" } as const;
@@ -40,11 +39,12 @@ export async function parents({ db, scope }: ToolCtx) {
       isNull(students.deletedAt), isNull(users.deletedAt), eq(users.role, "parent")));
 }
 
-export async function contacts({ db, scope }: ToolCtx) {
+export async function contacts({ db, scope }: ToolCtx, range: Range) {
   const n = notificationRecipients, e = notificationEvents;
   const assigned = scope.role === "teacher" ? (await workableBatches(db, scope)).map(b => b.id) : null;
   const rows = await db.select({ student_id: n.studentId, title: e.title, at: n.waSentAt, staff_id: n.waSentBy, staff: n.waSentByName })
-    .from(n).innerJoin(e, eq(e.id, n.eventId)).where(and(branchCond(scope, n.branchId), eq(n.role, "student"), assigned ? inArray(e.batchId, assigned) : undefined));
+    .from(n).innerJoin(e, eq(e.id, n.eventId)).where(and(branchCond(scope, n.branchId), eq(n.role, "student"),
+      range.studentIds ? inArray(n.studentId, range.studentIds) : undefined, assigned ? inArray(e.batchId, assigned) : undefined));
   return rows.flatMap(r => r.at ? [{ student_id: r.student_id, title: r.title, date: todayIST(r.at), staff: r.staff, staff_id: r.staff_id }] : []);
 }
 
@@ -64,9 +64,9 @@ export const centre = [
   dataset("parents", "Parent logins and linked students in scope.", "students.view", { id: "text", name: "text", student_id: "text", student: "text", branch: "text" }, parents),
   dataset("requests", "Requests including leave by date submitted.", "requests.decide", { student_id: "text", student: "text", ...requestFields }, ctx => requests(ctx)),
   dataset("remarks", "Teacher remarks by date written.", "remarks.view", { student_id: "text", student: "text", teacher: "text", date: "date", remark: "text" },
-    async ctx => {
+    async (ctx, range) => {
       const assigned = ctx.scope.role === "teacher" ? new Set((await roster(ctx)).map(e => e.studentId)) : null;
-      return (await pages(cursor => listRemarks(ctx.db, ctx.scope, { cursor, size: 250 }))).filter(r => !assigned || assigned.has(r.studentId))
+      return (await pages(cursor => listRemarks(ctx.db, ctx.scope, { cursor, size: 250, studentId: range.studentIds?.[0] }))).filter(r => !assigned || assigned.has(r.studentId))
         .map(r => ({ student_id: r.studentId, student: r.studentName, teacher: r.teacherName, date: todayIST(r.createdAt), remark: r.body }));
     }),
   dataset("closures", "Calendar closures by start date.", "calendar.view",
@@ -81,15 +81,13 @@ export const centre = [
     }))),
   dataset("unseen", "Families with no recorded app open for an announcement, including WhatsApp contacts.", "notifications.view",
     { date: "date", title: "text", student: "text", student_id: "text", whatsapp: "date" }, async ({ db, scope }) => {
-      const events = await pages(cursor => listEvents(db, scope, { cursor, size: 50 }));
-      const rows = [];
-      for (const e of events.filter(e => e.kind === "announcement")) {
-        for (const show of ["pending", "sent"] as const) {
-          const families = await pages(cursor => listFamilies(db, scope, e.id, { cursor, show, size: 50 }));
-          for (const f of families) if (!f.seen) rows.push({ date: todayIST(e.createdAt), title: e.title, student: f.name, student_id: f.studentId, whatsapp: f.sentAt ? todayIST(f.sentAt) : null });
-        }
-      }
-      return rows;
+      const n = notificationRecipients, e = notificationEvents;
+      const mine = scope.role === "teacher" ? (await workableBatches(db, scope)).map(b => b.id) : null;
+      const rows = await db.select({ title: e.title, created: e.createdAt, student: students.name, student_id: students.id, sent: n.waSentAt })
+        .from(n).innerJoin(e, eq(e.id, n.eventId)).innerJoin(students, eq(students.id, n.studentId))
+        .where(and(eq(e.kind, "announcement"), eq(n.role, "student"), isNull(n.familySeenAt), branchCond(scope, n.branchId),
+          scope.all ? undefined : or(isNull(e.branchId), branchCond(scope, e.branchId)), mine ? inArray(e.batchId, mine) : undefined));
+      return rows.map(({ created, sent, ...r }) => ({ ...r, date: todayIST(created), whatsapp: sent ? todayIST(sent) : null }));
     }),
   dataset("contacts", "WhatsApp links marked sent. Delivery is not recorded.", "notifications.view",
     { date: "date", student_id: "text", staff_id: "text", staff: "text", title: "text" }, contacts),

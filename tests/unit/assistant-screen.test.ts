@@ -5,7 +5,7 @@ import { applyEvent, readTurn, requestTurn, type Reply, type TurnEvent } from "@
 import { clientId } from "@/lib/client-id";
 import { Answer } from "@/components/assistant-markdown";
 import { chartPalette } from "@/components/assistant-chart";
-import { reportCsv } from "@/components/assistant-cards";
+import { reportCsv, RichResult } from "@/components/assistant-cards";
 
 function stream(events: TurnEvent[]) {
   const bytes = new TextEncoder().encode(events.map(e => JSON.stringify(e)).join("\r\n"));
@@ -38,6 +38,13 @@ test("split UTF-8, multiple lines per chunk and no final newline preserve replac
   expect(reply.suggestions).toEqual(["What is due?"]);
 });
 
+test("done replaces early source cards with the joined sources", () => {
+  const reply: Reply = { content: "", cards: [{ type: "sources", items: [] }], steps: [], suggestions: [] };
+  const items = [{ title: "First", url: "https://example.com" }, { title: "Second", url: "https://example.org" }];
+  expect(applyEvent(reply, { type: "done", outcome: "answer", cards: [{ type: "sources", items }] }).cards)
+    .toEqual([{ type: "sources", items }]);
+});
+
 test("a dropped connection is distinct from a completed or offline turn", async () => {
   await expect(readTurn(stream([{ type: "text", text: "So far" }]), () => {})).rejects.toThrow("Incomplete");
   const reply = applyEvent({ content: "", cards: [], steps: [], suggestions: [] }, { type: "done", outcome: "offline" });
@@ -48,8 +55,13 @@ test("a stalled turn ends even if the transport never acknowledges cancellation"
   vi.useFakeTimers();
   try {
     const cancel = vi.fn(() => new Promise<void>(() => {}));
-    const body = new ReadableStream<Uint8Array>({ cancel });
+    let ping!: () => void;
+    const body = new ReadableStream<Uint8Array>({ cancel, start(c) {
+      ping = () => c.enqueue(new TextEncoder().encode('{"type":"ping"}\n'));
+    } });
     const stopped = expect(readTurn(body, () => {})).rejects.toThrow("Incomplete answer");
+    await vi.advanceTimersByTimeAsync(10_000);
+    ping();
     await vi.advanceTimersByTimeAsync(44_999);
     expect(cancel).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
@@ -69,7 +81,19 @@ test("reconnects once after a dropped stream, replacing the partial reply", asyn
     const answer = await requestTurn("hello", [], new AbortController().signal, () => {});
     expect(answer.content).toBe("Complete");
     expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetcher.mock.calls[0][1].body).clientId).toBeTruthy();
+    expect(fetcher.mock.calls[0][1].body).toBe(fetcher.mock.calls[1][1].body);
   } finally { vi.unstubAllGlobals(); }
+});
+
+test("person reports leave summary, alerts and two tables open and count the rest", () => {
+  const html = renderToStaticMarkup(createElement(RichResult, { card: {
+    type: "report", title: "Staff", stats: [], asOf: "2026-12-28", source: { tool: "person_report", args: {} },
+    sections: [{ heading: "Summary", text: "Teacher" }, { heading: "Alerts", text: "Check classes" },
+      ...["Batches", "Attendance", "Feedback"].map(heading => ({ heading, columns: ["Name"], rows: [["A"], ["B"]] }))],
+  } }));
+  expect(html.match(/<details/g)).toHaveLength(1);
+  expect(html.replace(/\s+/g, " ")).toMatch(/Summary.*Alerts.*Batches.*Attendance.*<details.*Feedback \(2\)/);
 });
 
 test("plain HTTP still produces distinct v4 form IDs", () => {

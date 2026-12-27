@@ -2,7 +2,7 @@ import { z } from "zod";
 import { and, eq, inArray } from "drizzle-orm";
 import { batches, payments, refunds, serviceRequests } from "@/db/schema";
 import { attendancePercent, LOW_ATTENDANCE_PERCENT } from "@/lib/attendance-rules";
-import { AuthzError, UserError } from "@/lib/errors";
+import { UserError } from "@/lib/errors";
 import { addDays, formatINR, todayIST } from "@/lib/money";
 import { can } from "@/lib/permissions";
 import { listBatches } from "../../academic";
@@ -10,7 +10,8 @@ import { branchCond } from "../../scope";
 import { datasetsFor } from "./data";
 import { column, display, sum, type Range, type Row } from "./datasets/base";
 import { viewer } from "./datasets/family";
-import { attendance, results } from "./datasets/learning";
+import { attendance } from "./datasets/learning";
+import { examRows, teacherScores } from "./datasets/scores";
 import { balances, movements } from "./datasets/records";
 import { classHistory, feedback } from "./datasets/teaching";
 import { matchRank, rivalsOf } from "./resolve";
@@ -33,9 +34,10 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
   const today = todayIST(now);
   const family = scope.role === "student" || scope.role === "parent";
   const catalogue = datasetsFor(scope.role);
-  const read = async (name: string, range: Range = {}) => {
+  const unavailable = new Set<string>();
+  const read = async (name: string, range: Range = {}): Promise<Row[]> => {
     const ds = catalogue.find(d => d.name === name);
-    if (!ds) throw new AuthzError();
+    if (!ds) { unavailable.add(name); return []; }
     return ds.load(ctx, range);
   };
   const people: Person[] = [];
@@ -44,9 +46,10 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     people.push({ name: linked.name, id: linked.studentId, detail: "", kind: "student", profile: { student: linked.name } });
   } else {
     const sources = ["students", can(scope.role, "staff.view") ? "staff" : "teachers", "parents", "enquiries"];
-    for (const source of sources) {
-      if (!catalogue.some(d => d.name === source)) continue;
-      for (const row of await read(source)) {
+    const visible = sources.filter(source => catalogue.some(d => d.name === source));
+    const results = await Promise.all(visible.map(source => read(source)));
+    for (const [index, source] of visible.entries()) {
+      for (const row of results[index]) {
         const kind = source === "students" ? "student" : source === "parents" ? "parent" : source === "enquiries" ? "enquiry" : String(row.role);
         const id = String(row.id ?? row.student_id);
         if (kind === "parent" && people.some(p => p.kind === kind && p.id === id)) continue;
@@ -86,27 +89,36 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     card.sections.push({ heading, text: rows.length ? note : "Not recorded.", columns: columns.map(c => c.label),
       rows: result.rows.map(r => columns.map(c => display(r[c.key], c.type))) });
   };
-  const mine = async (ds: string, key = "student_id") => (await read(ds)).filter(r => linked || r[key] === id);
+  const highlights: Record<string, unknown> = {};
+  const mine = async (ds: string, key = "student_id") => (await read(ds, key === "student_id" ? { studentIds: [id] } : key === "teacher_id" ? { teacherId: id } : {})).filter(r => linked || r[key] === id);
   const stats = (label: string, n: number | string) => card.stats.push({ label, value: String(n) });
   table("Profile", [profile], kind === "student" ? linked ? "student" : "student class school branch status date"
     : kind === "enquiry" ? "name class school branch batch date status reviewed reason message"
     : kind === "parent" ? "name branch" : "name role branch status subjects classes_per_week:number");
   if (kind === "student") {
     const warnings: string[] = [];
-    const memberships = linked ? [] : await mine("enrolments");
+    const finance = can(scope.role, "fees.view") || (!!linked && can(scope.role, "statement.view"));
+    const [memberships, days, exams, transactions] = await Promise.all([
+      linked ? [] : mine("enrolments"), attendance(ctx, {}, linked ?? undefined, false, id),
+      examRows(ctx, { studentIds: [id] }, linked ?? undefined), finance ? movements(ctx, id) : [],
+    ]);
+    days.sort(order);
+    const [tasks, rows, requests, papers] = await Promise.all([
+      mine(linked ? "homework" : "submissions"), finance ? balances(ctx, id, transactions) : [], mine("requests"), linked ? [] : read("tests"),
+    ]);
     if (!linked) table("Batches", memberships, "batch course date status");
     else table("Batches", await db.select({ batch: batches.name }).from(batches).where(and(eq(batches.branchId, linked.branchId), inArray(batches.id, linked.batchIds))), "batch");
-    if (can(scope.role, "fees.view") || linked) {
-      const rows = await balances(ctx, id);
+    if (finance) {
+      const next = rows.flatMap(r => r.instalments).filter(i => i.balance > 0).sort((a, b) => a.date.localeCompare(b.date))[0];
+      highlights.next_due = next ? { date: next.date, amount_rupees: next.balance } : null;
       const fees = rows.map(r => r.fee);
       const overdue = sum(fees.map(r => r.overdue), "rupees");
       if (fees.length) stats("Balance", formatINR(Math.round(sum(fees.map(r => r.balance), "rupees") * 100)));
       if (overdue > 0) warnings.push(formatINR(Math.round(overdue * 100)) + " overdue.");
       table("Active fees", fees, "batch total:rupees paid:rupees balance:rupees overdue:rupees next_due:date");
       table("Instalments", rows.flatMap(r => r.instalments), "batch date amount:rupees paid:rupees balance:rupees status");
-      table("Receipts and refunds", (await movements(ctx, id)).sort(order), "date batch receipt kind mode net:rupees");
+      table("Receipts and refunds", transactions.sort(order), "date batch receipt kind mode net:rupees");
     }
-    const days = (await attendance(ctx, {}, linked ?? undefined, false, id)).sort(order);
     const months = Array.from(Map.groupBy(days, r => String(r.date).slice(0, 7)), ([month, rows]) => {
       const present = total(rows, "present"), late = total(rows, "late"), absent = total(rows, "absent"), leave = total(rows, "leave"), medical = total(rows, "medical");
       return { month, present, late, absent, leave, medical, percent: attendancePercent(present, late, absent, leave, medical) };
@@ -117,16 +129,18 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     }
     table("Monthly attendance", months, "month present:number late:number absent:number leave:number medical:number percent:percent", "Only absences lower the percentage.");
     table("Absences, latest first", days.filter(d => d.absent), "date batch absent:number");
-    const scores = (await results(ctx, false, linked ?? undefined, id)).sort(order);
+    const scores = exams.marks.sort(order);
+    highlights.attendance = months.slice(0, 3);
+    highlights.tests = scores.slice(0, 3).map(({ date, test, score, maximum }) => ({ date, test, score, maximum }));
     stats(linked ? "Released results" : "Tests submitted", scores.length);
     table(linked ? "Released results" : "Test results", scores, "date batch test score:number maximum:number rank:number participants:number batch_average:number");
     if (!linked) {
       const taken = new Set(scores.map(s => s.test_id));
-      const other = (await read("tests")).filter(t => t.status !== "draft" && !taken.has(t.test_id) &&
+      const other = papers.filter(t => t.status !== "draft" && !taken.has(t.test_id) &&
         memberships.some(e => e.status === "active" && e.batch_id === t.batch_id && String(e.date) <= String(t.date)));
       if (other.length) table("Other batch tests", other.sort(order), "date batch test status", "No submitted result recorded for this student.");
     }
-    const areas = Array.from(Map.groupBy(await results(ctx, true, linked ?? undefined, id), r => JSON.stringify([r.subject, r.topic])), ([, rows]) => {
+    const areas = Array.from(Map.groupBy(exams.parts, r => JSON.stringify([r.subject, r.topic])), ([, rows]) => {
       const max = total(rows, "maximum"), score = total(rows, "score");
       return { subject: rows[0].subject, topic: rows[0].topic, percent: max ? Math.round(score / max * 1000) / 10 : null };
     }).sort((a, b) => Number(a.percent) - Number(b.percent));
@@ -136,16 +150,18 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
       stats("Lowest topic", topic(areas[0]));
       stats("Highest topic", topic(areas[areas.length - 1]));
     }
-    const tasks = await mine(linked ? "homework" : "submissions");
+    highlights.weakest = areas.slice(0, 3);
+    highlights.strongest = areas.slice(-3).reverse();
     const late = tasks.filter(h => h.status === "overdue").length;
     if (late) warnings.push(late + " overdue homework items.");
     table("Homework", tasks.sort(order), "date batch subject homework status submitted:date");
     if (!linked) {
-      table("Teacher remarks", (await mine("remarks")).sort(order), "date teacher remark");
-      table("Live classes joined", (await mine("live_joins")).sort(order), "date batch title teacher minutes:number");
-      table("Last recorded contact", (await mine("contacts")).sort(order).slice(0, 1), "date title staff", "WhatsApp link marked sent. Delivery is not recorded.");
+      const [remarks, live, contacts] = await Promise.all([mine("remarks"), mine("live_joins"), mine("contacts")]);
+      table("Teacher remarks", remarks.sort(order), "date teacher remark");
+      table("Live classes joined", live.sort(order), "date batch title teacher minutes:number");
+      table("Last recorded contact", contacts.sort(order).slice(0, 1), "date title staff", "WhatsApp link marked sent. Delivery is not recorded.");
     }
-    table("Requests", await mine("requests"), "date kind start:date end:date status reason decision");
+    table("Requests", requests, "date kind start:date end:date status reason decision");
     card.sections.unshift({ heading: "Needs attention", text: warnings.join(" ") || "No alerts in the available records." });
   } else if (kind === "teacher") {
     const batches = (await listBatches(db, scope, { includeInactive: true })).filter(b => b.teachers.some(t => t.id === id));
@@ -153,21 +169,17 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     stats("Classes per week", Number(profile.classes_per_week));
     table("Batches", batches.map(b => ({ batch: b.name, course: b.programmeName, students: b.enrolled })), "batch course students:number");
     table("Weekly timetable", await mine("timetable", "teacher_id"), "weekday start end batch subject room");
-    const history = (await classHistory(ctx)).filter(r => r.teacher_id === id && r.date <= today).sort(order);
+    const [lessons, tests, assignments] = await Promise.all([classHistory(ctx, id), mine("tests", "teacher_id"), mine("homework", "teacher_id")]);
+    const history = lessons.filter(r => r.date <= today).sort(order);
     const completed = history.filter(h => h.status === "completed");
     stats("Classes taken", completed.length);
     stats("Cancelled", history.filter(h => h.status === "cancelled").length);
     stats("Covered", completed.filter(h => h.covered === "yes").length);
     table("Classes and attendance", history, "date batch subject status covered students:number absent:number attendance:percent", "Taken means marked completed. A cover has a different teacher on the weekly timetable.");
-    const tests = await mine("tests", "teacher_id");
-    const ids = new Set(tests.map(t => t.test_id));
-    const scores = (await read("test_results")).filter(r => ids.has(r.test_id));
     table("Tests made", tests, "date batch test status submitted:number");
-    table("Results by batch", Array.from(groups(scores, "batch"), ([batch, rows]) => ({
-      batch, attempts: rows.length, average: Math.round(total(rows, "score") * 100 / rows.length) / 100,
-      percent: total(rows, "maximum") ? Math.round(total(rows, "score") * 1000 / total(rows, "maximum")) / 10 : null,
-    })), "batch attempts:number average:number percent:percent", "Average marks per submission. Percentage uses all available marks.");
-    table("Homework set and checked", await mine("homework", "teacher_id"), "date batch homework done:number total:number checked:number", "Done is student-reported. Teacher checks are not recorded.");
+    if (can(scope.role, "tests.manage")) table("Results by batch", await teacherScores(ctx, tests),
+      "batch attempts:number average:number percent:percent", "Average marks per submission. Percentage uses all available marks.");
+    table("Homework set and checked", assignments, "date batch homework done:number total:number checked:number", "Done is student-reported. Teacher checks are not recorded.");
     table("Student feedback", await feedback(ctx, id), "batch subject responses:number rating:number status", "Anonymous ratings out of five. Small groups are withheld.");
     const rooms = await mine("live_classes", "teacher_id");
     table("Live classes and doubts", rooms, "date batch title status joined:number answered:number", "Doubts marked answered in hosted rooms. Who answered is not recorded.");
@@ -180,7 +192,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     const requests = await db.select({ kind: serviceRequests.kind, status: serviceRequests.status, created: serviceRequests.createdAt }).from(serviceRequests)
       .where(and(branchCond(scope, serviceRequests.branchId), eq(serviceRequests.requestedBy, id), inArray(serviceRequests.studentId, children.map(r => String(r.student_id)))));
     table("Requests made", requests.map(({ created, ...r }) => ({ ...r, date: todayIST(created) })), "date kind status");
-  } else if (kind === "staff") {
+  } else if (kind === "staff" && can(scope.role, "fees.view")) {
     const receipts = await db.select({ date: payments.receivedOn, amount: payments.amountPaise, mode: payments.mode }).from(payments)
       .where(and(branchCond(scope, payments.branchId), eq(payments.receivedBy, id)));
     const returns = await db.select({ date: refunds.refundedOn, amount: refunds.amountPaise, mode: refunds.mode }).from(refunds)
@@ -188,7 +200,8 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     table("Collections and refunds handled", [...receipts.map(r => ({ ...r, amount: r.amount / 100 })), ...returns.map(r => ({ ...r, amount: -r.amount / 100 }))].sort(order), "date mode amount:rupees");
     table("Family contacts", await mine("contacts", "staff_id"), "date title");
   }
-  return { kind: "answer" as const, card, model: { name, kind, stats: card.stats, tables: refs, not_recorded: refs.filter(r => !r.rows).map(r => r.table),
+  if (unavailable.size) card.sections.push({ heading: "Not available for your role", text: [...unavailable].map(k => column(k).label).join(", ") });
+  return { kind: "answer" as const, card, model: { name, kind, highlights, stats: card.stats, tables: refs, not_recorded: refs.filter(r => !r.rows).map(r => r.table),
     attention: card.sections.find(s => s.heading === "Needs attention")?.text } };
 }
 

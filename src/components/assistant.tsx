@@ -64,6 +64,8 @@ function ResultCard({ c }: { c: Extract<ChatCard, { type: "result" }> }) {
 function PreviewCard({ c, settled, onSettled }: { c: Extract<ChatCard, { type: "preview" }>; settled?: Settled; onSettled: (id: string, s: Settled) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [token, setToken] = useState(c.actionId);
+  const [omit, setOmit] = useState<number[]>([]);
   const [live, setLive] = useState(c.preview); // rebuilt from the live state when the server says what it showed has changed
   const act = async (kind: "confirm" | "cancel") => {
     if (busy) return;
@@ -71,12 +73,14 @@ function PreviewCard({ c, settled, onSettled }: { c: Extract<ChatCard, { type: "
     setError("");
     try {
       if (kind === "cancel") {
-        const result = await cancelAssistantAction(c.actionId);
+        const result = await cancelAssistantAction(token);
         if (!result.ok) return setError("Couldn’t cancel this preview. Check its status before trying again.");
         onSettled(c.actionId, { ok: false, text: "Cancelled. Nothing was changed." });
       } else {
-        const r = await confirmAssistantAction(c.actionId);
+        const r = await confirmAssistantAction(token, omit);
         if (r.refreshed) {
+          setToken(r.refreshed.actionId);
+          setOmit([]);
           setLive(r.refreshed.preview);
           setError("Details have changed. Check the updated preview before confirming.");
           return;
@@ -98,8 +102,12 @@ function PreviewCard({ c, settled, onSettled }: { c: Extract<ChatCard, { type: "
       <dl className="grid grid-cols-[minmax(0,35%)_1fr] gap-x-4 gap-y-1 px-3 py-2 text-sm">
         {live.lines.map((l, i) => (
           <div key={i} className="contents">
-            <dt className="text-muted">{l.label}</dt>
-            <dd className="whitespace-pre-wrap font-medium">{l.value}</dd>
+            <dt className="break-words text-muted">
+              {c.tool === "do_action" && live.lines.length > 1 && <label>
+                <input type="checkbox" aria-label={"Include line " + (i+1)} checked={!omit.includes(i)} disabled={busy || !!settled}
+                  onChange={e => setOmit(e.target.checked ? omit.filter(n => n !== i) : [...omit,i])} /> {i+1}. </label>}
+              {l.label}</dt>
+            <dd className={"whitespace-pre-wrap break-words font-medium" + (omit.includes(i) ? " line-through opacity-60" : "")}>{l.value}</dd>
           </div>
         ))}
       </dl>
@@ -121,7 +129,7 @@ function PreviewCard({ c, settled, onSettled }: { c: Extract<ChatCard, { type: "
         </p>
       ) : (
         <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2">
-          <Button type="button" loading={busy} onClick={() => act("confirm")} data-testid="assistant-confirm">
+          <Button type="button" loading={busy} disabled={omit.length === live.lines.length} onClick={() => act("confirm")} data-testid="assistant-confirm">
             <Check className="size-4" aria-hidden /> Confirm
           </Button>
           <Button variant="secondary" type="button" disabled={busy} onClick={() => act("cancel")} data-testid="assistant-cancel">
@@ -224,11 +232,15 @@ export function AssistantChat({ name, role, compact = false }: Viewer & { compac
     } else thread.scrollTop = thread.scrollHeight;
   }, [msgs, pending]);
 
+  const retry = useRef<{ id: string; message: string; files: File[]; attachments: string[] } | null>(null);
   async function send(prompt?: string) {
     const message = (prompt ?? text).trim();
     if (!message || disabled || request.current) return;
     const attached = prompt ? [] : files;
-    const id = clientId();
+    const previous = retry.current;
+    const resume = !prompt && previous?.message === message && previous.files.length === attached.length && attached.every((f, i) => f === previous.files[i]);
+    const { id, attachments } = resume ? previous : { id: clientId(), attachments: [] as string[] };
+    retry.current = null;
     const controller = new AbortController();
     request.current = controller;
     const { signal } = controller;
@@ -240,11 +252,13 @@ export function AssistantChat({ name, role, compact = false }: Viewer & { compac
     setPending(true);
     setNotice("");
     if (!prompt) { setText(""); setFiles([]); }
-    setMsgs(prev => [...prev, { id: id + "-user", role: "user", content: message, files: attached.map(f => f.name) }, { ...emptyReply, role: "assistant", id }]);
+    if (resume) update(emptyReply);
+    else setMsgs(prev => [...prev, { id: id + "-user", role: "user", content: message, files: attached.map(f => f.name) }, { ...emptyReply, role: "assistant", id }]);
     try {
-      const reply = await requestTurn(message, attached, signal, update);
+      const reply = await requestTurn(message, attached, signal, update, id, attachments);
       update(reply);
       if (reply.offline || reply.error) {
+        retry.current = { id, message, files: attached, attachments };
         setText(current => current || message);
         if (attached.length) setFiles(attached);
       }
@@ -259,6 +273,7 @@ export function AssistantChat({ name, role, compact = false }: Viewer & { compac
     try {
       if (!(await clearAssistantHistoryAction()).ok) throw new Error();
       setMsgs([]);
+      retry.current = null;
       setSettled({});
       setText("");
       setFiles([]);

@@ -8,6 +8,7 @@ import { execRows } from "@/server/attendance";
 import { toolsFor, toolDefs, type ToolCtx } from "@/server/ai/agent/tools";
 import { WorkResults } from "@/server/ai/agent/work";
 import { datasetsFor } from "@/server/ai/agent/data";
+import { viewer } from "@/server/ai/agent/datasets/family";
 import { refreshReport } from "@/server/ai/agent/reports";
 import { Boundary, outbound, rosterNames } from "@/server/ai/boundary";
 
@@ -47,6 +48,39 @@ it("offers only permitted datasets and hides legacy tools", async () => {
     const r = await read(owner, d.name);
     for (const row of r.rows) expect(Object.values(row), d.name).not.toContain(undefined);
   }
+});
+it("keeps text untrusted, avoids incidental tables and never sums percentages", async () => {
+  const args = { dataset: "attendance", measures: [{ fn: "avg", column: "percent" }] };
+  const result = await run(owner, "query_data", args);
+  expect(result).toMatchObject({ kind: "answer", model: { untrusted_data: expect.any(String) } });
+  if (result.kind !== "answer") throw Error();
+  expect(result.card).toBeUndefined();
+  expect((result.model as { totals: object }).totals).not.toHaveProperty("percent");
+  expect(await run({ ...owner, userText: "List attendance" }, "query_data", args)).toMatchObject({ card: { type: "report" } });
+  expect(await run(owner, "query_data", { ...args, show: true })).toMatchObject({ card: { type: "report" } });
+});
+it("returns person highlights for each role, keeping fees out of teacher reports", async () => {
+  for (const id of [ids.owner, ids.adminGeeta, ids.teacherMath, ids.student, ids.parent]) {
+    const ctx = await context(id);
+    const name = id === ids.student || id === ids.parent ? (await viewer(ctx)).name : String((await read(ctx,"students")).rows[0].student_id);
+    const answer = await run(ctx, "person_report", { name, kind: "student" });
+    expect(answer).toMatchObject({ kind: "answer", model: { highlights: { attendance: expect.any(Array), tests: expect.any(Array), weakest: expect.any(Array) } } });
+    if (id === ids.teacherMath) expect(JSON.stringify(answer)).not.toContain("next_due");
+  }
+});
+it("matches grouped lesson counts to the daily roster and grouped submissions to student rows", async () => {
+  const rows = (await read(owner,"attendance")).rows;
+  const measures = [{ column: "*", fn: "count" },{column:"classes",fn:"sum"},{column:"absent",fn:"sum"}];
+  const result = await run(owner,"query_data",{dataset:"attendance",group_by:[{column:"date",period:"month"}],measures});
+  if (result.kind !== "answer") throw Error();
+  expect(result.model).toMatchObject({row_count:rows.length,distinct_students:new Set(rows.map(r=>r.student_id)).size});
+  for(const row of owner.results!.all().at(-1)!.rows) {
+    const month = rows.filter(r=>String(r.date).startsWith(String(row.date)));
+    expect(row).toMatchObject({count:month.length,sum_classes:month.reduce((n,r)=>n+Number(r.classes),0),sum_absent:month.reduce((n,r)=>n+Number(r.absent),0)});
+  }
+  const tasks = (await read(owner,"submissions")).rows;
+  const grouped = await read(owner,"submissions",{group_by:["status"]});
+  for (const r of grouped.rows) expect(r.count).toBe(tasks.filter(t=>t.status===r.status).length);
 });
 it("reads only the role catalogue and checks the selected child", async () => {
   const assigned = execRows<{ id: string }>(await db.execute(sql`select batch_id id from batch_teachers where teacher_id=${ids.teacherMath}`)).map(r => r.id);

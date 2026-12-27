@@ -38,6 +38,23 @@ describe("assistant provider", () => {
     } finally { vi.unstubAllEnvs(); }
   });
 
+  it.each([401, 403, 404])("skips straight to the fallback on HTTP %s", async status => {
+    vi.stubEnv("AI_FALLBACK_MODEL", "secondary");
+    try {
+      const fetcher = vi.fn().mockResolvedValueOnce(new Response(null, { status })).mockResolvedValueOnce(ok());
+      expect((await openAiChat(config, fetcher).chat([])).content).toBe("Hello");
+      expect(fetcher.mock.calls.map(c => JSON.parse(c[1].body).model)).toEqual(["primary", "secondary"]);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it("clears partial text before another attempt", async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(new Response('data: {"choices":[{"delta":{"content":"Wrong"}}]}\n',
+      { headers: { "Content-Type": "text/event-stream" } })).mockResolvedValueOnce(ok());
+    const shown: string[] = [];
+    await openAiChat(config, fetcher).chat([], { onText: t => shown.push(t) });
+    expect(shown).toEqual(["Wrong", "", "Hello"]);
+  });
+
   it("decodes split SSE and interleaved tools without showing reasoning", async () => {
     const chunks = [
       { reasoning_content: "secret" }, { content: "Fee " }, { content: "₹" },

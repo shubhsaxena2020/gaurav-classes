@@ -98,10 +98,10 @@ test.describe("R3 desktop", () => {
     // The grid has no Sunday row, so "today" cannot be marked on a Sunday (India time).
     if (new Date(Date.now() + 5.5 * 3_600_000).getUTCDay() !== 0) await expect(s.page.getByTestId("week-today")).toBeVisible();
     await expect(s.page.getByTestId("week-class").first()).toBeVisible();
-    await s.page.getByLabel("Go to a date").fill("2026-01-14");
-    await s.page.getByRole("button", { name: "Go" }).click();
+    await s.page.getByLabel("Change date").fill("2026-01-14");
+    await s.page.getByRole("button", { name: "Show", exact: true }).click();
     await expect(s.page).toHaveURL(/date=2026-01-14/);
-    await expect(s.page.getByText("12 Jan 2026 to 18 Jan 2026")).toBeVisible();
+    await expect(s.page.getByText("12 Jan 2026 – 18 Jan 2026")).toBeVisible();
     await s.ctx.close();
 
     // a cancelled class stays in the grid, struck through

@@ -5,7 +5,7 @@ import { listBatches, listProgrammes } from "../../../academic";
 import { workableBatches } from "../../../access";
 import { allocateInstalments, listCashCloses, pagePayments } from "../../../fees";
 import { branchCond } from "../../../scope";
-import { listEnrolments, pageStudents } from "../../../students";
+import { listEnrolments, listStudents, pageStudents } from "../../../students";
 import type { ToolCtx } from "../tools";
 import { dataset, pages, status } from "./base";
 
@@ -30,11 +30,11 @@ export async function movements({ db, scope }: ToolCtx, studentId?: string) {
   ];
 }
 
-export async function balances(ctx: ToolCtx, studentId?: string) {
+export async function balances(ctx: ToolCtx, studentId?: string, transactions?: Awaited<ReturnType<typeof movements>>) {
   const { db, scope, now } = ctx;
   const all = await listEnrolments(db, scope, { studentId, status: "active" });
   const paid = new Map<string, number>();
-  for (const p of await movements(ctx, studentId)) paid.set(p.enrolment_id, (paid.get(p.enrolment_id) ?? 0) + Math.round(p.net * 100));
+  for (const p of transactions ?? await movements(ctx, studentId)) paid.set(p.enrolment_id, (paid.get(p.enrolment_id) ?? 0) + Math.round(p.net * 100));
   const schedule = await db.select({ i: feeInstalments }).from(feeInstalments).innerJoin(enrolments, eq(enrolments.id, feeInstalments.enrolmentId))
     .where(and(branchCond(scope, enrolments.branchId), eq(enrolments.status, "active"), studentId ? eq(enrolments.studentId, studentId) : undefined));
   const byId = Map.groupBy(schedule.map(r => r.i), i => i.enrolmentId);
@@ -51,12 +51,17 @@ export async function balances(ctx: ToolCtx, studentId?: string) {
   });
 }
 
-export async function roster(ctx: ToolCtx) {
+async function allStudents({db,scope}: ToolCtx) {
+  const first = await listStudents(db,scope,{limit:1000,includeInactive:true});
+  return first.length < 1000 ? first : pages(cursor => pageStudents(db,scope,{cursor,size:50,includeInactive:true}));
+}
+
+export async function roster(ctx: ToolCtx, studentId?: string) {
   const { db, scope } = ctx;
-  if (scope.role !== "teacher") return listEnrolments(db, scope);
+  if (scope.role !== "teacher") return listEnrolments(db, scope, {studentId});
   const ids = await workableBatches(db, scope);
   const rows = [];
-  for (const b of ids) rows.push(...await listEnrolments(db, scope, { batchId: b.id, status: "active" }));
+  for (const b of ids) rows.push(...await listEnrolments(db, scope, { studentId, batchId: b.id, status: "active" }));
   return rows;
 }
 
@@ -69,12 +74,12 @@ export const records = [
         ? await db.select({ id: students.id, name: students.name, className: students.className, active: students.active, createdAt: students.createdAt })
           .from(students).where(and(branchCond(scope, students.branchId), isNull(students.deletedAt), inArray(students.id, [...membership.keys()])))
           .then(rs => rs.map(r => ({ ...r, school: "", branchName: membership.get(r.id)![0].branchName })))
-        : await pages(cursor => pageStudents(db, scope, { cursor, size: 50, includeInactive: true }));
+        : await allStudents(ctx);
       return rows.map(s => ({ student_id: s.id, student: s.name, branch: s.branchName, class: s.className || null, school: s.school || null,
         status: status(s.active), date: todayIST(s.createdAt), batches: membership.get(s.id)?.map(e => e.batchName).join(", ") || null, enrolled: membership.get(s.id)?.length ?? 0 }));
     }),
   dataset("enrolments", "One student per batch, by joining date. Teachers see active memberships only.", "attendance.mark",
-    { ...member, batch_id: "text", course: "text", date: "date", status: "text" }, async ctx => (await roster(ctx)).map(e => ({
+    { ...member, batch_id: "text", course: "text", date: "date", status: "text" }, async (ctx, range) => (await roster(ctx, range.studentIds?.[0])).map(e => ({
       student_id: e.studentId, student: e.studentName, batch: e.batchName, batch_id: e.batchId, branch: e.branchName,
       enrolment_id: e.id, course: e.programmeName, date: e.joinedOn, status: e.status,
     }))),
