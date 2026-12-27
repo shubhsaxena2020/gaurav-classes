@@ -27,6 +27,7 @@ describe("research", () => {
   });
   it("reports disagreement with the official date and no made-up publication date", () => {
     const p = { title: "Update", date: "", links: [] };
+    expect(factsFrom([{ ...p, url: "https://example.org/post", body: "Published 10 April 2026. The Bank PO test covers ratios." }], "Bank PO ratios")[0].date).toBe("2026-04-10");
     const facts = factsFrom([
       { ...p, url: "https://example.org/a", body: "SSC CGL reports 410 vacancies." },
       { ...p, url: "https://ssc.gov.in/b", date: "2026-10-04T09:00:00", body: "SSC CGL has 405 vacancies." },
@@ -72,5 +73,9 @@ describe("research", () => {
     expect(JSON.stringify(events)).toContain("Reading ssc.gov.in");
     await tool.prepare({ ...ctx }, args);
     expect(fetched.filter(p => p === "/main" || p === "/notice.pdf")).toHaveLength(2);
+    const calls = fake.mock.calls.length;
+    const delegated = await toolByName("web_search")!.prepare({ ...ctx }, { query: args.question });
+    expect(delegated).toMatchObject({ model: { searched: 3, opened: 2 } });
+    expect(fake.mock.calls.length - calls).toBe(3);
   });
 });

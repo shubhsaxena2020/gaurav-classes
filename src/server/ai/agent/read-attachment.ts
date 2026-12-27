@@ -4,6 +4,7 @@ import { agentWork, aiChatMessages } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
 import { branchCond } from "../../scope";
+import { evalExpr } from "../testgen/checks";
 import { studyGuard } from "./study";
 import { attachment } from "./files";
 import { readPictures } from "./attachment-vision";
@@ -110,10 +111,23 @@ registerTool(defineTool({
     const tables = chosen.filter(p => p.grid).map(p => store(ctx, data.name, id, p, args.pages)).filter(t => !!t)
       .map(t => ({ ref: t.ref, title: t.title, columns: t.columns, rows: t.rows.length }));
     const figures = transcript.match(/\d+(?:[.,]\d+)*%?/g) ?? [];
+    // For a single legible arithmetic exercise, let the existing study checker
+    // compute the expression. Never pass image prose to a tool as an action.
+    let working: string | undefined;
+    if (ctx.scope.role === "student" && pictures.length === 1 && /\b(solve|calculate|work out)\b/i.test(question)) {
+      const expression = pictures[0].text.replace(/[×]/g, "*").replace(/÷/g, "/").replace(/−/g, "-").replace(/\s*=?\s*\??\s*$/, "");
+      if (/^[\d.()+*/^ -]{3,120}$/.test(expression) && figures.length >= 2 && ctx.attachments?.includes(id) && evalExpr(expression) !== null) {
+        const checked = await toolByName("study_help")!.prepare(ctx, { intent: "solve", steps: [
+          { why: "Start with the first value shown in the photo.", calc: figures[0] },
+          { why: "Apply the operations in order.", calc: expression },
+        ] });
+        if (checked.kind === "answer") working = (checked.model as { text: string }).text;
+      }
+    }
     return { kind: "answer", model: { name: data.name, available, parts: parts.length, ...result,
-      unread: chosen.filter(p => !p.text).map(p => p.label), figuresFromPicture: figures, tables },
+      unread: chosen.filter(p => !p.text).map(p => p.label), figuresFromPicture: figures, tables, checkedWorking: working },
       card: transcript ? { type: "result", title: "Check the picture transcription",
-        text: transcript + "\nFigures read from the picture — " + (figures.join(", ") || "none") } : undefined };
+        text: [transcript, "Figures read from the picture — " + (figures.join(", ") || "none"), working].filter(Boolean).join("\n") } : undefined };
   },
 }));
 

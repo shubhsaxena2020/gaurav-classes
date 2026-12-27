@@ -6,7 +6,7 @@ import { can } from "@/lib/permissions";
 import { AuthzError, UserError } from "@/lib/errors";
 import { Boundary } from "../boundary";
 import type { SourcesCard } from "./events";
-import { defineTool, registerTool, type ToolCtx } from "./tools";
+import { defineTool, registerTool, toolByName, type ToolCtx } from "./tools";
 import { publicUrl } from "./web-fetch";
 import { official, readPage } from "./web-reader";
 import { search } from "./web-search";
@@ -49,6 +49,12 @@ registerTool(defineTool({
   async prepare(ctx, { query }) {
     const check = await guard(ctx, query);
     check(query);
+    // Still perform the requested investigation if the planner chose the link finder.
+    const research = toolByName("research");
+    if (research && /\b(?:research|compare|current affairs|previous year|latest notification|dated sources)\b/i.test(ctx.userText ?? "")) {
+      const args = research.schema.safeParse({ question: query });
+      if (args.success) return research.prepare(ctx, args.data);
+    }
     const hits = await search(query, ctx.signal);
     if (!hits?.length) {
       const summary = (hits ? "I found no matching public pages." : "Web search is not connected.") +
