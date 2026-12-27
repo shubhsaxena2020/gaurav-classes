@@ -25,7 +25,6 @@ export function Round() {
 
   function answer(i:number) {
     if (!playing) return;
-    if (Date.now() >= deadline) return setSeconds(0);
     setAnswers([...answers,i]);
   }
 
