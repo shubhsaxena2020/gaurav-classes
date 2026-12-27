@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
-import { agentWork } from "@/db/schema";
+import { agentWork, aiChatMessages } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
 import { viewerContext } from "@/server/access";
@@ -49,7 +49,12 @@ export async function createFile(ctx: ToolCtx, doc: DocumentSpec, format: Format
   await db.transaction(async tx => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('gc-assistant-exports'))`);
     const exports = and(eq(agentWork.kind, kind), sql`ref like 'export:%'`);
-    await tx.delete(agentWork).where(and(eq(agentWork.kind, kind), sql`(ref like 'export:%' or ref like 'remake:%')`, lt(agentWork.createdAt, expiry())));
+    // Bytes expire after 30 days. Keep the read plan while its download button is still in chat.
+    await tx.delete(agentWork).where(and(eq(agentWork.kind, kind), lt(agentWork.createdAt, expiry()),
+      sql`(ref like 'export:%' or (ref like 'remake:%' and not exists (
+        select 1 from ${aiChatMessages} m where m.user_id = ${agentWork.userId}
+          and m.role = 'assistant' and strpos(m.cards::text, '/api/assistant/files/' || substr(${agentWork.ref}, 8)) > 0
+      )))`));
     // Only read sizes. Evict my oldest first for my quota, then oldest remaining for the centre.
     const files = await tx.select({ id: agentWork.id, owner: agentWork.userId, size: sql<number>`(data->>'size')::int` })
       .from(agentWork).where(exports).orderBy(asc(agentWork.createdAt), asc(agentWork.id));
