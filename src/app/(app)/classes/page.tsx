@@ -40,7 +40,7 @@ export default async function Classes({ searchParams }: { searchParams: Promise<
   if (existing) redirect("/classes/" + existing.id);
   const options = batches.filter(b => b.active && (!slot || b.id === current?.batchId)).map(({ id, name }) => ({ id, name }));
   return <>
-    <PageHeader title="Live classes" subtitle={isDemoMode() ? "Sample classes · India time" : "India time"} />
+    <PageHeader title="Live classes" subtitle={isDemoMode() || process.env.DEMO_PILOT === "1" ? "Sample classes · India time" : "India time"} />
     <FeedRefresh cursor={events[0]?.id ?? 0} />
     <div className="grid items-start gap-5 lg:grid-cols-5">
       {staff && <Card className="p-5 lg:col-span-2">

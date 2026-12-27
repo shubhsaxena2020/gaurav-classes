@@ -42,7 +42,7 @@ async function capture(page: Page, label: string) {
   if (shots) {
     await mkdir(shots, { recursive: true });
     await page.screenshot({ path: join(shots, (mobile(page) ? "phone-" : "desk-") + label + ".jpg"),
-      quality: 84, animations: "disabled", style: "nextjs-portal{display:none!important}" });
+      quality: 84, caret: "initial", animations: "disabled", style: "nextjs-portal{display:none!important}" });
   }
 }
 
