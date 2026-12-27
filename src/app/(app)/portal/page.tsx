@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { HostClasses } from "@/components/live/host-classes";
 import { redirect } from "next/navigation";
 import { requirePath, scopeOf } from "@/lib/auth";
 import { todayIST } from "@/lib/money";
@@ -18,6 +19,7 @@ export default async function PortalPage() {
   const ctx: DashCtx = { scope: scopeOf(user), today: todayIST(), nowMin: nowMinIST() };
   return (
     <>
+      <Suspense><HostClasses scope={ctx.scope} /></Suspense>
       <ActionBar
         secondary={[{ href: "/tests/new", label: "New test" }, { href: "/announcements", label: "Post a notice" }]}
         primary={

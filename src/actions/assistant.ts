@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { updatePreference } from "@/server/ai/agent/preferences";
 import { getDb } from "@/db";
 import { clientIp, requirePerm, scopeOf } from "@/lib/auth";
 import { toActionError, type ActionState } from "@/lib/action";
@@ -12,6 +13,7 @@ import { assistantContext } from "@/server/ai/agent/request";
 import { chatHistory, clearHistory, runTurn, type ChatCard, type TurnCard } from "@/server/ai/agent/loop";
 import { cancelPending, confirmPending, type PendingCard } from "@/server/ai/agent/pending";
 import { kickDrain } from "@/server/kick";
+import { finishLiveAction } from "@/server/live-changes";
 import { addSourceDocument, removeSourceDoc } from "@/server/ai/testgen/bank";
 import { generateTest, GenerateParams } from "@/server/ai/testgen/generate";
 import { editQuestion, markReviewed } from "@/server/ai/testgen/review";
@@ -47,7 +49,9 @@ export async function confirmAssistantAction(id: string, omit?: number[]): Promi
     const u = await requirePerm("assistant.use");
     const out = await confirmPending(await getDb(), scopeOf(u), String(id), { ip: await clientIp(), omit });
     if (!out.ok) return { ok: false, error: out.error, refreshed: out.refreshed };
+    if (!out.replayed && out.result.link?.href.startsWith("/classes/")) await finishLiveAction(await getDb(), scopeOf(u), out.result, String(id));
     for (const p of ["/students", "/batches", "/attendance", "/announcements", "/tests", "/dashboard", "/admissions", "/homework", "/timetable", "/classes", "/inbox", "/study"]) revalidatePath(p);
+    revalidatePath("/assistant");
     revalidatePath("/fees", "layout");
     revalidatePath("/content", "layout");
     revalidatePath("/learn", "layout");
@@ -62,6 +66,17 @@ export async function confirmAssistantAction(id: string, omit?: number[]): Promi
     return { ok: true, message: out.result.message, link: out.result.link };
   } catch (e) {
     return { ok: false, error: toActionError(e).error ?? "Something went wrong." };
+  }
+}
+
+export async function forgetPreferenceAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("assistant.use");
+    await updatePreference(await getDb(),scopeOf(u),z.string().min(1).max(300).parse(fd.get("fact")),true);
+    revalidatePath("/assistant");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
   }
 }
 

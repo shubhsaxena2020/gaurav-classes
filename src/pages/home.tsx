@@ -4,7 +4,8 @@ import { JoinMeeting } from "@/components/live/join";
 import { ArrowRight, BellRing, ChevronRight, ClipboardList, FileText, GraduationCap, Link2, NotebookPen, PlayCircle, Trophy } from "lucide-react";
 import { fmtDate, translator, type Locale, type Translate } from "@/lib/i18n";
 import { LOW_ATTENDANCE_PERCENT } from "@/lib/attendance-rules";
-import { formatINR, todayIST } from "@/lib/money";
+import { formatDate, formatINR, todayIST } from "@/lib/money";
+import { indiaTime, watchUntil } from "@/lib/live";
 import { fmtMarks } from "@/server/tests-core";
 import { SESSION_COOKIE, userFromToken } from "@/server/session-user";
 import { Bar, TestCard } from "@/components/ui-parts";
@@ -62,7 +63,7 @@ type Home = {
   /** Classes that can still be missed (or must be attended) this month to stay at the 75% line. */
   buffer: { kind: "spare" | "need"; n: number } | null;
   today: string;
-  rooms?: { id: string; title: string; provider: "zoom" | "meet" | null }[];
+  rooms?: { id: string; title: string; planned: string; provider: "zoom" | "meet" | null }[];
   /** Minutes since midnight in India when the page was built: marks the class that is on now and the next one. */
   nowMin: number;
 };
@@ -124,7 +125,10 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
         ...base,
         name: ctx.name,
         enrolled: ctx.batchIds.length > 0,
-        rooms: student ? (await (await import("@/server/live-classes")).listRooms(db, (await import("@/server/scope")).makeScope(user), true)).map(({ id, title, provider }) => ({ id, title, provider })) : [],
+        rooms: student ? (await (await import("@/server/live-classes")).listRooms(db, (await import("@/server/scope")).makeScope(user)))
+          .filter(r => !r.endedAt && (r.startedAt || watchUntil(r) > Date.now()))
+          .map(({ id, title, provider, startedAt, plannedAt }) => ({ id, title, provider,
+            planned: startedAt ? "" : formatDate(todayIST(plannedAt)) + " · " + indiaTime(plannedAt) + " IST" })) : [],
         hasChild: true,
         balancePaise: fee.balancePaise,
         nextDue: fee.nextDue,
@@ -320,7 +324,12 @@ function Body({ home, t }: { home: Home; t: Translate }) {
         </p>
       )}
 
-      {home.rooms?.map(r => r.provider ? (
+      {home.rooms?.map(r => r.planned ? (
+        <a key={r.id} href={"/classes/" + r.id} className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface p-4 text-sm">
+          <span className="wrap-anywhere"><strong className="block">{r.title}</strong>{r.planned}</span>
+          <strong className="shrink-0 text-brand">Open class</strong>
+        </a>
+      ) : r.provider ? (
         <section key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand/30 bg-brand-tint p-4">
           <div><strong className="block wrap-anywhere">Live now · {r.title}</strong>
             <a className="text-sm font-semibold text-brand underline" href={"/classes/" + r.id}>Class companion</a>
@@ -330,7 +339,7 @@ function Body({ home, t }: { home: Home; t: Translate }) {
       ) : (
         <a key={r.id} className="press flex items-center justify-between gap-3 rounded-xl border border-brand/30 bg-brand-tint px-4 py-3 text-sm font-bold text-brand" href={`/classes/${r.id}`}>
           <span className="wrap-anywhere">Live now · {r.title}</span>
-          <span className="flex shrink-0 items-center gap-1">Join <ArrowRight size={16} aria-hidden /></span>
+          <span className="flex shrink-0 items-center gap-1">Join now <ArrowRight size={16} aria-hidden /></span>
         </a>
       ))}
 
@@ -389,7 +398,7 @@ function Body({ home, t }: { home: Home; t: Translate }) {
         <div className="min-w-0 space-y-4 lg:col-span-2">
           <Section title={t("home.classesToday")} badge={{ href: "/timetable", label: "Timetable" }}>
             {home.classes.length === 0 ? (
-              home.rooms?.length ? <Empty text="A class is live now." href="/classes" link="Open live classes" /> :
+              home.rooms?.some(r => !r.planned) ? <Empty text="A class is live now." href="/classes" link="Open live classes" /> :
               <Empty text={t("home.noClasses")} href={student ? "/learn" : "/parent/attendance"} link={student ? "Open study material" : "See attendance"} />
             ) : (
               <Card className="divide-y divide-line" data-testid="today-classes">

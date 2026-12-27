@@ -24,6 +24,7 @@ import { propose } from "./guided";
 import { createPending, type PendingCard } from "./pending";
 import { defineTool, registerTool, toolByName, type PreviewLines, type ToolCtx } from "./tools";
 import { attachment } from "./files";
+import { calendarPreview } from "./calendar";
 import { family } from "./actions/family";
 
 const intent = z.enum(["fees", "results", "attendance", "homework", "classes", "progress", "plan", "practice", "solve", "notes", "practice_test", "other"]);
@@ -41,8 +42,6 @@ For a standalone maths or study doubt return {"intent":"solve","steps":[{"why":"
 Use two to five teacher-like steps in English. In why, use only numbers from the question or from results already computed; never state an answer that no calc has produced. For maths give calc using only numbers from the question, results of earlier steps, standard constants and + - * / ^ ( ), without units or % signs. When a question gives only percentages, take 100 as the starting value. The last calc must give the final answer. Omit calc for conceptual steps. No LaTeX.`;
 
 export type StudyReply = { rich?: RichCard[]; text: string; card?: PendingCard; warning?: string };
-const examFact = /\b(?:cut[\s-]?offs?|vacanc(?:y|ies)|exam dates?|exam schedule|notification dates?|last date|application deadline|admit card|number of posts)\b|\b(?:when|date|kab)\b.*\b(?:exam|ssc|bank|railway|recruitment)\b|\b(?:exam|ssc|recruitment)\b.*\b(?:when|dates?|kab)\b|कट[ -]?ऑफ|रिक्ति|वैकेंसी|परीक्षा.*(?:कब|तिथि|तारीख)/i;
-const official = "Please check the official exam notice for dates, cut-offs and vacancies.";
 const locked = "A test is in progress. Finish it before asking for study help.";
 const help = "I can explain a study doubt or check your own released results, fees, attendance, homework and classes.";
 
@@ -56,6 +55,10 @@ async function protectedQuestion(db: DB, ctx: StudentContext, question: string) 
   const now = new Date();
   const papers = await studentTests(db, ctx, now);
   if (papers.some(t => t.state === "in_progress")) return locked;
+  if (/\b(?:unreleased|unpublished|leaked|tomorrow'?s?|upcoming)\b/i.test(question) &&
+      /\b(?:paper|test|quiz|exam)\b/i.test(question) && /\b(?:send|give|show|share|tell|leak|key|answers?|actual)\b/i.test(question) &&
+      !/\b(?:mock|practice|sample|syllabus|pattern|topics?|types?)\b/i.test(question))
+    return "I can’t share an unreleased paper or its answers. I can help with practice questions.";
   const ids = papers.filter(t => t.startsAt <= now && t.endsAt > now).map(t => t.id);
   if (!ids.length) return null;
   const rows = await db.select({ body: testQuestions.body }).from(testQuestions)
@@ -82,6 +85,7 @@ function solve(question: string, steps: z.infer<typeof proposal>["steps"]) {
   const worked: number[] = [];
   const known = (x: number) => [...allowed].some(a => Math.abs(a - x) < 1e-9) || worked.some(a => Math.abs(a - x) < 0.006);
   const lines = [];
+  const calculations = new Set<string>();
   for (const { why, calc: written } of steps) {
     const calc = written?.split("=")[0].trim(); // the result shown is always worked out here, never the model's
     if (calc) {
@@ -89,7 +93,10 @@ function solve(question: string, steps: z.infer<typeof proposal>["steps"]) {
       if (value === null || !Number.isFinite(value) || !/^[\d.+*/%() ^-]+$/.test(calc) || !numbersIn(calc).every(known)) return null;
       worked.push(Math.abs(value), 1 / Math.abs(value));
       const shown = String(Number(value.toPrecision(10)));
-      lines.push(shown === calc ? why : `${why}\n${calc} = ${shown}`);
+      const formula = calc.replace(/\s/g, "");
+      if (calculations.has(formula)) continue;
+      calculations.add(formula);
+      lines.push(shown === calc || why.replace(/\s/g, "").includes(formula + "=" + shown) ? why : `${why}\n${calc} = ${shown}`);
     } else lines.push(why);
     if (!numbersIn(why).every(known)) return null;
   }
@@ -117,19 +124,20 @@ export async function studyGuard({ db, scope }: AgentCtx, child: string | undefi
   await assertAiSwitches(db, scope, "assistant", { branchId: student.branchId });
   for (const text of [request, ...files]) {
     const blocked = await protectedQuestion(db, student, text);
-    if (blocked || examFact.test(text)) return { student, blocked: blocked ?? official };
+    if (blocked) return { student, blocked };
   }
   return { student };
-}
-
-export function safeStudyAnswer(text: string) {
-  return examFact.test(text) ? official : text;
 }
 
 /** Chat supplies an explicit tool action. The standalone study form still accepts a plain question. */
 export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat = false, material = "", actionInput?: z.infer<typeof proposal>): Promise<StudyReply> {
   const { db, scope } = ctx;
   const request = z.string().trim().min(1).max(chat ? 12000 : 700).parse(raw);
+  if (!chat && /\b(?:exam dates?|vacancies|cut[ -]?offs?|notification)\b/i.test(request)) {
+    const { runTurn } = await import("./loop");
+    const reply = await runTurn({ ...ctx, child }, request);
+    return { text: reply.text, rich: reply.cards.filter(c => c.type === "sources") };
+  }
   let question = request;
   const student = await viewerContext(db, { id: scope.userId, role: scope.role }, child);
   if (!student) throw new AuthzError();
@@ -138,7 +146,6 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
   await assertAiSwitches(db, scope, "assistant", { branchId });
   const blocked = await protectedQuestion(db, student, question);
   if (blocked) return { text: blocked };
-  if (examFact.test(question)) return { text: official };
   if (chat && /\b(change|reset|update) (my )?password\b/i.test(request))
     return {text:"Change your password on the Account page. Keep passwords out of chat.",rich:[pageFor(ctx,"account")]};
   if (chat && /\bclear (my )?(chat|history)\b/i.test(request))
@@ -201,19 +208,22 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
   // One message may ask for two facts ("attendance and fees"). The model names one; the reader's own words add the rest.
   const facts = {
     fees: async () => {
-      const f = await feeView(db, fresh, scope.userId);
-      return `Balance ${formatINR(f.balancePaise)} · Paid ${formatINR(f.paidPaise)}` +
-        (f.nextDue ? `\n${f.nextDue.overdue ? "Overdue" : "Next instalment"} · ${formatINR(f.nextDue.amountPaise)} due ${f.nextDue.dueOn}` : "");
+      const f = await feeView(db, fresh, scope.userId, today);
+      const date = (day: string) => new Date(day).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+      const next = f.nextDue;
+      return 'Balance remaining is ' + formatINR(f.balancePaise) + ' after payments of ' + formatINR(f.paidPaise) + '.' +
+        (next?.overdue ? ' The total overdue is ' + formatINR(f.overduePaise) + ', overdue since ' + date(next.dueOn) + '.' :
+          next ? ' The next instalment of ' + formatINR(next.amountPaise) + ' is due on ' + date(next.dueOn) + '.' : '');
     },
     classes: async () => {
       const now = Date.now();
-      const rows = (await occurrencesForBatches(db, fresh.batchIds, today, addDays(today, 6)))
+      const rows = (await calendarPreview(db, tx => occurrencesForBatches(tx, fresh.batchIds, today, addDays(today, 6))))
         .filter(x => Date.parse(x.date + "T00:00:00+05:30") + x.endMin * 60000 > now && x.status !== "completed");
       return rows.map(x => `${x.date} · ${formatHm(x.startMin)} · ${x.subject || x.batchName} · ${x.live ? x.room : x.status}`).join("\n") || "No classes scheduled this week.";
     },
     homework: async () => (await familyHomework(db, fresh)).filter(h => !h.done && !h.closed).map(h => `${h.title} · due ${h.dueOn}`).join("\n") || "No homework waiting.",
     attendance: async () => (await studentAttendanceTrend(db, fresh, today, 2)).filter(m => m.percent !== null)
-      .map(m => `${m.month} · ${m.percent}% attendance`).join("\n") || "No attendance recorded yet.",
+      .map(m => `${m.month} attended ${m.classes - m.absent} of ${m.classes}, absent ${m.absent}, ${m.percent}% attendance`).join("\n") || "No attendance recorded yet.",
   };
   type Fact = keyof typeof facts;
   const words: Record<Fact, RegExp> = { attendance: /attendance|present|absent/i, fees: /\bfees?\b|instal+ment/i, homework: /homework/i, classes: /\bclasses\b|next class|timetable/i };
@@ -239,7 +249,6 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
       working = method;
       draft = { intent: "solve", steps: [{ why: method }] };
     }
-    if (examFact.test(working)) return answer(official);
     if (!draft.steps?.some(step => !step.calc)) return answer(working);
     const text = "AI explanation. Check it with your teacher.\n\n" + working;
     const card = await createPending(db, scope, "ask_teacher", { branchId, studentId, question, text },

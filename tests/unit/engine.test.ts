@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { batches, feePlans, students } from "@/db/schema";
+import { batches, feePlans, students, timetableOccurrences } from "@/db/schema";
 import { getLibrary } from "@/server/content";
 import { todayIST, addDays } from "@/lib/money";
 import { listOccurrences } from "@/server/occurrences";
@@ -39,6 +39,28 @@ function propose(scope: Scope, name: string, args: object, text = "Please prepar
 }
 
 describe("streaming assistant", () => {
+  it("reads a teacher's report without persisting projected lessons", async () => {
+    const count = () => db.$count(timetableOccurrences);
+    const before = await count();
+    const reply = await propose(owner, "person_report", { name: "Abhishek Verma" }, "Full report for Abhishek Verma");
+    expect(reply.cards).toContainEqual(expect.objectContaining({ title: "Abhishek Verma" }));
+    expect(reply.cards.some(c => c.type === "report")).toBe(true);
+    expect(await count()).toBe(before);
+  });
+
+  it("keeps the collection period and net amount when regrouping the graph", async () => {
+    const payments = { dataset: "payments", measures: [{ column: "net", fn: "sum" }], from: todayIST().slice(0, 8) + "01", to: todayIST() };
+    const daily = await propose(owner, "query_data", { ...payments, group_by: ["date"] }, "Graph net collections this month");
+    const grouped = await propose(owner, "query_data", { ...payments, group_by: ["batch"] }, "Graph by batch");
+    const total = (reply: typeof daily) => {
+      const chart = reply.cards.find(c => c.type === "chart");
+      expect(chart?.unit).toBe("rupees");
+      return chart!.series[0].values.reduce((a, b) => a + b, 0);
+    };
+    expect(total(grouped)).toBe(total(daily));
+    expect(JSON.stringify(grouped.cards)).toMatch(/batch/i);
+  });
+
   it("limits classroom operations and live reports by role", async () => {
     expect(toolsFor("teacher").map(t => t.name)).not.toContain("order_status");
     expect(toolsFor("branch_admin").map(t => t.name)).not.toContain("centre_overview");

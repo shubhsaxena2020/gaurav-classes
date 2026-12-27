@@ -1,5 +1,7 @@
 import { beforeAll, expect, it } from "vitest";
 import { sql, type SQL } from "drizzle-orm";
+import { addDays, todayIST } from "@/lib/money";
+import { timetableOccurrences, attendanceSheets, attendanceExceptions } from "@/db/schema";
 import { createTestDb, type DB } from "@/db";
 import { DEMO_IDS as ids } from "@/db/seed";
 import { loadAuthedUser } from "@/server/auth-core";
@@ -8,6 +10,9 @@ import { execRows } from "@/server/attendance";
 import { toolsFor, toolDefs, type ToolCtx } from "@/server/ai/agent/tools";
 import { WorkResults } from "@/server/ai/agent/work";
 import { datasetsFor } from "@/server/ai/agent/data";
+import { updatePreference } from "@/server/ai/agent/preferences";
+import { attendance } from "@/server/ai/agent/datasets/learning";
+import { insightLines } from "@/server/ai/agent/insights";
 import { viewer } from "@/server/ai/agent/datasets/family";
 import { refreshReport } from "@/server/ai/agent/reports";
 import { Boundary, outbound, rosterNames } from "@/server/ai/boundary";
@@ -166,4 +171,113 @@ it("supports all filter operators and rejects an untrusted chart input", async (
     expect((await read(owner, "payments", { filters: [{ column, op, value }] })).rows).toEqual(expected);
   }
   await expect(refreshReport(owner, { tool: "make_chart", args: { input: { tool: "record_fee", args: {} } } })).rejects.toThrow();
+});
+
+it("compares like attendance windows, combines risk signals and gives concrete next steps", () => {
+  const days = ["01","02","03","08","09","10"].map((d,i)=>({
+    batch:"Morning",batch_id:"b",student:"Riya",student_id:"r",date:"2026-12-"+d,classes:i===3?4:1,absent:i===3?3:0
+  }));
+  const data = {
+    days,trend:[],dues:[],risk:[],
+    marks:[1,2].map(i=>({student_id:"r",score:i,maximum:10})),
+    fees:[{student_id:"r",student:"Riya",batch:"Morning",overdue:12.34,overdue_since:"2026-11-30"}],
+    parts:[1,2,3].map(i=>({student_id:i,test:"Mock",test_id:"t",subject:"Maths",topic:"Ratios",maximum:10,score:3})),
+    batches:[{status:"active",batch:"Morning",course:"Maths",capacity:30,enrolled:30}],
+    homework:[{teacher:"M",batch:"Morning",homework:"Fractions",total:20,done:8,date:"2026-12-10"}],
+    enquiries:[{name:"Riya",date:"2026-12-09",status:"pending"}],
+  };
+  const {lines,gaps} = insightLines(data,"2026-12-14","2026-12-08",false);
+  expect(lines).toHaveLength(7);
+  expect(lines.every(l=>l.next.length>5 && /\d/.test(l.detail))).toBe(true);
+  expect(lines.find(l=>l.topic==="Attendance")!.detail).toContain("100% to 50%");
+  expect(lines.find(l=>l.topic==="Student follow-up")!.detail).toMatch(/66\.7% attendance.*9 lessons.*15% marks.*12.34 overdue/);
+  expect(gaps.join(" ")).toContain("Teacher checks are not recorded");
+  const sparse = insightLines({days:days.slice(0,2),trend:[],parts:data.parts.slice(0,2)},"2026-12-14","2026-12-08",false);
+  expect(sparse.lines).toHaveLength(0);
+  expect(sparse.gaps).toHaveLength(2);
+});
+it("refreshes insights with current permissions and never ranks another child",async () => {
+  const all = await run(owner,"insights",{period:"this_month"});
+  if(all.kind!=="answer" || all.card?.type!=="report") throw Error();
+  expect((await refreshReport(owner,all.card.source!)).title).toBe("Needs attention");
+  const teacher = await context(ids.teacherMath);
+  expect(await run(teacher,"insights",{topic:"dues"})).toMatchObject({kind:"error"});
+  expect(JSON.stringify(await run(teacher,"insights",{}))).not.toMatch(/overdue fees|unpaid instalment|₹/i);
+  for(const user of [ids.parent,ids.student]) {
+    const ctx = await context(user);
+    expect(await run(ctx,"insights",{topic:"batches"})).toMatchObject({kind:"error"});
+    const result = await run(ctx,"insights",{});
+    expect(result.kind).toBe("answer");
+    expect(JSON.stringify(result)).not.toMatch(/rank|Aarav|Meera|batch_average|participants/i);
+  }
+  await expect(run({...await context(ids.parent),child:ids.stuAarav},"insights",{})).rejects.toThrow();
+});
+it("reports the whole queue, orders urgent items, and flags one strong risk without ranking families",()=>{
+  const fees=Array.from({length:30},(_,i)=>({student_id:String(i),student:"Student "+i,overdue:100.01,overdue_since:"2026-11-12"}));
+  const batches=[{status:"active",batch:"Empty",capacity:3,enrolled:0},{status:"active",batch:"Full",capacity:3,enrolled:3}];
+  const marks=[{student_id:"1",student:"One",date:"2026-10-01",score:6,maximum:20},
+    {student_id:"2",student:"Two",date:"2026-09-01",score:16,maximum:20}];
+  const days=["01","02","03","08","09","10"].map((d,i)=>({
+    date:"2026-12-"+d,batch:"Morning",batch_id:"b",student_id:"3",student:"Three",classes:100,absent:i>=3?11:10
+  }));
+  const {sections}=insightLines({fees,dues:[],days,marks,risk:[],trend:[],batches},"2026-12-14","2026-12-08",false);
+  expect(sections.find(s=>s.heading==="Dues")).toMatchObject({count:30,students:30,overdue:3000.30,text:expect.stringMatching(/30 .*3,000.30/)});
+  const secondAccount={...fees[0],overdue:0.01};
+  expect(insightLines({fees:[...fees,secondAccount],dues:[]},"2026-12-14","2026-12-08",false).sections[0])
+    .toMatchObject({students:30,count:31,overdue:3000.31});
+  expect(sections.find(s=>s.heading==="Student follow-up")?.items.map(i=>i.detail)).toEqual([expect.stringContaining("One · 30%")]);
+  expect(sections.find(s=>s.heading==="Capacity")?.items[0].detail).toContain("Full");
+  expect(sections.some(s=>s.heading==="Attendance")).toBe(false);
+  const missed=[1,2,3].map(d=>({date:"2026-12-0"+d,student_id:"4",student:"Four",classes:1,absent:1}));
+  expect(insightLines({days:missed,risk:[]},"2026-12-14","2026-12-08",false).lines[0].detail).toContain("3 consecutive absences");
+});
+
+it("identifies the learner who missed the last three marked days in the demo roster",async()=>{
+  const ctx={...owner,now:new Date(+owner.now+7*86400000)};
+  const today=todayIST(ctx.now);
+  const dates=[0,1,2].map(n=>addDays(today,-n));
+  const sheets=await db.insert(attendanceSheets).values(dates.map(sheetDate=>({
+    sheetDate,batchId:ids.batchGnMaths10,branchId:ids.geeta,rosterSize:3,
+  }))).returning();
+  await db.insert(attendanceExceptions).values(sheets.map(s=>({sheetId:s.id,studentId:ids.stuAarav,code:"absent" as const})));
+  const result=await run(ctx,"insights",{topic:"risk"});
+  if(result.kind!=="answer" || result.card?.type!=="report") throw Error();
+  const alerts=result.card.sections.find(s=>s.heading==="Student follow-up")?.rows ?? [];
+  expect(alerts.filter(r=>String(r[0]).includes("consecutive absences")).map(r=>r[0]))
+    .toEqual([expect.stringMatching(/Aarav .*3 consecutive absences/)]);
+});
+
+it("expands a saved alias with blank optional fields and ignores a class with a legacy sheet",async()=>{
+  const ctx={...owner,now:new Date(+owner.now+11*86400000)};
+  const yesterday=addDays(todayIST(ctx.now),-1);
+  await db.insert(attendanceSheets).values({batchId:ids.batchGnMaths10,branchId:ids.geeta,sheetDate:yesterday,rosterSize:3}).onConflictDoNothing();
+  await updatePreference(db,owner.scope,"Call the Class 10 Morning batch M1",false);
+  const records=await read(owner,"attendance",{filters:[{column:"batch",op:"is",value:"M1"}],from:"",to:"",columns:[]});
+  expect(records.rows.length).toBeGreaterThan(0);
+  expect(new Set(records.rows.map(r=>r.batch))).toEqual(new Set(["Class 10 Morning"]));
+  await db.insert(timetableOccurrences).values([ids.batchGnMaths10,ids.batchGnScience12].map(batchId=>({
+    batchId,branchId:ids.geeta,date:yesterday,subject:"Sheet check",startMin:600,endMin:660,status:"scheduled" as const,
+  })));
+  const report=await run(ctx,"insights",{topic:"classes"});
+  if(report.kind!=="answer"||report.card?.type!=="report") throw Error();
+  const rows=report.card.sections.find(s=>s.heading==="Missing attendance")?.rows??[];
+  expect(rows.filter(r=>String(r[0]).includes("Sheet check"))).toHaveLength(1);
+});
+
+it("defaults to the India month and returns only per-person totals for a year unless one learner is selected",async()=>{
+  const to=todayIST(owner.now), from=addDays(to,-364);
+  const current=await read(owner,"attendance");
+  expect(current.basis).toContain("Current month to date");
+  expect(current.rows.every(r=>String(r.date).slice(0,7)===to.slice(0,7))).toBe(true);
+  const daily=await attendance(owner,{from,to});
+  const year=await read(owner,"attendance",{from,to});
+  expect(year.rows.length).toBe(new Set(daily.map(r=>r.student_id+r.batch_id)).size);
+  for(const row of year.rows) {
+    expect(row).not.toHaveProperty("date");
+    const days=daily.filter(r=>r.batch_id===row.batch_id&&r.student_id===row.student_id);
+    for(const k of ["classes","absent","present","late","medical","leave"] as const)
+      expect(row[k]).toBe(days.reduce((n,r)=>n+r[k],0));
+  }
+  const one=await read(owner,"attendance",{from,to,filters:[{column:"student_id",op:"is",value:ids.stuAarav}]});
+  expect(one.rows.map(r=>r.date)).toEqual(daily.filter(r=>r.student_id===ids.stuAarav).map(r=>r.date));
 });

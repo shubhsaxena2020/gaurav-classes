@@ -1,6 +1,8 @@
 -- A transfer affects only future rosters. Keep the student's membership on already saved sheets.
 ALTER TABLE attendance_sheets ADD COLUMN transfer_roster jsonb NOT NULL DEFAULT '{}';
 --> statement-breakpoint
+ALTER TABLE timetable_slots ADD COLUMN effective_from date;
+--> statement-breakpoint
 CREATE TABLE assistant_preferences (
   user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   facts jsonb NOT NULL DEFAULT '[]',

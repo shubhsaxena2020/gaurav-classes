@@ -1,12 +1,12 @@
 import { eq, and } from "drizzle-orm";
 import { enrolments, feeInstalments } from "@/db/schema";
 import { branchCond } from "../../../scope";
-import { restoreFeeTx, type FeeSnapshot } from "../../../fees";
+import { getBatch } from "../../../academic";
 import type { Undo } from "./base";
 import { z } from "zod";
 import { addDays, formatINR, todayIST } from "@/lib/money";
 import { clean, enrolStudent, moveEnrolment, getStudent, listEnrolments, setEnrolmentStatus, setStudentActive, updateStudent } from "../../../students";
-import { computeFee, enrolmentFees, listFeePlans, listPayments, refundPayment, setEnrolmentFee } from "../../../fees";
+import { computeFee, restoreFeeTx, getFeePlan, type FeeSnapshot, enrolmentFees, listFeePlans, listPayments, setEnrolmentFee } from "../../../fees";
 import { toolByName, type ToolCtx } from "../tools";
 import { action, Ask, batch, change, day, describe, money, need, pick, student, text } from "./base";
 
@@ -89,13 +89,15 @@ export const students = [
     "students.manage",
     z.strictObject({ student: text, changes: z.strictObject(fields).partial() }),
     async (c, { student: key, changes }) => {
-      const s = need(await getStudent(c.db, c.scope, (await student(c, key)).id), "Which student?");
+      const s = need(c.editRows?.get(key) ?? await getStudent(c.db, c.scope, (await student(c, key)).id), "Which student?");
+      if (!s.active) throw new Ask("Activate this student before editing.");
       const values = clean({ ...s, ...changes });
       const keys = Object.keys(changes) as (keyof typeof changes)[];
       if (!keys.length) throw new Ask("What should change?");
       const show = (r: typeof values) => describe(Object.fromEntries(keys.map((k) => [k, r[k]])));
-      return change(s.name, show(s), show(values), s, (db) => updateStudent(db, c.scope, s.id, { ...values, branchId: s.branchId }, { ip: c.ip }),
-        reverse("edit_student", { fields: Object.fromEntries(keys.map(k => [k,s[k]])) }));
+      const undo = reverse("edit_student", { fields: Object.fromEntries(keys.map(k => [k,s[k]])) });
+      const plan = change(s.name, show(s), show(values), s, (db) => updateStudent(db, c.scope, s.id, { ...values, branchId: s.branchId }, { ip: c.ip }), undo);
+      return values.phone === s.phone ? { ...plan, edit: { student:s, values, active:s.active }, reverse:undo } : plan;
     },
   ),
   action(
@@ -104,10 +106,11 @@ export const students = [
     "students.manage",
     z.strictObject({ student: text, active: z.boolean() }),
     async (c, v) => {
-      const s = need(await getStudent(c.db, c.scope, (await student(c, v.student, undefined, true)).id), "Which student?");
-      return change(s.name, s.active ? "Active" : "Inactive", v.active ? "Active" : "Inactive", s, (db) =>
-        setStudentActive(db, c.scope, s.id, v.active, c.ip), reverse("student_active", {active:s.active}),
-      );
+      const s = need(c.editRows?.get(v.student) ?? await getStudent(c.db, c.scope, (await student(c, v.student, undefined, true)).id), "Which student?");
+      const undo = reverse("student_active", {active:s.active});
+      const plan = change(s.name, s.active ? "Active" : "Inactive", v.active ? "Active" : "Inactive", s,
+        db => setStudentActive(db, c.scope, s.id, v.active, c.ip), undo);
+      return { ...plan, edit:{ student:s, values:s, active:v.active }, reverse:undo };
     },
   ),
   action(
@@ -143,7 +146,7 @@ export const students = [
     "move_batch",
     "Move a student or an entire active roster",
     "students.manage",
-    z.strictObject({ student: text.describe("Name or exactly ALL if explicitly requested"), from: text, to: text, fees: z.enum(["carry","keep"]).optional().describe("Ask first unless explicitly told to preserve fees. Keep cancels the move.") }),
+    z.strictObject({ student: text.describe("Name or exactly ALL if explicitly requested"), from: text, to: text }),
     async (c, v) => {
       const from = await batch(c, v.from),
         to = await batch(c, v.to);
@@ -155,18 +158,17 @@ export const students = [
           : [await enrolment(c, { student: v.student, batch: v.from })];
       const existing = await listEnrolments(c.db, c.scope, { batchId: to.id });
       const fees = await enrolmentFees(c.db, c.scope, rows.map(e => e.id));
-      const money = (f: typeof fees[number]) => formatINR(f.balancePaise) + " unpaid, " + formatINR(f.netPaidPaise) + " paid on " + from.name;
-      const affected = fees.filter(f => f.balancePaise || f.paidPaise);
-      if (v.fees === "keep") throw new Ask("The original enrolments and fees stay unchanged. No move.");
-      if (affected.length && !c.actionId && !v.fees && !/without changing (?:her |his |their |the )?fees|carry (?:the )?fee accounts?/i.test(c.userText ?? ""))
-        throw new Ask(affected.map(f => f.studentName + ": " + money(f)).join("\n") +
-          "\nCarry the fee accounts to " + to.name + " or leave the enrolments unchanged?", ["Carry fee accounts", "Keep unchanged"]);
+      const target = need(await getBatch(c.db,c.scope,to.id),"Which target batch?");
+      const plan = target.feePlanId ? await getFeePlan(c.db,c.scope,target.feePlanId) : null;
       const byId = new Map(fees.map(f => [f.enrolmentId, f]));
       return rows.map(e => {
         const fee = byId.get(e.id)!;
-        return change(e.studentName, money(fee), to.name + " from " + todayIST(c.now) +
-          ". Same account, payments and instalments. Earlier attendance stays with " + from.name + ".",
-          [e, fee, to, existing.find(r => r.studentId === e.studentId)],
+        const difference = plan && plan.id !== e.feePlanId ?
+          " The fee stays " + formatINR(e.totalFeePaise) + ". " + to.name + " normally charges " +
+            formatINR(computeFee(plan.totalPaise,0,plan.gstPercent).totalPaise) + "." : "";
+        return change(e.studentName, from.name + ", " + formatINR(fee.netPaidPaise) + " paid", to.name + " from " + todayIST(c.now) +
+          ". " + formatINR(fee.balancePaise) + " unpaid moves with the student. Instalments stay the same." + difference,
+          [e, fee, to, plan, existing.find(r => r.studentId === e.studentId)],
           db => moveEnrolment(db, c.scope, { id: e.id, from: from.id, to: to.id }, c.ip),
           reverse("move_batch",{batchId:from.id,batchName:from.name,joinedOn:e.joinedOn}));
       });
@@ -204,40 +206,6 @@ export const students = [
           await setEnrolmentFee(db, c.scope, e.id, { feePlanId: plan.id, discountPaise, discountReason: v.reason ?? "" });
           return (await db.select().from(enrolments).where(eq(enrolments.id,e.id)))[0];
         }, reverse("assign_fee_plan",{fee,schedule}),
-      );
-    },
-  ),
-  action(
-    "refund",
-    "Refund a receipt",
-    "fees.refund",
-    z.strictObject({
-      receipt: text,
-      amount: money,
-      reason: text.min(3),
-      mode: z.enum(["cash", "upi", "bank", "cheque"]).optional(),
-      date: day.optional(),
-    }),
-    async (c, v) => {
-      const rows = await listPayments(c.db, c.scope, { receipt: v.receipt });
-      if (rows.length !== 1)
-        throw new Ask(
-          "Which printed receipt?",
-          rows.map((r) => r.receiptLabel),
-        );
-      const p = rows[0],
-        left = p.amountPaise - p.refundedPaise,
-        amountPaise = Math.round(v.amount * 100);
-      if (!amountPaise || amountPaise > left) throw new Ask("Enter an amount up to " + formatINR(left) + ".");
-      const mode = v.mode ?? p.mode,
-        refundedOn = v.date ?? todayIST(c.now);
-      return change(
-        p.studentName + " · " + p.receiptLabel,
-        formatINR(left),
-        formatINR(left - amountPaise) + " after refund of " + formatINR(amountPaise) + " by " + mode + " on " + refundedOn + " (" + v.reason + ")",
-        p,
-        (db) =>
-          refundPayment(db, c.scope, { paymentId: p.id, reason: v.reason, amountPaise, mode, refundedOn, idempotencyKey: "ai-" + c.actionId }, c.ip),
       );
     },
   ),

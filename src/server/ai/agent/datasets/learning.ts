@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { batches, enrolments, homework, homeworkDone, students, tests, users } from "@/db/schema";
+import { timetableOccurrences as occurrence, batches, enrolments, homework, homeworkDone, students, tests, users } from "@/db/schema";
 import { attendancePercent } from "@/lib/attendance-rules";
 import { addDays, todayIST } from "@/lib/money";
 import { workableBatches, type StudentContext } from "../../../access";
@@ -9,6 +9,7 @@ import { syllabusBySubject } from "../../../dashboards";
 import { listStaffHomework } from "../../../homework";
 import { examRows } from "./scores";
 import { occurrencesForBatches, MAX_WINDOW_DAYS } from "../../../occurrences";
+import { calendarPreview } from "../calendar";
 import { branchCond, inScope } from "../../../scope";
 import { listTests } from "../../../tests";
 import { formatHm, listSlots, WEEKDAYS } from "../../../timetable";
@@ -26,16 +27,16 @@ export async function attendance({ db, scope }: ToolCtx, range: Range, child?: S
   const rows = execRows<{ student: string; student_id: string; batch: string; batch_id: string; date: string; classes: number;
     present: number; late: number; absent: number; leave: number; medical: number }>(await db.execute(sql`
     select ${batchOnly ? sql`null` : sql`st.name`} as student, ${batchOnly ? sql`null` : sql`st.id`} as student_id,
-      b.name as batch, b.id as batch_id, sh.sheet_date::text as date, count(*)::int as classes,
+      b.name as batch, b.id as batch_id, ${range.summary ? sql`null::text` : sql`sh.sheet_date::text`} as date, count(*)::int as classes,
       count(*) filter(where x.code is null)::int as present, count(*) filter(where x.code='late')::int as late,
       count(*) filter(where x.code='absent')::int as absent, count(*) filter(where x.code='leave')::int as "leave",
       count(*) filter(where x.code='medical')::int as medical
     from attendance_sheets sh join batches b on b.id=sh.batch_id and b.branch_id=sh.branch_id
     join students st on st.branch_id=sh.branch_id and st.active and st.deleted_at is null
-      and (coalesce((sh.transfer_roster->>st.id::text)::boolean,exists (select from enrolments en where en.batch_id=sh.batch_id and en.student_id=st.id and en.status='active' and en.joined_on<=sh.sheet_date))
-        or (sh.occurrence_id is not null and sh.purchase_ids ? st.id::text))
+    left join enrolments en on en.batch_id=sh.batch_id and en.student_id=st.id and en.status='active' and en.joined_on<=sh.sheet_date
     left join attendance_exceptions x on x.sheet_id=sh.id and x.student_id=st.id
-    where sh.counts and sh.batch_id in (${sql.join(ids.map(id => sql`${id}::uuid`), sql`, `)})
+    where sh.counts and (coalesce((sh.transfer_roster->>st.id::text)::boolean,en.id is not null)
+      or (sh.occurrence_id is not null and sh.purchase_ids ? st.id::text)) and sh.batch_id in (${sql.join(ids.map(id => sql`${id}::uuid`), sql`, `)})
     ${child ? sql`and st.id=${child.studentId} and sh.branch_id=${child.branchId}` : sql``}
     ${studentId ? sql`and st.id=${studentId}` : sql``}
     ${range.studentIds ? sql`and st.id in (select jsonb_array_elements_text(${JSON.stringify(range.studentIds)}::jsonb)::uuid)` : sql``}
@@ -66,10 +67,28 @@ export async function classes(ctx: ToolCtx, range: Range, child?: StudentContext
   const rows: Row[] = [];
   for (let day = from; day <= to; day = addDays(day, MAX_WINDOW_DAYS + 1)) {
     const end = addDays(day, MAX_WINDOW_DAYS);
-    const list = await occurrencesForBatches(ctx.db, ids, day, end > to ? to : end);
+    const list = await calendarPreview(ctx.db, db => occurrencesForBatches(db, ids, day, end > to ? to : end));
     for (const s of list) if (inScope(ctx.scope, s.branchId)) rows.push({ ...slot(s), date: s.date, status: s.status, cover: s.badges.some(b => b.kind === "substitute") ? "yes" : "no" });
   }
   return rows;
+}
+
+// An older attendance sheet without an occurrence covers its whole batch and date.
+export async function classAlerts(ctx: ToolCtx, today: string): Promise<Row[]> {
+  const ids = (await workableBatches(ctx.db, ctx.scope)).map(b => b.id);
+  if (!ids.length) return [];
+  const yesterday = addDays(today, -1);
+  return calendarPreview(ctx.db, async db => {
+    const classes = await occurrencesForBatches(db, ids, yesterday, today);
+    const missing = await db.select({ id: occurrence.id }).from(occurrence).where(and(
+      inArray(occurrence.batchId, ids), eq(occurrence.date, yesterday), eq(occurrence.countsForAttendance, true),
+      sql`not exists (select from attendance_sheets sh where sh.occurrence_id=${occurrence.id}
+        or (sh.occurrence_id is null and sh.batch_id=${occurrence.batchId} and sh.sheet_date=${occurrence.date}))`
+    ));
+    const unmarked = new Set(missing.map(r => r.id));
+    return classes.filter(s => inScope(ctx.scope, s.branchId) && (s.date === today || unmarked.has(s.id)))
+      .map(s => ({ ...slot(s), date: s.date, status: s.status, reason: s.reasonCode }));
+  });
 }
 
 export const task = { batch: "text", subject: "text", homework: "text", date: "date", status: "text", submitted: "date" } as const;
@@ -88,13 +107,13 @@ export async function submissions(ctx: ToolCtx, child?: StudentContext, range: R
 }
 
 export const learning = [
-  dataset("attendance", "Counted lessons per student, batch and day. Only absence lowers attendance.", "attendance.mark", personalAttendance, attendance),
-  dataset("batch_attendance", "Student lesson counts per batch and day. Leave and late count as attended.", "attendance.mark", daily, (ctx, range) => attendance(ctx, range, undefined, true)),
-  dataset("tests", "All tests by end date, including drafts.", "tests.manage", { ...exam, batch_id: "text", teacher_id: "text", teacher: "text", status: "text", questions: "number", submitted: "number" }, async ({ db, scope, now }) => {
+  dataset("attendance", "Counted lessons. Defaults to this month. Over 31 days, totals per student and batch. Only absence lowers attendance.", "attendance.mark", personalAttendance, attendance),
+  dataset("batch_attendance", "Student lesson counts by batch. Defaults to this month. Leave and late count as attended.", "attendance.mark", daily, (ctx, range) => attendance(ctx, range, undefined, true)),
+  dataset("tests", "All tests by end date, including drafts.", "tests.manage", { ...exam, starts: "date", batch_id: "text", teacher_id: "text", teacher: "text", status: "text", questions: "number", submitted: "number" }, async ({ db, scope, now }) => {
     const rows = await listTests(db, scope, now);
     const authors = await db.select({ id: tests.id, teacher_id: tests.createdBy, teacher: users.name }).from(tests).leftJoin(users, eq(users.id, tests.createdBy)).where(inArray(tests.id, rows.map(t => t.id)));
     const byId = new Map(authors.map(t => [t.id, t]));
-    return rows.map(t => ({ test_id: t.id, test: t.title, batch: t.batchName, batch_id: t.batchId, date: todayIST(t.endsAt), teacher: byId.get(t.id)?.teacher ?? null,
+    return rows.map(t => ({ test_id: t.id, test: t.title, batch: t.batchName, batch_id: t.batchId, date: todayIST(t.endsAt), starts: todayIST(t.startsAt), teacher: byId.get(t.id)?.teacher ?? null,
       teacher_id: byId.get(t.id)?.teacher_id ?? null, status: t.phase, questions: t.questions, submitted: t.submitted }));
   }),
   dataset("test_results", "Submitted tests per student with rank and batch average, by test end date.", "tests.manage", { ...pupil, ...scores }, (ctx, range) => results(ctx, false, undefined, range)),

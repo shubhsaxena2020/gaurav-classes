@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { afterCursor, decodeCursor, finishPage, pageSize, studentSearchCond, type Page } from "./paging";
 import type { DB } from "@/db";
-import { batches, branches, enrolments, programmes, registrationRequests, students, users } from "@/db/schema";
+import { auditLog, batches, branches, enrolments, programmes, registrationRequests, students, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { can } from "@/lib/permissions";
 import { AuthzError, UserError } from "@/lib/errors";
@@ -101,6 +101,10 @@ export async function listStudents(db: DB, scope: Scope, opts: StudentListOpts &
 /** Null (never the row) when the student is outside the caller scope. */
 export async function getStudent(db: DB, scope: Scope, id: string): Promise<StudentRow | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  return (await studentsById(db,scope,[id]))[0] ?? null;
+}
+
+export async function studentsById(db:DB,scope:Scope,ids:string[]):Promise<StudentRow[]> {
   const rows = await db
     .select({
       s: students,
@@ -110,10 +114,8 @@ export async function getStudent(db: DB, scope: Scope, id: string): Promise<Stud
     })
     .from(students)
     .innerJoin(branches, eq(branches.id, students.branchId))
-    .where(and(eq(students.id, id), isNull(students.deletedAt), branchCond(scope, students.branchId)))
-    .limit(1);
-  const r = rows[0];
-  return r ? { ...r.s, branchName: r.branchName, activeEnrolments: r.activeEnrolments, createdKey: r.createdKey } : null;
+    .where(and(inArray(students.id,ids), isNull(students.deletedAt), branchCond(scope, students.branchId)));
+  return rows.map(r => ({ ...r.s, branchName:r.branchName, activeEnrolments:r.activeEnrolments, createdKey:r.createdKey }));
 }
 
 export function clean(input: StudentInput) {
@@ -164,6 +166,28 @@ export async function updateStudent(db: DB, scope: Scope, id: string, input: Stu
   const [row] = await db.update(students).set({ ...c, updatedAt: new Date() }).where(eq(students.id, id)).returning();
   await audit(db, { userId: scope.userId, userName: scope.userName, branchId: row.branchId, action: "student.update", entity: "student", entityId: id, ip: opts.ip });
   return row;
+}
+
+export type StudentEdit = { student: StudentRow; values: ReturnType<typeof clean>; active: boolean };
+
+// Called inside the serializable confirmation that re-read and verified every preview line.
+// Sign-in number changes still use updateStudent, with its duplicate and account checks.
+export async function saveStudentEdits(db: DB, scope: Scope, edits: StudentEdit[], ip: string) {
+  if (!can(scope.role, "students.manage") || edits.some(e => e.student.phone !== e.values.phone)) throw new AuthzError();
+  const rows = edits.map(({ student, values, active }) => ({ key:student.id, name:values.name, guardianName:values.guardianName, guardianPhone:values.guardianPhone, school:values.school, className:values.className, active }));
+  const changed = await db.update(students).set({
+    name: sql`v.name`, guardianName: sql`v."guardianName"`, guardianPhone: sql`v."guardianPhone"`,
+    school: sql`v.school`, className: sql`v."className"`, active: sql`v.active`, updatedAt: new Date(),
+  }).from(sql`jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) as v(key uuid, name text, "guardianName" text,
+    "guardianPhone" text, school text, "className" text, active boolean)`)
+    .where(and(sql`${students.id}=v.key`,branchCond(scope,students.branchId),isNull(students.deletedAt)))
+    .returning({id:students.id,updatedAt:students.updatedAt});
+  if (changed.length !== rows.length) throw new UserError("A student changed. Review the preview again.");
+  await db.insert(auditLog).values(edits.map(({student,active})=>({
+    userId:scope.userId,userName:scope.userName,branchId:student.branchId,entity:"student",entityId:student.id,ip,
+    action:active===student.active?"student.update":active?"student.activate":"student.deactivate",details:{via:"ai_assistant"},
+  })));
+  return new Map(changed.map(row=>[row.id,row]));
 }
 
 export async function setStudentActive(db: DB, scope: Scope, id: string, active: boolean, ip = "") {

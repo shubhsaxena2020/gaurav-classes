@@ -14,7 +14,8 @@ export async function teacherScores({ db, scope }: ToolCtx, papers: Row[]) {
   const maxima = db.select({ id: q.testId, marks: sql<number>`sum(${q.marks})`.as("marks") })
     .from(q).where(inArray(q.testId, ids)).groupBy(q.testId).as("maxima");
   const rows = await db.select({ id: a.batchId, attempts: sql<number>`count(*)::int`,
-    average: sql<number>`(round(avg(coalesce(${a.scoreHundredths},0)))/100)::float8`,
+    average: sql<number>`round(avg(coalesce(${a.scoreHundredths},0))/100,1)::float8`,
+    maximum: sql<number>`round(avg(${maxima.marks})/100,1)::float8`,
     percent: sql<number>`round(100.0*sum(coalesce(${a.scoreHundredths},0))/nullif(sum(${maxima.marks}),0),1)::float8` })
     .from(a).leftJoin(maxima, eq(maxima.id, a.testId)).where(and(inArray(a.testId, ids),
       branchCond(scope, a.branchId), isNotNull(a.submittedAt))).groupBy(a.batchId);
@@ -22,8 +23,8 @@ export async function teacherScores({ db, scope }: ToolCtx, papers: Row[]) {
 }
 
 // Rank the whole paper before selecting a student. Load only the selected attempts' answers.
-export async function examRows({ db, scope, now }: ToolCtx, range: Range, child?: StudentContext, topics = true) {
-  const list = child ? (await studentTests(db, child, now)).filter(t => t.state === "results") : await listTests(db, scope, now);
+export async function examRows({ db, scope, now }: ToolCtx, range: Range, child?: StudentContext, topics = true, releasedOnly = false) {
+  const list = child ? (await studentTests(db, child, now)).filter(t => t.state === "results") : (await listTests(db, scope, now)).filter(t => !releasedOnly || (t.resultsPublished && t.phase === "closed"));
   const visible = list.filter(t => (!range.batchIds || range.batchIds.includes(t.batchId)) &&
     (!range.from || todayIST(t.endsAt) >= range.from) && (!range.to || todayIST(t.endsAt) <= range.to));
   const ids = child ? [child.studentId] : range.studentIds;
@@ -45,7 +46,7 @@ export async function examRows({ db, scope, now }: ToolCtx, range: Range, child?
   const paperIds = [...new Set(selected.map(x => x.r.test))];
   const [questions, answers] = await Promise.all([
     db.select().from(testQuestions).where(inArray(testQuestions.testId, paperIds)),
-    topics ? db.select().from(attemptAnswers).where(inArray(attemptAnswers.attemptId, selected.map(x => x.r.attempt))) : [],
+    topics ? db.select().from(attemptAnswers).where(sql`${attemptAnswers.attemptId} in (select jsonb_array_elements_text(${JSON.stringify(selected.map(x => x.r.attempt))}::jsonb)::uuid)`) : [],
   ]);
   const qs = Map.groupBy(questions, q => q.testId);
   const responses = Map.groupBy(answers, r => r.attemptId);
@@ -63,4 +64,36 @@ export async function examRows({ db, scope, now }: ToolCtx, range: Range, child?
     }
   }
   return { marks, parts };
+}
+
+// For staff summaries, aggregate the same submitted attempts as examRows. syncAttempt
+// stores only cleanResponse values. A missing answer is skipped, never a negative mark.
+export async function scoreFacts({db,scope,now}:ToolCtx,range:Range,topics:boolean) {
+  const visible=(await listTests(db,scope,now)).filter(t=>
+    (!range.batchIds || range.batchIds.includes(t.batchId)) &&
+    (!range.from || todayIST(t.endsAt)>=range.from) && (!range.to || todayIST(t.endsAt)<=range.to));
+  const papers = JSON.stringify(visible.map(t=>t.id));
+  const selected=range.studentIds ? sql`and student_id in (select jsonb_array_elements_text(${JSON.stringify(range.studentIds)}::jsonb)::uuid)` : sql``;
+  const source=sql`select a.id attempt_id,a.student_id,s.name student,t.id test_id,t.title test,b.name batch,
+    (t.ends_at at time zone 'Asia/Kolkata')::date::text date,coalesce(a.score_hundredths,0) points
+    from attempts a join tests t on a.test_id=t.id and a.branch_id=t.branch_id
+    join students s on s.id=a.student_id and s.branch_id=a.branch_id join batches b on b.id=t.batch_id
+    where a.submitted_at is not null and t.id in (select jsonb_array_elements_text(${papers}::jsonb)::uuid)`;
+  if(!topics) return sql`with submitted as (${source}), ranked as (
+    select *,points/100.0 score,rank() over(partition by test_id order by points desc) rank,
+      round(avg(points) over(partition by test_id))/100.0 batch_average,count(*) over(partition by test_id) participants
+    from submitted), maxima as (select test_id,sum(marks)/100.0 maximum from test_questions
+      where test_id in (select distinct test_id from submitted) group by test_id)
+    select ranked.*,coalesce(maximum,0) maximum from ranked left join maxima using(test_id) where true ${selected}`;
+  return sql`with submitted as (${source})
+    select a.student_id,a.student,a.test_id,a.test,a.batch,a.date,q.subject_name subject,coalesce(nullif(q.chapter,''),'General') topic,
+      sum(q.marks)/100.0 maximum,
+      sum(case when x.response is null then 0
+        when case when q.type='numeric' then
+          abs(replace(x.response->>'value',',','.')::float8-(q.answer->>'value')::float8)<=coalesce((q.answer->>'tolerance')::float8,0)+1e-9
+          else (q.answer->'options') @> (x.response->'options') and (x.response->'options') @> (q.answer->'options') end
+        then q.marks else -q.negative end)/100.0 score
+    from submitted a join test_questions q on q.test_id=a.test_id
+    left join attempt_answers x on x.attempt_id=a.attempt_id and x.test_question_id=q.id
+    where true ${selected} group by 1,2,3,4,5,6,7,8`;
 }

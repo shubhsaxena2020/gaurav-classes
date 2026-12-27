@@ -150,10 +150,10 @@ export async function scoreDistribution(db: DB, scope: Scope, o: { range: Range;
   if (!allowed(scope)) return bands;
   const rows = rowsOf<{ b: number; n: number }>(
     await db.execute(sql`
-      select least(9, floor(a.score_hundredths * 10.0 / ts.max_marks))::int as b, count(*)::int as n
+      select greatest(0,least(9, floor(a.score_hundredths * 10.0 / ts.max_marks)))::int as b, count(*)::int as n
       from attempts a join tests t on t.id = a.test_id join test_stats ts on ts.test_id = t.id
       where a.submitted_at is not null and a.score_hundredths is not null and ts.max_marks > 0 and t.deleted_at is null
-        and t.ends_at >= ${addDays(today, 1 - o.range)}::date and t.ends_at < (${today}::date + 1) and ${inBranches(scope, "a.branch_id", o.branchId)}
+        and t.ends_at >= (${addDays(today, 1 - o.range)}::date::timestamp at time zone 'Asia/Kolkata') and t.ends_at < ((${today}::date + 1)::timestamp at time zone 'Asia/Kolkata') and ${inBranches(scope, "a.branch_id", o.branchId)}
       group by 1`),
   );
   for (const r of rows) if (r.b >= 0 && r.b <= 9) bands[r.b].students = r.n;

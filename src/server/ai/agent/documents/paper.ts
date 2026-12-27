@@ -2,26 +2,46 @@ import { createHash } from "node:crypto";
 import { AuthzError, UserError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
 import { getTestForStaff, listTests } from "@/server/tests";
+import { agrees, selectBank, type Selection } from "./bank";
 import type { ToolCtx } from "../tools";
 import type { Paper, Questions } from "./spec";
 
-export async function loadPaper(ctx: ToolCtx, block: Questions): Promise<Paper> {
+async function snapshot(ctx: ToolCtx, block: Questions, state: Selection) {
   if (!can(ctx.scope.role, "tests.manage")) throw new AuthzError();
+  if (block.bank && !block.test) return selectBank(ctx, block.bank, state);
+  const name = block.test;
+  if (!name || block.bank) throw new UserError("Choose either a saved test or a question bank request.");
   const matches = (await listTests(ctx.db, ctx.scope, ctx.now)).filter(t =>
-    t.id === block.test || t.title.toLowerCase() === block.test.toLowerCase());
+    t.id === name || t.title.toLowerCase() === name.toLowerCase());
   if (matches.length !== 1) throw new UserError(matches.length ? "Several tests have that title. Use the test ID." : "Choose a saved test from your classes.");
   const { test, questions } = await getTestForStaff(ctx.db, ctx.scope, matches[0].id, ctx.now);
   if (!questions.length) throw new UserError("Add questions to this test first.");
-  return arrange(test, questions, block);
+  return { test, questions, repeated: 0, pattern: undefined };
 }
 
+// One snapshot for every set and its separate key, even if the bank changes mid-render.
+export function paperReader(ctx: ToolCtx, state: Selection = {}) {
+  let saved: Awaited<ReturnType<typeof snapshot>> | undefined;
+  return async (block: Questions) => {
+    saved ??= await snapshot(ctx, block, state);
+    const paper = arrange(saved.test, saved.questions, block);
+    if (paper.origin) Object.assign(paper.origin, { repeated: saved.repeated, pattern: saved.pattern });
+    return paper;
+  };
+}
+export const loadPaper = (ctx: ToolCtx, block: Questions) => paperReader(ctx)(block);
+
 type Snapshot = Awaited<ReturnType<typeof getTestForStaff>>;
+export type Item = Pick<Snapshot["questions"][number], "type" | "subjectName" | "marks" | "negative" | "options" | "answer" | "body" | "explanation"> & {
+  written?: boolean; questionId?: string | null; newInput?: Pick<import("@/server/tests").QuestionInput, "branchId" | "subjectId" | "chapter" | "difficulty">;
+};
 export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
-  questions: Pick<Snapshot["questions"][number], "type" | "subjectName" | "marks" | "negative" | "options" | "answer" | "body" | "explanation">[],
+  questions: Item[],
   block: Questions): Paper {
   const set = block.sets?.[0] ?? "A";
   const each = questions.length && questions.every(q => q.marks === questions[0].marks) ? questions[0].marks / 100 : undefined;
   const out: Paper["questions"] = [];
+  const review: number[] = [];
   const penalties = new Map<number, number[]>();
   const sections = Map.groupBy(questions, q => [q.subjectName,
     { mcq_single: "Choose one", mcq_multi: "Choose all that apply", numeric: "Numerical answers" }[q.type]].filter(Boolean).join("  ·  "));
@@ -43,9 +63,13 @@ export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
       const n = out.length + 1, options = q.type === "numeric" ? [] : q.options as string[];
       const choice = (i: number) => String.fromCharCode(i + 65) + ". " + options[i];
       const entry: Paper["questions"][number] = { section, stem: n + ".  " + q.body + (each == null ? "   [" + q.marks / 100 + "]" : ""), options: options.map((_, i) => choice(i)) };
+      if (q.written || (!block.bank && !agrees(q))) {
+        review.push(n);
+      }
       if (block.key_only) {
         const answer = q.answer as { options: number[] } | { value: number };
-        entry.solution = n + ".  " + ("options" in answer ? answer.options.map(choice).join(", ") : answer.value) + "\n" + (q.explanation || "No solution recorded.");
+        entry.solution = n + ".  " + ("options" in answer ? answer.options.map(choice).join(", ") : answer.value) +
+          (q.written ? "  [New · Teacher review]" : "") + "\n" + (q.explanation || "No solution recorded.");
       }
       if (!penalties.has(q.negative)) penalties.set(q.negative, []);
       penalties.get(q.negative)!.push(n);
@@ -56,6 +80,8 @@ export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
     "Deduction for a wrong answer: " + [...penalties].map(([p, nums]) => p / 100 + (p === 100 ? " mark" : " marks") +
       (penalties.size > 1 ? " on questions " + nums.join(", ") : "")).join(". ") + ".";
   return { type: "paper", title: test.title + " · Set " + set, each, minutes: test.durationMin, marks: questions.reduce((n, q) => n + q.marks, 0) / 100,
+    warning: !block.bank && review.length ? "Check saved answers for questions " + review.join(", ") : undefined,
+    origin: block.bank ? { bank: questions.length - review.length, written: review.length, review } : undefined,
     sheet: !block.key_only && block.answer_sheet, keyOnly: block.key_only, penalty, questions: out };
 }
 

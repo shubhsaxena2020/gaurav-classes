@@ -76,7 +76,7 @@ type Chunk = {
 };
 
 /** OpenAI streams interleave fragments of several tool calls. Never expose reasoning deltas. */
-async function completion(res: Response, onText?: (text: string) => void): Promise<ChatResult> {
+async function completion(res: Response, onText: (text: string) => void, progress: () => void): Promise<ChatResult> {
   const calls = new Map<number, ToolCall>();
   let content = "";
   function accept(chunk?: Chunk) {
@@ -100,6 +100,7 @@ async function completion(res: Response, onText?: (text: string) => void): Promi
     try {
       while (!finished) {
         const { done, value } = await reader.read();
+        if (value) progress();
         const lines = (buffer + (value ?? "")).split("\n");
         buffer = done ? "" : lines.pop()!;
         for (const line of lines) {
@@ -127,7 +128,7 @@ async function completion(res: Response, onText?: (text: string) => void): Promi
   return { content: content || null, toolCalls };
 }
 
-export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch): ChatLlm {
+export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, secondary = false): ChatLlm {
   const url = cfg.baseUrl.replace(/\/+$/, "") + "/chat/completions";
   return {
     name: "openai-compatible",
@@ -135,53 +136,98 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch): Cha
     async chat(messages, opts = {}) {
       const headers = { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(cfg.extraHeaders, opts.feature ?? "assistant"), "Content-Type": "application/json", Authorization: "Bearer " + cfg.apiKey };
       const body: Record<string, unknown> = {
-        model: cfg.model, messages, stream: !!opts.onText, temperature: opts.temperature ?? 0,
+        model: cfg.model, messages, stream: true, temperature: opts.temperature ?? 0,
         max_tokens: opts.maxTokens ?? 2000, reasoning_effort: process.env.AI_REASONING_EFFORT || "low",
       };
       if (opts.tools?.length) Object.assign(body, { tools: opts.tools, tool_choice: "auto" });
       const fallback = process.env.AI_FALLBACK_MODEL;
-      const models = [cfg.model, cfg.model];
+      const models = secondary ? [cfg.model] : [cfg.model, cfg.model];
       if (fallback && fallback !== cfg.model) models.push(fallback);
       const budget = AbortSignal.timeout(opts.timeoutMs ?? 60_000);
-      const signal = opts.signal ? AbortSignal.any([budget, opts.signal]) : budget;
-      const post = () => fetchImpl(url, { method: "POST", headers, redirect: "manual", signal, body: JSON.stringify(body) });
-      let unavailable = false;
-      for (const model of models) {
-        if (unavailable && model === cfg.model) continue;
-        body.model = model;
-        let partial = false;
-        try {
-          let res = await post();
-          if (res.status === 400 || res.status === 422) {
-            const reason = (await res.text()).slice(0, 4096);
-            const fields = ["temperature", "max_tokens"].filter(k => k in body && reason.includes(k));
-            if (res.status === 400 && "reasoning_effort" in body) fields.push("reasoning_effort");
-            if (fields.length) {
-              for (const key of fields) delete body[key];
-              res = await post();
-            }
+      const parent = opts.signal ? AbortSignal.any([budget, opts.signal]) : budget;
+      const primary = new AbortController(), alternate = new AbortController();
+      const signal = AbortSignal.any([parent, primary.signal]);
+      const stalled = Promise.withResolvers<ChatResult>();
+      let timer: ReturnType<typeof setTimeout>, racing = false, visible = false;
+      const watch = (ms = 8000) => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          if (signal.aborted || racing) return;
+          if (!fallback || fallback === cfg.model || body.model === fallback) {
+            primary.abort(new AiProviderError("timeout"));
+            return;
           }
-          if (!res.ok) {
-            if (!res.bodyUsed) await res.body?.cancel();
-            if (res.status === 429 || res.status >= 500) continue;
-            if ([401, 403, 404].includes(res.status)) {
-              unavailable = true;
-              continue;
+          racing = true;
+          const other = openAiChat({ ...cfg, model: fallback }, fetchImpl, true);
+          void other.chat(messages, { ...opts, signal: AbortSignal.any([parent, alternate.signal]), onText: undefined })
+            .then(result => {
+              if (signal.aborted) return;
+              if (visible) opts.onText?.("");
+              if (result.content) opts.onText?.(result.content);
+              stalled.resolve(result);
+            }, error => {
+              if (!alternate.signal.aborted) stalled.reject(error);
+            });
+        }, ms);
+      };
+      const run = async () => {
+        const post = () => fetchImpl(url, { method: "POST", headers, redirect: "manual", signal, body: JSON.stringify(body) });
+        let unavailable = false;
+        for (const model of models) {
+          if (unavailable && model === cfg.model) continue;
+          if (racing) return stalled.promise;
+          body.model = model;
+          watch(5000);
+          let partial = false;
+          try {
+            let res = await post();
+            if (res.status === 400 || res.status === 422) {
+              const reason = (await res.text()).slice(0, 4096);
+              const fields = ["temperature", "max_tokens"].filter(k => k in body && reason.includes(k));
+              if (res.status === 400 && "reasoning_effort" in body) fields.push("reasoning_effort");
+              if (fields.length) {
+                for (const key of fields) delete body[key];
+                res = await post();
+              }
             }
-            throw new AiProviderError(isRedirect(res) ? "redirect refused" : "HTTP " + res.status);
+            if (!res.ok) {
+              if (!res.bodyUsed) await res.body?.cancel();
+              if (res.status === 429 || res.status >= 500) continue;
+              if ([401, 403, 404].includes(res.status)) {
+                unavailable = true;
+                continue;
+              }
+              throw new AiProviderError(isRedirect(res) ? "redirect refused" : "HTTP " + res.status);
+            }
+            return await completion(res, text => {
+              if (signal.aborted) return;
+              visible = partial = true;
+              opts.onText?.(text);
+            }, watch);
+          } catch (e) {
+            if (signal.aborted) throw signal.reason instanceof AiProviderError ? signal.reason : new AiProviderError("timeout");
+            if (partial) { visible = false; opts.onText?.(""); }
+            opts.signal?.throwIfAborted();
+            if (budget.aborted) throw new AiProviderError("timeout");
+            if (e instanceof AiProviderError && !(e instanceof AiOfflineError)) throw e;
           }
-          return await completion(res, text => {
-            partial = true;
-            opts.onText?.(text);
-          });
-        } catch (e) {
-          if (partial) opts.onText?.("");
-          opts.signal?.throwIfAborted();
-          if (budget.aborted) throw new AiProviderError("timeout");
-          if (e instanceof AiProviderError && !(e instanceof AiOfflineError)) throw e;
         }
+        if (racing) return stalled.promise;
+        throw new AiOfflineError();
+      };
+      try {
+        return await Promise.race([run(), stalled.promise.catch(() => {
+          // A failed hedge leaves the original stream a chance to finish.
+          return new Promise<ChatResult>((_, reject) => {
+            if (parent.aborted) reject(new AiProviderError("timeout"));
+            else parent.addEventListener("abort", () => reject(new AiProviderError("timeout")), { once: true });
+          });
+        })]);
+      } finally {
+        clearTimeout(timer!);
+        primary.abort();
+        alternate.abort();
       }
-      throw new AiOfflineError();
     },
   };
 }

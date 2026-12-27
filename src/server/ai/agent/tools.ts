@@ -24,7 +24,7 @@ export type Prepared =
   | { kind: "error"; message: string }
   | { kind: "preview"; payload: Record<string, unknown>; preview: PreviewLines };
 export type ExecResult = { message: string; link?: { href: string; label: string }; kick?: boolean };
-export type ToolCtx = { recentUserText?: string[]; omit?: number[]; /** rows read in this conversation, by reference (see work.ts) */ results?: import("./work").WorkResults; signal?: AbortSignal; child?: string; attachments?: string[]; emit?: (event: import("./events").AgentEvent) => void; /** set by the loop once a tool in this turn returned text written by other people (see ToolDefn.untrustedText) */ tainted?: boolean; /** the user's own message, used to catch a model completing a half-typed name */ userText?: string; /** set by the loop when the model reached for a tool or action this account does not hold */ denied?: boolean; db: DB; scope: Scope; ip: string; now: Date; /** the pending action id, used as an idempotency key */ actionId?: string; llm?: ChatLlm; calls?: { n: number } };
+export type ToolCtx = { recentUserText?: string[]; editRows?: Map<string, import("../../students").StudentRow>; omit?: number[]; /** rows read in this conversation, by reference (see work.ts) */ results?: import("./work").WorkResults; signal?: AbortSignal; child?: string; attachments?: string[]; emit?: (event: import("./events").AgentEvent) => void; /** set by the loop once a tool in this turn returned text written by other people (see ToolDefn.untrustedText) */ tainted?: boolean; /** the user's own message, used to catch a model completing a half-typed name */ userText?: string; /** set by the loop when the model reached for a tool or action this account does not hold */ denied?: boolean; db: DB; scope: Scope; ip: string; now: Date; /** the pending action id, used as an idempotency key */ actionId?: string; llm?: ChatLlm; calls?: { n: number } };
 
 export type ToolDefn<S extends z.ZodType = z.ZodType> = {
   name: string;
@@ -507,8 +507,12 @@ const validation = new Set(["$schema", "minimum", "maximum", "exclusiveMinimum",
 export function toolDefs(tools: ToolDefn[], cfg?: { toolDescriptions: Record<string, string> }): ToolDef[] {
   return tools.filter(t => !t.hidden).map((t) => {
     const schema = z.toJSONSchema(t.schema, { target: "draft-7" });
-    const parameters = JSON.parse(JSON.stringify(schema, (k, v) =>
-      (validation.has(k) && typeof v !== "object") || (k === "additionalProperties" && v === false) ? undefined : v));
+    const parameters = JSON.parse(JSON.stringify(schema, function (k, v) {
+      // A literal or an enumerated set already specifies the allowed types.
+      if (k === "type" && typeof v === "string" && ("const" in this || Array.isArray(this.enum))) return;
+      if (validation.has(k) && typeof v !== "object" || k === "additionalProperties" && v === false) return;
+      return v;
+    }));
     return { type: "function", function: { name: t.name, description: cfg?.toolDescriptions[t.name] ?? t.description, parameters } };
   });
 }

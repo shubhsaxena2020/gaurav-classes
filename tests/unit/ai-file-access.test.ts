@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb, type DB } from "@/db";
-import { agentWork, aiChatMessages, tests as exams } from "@/db/schema";
+import { agentWork, aiChatMessages, testQuestions, tests as exams } from "@/db/schema";
 import { DEMO_IDS } from "@/db/seed";
 import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope, type Scope } from "@/server/scope";
@@ -12,7 +12,9 @@ import { toolByName, toolDefs } from "@/server/ai/agent/tools";
 import { WorkResults } from "@/server/ai/agent/work";
 import { download } from "@/server/ai/agent/documents/download";
 import { createFile } from "@/server/ai/agent/documents/store";
-import { loadPaper } from "@/server/ai/agent/documents/paper";
+import { loadPaper, paperReader } from "@/server/ai/agent/documents/paper";
+import * as generation from "@/server/ai/agent/documents/shortage";
+import { agrees, type Selection } from "@/server/ai/agent/documents/bank";
 import { reportDocument } from "@/server/ai/agent/documents/report";
 import { makeFile } from "@/server/ai/agent/make-file";
 import { meeting } from "@/server/ai/agent/documents/meeting";
@@ -23,7 +25,8 @@ import { GET } from "@/app/api/assistant/files/[id]/route";
 import { getUser } from "@/lib/auth";
 import { getDb } from "@/db";
 import { assistantContext } from "@/server/ai/agent/request";
-import { exportReportAction, remakeFileAction } from "@/server/ai/agent/documents/action";
+import { anotherSetAction, exportReportAction, onlineDraftAction, remakeFileAction } from "@/server/ai/agent/documents/action";
+import { replay } from "@/server/ai/agent/documents/replay";
 
 vi.mock("@/lib/auth", async importOriginal => ({ ...await importOriginal<typeof import("@/lib/auth")>(), getUser: vi.fn() }));
 vi.mock("@/db", async importOriginal => ({ ...await importOriginal<typeof import("@/db")>(), getDb: vi.fn() }));
@@ -43,6 +46,101 @@ beforeAll(async () => {
 });
 
 describe("private assistant downloads", () => {
+  it("edits a scoped projection, preserves older files and keeps contacts out of the model", async () => {
+    const query = toolByName("query_data")!, file = toolByName("make_file")!, results = new WorkResults();
+    await query.prepare({ ...ctx(owner), results }, query.schema.parse({ dataset: "fees", columns: ["student", "balance"] }));
+    const first = await file.prepare({ ...ctx(owner), results }, file.schema.parse({ format: "xlsx", title: "Fees",
+      blocks: [{ type: "table", ref: "R1", blank_columns: ["Photo", "Signature"] }] }));
+    if (first.kind !== "answer" || first.card?.type !== "file") throw Error();
+    const revised = await file.prepare(ctx(owner), file.schema.parse({ format: "csv", edit: {
+      add_columns: ["phone"], remove_columns: ["photo"], unpaid_only: true, sort_by: "amount", descending: true } }));
+    if (revised.kind !== "answer" || revised.card?.type !== "file") throw Error();
+    const getFile = (href: string) => download(db, owner, href.split("/").pop()!, false);
+    const csv = await (await getFile(revised.card.href))!.text();
+    expect(csv).toContain("Phone");
+    expect(csv).toContain("Blank fields to fill in");
+    expect(csv).not.toContain("Photo");
+    expect(csv).toMatch(/\d{10}/);
+    expect(JSON.stringify(revised.model)).not.toMatch(/\d{10}|Demo Student/);
+    expect((await getFile(first.card.href))?.status).toBe(200);
+    expect(first.card.href).not.toBe(revised.card.href);
+    const restricted = { ...ctx(owner), fileIds: [first.card.href.split("/").pop()!] };
+    expect((await replay(restricted, undefined, "Fees")).spec.format).toBe("xlsx");
+    await expect(replay(restricted, undefined, "Attendance")).rejects.toThrow();
+    await expect(replay(ctx(owner), undefined, "Fees")).rejects.toThrow(/Which file/);
+    const doc = await file.prepare(ctx(owner), file.schema.parse({ edit: {}, landscape: true, format: "docx" }));
+    if (doc.kind !== "answer" || doc.card?.type !== "file") throw Error();
+    const xml = strFromU8(unzipSync(new Uint8Array(await (await getFile(doc.card.href))!.arrayBuffer()))["word/document.xml"]);
+    expect(xml).toContain("landscape");
+    expect(xml).toContain("Phone");
+  });
+  it("delivers the remaining downloads after a format fails and flags drafted wording", async () => {
+    const file = toolByName("make_file")!, query = toolByName("query_data")!, results = new WorkResults(), emit = vi.fn();
+    await query.prepare({ ...ctx(owner), results }, query.schema.parse({ dataset: "fees" }));
+    const response = await file.prepare({ ...ctx(owner), results, emit }, file.schema.parse({ title: "Letters", half_page: true,
+      formats: ["pdf", "pptx", "docx"], blocks: [{ type: "fee_reminders", ref: "R1" }] }));
+    expect(response).toMatchObject({ model: { files: ["pdf", "docx"], failed: [expect.stringContaining("pptx")] } });
+    expect(emit).toHaveBeenCalledWith(expect.objectContaining({ card: expect.objectContaining({ format: "docx" }) }));
+    const draft = await makeFile({ ...ctx(owner), userText: "Receipt for ₹500" }, { format: "docx", title: "Receipt",
+      blocks: [{ type: "paragraph", text: "Received ₹500" }, { type: "fields", labels: ["Name"] },
+        { type: "blank_table", caption: "Payment", columns: ["Date", "Mode"], rows: 2 }, { type: "signatures", labels: ["Received by"] }] });
+    expect(draft.title).toContain("Please check the wording");
+    expect(await file.prepare(ctx(owner), file.schema.parse({ edit: {}, format: "pdf" }))).toMatchObject({ card: { format: "pdf" } });
+  });
+  it("reuses the exact bank selection, supports another set and saves a hidden online draft", async () => {
+    const context = { ...ctx(owner), results: new WorkResults() };
+    vi.mocked(assistantContext).mockResolvedValue({ db, scope: owner, child: undefined, ip: "" });
+    const card = await makeFile(context, { format: "pdf", title: "Algebra", blocks: [{ type: "questions",
+      bank: { batch: DEMO_IDS.batchGnMaths10, subject: "Maths", chapter: "Algebra", count: 3, minutes: 20 } }] });
+    const id = card.href.split("/").pop()!, original = await replay(context, id);
+    const copy = await remakeFileAction(id);
+    if (!("card" in copy)) throw Error(copy.error);
+    expect((await replay(context, copy.card.href.split("/").pop()!)).edition).toEqual(original.edition);
+    const other = await anotherSetAction(id);
+    if (!("card" in other)) throw Error(other.error);
+    expect((await replay(context, other.card.href.split("/").pop()!)).edition?.seed).not.toEqual(original.edition?.seed);
+    const window = [new Date(Date.now() + 86400000).toISOString(), new Date(Date.now() + 172800000).toISOString()] as const;
+    const [draft, retry] = await Promise.all([onlineDraftAction(id, ...window), onlineDraftAction(id, ...window)]);
+    if (!("testId" in draft)) throw Error(draft.error);
+    expect(retry).toEqual(draft);
+    expect((await db.select().from(exams).where(eq(exams.id, draft.testId)))[0].status).toBe("draft");
+    await expect(remakeFileAction(id)).resolves.toMatchObject({ error: expect.stringContaining("fresh paper") });
+    await db.delete(exams).where(eq(exams.id, draft.testId));
+  });
+  it("uses the batch bank before new questions and marks only the teacher copy", async () => {
+    const bank = { batch: DEMO_IDS.batchGnMaths10, subject: "Maths", chapter: "Algebra", count: 4 };
+    const fill = { type: "questions" as const, bank };
+    const spy = vi.spyOn(generation, "writeShortages").mockResolvedValueOnce([[{ type: "numeric", body: "Solve x + 5 = 12.",
+      numericAnswer: 7, explanation: "Subtract five.", options: [], difficulty: "easy", topic: "Algebra", difficultyReason: "One subtraction", basedOn: [] }]]);
+    const state: Selection = {};
+    const paper = await paperReader(ctx(teacher), state)(fill);
+    expect(spy.mock.calls[0][3][0].count).toBe(1);
+    spy.mockRestore();
+    expect(paper.origin).toMatchObject({ bank: 3, written: 1 });
+    expect(JSON.stringify(paper.questions)).not.toMatch(/2x \+ 3|5x - 7/);
+    expect(JSON.stringify(paper.questions)).not.toMatch(/Teacher review|Subtract five/);
+    const key = await paperReader(ctx(teacher), state)({ ...fill, key_only: true });
+    expect(key.questions.filter(q => q.solution?.includes("Teacher review"))).toHaveLength(1);
+    expect((await loadPaper(ctx(teacher), { ...fill, bank: { ...bank, count: 3 } })).origin?.written).toBe(0);
+    await expect(loadPaper(ctx(student), fill)).rejects.toThrow();
+    const mock = await loadPaper(ctx(teacher), { type: "questions", bank: { batch: bank.batch,
+      sections: [{ subject: "Mathematics", chapter: "Algebra", count: 2, marks: 2, negative: .5 },
+        { subject: "Maths", count: 1, marks: 3 }] } });
+    expect(mock.marks).toBe(7);
+    expect(mock.penalty).toContain("0.5");
+    expect(agrees({ body: "Solve x", type: "numeric", options: [], answer: { value: 6 }, explanation: "x = 7." })).toBe(false);
+    expect(agrees({ body: "Solve x", type: "numeric", options: [], answer: { value: 6 }, explanation: "Check: 3x + 2 = 20." })).toBe(true);
+  });
+  it("warns on the card but still prints a saved test with a suspect answer", async () => {
+    const [q] = await db.select().from(testQuestions).where(eq(testQuestions.type, "numeric")).limit(1);
+    await db.update(testQuestions).set({ explanation: "Answer is 99999." }).where(eq(testQuestions.id, q.id));
+    try {
+      const card = await makeFile(ctx(teacher), { format: "pdf", title: "Test", blocks: [{ type: "questions", test: q.testId }] });
+      expect(card.title).toContain("Check saved answers");
+    } finally {
+      await db.update(testQuestions).set({ explanation: q.explanation }).where(eq(testQuestions.id, q.id));
+    }
+  });
   it("registers the tool, returns only file metadata, and checks the session and owner on each request", async () => {
     const tool = toolByName("make_file")!;
     expect(toolDefs([tool])[0].function.name).toBe("make_file");
@@ -145,7 +243,13 @@ describe("private assistant downloads", () => {
         expect(doc.blocks.some(b => b.type === "chart")).toBe(false);
         expect(JSON.stringify(doc.blocks)).toContain("overdue since");
       }
-      if (kind === "teacher") expect(doc.blocks[3].type).toBe("chart");
+      if (kind === "teacher") {
+        expect(doc.blocks[3].type).toBe("chart");
+        expect(JSON.stringify(doc.blocks)).not.toMatch(/Upcoming classes|Up to six recorded/);
+        expect(JSON.stringify(doc.blocks[0])).not.toMatch(/Not recorded|Classes taken/);
+        expect(JSON.stringify(doc.blocks)).toContain("10.7 of 20");
+        expect(JSON.stringify(doc.blocks)).toContain("7–9 am");
+      }
       expect(doc.blocks.filter(b => b.type === "table" && !b.rows.length)).toEqual([]);
       expect(doc.blocks.filter(b => b.type === "paragraph" && b.text.includes("Not recorded")).length).toBeLessThanOrEqual(1);
     }
@@ -176,6 +280,18 @@ describe("private assistant downloads", () => {
         expect(table.rows.at(-1)![5]).toBeCloseTo(table.rows.slice(0, -1).reduce((sum, row) => sum + Number(row[5]), 0));
       }
       expect(await makeFile({ ...ctx(owner), results }, spec)).toMatchObject({ type: "file", format: "pdf" });
+    }
+  });
+  it("removes unreleased results from a family download", async () => {
+    const [test] = (await db.select().from(exams)).filter(t => t.title === "Algebra Unit Test 1");
+    const scores = async () => (await reportDocument(ctx(student), { tool: "person_report",
+      args: { name: DEMO_IDS.stuDemo, kind: "student" } })).blocks.filter(b => b.type === "table" && b.title === "Released results");
+    expect(JSON.stringify(await scores())).toContain(test.title);
+    try {
+      await db.update(exams).set({ resultsPublishedAt: null }).where(eq(exams.id, test.id));
+      expect(JSON.stringify(await scores())).not.toContain(test.title);
+    } finally {
+      await db.update(exams).set({ resultsPublishedAt: test.resultsPublishedAt }).where(eq(exams.id, test.id));
     }
   });
   it("shares only released, completed tests with five or more distinct students", async () => {

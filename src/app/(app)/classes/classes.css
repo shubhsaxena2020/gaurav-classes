@@ -1,0 +1,8 @@
+/* Keep Ask AI in the page flow, clear of Send, voting and class setup on phones. */
+@media (width < 40rem) {
+  body:has(main .live-classes) button[data-testid="assistant-open"] {
+    position: static;
+    align-self: flex-end;
+    margin: 1rem 1rem 0 auto;
+  }
+}

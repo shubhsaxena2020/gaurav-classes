@@ -39,6 +39,42 @@ function checkParts(files: Record<string, Uint8Array>) {
 const resolve = (blocks: Spec["blocks"], n?: number) => resolveSpec({ format: "pdf", title: "Fee report", blocks }, records(n), new Date(), async () => { throw Error(); });
 
 describe("assistant documents", () => {
+  it("prints one certificate per record, two receipt copies, and refuses an unrequested blank timetable", async () => {
+    const results = records(2);
+    const make = (title: string, blocks: Spec["blocks"]) => resolveSpec({ format: "docx", title, blocks }, results, new Date(), async () => { throw Error(); });
+    const awards = await make("Certificate of completion", [{ ...table, columns: ["name"] }, { type: "fields", labels: ["Course"], values: ["Maths"] }]);
+    expect(awards.print?.pages).toHaveLength(2);
+    expect((await pdf(awards)).parts).toBe(2);
+    const xml = strFromU8(unzipSync((await word(awards)).bytes)["word/document.xml"]);
+    expect(xml).toContain("This is to certify that");
+    expect(xml).toContain("Maths");
+    const blank = { type: "blank_table" as const, caption: "Details", columns: ["Date", "Amount"], rows: 2 };
+    const receipt = await make("Fee receipt", [blank]);
+    const copies = strFromU8(unzipSync((await word(receipt)).bytes)["word/document.xml"]);
+    expect(copies).toContain("Centre copy");
+    expect(copies).toContain("Student copy");
+    expect(copies).not.toContain("Blank fields to fill in");
+    await expect(make("Weekly timetable", [blank])).rejects.toThrow(/Read timetable/);
+  });
+  it("keeps write-in cells blank in the workbook and flags the fields for staff", async () => {
+    const doc = await resolve([{ ...table, columns: ["name"], blank_columns: ["Book", "Date", "Signature"] }]);
+    const book = new Workbook();
+    await book.xlsx.load(Uint8Array.from((await xlsx(doc)).bytes).buffer);
+    const sheet = book.worksheets[0];
+    expect(sheet.getCell("A2").text).toContain("Blank fields to fill in");
+    expect(sheet.getCell("D3").text).toBe("Signature");
+    for (const key of ["B4", "C4", "D4"]) expect(sheet.getCell(key).text).toBe("");
+  });
+  it("sorts the filtered balance without changing the original records", async () => {
+    const results = records(3);
+    const r = results.all()[0];
+    r.columns[1].key = "balance";
+    r.rows.forEach((row, i) => { row.balance = [9, 0, 100][i]; });
+    const g = (await resolveSpec({ title: "Fees", format: "xlsx", blocks: [{ ...table, columns: ["balance"],
+      sort_by: "amount", unpaid_only: true, descending: true }] }, results, new Date(), async () => { throw Error(); })).blocks[0];
+    expect(g).toMatchObject({ rows: [[100], [9]] });
+    expect(r.rows.map(row => row.balance)).toEqual([9, 0, 100]);
+  });
   it("combines a person's section references while keeping other people out", async () => {
     const results = new WorkResults();
     for (const [name, section] of [["one", "Profile"], ["two", "Profile"], ["one", "Batches"]]) {

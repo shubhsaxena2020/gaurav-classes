@@ -11,6 +11,13 @@ import { duesLabel, duesSummary, feeSummary, totalDues } from "@/server/fees";
 import { attendanceReport, collectionsReport, testsReport } from "@/server/reports";
 import { makeScope } from "@/server/scope";
 import { countStudents } from "@/server/stats";
+import { listApprovalQueue } from "@/server/requests";
+import { listRequests } from "@/server/admissions";
+import { feeView } from "@/server/family";
+import { viewer } from "@/server/ai/agent/datasets/family";
+import { examRows } from "@/server/ai/agent/datasets/scores";
+import { reportDocument } from "@/server/ai/agent/documents/report";
+import { grid } from "@/server/ai/agent/documents/spec";
 import { refreshReport } from "@/server/ai/agent/reports";
 import { toolsFor, type ToolCtx } from "@/server/ai/agent/tools";
 import { WorkResults, type Cell } from "@/server/ai/agent/work";
@@ -107,8 +114,8 @@ const figures: [string, object, SQL][] = [
     sql`select date_trunc('week',received_on)::date::text date,sum(amount_paise)/100.0 sum_received from payments group by 1 order by 1`],
   ["instalments", money("amount"), sql`select sum(amount_paise)/100.0 sum_amount from fee_instalments`],
   ["stock", money("stock"), sql`select sum(stock) sum_stock from store_products`],
-  ["attendance", money("absent"), sql`select count(*) sum_absent from attendance_exceptions x join attendance_sheets s on s.id=x.sheet_id where s.counts and code='absent'`],
-  ["batch_attendance", money("classes"), sql`select sum(roster_size) sum_classes from attendance_sheets where counts`],
+  ["attendance", { ...money("absent"),from:"2000-01-01" }, sql`select count(*) sum_absent from attendance_exceptions x join attendance_sheets s on s.id=x.sheet_id where s.counts and code='absent'`],
+  ["batch_attendance", { ...money("classes"),from:"2000-01-01" }, sql`select sum(roster_size) sum_classes from attendance_sheets where counts`],
   ["test_results", { measures: [{ column: "score", fn: "max" }, { column: "score", fn: "min" }] },
     sql`select max(score_hundredths)/100.0 max_score,min(score_hundredths)/100.0 min_score from attempts where submitted_at is not null`],
   ["fees", { measures: [{ column: "paid", fn: "avg" }] }, sql`${feeSQL} select round(avg(paid))/100.0 avg_paid from amounts`],
@@ -140,7 +147,7 @@ it("agrees with Dashboard, Fees and Reports queries", async () => {
   for (const r of attendance.rows) expect(Math.round((1 - Number(r.sum_absent) / Number(r.sum_classes)) * 1000) / 10)
     .toBe(report.batches.find(b => b.batchId === r.batch_id)!.percent);
   const dates = { from: addDays(today, -31), to: today };
-  expect((await read("test_results", dates)).rows.length).toBe((await testsReport(db, scope, dates)).totals.attempts);
+  expect((await read("test_results", {...dates,measures:[{column:"*",fn:"count"}]})).rows[0].count).toBe((await testsReport(db, scope, dates)).totals.attempts);
 });
 
 it("reports every person kind with references and safe refresh", async () => {
@@ -150,7 +157,15 @@ it("reports every person kind with references and safe refresh", async () => {
     const refs = (r.model as { tables: { ref: string; rows: number }[] }).tables;
     for (const t of refs) expect(ctx.results!.get(t.ref)?.rows).toHaveLength(t.rows);
     if (r.card.title === "Abhishek Verma") {
-      expect(r.card.stats.find(s => s.label === "Classes taken")?.value).toBe(String(execRows<{ n: number }>(await db.execute(sql`select count(*) n from timetable_occurrences where teacher_id=${teachers[0].id} and status='completed' and date<=${today}`))[0].n));
+      const n = Number(execRows<{ n: number }>(await db.execute(sql`select count(*) n from timetable_occurrences where teacher_id=${teachers[0].id} and status='completed' and date<=${today}`))[0].n);
+      expect(r.card.stats.find(s => s.label === "Classes taken")?.value).toBe(n ? String(n) : "Not recorded");
+      expect(r.card.stats.some(s=>s.label==="Covered for others")).toBe(true);
+      const weekly = r.card.sections.find(s=>s.heading==="Weekly timetable")!;
+      expect(weekly.columns).toEqual(["Time","Mon","Tue","Wed","Thu","Fri","Sat","Sun"]);
+      expect(weekly.rows?.[0][0]).toMatch(/\d.*–.* (am|pm)/);
+      expect(r.card.sections.some(s=>s.heading==="Upcoming classes")).toBe(false);
+      expect(r.card.sections.some(s=>s.heading.includes("14 days"))).toBe(true);
+      expect(r.card.sections.find(s=>s.heading==="Tests made")?.columns?.[0]).toBe("Last day");
       expect((await refreshReport(ctx, r.card.source!)).title).toBe("Abhishek Verma");
     }
     if (r.card.title === "Aditi Tiwari") expect(r.card.sections.map(s => s.heading)).toEqual(expect.arrayContaining(["Instalments", "Test results", "Monthly attendance", "Homework"]));
@@ -167,6 +182,134 @@ it("keeps a teacher within assigned batches and both family roles on their own c
       await expect(call("person_report", { name: "Abhishek Verma" }, actor)).rejects.toThrow();
     }
   }
+});
+
+it("keeps overdue instalments distinct from the full balances on those accounts", async () => {
+  const args = { dataset:"fees", ...filter("overdue",0,"gt"), ...money("balance"), limit:1 };
+  const d = await duesSummary(db,ctx.scope,{today,onlyOverdue:true});
+  const all = await duesSummary(db,ctx.scope,{today});
+  const r = await call("query_data",args);
+  expect(d.balancePaise).toBeGreaterThan(d.overduePaise);
+  expect(r.model).toMatchObject({row_count:d.overdueCount, distinct_students:d.overdueStudentCount,
+    facts:{overdue_only_rupees:d.overduePaise/100,full_balance_including_future_rupees:d.balancePaise/100,
+      overdue_students_before_amount_filters:d.overdueStudentCount,balance_students_before_amount_filters:all.studentCount}});
+  const file = await reportDocument(ctx,{tool:"query_data",args});
+  expect(file.blocks).toContainEqual(expect.objectContaining({type:"table",rows:[[d.overduePaise/100,d.balancePaise/100]]}));
+  const insight = await call("insights",{topic:"dues"});
+  expect(insight.model).toMatchObject({topics:[{students:d.overdueStudentCount,count:d.overdueCount,
+    remaining:d.overdueCount-5,overdue:d.overduePaise/100}]});
+});
+
+it("combines every unpaid overdue instalment for both family roles and the person file", async () => {
+  for(const account of pilotAccounts.filter(a=>a.role==="parent" || a.role==="student")) {
+    const actor=await as(account.id);
+    const view=await feeView(db,await viewer(actor),account.id,today);
+    const arrears=view.ledgers.flatMap(l=>l.instalments).filter(i=>i.dueOn<today).reduce((n,i)=>n+i.amountPaise-i.paidPaise,0);
+    expect(arrears).toBeGreaterThan(0);
+    expect(view.overduePaise).toBe(arrears);
+    expect(view.nextDue?.amountPaise).toBe(arrears);
+    const fees=await read("fees",{},actor);
+    for(const [k,paise] of Object.entries({total:view.totalFeePaise,paid:view.paidPaise,balance:view.balancePaise,overdue:arrears}))
+      expect(fees.rows.reduce((n,r)=>n+Math.round(Number(r[k])*100),0)).toBe(paise);
+    const report=await call("person_report",{name:"Aditi Tiwari"},actor);
+    expect(report.model).toMatchObject({highlights:{overdue:{amount_rupees:arrears/100}}});
+    if(report.card?.type!=="report") throw Error("missing report");
+    const file=await reportDocument(actor,report.card.source!);
+    const table=file.blocks.find(b=>b.type==="table" && b.title==="Active fees");
+    if(table?.type!=="table") throw Error("missing fee table");
+    for(const k of ["total","paid","balance","overdue"])
+      expect(table.rows.map(r=>r[table.columns.findIndex(c=>c.key===k)])).toEqual(fees.rows.map(r=>r[k]));
+  }
+});
+
+it("deducts signed refunds even when a net query includes a receipt-only filter",async()=>{
+  for(const first of [from,today,addDays(today,-10)]) {
+    const dates={from:first,to:today};
+    const screen=await feeSummary(db,ctx.scope,dates);
+    const report=(await collectionsReport(db,ctx.scope,dates)).totals;
+    const data=await read("payments",{...dates,...filter("kind","payment"),group_by:["mode"],
+      measures:["net","received","refunded"].map(column=>({column,fn:"sum"}))});
+    for(const [key,paise] of Object.entries({net:screen.collectedPaise,received:screen.receivedPaise,refunded:screen.refundedPaise})) {
+      const file=grid(data), idx=file.columns.findIndex(c=>c.key==="sum_"+key);
+      expect(file.rows.reduce((n,r)=>n+Math.round(Number(r[idx])*100),0)).toBe(paise);
+      expect(report[(key+"Paise") as keyof typeof report]).toBe(paise);
+    }
+    const receipts=await read("payments",{...dates,...filter("kind","payment"),measures:[{column:"*",fn:"count"}]});
+    expect(grid(receipts).rows).toEqual([[screen.paymentCount]]);
+    expect(report.payments).toBe(screen.paymentCount);
+  }
+});
+
+it("uses lesson counts for batch percentages, chart points and chart downloads",async()=>{
+  const screen=await attendanceReport(db,ctx.scope,{month});
+  for(const start of [from,today]) {
+    const data=await read("batch_attendance",{from:start,to:today,group_by:["batch"],
+      measures:[{column:"percent",fn:"avg"},{column:"classes",fn:"sum"},{column:"absent",fn:"sum"}]});
+    const raw=execRows<{batch:string;classes:number;absent:number}>(await db.execute(sql`
+      select b.name batch,sum(s.roster_size)::int classes,sum((select count(*) from attendance_exceptions x where x.sheet_id=s.id and code='absent'))::int absent
+      from attendance_sheets s join batches b on b.id=s.batch_id where s.counts and s.sheet_date between ${start} and ${today} group by 1`));
+    expect(data.rows).toHaveLength(raw.length);
+    for(const r of raw) {
+      const pct=Math.round((r.classes-r.absent)*1000/r.classes)/10;
+      expect(data.rows).toContainEqual({batch:r.batch,avg_percent:pct,sum_classes:r.classes,sum_absent:r.absent});
+      if(start===from) expect(screen.batches.find(b=>b.batchName===r.batch)?.percent).toBe(pct);
+    }
+    if(!raw.length) continue;
+    const c=await call("make_chart",{ref:data.ref,label:"batch",values:["avg_percent"],kind:"bar"});
+    if(c.card?.type!=="chart") throw Error("missing chart");
+    expect(c.card.series[0].values).toEqual(data.rows.map(r=>r.avg_percent));
+    expect(c.model).toMatchObject({labels:c.card.labels,series:c.card.series});
+    const file=await reportDocument(ctx,c.card.source!);
+    expect(file.blocks[0]).toMatchObject({rows:expect.arrayContaining(data.rows.map(r=>[r.batch,r.avg_percent]))});
+  }
+});
+
+it("counts absent dates independently of grouped rows",async()=>{
+  const actor=await as(pilotAccounts.find(a=>a.role==="parent")!.id);
+  const child=await viewer(actor);
+  const [r]=execRows<{days:number;absent:number}>(await db.execute(sql`select count(distinct s.sheet_date)::int days,count(*)::int absent
+    from attendance_sheets s join attendance_exceptions x on x.sheet_id=s.id where s.counts and x.student_id=${child.studentId}
+    and x.code='absent' and s.sheet_date between ${from} and ${today}`));
+  const query=await call("query_data",{dataset:"attendance",from,to:today,group_by:["batch"],...money("absent")},actor);
+  expect(query.model).toMatchObject({facts:{absent_days:r.days,absent_lessons:r.absent}});
+  const report=await call("person_report",{name:"Aditi Tiwari"},actor);
+  const {facts}=query.model as {facts:{attendance_percent:number}};
+  expect(report.model).toMatchObject({highlights:{attendance:expect.arrayContaining([expect.objectContaining({month,absent:r.absent,percent:facts.attendance_percent})])}});
+});
+
+it("compares grouped scores, topic marks and downloads with answer reviews and Tests",async()=>{
+  const dates={from:addDays(today,-31),to:today};
+  const raw=await examRows(ctx,dates);
+  const screen=await testsReport(db,ctx.scope,dates);
+  for(const [ds,rows] of [["test_results",raw.marks],["topics",raw.parts]] as const) {
+    const data=await read(ds,{...dates,group_by:["test_id"],measures:[{column:"score",fn:"sum"},{column:"maximum",fn:"sum"},
+      {column:"score",fn:"avg"},{column:"score",fn:"max"},{column:"*",fn:"count"}]});
+    expect(data.rows.length).toBeGreaterThan(0);
+    for(const [id,marks] of Map.groupBy(rows,r=>r.test_id)) {
+      const sum=(key:string)=>marks.reduce((n,r)=>n+Math.round(Number(r[key])*100),0);
+      const row=data.rows.find(r=>r.test_id===id)!;
+      expect(row).toMatchObject({sum_score:sum("score")/100,sum_maximum:sum("maximum")/100,count:marks.length});
+      if(ds==="test_results") {
+        const test=screen.page.rows.find(t=>t.testId===id)!;
+        expect(row.avg_score).toBe(test.averageHundredths/100);
+        expect(row.max_score).toBe(test.highestHundredths/100);
+        expect(row.count).toBe(test.attempts);
+        expect(grid(data).rows).toContainEqual([id,row.sum_score,row.sum_maximum,row.avg_score,row.max_score,row.count]);
+      }
+    }
+  }
+});
+
+it("matches pending enquiries, requests and leave in the screen queues and file",async()=>{
+  for(const kind of [undefined,"leave"] as const) {
+    const queue=await listApprovalQueue(db,ctx.scope,{kind,size:100});
+    expect(queue.next).toBeNull();
+    const filters=[{column:"status",op:"is",value:"pending"}];
+    if(kind) filters.push({column:"kind",op:"is",value:kind});
+    expect(grid(await read("requests",{filters,measures:[{column:"*",fn:"count"}]})).rows).toEqual([[queue.rows.length]]);
+  }
+  const pending=await listRequests(db,ctx.scope,{status:"pending",limit:100});
+  expect(grid(await read("enquiries",{...filter("status","pending"),measures:[{column:"*",fn:"count"}]})).rows).toEqual([[pending.length]]);
 });
 
 it("asks about a teacher and a student with the same name", async () => {

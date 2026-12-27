@@ -9,6 +9,7 @@ import { makeScope, type Scope } from "@/server/scope";
 import { setSwitch } from "@/server/ai/service";
 import { checkNumbers, followUps, splitAnswer } from "@/server/ai/agent/answer";
 import { runTurn, chatHistory, clearHistory, turnTools } from "@/server/ai/agent/loop";
+import { cancelTurn } from "@/server/ai/agent/turn-state";
 import { recall, recentMessages } from "@/server/ai/agent/memory";
 import type { AgentEvent } from "@/server/ai/agent/events";
 import type { ChatLlm, ChatResult } from "@/server/ai/agent/llm";
@@ -29,11 +30,43 @@ beforeAll(async () => {
   await setSwitch(db, owner, DEMO_IDS.geeta, "assistant", true);
 });
 
+it("keeps a stop personal and cancels the preview even during a slow follow-up", async () => {
+  await clearHistory(db, scope.userId);
+  const clientId = crypto.randomUUID();
+  const ready = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const llm = script({ content: null, toolCalls: [call("post_notice", { title: "Office", body: "Office closed today", target: "batch", batch: "Class 10 Morning" })] });
+  vi.mocked(llm.chat).mockResolvedValueOnce({ content: null, toolCalls: [call("post_notice", { title: "Office", body: "Office closed today", target: "batch", batch: "Class 10 Morning" })] })
+    .mockImplementationOnce(async () => { ready.resolve(); await release.promise; return say("Do not keep this."); });
+  const turn = runTurn({ ...ctx(llm), clientId }, "Post notice to Class 10 Morning, office closed today");
+  await ready.promise;
+  expect((await db.select().from(aiPendingActions).where(eq(aiPendingActions.userId, scope.userId))).some(p => p.status === "pending")).toBe(true);
+  expect(await cancelTurn(db, DEMO_IDS.owner, clientId)).toBe(false);
+  expect(await cancelTurn(db, scope.userId, clientId)).toBe(true);
+  release.resolve();
+  await expect(turn).rejects.toThrow(/stopped/i);
+  expect((await chatHistory(db, scope.userId)).some(row => row.role === "assistant")).toBe(false);
+  expect((await db.select().from(aiPendingActions).where(eq(aiPendingActions.userId, scope.userId))).some(p => p.status === "pending")).toBe(false);
+  expect((await runTurn(ctx(script(say("Welcome"))), "Hi")).text).toBe("Welcome");
+});
+
+it("takes over a dead worker and saves exactly one answer", async () => {
+  await clearHistory(db, scope.userId);
+  const clientId = crypto.randomUUID();
+  await db.insert(aiChatMessages).values({ id: clientId, userId: scope.userId, role: "user", content: "Hello",
+    createdAt: new Date(Date.now() - 60_000), cards: [{ type: "assistant_results", branches: scope.branchIds,
+      replyId: crypto.randomUUID(), attachments: [], results: [], heartbeat: Date.now() - 31_000 }] });
+  const llm = script(say("Welcome back"));
+  const send = () => runTurn({ ...ctx(llm), clientId }, "Hello");
+  expect((await Promise.all([send(), send()])).map(a => a.text)).toEqual(["Welcome back", "Welcome back"]);
+  expect(llm.chat).toHaveBeenCalledTimes(1);
+  expect(await chatHistory(db, scope.userId)).toHaveLength(2);
+});
+
 it("offers dashboard actions without superseded individual tools", () => {
   const names = turnTools("super_admin").map(t => t.name);
   expect(names).toEqual(expect.arrayContaining(["do_action", "action_help", "query_data", "person_report"]));
   for (const removed of ["add_student", "change_class", "fee_dues", "find_students"]) expect(names).not.toContain(removed);
-  expect(turnTools("student").map(t => t.name)).not.toContain("do_action");
+  expect(turnTools("student").map(t => t.name)).toEqual(expect.arrayContaining(["do_action", "action_help", "remember"]));
 });
 
 it("strips follow-ups even when the marker arrives one character at a time", () => {
@@ -116,10 +149,20 @@ it("keeps only new, available transformations of actual results", () => {
   expect(followUps(items, "List fees", "Paid ₹500", ["make_chart"], false)).toEqual([]);
 });
 
-it("requests one correction and names the figure it still cannot verify", async () => {
+it.each([["How many students attend?", "There are 73 students."], ["How much was collected?", "₹1,43,000"],
+  ["What is my attendance?", "99.1%"], ["When is her fee due?", "On 2026-10-22."]])("requires a real lookup for %s", async (question, invention) => {
+  await clearHistory(db, scope.userId);
+  const model = script(say(invention), say(invention));
+  const answer = await runTurn(ctx(model), question);
+  expect(model.chat).toHaveBeenCalledTimes(2);
+  expect(answer.text).toMatch(/couldn.t look up|not look.*up/i);
+  expect(answer.text).not.toMatch(/\d/);
+});
+
+it("requests one silent correction without repeating a false figure", async () => {
   const model = script({ content: null, toolCalls: [call("sample_read")] }, say("There are 801. You supplied 150."), say("There are 802. You supplied 150."));
   const result = await runTurn(ctx(model), "Check 150");
-  expect(result.text).toContain("couldn’t verify 802");
+  expect(result.text).toBe("You supplied 150.");
   expect(model.chat).toHaveBeenCalledTimes(3);
   expect(vi.mocked(model.chat).mock.calls[2][0].at(-1)?.content).toContain("801");
 });
@@ -127,11 +170,11 @@ it("requests one correction and names the figure it still cannot verify", async 
 it("can verify a new total using only calculate during correction", async () => {
   if (!toolByName("calculate")) registerTool(defineTool({
     name: "calculate", description: "sum", kind: "read", perm: "assistant.use", schema: z.looseObject({}),
-    async prepare() { return { kind: "answer", model: { value: 650 } }; },
+    async prepare() { return { kind: "answer", model: { value: 675 } }; },
   }));
-  const model = script({ content: null, toolCalls: [call("sample_read")] }, say("It is ₹650."),
-    { content: null, toolCalls: [call("calculate", { operation: "sum", values: [500, 150] })] });
-  expect((await runTurn(ctx(model), "Add ₹150 to the payment")).text).toBe("It is ₹650.");
+  const model = script({ content: null, toolCalls: [call("sample_read")] }, say("It is ₹675."),
+    { content: null, toolCalls: [call("calculate", { operation: "sum", values: [500, 150, 25] })] });
+  expect((await runTurn(ctx(model), "Add 150 and 25 to the payment")).text).toBe("It is ₹675.");
   expect(vi.mocked(model.chat).mock.calls[2][1]?.tools?.map(t => t.function.name)).toEqual(["calculate"]);
 });
 
@@ -179,7 +222,7 @@ it("does not infer a person's role from a masked surname and replays a report ta
   await clearHistory(db, scope.userId);
   const model = script({ content: null, toolCalls: [call("person_report", { name: "Abhishek Verma", kind: "student" })] },
     say("Teacher report."), { content: null, toolCalls: [call("sample_tables", { refs: ["R2", "R1"] })] }, say("Ready."));
-  await runTurn(ctx(model), "Give me a report on Abhishek Verma");
+  await runTurn(ctx(model), "Give me a report on Abhishek Verma and highlight the classes");
   await runTurn(ctx(model), "Make a PDF of that");
   expect(lookups).toEqual([{ name: "Abhishek Verma" }, { name: "staff-id", kind: "teacher" }]);
   expect(vi.mocked(model.chat).mock.calls.at(-1)?.[0].at(-1)?.content).toContain('["Feedback","Classes"]');
