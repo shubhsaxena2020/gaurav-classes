@@ -1,4 +1,5 @@
 import Link from "@/components/ui/link";
+import { branchId } from "@/db/exam-config";
 import { getDb } from "@/db";
 import { getT } from "@/lib/locale";
 import { listPublicBatches, listPublicBranches } from "@/server/admissions";
@@ -16,7 +17,7 @@ export default async function RegisterPage() {
     <main className="min-h-screen bg-background">
       <header className="border-b border-line bg-surface px-4 py-5 sm:px-8">
         <div className="mx-auto flex max-w-3xl items-center justify-between">
-          <Brand tagline={t("app.tagline")} />
+          <Brand tagline={branches.some(b => b.id === branchId) ? "Sample batches" : t("app.tagline")} />
           <Link href="/login" className="text-sm font-semibold text-muted hover:text-foreground">
             {t("register.back")}
           </Link>

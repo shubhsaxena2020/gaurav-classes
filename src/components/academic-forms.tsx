@@ -26,7 +26,7 @@ export function ProgrammeForm() {
     <Card className="p-5">
       <form ref={ref} {...keepForm(action)} className="grid gap-3 sm:grid-cols-[1fr_1.4fr_auto] sm:items-end">
         <Field label="New programme" error={state.fieldErrors?.name}>
-          <Input name="name" required maxLength={80} placeholder="e.g. Class 6-8 Foundation" />
+          <Input name="name" required maxLength={80} placeholder="e.g. SSC Foundation" />
         </Field>
         <Field label="Description (optional)">
           <Input name="description" maxLength={300} />
@@ -101,7 +101,7 @@ export function BatchForm({
             </Select>
           </Field>
           <Field label="Batch name" error={fe.name}>
-            <Input name="name" defaultValue={batch?.name} required maxLength={80} placeholder="e.g. Class 10 Morning" />
+            <Input name="name" defaultValue={batch?.name} required maxLength={80} placeholder="e.g. SSC CGL Morning" />
           </Field>
           <Field label="Timing" error={fe.timing}>
             <Input name="timing" defaultValue={batch?.timing} maxLength={120} placeholder="Mon-Sat, 7:00-9:00 AM" />
@@ -199,8 +199,8 @@ export function StudentForm({
           <Field label="Student mobile" error={fe.phone} hint="10 digits; a parent's number is fine">
             <Input name="phone" defaultValue={student?.phone} required inputMode="tel" autoComplete="off" />
           </Field>
-          <Field label="Class" error={fe.className}>
-            <Input name="className" defaultValue={student?.className} maxLength={40} placeholder="e.g. 10" />
+          <Field label="Exam or level" error={fe.className}>
+            <Input name="className" defaultValue={student?.className} maxLength={40} placeholder="e.g. SSC CGL" />
           </Field>
           <Field label="Guardian name" error={fe.guardianName}>
             <Input name="guardianName" defaultValue={student?.guardianName} maxLength={80} autoComplete="off" />
@@ -208,7 +208,7 @@ export function StudentForm({
           <Field label="Guardian mobile" error={fe.guardianPhone}>
             <Input name="guardianPhone" defaultValue={student?.guardianPhone} inputMode="tel" autoComplete="off" />
           </Field>
-          <Field label="School" error={fe.school} className="sm:col-span-2">
+          <Field label="Institution" error={fe.school} className="sm:col-span-2">
             <Input name="school" defaultValue={student?.school} maxLength={120} />
           </Field>
         </div>
@@ -382,10 +382,10 @@ export function RegisterForm({
         <Field label="Guardian mobile" error={fe.guardianPhone}>
           <Input name="guardianPhone" inputMode="tel" />
         </Field>
-        <Field label="Class" error={fe.className}>
-          <Input name="className" maxLength={40} placeholder="e.g. 10" />
+        <Field label="Exam or level" error={fe.className}>
+          <Input name="className" maxLength={40} placeholder="e.g. SSC CGL" />
         </Field>
-        <Field label="School" error={fe.school}>
+        <Field label="Institution" error={fe.school}>
           <Input name="school" maxLength={120} />
         </Field>
         <Field label="Anything we should know? (optional)" error={fe.message} className="sm:col-span-2">

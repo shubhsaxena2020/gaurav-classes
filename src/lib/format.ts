@@ -48,6 +48,7 @@ const ACTION_LABELS: Record<string, string> = {
   "payment.refund": "Refund recorded",
   "cash.close": "Cash day closed",
   "cash.reopen": "Cash day reopened",
+  "attendance.save": "Attendance saved",
   "question.create": "Question added",
   "question.import": "Questions imported",
   "question.remove": "Question removed",

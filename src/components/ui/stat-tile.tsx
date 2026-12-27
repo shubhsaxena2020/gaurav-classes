@@ -38,7 +38,7 @@ export function StatTile({ label, value, hint, icon, tone = "brand", format, inr
   return (
     <div className={cn("lift rounded-xl border border-line bg-surface p-4 shadow-card", className)}>
       <div className="flex items-center justify-between gap-2">
-        <p className="t-label truncate">{label}</p>
+        <p className="t-label">{label}</p>
         {icon && <span className="shrink-0 text-muted [&>svg]:size-4">{icon}</span>}
       </div>
       <p className="t-kpi mt-2 text-foreground">{typeof value === "number" ? <CountUp value={value} format={format} inr={inr} /> : value}</p>

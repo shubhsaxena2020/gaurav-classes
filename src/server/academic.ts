@@ -13,7 +13,7 @@ import { branchCond, type Scope } from "./scope";
 export type ProgrammeRow = typeof programmes.$inferSelect & { subjects: { id: string; name: string }[] };
 
 function requireSuper(scope: Scope) {
-  if (!scope.all) throw new AuthzError("Only the super admin can change programmes and subjects.");
+  if (!scope.all) throw new AuthzError("Only the owner can change programmes and subjects.");
 }
 
 export async function listProgrammes(db: DB, _scope: Scope, opts: { includeInactive?: boolean } = {}): Promise<ProgrammeRow[]> {

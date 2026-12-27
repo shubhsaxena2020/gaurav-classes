@@ -24,8 +24,8 @@ export async function NeedsAttentionList({ ctx }: { ctx: DashCtx }) {
   const rows: AttentionRow[] = [];
   if (overduePaise > 0) rows.push({ key: "dues", href: "/fees/dues", text: `Follow up ${overdueCount} overdue fee${overdueCount === 1 ? "" : "s"}`, meta: inrCompact(overduePaise), tone: "bad", testId: "alert-dues" });
   if (admissions) rows.push({ key: "adm", href: "/admissions", text: `Review ${admissions} admission request${admissions === 1 ? "" : "s"}`, meta: "Waiting", tone: "warn" });
-  if (requests) rows.push({ key: "req", href: "/approvals", text: `Decide ${requests} leave or correction request${requests === 1 ? "" : "s"}`, meta: "Waiting", tone: "warn" });
+  if (requests) rows.push({ key: "req", href: "/approvals", text: `Review ${requests} student or parent request${requests === 1 ? "" : "s"}`, meta: "Waiting", tone: "warn" });
   if (unmarked.total) rows.push({ key: "unm", href: "/attendance", text: `Mark attendance for ${unmarked.total} class${unmarked.total === 1 ? "" : "es"} from yesterday`, meta: "Yesterday", tone: "bad", testId: "alert-unmarked" });
-  low.forEach((b, i) => rows.push({ key: `low${b.batchId}`, href: `/attendance/${b.batchId}/report`, text: `${b.batchName} attendance is low`, meta: `${b.percent}% · below ${LOW_ATTENDANCE_PERCENT}%`, tone: "warn", testId: i === 0 ? "alert-low-attendance" : undefined }));
+  low.forEach((b, i) => rows.push({ key: `low${b.batchId}`, href: `/attendance/${b.batchId}/report`, text: `${b.batchName} attendance is low`, meta: `${b.percent}% · ${b.lowStudents} below ${LOW_ATTENDANCE_PERCENT}%`, tone: "warn", testId: i === 0 ? "alert-low-attendance" : undefined }));
   return <NeedsAttention rows={rows} />;
 }

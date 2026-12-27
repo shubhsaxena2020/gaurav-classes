@@ -33,7 +33,7 @@ function clean(scope: Scope, i: ClosureInput): Clean {
   if (scope.role !== "super_admin" && scope.role !== "branch_admin") throw new AuthzError("Only admins can manage closures.");
   const branchId = i.branchId && isUuid(i.branchId) ? i.branchId : null;
   if (i.branchId && !branchId) throw new UserError("Branch not found.");
-  if (branchId === null && !scope.all) throw new AuthzError("Only a super admin can close every branch. Pick your branch.");
+  if (branchId === null && !scope.all) throw new AuthzError("Only the owner can close every branch. Pick your branch.");
   if (branchId) assertBranch(scope, branchId);
   if (!isRealDate(i.dateFrom) || !isRealDate(i.dateTo)) throw new UserError("Pick valid dates.");
   const today = todayIST();

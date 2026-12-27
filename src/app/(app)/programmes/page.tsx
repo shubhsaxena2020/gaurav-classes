@@ -17,14 +17,14 @@ export default async function ProgrammesPage() {
   const programmes = await listProgrammes(await getDb(), scopeOf(user));
   return (
     <>
-      <PageHeader title="Programmes and subjects" subtitle={manage ? "The course catalogue Batches are created from these." : "The course catalogue shared by every branch. Only the super admin edits it."} />
+      <PageHeader title="Programmes and subjects" subtitle={manage ? "Choose a programme when creating a batch." : "Only the owner can edit the programme catalogue."} />
       {manage && (
         <div className="mb-6">
           <ProgrammeForm />
         </div>
       )}
       {!programmes.length ? (
-        <EmptyState title="No programmes yet" body="Add a programme such as Class 9-10 or Bank and SSC, then its subjects." />
+        <EmptyState title="No programmes yet" body="Add a programme such as SSC or Bank, then its subjects." />
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {programmes.map((p) => (

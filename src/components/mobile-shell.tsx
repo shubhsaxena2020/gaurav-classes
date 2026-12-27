@@ -30,7 +30,7 @@ export function MobileShell({ tabs, rail, labels, user, children }: { tabs: Tab[
         <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-4 lg:max-w-none lg:px-6">
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- /home is a separate Pages Router page: a full page load is intended */}
           <a href="/home" className="min-w-0 flex-1">
-            <Brand tagline="" onDark={false} />
+            <Brand tagline={labels.tagline} onDark={false} />
           </a>
           <ProfileMenu name={user.name} roleLabel={user.roleLabel} />
         </div>

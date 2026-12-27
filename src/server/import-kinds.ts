@@ -76,12 +76,12 @@ const studentsKind: KindDef = {
     { key: "phone", label: "Student mobile", required: true, aliases: ["mobile", "mobile_number", "phone_number", "student_phone"], hint: "10 digits. +91, spaces and a leading 0 are fine." },
     { key: "guardian_name", label: "Guardian name", aliases: ["parent_name", "father_name"], hint: "Optional." },
     { key: "guardian_phone", label: "Guardian mobile", aliases: ["parent_phone", "parent_mobile"], hint: "Optional, 10 digits." },
-    { key: "class", label: "Class", aliases: ["class_name", "grade", "standard"], hint: "Optional, for example 10th." },
-    { key: "school", label: "School", aliases: ["school_name"], hint: "Optional." },
+    { key: "class", label: "Exam or level", aliases: ["class_name", "grade", "standard"], hint: "Optional, for example SSC." },
+    { key: "school", label: "Institution", aliases: ["school_name"], hint: "Optional." },
   ],
   sample: [
-    ["Sample Student One", "9000000100", "Sample Guardian", "9000000101", "10th", "Sample Public School"],
-    ["Sample Student Two", "+91 90000 00102", "", "", "9th", ""],
+    ["Sample Student One", "9000000100", "Sample Guardian", "9000000101", "SSC", "Sample College"],
+    ["Sample Student Two", "+91 90000 00102", "", "", "Bank", ""],
   ],
   async validate(db, { branchId }, rows) {
     const existing = await db.select({ name: students.name, phone: students.phone }).from(students).where(and(eq(students.branchId, branchId), isNull(students.deletedAt)));
