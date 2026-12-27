@@ -4,7 +4,7 @@ import { ArrowUp, ArrowUpRight, Phone, Plus } from "lucide-react";
 import { MobileMenu } from "./mobile-menu";
 import Link from "@/components/ui/link";
 import { centre } from "./centre";
-import s from "./site.module.css";
+import s from "./intro.module.css";
 
 const poster = localFont({ src: "./anton.woff2", variable: "--poster", display: "swap" });
 const script = localFont({ src: "./caveat.woff2", variable: "--script", display: "swap", weight: "700" });

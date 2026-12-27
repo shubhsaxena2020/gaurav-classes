@@ -2,7 +2,7 @@
 
 import { useRef, type ReactNode } from "react";
 import { Menu, X } from "lucide-react";
-import s from "./site.module.css";
+import s from "./intro.module.css";
 
 export function MobileMenu({ children }: { children: ReactNode }) {
   const menu = useRef<HTMLDialogElement>(null);

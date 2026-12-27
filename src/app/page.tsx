@@ -6,7 +6,7 @@ import { centre } from "@/components/intro/centre";
 import { Courses } from "@/components/intro/courses";
 import { AutoRide } from "@/components/intro/auto-ride";
 import { Site, Questions, PhoneLink } from "@/components/intro/site";
-import s from "@/components/intro/site.module.css";
+import s from "@/components/intro/intro.module.css";
 import { getUser } from "@/lib/auth";
 import { homeFor } from "@/lib/permissions";
 

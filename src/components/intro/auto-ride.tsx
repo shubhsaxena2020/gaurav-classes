@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import Image from "next/image";
 import { X } from "lucide-react";
-import s from "./site.module.css";
+import s from "./intro.module.css";
 
 export function AutoRide() {
   const dialog = useRef<HTMLDialogElement>(null);

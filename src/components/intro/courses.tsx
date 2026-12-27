@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { ArrowUpRight, Phone, X } from "lucide-react";
 import Link from "@/components/ui/link";
 import { centre, exams } from "./centre";
-import s from "./site.module.css";
+import s from "./intro.module.css";
 
 export function Courses() {
   const dialog = useRef<HTMLDialogElement>(null);
