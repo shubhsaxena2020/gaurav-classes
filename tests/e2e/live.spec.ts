@@ -1,23 +1,32 @@
 import { expect, test, type Page } from "@playwright/test";
-import { ACCOUNTS, expectNoHorizontalScroll, loginAs } from "./helpers";
+import { ACCOUNTS, DEMO_PASSWORD, expectNoHorizontalScroll } from "./helpers";
 
 test.skip(!!process.env.E2E_BASE_URL?.includes("vercel.app"), "Requires a shared local demo database");
-test.use(process.env.PW_GPU ? { channel: "chrome", launchOptions: { args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] } } : {});
+test.use(process.env.PW_GPU ? { channel: "chrome", launchOptions: { args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-gpu-rasterization", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } } : {});
 const shots = process.env.LIVE_SHOTS;
+async function signInTo(page: Page, id: string, path: string) {
+  await page.goto("/login?next=" + path);
+  await page.getByLabel("Mobile number or email").fill(id);
+  await page.getByLabel("Password").fill(DEMO_PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(path, { timeout: 45000 });
+}
 async function capture(page: Page, name: string) {
   await expectNoHorizontalScroll(page);
-  if (shots) await page.screenshot({ path: shots + "/" + name + ".png", fullPage: true });
+  if (shots) {
+    await expect(page.getByText("Reconnecting", { exact: true })).toHaveCount(0, { timeout: 30000 });
+    await page.screenshot({ path: shots + "/" + name + ".png", animations: "disabled", style: "nextjs-portal { display: none !important }" });
+  }
 }
 
 test("teacher and student share a class, board, doubt, poll and attendance", async ({ browser, page: teacher }) => {
   const second = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   try {
     const student = await second.newPage();
-    await loginAs(teacher, ACCOUNTS.teacher);
-    await loginAs(student, ACCOUNTS.student);
-    await teacher.goto("/classes");
-    const title = "Percentages " + Date.now();
-    await teacher.getByLabel("Batch", { exact: true }).selectOption({ label: "Class 10 Morning" });
+    await signInTo(teacher, ACCOUNTS.teacher, "/classes");
+    await signInTo(student, ACCOUNTS.student, "/home");
+    const title = "Percentages · Practice " + Date.now().toString().slice(-4);
+    await teacher.getByRole("combobox", { name: "Batch" }).selectOption({ label: "Class 10 Morning" });
     await teacher.getByLabel("Class title").fill(title);
     await teacher.getByRole("button", { name: "Start live class" }).click();
     await expect(teacher.getByRole("heading", { name: title })).toBeVisible();
@@ -43,6 +52,8 @@ test("teacher and student share a class, board, doubt, poll and attendance", asy
     await teacher.getByRole("button", { name: "Ask poll" }).click();
     await student.getByRole("button", { name: "Vote B" }).click();
     await expect(teacher.getByRole("button", { name: "Vote B" })).toContainText("100%");
+    await expect(student.getByRole("button", { name: "Vote B" })).toContainText("100%");
+    await student.evaluate(() => window.scrollTo(0, 0));
     await capture(student, "student-phone");
     await teacher.getByRole("button", { name: "End class", exact: true }).click();
     await teacher.getByRole("button", { name: "Finish class" }).click();
@@ -55,6 +66,7 @@ test("teacher and student share a class, board, doubt, poll and attendance", asy
     await teacher.reload();
     await expect(teacher.getByText("Attendance confirmed")).toBeVisible();
     if (shots) {
+      await teacher.setViewportSize({ width: 1366, height: 960 });
       await teacher.goto("/classes/00000000-0000-4000-8000-000000026001");
       await expect(teacher.getByLabel("Live whiteboard")).toHaveAttribute("data-strokes", "6");
       await capture(teacher, "teacher-laptop");
@@ -68,8 +80,7 @@ test("teacher and student share a class, board, doubt, poll and attendance", asy
 });
 
 test("live dashboard and wall mode", async ({ page }) => {
-  await loginAs(page, ACCOUNTS.owner);
-  await page.goto("/live");
+  await signInTo(page, ACCOUNTS.owner, "/live");
   await expect(page.getByRole("heading", { name: /Running now/ })).toBeVisible();
   await expect(page.getByText("Speed maths · Squaring numbers")).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -81,4 +92,34 @@ test("live dashboard and wall mode", async ({ page }) => {
   await page.getByRole("button", { name: "Exit wall" }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await capture(page, "dashboard-phone");
+});
+
+test("local demo direct video and reception activity", async ({ browser, page: owner }) => {
+  test.skip(!process.env.PW_GPU || !process.env.LIVE_MEDIA, "Explicit local run with simulated camera and microphone");
+  const teacher = await browser.newPage();
+  const student = await browser.newPage();
+  try {
+    const path = "/classes/00000000-0000-4000-8000-000000026001";
+    await signInTo(teacher, ACCOUNTS.teacher, path);
+    await signInTo(student, ACCOUNTS.student, "/classes");
+    await signInTo(owner, ACCOUNTS.owner, "/live");
+    await teacher.getByRole("button", { name: "Start camera and mic" }).click();
+    await expect(teacher.getByRole("button", { name: "Stop camera and mic" })).toBeVisible();
+    await owner.waitForResponse(r => r.url().includes("/api/live?after=") && r.ok());
+    const newest = owner.locator("ol[aria-live] li").first();
+    const previous = await newest.getAttribute("data-event-id");
+    const response = student.waitForResponse(r => r.url().includes("/api/live/") && r.ok()).then(() => Date.now());
+    await student.goto(path);
+    const start = await response;
+    await expect(newest).not.toHaveAttribute("data-event-id", previous!);
+    await expect(newest).toContainText("Student joined a class");
+    console.log("Viewer activity delay in ms", Date.now() - start);
+    await student.getByRole("button", { name: "Watch camera" }).click();
+    await expect.poll(() => student.locator("video").evaluate((v: HTMLVideoElement) => v.videoWidth), { timeout: 30000 }).toBeGreaterThan(0);
+    await teacher.getByRole("button", { name: "Stop camera and mic" }).click();
+    await expect(student.getByText("Teacher camera is off")).toBeVisible();
+  } finally {
+    await teacher.close();
+    await student.close();
+  }
 });

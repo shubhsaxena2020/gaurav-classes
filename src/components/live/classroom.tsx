@@ -83,9 +83,10 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
       return false;
     }
   }, [room.id, router]);
+  const lastMessage = state.messages.at(-1)?.id;
   useEffect(() => {
     if (chat.current) chat.current.scrollTop = chat.current.scrollHeight;
-  }, [state.messages.at(-1)?.id]);
+  }, [lastMessage]);
   const poll = state.poll;
   const count = poll?.counts.reduce((a, b) => a + b, 0) ?? 0;
   const muted = state.people.find(p => p.id === userId)?.muted;

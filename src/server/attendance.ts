@@ -136,7 +136,7 @@ export async function getSheet(db: DB, scope: Scope, batchId: string, date: stri
 }
 
 /** `patch` changes only the named students on the sheet as it is when the class lock is held (the assistant uses it); the four id lists are then empty. */
-export type SaveInput = { absentIds: string[]; lateIds: string[]; leaveIds?: string[]; medicalIds?: string[]; occurrenceId?: string | null; patch?: { studentId: string; to: AttendanceCode }[] };
+export type SaveInput = { absentIds: string[]; lateIds: string[]; leaveIds?: string[]; medicalIds?: string[]; occurrenceId?: string | null; patch?: { studentId: string; to: AttendanceCode }[]; createOnly?: boolean };
 
 /**
  * Saves a sheet in one transaction: the sheet row, one exception row per student who was not present, and the monthly summary for that batch and month.
@@ -174,6 +174,7 @@ export async function saveSheet(db: DB, scope: Scope, batchId: string, date: str
     // An approved leave (phase H) excuses the day: a student marked absent who has leave or medical approved for this date is recorded as that instead.
     // Read under the same lock the approval takes, so an approval and a save in any order end in the same sheet.
     const existing = await findSheet(tx, batchId, date, target);
+    if (existing && input.createOnly) throw new UserError("This sheet was already saved. Review it in Attendance.");
     if (input.patch) {
       // Roster and saved exceptions are read only now, under the class lock: a colleague's save that committed first is kept, and a student who left is caught.
       people = await roster(tx, batchId, date);

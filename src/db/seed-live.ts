@@ -24,7 +24,7 @@ export async function seedLive(db: DB, ids: { geeta: string; teacherMath: string
     { ...room, kind: "chat", body: { text: "Multiply the first digit by the next number. Then append 25." } },
     { ...room, userId: ids.student, kind: "doubt", body: { text: "Does this work for 105 too?" } },
   ]);
-  const entries = ["class_started", "notice_posted", "test_submitted", "admission_requested", "payment_recorded", "attendance_saved"];
-  await db.insert(liveEvents).values(entries.map((kind, i) => ({ branchId: ids.geeta, kind, createdAt: ago([21, 17, 13, 8, 5, 1][i]),
+  const entries = ["class_started", "payment_recorded", "student_added", "admission_requested", "test_submitted", "notice_posted", "test_submitted", "admission_requested", "payment_recorded", "attendance_saved"];
+  await db.insert(liveEvents).values(entries.map((kind, i) => ({ branchId: ids.geeta, kind, createdAt: ago([21, 20, 18, 17, 15, 13, 10, 8, 5, 1][i]),
     audience: i ? "admins" : "batch", payload: i ? {} : { classId: live.id, batchId: live.batchId } })));
 }

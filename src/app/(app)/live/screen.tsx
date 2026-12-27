@@ -21,7 +21,9 @@ type Data = Awaited<ReturnType<typeof centreNow>>;
 export function LiveDashboard({ data, sample }: { data: Data; sample: boolean }) {
   const [wall, setWall] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const offline = useLive(data.events[0]?.id ?? 0, true);
+  const cursor = data.events[0]?.id ?? 0;
+  const { offline, incoming } = useLive(cursor, true);
+  const activity = [...incoming.filter(e => e.id > cursor), ...data.events];
   useEffect(() => {
     const change = () => setWall(document.fullscreenElement === ref.current);
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setWall(false); };
@@ -93,13 +95,13 @@ export function LiveDashboard({ data, sample }: { data: Data; sample: boolean })
       </div>
       <section><h2 className="mb-3 text-xl font-bold">Recent activity</h2>
         <Card className="overflow-hidden px-4">
-          {!data.events.length && <p className="py-4 text-muted">Waiting for activity.</p>}
-          <ol aria-live="polite" className="divide-y divide-line">{data.events.slice(0, wall ? 7 : 10).map(e => {
+          {!activity.length && <p className="py-4 text-muted">Waiting for activity.</p>}
+          <ol aria-live="polite" className="divide-y divide-line">{activity.slice(0, wall ? 7 : 10).map(e => {
             const [title, Icon] = labels[e.kind] ?? ["Centre update", Activity];
-            return <li key={e.id} className="flex items-center gap-3 py-3 motion-safe:animate-[gc-slide-in-right_320ms_ease-out]">
+            return <li key={e.id} data-event-id={e.id} className="flex items-center gap-3 py-3 motion-safe:animate-[gc-slide-in-right_320ms_ease-out]">
               <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand-tint text-brand"><Icon className="size-4" /></span>
               <span className="flex-1 font-semibold">{title}</span>
-              <time className={"shrink-0 tabular-nums text-muted " + (wall ? "" : "text-xs")}>{indiaTime(e.createdAt)}</time>
+              <time className={"shrink-0 tabular-nums text-muted " + (wall ? "" : "text-xs")}>{indiaTime(new Date(e.createdAt))}</time>
             </li>;
           })}</ol>
         </Card>
