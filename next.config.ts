@@ -41,8 +41,7 @@ const nextConfig: NextConfig = {
   // The in-memory demo database (wasm + data, ~25 MB) is only bundled outside Vercel production; a real deployment has a real database,
   // and a smaller function starts faster. DEMO_FALLBACK=1 at build time keeps it.
   outputFileTracingIncludes: process.env.VERCEL_ENV === "production" && process.env.DEMO_FALLBACK !== "1" ? {} : { "/**": ["./node_modules/@electric-sql/pglite/dist/**/*"] },
-  // Pages seen in the last few seconds open at once when the person goes back to them; saving anything clears this.
-  experimental: { serverActions: { bodySizeLimit: "4mb" }, staleTimes: { dynamic: 15 } },
+  experimental: { serverActions: { bodySizeLimit: "4mb" } },
   async headers() {
     return [
       { source: "/(.*)", headers: securityHeaders },
