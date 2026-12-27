@@ -92,6 +92,36 @@ test("teacher and student share a class, board, doubt, poll and attendance", asy
   }
 });
 
+test("finish waits until every queued mark has arrived", async ({ page }) => {
+  await signInTo(page, ACCOUNTS.teacher, "/classes/00000000-0000-4000-8000-000000026001");
+  await expect(page.getByLabel("Live whiteboard")).toHaveAttribute("data-strokes", "6", { timeout: 60000 });
+  let strokes = 0, arrived = 0, atEnd = -1;
+  await page.route("**/api/live/*", async route => {
+    const cmd = route.request().postDataJSON();
+    if (cmd.type === "end") {
+      atEnd = arrived;
+      return route.fulfill({ json: {} });
+    }
+    if (cmd.type === "stroke" && ++strokes === 1) {
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      return route.fulfill({ status: 503, json: { error: "Lost stroke" } });
+    }
+    if (cmd.type === "stroke") arrived++;
+    if (cmd.type === "stroke") return route.fulfill({ json: {} });
+    return route.continue();
+  });
+  await page.getByRole("button", { name: "Text", exact: true }).click();
+  for (const text of ["First example", "Second example"]) {
+    await page.getByLabel("Board text", { exact: true }).fill(text);
+    await page.getByRole("button", { name: "Place text at top left" }).click();
+  }
+  await page.getByRole("button", { name: "End class", exact: true }).click();
+  const finish = page.getByRole("button", { name: "Finish class" });
+  await finish.click();
+  await expect.poll(() => atEnd, { timeout: 15000 }).toBe(2);
+  expect(strokes).toBe(3); // the lost first mark was sent again
+});
+
 test("classroom layouts fit the laptop and phone", async ({ browser, page: teacher }) => {
   const student = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   try {

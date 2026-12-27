@@ -76,7 +76,7 @@ export function OrderActions({ order: o }: { order: Order }) {
     </ActionForm>}
     <details className="border-t border-line pt-4"><summary className="cursor-pointer font-semibold text-bad">Cancel order</summary>
       <ActionForm action={updateOrder} className="mt-3 space-y-3" confirm={{ title: "Cancel this order?", body: "Stock will be returned and any collected amount recorded as refunded.", label: "Cancel order" }}>
-        <input type="hidden" name="id" value={o.id} /><input type="hidden" name="status" value="Cancelled" />
+        <input type="hidden" name="id" value={o.id} /><input type="hidden" name="status" value="Cancelled" /><input type="hidden" name="expectedStatus" value={o.status} />
         <Field label="Cancellation reason"><Input name="reason" required minLength={3} maxLength={200} /></Field>
         <Button variant="danger">Confirm cancellation</Button>
       </ActionForm>

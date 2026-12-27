@@ -10,6 +10,7 @@ import { makeScope } from "@/server/scope";
 import { attended, createRoom, rollCall, roomFor } from "@/server/live-classes";
 import { centreNow } from "@/server/live-dashboard";
 import { liveFeed, emitLive } from "@/server/live-events";
+import { runRetention } from "@/server/retention";
 import { exportBackup, restoreBackup } from "@/server/backup";
 import { roomCommand } from "@/server/live-room";
 
@@ -183,6 +184,10 @@ describe("live classroom", () => {
     expect(await rollCall(clean, teacher, await roomFor(clean, teacher, classId))).toEqual(before);
     const [viewer] = await clean.select().from(livePresence).where(eq(livePresence.classId, classId));
     expect(viewer).toMatchObject({ peerId: null, seenAt: new Date(0) });
+    await runRetention(clean);
+    expect(await rollCall(clean, teacher, await roomFor(clean, teacher, classId))).toEqual(before);
+    await runRetention(clean, { now: new Date(Date.now() + 31 * 86400000) });
+    expect(await clean.$count(livePresence, eq(livePresence.classId, classId))).toBe(0);
   });
   it("publishes a recording once and saves a separate attendance sheet after confirmation", async () => {
     await roomCommand(db, teacher, id, { type: "end", recording: "https://example.org/lesson" });

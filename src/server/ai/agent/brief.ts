@@ -2,9 +2,10 @@ import { and, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import type { DB } from "@/db";
-import { agentWork, attendanceMonthly as month, enrolments, liveClasses, liveMessages, registrationRequests, storeProducts, students, users } from "@/db/schema";
+import { agentWork, attendanceMonthly as month, batches, batchTeachers, userBranches, enrolments, liveClasses, liveMessages, registrationRequests, storeProducts, students, users } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, formatINR, todayIST } from "@/lib/money";
+import { releaseExpired } from "../../store-products";
 import { pageDues } from "../../fees";
 import { notifyRequestNew, remindFamily } from "../../notifications";
 import { listOccurrences } from "../../occurrences";
@@ -42,13 +43,18 @@ async function scan(db: DB, scope: Scope, branchId: string, today: string) {
   const classes = await listOccurrences(db, { ...scope, all: false, branchIds: [branchId] }, { from: today, to: addDays(today, 1), branchId });
   for (const r of classes.filter(x => x.live && !x.teacherId && x.status !== "completed").slice(0, 3))
     items.push({ category: "Cover", key: r.id, title: r.batchName, body: `Arrange cover for ${r.subject} on ${r.date} at ${formatHm(r.startMin)} in ${r.room}. No teacher assigned.` });
+  await releaseExpired(db, branchId);
   const stock = await db.select().from(storeProducts).where(and(eq(storeProducts.branchId, branchId), eq(storeProducts.active, true),
     inArray(storeProducts.kind, ["Book", "Printed notes", "Centre item"]), lte(storeProducts.stock, 3))).orderBy(storeProducts.stock, storeProducts.id).limit(3);
   for (const p of stock) items.push({ category: "Stock", key: p.id, title: p.name, body: `Check the shelf and arrange a reorder for ${p.name}. Stock remaining · ${p.stock}.` });
   const doubts = await db.select({ id: liveMessages.id, teacher: liveClasses.hostId, title: liveClasses.title, body: liveMessages.body })
     .from(liveMessages).innerJoin(liveClasses, eq(liveClasses.id, liveMessages.classId))
+    .innerJoin(batches, and(eq(batches.id, liveClasses.batchId), eq(batches.branchId, branchId), isNull(batches.deletedAt)))
+    .innerJoin(users, and(eq(users.id, liveClasses.hostId), eq(users.role, "teacher"), eq(users.active, true), isNull(users.deletedAt)))
+    .innerJoin(userBranches, and(eq(userBranches.userId, users.id), eq(userBranches.branchId, branchId)))
+    .innerJoin(batchTeachers, and(eq(batchTeachers.teacherId, users.id), eq(batchTeachers.batchId, liveClasses.batchId)))
     .where(and(eq(liveClasses.branchId, branchId), eq(liveMessages.branchId, branchId), eq(liveMessages.kind, "doubt"), isNull(liveMessages.recipient), eq(liveMessages.answered, false)))
-    .orderBy(liveMessages.id).limit(3);
+    .orderBy(liveMessages.id).limit(3).for("share");
   for (const d of doubts) items.push({ category: "Doubt", key: String(d.id), title: d.title, teacher: d.teacher,
     body: `Please answer the outstanding question in ${d.title}. Student wrote “${String((d.body as { text: string }).text).slice(0, 300)}”` });
   const requests = await db.select({ id: registrationRequests.id, name: registrationRequests.name, created: registrationRequests.createdAt })

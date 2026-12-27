@@ -22,11 +22,11 @@ test("the student and parent previews work by keyboard without scripts", async (
   }
 });
 
-test("contact has both call links, directions and an opt-in WhatsApp link", async ({ page }) => {
+test("contact has both call links and directions, and no WhatsApp link until the number is confirmed", async ({ page }) => {
   await page.goto("/contact");
   const main = page.getByRole("main");
   for (const number of centre.phones) await expect(main.locator(`a[href="tel:+91${number}"]`)).toBeVisible();
   await expect(main.getByText(/Call for directions/)).toBeVisible();
-  await expect(main.getByRole("link", { name: /WhatsApp/ })).toHaveAttribute("href", `https://wa.me/91${centre.phones[0]}`);
+  await expect(main.getByRole("link", { name: /WhatsApp/ })).toHaveCount(0);
   await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute("content", /noindex/);
 });

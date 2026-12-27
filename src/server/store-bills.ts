@@ -112,10 +112,11 @@ export async function collectBalance(db: DB, scope: Scope, id: string, expectedP
   });
 }
 
-export async function reverseTx(tx: DB, scope: Scope, id: string, reason: string, credit: boolean, ip: string) {
+export async function reverseTx(tx: DB, scope: Scope, id: string, reason: string, credit: boolean, expectedPaid: number, ip: string) {
   manage(scope);
   const [b] = await tx.select().from(bills).where(and(branchCond(scope, bills.branchId), eq(bills.id, id))).for("update");
   if (!b || b.reversedOn) throw new UserError("No open bill found.");
+  if (b.paid !== expectedPaid) throw new UserError("Payment changed. Reload this bill and confirm the refund again.");
   if (reason.trim().length < 3 || reason.length > 200) throw new UserError("Give a reason in 3–200 characters.");
   const { branchId } = b;
   const day = todayIST();

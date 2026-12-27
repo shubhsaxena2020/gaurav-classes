@@ -10,7 +10,7 @@ import { purgeDeletedSourceObjects } from "./ai/testgen/bank";
  * past their window, in chunks, so a long purge never holds a long transaction. Every rule is a plain DELETE of rows already past the cutoff,
  * so running it twice (or two drains racing) removes nothing the second time.
  *
- * NEVER purged, on purpose: payments, refunds, fee plans and instalments, cash closes, enrolments, students, users, attendance (sheets, exceptions,
+ * NEVER purged, on purpose: store orders and checkout hashes, store bills and entries, payments, refunds, fee plans and instalments, cash closes, enrolments, students, users, attendance (sheets including purchase IDs, exceptions,
  * monthly summary, the collections_daily and test_stats summaries, and the old attendance_sessions / attendance_marks), timetable occurrences, exceptions, closures and bulk changes (attendance and
  * the audit trail point at them), announcements, questions, tests and attempts, content, and every audit_log row except the explicit allowlist
  * below. The audit log is the record behind fee and refund questions, so the rule is an allowlist of noise, not a blanket age.
@@ -69,7 +69,7 @@ export async function runRetention(db: DB, opts: { now?: Date; chunk?: number } 
   await run("agent_work", sql`with d as (delete from agent_work where id in (select id from agent_work where kind in ('brief','sent','question') and created_at < ${cutoff(now, 30)} limit ${chunk}) returning 1) select count(*)::int as n from d`);
   await run("live_events", sql`with d as (delete from live_events where id in (select id from live_events where created_at < ${cutoff(now, 7)} limit ${chunk}) returning 1) select count(*)::int as n from d`);
   await run("live_messages", sql`with d as (delete from live_messages where id in (select id from live_messages where created_at < ${cutoff(now, 7)} or (kind='signal' and created_at < ${cutoff(now, 1)}) limit ${chunk}) returning 1) select count(*)::int as n from d`);
-  await run("live_presence", sql`with d as (delete from live_presence where (class_id,user_id) in (select class_id,user_id from live_presence where seen_at < ${cutoff(now, 30)} limit ${chunk}) returning 1) select count(*)::int as n from d`);
+  await run("live_presence", sql`with d as (delete from live_presence where (class_id,user_id) in (select p.class_id,p.user_id from live_presence p join live_classes c on c.id=p.class_id where coalesce(c.ended_at,p.seen_at) < ${cutoff(now, 30)} limit ${chunk}) returning 1) select count(*)::int as n from d`);
 
   // Notification rows go by their EVENT's age (an event and its rows are created in one transaction), which uses the event_id index; no new index on
   // the 10-million-row table. Recipients first, then events with nothing left (the foreign key cascade would also work, but this keeps each delete small).

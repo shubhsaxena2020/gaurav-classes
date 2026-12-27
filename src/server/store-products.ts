@@ -1,7 +1,7 @@
-import { and, asc, eq, ilike, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, ilike, isNull, lte, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db";
-import { batches, branches, storeProducts as products, students } from "@/db/schema";
+import { batches, branches, storeOrders as orders, storeProducts as products, students } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
@@ -23,8 +23,26 @@ export async function centre(db: DB, scope?: Scope) {
   return row;
 }
 
+export const holdMs = 30 * 60_000;
+
+// Only UPI checkouts waiting for a reference are temporary. Lock before returning stock.
+export async function releaseExpired(db: DB, centre: string | Scope, now = new Date()) {
+  const where = and(typeof centre === "string" ? eq(orders.branchId, centre) : branchCond(centre, orders.branchId),
+    eq(orders.status, "New"), eq(orders.mode, "upi"), eq(orders.utr, ""), lte(orders.createdAt, new Date(+now - holdMs)));
+  if (!(await db.select({ id: orders.id }).from(orders).where(where).limit(1)).length) return;
+  await db.transaction(async tx => {
+    const expired = await tx.select().from(orders).where(where).orderBy(orders.id).for("update");
+    for (const o of expired) {
+      await restock(tx as unknown as DB, o.branchId, o.lines);
+      await tx.update(orders).set({ status: "Cancelled", reason: "UPI reservation expired",
+        timeline: [...o.timeline, { status: "Cancelled", at: now.toISOString() }] }).where(eq(orders.id, o.id));
+    }
+  });
+}
+
 export async function catalogue(db: DB, scope?: Scope) {
   const branch = await centre(db, scope);
+  await releaseExpired(db, branch.id);
   const items = await db.select().from(products).where(and(eq(products.branchId, branch.id),
     scope && can(scope.role, "store.manage") ? undefined : eq(products.active, true))).orderBy(asc(products.createdAt), asc(products.id));
   return { branch, items };
@@ -93,6 +111,7 @@ export async function feeChoices(db: DB, scope: Scope, studentId: string) {
 
 // Lock in a stable order. Never accept a posted price, entitlement or stock count.
 export async function reserve(tx: DB, branchId: string, lines: Line[]) {
+  if (lines.some(l => l.productId)) await releaseExpired(tx, branchId);
   const result = lines.map((l) => ({ ...l }));
   for (const l of result.filter((l) => l.productId).sort((a, b) => a.productId!.localeCompare(b.productId!))) {
     const [p] = await tx.select().from(products).where(and(eq(products.id, l.productId!), eq(products.branchId, branchId), eq(products.active, true))).for("update");

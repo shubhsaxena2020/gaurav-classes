@@ -14,5 +14,12 @@ export function members(batch: SQL, day: SQL, live = sql`true`) {
 }
 
 export function sheetMembers(batch: SQL, day: SQL, occurrence: SQL) {
-  return members(batch, day, sql`exists (select from live_classes lc where lc.occurrence_id = ${occurrence} and lc.batch_id = ${batch})`);
+  const unsaved = sql`exists (select from live_classes lc where lc.occurrence_id = ${occurrence} and lc.batch_id = ${batch})
+    and not exists (select from attendance_sheets saved where saved.occurrence_id = ${occurrence})`;
+  return sql`(
+    ${members(batch, day, unsaved)}
+    union
+    select jsonb_array_elements_text(saved.purchase_ids)::uuid, saved.branch_id
+    from attendance_sheets saved where saved.occurrence_id = ${occurrence} and saved.batch_id = ${batch}
+  )`;
 }

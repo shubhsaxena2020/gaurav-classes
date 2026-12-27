@@ -112,10 +112,17 @@ export async function restoreBackup(db: DB, zip: Buffer): Promise<Record<string,
       if (!raw) throw new BackupError(`data/${name}.json is missing from the backup.`);
       const rows = JSON.parse(raw.toString("utf8")) as Record<string, Json>[];
       const cols = getTableColumns(table);
+      const settled = new Set<string>();
       const revived = rows.map((r) => {
         const o: Record<string, unknown> = {};
         for (const [k, col] of Object.entries(cols)) {
           if (k in r) o[k] = r[k] !== null && col.dataType === "date" ? new Date(r[k] as string) : r[k];
+        }
+        // Older backups predate the settled-reference index.
+        if (name === "store_orders" && !("legacyDuplicate" in r) && r.mode === "upi" && r.status !== "New" && r.status !== "Cancelled") {
+          const key = String(r.branchId) + String(r.utr).trim().toUpperCase();
+          o.legacyDuplicate = !!String(r.utr).trim() && settled.has(key);
+          settled.add(key);
         }
         if (name === "users") o.passwordHash = RESTORED_PASSWORD_HASH;
         if (name === "live_presence") {

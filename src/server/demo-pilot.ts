@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import type { DB } from "@/db";
 import { attempts } from "@/db/schema";
-import { branchId, demoPhone, enrolmentId, groups, owner, paperId, pilotAccounts, studentId } from "@/db/exam-config";
+import { branchId, demoPhone, enrolmentId, groups, owner, pilotAccounts, studentId } from "@/db/exam-config";
 import { DEMO_PASSWORD, hasPilotAccess, pilotEnabled } from "./demo-access";
 import { AuthzError, UserError } from "@/lib/errors";
 import { enforceLimit } from "@/lib/rate-limit";
@@ -14,7 +14,7 @@ import { submitRegistration } from "./admissions";
 import { studentContextById } from "./access";
 import { attemptPaper, startAttempt, submitAttempt } from "./tests";
 import { sampleBill, sampleOrder } from "@/db/exam-store";
-import { shiftSampleDay } from "@/db/exam-live";
+import { currentPractice, shiftSampleDay } from "@/db/exam-live";
 
 export { pilotEnabled };
 
@@ -67,7 +67,7 @@ export async function pilotStep(db: DB, user: AuthedUser | null, step: number, r
       return "Bill " + bill!.number + " paid";
     }
     case 5: {
-      const testId = paperId(0, 2);
+      const testId = (await currentPractice(db)).id;
       const used = await db.select({ id: attempts.studentId }).from(attempts).where(and(eq(attempts.testId, testId), eq(attempts.branchId, branchId)));
       // Keep the featured student's practice set untouched for the walkthrough.
       const id = Array.from({ length: 17 }, (_, i) => studentId(10 * (i + 1))).find(id => !used.some(u => u.id === id));

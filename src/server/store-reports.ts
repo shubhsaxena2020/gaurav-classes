@@ -3,7 +3,7 @@ import type { DB } from "@/db";
 import { payments, storeBills as bills, storeEntries as entries, storeProducts as products } from "@/db/schema";
 import { branchCond, type Scope } from "./scope";
 import { likePattern } from "./paging";
-import { manage } from "./store-products";
+import { manage, releaseExpired } from "./store-products";
 import { addDays, isRealDate, todayIST } from "@/lib/money";
 import { rupeesCsv } from "@/lib/csv";
 import { calculate, type Line } from "@/lib/store";
@@ -41,6 +41,7 @@ export async function storeReport(db: DB, scope: Scope, params: { kind?: string;
   let headers: string[];
   const scoped = branchCond(scope, bills.branchId);
   if (kind === "low") {
+    await releaseExpired(db, scope);
     headers = ["Product", "Type", "Available"];
     const items = await db.select({ name: products.name, kind: products.kind, stock: products.stock, id: products.id }).from(products)
       .where(and(branchCond(scope, products.branchId), eq(products.active, true), isNull(products.batchId), sql`${products.stock} <= 5`)).orderBy(products.stock);

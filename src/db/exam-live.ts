@@ -1,11 +1,11 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { nowMinIST } from "@/lib/dashboard-math";
 import { addDays, todayIST } from "@/lib/money";
 import { audit } from "@/lib/audit";
 import { ensureOccurrences } from "@/server/occurrences";
 import type { DB } from "./index";
 import { branchId, examId, groups, owner, paperId, pilotAccounts, teachers } from "./exam-config";
-import { chapters, contentItems, liveClasses, liveEvents, liveMessages, tests } from "./schema";
+import { chapters, contentItems, liveClasses, liveEvents, liveMessages, testQuestions, tests } from "./schema";
 
 const hostId = teachers[0].id;
 const batchId = groups[0].id;
@@ -39,7 +39,12 @@ export async function seedExamLive(db: DB, now: Date) {
     branchId, batchId, chapterId, type: "link", status: "published", storageKind: "link", storageRef: r.recording,
     title: r.title + " · Sample board recording", createdBy: hostId, createdAt: r.endedAt!,
   })));
-  const room = { branchId, classId: roomId, userId: hostId };
+  await seedBoard(db, roomId);
+  await replayEvents(db, now);
+}
+
+async function seedBoard(db: DB, classId: string) {
+  const room = { branchId, classId, userId: hostId };
   const text = (x: number, y: number, label: string, ink = "#1a1a1d") =>
     ({ ...room, kind: "stroke", body: { tool: "text", page: 1, points: [x, y], text: label, ink } });
   await db.insert(liveMessages).values([
@@ -52,6 +57,9 @@ export async function seedExamLive(db: DB, now: Date) {
     { ...room, kind: "chat", body: { text: "Multiply the leading number by its successor, then append 25." } },
     { ...room, userId: pilotAccounts[3].id, kind: "doubt", body: { text: "Does this work for 105 too?" } },
   ]);
+}
+
+async function replayEvents(db: DB, now: Date) {
   // Inside the initial empty-centre import only. Replay real records in time order
   // instead of presenting three months of trigger events as one minute of activity.
   // The attendance trigger normally waits until commit, after exceptions are saved.
@@ -77,26 +85,66 @@ export async function seedExamLive(db: DB, now: Date) {
     ) activity order by happened`);
 }
 
-// Only the five fixed sample rooms move. Never alter an owner's own classes or financial history.
+const practiceId = paperId(0, 2);
+export async function currentPractice(db: DB) {
+  const [paper] = await db.select().from(tests).where(and(eq(tests.branchId, branchId),
+    or(eq(tests.id, practiceId), eq(tests.rehearsalOf, practiceId)), isNull(tests.deletedAt)))
+    .orderBy(desc(tests.createdAt)).limit(1);
+  if (!paper) throw new Error("Missing sample practice");
+  return paper;
+}
+
+async function refreshPractice(tx: DB, now: Date, endsAt: Date) {
+  const paper = await currentPractice(tx);
+  const updated = await tx.update(tests).set({ endsAt })
+    .where(and(eq(tests.id, paper.id), isNull(tests.resultsPublishedAt))).returning({ id: tests.id });
+  if (updated.length) return;
+  const [fresh] = await tx.insert(tests).values({
+    rehearsalOf: practiceId, branchId, batchId, title: paper.title, status: "published",
+    startsAt: now, endsAt, durationMin: paper.durationMin, createdBy: hostId,
+  }).returning();
+  const round = await tx.$count(tests, eq(tests.rehearsalOf, practiceId));
+  await tx.insert(testQuestions).values(Array.from({ length: 8 }, (_, i) => {
+    const percent = 5 * (i + 2), amount = 20 * (round * 8 + i + 1), value = amount * percent / 100;
+    const correct = Math.floor(Math.random() * 4);
+    return { branchId, testId: fresh.id, ord: i + 1, subjectName: "Maths", chapter: "Percentages",
+      type: "mcq_single" as const, marks: 200, negative: 50, body: `What is ${percent}% of ${amount}?`,
+      options: Array.from({ length: 4 }, (_, j) => String(value + j - correct)), answer: { options: [correct] },
+      explanation: `${percent} × ${amount} ÷ 100 = ${value}.` };
+  }));
+}
+
+// Only the sample fixtures move. Never alter an owner's own classes or financial history.
 export async function shiftSampleDay(db: DB, now: Date) {
   const today = todayIST(now);
   const times = sampleTimes(now);
   await db.transaction(async raw => {
     const tx = raw as unknown as DB;
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('sample-refresh'))`);
     await ensureOccurrences(tx, { from: today, to: addDays(today, 1), branchIds: [branchId] });
     for (const [i, plannedAt] of times.entries()) {
-      const [room] = await tx.update(liveClasses).set({ plannedAt, startedAt: i === 1 || i === 2 ? null : plannedAt,
-        endedAt: i < 3 ? null : new Date(+plannedAt + 60 * minute), confirmedAt: i < 3 ? null : undefined,
-        cameraId: null, pollClosed: i === 0 ? false : undefined })
-        .where(and(eq(liveClasses.branchId, branchId), eq(liveClasses.id, examId(9000 + i)))).returning();
+      const root = examId(9000 + i);
+      const [room] = await tx.select().from(liveClasses).where(and(eq(liveClasses.branchId, branchId),
+        or(eq(liveClasses.id, root), eq(liveClasses.rehearsalOf, root)))).orderBy(desc(liveClasses.createdAt)).limit(1).for("update");
       if (!room) throw new Error("Missing sample room");
+      const timing = { plannedAt, startedAt: i === 1 || i === 2 ? null : plannedAt,
+        endedAt: i < 3 ? null : new Date(+plannedAt + 60 * minute) };
+      if (room.confirmedAt) {
+        const [fresh] = await tx.insert(liveClasses).values({ ...timing, rehearsalOf: root, branchId, batchId: room.batchId,
+          hostId, title: room.title, source: "board", recording: i < 3 ? "" : room.recording,
+          ...(!i && { question: "What is 65²?", pollOptions: ["4025", "4225", "4325", "4425"], correctAnswer: "B", pollId: crypto.randomUUID() }),
+        }).returning();
+        if (!i) await seedBoard(tx, fresh.id);
+        continue;
+      }
+      await tx.update(liveClasses).set({ ...timing, cameraId: null, pollClosed: i === 0 ? false : undefined })
+        .where(eq(liveClasses.id, room.id));
       // Moving the clock is not another start. Keep the existing event in sync.
       if (!i) await tx.update(liveEvents).set({ createdAt: plannedAt }).where(and(
         eq(liveEvents.branchId, branchId), eq(liveEvents.kind, "class_started"),
         sql`${liveEvents.payload}->>'classId' = ${room.id}`));
     }
-    await tx.update(tests).set({ endsAt: new Date(addDays(today, 7) + "T00:00:00+05:30") })
-      .where(and(eq(tests.branchId, branchId), eq(tests.id, paperId(0, 2))));
+    await refreshPractice(tx, now, new Date(addDays(today, 7) + "T00:00:00+05:30"));
     await audit(tx, { userId: owner.id, userName: owner.name, branchId, action: "demo.refresh", entity: "live_class", entityId: roomId });
   });
 }

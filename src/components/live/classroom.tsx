@@ -63,6 +63,9 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
     setError("");
     refresh.current();
   };
+  const finishing = useRef(false);
+  const missedMark = useRef(false);
+  const [saving, setSaving] = useState(false);
   const chat = useRef<HTMLDivElement>(null);
   const status = room.endedAt ? "ended" : room.startedAt ? "live" : "planned";
   useEffect(() => {
@@ -118,6 +121,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
             setSent(true);
           } catch (e) {
             if (!(e instanceof Refused)) throw e;
+            if (item.type === "stroke") missedMark.current = true;
             setError(e.message);
           }
           saveQueue(queue.current.filter(c => c !== item));
@@ -177,7 +181,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
     </header> : <PageHeader title={room.title} subtitle={status === "ended" ? "Class ended" : status === "planned" ? formatDate(todayIST(room.plannedAt)) + " · " + indiaTime(room.plannedAt) + " IST" : "Live now · " + indiaTime(room.startedAt!) + " IST"}
       actions={<div className="flex flex-wrap gap-2">
         <LinkButton size="sm" variant="secondary" href="/classes">Live classes</LinkButton>
-        {staff && status === "live" && <Button size="sm" onClick={() => setEnding(!ending)}>{ending ? "Keep teaching" : "End class"}</Button>}
+        {staff && status === "live" && <Button size="sm" disabled={saving} onClick={() => setEnding(!ending)}>{ending ? "Keep teaching" : "End class"}</Button>}
         {staff && status === "planned" && <Button onClick={() => send({ type: "start" })}>Start class</Button>}
       </div>} />}
     {status === "live" && (offline || outbox.length > 0 || sent) && <p role="status" data-testid="room-sync"
@@ -190,7 +194,24 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
     {status === "planned" && <Card className="p-5">Waiting for the teacher to start this class.</Card>}
     {staff && (ending || (status === "ended" && !room.recording)) &&
       <form className="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface p-4" action={async fd => {
-        await send({ type: ending ? "end" : "recording", recording: String(fd.get("recording") ?? "") });
+        const recording = String(fd.get("recording") ?? "");
+        if (!ending) { await send({ type: "recording", recording }); return; }
+        if (finishing.current) return;
+        finishing.current = true;
+        setSaving(true);
+        // Marks wait on this device until the server has them. Give them up to 10 seconds.
+        for (const until = Date.now() + 10000; queue.current.length && Date.now() < until;) {
+          refresh.current();
+          await new Promise(done => setTimeout(done, 400));
+        }
+        if (queue.current.length) {
+          setError("Some board marks are still being sent. Check the connection, then press Finish class again.");
+        } else if (missedMark.current) {
+          missedMark.current = false;
+          setError("Some board marks did not save. Check the board and add them again before finishing.");
+        } else if (await send({ type: "end", recording })) return;
+        finishing.current = false;
+        setSaving(false);
       }}>
         <Field className="min-w-0 flex-1 basis-64" label={room.source === "youtube" ? "Recording link (defaults to this YouTube live stream)" : "Recording link (optional at end, publish later if needed)"}>
           <Input name="recording" placeholder="https://" required={!ending} />
@@ -215,7 +236,8 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
     {status === "live" && <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,27%)]">
       <div className="min-w-0 space-y-4">
         {room.source === "board" ? <Card className="overflow-hidden">
-          <Board staff={staff} strokes={strokes} laser={laser} userId={userId} cameraOff={!staff && !state.camera} send={stroke => {
+          <Board staff={staff && !saving} strokes={strokes} laser={laser} userId={userId} cameraOff={!staff && !state.camera} send={stroke => {
+            if (finishing.current) return;
             if (stroke.tool === "laser") { void send({ type: "stroke", stroke }); return; }
             enqueue({ type: "stroke", stroke });
           }} />

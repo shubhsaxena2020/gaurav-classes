@@ -292,10 +292,14 @@ export async function notifyHomeworkReminder(tx: DB, actor: Actor, e: { homework
 // ---------------------------------------------------------------------------------------------
 // The recipient's side: unread count, inbox, mark read
 // ---------------------------------------------------------------------------------------------
+// A previously delivered row is visible only while this login represents that child.
+const currentFamily = sql`(r.role <> 'parent' or exists (select from parent_links pl
+  where pl.parent_user_id = r.user_id and pl.student_id = r.student_id and pl.branch_id = r.branch_id))`;
+
 /** Unread items for one login (for a parent, optionally one child). Capped at 100 so the badge never counts a long backlog. */
 export async function unreadCount(db: DB, userId: string, studentId?: string | null): Promise<number> {
   const rows = await db.execute<{ n: number }>(
-    sql`select count(*)::int as n from (select 1 from notification_recipients r where r.user_id = ${userId}::uuid and r.read_at is null ${studentId ? sql`and r.student_id = ${studentId}::uuid` : sql``} and not exists (select 1 from notification_events ev join announcements an on an.id = ev.announcement_id where ev.id = r.event_id and an.expires_at is not null and an.expires_at <= now()) limit 100) x`,
+    sql`select count(*)::int as n from (select 1 from notification_recipients r where r.user_id = ${userId}::uuid and ${currentFamily} and r.read_at is null ${studentId ? sql`and r.student_id = ${studentId}::uuid` : sql``} and not exists (select 1 from notification_events ev join announcements an on an.id = ev.announcement_id where ev.id = r.event_id and an.expires_at is not null and an.expires_at <= now()) limit 100) x`,
   );
   return Number(firstRow<{ n: number }>(rows)?.n ?? 0);
 }
@@ -341,6 +345,8 @@ export async function listInbox(db: DB, userId: string, opts: { cursor?: string 
     .where(
       and(
         eq(r.userId, userId),
+        sql`(${r.role} <> 'parent' or exists (select from parent_links pl where pl.parent_user_id = ${r.userId}
+          and pl.student_id = ${r.studentId} and pl.branch_id = ${r.branchId}))`,
         // An expired notice drops off the list (the read receipt row stays, so the staff counts do not change).
         sql`not exists (select 1 from announcements an where an.id = ${notificationEvents.announcementId} and an.expires_at is not null and an.expires_at <= now())`,
         afterCursor([sql`${r.createdAt}`, sql`${r.id}`], cur, "desc", ["timestamptz", "uuid"]),
@@ -361,8 +367,8 @@ export async function markRead(db: DB, userId: string, ids: string[] | "all"): P
   if (valid && !valid.length) return 0;
   const res = await db.execute<{ n: number }>(sql`
     with u as (
-      update notification_recipients set read_at = now()
-      where user_id = ${userId}::uuid and read_at is null ${valid ? sql`and id in (${uuidList(valid)})` : sql``}
+      update notification_recipients r set read_at = now()
+      where user_id = ${userId}::uuid and ${currentFamily} and read_at is null ${valid ? sql`and id in (${uuidList(valid)})` : sql``}
       returning event_id, student_id
     ), f as (
       update notification_recipients r set family_seen_at = now()
@@ -379,16 +385,16 @@ export async function unreadOccurrenceIds(db: DB, userId: string, studentId: str
   const ids = uuidList(occurrenceIds);
   const res = await db.execute<{ id: string }>(sql`
     select e.occurrence_id as id from notification_recipients r join notification_events e on e.id = r.event_id
-    where r.user_id = ${userId}::uuid and r.read_at is null ${studentId ? sql`and r.student_id = ${studentId}::uuid` : sql``} and e.occurrence_id in (${ids})
+    where r.user_id = ${userId}::uuid and ${currentFamily} and r.read_at is null ${studentId ? sql`and r.student_id = ${studentId}::uuid` : sql``} and e.occurrence_id in (${ids})
     union
     select e.result_occurrence_id from notification_recipients r join notification_events e on e.id = r.event_id
-    where r.user_id = ${userId}::uuid and r.read_at is null ${studentId ? sql`and r.student_id = ${studentId}::uuid` : sql``} and e.result_occurrence_id in (${ids})
+    where r.user_id = ${userId}::uuid and ${currentFamily} and r.read_at is null ${studentId ? sql`and r.student_id = ${studentId}::uuid` : sql``} and e.result_occurrence_id in (${ids})
     union
     select o.id from timetable_occurrences o
     join timetable_exceptions x on x.id = o.exception_id
     join notification_events e on (e.closure_id = x.closure_id or e.bulk_id = x.bulk_id) and (e.batch_id is null or e.batch_id = o.batch_id)
     join notification_recipients r on r.event_id = e.id
-    where o.id in (${ids}) and r.user_id = ${userId}::uuid and r.read_at is null ${studentId ? sql`and r.student_id = ${studentId}::uuid` : sql``}`);
+    where o.id in (${ids}) and r.user_id = ${userId}::uuid and ${currentFamily} and r.read_at is null ${studentId ? sql`and r.student_id = ${studentId}::uuid` : sql``}`);
   return new Set(rowsOf<{ id: string }>(res).map((x) => x.id));
 }
 

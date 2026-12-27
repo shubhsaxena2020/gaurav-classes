@@ -2,9 +2,10 @@
 
 import { useRef, useState, useSyncExternalStore } from "react";
 import { ConfirmDialog } from "./dialog";
+import Link from "./link";
 import { toast } from "./toast";
 
-type Result = { ok?: boolean; error?: string; message?: string } | void | undefined;
+type Result = { billId?: string; ok?: boolean; error?: string; message?: string } | void | undefined;
 
 /**
  * The feedback wrapper for a plain server-action form (toggle, remove, approve, mark covered...).
@@ -31,6 +32,7 @@ export function ActionForm({
   const busy = useRef(false);
   const form = useRef<HTMLFormElement>(null);
   const confirmed = useRef(false);
+  const [conflict, setConflict] = useState<{ id: string; message: string }>();
   const [asking, setAsking] = useState(false);
   const hydrated = useSyncExternalStore(
     () => () => {},
@@ -43,7 +45,9 @@ export function ActionForm({
     onStart?.();
     try {
       const r = await action(fd);
-      if (r && r.error) toast.error(r.error);
+      setConflict(undefined);
+      if (r && r.error && r.billId) setConflict({ id: r.billId, message: r.error });
+      else if (r && r.error) toast.error(r.error);
       else toast.success(r && r.message ? r.message : success);
     } catch (e) {
       if (e && typeof e === "object" && "digest" in e && String((e as { digest: unknown }).digest).startsWith("NEXT_")) throw e;
@@ -68,6 +72,7 @@ export function ActionForm({
         }}
       >
         {children}
+        {conflict && <p role="alert">{conflict.message} <Link href={"/bills/" + conflict.id}>Open bill</Link></p>}
       </form>
       {confirm && (
         <ConfirmDialog

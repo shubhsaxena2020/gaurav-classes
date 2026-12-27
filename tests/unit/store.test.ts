@@ -5,7 +5,8 @@ import { eq } from "drizzle-orm";
 import { liveEvents, notificationRecipients } from "@/db/schema";
 import { createRoom, listRooms, rollCall, roomFor } from "@/server/live-classes";
 import { roomCommand } from "@/server/live-room";
-import { getSheet, recentMarks } from "@/server/attendance";
+import { getSheet, rebuildMonthly, recentMarks } from "@/server/attendance";
+import { centreNow } from "@/server/live-dashboard";
 import { storeReport } from "@/server/store-reports";
 import { calculate, financialYear, inWords, single } from "@/lib/store";
 import { addOrderExamples } from "../fixtures/store-orders";
@@ -18,7 +19,7 @@ import { studentContext, viewerContext } from "@/server/access";
 import { toActionError } from "@/lib/action";
 import { closeCashDay, recordPayment, refundPayment, getCashDay, getLedger } from "@/server/fees";
 import { catalogue, feeChoices } from "@/server/store-products";
-import { orderPage, changeOrder, placeOrder, reverseBill, selectedOrders, trackOrder } from "@/server/store-orders";
+import { attachReference, orderPage, changeOrder, placeOrder, reverseBill, selectedOrders, trackOrder } from "@/server/store-orders";
 import { billById, collectBalance, issueBill, sharedBill } from "@/server/store-bills";
 
 let db: DB;
@@ -78,7 +79,7 @@ it("requires owner registration, rejects stale GST and keeps the supply snapshot
 
 it("shares one masked projection without the private IDs, phone or cancellation note", async () => {
   const b = await issueBill(db,admin,{...sale(),paid:0});
-  await reverseBill(db,admin,b.id,"Private cancellation",false);
+  await reverseBill(db,admin,b.id,"Private cancellation",false, 0);
   for (const key of [b.id,b.token,"bad",crypto.randomUUID()]) expect(await sharedBill(db,key)).toBeNull();
   const share = await sharedBill(db,b.shareToken);
   expect(share).toMatchObject({number:b.number,phone:"",name:"D•••"});
@@ -101,8 +102,8 @@ it("reserves once, never accepts a typed price, scopes reads and reverses paid o
   expect(await billById(db, outside, b.id)).toBeNull();
   expect(await billById(db, (await studentContext(db, ids.student2))!, b.id)).toBeNull();
   expect(await billById(db, (await viewerContext(db, { id: ids.parent, role: "parent" }))!, b.id)).toMatchObject({ paid: p.price });
-  await reverseBill(db, admin, b.id, "Returned", true);
-  await expect(reverseBill(db, admin, b.id, "Again", true)).rejects.toThrow();
+  await reverseBill(db, admin, b.id, "Returned", true, b.paid);
+  await expect(reverseBill(db, admin, b.id, "Again", true, b.paid)).rejects.toThrow();
   expect((await stock()).stock).toBe(p.stock);
   expect((await trackOrder(db, o.number, o.phone))?.status).toBe("Cancelled");
 });
@@ -119,7 +120,7 @@ it("replays a matching last-item checkout once without repeating stock or events
     await expect(placeOrder(db, null, { ...data, ...changed })).rejects.toThrow(/already used/);
   expect((await item()).stock).toBe(0);
   expect(await count()).toBe(before + 1);
-  await changeOrder(db, admin, order.id, "Cancelled", { reason: "Return stock" });
+  await changeOrder(db, admin, order.id, "Cancelled", { expectedStatus: "New", reason: "Return stock" });
 });
 
 it("opens a digital batch after settlement and removes only that grant on cancellation", async () => {
@@ -130,7 +131,7 @@ it("opens a digital batch after settlement and removes only that grant on cancel
   expect(await batches()).toEqual(original);
   await collectBalance(db, admin, b.id, b.paid, b.total - b.paid, "upi");
   expect(await batches()).toContain(product.batchId);
-  await reverseBill(db, admin, b.id, "Changed course", false);
+  await reverseBill(db, admin, b.id, "Changed course", false, b.total);
   expect(await batches()).toEqual(original);
 });
 
@@ -157,7 +158,9 @@ it("includes a settled course buyer in class notices, access and confirmed atten
   const sheet = await getSheet(db, admin, room.batchId, todayIST(), room.occurrenceId);
   expect(sheet.rows).toContainEqual(expect.objectContaining({ studentId: ids.stuDemo, status: "absent" }));
   expect(await recentMarks(db, ids.stuDemo)).toContainEqual({ batchId: p.batchId, date: todayIST(), status: "absent" });
-  await reverseBill(db, admin, bill.id, "Course returned", false);
+  await reverseBill(db, admin, bill.id, "Course returned", false, bill.total);
+  await rebuildMonthly(db, p.batchId!, todayIST().slice(0, 7));
+  expect(await recentMarks(db, ids.stuDemo)).toContainEqual({ batchId: p.batchId, date: todayIST(), status: "absent" });
   await expect(roomFor(db, student, first)).rejects.toThrow();
   expect((await listRooms(db, student)).map(r => r.id)).not.toContain(first);
 });
@@ -176,7 +179,7 @@ it("routes payments and refunds through the open fee bill until cancellation", a
   const receipt = (await due()).payments[0];
   expect(await refundPayment(db, admin, { paymentId: receipt.id, amountPaise: 1000, reason: "Return" }).catch(toActionError)).toMatchObject(link);
   expect((await due()).balancePaise).toBe(start - 1000);
-  await reverseBill(db, admin, bill.id, "Cancelled sale", false);
+  await reverseBill(db, admin, bill.id, "Cancelled sale", false, 1000);
   expect((await due()).balancePaise).toBe(start);
   await recordPayment(db, admin, payment);
   expect((await due()).balancePaise).toBe(start - 1000);
@@ -192,7 +195,7 @@ it("counts mixed and part payments once and refunds through the ledger", async (
   await collectBalance(db, admin, b.id, b.paid, b.total - b.paid, "cash");
   expect(await due()).toBe(start - fee.price);
   expect(await cash()).toBe(before + b.total);
-  await reverseBill(db, admin, b.id, "Full return", true);
+  await reverseBill(db, admin, b.id, "Full return", true, b.total);
   expect(await due()).toBe(start);
   expect(await cash()).toBe(before);
 });
@@ -215,7 +218,7 @@ it("uses snapshots for sales, outstanding bills and stock in a single scope", as
   expect((await storeReport(db,admin,{ kind: "low" })).rows).toContainEqual([p.name,p.kind,p.stock - 1]);
   const outside = { ...admin, branchIds: [ids.kalyanpur] };
   expect((await storeReport(db,outside,{ kind: "day" })).rows).toEqual([]);
-  await reverseBill(db,admin,b.id,"Order void",false);
+  await reverseBill(db,admin,b.id,"Order void",false, 0);
   expect((await storeReport(db,admin,{ kind: "unpaid" })).links).not.toContain("/bills/" + b.id);
   expect((await storeReport(db,admin,{ kind: "product" })).rows).toContainEqual([p.name,0,"0.00"]);
 });
@@ -228,8 +231,89 @@ it("a test series does not open the rest of the batch", async () => {
   const access = (await studentContext(db,ids.student2))!;
   expect(access.batchIds).not.toContain(p.batchId);
   expect(access.testBatchIds).toContain(p.batchId);
-  await reverseBill(db,admin,b.id,"Wrong test series",false);
+  await reverseBill(db,admin,b.id,"Wrong test series",false, b.paid);
   expect((await studentContext(db,ids.student2))?.testBatchIds).not.toContain(p.batchId);
+});
+
+it("claims a normalized UPI reference only at settlement and releases it on reversal", async () => {
+  const p = (await catalogue(db)).items.find(x => x.name === "Study Bag")!;
+  const order = (utr: string) => placeOrder(db, null, { ...sale(), mode: "upi", address: "", utr, items: [{ id: p.id, price: p.price, qty: 1 }] });
+  const a = await order("  TestOnly123 ");
+  const b = await order("TESTONLY123");
+  const bill = (await changeOrder(db, admin, a.id, "Paid"))!;
+  expect(await changeOrder(db, admin, b.id, "Paid").catch(toActionError)).toMatchObject({ billId: bill.id, error: expect.stringMatching(/reference/i) });
+  await reverseBill(db, admin, bill.id, "Return payment", false, bill.paid);
+  expect(await changeOrder(db, admin, b.id, "Paid")).toMatchObject({ paid: p.price });
+});
+
+it("rejects stale bill reversals and stale New order cancellations", async () => {
+  const b = await issueBill(db, admin, { ...sale(), lines: [single("Copies", 10000)] });
+  await collectBalance(db, admin, b.id, b.paid, 9000, "cash");
+  await expect(reverseBill(db, admin, b.id, "Old dialog", true, b.paid)).rejects.toThrow(/changed/i);
+  expect(await billById(db, admin, b.id)).toMatchObject({ paid: 10000, reversedOn: null });
+  const p = (await catalogue(db)).items.find(x => x.name === "Study Bag")!;
+  const o = await placeOrder(db, null, { ...sale(), address: "", utr: "", items: [{ id: p.id, price: p.price, qty: 1 }] });
+  await changeOrder(db, admin, o.id, "Paid");
+  await expect(changeOrder(db, admin, o.id, "Cancelled", { expectedStatus: "New", reason: "Old form" })).rejects.toThrow(/changed/i);
+  await changeOrder(db, admin, o.id, "Cancelled", { expectedStatus: "Paid", reason: "Return item" });
+});
+
+it("reserves the last item before UPI, binds the reference and expires abandoned holds", async () => {
+  const stock = async () => (await catalogue(db)).items.find(x => x.name === "Study Bag")!;
+  const p = await stock();
+  const data = () => ({ ...sale(), address: "", mode: "upi" as const, utr: "", items: [{ id: p.id, price: p.price, qty: p.stock }] });
+  const expired = await placeOrder(db, null, data(), "", new Date(Date.now() - 1800000));
+  expect((await stock()).stock).toBe(p.stock);
+  expect((await stock()).stock).toBe(p.stock);
+  await expect(attachReference(db, expired.token, expired.number, "OLD123")).rejects.toThrow();
+  const o = await placeOrder(db, null, data());
+  expect(o.total).toBe(p.price * p.stock);
+  await expect(placeOrder(db, null, data())).rejects.toThrow(/stock/i);
+  await expect(changeOrder(db, admin, o.id, "Paid")).rejects.toThrow(/reference/i);
+  await expect(attachReference(db, expired.token, o.number, "TEST123")).rejects.toThrow();
+  await attachReference(db, o.token, o.number, "TEST123");
+  await attachReference(db, o.token, o.number, "TEST123");
+  await expect(attachReference(db, o.token, o.number, "OTHER123")).rejects.toThrow();
+  expect((await stock()).stock).toBe(0);
+  await changeOrder(db, admin, o.id, "Cancelled", { expectedStatus: "New", reason: "Not received" });
+  expect((await stock()).stock).toBe(p.stock);
+});
+
+it("replays the original guest cart after staff link a student and change mode", async () => {
+  const p = (await catalogue(db)).items.find(x => x.name === "Study Bag")!;
+  const data = { ...sale(), address: "", utr: "", items: [{ id: p.id, price: p.price, qty: 1 }] };
+  const o = await placeOrder(db, null, data);
+  await changeOrder(db, admin, o.id, "Paid", { studentId: ids.stuDemo, mode: "bank" });
+  expect((await placeOrder(db, null, data)).number).toBe(o.number);
+  await expect(placeOrder(db, null, { ...data, mode: "upi" })).rejects.toThrow(/already used/);
+  const ctx = (await studentContext(db, ids.student))!;
+  await expect(placeOrder(db, { ctx, userId: ids.student }, data)).rejects.toThrow(/already used/);
+});
+
+it("includes signed store money once in live net and hourly bars", async () => {
+  const snapshot = async () => {
+    const { net, hourly } = await centreNow(db, admin);
+    return [net, hourly.reduce((a, b) => a + b, 0)];
+  };
+  const start = await snapshot();
+  const [fee] = await feeChoices(db, admin, ids.stuDemo);
+  const b = await issueBill(db, admin, { ...sale(), lines: [fee, single("Workbook", 15000)], paid: fee.price + 15000 });
+  expect(await snapshot()).toEqual(start.map(n => n + b.total));
+  await reverseBill(db, admin, b.id, "Returned sale", false, b.paid);
+  expect(await snapshot()).toEqual(start);
+});
+
+it("does not add a later buyer to a confirmed live sheet", async () => {
+  const p = (await catalogue(db)).items.find(x => x.kind === "Live course")!;
+  const id = await createRoom(db, admin, { batchId: p.batchId, title: "Before sale", source: "board" });
+  await roomCommand(db, admin, id, { type: "end", recording: "" });
+  await roomCommand(db, admin, id, { type: "confirm", present: [] });
+  const room = await roomFor(db, admin, id);
+  const sheet = async () => (await getSheet(db, admin, room.batchId, todayIST(), room.occurrenceId)).rows.map(r => r.studentId);
+  expect(await sheet()).not.toContain(ids.stuDemo);
+  const bill = await issueBill(db, admin, { ...sale(), paid: p.price, lines: [{ ...single(p.name, p.price), productId: p.id }] });
+  expect(await sheet()).not.toContain(ids.stuDemo);
+  await reverseBill(db, admin, bill.id, "Return course", false, bill.paid);
 });
 
 it("cannot book cash on a closed day", async () => {

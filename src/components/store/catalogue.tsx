@@ -8,7 +8,8 @@ import { formatINR } from "@/lib/money";
 import { Badge, Button, Card, EmptyState, Field, FormMessage, Input, LinkButton, PageHeader, Select, Textarea } from "@/components/ui";
 import { Dialog } from "@/components/ui/dialog";
 import type { Product } from "@/server/store-products";
-import { PayQR, type Payee } from "./pay-qr";
+import type { Payee } from "./pay-qr";
+import { ReservationForm, type Reservation } from "./reservation";
 import { BookCover, StoreTitle } from "@/components/pages/books";
 import "./store.css";
 
@@ -78,7 +79,6 @@ export function Catalogue({ items, payee, token, demo, viewer, readOnly = false 
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
-  const [utr, setUtr] = useState("");
   const selected = items.filter((p) => cart[p.id]);
   const total = selected.reduce((n,p) => n + p.price * cart[p.id], 0);
   const physical = selected.some((p) => !p.batchId);
@@ -91,7 +91,7 @@ export function Catalogue({ items, payee, token, demo, viewer, readOnly = false 
     return "Add " + p.name + (publicShop && cart[p.id] ? ` · ${cart[p.id]} added` : "");
   };
   const cover = (p: Product) => p.photo || centreItem(p) ? <Cover p={p} /> : <BookCover product={p} />;
-  if (state.ok) return <Card className="mx-auto mt-8 max-w-lg space-y-4 p-7 text-center">
+  const placed = state.ok && <Card className="mx-auto mt-8 max-w-lg space-y-4 p-7 text-center">
     <Check className="mx-auto size-10 text-ok" /><h1 className="t-page" tabIndex={-1} ref={heading => {
       if (heading && publicShop) {
         heading.focus();
@@ -104,6 +104,7 @@ export function Catalogue({ items, payee, token, demo, viewer, readOnly = false 
     {viewer ? <LinkButton href="/shop/orders">My orders</LinkButton> : <Tracker />}
     <Button variant="ghost" onClick={() => location.reload()}>Back to store</Button>
   </Card>;
+  if (state.ok) return state.data ? <ReservationForm order={state.data as Reservation} payee={payee} demo={demo}>{placed}</ReservationForm> : placed;
   return <>
     {publicShop ? <StoreTitle demo={demo}><Tracker /></StoreTitle> :
     <PageHeader title="Study store" subtitle="Books, notes and courses from Gaurav Classes." actions={<>
@@ -168,8 +169,7 @@ export function Catalogue({ items, payee, token, demo, viewer, readOnly = false 
             {physical && delivery && <Field label="Delivery address"><Textarea name="address" value={address} onChange={(e) => setAddress(e.target.value)} minLength={8} maxLength={300} required /></Field>}
             {selected.some((p) => p.batchId) && <p className="text-xs text-muted">Digital access opens after payment{viewer ? "." : " and student verification by the centre."}</p>}
             <Field label="Payment"><Select name="mode" value={upi ? "upi" : "cash"} onChange={(e) => setUpi(e.target.value === "upi")}><option value="cash">Pay at the centre</option>{payee.vpa && <option value="upi">UPI QR</option>}</Select></Field>
-            {upi && <><PayQR payee={payee} amount={total} />{demo && <p className="text-xs text-warn">Sample QR. Do not send money.</p>}<Field label="UPI reference (UTR)"><Input name="utr" required value={utr} onChange={(e) => setUtr(e.target.value)} pattern="[a-zA-Z0-9]{6,35}" /></Field></>}
-            <FormMessage state={state} /><Button loading={busy} className="w-full">Place order</Button>
+            <FormMessage state={state} /><Button loading={busy} className="w-full">{upi ? "Reserve and pay" : "Place order"}</Button>
           </form>}
       </Card>}
     </div>

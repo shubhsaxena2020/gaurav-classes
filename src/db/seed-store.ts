@@ -31,7 +31,7 @@ export async function seedStore(db: DB) {
     });
     if (status === "New") continue;
     if (status === "Cancelled") {
-      await changeOrder(db, scope, order.id, status, { reason: "Sample cancellation" });
+      await changeOrder(db, scope, order.id, status, { expectedStatus: "New", reason: "Sample cancellation" });
       continue;
     }
     await changeOrder(db, scope, order.id, "Paid", { studentId: ids.stuDemo });

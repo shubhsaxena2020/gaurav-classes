@@ -47,7 +47,9 @@ export type DayClass = { id: string; startMin: number; endMin: number; subject: 
 
 async function roster(db: DB, batchId: string, date: string, occurrenceId: string | null) {
   return db
-    .select({ studentId: students.id, name: students.name, phone: students.phone })
+    .select({ studentId: students.id, name: students.name, phone: students.phone,
+      purchaseOnly: sql<boolean>`not exists (select from enrolments en where en.student_id = ${students.id}
+        and en.batch_id = ${batchId} and en.status = 'active' and en.joined_on <= ${date})` })
     .from(students)
     .where(and(eq(students.active, true), isNull(students.deletedAt),
       sql`(${students.id}, ${students.branchId}) in ${sheetMembers(sql`${batchId}::uuid`, sql`${date}::date`, sql`${occurrenceId}::uuid`)}`))
@@ -198,7 +200,8 @@ export async function saveSheet(db: DB, scope: Scope, batchId: string, date: str
       await tx.update(attendanceSheets).set(values).where(eq(attendanceSheets.id, id));
       await tx.delete(attendanceExceptions).where(eq(attendanceExceptions.sheetId, id));
     } else {
-      [{ id }] = await tx.insert(attendanceSheets).values({ ...values, branchId: batch.branchId, batchId, sheetDate: date }).returning({ id: attendanceSheets.id });
+      [{ id }] = await tx.insert(attendanceSheets).values({ ...values, branchId: batch.branchId, batchId, sheetDate: date,
+        purchaseIds: people.filter(p => p.purchaseOnly).map(p => p.studentId) }).returning({ id: attendanceSheets.id });
     }
     if (codeOf.size) await tx.insert(attendanceExceptions).values([...codeOf].map(([studentId, code]) => ({ sheetId: id, studentId, code })));
     await rebuildMonthly(tx, batchId, monthOf(date));

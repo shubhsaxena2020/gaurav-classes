@@ -535,6 +535,7 @@ export const questions = pgTable(
 export const tests = pgTable(
   "tests",
   {
+    rehearsalOf: uuid("rehearsal_of"),
     id: uuid("id").primaryKey().defaultRandom(),
     branchId: uuid("branch_id").notNull().references(() => branches.id),
     batchId: uuid("batch_id").notNull().references(() => batches.id),
@@ -936,6 +937,7 @@ export const attendanceSheets = pgTable(
     /** Copied from the occurrence when the sheet is saved: false keeps the class out of the percentage and the summary. */
     counts: boolean("counts").notNull().default(true),
     /** How many students were on the roster when the sheet was saved (the absentees are the only per-student rows). */
+    purchaseIds: jsonb("purchase_ids").$type<string[]>().notNull().default([]),
     rosterSize: integer("roster_size").notNull().default(0),
     markedBy: uuid("marked_by"),
     markedByName: text("marked_by_name").notNull().default(""),
@@ -1667,6 +1669,7 @@ export const liveEvents = pgTable("live_events", {
 }, (t) => [index("live_events_branch_idx").on(t.branchId, t.id), index("live_events_age_idx").on(t.createdAt)]);
 
 export const liveClasses = pgTable("live_classes", {
+  rehearsalOf: uuid("rehearsal_of"),
   id: uuid("id").primaryKey().defaultRandom(),
   branchId: uuid("branch_id").notNull().references(() => branches.id),
   batchId: uuid("batch_id").notNull().references(() => batches.id),
@@ -1748,9 +1751,14 @@ export const storeOrders = pgTable("store_orders", {
   ...sale(),
   address: text("address").notNull(),
   utr: text("utr").notNull(),
+  checkoutHash: text("checkout_hash"),
+  legacyDuplicate: boolean("legacy_duplicate").notNull().default(false),
   status: text("status").$type<Status>().notNull(),
   timeline: jsonb("timeline").$type<{ status: Status; at: string }[]>().notNull(),
-}, (t) => [uniqueIndex("store_order_number").on(t.number), index("store_queue").on(t.branchId, t.status, t.createdAt), index("store_buyer").on(t.studentId)]);
+}, (t) => [
+  uniqueIndex("store_settled_utr").on(t.branchId, sql`upper(trim(${t.utr}))`)
+    .where(sql`${t.mode} = 'upi' and trim(${t.utr}) <> '' and ${t.status} not in ('New', 'Cancelled') and not ${t.legacyDuplicate}`),
+  uniqueIndex("store_order_number").on(t.number), index("store_queue").on(t.branchId, t.status, t.createdAt), index("store_buyer").on(t.studentId)]);
 
 export const storeBills = pgTable("store_bills", {
   ...sale(),

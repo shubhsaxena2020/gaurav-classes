@@ -31,11 +31,14 @@ async function sync(db: DB, s: Scope, r: Room, cmd: Extract<Command, { type: "sy
         and(eq(messages.kind, "laser"), sql`${messages.createdAt} > now() - interval '2 seconds'`))))
     .orderBy(messages.id).limit(replaySize) : [];
   if (!cmd.heartbeat) return { status, updates };
-  const participants = await db.select({ id: users.id, name: users.name, student: sql<boolean>`${users.role}='student'`, muted: people.muted, peer: people.peerId,
+  const visibleName = s.role === "student"
+    ? sql<string>`case when ${users.role}='student' and ${users.id}<>${s.userId} then split_part(${users.name}, ' ', 1) else ${users.name} end`
+    : users.name;
+  const participants = await db.select({ id: users.id, name: visibleName, student: sql<boolean>`${users.role}='student'`, muted: people.muted, peer: people.peerId,
     poll: people.pollId, vote: people.vote, here: active })
     .from(people).innerJoin(users, eq(users.id, people.userId))
     .where(and(eq(people.classId, r.id), or(active, r.pollId ? eq(people.pollId, r.pollId) : undefined))).orderBy(users.name);
-  const chatRows = () => db.select({ id: messages.id, userId: messages.userId, name: users.name, kind: messages.kind, text: sql<string>`${messages.body}->>'text'`, answered: messages.answered })
+  const chatRows = () => db.select({ id: messages.id, userId: messages.userId, name: visibleName, kind: messages.kind, text: sql<string>`${messages.body}->>'text'`, answered: messages.answered })
     .from(messages).innerJoin(users, eq(users.id, messages.userId));
   const chat = await chatRows().where(and(eq(messages.classId, r.id), inArray(messages.kind, chatKinds)))
     .orderBy(desc(messages.id)).limit(50);
@@ -47,7 +50,7 @@ async function sync(db: DB, s: Scope, r: Room, cmd: Extract<Command, { type: "sy
   const votes = participants.filter(p => p.poll === r.pollId);
   return {
     status, camera: r.cameraId, updates: updates as Snapshot["updates"], messages: chat.reverse().concat(pending),
-    people: participants.filter(p => p.here).map(({ id, name, student, muted, peer }) => ({ id, name: student && s.role === "student" && s.userId !== id ? name.split(" ")[0] : name,
+    people: participants.filter(p => p.here).map(({ id, name, student, muted, peer }) => ({ id, name,
       student, muted, peer: s.userId === r.hostId || s.userId === id ? peer : null })),
     poll: r.pollId ? { id: r.pollId, question: r.question, options: r.pollOptions, closed: r.pollClosed,
       correct: r.pollClosed ? r.correctAnswer : null, counts: choices.map(c => votes.filter(v => v.vote === c).length),

@@ -651,5 +651,18 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "REVOKE ALL ON practice_runs, board_reviews FROM PUBLIC;",
       "DO $$\nBEGIN\n  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN\n    REVOKE ALL ON practice_runs, board_reviews FROM anon;\n  END IF;\n  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN\n    REVOKE ALL ON practice_runs, board_reviews FROM authenticated;\n  END IF;\nEND $$;"
     ]
+  },
+  {
+    "tag": "0031_review",
+    "statements": [
+      "-- Preserve historical duplicate postings. New payments always participate in the index.\nALTER TABLE store_orders ADD COLUMN legacy_duplicate boolean NOT NULL DEFAULT false;",
+      "WITH ranked AS (\n  SELECT id, row_number() OVER (PARTITION BY branch_id, upper(trim(utr)) ORDER BY created_at, id) AS n\n  FROM store_orders WHERE mode = 'upi' AND trim(utr) <> '' AND status NOT IN ('New', 'Cancelled')\n)\nUPDATE store_orders SET legacy_duplicate = true WHERE id IN (SELECT id FROM ranked WHERE n > 1);",
+      "CREATE UNIQUE INDEX store_settled_utr ON store_orders(branch_id, upper(trim(utr)))\n  WHERE mode = 'upi' AND trim(utr) <> '' AND status NOT IN ('New', 'Cancelled') AND NOT legacy_duplicate;",
+      "ALTER TABLE store_orders ADD COLUMN checkout_hash text;",
+      "ALTER TABLE tests ADD COLUMN rehearsal_of uuid;",
+      "ALTER TABLE live_classes ADD COLUMN rehearsal_of uuid;",
+      "ALTER TABLE attendance_sheets ADD COLUMN purchase_ids jsonb NOT NULL DEFAULT '[]';",
+      "-- Reconstruct pre-migration live rosters from postings at confirmation, including subsequently refunded sales.\nUPDATE attendance_sheets sh SET purchase_ids = coalesce((\n  SELECT jsonb_agg(DISTINCT b.student_id)\n  FROM store_bills b WHERE b.branch_id = sh.branch_id AND b.student_id IS NOT NULL\n    AND b.issued_on <= sh.sheet_date AND b.created_at <= lc.confirmed_at\n    AND b.lines @> jsonb_build_array(jsonb_build_object('batchId', sh.batch_id::text, 'testsOnly', false))\n    AND NOT EXISTS (SELECT FROM enrolments e WHERE e.batch_id = sh.batch_id AND e.student_id = b.student_id\n      AND e.status = 'active' AND e.joined_on <= sh.sheet_date)\n    AND (SELECT sum(se.amount + coalesce(p.amount_paise, 0)) FROM store_entries se\n      LEFT JOIN payments p ON p.id = se.payment_id WHERE se.bill_id = b.id AND se.created_at <= lc.confirmed_at\n      AND se.day <= sh.sheet_date) = b.total\n), '[]'::jsonb)\nFROM live_classes lc WHERE lc.occurrence_id = sh.occurrence_id AND lc.confirmed_at IS NOT NULL;"
+    ]
   }
 ];
