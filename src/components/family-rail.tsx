@@ -15,6 +15,8 @@ export const R3_FAMILY_LINKS: RailItem[] = [
   { href: "/documents", label: "Documents", icon: "documents" },
   { href: "/wins", label: "Wins", icon: "wins" },
   { href: "/contacts", label: "Contacts", icon: "contacts" },
+  { href: "/shop", label: "Store", icon: "notes" },
+  { href: "/shop/orders", label: "My orders", icon: "statement" },
 ];
 
 /** The student and parent menu on a desktop screen: the same pages as the phone tab bar, plus the ones that live under "More" on a phone. Pure markup, no script. */
