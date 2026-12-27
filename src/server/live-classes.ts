@@ -50,14 +50,18 @@ export async function listRooms(db: DB, s: Scope, onlyLive = false, all = false)
   return all ? query : query.limit(60);
 }
 
-export async function roomFor(db: DB, s: Scope, id: string, lock = false) {
+export function roomAccess(s: Scope, id: string) {
   if (!isUuid(id) || !can(s.role, "live.join")) throw new AuthzError();
   const access = s.role === "student"
     ? sql`exists (select from students st join ${members(sql`${rooms.batchId}`, sql`${todayIST()}::date`)} m on m.student_id=st.id and m.branch_id=st.branch_id
         where st.user_id=${s.userId} and st.active and st.deleted_at is null and st.branch_id=${rooms.branchId})`
     : s.role === "teacher" ? sql`exists (select from batch_teachers bt where bt.teacher_id=${s.userId} and bt.batch_id=${rooms.batchId})` : undefined;
-  const query = db.select().from(rooms).where(and(eq(rooms.id, id), branchCond(s, rooms.branchId), access,
-    sql`exists (select from batches b where b.id=${rooms.batchId} and b.branch_id=${rooms.branchId} and b.deleted_at is null)`));
+  return and(eq(rooms.id, id), branchCond(s, rooms.branchId), access,
+    sql`exists (select from batches b where b.id=${rooms.batchId} and b.branch_id=${rooms.branchId} and b.deleted_at is null)`);
+}
+
+export async function roomFor(db: DB, s: Scope, id: string, lock = false) {
+  const query = db.select().from(rooms).where(roomAccess(s, id));
   const [room] = await (lock ? query.for("update") : query);
   if (!room) throw new AuthzError();
   return room;

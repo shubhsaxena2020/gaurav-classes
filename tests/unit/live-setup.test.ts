@@ -98,6 +98,14 @@ it("recovers an interrupted link, moves the owned broadcast and warns before cla
   await tick(-2);
   expect((await db.select().from(notificationEvents)).filter(r => r.title === "Starting soon · " + plan.title)).toHaveLength(1);
   await editLiveRoom(db, teacher, id, { op: "cancel" });
+
+  failure = "";
+  const immediate = await createRoom(db, teacher, { ...plan, time: "" }, origin, true);
+  const open = { message: "", link: { label: "Open the class", href: "/classes/" + immediate, google: "open" } };
+  await finishLiveAction(db, teacher, open);
+  expect(open.message).toContain("Students can join now");
+  expect((await roomFor(db, teacher, immediate)).startedAt).toBeTruthy();
+  await roomCommand(db, teacher, immediate, { type: "end", recording: "" }, true);
 });
 
 it("fails closed on a deployed scheduler and retires a forgotten idle room only once", async () => {
