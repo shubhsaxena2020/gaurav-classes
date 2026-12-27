@@ -1,3 +1,5 @@
+import { chatThread } from "@/server/ai/agent/chat-thread";
+import { threadFiles } from "@/server/ai/agent/chat-history";
 import { cancelTurn } from "@/server/ai/agent/turn-state";
 import { after, type NextRequest } from "next/server";
 import { z } from "zod";
@@ -8,7 +10,7 @@ import { runTurn } from "@/server/ai/agent/loop";
 import { assistantContext } from "@/server/ai/agent/request";
 
 export const maxDuration = 300;
-const input = z.strictObject({ clientId: z.uuid().optional(), text: z.string().trim().min(1).max(12000), attachments: z.array(z.uuid()).max(5).optional() });
+const input = z.strictObject({ clientId: z.uuid().optional(), thread: z.uuid().optional(), text: z.string().trim().min(1).max(12000), attachments: z.array(z.uuid()).max(5).optional() });
 
 export async function POST(req: NextRequest) {
   if (!sameOrigin(req) || !req.headers.get("content-type")?.startsWith("application/json")) return new Response(null, { status: 403 });
@@ -32,7 +34,10 @@ export async function POST(req: NextRequest) {
         try {
           // A reconnect can happen on another instance. Finish the claimed turn even if its reader leaves.
           const signal = body.data.clientId ? AbortSignal.timeout(260_000) : req.signal;
-          await runTurn({ ...ctx, attachments: body.data.attachments, clientId: body.data.clientId, signal }, body.data.text, emit);
+          const { thread, attachments, clientId, text } = body.data;
+          if (thread && !clientId) throw new AuthzError();
+          const context = { ...ctx, attachments, clientId, signal, fileIds: await threadFiles(ctx, thread) };
+          await chatThread.run(thread ?? "", () => runTurn(context, text, emit));
         } catch (e) {
           emit({ type: "error", message: toActionError(e).error });
         } finally {
