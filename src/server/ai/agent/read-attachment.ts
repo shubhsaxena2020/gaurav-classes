@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { agentWork, aiChatMessages } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
@@ -28,7 +28,8 @@ async function select(ctx: ToolCtx, which: z.infer<typeof file>) {
     .flatMap(c => c.child === ctx.child && !c.branches?.some(b => !scope.branchIds.includes(b)) ? c.attachments ?? [] : []));
   const ids = [...new Set([...current, ...earlier])];
   if (!ids.length) throw new UserError(missing);
-  const names = await db.select({ id: agentWork.id, name: sql<string> `data->>'name'` }).from(agentWork).where(and(
+  const names = await db.select({ id: agentWork.id, name: sql<string>`data->>'name'` }).from(agentWork).where(and(
+    inArray(agentWork.id, ids), eq(agentWork.ref, sql`${agentWork.id}::text`),
     eq(agentWork.userId, scope.userId), eq(agentWork.kind, "assistant_file"), gt(agentWork.createdAt, since),
     branchCond(scope, agentWork.branchId)));
   const available = ids.flatMap(id => names.filter(n => n.id === id));
@@ -106,8 +107,8 @@ registerTool(defineTool({
     }
     const result = excerpts(chosen, args.question ?? question);
     if (!result.read.length) throw new UserError("I found no readable text here. Please attach a clear photo of the page.");
-    const tables = chosen.filter(p => p.grid).map(p => store(ctx, data.name, id, p, args.pages)).filter(Boolean)
-      .map(t => ({ ref: t!.ref, title: t!.title, columns: t!.columns, rows: t!.rows.length }));
+    const tables = chosen.filter(p => p.grid).map(p => store(ctx, data.name, id, p, args.pages)).filter(t => !!t)
+      .map(t => ({ ref: t.ref, title: t.title, columns: t.columns, rows: t.rows.length }));
     const figures = transcript.match(/\d+(?:[.,]\d+)*%?/g) ?? [];
     return { kind: "answer", model: { name: data.name, available, parts: parts.length, ...result,
       unread: chosen.filter(p => !p.text).map(p => p.label), figuresFromPicture: figures, tables },
@@ -138,12 +139,14 @@ function admissionRows(result: WorkResult) {
   });
 }
 
+const previewed = new WeakSet<ToolCtx>();
 registerTool(defineTool({
   name: "preview_attached_students", kind: "draft", perm: "students.manage", untrustedText: true,
   description: "For an explicit request to add students from an uploaded list, call read_attachment then pass the table reference here once. Checks rows and prepares one do_action preview. Never retype these rows.",
   schema: z.strictObject({ ref: z.string().regex(/^R\d+$/i) }),
   async prepare(ctx, { ref }) {
     if (!can(ctx.scope.role, "students.manage")) throw new AuthzError();
+    if (previewed.has(ctx)) return { kind: "answer", model: { status: "The list is already waiting for Confirm." } };
     const result = ctx.results?.get(ref);
     if (result?.source.tool !== "read_attachment" || !result.rows.length || result.rows.length > 50)
       throw new UserError("Read a student list with 1 to 50 rows first.");
@@ -158,6 +161,7 @@ registerTool(defineTool({
     ctx.signal?.throwIfAborted();
     const card = await createPending(ctx.db, ctx.scope, tool.name, prep.payload, { ...prep.preview,
       warnings: ["Check each uploaded row against your original list before confirming."] }, ctx.now);
+    previewed.add(ctx);
     ctx.emit?.({ type: "card", card });
     return { kind: "answer", model: { status: "Waiting for Confirm. Do not prepare this list again.", count: rows.length } };
   },

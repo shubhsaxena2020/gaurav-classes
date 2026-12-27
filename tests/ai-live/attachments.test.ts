@@ -48,6 +48,12 @@ it("scopes file history, stores typed tables, prepares one preview and blocks ac
   await read.prepare(ctx, {});
   expect(ctx.results!.get("R1")?.columns.map(c => c.type)).toEqual(["text", "number", "percent", "date"]);
   expect(ctx.results!.get("R1")?.rows[0]).toEqual({ c1: "Indigo, East", c2: 152, c3: 75, c4: "2026-12-04" });
+  expect(await toolByName("make_chart")!.prepare(ctx, { ref: "R1", kind: "bar", label: "c1", values: ["c2"] }))
+    .toMatchObject({ card: { type: "chart", series: [{ values: [152, 321] }] } });
+  expect(await toolByName("calculate")!.prepare(ctx, { operation: "sum", values: [{ ref: "R1", column: "c2" }] }))
+    .toMatchObject({ model: { value: 473 } });
+  expect(await toolByName("make_file")!.prepare(ctx, { format: "xlsx", title: "Team results", blocks: [{ type: "table", ref: "R1" }] }))
+    .toMatchObject({ card: { type: "file", format: "xlsx", bytes: expect.any(Number) } });
   await expect(read.prepare({ ...ctx, scope: scopes.teacher }, {})).rejects.toThrow("Attach");
   await expect(read.prepare({ ...ctx, scope: { ...ctx.scope, all: false, branchIds: [crypto.randomUUID()] } }, {})).rejects.toThrow("Attach");
   await db.insert(aiChatMessages).values({ userId: ctx.scope.userId, role: "user", content: "Read", cards: [{ attachments: [id] }] });

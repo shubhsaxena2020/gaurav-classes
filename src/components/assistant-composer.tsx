@@ -90,7 +90,7 @@ export function Composer({ active, pending, disabled, text, setText, files, setF
         <IconButton type="button" disabled={pending} label={"Remove " + file.name} onClick={() => { setFiles(files.filter((_, j) => j !== i)); setError(""); }}><X size={16} aria-hidden /></IconButton>
       </li>)}
     </ul>}
-    {files.some(f => /\.(pdf|jpe?g|png|webp)$/i.test(f.name)) && <p className="px-3 pt-1 text-xs text-muted">
+    {files.length > 0 && <p className="px-3 pt-1 text-xs text-muted">
       Photos and scanned pages go to the AI service for reading, including any visible names.
     </p>}
     <textarea ref={input} data-autofocus data-testid="assistant-input" aria-label="Message Ask AI"
