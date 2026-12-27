@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { and, asc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { DB } from "@/db";
-import { batches, chapters, contentAccessLog, contentItems, contentProgress } from "@/db/schema";
+import { batches, chapters, contentAccessLog, contentItems, contentProgress, students } from "@/db/schema";
+import { NOTE_MIME, sniffNoteFile } from "@/lib/file-sniff";
 import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
 import { isUuid, studentContext, workableBatch, workableBatches, type BatchLite } from "./access";
@@ -58,15 +59,22 @@ export type ItemRow = {
   publishAt: Date | null;
   visibility: Visibility;
   storageKind: string;
+  picture: boolean;
   allowDownload: boolean;
   views: number;
   viewers: number;
 };
-export type ChapterRow = { id: string; title: string; items: ItemRow[] };
+export type ChapterRow = { id: string; title: string; subject: string; items: ItemRow[] };
 
 export async function getLibrary(db: DB, scope: Scope, batchId: string, now = new Date()) {
   const batch = await requireWorkable(db, scope, batchId);
-  const chs = await db.select().from(chapters).where(and(eq(chapters.batchId, batchId), isNull(chapters.deletedAt))).orderBy(asc(chapters.ord), asc(chapters.createdAt));
+  return (await staffLibraries(db, [batch], now))[0];
+}
+
+export async function staffLibraries(db: DB, list: BatchLite[], now = new Date()) {
+  if (!list.length) return [];
+  const ids = list.map(b => b.id);
+  const chs = await db.select().from(chapters).where(and(inArray(chapters.batchId, ids), isNull(chapters.deletedAt))).orderBy(asc(chapters.ord), asc(chapters.createdAt));
   const items = await db
     .select({
       i: contentItems,
@@ -74,11 +82,12 @@ export async function getLibrary(db: DB, scope: Scope, batchId: string, now = ne
       viewers: sql<number>`(select count(distinct l.user_id)::int from ${contentAccessLog} l where l.item_id = content_items.id)`,
     })
     .from(contentItems)
-    .where(and(eq(contentItems.batchId, batchId), isNull(contentItems.deletedAt)))
+    .where(and(inArray(contentItems.batchId, ids), isNull(contentItems.deletedAt)))
     .orderBy(asc(contentItems.ord), asc(contentItems.createdAt));
   const out: ChapterRow[] = chs.map((c) => ({
     id: c.id,
     title: c.title,
+    subject: c.subject,
     items: items
       .filter((r) => r.i.chapterId === c.id)
       .map((r) => ({
@@ -91,20 +100,27 @@ export async function getLibrary(db: DB, scope: Scope, batchId: string, now = ne
         publishAt: r.i.publishAt,
         visibility: visibilityOf(r.i, now),
         storageKind: r.i.storageKind,
+        picture: materialExtension(r.i.storageRef) !== "pdf",
         allowDownload: r.i.allowDownload,
         views: r.views,
         viewers: r.viewers,
       })),
   }));
-  return { batch, chapters: out };
+  const counts = await db.select({ id: batches.id, count: sql<number>`(
+    select count(*)::int from ${students} st where st.active and st.deleted_at is null and (
+      exists (select from enrolments en where en.student_id=st.id and en.batch_id=batches.id and en.status='active')
+      or exists (select from store_bills b where b.student_id=st.id and b.branch_id=st.branch_id and b.reversed_on is null and b.paid=b.total
+        and b.lines @> jsonb_build_array(jsonb_build_object('batchId', batches.id::text, 'testsOnly', false)))
+    ))` }).from(batches).where(inArray(batches.id, ids));
+  return list.map(batch => ({ batch, count: counts.find(c => c.id === batch.id)?.count ?? 0, chapters: out.filter((_, i) => chs[i].batchId === batch.id) }));
 }
 
-export async function addChapter(db: DB, scope: Scope, batchId: string, titleRaw: string, ip = "") {
+export async function addChapter(db: DB, scope: Scope, batchId: string, titleRaw: string, ip = "", subject = "") {
   const batch = await requireWorkable(db, scope, batchId);
   const title = titleRaw.trim();
   if (title.length < 2) throw new UserError("Enter the chapter title.");
   const [{ n }] = await db.select({ n: sql<number>`coalesce(max(${chapters.ord}), 0)::int` }).from(chapters).where(eq(chapters.batchId, batchId));
-  const [row] = await db.insert(chapters).values({ branchId: batch.branchId, batchId, title: title.slice(0, 120), ord: n + 1 }).returning();
+  const [row] = await db.insert(chapters).values({ branchId: batch.branchId, batchId, subject: subject.trim().slice(0, 80), title: title.slice(0, 120), ord: n + 1 }).returning();
   await audit(db, { userId: scope.userId, userName: scope.userName, branchId: batch.branchId, action: "chapter.create", entity: "chapter", entityId: row.id, details: { batchId }, ip });
   return row;
 }
@@ -121,6 +137,7 @@ export async function removeChapter(db: DB, scope: Scope, chapterId: string, ip 
 }
 
 export type ItemInput = {
+  id?: string;
   chapterId: string;
   type: ContentType;
   title: string;
@@ -133,6 +150,17 @@ export type ItemInput = {
   publish: "draft" | "now" | "schedule";
   publishAt?: Date | null;
 };
+
+async function storeMaterial(batchId: string, file: ItemInput["file"]) {
+  if (!file?.bytes.length) throw new UserError("Choose a PDF, JPG or PNG file.");
+  if (file.bytes.length > MAX_PDF_BYTES) throw new UserError("This file is larger than 3 MB. Choose a smaller file.");
+  const kind = sniffNoteFile(file.bytes);
+  if (!kind) throw new UserError("Choose a real PDF, JPG or PNG file.");
+  const store = uploadStore();
+  const storageRef = newFileKey(batchId, kind);
+  await store.put(storageRef, file.bytes, NOTE_MIME[kind]);
+  return { storageKind: store.kind, storageRef, sizeBytes: file.bytes.length };
+}
 
 export async function addItem(db: DB, scope: Scope, batchId: string, input: ItemInput, ip = "") {
   const batch = await requireWorkable(db, scope, batchId);
@@ -161,16 +189,7 @@ export async function addItem(db: DB, scope: Scope, batchId: string, input: Item
     storageKind = "link";
     storageRef = u.toString();
   } else {
-    const f = input.file;
-    if (!f || !f.bytes.length) throw new UserError("Choose a PDF file.");
-    if (f.bytes.length > MAX_PDF_BYTES) throw new UserError(`The PDF is larger than ${MAX_PDF_BYTES / 1024 / 1024} MB.`);
-    if (!isPdf(f.bytes)) throw new UserError("Only real PDF files are accepted.");
-    const store = uploadStore();
-    const key = newFileKey(batchId, "pdf");
-    await store.put(key, f.bytes, "application/pdf");
-    storageKind = store.kind;
-    storageRef = key;
-    sizeBytes = f.bytes.length;
+    ({ storageKind, storageRef, sizeBytes } = await storeMaterial(batchId, input.file));
   }
   let status: "draft" | "published" = "draft";
   let publishAt: Date | null = null;
@@ -186,6 +205,7 @@ export async function addItem(db: DB, scope: Scope, batchId: string, input: Item
     .values({
       branchId: batch.branchId,
       batchId,
+      id: input.id,
       chapterId: input.chapterId,
       type: input.type,
       title: title.slice(0, 160),
@@ -226,6 +246,42 @@ export async function removeItem(db: DB, scope: Scope, itemId: string, ip = "") 
   await audit(db, { userId: scope.userId, userName: scope.userName, branchId: batch.branchId, action: "content.remove", entity: "content_item", entityId: it.id, ip });
 }
 
+export async function editMaterial(db: DB, scope: Scope, itemId: string, change:
+  | { kind: "rename"; title: string }
+  | { kind: "move"; chapterId: string }
+  | { kind: "replace"; file: ItemInput["file"] }
+  | { kind: "restore" }, ip = "") {
+  if (!isUuid(itemId)) throw new UserError("Choose study material first.");
+  const [item] = await db.select().from(contentItems).where(eq(contentItems.id, itemId)).for("update");
+  if (!item || (!!item.deletedAt !== (change.kind === "restore"))) throw new UserError("This material has changed. Refresh the list.");
+  const batch = await requireWorkable(db, scope, item.batchId);
+  const patch: Partial<ItemRowDb> = { updatedAt: new Date() };
+  switch (change.kind) {
+    case "rename":
+      if (change.title.trim().length < 2) throw new UserError("Enter at least two characters.");
+      patch.title = change.title.trim().slice(0, 160);
+      break;
+    case "move":
+    case "restore": {
+      const id = change.kind === "move" ? change.chapterId : item.chapterId;
+      if (!isUuid(id)) throw new UserError("Choose a chapter.");
+      const [ch] = await db.select().from(chapters).where(and(eq(chapters.id, id), isNull(chapters.deletedAt)));
+      if (!ch) throw new UserError("Choose an existing chapter.");
+      const target = await requireWorkable(db, scope, ch.batchId);
+      if (target.branchId !== batch.branchId) throw new AuthzError("Choose a class at the same centre.");
+      Object.assign(patch, { batchId: ch.batchId, chapterId: id, deletedAt: null });
+      break;
+    }
+    case "replace":
+      if (item.type !== "notes" && item.type !== "dpp") throw new UserError("Only a file can be replaced.");
+      Object.assign(patch, await storeMaterial(batch.id, change.file));
+      await db.delete(contentProgress).where(eq(contentProgress.itemId, itemId));
+      break;
+  }
+  await db.update(contentItems).set(patch).where(eq(contentItems.id, item.id));
+  await audit(db, { userId: scope.userId, userName: scope.userName, branchId: batch.branchId, action: "content." + change.kind, entity: "content_item", entityId: item.id, ip });
+}
+
 /** Batches shown on the content landing page, with item counts. */
 export async function contentOverview(db: DB, scope: Scope, now = new Date()) {
   const list = await workableBatches(db, scope);
@@ -249,30 +305,42 @@ export async function studentBatches(db: DB, userId: string) {
   return db.select({ id: batches.id, name: batches.name }).from(batches).where(inArray(batches.id, ctx.batchIds)).orderBy(asc(batches.name));
 }
 
-export type StudentItem = { id: string; type: ContentType; title: string; lang: string; seconds: number; completed: boolean; allowDownload: boolean };
+export function materialExtension(key: string) {
+  return /\.(jpg|png)$/i.exec(key)?.[1].toLowerCase() ?? "pdf";
+}
+
+export type StudentItem = { lastOpened: Date | null; picture: boolean; id: string; type: ContentType; title: string; lang: string; seconds: number; completed: boolean; allowDownload: boolean };
 
 /** Null when the student is not enrolled in the batch. Unpublished and scheduled items are not even counted. */
 export async function studentLibrary(db: DB, userId: string, batchId: string, now = new Date()) {
   const ctx = await studentContext(db, userId);
   if (!ctx || !isUuid(batchId) || !ctx.batchIds.includes(batchId)) return null;
-  const [batch] = await db.select({ id: batches.id, name: batches.name }).from(batches).where(eq(batches.id, batchId));
-  const chs = await db.select().from(chapters).where(and(eq(chapters.batchId, batchId), isNull(chapters.deletedAt))).orderBy(asc(chapters.ord));
+  return (await studentLibraries(db, userId, ctx, [batchId], now))[0] ?? null;
+}
+
+export async function studentLibraries(db: DB, userId: string, ctx: NonNullable<Awaited<ReturnType<typeof studentContext>>>, ids = ctx.batchIds, now = new Date()) {
+  if (!ids.length) return [];
+  const list = await db.select({ id: batches.id, name: batches.name }).from(batches).where(inArray(batches.id, ids)).orderBy(asc(batches.name));
+  const chs = await db.select().from(chapters).where(and(inArray(chapters.batchId, ids), isNull(chapters.deletedAt))).orderBy(asc(chapters.ord));
   const items = await db
-    .select({ i: contentItems, seconds: contentProgress.seconds, completed: contentProgress.completed })
+    .select({ i: contentItems, seconds: contentProgress.seconds, completed: contentProgress.completed,
+      lastOpened: sql<Date | null>`(select max(l.at) from ${contentAccessLog} l where l.item_id = content_items.id and l.user_id = ${userId})`.mapWith(contentAccessLog.at) })
     .from(contentItems)
     .leftJoin(contentProgress, and(eq(contentProgress.itemId, contentItems.id), eq(contentProgress.studentId, ctx.studentId)))
-    .where(and(eq(contentItems.batchId, batchId), isNull(contentItems.deletedAt), liveCond(now)))
+    .where(and(inArray(contentItems.batchId, ids), isNull(contentItems.deletedAt), liveCond(now)))
     .orderBy(asc(contentItems.ord), asc(contentItems.createdAt));
   const chapterRows = chs
     .map((c) => ({
       id: c.id,
+      batchId: c.batchId,
       title: c.title,
+      subject: c.subject,
       items: items
         .filter((r) => r.i.chapterId === c.id)
-        .map((r): StudentItem => ({ id: r.i.id, type: r.i.type, title: r.i.title, lang: r.i.lang, seconds: r.seconds ?? 0, completed: r.completed ?? false, allowDownload: r.i.allowDownload })),
+        .map((r): StudentItem => ({ lastOpened: r.lastOpened, picture: materialExtension(r.i.storageRef) !== "pdf", id: r.i.id, type: r.i.type, title: r.i.title, lang: r.i.lang, seconds: r.seconds ?? 0, completed: r.completed ?? false, allowDownload: r.i.allowDownload })),
     }))
     .filter((c) => c.items.length);
-  return { batch, chapters: chapterRows };
+  return list.map(batch => ({ batch, chapters: chapterRows.filter(c => c.batchId === batch.id) }));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -317,7 +385,7 @@ export async function fileLinkFor(db: DB, viewer: Viewer, scope: Scope, itemId: 
   if (!r || (r.item.type !== "notes" && r.item.type !== "dpp")) return null;
   if (disposition === "attachment" && r.mode === "student" && !r.item.allowDownload) return null;
   if (r.mode === "student") await logAccess(db, viewer.id, r.item, disposition === "attachment" ? "download" : "view", ip);
-  const url = await storeFor(r.item.storageKind).signedGetUrl(r.item.storageRef, { userId: viewer.id, disposition, filename: `${r.item.title}.pdf`, now });
+  const url = await storeFor(r.item.storageKind).signedGetUrl(r.item.storageRef, { userId: viewer.id, disposition, filename: `${r.item.title}.${materialExtension(r.item.storageRef)}`, now });
   return { url };
 }
 

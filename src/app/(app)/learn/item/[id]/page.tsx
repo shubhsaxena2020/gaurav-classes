@@ -1,15 +1,16 @@
 import type { Metadata } from "next";
 import Link from "@/components/ui/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Download, ExternalLink, FileText } from "lucide-react";
+import { ArrowLeft, Download, ExternalLink } from "lucide-react";
 import { getDb } from "@/db";
 import { clientIp, requirePath, scopeOf } from "@/lib/auth";
 import { getT } from "@/lib/locale";
-import { logAccess, myProgress, readableItem } from "@/server/content";
+import { logAccess, materialExtension, myProgress, readableItem } from "@/server/content";
+import { MaterialReader } from "@/components/material-reader";
 import { VideoPlayer } from "@/components/player";
 import { Badge, Card, LinkButton } from "@/components/ui";
 
-export const metadata: Metadata = { title: "Lesson" };
+export const metadata: Metadata = { title: "Study material" };
 export const dynamic = "force-dynamic";
 
 export default async function ItemPage({ params }: { params: Promise<{ id: string }> }) {
@@ -26,7 +27,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
   const back = student ? `/learn/${item.batchId}` : `/content/${item.batchId}`;
   // Watermark: the viewer's name and the last 4 digits of their number, so a leaked recording points back to an account.
   const watermark = `${r.studentName}${r.studentPhone ? ` · ••${r.studentPhone.slice(-4)}` : ""}`;
-  const canDownload = !student || item.allowDownload;
+  const canDownload = item.allowDownload;
   const btn = "inline-flex h-11 items-center justify-center gap-1.5 rounded-lg px-4 text-sm font-semibold";
   return (
     <>
@@ -49,28 +50,13 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
           />
         )}
         {(item.type === "notes" || item.type === "dpp") && (
-          <Card className="flex flex-col items-start gap-4 p-5">
-            <div className="flex w-full items-start gap-3">
-              <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-brand-tint text-brand">
-                <FileText className="size-6" aria-hidden />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="font-bold">{item.type === "dpp" ? t("item.dppTitle") : t("item.notesTitle")}</p>
-                <p className="text-sm text-muted">
-                  {item.sizeBytes ? `${Math.max(1, Math.round(item.sizeBytes / 1024))} KB. ` : ""}
-                  {t("item.pdfNote")}
-                </p>
-              </div>
-            </div>
-            <div className="flex w-full flex-wrap gap-2">
-              <a href={`/api/content/${item.id}/file`} target="_blank" rel="noopener" className={`${btn} flex-1 bg-brand text-brand-fg shadow-sm hover:bg-brand-hover`}>
-                <ExternalLink className="size-4" aria-hidden /> {t("item.open")}
-              </a>
-              {canDownload && (
-                <a href={`/api/content/${item.id}/file?d=attachment`} className={`${btn} flex-1 border border-line bg-surface hover:bg-background`}>
-                  <Download className="size-4" aria-hidden /> {t("item.download")}
-                </a>
-              )}
+          <Card className="overflow-hidden">
+            <MaterialReader id={item.id} title={item.title} userId={user.id} picture={materialExtension(item.storageRef) !== "pdf"} />
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line p-3">
+              <span className="text-sm text-muted">{materialExtension(item.storageRef).toUpperCase()} · {Math.max(1, Math.round(item.sizeBytes / 1024))} KB</span>
+              {canDownload && <a href={`/api/content/${item.id}/file?d=attachment`} className={`${btn} bg-brand text-brand-fg`}>
+                <Download className="size-4" aria-hidden /> {t("item.download")}
+              </a>}
             </div>
           </Card>
         )}

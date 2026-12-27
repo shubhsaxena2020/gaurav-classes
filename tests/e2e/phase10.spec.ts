@@ -76,17 +76,13 @@ test("full flow: admission, student login, content, test, results and fee dues",
   const teacher = await inNewContext(browser, ACCOUNTS.teacher);
   const t = teacher.page;
   await t.goto(`/content/${MATHS10}`);
-  await t.getByPlaceholder(/New chapter/).fill("E2E flow chapter");
-  await t.getByRole("button", { name: "Add chapter" }).click();
-  await expect(t.getByRole("heading", { name: "E2E flow chapter" })).toBeVisible();
-  const form = t.locator("form", { has: t.getByRole("button", { name: "Add item" }) });
-  await form.locator("select[name=chapterId]").selectOption({ label: "E2E flow chapter" });
-  await form.locator("select[name=type]").selectOption("video");
-  await form.locator("input[name=title]").fill("E2E flow video");
-  await form.locator("input[name=source]").fill("https://youtu.be/dQw4w9WgXcQ");
-  await form.locator("select[name=publish]").selectOption("now");
-  await form.getByRole("button", { name: "Add item" }).click();
-  await expect(t.getByText("Published.")).toBeVisible();
+  await t.getByRole("button", { name: "Add material" }).click();
+  await t.getByRole("combobox", { name: "Chapter", exact: true }).selectOption("");
+  await t.getByLabel("New chapter name").fill("E2E flow chapter");
+  await t.getByLabel("Website or YouTube link").fill("https://youtu.be/dQw4w9WgXcQ");
+  await t.getByLabel("Link title").fill("E2E flow video");
+  await t.getByRole("button", { name: "Share now" }).first().click();
+  await expect(t.getByText(/Shared with \d+ students? in/)).toBeVisible();
 
   await t.goto("/tests/new");
   await t.getByLabel("Test title").fill("E2E flow test");

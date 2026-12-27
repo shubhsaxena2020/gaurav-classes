@@ -135,9 +135,7 @@ for (const [name, width, height] of [
     await page.getByText("Diya Demo Verma").waitFor();
     await shot("attendance-report");
     await page.goto("/content");
-    await page.getByRole("heading", { name: "Content library" }).waitFor();
-    await page.getByRole("link", { name: /Open library/ }).first().click();
-    await page.getByRole("heading", { name: "Class 10 Morning" }).waitFor();
+    await page.getByRole("heading", { name: "Study material" }).waitFor();
     await page.getByText("Algebra notes (PDF)").waitFor();
     await shot("content-manager");
     await context.clearCookies();
