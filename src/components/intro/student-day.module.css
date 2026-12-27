@@ -1,0 +1,84 @@
+.day {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 2fr 1fr;
+  align-items: center;
+  padding: 6vw var(--gutter);
+  background: var(--sky);
+  color: var(--green);
+  position: relative;
+}
+.day .copy { align-self: end; }
+.copy h2 { font-size: 8.5vw; }
+.choices, .choices button, .links, .links a { display: flex; align-items: center; }
+.choices, .links { gap: 10px; flex-wrap: wrap; }
+.choices { margin-block: 2.8vw 1.5vw; }
+.choices button {
+  border: 2px solid;
+  border-radius: 16px;
+  padding: 16px 20px;
+  font-weight: 800;
+  gap: 12px;
+}
+.choices button:hover { transform: translateY(-3px); }
+.choices button[aria-pressed=true] { background: var(--green); color: var(--paper); border-color: var(--green); }
+.copy p { max-width: 39ch; min-height: 3em; font-size: clamp(18px,1.6vw,30px); }
+.links { align-self: start; gap: 2.2vw; margin-top: 2.5vw; }
+.links a:last-child { gap: 8px; font-weight: 800; }
+.links a:last-child:hover { text-decoration: underline; text-underline-offset: 4px; }
+.stage { position: relative; grid-column: 2; grid-row: 1 / 3; display: grid; place-items: center; perspective: 1350px; }
+.stage::before { content: ""; position: absolute; width: 89%; aspect-ratio: 1; border-radius: 50%; background: var(--gold); }
+.phone {
+  position: relative;
+  width: clamp(255px,22.2vw,412px);
+  padding: 9px;
+  border-radius: 12% / 5.8%;
+  background: #152326;
+  box-shadow: inset 0 0 0 2px #384947, 1px 2px 0 #849290, 4px 6px 0 #283b40, 14px 28px 38px #14232745;
+  transform: rotateZ(6deg) rotateY(-12deg);
+  transition: transform .5s;
+  overflow: hidden;
+}
+.phone img { width: 100%; border-radius: 9.8% / 4.6%; }
+.stage .alarm {
+  position: absolute; bottom: 0; right: -1%; width: 39%;
+  rotate: 14deg; filter: drop-shadow(8px 18px 10px #253a4242);
+}
+.stage span { position: absolute; top: 11%; left: 12%; font-size: 16px; rotate: -10deg; border: 2px solid; }
+@media (prefers-reduced-motion: no-preference) {
+  .phone img { animation: slide .36s ease-out; }
+  .stage:hover .phone { transform: rotateZ(0) rotateY(0); }
+  @supports (animation-timeline: view()) {
+    .stage { view-timeline: --desk; }
+    .phone, .stage .alarm { animation: flip linear both; animation-timeline: --desk; animation-range: entry 0% entry 82%; }
+    .stage .alarm { animation-name: ring; }
+  }
+}
+@keyframes slide { from { transform: translateX(45px); opacity: .4; } }
+@keyframes flip { from { transform: rotateY(-65deg) rotateZ(-14deg) translateY(18%); } }
+@keyframes ring { from { transform: translate(26%, 26%) rotate(30deg); } }
+@media (max-width: 1150px) {
+  .choices button { gap: 6px; padding: 12px; font-size: 16px; }
+  .choices svg { width: 18px; }
+  .stage span { left: 4%; }
+}
+@media (max-width: 920px) {
+  .day { grid-template-rows: auto auto; }
+  .choices button { flex-direction: column; flex: 1; padding: 10px 3px; font-size: 14px; }
+  .copy p { min-height: 4.2em; }
+  .stage .alarm { width: 36%; right: -8%; }
+  .stage span { left: -2%; }
+}
+@media (max-width: 700px) {
+  .day { display: flex; flex-direction: column; padding-block: 58px; }
+  .day .copy { width: 100%; text-align: center; }
+  .copy h2 { font-size: 16vw; }
+  .choices { margin: 28px 0 18px; gap: 6px; }
+  .choices button { font-size: clamp(12px,3.5vw,16px); }
+  .copy p { font-size: 17px; margin-inline: auto; }
+  .stage { width: min(100%,410px); margin-block: 22px 36px; }
+  .phone { width: min(59vw,250px); padding: 7px; }
+  .stage .alarm { right: -4%; }
+  .stage span { left: 0; font-size: 14px; }
+  .links { align-self: center; flex-direction: column; gap: 20px; }
+}

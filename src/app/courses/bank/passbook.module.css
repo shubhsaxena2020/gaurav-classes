@@ -1,0 +1,12 @@
+.book {
+  padding: clamp(22px,3vw,52px); color: var(--pen); background: var(--paper);
+  border-radius: 10px 22px 22px 10px; box-shadow: inset 9px 0 var(--wash), 0 9px #cc9c73, 0 15px var(--wash);
+}
+.book label { display: grid; grid-template-columns: 1fr auto; align-items: center; font-weight: 800; font-size: 1.1em; }
+.book strong { font: 400 48px/1 var(--display); }
+.book input { accent-color: var(--pen); width: 100%; grid-column: 1/-1; height: 48px; cursor: ew-resize; }
+.book dl { border-top: 2px solid; }
+.book dl div { display: flex; justify-content: space-between; gap: 12px; padding: .8em 0; border-bottom: 1px solid; }
+.book dd { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.book dl div:last-child { font-weight: 800; }
+.book p { margin-top: 22px; min-height: 4.2em; }

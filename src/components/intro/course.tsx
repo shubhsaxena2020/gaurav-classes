@@ -1,0 +1,68 @@
+import Image from "next/image";
+import { ArrowDown, ArrowLeft, ArrowUpRight } from "lucide-react";
+import type { ReactNode } from "react";
+import Link from "@/components/ui/link";
+import { centre } from "./centre";
+import { PhoneLink, Questions, Site } from "./site";
+import s from "./intro.module.css";
+import c from "./course.module.css";
+
+type CourseProps = {
+  name: string;
+  intro: string;
+  artwork: ReactNode;
+  lesson: ReactNode;
+  children: ReactNode;
+  notice: [string, string];
+  faq: [string, ReactNode];
+};
+
+export function Course({ name, intro, artwork, lesson, children, notice, faq }: CourseProps) {
+  const id = name.toLowerCase();
+  return (
+    <div className={c.course} data-course={id}>
+      <Site course>
+        <section className={c.hero}>
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Share the object across document navigations. */}
+          <a href="/#courses" className={s.back}><ArrowLeft /> All courses</a>
+          <h1>{name} <span>coaching</span></h1>
+          <div className={c.object} aria-hidden>
+            <svg viewBox="0 0 600 540" fill="none">{artwork}</svg>
+            <Image src={`/brand/${id}.webp`} alt="" width={560} height={560} loading="eager" fetchPriority="high"
+              style={{ "--object": `gc-${id}` } as React.CSSProperties} unoptimized />
+          </div>
+          <div className={c.copy}>
+            <p>{intro}</p>
+            <Link href="/register" className={s.action}>Request admission <ArrowUpRight /></Link>
+            <a href="#try" className={s.back}>Try a question <ArrowDown /></a>
+          </div>
+        </section>
+        <section id="try" className={c.lab}>
+          {lesson}
+        </section>
+        <section className={c.guide}>
+          {children}
+          <div className={c.notice}>
+            <p>Check the official notice for your recruitment cycle before applying. Dates, eligibility and exam rules can change.</p>
+            <a href={notice[1]} className={s.source}>{notice[0]} <ArrowUpRight /></a>
+          </div>
+        </section>
+        <Questions items={[
+          faq,
+          [`How do I join a ${name} batch?`, <>Call <PhoneLink /> to check subjects, timings and fees with Gaurav Classes in {centre.city}. You can also <Link href="/register">request admission</Link> online.</>],
+          ["Does joining register me for the exam?", <>No. Admission is for coaching only. Apply separately through the recruiting organisation named in the <a href={notice[1]}>exam notice</a>.</>],
+        ]} />
+      </Site>
+    </div>
+  );
+}
+
+export function Problem({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div>
+      <span className={s.sample}>Sample</span>
+      <h2>{title}</h2>
+      <p>{children}</p>
+    </div>
+  );
+}
