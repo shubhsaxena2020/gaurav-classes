@@ -77,6 +77,10 @@ it("scopes file history, stores typed tables, prepares one preview and blocks ac
   ctx.attachments = [await upload(documents.valid())];
   await read.prepare(ctx, {});
   const proposal = await preview.prepare(ctx, { ref: "R5" });
+  const list = ctx.results!.get("R5")!;
+  const long = ctx.results!.add({ ...list, rows: Array.from({ length: 63 }, () => list.rows[0]) });
+  const redirect = await preview.prepare({ ...ctx }, { ref: long.ref });
+  expect(redirect).toMatchObject({ summary: expect.stringContaining("63"), card: { href: "/imports" } });
   expect(events, JSON.stringify(proposal)).toMatchObject([{ type: "card", card: { type: "preview", tool: "do_action", preview: { lines: [{}, {}] } } }]);
   expect(await changes(db)).toBe(before);
 

@@ -12,7 +12,7 @@ import { runTurn } from "@/server/ai/agent/loop";
 import { toolByName, type ToolCtx } from "@/server/ai/agent/tools";
 import { aiChatMessages } from "@/db/schema";
 import { makePagedPdf } from "../../scripts/ai-eval/fixtures/pdf";
-import "@/server/ai/agent/web";
+import { guard } from "@/server/ai/agent/web";
 
 const lookup = vi.hoisted(() => vi.fn());
 vi.mock("node:dns/promises", () => ({ lookup }));
@@ -148,6 +148,13 @@ describe("search and integration", () => {
     expect(unavailable).toMatchObject({ kind: "answer", summary: expect.stringContaining("not connected") });
     expect((await read.prepare({ ...ctx, scope: { ...scope, role: "student" } }, { url })).kind).toBe("answer");
     const parent = { ...ctx, scope: { ...scope, role: "parent" as const } };
+    for (const userText of ["and last year?", "in Hindi please", "read that link", "what about prelims?", "when was it announced?"]) {
+      const check = await guard({ ...parent, userText, recentUserText: ["What is new in SSC CGL 2026?"] }, "SSC CGL");
+      expect(() => check("SSC CGL")).not.toThrow();
+    }
+    for (const topic of ["RBI governor", "budget 2026", "Olympics medals", "constitution articles"])
+      await expect(guard({ ...parent, userText: topic }, topic)).resolves.toBeTypeOf("function");
+    await expect(guard({ ...parent, userText: "find phone number of Anita" }, "SSC CGL")).rejects.toThrow("study");
     expect((await read.prepare({ ...parent, userText: "Explain SSC exams" }, { url })).kind).toBe("answer");
     await expect(read.prepare({ ...parent, userText: "Movie times" }, { url, focus: "maths" })).rejects.toThrow("study");
     const streamed: unknown[] = [];

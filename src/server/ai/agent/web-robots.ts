@@ -9,12 +9,18 @@ async function rules(origin: string, signal: AbortSignal) {
   if (pending) return pending;
   const request = fetchPage(origin + "/robots.txt", signal, address => {
     const u = publicUrl(address);
-    if (u.origin !== origin || u.search) throw Error("Unexpected robots redirect");
+    const canonical = new URL(origin);
+    canonical.hostname = "www." + canonical.hostname;
+    if ((u.origin !== origin && u.origin !== canonical.origin) || u.search) throw Error("Unexpected robots redirect");
   }).then(page => {
-    if (page.type !== "text/plain" || page.bytes.length > 512000) throw Error("Cannot check site rules");
-    return page.bytes.toString("utf8");
+    const text = page.bytes.toString("utf8");
+    // Some publishers return their homepage for missing paths, or serve real rules as HTML.
+    if (/^\s*<(?:!doctype html|html|head|body)\b/i.test(text) && !/^\s*user-agent\s*:/im.test(text)) return "";
+    if (!["text/plain", "text/html", "application/xhtml+xml"].includes(page.type) || page.bytes.length > 512000)
+      throw Error("Cannot check site rules");
+    return text;
   }).catch(e => {
-    if (e.status === 404 || e.status === 410) return "";
+    if (e.status >= 400 && e.status < 500 && ![401, 403, 429].includes(e.status)) return "";
     throw e;
   }).finally(() => loading.delete(origin));
   loading.set(origin, request);

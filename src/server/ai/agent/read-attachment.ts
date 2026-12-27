@@ -156,14 +156,19 @@ function admissionRows(result: WorkResult) {
 const previewed = new WeakSet<ToolCtx>();
 registerTool(defineTool({
   name: "preview_attached_students", kind: "draft", perm: "students.manage", untrustedText: true,
-  description: "For an explicit request to add students from an uploaded list, call read_attachment then pass the table reference here once. Checks rows and prepares one do_action preview. Never retype these rows.",
+  description: "To add students from an uploaded list, call read_attachment then pass the table reference here once. Preview up to 50 rows, open Imports for longer lists. Never retype rows.",
   schema: z.strictObject({ ref: z.string().regex(/^R\d+$/i) }),
   async prepare(ctx, { ref }) {
     if (!can(ctx.scope.role, "students.manage")) throw new AuthzError();
     if (previewed.has(ctx)) return { kind: "answer", model: { status: "The list is already waiting for Confirm." } };
     const result = ctx.results?.get(ref);
-    if (result?.source.tool !== "read_attachment" || !result.rows.length || result.rows.length > 50)
-      throw new UserError("Read a student list with 1 to 50 rows first.");
+    if (result?.source.tool !== "read_attachment" || !result.rows.length)
+      throw new UserError("Read a student list first. Chat can preview 1 to 50 rows.");
+    if (result.rows.length > 50) {
+      const link = await toolByName("open_page")!.prepare(ctx, { page: "imports" });
+      const summary = `Read ${result.rows.length} rows. Chat previews up to 50. Open Imports to review the whole list. No students were added.`;
+      return { ...link, summary, model: { message: summary } };
+    }
     const rows = admissionRows(result);
     const tool = toolByName("do_action");
     if (!tool || rows.some(r => r.issues.length)) return { kind: "answer",

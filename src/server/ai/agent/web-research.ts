@@ -8,6 +8,7 @@ import { search } from "./web-search";
 
 type Page = Awaited<ReturnType<typeof researchPage>>;
 const input = z.strictObject({ question: z.string().trim().min(3).max(250),
+  queries: z.array(z.string().trim().min(2).max(300)).max(5).optional(),
   depth: z.enum(["quick", "standard", "deep"]).optional() });
 const publishers = /(^|\.)(?:thehindu\.com|indianexpress\.com|hindustantimes\.com|business-standard\.com|reuters\.com|bbc\.com|testbook\.com|careerpower\.in|jagranjosh\.com|adda247\.com)$/;
 function rank(url: string) {
@@ -26,35 +27,62 @@ export function searches(question: string, n: number, now: Date) {
     .slice(0, n).map(s => s.slice(0,300));
 }
 const datePattern = /\b(?:20\d\d[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]20\d\d|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*,?\s+20\d\d|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+20\d\d)\b/i;
-function day(text: string) {
+export function day(text: string) {
   const raw = text.replace(/T\d\d:.*/, "").match(datePattern)?.[0];
   if (!raw) return null;
-  const dmy = /^(\d\d?)[./-](\d\d?)[./-](20\d\d)$/.exec(raw);
-  const iso = dmy ? [dmy[3], dmy[2], dmy[1]] : raw.split(/[-./]/);
-  const value = Date.parse(iso.length === 3 ? iso.map(s => s.padStart(2,"0")).join("-") : raw + " UTC");
-  return Number.isFinite(value) ? new Date(value).toISOString().slice(0,10) : null;
+  const month = raw.match(/[a-z]{3}/i)?.[0].toLowerCase();
+  const numbers = raw.match(/\d+/g)!.map(Number);
+  const [y,m,d] = month ? [numbers[1], "jan feb mar apr may jun jul aug sep oct nov dec".split(" ").indexOf(month) + 1, numbers[0]]
+    : numbers[0] > 31 ? numbers : numbers.reverse();
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return date.getUTCDate() === d && date.getUTCMonth() === m - 1 ? date.toISOString().slice(0,10) : null;
 }
 const tokens = (s: string) => new Set((s.toLowerCase().match(/[\p{L}\d]{3,}/gu) ?? [])
   .filter(t => !/^(the|and|for|are|make|report|this|from|what|compare|find|with|latest|official|please|research|about|that|give|page)$/.test(t)));
 const overlap = (s: string, terms: Set<string>) => [...tokens(s)].filter(t => terms.has(t)).length;
 
-export function factsFrom(pages: Page[], question: string) {
+// Prefer whole lines (including table rows) and keep short headings with what follows.
+function excerpts(body: string, terms: Set<string>, budget: number) {
+  const parts: string[] = [];
+  let current = "";
+  for (const line of body.split("\n")) {
+    for (const piece of line.match(/.{1,260}(?:\s|$)|.{1,260}/gu) ?? []) {
+      if (current.length > 60 && current.length + piece.length > 260) {
+        parts.push(current);
+        current = "";
+      }
+      current += (current ? "\n" : "") + piece.trim();
+    }
+  }
+  if (current) parts.push(current);
+  const ranked = [...new Set(parts)].map((part,i) => ({ part, i, score: overlap(part, terms) }))
+    .sort((a,b) => b.score - a.score);
+  if (!ranked[0]?.score) return;
+  const chosen = [];
+  for (const item of ranked) {
+    if (chosen.length === 6 || budget <= 0) break;
+    const text = item.part.slice(0, budget);
+    chosen.push({ i: item.i, text });
+    budget -= text.length;
+  }
+  return { quote: chosen[0].text.slice(0,175), passages: chosen.sort((a,b) => a.i - b.i).map(p => p.text) };
+}
+
+export function factsFrom(pages: Page[], question: string, total = 9000) {
   const terms = tokens(question);
   const facts = pages.flatMap(page => {
     const sought = question.match(/\b(?:SSC\s+(?:CGL|CHSL)|UPSSSC\s+PET|IBPS\s+PO|Bank\s+PO|UPSC|RRB\s+NTPC)\b/gi);
     if (sought && !sought.some(exam => (page.title + " " + page.body + " " + page.url).toLowerCase().includes(exam.toLowerCase())) &&
         !official(publicUrl(page.url).hostname)) return [];
-    const candidates = page.body.split(/(?<=[.!?])\s+/).flatMap(s => s.match(/.{1,175}(?:\s|$)|.{1,175}/gu) ?? [])
-      .map(s => ({ quote: s.trim(), score: overlap(s, terms) })).filter(s => s.score)
-      .sort((a,b) => b.score - a.score);
-    if (!candidates.length) return [];
-    const quote = candidates[0].quote;
+    const evidence = excerpts(page.body, terms, Math.min(1200, Math.floor(total / pages.length)));
+    if (!evidence) return [];
+    const { quote, passages } = evidence;
     const date = day(page.date) ?? day(page.body.match(/(?:issued|published|updated|dated|posted|notice date)\s*(?:on)?\s*[:.-]?\s*.{0,25}/i)?.[0] ?? "");
     const metric = /(\d[\d,]*)\s+(?:vacancies|posts|openings)\b|(?:vacancies|posts|openings)\s*[:–-]?\s*(\d[\d,]*)/i.exec(quote);
     const amount = metric ? Number((metric[1] ?? metric[2]).replaceAll(",", "")) : null;
     const eventDate = day(quote);
     const subject = (quote.match(/\b(?:SSC\s+(?:CGL|CHSL)|UPSSSC\s+PET|IBPS\s+PO|Bank\s+PO|UPSC|RRB\s+NTPC)\b/i)?.[0] ?? "").toUpperCase();
-    return [{ title: page.title, url: page.url, official: rank(page.url) === 2, date, quote, eventDate, vacancies: amount, subject }];
+    return [{ title: page.title, url: page.url, official: rank(page.url) === 2, date, quote, passages, eventDate, vacancies: amount, subject }];
   }).sort((a,b) => Number(b.official) - Number(a.official) || (b.date ?? "").localeCompare(a.date ?? ""));
   return facts.map((f, i) => {
     const conflict = facts.slice(0, i).find(g => f.subject && g.subject === f.subject &&
@@ -75,13 +103,15 @@ async function track<T>(ctx: ToolCtx, label: string, run: () => Promise<T>) {
 async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: AbortSignal) {
   const { question, depth = "standard" } = args;
   const [queries, limit] = depth === "deep" ? [5,10] : depth === "quick" ? [2,4] : [3,7];
-  const plan = searches(question, queries, ctx.now);
+  const plan = args.queries?.length ? [...new Set(args.queries)] : searches(question, queries, ctx.now);
   const clean = await guard(ctx, question);
   clean(question);
   plan.forEach(clean);
   const check = await guard(ctx, question, true);
-  const hits = await Promise.all(plan.map((q, i) => track(ctx, "Searching " + (i+1) + " of " + plan.length + " · " + q,
-    () => search(q, signal))));
+  const hits = [];
+  for (let i = 0; i < plan.length; i += 3)
+    hits.push(...await Promise.all(plan.slice(i,i+3).map((q, j) => track(ctx, "Searching " + (i+j+1) + " of " + plan.length + " · " + q,
+      () => search(q, signal)))));
   if (hits.every(h => h === null)) throw new UserError("Web search is unavailable. I couldn’t verify this. Please send a public notice or PDF.");
   const terms = tokens(question);
   const leads = [...new Map(hits.flatMap(h => h ?? []).map(h => [h.url, h])).values()]
@@ -105,12 +135,12 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
   for (let i = 0; i < rest.length && tried.size < limit && !signal.aborted; i += 3)
     await Promise.allSettled(rest.slice(i,i+3).map(l => read(l.url, l.host)));
   signal.throwIfAborted();
-  return { facts: factsFrom([...pages.values()], question), opened: pages.size, searched: plan.length };
+  return { facts: factsFrom([...pages.values()], question, depth === "quick" ? 3000 : depth === "deep" ? 9000 : 7000), opened: pages.size, searched: plan.length };
 }
 
 registerTool(defineTool({
   name: "research", kind: "read", perm: "assistant.use", untrustedText: true, schema: input,
-  description: "Use first when asked to research a topic, cite dated sources, look up an exam calendar or notification, compare syllabuses, report current affairs or study previous-year topics. Searches and reads multiple pages. Cite URLs and dates, flag disagreements and missing information. Prefer official then newer evidence. Never guess. Use the reference for reports, slides and charts.",
+  description: "Use first for research, exam calendars, notifications, comparisons, current affairs or previous-year topics. Give a question (3–250 characters) and optionally up to 5 targeted queries (2–300 characters each). Cite URLs and dates. Prefer official then newer evidence. Use the reference for reports, slides and charts.",
   async prepare(ctx, args) {
     const timeout = AbortSignal.timeout(60000);
     const signal = ctx.signal ? AbortSignal.any([timeout, ctx.signal]) : timeout;
@@ -123,14 +153,14 @@ registerTool(defineTool({
           { key: "subject", label: "Exam", type: "text" }, { key: "vacancies", label: "Vacancies", type: "number" },
           { key: "eventDate", label: "Date in quote", type: "date" }, { key: "quote", label: "Evidence", type: "text" },
           { key: "url", label: "Link", type: "text" }, { key: "note", label: "Check", type: "text" }],
-        rows: facts.map(f => ({ ...f, official: f.official ? "Yes" : "No" })) });
+        rows: facts.map(({ passages: _passages, ...f }) => ({ ...f, official: f.official ? "Yes" : "No" })) });
       const group = sourceGroup(ctx);
       for (const { title, url, quote } of facts)
         if (!group.card.items.some(i => i.url === url)) group.card.items.push({ title, url, quote });
       const card = group.sent ? undefined : group.card;
       group.sent = true;
       return { kind: "answer", card, model: { ref: result?.ref, searched, opened, facts,
-        instruction: "Summarize and link. Null means not found. Do not claim completeness or currency without a date. Report conflicting evidence." } };
+        instruction: "Use only the passages. Link every fact to its page. Compare figures, periods and dates yourself across sources even when note is empty. Prefer current official evidence. State disagreements and missing facts. Never infer currency or completeness." } };
     } catch (e) {
       ctx.signal?.throwIfAborted();
       const summary = e instanceof UserError ? e.message : "The search did not finish. I could not verify these facts.";
