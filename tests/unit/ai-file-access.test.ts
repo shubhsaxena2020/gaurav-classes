@@ -19,7 +19,7 @@ import { GET } from "@/app/api/assistant/files/[id]/route";
 import { getUser } from "@/lib/auth";
 import { getDb } from "@/db";
 import { assistantContext } from "@/server/ai/agent/request";
-import { exportReportAction } from "@/server/ai/agent/documents/action";
+import { exportReportAction, remakeFileAction } from "@/server/ai/agent/documents/action";
 
 vi.mock("@/lib/auth", async importOriginal => ({ ...await importOriginal<typeof import("@/lib/auth")>(), getUser: vi.fn() }));
 vi.mock("@/db", async importOriginal => ({ ...await importOriginal<typeof import("@/db")>(), getDb: vi.fn() }));
@@ -99,12 +99,35 @@ describe("private assistant downloads", () => {
     expect(await exportReportAction(source, "pdf")).toHaveProperty("error");
     expect(await exportReportAction({ tool: "record_fee", args: {} }, "pdf")).toHaveProperty("error");
   });
-  it("checks the retained size before inserting another file for the same user", async () => {
+  it("evicts oldest files and recreates from a saved plan, never from another user's ID", async () => {
+    await clearHistory(db, owner.userId);
+    const tool = toolByName("make_file")!;
+    const args = { format: "csv", title: "Notes", blocks: file.blocks };
+    const result = await tool.prepare(ctx(owner), tool.schema.parse(args));
+    if (result.kind !== "answer" || result.card?.type !== "file") throw Error();
+    const first = result.card.href.split("/").pop()!;
     const id = crypto.randomUUID();
     await db.insert(agentWork).values({ id, ref: "export:" + id, userId: owner.userId, kind: "assistant_file",
       branchId: DEMO_IDS.geeta, data: { size: 25 * 1024 * 1024 } });
-    await expect(createFile(ctx(owner), file, "csv")).rejects.toThrow(/storage is full/);
-    await db.delete(agentWork).where(eq(agentWork.id, id));
+    const fresh = await createFile(ctx(owner), file, "csv");
+    expect((await download(db, owner, fresh.href.split("/").pop()!, false))?.status).toBe(200);
+    expect(await download(db, owner, first, false)).toBeNull();
+    expect(await db.select().from(agentWork).where(eq(agentWork.id, id))).toHaveLength(0);
+    const session = (scope: Scope) => ({ ...ctx(scope), branchNames: "", child: undefined });
+    vi.mocked(assistantContext).mockResolvedValue(session(teacher));
+    expect(await remakeFileAction(first)).toHaveProperty("error");
+    vi.mocked(assistantContext).mockResolvedValue(session(owner));
+    expect(await remakeFileAction(first)).toHaveProperty("card");
+    await clearHistory(db, owner.userId);
+    expect(await remakeFileAction(first)).toHaveProperty("error");
+  });
+  it("rejects unverified model amounts before rendering", async () => {
+    const results = new WorkResults();
+    results.add({ title: "Dues", basis: "", asOf: "", columns: [{ key: "amount", label: "Fee", type: "rupees" }],
+      rows: [{ amount: 3250 }], source: { tool: "query_data", args: { dataset: "fees" } } });
+    const tool = toolByName("make_file")!;
+    for (const b of [{ type: "paragraph", text: "Due ₹5,000" }, { type: "list", items: ["Due ₹5,000"] }])
+      await expect(tool.prepare({ ...ctx(owner), results }, tool.schema.parse({ format: "pdf", title: "Fees", blocks: [b] }))).rejects.toThrow(/5,000/);
   });
   it("reads staff test snapshots by title and ID and excludes answers unless requested", async () => {
     const tests = await listTests(db, teacher);

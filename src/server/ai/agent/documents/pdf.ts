@@ -6,14 +6,15 @@ import { cells, centre, display, empty, labels, lines, numeric, type DocumentSpe
 import { instructions, sheetRows } from "./paper";
 
 // Hind, SIL OFL 1.1 (google/fonts, ofl/hind). Literal paths also let Next trace the assets.
-const regular = readFileSync(join(process.cwd(), "src/server/ai/agent/documents/Hind-Regular.ttf"));
-const bold = readFileSync(join(process.cwd(), "src/server/ai/agent/documents/Hind-SemiBold.ttf"));
+let regular: Buffer, bold: Buffer;
 const navy = "#153651", teal = "#00796F", muted = "#486477", light = "#EFF5F7";
 const palette = [teal, "#3160A4", "#BF642C", "#7C5698", "#517229", "#A03755"];
 const margin = 38;
 
 export async function pdf(doc: DocumentSpec): Promise<Output> {
   const d = new PDFDocument({ autoFirstPage: false, bufferPages: true, margin: 0, info: { Title: doc.title, Author: centre } });
+  regular ??= readFileSync(join(process.cwd(), "src/server/ai/agent/documents/Hind-Regular.ttf"));
+  bold ??= readFileSync(join(process.cwd(), "src/server/ai/agent/documents/Hind-SemiBold.ttf"));
   d.registerFont("r", regular).registerFont("b", bold);
   const chunks: Buffer[] = [];
   const done = new Promise<Buffer>((resolve, reject) => {

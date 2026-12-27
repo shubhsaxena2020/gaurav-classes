@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, lt, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
 import { agentWork } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
@@ -8,7 +8,8 @@ import { aiScope, assertAiSwitches } from "../call";
 import type { FileCard } from "../events";
 import { authRevision } from "../lifecycle";
 import type { ToolCtx } from "../tools";
-import type { DocumentSpec, Format, Output } from "./spec";
+import type { DocumentSpec, Format, Output, Spec } from "./spec";
+import type { CardSource } from "../events";
 import { expiry, kind } from "./download";
 
 const MiB = 1024 * 1024;
@@ -23,7 +24,9 @@ export async function render(doc: DocumentSpec, format: Format): Promise<Output>
   }
 }
 
-export async function createFile(ctx: ToolCtx, doc: DocumentSpec, format: Format): Promise<FileCard> {
+export type Recipe = { spec: Spec; sources: { ref: string; source: CardSource }[] };
+
+export async function createFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?: Recipe): Promise<FileCard> {
   const { db, scope, signal } = ctx;
   if (!can(scope.role, "assistant.use")) throw new AuthzError();
   signal?.throwIfAborted();
@@ -46,13 +49,21 @@ export async function createFile(ctx: ToolCtx, doc: DocumentSpec, format: Format
   await db.transaction(async tx => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('gc-assistant-exports'))`);
     const exports = and(eq(agentWork.kind, kind), sql`ref like 'export:%'`);
-    await tx.delete(agentWork).where(and(exports, lt(agentWork.createdAt, expiry())));
-    const [used] = await tx.select({
-      mine: sql<number>`coalesce(sum((data->>'size')::int) filter (where user_id = ${scope.userId}),0)::int`,
-      total: sql<number>`coalesce(sum((data->>'size')::int),0)::int`,
-    }).from(agentWork).where(exports);
-    if (used.mine + bytes.length > 25 * MiB || used.total + bytes.length > 50 * MiB)
-      throw new UserError("File storage is full. Clear old chats or try again after older files expire.");
+    await tx.delete(agentWork).where(and(eq(agentWork.kind, kind), sql`(ref like 'export:%' or ref like 'remake:%')`, lt(agentWork.createdAt, expiry())));
+    // Only read sizes. Evict my oldest first for my quota, then oldest remaining for the centre.
+    const files = await tx.select({ id: agentWork.id, owner: agentWork.userId, size: sql<number>`(data->>'size')::int` })
+      .from(agentWork).where(exports).orderBy(asc(agentWork.createdAt), asc(agentWork.id));
+    const evict = new Set<string>();
+    for (const [limit, entries] of [[25, files.filter(f => f.owner === scope.userId)], [50, files]] as const) {
+      let used = entries.reduce((sum, f) => sum + (evict.has(f.id) ? 0 : f.size), bytes.length);
+      for (const f of entries) {
+        if (used <= limit * MiB) break;
+        if (!evict.has(f.id)) { evict.add(f.id); used -= f.size; }
+      }
+    }
+    if (evict.size) await tx.delete(agentWork).where(inArray(agentWork.id, [...evict]));
+    if (recipe) await tx.insert(agentWork).values({ branchId, userId: scope.userId, kind, ref: "remake:" + id,
+      data: { recipe, revision, student } });
     await tx.insert(agentWork).values({ id, branchId, userId: scope.userId, kind, ref: "export:" + id, data });
   });
   return { type: "file", format, name, title: doc.title, href, bytes: bytes.length, parts,
