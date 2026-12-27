@@ -5,6 +5,7 @@ import { studentLibrary } from "../../content";
 import { myNotes } from "../../notes";
 import { practiceHistory, startPractice } from "../../practice";
 import type { RichCard } from "./events";
+import { pageFor } from "./operations";
 import { progressCard } from "./reports";
 import { agentWork, testQuestions } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
@@ -107,6 +108,12 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
   const blocked = await protectedQuestion(db, student, question);
   if (blocked) return { text: blocked };
   if (examFact.test(question)) return { text: official };
+  const open = /^(?:open|take me to|go to) (?:my |the )?(study|calendar|homework|inbox|progress|learn|statement|notices|shop|timetable|fees|tests)(?: page)?[.!]?$/i.exec(question)?.[1].toLowerCase();
+  if (chat && open) {
+    const page = open === "fees" ? "statement" : open === "timetable" ? "calendar" : open === "tests" ? "learn/tests" : open;
+    const link = pageFor(ctx, page);
+    return { text: "Use the link below.", rich: [link] };
+  }
   const parent = scope.role === "parent";
   const today = todayIST();
   let draft: z.infer<typeof proposal>;
@@ -139,7 +146,7 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
   if (action === "notes") {
     const [own, libraries] = await Promise.all([myNotes(db, fresh), Promise.all(fresh.batchIds.map(id => studentLibrary(db, scope.userId, id)))]);
     const titles = [...own.map(n => n.title), ...libraries.flatMap(l => l?.chapters.flatMap(c => c.items.filter(i => i.type === "notes").map(i => i.title)) ?? [])];
-    return { ...answer(titles.slice(0, 20).join("\n") || "No notes found yet."), rich: [{ type: "link", title: "Study material", href: "/learn", label: "Open my library" }] };
+    return { ...answer(titles.slice(0, 20).join("\n") || "No notes found yet."), rich: [{ type: "link", title: "Study material", href: "/learn/notes", label: "Open my notes" }] };
   }
   if (action === "fees") {
     const f = await feeView(db, fresh, scope.userId);

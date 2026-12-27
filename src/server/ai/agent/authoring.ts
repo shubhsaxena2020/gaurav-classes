@@ -37,7 +37,8 @@ registerTool(defineTool({
     if (!b.ok) throw new UserError(b.error);
     const count = a.count ?? 10;
     const focus = a.topics?.join(", ") || a.subject || a.exam || b.value.programmeName;
-    const material = await paperMaterial(ctx, b.value.id, a.material);
+    const useSaved = /\b(saved|library|notes|chapter|material|document|pdf|sheet|handout|dpp)\b/i.test(ctx.userText ?? "");
+    const material = await paperMaterial(ctx, b.value.id, useSaved ? a.material : undefined);
     const settings = GenerateParams.parse({
       batchId: b.value.id, title: [a.exam, focus, "test"].filter(Boolean).join(" · ").slice(0, 160),
       exam: a.exam, subject: a.subject, count, durationMin: a.minutes, difficulty: a.difficulty, mix: a.mix,

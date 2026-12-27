@@ -207,7 +207,7 @@ const sourcesTool = defineTool({
 // ---------------------------------------------------------------------------------------------
 const addStudent = defineTool({
   name: "add_student",
-  description: "Add a new student, optionally enrolling them in a batch. Needs a name and a 10-digit mobile number.",
+  description: "Admit a new student and quote the first instalment. Only name and mobile reference are required. Pass their requested course as batch. All school and guardian fields are optional.",
   perm: "students.manage",
   kind: "write",
   schema: z.object({
@@ -275,7 +275,7 @@ const addStudent = defineTool({
         { label: "Payment", value: "No fee will be collected by this admission." },
       ] : []),
     ];
-    return { kind: "preview", payload: { ...c, branchId, batchId: batchId ?? null, feePlanId, confirmDuplicate: dups.length > 0 }, preview: { title: "Add student", lines, warnings: dups.length ? ["This phone number is already used by another student."] : [] } };
+    return { kind: "preview", payload: { ...c, branchId, batchId: batchId ?? null, feePlanId, planVersion: plan?.updatedAt.toISOString(), confirmDuplicate: dups.length > 0 }, preview: { title: "Add student", lines, warnings: dups.length ? ["This phone number is already used by another student."] : [] } };
   },
   async execute(ctx, p) {
     // The student and the enrolment commit together or not at all (a nested transaction inside enrolStudent is a savepoint).
