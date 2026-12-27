@@ -9,7 +9,7 @@ import { BillError, UserError } from "@/lib/errors";
 import { amount, calculate, modeSchema, single, statuses, type Status } from "@/lib/store";
 import { isUuid, type StudentContext } from "./access";
 import { branchCond, type Scope } from "./scope";
-import { centre, customer, manage, reserve, restock } from "./store-products";
+import { centre, customer, holdMs, manage, releaseExpired, reserve, restock } from "./store-products";
 import { billById, issueTx, reverseTx, type Order } from "./store-bills";
 import { emitStoreEvent } from "./store-events";
 import { likePattern } from "./paging";
@@ -25,7 +25,7 @@ export async function placeOrder(db: DB, actor: { ctx: StudentContext; userId: s
   const p = checkoutSchema.parse(data);
   const branch = await centre(db);
   if (actor && actor.ctx.branchId !== branch.id) throw new UserError("This catalogue is for another centre.");
-  if (p.mode === "upi" && (!branch.vpa || !/^[a-zA-Z0-9]{6,35}$/.test(p.utr))) throw new UserError("Enter the UPI reference from your payment app.");
+  if (p.mode === "upi" && (!branch.vpa || (p.utr && !/^[a-zA-Z0-9]{6,35}$/.test(p.utr)))) throw new UserError("Enter the UPI reference from your payment app.");
   if (p.address && p.address.length < 8) throw new UserError("Enter the complete delivery address.");
   const branchId = branch.id;
   return db.transaction(async (raw) => {
@@ -53,6 +53,21 @@ export async function placeOrder(db: DB, actor: { ctx: StudentContext; userId: s
   });
 }
 
+// The original random checkout token is the buyer's capability, never the public order number alone.
+export async function attachReference(db: DB, token: string, number: string, reference: string, now = new Date()) {
+  const utr = reference.trim().toUpperCase();
+  if (!/^[A-Z0-9]{6,35}$/.test(utr)) throw new UserError("Enter the UPI reference from your payment app.");
+  const branch = await centre(db);
+  return db.transaction(async tx => {
+    const [o] = await tx.select().from(orders).where(and(eq(orders.branchId, branch.id), eq(orders.token, z.uuid().parse(token)),
+      eq(orders.number, number), eq(orders.mode, "upi"))).for("update");
+    if (!o || o.status === "Cancelled" || (o.utr && o.utr !== utr) || (!o.utr && (+now >= +o.createdAt + holdMs || o.status !== "New")))
+      throw new UserError("Reservation unavailable. If you paid, contact the centre with your order number and reference.");
+    if (!o.utr) await tx.update(orders).set({ utr }).where(eq(orders.id, o.id));
+    return o.number;
+  });
+}
+
 export async function trackOrder(db: DB, number: string, phone: string) {
   const branch = await centre(db);
   const [row] = await db.select({ number: orders.number, status: orders.status, total: orders.total }).from(orders)
@@ -77,6 +92,8 @@ export async function changeOrder(db: DB, scope: Scope, id: string, next: Status
         await customer(tx, o.branchId, studentId);
       }
       mode = modeSchema.parse(opts.mode ?? mode);
+      if (o.mode === "upi" && !o.utr && +now >= +o.createdAt + holdMs) throw new UserError("Reservation expired. Reload the orders.");
+      if (mode === "upi" && !o.utr) throw new UserError("Wait for the buyer’s UPI reference before confirming.");
       if (mode === "upi" && o.utr.trim()) {
         const ref = o.utr.trim().toUpperCase();
         // Serialize the friendly lookup with competing confirmations, including legacy duplicates.
@@ -113,6 +130,7 @@ export async function reverseBill(db: DB, scope: Scope, id: string, reason: stri
 
 export async function orderPage(db: DB, scope: Scope, params: { status?: string; q?: string; method?: string; mode?: string; page?: string; date?: string; view?: string }) {
   manage(scope);
+  await releaseExpired(db, scope);
   const status = statuses.find((s) => s === params.status) ?? "New";
   const q = likePattern((params.q ?? "").trim().slice(0, 100));
   const board = params.view !== "table";

@@ -3,9 +3,9 @@ import QRCode from "qrcode";
 import { upiLink } from "@/lib/money";
 
 export type Payee = { vpa: string; payee: string };
-export function PayQR({ payee, amount }: { payee: Payee; amount: number }) {
+export function PayQR({ payee, amount, number }: { payee: Payee; amount: number; number?: string }) {
   if (!payee.vpa || amount <= 0) return null;
-  const qr = QRCode.create(upiLink({ vpa: payee.vpa, payeeName: payee.payee || "Gaurav Classes", amountPaise: amount }));
+  const qr = QRCode.create(upiLink({ vpa: payee.vpa, payeeName: payee.payee || "Gaurav Classes", amountPaise: amount, note: number }));
   const n = qr.modules.size;
   let path = "";
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {

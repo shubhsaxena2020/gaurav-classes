@@ -18,7 +18,7 @@ import { studentContext, viewerContext } from "@/server/access";
 import { toActionError } from "@/lib/action";
 import { closeCashDay, recordPayment, refundPayment, getCashDay, getLedger } from "@/server/fees";
 import { catalogue, feeChoices } from "@/server/store-products";
-import { orderPage, changeOrder, placeOrder, reverseBill, selectedOrders, trackOrder } from "@/server/store-orders";
+import { attachReference, orderPage, changeOrder, placeOrder, reverseBill, selectedOrders, trackOrder } from "@/server/store-orders";
 import { billById, collectBalance, issueBill, sharedBill } from "@/server/store-bills";
 
 let db: DB;
@@ -253,6 +253,27 @@ it("rejects stale bill reversals and stale New order cancellations", async () =>
   await changeOrder(db, admin, o.id, "Paid");
   await expect(changeOrder(db, admin, o.id, "Cancelled", { expectedStatus: "New", reason: "Old form" })).rejects.toThrow(/changed/i);
   await changeOrder(db, admin, o.id, "Cancelled", { expectedStatus: "Paid", reason: "Return item" });
+});
+
+it("reserves the last item before UPI, binds the reference and expires abandoned holds", async () => {
+  const stock = async () => (await catalogue(db)).items.find(x => x.name === "Study Bag")!;
+  const p = await stock();
+  const data = () => ({ ...sale(), address: "", mode: "upi" as const, utr: "", items: [{ id: p.id, price: p.price, qty: p.stock }] });
+  const expired = await placeOrder(db, null, data(), "", new Date(Date.now() - 1800000));
+  expect((await stock()).stock).toBe(p.stock);
+  expect((await stock()).stock).toBe(p.stock);
+  await expect(attachReference(db, expired.token, expired.number, "OLD123")).rejects.toThrow();
+  const o = await placeOrder(db, null, data());
+  expect(o.total).toBe(p.price * p.stock);
+  await expect(placeOrder(db, null, data())).rejects.toThrow(/stock/i);
+  await expect(changeOrder(db, admin, o.id, "Paid")).rejects.toThrow(/reference/i);
+  await expect(attachReference(db, expired.token, o.number, "TEST123")).rejects.toThrow();
+  await attachReference(db, o.token, o.number, "TEST123");
+  await attachReference(db, o.token, o.number, "TEST123");
+  await expect(attachReference(db, o.token, o.number, "OTHER123")).rejects.toThrow();
+  expect((await stock()).stock).toBe(0);
+  await changeOrder(db, admin, o.id, "Cancelled", { expectedStatus: "New", reason: "Not received" });
+  expect((await stock()).stock).toBe(p.stock);
 });
 
 it("cannot book cash on a closed day", async () => {
