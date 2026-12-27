@@ -52,6 +52,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     return (
       <MobileShell initial={await inbox} tabs={tabs} rail={rail} user={{ name: user.name, roleLabel: ROLE_LABEL[user.role] }} labels={{ tagline: sample ? "Sample data" : "", signOut: t("common.signOut"), menu: t("common.menu") }}>
         {children}
+        {can(user.role, "assistant.use") && <AssistantDock name={user.name} role={user.role} />}
       </MobileShell>
     );
   }
@@ -88,7 +89,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (can(user.role, "syllabus.manage")) items.push({ href: "/syllabus", label: t("nav.syllabus"), icon: "syllabus", section: t("nav.section.academic") });
   if (can(user.role, "feedback.view")) items.push({ href: "/feedback", label: t("nav.feedback"), icon: "feedback", section: t("nav.section.communicate") });
   if (can(user.role, "brief.manage")) items.push({ href: "/brief", label: "Daily brief", icon: "ai", section: t("nav.section.communicate") });
-  if (can(user.role, "assistant.use")) items.push({ href: "/assistant", label: "AI assistant", icon: "ai", section: t("nav.section.communicate") });
+  if (can(user.role, "assistant.use")) items.push({ href: "/assistant", label: "Ask AI", icon: "ai", section: t("nav.section.communicate") });
   if (can(user.role, "ai.manage")) items.push({ href: "/ai", label: t("nav.ai"), icon: "ai", section: t("nav.section.system") });
   if (can(user.role, "branches.view")) items.push({ href: "/centre", label: t("nav.centre"), icon: "branches", section: t("nav.section.system") });
   if (can(user.role, "staff.view")) items.push({ href: "/staff", label: t("nav.staff"), icon: "staff", section: t("nav.section.system") });
@@ -137,7 +138,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const tabs = favourites.map((h) => items.find((i) => i.href === h)).filter((i): i is NavItem => !!i).map((i) => ({ href: i.href, label: i.label, icon: i.icon }));
   return (
     <AppShell
-      assistant={can(user.role, "assistant.use") && <AssistantDock />}
+      assistant={can(user.role, "assistant.use") && <AssistantDock name={user.name} role={user.role} />}
       items={items}
       tabs={tabs}
       canSearch={can(user.role, "students.view") || can(user.role, "batches.view")}
