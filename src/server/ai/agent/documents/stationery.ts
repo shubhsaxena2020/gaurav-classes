@@ -19,7 +19,7 @@ export function printLayout(spec: Spec, blocks: Block[], date: string): PrintLay
   const layout = spec.layout === "poster" && /notice/i.test(spec.title) ? "notice" : spec.layout ?? infer(spec.title);
   const cards = /\b(?:id|identity)\s*cards?\b/i.test(spec.title);
   if (cards) {
-    const list = blocks.find(b => b.type === "table");
+    const list = blocks.find((b): b is import("./spec").Grid => b.type === "table");
     const name = list?.columns.findIndex(c => /^(student|name)$/.test(c.key)) ?? -1;
     const batch = list?.columns.findIndex(c => c.key === "batch") ?? -1;
     if (!list?.rows.length || name < 0 || batch < 0) throw new UserError("Use a student roster with student and batch for ID cards.");
@@ -34,7 +34,7 @@ export function printLayout(spec: Spec, blocks: Block[], date: string): PrintLay
     }
     return { pages, framed: false, landscape: false };
   }
-  if (layout === "poster" && /study plan/i.test(spec.title)) return;
+  if (/study plan/i.test(spec.title)) return;
   if (!layout || spec.blocks.some(b => !["heading", "paragraph", "list", "fields", "signatures", "table", "blank_table"].includes(b.type))) return;
   const certificate = layout === "certificate", notice = layout === "notice", receipt = layout === "receipt";
   const timetable = /time ?table/i.test(spec.title);
@@ -79,7 +79,8 @@ export function printLayout(spec: Spec, blocks: Block[], date: string): PrintLay
       const start = rows.reduce((s, r) => s + r.height, 0);
       add("centre", [centre, copy || date].join("     /     "), notice ? 58 : receipt ? 21 : 30, notice ? 18 : receipt ? 10 : 12);
       if (spec.subtitle && spec.subtitle !== centre && !timetable) add("text", spec.subtitle, 28, 12);
-      if (layout === "letter") {
+      const joining = layout === "letter" && /joining|appointment/i.test(spec.title);
+      if (joining) {
         gap(32);
         add("text", "To", 26, 13);
         add("section", get(/^(name|to|recipient)$/i), 32, 15);
@@ -107,6 +108,8 @@ export function printLayout(spec: Spec, blocks: Block[], date: string): PrintLay
       }
       let grid = 0;
       for (const b of spec.blocks) {
+        if (joining && (b.type === "heading" || b.type === "paragraph" && /^\s*(?:to\b|dear\b|yours\b|we are pleased)/i.test(b.text))) continue;
+        if (timetable && b.type === "paragraph" && /time ?table/i.test(b.text)) continue;
         if (b.type === "heading" && !spec.title.toLowerCase().includes(b.text.toLowerCase()))
           add("section", b.text, notice ? 70 : layout === "form" ? 28 : 37, notice ? 26 : 15);
         if (b.type === "paragraph" || b.type === "list") {
@@ -115,7 +118,7 @@ export function printLayout(spec: Spec, blocks: Block[], date: string): PrintLay
             add("text", text, Math.max(2, Math.ceil(text.length * size / (landscape ? 1250 : 850))) * size * 1.55, size);
           }
         }
-        if (b.type === "fields" && layout !== "letter") {
+        if (b.type === "fields" && !joining) {
           const stride = notice ? 1 : 2;
           for (let i = 0; i < b.labels.length; i += stride)
             add("field", b.labels.slice(i, i + stride).map((s, j) => [s, b.values?.[i + j]].filter(Boolean).join("   ")),
@@ -129,7 +132,7 @@ export function printLayout(spec: Spec, blocks: Block[], date: string): PrintLay
           for (const r of g.rows) add("cell", cells(g, r), timetable ? height : receipt ? 21 : 39, timetable ? 15 : receipt ? 10 : 11, true);
         }
       }
-      if (layout === "letter") add("text", "Yours sincerely,", 52, 13);
+      if (joining) add("text", "Yours sincerely,", 52, 13);
       if (layout === "form") {
         const extra = ["Date of birth", "Gender", "Category", "Mobile", "WhatsApp number", "Father’s name",
           "Mother’s name", "Last school and marks", "ID type", "Batch time", "Fee agreed", "How did you hear about us?"]
