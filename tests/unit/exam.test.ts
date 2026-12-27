@@ -2,9 +2,12 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { count, countDistinct, eq, max, sum } from "drizzle-orm";
 import { createTestDb, schema as s, type DB } from "@/db";
 import { seedExam } from "@/db/seed-exam";
+import { preparedStore } from "@/db/exam-transfer";
 import { bank } from "@/db/exam-questions";
 import { branchId, examId, owner, paperId, studentId } from "@/db/exam-config";
 import { sampleTimes } from "@/db/exam-live";
+import { liveFeed } from "@/server/live-events";
+import { inLiveWindow } from "@/lib/dashboard-math";
 import { getCashDay } from "@/server/fees";
 import { makeScope } from "@/server/scope";
 import { studentStatement } from "@/server/ledger";
@@ -31,6 +34,9 @@ describe("exam centre", () => {
     expect(await db.$count(s.programmes)).toBe(8);
     expect(await db.$count(s.batches)).toBe(10);
     expect(await db.$count(s.students)).toBe(180);
+    const events = await liveFeed(db, makeScope({ ...owner, branchIds: [] }));
+    expect(new Set(events.map(e => Math.floor(+e.createdAt / 60000))).size).toBeGreaterThan(6);
+    expect(events.some(e => e.kind === "class_started")).toBe(true);
     expect(await db.$count(s.parentLinks)).toBe(60);
     expect(await db.$count(s.users, eq(s.users.role, "teacher"))).toBe(4);
     expect(await db.$count(s.tests)).toBe(30);
@@ -44,6 +50,18 @@ describe("exam centre", () => {
     const [monthly] = await db.select({ slots: sum(s.attendanceMonthly.classes) }).from(s.attendanceMonthly);
     expect(monthly.slots).toBe(days.slots);
   });
+
+  it("transfers the generated store into an empty pitch database without losing ledger rows", async () => {
+    const target = await createTestDb(false);
+    await seedExam(target, await preparedStore(db));
+    for (const table of [s.storeProducts, s.storeOrders, s.storeBills, s.storeEntries, s.branchCounters]) {
+      const rows = await db.select().from(table);
+      expect(await target.select().from(table)).toEqual(expect.arrayContaining(rows));
+      expect(await target.$count(table)).toBe(rows.length);
+    }
+    expect(await target.$count(s.liveEvents, eq(s.liveEvents.kind, "order_placed"))).toBe(40);
+    expect(await target.$count(s.auditLog, eq(s.auditLog.entity, "order"))).toBe(await db.$count(s.auditLog, eq(s.auditLog.entity, "order")));
+  }, 60000);
 
   it("reconciles collections, refunds, receipts, student instalments and scores", async () => {
     const check = await reconcileSummaries(db);
@@ -153,6 +171,11 @@ describe("exam centre", () => {
     expect(after.collections.receipts.source).toBe(before.collections.receipts.source + 1);
     expect(after.tests.attempts.source).toBe(before.tests.attempts.source + 1);
     expect(await db.$count(s.registrationRequests)).toBe(7);
+  });
+
+  it("offers a timetable room from thirty minutes before class until its end", () => {
+    const slot = { startMin: 390, endMin: 480 };
+    expect([359, 360, 479, 480].map(m => inLiveWindow(slot, m))).toEqual([false, true, true, false]);
   });
 
   it("keeps yesterday evening, a running room and the coming morning visible at 00:30 IST", () => {

@@ -282,7 +282,7 @@ export function AssistantDock() {
         data-testid="assistant-open"
         aria-label="Open the AI assistant (Ctrl+J)"
         title="AI assistant (Ctrl+J)"
-        className={`fixed bottom-20 right-4 z-30 size-12 place-items-center rounded-full bg-brand text-brand-fg shadow-pop transition hover:scale-105 lg:bottom-6 ${path?.startsWith("/receipts/") ? "hidden lg:grid" : "grid"}`}
+        className={`fixed bottom-20 right-4 z-30 size-12 place-items-center rounded-full bg-brand text-brand-fg shadow-pop transition hover:scale-105 lg:bottom-6 ${/^\/(receipts|orders|bills|fees|attendance|classes|live|dashboard)(\/|$)/.test(path ?? "") ? "hidden lg:grid" : "grid"}`}
       >
         <Sparkles className="size-5" aria-hidden />
       </button>

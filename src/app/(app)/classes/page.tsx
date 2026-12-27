@@ -9,6 +9,7 @@ import { workableBatches } from "@/server/access";
 import { createRoom, listRooms } from "@/server/live-classes";
 import { liveFeed } from "@/server/live-events";
 import { listOccurrences } from "@/server/occurrences";
+import { inLiveWindow } from "@/lib/dashboard-math";
 import { Badge, Card, LinkButton, PageHeader } from "@/components/ui";
 import { FeedRefresh } from "@/components/live/feed";
 import { NewClass } from "./new-class";
@@ -34,7 +35,7 @@ export default async function Classes({ searchParams }: { searchParams: Promise<
   const today = todayIST();
   const [events, rooms, batches, slots] = await Promise.all([liveFeed(db, s), listRooms(db, s), workableBatches(db, s),
     slot && staff ? listOccurrences(db, s, { from: today, to: today, limit: 200 }) : []]);
-  const current = slots.find(o => o.id === slot && o.live && o.status !== "completed");
+  const current = slots.find(o => o.id === slot && o.live && o.status !== "completed" && inLiveWindow(o));
   const existing = current && rooms.find(r => r.occurrenceId === current.id);
   if (existing) redirect("/classes/" + existing.id);
   const options = batches.filter(b => b.active && (!slot || b.id === current?.batchId)).map(({ id, name }) => ({ id, name }));

@@ -5,6 +5,7 @@ import { getDb } from "@/db";
 import { requirePath, scopeOf } from "@/lib/auth";
 import { addDays, formatDate, isRealDate, todayIST } from "@/lib/money";
 import { can } from "@/lib/permissions";
+import { inLiveWindow } from "@/lib/dashboard-math";
 import { cn } from "@/lib/utils";
 import { removeSlotAction } from "@/actions/attendance";
 import { listBatches } from "@/server/academic";
@@ -49,7 +50,7 @@ export default async function TimetablePage({ searchParams }: { searchParams: Pr
     <>
       <PageHeader
         title="Timetable"
-        subtitle="Each day's classes, with one-off changes (cancel, move, extra class, room, substitute). The weekly timetable below is the template those classes come from."
+        subtitle="Change a single class here or edit the weekly schedule below."
         actions={
           can(user.role, "schedule.bulk") ? (
             <>
@@ -84,11 +85,11 @@ export default async function TimetablePage({ searchParams }: { searchParams: Pr
       )}
 
       <section aria-label="Classes on a day" className="mb-8">
-        <div className="mb-3 flex flex-wrap items-end gap-2">
+        <div className="mb-3 flex flex-wrap items-start gap-2">
           <Link href={q(addDays(date, -1))} prefetch={false} aria-label="Previous day" className="grid size-10 place-items-center rounded-lg border border-line bg-surface hover:bg-background">
             <ChevronLeft className="size-4" aria-hidden />
           </Link>
-          <form method="get" className="flex flex-wrap items-end gap-2">
+          <form method="get" className="flex min-w-0 flex-1 flex-wrap items-end gap-2 sm:flex-initial">
             <label htmlFor="tt-date" className="sr-only">
               Day
             </label>
@@ -258,7 +259,7 @@ function ClassRow({ c, canChange, canSubstitute, today, teachers }: { c: Occurre
           </span>
         )}
       </p>
-      {c.date === today && c.live && c.status !== "completed" && <LinkButton className="mt-2" size="sm" href={`/classes?slot=${c.id}`}>Start live class</LinkButton>}
+      {c.date === today && c.live && c.status !== "completed" && inLiveWindow(c) && <LinkButton className="mt-2" size="sm" href={`/classes?slot=${c.id}`}>Start live class</LinkButton>}
       {canChange && <ClassActions canSubstitute={canSubstitute} c={{ id: c.id, date: c.date, today, startHm: formatHm(c.startMin), endHm: formatHm(c.endMin), room: c.room, teacherId: c.teacherId, teachers }} />}
     </li>
   );

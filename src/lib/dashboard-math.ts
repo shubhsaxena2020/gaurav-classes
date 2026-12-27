@@ -39,6 +39,10 @@ export function lastMonths(today: string, n: number): string[] {
   });
 }
 
+export function inLiveWindow(slot: { startMin: number; endMin: number }, minute = nowMinIST()) {
+  return minute >= slot.startMin - 30 && minute < slot.endMin;
+}
+
 /** Minutes since midnight in India right now. */
 export function nowMinIST(now = new Date()): number {
   const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now);

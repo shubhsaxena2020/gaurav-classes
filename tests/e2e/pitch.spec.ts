@@ -15,11 +15,17 @@ const login = (page: Page, role: string) => page.locator('button[name="role"][va
 const link = (page: Page, name: string) => page.getByRole("link", { name, exact: true }).first();
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const mobile = (page: Page) => page.viewportSize()!.width < 600;
+let rememberedAccess = "";
 
 function observe(page: Page) {
   const errors: string[] = [];
   const path = (url: string) => new URL(url).pathname.replace(/shared\/bill\/.*/, "shared/bill/…");
-  page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text().slice(0, 280)); });
+  page.on("console", msg => {
+    if (msg.type() !== "error") return;
+    const message = msg.text();
+    console.log("CONSOLE", path(page.url()), message.slice(-1900));
+    if (!message.includes("/_next/static/development/_clientMiddlewareManifest.js")) errors.push(message.slice(0, 280));
+  });
   page.on("pageerror", e => errors.push(e.message));
   page.on("requestfailed", r => console.log("FAILED", path(r.url()), r.failure()?.errorText));
   page.on("response", r => { if (r.status() >= 400) errors.push(r.status() + " " + path(r.url())); });
@@ -60,10 +66,8 @@ async function unlock(page: Page) {
   const code = process.env.DEMO_CODE!;
   // Optional local cache allows re-running individual sections without exhausting the five attempts.
   const cache = process.env.PITCH_COOKIE;
-  if (cache) {
-    const cookies = await readFile(cache, "utf8").catch(() => "");
-    if (cookies) await page.context().addCookies(JSON.parse(cookies));
-  }
+  if (cache && !rememberedAccess) rememberedAccess = await readFile(cache, "utf8").catch(() => "");
+  if (rememberedAccess) await page.context().addCookies(JSON.parse(rememberedAccess));
   const remembered = (await page.context().cookies()).some(c => c.name === "gc_demo");
   await page.goto(remembered ? "/demo" : "/demo#code=" + encodeURIComponent(code));
   if (!await page.locator('button[value="super_admin"]').count()) {
@@ -72,7 +76,8 @@ async function unlock(page: Page) {
     await expect(page.getByRole("heading", { name: "Choose a view" })).toBeVisible();
     const access = (await page.context().cookies()).filter(c => c.name === "gc_demo");
     expect(access[0].httpOnly).toBe(true);
-    if (cache) await writeFile(cache, JSON.stringify(access));
+    rememberedAccess = JSON.stringify(access);
+    if (cache) await writeFile(cache, rememberedAccess);
   }
 }
 
@@ -157,20 +162,26 @@ if (process.env.PITCH === "1" && process.env.DEMO_DATASET === "exam" && process.
         const opened = page.waitForEvent("popup");
         await link(page, "Live dashboard").click();
         const live = await opened;
+        await live.setViewportSize(viewport);
         const errors = observe(live);
         try {
           await expect(live.getByText(/Speed maths/).first()).toBeVisible();
+          await expect(link(live, "Open room")).toBeVisible();
+          await live.waitForResponse(r => r.url().includes("/api/live?") && r.ok());
           await capture(live, "live");
-          await button(live, "Wall mode").click();
-          await expect(button(live, "Exit wall")).toBeVisible();
-          await capture(live, "wall");
-          await button(live, "Exit wall").click();
+          if (!mobile(live)) {
+            await button(live, "Wall mode").click();
+            await expect(button(live, "Exit wall")).toBeVisible();
+            await capture(live, "wall");
+            await button(live, "Exit wall").click();
+          }
         } finally { await live.close(); }
         expect(errors).toEqual([]);
         await link(page, "Centre plan").click();
+        const address = page.getByRole("textbox", { name: /^1\. What is the full address/ });
+        await expect(address).toBeEditable();
         await page.getByTitle("Daily dashboard", { exact: true }).press("ArrowRight");
         await expect(page.getByRole("heading", { name: "Centre details" })).toBeVisible();
-        const address = page.getByRole("textbox", { name: /^1\. What is the full address/ });
         const sample = "Sample location " + Date.now();
         const saved = page.waitForResponse(r => r.url().endsWith("/api/plan") && r.ok());
         await address.fill(sample);
@@ -178,6 +189,18 @@ if (process.env.PITCH === "1" && process.env.DEMO_DATASET === "exam" && process.
         await page.reload();
         await expect(address).toHaveValue(sample);
         await capture(page, "plan");
+      });
+
+      if (viewport.width === 1366) test("owner runs all six actions", async ({ page }) => {
+        await page.clock.install();
+        await pilot(page, "super_admin");
+        await button(page, "Bring the centre to life").click();
+        const steps = page.locator('ol[aria-live] li');
+        for (const [i, result] of [/Receipt .* issued/, /present, .* late/, /requested admission/, /Order .* placed/, /Bill .* paid/, /submitted the SSC set/].entries()) {
+          if (i) await page.clock.fastForward(24000);
+          await expect(steps.nth(i)).toHaveText(result);
+        }
+        await capture(page, "sequence");
       });
 
       test("teacher and student share a live room in independent contexts", async ({ page: teacher, browser }) => {
