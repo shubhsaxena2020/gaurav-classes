@@ -51,6 +51,7 @@ export async function confirmAssistantAction(id: string, omit?: number[]): Promi
     revalidatePath("/fees", "layout");
     revalidatePath("/content", "layout");
     revalidatePath("/learn", "layout");
+    for (const path of ["/staff", "/programmes", "/approvals", "/requests", "/remarks", "/syllabus", "/orders", "/store", "/contacts", "/calendar", "/progress"]) revalidatePath(path, "layout");
     if (out.result.kick) {
       try {
         kickDrain();

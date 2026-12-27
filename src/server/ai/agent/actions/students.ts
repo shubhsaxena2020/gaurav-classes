@@ -33,7 +33,7 @@ export const students = [
     }),
   action("student_active", "Activate or deactivate a student", "students.manage", /\b(deactivate|activate|reactivate|disable|enable|inactive|active)\b/i,
     z.strictObject({ student: text, active: z.boolean() }), async (c, v) => {
-      const s = need(await getStudent(c.db, c.scope, (await student(c, v.student)).id), "Which student?");
+      const s = need(await getStudent(c.db, c.scope, (await student(c, v.student, undefined, true)).id), "Which student?");
       return change(s.name, s.active ? "Active" : "Inactive", v.active ? "Active" : "Inactive", s, db => setStudentActive(db, c.scope, s.id, v.active, c.ip));
     }),
   action("enrol_student", "Enrol a student in a batch", "students.manage", /\b(enrol+l?|join|add|assign)\b/i,

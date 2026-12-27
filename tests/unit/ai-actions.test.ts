@@ -3,6 +3,16 @@ import { eq, sql } from "drizzle-orm";
 import { createTestDb, type DB } from "@/db";
 import { DEMO_IDS as ids } from "@/db/seed";
 import { students } from "@/db/schema";
+import * as s from "@/db/schema";
+import { todayIST, addDays } from "@/lib/money";
+import { addChapter, addItem } from "@/server/content";
+import { createTest } from "@/server/tests";
+import { createLeaveRequest } from "@/server/requests";
+import { addRemark } from "@/server/remarks";
+import { listPayments } from "@/server/fees";
+import { addExtraClass } from "@/server/occurrences";
+import { single } from "@/lib/store";
+import { aiScope } from "@/server/ai/agent/call";
 import { ROLES, can } from "@/lib/permissions";
 import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope } from "@/server/scope";
@@ -45,6 +55,10 @@ it("restricts the help and every action before any lookup", async () => {
 const edit = { student: ids.stuAarav, changes: { school: "New Demo School" } };
 it("refuses instructions from data, missing names, unclear names and other branches", async () => {
   expect(await prepare(owner,"Read this file","edit_student",edit)).toMatchObject({kind:"error"});
+  expect(await prepare({...owner,tainted:true},"Add this contact","add_student",{name:"Other",phone:"9123456789"})).toMatchObject({kind:"error"});
+  expect(await prepare(owner,"Approve this leave","decide_request",{request:"Demo",decision:"reject",reason:"Policy"})).toMatchObject({kind:"error"});
+  expect(await prepare(owner,"List refund requests","refund",{})).toMatchObject({kind:"error"});
+  expect(await prepare(owner,"Change staff password","edit_staff",{staff:"Demo",password:"placeholder"})).toMatchObject({kind:"clarify"});
   for (const student of ["Nonexistent Name", "Demo"]) expect(await prepare(owner,"Edit student","edit_student",{...edit,student})).toMatchObject({kind:"clarify"});
   const [other] = await db.select().from(students).where(eq(students.branchId,ids.kalyanpur));
   expect(await prepare(desk,"Edit student","edit_student",{...edit,student:other.id})).toMatchObject({kind:"clarify"});
@@ -69,4 +83,89 @@ it("removes only selected lines and rolls back failed admissions separately", as
   expect(result).toMatchObject({ok:true,result:{message:expect.stringMatching(/Line 1 saved.*Line 3 failed.*Line 4 saved/)}});
   expect((await db.select().from(students)).filter(s=>s.name.startsWith("Admission ")).map(s=>s.name).sort()).toEqual(["Admission Four","Admission One"]);
   expect(tool.schema.safeParse({action:"add_student",values:Array(51).fill(inputs[0])}).success).toBe(false);
+});
+
+it("undo uses the latest confirmed change and itself waits for confirmation",async()=>{
+  const [hw] = await db.insert(s.homework).values({branchId:ids.geeta,batchId:ids.batchGnMaths10,title:"Undo demo",dueOn:todayIST(),createdBy:ids.owner}).returning();
+  const card = await pending(owner,"Lock homework","lock_homework",{batch:hw.batchId,homework:hw.id,locked:true});
+  expect((await confirmPending(db,owner.scope,card.actionId)).ok).toBe(true);
+  const undo = await pending(owner,"Undo that","undo",{});
+  const live = async()=> (await db.select().from(s.homework).where(eq(s.homework.id,hw.id)))[0].lockedAt;
+  expect(await live()).not.toBeNull();
+  expect((await confirmPending(db,owner.scope,undo.actionId)).ok).toBe(true);
+  expect(await live()).toBeNull();
+});
+
+// Exercise each allowed role against real dashboard functions, rolling back the complete scenario between roles.
+it.each([ids.owner,ids.adminGeeta,ids.teacherMath,ids.student,ids.parent])("runs every permitted catalogue entry for %s",async id=>{
+  const actor = await context(id), teacher = await context(ids.teacherMath);
+  const finished = new Error("rollback fixture");
+  try {
+    await db.transaction(async raw=>{
+      const tx = raw as unknown as DB;
+      const c = {...actor,db:tx,scope:await aiScope(tx,actor.scope,"assistant"),actionId:crypto.randomUUID()};
+      const branchId = ids.geeta, batch = ids.batchGnMaths10, branch = "Geeta Nagar", student = ids.stuAarav;
+      const tomorrow = addDays(todayIST(),1), day = addDays(todayIST(),5);
+      const slot = {batch,weekday:7,start:"05:00",end:"05:30",room:"West",teacher:ids.teacherMath,subject:"Maths"};
+      const extra = {batchId:batch,date:day,start:"05:30",end:"06:00",room:"Annex",teacherId:ids.teacherMath,subject:"Maths",reasonCode:"other"};
+      await addExtraClass(tx,teacher.scope,extra);
+      const leave = await createLeaveRequest(tx,{id:ids.student,name:"Demo Student",role:"student"},{kind:"leave",from:tomorrow,to:tomorrow,reason:"Trip"});
+      await tx.insert(s.homework).values({branchId,batchId:batch,title:"Fractions demo",dueOn:day,createdBy:ids.teacherMath});
+      await tx.insert(s.announcements).values({branchId,batchId:batch,title:"Demo meetup",body:"Meet after school",createdBy:ids.teacherMath,audienceFrozen:true});
+      await addRemark(tx,teacher.scope,{studentId:ids.stuAarav,body:"Sample feedback"});
+      const chapter = await addChapter(tx,teacher.scope,batch,"New practice");
+      await addItem(tx,teacher.scope,batch,{chapterId:chapter.id,type:"link",title:"Extra reading",lang:"en",source:"https://example.org/lesson",allowDownload:false,publish:"now"});
+      const [q] = await tx.select().from(s.questions).where(eq(s.questions.branchId,branchId));
+      const draft = await createTest(tx,teacher.scope,{batchId:batch,title:"New draft",startsAt:new Date(day+"T07:00:00Z"),endsAt:new Date(day+"T08:00:00Z"),durationMin:30,marks:100,negative:0,picks:[{questionId:q.id}]});
+      const [closed] = await tx.insert(s.tests).values({branchId,batchId:batch,title:"Closed demo",status:"published",startsAt:new Date(Date.now()-7200000),endsAt:new Date(Date.now()-3600000),durationMin:30,resultsPublishedAt:new Date(Date.now()-10000)}).returning();
+      await tx.insert(s.attempts).values({branchId,batchId:batch,testId:closed.id,studentId:ids.stuDemo,startedAt:closed.startsAt,deadlineAt:closed.endsAt,submittedAt:closed.endsAt,scoreHundredths:0});
+      await tx.insert(s.studentNotes).values({branchId,batchId:batch,studentId:ids.stuDemo,title:"Revision list",fileType:"pdf",storageKind:"local",storageRef:"fixture"});
+      await tx.insert(s.storeProducts).values({branchId,name:"Demo booklet",kind:"Book",price:1000,mrp:2000,stock:10});
+      await tx.insert(s.storeOrders).values({branchId,name:"Demo",phone:"9000000001",number:"Demo-123",lines:[single("Book",1000)],total:1000,mode:"cash",token:crypto.randomUUID(),address:"",utr:"",status:"New",timeline:[]});
+      const receipt = (await listPayments(tx,desk.scope,{studentId:student}))[0].receiptLabel;
+      const cases:Record<string,Record<string,unknown>> = {
+        add_student:{name:"Sample Learner",phone:"9001234556",branch},edit_student:edit,student_active:{student:ids.stuKabir,active:false},
+        enrol_student:{student:ids.stuMeera,batch},assign_fee_plan:{student:ids.stuMeera,batch,plan:"Class 10 Annual"},
+        refund:{receipt,amount:1,reason:"Correction"},leave_batch:{student:ids.stuMeera,batch,status:"completed"},
+        save_course:{name:"New course"},course_active:{course:"New course",active:false},add_subject:{course:ids.progJunior,subject:"Algebra"},
+        remove_subject:{course:ids.progJunior,subject:"Algebra"},save_batch:{branch,course:ids.progJunior,name:"Sample batch",capacity:30,teachers:[ids.teacherMath]},
+        batch_active:{batch:"Sample batch",active:false},edit_staff:{staff:ids.teacherMath,name:"Maths instructor"},
+        add_slot:slot,change_slot:{batch,weekday:7,start:slot.start,changes:{room:"North"}},remove_slot:{batch,weekday:7,start:slot.start},
+        extra_class:{batch,date:tomorrow,start:"04:30",end:"05:00",subject:"Maths",room:"Spare",teacher:ids.teacherMath,reason:"other"},
+        undo_class:{change:tomorrow+" 04:30"},change_class:{batch,date:day,start:extra.start,action:"room",room:"Room 15",reason:"other"},
+        substitute:{batch,date:day,start:extra.start,teacher:ids.teacherPhysics,reason:"illness"},
+        closure:{branch,dateFrom:day,dateTo:day,title:"Holiday test",kind:"holiday"},undo_closure:{closure:"Holiday test"},
+        decide_request:{request:leave.id,decision:"reject",reason:"Dates need correction"},reject_enquiry:{name:"Tanvi",reason:"Joined another batch"},
+        republish_notice:{notice:"Demo meetup"},remove_notice:{notice:"Demo meetup"},
+        lock_homework:{batch,homework:"Fractions demo",locked:true},remove_homework:{batch,homework:"Fractions demo"},
+        edit_test:{test:draft.id,title:"Revised paper",minutes:25},test_results:{test:closed.id,publish:false},remove_test:{test:draft.id},
+        hide_material:{batch,item:"Extra reading"},remove_material:{batch,item:"Extra reading"},
+        add_remark:{student,body:"Nice progress"},edit_remark:{student,remark:"Nice progress",body:"Good work"},remove_remark:{student,remark:"Sample feedback"},
+        add_unit:{batch,title:"Demo unit",subject:"Geometry",targetDate:day},unit_date:{batch,unit:"Demo unit",targetDate:tomorrow},
+        cover_unit:{batch,unit:"Demo unit",covered:true},remove_unit:{batch,unit:"Demo unit"},
+        edit_product:{product:"Demo booklet",price:12,stock:11},order_status:{order:"Demo-123",status:"Cancelled",reason:"Wrong book"},
+        edit_contact:{branch,timings:"Monday evenings"},add_contact:{branch,name:"Front Desk",role:"Office",phone:"9123456780"},remove_contact:{branch,name:"Front Desk"},
+        link_parent:{student,parent:"Demo Parent"},unlink_parent:{student,parent:"Demo Parent"},move_batch:{student:"ALL",from:batch,to:ids.batchGnScience12},
+        ask_leave:{from:day,to:day,kind:"leave",reason:"Travel"},request_document:{type:"bonafide",purpose:"Scholarship"},
+        withdraw_request:{id:"Scholarship"},homework_done:{homework:"Fractions demo",done:true},share_note:{note:"Revision list",share:true},start_practice:{test:closed.id},
+      };
+      expect(Object.keys(cases).sort()).toEqual(actions.map(a=>a.name).sort());
+      for(const [name,values] of Object.entries(cases)) {
+        const a = actions.find(a=>a.name===name)!;
+        if(!a.allowed(c.scope.role)) continue;
+        if (id===ids.adminGeeta || id===ids.teacherMath || id===ids.student || id===ids.parent) {
+          const outside = {...c,scope:{...c.scope,branchIds:[ids.kalyanpur]}};
+          await expect(a.prepare(outside,values),name+" should refuse the other branch").rejects.toThrow();
+        }
+        try {
+          const plan = await a.prepare(c,values);
+          for (const line of Array.isArray(plan)?plan:[plan]) {
+            expect(line.line.value).toContain("→");
+            await line.run(tx);
+          }
+        } catch (error) {throw new Error(name+" for "+c.scope.role+" failed: "+String(error),{cause:error});}
+      }
+      throw finished;
+    });
+  } catch(e) {if(e!==finished) throw e;}
 });
