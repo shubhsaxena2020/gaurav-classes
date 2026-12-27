@@ -1,6 +1,6 @@
 import { isRealDate } from "@/lib/money";
 import type { Cell, CellType } from "../work";
-import { centre, empty, labels, lines, type DocumentSpec, type Grid, type Output } from "./spec";
+import { empty, labels, lines, type DocumentSpec, type Grid, type Output } from "./spec";
 import { addCharts, type OfficeChart } from "./office-charts";
 
 type Sheet = { title: string; note: string; labels: string[]; units: CellType[]; rows: Cell[][]; totals?: boolean[]; chart?: Grid; register?: boolean };
@@ -44,7 +44,9 @@ export function csv(doc: DocumentSpec): Output {
 
 const formats = { percent: "0.00%", rupees: '"₹"#,##0.00;[Red]-"₹"#,##0.00', date: "dd mmm yyyy", number: "General", text: "@" };
 export async function xlsx(doc: DocumentSpec): Promise<Output> {
-  const { default: Excel } = await import("exceljs");
+  const centre = doc.centre ?? "";
+  // The bundled workbook build omits the Node streaming reader and CSV dependencies.
+  const { default: Excel } = await import("exceljs/dist/exceljs.bare.min.js");
   const book = new Excel.Workbook();
   const charts: OfficeChart[] = [];
   book.creator = centre;
@@ -53,10 +55,10 @@ export async function xlsx(doc: DocumentSpec): Promise<Output> {
   for (const [index, data] of sheets(doc).entries()) {
     const name = (index + 1 + " " + data.title).replace(/[:\\/?*[\]']/g, " ").slice(0, 31).trim();
     const ws = book.addWorksheet(name, { views: [{ state: "frozen", ySplit: 3, xSplit: data.register ? 1 : 0, showGridLines: false }],
-      pageSetup: { orientation: (doc.landscape ?? (data.chart || data.labels.length > 5)) ? "landscape" : "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: "1:3" } });
+      pageSetup: { paperSize: 9, orientation: (doc.landscape ?? (data.chart || data.labels.length > 5)) ? "landscape" : "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: "1:3" } });
     if (data.chart && data.rows.length) charts.push({ grid: data.chart, index: index + 1, sheet: name });
     const n = data.labels.length;
-    ws.headerFooter.oddFooter = "&L" + centre + "&R&P / &N";
+    ws.headerFooter.oddFooter = "&L" + centre.replaceAll("&", "&&") + "&R&P / &N";
     ws.columns = data.labels.map((label, i) => {
       if (data.register && i) return { width: 5.5 };
       let width = Math.max(17, label.length + 5, 65 / n);
