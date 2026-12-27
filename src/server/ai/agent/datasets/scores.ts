@@ -14,7 +14,8 @@ export async function teacherScores({ db, scope }: ToolCtx, papers: Row[]) {
   const maxima = db.select({ id: q.testId, marks: sql<number>`sum(${q.marks})`.as("marks") })
     .from(q).where(inArray(q.testId, ids)).groupBy(q.testId).as("maxima");
   const rows = await db.select({ id: a.batchId, attempts: sql<number>`count(*)::int`,
-    average: sql<number>`(round(avg(coalesce(${a.scoreHundredths},0)))/100)::float8`,
+    average: sql<number>`round(avg(coalesce(${a.scoreHundredths},0))/100,1)::float8`,
+    maximum: sql<number>`round(avg(${maxima.marks})/100,1)::float8`,
     percent: sql<number>`round(100.0*sum(coalesce(${a.scoreHundredths},0))/nullif(sum(${maxima.marks}),0),1)::float8` })
     .from(a).leftJoin(maxima, eq(maxima.id, a.testId)).where(and(inArray(a.testId, ids),
       branchCond(scope, a.branchId), isNotNull(a.submittedAt))).groupBy(a.batchId);
@@ -22,8 +23,8 @@ export async function teacherScores({ db, scope }: ToolCtx, papers: Row[]) {
 }
 
 // Rank the whole paper before selecting a student. Load only the selected attempts' answers.
-export async function examRows({ db, scope, now }: ToolCtx, range: Range, child?: StudentContext, topics = true) {
-  const list = child ? (await studentTests(db, child, now)).filter(t => t.state === "results") : await listTests(db, scope, now);
+export async function examRows({ db, scope, now }: ToolCtx, range: Range, child?: StudentContext, topics = true, releasedOnly = false) {
+  const list = child ? (await studentTests(db, child, now)).filter(t => t.state === "results") : (await listTests(db, scope, now)).filter(t => !releasedOnly || (t.resultsPublished && t.phase === "closed"));
   const visible = list.filter(t => (!range.batchIds || range.batchIds.includes(t.batchId)) &&
     (!range.from || todayIST(t.endsAt) >= range.from) && (!range.to || todayIST(t.endsAt) <= range.to));
   const ids = child ? [child.studentId] : range.studentIds;

@@ -149,7 +149,7 @@ async function checkClashes(tx: DB, c: SlotCore): Promise<Clash[]> {
 }
 
 /** Adds a slot, refusing when it clashes (batch, teacher or room). Clash check and insert share one lock, so two admins cannot both book the same slot. */
-export async function addSlot(db: DB, scope: Scope, input: SlotInput, ip = "") {
+export async function addSlot(db: DB, scope: Scope, input: SlotInput, ip = "", effectiveFrom?: string) {
   if (scope.role !== "super_admin" && scope.role !== "branch_admin") throw new AuthzError("Only admins can change the timetable.");
   const batch = await workableBatch(db, scope, input.batchId);
   if (!batch) throw new UserError("Batch not found.");
@@ -170,7 +170,7 @@ export async function addSlot(db: DB, scope: Scope, input: SlotInput, ip = "") {
     if (clashes.length) throw new UserError(`Clash: ${[...new Set(clashes.map((c) => c.message))].join(" ")}`);
     const [r] = await tx
       .insert(timetableSlots)
-      .values({ branchId: batch.branchId, batchId: batch.id, weekday: input.weekday, startMin, endMin, room: cand.room, teacherId: input.teacherId, subject: input.subject.trim().slice(0, 60) })
+      .values({ branchId: batch.branchId, batchId: batch.id, effectiveFrom, weekday: input.weekday, startMin, endMin, room: cand.room, teacherId: input.teacherId, subject: input.subject.trim().slice(0, 60) })
       .returning();
     return r;
   });

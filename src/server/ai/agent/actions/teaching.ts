@@ -121,7 +121,7 @@ export const teaching = [
   action("remove_homework", "Remove homework", "homework.manage", z.strictObject(hw), async (c, v) => {
     const h = await homework(c, v);
     return change(h.batchName, h.title + " due " + h.dueOn + ", " + h.done + " submissions from " + h.total +
-      " active students. Teacher checks are not recorded.", "Hidden from the class. No alert sent.", h, (db) => removeHomework(db, c.scope, h.id, c.ip));
+      " active students.", "Hidden from the class. No alert sent.", h, (db) => removeHomework(db, c.scope, h.id, c.ip));
   }),
   action(
     "lock_homework",

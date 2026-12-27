@@ -413,6 +413,7 @@ export const timetableSlots = pgTable(
     branchId: uuid("branch_id").notNull().references(() => branches.id),
     batchId: uuid("batch_id").notNull().references(() => batches.id),
     weekday: integer("weekday").notNull(),
+    effectiveFrom: date("effective_from", { mode: "string" }),
     startMin: integer("start_min").notNull(),
     endMin: integer("end_min").notNull(),
     room: text("room").notNull().default(""),
