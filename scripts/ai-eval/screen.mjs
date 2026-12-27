@@ -4,6 +4,11 @@ import sharp from "sharp";
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { screens } from "./screen-cases.mjs";
 import { buttons } from "./screen-buttons.mjs";
+import { measureGaps, prioritizeRunner } from "./timing.mjs";
+
+prioritizeRunner();
+const timing = measureGaps();
+process.once("exit", timing);
 
 const repeatFiles = process.argv[2]==="files";
 const dir = "../gc-logs/web-round4/"+(repeatFiles?"file-retests/":"screen/");
