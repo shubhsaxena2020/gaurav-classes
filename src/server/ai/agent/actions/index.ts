@@ -4,7 +4,7 @@ import { z } from "zod";
 import { aiPendingActions, auditLog } from "@/db/schema";
 import type { DB } from "@/db";
 import { AuthzError, UserError } from "@/lib/errors";
-import { studentsById } from "../../../students";
+import { saveStudentEdits, studentsById } from "../../../students";
 import { isUuid } from "../../../access";
 import { readOnlyRequest } from "../change-request";
 import { aiScope } from "../call";
@@ -110,7 +110,7 @@ async function build(c: ToolCtx, req: Request) {
     payload: { ...req, child: c.child, digest },
     preview: { title: (prior ? "Undo · " : "") + e.purpose + (lines.length > 1 ? " (" + lines.length + ")" : ""), lines },
   };
-  return { preview, plans };
+  return { preview, plans, scope:ctx.scope };
 }
 registerTool(
   defineTool({
@@ -141,7 +141,7 @@ registerTool(
     },
     async execute(ctx, p) {
       if (!ctx.actionId) throw new AuthzError();
-      const { plans, preview } = await build(
+      const { plans, preview, scope } = await build(
         { ...ctx, child: typeof p.child === "string" ? p.child : undefined },
         schema.parse({ action: p.action, values: p.values }),
       );
@@ -155,11 +155,15 @@ registerTool(
         undo: Undo[] = [];
       let link,
         successes = 0;
+      const edits = plans.flatMap((plan,i)=>plan.edit && !omit.includes(i) ? [plan.edit] : []);
+      if(new Set(edits.map(e=>e.student.id)).size !== edits.length) throw new UserError("Combine changes for the same student on one line.");
+      const saved = edits.length > 1 ? await saveStudentEdits(ctx.db,scope,edits,ctx.ip) : undefined;
       for (const [i, plan] of plans.entries()) {
         if (omit.includes(i)) continue;
         const label = "Line " + (i + 1);
         try {
-          const result = await ctx.db.transaction((tx) => plan.run(tx as unknown as DB));
+          const result = saved && plan.edit ? plan.reverse!(saved.get(plan.edit.student.id))
+            : await ctx.db.transaction((tx) => plan.run(tx as unknown as DB));
           if (result?.undo) undo.push(result.undo);
           if (result?.link) link = result.link;
           successes++;

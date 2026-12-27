@@ -95,8 +95,9 @@ export const students = [
       const keys = Object.keys(changes) as (keyof typeof changes)[];
       if (!keys.length) throw new Ask("What should change?");
       const show = (r: typeof values) => describe(Object.fromEntries(keys.map((k) => [k, r[k]])));
-      return change(s.name, show(s), show(values), s, (db) => updateStudent(db, c.scope, s.id, { ...values, branchId: s.branchId }, { ip: c.ip }),
-        reverse("edit_student", { fields: Object.fromEntries(keys.map(k => [k,s[k]])) }));
+      const undo = reverse("edit_student", { fields: Object.fromEntries(keys.map(k => [k,s[k]])) });
+      const plan = change(s.name, show(s), show(values), s, (db) => updateStudent(db, c.scope, s.id, { ...values, branchId: s.branchId }, { ip: c.ip }), undo);
+      return values.phone === s.phone ? { ...plan, edit: { student:s, values, active:s.active }, reverse:undo } : plan;
     },
   ),
   action(
@@ -106,9 +107,10 @@ export const students = [
     z.strictObject({ student: text, active: z.boolean() }),
     async (c, v) => {
       const s = need(c.editRows?.get(v.student) ?? await getStudent(c.db, c.scope, (await student(c, v.student, undefined, true)).id), "Which student?");
-      return change(s.name, s.active ? "Active" : "Inactive", v.active ? "Active" : "Inactive", s, (db) =>
-        setStudentActive(db, c.scope, s.id, v.active, c.ip), reverse("student_active", {active:s.active}),
-      );
+      const undo = reverse("student_active", {active:s.active});
+      const plan = change(s.name, s.active ? "Active" : "Inactive", v.active ? "Active" : "Inactive", s,
+        db => setStudentActive(db, c.scope, s.id, v.active, c.ip), undo);
+      return { ...plan, edit:{ student:s, values:s, active:v.active }, reverse:undo };
     },
   ),
   action(
