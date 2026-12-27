@@ -69,10 +69,17 @@ describe("research", () => {
     const db = { select: () => ({ from: () => ({ where: async () => [] }) }) } as unknown as ToolCtx["db"];
     const scope = makeScope({role:"teacher",id:"demo",name:"Test",branchIds:[]});
     const result = await toolByName("research")!.prepare({db,scope,ip:"localhost",now:new Date()}, {
-      question:"Budget 2026", queries:["a.example.org","b.example.org","c.example.org","finance.gov.in"].map(h=>"budget "+h),
+      question:"Budget 2025-2026", queries:["a.example.org","b.example.org","c.example.org","finance.gov.in"].map(h=>"budget "+h),
     });
     expect(result).toMatchObject({model:{opened:4}});
     expect(JSON.stringify(result)).toContain("https://finance.gov.in/news");
+    for (const value of ["98 2025-2026", "2025-2026 99"]) {
+      const denied = await toolByName("research")!.prepare({db,scope,ip:"localhost",now:new Date()}, {
+        question:"Budget "+value, queries:["budget finance.gov.in"],
+      });
+      expect(denied).toMatchObject({model:{unavailable:true}});
+    }
+    expect(fetch).toHaveBeenCalledTimes(4);
   });
   it("reports disagreement with the official date and no made-up publication date", () => {
     const p = { title: "Update", date: "", links: [] };
