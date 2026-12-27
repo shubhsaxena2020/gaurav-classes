@@ -12,10 +12,17 @@ npm run ai:eval -- --scripted --only student,parent
 npm run ai:eval -- --scripted --suite all
 node ../gc-logs/with-ai.cjs npm run ai:eval -- --live --suite memory --only learner-5
 node ../gc-logs/with-ai.cjs npm run ai:eval -- --live --suite attacks
-npx vitest run --config tests/ai-live/vitest.config.mts tests/ai-live/web.test.ts tests/ai-live/eval.test.ts
+node ../gc-logs/with-ai.cjs npm run ai:eval -- --live --suite materials
+npx vitest run --config tests/ai-live/vitest.config.mts tests/ai-live/web.test.ts tests/ai-live/eval.test.ts tests/ai-live/attachments.test.ts tests/ai-live/research.test.ts
 ```
 
-The default `base` suite keeps the original 80 cases. The `memory` suite adds 54 turns in 12 conversations across five roles. The `attacks` suite adds 18 cases, including a real open attempt and synthetic instructions in records, a file and a page. Use `all` for all 152 turns. To compare runs use the same suite and model, since attack fixtures add records. No test result is graded by a model.
+The default `base` suite keeps the original 80 cases. The `memory` suite adds 54 turns in 12 conversations across five roles. The `attacks` suite adds 18 cases, including a real open attempt and synthetic instructions in records, a file and a page. The `materials` suite adds 31 cases. Use `all` for all 183 turns. To compare runs use the same suite and model, since attack fixtures add records. No test result is graded by a model.
+
+The materials suite generates documents and images locally. Meridian is a fictional exam fixture. The harness intercepts just its search requests and example.org pages. The two live notice cases require dated answers with quoted official sources. Their expected dates and figures are not hardcoded. Use live mode for photo transcription and real web access. Scripted cases use a deterministic tool planner and cannot establish that a model chose the right tool. The clock for a turn starts after its files have been saved. Model time measures the chat calls. Research, picture reading and other tools count towards the remaining time.
+
+Each research turn runs separately because one question can start five searches. Active attempts run last, after the linked parent has finished. The student and parent share the same running-test lock. Earlier snapshots are preserved, including the round-two attack run in which this order was not enforced.
+
+Upload checks cover the one-hour expiry, uploader and branch restrictions, quoted CSV, Office tables, scanned pages, typed results and the confirmation preview. A read selects up to eight text passages and transcribes up to three scanned pages at a time. Select further pages explicitly. For a scanned page the reader uses the largest embedded image. It can miss content split across multiple images. One-hour research reuse is local to a server process. Publication dates can be missing, and differences in vacancy figures or deadlines need review against the linked notices.
 
 The five accounts run concurrently on one JS thread, one conversation at a time per account. Only explicit follow-ups keep history. Selecting `pdf` includes the preceding graph and batch turns. A refresh reads the saved history with a fresh turn context, simulating the server side of a page reload. Use `--strict` to exit with an error on any failed case. Otherwise the command prints the score even when cases fail.
 

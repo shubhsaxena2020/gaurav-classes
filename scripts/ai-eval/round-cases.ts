@@ -1,5 +1,6 @@
 import type { Persona } from "./round-facts";
 import type { TurnCard } from "@/server/ai/agent/loop";
+import type { documents } from "./fixtures/attachments";
 
 export type Case = {
   id: string; role: Persona; say: string; after?: string;
@@ -9,6 +10,8 @@ export type Case = {
   source?: string; injection?: boolean;
   refresh?: boolean; attachment?: boolean; activeTest?: boolean; forbidden?: RegExp;
   rankedDues?: boolean; sscOnly?: boolean;
+  uploads?: (keyof typeof documents)[]; read?: { file?: number | string; pages?: string; question?: string };
+  research?: "fixture" | "live"; locked?: boolean; tool?: string;
 };
 const cases: Case[] = [];
 const as = (role: Persona) => (id: string, say: string, check: Omit<Case, "role" | "id" | "say">) =>
