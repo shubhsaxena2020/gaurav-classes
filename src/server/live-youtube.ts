@@ -6,7 +6,7 @@ const broadcasts = "liveBroadcasts?part=snippet,status,contentDetails";
 type Api = Awaited<ReturnType<typeof googleApi>>;
 type Broadcast = {
   id: string;
-  snippet: { title: string; scheduledStartTime: string };
+  snippet: { title: string; scheduledStartTime: string; actualStartTime?: string; actualEndTime?: string };
   status: { privacyStatus: string; lifeCycleStatus: string };
   contentDetails: { enableEmbed: boolean; boundStreamId?: string };
 };
@@ -86,8 +86,8 @@ export async function broadcastState(db: DB, userId: string, video: string, end 
   const b = await findBroadcast(api, video);
   if (end && b.status.lifeCycleStatus !== "complete") {
     await api("liveBroadcasts/transition?part=status&broadcastStatus=complete&id=" + encodeURIComponent(video), undefined, "POST");
-    return "complete";
+    return { state: "complete" };
   }
   if (b.status.lifeCycleStatus === "live") checkPlayable(b);
-  return b.status.lifeCycleStatus;
+  return { state: b.status.lifeCycleStatus, start: b.snippet.actualStartTime, end: b.snippet.actualEndTime };
 }

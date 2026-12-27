@@ -32,7 +32,7 @@ it("uses state and PKCE, checks privacy, binds a stream, watches real status, en
   const flow = beginGoogle(redirect, user.sessionId);
   const query = new URL(flow.url).searchParams;
   const b = { id: "abcdefghijk", status: { privacyStatus: "private", lifeCycleStatus: "ready" },
-    snippet: { title: "Maths", scheduledStartTime: new Date().toISOString() }, contentDetails: { enableEmbed: true, boundStreamId: "stream" } };
+    snippet: { title: "Maths", scheduledStartTime: new Date().toISOString(), actualStartTime: new Date(Date.now() - 120000).toISOString() }, contentDetails: { enableEmbed: true, boundStreamId: "stream" } };
   let bound = false, revoked = false, challenge = "";
   const fake = vi.fn(async (url: string, init: RequestInit) => {
     const u = new URL(url);
@@ -87,6 +87,12 @@ it("uses state and PKCE, checks privacy, binds a stream, watches real status, en
   await roomCommand(db, teacher, id, { type: "end", recording: "" });
   expect(b.status.lifeCycleStatus).toBe("complete");
   expect((await roomFor(db, teacher, id)).recording).toBe(b.id);
+  b.id = "lmnopqrstuv";
+  b.status.lifeCycleStatus = "ready";
+  const short = await createRoom(db, teacher, { batchId: ids.batchGnMaths10, source: "youtube", youtubeMode: "existing", link: b.id, title: "Short class" });
+  b.status.lifeCycleStatus = "complete";
+  expect(await watchBroadcast(db, await roomFor(db, teacher, short))).toBe(true);
+  expect(await roomFor(db, teacher, short)).toMatchObject({ startedAt: new Date(b.snippet.actualStartTime), recording: b.id });
   await disconnectGoogle(db, user.id);
   expect(revoked).toBe(true);
   expect(await db.select().from(liveGoogle)).toHaveLength(0);

@@ -7,8 +7,8 @@ import { AuthzError } from "@/lib/errors";
 import { safePath } from "@/lib/same-origin";
 import { todayIST } from "@/lib/money";
 import { makeScope } from "@/server/scope";
-import { createRoom, roomFor } from "@/server/live-classes";
-import { roomCommand } from "@/server/live-room";
+import { createRoom, rollCall, roomFor, savedMeetings } from "@/server/live-classes";
+import { joinMeeting, roomCommand } from "@/server/live-room";
 import { listFamilies, listInbox, markWhatsappSent, recordLiveConsent } from "@/server/notifications";
 import { queueWhatsapp } from "@/server/live-whatsapp";
 import { saveSubscription, setPushTransport } from "@/server/push";
@@ -103,4 +103,18 @@ it("prepares a manual link, queues only consenting phones, retries a rejection a
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   }
+});
+
+it("reuses one Meet link for a batch and records the join only during class", async () => {
+  const meeting = { ...input, source: "meeting", provider: "meet", link: "https://meet.google.com/abc-defg-hij", reuse: "yes" };
+  const id = await createRoom(db, teacher, meeting);
+  await expect(joinMeeting(db, student, id)).rejects.toThrow(/not live/);
+  await roomCommand(db, teacher, id, { type: "start" });
+  expect(await joinMeeting(db, student, id)).toBe(meeting.link);
+  await roomCommand(db, teacher, id, { type: "end", recording: "" });
+  await expect(joinMeeting(db, student, id)).rejects.toThrow(/not live/);
+  const roster = await rollCall(db, teacher, await roomFor(db, teacher, id));
+  expect(roster.filter(r => r.present).map(r => r.id)).toEqual([ids.stuDemo]);
+  await createRoom(db, teacher, { ...meeting, link: "https://meet.google.com/xyz-defg-hij" });
+  expect((await savedMeetings(db, teacher)).filter(m => m.batchId === input.batchId)).toMatchObject([{ link: "https://meet.google.com/xyz-defg-hij" }]);
 });

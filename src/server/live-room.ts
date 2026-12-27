@@ -76,10 +76,10 @@ async function sync(db: DB, s: Scope, r: Room, cmd: Extract<Command, { type: "sy
   } satisfies Snapshot;
 }
 
-async function endRoom(tx: DB, s: Scope, r: Room, recording: string) {
+async function endRoom(tx: DB, s: Scope, r: Room, recording: string, endedAt = new Date()) {
   const link = recording || (r.source === "youtube" ? r.link : "");
   if (link) await publishRecording(tx, s, r, link);
-  await tx.update(rooms).set({ endedAt: new Date(), cameraId: null }).where(eq(rooms.id, r.id));
+  await tx.update(rooms).set({ endedAt, cameraId: null }).where(eq(rooms.id, r.id));
   await tx.delete(messages).where(and(eq(messages.classId, r.id), eq(messages.kind, "signal")));
   await emitLive(tx, r.branchId, "class_ended", r);
   await logRoom(tx, s, r, "end");
@@ -97,14 +97,20 @@ export async function watchBroadcast(db: DB, room: Room) {
   if (!host || !can(host.role, "live.host")) return false;
   const scope = makeScope(host);
   await roomFor(db, scope, room.id);
-  const state = await broadcastState(db, host.id, room.link);
+  const { state, start, end } = await broadcastState(db, host.id, room.link);
   if (state !== "live" && state !== "complete") return false;
   return db.transaction(async raw => {
     const tx = raw as unknown as DB;
     const r = await roomFor(tx, scope, room.id, true);
     if (r.endedAt) return false;
-    if (state === "complete") await endRoom(tx, scope, r, "");
-    else if (!r.startedAt) await startRoom(tx, scope, r);
+    if (state === "complete") {
+      // A short broadcast can finish between checks. Publish its replay without a stale "Live now" alert.
+      if (!r.startedAt) {
+        if (!start) throw new UserError("Waiting for YouTube to report the actual start time.");
+        await tx.update(rooms).set({ startedAt: new Date(start) }).where(eq(rooms.id, r.id));
+      }
+      await endRoom(tx, scope, r, "", end ? new Date(end) : undefined);
+    } else if (!r.startedAt) await startRoom(tx, scope, r);
     else return false;
     return true;
   });
