@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, r9-int]
+    branches: [main, r9-int, demo, demo-site, demo-live, demo-store, demo-story]
   pull_request:
 
 concurrency:
@@ -75,11 +75,27 @@ jobs:
           npm run db:migrate
           npm run db:check-api
           npm run release:check
+
+  # The browser suite is the long part, so it runs in four independent parts, each with its own server and in-memory database.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
       - name: Build
         env:
           AUTH_SECRET: ci-only-secret-0123456789-0123456789-abcdef
         run: npm run build
-      - name: E2E (Playwright, demo mode, 1 worker)
+      - name: E2E (Playwright, demo mode, 1 worker, part ${{ matrix.part }} of 4)
         env:
           AUTH_SECRET: ci-only-secret-0123456789-0123456789-abcdef
           E2E_BASE_URL: http://localhost:3000
@@ -93,4 +109,4 @@ jobs:
           npx playwright install --with-deps chromium
           (npx next start -p 3000 > server.log 2>&1 &)
           npx wait-on -t 60000 http://localhost:3000/api/health || (cat server.log; exit 1)
-          npm run test:e2e
+          npx playwright test --shard=${{ matrix.part }}/4
