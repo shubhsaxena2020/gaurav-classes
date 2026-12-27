@@ -27,14 +27,14 @@ export default async function AnnouncementsPage({ searchParams }: { searchParams
   const counts = await readCountsFor(db, list.map((a) => a.id));
   return (
     <>
-      <PageHeader title="Announcements" subtitle="Notices for everyone, one course or one batch. Students and parents see them on their home screen." actions={<LinkButton href="/announcements/whatsapp" variant="secondary"><MessageCircle className="size-4" aria-hidden /> WhatsApp lists</LinkButton>} />
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,26rem)_1fr]">
+      <PageHeader title="Announcements" subtitle="Post a notice and check how many people have opened it." actions={<LinkButton href="/announcements/whatsapp" variant="secondary"><MessageCircle className="size-4" aria-hidden /> WhatsApp lists</LinkButton>} />
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,28rem)_minmax(0,1fr)]">
         {batches.length || user.role !== "teacher" ? (
           <AnnouncementForm role={user.role} branches={branches.map((b) => ({ id: b.id, name: b.name }))} batches={batches.map((b) => ({ id: b.id, name: b.name, branchName: b.branchName }))} programmes={programmes.map((p) => ({ id: p.id, name: p.name }))} />
         ) : (
           <EmptyState title="No batches" body="You are not assigned to any batch yet." />
         )}
-        <div>
+        <div className="min-w-0">
           <form method="get" role="search" className="mb-3 flex flex-wrap items-end gap-2">
             {category && <input type="hidden" name="category" value={category} />}
             {showExpired && <input type="hidden" name="expired" value="1" />}
@@ -62,15 +62,15 @@ export default async function AnnouncementsPage({ searchParams }: { searchParams
                 <article key={a.id} className="px-5 py-4">
                   <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
                     <h2 className="min-w-0 flex-1 basis-56 break-words text-base font-bold">
-                      {a.pinned && <Pin className="mr-1 inline size-4 text-warn" aria-label="Pinned" />}
+                      {a.pinned && <Pin className="mr-1 inline size-4 text-warn" aria-label="Important" />}
                       {a.title}
                     </h2>
                     <Badge tone="neutral">{CATEGORY_LABEL[a.category]}</Badge>
-                    <Badge tone={a.target === "all" ? "brand" : a.target === "batch" ? "neutral" : "ok"}>{a.target === "all" || a.target === "branch" ? "Everyone" : a.target === "course" ? `${a.programmeName}` : `${a.batchName}`}</Badge>
+                    <Badge tone={a.target === "all" ? "brand" : a.target === "batch" ? "neutral" : "ok"}>{a.target === "all" ? "Centre" : a.target === "branch" ? a.branchName : a.target === "course" ? `${a.programmeName}` : `${a.batchName}`}</Badge>
                     {a.expired && <Badge tone="bad">Expired</Badge>}
                     {a.audienceFrozen && <Badge tone="warn">Kept for its original audience</Badge>}
                   </div>
-                  <p className="mt-1.5 whitespace-pre-wrap text-sm">{a.body}</p>
+                  <p className="mt-1.5 whitespace-pre-wrap wrap-anywhere text-sm">{a.body}</p>
                   <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                     <span>
                       {a.createdByName} &middot; {formatDateTime(a.createdAt)}
@@ -105,13 +105,14 @@ export default async function AnnouncementsPage({ searchParams }: { searchParams
   );
 }
 
-/** "Opened: students 12 of 40, parents 18 of 52, teachers 2 of 3" for the kinds of login the notice was made for. */
 function readLine(audience: { students: boolean; parents: boolean; teachers: boolean }, c: ReadCounts | undefined) {
-  if (!c) return "Opened: nobody was told";
+  if (!c) return "Seen by 0 of 0";
+  const total = [c.students, c.parents, c.teachers].reduce((n, group) => n + group.recipients, 0);
+  const seen = c.students.opened + c.parents.opened + c.teachers.opened;
   const parts = [
     audience.students ? `students ${c.students.opened} of ${c.students.recipients}` : "",
     audience.parents ? `parents ${c.parents.opened} of ${c.parents.recipients}` : "",
-    audience.teachers ? `teachers ${c.teachers.opened} of ${c.teachers.recipients}` : "",
+    audience.teachers ? `staff ${c.teachers.opened} of ${c.teachers.recipients}` : "",
   ].filter(Boolean);
-  return `Opened: ${parts.join(", ")}${audience.students && c.noLogin ? ` (${c.noLogin} students have no login)` : ""}`;
+  return `Seen by ${seen} of ${total} · ${parts.join(", ")}${audience.students && c.noLogin ? ` (${c.noLogin} students have no login)` : ""}`;
 }

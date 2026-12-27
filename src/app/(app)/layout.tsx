@@ -4,10 +4,8 @@ import { can, ROLE_LABEL } from "@/lib/permissions";
 import { getT } from "@/lib/locale";
 import { countPendingRequests } from "@/server/admissions";
 import { pendingNoteCount } from "@/server/notes";
-import { unreadCount } from "@/server/notifications";
+import { bellFeed } from "@/server/notifications";
 import { pendingRequestCount } from "@/server/requests";
-import { listInbox } from "@/server/notifications";
-import { formatDateTime } from "@/lib/format";
 import { cookies } from "next/headers";
 import { AppShell, type NavItem } from "@/components/shell";
 import type { PaletteAction } from "@/components/shell/command-palette";
@@ -23,6 +21,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const user = await requirePage();
   const { t } = await getT();
   const sample = user.email?.endsWith("@demo.gauravclasses.test") ?? false;
+
+  const db = await getDb();
+  const inbox = bellFeed(db, user.id);
 
   // Students and parents get the phone-first layout with a bottom tab bar.
   if (user.role === "student" || user.role === "parent") {
@@ -49,23 +50,21 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         ? [...tabs.map((x) => ({ href: x.href, label: x.label, icon: x.icon })), { href: "/learn/fees", label: t("tab.fees"), icon: "fees" as const }, { href: "/classes", label: "Live classes", icon: "classes" as const }, { href: "/learn/notes", label: "My notes", icon: "notes" as const }, { href: "/requests", label: "Requests", icon: "requests" as const }, { href: "/inbox", label: "Inbox", icon: "inbox" as const }, ...R3_FAMILY_LINKS]
         : [...tabs.map((x) => ({ href: x.href, label: x.label, icon: x.icon })), { href: "/requests", label: "Requests", icon: "requests" as const }, { href: "/inbox", label: "Inbox", icon: "inbox" as const }, ...R3_FAMILY_LINKS];
     return (
-      <MobileShell tabs={tabs} rail={rail} user={{ name: user.name, roleLabel: ROLE_LABEL[user.role] }} labels={{ tagline: sample ? "Sample data" : "", signOut: t("common.signOut"), menu: t("common.menu") }}>
+      <MobileShell initial={await inbox} tabs={tabs} rail={rail} user={{ name: user.name, roleLabel: ROLE_LABEL[user.role] }} labels={{ tagline: sample ? "Sample data" : "", signOut: t("common.signOut"), menu: t("common.menu") }}>
         {children}
       </MobileShell>
     );
   }
 
   const scope = scopeOf(user);
-  const db = await getDb();
 
   // One round of queries in parallel (the pool has several connections): the shell is on every page, so it must stay cheap.
   const narrowed = scope;
-  const [pending, pendingNotes, unreadInbox, pendingRequests, feed] = await Promise.all([
+  const [pending, pendingNotes, pendingRequests, feed] = await Promise.all([
     can(user.role, "admissions.manage") ? countPendingRequests(db, narrowed) : 0,
     can(user.role, "notes.review") ? pendingNoteCount(db, narrowed) : 0,
-    can(user.role, "inbox.view") ? unreadCount(db, user.id) : 0,
     can(user.role, "requests.decide") ? pendingRequestCount(db, narrowed) : 0,
-    can(user.role, "inbox.view") ? listInbox(db, user.id, { size: 5 }) : null,
+    inbox,
   ]);
   const defaultRail = (await cookies()).get("gc_nav")?.value === "rail";
   const items: NavItem[] = [];
@@ -82,7 +81,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (can(user.role, "fees.view")) items.push({ href: "/fees", label: t("nav.fees"), icon: "fees", section: t("nav.section.money") });
   if (can(user.role, "reports.view")) items.push({ href: "/reports", label: t("nav.reports"), icon: "reports", section: t("nav.section.money") });
   if (can(user.role, "announcements.manage")) items.push({ href: "/announcements", label: t("nav.announcements"), icon: "announcements", section: t("nav.section.communicate") });
-  if (can(user.role, "inbox.view")) items.push({ href: "/inbox", label: t("nav.inbox"), icon: "inbox", section: t("nav.section.communicate"), badge: unreadInbox });
+  if (can(user.role, "inbox.view")) items.push({ href: "/inbox", label: t("nav.inbox"), icon: "inbox", section: t("nav.section.communicate"), badge: feed.unread });
   if (can(user.role, "requests.decide")) items.push({ href: "/approvals", label: t("nav.approvals"), icon: "approvals", section: t("nav.section.communicate"), badge: pendingRequests });
   if (can(user.role, "notifications.view")) items.push({ href: "/notifications", label: t("nav.notifications"), icon: "notifications", section: t("nav.section.communicate") });
   if (can(user.role, "notes.review")) items.push({ href: "/notes", label: t("nav.notes"), icon: "notes", section: t("nav.section.communicate"), badge: pendingNotes });
@@ -144,7 +143,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       canSearch={can(user.role, "students.view") || can(user.role, "batches.view")}
       actions={actions}
       defaultRail={defaultRail}
-      bell={feed ? { unread: unreadInbox, items: feed.rows.map((r) => ({ id: r.id, title: r.title, body: r.body, kind: r.kind, read: r.read, when: formatDateTime(r.createdAt) })) } : null}
+      initial={feed}
       user={{ name: user.name, roleLabel: ROLE_LABEL[user.role] }}
       demo={isDemoMode() || sample}
       labels={{ tagline: t("app.tagline"), signOut: t("header.signOut"), openMenu: t("header.openMenu"), closeMenu: t("header.closeMenu") }}

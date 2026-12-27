@@ -54,7 +54,7 @@ export default async function NoticesPage({ searchParams }: { searchParams: Prom
           {page.rows.map((n) => (
             <article key={n.id} className={`rounded-2xl border bg-surface p-4 shadow-card ${n.recipientId && !n.read && !archive ? "border-brand/40" : "border-line"}`} data-testid="notice">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                {n.pinned && !archive && <Badge tone="warn">Pinned</Badge>}
+                {n.pinned && !archive && <Badge tone="warn">Important</Badge>}
                 {n.recipientId && !n.read && !archive && <Badge tone="brand">New</Badge>}
                 {n.category !== "general" && <Badge tone="neutral">{CATEGORY_LABEL[n.category]}</Badge>}
                 {archive && n.expiresAt && <Badge tone="neutral">Ended {formatDate(n.expiresAt.toISOString().slice(0, 10))}</Badge>}

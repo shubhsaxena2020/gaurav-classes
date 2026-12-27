@@ -4,15 +4,19 @@ import { Brand } from "@/components/brand";
 import { FamilyMore, FamilyRail, type RailItem } from "@/components/family-rail";
 import { cn } from "@/lib/utils";
 
-/**
- * The phone shell for pages that ship NO JavaScript (the student and parent home). It looks the same as MobileShell but is
- * plain markup: tabs are ordinary links and the language, child and sign-out controls are plain forms posting to
- * /api/session/*. Nothing here is interactive in the browser, so there is nothing to download, parse or hydrate.
- */
+import { useCallback } from "react";
+import { useRouter } from "next/router";
+import { useNotifications } from "@/components/shell/notification-bell";
+import { Toaster } from "@/components/ui/toast";
+import type { BellFeed } from "@/server/notifications";
+
 const ICONS: Record<string, LucideIcon> = { timetable: CalendarDays, home: Home, learn: PlayCircle, tests: GraduationCap, fees: IndianRupee, attendance: ClipboardCheck, results: BarChart3 };
 export type StaticTab = { href: string; label: string; icon: keyof typeof ICONS; active?: boolean };
 
-export function StaticShell({ tabs, rail, labels, children }: { tabs: StaticTab[]; /** Desktop menu: the tabs plus the pages that sit under "More" on a phone. */ rail: RailItem[]; labels: { tagline: string; signOut: string; menu: string }; children: React.ReactNode }) {
+export function StaticShell({ initial, tabs, rail, labels, children }: { initial: BellFeed; tabs: StaticTab[]; /** Desktop menu: the tabs plus the pages that sit under "More" on a phone. */ rail: RailItem[]; labels: { tagline: string; signOut: string; menu: string }; children: React.ReactNode }) {
+  const router = useRouter();
+  const refresh = useCallback(() => { void router.replace(router.asPath, undefined, { scroll: false }); }, [router]);
+  const { bell, bar } = useNotifications(initial, refresh);
   return (
     <div className="gc-app min-h-screen bg-background">
       <header className="no-print sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur">
@@ -20,6 +24,7 @@ export function StaticShell({ tabs, rail, labels, children }: { tabs: StaticTab[
           <Link href="/home" className="min-w-0 flex-1">
             <Brand tagline={labels.tagline} onDark={false} />
           </Link>
+          {bell}
           {/* Both icons are in the HTML; CSS shows the one for the theme in effect, so no script is needed. The form posts the opposite choice. */}
           <form method="post" action="/api/session/theme" className="contents">
             <input type="hidden" name="back" value="/home" />
@@ -37,6 +42,8 @@ export function StaticShell({ tabs, rail, labels, children }: { tabs: StaticTab[
           </form>
         </div>
       </header>
+      {bar}
+      <Toaster />
       <div className="lg:grid lg:grid-cols-[14.5rem_minmax(0,1fr)] print:block">
         <FamilyRail items={rail} label={labels.menu} staticLinks />
         <main id="main" className="mx-auto w-full min-w-0 max-w-2xl px-4 pb-28 pt-5 lg:max-w-6xl lg:px-8 lg:pb-12 lg:pt-8">{children}</main>

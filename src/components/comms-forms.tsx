@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { NoticeMessage } from "@/components/shell/notification-bell";
 import { MessageCircle } from "lucide-react";
 import { draftRemindersAction, generateMcqAction, postAnnouncementAction, uploadNoteAction } from "@/actions/comms";
 import type { ActionState } from "@/lib/action";
@@ -24,89 +25,77 @@ const CATEGORY_OPTIONS = [
 ];
 
 export function AnnouncementForm({ role, branches, batches, programmes = [] }: { role: string; branches: { id: string; name: string }[]; batches: { id: string; name: string; branchName: string }[]; programmes?: { id: string; name: string }[] }) {
-  const [state, action, pending] = useActionState(postAnnouncementAction, init);
-  const targets = [
-    ...(role !== "teacher" ? [{ v: "branch", label: "Everyone" }, { v: "course", label: "One course" }] : []),
-    { v: "batch", label: "One batch" },
-  ];
-  const [target, setTarget] = useState(targets[targets.length - 1].v);
+  const [target, setTarget] = useState(role === "teacher" ? "batch" : role === "super_admin" ? "all" : "branch");
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [important, setImportant] = useState(false);
+  const [state, action, pending] = useActionState(async (previous: ActionState, data: FormData) => {
+    const result = await postAnnouncementAction(previous, data);
+    if (result.ok) {
+      setTitle("");
+      setBody("");
+      setImportant(false);
+    }
+    return result;
+  }, init);
   return (
-    <Card className="p-5">
+    <Card className="min-w-0 self-start p-4">
       <h2 className="mb-3 text-base font-bold">Post an announcement</h2>
-      <form {...keepForm(action)} className="grid gap-3 sm:grid-cols-2">
-        <Field label="Who should see it">
-          <Select name="target" value={target} onChange={(e) => setTarget(e.target.value)}>
-            {targets.map((t) => (
-              <option key={t.v} value={t.v}>
-                {t.label}
-              </option>
-            ))}
+      <form {...keepForm(action)} className="grid gap-3">
+        <Field label="Title" error={state.fieldErrors?.title}>
+          <Input name="title" value={title} onChange={e => setTitle(e.target.value)} required minLength={2} maxLength={120} placeholder="e.g. Test on Friday" />
+        </Field>
+        <Field label="Message">
+          <textarea name="body" value={body} onChange={e => setBody(e.target.value)} required minLength={2} maxLength={2000} rows={3} className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm" placeholder="What should people know or do?" />
+        </Field>
+        <Field label="Who gets it?">
+          <Select name="target" value={target} onChange={e => setTarget(e.target.value)}>
+            {role === "super_admin" && <option value="all">Everybody</option>}
+            {role !== "teacher" && <option value="branch">{role === "branch_admin" ? "Everybody at my branch" : "One branch"}</option>}
+            <option value="batch">One batch</option>
+            {role !== "teacher" && <option value="course">One course</option>}
           </Select>
         </Field>
-        {(target === "branch" || target === "course") && <input type="hidden" name="branchId" value={branches[0]?.id ?? ""} />}
-        {target === "course" && (
-          <Field label="Course">
-            <Select name="programmeId" required>
-              {programmes.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        )}
-        {target === "batch" && (
-          <Field label="Batch">
-            <Select name="batchId" required>
-              {batches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        )}
-        <Field label="Category">
-          <Select name="category" defaultValue="general">
-            {CATEGORY_OPTIONS.map((c) => (
-              <option key={c.v} value={c.v}>
-                {c.label}
-              </option>
-            ))}
+        {(target === "branch" || target === "course") && <Field label="Branch">
+          <Select name="branchId" required={target === "branch" || role !== "super_admin"}>
+            {target === "course" && role === "super_admin" && <option value="">All branches</option>}
+            {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
           </Select>
-        </Field>
-        <Field label="Last day shown (optional)">
-          <Input name="expiresOn" type="date" />
-        </Field>
-        <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm sm:col-span-2">
-          <legend className="mb-1 text-sm font-semibold">Who is it for</legend>
-          {[
-            { n: "forStudents", label: "Students" },
-            { n: "forParents", label: "Parents" },
-            { n: "forTeachers", label: "Teachers" },
-          ].map((c) => (
-            <label key={c.n} className="flex items-center gap-2">
-              <input type="checkbox" name={c.n} value="1" defaultChecked className="size-4 accent-[var(--brand)]" /> {c.label}
+        </Field>}
+        {target === "batch" && <Field label="Batch">
+          <Select name="batchId" required defaultValue="">
+            <option value="" disabled>Choose a batch</option>
+            {batches.map(b => <option key={b.id} value={b.id}>{b.name}{branches.length > 1 ? " · " + b.branchName : ""}</option>)}
+          </Select>
+        </Field>}
+        {target === "course" && <Field label="Course">
+          <Select name="programmeId" required>{programmes.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
+        </Field>}
+        <fieldset className="flex flex-wrap gap-x-4 text-sm">
+          <legend className="text-xs font-semibold">Include</legend>
+          {[["forStudents", "Students"], ["forParents", "Parents"], ["forTeachers", "Staff"]].map(([name, label]) =>
+            <label key={name} className="flex min-h-10 items-center gap-2">
+              <input type="checkbox" name={name} value="1" defaultChecked className="size-4 accent-[var(--brand)]" />{label}
             </label>
-          ))}
+          )}
+          {(target === "batch" || target === "course") && <p className="w-full text-xs text-muted">Staff includes teachers assigned to this {target}.</p>}
         </fieldset>
-        <Field label="Title" className="sm:col-span-2" error={state.fieldErrors?.title}>
-          <Input name="title" required minLength={2} maxLength={120} placeholder="e.g. Test on Friday" />
-        </Field>
-        <Field label="Message" className="sm:col-span-2">
-          <textarea name="body" required minLength={2} maxLength={2000} rows={4} className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/10" placeholder="Write it the way you would say it in class." />
-        </Field>
-        {role !== "teacher" && (
-          <label className="flex items-center gap-2 text-sm sm:col-span-2">
-            <input type="checkbox" name="pinned" value="1" className="size-4 accent-[var(--brand)]" /> Pin to the top
-          </label>
-        )}
-        <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
-          <Button type="submit" loading={pending}>
-            Post
-          </Button>
-          <FormMessage state={state} />
+        {role !== "teacher" && <label className="flex min-h-10 items-center gap-2 text-sm">
+          <input type="checkbox" name="pinned" value="1" checked={important} onChange={e => setImportant(e.target.checked)} className="size-4 accent-[var(--brand)]" />
+          <b>Important</b> · Stays until opened
+        </label>}
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="Category" className="min-w-0">
+            <Select name="category" defaultValue="general">{CATEGORY_OPTIONS.map(c => <option key={c.v} value={c.v}>{c.label}</option>)}</Select>
+          </Field>
+          <Field label="Last day (optional)" className="min-w-0"><Input name="expiresOn" type="date" className="min-w-0 px-2" /></Field>
         </div>
+        {(title.trim() || body.trim()) && <section aria-label="Preview">
+          <h3 className="mb-2 text-xs font-semibold">Preview</h3>
+          <NoticeMessage title={title.trim()} body={body.trim()} important={important} />
+        </section>}
+        <FormMessage state={state} />
+        <Button type="submit" loading={pending}>Post now</Button>
       </form>
     </Card>
   );
