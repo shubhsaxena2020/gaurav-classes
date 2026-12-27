@@ -360,7 +360,13 @@ export function RegisterForm({
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <input type="hidden" name="branchId" value={branchId} />
-        <Field label="Batch (optional)" error={fe.batchId}>
+        <Field label="Student name" error={fe.name}>
+          <Input name="name" required maxLength={80} autoComplete="name" />
+        </Field>
+        <Field label="Student mobile" error={fe.phone}>
+          <Input name="phone" required inputMode="tel" autoComplete="tel" />
+        </Field>
+        <Field label="Batch (optional)" error={fe.batchId} className="min-w-0 sm:col-span-2">
           <Select name="batchId" key={branchId} defaultValue="">
             <option value="">Not sure yet</option>
             {options.map((b) => (
@@ -370,28 +376,27 @@ export function RegisterForm({
             ))}
           </Select>
         </Field>
-        <Field label="Student name" error={fe.name}>
-          <Input name="name" required maxLength={80} autoComplete="name" />
-        </Field>
-        <Field label="Student mobile" error={fe.phone}>
-          <Input name="phone" required inputMode="tel" autoComplete="tel" />
-        </Field>
-        <Field label="Guardian name" error={fe.guardianName}>
-          <Input name="guardianName" maxLength={80} />
-        </Field>
-        <Field label="Guardian mobile" error={fe.guardianPhone}>
-          <Input name="guardianPhone" inputMode="tel" />
-        </Field>
-        <Field label="Exam or level" error={fe.className}>
-          <Input name="className" maxLength={40} placeholder="e.g. SSC CGL" />
-        </Field>
-        <Field label="Institution" error={fe.school}>
-          <Input name="school" maxLength={120} />
-        </Field>
-        <Field label="Anything we should know? (optional)" error={fe.message} className="sm:col-span-2">
-          <Input name="message" maxLength={500} />
-        </Field>
       </div>
+      <details open={fe.guardianName || fe.guardianPhone || fe.className || fe.school || fe.message ? true : undefined}>
+        <summary>Guardian and other details (optional)</summary>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <Field label="Guardian name" error={fe.guardianName}>
+            <Input name="guardianName" maxLength={80} />
+          </Field>
+          <Field label="Guardian mobile" error={fe.guardianPhone}>
+            <Input name="guardianPhone" inputMode="tel" />
+          </Field>
+          <Field label="Exam or level" error={fe.className}>
+            <Input name="className" maxLength={40} placeholder="e.g. SSC CGL" />
+          </Field>
+          <Field label="Institution" error={fe.school}>
+            <Input name="school" maxLength={120} />
+          </Field>
+          <Field label="Anything we should know? (optional)" error={fe.message} className="sm:col-span-2">
+            <Input name="message" maxLength={500} />
+          </Field>
+        </div>
+      </details>
       <Button type="submit" size="lg" className="w-full" loading={pending}>
         {pending ? "Sending..." : "Request admission"}
       </Button>

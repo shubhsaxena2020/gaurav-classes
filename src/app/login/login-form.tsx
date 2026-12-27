@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowUpRight } from "lucide-react";
 import { useActionState, useRef } from "react";
 import { loginAction } from "@/actions/session";
 import type { ActionState } from "@/lib/action";
@@ -21,7 +22,7 @@ export function LoginForm({
   const pwRef = useRef<HTMLInputElement>(null);
   return (
     <>
-      <form action={action} className="mt-8 space-y-4">
+      <form action={action} className="mt-5 space-y-4">
         <input type="hidden" name="next" value={next} />
         <FormMessage state={state} />
         <Field label={labels.identifier}>
@@ -31,14 +32,14 @@ export function LoginForm({
           <Input ref={pwRef} name="password" type="password" autoComplete="current-password" required className="h-11" />
         </Field>
         <Button type="submit" size="lg" className="w-full" loading={pending}>
-          {pending ? labels.submitting : labels.submit}
+          {pending ? labels.submitting : labels.submit} <ArrowUpRight aria-hidden />
         </Button>
       </form>
 
       {demo && (
-        <div className="mt-8 rounded-2xl border border-warn/40 bg-warn-tint p-4">
-          <p className="text-xs font-bold text-warn">{demo.note}</p>
-          <p className="mt-1 text-xs text-muted">
+        <div className="mt-5 border-t border-line pt-4">
+          <p className="text-sm font-bold">{demo.note}</p>
+          <p className="mt-1 text-sm text-muted">
             Tap an account to fill the form. Shared password: <span className="font-mono font-semibold text-foreground">{demo.password}</span>
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
@@ -50,7 +51,7 @@ export function LoginForm({
                   if (idRef.current) idRef.current.value = a.phone;
                   if (pwRef.current) pwRef.current.value = demo.password;
                 }}
-                className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold hover:border-brand hover:text-brand"
+                className="rounded-full border border-line px-3 py-2 text-sm font-bold hover:bg-brand-tint"
               >
                 {a.role}
               </button>

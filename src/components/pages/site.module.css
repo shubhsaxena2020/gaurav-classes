@@ -1,0 +1,5 @@
+.page > div { display: flex; flex-direction: column; min-height: 100svh; }
+.page footer { flex: 1; }
+.page footer a[href^="tel:"] { white-space: nowrap; }
+.page :is(a,button):focus-visible { outline-color: var(--green); box-shadow: 0 0 0 5px var(--paper); }
+.page [id="main"] :is(input,select,textarea,button) { scroll-margin-block: 72px; }

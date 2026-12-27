@@ -1,16 +1,19 @@
+import Image from "next/image";
+import { ArrowUpRight } from "lucide-react";
+import { Site } from "@/components/pages/site";
 import Link from "@/components/ui/link";
-import { buttonClass } from "@/components/ui";
+import intro from "@/components/intro/intro.module.css";
+import s from "@/components/pages/detour.module.css";
 
 export default function NotFound() {
   return (
-    <main className="grid min-h-screen place-items-center px-6">
-      <div className="max-w-md text-center">
-        <p className="text-sm font-bold uppercase tracking-widest text-brand">404</p>
-        <h1 className="mt-2 text-2xl font-extrabold tracking-tight">We could not find that page</h1>
-        <Link href="/" className={buttonClass("primary", "md", "mt-6")}>
-          Back to home
-        </Link>
+    <Site course>
+      <div className={s.lost}>
+        <div aria-hidden>4<Image src="/brand/kanpur-auto-small.webp" alt="" width={540} height={540} unoptimized loading="eager" />4</div>
+        <h1><span className="sr-only">404. </span>Wrong turn!</h1>
+        <p>We could not find that page.</p>
+        <Link href="/" className={intro.action}>Back to home <ArrowUpRight /></Link>
       </div>
-    </main>
+    </Site>
   );
 }

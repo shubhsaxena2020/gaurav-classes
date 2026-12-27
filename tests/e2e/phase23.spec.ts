@@ -23,6 +23,7 @@ test("phase 2 acceptance: create batch, request admission, approve, student appe
   await page.getByLabel("Batch (optional)").selectOption({ label: "E2E Class 9 Evening (Class 9-10 (Board foundation), Mon-Fri 5 PM)" });
   await page.getByLabel("Student name").fill("E2E Pooja Demo");
   await page.getByLabel("Student mobile").fill("9000007001");
+  await page.getByText("Guardian and other details (optional)").click();
   await page.getByLabel("Guardian name").fill("E2E Guardian");
   await page.getByRole("button", { name: "Request admission" }).click();
   await expect(page.getByText("Request received")).toBeVisible();

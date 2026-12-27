@@ -1,0 +1,27 @@
+.banner { position: relative; background: var(--red); color: var(--paper); padding: 6vw var(--gutter) 7vw; }
+.banner h1 { font-size: 13vw; text-shadow: 0 .045em #a01c0c; }
+.banner p { margin-top: 2vw; font-size: clamp(18px,1.7vw,32px); max-width: 37ch; font-weight: 650; }
+.rosette { width: 30vw; position: absolute; top: 8%; right: 6vw; rotate: 13deg; filter: drop-shadow(0 10px 2px #680c0a44); }
+@media (prefers-reduced-motion: no-preference) {
+  .banner:hover .rosette { transform: rotate(-8deg); }
+}
+.board { padding: 6vw var(--gutter); }
+.board ul { margin-bottom: 28px; }
+.board li { display: grid; grid-template-columns: auto 1fr 1.6fr; align-items: center; gap: 3vw; overflow-wrap: anywhere; border-bottom: 2px solid; padding: 28px 0; }
+.board li > :first-child { width: 80px; height: 80px; border-radius: 10px; object-fit: cover; }
+.board li > svg { padding: 18px; background: var(--gold); }
+.board li h2, .private h2 { font-size: clamp(32px,3.6vw,70px); }
+.board li p:last-child { font-size: clamp(20px,2vw,40px); font-weight: 750; }
+.empty { font: 700 clamp(28px,3.5vw,60px)/1.2 var(--script), cursive; }
+.private { border-top: 2px solid; margin-top: 4vw; padding-top: 3vw; }
+.private p { margin: 14px 0 24px; }
+@media (max-width: 700px) {
+  .banner { padding-block: 44px; }
+  .banner h1 { max-width: 4em; font-size: 18vw; }
+  .banner p { margin-top: 28px; }
+  .rosette { width: 34vw; top: 15%; right: 1vw; }
+  .board { padding-block: 44px; }
+  .board li { grid-template-columns: auto 1fr; gap: 18px; }
+  .board li p:last-child { grid-column: 1 / -1; }
+  .private { margin-top: 32px; padding-top: 32px; }
+}

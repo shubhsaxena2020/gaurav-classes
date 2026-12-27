@@ -1,0 +1,19 @@
+.lost, .error { display: grid; justify-items: center; padding: 4vw var(--gutter) 6vw; text-align: center; }
+.lost { background: var(--sky); }
+.lost > div { display: flex; align-items: center; font: 400 min(31vw,340px)/1 var(--display); }
+.lost img { width: min(31vw,340px); rotate: -14deg; margin-inline: -1vw; filter: drop-shadow(0 16px 6px #063e322b); }
+.lost h1 { font: 700 clamp(40px,5.4vw,94px)/1 var(--script), cursive; text-transform: none; transform: rotate(-5deg); margin: 16px 0 8px; }
+.lost a { background: var(--green); color: var(--paper); }
+.lost p, .error p { font-size: clamp(18px,1.55vw,28px); max-width: 43ch; margin-block: 18px 26px; overflow-wrap: anywhere; }
+.error { background: var(--red); color: var(--paper); }
+.error > svg { width: clamp(112px,12vw,224px); rotate: 8deg; margin-bottom: 34px; }
+.error h1 { max-width: 10em; text-wrap: balance; }
+.error p + p { font-size: 15px; margin-top: -10px; }
+.error div { display: flex; gap: 26px; flex-wrap: wrap; justify-content: center; align-items: center; }
+.error a { font-weight: 750; text-decoration: underline; text-underline-offset: 5px; }
+@media (max-width: 700px) {
+  .lost, .error { padding-block: 64px; }
+  .lost > div { font-size: 43vw; }
+  .lost img { width: 45vw; }
+  .error h1 { font-size: 12vw; }
+}
