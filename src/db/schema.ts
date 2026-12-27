@@ -434,6 +434,7 @@ export const accessKindEnum = pgEnum("access_kind", ["view", "download"]);
 export const chapters = pgTable(
   "chapters",
   {
+    subject: text("subject").notNull().default(""),
     id: uuid("id").primaryKey().defaultRandom(),
     branchId: uuid("branch_id").notNull().references(() => branches.id),
     batchId: uuid("batch_id").notNull().references(() => batches.id),
@@ -1669,6 +1670,9 @@ export const liveEvents = pgTable("live_events", {
 }, (t) => [index("live_events_branch_idx").on(t.branchId, t.id), index("live_events_age_idx").on(t.createdAt)]);
 
 export const liveClasses = pgTable("live_classes", {
+  meetingId: text("meeting_id").notNull().default(""),
+  passcode: text("passcode").notNull().default(""),
+  reusable: boolean("reusable").notNull().default(false),
   rehearsalOf: uuid("rehearsal_of"),
   id: uuid("id").primaryKey().defaultRandom(),
   branchId: uuid("branch_id").notNull().references(() => branches.id),
@@ -1694,6 +1698,7 @@ export const liveClasses = pgTable("live_classes", {
 }, (t) => [index("live_classes_batch_idx").on(t.batchId, t.plannedAt)]);
 
 export const livePresence = pgTable("live_presence", {
+  joinedMeeting: boolean("joined_meeting").notNull().default(false),
   classId: uuid("class_id").notNull().references(() => liveClasses.id, { onDelete: "cascade" }),
   branchId: uuid("branch_id").notNull().references(() => branches.id),
   userId: uuid("user_id").notNull().references(() => users.id),
