@@ -13,6 +13,21 @@ import type { CardSource } from "../events";
 import { expiry, kind } from "./download";
 
 const MiB = 1024 * 1024;
+let rendering = 0;
+
+// 28,800 short cells took 18 s in the annual PDF check. Allow room for cold start and storage.
+function checkSize(doc: DocumentSpec, format: Format) {
+  let cost = 0;
+  for (const b of doc.blocks) {
+    if (b.type === "table" || b.type === "chart") {
+      for (const row of b.rows) for (const v of row) cost += Math.max(1, Math.ceil(String(v ?? "").length / 40));
+    } else if (b.type === "page_break") cost += 120;
+    else cost += Math.ceil(JSON.stringify(b).length / 40);
+  }
+  cost += (doc.print?.pages.length ?? 0) * 120;
+  if (cost > ({ pdf: 48000, docx: 32000, xlsx: 100000, pptx: 12000, csv: 200000 })[format])
+    throw new UserError("This would take too long. Choose one batch or one month at a time.");
+}
 
 export async function render(doc: DocumentSpec, format: Format): Promise<Output> {
   switch (format) {
@@ -27,6 +42,17 @@ export async function render(doc: DocumentSpec, format: Format): Promise<Output>
 export type Recipe = { spec: Spec; sources: { ref: string; source: CardSource }[]; userNumbers?: number[]; edition?: import("./bank").Edition };
 
 export async function createFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?: Recipe): Promise<FileCard> {
+  if (rendering >= 2) throw new UserError("The file service is busy. Please try again in a moment.");
+  checkSize(doc, format);
+  rendering++;
+  try {
+    return await saveFile(ctx, doc, format, recipe);
+  } finally {
+    rendering--;
+  }
+}
+
+async function saveFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?: Recipe): Promise<FileCard> {
   const { db, scope, signal } = ctx;
   if (!can(scope.role, "assistant.use")) throw new AuthzError();
   signal?.throwIfAborted();
