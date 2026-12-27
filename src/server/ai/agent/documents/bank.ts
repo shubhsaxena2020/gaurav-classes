@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { agentWork, aiQuestionMeta, batches, questions, subjects, testQuestions, tests } from "@/db/schema";
 import { UserError } from "@/lib/errors";
 import { reviewDigest, type ReviewContent } from "@/server/review-digest";
@@ -19,7 +19,7 @@ const aliases = [["maths", "math", "mathematics", "quantitative aptitude", "quan
 const canonical = (s: string) => aliases.find(a => a.includes(normal(s)))?.[0] ?? normal(s);
 
 export function agrees(q: ReviewContent) {
-  const final = /(?:answer(?: is)?|result is|therefore|=)\s*:?\s*(-?\d+(?:\.\d+)?)\s*[.!]?$/i.exec(q.explanation);
+  const final = /(?:\banswer(?: is)?|\bresult is|\btherefore|(?:^|[.,\n]\s*|\bso\s+)[a-z]\s*=)\s*:?\s*(-?\d+(?:\.\d+)?)\s*[.!]?$/i.exec(q.explanation);
   if (!final) return true;
   const answer = q.answer as { options?: number[]; value?: number; tolerance?: number };
   const value = answer.value ?? (answer.options?.length === 1 ? Number((q.options as string[])[answer.options[0]]) : NaN);
@@ -52,7 +52,14 @@ export async function selectBank(ctx: ToolCtx, input: NonNullable<Questions["ban
   const candidates = await ctx.db.select({ q: questions, meta: aiQuestionMeta }).from(questions)
     .leftJoin(aiQuestionMeta, eq(aiQuestionMeta.questionId, questions.id)).where(and(eq(questions.branchId, batch.branchId),
       inArray(questions.subjectId, plan.map(s => s.subjectId)), isNull(questions.deletedAt)));
-  const pool = candidates.filter(({ q, meta }) => (!meta?.flagged || meta.reviewedDigest === reviewDigest(q)) && agrees(q)
+  // Match snapshots too. An imported copy can have the same stem under a different bank ID.
+  const protectedRows = await ctx.db.select({ id: testQuestions.questionId, body: testQuestions.body }).from(testQuestions)
+    .innerJoin(tests, eq(tests.id, testQuestions.testId)).where(and(eq(tests.branchId, batch.branchId), isNull(tests.deletedAt),
+      or(gt(tests.endsAt, ctx.now), and(eq(tests.batchId, batch.id), isNull(tests.resultsPublishedAt)))));
+  const locked = new Set(protectedRows.map(r => r.id));
+  const stems = new Set(protectedRows.map(r => normal(r.body)));
+  const pool = candidates.filter(({ q, meta }) => !locked.has(q.id) && !stems.has(normal(q.body))
+    && (!meta?.flagged || meta.reviewedDigest === reviewDigest(q)) && agrees(q)
     && (!pattern || q.type === "mcq_single")).map(x => x.q);
   const saved = state.edition;
   const edition: Edition = saved ?? { batchId: batch.id, seed: randomUUID(), repeated: 0, sections: [] };
@@ -108,6 +115,7 @@ export async function selectBank(ctx: ToolCtx, input: NonNullable<Questions["ban
       const item = { ...q, ...grading, written: true, newInput: { subjectId: plan[i].subjectId, branchId: batch.branchId,
         chapter: plan[i].chapter || q.topic || subject, difficulty: q.difficulty },
         answer: q.type === "numeric" ? { value: q.numericAnswer!, tolerance: q.tolerance ?? 0 } : { options: [q.answer!] } };
+      if (stems.has(normal(item.body))) throw new UserError("A question is reserved for a test. Make a fresh paper.");
       if (!agrees(item)) throw new UserError("A solution contradicts its answer. Make a fresh paper.");
       items.push(item);
     }

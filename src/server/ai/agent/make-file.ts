@@ -50,7 +50,9 @@ export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number
   const origin = source && [source.bank + " from the bank, " + source.written + " newly written.",
     (source.repeated ?? 0) + " repeated from recent tests or papers.", source.pattern,
     ...papers.flatMap(p => p.origin?.review.length ? [p.title + " — teacher to check questions " + p.origin.review.join(", ")] : [])].join(" ");
-  const preview = (card: FileCard) => origin ? { ...card, title: card.title + " · " + origin, origin } : card;
+  const warning = papers.flatMap(p => p.warning ? [p.title + " · " + p.warning] : []).join(". ");
+  const preview = (card: FileCard) => origin ? { ...card, title: card.title + " · " + origin, origin }
+    : warning ? { ...card, title: card.title + " · " + warning } : card;
   if (question.type === "questions" && !question.key_only && (question.with_answers ||
     /\b(?:with|and|plus|include)\s+(?:an?\s+|the\s+)?(?:answer\s*key|answers|solutions)\b/i.test(ctx.userText ?? ""))) {
     const paper: Spec = { ...args, blocks: [{ ...question, with_answers: false }] };
