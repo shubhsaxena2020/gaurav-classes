@@ -37,7 +37,7 @@ export function FamilyMore({ items }: { items: RailItem[] }) {
 }
 
 /** The student and parent menu on a desktop screen: the same pages as the phone tab bar, plus the ones that live under "More" on a phone. Pure markup, no script. */
-export function FamilyRail({ items, label }: { items: RailItem[]; label: string }) {
+export function FamilyRail({ items, label, staticLinks }: { items: RailItem[]; label: string; staticLinks?: boolean }) {
   return (
     <aside className="no-print hidden border-r border-line bg-surface lg:block" data-testid="family-rail">
       <nav aria-label={label} className="sticky top-14 max-h-[calc(100dvh-3.5rem)] overflow-y-auto p-3">
@@ -53,7 +53,7 @@ export function FamilyRail({ items, label }: { items: RailItem[]; label: string 
             );
             return (
               <li key={i.href}>
-                {i.href === "/home" ? (
+                {staticLinks || i.href === "/home" ? (
                   <a href={i.href} aria-current={i.active ? "page" : undefined} className={cls}>
                     {inner}
                   </a>

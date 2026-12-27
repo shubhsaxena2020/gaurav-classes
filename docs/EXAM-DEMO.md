@@ -1,6 +1,6 @@
 # Gaurav Classes exam demo
 
-Use a private demo instance. Anyone who can reach the pilot can sign in as the sample owner. All fees, timings, staff other than Gaurav Sir, students and practice results are fictional. Never pay the sample UPI address.
+Use an isolated demo instance. Anyone with the access code can sign in as the sample owner and read saved centre-plan answers. Keep it private. All fees, timings, staff other than Gaurav Sir, students and practice results are fictional. Never pay the sample UPI address.
 
 ## Run locally
 
@@ -9,19 +9,20 @@ With no database URL set, start a fresh PowerShell session in this worktree and 
 ```powershell
 $env:DEMO_DATASET = "exam"
 $env:DEMO_PILOT = "1"
-npm run dev -- -H 127.0.0.1 -p 3314
+$env:DEMO_CODE = Read-Host "Private access code"
+npm run dev -- -H 127.0.0.1 -p 3316
 ```
 
-Open [the pilot](http://127.0.0.1:3314/demo) once before presenting so the development server can compile and seed. PGlite data resets when the process restarts. Leaving out `DEMO_DATASET` keeps the existing school fixture. Without the exact flag `DEMO_PILOT=1`, the page returns 404 and both server actions refuse requests.
+Open [the pilot](http://127.0.0.1:3316/demo) and enter the code once before presenting so the development server can compile and seed. PGlite data resets when the process restarts. Leaving out `DEMO_DATASET` keeps the existing school fixture. The pilot requires both `DEMO_PILOT=1` and a nonblank `DEMO_CODE`. Each address gets five attempts per ten minutes. The signed access cookie lasts seven days, including after sign-out. Use separate browser profiles for different people. While the flag is on, the sample password also requires that cookie. Use a strong `AUTH_SECRET` in production.
 
 For a persistent demonstration use an **empty, migrated, disposable PostgreSQL database**. Point the existing migration URL at it, check that no higher-priority URL is set, and run `npm run db:seed-pitch` once. Precedence is `MIGRATE_DATABASE_URL`, `POSTGRES_URL_NON_POOLING`, `DATABASE_URL`, then `POSTGRES_URL`. The transaction refuses existing users, centres or programmes. A second invocation fails without changing data. Point the app at that same database with `DATABASE_URL` and enable the pilot only on the private instance. The dataset flag never writes to PostgreSQL. Use a fresh database for another day so the sample dates and practice windows are current.
 
 ## Two-minute walkthrough
 
 1. Choose **Owner** on `/demo`. Use **Open dashboard** to get a second tab. Select **Bring the centre to life** on the first tab and keep it open. Stay signed in as owner in that browser profile throughout the run.
-2. At the start, Aditi Tiwari pays ₹500 in cash. Open Fees → Payments to see the new GC receipt. Around 40 seconds, the Bank PO Morning sheet is saved. At 80 seconds an SSC CHSL Evening application appears in Admissions. At 120 seconds a classmate submits SSC timed practice. Open Tests to see the submission. Refresh views without live updates.
+2. The pilot refreshes the sample classes and records Aditi Tiwari’s ₹500 cash payment. Look for the GC receipt in Fees → Payments. At 24-second intervals it saves Bank PO attendance, requests SSC CHSL admission, places a workbook order, confirms payment and issues the bill, then submits a classmate’s SSC practice set. **Refresh sample day** alone updates the class times and practice window without posting money or changing historical balances.
 3. Return to `/demo` to switch roles. Front desk can review the request. The Maths teacher can open Attendance and Tests. Aditi has a separate open test, earlier results, homework and revision sheets. Her parent Sunita can review attendance, progress, the same fee statement and a leave request. Use separate browser profiles for simultaneous logins.
-4. Turn off `DEMO_PILOT` and restart after the pitch. The demo uses the existing shared demo password. Discard the sample database before real use.
+4. Copy the answers and take the instance offline before disabling the pilot. Disabling the flag also restores the shared sample password. Never leave that database publicly reachable. Discard the sample database before real use.
 
 ## Changes to the screens
 

@@ -38,7 +38,7 @@ export function StaticShell({ tabs, rail, labels, children }: { tabs: StaticTab[
         </div>
       </header>
       <div className="lg:grid lg:grid-cols-[14.5rem_1fr]">
-        <FamilyRail items={rail} label={labels.menu} />
+        <FamilyRail items={rail} label={labels.menu} staticLinks />
         <main id="main" className="mx-auto w-full min-w-0 max-w-2xl px-4 pb-28 pt-5 lg:max-w-6xl lg:px-8 lg:pb-12 lg:pt-8">{children}</main>
       </div>
       <nav aria-label={labels.menu} className="fixed inset-x-0 bottom-0 z-30 lg:hidden border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]">
