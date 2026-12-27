@@ -16,9 +16,8 @@ export function CodeForm() {
     }
   }, []);
   return <form action={action} className="space-y-4 rounded-2xl border border-line bg-surface p-6 shadow-card">
-    <h1 className="text-2xl font-bold">Centre demo</h1>
     <label className="block text-sm font-semibold">Access code
-      <input ref={input} name="code" type="password" required autoComplete="off" className="mt-2 block w-full rounded-xl border border-line p-3" />
+      <input ref={input} name="code" type="password" required autoComplete="off" className="mt-2 block w-full rounded-xl border border-line bg-surface p-3" />
     </label>
     <FormMessage state={state} />
     <Button className="w-full" loading={pending}>Open demo</Button>
