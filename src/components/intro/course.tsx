@@ -49,7 +49,7 @@ export function Course({ name, intro, artwork, lesson, children, notice, faq }: 
         </section>
         <Questions items={[
           faq,
-          [`How do I join a ${name} batch?`, <>Call <PhoneLink /> to check subjects, timings and fees with Gaurav Classes in {centre.city}. You can also <Link href="/register">request admission</Link> online.</>],
+          [`How do I join ${/^(SSC|NDA|Airforce)$/i.test(name) ? "an" : "a"} ${name} batch?`, <>Call <PhoneLink /> to check subjects, timings and fees with Gaurav Classes in {centre.city}. You can also <Link href="/register">request admission</Link> online.</>],
           ["Does joining register me for the exam?", <>No. Admission is for coaching only. Apply separately through the recruiting organisation named in the <a href={notice[1]}>exam notice</a>.</>],
         ]} />
       </Site>

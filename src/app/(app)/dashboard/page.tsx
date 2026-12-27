@@ -31,7 +31,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const secondary = [
     ...(owner ? [{ href: "/brief", label: "Daily brief" }] : []),
     ...(can(user.role, "students.manage") ? [{ href: "/students/new", label: "Add student" }] : []),
-    ...(can(user.role, "announcements.manage") ? [{ href: "/announcements", label: "Post a notice" }] : []),
+    ...(!owner && can(user.role, "announcements.manage") ? [{ href: "/announcements", label: "Post a notice" }] : []),
   ];
   const primary = can(user.role, "fees.collect") ? (
     <Suspense fallback={<PrimaryAction href="/fees/collect" label="Collect fees" />}>

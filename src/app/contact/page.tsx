@@ -1,7 +1,5 @@
-import { ArrowUpRight } from "lucide-react";
 import { centre } from "@/components/intro/centre";
 import { Site, PhoneLink, Questions } from "@/components/pages/site";
-import intro from "@/components/intro/intro.module.css";
 import Link from "@/components/ui/link";
 import s from "./contact.module.css";
 
@@ -53,7 +51,6 @@ export default function ContactPage() {
         <div className={s.numbers}>
           <p>Gaurav Classes, {centre.city}. Call for directions, class times or fees.</p>
           <PhoneLink /><PhoneLink index={1} />
-          <a className={intro.action} href={`https://wa.me/91${centre.phones[0]}`}>Chat on WhatsApp <ArrowUpRight /></a>
         </div>
       </div>
       <Questions items={[
