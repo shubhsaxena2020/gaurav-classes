@@ -17,7 +17,7 @@ export function manage(scope: Scope) {
 
 // The public shop serves the single live centre. Never accept a branch id at checkout.
 export async function centre(db: DB, scope?: Scope) {
-  const [row] = await db.select({ id: branches.id, vpa: branches.upiVpa, payee: branches.upiName })
+  const [row] = await db.select({ id: branches.id, vpa: branches.upiVpa, payee: branches.upiName, gstin: branches.gstin })
     .from(branches).where(and(eq(branches.active, true), isNull(branches.deletedAt), scope && branchCond(scope, branches.id))).orderBy(asc(branches.id)).limit(1);
   if (!row) throw new UserError("No active centre found.");
   return row;
@@ -106,6 +106,7 @@ export async function reserve(tx: DB, branchId: string, lines: Line[]) {
       await tx.update(products).set({ stock: p.stock - l.qty }).where(eq(products.id, p.id));
     }
     l.name = p.name;
+    if (p.kind === "Book" && !l.hsn) l.hsn = "4901";
   }
   return result;
 }

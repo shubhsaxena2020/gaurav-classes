@@ -1,3 +1,5 @@
+ALTER TABLE branches ADD COLUMN gstin text NOT NULL DEFAULT '';
+--> statement-breakpoint
 CREATE TABLE store_products (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   branch_id uuid NOT NULL REFERENCES branches(id),
@@ -28,7 +30,8 @@ CREATE TABLE store_bills (
   mode payment_mode NOT NULL, reason text NOT NULL DEFAULT '', token uuid NOT NULL UNIQUE,
   order_id uuid UNIQUE REFERENCES store_orders(id), issued_on date NOT NULL,
   paid integer NOT NULL CHECK (paid BETWEEN 0 AND total), round boolean NOT NULL,
-  gstin text NOT NULL, credit text, reversed_on date
+  gstin text NOT NULL, supply text NOT NULL DEFAULT '', share_token uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
+  credit text, reversed_on date
 );
 --> statement-breakpoint
 CREATE TABLE store_entries (

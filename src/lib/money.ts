@@ -13,10 +13,11 @@ export function parseRupees(raw: string): number | null {
 }
 
 export function formatINR(paise: number, opts: { symbol?: boolean } = {}): string {
-  const rupees = paise / 100;
+  const rupees = (opts.symbol === false ? paise : Math.abs(paise)) / 100;
   const whole = Number.isInteger(rupees);
   const txt = new Intl.NumberFormat("en-IN", { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 }).format(rupees);
-  return opts.symbol === false ? txt : `₹${txt}`;
+  if (opts.symbol === false) return txt;
+  return `${paise < 0 ? "−" : ""}₹${txt}`;
 }
 
 /** Plain decimal rupees for form inputs ("1500" or "1500.5"). */

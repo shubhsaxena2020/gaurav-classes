@@ -4,6 +4,7 @@ import type { DB } from "@/db";
 import { branchCounters, enrolments, payments, storeBills as bills, storeEntries as entries, storeOrders as orders } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { UserError } from "@/lib/errors";
+import { states, validGstin } from "@/lib/gst";
 import { todayIST } from "@/lib/money";
 import { amount, calculate, financialYear, lineSchema, modeSchema, type Line } from "@/lib/store";
 import { assertDayOpen, lockBranchLedger, recordPayment, refundPayment, type PaymentMode } from "./fees";
@@ -18,8 +19,10 @@ export const billSchema = z.object({
   token: z.uuid(), name: z.string().trim().max(80), phone: z.string().regex(/^([6-9]\d{9})?$/),
   studentId: z.uuid().nullable(), lines: z.array(lineSchema).min(1).max(40),
   mode: modeSchema, paid: amount, round: z.boolean(),
+  supply: z.string().regex(/^\d{2}$/).refine((s) => !!states[s]).optional(),
+  gstin: z.string().max(15).optional(),
 });
-export const storeGstin = () => process.env.CENTRE_GSTIN?.trim() || "";
+
 
 async function nextNumber(tx: DB, branchId: string, day: string, prefix: "B" | "CN") {
   const fy = financialYear(day);
@@ -63,7 +66,11 @@ async function collectTx(tx: DB, scope: Scope, bill: Bill, received: number, mod
 export async function issueTx(tx: DB, scope: Scope, input: z.infer<typeof billSchema>, order: Order | null, ip: string) {
   manage(scope);
   const p = billSchema.parse(input);
-  const { id: branchId } = await centre(tx, scope);
+  const { id: branchId, gstin } = await centre(tx, scope);
+  if (p.gstin !== undefined && p.gstin !== gstin) throw new UserError("Centre settings changed. Reload the bill.");
+  if (gstin && !validGstin(gstin)) throw new UserError("Check the GSTIN in Centre settings.");
+  if (!gstin && (p.supply || p.lines.some((l) => l.rate))) throw new UserError("GST requires a saved GSTIN.");
+  const supply = p.supply ?? gstin.slice(0, 2);
   if (order && order.branchId !== branchId) throw new UserError("Order unavailable.");
   const buyer = p.studentId ? await customer(tx, branchId, p.studentId) : { name: p.name || "Walk-in", phone: p.phone };
   const local = narrow(scope, branchId);
@@ -80,11 +87,12 @@ export async function issueTx(tx: DB, scope: Scope, input: z.infer<typeof billSc
   }
   const lines = order ? order.lines : await reserve(tx, branchId, p.lines);
   if (!p.studentId && lines.some((l) => l.batchId)) throw new UserError("Link a student for digital access.");
-  const { total } = calculate(lines, p.round);
+  if (lines.some((l) => l.rate && !/^\d{4,8}$/.test(l.hsn))) throw new UserError("Enter the HSN/SAC for each taxed item under More.");
+  const { total } = calculate(lines, p.round, supply !== gstin.slice(0, 2));
   if (!total || p.paid > total || total < lines.reduce((n, l) => n + (l.enrolmentId ? l.price : 0), 0)) throw new UserError("Check payment and round-off. The total must cover the fee instalments.");
   const day = todayIST();
   const number = await nextNumber(tx, branchId, day, "B");
-  const [bill] = await tx.insert(bills).values({ ...p, ...buyer, lines, number, total, paid: 0, branchId, orderId: order?.id, issuedOn: day, gstin: storeGstin() }).returning();
+  const [bill] = await tx.insert(bills).values({ ...p, ...buyer, lines, number, total, paid: 0, branchId, orderId: order?.id, issuedOn: day, gstin, supply }).returning();
   await audit(tx, { ...scope, branchId, action: "bill.issue", entity: "bill", entityId: bill.id, details: { total, orderId: order?.id }, ip });
   return p.paid ? collectTx(tx, local, bill, p.paid, p.mode, day, ip) : bill;
 }

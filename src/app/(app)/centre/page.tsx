@@ -17,7 +17,7 @@ export default async function CentrePage() {
   const manage = can(user.role, "branches.manage");
   return (
     <>
-      <PageHeader title="Centre" subtitle={manage ? "Contact details, receipt numbering and the UPI address shown on receipts." : "The centre's details. Ask the owner to change them."} />
+      <PageHeader title="Centre settings" subtitle={manage ? "Contact details, GSTIN, receipt numbering and UPI payments." : "The centre's details. Ask the owner to change them."} />
       {manage ? (
         <CentreForm branch={centre} />
       ) : (

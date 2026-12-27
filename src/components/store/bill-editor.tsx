@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { studentFees, submitBill } from "@/actions/store";
+import { states } from "@/lib/gst";
 import { calculate, modeSchema, single, type Line } from "@/lib/store";
 import { formatINR, paiseToInput, parseRupees } from "@/lib/money";
 import { Button, Card, Field, FormMessage, IconButton, Input, Select } from "@/components/ui";
@@ -19,7 +20,7 @@ function Rupees({ label, value, onChange, disabled }: { label: string; value: nu
 }
 
 export function BillEditor({ products, copy, token, day, payee, demo, gstin }: {
-  products: Pick<Product, "name" | "price" | "id" | "stock" | "batchId">[]; copy: Bill | null; token: string; day: string; payee: Payee; demo: boolean; gstin: string;
+  products: Pick<Product, "name" | "price" | "id" | "stock" | "batchId" | "kind">[]; copy: Bill | null; token: string; day: string; payee: Payee; demo: boolean; gstin: string;
 }) {
   const [state, action, busy] = useActionState(submitBill, {});
   const [student, setStudent] = useState<Buyer | null>(copy?.studentId ? { id: copy.studentId, name: copy.name, phone: copy.phone } : null);
@@ -29,9 +30,10 @@ export function BillEditor({ products, copy, token, day, payee, demo, gstin }: {
   const [q, setQ] = useState("");
   const [mode, setMode] = useState(copy?.mode ?? "cash");
   const [round, setRound] = useState(copy?.round ?? false);
-  const [gst, setGst] = useState(copy?.lines.some((l) => l.rate) ?? false);
+  const [gst, setGst] = useState(!!gstin && !!copy?.lines.some((l) => l.rate));
+  const [supply, setSupply] = useState(copy?.supply || gstin.slice(0, 2));
   const [payment, setPayment] = useState("");
-  const [rows, setRows] = useState(() => (copy?.lines ?? []).filter((l) => !l.enrolmentId).map((line,i) => ({ key: i, line })));
+  const [rows, setRows] = useState(() => (copy?.lines ?? []).filter((l) => !l.enrolmentId).map((line,i) => ({ key: i, line: gstin ? line : { ...line, rate: 0, hsn: "" } })));
   const serial = useRef(rows.length);
   const search = useRef<HTMLInputElement>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -54,16 +56,18 @@ export function BillEditor({ products, copy, token, day, payee, demo, gstin }: {
   function update(key: number, patch: Partial<Line>) {
     setRows(rows.map((r) => r.key === key ? { key, line: { ...r.line, ...patch } } : r));
   }
-  const product = (p: typeof products[number]) => ({ ...single(p.name, p.price), productId: p.id });
+  const product = (p: typeof products[number]) => ({ ...single(p.name, p.price), productId: p.id, hsn: p.kind === "Book" ? "4901" : "" });
+  let totals: ReturnType<typeof calculate> | undefined;
   let total = 0;
   let error = "";
   try {
     if (lines.some((l) => l.price < 0 || l.discount < 0 || l.rate < 0 || l.rate > 10000)) throw new Error("Check amounts and GST rates.");
-    total = calculate(lines,round).total;
+    totals = calculate(lines, round, supply !== gstin.slice(0, 2));
+    total = totals.total;
   } catch (e) { error = (e as Error).message; }
   const paid = payment === "" ? total : parseRupees(payment) ?? -1;
   if (paid < 0 || paid > total) error = "Enter a payment between zero and the bill total.";
-  const draft = { name: student?.name ?? name, phone: student?.phone ?? phone, lines, paid, round, mode, token, studentId: student?.id ?? null };
+  const draft = { gstin, supply: gstin ? supply : undefined, name: student?.name ?? name, phone: student?.phone ?? phone, lines, paid, round, mode, token, studentId: student?.id ?? null };
   return <div className="grid items-start gap-5 lg:grid-cols-[1.07fr_1fr]">
     <form ref={form} action={action} className="no-print min-w-0 space-y-3" onKeyDown={(e) => {
       if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (!busy && !error && total) form.current?.requestSubmit(); }
@@ -92,24 +96,38 @@ export function BillEditor({ products, copy, token, day, payee, demo, gstin }: {
         <div className="flex max-h-32 flex-wrap gap-1.5 overflow-auto">
           {options.map((p) => <Button type="button" variant="secondary" size="sm" className="h-auto min-h-8 whitespace-normal" key={p.id} onClick={() => add(product(p))}>{p.name} · {formatINR(p.price)}</Button>)}
         </div>
-        <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={gst} onChange={(e) => {
+        {gstin && <div className="flex flex-wrap items-end justify-between gap-2">
+          <label className="flex min-h-10 items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={gst} onChange={(e) => {
           setGst(e.target.checked);
-          if (!e.target.checked) setRows(rows.map((r) => ({ ...r, line: { ...r.line, rate: 0, hsn: "" } })));
+          if (!e.target.checked) setRows(rows.map((r) => ({ ...r, line: { ...r.line, rate: 0 } })));
         }} />Apply GST per item</label>
-        {rows.map(({ key, line: l }) => <div className="space-y-2 border-t border-line pt-2" key={key}>
+          <Field label="Place of supply" className="min-w-0 flex-1 sm:max-w-60">
+            <Select value={supply} onChange={(e) => setSupply(e.target.value)}>
+              {Object.keys(states).sort().map((code) => <option key={code} value={code}>{code} · {states[code]}</option>)}
+            </Select>
+          </Field>
+        </div>}
+        {rows.map(({ key, line: l }, index) => <div className="space-y-2 border-t border-line pt-2" key={key}>
           <div className="flex items-center justify-between gap-2">
-            {l.productId || l.enrolmentId ? <b className="text-sm">{l.name} · {formatINR(l.price)}</b> :
+            {l.productId || l.enrolmentId ? <b className="text-sm wrap-anywhere">{l.name}</b> :
               <Input id={"custom-" + key} aria-label="Description" value={l.name} required maxLength={120} placeholder="Description" onChange={(e) => update(key, { name: e.target.value })} />}
             <IconButton type="button" label={"Remove " + l.name} onClick={() => setRows(rows.filter((r) => r.key !== key))}><Trash2 size={16} /></IconButton>
           </div>
-          {!l.enrolmentId && <div className={"grid grid-cols-2 gap-2 " + (l.productId && gst ? "sm:grid-cols-[.7fr_1fr_1.2fr_1fr_1fr]" : "sm:grid-cols-4")}>
-            <Field label="Qty"><Input type="number" min={1} max={999} value={l.qty || ""} required onChange={(e) => update(key, { qty: Number(e.target.value) })} /></Field>
-            {!l.productId && <Rupees label="Rate (₹)" value={l.price} onChange={(price) => update(key,{price})} />}
-            <Rupees label="Discount" value={l.discount} onChange={(discount) => update(key,{discount})} />
-            <Field label="Discount unit"><Select value={l.percent ? "%" : "₹"} onChange={(e) => update(key,{ percent:e.target.value === "%" })}><option>₹</option><option>%</option></Select></Field>
-            {gst && <><Rupees label="GST (%)" value={l.rate} onChange={(rate) => update(key,{rate})} />
-              <Field label="HSN/SAC"><Input value={l.hsn} maxLength={12} onChange={(e) => update(key,{hsn:e.target.value})} /></Field></>}
-          </div>}
+          <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[.66fr_1fr_1.1fr_1fr]" data-testid="bill-line">
+            <Field label="Qty"><Input type="number" min={1} max={999} disabled={!!l.enrolmentId} value={l.qty || ""} required onChange={(e) => update(key, { qty: Number(e.target.value) })} /></Field>
+            {l.productId || l.enrolmentId ? <Field label="Rate"><output className="flex min-h-10 items-center text-sm tabular-nums">{formatINR(l.price)}</output></Field> :
+              <Rupees label="Rate (₹)" value={l.price} onChange={(price) => update(key,{price})} />}
+            <Rupees label={l.percent ? "Discount (%)" : "Discount (₹)"} disabled={!!l.enrolmentId} value={l.discount} onChange={(discount) => update(key,{discount})} />
+            <Field label="Amount" className="text-right"><output className="flex min-h-10 items-center justify-end text-sm font-bold tabular-nums">{totals ? formatINR(totals.items[index].net) : "—"}</output></Field>
+          </div>
+          {!l.enrolmentId && <details>
+            <summary className="w-fit cursor-pointer py-1 text-xs font-bold text-brand">More</summary>
+            <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <Field label="Discount unit"><Select value={l.percent ? "%" : "₹"} onChange={(e) => update(key,{ percent:e.target.value === "%" })}><option>₹</option><option>%</option></Select></Field>
+              {gst && <><Rupees label="GST (%)" value={l.rate} onChange={(rate) => update(key,{rate})} />
+                <Field label="HSN/SAC"><Input inputMode="numeric" value={l.hsn} maxLength={8} onChange={(e) => update(key,{hsn:e.target.value})} /></Field></>}
+            </div>
+          </details>}
         </div>)}
       </Card>
       <Card className="space-y-3 p-4">
@@ -124,7 +142,7 @@ export function BillEditor({ products, copy, token, day, payee, demo, gstin }: {
       </Card>
     </form>
     <div className="min-w-0 lg:sticky lg:top-16">
-      {!error ? <BillPaper bill={{ ...draft, issuedOn: day, gstin }} payee={payee} demo={demo} /> : <Card className="p-5 text-bad">{error}</Card>}
+      {!error ? <BillPaper bill={{ ...draft, issuedOn: day }} payee={payee} demo={demo} /> : <Card className="p-5 text-bad">{error}</Card>}
     </div>
   </div>;
 }

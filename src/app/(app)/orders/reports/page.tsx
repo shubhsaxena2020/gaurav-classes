@@ -1,6 +1,7 @@
 import Link from "@/components/ui/link";
 import { getDb, isDemoMode } from "@/db";
 import { requirePath, scopeOf } from "@/lib/auth";
+import { formatINR } from "@/lib/money";
 import { UserError } from "@/lib/errors";
 import { reportNames, storeReport } from "@/server/store-reports";
 import { Button, EmptyState, Field, Input, LinkButton, PageHeader } from "@/components/ui";
@@ -29,7 +30,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
       <thead><tr>{headers.map((h) => <Th key={h}>{h}</Th>)}</tr></thead>
       <tbody>{rows.slice((page-1)*30,page*30).map((row,i) => {
         const url = links[(page-1)*30+i];
-        return <tr key={i}>{row.map((cell,j) => <Td key={j} label={headers[j]}>{!j && url ? <Link href={url} className="font-bold text-brand">{cell}</Link> : cell}</Td>)}</tr>;
+        return <tr key={i}>{row.map((cell,j) => <Td key={j} label={headers[j]}>{!j && url ? <Link href={url} className="font-bold text-brand">{cell}</Link> : headers[j].endsWith("(₹)") ? formatINR(Math.round(Number(cell) * 100)) : cell}</Td>)}</tr>;
       })}</tbody>
     </Table>}
     {page > 1 && <LinkButton variant="ghost" href={"?" + query + "&page=" + (page-1)}>Previous</LinkButton>}

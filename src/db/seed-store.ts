@@ -41,6 +41,6 @@ export async function seedStore(db: DB) {
   await issueBill(db, scope, {
     token: crypto.randomUUID(), name: "", phone: "", studentId: ids.stuDemo, mode: "upi", paid: 15000, round: true,
     lines: [ { ...single(items[0].name, items[0].price), productId: items[0].id, qty: 2, percent: true, discount: 1000 },
-      { ...single(items[2].name, items[2].price), productId: items[2].id, rate: 500, hsn: "4901" } ],
+      { ...single(items[2].name, items[2].price), productId: items[2].id } ],
   });
 }

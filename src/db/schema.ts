@@ -17,6 +17,7 @@ export const branches = pgTable(
     /** UPI address the QR on receipts and the collect screen points at (per branch). */
     upiVpa: text("upi_vpa").notNull().default(""),
     upiName: text("upi_name").notNull().default(""),
+    gstin: text("gstin").notNull().default(""),
     active: boolean("active").notNull().default(true),
     createdAt: ts(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -1668,6 +1669,8 @@ export const storeBills = pgTable("store_bills", {
   paid: integer("paid").notNull(),
   round: boolean("round").notNull(),
   gstin: text("gstin").notNull(),
+  supply: text("supply").notNull().default(""),
+  shareToken: uuid("share_token").defaultRandom().notNull().unique(),
   credit: text("credit"),
   reversedOn: date("reversed_on"),
 }, (t) => [uniqueIndex("store_bill_number").on(t.branchId, t.number), uniqueIndex("store_credit_number").on(t.branchId, t.credit), index("store_sales").on(t.branchId, t.issuedOn), index("store_customer").on(t.studentId)]);
