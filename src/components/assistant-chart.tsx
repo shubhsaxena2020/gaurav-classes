@@ -113,6 +113,9 @@ function Plot({ chart }: { chart: ChartCard }) {
           const label = labels[i];
           const limit = Math.floor(step * interval / 7);
           const top = stacked ? row.reduce((a, b) => a + b, 0) : row[0];
+          const peak = top !== 0 && groups.slice(Math.max(0, i - interval + 1), i + interval)
+            .every(other => other === row || Math.abs(other[0]) < Math.abs(top));
+          const showValue = interval === 1 || active === i || (peak && Math.abs(active - i) >= interval);
           return <g key={i} tabIndex={0} role="button" aria-label={description(i)} aria-pressed={i === active} className="cursor-pointer"
             onPointerEnter={() => select(i)} onClick={() => select(i)} onFocus={() => select(i)}
             onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(i); } }}>
@@ -125,7 +128,7 @@ function Plot({ chart }: { chart: ChartCard }) {
               const left = x(i) + bar * (stacked ? -0.5 : j - series.length / 2);
               return <rect key={j} x={left + 1} y={Math.min(y(from), y(from + n))} width={bar - 2} height={Math.abs(y(from) - y(from + n))} rx={stacked ? 1 : 3} fill={colour(j)} />;
             })}
-            {(series.length === 1 || stacked) && (interval === 1 || active === i || (i % interval === 0 && Math.abs(active - i) >= interval)) &&
+            {(series.length === 1 || stacked) && showValue &&
               <text x={x(i)} y={y(top) + (top < 0 ? 15 : -10)} textAnchor="middle" fontSize="12" fontWeight="600" stroke="white" strokeWidth="3" paintOrder="stroke">{value(chart, top, true)}</text>}
             {i % interval === 0 && <text x={x(i)} y="217" fontSize="12" textAnchor="middle">{axisLabel(label, limit)}</text>}
           </g>;
