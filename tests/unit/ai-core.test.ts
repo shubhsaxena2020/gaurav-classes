@@ -183,7 +183,7 @@ it("completes other calls before a clarification and a preview, then summarises 
   expect(vi.mocked(model.chat).mock.calls[1][1]?.tools).toBeUndefined();
 });
 
-it("can repair a failed read after a parallel preview without being allowed another write", async () => {
+it("can repair a failed read after a parallel preview and finish more changes", async () => {
   const notice = call("post_notice", { title: "Class reminder", body: "Please bring notebooks.", target: "batch", batch: "Class 10 Morning" });
   const model = script({ content: null, toolCalls: [call("open_page", { page: "unknown" }), notice] },
     { content: null, toolCalls: [call("open_page", { page: "dashboard" })] }, say("The dashboard link and notice are ready."));
@@ -191,8 +191,24 @@ it("can repair a failed read after a parallel preview without being allowed anot
   expect(result.cards.map(c => c.type)).toEqual(["preview", "link"]);
   const remaining = vi.mocked(model.chat).mock.calls[1][1]?.tools?.map(t => t.function.name);
   expect(remaining).toContain("open_page");
-  expect(remaining).not.toContain("post_notice");
+  expect(remaining).toContain("post_notice");
   expect(result.text).toContain("press Confirm");
+});
+
+it("deduplicates proposals across steps, blocks a dependent fee and caps previews at five", async () => {
+  const notices = Array.from({ length: 6 }, (_, i) => call("post_notice", {
+    title: "Homework " + i, body: "Bring books.", target: "batch", batch: "Class 10 Morning",
+  }));
+  const model = script({ content: null, toolCalls: [notices[0]] }, { content: null, toolCalls: [
+    notices[0], call("record_fee", { student: "Riya", amountRupees: 2000, mode: "cash" }),
+    call("add_student", { name: "Riya", phone: "9000000243", batch: "Class 10 Morning" })] },
+    { content: null, toolCalls: notices.slice(1) }, say("Please review these changes."));
+  const result = await runTurn(ctx(model), "Add Riya, record her fee and post six notices");
+  const previews = result.cards.filter(c => c.type === "preview");
+  expect(previews).toHaveLength(5);
+  expect(new Set(previews.map(c => JSON.stringify(c.preview))).size).toBe(5);
+  expect(result.text).toContain("Confirm the new admission first");
+  expect(result.text).toContain("up to five");
 });
 
 it("retains grouped measures and includes refunds for net collections but honours gross receipts", async ({ onTestFinished }) => {

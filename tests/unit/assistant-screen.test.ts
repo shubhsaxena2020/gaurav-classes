@@ -38,6 +38,13 @@ test("split UTF-8, multiple lines per chunk and no final newline preserve replac
   expect(reply.suggestions).toEqual(["What is due?"]);
 });
 
+test("done replaces early source cards with the joined sources", () => {
+  const reply: Reply = { content: "", cards: [{ type: "sources", items: [] }], steps: [], suggestions: [] };
+  const items = [{ title: "First", url: "https://example.com" }, { title: "Second", url: "https://example.org" }];
+  expect(applyEvent(reply, { type: "done", outcome: "answer", cards: [{ type: "sources", items }] }).cards)
+    .toEqual([{ type: "sources", items }]);
+});
+
 test("a dropped connection is distinct from a completed or offline turn", async () => {
   await expect(readTurn(stream([{ type: "text", text: "So far" }]), () => {})).rejects.toThrow("Incomplete");
   const reply = applyEvent({ content: "", cards: [], steps: [], suggestions: [] }, { type: "done", outcome: "offline" });
