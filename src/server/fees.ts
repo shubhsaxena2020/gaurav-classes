@@ -98,6 +98,7 @@ export type FeeAssignment = { feePlanId: string; discountPaise: number; discount
 export async function applyFeePlanTx(tx: Tx, scope: Scope, enrolmentId: string, fee: FeeAssignment) {
   const [enr] = await tx.select().from(enrolments).where(and(eq(enrolments.id, enrolmentId), branchCond(scope, enrolments.branchId))).for("update");
   if (!enr) throw new UserError("Enrolment not found.");
+  await checkOpenBill(tx, enr.branchId, enrolmentId);
   const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(payments).where(eq(payments.enrolmentId, enrolmentId));
   if (n > 0) throw new UserError("Payments were already recorded, so the fee can no longer be changed. Refund them first or adjust with the owner.");
   const [plan] = await tx.select().from(feePlans).where(and(eq(feePlans.id, fee.feePlanId), eq(feePlans.branchId, enr.branchId), isNull(feePlans.deletedAt)));
@@ -618,9 +619,9 @@ export async function assertDayOpen(tx: Tx, branchId: string, day: string) {
   if (c) throw new UserError(`The cash for ${day} is already closed${c.coverage === "centre" ? " for this centre" : " (closed before the centres were merged, for a former branch)"}. Record this on today's date instead, or ask the owner to reopen the day.`);
 }
 
-async function checkOpenBill(tx: Tx, branchId: string, enrolmentId: string) {
+async function checkOpenBill(tx: Tx, branchId: string, enrolmentId: string, except?: string) {
   const [bill] = await tx.select({ id: storeBills.id, number: storeBills.number }).from(storeBills)
-    .where(and(eq(storeBills.branchId, branchId), isNull(storeBills.reversedOn),
+    .where(and(eq(storeBills.branchId, branchId), isNull(storeBills.reversedOn), except ? sql`${storeBills.id} <> ${except}` : undefined,
       sql`${storeBills.paid} < ${storeBills.total} and ${storeBills.lines} @> ${JSON.stringify([{ enrolmentId }])}::jsonb`)).limit(1);
   if (bill) throw new BillError("Collect or cancel bill " + bill.number + " before changing this fee.", bill.id);
 }
@@ -813,7 +814,7 @@ export async function refundPayment(db: DB, scope: Scope, input: RefundInput, ip
         return Object.assign(seen, { replayed: true });
       }
     }
-    if (!reversingBillId) await checkOpenBill(tx, pay.branchId, pay.enrolmentId);
+    await checkOpenBill(tx, pay.branchId, pay.enrolmentId, reversingBillId);
     await assertDayOpen(tx, pay.branchId, refundedOn);
     const [{ done }] = await tx.select({ done: sql<number>`coalesce(sum(${refunds.amountPaise}), 0)::int` }).from(refunds).where(eq(refunds.paymentId, pay.id));
     const left = pay.amountPaise - done;

@@ -3,6 +3,12 @@ import { and, eq } from "drizzle-orm";
 import { createTestDb, schema as s, type DB } from "@/db";
 import { branchId, examId, groups, pilotAccounts, studentId } from "@/db/exam-config";
 import { seedExam } from "@/db/seed-exam";
+import { toActionError } from "@/lib/action";
+import { todayIST } from "@/lib/money";
+import { feeChoices } from "@/server/store-products";
+import { issueBill } from "@/server/store-bills";
+import { reverseBill } from "@/server/store-orders";
+import { setEnrolmentFee } from "@/server/fees";
 import { makeScope } from "@/server/scope";
 import { scriptedLlm } from "@/server/ai/agent/scripted";
 import { confirmPending } from "@/server/ai/agent/pending";
@@ -55,4 +61,31 @@ it("shows classmates the same short name in chat and People", async () => {
   expect(name(seen)).toBe(seen.people.find(p => p.id === student.userId)!.name);
   expect(name(own)).toBe(name(staff));
   expect(name(staff)).not.toBe(name(seen));
+});
+
+const issueFee = (line: Awaited<ReturnType<typeof feeChoices>>[number], paid: number) =>
+  issueBill(db, desk, { name: "", phone: "", token: crypto.randomUUID(), mode: "cash", studentId: studentId(0), lines: [line], paid, round: false });
+
+it("blocks reversal while a later instalment bill is open", async () => {
+  const next = async () => (await feeChoices(db, desk, studentId(0)))[0];
+  const one = await next();
+  const a = await issueFee(one, one.price);
+  const b = await issueFee(await next(), 0);
+  expect(await reverseBill(db, desk, a.id, "Return fee", false, a.paid).catch(toActionError)).toMatchObject({ billId: b.id });
+  await reverseBill(db, desk, b.id, "Cancel later", false, 0);
+  await reverseBill(db, desk, a.id, "Return fee", false, a.paid);
+  expect((await next()).instalmentId).toBe(one.instalmentId);
+});
+
+it("keeps billed instalments intact during a fee change", async () => {
+  const [en] = await db.insert(s.enrolments).values({ studentId: studentId(0), branchId, batchId: groups[1].id, joinedOn: todayIST() }).returning();
+  const assign = (discountPaise: number) => setEnrolmentFee(db, desk, en.id, { feePlanId: examId(201), discountPaise, discountReason: "Sample adjustment" });
+  await assign(0);
+  const line = async () => (await feeChoices(db, desk, studentId(0))).find(x => x.enrolmentId === en.id)!;
+  const b = await issueFee(await line(), 0);
+  expect(await assign(30000).catch(toActionError)).toMatchObject({ billId: b.id });
+  expect((await line()).instalmentId).toBe(b.lines[0].instalmentId);
+  await reverseBill(db, desk, b.id, "Change fee", false, 0);
+  await assign(30000);
+  expect((await line()).price).toBe(440000);
 });

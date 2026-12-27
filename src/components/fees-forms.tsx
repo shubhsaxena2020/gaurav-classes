@@ -216,6 +216,7 @@ export function AssignFeeForm({ enrolmentId, plans, current }: { enrolmentId: st
     <form {...keepForm(action)} className="space-y-3">
       <input type="hidden" name="enrolmentId" value={enrolmentId} />
       <FormMessage state={state} />
+      {state.billId && <Link href={"/bills/" + state.billId}>Open bill</Link>}
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label="Fee plan">
           <Select name="feePlanId" defaultValue={current.feePlanId ?? ""} required>
