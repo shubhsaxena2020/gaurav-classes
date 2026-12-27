@@ -1,3 +1,5 @@
+import { and, eq, sql } from "drizzle-orm";
+import { auditLog, users } from "@/db/schema";
 import type { DB } from "@/db";
 import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
@@ -22,7 +24,7 @@ async function meta<T>(path: string) {
 
 async function checkNumber() {
   const id = process.env.WHATSAPP_PHONE_ID;
-  if (!id || !process.env.WHATSAPP_TOKEN) throw new UserError("Set WHATSAPP_PHONE_ID and WHATSAPP_TOKEN in the hosting settings.");
+  if (!id || !process.env.WHATSAPP_TOKEN) throw new UserError("Your website manager needs to connect your WhatsApp number. Copy the setup list above.");
   const phone = await meta<{ id: string; code_verification_status: string; status: string }>(
     encodeURIComponent(id) + "?fields=id,code_verification_status,status");
   if (phone.id !== id || phone.code_verification_status !== "VERIFIED" || phone.status !== "CONNECTED")
@@ -32,7 +34,7 @@ async function checkNumber() {
 async function checkTemplate() {
   const account = process.env.WHATSAPP_BUSINESS_ID, name = process.env.WHATSAPP_TEMPLATE;
   if (!account || !name || !process.env.WHATSAPP_TOKEN)
-    throw new UserError("Set WHATSAPP_BUSINESS_ID, WHATSAPP_TEMPLATE and WHATSAPP_TOKEN in the hosting settings.");
+    throw new UserError("Ask your website manager to connect the approved wording. Copy the setup list above.");
   const templates = await meta<{ data: { name: string; status: string; language: string; components: { type: string; text?: string }[] }[] }>(
     encodeURIComponent(account) + "/message_templates?fields=name,status,language,components&name=" + encodeURIComponent(name));
   const match = templates.data.find(t => t.name === name && t.language === "en" && t.status === "APPROVED");
@@ -48,6 +50,14 @@ async function check(db: DB, id: string, phone: string, step: Step, origin: stri
     if (!to) throw new UserError("Set your own mobile number in your owner profile first.");
     await checkNumber();
     await checkTemplate();
+    // Reserve a send before talking to Meta. Concurrent tabs must share the cooldown.
+    await db.transaction(async tx => {
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, id)).for("update");
+      const [recent] = await tx.select({ at: auditLog.createdAt }).from(auditLog).where(and(
+        eq(auditLog.userId, id), eq(auditLog.action, "live.test_send"), sql`${auditLog.createdAt} > now() - interval '60 seconds'`)).limit(1);
+      if (recent) throw new UserError("Wait 60 seconds between tests. Check your WhatsApp before sending another.");
+      await tx.insert(auditLog).values({ userId: id, userName: "", action: "live.test_send", entity: "live_setup", entityId: "message" });
+    });
     const result = await sendTemplate(to, ["Setup test", "No class is scheduled", new URL("/classes", origin).href]);
     if (result !== "accepted") throw new UserError(result === "unknown" ? "No receipt from Meta. Check your phone before trying again." : "Meta did not accept the message. Check the number and approved wording.");
     return "Meta accepted the test. Check your own WhatsApp for delivery.";

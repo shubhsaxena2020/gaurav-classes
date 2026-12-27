@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DB } from "@/db";
-import { jobs, liveClasses as rooms, notificationEvents as events } from "@/db/schema";
+import { jobs, liveClasses as rooms, notificationEvents as events, users } from "@/db/schema";
 import { UserError } from "@/lib/errors";
 import { indiaTime } from "@/lib/live";
 import { todayIST } from "@/lib/money";
@@ -44,8 +44,13 @@ registerJob("live_schedule", async (db, job, { now }) => {
   const late = task === "overdue" || task === "close";
   if (late !== !!room.startedAt || (!late && room.plannedAt <= now)) return;
   if (task === "close") {
-    const user = await loadAuthedUser(db, room.hostId);
-    if (!user) return;
+    let user = await loadAuthedUser(db, room.hostId);
+    if (!user) {
+      const [owner] = await db.select({ id: users.id }).from(users)
+        .where(and(eq(users.role, "super_admin"), eq(users.active, true), isNull(users.deletedAt))).limit(1);
+      user = owner && await loadAuthedUser(db, owner.id);
+      if (!user) return { again: 900 };
+    }
     // Never interrupt an occupied room or stop an external broadcast from a timer.
     const [idle] = await db.select({ id: rooms.id }).from(rooms).where(and(where,
       sql`not exists(select from live_presence where class_id=${room.id} and seen_at > ${now.toISOString()}::timestamptz - interval '15 minutes')`));
