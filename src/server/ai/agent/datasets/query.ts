@@ -130,7 +130,10 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   if ((from && !isRealDate(from)) || (to && !isRealDate(to)) || (from && to && from > to)) throw new UserError("Use valid dates in order, YYYY-MM-DD.");
   const basis = [ds.description];
   const date = ds.columns.find(c => c.type === "date");
-  if ((from || to) && !date) throw new UserError("This dataset has no date. Choose a dated dataset.");
+  if ((from || to) && !date) {
+    if (ds.name !== "teacher_work") throw new UserError("This dataset has no date. Choose a dated dataset.");
+    basis.push((from ?? "Start") + " through " + (to ?? "latest") + " (India)");
+  }
   let data = await ds.load(ctx, { from, to });
   if ((from || to) && date) {
     basis.push(date.label + " " + (from ?? "start") + " through " + (to ?? "latest") + " (India)");

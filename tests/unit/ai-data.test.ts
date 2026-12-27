@@ -16,6 +16,8 @@ async function context(id: string): Promise<ToolCtx> {
 }
 beforeAll(async () => {
   db = await createTestDb("multi");
+  // The legacy multi-branch fixture links this child but omits the parent's branch membership.
+  await db.execute(sql`insert into user_branches(user_id,branch_id) values (${ids.parent}, ${ids.geeta}) on conflict do nothing`);
   owner = await context(ids.owner);
 });
 async function run(ctx: ToolCtx, name: string, args: unknown) {
@@ -44,4 +46,25 @@ it("offers only permitted datasets and hides legacy tools", async () => {
     const r = await read(owner, d.name);
     for (const row of r.rows) expect(Object.values(row), d.name).not.toContain(undefined);
   }
+});
+it("reads only the role catalogue and checks the selected child", async () => {
+  const assigned = execRows<{ id: string }>(await db.execute(sql`select batch_id id from batch_teachers where teacher_id=${ids.teacherMath}`)).map(r => r.id);
+  for (const id of [ids.teacherMath, ids.adminGeeta, ids.student, ids.parent]) {
+    const ctx = await context(id);
+    for (const d of datasetsFor(ctx.scope.role)) {
+      const r = await read(ctx, d.name);
+      for (const row of r.rows) {
+        expect(Object.values(row), d.name).not.toContain(undefined);
+        if (id === ids.teacherMath && row.batch_id) expect(assigned).toContain(row.batch_id);
+      }
+    }
+    if (id === ids.teacherMath) expect((await read(ctx, "batches")).rows.map(r => r.batch_id).sort()).toEqual(assigned.sort());
+    if (id === ids.parent || id === ids.student) {
+      expect((await read(ctx, "fees")).rows.length).toBeGreaterThan(0);
+      expect(await run(ctx, "query_data", { dataset: "students" })).toMatchObject({ kind: "error" });
+    }
+  }
+  const parent = await context(ids.parent);
+  parent.child = ids.stuAarav;
+  await expect(read(parent, "fees")).rejects.toThrow();
 });

@@ -2,11 +2,15 @@ import { can, type Role } from "@/lib/permissions";
 import { records } from "./datasets/records";
 import { query, querySchema } from "./datasets/query";
 import { defineTool, registerTool } from "./tools";
-import type { Dataset } from "./datasets/base";
+import { centre } from "./datasets/centre";
+import { learning } from "./datasets/learning";
+import { teaching } from "./datasets/teaching";
+import { familyDatasets } from "./datasets/family";
+export { familyDatasets };
 
-export const familyDatasets: Dataset[] = [];
+const staffDatasets = [...records, ...centre, ...learning, ...teaching];
 export function datasetsFor(role: Role) {
-  return (role === "student" || role === "parent" ? familyDatasets : records).filter(d => can(role, d.perm));
+  return (role === "student" || role === "parent" ? familyDatasets : staffDatasets).filter(d => can(role, d.perm));
 }
 
 const description = "Read all matching records. Money in rupees. Grouped columns are fn_column or count for *. Use the returned ref for charts and files.";
