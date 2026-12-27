@@ -130,6 +130,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
         </div>
 
         <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
+          <div>
           <dl className="space-y-1 text-sm">
             <div className="flex gap-6">
               <dt className="w-32 text-muted">Paid to date</dt>
@@ -145,8 +146,9 @@ export default async function ReceiptPage({ params, searchParams }: { params: Pr
                 <dd className="tabular font-bold">{formatINR(f.amountPaise)}</dd>
               </div>
             ))}
-            {r.note && <p className="pt-1 text-xs text-muted">Note: {r.note}</p>}
           </dl>
+            {r.note && <p className="pt-1 text-xs text-muted">Note: {r.note}</p>}
+          </div>
           {qr && (
             <div className="text-center">
               <div className="inline-block rounded-lg border border-line p-1" role="img" aria-label="UPI QR code to pay the balance" dangerouslySetInnerHTML={{ __html: qr }} />
