@@ -94,6 +94,7 @@ test("person reports leave summary, alerts and two tables open and count the res
   } }));
   expect(html.match(/<details/g)).toHaveLength(2);
   expect(html).toMatch(/<summary[^>]*>Export report<\/summary>/);
+  expect(html.match(/<summary[^>]*>[^<]*\(\d+\)<\/summary>/g)).toHaveLength(1);
   expect(html.replace(/\s+/g, " ")).toMatch(/Summary.*Alerts.*Batches.*Attendance.*<details.*Feedback \(2\)/);
 });
 

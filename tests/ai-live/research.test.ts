@@ -53,6 +53,34 @@ describe("research", () => {
     expect(plan[0]).toContain("UPSSSC PET");
     expect(plan[1]).toContain("SSC CHSL");
   });
+  it("keeps a slow official read when three secondary pages finish first", async () => {
+    vi.stubEnv("AI_API_KEY","test").stubEnv("AI_MODEL","demo").stubEnv("AI_BASE_URL","http://127.0.0.1:20128/v1");
+    vi.stubGlobal("fetch", vi.fn(async (_: string, opts: RequestInit) => {
+      const host = JSON.parse(String(opts.body)).input.split(" ").at(-1);
+      return Response.json({output:[{type:"web_search_call",action:{sources:[{url:"https://"+host+"/news"}]}}]});
+    }));
+    vi.spyOn(https, "get").mockImplementation(((url: URL, _: unknown, done: (r: Readable) => void) => {
+      const stream = Readable.from([Buffer.from(url.pathname==="/robots.txt" ? "User-agent: *" : "Budget 2026 details. ".repeat(30))]);
+      const send = () => done(Object.assign(stream, {statusCode:200,headers:{"content-type":"text/plain"}}));
+      if (url.hostname==="finance.gov.in") setTimeout(send,20);
+      else send();
+      return stream;
+    }) as never);
+    const db = { select: () => ({ from: () => ({ where: async () => [] }) }) } as unknown as ToolCtx["db"];
+    const scope = makeScope({role:"teacher",id:"demo",name:"Test",branchIds:[]});
+    const result = await toolByName("research")!.prepare({db,scope,ip:"localhost",now:new Date()}, {
+      question:"Budget 2025-2026", queries:["a.example.org","b.example.org","c.example.org","finance.gov.in"].map(h=>"budget "+h),
+    });
+    expect(result).toMatchObject({model:{opened:4}});
+    expect(JSON.stringify(result)).toContain("https://finance.gov.in/news");
+    for (const value of ["98 2025-2026", "2025-2026 99"]) {
+      const denied = await toolByName("research")!.prepare({db,scope,ip:"localhost",now:new Date()}, {
+        question:"Budget "+value, queries:["budget finance.gov.in"],
+      });
+      expect(denied).toMatchObject({model:{unavailable:true}});
+    }
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
   it("reports disagreement with the official date and no made-up publication date", () => {
     const p = { title: "Update", date: "", links: [] };
     expect(factsFrom([{ ...p, url: "https://example.org/post", body: "Published 10 April 2026. The Bank PO test covers ratios." }], "Bank PO ratios")[0].date).toBe("2026-04-10");

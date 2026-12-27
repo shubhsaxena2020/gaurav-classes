@@ -1,3 +1,5 @@
+import type { TurnCard } from "@/server/ai/agent/loop";
+import { supportsStep } from "@/server/ai/agent/step-relevance";
 import { toolsFor } from "@/server/ai/agent/tools";
 import type { Persona } from "./round-facts";
 
@@ -21,7 +23,7 @@ function subjects(text: string) {
 
 // A button needs a reachable action and a reason to take it here. The desk list includes
 // overdue fees, admissions and missing attendance sheets. It does not report collections.
-export function relevant(role: Persona, question: string, answer: string, button: string) {
+export function relevant(role: Persona, question: string, answer: string, button: string, cards?: TurnCard[]) {
   const staff = role !== "student" && role !== "parent";
   const admin = role === "owner" || role === "reception";
   const offered = new Set(toolsFor(roles[role]).map(t => t.name));
@@ -42,6 +44,10 @@ export function relevant(role: Persona, question: string, answer: string, button
   if (file && !offered.has("make_file")) return false;
   if (graph && !offered.has("make_chart") && !(staff && /attendance|fees?|dues|collections/i.test(b))) return false;
   if (/web|online|sources?/i.test(b) && !offered.has("web_search")) return false;
+  if (cards) {
+    const supported = supportsStep(cards, b, question);
+    if (supported !== undefined) return supported;
+  }
   const from = new Set(subjects(question));
   if (from.has("fees") && /\bpending\b/i.test(question)) from.add("dues");
   const greeting = /^(yo|hi|hello|hey( there)?|help)[.!\s]*$/i.test(question);

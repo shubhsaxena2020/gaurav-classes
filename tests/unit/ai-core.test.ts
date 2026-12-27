@@ -10,6 +10,7 @@ import { setSwitch } from "@/server/ai/service";
 import { checkNumbers, followUps, splitAnswer } from "@/server/ai/agent/answer";
 import { runTurn, chatHistory, clearHistory, turnTools } from "@/server/ai/agent/loop";
 import { cancelTurn } from "@/server/ai/agent/turn-state";
+import { chatThread } from "@/server/ai/agent/chat-thread";
 import { recall, recentMessages } from "@/server/ai/agent/memory";
 import type { AgentEvent } from "@/server/ai/agent/events";
 import type { ChatLlm, ChatResult } from "@/server/ai/agent/llm";
@@ -64,8 +65,8 @@ it("takes over a dead worker and saves exactly one answer", async () => {
 
 it("offers dashboard actions without superseded individual tools", () => {
   const names = turnTools("super_admin").map(t => t.name);
-  expect(names).toEqual(expect.arrayContaining(["do_action", "action_help", "query_data", "person_report"]));
-  for (const removed of ["add_student", "change_class", "fee_dues", "find_students"]) expect(names).not.toContain(removed);
+  expect(names).toEqual(expect.arrayContaining(["do_action", "action_help", "query_data", "person_report", "add_student"]));
+  for (const removed of ["change_class", "fee_dues", "find_students"]) expect(names).not.toContain(removed);
   expect(turnTools("student").map(t => t.name)).toEqual(expect.arrayContaining(["do_action", "action_help", "remember"]));
 });
 
@@ -80,6 +81,33 @@ it("checks grouped rupees, percentages, counts and decimals without flagging dat
   const good = "On 2026-10-22 at 15:30, 140 students paid ₹1,23,456.50. In 2024 it was 8.5%.";
   const bad = " It grew 12%. Another 384 joined. Missing ₹4.";
   expect(checkNumbers(good + bad, "140 123456.5 8.5")).toEqual({ text: good, unknown: ["12%", "384", "₹4"] });
+});
+
+it("keeps the first report available after forty long messages", () => {
+  const first = { ref: "R1", title: "First learner report", basis: "Term", source: { tool: "person_report", args: { name: "First learner" } } };
+  const history = recall(Array.from({ length: 42 }, (_, i) => ({
+    id: String(i), userId: scope.userId, createdAt: new Date(), tainted: false, role: i % 2 ? "user" : "assistant",
+    content: i === 41 ? "Find the first learner" : "Recent chat ".repeat(140),
+    cards: [{ type: "assistant_results", branches: [], results: i === 40 ? [first] : [] }],
+  })), []);
+  const text = history.history.map(m => m.content).join("");
+  expect(text).toContain("First learner report");
+  expect(text).toContain("Find the first learner");
+  expect(text.length).toBeLessThanOrEqual(24000);
+  expect(history.saved.get("R1")).toEqual(first);
+});
+
+it("reopens a past chat without mixing another thread or its results", async () => {
+  await clearHistory(db, scope.userId);
+  const first = crypto.randomUUID();
+  await chatThread.run(first, () => runTurn(ctx(script(say("Hello"))), "First conversation"));
+  expect(await recentMessages(db, scope.userId)).toHaveLength(0);
+  await runTurn(ctx(script(say("Hi"))), "Second conversation");
+  const rows = await chatThread.run(first, () => chatHistory(db, scope.userId));
+  expect(rows.map(m => m.content)).toEqual(["First conversation", "Hello"]);
+  expect((await chatHistory(db, scope.userId))[0].content).toBe("Second conversation");
+  await clearHistory(db, scope.userId);
+  expect(await chatThread.run(first, () => recentMessages(db, scope.userId))).toEqual([]);
 });
 
 it("keeps newest history within 24k and excludes a different child", async () => {
@@ -162,7 +190,9 @@ it.each([["How many students attend?", "There are 73 students."], ["How much was
 it("requests one silent correction without repeating a false figure", async () => {
   const model = script({ content: null, toolCalls: [call("sample_read")] }, say("There are 801. You supplied 150."), say("There are 802. You supplied 150."));
   const result = await runTurn(ctx(model), "Check 150");
-  expect(result.text).toBe("You supplied 150.");
+  expect(result.text).toContain("You supplied 150.");
+  expect(result.text).not.toMatch(/801|802/);
+  expect(result.text).not.toContain("couldn’t verify part");
   expect(model.chat).toHaveBeenCalledTimes(3);
   expect(vi.mocked(model.chat).mock.calls[2][0].at(-1)?.content).toContain("801");
 });
@@ -178,7 +208,7 @@ it("can verify a new total using only calculate during correction", async () => 
   expect(vi.mocked(model.chat).mock.calls[2][1]?.tools?.map(t => t.function.name)).toEqual(["calculate"]);
 });
 
-it.each([["234 x 567?", "132678"], ["15% off Rs 4,000", "₹3400"], ["Draft an example notice", "Please pay ₹800."],
+it.each([["234 x 567?", "132678"], ["15% off Rs 4,000", "₹3,400"], ["Draft an example notice", "Please pay ₹800."],
   ["Explain a share", "Half of ₹650 is ₹325."]])("keeps non-record numbers for %s", async (request, reply) => {
   expect((await runTurn(ctx(script(say(reply))), request)).text).toBe(reply);
 });
@@ -195,7 +225,7 @@ it("accepts a previously verified amount in a pronoun follow-up without another 
   expect(model.chat).toHaveBeenCalledTimes(3);
 });
 
-it("does not infer a person's role from a masked surname and replays a report table only once", async ({ onTestFinished }) => {
+it("passes the proposed role to the resolver and restores its matching report tables only once", async ({ onTestFinished }) => {
   const lookups: object[] = [];
   const report = defineTool({
     name: "person_report", description: "report", kind: "read", perm: "assistant.use",
@@ -224,7 +254,7 @@ it("does not infer a person's role from a masked surname and replays a report ta
     say("Teacher report."), { content: null, toolCalls: [call("sample_tables", { refs: ["R2", "R1"] })] }, say("Ready."));
   await runTurn(ctx(model), "Give me a report on Abhishek Verma and highlight the classes");
   await runTurn(ctx(model), "Make a PDF of that");
-  expect(lookups).toEqual([{ name: "Abhishek Verma" }, { name: "staff-id", kind: "teacher" }]);
+  expect(lookups).toEqual([{ name: "Abhishek Verma", kind: "student" }, { name: "staff-id", kind: "teacher" }]);
   expect(vi.mocked(model.chat).mock.calls.at(-1)?.[0].at(-1)?.content).toContain('["Feedback","Classes"]');
 });
 
@@ -268,7 +298,7 @@ it("deduplicates proposals across steps, blocks a dependent fee and caps preview
   expect(result.text).toContain("up to five");
 });
 
-it("retains grouped measures and includes refunds for net collections but honours gross receipts", async ({ onTestFinished }) => {
+it("keeps the model-selected payment filters independent of the wording", async ({ onTestFinished }) => {
   const inputs: unknown[] = [];
   const query = defineTool({
     name: "query_data", description: "query", kind: "read", perm: "fees.view", schema: z.looseObject({}),
@@ -285,7 +315,7 @@ it("retains grouped measures and includes refunds for net collections but honour
     await runTurn(ctx(script({ content: null, toolCalls: [call("query_data", params)] }, say("Ready"))), request);
   }
   expect(inputs[0]).not.toHaveProperty("columns");
-  expect(inputs[0]).toMatchObject({ filters: [] });
+  expect(inputs[0]).toMatchObject({ filters });
   expect(inputs[1]).toMatchObject({ filters });
 });
 

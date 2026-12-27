@@ -24,9 +24,12 @@ export async function revise(ctx: ToolCtx, request: Request) {
     const remove = new Set(change.remove_columns?.map(s => s.toLowerCase()));
     const keep = (k: string) => !remove.has(k.toLowerCase()) && !remove.has(source.columns.find(c => c.key === k)?.label.toLowerCase() ?? "");
     const columns = table.columns ?? source.columns.map(c => c.key);
-    table.columns = [...new Set([...columns.filter(keep), ...change.add_columns ?? []])];
-    const blanks = table.blank_columns?.filter(keep);
-    table.blank_columns = blanks?.length ? blanks : undefined;
+    const added = change.add_columns ?? [];
+    const writeIn = added.filter(k => /^(signature|remarks?|notes?|follow[ _-]?up[ _-]?date|book|received by|photo)$/i.test(k)
+      && !source.columns.some(c => c.key === k));
+    table.columns = [...new Set([...columns.filter(keep), ...added.filter(k => !writeIn.includes(k))])];
+    const blanks = [...new Set([...(table.blank_columns ?? []).filter(keep), ...writeIn])];
+    table.blank_columns = blanks.length ? blanks : undefined;
     table.unpaid_only = change.unpaid_only ?? table.unpaid_only;
     table.sort_by = change.sort_by ?? table.sort_by;
     table.descending = change.descending ?? table.descending;

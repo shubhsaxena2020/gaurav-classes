@@ -1,4 +1,4 @@
-import { sheetMembers } from "./live-members";
+import { savedMember, sheetMembers } from "./live-members";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { attendanceExceptions, attendanceSheets, batches, batchTeachers, branches, enrolments, serviceRequests, students } from "@/db/schema";
@@ -172,7 +172,7 @@ export async function correctableClasses(db: DB, ctx: StudentContext, today = to
     .innerJoin(batches, eq(batches.id, attendanceSheets.batchId))
     .leftJoin(attendanceExceptions, and(eq(attendanceExceptions.sheetId, attendanceSheets.id), eq(attendanceExceptions.studentId, ctx.studentId)))
     .where(and(eq(attendanceSheets.counts, true), eq(attendanceSheets.branchId,ctx.branchId),
-      sql`(${ctx.studentId}::uuid,${attendanceSheets.branchId}) in ${sheetMembers(sql`${attendanceSheets.batchId}`,sql`${attendanceSheets.sheetDate}`,sql`${attendanceSheets.occurrenceId}`)}`,
+      savedMember(ctx.studentId),
       sql`${attendanceSheets.sheetDate} between ${addDays(today, -REQUEST_BACK_DAYS)}::date and ${today}::date`))
     .orderBy(desc(attendanceSheets.sheetDate), desc(attendanceSheets.createdAt))
     .limit(60);

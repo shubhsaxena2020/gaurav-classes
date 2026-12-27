@@ -1,3 +1,5 @@
+import { displayDates } from "../display-text";
+import { internalId } from "../work";
 import { z } from "zod";
 import { UserError } from "@/lib/errors";
 import { formatDate, formatINR, isRealDate, todayIST } from "@/lib/money";
@@ -16,6 +18,11 @@ export const formats = z.enum(["pdf", "xlsx", "docx", "pptx", "csv"]);
 export type Format = z.infer<typeof formats>;
 export const fileSpec = z.strictObject({
   format: formats, title: short, subtitle: z.string().max(400).optional(),
+  example: z.strictObject({
+    file: z.number().int().positive().optional(), sheet: z.number().int().positive().optional(),
+    header: z.number().int().positive().optional(), headings: z.array(short).min(1).max(32).optional(),
+    fill: z.boolean().optional(),
+  }).optional().describe("Match an attached example. Use read_attachment first. File, sheet and heading row start at 1. For a PDF or photo copy headings in order. For fill use xlsx and fill true. Use one ungrouped centre table with all needed columns."),
   landscape: z.boolean().optional(), half_page: z.boolean().optional().describe("Two fee reminders per A4 page"),
   address: z.boolean().optional().describe("Include the centre address from branch settings"),
   layout: z.enum(["certificate", "form", "notice", "letter", "receipt", "poster"]).optional(),
@@ -62,12 +69,12 @@ export type Paper = { type: "paper"; title: string; minutes: number; marks: numb
 export type Grid = { type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds>; register?: boolean };
 export type Stat = { label: string; value: Cell; unit: CellType };
 export type Block = Exclude<Input, { ref: string } | { type: "stats" | "questions" | "parents_meeting" | "fields" | "signatures" | "blank_table" }> | Grid | { type: "stats"; items: Stat[] } | Paper;
-export type DocumentSpec = { title: string; subtitle?: string; date: string; blocks: Block[]; landscape?: boolean; letters?: "full" | "half"; slideLimit?: number; print?: PrintLayout };
+export type DocumentSpec = { title: string; subtitle?: string; date: string; blocks: Block[]; landscape?: boolean; letters?: "full" | "half"; slideLimit?: number; print?: PrintLayout; fill?: () => Output };
 export type Output = { bytes: Buffer; parts?: number };
 export const centre = "Gaurav Classes";
 const month = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 export function readableMonths(text: string) {
-  return text.replace(/\b\d{4}-(?:0[1-9]|1[0-2])\b(?!-\d)/g, s => month.format(new Date(s + "-01T00:00:00Z")));
+  return displayDates(text).replace(/\b\d{4}-(?:0[1-9]|1[0-2])\b(?!-\d)/g, s => month.format(new Date(s + "-01T00:00:00Z")));
 }
 export function chartKind(kind: Grid["kind"], labels: Cell[], column?: Column) {
   if (kind !== "line" || column?.type === "date" || /^(month|year|week|weekday|hour|quarter|time)$/i.test(column?.key ?? "")) return kind;
@@ -116,6 +123,8 @@ function measure(r: WorkResult, { label, measure }: z.infer<typeof stat>): Stat 
 }
 
 export function grid(r: WorkResult, columns = r.columns, title = r.title, kind?: Grid["kind"]): Grid {
+  if (kind && internalId(columns[0])) throw new UserError("Choose a name or date for the chart labels.");
+  columns = columns.filter(c => !internalId(c));
   if (Array.isArray(r.source.args.measures) && r.source.args.measures.some(m => m.fn === "avg" &&
     (/(?:^|_)(avg|average|mean|percent|rate)(?:_|$)/i.test(m.column) || columns.some(c => c.key === "avg_" + m.column && c.type === "percent"))))
     throw new UserError("Use underlying counts instead of averaging group rates or averages.");
@@ -144,6 +153,8 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
   const blocks: Block[] = [];
   let budget = 4 * 1024 * 1024;
   const add = (b: Block) => {
+    if (b.type === "heading" || b.type === "paragraph") b = { ...b, text: displayDates(b.text) };
+    if (b.type === "list") b = { ...b, items: b.items.map(displayDates) };
     budget -= Buffer.byteLength(JSON.stringify(b));
     if (budget < 0 || blocks.length >= 5000) throw new UserError("Split this report into smaller files.");
     blocks.push(b);
@@ -183,8 +194,15 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
               String(a[key] ?? "").localeCompare(String(z[key] ?? ""), "en-IN", { numeric: true })));
         }
         const g = grid({ ...r, rows }, b.columns?.map(k => column(r, k)), b.caption);
+        if (r.source.args.dataset === "teacher_work") {
+          const taken = g.columns.findIndex(c => c.key === "taken" || c.key === "sum_taken");
+          if (taken >= 0 && !g.rows.some(row => Number(row[taken]) > 0)) {
+            g.columns[taken] = { key: "taken", label: "Classes taken", type: "text" };
+            for (const row of g.rows) row[taken] = "Not recorded";
+          }
+        }
         if (b.blank_columns) {
-          const blanks = b.blank_columns;
+          const blanks = b.blank_columns.map(s => s.replaceAll("_", " ").replace(/^./, c => c.toUpperCase()));
           if (g.columns.length + blanks.length > 32) throw new UserError("Choose at most 32 columns.");
           g.columns = [...g.columns, ...blanks.map((label, i) => ({ label, type: "text" as const, key: "blank_" + i }))];
           g.rows = g.rows.map(row => [...row, ...blanks.map(() => "")]);
@@ -229,7 +247,7 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
   const letters = spec.blocks[0].type === "fee_reminders" && first?.type === "heading";
   const print = !letters && ["pdf", "docx"].includes(spec.format) ? printLayout(spec, blocks, formatDate(todayIST(now))) : undefined;
   return { print, title: first?.type === "paper" ? (first.keyOnly ? "Answer key and solutions" : "Question paper") : letters ? "Fee reminders" : readableMonths(spec.title),
-    subtitle: first?.type === "paper" || letters ? undefined : spec.subtitle, date: formatDate(todayIST(now)), blocks,
+    subtitle: first?.type === "paper" || letters || !spec.subtitle ? undefined : displayDates(spec.subtitle), date: formatDate(todayIST(now)), blocks,
     letters: letters ? spec.half_page ? "half" : "full" : undefined, landscape: spec.landscape };
 }
 

@@ -71,6 +71,10 @@ export async function resolveBatch(db: DB, scope: Scope, text: string, userText?
 export type BranchLite = { id: string; name: string };
 export async function resolveBranch(db: DB, scope: Scope, text: string | undefined): Promise<Found<BranchLite>> {
   const rows = await db.select({ id: branches.id, name: branches.name }).from(branches).where(and(branchCond(scope, branches.id), eq(branches.active, true), isNull(branches.deletedAt))).orderBy(asc(branches.name));
+  if (text && isUuid(text)) {
+    const value = rows.find(b => b.id === text);
+    return value ? {ok:true,value} : {ok:false,error:"That branch is outside your access."};
+  }
   if (!text?.trim()) {
     if (rows.length === 1) return { ok: true, value: rows[0] };
     if (!rows.length) return { ok: false, error: "You have no branch." };

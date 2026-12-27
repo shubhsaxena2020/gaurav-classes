@@ -64,7 +64,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     y += h + gap;
   }
   function table(headers: string[], rows: string[][], right: boolean[], title = "", basis = "", register = false) {
-    const font = headers.length > 6 ? 8 : 9.5;
+    const font = register && wide ? 10 : headers.length > 6 ? 8 : 9.5;
     const weights = headers.map((s, i) => Math.min(2.4, Math.max(1, ...rows.slice(0, 40).map(row => Math.max(row[i].length, s.length) / 14))));
     if (headers[0] === "Time") weights[0] = 1.9;
     const widths = register ? weights.map((_, i) => i ? (w - 132) / (headers.length - 1) : 132) : weights.map(v => w * v / weights.reduce((a, b) => a + b));
@@ -72,13 +72,15 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     const blank = basis === "Blank fields to fill in";
     if (blank) basis = "";
     const rowHeight = (row: string[], head = false) => blank && !head ? 34 :
-      Math.max(...row.map((v, i) => height(v, widths[i] - 2 * pad, font, head))) + 6;
+      Math.max(register ? Math.min(48, 330 / (rows.length + 1)) : 0,
+        Math.max(...row.map((v, i) => height(v, widths[i] - 2 * pad, font, head))) + 6);
     function draw(row: string[], h: number, index: number) {
       rect(margin, y, w, h, index < 0 ? navy : index % 2 ? light : "#FFFFFF");
       let x = margin;
       row.forEach((v, i) => {
         if ((register || blank) && i) rect(x, y, .35, h, "#BDD2DB");
-        if (v) text(v, x + pad, y + 3.5, widths[i] - 2 * pad, font, index < 0, index < 0 ? "#FFFFFF" : navy, right[i]);
+        const offset = register ? (h - height(v, widths[i] - 2 * pad, font, index < 0)) / 2 : 3.5;
+        if (v) text(v, x + pad, y + offset, widths[i] - 2 * pad, font, index < 0, index < 0 ? "#FFFFFF" : navy, right[i]);
         x += widths[i];
       });
       y += h;

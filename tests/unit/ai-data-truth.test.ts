@@ -6,14 +6,16 @@ import { seedExam } from "@/db/seed-exam";
 import { addDays, todayIST } from "@/lib/money";
 import { execRows } from "@/server/attendance";
 import { loadAuthedUser } from "@/server/auth-core";
-import { branchComparison, duesTotalOnce } from "@/server/dashboards";
+import { studentResult } from "@/server/tests";
+import { adminSummary, latestResults, branchComparison, duesTotalOnce } from "@/server/dashboards";
 import { duesLabel, duesSummary, feeSummary, totalDues } from "@/server/fees";
 import { attendanceReport, collectionsReport, testsReport } from "@/server/reports";
 import { makeScope } from "@/server/scope";
+import { dashboardDues } from "@/components/dashboards/context";
 import { countStudents } from "@/server/stats";
 import { listApprovalQueue } from "@/server/requests";
 import { listRequests } from "@/server/admissions";
-import { feeView } from "@/server/family";
+import { feeView, homeFees } from "@/server/family";
 import { viewer } from "@/server/ai/agent/datasets/family";
 import { examRows } from "@/server/ai/agent/datasets/scores";
 import { reportDocument } from "@/server/ai/agent/documents/report";
@@ -130,8 +132,16 @@ it("agrees with Dashboard, Fees and Reports queries", async () => {
   const active = (await read("students", filter("status", "active"))).rows.length;
   expect(active).toBe(await countStudents(db, scope));
   expect(active).toBe(dashboard.students);
+  const kpi=await adminSummary(db,scope,today);
+  expect(kpi.students).toBe(active);
+  expect(kpi.todayFees.collectedPaise).toBe(dashboard.collectedTodayPaise);
+  expect(kpi.monthFees.collectedPaise).toBe(dashboard.collectedMonthPaise);
+  const header=await dashboardDues({scope,today,nowMin:0},db);
+  const ledger=await duesSummary(db,scope,{today});
+  expect(header.overdueCount).toBe(ledger.overdueCount);
+  expect(header.ageing.reduce((n,b)=>n+b.paise,0)).toBe(ledger.balancePaise);
   const totals = (await read("fees", { measures: ["overdue", "balance"].map(column => ({ column, fn: "sum" })) })).rows[0];
-  for (const d of [dashboard, await duesTotalOnce(db, scope, today), await totalDues(db, scope), await duesSummary(db, scope, { today })]) {
+  for (const d of [dashboard, header, await duesTotalOnce(db, scope, today), await totalDues(db, scope), await duesSummary(db, scope, { today })]) {
     expect(totals.sum_overdue).toBe(d.overduePaise / 100);
     expect(totals.sum_balance).toBe(d.balancePaise / 100);
   }
@@ -178,8 +188,19 @@ it("keeps a teacher within assigned batches and both family roles on their own c
     if (r.card?.type !== "report") throw Error(a.role);
     if (a.role === "teacher") expect(JSON.stringify(r)).not.toMatch(/rupees|receipts|instalments|active fees/i);
     else {
-      expect((await read("results", {}, actor)).rows).toHaveLength(2);
+      const marks=await read("results",{},actor);
+      expect(marks.rows).toHaveLength(2);
+      const child=await viewer(actor);
+      const home=await latestResults(db,child,now);
+      expect(home).toHaveLength(marks.rows.length);
+      for(const row of home) {
+        const full=(await studentResult(db,child,row.testId,now))!;
+        expect(row).toMatchObject({score:full.score,max:full.max,rank:full.rank,participants:full.participants});
+        expect(marks.rows.find(r=>r.test_id===row.testId)).toMatchObject({score:row.score/100,maximum:row.max/100,rank:row.rank,participants:row.participants});
+      }
+      expect((await call("person_report",{name:a.role==="parent"?"my child":"me"},actor)).card).toMatchObject({title:child.name});
       await expect(call("person_report", { name: "Abhishek Verma" }, actor)).rejects.toThrow();
+      await expect(call("person_report", { name: studentId(7) }, actor)).rejects.toThrow();
     }
   }
 });
@@ -206,6 +227,8 @@ it("combines every unpaid overdue instalment for both family roles and the perso
     const view=await feeView(db,await viewer(actor),account.id,today);
     const arrears=view.ledgers.flatMap(l=>l.instalments).filter(i=>i.dueOn<today).reduce((n,i)=>n+i.amountPaise-i.paidPaise,0);
     expect(arrears).toBeGreaterThan(0);
+    expect(await homeFees(db,await viewer(actor),account.id,today)).toEqual({
+      balancePaise:view.balancePaise,overduePaise:arrears,nextDue:view.nextDue});
     expect(view.overduePaise).toBe(arrears);
     expect(view.nextDue?.amountPaise).toBe(arrears);
     const fees=await read("fees",{},actor);
@@ -251,16 +274,17 @@ it("uses lesson counts for batch percentages, chart points and chart downloads",
     expect(data.rows).toHaveLength(raw.length);
     for(const r of raw) {
       const pct=Math.round((r.classes-r.absent)*1000/r.classes)/10;
-      expect(data.rows).toContainEqual({batch:r.batch,avg_percent:pct,sum_classes:r.classes,sum_absent:r.absent});
+      expect(data.rows).toContainEqual({batch:r.batch,weighted_percent:pct,sum_classes:r.classes,sum_absent:r.absent});
       if(start===from) expect(screen.batches.find(b=>b.batchName===r.batch)?.percent).toBe(pct);
     }
     if(!raw.length) continue;
+    expect(grid(data).rows).toEqual(data.rows.map(r=>[r.batch,r.weighted_percent,r.sum_classes,r.sum_absent]));
     const c=await call("make_chart",{ref:data.ref,label:"batch",values:["avg_percent"],kind:"bar"});
     if(c.card?.type!=="chart") throw Error("missing chart");
-    expect(c.card.series[0].values).toEqual(data.rows.map(r=>r.avg_percent));
+    expect(c.card.series[0].values).toEqual(data.rows.map(r=>r.weighted_percent));
     expect(c.model).toMatchObject({labels:c.card.labels,series:c.card.series});
     const file=await reportDocument(ctx,c.card.source!);
-    expect(file.blocks[0]).toMatchObject({rows:expect.arrayContaining(data.rows.map(r=>[r.batch,r.avg_percent]))});
+    expect(file.blocks[0]).toMatchObject({rows:expect.arrayContaining(data.rows.map(r=>[r.batch,r.weighted_percent]))});
   }
 });
 
@@ -308,7 +332,10 @@ it("matches pending enquiries, requests and leave in the screen queues and file"
     if(kind) filters.push({column:"kind",op:"is",value:kind});
     expect(grid(await read("requests",{filters,measures:[{column:"*",fn:"count"}]})).rows).toEqual([[queue.rows.length]]);
   }
+  const kpi=await adminSummary(db,ctx.scope,today);
+  expect(kpi.requests).toBe((await listApprovalQueue(db,ctx.scope,{size:100})).rows.length);
   const pending=await listRequests(db,ctx.scope,{status:"pending",limit:100});
+  expect(kpi.admissions).toBe(pending.length);
   expect(grid(await read("enquiries",{...filter("status","pending"),measures:[{column:"*",fn:"count"}]})).rows).toEqual([[pending.length]]);
 });
 
@@ -325,9 +352,24 @@ it("keeps inactive people, dropped enrolments, India midnight and dual membershi
   await db.execute(sql`update students set active=false,created_at='2025-12-31T18:30:00Z' where id=${studentId(4)}`);
   await db.execute(sql`update students set created_at='2025-12-31T18:29:59.999Z' where id=${studentId(5)}`);
   await db.execute(sql`update enrolments set status='dropped' where student_id=${studentId(2)}`);
-  const [extra] = execRows<{ id: string }>(await db.execute(sql`insert into enrolments(student_id,branch_id,batch_id,joined_on,total_fee_paise)
-    values (${studentId(7)},${branchId},${groups[0].id},${addDays(today,-10)},10001) returning id`));
+  const [extra] = execRows<{ id: string }>(await db.execute(sql`insert into enrolments(student_id,branch_id,batch_id,joined_on,base_fee_paise,discount_paise,total_fee_paise)
+    values (${studentId(7)},${branchId},${groups[0].id},${addDays(today,-10)},12000,1999,10001) returning id`));
   await db.execute(sql`insert into fee_instalments(enrolment_id,branch_id,seq,due_on,amount_paise) values (${extra.id},${branchId},1,${addDays(today,-1)},10001)`);
+  const discounted=await read("fees",filter("enrolment_id",extra.id));
+  expect(discounted.rows[0]).toMatchObject({total:100.01,balance:100.01,overdue:100.01});
+  const batch=groups[0].id, learner=studentId(7);
+  const start=addDays(today,-12), end=addDays(today,-8);
+  const before=await read("attendance",{from:start,to:end,filters:[...filter("student_id",learner).filters,...filter("batch_id",batch).filters]});
+  expect(before.rows.every(r=>String(r.date)>=addDays(today,-10))).toBe(true);
+  await db.execute(sql`insert into closures(branch_id,date_from,date_to,title) values (${branchId},${end},${end},'Local holiday')`);
+  await db.execute(sql`with skipped as (insert into timetable_occurrences(batch_id,branch_id,date,start_min,end_min,status)
+    values (${batch},${branchId},${end},900,930,'cancelled'),(${batch},${branchId},${addDays(end,-1)},960,990,'cancelled')
+    returning id,date)
+    insert into attendance_sheets(batch_id,branch_id,sheet_date,occurrence_id,counts,roster_size)
+    select ${batch},${branchId},date,id,false,40 from skipped`);
+  const after=await read("attendance",{from:start,to:end,filters:[...filter("student_id",learner).filters,...filter("batch_id",batch).filters]});
+  expect(after.rows).toEqual(before.rows);
+  expect((await read("closures",filter("title","Local holiday"))).rows).toHaveLength(1);
   await check("students", { from: day, to: day, columns: ["student_id"] }, sql`select id student_id from students where (created_at at time zone 'Asia/Kolkata')::date=${day}`);
   await check("students", { ...filter("status","inactive"), columns: ["student_id"] }, sql`select id student_id from students where not active`);
   await check("enrolments", { ...filter("status","dropped"), columns: ["student_id"] }, sql`select student_id from enrolments where status='dropped'`);

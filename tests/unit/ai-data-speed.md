@@ -1,5 +1,21 @@
 # Assistant data timings
 
+## Round four
+
+The same scale now lives in `ai-scale.ts`. This pass used one worker. The row checks, the query limits and one audit record per edit passed. The 700 ms read target remains a goal on this shared laptop. The previous full-detail run below is historical.
+
+| Request | Round four ms | Statements | Result |
+|---|---:|---:|---|
+| One year of attendance | 1,612 | 2 | Totals by learner and batch |
+| One year of test results | 1,456 | 3 | Totals by test |
+| One year of topics | 536 | 3 | Totals by subject and topic |
+| Preview 50 student edits | 104 | 5 | 50 removable lines |
+| Confirm 50 student edits | 293 | 16 | 50 changes and audit entries |
+
+Unspecified attendance dates mean the current India month through today. One learner or up to 31 days can still return daily detail. The previous 31-second annual run materialised every learner-day. The new annual time is for the same period with aggregation in PostgreSQL. The synthetic tests have few questions. The populated exam fixture in `ai-data-truth.test.ts` separately compares grouped marks with individual answer reviews.
+
+## Round three baseline
+
 The fixture in `ai-data-speed.test.ts` uses 400 students, 40 tests and 365 days of attendance in a fresh PGlite database. Run `npx vitest run tests/unit/ai-data-speed.test.ts --maxWorkers=1` with DATABASE_URL unset. The suite prints elapsed milliseconds and logged Drizzle statements, limits query counts and checks the saved edits. Timings exclude database setup, the model and rendering.
 
 These are two individual runs on a shared Windows laptop, before and after batching student lookups. Other sessions were active. Compare SQL counts for the change in database work. Wall times varied considerably even when counts stayed the same. The latest run passed 56 checks. Eight of the 57 measurements exceeded the time budget.

@@ -22,8 +22,10 @@ export async function teacherScores({ db, scope }: ToolCtx, papers: Row[]) {
   return rows.map(({ id, ...r }) => ({ ...r, batch: papers.find(p => p.batch_id === id)!.batch }));
 }
 
+export type QuestionCount = {test:string;batch:string;question:number;wrong:number;attempts:number};
+
 // Rank the whole paper before selecting a student. Load only the selected attempts' answers.
-export async function examRows({ db, scope, now }: ToolCtx, range: Range, child?: StudentContext, topics = true, releasedOnly = false) {
+export async function examRows({ db, scope, now }: ToolCtx, range: Range, child?: StudentContext, topics = true, releasedOnly = false, questionCounts?: Map<string,QuestionCount>) {
   const list = child ? (await studentTests(db, child, now)).filter(t => t.state === "results") : (await listTests(db, scope, now)).filter(t => !releasedOnly || (t.resultsPublished && t.phase === "closed"));
   const visible = list.filter(t => (!range.batchIds || range.batchIds.includes(t.batchId)) &&
     (!range.from || todayIST(t.endsAt) >= range.from) && (!range.to || todayIST(t.endsAt) <= range.to));
@@ -53,13 +55,21 @@ export async function examRows({ db, scope, now }: ToolCtx, range: Range, child?
   const dates = new Map(visible.map(t => [t.id, todayIST(t.endsAt)]));
   for (const { r, name } of selected) {
     const t = papers.get(r.test)!;
-    const info = { test_id: t.id, test: t.title, batch: t.batchName, date: dates.get(t.id)!, student: name, student_id: r.student };
+    const info = { batch_id: t.batchId, test_id: t.id, test: t.title, batch: t.batchName, date: dates.get(t.id)!, student: name, student_id: r.student };
     const paper = qs.get(t.id) ?? [];
     marks.push({ ...info, score: (r.score ?? 0) / 100, maximum: paper.reduce((n, q) => n + q.marks, 0) / 100,
       rank: r.rank, batch_average: r.average / 100, participants: r.participants });
     if (topics) {
       const response = new Map((responses.get(r.attempt) ?? []).map(v => [v.testQuestionId, v.response]));
-      for (const p of reviewAnswers(paper, response).topics)
+      const result = reviewAnswers(paper, response);
+      if (questionCounts) for (const [i,answer] of result.review.entries()) {
+        const key = paper[i].id;
+        const counts = questionCounts.get(key) ?? {test:t.title,batch:t.batchName,question:answer.ord,wrong:0,attempts:0};
+        counts.attempts++;
+        if (answer.verdict === "wrong") counts.wrong++;
+        questionCounts.set(key,counts);
+      }
+      for (const p of result.topics)
         parts.push({ ...info, subject: p.subject, topic: p.chapter, score: p.obtained / 100, maximum: p.max / 100 });
     }
   }

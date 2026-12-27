@@ -37,7 +37,7 @@ export async function bindingFor(db: DB, tool: string, payload: Record<string, u
     const balance = enr.totalFeePaise - (paid - refunded);
     return {
       key: h(enr.status, enr.totalFeePaise, paid, refunded),
-      refresh: (p) => ({ ...p, lines: p.lines.map((l) => (l.label === "Balance after" ? { ...l, value: formatINR(balance - Number(payload.amountPaise)) } : l)), warnings: [...(p.warnings ?? []).filter((w) => !w.startsWith("The balance changed")), `The balance changed since you first saw this: it is now ${formatINR(balance)} before this payment.`] }),
+      refresh: (p) => ({ ...p, lines: p.lines.map((l) => (l.label === "Balance before" ? { ...l, value: formatINR(balance) } : l.label === "Balance after" ? { ...l, value: formatINR(balance - Number(payload.amountPaise)) } : l)), warnings: [...(p.warnings ?? []).filter((w) => !w.startsWith("The balance changed")), `The balance changed since you first saw this: it is now ${formatINR(balance)} before this payment.`] }),
     };
   }
   if (tool === "publish_test") {

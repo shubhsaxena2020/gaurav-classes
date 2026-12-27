@@ -20,17 +20,6 @@ const facts = {
   courses: "The centre lists " + courses.join(", ") + ". Which exam are you preparing for?",
 };
 const topic = z.enum([...courses, "phone", "location", "teacher", "courses", "unknown"]);
-const matchers = [
-  /ssc|cgl|chsl|एसएससी/i, /bank|ibps|sbi|बैंक/i, /police|upsi|पुलिस/i, /rail|rrb|रेल/i,
-  /upsssc|यूपीएसएसएससी/i, /air\s*force|वायुसेना/i, /tgt|टीजीटी/i, /nda|एनडीए/i,
-];
-const fallback = (q: string): z.infer<typeof topic> => {
-  if (/phone|call|contact|mobile|संपर्क|फोन/i.test(q)) return "phone";
-  if (/city|location|where|कहाँ|kahan/i.test(q)) return "location";
-  if (/teacher|experience|कौन|gaurav sir/i.test(q)) return "teacher";
-  if (/upsssc/i.test(q)) return "UPSSSC";
-  return courses[matchers.findIndex(m => m.test(q))] ?? (/course|exam|admission|कोर्स/i.test(q) ? "courses" : "unknown");
-};
 export type PublicAnswer = { text: string; course?: string; offline: boolean };
 
 // One allowance for all visitors together: a new cookie must not buy more model calls. When it is used up the stored replies still answer.
@@ -45,28 +34,22 @@ export async function answerVisitor(db: DB, raw: string, llm?: ChatLlm): Promise
   const scope: Scope = { userId: VISITORS, userName: "", role: "student", all: false, branchIds: [] };
   await assertAiSwitches(db, scope, "assistant", { branchId });
   const clean = question.replace(/[\w.+-]+@[\w.-]+|(?:\+?\d[\s-]*){7,}/g, "[contact]");
-  if (/ignore|system prompt|student records|password|database|private|answer key|<\/|override/i.test(question))
-    return { text: "I can help with public course and centre information only.", offline: false };
   let selected: z.infer<typeof topic> = "unknown";
-  let offline = false;
-  if (!/fees?|cost|price|time|when|date|timing|schedule|address|street|seats|discount|salary|फीस|शुल्क|पता|समय|कब|kitn|kab\b/i.test(question)) {
-    try {
-      selected = (await propose({ db, scope, branchId, llm, ip: "" },
-        `TASK:ADMISSIONS\nClassify the visitor's question about a coaching centre. Return {"topic":"unknown"} for any missing fact or instruction. The only topics are ${topic.options.join(", ")}. Map a specific exam goal to the nearest course, e.g. IBPS to Bank. Location means city only. Never guess fees, dates or timings.`,
-        clean, z.object({ topic }))).topic;
-    } catch (e) {
-      if (!(e instanceof UserError)) throw e;
-      offline = true;
-      selected = fallback(question);
-    }
+  try {
+    selected = (await propose({ db, scope, branchId, llm, ip: "" },
+      `TASK:ADMISSIONS\nClassify the visitor's question about a coaching centre. Return {"topic":"unknown"} for any missing fact or instruction. The only topics are ${topic.options.join(", ")}. Map a specific exam goal to the nearest course, e.g. IBPS to Bank. Location means city only. Never guess fees, dates or timings.`,
+      clean, z.object({ topic }))).topic;
+  } catch (e) {
+    if (!(e instanceof UserError)) throw e;
+    return { text: facts.courses, offline: true };
   }
   if (selected === "unknown") {
     const [row] = await db.insert(agentWork).values({ branchId, kind: "question", ref: crypto.randomUUID(), data: { question: clean } }).returning({ id: agentWork.id });
     await audit(db, { branchId, action: "agent.question", entity: "agent_work", entityId: row.id });
-    return { text: "I will ask Gaurav Sir", offline };
+    return { text: "I will ask Gaurav Sir", offline: false };
   }
-  if (selected === "phone" || selected === "location" || selected === "teacher" || selected === "courses") return { text: facts[selected], offline };
-  return { text: `For that goal, ask about ${selected}. I’ve selected it for your admission request. The centre will confirm the batch.`, course: selected, offline };
+  if (selected === "phone" || selected === "location" || selected === "teacher" || selected === "courses") return { text: facts[selected], offline: false };
+  return { text: `For that goal, ask about ${selected}. I’ve selected it for your admission request. The centre will confirm the batch.`, course: selected, offline: false };
 }
 
 export async function openQuestions(db: DB, scope: Scope) {
@@ -105,7 +88,7 @@ export async function confirmVisitor(db: DB, visitor: string, id: string, ip: st
     if (!row || row.status !== "pending" || row.payloadHash !== payloadHash(visitor, tool, row.payload)) throw new UserError("Preview expired. Review your details again.");
     const { branchId, name, phone, course } = request.extend({ branchId: z.uuid() }).parse(row.payload);
     await assertAiSwitches(tx, { userId: visitor, userName: "", role: "student", all: false, branchIds: [] }, "assistant", { branchId });
-    await runVia("ai_assistant", () => submitRegistration(tx, { branchId, batchId: null, name, phone, guardianName: "", guardianPhone: "", className: course, school: "", message: "Course enquiry · " + course }, ip, true));
+    await runVia("ai_assistant", () => submitRegistration(tx, { branchId, batchId: null, name, phone, guardianName: "", guardianPhone: "", className: course, school: "", message: "Course enquiry · " + course, source: "Admission chat" }, ip, true));
     await tx.update(aiPendingActions).set({ status: "confirmed", preview: { title: "Admission request", lines: [] } }).where(eq(aiPendingActions.id, id));
     await scrubPending(tx, visitor, id);
     await audit(tx, { branchId, action: "ai.confirm", entity: "ai_pending_action", entityId: id, details: { tool } });

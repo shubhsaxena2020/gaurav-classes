@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
-import { enrolments, feeInstalments, payments, refunds, students } from "@/db/schema";
+import { batches, branches, expenses, offlineMarks, enrolments, feeInstalments, payments, refunds, students } from "@/db/schema";
 import { todayIST } from "@/lib/money";
 import { listBatches, listProgrammes } from "../../../academic";
 import { workableBatches } from "../../../access";
@@ -68,6 +68,16 @@ export async function roster(ctx: ToolCtx, studentId?: string) {
 }
 
 export const records = [
+  dataset("expenses", "Centre expenses by spending date.", "fees.view", {branch:"text",date:"date",purpose:"text",amount:"rupees"},
+    async ({db,scope}) => (await db.select({branch:branches.name,date:expenses.spentOn,purpose:expenses.purpose,amount:expenses.amountPaise})
+      .from(expenses).innerJoin(branches,eq(expenses.branchId,branches.id)).where(branchCond(scope,expenses.branchId))).map(r=>({...r,amount:r.amount/100}))),
+  dataset("offline_marks", "Manually recorded test marks.", "tests.manage",
+    {batch:"text",student:"text",student_id:"text",test:"text",date:"date",score:"number",maximum:"number"}, async ({db,scope}) => {
+      const m = offlineMarks, ids = (await workableBatches(db,scope)).map(b=>b.id);
+      return (await db.select({batch:batches.name,student:students.name,student_id:m.studentId,test:m.test,date:m.takenOn,score:m.score,maximum:m.maximum})
+        .from(m).innerJoin(batches,eq(m.batchId,batches.id)).innerJoin(students,and(eq(m.studentId,students.id),eq(students.branchId,batches.branchId)))
+        .where(and(inArray(m.batchId,ids),isNull(students.deletedAt)))).map(r=>({...r,score:r.score/100,maximum:r.maximum/100}));
+    }),
   dataset("fee_plans", "Fee plans before discounts and tax.", "fees.view",
     { plan:"text", branch:"text", amount:"rupees", gst:"percent", instalments:"number", status:"text" },
     async ({db,scope})=>(await listFeePlans(db,scope)).map(p=>({plan:p.name,branch:p.branchName,amount:p.totalPaise/100,
@@ -101,14 +111,14 @@ export const records = [
     async ctx => (await balances(ctx)).map(r => r.fee)),
   dataset("instalments", "Active fee instalments by due date. Overdue starts the next day.", "fees.view", instalmentColumns,
     async ctx => (await balances(ctx)).flatMap(r => r.instalments)),
-  dataset("payments", "Receipts and refunds by transaction day. Sum net for collections. Filter kind payment for receipts.", "fees.view",
+  dataset("payments", "Fee receipts and fee refunds by transaction day. Sum net for fee collections after refunds. Filter kind payment for receipts.", "fees.view",
     { ...member, receipt: "text", date: "date", kind: "text", mode: "text", received: "rupees", refunded: "rupees", net: "rupees", cashier: "text" },
     ctx => movements(ctx)),
   dataset("cash_close", "Daily cash closes by branch.", "cash.close",
     { branch: "text", date: "date", expected: "rupees", counted: "rupees", difference: "rupees", cashier: "text" },
     async ({ db, scope }) => (await listCashCloses(db, scope, { limit: 2147483647 })).map(c => ({ branch: c.branchName, date: c.closeDate,
       expected: c.expectedPaise / 100, counted: c.countedPaise / 100, difference: (c.countedPaise - c.expectedPaise) / 100, cashier: c.closedByName }))),
-  dataset("batches", "Assigned batches with active enrolment counts.", "attendance.mark",
+  dataset("batches", "Scoped classes. Running means status is active. No date filter. Enrolled is the active student count.", "attendance.mark",
     { batch_id: "text", batch: "text", branch: "text", course: "text", status: "text", enrolled: "number", teachers: "text", capacity: "number" },
     async ({ db, scope }) => {
       const allowed = new Set((await workableBatches(db, scope)).map(b => b.id));

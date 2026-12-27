@@ -54,6 +54,7 @@ it("moves three accounts intact, keeps old attendance and accepts the next paisa
     report: await attendanceReport(db,scope,{month}),
     page: (await monthlyReport(db,scope,from,month)).rows,
     daily: await attendance(ctx,{from:week,to:today},undefined,false,ids.stuDemo),
+    yearly: await attendance(ctx,{from:addDays(today,-364),to:today,summary:true},undefined,false,ids.stuDemo),
     classes: (await classHistory(ctx,ids.teacherMath)).filter(r=>r.subject==="Transfer check").sort((a,b)=>a.date.localeCompare(b.date)),
     live: (await centreNow(db,scope,new Date(today+"T06:00:00+05:30"))).classes.filter(c=>lessons.some(o=>o.id===c.id)).map(c=>c.present),
     correction: (await correctableClasses(db,(await viewerContext(db,{id:ids.student,role:"student"}))!)).filter(r=>sheets.some(sh=>sh.id===r.sheetId)),

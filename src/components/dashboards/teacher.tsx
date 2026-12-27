@@ -5,28 +5,25 @@ import { buttonClass } from "@/components/ui/button-class";
 import { StatTile } from "@/components/ui/stat-tile";
 import { Table, Td, Th } from "@/components/ui/table";
 import { Bar } from "@/components/ui-parts";
-import { addDays, formatDate } from "@/lib/money";
+import { formatDate } from "@/lib/money";
 import { LOW_ATTENDANCE_PERCENT } from "@/lib/attendance-rules";
-import { classesOn, batchesWithAttendance, noticesPostedBy, testsNeedingWork, unmarkedClasses } from "@/server/dashboards";
-import { teacherFeedback } from "@/server/feedback";
-import { pendingRequestCount } from "@/server/requests";
+import { batchesWithAttendance, noticesPostedBy, testsNeedingWork } from "@/server/dashboards";
 import { syllabusForBatches } from "@/server/syllabus";
 import { formatHm } from "@/server/timetable";
 import { ClassItem, DashCard, SoftEmpty } from "./parts";
-import { getDb, prepareToday, type DashCtx } from "./context";
+import { teacherDay, feedback as recentFeedback, outstanding, requestCount, getDb, prepareToday, type DashCtx } from "./context";
 
 const markHref = (c: { batchId: string; id: string }, date: string) => `/attendance/${c.batchId}?date=${date}&class=${c.id}`;
 
 /** Four numbers for the teacher's day. */
 export async function TeacherKpis({ ctx }: { ctx: DashCtx }) {
   const db = await getDb();
-  const { scope, today, nowMin } = ctx;
   await prepareToday(ctx);
   const [classes, unmarked, requests, feedback] = await Promise.all([
-    classesOn(db, scope, today, 40),
-    unmarkedClasses(db, scope, { from: addDays(today, -7), to: today, today, nowMin, limit: 1 }),
-    pendingRequestCount(db, scope),
-    teacherFeedback(db, scope.userId, 30),
+    teacherDay(ctx, db),
+    outstanding(ctx, db),
+    requestCount(ctx, db),
+    recentFeedback(ctx, db),
   ]);
   const live = classes.filter((c) => !["cancelled", "rescheduled"].includes(c.status));
   const rated = feedback.filter((g) => g.average !== null);
@@ -52,7 +49,7 @@ export async function TeacherKpis({ ctx }: { ctx: DashCtx }) {
 export async function TeacherToday({ ctx }: { ctx: DashCtx }) {
   const db = await getDb();
   await prepareToday(ctx);
-  const rows = await classesOn(db, ctx.scope, ctx.today, 20);
+  const rows = (await teacherDay(ctx, db)).slice(0,20);
   return (
     <DashCard title="Today's classes" href="/timetable" linkLabel="My timetable" flush testId="teacher-today">
       {rows.length ? (
@@ -83,12 +80,12 @@ export async function TeacherToday({ ctx }: { ctx: DashCtx }) {
 /** What is waiting on this teacher: past classes with no attendance, tests that are open or have results to publish, requests. */
 export async function TeacherPending({ ctx }: { ctx: DashCtx }) {
   const db = await getDb();
-  const { scope, today, nowMin } = ctx;
+  const { scope, today } = ctx;
   await prepareToday(ctx);
   const [unmarked, tests, requests] = await Promise.all([
-    unmarkedClasses(db, scope, { from: addDays(today, -7), to: today, today, nowMin, limit: 4 }),
+    outstanding(ctx, db),
     testsNeedingWork(db, scope, new Date(), 4),
-    pendingRequestCount(db, scope),
+    requestCount(ctx, db),
   ]);
   const empty = !unmarked.total && !tests.length && !requests;
   return (
@@ -206,7 +203,7 @@ export async function TeacherBatches({ ctx }: { ctx: DashCtx }) {
 /** Recent session feedback ratings (anonymous aggregates) and the notices this teacher posted with how many recipients opened them. */
 export async function TeacherVoices({ ctx }: { ctx: DashCtx }) {
   const db = await getDb();
-  const [groups, notices] = await Promise.all([teacherFeedback(db, ctx.scope.userId, 30), noticesPostedBy(db, ctx.scope.userId, 4)]);
+  const [groups, notices] = await Promise.all([recentFeedback(ctx, db), noticesPostedBy(db, ctx.scope.userId, 4)]);
   return (
     <section aria-label="Feedback and notices" className="stagger grid gap-4 lg:grid-cols-2">
       <DashCard title="Class ratings" href="/feedback" linkLabel="Details" testId="teacher-feedback">

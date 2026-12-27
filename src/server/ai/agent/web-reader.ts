@@ -63,11 +63,16 @@ async function extract(raw: string, check: (address: string) => void | Promise<v
     text = pdf.pages.join("\n");
     if (!text.trim() && scan && official(url.hostname)) {
       text = await scan(bytes, signal);
-      title += " · scanned notice, page 1";
+      title += " · scanned notice, first two pages at most";
     }
   } else if (type === "text/plain") text = bytes.toString("utf8");
   else {
-    const root = parse(bytes.toString("utf8"));
+    // ASP.NET notice boards embed megabytes of view state in invisible form inputs.
+    // Do not feed those attributes to the synchronous DOM parser.
+    const html = bytes.toString("utf8").replace(/<input\b[^<>]*>/gi, "")
+      .replace(/<([a-z][\w:-]*)\s[^<>]*>/gi, (tag, name) => /^(a|time|meta)$/i.test(name) ? tag : "<" + name + ">");
+    // Reparenting thousands of unclosed elements can block the event loop past the deadline.
+    const root = parse(html, { parseNoneClosedTags: true });
     title = root.querySelector("title")?.text.trim().slice(0, 160) || title;
     if (research) {
       for (const meta of root.querySelectorAll("meta")) {
@@ -87,8 +92,8 @@ async function extract(raw: string, check: (address: string) => void | Promise<v
         } catch { /* Skip non-public links. */ }
       }
     }
-    for (const tag of root.querySelectorAll("script, style, noscript, svg, template, head")) tag.remove();
-    const main = root.querySelector("main") ?? root;
+    const main = root.querySelector("main") ?? root.querySelector("body") ?? root;
+    for (const tag of main.querySelectorAll("script, style, noscript, svg, template, head")) tag.remove();
     if (research) {
       for (const el of main.querySelectorAll("nav, footer, aside")) el.remove();
       for (const row of main.querySelectorAll("tr")) {

@@ -1,3 +1,4 @@
+import { measureGaps } from "./ai-measure";
 import { expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "@/db";
@@ -18,6 +19,8 @@ import "@/server/ai/agent/data";
 it.runIf(process.env.GC_PREFERENCES_LIVE === "1")(
   "recalls saved wishes and resolves the nickname on a fresh model call",
   async () => {
+    const gaps = measureGaps();
+    try {
     const db = await createTestDb("multi"),
       scope = makeScope((await loadAuthedUser(db, ids.owner))!);
     await db.update(batches).set({ name: "Police Evening" }).where(eq(batches.id, ids.batchGnMaths10));
@@ -79,6 +82,7 @@ it.runIf(process.env.GC_PREFERENCES_LIVE === "1")(
         expect((answer.model as { totals: { classes: number } }).totals.classes).toBe(expectedDays.reduce((n, r) => n + r.classes, 0));
       }
     }
+    } finally { console.log(gaps.stop()); }
   },
   100000,
 );

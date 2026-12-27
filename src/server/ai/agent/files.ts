@@ -51,7 +51,8 @@ export async function parseAttachment(file: File): Promise<Attachment> {
       const text = doc.parts.map(p => p.text).join("\n").trim();
       if (!text) throw new Error();
       if (text.length > MAX_SOURCE_CHARS) throw new UserError("Please split the document into shorter sections.");
-      return { ...base, ...doc, text };
+      const { retainExample } = await import("./documents/workbook");
+      return { ...base, ...doc, text, ...retainExample(doc.kind, bytes) };
     }
     const text = decode(bytes).trim();
     if (!text || /[\x00-\x08\x0e-\x1f]/.test(text)) throw new Error();
