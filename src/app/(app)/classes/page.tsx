@@ -1,0 +1,61 @@
+import { redirect } from "next/navigation";
+import { getDb, isDemoMode } from "@/db";
+import { requirePath, requirePerm, scopeOf } from "@/lib/auth";
+import { AuthzError, UserError } from "@/lib/errors";
+import { indiaTime } from "@/lib/live";
+import { formatDate, todayIST } from "@/lib/money";
+import { can } from "@/lib/permissions";
+import { workableBatches } from "@/server/access";
+import { createRoom, listRooms } from "@/server/live-classes";
+import { liveFeed } from "@/server/live-events";
+import { listOccurrences } from "@/server/occurrences";
+import { Badge, Card, LinkButton, PageHeader } from "@/components/ui";
+import { FeedRefresh } from "@/components/live/feed";
+import { NewClass } from "./new-class";
+
+async function create(_: { error?: string }, data: FormData) {
+  "use server";
+  let id: string;
+  try {
+    const user = await requirePerm("live.host");
+    id = await createRoom(await getDb(), scopeOf(user), Object.fromEntries(data));
+  } catch (e) {
+    if (e instanceof UserError || e instanceof AuthzError) return { error: e.message };
+    throw e;
+  }
+  redirect("/classes/" + id);
+}
+
+export default async function Classes({ searchParams }: { searchParams: Promise<{ slot?: string }> }) {
+  const s = scopeOf(await requirePath("/classes"));
+  const db = await getDb();
+  const { slot } = await searchParams;
+  const staff = can(s.role, "live.host");
+  const today = todayIST();
+  const [events, rooms, batches, slots] = await Promise.all([liveFeed(db, s), listRooms(db, s), workableBatches(db, s),
+    slot && staff ? listOccurrences(db, s, { from: today, to: today, limit: 200 }) : []]);
+  const current = slots.find(o => o.id === slot && o.live && o.status !== "completed");
+  const existing = current && rooms.find(r => r.occurrenceId === current.id);
+  if (existing) redirect("/classes/" + existing.id);
+  const options = batches.filter(b => b.active && (!slot || b.id === current?.batchId)).map(({ id, name }) => ({ id, name }));
+  return <>
+    <PageHeader title="Live classes" subtitle={isDemoMode() ? "Sample classes · India time" : "India time"} />
+    <FeedRefresh cursor={events[0]?.id ?? 0} />
+    <div className="grid items-start gap-5 lg:grid-cols-5">
+      {staff && <Card className="p-5 lg:col-span-2">
+        {options.length ? <NewClass action={create} batches={options} slot={current?.id} subject={current?.subject} /> : "No eligible batch or timetable slot."}
+      </Card>}
+      <div className="space-y-3 lg:col-span-3">
+        {!rooms.length && <p>No classes yet.</p>}
+        {rooms.map(r => <Card key={r.id} className="flex flex-wrap items-center justify-between gap-3 p-5">
+          <div className="min-w-0">
+            <Badge tone={r.endedAt ? "neutral" : r.startedAt ? "brand" : "ok"}>{r.endedAt ? "Ended" : r.startedAt ? "Live now" : "Scheduled"}</Badge>
+            <h2 className="my-1 text-xl font-bold wrap-anywhere">{r.title}</h2>
+            <p className="text-sm text-muted">{r.batch} · {formatDate(todayIST(r.plannedAt))} · {indiaTime(r.startedAt ?? r.plannedAt)}</p>
+          </div>
+          <LinkButton href={"/classes/" + r.id} variant={r.startedAt && !r.endedAt ? "primary" : "secondary"}>{r.endedAt ? "Review" : r.startedAt ? "Join class" : "Open room"}</LinkButton>
+        </Card>)}
+      </div>
+    </div>
+  </>;
+}

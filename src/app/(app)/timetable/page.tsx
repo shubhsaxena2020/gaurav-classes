@@ -258,6 +258,7 @@ function ClassRow({ c, canChange, canSubstitute, today, teachers }: { c: Occurre
           </span>
         )}
       </p>
+      {c.date === today && c.live && c.status !== "completed" && <LinkButton className="mt-2" size="sm" href={`/classes?slot=${c.id}`}>Start live class</LinkButton>}
       {canChange && <ClassActions canSubstitute={canSubstitute} c={{ id: c.id, date: c.date, today, startHm: formatHm(c.startMin), endHm: formatHm(c.endMin), room: c.room, teacherId: c.teacherId, teachers }} />}
     </li>
   );

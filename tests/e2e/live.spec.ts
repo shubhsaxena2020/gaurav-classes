@@ -1,0 +1,84 @@
+import { expect, test, type Page } from "@playwright/test";
+import { ACCOUNTS, expectNoHorizontalScroll, loginAs } from "./helpers";
+
+test.skip(!!process.env.E2E_BASE_URL?.includes("vercel.app"), "Requires a shared local demo database");
+test.use(process.env.PW_GPU ? { channel: "chrome", launchOptions: { args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] } } : {});
+const shots = process.env.LIVE_SHOTS;
+async function capture(page: Page, name: string) {
+  await expectNoHorizontalScroll(page);
+  if (shots) await page.screenshot({ path: shots + "/" + name + ".png", fullPage: true });
+}
+
+test("teacher and student share a class, board, doubt, poll and attendance", async ({ browser, page: teacher }) => {
+  const second = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  try {
+    const student = await second.newPage();
+    await loginAs(teacher, ACCOUNTS.teacher);
+    await loginAs(student, ACCOUNTS.student);
+    await teacher.goto("/classes");
+    const title = "Percentages " + Date.now();
+    await teacher.getByLabel("Batch", { exact: true }).selectOption({ label: "Class 10 Morning" });
+    await teacher.getByLabel("Class title").fill(title);
+    await teacher.getByRole("button", { name: "Start live class" }).click();
+    await expect(teacher.getByRole("heading", { name: title })).toBeVisible();
+    await student.goto("/home");
+    await student.getByRole("link", { name: "Live now · " + title }).click();
+    const board = student.getByLabel("Live whiteboard");
+    await expect(board).toBeVisible();
+    await expect(teacher.getByText("Demo Student", { exact: true }).first()).toBeVisible();
+    const box = (await teacher.getByLabel("Draw on board").boundingBox())!;
+    await teacher.mouse.move(box.x + 30, box.y + 30);
+    await teacher.mouse.down();
+    await teacher.mouse.move(box.x + 200, box.y + 90, { steps: 14 });
+    await teacher.mouse.up();
+    await expect(board).toHaveAttribute("data-strokes", "1");
+    expect(await board.evaluate((el: HTMLCanvasElement) => el.getContext("2d")!.getImageData(0, 0, 1200, 675).data.some(v => v < 100))).toBe(true);
+    await student.getByLabel("Message type").selectOption("doubt");
+    await student.getByLabel("Message", { exact: true }).fill("Can we use a fraction?");
+    await student.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(teacher.getByText("Can we use a fraction?")).toBeVisible();
+    await teacher.getByRole("button", { name: "Mark answered" }).click();
+    await expect(student.getByText("Answered", { exact: true })).toBeVisible();
+    await teacher.getByLabel("Poll question").fill("25% of 80? A 10  B 20  C 30  D 40");
+    await teacher.getByRole("button", { name: "Ask poll" }).click();
+    await student.getByRole("button", { name: "Vote B" }).click();
+    await expect(teacher.getByRole("button", { name: "Vote B" })).toContainText("100%");
+    await capture(student, "student-phone");
+    await teacher.getByRole("button", { name: "End class", exact: true }).click();
+    await teacher.getByRole("button", { name: "Finish class" }).click();
+    await expect(student.getByText("Class ended", { exact: true })).toBeVisible();
+    const mark = teacher.getByRole("checkbox", { name: /Demo Student/ });
+    await expect(mark).toBeVisible();
+    await mark.check();
+    await teacher.getByRole("button", { name: "Confirm attendance" }).click();
+    await expect(teacher.getByText("Attendance confirmed")).toBeVisible();
+    await teacher.reload();
+    await expect(teacher.getByText("Attendance confirmed")).toBeVisible();
+    if (shots) {
+      await teacher.goto("/classes/00000000-0000-4000-8000-000000026001");
+      await expect(teacher.getByLabel("Live whiteboard")).toHaveAttribute("data-strokes", "6");
+      await capture(teacher, "teacher-laptop");
+      await student.goto("/classes/00000000-0000-4000-8000-000000026001");
+      await expect(student.getByLabel("Live whiteboard")).toHaveAttribute("data-strokes", "6");
+      await capture(student, "board-phone");
+    }
+  } finally {
+    await second.close();
+  }
+});
+
+test("live dashboard and wall mode", async ({ page }) => {
+  await loginAs(page, ACCOUNTS.owner);
+  await page.goto("/live");
+  await expect(page.getByRole("heading", { name: /Running now/ })).toBeVisible();
+  await expect(page.getByText("Speed maths · Squaring numbers")).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(800);
+  await capture(page, "dashboard-laptop");
+  await page.getByRole("button", { name: "Wall mode" }).click();
+  await expect(page.getByRole("button", { name: "Exit wall" })).toBeVisible();
+  await capture(page, "wall");
+  await page.getByRole("button", { name: "Exit wall" }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture(page, "dashboard-phone");
+});

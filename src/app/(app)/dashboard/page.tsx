@@ -1,6 +1,9 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { requirePath, scopeOf } from "@/lib/auth";
+import { FeedRefresh } from "@/components/live/feed";
+import { liveFeed } from "@/server/live-events";
+import { getDb } from "@/db";
 import { todayIST } from "@/lib/money";
 import { can } from "@/lib/permissions";
 import { BranchCollections, BranchDues, BranchKpis, BranchQueue, BranchToday } from "@/components/dashboards/branch";
@@ -36,6 +39,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   ) : undefined;
   return (
     <>
+      <FeedRefresh cursor={(await liveFeed(await getDb(), ctx.scope))[0]?.id ?? 0} />
       <ActionBar secondary={secondary} primary={primary} />
       <div className="space-y-4" data-testid={owner ? "dash-owner" : "dash-branch"}>
         <Suspense fallback={<TilesSkeleton n={4} />}>{owner ? <OwnerKpis ctx={ctx} /> : <BranchKpis ctx={ctx} />}</Suspense>
