@@ -19,7 +19,8 @@ export const fileSpec = z.strictObject({
     z.strictObject({ type: z.literal("chart"), ref, kind: kinds, label: short, values: z.array(short).min(1).max(6) }),
     z.strictObject({ type: z.literal("stats"), items: z.array(stat).min(1).max(24) }),
     z.strictObject({ type: z.literal("person_report"), ref }),
-    z.strictObject({ type: z.literal("questions"), test: short.describe("Saved test title or ID"), with_answers: z.boolean().optional(),
+    z.strictObject({ type: z.literal("questions"), test: short.describe("Saved test title or ID"), with_answers: z.boolean().optional().describe("Legacy. Never puts answers in a paper. Use a separate key_only file."),
+      sets: z.array(z.enum(["A", "B", "C"])).min(1).max(3).optional(),
       answer_sheet: z.boolean().optional(), key_only: z.boolean().optional().describe("Make a separate staff answer key with solutions") }),
     z.strictObject({ type: z.literal("page_break") }),
   ])).min(1).max(80),
@@ -27,7 +28,7 @@ export const fileSpec = z.strictObject({
 export type Spec = z.infer<typeof fileSpec>;
 type Input = Spec["blocks"][number];
 export type Questions = Extract<Input, { type: "questions" }>;
-export type Paper = { type: "paper"; title: string; minutes: number; marks: number; sheet?: boolean; keyOnly?: boolean;
+export type Paper = { type: "paper"; title: string; minutes: number; marks: number; sheet?: boolean; keyOnly?: boolean; penalty: string;
   questions: { section: string; stem: string; options: string[]; solution?: string }[] };
 export type Grid = { type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds> };
 export type Stat = { label: string; value: Cell; unit: CellType };
@@ -124,12 +125,18 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
       }
       case "questions":
         if (!["docx", "pdf"].includes(spec.format)) throw new UserError("Choose PDF or Word for a test paper.");
-        add(await paper(b));
+        if (spec.blocks.length !== 1) throw new UserError("Use one questions block per file. Make a separate answer key.");
+        for (const set of new Set(b.sets ?? ["A"] as const)) {
+          if (blocks.length) add({ type: "page_break" });
+          add(await paper({ ...b, sets: [set] }));
+        }
         break;
       default: add(b);
     }
   }
-  return { title: spec.title, subtitle: spec.subtitle, date: formatDate(todayIST(now)), blocks };
+  const first = blocks[0];
+  return { title: first?.type === "paper" ? (first.keyOnly ? "Answer key and solutions" : "Question paper") : spec.title,
+    subtitle: first?.type === "paper" ? undefined : spec.subtitle, date: formatDate(todayIST(now)), blocks };
 }
 
 export function lines(b: Extract<Block, { type: "heading" | "paragraph" | "list" }>) {

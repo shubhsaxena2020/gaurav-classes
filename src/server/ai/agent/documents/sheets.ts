@@ -1,15 +1,18 @@
 import { isRealDate } from "@/lib/money";
 import type { Cell, CellType } from "../work";
-import { centre, empty, labels, lines, type DocumentSpec, type Output } from "./spec";
+import { centre, empty, labels, lines, type DocumentSpec, type Grid, type Output } from "./spec";
+import { addCharts, type OfficeChart } from "./office-charts";
 
-type Sheet = { title: string; note: string; labels: string[]; units: CellType[]; rows: Cell[][]; totals?: boolean };
+type Sheet = { title: string; note: string; labels: string[]; units: CellType[]; rows: Cell[][]; totals?: boolean[]; chart?: Grid };
 function sheets(doc: DocumentSpec) {
   const out: Sheet[] = [];
   let notes: string[] = [];
   for (const b of doc.blocks) {
     if (b.type === "table" || b.type === "chart") {
       out.push({ title: b.title, note: [...notes, b.basis].filter(Boolean).join("\n"), labels: labels(b),
-        units: b.columns.map(c => c.type), rows: b.rows, totals: b.type === "table" });
+        units: b.columns.map(c => c.type), rows: b.rows, chart: b.type === "chart" ? b : undefined,
+        totals: b.columns.map(c => b.type === "table" && (c.type === "rupees" || c.type === "number" &&
+          !/^(rank|score|maximum|percent|participants|rating|instalment|.*average|avg_|min_|max_)/.test(c.key))) });
     } else if (b.type === "stats") {
       out.push({ title: "Summary", note: notes.join("\n"), labels: b.items.map(i => i.label),
         units: b.items.map(i => i.unit), rows: [b.items.map(i => i.value)] });
@@ -43,13 +46,15 @@ const formats = { percent: "0.00%", rupees: '"₹"#,##0.00;[Red]-"₹"#,##0.00',
 export async function xlsx(doc: DocumentSpec): Promise<Output> {
   const { default: Excel } = await import("exceljs");
   const book = new Excel.Workbook();
+  const charts: OfficeChart[] = [];
   book.creator = centre;
   book.title = doc.title;
   book.calcProperties.fullCalcOnLoad = true;
   for (const [index, data] of sheets(doc).entries()) {
     const name = (index + 1 + " " + data.title).replace(/[:\\/?*[\]']/g, " ").slice(0, 31).trim();
     const ws = book.addWorksheet(name, { views: [{ state: "frozen", ySplit: 3, showGridLines: false }],
-      pageSetup: { orientation: data.labels.length > 5 ? "landscape" : "portrait", fitToPage: true, fitToHeight: 0, printTitlesRow: "1:3" } });
+      pageSetup: { orientation: data.chart || data.labels.length > 5 ? "landscape" : "portrait", fitToPage: true, fitToHeight: 0, printTitlesRow: "1:3" } });
+    if (data.chart && data.rows.length) charts.push({ grid: data.chart, index: index + 1, sheet: name });
     const n = data.labels.length;
     ws.headerFooter.oddFooter = "&L" + centre + "&R&P / &N";
     ws.columns = data.labels.map((label, i) => {
@@ -77,10 +82,10 @@ export async function xlsx(doc: DocumentSpec): Promise<Output> {
       }));
     }
     if (!data.rows.length) ws.addRow([empty]);
-    const total = data.totals && data.rows.length && data.units.some(u => u === "rupees" || u === "number");
+    const total = data.rows.length && data.totals?.some(Boolean);
     if (total) {
       ws.addRow(data.units.map((u, i) => {
-        if (u !== "rupees" && u !== "number") return i === 0 ? "Total" : null;
+        if (!data.totals?.[i]) return i === 0 ? "Total" : null;
         const col = ws.getColumn(i + 1).letter;
         const result = data.rows.reduce((s, r) => s + (typeof r[i] === "number" ? r[i] : 0), 0);
         return { formula: "SUBTOTAL(109," + col + "4:" + col + (3 + data.rows.length) + ")", result };
@@ -101,5 +106,5 @@ export async function xlsx(doc: DocumentSpec): Promise<Output> {
       });
     });
   }
-  return { bytes: Buffer.from(await book.xlsx.writeBuffer()), parts: book.worksheets.length };
+  return { bytes: addCharts(Buffer.from(await book.xlsx.writeBuffer()), charts), parts: book.worksheets.length };
 }

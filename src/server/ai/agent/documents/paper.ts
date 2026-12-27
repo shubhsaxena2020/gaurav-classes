@@ -11,27 +11,53 @@ export async function loadPaper(ctx: ToolCtx, block: Questions): Promise<Paper> 
   if (matches.length !== 1) throw new UserError(matches.length ? "Several tests have that title. Use the test ID." : "Choose a saved test from your classes.");
   const { test, questions } = await getTestForStaff(ctx.db, ctx.scope, matches[0].id, ctx.now);
   if (!questions.length) throw new UserError("Add questions to this test first.");
-  return {
-    type: "paper", title: test.title, minutes: test.durationMin, marks: questions.reduce((n, q) => n + q.marks, 0) / 100,
-    sheet: block.answer_sheet, keyOnly: block.key_only,
-    questions: questions.map((q, i) => {
-      const options = q.options as string[];
-      const answer = q.answer as { options: number[] } | { value: number };
-      const choice = (n: number) => String.fromCharCode(n + 65) + ". " + options[n];
-      const marks = "+" + q.marks / 100 + (q.negative ? " / −" + q.negative / 100 : "");
-      const section = [q.subjectName, { mcq_single: "Choose one", mcq_multi: "Choose all that apply", numeric: "Numerical answers" }[q.type]].filter(Boolean).join("  ·  ");
-      return { section, stem: (i + 1) + ".  " + q.body + "   [" + marks + "]", options: options.map((_, n) => choice(n)),
-        solution: block.with_answers || block.key_only
-          ? (i + 1) + ".  " + ("options" in answer ? answer.options.map(choice).join(", ") : answer.value) + "\n" + (q.explanation || "No solution recorded.")
-          : undefined };
-    }),
-  };
+  return arrange(test, questions, block);
 }
 
+type Snapshot = Awaited<ReturnType<typeof getTestForStaff>>;
+export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
+  questions: Pick<Snapshot["questions"][number], "type" | "subjectName" | "marks" | "negative" | "options" | "answer" | "body" | "explanation">[],
+  block: Questions): Paper {
+  const set = block.sets?.[0] ?? "A";
+  const out: Paper["questions"] = [];
+  const penalties = new Map<number, number[]>();
+  const sections = Map.groupBy(questions, q => [q.subjectName,
+    { mcq_single: "Choose one", mcq_multi: "Choose all that apply", numeric: "Numerical answers" }[q.type]].filter(Boolean).join("  ·  "));
+  for (const [label, group] of sections) {
+    const marks = group.reduce((s, q) => s + q.marks, 0) / 100;
+    const section = label + "    /    " + marks + (marks === 1 ? " mark" : " marks");
+    // Permute within each section only. The paper and key share the same immutable test snapshot and ordering.
+    const shift = set === "B" ? Math.ceil(group.length / 3) : set === "C" ? Math.ceil(group.length * 2 / 3) : 0;
+    for (const q of [...group.slice(shift), ...group.slice(0, shift)]) {
+      const n = out.length + 1, options = q.type === "numeric" ? [] : q.options as string[];
+      const choice = (i: number) => String.fromCharCode(i + 65) + ". " + options[i];
+      const entry: Paper["questions"][number] = { section, stem: n + ".  " + q.body + "   [" + q.marks / 100 + "]", options: options.map((_, i) => choice(i)) };
+      if (block.key_only) {
+        const answer = q.answer as { options: number[] } | { value: number };
+        entry.solution = n + ".  " + ("options" in answer ? answer.options.map(choice).join(", ") : answer.value) + "\n" + (q.explanation || "No solution recorded.");
+      }
+      if (!penalties.has(q.negative)) penalties.set(q.negative, []);
+      penalties.get(q.negative)!.push(n);
+      out.push(entry);
+    }
+  }
+  const penalty = penalties.size === 1 && penalties.has(0) ? "No negative marking." :
+    "Deduction for a wrong answer: " + [...penalties].map(([p, nums]) => p / 100 + (p === 100 ? " mark" : " marks") +
+      (penalties.size > 1 ? " on questions " + nums.join(", ") : "")).join(". ") + ".";
+  return { type: "paper", title: test.title + "   /   Set " + set, minutes: test.durationMin, marks: questions.reduce((n, q) => n + q.marks, 0) / 100,
+    sheet: !block.key_only && block.answer_sheet, keyOnly: block.key_only, penalty, questions: out };
+}
+
+export const fields = ["Name _____________________________________      Roll no. ____________________",
+  "Batch _____________________________________      Date _______________________"];
+export const signatures = "Student signature ______________________      Invigilator _____________________";
 export const instructions = (p: Paper) => [
   p.minutes + " minutes     /     " + p.marks + " marks     /     " + p.questions.length + " questions",
-  "Name _____________________________________      Roll no. ____________________",
-  "Follow each section’s instructions. Marks and any penalty for a wrong answer appear in brackets.",
+  fields[0], "Marks are shown in brackets. " + p.penalty,
 ];
-export const sheetRows = (p: Paper) => Array.from({ length: Math.ceil(p.questions.length / 4) }, (_, i) =>
-  Array.from({ length: 4 }, (_, j) => i * 4 + j < p.questions.length ? (i * 4 + j + 1) + ".  __________" : ""));
+export function sheetRows(p: Paper) {
+  const answers = p.questions.map((q, i) => (i + 1) + ".  " + (q.options.length
+    ? q.options.map((_, j) => String.fromCharCode(0x24b6 + j)).join("  ") : "____________"));
+  const n = Math.ceil(answers.length / 4);
+  return answers.slice(0, n).map((_, i) => Array.from({ length: 4 }, (_, j) => answers[i + n * j] ?? ""));
+}

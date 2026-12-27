@@ -6,6 +6,7 @@ import { extractPdfText } from "@/server/ai/testgen/extract";
 import { pdf } from "@/server/ai/agent/documents/pdf";
 import { slides } from "@/server/ai/agent/documents/slides";
 import { word } from "@/server/ai/agent/documents/word";
+import { arrange } from "@/server/ai/agent/documents/paper";
 import { WorkResults } from "@/server/ai/agent/work";
 import { fileSpec, resolveSpec, type Spec } from "@/server/ai/agent/documents/spec";
 import { csv, xlsx } from "@/server/ai/agent/documents/sheets";
@@ -101,5 +102,38 @@ describe("assistant documents", () => {
     const chart = strFromU8(deck["ppt/charts/chart1.xml"]);
     for (const r of records().all()[0].rows) expect(chart).toContain("<c:v>" + r.fee + "</c:v>");
     expect(Object.keys(deck).some(k => k.startsWith("ppt/embeddings/") && k.endsWith(".xlsx"))).toBe(true);
+    const excel = unzipSync((await xlsx(doc)).bytes);
+    expect(strFromU8(excel["xl/worksheets/sheet1.xml"])).toContain("rIdDrawing");
+    expect(strFromU8(excel["xl/charts/chart1.xml"])).toContain("'1 Fee register'!$B$4:$B$7");
+    expect(strFromU8(excel["xl/charts/chart1.xml"])).toContain("3.15");
+    const writer = unzipSync((await word(doc)).bytes);
+    expect(strFromU8(writer["word/document.xml"])).toContain("<c:chart ");
+    expect(strFromU8(writer["word/charts/chart1.xml"])).toContain("externalData");
+    expect(unzipSync(writer["word/embeddings/data1.xlsx"])["xl/worksheets/sheet1.xml"]).toBeDefined();
+  });
+  it("keeps every answer out of question papers and matches three independently generated keys", async () => {
+    const snapshots = Array.from({ length: 12 }, (_, i) => ({ subjectName: "Maths", type: i < 9 ? "mcq_single" as const : "numeric" as const,
+      body: "Item " + i, options: ["red", "blue", "orange", "green"], answer: i < 9 ? { options: [i % 4] } : { value: i },
+      explanation: "SECRET-" + i, marks: 200, negative: 50 }));
+    const test = { title: "Test", durationMin: 45 };
+    const spec: Spec = { title: "Test", format: "pdf", blocks: [{ type: "questions", test: "Test", with_answers: true, answer_sheet: true, sets: ["A", "B", "C"] }] };
+    const make = (format: Spec["format"]) => resolveSpec({ ...spec, format }, new WorkResults(), new Date(), async b => arrange(test, snapshots, b));
+    const doc = await make("pdf");
+    const papers = doc.blocks.filter(b => b.type === "paper");
+    expect(new Set(papers.map(p => p.questions[0].stem)).size).toBe(3);
+    for (const [index, p] of papers.entries()) {
+      const key = arrange(test, snapshots, { type: "questions", test: "Test", sets: [(["A","B","C"] as const)[index]], key_only: true });
+      expect(p.questions).toHaveLength(12);
+      p.questions.forEach((q, i) => {
+        expect(q.solution).toBeUndefined();
+        expect(key.questions[i].solution?.split("\n")[1]).toBe("SECRET-" + /Item (\d+)/.exec(q.stem)![1]);
+      });
+    }
+    const pages = (await extractPdfText((await pdf(doc)).bytes)).pages.join(" ");
+    expect(pages).not.toMatch(/SECRET|Answer key/);
+    expect(pages).toContain("Invigilator");
+    const writer = unzipSync((await word(await make("docx"))).bytes);
+    for (const part of Object.values(writer)) expect(strFromU8(part)).not.toMatch(/SECRET|Answer key/);
+    for (const f of ["xlsx","csv","pptx"] as const) await expect(make(f)).rejects.toThrow(/PDF or Word/);
   });
 });

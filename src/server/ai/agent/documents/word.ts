@@ -1,17 +1,19 @@
 import { AlignmentType, BorderStyle, Document, Footer, Header, HeadingLevel, Packer, PageNumber, Paragraph,
   Table, TableCell, TableLayoutType, TableRow, TextRun, WidthType } from "docx";
 import { cells, centre, display, empty, labels, numeric, type DocumentSpec, type Output, type Paper } from "./spec";
-import { instructions, sheetRows } from "./paper";
+import { fields, instructions, sheetRows, signatures } from "./paper";
+import { addCharts, type OfficeChart } from "./office-charts";
 
 const navy = "173951", teal = "00796F", muted = "52697B";
 const none = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
-function table(rows: string[][], align: boolean[] = [], questions = false) {
+function table(rows: string[][], align: boolean[] = [], questions = false, omr = false) {
   const count = rows[0].length;
   const widths = Array(count).fill(Math.floor(9870 / count));
   return new Table({
     width: { size: 100, type: WidthType.PERCENTAGE }, layout: TableLayoutType.FIXED, columnWidths: widths,
-    borders: { top: none, bottom: none, left: none, right: none, insideHorizontal: none, insideVertical: none },
-    margins: { top: 85, bottom: 85, left: 90, right: 90 },
+    borders: { top: none, bottom: none, left: none, right: none, insideHorizontal: none,
+      insideVertical: questions ? { style: BorderStyle.SINGLE, size: 4, color: "B2D3D6" } : none },
+    margins: { top: omr ? 50 : 85, bottom: omr ? 50 : 85, left: 90, right: 90 },
     rows: rows.map((row, i) => {
       const head = !questions && i === 0;
       return new TableRow({ tableHeader: head, cantSplit: true, children: row.map((s, j) => new TableCell({
@@ -19,7 +21,7 @@ function table(rows: string[][], align: boolean[] = [], questions = false) {
         shading: { fill: head ? navy : questions || i % 2 ? "FFFFFF" : "EDF4F6" },
         children: s.split("\n").map((line, n) => new Paragraph({
           alignment: align[j] ? AlignmentType.RIGHT : AlignmentType.LEFT, spacing: { after: 0 },
-          children: [new TextRun({ text: line, bold: head || questions && n === 0, size: questions ? 21 : count > 6 ? 17 : 19, color: head ? "FFFFFF" : navy })],
+          children: [new TextRun({ text: line, font: omr ? "Segoe UI Symbol" : undefined, bold: head || questions && !omr && n === 0, size: questions ? 21 : count > 6 ? 17 : 19, color: head ? "FFFFFF" : navy })],
         })),
       })) });
     }),
@@ -28,6 +30,7 @@ function table(rows: string[][], align: boolean[] = [], questions = false) {
 
 export async function word(doc: DocumentSpec): Promise<Output> {
   const children: (Paragraph | Table)[] = [];
+  const charts: OfficeChart[] = [];
   const heading = (text: string, pageBreakBefore = false) => children.push(new Paragraph({ heading: HeadingLevel.HEADING_1, text, keepNext: true, pageBreakBefore }));
   const note = (text: string) => children.push(new Paragraph({ children: [new TextRun({ text, color: muted, size: 20 })] }));
   const paragraph = (text: string) => children.push(new Paragraph({ text }));
@@ -39,20 +42,21 @@ export async function word(doc: DocumentSpec): Promise<Output> {
       for (let i = 0; i < p.questions.length;) {
         const q = p.questions[i], next = p.questions[i + 1];
         if (section !== q.section) heading(section = q.section);
-        const pair = next && q.section === next.section && [q, next].every(a => a.stem.length < 115 && a.options.every(o => o.length < 42));
+        const pair = next && q.section === next.section;
         const row = pair ? [q, next] : [q];
-        children.push(table([row.map(a => [a.stem, ...a.options].join("\n"))], [], true));
+        children.push(table([row.map(a => [a.stem, ...a.options.length ? a.options : Array(3).fill("_______________________________")].join("\n"))], [], true));
         i += row.length;
       }
       if (p.sheet) {
         heading("Answer sheet", true);
         note(p.title);
-        note(instructions(p)[1]);
-        children.push(table([Array(4).fill("Answer"), ...sheetRows(p)]));
+        fields.forEach(note);
+        note("Fill the circle for each chosen option. Write numerical answers on the line.");
+        children.push(table(sheetRows(p), [], true, true));
+        note(signatures);
       }
     }
-    if (p.questions[0]?.solution) {
-      heading("Answer key and solutions", !p.keyOnly);
+    if (p.keyOnly) {
       note(p.title);
       for (const q of p.questions) {
         const [answer, ...steps] = q.solution!.split("\n");
@@ -78,9 +82,14 @@ export async function word(doc: DocumentSpec): Promise<Output> {
         break;
       case "chart": case "table":
         heading(b.title);
-        if (b.basis) note(b.basis);
+        if (b.basis) children.push(new Paragraph({ keepNext: true, children: [new TextRun({ text: b.basis, color: muted, size: 20 })] }));
         if (!b.rows.length) note(empty);
-        else children.push(table([labels(b), ...b.rows.map(row => cells(b, row))], b.columns.map(c => numeric(c.type))));
+        else if (b.type === "chart") {
+          const { xlsx } = await import("./sheets");
+          const data = await xlsx({ ...doc, blocks: [{ ...b, type: "table", title: "Data" }] });
+          charts.push({ grid: b, index: charts.length + 1, sheet: "1 Data", workbook: data.bytes });
+          paragraph("rIdChart" + charts.length);
+        } else children.push(table([labels(b), ...b.rows.map(row => cells(b, row))], b.columns.map(c => numeric(c.type))));
         break;
     }
   }
@@ -99,5 +108,5 @@ export async function word(doc: DocumentSpec): Promise<Output> {
       children,
     }],
   });
-  return { bytes: await Packer.toBuffer(file) };
+  return { bytes: addCharts(await Packer.toBuffer(file), charts) };
 }

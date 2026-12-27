@@ -3,7 +3,7 @@ import { join } from "node:path";
 import PDFDocument from "pdfkit";
 import { UserError } from "@/lib/errors";
 import { cells, centre, display, empty, labels, lines, numeric, type DocumentSpec, type Grid, type Output, type Paper } from "./spec";
-import { instructions, sheetRows } from "./paper";
+import { fields, instructions, signatures } from "./paper";
 
 // Hind, SIL OFL 1.1 (google/fonts, ofl/hind). Literal paths also let Next trace the assets.
 let regular: Buffer, bold: Buffer;
@@ -179,37 +179,60 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
       for (let i = 0; i < p.questions.length;) {
         const q = p.questions[i];
         const pair = p.questions[i + 1];
-        const two = pair && q.section === pair.section && [q, pair].every(a => a.stem.length < 115 && a.options.every(o => o.length < 42));
+        const two = pair && q.section === pair.section;
         const width = two ? (w - 24) / 2 : w;
         const group = two ? [q, pair] : [q];
-        const h = Math.max(...group.map(a => height(a.stem, width, 10.5, true) + height(a.options.join("\n"), width, 10))) + 12;
-        if (section !== q.section) {
+        const h = Math.max(...group.map(a => height(a.stem, width, 10.5, true) + (a.options.length ? height(a.options.join("\n"), width, 10) : 61))) + 12;
+        if (section !== q.section || y + h > bottom) {
           section = q.section;
           room(h + height(section, w, 12, true) + 6);
           para(section, 12, true, teal);
         }
         room(h);
+        if (two) rect(margin + w / 2, y, 0.55, h - 3, "#BCD3D8");
         group.forEach((a, j) => {
           const x = margin + j * (width + 24);
           text(a.stem, x, y, width, 10.5, true);
-          text(a.options.join("\n"), x, y + height(a.stem, width, 10.5, true) + 2, width, 10);
+          const top = y + height(a.stem, width, 10.5, true) + 2;
+          if (a.options.length) text(a.options.join("\n"), x, top, width, 10);
+          else for (let k = 1; k <= 3; k++) rect(x, top + 18 * k, width, .4, "#B5C9CF");
         });
         i += group.length;
         y += h;
       }
       if (p.sheet) {
-        page(false);
-        para("Answer sheet", 19, true);
-        para(p.title);
-        para(instructions(p)[1], 10);
-        table(["Answer", "Answer", "Answer", "Answer"], sheetRows(p), []);
+        for (let start = 0; start < p.questions.length; start += 100) {
+          page(false);
+          para("Answer sheet", 19, true);
+          para(p.title, 11, true, teal);
+          fields.forEach(s => para(s, 10));
+          para("Fill the circle for each chosen option. Write numerical answers on the line.", 10);
+          const entries = p.questions.slice(start, start + 100);
+          const perCol = Math.ceil(entries.length / 4);
+          const step = Math.min(30, (bottom - y - 42) / perCol);
+          entries.forEach((q, i) => {
+            const x = margin + Math.floor(i / perCol) * w / 4, top = y + (i % perCol) * step;
+            if (i % 5 === 0) rect(x, top, w / 4 - 4, .5, "#BCD3D8");
+            text(String(start + i + 1), x, top + 4, 20, 9, true);
+            if (!q.options.length) rect(x + 23, top + 15, w / 4 - 32, .55, muted);
+            else q.options.forEach((_, j) => {
+              const cx = x + 30 + j * (w / 4 - 30) / q.options.length;
+              d.circle(cx, top + 11, 6.3).lineWidth(.75).stroke(muted);
+              text(String.fromCharCode(65 + j), cx - 2.6, top + 5.2, 10, 8, false, muted);
+            });
+          });
+          y += perCol * step + 18;
+          para(signatures, 10);
+        }
       }
     }
-    if (p.questions[0]?.solution) {
-      if (!p.keyOnly) page(false);
-      para("Answer key and solutions", 18, true);
+    if (p.keyOnly) {
       para(p.title, 11, true, teal);
-      for (const q of p.questions) para(q.solution!, 10.5);
+      for (const q of p.questions) {
+        const h = height(q.solution!, w, 10.5);
+        if (h <= bottom - 58) room(h);
+        para(q.solution!, 10.5);
+      }
     }
   }
 
