@@ -71,7 +71,8 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
   const eligible = people.filter(p => !args.kind || !specified || p.kind === args.kind);
   const exactChoice = eligible.filter(p => option(p) === args.name || option(p) + " · " + p.id.slice(-6) === args.name || p.id === args.name);
   // A fragment inside a different first name is not evidence of identity.
-  const matches = linked ? people : exactChoice.length ? exactChoice : eligible.filter(p => matchRank(args.name, p.name) &&
+  const self = linked && /^(?:(?:my|the|our|linked|selected)\s+)*(?:me|myself|child|daughter|son|learner|student|she|he|her|him)$/i.test(args.name.trim());
+  const matches = self ? people : exactChoice.length ? exactChoice : eligible.filter(p => matchRank(args.name, p.name) &&
     args.name.toLowerCase().trim().split(/\s+/).every(word => p.name.toLowerCase().split(/\s+/).some(part => part.startsWith(word))));
   if (!matches.length) throw new UserError("No matching person in your records.");
   if (!linked && matches.length === 1 && !exactChoice.length) {
