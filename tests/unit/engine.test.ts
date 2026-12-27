@@ -107,7 +107,7 @@ describe("streaming assistant", () => {
     expect(out.cards.some(c => c.type === "result")).toBe(true);
     expect(events.at(-1)).toMatchObject({ type: "done", outcome: "answer" });
     const steps = events.flatMap(e => e.type === "step" ? [e.step] : []);
-    expect(steps.filter(s => s.status === "running")).toHaveLength(5);
+    expect(steps.filter(s => s.status === "running")).toHaveLength(6);
     for (const s of steps) expect(steps.filter(x => x.id === s.id).map(x => x.status)).toEqual(["running", "done"]);
     expect(await refreshReport(ctx(owner), card!.source!)).toMatchObject({ series: card!.series });
     await expect(refreshReport(ctx(teacher), card!.source!)).rejects.toThrow();

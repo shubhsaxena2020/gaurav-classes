@@ -114,7 +114,7 @@ describe("provider and gateway", () => {
     await expect(runTurn(ctx(adminKal, stub(say("hi"))), "hi")).rejects.toThrow(/switched off/);
     const capped = await scopeFor(DEMO_IDS.adminGeeta);
     await db.insert(s.aiCalls).values(Array.from({ length: LIMITS.assistant }, () => ({ branchId: DEMO_IDS.geeta, userId: capped.userId, feature: "assistant", provider: "x", status: "ok" })));
-    await expect(runTurn(ctx(capped, stub(say("hi"))), "hi")).rejects.toThrow(/limit of 80/);
+    await expect(runTurn(ctx(capped, stub(say("hi"))), "hi")).rejects.toThrow(/limit of 60 messages.*IST/);
     await db.delete(s.aiCalls).where(eq(s.aiCalls.userId, capped.userId));
   });
 });
@@ -141,14 +141,14 @@ describe("tool permissions", () => {
     for (const d of toolDefs(allTools())) expect(d.function.parameters).toMatchObject({ type: "object" });
   });
 
-  it("the teacher's system prompt names what the account cannot do, so the model refuses plainly", () => {
+  it("the prompt limits the model to listed tools without advertising forbidden writes", () => {
     const p = systemPrompt("teacher", "Demo Teacher Maths", "Geeta Nagar", new Date());
-    expect(p).toMatch(/NO tools for:.*record_fee/);
-    expect(systemPrompt("super_admin", "x", "y", new Date())).not.toMatch(/NO tools for/);
+    expect(p).toContain("only your listed tools");
+    expect(p).not.toContain("record_fee");
   });
 
   it("the system prompt tells the model to answer in English only (R9)", () => {
-    expect(systemPrompt("super_admin", "x", "y", new Date())).toMatch(/Always reply in clear, simple English[\s\S]*your reply is English only/);
+    expect(systemPrompt("super_admin", "x", "y", new Date())).toContain("Always reply in clear, simple English only");
   });
 
   it("a hallucinated call to a tool the teacher does not have is refused and creates nothing", async () => {
@@ -184,7 +184,8 @@ describe("arguments, clarification and bounded loop", () => {
     expect(ask.options.length).toBeGreaterThan(1);
     expect(r.text).toMatch(/Which student/);
     expect(await count(s.aiPendingActions)).toBe(before);
-    expect(m.seen).toHaveLength(1); // the question is shown directly: no second model call, nothing guessed
+    expect(m.seen).toHaveLength(2);
+    expect(m.seen[1].tools).toEqual([]);
   });
 
   it("a batch name that matches several batches is asked about, not guessed", async () => {
@@ -201,11 +202,12 @@ describe("arguments, clarification and bounded loop", () => {
     expect(m.seen[1].text).toMatch(/No student matches/);
   });
 
-  it("stops after MAX_STEPS model calls even if the model keeps calling tools", async () => {
+  it("makes one last tool-free call after MAX_STEPS even if the model keeps calling tools", async () => {
     const m = stub(call("list_batches", {}));
     const r = await runTurn(ctx(adminGeeta, m), "loop forever");
-    expect(m.seen.length).toBe(MAX_STEPS);
-    expect(r.text).toMatch(/could not finish/);
+    expect(m.seen.length).toBe(MAX_STEPS + 1);
+    expect(m.seen.at(-1)?.tools).toEqual([]);
+    expect(r.text).toContain("Batches");
   });
 
   it("accepts a strict JSON action when the model does not use tool calls, validated the same way", async () => {
