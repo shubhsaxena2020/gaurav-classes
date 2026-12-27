@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Form from "next/form";
 import { ChevronDown, ChevronLeft, ChevronRight, Printer } from "lucide-react";
 import { ClassActions, ExtraClassForm } from "@/components/schedule-forms";
 import { Popover } from "@/components/shell/popover";
@@ -32,6 +33,7 @@ export function WeekGrid({ monday, today, minute, rows, role, learner, filters, 
   const [clock, setClock] = useState({ today, minute });
   const sheet = useRef<HTMLElement>(null);
   const [edit, setEdit] = useState<OccurrenceRow | null>(null);
+  const [showDay, setShowDay] = useState(false);
   const [add, setAdd] = useState<(Time & { date: string }) | null>(null);
   const staff = can(role, "timetable.change");
   const admin = can(role, "timetable.manage");
@@ -39,6 +41,7 @@ export function WeekGrid({ monday, today, minute, rows, role, learner, filters, 
   const go = (date: string) => "/timetable?" + new URLSearchParams({ ...filters, date });
   const current = clock.today >= monday && clock.today <= addDays(monday, 6);
   const daily = rows.filter(c => c.date === clock.today);
+  const selected = rows.filter(c => c.date === filters.date);
   const next = daily.findIndex(c => c.live && c.endMin > clock.minute);
   const first = next < 0 ? Math.max(0, daily.length - 3) : Math.min(next, Math.max(0, daily.length - 3));
   const selection = [learner, batches.find(b => b.id === filters.batch)?.label, teachers.find(([id]) => id === filters.teacher)?.[1], filters.room].filter(Boolean).join(" · ");
@@ -87,7 +90,7 @@ export function WeekGrid({ monday, today, minute, rows, role, learner, filters, 
       {staff && c.subject && <span className="text-xs text-muted">{c.batchName}</span>}
     </>;
     const cls = period ? "flex w-full flex-col items-center gap-0.5 p-1.5 text-center wrap-anywhere" : "flex w-full items-start gap-3 py-2 text-left wrap-anywhere";
-    return <div key={c.id} data-status={c.status} data-testid={c.live ? "week-class" : "week-class-off"} className={cn("lesson", !c.live && "text-muted", now && "bg-ok-tint")}>
+    return <div key={c.id} data-status={c.status} data-testid={period ? (c.live ? "week-class" : "week-class-off") : undefined} className={cn("lesson", !c.live && "text-muted", now && "bg-ok-tint")}>
       {change ? <button onClick={() => setEdit(c)} aria-label={`Change ${c.batchName}, ${c.subject}, ${dayName(c.date)} ${span(c)}`} className={cn(cls, "hover:bg-brand-tint hover:text-brand")}>{info}</button> : <div className={cls}>{info}</div>}
       {c.live && <div className="no-print flex flex-wrap justify-center gap-x-3 text-xs font-bold text-brand [&_a]:pb-2 [&_a]:hover:underline">
         {staff && c.date <= clock.today && <Link href={`/attendance/${c.batchId}?date=${c.date}&class=${c.id}`}>Attendance</Link>}
@@ -104,6 +107,7 @@ export function WeekGrid({ monday, today, minute, rows, role, learner, filters, 
         <Button variant="secondary" className="px-3" aria-label="Print" onClick={() => window.print()}><Printer className="size-4" aria-hidden /><span className="hidden sm:inline">Print</span></Button>
         <Popover label="More timetable options" trigger={({ props }) => <button className={buttonClass("secondary", "md", "px-3")} {...props}>More <ChevronDown className="size-4" aria-hidden /></button>}>
           {close => <div className="grid w-56 p-1.5 text-sm font-semibold [&_a]:rounded-lg [&_a]:px-3 [&_a]:py-3 [&_a]:hover:bg-surface-2" onClick={close}>
+            <button className="rounded-lg px-3 py-3 text-left hover:bg-surface-2" onClick={() => setShowDay(true)}>Classes on {formatDate(filters.date)}</button>
             {staff && batches.length > 0 && <Link href={go(filters.date) + "&more=extra"}>Add an extra class</Link>}
             {admin && <Link href={go(filters.date) + "&more=weekly"}>Weekly classes</Link>}
             {admin && <Link href="/timetable/bulk">Bulk changes</Link>}
@@ -114,7 +118,7 @@ export function WeekGrid({ monday, today, minute, rows, role, learner, filters, 
         </Popover>
       </div>
     </div>
-    <form method="get" action="/timetable" className="no-print mb-3 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:flex sm:flex-wrap">
+    <Form action="/timetable" prefetch={false} className="no-print mb-3 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 sm:flex sm:flex-wrap">
       <Field label="Change date" className="min-w-0 sm:w-44"><Input type="date" name="date" required defaultValue={filters.date} /></Field>
       {staff && <div className="col-span-2 row-start-2 grid min-w-0 grid-cols-3 gap-2 sm:flex-1 sm:basis-80">
         <Field label="Batch" className="min-w-0"><Select name="batch" defaultValue={filters.batch}>
@@ -128,7 +132,7 @@ export function WeekGrid({ monday, today, minute, rows, role, learner, filters, 
         </Select></Field>
       </div>}
       <Button type="submit">Show</Button>
-    </form>
+    </Form>
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <nav aria-label="Week" className="no-print flex w-full justify-between gap-1 sm:w-auto">
         <LinkButton variant="secondary" className="px-2 max-sm:text-xs" href={go(addDays(filters.date, -7))}><ChevronLeft className="size-4" aria-hidden />Previous week</LinkButton>
@@ -146,7 +150,8 @@ export function WeekGrid({ monday, today, minute, rows, role, learner, filters, 
       </div> : <p className="mt-1 text-muted">No classes today.</p>}
     </section>}
     {!periods.length && <p className="mb-3 text-sm text-muted">No classes this week.{staff && " Try another filter or add a class from More."}</p>}
-    {staff && <p className="no-print mb-2 text-xs text-muted">Select an upcoming class to change it, or a free slot to add one.</p>}
+    {staff && periods.length > 0 && <p className="no-print mb-2 text-xs text-muted">Select an upcoming class to change it, or a free slot to add one.</p>}
+    {periods.length > 2 && <p className="no-print mb-2 text-xs text-muted sm:hidden">Swipe across to see later lectures.</p>}
     <div className="week-frame overflow-x-auto rounded-xl border border-line bg-surface" role="region" aria-label="Weekly timetable" tabIndex={0}>
       <table data-testid="week" className="w-full table-fixed border-separate border-spacing-0 text-center text-sm" style={{ minWidth: 104 + Math.max(1, periods.length) * 108 }}>
         <thead><tr className="bg-surface-2">
@@ -158,7 +163,7 @@ export function WeekGrid({ monday, today, minute, rows, role, learner, filters, 
           const isToday = day === clock.today;
           const closed = holidays.filter(h => h.from <= day && h.to >= day);
           const count = periods.length || 1;
-          return <tbody key={day} className={isToday ? "bg-brand-tint" : "bg-surface"} data-testid={isToday ? "week-today" : undefined}>
+          return <tbody key={day} data-date={day} className={isToday ? "bg-brand-tint" : "bg-surface"} data-testid={isToday ? "week-today" : undefined}>
             <tr>
               <th scope="rowgroup" rowSpan={closed.length ? 2 : 1} className={cn("text-left", isToday && "text-brand")}>
                 {dayName(day)}<span className="mt-1 block text-xs font-medium">{isToday ? "Today" : formatDate(day).slice(0, 6)}</span>
@@ -183,6 +188,11 @@ export function WeekGrid({ monday, today, minute, rows, role, learner, filters, 
         })}
       </table>
     </div>
+    <Dialog open={showDay} onClose={() => setShowDay(false)} title={dayName(filters.date) + ", " + formatDate(filters.date)}>
+      <div className="divide-y divide-line text-sm" data-testid="day-classes">
+        {selected.length ? selected.map(c => lesson(c)) : <p className="py-3 text-muted">No classes on this day.</p>}
+      </div>
+    </Dialog>
     <Dialog open={!!edit} onClose={() => setEdit(null)} title="Change class" className="w-[min(48rem,96vw)]" description={edit ? [edit.batchName, edit.subject, formatDate(edit.date), span(edit)].filter(Boolean).join(" · ") : ""}>
       {edit && <ClassActions canSubstitute={admin} c={{ ...edit, today: clock.today, startHm: hm(edit.startMin), endHm: hm(edit.endMin), teachers: cover.filter(t => t.branchIds.includes(edit.branchId)) }} />}
     </Dialog>
