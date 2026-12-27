@@ -90,7 +90,7 @@ export async function seedHistory(db: DB, today: string, joined: number[], plans
 }
 
 async function seedPapers(db: DB, joined: number[], day: (offset: number) => string, random: () => number) {
-  await db.insert(s.questions).values(bank.map(({ subject, ...q }, i) => ({
+  await db.insert(s.questions).values(bank.map<typeof s.questions.$inferInsert>(({ subject, ...q }, i) => ({
     ...q, id: examId(700 + i), branchId, subjectId: examId(500 + courses[0].subjects.indexOf(subject)),
     difficulty: i % 3 ? "medium" : "easy", createdBy: teachers[Math.floor(i / 4)].id,
   })));
@@ -120,8 +120,10 @@ async function seedPapers(db: DB, joined: number[], day: (offset: number) => str
         const responses = new Map<string, unknown>();
         const skill = 0.35 + (i * 17 % 23) / 40 + round * 0.08;
         for (const q of qs) {
-          if (random() < 0.06) continue;
-          const response = { options: [(q.answer.options[0] + (random() < skill ? 0 : 1 + Math.floor(random() * 3))) % 4] };
+          // The featured learner improves from two to three right, still missing GK.
+          if (i && random() < 0.06) continue;
+          const correct = i ? random() < skill : q.subjectName === "Maths" || q.subjectName === "English" || (round && q.subjectName === "Reasoning");
+          const response = { options: [(q.answer.options[0] + (correct ? 0 : 1 + Math.floor(random() * 3))) % 4] };
           responses.set(q.id, response);
           answers.push({ attemptId, testQuestionId: q.id, branchId, response, updatedAt: new Date(+startedAt + 90000) });
         }
