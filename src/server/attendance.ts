@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lte, sql, type SQL } from "drizzle-orm";
 import type { DB } from "@/db";
 import { attendanceExceptions, attendanceMonthly, attendancePremarks, attendanceSheets, enrolments, students, timetableOccurrences } from "@/db/schema";
 import { audit } from "@/lib/audit";
@@ -220,17 +220,26 @@ export async function rebuildMonthly(tx: DB, batchId: string, month: string) {
   // One rebuild per batch-month at a time (a saved sheet and an approved leave can both rebuild the same month); taken after the per-class lock everywhere.
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`gc-attendance-month:${batchId}:${month}`}))`);
   await tx.delete(attendanceMonthly).where(and(eq(attendanceMonthly.batchId, batchId), eq(attendanceMonthly.month, month)));
+  await insertMonthly(tx, sql`sh.batch_id = ${batchId} and sh.sheet_date between ${from}::date and ${to}::date`);
+}
+
+/** Only for a new branch inside the empty-database seed transaction. */
+export async function seedMonthly(tx: DB, branchId: string) {
+  await insertMonthly(tx, sql`sh.branch_id = ${branchId}`);
+}
+
+async function insertMonthly(tx: DB, filter: SQL) {
   await tx.execute(sql`
     insert into attendance_monthly (batch_id, student_id, branch_id, month, classes, present, late, absent, leave, medical)
-    select sh.batch_id, e.student_id, sh.branch_id, ${month}, count(*)::int,
+    select sh.batch_id, e.student_id, sh.branch_id, to_char(sh.sheet_date, 'YYYY-MM'), count(*)::int,
            (count(*) filter (where x.code is null))::int, (count(*) filter (where x.code = 'late'))::int, (count(*) filter (where x.code = 'absent'))::int,
            (count(*) filter (where x.code = 'leave'))::int, (count(*) filter (where x.code = 'medical'))::int
     from attendance_sheets sh
     join enrolments e on e.batch_id = sh.batch_id and e.status = 'active' and e.joined_on <= sh.sheet_date
     join students st on st.id = e.student_id and st.active and st.deleted_at is null
     left join attendance_exceptions x on x.sheet_id = sh.id and x.student_id = e.student_id
-    where sh.batch_id = ${batchId} and sh.sheet_date between ${from}::date and ${to}::date and sh.counts
-    group by sh.batch_id, e.student_id, sh.branch_id`);
+    where ${filter} and sh.counts
+    group by sh.batch_id, e.student_id, sh.branch_id, 4`);
 }
 
 export type MonthRow = { studentId: string; name: string; present: number; late: number; absent: number; leave: number; medical: number; total: number; percent: number | null; low: boolean };

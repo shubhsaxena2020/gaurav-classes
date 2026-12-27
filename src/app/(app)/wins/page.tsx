@@ -32,8 +32,8 @@ export default async function WinsPage({ searchParams }: { searchParams: Promise
             hidden={{ branchId: branches[0]?.id ?? "" }}
             fields={[
               { name: "studentName", label: "Student", required: true, max: 80 },
-              { name: "exam", label: "Exam", required: true, max: 80, placeholder: "JEE Main 2026" },
-              { name: "result", label: "Rank or score", required: true, max: 80, placeholder: "AIR 412" },
+              { name: "exam", label: "Exam", required: true, max: 80, placeholder: "SSC CGL" },
+              { name: "result", label: "Rank or score", required: true, max: 80, placeholder: "Sample · 18/20 on the mock test" },
               { name: "showName", label: "The family agreed to show the student's name", hint: "Without it, others see only \"A student\"." , type: "checkbox" },
               { name: "photo", label: "Photo (optional)", type: "file", accept: ".png,.jpg,.jpeg", maxBytes: MAX_WIN_PHOTO_BYTES, hint: "PNG or JPEG, up to 2 MB. Shown to families only when the name is shown.", wide: true },
               { name: "showPublic", label: "Also show on the public results page", hint: "Needs the name consent. Strangers see only the first name, the result and the photo (if any).", type: "checkbox" },
