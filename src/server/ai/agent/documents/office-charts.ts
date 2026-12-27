@@ -56,7 +56,7 @@ export function addCharts(bytes: Buffer, charts: OfficeChart[]) {
     write(part, chart(grid, sheet, !!workbook));
     if (workbook) {
       const id = "rIdChart" + n;
-      zip[`word/embeddings/data${n}.xlsx`] = workbook;
+      zip[`word/embeddings/data${n}.xlsx`] = new Uint8Array(workbook);
       append("[Content_Types].xml", "Types", `<Override PartName="/word/embeddings/data${n}.xlsx" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>`);
       append("word/_rels/document.xml.rels", "Relationships", link(id, "chart", `charts/chart${n}.xml`));
       write(`word/charts/_rels/chart${n}.xml.rels`, links(link("rId1", "package", `../embeddings/data${n}.xlsx`)));

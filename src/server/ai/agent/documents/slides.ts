@@ -1,4 +1,5 @@
 import PptxGenJS from "pptxgenjs";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { UserError } from "@/lib/errors";
 import { cells, centre, display, empty, labels, lines, numeric, type DocumentSpec, type Grid, type Output } from "./spec";
 
@@ -54,6 +55,8 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
       }
       if (page.length === 1) throw new UserError("Use fewer columns or shorter entries for this slide.");
       const s = slide(g.title, g.basis);
+      const extra = Math.min(.45, (4.3 - used) / rowH.length);
+      if (extra > 0) rowH.forEach((h, j) => rowH[j] = h + extra);
       s.addTable(page.map((row, r) => row.map((value, c) => ({ text: value, options: {
         bold: r === 0, fill: { color: !r ? navy : r % 2 ? "EFF5F7" : white }, color: r ? navy : white,
         align: numeric(g.columns[c].type) ? "right" as const : "left" as const,
@@ -71,11 +74,33 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
       const rows = g.rows.slice(i, i + chunk);
       const labels = rows.map(r => display(r[0], g.columns[0].type));
       const series = g.columns.slice(1).map((c, j) => ({ name: c.label, labels, values: rows.map(r => r[j + 1] as number) }));
-      const s = slide(g.title, g.basis);
+      const primary = series[0], values = primary.values;
+      const high = Math.max(...values), low = Math.min(...values);
+      const leader = labels[values.indexOf(high)];
+      const best = display(high, unit);
+      const tied = values.filter(v => v === high).length > 1;
+      const title = g.rows.length > chunk ? leader + "   /   Highest " + primary.name.toLowerCase() + " shown at " + best :
+        tied ? primary.name + " peaks at " + best :
+        unit === "rupees" && /collect|net fees/i.test(primary.name) && rows.length > 1 && g.kind !== "stacked" && /branch|batch|centre/i.test(g.columns[0].label)
+          ? leader + " collected the most — " + best
+          : leader + "   /   " + (rows.length > 1 ? "Highest " : "") + primary.name.toLowerCase() + " at " + best;
+      const s = slide(title, [g.title, g.basis].filter(Boolean).join("   /   "));
+      const detail = unit === "rupees" ? values.reduce((sum, n) => sum + Math.round(n * 100), 0) / 100
+        : values.reduce((sum, n) => sum + n, 0) / values.length;
+      const figures = rows.length === 1 ? series.map(a => [a.name, display(a.values[0], unit)]) :
+        [[unit === "rupees" ? "Total shown" : "Mean of values shown", display(Math.round(detail * 100) / 100, unit)],
+          [tied ? "Joint highest" : leader, best], [labels[values.indexOf(low)], display(low, unit)]];
+      s.addShape(deck.ShapeType.line, { x: 9.01, y: 2.3, w: 0, h: 4.15, line: { color: "B6D5D5", width: 1.5 } });
+      figures.slice(0, 3).forEach(([label, value], index) => {
+        const y = 2.34 + 1.4 * index;
+        s.addText(value, { ...fit, x: 9.4, y, w: 3.3, h: .6, bold: true, fontSize: 26, color: teal });
+        s.addText(label, { ...fit, x: 9.4, y: y + .61, w: 3.25, h: .55, fontSize: 15, color: muted });
+      });
       s.addChart(donut ? deck.ChartType.doughnut : line ? deck.ChartType.line : deck.ChartType.bar, series, {
-        x: .65, y: 2.22, w: width, h: 4.38, chartColors: colors, showLegend: true, legendPos: donut ? "r" : "b",
+        x: .65, y: 2.22, w: 8.08, h: 4.38, chartColors: colors, showLegend: true, legendPos: donut ? "r" : "b",
         legendFontSize: 13, showPercent: donut, showValue: !donut && series.length === 1, dataLabelFormatCode: fmt, dataLabelPosition: line ? "t" : "outEnd",
         valAxisLabelFormatCode: fmt, catAxisLabelFontSize: 12, valAxisLabelFontSize: 12, lineSize: 3,
+        ...(unit === "percent" && Math.max(...series.flatMap(s => s.values)) <= 100 ? { valAxisMaxVal: 100 } : {}),
         barDir: labels.some(l => l.length > 15) ? "bar" : "col", barGrouping: g.kind === "stacked" ? "stacked" : "clustered",
       });
     }
@@ -89,7 +114,16 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
       continue;
     }
     if (b.type === "page_break") continue;
-    if (b.type === "paragraph" || b.type === "list") prose(heading || doc.title, lines(b).join("\n"));
+    if (b.type === "paragraph") prose(heading || doc.title, lines(b).join("\n"));
+    if (b.type === "list") for (let k = 0; k < b.items.length; k += 4) {
+      const s = slide(heading || doc.title);
+      const batch = b.items.slice(k, k + 4), h = 4.5 / batch.length;
+      batch.forEach((value, j) => {
+        const y = 1.92 + j * h;
+        s.addText(String(k + j + 1).padStart(2, "0"), { ...fit, x: .64, y, w: 1.1, h, fontSize: 32, color: teal, bold: true });
+        s.addText(value, { ...fit, x: 1.95, y, w: 10.6, h, fontSize: 23, color: navy });
+      });
+    }
     if (b.type === "stats") {
       for (let i = 0; i < b.items.length; i += 3) {
         const s = slide(heading || "At a glance");
@@ -110,5 +144,10 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
     heading = "";
   }
   if (heading) slide(heading);
-  return { bytes: Buffer.from(await deck.write({ outputType: "nodebuffer", compression: true }) as Uint8Array), parts };
+  // PptxGenJS declares a master per slide even when all slides share one master.
+  const files = unzipSync(await deck.write({ outputType: "nodebuffer" }) as Uint8Array);
+  const manifest = "[Content_Types].xml";
+  files[manifest] = strToU8(strFromU8(files[manifest]).replace(/<Override PartName="\/(ppt\/slideMasters\/slideMaster\d+\.xml)"[^>]*\/>/g,
+    (entry, path) => files[path] ? entry : ""));
+  return { bytes: Buffer.from(zipSync(files, { level: 3 })), parts };
 }
