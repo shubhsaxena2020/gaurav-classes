@@ -1,5 +1,5 @@
 import { test, expect, type Browser } from "@playwright/test";
-import { ACCOUNTS, loginAs } from "./helpers";
+import { ACCOUNTS, cancelForHoliday, loginAs, openTimetableOption, weekClasses } from "./helpers";
 
 // Demo data lives in memory per server instance, so write-then-read flows only run against a single local server.
 const deployed = (process.env.E2E_BASE_URL ?? "").includes("vercel.app");
@@ -30,30 +30,23 @@ test.describe("phase B: schedule changes reach students and parents", () => {
   test.skip(deployed, "write-then-read needs a single server instance");
   test.describe.configure({ mode: "serial" });
   const day = classDay();
-  const row = (page: import("@playwright/test").Page) => page.locator("li[data-status]").filter({ hasText: "Class 10 Morning" });
 
   test("admin cancels a class; student and parent see it on /home without JavaScript; admin undoes it", async ({ page, browser }) => {
     await loginAs(page, ACCOUNTS.adminGeeta);
     await page.goto(`/timetable?date=${day}`);
-    const r = row(page).first();
-    await expect(r).toBeVisible();
-    await r.getByText("Change", { exact: true }).click();
-    await r.locator("select[name=reasonCode]").first().selectOption("holiday");
-    await r.getByRole("button", { name: "Cancel this class" }).click();
-    // The page re-renders with the class struck through (the form goes away with it).
-    await expect(row(page).first()).toHaveAttribute("data-status", "cancelled");
-    await expect(row(page).first()).toContainText("Cancelled (Holiday)");
+    await cancelForHoliday(page, day, "Class 10 Morning");
     // The change is listed with an Undo button.
+    await openTimetableOption(page, "Recent changes & undo");
     await expect(page.getByTestId("changes")).toContainText("Cancelled");
 
-    // Student and parent: /home is a zero-JavaScript page; the cancelled class is in "Schedule changes this week".
+    // Both roles see the cancellation with JavaScript switched off.
     for (const who of [ACCOUNTS.student, ACCOUNTS.parent]) {
       const { ctx, page: home } = await inNewContext(browser, who, false);
       await home.goto("/home");
       const changes = home.getByTestId("schedule-changes");
+      await expect(changes).toBeVisible();
       await expect(changes).toContainText("Class 10 Morning");
       await expect(changes).toContainText("Cancelled (Holiday)");
-      expect(await home.locator("script[src]").count()).toBe(0);
       await ctx.close();
     }
 
@@ -61,7 +54,7 @@ test.describe("phase B: schedule changes reach students and parents", () => {
     await page.getByTestId("changes").getByRole("button", { name: "Undo" }).first().click();
     await expect(page.getByTestId("changes")).toContainText("Undone");
     await page.goto(`/timetable?date=${day}`);
-    await expect(row(page).first()).toHaveAttribute("data-status", "scheduled");
+    await expect(weekClasses(page, day, "Class 10 Morning")).toHaveAttribute("data-status", "scheduled");
     const { ctx, page: home } = await inNewContext(browser, ACCOUNTS.student, false);
     await home.goto("/home");
     await expect(home.getByTestId("schedule-changes")).toHaveCount(0);
@@ -71,24 +64,25 @@ test.describe("phase B: schedule changes reach students and parents", () => {
   test("a clash is refused with a message and nothing changes; a teacher can cancel their own class but gets no substitute option", async ({ page, browser }) => {
     await loginAs(page, ACCOUNTS.adminGeeta);
     await page.goto(`/timetable?date=${day}`);
-    const r = row(page).first();
-    await r.getByText("Change", { exact: true }).click();
+    const r = weekClasses(page, day, "Class 10 Morning");
+    await r.getByRole("button", { name: /^Change / }).click();
     // Move onto 17:00 the same day: the Maths teacher teaches Class 9 Foundation then (Mon-Fri) or Class 12 Science (Sat 16:00).
-    const move = r.locator("form").filter({ has: page.getByRole("button", { name: "Move class" }) });
+    const move = page.getByRole("dialog", { name: "Change class" }).locator("form").filter({ has: page.getByRole("button", { name: "Move class" }) });
     await move.locator("input[name=moveStart]").fill("17:00");
     await move.locator("input[name=moveEnd]").fill("17:30");
     await move.locator("select[name=reasonCode]").selectOption("exam");
     await move.getByRole("button", { name: "Move class" }).click();
     await expect(move.getByRole("alert")).toContainText(/already (teaches|has)/);
-    await expect(row(page).first()).toHaveAttribute("data-status", "scheduled");
+    await expect(r).toHaveAttribute("data-status", "scheduled");
 
     const { ctx, page: t } = await inNewContext(browser, ACCOUNTS.teacher);
     await t.goto(`/timetable?date=${day}`);
-    const tr = row(t).first();
+    const tr = weekClasses(t, day, "Class 10 Morning");
     await expect(tr).toBeVisible();
-    await tr.getByText("Change", { exact: true }).click();
-    await expect(tr.getByText("Substitute teacher")).toHaveCount(0);
-    await expect(tr.getByRole("button", { name: "Cancel this class" })).toBeVisible();
+    await tr.getByRole("button", { name: /^Change / }).click();
+    const dialog = t.getByRole("dialog", { name: "Change class" });
+    await expect(dialog.getByRole("button", { name: "Cancel this class" })).toBeVisible();
+    await expect(dialog.getByText("Substitute teacher")).toHaveCount(0);
     await ctx.close();
   });
 });

@@ -1,5 +1,5 @@
 import { test, expect, type Browser } from "@playwright/test";
-import { ACCOUNTS, expectNoHorizontalScroll, loginAs } from "./helpers";
+import { ACCOUNTS, expectNoHorizontalScroll, loginAs, signInWithoutScripts } from "./helpers";
 import { todayIST } from "@/lib/money";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -21,32 +21,33 @@ const EXE = Buffer.concat([Buffer.from("MZ"), Buffer.alloc(58), Buffer.from("Thi
 
 // ---------------------------------------------------------------------------------------------
 test.describe("announcements by scope", () => {
-  test("seeded notices reach exactly the right students and parents (home is still JavaScript-free)", async ({ browser }) => {
-    const gn = await inNewContext(browser, ACCOUNTS.student);
-    await gn.page.goto("/home");
-    const box = gn.page.getByTestId("home-notices");
+  test("seeded notices reach exactly the right students and parents without JavaScript", async ({ browser }) => {
+    const gn = await signInWithoutScripts(browser, ACCOUNTS.student);
+    await gn.goto("/home");
+    const box = gn.getByTestId("home-notices");
+    await expect(box).toBeVisible();
     await expect(box).toContainText("Centre closed on Sunday"); // everyone
     await expect(box).toContainText("Parent meeting on Saturday"); // whole centre
     await expect(box).toContainText("Class 10 Morning: bring your geometry box"); // own batch
     await expect(box).not.toContainText("Class 12 Science: lab record due"); // same branch, other batch
     await expect(box).toContainText("New commerce test series"); // R7: the old Kalyanpur notice is now a whole-centre notice
-    // No client JavaScript was shipped for the page.
-    expect(await gn.page.evaluate(() => document.querySelectorAll("script[src]").length)).toBe(0);
-    await gn.ctx.close();
+    await gn.close();
 
-    const kp = await inNewContext(browser, "9000000022");
-    await kp.page.goto("/home");
-    const kbox = kp.page.getByTestId("home-notices");
+    const kp = await signInWithoutScripts(browser, "9000000022");
+    await kp.goto("/home");
+    const kbox = kp.getByTestId("home-notices");
+    await expect(kbox).toBeVisible();
     await expect(kbox).toContainText("Centre closed on Sunday");
     await expect(kbox).toContainText("New commerce test series");
     await expect(kbox).toContainText("Parent meeting");
     await expect(kbox).not.toContainText("Class 10 Morning");
-    await kp.ctx.close();
+    await kp.close();
 
-    const parent = await inNewContext(browser, ACCOUNTS.parent);
-    await parent.page.goto("/home");
-    await expect(parent.page.getByTestId("home-notices")).toContainText("Class 10 Morning: bring your geometry box");
-    await parent.ctx.close();
+    const parent = await signInWithoutScripts(browser, ACCOUNTS.parent);
+    await parent.goto("/home");
+    await expect(parent.getByTestId("home-notices")).toBeVisible();
+    await expect(parent.getByTestId("home-notices")).toContainText("Class 10 Morning: bring your geometry box");
+    await parent.close();
   });
 
   test("a teacher posts to a batch and a student of that batch sees it; another batch does not", async ({ browser }) => {

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { ACCOUNTS, DEMO_PASSWORD, expectNoHorizontalScroll } from "./helpers";
+import { ACCOUNTS, DEMO_PASSWORD, expectNoHorizontalScroll, openTimetableOption } from "./helpers";
 
 test.use({ channel: "chrome", reducedMotion: "reduce", launchOptions: { args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] } });
 test.skip(!["localhost", "127.0.0.1"].includes(new URL(process.env.E2E_BASE_URL ?? "http://localhost").hostname), "Local sample database only");
@@ -37,9 +37,11 @@ test("owner edits from a class and opens a free slot with the date and times fil
   await enter(page, ACCOUNTS.owner);
   await page.getByRole("link", { name: "Next week" }).click();
   await expect(page).toHaveURL(/date=/);
-  await page.locator("select[name=teacher]").selectOption({ index: 1 });
+  // The Maths timetable has both occupied and free slots. English fills every displayed period.
+  const teacherFilter = page.getByRole("combobox", { name: "Teacher", exact: true });
+  const [teacher] = await teacherFilter.selectOption({ label: "Demo Teacher Maths" });
   await page.getByRole("button", { name: "Show", exact: true }).click();
-  await expect(page).toHaveURL(/teacher=[a-f0-9]/);
+  await expect(page).toHaveURL(new RegExp(`teacher=${teacher}`));
   const table = page.getByTestId("week");
   await table.getByRole("button", { name: /^Change / }).first().click();
   const change = page.getByRole("dialog", { name: "Change class" });
@@ -48,13 +50,13 @@ test("owner edits from a class and opens a free slot with the date and times fil
   await change.getByRole("button", { name: "Change room" }).click();
   await expect(change).not.toBeVisible();
   await expect(table).toContainText("Room changed to Seminar hall");
-  await page.getByTestId("week-grid").getByRole("button", { name: "More" }).click();
-  await page.getByRole("link", { name: /Recent changes/ }).click();
+  await openTimetableOption(page, "Recent changes & undo");
   const history = page.getByTestId("changes");
   await history.getByRole("button", { name: "Undo" }).first().click();
   await expect(table).not.toContainText("Room changed to Seminar hall");
   await page.getByRole("link", { name: "Back to timetable" }).click();
   await expect(page).not.toHaveURL(/more=changes/);
+  await expect(teacherFilter).toHaveValue(teacher);
   const slot = table.getByRole("button", { name: /^Add class on / }).first();
   const label = await slot.getAttribute("aria-label");
   await slot.click();
@@ -104,7 +106,7 @@ test("a student sees their own week and receives a new owner announcement withou
     await expect(reader.getByRole("dialog", { name: "Announcement" })).toContainText(message);
     await expect(reader.getByTestId("bell")).toHaveAttribute("aria-label", before!);
     await reader.getByRole("button", { name: "Done" }).click();
-    await expect(bar).not.toContainText(title);
+    await expect(bar.filter({ hasText: title })).toHaveCount(0);
     await page.reload();
     await expect(posted).toContainText("Seen by 1 of");
     await reader.goto("/inbox");
