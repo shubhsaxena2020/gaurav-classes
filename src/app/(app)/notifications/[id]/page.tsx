@@ -6,6 +6,7 @@ import { getDb } from "@/db";
 import { requirePath, requirePerm, scopeOf } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { CopyMessage } from "@/components/live/copy-message";
+import { HostStart } from "@/components/live/host-start";
 import { whatsappEnabled } from "@/server/live-whatsapp";
 import { UserError } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
@@ -63,6 +64,7 @@ export default async function NotificationPage({ params, searchParams }: { param
         }
       />
       {data.event.liveClassId && <div className="mb-4 space-y-2">
+        {data.event.canStart && <HostStart id={data.event.liveClassId} />}
         <CopyMessage text={waText(data.event)} />
         <p className="text-sm text-muted">{whatsappEnabled() ? "Automatic WhatsApp is on. Accepted means Meta received the message. Refresh to check progress." : "Manual WhatsApp only. You review and send each message."} Record consent only after the family agrees to live class updates at this number. Changes apply to future notices.</p>
       </div>}

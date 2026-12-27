@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { revealStream } from "@/app/(app)/classes/google";
+import { HostStart } from "./host-start";
 import { Button, Card, Field, FormMessage, Input } from "@/components/ui";
 
 export function StreamSetup({ id }: { id: string }) {
@@ -21,5 +22,6 @@ export function StreamSetup({ id }: { id: string }) {
     <FormMessage state={{ error: result?.error }} />
     <p>For a phone or webcam broadcast you scheduled on YouTube, open Go live in the YouTube app or <a className="font-bold text-brand" href="https://studio.youtube.com/" target="_blank" rel="noopener noreferrer">YouTube Studio</a> and select that broadcast. A new dashboard stream requires an encoder such as OBS.</p>
     <p className="font-semibold">Students will be notified when YouTube confirms you are live.</p>
+    <HostStart id={id} inRoom />
   </Card>;
 }

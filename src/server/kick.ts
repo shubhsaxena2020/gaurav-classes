@@ -5,6 +5,21 @@ import { drainAll } from "./drain";
 import { pushEnabled } from "./push";
 import { whatsappEnabled } from "./live-whatsapp";
 import { rowsOf } from "./rows";
+import type { Scope } from "./scope";
+import { checkBranchBroadcasts } from "./live-room";
+
+export function kickLiveChecks(scope: Scope) {
+  after(async () => {
+    try {
+      const db = await getDb();
+      if (await checkBranchBroadcasts(db, scope) && (pushEnabled() || whatsappEnabled())) {
+        await drainAll(db, { budgetMs: 25_000 });
+      }
+    } catch {
+      // The next page, bell refresh or scheduled job can retry.
+    }
+  });
+}
 
 /**
  * Hobby crons run once a day, which is far too late for "today's class is cancelled". So code that has just enqueued urgent work calls this:

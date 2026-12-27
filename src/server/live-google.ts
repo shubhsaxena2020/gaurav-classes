@@ -8,6 +8,7 @@ const youtube = "https://www.googleapis.com/auth/youtube.force-ssl";
 const meet = "https://www.googleapis.com/auth/meetings.space.created";
 const reconnect = "Google could not authorise this request. Connect again and grant the requested access.";
 const key = () => Buffer.from(process.env.GOOGLE_TOKEN_KEY ?? "", "base64");
+const access = new Map<string, { grant: string; token: string; until: number }>();
 
 export function missingGoogle() {
   return ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_TOKEN_KEY"].filter(name =>
@@ -60,7 +61,7 @@ async function tokenRequest(fields: Record<string, string>) {
   if (!response?.ok) throw new UserError(reconnect);
   const data = await response.json().catch(() => null);
   if (!data?.access_token) throw new UserError(reconnect);
-  return data as { access_token: string; refresh_token?: string; scope: string };
+  return data as { access_token: string; refresh_token?: string; scope: string; expires_in?: number };
 }
 
 export async function finishGoogle(db: DB, user: { id: string; sessionId: string }, redirect: string, cookie: string, params: URLSearchParams) {
@@ -72,16 +73,17 @@ export async function finishGoogle(db: DB, user: { id: string; sessionId: string
   if (!data.refresh_token || !(scopes.includes(youtube) || scopes.includes(meet))) throw new UserError(reconnect);
   const connection = { token: seal(data.refresh_token, user.id), youtube: scopes.includes(youtube), meet: scopes.includes(meet) };
   await db.insert(liveGoogle).values({ userId: user.id, ...connection }).onConflictDoUpdate({ target: liveGoogle.userId, set: connection });
+  access.delete(user.id);
 }
 
 async function credentials(db: DB, id: string, service?: "youtube" | "meet") {
   const [row] = await db.select().from(liveGoogle).where(eq(liveGoogle.userId, id));
   if (!row || (service && !row[service]) || missingGoogle().length) throw new UserError(reconnect);
-  return openToken(row.token, id);
+  return row.token;
 }
 
 export async function disconnectGoogle(db: DB, id: string) {
-  const token = await credentials(db, id);
+  const token = openToken(await credentials(db, id), id);
   const response = await fetch("https://oauth2.googleapis.com/revoke", {
     method: "POST", body: new URLSearchParams({ token }), signal: AbortSignal.timeout(8000),
   }).catch(() => null);
@@ -89,22 +91,29 @@ export async function disconnectGoogle(db: DB, id: string) {
     throw new UserError("Google could not revoke access. Try Disconnect again.");
   }
   await db.delete(liveGoogle).where(eq(liveGoogle.userId, id));
+  access.delete(id);
 }
 
 export async function googleApi(db: DB, id: string, service: "youtube" | "meet") {
-  const refresh_token = await credentials(db, id, service);
-  const { access_token } = await tokenRequest({ grant_type: "refresh_token", refresh_token });
+  const grant = await credentials(db, id, service);
+  let cached = access.get(id);
+  if (!cached || cached.grant !== grant || cached.until <= Date.now()) {
+    const data = await tokenRequest({ grant_type: "refresh_token", refresh_token: openToken(grant, id) });
+    cached = { grant, token: data.access_token, until: Date.now() + ((data.expires_in ?? 3600) - 60) * 1000 };
+    access.set(id, cached);
+  }
+  const access_token = cached.token;
   const base = service === "youtube" ? "https://www.googleapis.com/youtube/v3/" : "https://meet.googleapis.com/v2/";
   return async function request<T>(path: string, body?: object, method = body ? "POST" : "GET"): Promise<T> {
     const response = await fetch(base + path, {
       method, headers: { Authorization: "Bearer " + access_token, "Content-Type": "application/json" },
       body: body ? JSON.stringify(body) : undefined, cache: "no-store", signal: AbortSignal.timeout(8000),
     }).catch(() => null);
-    if (response?.status === 401) throw new UserError(reconnect);
+    if (response?.status === 401) { access.delete(id); throw new UserError(reconnect); }
     if (!response?.ok) throw new UserError(service === "youtube"
       ? "YouTube could not complete this step. Check live access, embedding and quota in Studio, or paste a link."
       : "Google Meet could not make a link. Check account access or paste one.");
-    return response.json();
+    return response.status === 204 ? undefined as T : response.json();
   };
 }
 

@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { requirePath, scopeOf } from "@/lib/auth";
+import { HostClasses } from "@/components/live/host-classes";
 import { FeedRefresh } from "@/components/live/feed";
 import { liveFeed } from "@/server/live-events";
 import { getDb } from "@/db";
@@ -41,6 +42,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   return (
     <>
       <FeedRefresh cursor={(await liveFeed(await getDb(), ctx.scope))[0]?.id ?? 0} />
+      <Suspense><HostClasses scope={ctx.scope} /></Suspense>
       <ActionBar secondary={secondary} primary={primary} />
       <div className="space-y-4" data-testid={owner ? "dash-owner" : "dash-branch"}>
         <Suspense fallback={<TilesSkeleton n={4} />}>{owner ? <OwnerKpis ctx={ctx} /> : <BranchKpis ctx={ctx} />}</Suspense>

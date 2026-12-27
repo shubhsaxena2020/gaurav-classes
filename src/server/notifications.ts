@@ -558,8 +558,10 @@ async function loadEvent(db: DB, scope: Scope, eventId: string) {
   if (!isUuid(eventId) || !STAFF.includes(scope.role)) return null;
   const [e] = await db.select().from(notificationEvents).where(and(eq(notificationEvents.id, eventId), eventVisible(scope)));
   if (!e) return null;
-  const [room] = e.liveClassId ? await db.select({ origin: liveClasses.origin }).from(liveClasses).where(eq(liveClasses.id, e.liveClassId)) : [];
-  return { ...e, url: room?.origin ? room.origin + "/classes/" + e.liveClassId : "" };
+  const [room] = e.liveClassId ? await db.select({ origin: liveClasses.origin, host: liveClasses.hostId, managed: liveClasses.managed,
+    started: liveClasses.startedAt, ended: liveClasses.endedAt }).from(liveClasses).where(eq(liveClasses.id, e.liveClassId)) : [];
+  return { ...e, canStart: room?.managed && room.host === scope.userId && !room.started && !room.ended,
+    url: room?.origin ? room.origin + "/classes/" + e.liveClassId : "" };
 }
 
 export type FamilyShow = "pending" | "seen" | "sent";

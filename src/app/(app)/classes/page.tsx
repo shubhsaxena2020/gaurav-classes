@@ -67,11 +67,12 @@ export default async function Classes({ searchParams }: { searchParams: Promise<
         {options.length ? <NewClass request={crypto.randomUUID()} action={create} saved={saved} initial={initial} batches={options} slot={current?.id}
           timetable={timetable} youtube={connection.youtube} meet={connection.meet} /> : "Choose an active batch or a class starting within 30 minutes."}
         <aside className="mt-5 space-y-2 border-t border-line pt-4 text-sm">
+          {s.role === "super_admin" && <LinkButton href="/system/live" variant="secondary">What to set up</LinkButton>}
           {google === "failed" && <p role="alert">Google could not connect. Try again and allow the requested access.</p>}
           {google === "revoke-failed" && <p role="alert">Could not revoke Google access. Try disconnecting again.</p>}
           {connection.missing.length ? <>
             <h3 className="font-bold">Connect YouTube and Google Meet</h3>
-            <p className="text-muted wrap-anywhere">Paste links for now. Your administrator needs to set {connection.missing.join(", ")} on the server.</p>
+            <p className="text-muted">YouTube connection is not set up yet. Paste your live link for now.</p>
           </> : <>
             {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- OAuth requires a full document navigation to Google's redirect, without prefetch. */}
             {(!connection.youtube || !connection.meet) && <a href="/api/live/google?connect=1" className="font-bold text-brand">{connection.youtube ? "Connect Google Meet" : "Connect YouTube"}{!connection.youtube && !connection.meet && " and Google Meet"}</a>}

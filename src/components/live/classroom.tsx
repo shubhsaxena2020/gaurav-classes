@@ -45,8 +45,8 @@ function Countdown({ start }: { start: Date }) {
   </Card>;
 }
 
-type Props = { room: Room; staff: boolean; roster: Awaited<ReturnType<typeof rollCall>>; userId: string; watermark: string };
-export function Classroom({ room, staff, roster, userId, watermark }: Props) {
+type Props = { room: Room; staff: boolean; canEnd: boolean; roster: Awaited<ReturnType<typeof rollCall>>; userId: string; watermark: string };
+export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Props) {
   const router = useRouter();
   const [state, setState] = useState<Snapshot>({ status: "live", camera: null, people: [], poll: null, messages: [], updates: [] });
   const [strokes, setStrokes] = useState<BoardMark[]>([]);
@@ -123,6 +123,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
         if (data.warning) setWarning(data.warning);
         setOffline(false);
         if (data.status !== status) {
+          if (finishing.current) return;
           if (data.status === "ended" && queue.current.length) {
             saveQueue([]);
             setError("Class ended before your pending work could be sent.");
@@ -209,7 +210,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
       <div className="mt-1 flex shrink-0 flex-wrap items-center gap-2 text-sm">
         <span className="mr-auto flex items-center gap-1.5 font-semibold text-brand"><Radio className="size-4" /> Live now · {indiaTime(room.startedAt!)} IST</span>
         <LinkButton size="sm" variant="secondary" href="/classes">Live classes</LinkButton>
-        {staff && (!room.managed || userId === room.hostId) && <Button size="sm" disabled={saving} onClick={() => setEnding(!ending)}>{ending ? "Keep teaching" : "End class"}</Button>}
+        {canEnd && <Button size="sm" disabled={saving} onClick={() => setEnding(!ending)}>{ending ? "Keep teaching" : "End class"}</Button>}
       </div>
     </header> : <PageHeader title={room.title} subtitle={status === "ended" ? "Class ended" : formatDate(todayIST(room.plannedAt)) + " · " + indiaTime(room.plannedAt) + " IST"}
       actions={<div className="flex flex-wrap gap-2">

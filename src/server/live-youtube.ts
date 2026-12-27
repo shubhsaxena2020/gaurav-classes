@@ -24,7 +24,7 @@ export async function listBroadcasts(db: DB, userId: string) {
   for (const status of ["active", "upcoming"]) {
     const page = await api<{ items: Broadcast[] }>(broadcasts + "&broadcastType=all&maxResults=50&broadcastStatus=" + status);
     for (const b of page.items) rows.push({ id: b.id, title: b.snippet.title, time: b.snippet.scheduledStartTime,
-      live: status === "active", privacy: b.status.privacyStatus });
+      live: status === "active", privacy: b.status.privacyStatus, embed: b.contentDetails.enableEmbed });
   }
   return rows;
 }
@@ -57,18 +57,29 @@ export async function prepareBroadcast(db: DB, userId: string, title: string, pl
     status: { privacyStatus: "unlisted" },
     contentDetails: { enableEmbed: true, enableAutoStart: true, enableAutoStop: true, enableDvr: true, recordFromStart: true },
   });
-  checkPlayable(b);
-  if (b.status.privacyStatus !== "unlisted") throw new UserError("Check the broadcast visibility in YouTube Studio.");
   try {
+    checkPlayable(b);
+    if (b.status.privacyStatus !== "unlisted") throw new UserError("Check the broadcast visibility in YouTube Studio.");
     const stream = await api<Stream>("liveStreams?part=snippet,cdn,contentDetails", {
       snippet: { title }, cdn: { ingestionType: "rtmp", frameRate: "variable", resolution: "variable" },
       contentDetails: { isReusable: false },
     });
     await api("liveBroadcasts/bind?part=id,contentDetails&id=" + encodeURIComponent(b.id) + "&streamId=" + encodeURIComponent(stream.id), undefined, "POST");
-  } catch {
-    throw new UserError("Broadcast created, but the stream could not be linked. Finish in Studio and select the existing broadcast here.");
+  } catch (error) {
+    await discardBroadcast(db, userId, b.id);
+    throw error;
   }
   return { id: b.id, live: false };
+}
+
+/** Only for a newly created broadcast that this request failed to save. */
+export async function discardBroadcast(db: DB, userId: string, id: string) {
+  try {
+    const api = await googleApi(db, userId, "youtube");
+    await api("liveBroadcasts?id=" + encodeURIComponent(id), undefined, "DELETE");
+  } catch {
+    throw new UserError("Could not remove the unused broadcast. Check YouTube Studio before creating another.");
+  }
 }
 
 export async function streamDetails(db: DB, userId: string, video: string) {

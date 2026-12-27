@@ -3,12 +3,11 @@ import type { DB } from "@/db";
 import { liveClasses as rooms, liveMessages as messages, livePresence as people, users } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
 import { parseMeeting } from "@/lib/meeting";
-import { choices, replaySize, type Command, type Snapshot } from "@/lib/live";
+import { choices, replaySize, watchUntil, type Command, type Snapshot } from "@/lib/live";
 import { can } from "@/lib/permissions";
 import { confirmRoll, logRoom, publishRecording, roomFor, startRoom, type Room } from "./live-classes";
 import { emitLive } from "./live-events";
-import type { Scope } from "./scope";
-import { makeScope } from "./scope";
+import { branchCond, makeScope, type Scope } from "./scope";
 import { loadAuthedUser } from "./auth-core";
 import { broadcastState } from "./live-youtube";
 import { registerJob } from "./jobs";
@@ -87,7 +86,7 @@ async function endRoom(tx: DB, s: Scope, r: Room, recording: string, endedAt = n
 
 // One poll per room across all viewers and cron workers. Never hold a room lock across a poll.
 export async function watchBroadcast(db: DB, room: Room) {
-  if (!room.managed || room.endedAt || (room.checkAfter && +room.checkAfter > Date.now())) return false;
+  if (!room.managed || room.endedAt || Date.now() >= watchUntil(room) || (room.checkAfter && +room.checkAfter > Date.now())) return false;
   const delay = room.startedAt ? 30000 : +room.plannedAt - Date.now() > 1800000 ? 300000 : 12000;
   const [claimed] = await db.update(rooms).set({ checkAfter: new Date(Date.now() + delay) })
     .where(and(eq(rooms.id, room.id), sql`${rooms.endedAt} is null and (${rooms.checkAfter} is null or ${rooms.checkAfter} <= now())`))
@@ -116,9 +115,27 @@ export async function watchBroadcast(db: DB, room: Room) {
   });
 }
 
-registerJob("youtube", async (db, job) => {
+export async function checkBranchBroadcasts(db: DB, scope: Scope) {
+  const due = await db.select().from(rooms).where(and(branchCond(scope, rooms.branchId), eq(rooms.managed, true),
+    sql`${rooms.endedAt} is null and ${rooms.plannedAt} <= now() + interval '30 minutes'
+      and ${rooms.plannedAt} + (${rooms.duration} + 240) * interval '1 minute' > now()
+      and (${rooms.checkAfter} is null or ${rooms.checkAfter} <= now())`))
+    .orderBy(sql`${rooms.checkAfter} nulls first`).limit(6);
+  let changed = false;
+  for (let i = 0; i < due.length; i += 2) {
+    const updates = await Promise.all(due.slice(i, i + 2).map(room => watchBroadcast(db, room).catch(() => false)));
+    if (updates.some(Boolean)) changed = true;
+  }
+  return changed;
+}
+
+const expired = "Automatic YouTube checks have stopped. Open or end this class here and check YouTube Studio.";
+export const stopWarning = "Class ended here. Stop the stream in YouTube Studio too.";
+
+registerJob("youtube", async (db, job, ctx) => {
   const [room] = await db.select().from(rooms).where(eq(rooms.id, String(job.payload.id)));
-  if (!room || room.endedAt || (!room.startedAt && Date.now() - +room.plannedAt > 12 * 3600000)) return;
+  if (!room || room.endedAt) return;
+  if (+ctx.now >= watchUntil(room)) return { result: { note: expired } };
   try { await watchBroadcast(db, room); }
   catch (e) {
     if (!(e instanceof UserError || e instanceof AuthzError)) throw e;
@@ -130,7 +147,7 @@ registerJob("youtube", async (db, job) => {
 export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command) {
   if (cmd.type === "sync") {
     const room = await roomFor(db, s, id);
-    let warning = "";
+    let warning = room.managed && !room.endedAt && room.hostId === s.userId && Date.now() >= watchUntil(room) ? expired : "";
     const changed = await watchBroadcast(db, room).catch(e => {
       if (room.hostId === s.userId) warning = e instanceof UserError ? e.message : "Could not check YouTube. Retrying.";
       return false;
@@ -138,13 +155,36 @@ export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command) {
     const data = await sync(db, s, changed ? await roomFor(db, s, id) : room, cmd);
     return { ...data, changed, warning };
   }
+  if (cmd.type === "end") {
+    if (!can(s.role, "live.host")) throw new AuthzError();
+    const room = await db.transaction(async raw => {
+      const tx = raw as unknown as DB;
+      const r = await roomFor(tx, s, id, true);
+      if (r.managed && r.hostId !== s.userId && s.role === "teacher") throw new AuthzError();
+      if (!r.startedAt || r.endedAt) throw new UserError("This class is not live.");
+      await endRoom(tx, s, r, cmd.recording);
+      return r;
+    });
+    if (room.managed) {
+      try { await broadcastState(db, room.hostId, room.link, true); }
+      catch {
+        await logRoom(db, s, room, "youtube_stop_failed");
+        return { changed: true, warning: stopWarning };
+      }
+    }
+    return;
+  }
   return db.transaction(async raw => {
     const tx = raw as unknown as DB;
     const r = await roomFor(tx, s, id, true);
     const staff = can(s.role, "live.host");
     if (!staff && !["chat", "vote", "watch", "signal"].includes(cmd.type)) throw new AuthzError();
     if (cmd.type === "start") {
-      if (r.managed) throw new UserError("Start streaming on YouTube. This room opens automatically.");
+      if (r.managed) {
+        if (r.hostId !== s.userId) throw new AuthzError();
+        if (!cmd.confirmed) throw new UserError("Start streaming on YouTube. This room opens automatically, or confirm you are live.");
+        if (r.startedAt && !r.endedAt) return;
+      }
       return startRoom(tx, s, r);
     }
     if (cmd.type === "confirm") return confirmRoll(tx, s, r, cmd.present);
@@ -163,13 +203,6 @@ export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command) {
       if (seen) return;
     }
     switch (cmd.type) {
-      case "end": {
-        if (r.managed) {
-          if (r.hostId !== s.userId) throw new AuthzError();
-          await broadcastState(tx, r.hostId, r.link, true);
-        }
-        return endRoom(tx, s, r, cmd.recording);
-      }
       case "chat":
         if (me?.muted) throw new UserError("Your teacher has muted you.");
         await tx.insert(messages).values({ ...from, kind: cmd.kind, body: { text: cmd.kind === "hand" ? "Raised a hand" : cmd.text, clientId: cmd.clientId } });

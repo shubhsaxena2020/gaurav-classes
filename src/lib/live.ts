@@ -41,7 +41,7 @@ const id = z.string().uuid();
 const line = z.string().trim().min(1).max(360);
 export const command = z.discriminatedUnion("type", [
   z.object({ type: z.literal("sync"), after: z.int().nonnegative(), heartbeat: z.boolean() }),
-  z.object({ type: z.literal("start") }),
+  z.object({ type: z.literal("start"), confirmed: z.boolean().optional() }),
   z.object({ type: z.literal("end"), recording: z.string().trim().max(1500) }),
   z.object({ type: z.literal("recording"), recording: z.string().trim().min(1).max(1500) }),
   z.object({ type: z.literal("confirm"), present: z.array(id).max(5000) }),
@@ -74,3 +74,6 @@ export type Snapshot = {
   updates: { id: number; kind: string; userId: string; body: Stroke | Signal }[];
 };
 export const indiaTime = (d: Date) => d.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
+
+export const watchUntil = (room: { plannedAt: Date; duration: number }) =>
+  +room.plannedAt + (room.duration + 240) * 60000;
