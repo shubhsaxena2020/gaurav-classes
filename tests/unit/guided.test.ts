@@ -149,6 +149,16 @@ describe("guided workflows", () => {
     expect(source).toContain("Other author");
   });
 
+  it("deduplicates identical enquiries but keeps a new course or applicant", async () => {
+    const visitor = crypto.randomUUID(), phone = "9000009999";
+    for (const [name, course] of [["Sample Applicant","SSC"], ["Sample Applicant","SSC"], ["Sample Applicant","Bank"], ["Second Applicant","SSC"]]) {
+      const card = await previewVisitor(db, visitor, { name, phone, course });
+      expect(await confirmVisitor(db, visitor, card.actionId, "")).toBeUndefined();
+    }
+    const saved = await db.select().from(s.registrationRequests).where(eq(s.registrationRequests.phone, phone));
+    expect(saved.map(r => r.name + "/" + r.className).sort()).toEqual(["Sample Applicant/Bank","Sample Applicant/SSC","Second Applicant/SSC"]);
+  });
+
   it("shares one model allowance between all visitors and still answers when it is used up", async () => {
     let calls = 0;
     const llm = { ...scriptedLlm(), chat: async () => { calls++; return { content: '{"topic":"Bank"}', toolCalls: [] }; } };
