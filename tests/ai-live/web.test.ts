@@ -147,6 +147,9 @@ describe("search and integration", () => {
     const unavailable = await tool.prepare(ctx, { query: "SSC exam dates" });
     expect(unavailable).toMatchObject({ kind: "answer", summary: expect.stringContaining("not connected") });
     expect((await read.prepare({ ...ctx, scope: { ...scope, role: "student" } }, { url })).kind).toBe("answer");
+    const parent = { ...ctx, scope: { ...scope, role: "parent" as const } };
+    expect((await read.prepare({ ...parent, userText: "Explain SSC exams" }, { url })).kind).toBe("answer");
+    await expect(read.prepare({ ...parent, userText: "Movie times" }, { url, focus: "maths" })).rejects.toThrow("study");
     const streamed: unknown[] = [];
     const result = await runTurn({ ...ctx, llm: {
       model: "fixture", name: "fixture", async chat(messages) {

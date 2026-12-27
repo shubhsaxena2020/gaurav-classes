@@ -105,7 +105,7 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
 }
 
 registerTool(defineTool({
-  name: "research", kind: "read", perm: "learn.view", untrustedText: true, schema: input,
+  name: "research", kind: "read", perm: "assistant.use", untrustedText: true, schema: input,
   description: "Use first when asked to research a topic, cite dated sources, look up an exam calendar or notification, compare syllabuses, report current affairs or study previous-year topics. Searches and reads multiple pages. Cite URLs and dates, flag disagreements and missing information. Prefer official then newer evidence. Never guess. Use the reference for reports, slides and charts.",
   async prepare(ctx, args) {
     const timeout = AbortSignal.timeout(60000);
