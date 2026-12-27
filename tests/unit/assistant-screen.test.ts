@@ -1,0 +1,66 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, test } from "vitest";
+import { applyEvent, readTurn, type Reply, type TurnEvent } from "@/components/assistant-stream";
+import { Answer } from "@/components/assistant-markdown";
+import { chartPalette } from "@/components/assistant-chart";
+import { reportCsv } from "@/components/assistant-cards";
+
+function stream(events: TurnEvent[]) {
+  const bytes = new TextEncoder().encode(events.map(e => JSON.stringify(e)).join("\r\n"));
+  return new ReadableStream<Uint8Array>({
+    start(c) {
+      const split = bytes.indexOf(0xe2) + 1;
+      c.enqueue(bytes.slice(0, split));
+      c.enqueue(bytes.slice(split));
+      c.close();
+    },
+  });
+}
+
+test("split UTF-8, multiple lines per chunk and no final newline preserve replacement events and step order", async () => {
+  let reply: Reply = { content: "", cards: [], steps: [], suggestions: [] };
+  await readTurn(stream([
+    { type: "step", step: { id: "1", label: "Read ₹", status: "running" } },
+    { type: "text", text: "Fee" },
+    { type: "step", step: { id: "2", label: "Check", status: "done" } },
+    { type: "step", step: { id: "1", label: "Read ₹", status: "done" } },
+    { type: "text", text: "Fees received" },
+    { type: "card", card: { type: "result", title: "A" } },
+    { type: "card", card: { type: "result", title: "B" } },
+    { type: "suggestions", items: ["What is due?"] },
+    { type: "done", outcome: "answer" },
+  ]), e => { reply = applyEvent(reply, e); });
+  expect(reply.content).toBe("Fees received");
+  expect(reply.steps.map(s => [s.label, s.status])).toEqual([["Read ₹", "done"], ["Check", "done"]]);
+  expect(reply.cards).toHaveLength(2);
+  expect(reply.suggestions).toEqual(["What is due?"]);
+});
+
+test("a dropped connection is distinct from a completed or offline turn", async () => {
+  await expect(readTurn(stream([{ type: "text", text: "So far" }]), () => {})).rejects.toThrow("Incomplete");
+  const reply = applyEvent({ content: "", cards: [], steps: [], suggestions: [] }, { type: "done", outcome: "offline" });
+  expect(reply.offline).toBe(true);
+});
+
+test("answers render maths, lists and tables without interpreting HTML or URLs", () => {
+  const text = "**Check**\n1. $x^2 + \\frac{1}{3}$\n2. <img src=x onerror=alert(1)>\n\n| A | B |\n| --- | --- |\n| 1 | [x](javascript:alert(1)) |";
+  const html = renderToStaticMarkup(createElement(Answer, { text }));
+  for (const part of ["<strong>Check</strong>", "<ol", "<sup>2</sup>", "(1) / (3)", "<table", "&lt;img"]) expect(html).toContain(part);
+  expect(html).not.toMatch(/<img|href=/);
+});
+
+test("every plot colour contrasts with the white chart surface", () => {
+  for (const colour of chartPalette) {
+    const [r, g, b] = colour.slice(1).match(/../g)!.map(s => parseInt(s, 16) / 255)
+      .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    expect(1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05)).toBeGreaterThanOrEqual(3);
+  }
+});
+
+test("report download contains chart numbers and quotes unsafe or multiline cells", () => {
+  const csv = reportCsv({ type: "report", title: "Fees", asOf: "18:42", stats: [{ label: "Due", value: "₹2,000" }],
+    sections: [{ heading: "Batch", columns: ["Name"], rows: [["=1+1"], ["A\nB"]],
+      chart: { type: "chart", title: "Days", kind: "bar", unit: "rupees", asOf: "18:42", labels: ["Mon"], series: [{ name: "Paid", values: [150] }] } }] });
+  for (const part of ['Due,"₹2,000"', "Mon,150", "'=1+1", '"A\nB"']) expect(csv).toContain(part);
+});
