@@ -7,6 +7,7 @@ import { addDays, formatDate, formatINR, todayIST } from "@/lib/money";
 import { can } from "@/lib/permissions";
 import { listSlots, WEEKDAYS } from "../../timetable";
 import { occurrencesForBatches } from "../../occurrences";
+import { calendarPreview } from "./calendar";
 import { workableBatches } from "../../access";
 import { listBatches } from "../../academic";
 import { branchCond } from "../../scope";
@@ -69,7 +70,9 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     args.kind && ctx.userText.toLowerCase().includes(args.kind));
   const eligible = people.filter(p => !args.kind || !specified || p.kind === args.kind);
   const exactChoice = eligible.filter(p => option(p) === args.name || option(p) + " · " + p.id.slice(-6) === args.name || p.id === args.name);
-  const matches = exactChoice.length ? exactChoice : eligible.filter(p => matchRank(args.name, p.name));
+  // A fragment inside a different first name is not evidence of identity.
+  const matches = exactChoice.length ? exactChoice : eligible.filter(p => matchRank(args.name, p.name) &&
+    args.name.toLowerCase().trim().split(/\s+/).every(word => p.name.toLowerCase().split(/\s+/).some(part => part.startsWith(word))));
   if (!matches.length) throw new UserError("No matching person in your records.");
   if (matches.length === 1 && !exactChoice.length) {
     const rivals = rivalsOf(ctx.userText, matches[0].name, eligible.map(p => p.name));
@@ -205,7 +208,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     if (can(scope.role,"timetable.view")) {
       const regular = new Set(weekly.map(s => s.id));
       const ids = (await workableBatches(db,scope)).map(b => b.id);
-      const upcoming = await occurrencesForBatches(db,ids,today,addDays(today,13));
+      const upcoming = await calendarPreview(db, tx => occurrencesForBatches(tx, ids, today, addDays(today, 13)));
       const changes = upcoming.flatMap(s => {
         if (s.teacherId !== id && !(s.slotId && regular.has(s.slotId))) return [];
         if (Date.parse(s.date+"T00:00:00+05:30") + s.startMin*60000 <= +now) return [];
