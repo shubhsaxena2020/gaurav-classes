@@ -78,7 +78,6 @@ export async function seedExam(db: DB, loadStore = seedExamStore) {
     await tx.insert(s.parentLinks).values(families.map(l => ({ branchId, parentUserId: l.parent.id, studentId: l.row.id })));
     await seedHistory(tx, today, learners.map(l => l.joined), plans);
     await tx.update(s.timetableOccurrences).set({ teacherId: null }).where(sql`batch_id = ${groups[1].id} and date = ${day(1)}`);
-    await tx.insert(s.storeProducts).values({ branchId, name: "Sample · SSC arithmetic workbook", kind: "Book", stock: 2, price: 15000, mrp: 15000 });
     const classId = examId(98001);
     const hostId = teachers[0].id;
     await tx.insert(s.liveClasses).values({ id: classId, branchId, batchId: groups[0].id, hostId,

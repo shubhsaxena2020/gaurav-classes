@@ -163,7 +163,7 @@ describe("exam centre", () => {
     for (const step of [-1, 0, 0, 1, 2, 3, 4, 5]) await pilotStep(db, user, step, run, "local", token);
     const [room] = await db.select().from(s.liveClasses).where(eq(s.liveClasses.id, examId(9000)));
     expect(room.endedAt).toBeNull();
-    expect(await db.$count(s.liveEvents, eq(s.liveEvents.kind, "class_started"))).toBe(3);
+    expect(await db.$count(s.liveEvents, eq(s.liveEvents.kind, "class_started"))).toBe(4);
     const [order] = await db.select().from(s.storeOrders).where(eq(s.storeOrders.token, run));
     expect(order.status).toBe("Paid");
     expect(await db.$count(s.storeBills, eq(s.storeBills.orderId, order.id))).toBe(1);

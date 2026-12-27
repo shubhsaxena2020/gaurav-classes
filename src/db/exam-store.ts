@@ -22,6 +22,8 @@ export async function seedExamStore(db: DB, students: { name: string; phone: str
     ...catalogue, { kind: "Centre item" as const, name: "Centre ID Card", price: 5000, stock: 20 },
     { kind: "Centre item" as const, name: "Study Bag", price: 35000, stock: 5 },
   ].map((p, i) => ({ ...p, mrp: p.price, branchId, id: examId(8000 + i) }))).returning();
+  // Nearly sold out, so the daily brief has a reorder to suggest. Not part of the generated orders below.
+  await db.insert(storeProducts).values({ id: examId(8900), branchId, name: "Sample · SSC arithmetic workbook", kind: "Book", stock: 2, price: 15000, mrp: 15000 });
   const recent: Status[] = ["Ready", "Handed over", "Paid", "Ready", "New", "Paid", "Ready", "New", "Paid", "New", "New"];
   for (let i = 0; i < 40; i++) {
     const age = i < 29 ? 59 - i * 2 : Math.floor((39 - i) / 3);
