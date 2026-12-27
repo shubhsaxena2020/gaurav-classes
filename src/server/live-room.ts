@@ -2,6 +2,7 @@ import { and, desc, eq, gt, inArray, isNotNull, lt, or, sql } from "drizzle-orm"
 import type { DB } from "@/db";
 import { liveClasses as rooms, liveMessages as messages, livePresence as people, users } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
+import { parseMeeting } from "@/lib/meeting";
 import { choices, replaySize, type Command, type Snapshot } from "@/lib/live";
 import { can } from "@/lib/permissions";
 import { confirmRoll, logRoom, publishRecording, roomFor, startRoom, type Room } from "./live-classes";
@@ -21,11 +22,24 @@ async function heartbeat(tx: DB, s: Scope, room: Room) {
   if (s.role === "student" && row.arrived) await emitLive(tx, room.branchId, "viewer_joined", room, s.userName);
 }
 
+export async function joinMeeting(db: DB, s: Scope, id: string) {
+  if (s.role !== "student") throw new AuthzError();
+  return db.transaction(async raw => {
+    const tx = raw as unknown as DB;
+    const r = await roomFor(tx, s, id, true);
+    const meeting = r.source === "meeting" && parseMeeting(r.link);
+    if (!meeting || !r.startedAt || r.endedAt) throw new UserError("This meeting is not live. Return to Live classes.");
+    await heartbeat(tx, s, r);
+    await tx.update(people).set({ joinedMeeting: true }).where(member(id, s.userId));
+    return meeting.url;
+  });
+}
+
 async function sync(db: DB, s: Scope, r: Room, cmd: Extract<Command, { type: "sync" }>) {
   const status = r.endedAt ? "ended" : r.startedAt ? "live" : "planned";
   if (status !== "live") return { status, updates: [] };
   if (cmd.heartbeat) await heartbeat(db, s, r);
-  const updates = r.source === "board" ? await db.select({ id: messages.id, kind: messages.kind, body: messages.body, userId: messages.userId })
+  const updates = r.source !== "youtube" ? await db.select({ id: messages.id, kind: messages.kind, body: messages.body, userId: messages.userId })
     .from(messages).where(and(eq(messages.classId, r.id), gt(messages.id, cmd.after),
       or(eq(messages.kind, "stroke"), and(eq(messages.kind, "signal"), eq(messages.recipient, s.userId)),
         and(eq(messages.kind, "laser"), sql`${messages.createdAt} > now() - interval '2 seconds'`))))
@@ -35,9 +49,9 @@ async function sync(db: DB, s: Scope, r: Room, cmd: Extract<Command, { type: "sy
     ? sql<string>`case when ${users.role}='student' and ${users.id}<>${s.userId} then split_part(${users.name}, ' ', 1) else ${users.name} end`
     : users.name;
   const participants = await db.select({ id: users.id, name: visibleName, student: sql<boolean>`${users.role}='student'`, muted: people.muted, peer: people.peerId,
-    poll: people.pollId, vote: people.vote, here: active })
+    poll: people.pollId, vote: people.vote, here: active, joined: people.joinedMeeting })
     .from(people).innerJoin(users, eq(users.id, people.userId))
-    .where(and(eq(people.classId, r.id), or(active, r.pollId ? eq(people.pollId, r.pollId) : undefined))).orderBy(users.name);
+    .where(and(eq(people.classId, r.id), or(active, r.source === "meeting" ? eq(people.joinedMeeting, true) : undefined, r.pollId ? eq(people.pollId, r.pollId) : undefined))).orderBy(users.name);
   const chatRows = () => db.select({ id: messages.id, userId: messages.userId, name: visibleName, kind: messages.kind, text: sql<string>`${messages.body}->>'text'`, answered: messages.answered })
     .from(messages).innerJoin(users, eq(users.id, messages.userId));
   const chat = await chatRows().where(and(eq(messages.classId, r.id), inArray(messages.kind, chatKinds)))
@@ -50,7 +64,7 @@ async function sync(db: DB, s: Scope, r: Room, cmd: Extract<Command, { type: "sy
   const votes = participants.filter(p => p.poll === r.pollId);
   return {
     status, camera: r.cameraId, updates: updates as Snapshot["updates"], messages: chat.reverse().concat(pending),
-    people: participants.filter(p => p.here).map(({ id, name, student, muted, peer }) => ({ id, name,
+    people: participants.filter(p => p.here || p.joined).map(({ id, name, student, muted, peer, joined, here }) => ({ id, name, joined, here,
       student, muted, peer: s.userId === r.hostId || s.userId === id ? peer : null })),
     poll: r.pollId ? { id: r.pollId, question: r.question, options: r.pollOptions, closed: r.pollClosed,
       correct: r.pollClosed ? r.correctAnswer : null, counts: choices.map(c => votes.filter(v => v.vote === c).length),
@@ -74,7 +88,7 @@ export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command) {
     const mine = member(id, s.userId);
     const [me] = await tx.select().from(people).where(and(mine, active));
     if (!staff && !me) throw new UserError("Reconnect to the class first.");
-    if (["camera", "watch", "signal", "stroke"].includes(cmd.type) && r.source !== "board") throw new AuthzError();
+    if ((["camera", "watch", "signal"].includes(cmd.type) && r.source !== "board") || (cmd.type === "stroke" && r.source === "youtube")) throw new AuthzError();
     // A dropped response can cause a retry after the write committed. The room lock serialises this check.
     if ((cmd.type === "chat" || cmd.type === "stroke") && cmd.clientId) {
       const [seen] = await tx.select({ id: messages.id }).from(messages).where(and(eq(messages.classId, id),

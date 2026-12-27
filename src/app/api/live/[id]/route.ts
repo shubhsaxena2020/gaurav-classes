@@ -5,6 +5,7 @@ import { AuthzError, UserError } from "@/lib/errors";
 import { command } from "@/lib/live";
 import { rateLimit } from "@/lib/rate-limit";
 import { sameOrigin } from "@/lib/same-origin";
+import { RunningClass } from "@/server/live-classes";
 import { roomCommand } from "@/server/live-room";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -20,6 +21,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   try {
     return Response.json(await roomCommand(await getDb(), scopeOf(user), (await params).id, input.data) ?? {});
   } catch (e) {
+    if (e instanceof RunningClass) return Response.json({ error: e.message, roomId: e.roomId }, { status: 409 });
     if (e instanceof AuthzError || e instanceof UserError) return Response.json({ error: e.message }, { status: e instanceof AuthzError ? 403 : 400 });
     throw e;
   }

@@ -1,5 +1,6 @@
 import type { GetServerSideProps } from "next";
 import Head from "next/head";
+import { JoinMeeting } from "@/components/live/join";
 import { ArrowRight, BellRing, ChevronRight, ClipboardList, FileText, GraduationCap, Link2, NotebookPen, PlayCircle, Trophy } from "lucide-react";
 import { fmtDate, translator, type Locale, type Translate } from "@/lib/i18n";
 import { LOW_ATTENDANCE_PERCENT } from "@/lib/attendance-rules";
@@ -61,7 +62,7 @@ type Home = {
   /** Classes that can still be missed (or must be attended) this month to stay at the 75% line. */
   buffer: { kind: "spare" | "need"; n: number } | null;
   today: string;
-  rooms?: { id: string; title: string }[];
+  rooms?: { id: string; title: string; provider: "zoom" | "meet" | null }[];
   /** Minutes since midnight in India when the page was built: marks the class that is on now and the next one. */
   nowMin: number;
 };
@@ -123,7 +124,7 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
         ...base,
         name: ctx.name,
         enrolled: ctx.batchIds.length > 0,
-        rooms: student ? (await (await import("@/server/live-classes")).listRooms(db, (await import("@/server/scope")).makeScope(user), true)).map(({ id, title }) => ({ id, title })) : [],
+        rooms: student ? (await (await import("@/server/live-classes")).listRooms(db, (await import("@/server/scope")).makeScope(user), true)).map(({ id, title, provider }) => ({ id, title, provider })) : [],
         hasChild: true,
         balancePaise: fee.balancePaise,
         nextDue: fee.nextDue,
@@ -319,7 +320,14 @@ function Body({ home, t }: { home: Home; t: Translate }) {
         </p>
       )}
 
-      {home.rooms?.map(r => (
+      {home.rooms?.map(r => r.provider ? (
+        <section key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand/30 bg-brand-tint p-4">
+          <div><strong className="block wrap-anywhere">Live now · {r.title}</strong>
+            <a className="text-sm font-semibold text-brand underline" href={"/classes/" + r.id}>Class companion</a>
+          </div>
+          <JoinMeeting id={r.id} provider={r.provider} />
+        </section>
+      ) : (
         <a key={r.id} className="press flex items-center justify-between gap-3 rounded-xl border border-brand/30 bg-brand-tint px-4 py-3 text-sm font-bold text-brand" href={`/classes/${r.id}`}>
           <span className="wrap-anywhere">Live now · {r.title}</span>
           <span className="flex shrink-0 items-center gap-1">Join <ArrowRight size={16} aria-hidden /></span>
@@ -381,6 +389,7 @@ function Body({ home, t }: { home: Home; t: Translate }) {
         <div className="min-w-0 space-y-4 lg:col-span-2">
           <Section title={t("home.classesToday")} badge={{ href: "/timetable", label: "Timetable" }}>
             {home.classes.length === 0 ? (
+              home.rooms?.length ? <Empty text="A class is live now." href="/classes" link="Open live classes" /> :
               <Empty text={t("home.noClasses")} href={student ? "/learn" : "/parent/attendance"} link={student ? "Open study material" : "See attendance"} />
             ) : (
               <Card className="divide-y divide-line" data-testid="today-classes">

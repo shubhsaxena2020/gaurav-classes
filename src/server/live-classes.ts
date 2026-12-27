@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
+import { parseMeeting } from "@/lib/meeting";
 import type { DB } from "@/db";
 import { batches, chapters, liveClasses as rooms, livePresence as presence, students, timetableOccurrences as occurrences } from "@/db/schema";
 import { members } from "./live-members";
@@ -18,11 +19,24 @@ import { placeBoardReview } from "./board-review";
 
 export type Room = typeof rooms.$inferSelect;
 
+export class RunningClass extends UserError {
+  constructor(readonly roomId: string) { super("This class is already live. Open the running class to continue."); }
+}
+
+export async function savedMeetings(db: DB, s: Scope) {
+  if (!can(s.role, "live.host")) return [];
+  const ids = await liveBatchIds(db, s);
+  if (!ids.length) return [];
+  return db.select({ batchId: rooms.batchId, link: rooms.link, meetingId: rooms.meetingId, passcode: rooms.passcode })
+    .from(rooms).where(and(inArray(rooms.batchId, ids), branchCond(s, rooms.branchId), eq(rooms.reusable, true)));
+}
+
 export async function listRooms(db: DB, s: Scope, onlyLive = false) {
   const ids = await liveBatchIds(db, s);
   if (!ids.length) return [];
   return db.select({ id: rooms.id, title: rooms.title, batch: batches.name, batchId: rooms.batchId, plannedAt: rooms.plannedAt,
-    startedAt: rooms.startedAt, endedAt: rooms.endedAt, duration: rooms.duration, occurrenceId: rooms.occurrenceId, source: rooms.source })
+    startedAt: rooms.startedAt, endedAt: rooms.endedAt, duration: rooms.duration, occurrenceId: rooms.occurrenceId, source: rooms.source,
+    provider: sql<"zoom" | "meet" | null>`case when ${rooms.source}='meeting' then case when lower(${rooms.link}) like 'https://meet.google.com/%' then 'meet' else 'zoom' end end` })
     .from(rooms).innerJoin(batches, eq(batches.id, rooms.batchId))
     .where(and(branchCond(s, rooms.branchId), inArray(rooms.batchId, ids),
       s.role === "student" ? sql`not exists (select from live_classes newer where newer.rehearsal_of = coalesce(${rooms.rehearsalOf}, ${rooms.id})
@@ -50,7 +64,8 @@ export function logRoom(db: DB, s: Scope, r: Room, action: string) {
 
 const createSchema = z.object({
   batchId: z.string().uuid(), title: z.string().trim().min(2).max(100), source: z.enum(["board", "meeting", "youtube"]),
-  link: z.string().trim().max(1500).default(""), slot: z.string().uuid().or(z.literal("")).default(""), time: z.string().default(""),
+  provider: z.enum(["meet", "zoom"]).optional(), reuse: z.literal("yes").optional(),
+  link: z.string().trim().max(12000).default(""), slot: z.string().uuid().or(z.literal("")).default(""), time: z.string().default(""),
 });
 
 export async function createRoom(db: DB, s: Scope, raw: unknown) {
@@ -63,9 +78,16 @@ export async function createRoom(db: DB, s: Scope, raw: unknown) {
   if (!plannedAt || (time && plannedAt.getTime() <= Date.now())) throw new UserError("Choose a future time in India, or leave it blank to go live now.");
   const video = source === "youtube" ? parseYoutubeId(link) : null;
   if (source === "youtube" && !video) throw new UserError("Paste a YouTube Live URL or video ID.");
-  if (source === "meeting" && !/^https:\/\/(meet\.google\.com|([a-z0-9-]+\.)*zoom\.(us|com))\/[^\s]+$/i.test(link)) throw new UserError("Paste an HTTPS Google Meet or Zoom meeting link.");
+  const meeting = source === "meeting" ? parseMeeting(link, parsed.data.provider) : null;
+  if (source === "meeting" && !meeting) throw new UserError("Paste a joining link or invitation for the selected Google Meet or Zoom meeting.");
   return db.transaction(async rawTx => {
     const tx = rawTx as unknown as DB;
+    const reusable = !!meeting && parsed.data.reuse === "yes";
+    if (meeting) {
+      await tx.select({ id: batches.id }).from(batches).where(eq(batches.id, batchId)).for("no key update");
+      await tx.update(rooms).set({ reusable: false }).where(and(eq(rooms.batchId, batchId), eq(rooms.reusable, true),
+        reusable ? undefined : eq(rooms.link, meeting.url)));
+    }
     let duration = 60;
     if (slot) {
       const [o] = await tx.select().from(occurrences).where(and(eq(occurrences.id, slot), eq(occurrences.batchId, batchId), eq(occurrences.branchId, batch.branchId), eq(occurrences.date, todayIST()))).for("update");
@@ -73,7 +95,8 @@ export async function createRoom(db: DB, s: Scope, raw: unknown) {
       if (!inLiveWindow(o)) throw new UserError("Start a live class from 30 minutes before it begins until it ends.");
       duration = o.endMin - o.startMin;
     }
-    const [room] = await tx.insert(rooms).values({ batchId, branchId: batch.branchId, title, source, link: video ?? (source === "meeting" ? link : ""), hostId: s.userId, occurrenceId: slot || null, plannedAt, duration }).onConflictDoNothing().returning();
+    const [room] = await tx.insert(rooms).values({ batchId, branchId: batch.branchId, title, source, link: video ?? meeting?.url ?? "",
+      meetingId: meeting?.meetingId, passcode: meeting?.passcode, reusable, hostId: s.userId, occurrenceId: slot || null, plannedAt, duration }).onConflictDoNothing().returning();
     if (!room) throw new UserError("This slot already has a room. Open it from Live classes.");
     await logRoom(tx, s, room, "create");
     if (!time) await startRoom(tx, s, room);
@@ -85,6 +108,10 @@ export async function createRoom(db: DB, s: Scope, raw: unknown) {
 export async function startRoom(tx: DB, s: Scope, r: Room) {
   if (!can(s.role, "live.host")) throw new AuthzError();
   if (r.startedAt) throw new UserError("This class has already started.");
+  // This lock covers both immediate creation and starting an existing scheduled room.
+  await tx.select({ id: batches.id }).from(batches).where(eq(batches.id, r.batchId)).for("no key update");
+  const [running] = await tx.select({ id: rooms.id }).from(rooms).where(and(eq(rooms.batchId, r.batchId), isNotNull(rooms.startedAt), isNull(rooms.endedAt))).limit(1);
+  if (running) throw new RunningClass(running.id);
   await tx.update(rooms).set({ startedAt: new Date(), hostId: s.userId }).where(eq(rooms.id, r.id));
   if (r.source === "board") await placeBoardReview(tx, s, r);
   await notifyClassChange(tx, s, { kind: "class_started", title: "Live now", body: r.title + " has started. Join from Home or Live classes.", branchId: r.branchId, batchId: r.batchId, startsOn: todayIST() }, []);
@@ -109,12 +136,12 @@ export function attended(elapsedMs: number, durationMs: number) {
 export async function rollCall(db: DB, s: Scope, room: Room) {
   if (!room.startedAt || !room.endedAt || !await workableBatch(db, s, room.batchId)) throw new AuthzError();
   const duration = room.endedAt.getTime() - room.startedAt.getTime();
-  const rows = await db.select({ id: students.id, name: students.name, ms: presence.elapsedMs })
+  const rows = await db.select({ id: students.id, name: students.name, ms: presence.elapsedMs, joined: presence.joinedMeeting })
     .from(students)
     .leftJoin(presence, and(eq(presence.classId, room.id), eq(presence.userId, students.userId)))
     .where(and(eq(students.branchId, room.branchId), eq(students.active, true), isNull(students.deletedAt),
       sql`(${students.id}, ${students.branchId}) in ${members(sql`${room.batchId}::uuid`, sql`${todayIST(room.startedAt)}::date`)}`));
-  return rows.map(p => ({ ...p, ms: p.ms ?? 0, present: attended(p.ms ?? 0, duration) }));
+  return rows.map(p => ({ ...p, ms: p.ms ?? 0, present: room.source === "meeting" ? !!p.joined : attended(p.ms ?? 0, duration) }));
 }
 
 export async function confirmRoll(tx: DB, s: Scope, r: Room, present: string[]) {
