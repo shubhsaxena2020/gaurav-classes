@@ -12,11 +12,11 @@
 .copy h2 { font-size: 6.4vw; margin-bottom: 24px; }
 .choices, .choices button, .links, .links a { display: flex; align-items: center; }
 .choices, .links { gap: 10px; flex-wrap: wrap; }
-.choices { margin-block: 2.8vw 1.5vw; }
+.choices { display: grid; grid-template-columns: repeat(5,1fr); margin-block: 2.8vw 1.5vw; }
 .choices button {
   border: 2px solid;
   border-radius: 16px;
-  padding: 12px 14px;
+  flex-direction: column; padding: 12px 3px; font-size: 16px;
   font-weight: 800;
   gap: 12px;
 }
@@ -58,13 +58,13 @@
 @keyframes flip { from { transform: rotateY(-65deg) rotateZ(-14deg) translateY(18%); } }
 @keyframes ring { from { transform: translate(26%, 26%) rotate(30deg); } }
 @media (max-width: 1150px) {
-  .choices button { gap: 6px; padding: 12px; font-size: 16px; }
+  .choices button { gap: 6px; padding: 12px 2px; font-size: 14px; }
   .choices svg { width: 18px; }
   .stage span { left: 4%; }
 }
 @media (max-width: 920px) {
   .day { grid-template-rows: auto auto; }
-  .choices button { flex-direction: column; flex: 1; padding: 10px 3px; font-size: 14px; }
+  .choices button { padding: 10px 2px; font-size: 13px; }
   .copy p { min-height: 4.2em; }
   .stage .alarm { width: 36%; right: -8%; }
   .stage span { left: -2%; }
@@ -73,8 +73,8 @@
   .day { display: flex; flex-direction: column; padding-block: 58px; }
   .day .copy { width: 100%; text-align: center; }
   .copy h2 { font-size: 12vw; }
-  .choices { margin: 22px 0 14px; gap: 4px; }
-  .choices button { font-size: clamp(12px,3.2vw,16px); min-width: 58px; }
+  .choices { margin: 22px 0 14px; gap: 4px; grid-template-columns: 1.15fr 1fr .85fr .85fr 1fr; }
+  .choices button { font-size: clamp(12px,3.2vw,16px); min-width: 0; }
   .copy p { font-size: 17px; margin-inline: auto; }
   .stage { width: min(100%,410px); margin-block: 22px 36px; }
   .phone { width: min(59vw,250px); padding: 7px; }

@@ -58,13 +58,13 @@ export const guides: Record<Exam, Guide> = {
   },
   UPSSSC: {
     target: "PET · Uttar Pradesh Group C posts",
-    qualification: "Check the PET and post notices",
-    subjects: "Practise percentages and reading tables",
+    qualification: "Class 10 or equivalent for PET",
+    subjects: "Languages, reasoning, general studies and data interpretation",
     format: "PET followed by a post-specific stage",
-    eligibility: "Check the qualification in the PET advertisement first. Then check the education and other requirements in the advertisement for the post you want.",
-    pattern: "The 2025 notice describes two stages for Group C recruitment under UPSSSC. The Preliminary Eligibility Test comes first. Check the post notice for the next exam.",
+    eligibility: "PET 2025 requires a high school pass (Class 10) or equivalent. Each Group C post has its own qualifications. Check them before applying for the main exam.",
+    pattern: "PET 2025 has 100 multiple-choice questions in two hours. Each wrong answer costs a quarter mark. The commission uses PET scores to shortlist applicants for post-specific main exams.",
     practice: "Use the register below to practise comparing two rows. Divide completed work by total work for each row before comparing percentages.",
-    authority: "https://upsssc.gov.in/",
+    authority: "https://upsssc.gov.in/AllNotifications.aspx",
   },
   Airforce: {
     target: "Indian Air Force · Agniveervayu",
