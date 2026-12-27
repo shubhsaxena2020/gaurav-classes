@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type KeyboardEvent } from "react";
+import { useState, type CSSProperties, type KeyboardEvent } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { Dialog } from "@/components/ui/dialog";
 import { buttonClass } from "@/components/ui";
@@ -59,7 +59,7 @@ export function Sheet({ rows }: { rows: typeof areas }) {
       </div>)}
     </div>
     <div className="no-print omr-grid">
-      <div className="omr-rows">
+      <div className="omr-rows" style={{ "--omr-columns": width } as CSSProperties}>
         <div className="omr-row omr-guide" aria-hidden="true">
           <span>Area</span>{Array.from({ length: width }, (_, i) => <span key={i}>{i + 1}</span>)}
         </div>

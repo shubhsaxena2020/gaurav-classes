@@ -44,10 +44,10 @@ export default async function PlanPage() {
   ).map(f => ({ ...f, href: links[f.name] ?? f.href })) }));
 
   return <>
-    <header className="no-print border-b border-line bg-surface">
+    <header className="no-print border-b border-line bg-surface [&_p.text-muted]:text-[12px]">
       <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-8">
         <Brand tagline="Kanpur" />
-        <LinkButton href="/dashboard" variant="ghost" size="sm"><ArrowLeft className="size-4" /> Dashboard</LinkButton>
+        <LinkButton href="/dashboard" variant="ghost" size="sm" className="text-[12px]"><ArrowLeft className="size-4" /> Dashboard</LinkButton>
       </div>
     </header>
     <main className="centre-plan print-sheet mx-auto max-w-6xl px-4 py-6 sm:px-8">
