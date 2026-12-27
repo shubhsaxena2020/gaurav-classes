@@ -109,6 +109,10 @@
   .omr .opening { min-height:0 }
   .omr *, .omr *::before, .omr *::after { transition:none !important; animation:none !important }
 }
+.omr #system .steps b { display:inline-block; margin-right:10px }
+.omr #system .still img { border:9px solid #22232a; border-radius:14px; box-shadow:0 14px 0 #9e9daa,0 30px 40px #101f4533; transform:perspective(900px) rotateY(-8deg); margin-bottom:34px }
+.omr #system .under { display:inline-block; font-size:16px }
+.omr #system .steps button { padding-block:13px }
 .omr #day .steps span { display:flex; align-items:center; gap:16px; font-size:clamp(18px,1.65vw,26px) }
 .omr #day time { font:bold 16px monospace; width:70px; white-space:nowrap }
 .omr #day .steps small { background:var(--green); color:white }

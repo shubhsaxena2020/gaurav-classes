@@ -1,6 +1,12 @@
 export const centre = {
   name: "Gaurav Classes",
   city: "Kanpur",
+  screens: [
+    ["home", "Student home"],
+    ["live", "Live class"],
+    ["fees", "Fee statement"],
+    ["parent", "Parent view"],
+  ],
   sampleDay: [
     { hour: 8, title: "SSC · Arithmetic" },
     { hour: 11, title: "Bank · Reasoning" },

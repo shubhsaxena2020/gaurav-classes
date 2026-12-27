@@ -1,12 +1,13 @@
 import * as T from "three";
 import { opening } from "./opening";
+import { system } from "./system";
 import { day } from "./day";
 import { round } from "./round";
 import { maths } from "./maths";
 import { exams } from "./exams";
 import { unit } from "./paper";
 
-const stations = [opening, exams, maths, round, day];
+const stations = [opening, exams, maths, round, day, system];
 
 export function start(canvas: HTMLCanvasElement) {
   const gl = canvas.getContext("webgl2", { alpha: true, antialias: true, powerPreference: "high-performance" });

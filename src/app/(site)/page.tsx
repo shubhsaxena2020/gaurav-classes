@@ -3,6 +3,7 @@ import { getUser } from "@/lib/auth";
 import { homeFor } from "@/lib/permissions";
 import { Anton } from "next/font/google";
 import { Stage } from "@/site/stage";
+import { System } from "@/site/system-copy";
 import { Day } from "@/site/day-copy";
 import { Round } from "@/site/round-copy";
 import { Maths } from "@/site/maths-copy";
@@ -64,6 +65,7 @@ export default async function Home() {
       <Maths />
       <Round />
       <Day />
+      <System />
     </main>
   );
 }
