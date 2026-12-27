@@ -1,3 +1,4 @@
+import { internalId } from "../work";
 import { z } from "zod";
 import { UserError } from "@/lib/errors";
 import { formatINR } from "@/lib/money";
@@ -28,6 +29,7 @@ registerTool(defineTool({
   async prepare(ctx, a) {
     const data = result(ctx, a.ref);
     const label = findColumn(data.columns, a.label);
+    if (internalId(label)) throw new UserError("Choose a name or date for the chart labels.");
     const values = a.values.map(k => valueColumn(data.columns, k));
     const type = values[0].type;
     if (values.some(c => c.type !== type)) throw new UserError("Use one unit per chart.");

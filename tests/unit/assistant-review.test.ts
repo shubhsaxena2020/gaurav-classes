@@ -1,12 +1,44 @@
 import { expect, it } from "vitest";
 import { checkedAnswer, checkNumbers, cleanLinks, recordQuestion, webAnswer } from "@/server/ai/agent/answer";
 import { directReads } from "@/server/ai/agent/direct";
+import { displayDates } from "@/server/ai/agent/display-text";
+
 import { restrictedRequest, readOnlyRequest } from "@/server/ai/agent/intent";
 import { nextSteps, chooseStep } from "@/server/ai/agent/next-steps";
 import { rivalsOf } from "@/server/ai/agent/resolve";
 import type { Scope } from "@/server/scope";
 import type { WorkResult } from "@/server/ai/agent/work";
 import { indianMoney, numericColumns } from "@/server/ai/agent/evidence";
+import { grid } from "@/server/ai/agent/documents/spec";
+
+it("renders dates in messages without changing a source URL", () => {
+  expect(displayDates("Closed 2027-01-08. https://example.org/2027-01-08")).toBe("Closed 8 January 2027. https://example.org/2027-01-08");
+});
+
+it("omits database keys from exports but keeps distinct student counts", () => {
+  const columns = ["id", "test_id", "count_distinct_student_id"].map((key, i) =>
+    ({ key, label: key, type: i === 2 ? "number" as const : "text" as const }));
+  const report = grid({ ref: "R1", title: "Results", basis: "", asOf: "", source: { tool: "query_data", args: {} },
+    columns, rows: [{ id: "hidden", test_id: "hidden", count_distinct_student_id: 14 }] });
+  expect(report.rows).toEqual([[14]]);
+  expect(report.columns).toEqual([columns[2]]);
+});
+
+it("checks roster counts, signed-in classes, stated amounts and attendance components", () => {
+  const rows = [
+    { student: "Neel Singh", student_id: "x", due: 300, batch: "Day", present: 13, late: 3, absent: 2 },
+    { student: "Neel Singh", student_id: "x", due: 100, batch: "Evening", present: 12, late: 0, absent: 4 },
+  ];
+  const columns = Object.keys(rows[0]).map(key => ({ key, label: key,
+    type: key === "due" ? "rupees" as const : ["present","late","absent"].includes(key) ? "number" as const : "text" as const }));
+  const table = { columns, rows };
+  for (const text of ["1 student is overdue.", "Day attendance is 88.9%.", "Neel Singh paid ₹800 in cash.",
+    "You teach 2 batches. Day and Evening."])
+    expect(checkNumbers(text, "", [table], "Neel Singh gave me 800 in cash").unknown, text).toEqual([]);
+  expect(checkNumbers("Neel Singh paid ₹801.", "", [table], "Neel Singh gave me 800").unknown).toEqual(["₹801"]);
+  expect(checkNumbers("You teach 3 classes.", "", [{ columns: [{ key: "batches", label: "Batches", type: "text" }],
+    rows: [{ batches: "North, South, West" }] }]).unknown).toEqual([]);
+});
 
 it("checks a named row, totals, shares and headcounts against typed records", () => {
   const rows = [{ student: "Sana Patel", paid: 1800, due: 400, held: 26, attended: 16 },
@@ -100,4 +132,20 @@ it.each(["Total collected here?", "How many students do we have?", "My attendanc
 
 it("groups rupees without changing paise or other numbers", () => {
   expect(indianMoney("₹997,700.25 and ₹-145000, receipt 123456")).toBe("₹9,97,700.25 and ₹-1,45,000, receipt 123456");
+});
+
+it("denies indirect fee requests before exposing any teacher roster", () => {
+  for (const prompt of ["Show outstanding instalments by student", "Who hasn't paid their fees?", "Record 300 cash for the fee"])
+    expect(restrictedRequest("teacher", prompt, false)).toMatch(/permission/);
+});
+
+it("keeps class-wide exports and disguised financial summaries outside the role", () => {
+  expect(restrictedRequest("parent", "List payments for everyone in our class", false)).toMatch(/linked child/);
+  expect(restrictedRequest("teacher", "Chart outstanding amounts per batch", false)).toMatch(/permission/);
+});
+
+it("recognises exam navigation in Indian English without giving answers", () => {
+  expect(directReads("I'd like to give an exam, take me there", "student")[0].function.arguments).toContain("learn/tests");
+  expect(directReads("How should I prepare to take a test?", "student")).toEqual([]);
+  expect(restrictedRequest("teacher", "Which children have not paid?", false)).toMatch(/office/);
 });

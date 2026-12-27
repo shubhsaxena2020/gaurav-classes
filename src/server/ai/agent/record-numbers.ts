@@ -31,6 +31,16 @@ export function cardTables(evidence: string): Table[] {
 
 function derive(fields: Field[], type: CellType, rate: boolean) {
   const out: number[] = [];
+  if (rate) {
+    const field = (name: string) => fields.find(f => f.key.replace(/^sum_/, "") === name)?.n;
+    const present = field("present"), absent = field("absent");
+    if (present != null && absent != null) {
+      const attended = present + (field("late") ?? 0);
+      if (attended + absent) out.push(100 * attended / (attended + absent));
+    }
+    const held = field("classes") ?? field("held");
+    if (held && absent != null) out.push(100 * (held - absent) / held);
+  }
   for (const a of fields) {
     if (a.type === type) out.push(a.n);
     if (a.type === "percent" || !rate && type !== a.type) continue;
@@ -57,7 +67,17 @@ export function recordNumbers(tables: Table[], sentence: string, type: CellType)
     const labels = columns.filter(c => c.type === "text" && !c.key.endsWith("_id"));
     const numeric = columns.filter(c => ["rupees","percent","number"].includes(c.type));
     const counts = numeric.filter(c => /count|student|learner|people|enrolled|participants/i.test(c.key));
+    if (type === "number" && /\b(?:classes|batches)\b/i.test(sentence)) {
+      for (const c of labels.filter(c => /^(?:class(?:es)?|batch(?:es)?)$/i.test(c.key))) {
+        const names = rows.map(r => String(r[c.key] ?? "")).filter(Boolean);
+        overall.push(new Set(names).size);
+        for (const name of names) overall.push(name.split(/[,;\n·]/).filter(s => s.trim()).length);
+      }
+    }
     if (count) {
+      const identity = columns.find(c => c.key === "student_id") ?? columns.find(c => c.key === "student");
+      const distinct = identity && new Set(rows.map(r => r[identity.key]).filter(Boolean)).size;
+      if (distinct) overall.push(distinct);
       overall.push(rows.length);
       for (const c of counts) for (const r of rows) if (typeof r[c.key] === "number") overall.push(Number(r[c.key]));
       continue;
