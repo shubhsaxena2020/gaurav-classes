@@ -7,6 +7,7 @@ export const centre = {
     ["fees", "Fee statement"],
     ["parent", "Parent view"],
   ],
+  time: (hour: number) => (hour % 12 || 12) + (hour<12 ? " AM" : " PM"),
   sampleDay: [
     { hour: 8, title: "SSC · Arithmetic" },
     { hour: 11, title: "Bank · Reasoning" },
