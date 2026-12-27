@@ -56,7 +56,9 @@ export function Exams() {
             if(e.detail && e.currentTarget.offsetWidth===innerWidth && Math.abs(dx)>innerHeight*.265) choose(index+Math.sign(dx));
             else flip(!back);
           }}>
-          <span className="stub" aria-hidden>{title}</span>
+          <span className="stub" aria-hidden>
+            <span>{centre.name} ★ {centre.city}</span>{title}<i/>
+          </span>
           <span id="exam-details" aria-live="polite"><strong>{name}</strong>{fit}<span>Sample paper · {papers}</span></span>
         </button>
         <div className="options">

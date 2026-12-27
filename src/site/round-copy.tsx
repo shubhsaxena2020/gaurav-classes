@@ -23,8 +23,9 @@ export function Round() {
     return ()=>clearInterval(timer);
   },[playing,deadline]);
 
-  function answer(i:number) {
+  function answer(i:number,now:number) {
     if (!playing) return;
+    if (now >= deadline) return setSeconds(0);
     setAnswers([...answers,i]);
   }
 
@@ -33,9 +34,9 @@ export function Round() {
       <div className="frame">
         <div className="copy" ref={box} tabIndex={-1} onKeyDown={e=>{
           const key="abcd".indexOf(e.key.toLowerCase());
-          if (playing && key>=0 && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey) {
+          if (playing && e.key.length===1 && key>=0 && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey) {
             e.preventDefault();
-            answer(key);
+            answer(key,Date.now());
           }
         }}>
           <p className="caption"><i/>04 / 08 · Speed maths</p>
@@ -44,7 +45,7 @@ export function Round() {
             <div className="time"><span>Question {answers.length+1} of 10</span><b role="timer">{seconds} s</b></div>
             <p className="sum-text" aria-live="polite">{question[0]}</p>
             <div className="choices">{question[1].map((value,i)=>
-              <button key={i} onClick={()=>answer(i)}><b>{"ABCD"[i]}</b> {value}</button>)}</div>
+              <button key={i} onClick={()=>answer(i,Date.now())}><b>{"ABCD"[i]}</b> {value}</button>)}</div>
             <p className="note" role="status">{last>=0 ? (right?"✓ Correct":"✗ Missed · See the shortcut after the round") : "Tap a bubble or press A, B, C or D."}</p>
           </> : <>
             {done ? <div role="status">
