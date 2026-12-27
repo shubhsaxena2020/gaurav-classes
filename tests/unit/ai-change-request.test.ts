@@ -38,3 +38,15 @@ it("requires evidence in recent user words when external content was seen", () =
   expect(readOnlyRequest("same for the evening batch",["Move the morning batch"],true,"move_batch")).toBe(false);
   expect(readOnlyRequest("Add him, don't send a message",[],false,"send_message")).toBe(true);
 });
+it.each(["No, the other Riya","No, make it Tuesday","No, 2,500 not 2,000","Can I get a bonafide certificate?",
+  "Can I take leave tomorrow, I have fever","Is it possible to move Riya to the evening batch?",
+  "What about moving her to the evening batch then?","Give me a fee receipt for Riya's 2,000","Give me leave on Friday",
+  "Stop WhatsApp messages for Riya's father","Stop the Sunday class"])("allows a correction or a polite request: %s", text=>{
+  expect(readOnlyRequest(text)).toBe(false);
+});
+it.each(["riya sharma","2nd one","both","evening","tomorrow","6 pm","2000"])("continues the earlier user request with %s",text=>{
+  expect(readOnlyRequest(text,["Move Riya to another batch"],true,"move_batch")).toBe(false);
+  expect(readOnlyRequest(text,["Show me the batches"],true,"move_batch")).toBe(true);
+});
+it.each(["No","Stop","No thanks","How do I move Riya?","Who can cancel the class?","Show the student record and their guardian"])
+("respects cancellation and lookups: %s",text=>expect(readOnlyRequest(text,[],true,"add_student")).toBe(true));

@@ -11,7 +11,7 @@ import { createLeaveRequest } from "@/server/requests";
 import { addRemark } from "@/server/remarks";
 import { listPayments } from "@/server/fees";
 import { listSlots, formatHm } from "@/server/timetable";
-import { addExtraClass } from "@/server/occurrences";
+import { addExtraClass, ensureOccurrences } from "@/server/occurrences";
 import { single } from "@/lib/store";
 import { aiScope } from "@/server/ai/agent/call";
 import { ROLES, can } from "@/lib/permissions";
@@ -108,16 +108,32 @@ it("restores enrolment, status, plan and transfer details through a second confi
   await undo();
   const original = await read();
   expect(original?.status).toBe("active");
-  await expect(pending(owner,"Move her", "move_batch",{student,from:batch,to:ids.batchGnScience12,fees:"carry"}).then(
+  await expect(pending(owner,"Move her", "move_batch",{student,from:batch,to:ids.batchGnScience12}).then(
     async p => { const result = await confirmPending(db,owner.scope,p.actionId); if (!result.ok) throw Error(result.error); }
   )).rejects.toThrow(/already exists/);
   const before = await db.select().from(s.enrolments).where(eq(s.enrolments.studentId,ids.stuAarav));
-  await run("move_batch",{student:ids.stuAarav,from:batch,to:ids.batchGnScience12,fees:"carry"});
+  await run("move_batch",{student:ids.stuAarav,from:batch,to:ids.batchGnScience12});
   await undo();
   const after = await db.select().from(s.enrolments).where(eq(s.enrolments.studentId,ids.stuAarav));
   expect(after[0]).toMatchObject({id:before[0].id,joinedOn:before[0].joinedOn,batchId:before[0].batchId,status:"active"});
   await run("leave_batch",{student,batch,status:"dropped"});
 });
+it("changes the next weekly class only once when today is already marked",async () => {
+  const today = todayIST(), weekday = new Date(today).getUTCDay() || 7;
+  const batch = ids.batchGnMaths10;
+  const [slot] = await db.insert(s.timetableSlots).values({branchId:ids.geeta,batchId:batch,weekday,startMin:1020,endMin:1050,subject:"Marked weekly"}).returning();
+  const [lesson] = await db.insert(s.timetableOccurrences).values({branchId:ids.geeta,batchId:batch,slotId:slot.id,date:today,startMin:1020,endMin:1050,status:"completed"}).returning();
+  await db.insert(s.attendanceSheets).values({branchId:ids.geeta,batchId:batch,occurrenceId:lesson.id,sheetDate:today,rosterSize:3});
+  const card = await pending(owner,"Shift the class to 6","change_slot",{batch,weekday,start:"17:00",changes:{start:"18:00",end:"18:30"}});
+  expect(JSON.stringify(card)).toContain("Already marked today");
+  const result=await confirmPending(db,owner.scope,card.actionId);
+  expect(result.ok,JSON.stringify(result)).toBe(true);
+  await ensureOccurrences(db,{from:today,to:addDays(today,7),batchIds:[batch]});
+  const rows=await db.select().from(s.timetableOccurrences).where(eq(s.timetableOccurrences.batchId,batch));
+  expect(rows.find(r=>r.id===lesson.id)?.status).toBe("completed");
+  expect(rows.filter(r=>r.subject==="Marked weekly").map(r=>r.date)).toEqual([addDays(today,7)]);
+});
+
 it("opens sensitive settings on the authorised dashboard screen", async () => {
   for (const page of ["account","staff/new","assistant","system","fees/close","ai","imports"]) {
     expect(await toolByName("open_page")!.prepare(owner,{page})).toMatchObject({kind:"answer",card:{href:"/"+page},summary:expect.any(String)});
@@ -372,7 +388,7 @@ it.each([ids.owner, ids.adminGeeta, ids.teacherMath, ids.student, ids.parent])("
         remove_contact: { branch, name: "Front Desk" },
         link_parent: { student, parent: "Demo Parent" },
         unlink_parent: { student, parent: "Demo Parent" },
-        move_batch: { fees: "carry", student: "ALL", from: batch, to: ids.batchGnScience12 },
+        move_batch: { student: "ALL", from: batch, to: ids.batchGnScience12 },
         ask_leave: { from: day, to: day, kind: "leave", reason: "Travel" },
         request_document: { type: "bonafide", purpose: "Scholarship" },
         withdraw_request: { id: "Scholarship" },
