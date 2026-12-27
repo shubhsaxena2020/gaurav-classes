@@ -1,11 +1,12 @@
 import type { Role } from "@/lib/permissions";
 import type { ToolCall } from "./llm";
+import type { CardSource } from "./events";
 import { todayIST } from "@/lib/money";
 
 // Unambiguous self-service reads use the same guarded tools, without paying for
 // a model to choose a page or repeat a formatted balance. Leave modifiers,
 // comparisons, other people and compound requests to the planner.
-export function directReads(text: string, role: Role, learner?: string, now = new Date()): ToolCall[] {
+export function directReads(text: string, role: Role, learner?: string, now = new Date(), previous?: CardSource): ToolCall[] {
   const call = (name: string, args: object): ToolCall => ({ id: crypto.randomUUID(), type: "function",
     function: { name, arguments: JSON.stringify(args) } });
   const page = /^(?:please )?(?:open|go to|take me to) (?:my |the )?([a-z]+)(?: page)?[.!]?$/i.exec(text)?.[1]?.toLowerCase();
@@ -19,8 +20,28 @@ export function directReads(text: string, role: Role, learner?: string, now = ne
     if (name && /^\p{Lu}[\p{L}'-]+(?: \p{Lu}[\p{L}'-]+){1,3}$/u.test(name)) return [call("person_report", { name })];
   }
   if (role === "super_admin" || role === "branch_admin") {
-    if (/\bfront desk\b/i.test(text) && /\b(work|tasks?|todo)\b/i.test(text) && !/\b(and|then|also|yesterday|tomorrow)\b/i.test(text)) return [call("work_list", {})];
+    const measures = previous?.args.measures;
+    if (previous?.tool === "query_data" && previous.args.dataset === "payments" && previous.args.group_by &&
+        Array.isArray(measures) && measures.length === 1 && measures[0]?.column === "net" && measures[0]?.fn === "sum" &&
+        /^(?:now |instead )?(?:group |break (?:it |that )?down )?by batch[?.!]?$/i.test(text))
+      return [call("query_data", { ...previous.args, group_by: ["batch"], sort: { column: "batch" }, show: false })];
+    const chart = /\b(graph|chart|plot)\b/i.test(text);
     const words = text.toLowerCase().replace(/[?.,!]/g, " ").trim().split(/\s+/);
+    if (chart && /\b(fees?|collections?|dues)\b/i.test(text) && words.every(w =>
+        /^(?:show|me|a|the|graph|chart|plot|fees?|dues|net|collections?|collected|pending|outstanding|by|batch|day|daily|this|month'?s?|in|as|please|of|for)$/.test(w))) {
+      const due = /\b(pending|outstanding|dues)\b/i.test(text);
+      const month = /\bmonth/i.test(text), batch = /\bbatch\b/i.test(text);
+      const to = todayIST(now);
+      if (due ? batch && !month : month) return [call("query_data", {
+        dataset: due ? "fees" : "payments", ...(!due && { from: to.slice(0, 8) + "01", to }),
+        group_by: [batch ? "batch" : "date"], measures: [{ column: due ? "balance" : "net", fn: "sum" }],
+        sort: { column: batch ? "batch" : "date" }, show: false,
+      })];
+    }
+    if (/^(?:please )?(?:count|how many) students (?:with|have|owe) (?:any )?(?:overdue|outstanding|pending|fee balance|dues)(?: fees?)?(?: incl(?:uding)? future dues)?[?.!]?$/i.test(text))
+      return [call("query_data", { dataset: "fees", filters: [{ column: /overdue/i.test(text) ? "overdue" : "balance", op: "gt", value: 0 }],
+        measures: [{ column: "student_id", fn: "count_distinct" }] })];
+    if (/\bfront desk\b/i.test(text) && /\b(work|tasks?|todo)\b/i.test(text) && !/\b(and|then|also|yesterday|tomorrow)\b/i.test(text)) return [call("work_list", {})];
     const total = /^(?:what|is|the|total|how|much|show|me|please|in|of|overall|fees?|net|balance|collections?|collected|today|aaj|cash|this|month|after|refunds|pending|overdue|outstanding|dues?|kitna|kitni|hai|aayi|rupees|ka|and|both)$/;
     if (words.every(w => total.test(w))) {
       const reads: ToolCall[] = [];
