@@ -71,6 +71,10 @@ export function system(section:HTMLElement,wake:()=>void,signal:AbortSignal): Be
       loader.load("/site/"+fallback+(small?"-small":"-wide")+".webp",set);
     });
   }
+  // The idle scene preparation also gives the screens time to decode before a rail jump.
+  const portrait=matchMedia("(max-width:800px), (max-aspect-ratio:4/5)").matches;
+  for(const layer of layers)display(layer,portrait && layer.i>0);
+
   function peel(layer:typeof layers[number],amount:number) {
     if(layer.amount===amount)return;
     layer.amount=amount;
@@ -115,9 +119,9 @@ export function system(section:HTMLElement,wake:()=>void,signal:AbortSignal): Be
     for(const layer of layers){
       const {sheet,i,at}=layer;
       const amount=i===layers.length-1?0:ease((p-at-.036)/.133);
-      const small=narrow || (i===3 && exit>.46);
+      const small=narrow || (mobile && i>0) || (i===3 && exit>.46);
       if(layer.small!==small && i<=current+1 && amount<1)display(layer,small);
-      sheet.visible=amount<1 && (i===0 || p>layers[i-1].at+.036);
+      sheet.visible=!!sheet.material.map && amount<1 && (i===0 || p>layers[i-1].at+.036);
       if(!sheet.visible)continue;
       peel(layer,amount);
       const width=T.MathUtils.lerp(8.45*zoom,2.53*phoneScale,exit);
@@ -138,4 +142,3 @@ export function system(section:HTMLElement,wake:()=>void,signal:AbortSignal): Be
     }
   }};
 }
-
