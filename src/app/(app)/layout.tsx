@@ -13,6 +13,7 @@ import { AppShell, type NavItem } from "@/components/shell";
 import type { PaletteAction } from "@/components/shell/command-palette";
 import { MobileShell, type Tab } from "@/components/mobile-shell";
 import { AssistantDock } from "@/components/assistant";
+import "./signed-in.css";
 import { R3_FAMILY_LINKS, type RailItem } from "@/components/family-rail";
 
 /** Confirming a generated test runs the AI for a minute or two inside one request. */
@@ -135,6 +136,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const tabs = favourites.map((h) => items.find((i) => i.href === h)).filter((i): i is NavItem => !!i).map((i) => ({ href: i.href, label: i.label, icon: i.icon }));
   return (
     <AppShell
+      assistant={can(user.role, "assistant.use") && <AssistantDock />}
       items={items}
       tabs={tabs}
       canSearch={can(user.role, "students.view") || can(user.role, "batches.view")}
@@ -146,7 +148,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       labels={{ tagline: t("app.tagline"), signOut: t("header.signOut"), openMenu: t("header.openMenu"), closeMenu: t("header.closeMenu") }}
     >
       {children}
-      {can(user.role, "assistant.use") && <AssistantDock />}
     </AppShell>
   );
 }

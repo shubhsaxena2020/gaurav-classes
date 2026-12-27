@@ -80,15 +80,15 @@ export function ClassItem({ c, action }: { c: ClassRow; action?: React.ReactNode
   const off = c.status === "cancelled" || c.status === "rescheduled";
   const st = STATUS[c.status];
   return (
-    <li className="flex items-center gap-3 px-4 py-3" data-testid="dash-class" data-status={c.status} data-marked={c.marked ? "1" : "0"}>
+    <li className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 px-4 py-3 sm:flex" data-testid="dash-class" data-status={c.status} data-marked={c.marked ? "1" : "0"}>
       <p className={cn("tabular w-[7.4rem] shrink-0 whitespace-nowrap text-sm font-bold", off ? "text-muted line-through" : "text-foreground")}>
         {formatHm(c.startMin)}
         <span className="font-medium text-muted"> - </span>
         {formatHm(c.endMin)}
       </p>
-      <div className="min-w-0 flex-1">
-        <p className={cn("truncate text-sm font-semibold", off && "text-muted line-through")}>{c.subject || c.batchName}</p>
-        <p className="truncate text-xs text-muted">
+      <div className="col-span-2 row-start-2 min-w-0 flex-1 wrap-anywhere">
+        <p className={cn("text-sm font-semibold", off && "text-muted line-through")}>{c.subject || c.batchName}</p>
+        <p className="text-xs text-muted">
           {c.batchName}
           {c.room ? ` · ${c.room}` : ""}
           {c.teacherName && !off ? ` · ${c.teacherName}` : ""}
@@ -115,7 +115,7 @@ export function Collapsible({ summary, count, children, testId, defaultOpen }: {
 
 export type AttentionRow = { key: string; href: string; text: string; meta: string; tone?: "bad" | "warn" | "muted"; testId?: string };
 
-/** "Needs attention": checkbox-style rows (an empty box to tick off by doing the thing), the work on the left and who, how much or when on the right in muted text. */
+/** "Needs attention": each row links to the work, with the amount or status beside it. */
 export function NeedsAttention({ rows, testId = "needs-attention" }: { rows: AttentionRow[]; testId?: string }) {
   return (
     <DashCard title="Needs attention" testId={testId}>
@@ -123,10 +123,10 @@ export function NeedsAttention({ rows, testId = "needs-attention" }: { rows: Att
         <ul className="-my-1 divide-y divide-line">
           {rows.map((r) => (
             <li key={r.key} data-testid={r.testId}>
-              <Link href={r.href} prefetch={false} className="group flex items-center gap-3 py-2.5 text-sm">
-                <span aria-hidden className={cn("grid size-4 shrink-0 place-items-center rounded border", r.tone === "bad" ? "border-bad" : r.tone === "warn" ? "border-warn" : "border-line")} />
-                <span className="min-w-0 flex-1 truncate font-medium group-hover:text-brand">{r.text}</span>
-                <span className="shrink-0 text-[13px] text-muted">{r.meta}</span>
+              <Link href={r.href} prefetch={false} className="group grid grid-cols-[1fr_auto] items-center gap-x-2 py-2.5 text-sm sm:flex sm:gap-3">
+                <span className="min-w-0 flex-1 wrap-anywhere font-semibold group-hover:text-brand">{r.text}</span>
+                <span className={cn("row-start-2 text-[13px] tabular-nums", r.tone === "bad" ? "text-bad" : "text-muted")}>{r.meta}</span>
+                <ChevronRight className="col-start-2 row-span-2 row-start-1 size-4 shrink-0 text-muted" aria-hidden />
               </Link>
             </li>
           ))}

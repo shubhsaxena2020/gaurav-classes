@@ -36,13 +36,13 @@ const hintTone = { brand: "text-muted", accent: "text-muted", ok: "text-ok", bad
 /** A headline number: label top-left, small muted icon top-right, the number, one context line (green good, red bad, muted otherwise). `value` may be a number (counts up) or text. */
 export function StatTile({ label, value, hint, icon, tone = "brand", format, inr, className, children }: { label: string; value: number | string; hint?: string; icon?: React.ReactNode; tone?: keyof typeof hintTone; format?: (n: number) => string; inr?: boolean; className?: string; children?: React.ReactNode }) {
   return (
-    <div className={cn("lift rounded-xl border border-line bg-surface p-4 shadow-card", className)}>
+    <div className={cn("lift rounded-xl border border-line bg-surface p-3.5 shadow-card sm:p-5", className)}>
       <div className="flex items-center justify-between gap-2">
-        <p className="t-label">{label}</p>
-        {icon && <span className="shrink-0 text-muted [&>svg]:size-4">{icon}</span>}
+        <p className="text-[13px] font-semibold text-muted">{label}</p>
+        {icon && <span className="hidden shrink-0 text-muted sm:block [&>svg]:size-4">{icon}</span>}
       </div>
-      <p className="t-kpi mt-2 text-foreground">{typeof value === "number" ? <CountUp value={value} format={format} inr={inr} /> : value}</p>
-      {hint && <p className={cn("mt-1 text-[13px]", hintTone[tone])}>{hint}</p>}
+      <p className="mt-2 font-display text-[clamp(1.25rem,6vw,2rem)] leading-tight font-bold tracking-tight tabular-nums sm:text-3xl">{typeof value === "number" ? <CountUp value={value} format={format} inr={inr} /> : value}</p>
+      {hint && <p className={cn("mt-1 text-xs leading-snug sm:text-[13px]", hintTone[tone])}>{hint}</p>}
       {children}
     </div>
   );

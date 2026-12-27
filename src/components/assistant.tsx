@@ -259,7 +259,7 @@ export function AssistantChat({ compact = false }: { compact?: boolean }) {
   );
 }
 
-/** Floating button plus a side panel, opened with Ctrl+J. Mounted once in the staff layout. */
+/** Header button plus a side panel, opened with Ctrl+J. Mounted once in the staff layout. */
 export function AssistantDock() {
   const [open, setOpen] = useState(false);
   const path = usePathname();
@@ -274,8 +274,6 @@ export function AssistantDock() {
     return () => window.removeEventListener("keydown", on);
   }, []);
   if (path === "/assistant" || path === "/brief") return null;
-  // Keep the keyboard shortcut and menu entry without covering totals or save buttons.
-  const dense = /^\/(receipts|orders|bills|fees|attendance|classes|live)(\/|$)/.test(path ?? "");
   return (
     <>
       <button
@@ -284,7 +282,7 @@ export function AssistantDock() {
         data-testid="assistant-open"
         aria-label="Open the AI assistant (Ctrl+J)"
         title="AI assistant (Ctrl+J)"
-        className={`fixed bottom-6 right-4 z-30 hidden size-12 place-items-center rounded-full bg-brand text-brand-fg shadow-pop transition hover:scale-105 ${dense ? "" : "lg:grid"}`}
+        className="hidden size-9 place-items-center rounded-xl text-brand hover:bg-brand-tint lg:grid"
       >
         <Sparkles className="size-5" aria-hidden />
       </button>

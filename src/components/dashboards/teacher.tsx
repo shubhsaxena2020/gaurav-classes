@@ -58,13 +58,12 @@ export async function TeacherToday({ ctx }: { ctx: DashCtx }) {
       {rows.length ? (
         <ul className="divide-y divide-line">
           {rows.map((c) => {
-            const late = !c.marked && c.endMin <= ctx.nowMin;
             return (
               <ClassItem
                 key={c.id}
                 c={c}
                 action={
-                  <Link href={markHref(c, ctx.today)} prefetch={false} className={buttonClass(late ? "accent" : "primary", "sm")} data-testid="mark-attendance">
+                  <Link href={markHref(c, ctx.today)} prefetch={false} className={buttonClass("secondary", "sm")} data-testid="mark-attendance">
                     Mark attendance
                   </Link>
                 }

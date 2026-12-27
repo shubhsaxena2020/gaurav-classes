@@ -20,7 +20,7 @@ export function RangePicker({ path, range, keep = {} }: { path: string; range: R
   return (
     <nav aria-label="Chart period" className="flex shrink-0 gap-1 whitespace-nowrap rounded-lg border border-line bg-surface p-0.5" data-testid="range-picker">
       {RANGES.map((r) => (
-        <Link key={r} href={href(r)} replace aria-current={r === range ? "true" : undefined} className={cn("rounded-md px-2 py-1 text-xs sm:px-2.5 font-semibold", r === range ? "bg-brand text-brand-fg" : "text-muted hover:bg-brand-tint hover:text-brand")}>
+        <Link key={r} href={href(r)} replace aria-current={r === range ? "true" : undefined} className={cn("rounded-md px-2 py-2 text-xs sm:px-2.5 font-semibold", r === range ? "bg-brand text-brand-fg" : "text-muted hover:bg-brand-tint hover:text-brand")}>
           {RANGE_LABEL[r]}
         </Link>
       ))}
@@ -30,6 +30,7 @@ export function RangePicker({ path, range, keep = {} }: { path: string; range: R
 
 const CollectionsCard = ({ coll, total, range, tall }: { coll: Awaited<ReturnType<typeof collectionsSeries>>; total: number; range: Range; tall?: boolean }) => (
   <DashCard title={`Collections, ${coll.granularity === "month" ? "by month" : "by day"}`} href="/reports" linkLabel="Reports" testId="trend-collections">
+    {tall && <div className="mb-3 flex"><RangePicker path="/dashboard" range={range} /></div>}
     <p className="t-kpi -mt-1 mb-1">
       {formatINR(Math.round(total * 100))} <span className="text-[13px] font-normal text-muted">net, last {RANGE_LABEL[range]}</span>
     </p>
@@ -67,7 +68,7 @@ export async function AnalyticsTop({ scope, range }: { scope: Scope; range: Rang
 export async function AnalyticsMain({ scope, range }: { scope: Scope; range: Range }) {
   const coll = await collectionsSeries(await getDb(), scope, { range });
   return (
-    <section aria-label="Collections trend">
+    <section aria-label="Collections trend" className="min-w-0 [&>div]:h-full">
       <CollectionsCard coll={coll} total={coll.points.reduce((a, p) => a + (p.value ?? 0), 0)} range={range} tall />
     </section>
   );

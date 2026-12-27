@@ -38,14 +38,14 @@ function Review({ card }: { card: PendingCard }) {
     <div className="flex items-center gap-2 text-xs font-bold text-brand"><Icon size={16}/>{study ? "Private draft" : card.preview.lines[0].label}</div>
     <h3 className="mt-2 text-xl font-bold">{card.preview.title}</h3>
     {study ? <Sheet preview={card.preview}/> : <>
-      <blockquote className="my-4 flex-1 border-l-2 border-brand/40 pl-3 text-sm leading-relaxed">{card.preview.lines[0].value}</blockquote>
-      <p className="mb-3 text-xs font-semibold text-muted">To · {card.preview.lines[1].value}</p>
+      <p className="mt-1 text-[13px] font-semibold text-muted">To {card.preview.lines[1].value}</p>
+      <blockquote className="my-4 flex-1 text-sm leading-relaxed">{card.preview.lines[0].value}</blockquote>
     </>}
     {state.ok ? <p role="status" className="flex items-center gap-2 text-sm font-bold text-ok"><Check size={16}/>{state.message}</p> :
       <form action={action} className="mt-auto space-y-2">
         <FormMessage state={state}/>
         <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
-          <Button loading={pending} name="choice" value="confirm">Confirm</Button>
+          <Button variant={study ? "primary" : "secondary"} className={study ? "" : "text-brand"} loading={pending} name="choice" value="confirm">Confirm</Button>
           <Button disabled={pending} variant="ghost" name="choice" value="dismiss">Dismiss</Button>
         </div>
       </form>}
@@ -59,7 +59,7 @@ export function Queue({ cards }: { cards: PendingCard[] }) {
   return <>
     <div className="mb-5 flex flex-wrap gap-2">{tabs.map(t =>
       <Button key={t} size="sm" variant={filter === t ? "primary" : "secondary"} aria-pressed={filter === t} onClick={() => setFilter(t)}>{t} · {visible(t).length}</Button>)}</div>
-    <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">{cards.map(c => <div className={filter === "All" || c.preview.lines[0].label === filter ? "contents" : "hidden"} key={c.actionId}><Review card={c}/></div>)}</div>
+    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{cards.map(c => <div className={filter === "All" || c.preview.lines[0].label === filter ? "contents" : "hidden"} key={c.actionId}><Review card={c}/></div>)}</div>
   </>;
 }
 

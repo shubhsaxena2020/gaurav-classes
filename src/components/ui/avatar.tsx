@@ -7,7 +7,7 @@ export function Avatar({ name, size = 36, className }: { name: string; size?: nu
   const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase() || "?";
   const tint = TINTS[[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % TINTS.length];
   return (
-    <span aria-hidden className={cn("inline-grid shrink-0 place-items-center rounded-full font-bold", tint, className)} style={{ width: size, height: size, fontSize: size * 0.36 }}>
+    <span aria-hidden className={cn("inline-grid shrink-0 place-items-center rounded-full font-bold", tint, className)} style={{ width: size, height: size, fontSize: Math.max(12, size * 0.36) }}>
       {initials}
     </span>
   );

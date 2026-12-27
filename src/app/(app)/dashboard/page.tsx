@@ -12,7 +12,7 @@ import { ActionBar, CollectFeesCta, PrimaryAction, RoleQuickLinks } from "@/comp
 import { NeedsAttentionList } from "@/components/dashboards/attention";
 import { CardSkeleton, Collapsible, TilesSkeleton } from "@/components/dashboards/parts";
 import { nowMinIST, type DashCtx } from "@/components/dashboards/context";
-import { AnalyticsMain, AnalyticsRest, RangePicker } from "@/components/dashboards/analytics";
+import { AnalyticsMain, AnalyticsRest } from "@/components/dashboards/analytics";
 import { parseRange } from "@/server/analytics";
 
 export const metadata: Metadata = { title: "Dashboard" };
@@ -31,7 +31,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const secondary = [
     ...(owner ? [{ href: "/brief", label: "Daily brief" }] : []),
     ...(can(user.role, "students.manage") ? [{ href: "/students/new", label: "Add student" }] : []),
-    ...(can(user.role, "announcements.manage") ? [{ href: "/announcements", label: "Post a notice" }] : []),
+    ...(!owner && can(user.role, "announcements.manage") ? [{ href: "/announcements", label: "Post a notice" }] : []),
   ];
   const primary = can(user.role, "fees.collect") ? (
     <Suspense fallback={<PrimaryAction href="/fees/collect" label="Collect fees" />}>
@@ -44,16 +44,17 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       <ActionBar secondary={secondary} primary={primary} />
       <div className="space-y-4" data-testid={owner ? "dash-owner" : "dash-branch"}>
         <Suspense fallback={<TilesSkeleton n={4} />}>{owner ? <OwnerKpis ctx={ctx} /> : <BranchKpis ctx={ctx} />}</Suspense>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="t-section">Collections</h2>
-          <RangePicker path="/dashboard" range={range} />
+        <Suspense fallback={<CardSkeleton rows={1} label="Loading today's classes" />}>
+          <BranchToday ctx={ctx} />
+        </Suspense>
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <Suspense fallback={<CardSkeleton rows={4} label="Loading collections chart" />}>
+            <AnalyticsMain scope={ctx.scope} range={range} />
+          </Suspense>
+          <Suspense fallback={<CardSkeleton rows={3} label="Loading what needs attention" />}>
+            <NeedsAttentionList ctx={ctx} />
+          </Suspense>
         </div>
-        <Suspense fallback={<CardSkeleton rows={4} label="Loading collections chart" />}>
-          <AnalyticsMain scope={ctx.scope} range={range} />
-        </Suspense>
-        <Suspense fallback={<CardSkeleton rows={3} label="Loading what needs attention" />}>
-          <NeedsAttentionList ctx={ctx} />
-        </Suspense>
         <RoleQuickLinks role={user.role} />
         <div className="space-y-2">
           <Collapsible summary="More charts" count="attendance, dues ageing, admissions, batch fill, scores" testId="more-charts">
@@ -62,11 +63,6 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             </Suspense>
           </Collapsible>
           <>
-              <Collapsible summary="Today's classes" testId="branch-today-section">
-                <Suspense fallback={<CardSkeleton rows={5} label="Loading today's classes" />}>
-                  <BranchToday ctx={ctx} />
-                </Suspense>
-              </Collapsible>
               <Collapsible summary="Overdue fees" count="top 6 students" testId="branch-dues-section">
                 <Suspense fallback={<CardSkeleton rows={5} label="Loading overdue fees" />}>
                   <BranchDues ctx={ctx} />

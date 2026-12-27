@@ -25,7 +25,7 @@ export function MobileShell({ tabs, rail, labels, user, children }: { tabs: Tab[
   const active = [...tabs].sort((a, b) => Math.max(...b.match.map((m) => m.length)) - Math.max(...a.match.map((m) => m.length))).find((t) => t.match.some((m) => pathname === m || pathname.startsWith(m + "/")));
   const railActive = [...rail].sort((a, b) => b.href.length - a.href.length).find((r) => pathname === r.href || pathname.startsWith(r.href + "/"))?.href;
   return (
-    <div className="min-h-screen bg-background">
+    <div className="gc-app min-h-screen bg-background">
       <header className="sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-4 lg:max-w-none lg:px-6">
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- /home is a separate Pages Router page: a full page load is intended */}
@@ -48,11 +48,11 @@ export function MobileShell({ tabs, rail, labels, user, children }: { tabs: Tab[
             const on = active?.href === t.href;
             return (
               <li key={t.href} className="min-w-0 flex-1">
-                <TabLink href={t.href} aria-current={on ? "page" : undefined} className={cn("press flex h-16 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-bold", on ? "text-brand" : "text-muted hover:text-foreground")}>
+                <TabLink href={t.href} aria-current={on ? "page" : undefined} className={cn("press flex h-16 flex-col items-center justify-center gap-0.5 text-xs font-bold", on ? "text-brand" : "text-muted hover:text-foreground")}>
                   <span className={cn("grid h-7 w-12 place-items-center rounded-full transition-colors", on && "bg-brand-tint")}>
                     <Icon className="size-5" aria-hidden />
                   </span>
-                  <span className="max-w-full truncate max-[420px]:text-[10px]">{t.label}</span>
+                  <span className="max-w-full text-center leading-tight">{t.label}</span>
                 </TabLink>
               </li>
             );

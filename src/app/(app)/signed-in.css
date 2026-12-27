@@ -1,0 +1,12 @@
+/* Keep captions legible even with the compact desktop root size. */
+.gc-app {
+  --text-xs: 12px;
+}
+.gc-app :is(.t-label, .text-\[10px\], .text-\[11px\], kbd) {
+  font-size: 12px;
+}
+.gc-app .t-section {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+}
