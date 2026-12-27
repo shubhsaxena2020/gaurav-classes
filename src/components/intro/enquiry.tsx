@@ -14,7 +14,7 @@ export function Enquiry({ exam }: { exam?: string }) {
       <div>
         <h2>{exam ? `Ask about ${exam}` : "Book a free demo class"}</h2>
         <p>The centre will call to confirm a time. You can also ask about fees and the next batch.</p>
-        <a href={`tel:+91${centre.phones[0]}`}>Call {centre.phones[0]}</a>
+        {exam && <a href={`tel:+91${centre.phones[0]}`}>Call {centre.phones[0]}</a>}
       </div>
       {state.ok ? (
         <p role="status">Request received. Please wait for the centre to confirm before visiting.</p>
