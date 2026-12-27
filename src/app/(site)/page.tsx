@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getUser } from "@/lib/auth";
 import { homeFor } from "@/lib/permissions";
 import { Anton } from "next/font/google";
+import { Admission } from "@/site/admission-copy";
 import { Stage } from "@/site/stage";
 import { System } from "@/site/system-copy";
 import { Day } from "@/site/day-copy";
@@ -78,6 +79,7 @@ export default async function Home() {
           </div>
         </div>
       </section>
+      <Admission />
     </main>
   );
 }
