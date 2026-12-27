@@ -7,6 +7,7 @@ import { learning } from "./datasets/learning";
 import { teaching } from "./datasets/teaching";
 import { familyDatasets } from "./datasets/family";
 import "./people";
+import "./preference-tools";
 import "./datasets/charts";
 export { familyDatasets };
 
