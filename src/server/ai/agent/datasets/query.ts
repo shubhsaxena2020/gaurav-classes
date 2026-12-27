@@ -21,14 +21,14 @@ export const querySchema = z.strictObject({
   filters: z.array(z.strictObject({ column: key, op: z.enum(["is", "not", "contains", "gt", "gte", "lt", "lte", "between", "in"]),
     value: z.union([scalar, z.array(scalar).min(1)]) })).optional(),
   group_by: z.array(z.union([key, z.strictObject({ column: key, period: z.enum(["day", "week", "month"]).optional() })])).max(2).optional(),
-  measures: z.array(z.strictObject({ column: key.describe("Use * for row count"), fn: z.enum(["count", "count_distinct", "sum", "avg", "min", "max"]) })).optional(),
+  measures: z.array(z.strictObject({ column: key.describe("Use * for row count"), fn: z.enum(["count", "count_distinct", "sum", "avg", "min", "max", "weighted"]).describe("Attendance percent uses weighted, based on lesson counts") })).optional(),
   sort: z.union([sort, z.array(sort)]).optional(), limit: z.number().int().positive().optional().describe("Display only. The reference always includes every result."),
   from: z.string().trim().optional(), to: z.string().trim().optional(), show: z.boolean().optional().describe("Show a table only for a requested list or table."),
 });
 export type Query = z.infer<typeof querySchema>;
 
 export function findColumn(columns: Column[], key: string) {
-  const c = columns.find(c => c.key === key);
+  const c = columns.find(c => c.key === key || (key === "avg_percent" && c.key === "weighted_percent"));
   if (!c) throw new UserError("Choose a column from " + columns.map(c => c.key).join(", ") + ".");
   return c;
 }
@@ -99,8 +99,11 @@ function aggregate(input: Row[], columns: Column[], q: Query, basis: string[]) {
     const c = findColumn(columns, k);
     if (!fn.startsWith("count") && !numeric(c) && !(c.type === "date" && (fn === "min" || fn === "max")))
       throw new UserError("Choose a numeric column for " + fn + ".");
-    if (k === "percent" && fn === "avg" && ["attendance", "batch_attendance"].includes(q.dataset))
-      return { ...column("avg_percent", "percent"), label: "Attendance" };
+    if (fn === "weighted") {
+      if (k !== "percent" || !["attendance","batch_attendance"].includes(q.dataset))
+        throw new UserError("Use weighted only for attendance percent.");
+      return { ...column("weighted_percent", "percent"), label: "Attendance" };
+    }
     return column(fn + "_" + k, fn.startsWith("count") ? "number" : c.type);
   });
   const grouped = new Map<string, Row[]>();
@@ -117,7 +120,7 @@ function aggregate(input: Row[], columns: Column[], q: Query, basis: string[]) {
       const out = outputs[i];
       const vs = k === "*" ? [] : members.map(r => r[k]).filter(x => x != null);
       let value: Cell = null;
-      if (fn === "avg" && k === "percent" && ["attendance","batch_attendance"].includes(q.dataset)) {
+      if (fn === "weighted") {
         const lessons = members.reduce((n,r)=>n+Number(r.classes),0);
         const absent = members.reduce((n,r)=>n+Number(r.absent),0);
         value = attendancePercent(lessons-absent,0,absent);
@@ -163,8 +166,11 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
       (f.op==="not" && f.value==="refund"))))};
     basis.push("Net collections deduct refunds on the refund date");
   }
-  if(lessons && q.measures?.some(m=>m.fn==="avg"&&m.column==="percent"))
+  // Older charts requested avg_percent. Replay them using the register's denominator.
+  if (lessons && q.measures?.some(m=>m.column==="percent" && ["avg","weighted"].includes(m.fn))) {
     basis.push("Attendance is attended lessons divided by counted lessons");
+    q={...q, measures:q.measures.map(m=>m.column==="percent" && m.fn==="avg" ? {...m,fn:"weighted"} : m)};
+  }
   const date = ds.columns.find(c => c.type === "date");
   if ((from || to) && !date) {
     if (ds.name !== "teacher_work") throw new UserError("This dataset has no date. Choose a dated dataset.");
