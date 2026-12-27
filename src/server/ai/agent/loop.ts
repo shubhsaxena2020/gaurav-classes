@@ -32,7 +32,8 @@ import { createPending, payloadHash, type PendingCard } from "./pending";
 import { cancelAllPending, ensureAssistantRev } from "./lifecycle";
 import "../testgen/tool";
 import { splitAnswer, checkNumbers, checkedAnswer, reusesRecords, supportedNumbers } from "./answer";
-import { activeChat, recall, recentMessages, restoreRefs, wrapToolResult, type MemoryCard } from "./memory";
+import { inThread } from "./chat-thread";
+import { recall, recentMessages, restoreRefs, wrapToolResult, type MemoryCard } from "./memory";
 export { HISTORY_MESSAGES, wrapToolResult } from "./memory";
 import { toolByName, toolDefs, toolsFor, type Card, type ToolCtx } from "./tools";
 
@@ -94,7 +95,7 @@ export function jsonActionFallback(content: string | null): ToolCall | null {
 
 export async function chatHistory(db: DB, userId: string, limit = 96, child?: string) {
   await ensureAssistantRev(db, userId);
-  const rows = await db.select().from(aiChatMessages).where(and(eq(aiChatMessages.userId, userId), activeChat, child === undefined ? undefined : sql`${aiChatMessages.cards}->-1->>'child' = ${child}`)).orderBy(desc(aiChatMessages.createdAt)).limit(limit);
+  const rows = await db.select().from(aiChatMessages).where(and(eq(aiChatMessages.userId, userId), inThread(), child === undefined ? undefined : sql`${aiChatMessages.cards}->-1->>'child' = ${child}`)).orderBy(desc(aiChatMessages.createdAt)).limit(limit);
   return rows.reverse().map((r) => ({
     suggestions: (r.cards as (MemoryCard & { items?: string[] })[]).find(c => c.type === "assistant_results")?.items ?? [],
     id: r.id, role: r.role as "user" | "assistant", content: r.content, cards: (r.cards as (TurnCard | MemoryCard)[]).filter(c => c.type !== "assistant_results"), createdAt: r.createdAt }));
@@ -146,7 +147,7 @@ export async function withStep<T>(emit: (event: AgentEvent) => void, label: stri
   }
 }
 
-type TurnContext = AgentCtx & { clientId?: string; historyCard?: (card: TurnCard) => ChatCard; branchNames?: string; config?: Partial<AgentConfig>; attachments?: string[]; child?: string };
+type TurnContext = AgentCtx & { fileIds?: string[]; clientId?: string; historyCard?: (card: TurnCard) => ChatCard; branchNames?: string; config?: Partial<AgentConfig>; attachments?: string[]; child?: string };
 type Emit = (event: AgentEvent) => void;
 type TurnTools = ToolCtx & { previews: Set<string>; admissions: Set<string>; saved: ReturnType<typeof recall>["saved"]; message: { reserved: boolean } };
 
@@ -211,7 +212,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   const tools = turnTools(scope.role);
   const defs = toolDefs(tools, cfg);
   let remainingTools = tools;
-  const { history, results: workResults, saved, metadata, verified, steps, fileIds } = recall(rows, scope.branchIds, child);
+  const { history, results: workResults, saved, metadata, verified, steps } = recall(rows, scope.branchIds, child);
   const names = new Set(roster);
   if (family) names.add(family.student.name).add(scope.userName);
   const boundary = ctx.boundary ?? new Boundary({ names });
@@ -225,7 +226,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
     if (event.type === "card") cards.push(event.card as TurnCard);
     if (!family || event.type === "step") emit(event);
   };
-  const toolCtx: TurnTools = { ...ctx, message, scope, child, fileIds, now, emit: stage, saved, results: workResults, previews: new Set(),
+  const toolCtx: TurnTools = { ...ctx, message, scope, child, now, emit: stage, saved, results: workResults, previews: new Set(),
     admissions: new Set(), userText: text, recentUserText: history.flatMap(m => m.role === "user" ? [m.content] : []) };
   const branchNames = ctx.branchNames ?? (branches.map(b => b.name).join(", ") || "none");
   const messages: ChatMessage[] = [
@@ -623,7 +624,7 @@ async function persist(db: DB, userId: string, userText: string, answer: string,
   await db.delete(aiChatMessages).where(and(eq(aiChatMessages.userId, userId), lt(aiChatMessages.createdAt, cutoff)));
   const t0 = new Date(now.getTime());
   await db.insert(aiChatMessages).values([
-    ...replyId ? [] : [{ userId, role: "user", content: userText, cards: [{ type: memory.type, branches: memory.branches, child: memory.child, results: [] }], createdAt: t0 }],
+    ...replyId ? [] : [{ userId, role: "user", content: userText, cards: [{ type: memory.type, thread: memory.thread, branches: memory.branches, child: memory.child, results: [] }], createdAt: t0 }],
     { id: replyId, userId, role: "assistant", content: answer, cards: [...cards, memory], tainted, createdAt: new Date(t0.getTime() + 1) },
   ]);
 }

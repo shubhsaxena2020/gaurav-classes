@@ -10,7 +10,8 @@ import { setSwitch } from "@/server/ai/service";
 import { checkNumbers, followUps, splitAnswer } from "@/server/ai/agent/answer";
 import { runTurn, chatHistory, clearHistory, turnTools } from "@/server/ai/agent/loop";
 import { cancelTurn } from "@/server/ai/agent/turn-state";
-import { recall, recentMessages, pastChats, switchChat } from "@/server/ai/agent/memory";
+import { chatThread } from "@/server/ai/agent/chat-thread";
+import { recall, recentMessages } from "@/server/ai/agent/memory";
 import type { AgentEvent } from "@/server/ai/agent/events";
 import type { ChatLlm, ChatResult } from "@/server/ai/agent/llm";
 import { defineTool, registerTool, toolByName } from "@/server/ai/agent/tools";
@@ -96,19 +97,17 @@ it("keeps the first report available after forty long messages", () => {
   expect(history.saved.get("R1")).toEqual(first);
 });
 
-it("archives, reopens and fully clears a titled conversation without mixing earlier turns", async () => {
+it("reopens a past chat without mixing another thread or its results", async () => {
   await clearHistory(db, scope.userId);
-  await runTurn(ctx(script(say("Hello"))), "First conversation");
-  await switchChat(db, scope.userId);
+  const first = crypto.randomUUID();
+  await chatThread.run(first, () => runTurn(ctx(script(say("Hello"))), "First conversation"));
   expect(await recentMessages(db, scope.userId)).toHaveLength(0);
-  const [first] = await pastChats(db, scope.userId);
-  expect(first.title).toBe("First conversation");
   await runTurn(ctx(script(say("Hi"))), "Second conversation");
-  await switchChat(db, scope.userId, undefined, first.id);
-  expect((await chatHistory(db, scope.userId)).map(m => m.content)).toEqual(["First conversation", "Hello"]);
-  expect((await pastChats(db, scope.userId))[0].title).toBe("Second conversation");
+  const rows = await chatThread.run(first, () => chatHistory(db, scope.userId));
+  expect(rows.map(m => m.content)).toEqual(["First conversation", "Hello"]);
+  expect((await chatHistory(db, scope.userId))[0].content).toBe("Second conversation");
   await clearHistory(db, scope.userId);
-  expect(await pastChats(db, scope.userId)).toEqual([]);
+  expect(await chatThread.run(first, () => recentMessages(db, scope.userId))).toEqual([]);
 });
 
 it("keeps newest history within 24k and excludes a different child", async () => {

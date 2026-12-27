@@ -52,7 +52,9 @@ describe("private assistant downloads", () => {
     const book = new Workbook(), sheet = book.addWorksheet("Register", { pageSetup: { orientation: "landscape" } });
     sheet.getRow(3).values = ["Balance", "Student name", "Bus route", "Double"];
     sheet.getCell("A4").numFmt = "0.00";
-    sheet.getCell("D4").value = { formula: "A4*2", result: 0 };
+    sheet.getCell("D4").value = { formula: "A4*2", result: 2 };
+    sheet.getCell("A5").value = { formula: "SUM($A$4:$A$4)", result: 1 };
+    sheet.getCell("D5").value = { formula: "2+2", result: 4 };
     book.addWorksheet("Notes").getCell("B4").value = "Do not change";
     const bytes = Buffer.from(await book.xlsx.writeBuffer());
     const upload = await saveAttachment(db, owner, new File([new Uint8Array(bytes)], "register.xlsx"));
@@ -72,7 +74,8 @@ describe("private assistant downloads", () => {
     const response = await download(db, owner, card.href.split("/").pop()!, false);
     const output = Buffer.from(await response!.arrayBuffer());
     const before = unzipSync(bytes), after = unzipSync(output);
-    for (const path of Object.keys(before)) if (path !== "xl/worksheets/sheet1.xml") expect(after[path]).toEqual(before[path]);
+    for (const path of Object.keys(before)) if (!["xl/worksheets/sheet1.xml", "xl/workbook.xml"].includes(path)) expect(after[path]).toEqual(before[path]);
+    expect(strFromU8(after["xl/workbook.xml"])).toContain('fullCalcOnLoad="1"');
     const copy = new Workbook();
     await copy.xlsx.load(new Uint8Array(output).buffer);
     const written = copy.getWorksheet("Register")!;
@@ -81,6 +84,10 @@ describe("private assistant downloads", () => {
     expect(written.getCell("B4").value).toBe("=1+2 & Co");
     expect(written.getCell("C4").value).toBeNull();
     expect(written.getCell("D4").formula).toBe("A4*2");
+    expect(written.getCell("D4").result).toBeUndefined();
+    expect(written.getCell("A5").formula).toBe("SUM($A$4:$A$4)");
+    expect(written.getCell("A5").result).toBeUndefined();
+    expect(written.getCell("D5").result).toBe(4);
     await expect(makeFile({ ...context, scope: teacher }, fileSpec.parse(spec))).rejects.toThrow();
   });
   it("bounds simultaneous renders and refuses oversized work before loading a renderer", async () => {
