@@ -37,7 +37,8 @@
   .banner h1 { font-size: 23pt; text-shadow: none; }
   .banner p, .banner button { display: none; }
   .sheets { display: block; }
-  .sheets article { break-inside: avoid; margin-top: 7mm; padding-block: 5mm; border-width: 1pt; }
+  .sheets article { break-inside: avoid; margin-top: 7mm; padding: 6mm; border: 1pt solid; }
+  .sheets article:nth-child(3) { break-before: page; }
   .sheets h2 { font-size: 20pt; }
   .sheets p, .sheets .rule { max-width: none; font-size: 12pt; margin-top: 3mm; padding: 0; background: white; }
 }

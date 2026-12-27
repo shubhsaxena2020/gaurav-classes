@@ -40,7 +40,7 @@ export default async function Home() {
         <h1>Gaurav Classes</h1>
         <AutoRide />
         <div className={s.intro}>
-          <p>Gaurav Sir teaches SSC, Bank, Police, Railway, UPSSSC, Airforce, TGT and NDA coaching classes in Kanpur.</p>
+          <p>Coaching for SSC, Bank, Police, Railway, UPSSSC, Airforce, TGT and NDA in Kanpur, taught by Gaurav Sir.</p>
           <Link href="/contact#enquiry" className={s.action}>Book a free demo class</Link>
           <a className={s.call} href={`tel:+91${centre.phones[0]}`}><Phone /> Call</a>
         </div>

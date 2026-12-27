@@ -23,11 +23,11 @@ export default function UPSSSCPage() {
         <Problem title="Read the register">Three desks received different numbers of files. Which desk cleared the highest percentage of its files? Select a row to check the calculation.</Problem>
         <Register />
       </>}
-      notice={["UPSSSC PET 2025 notice (PDF, Hindi)", "https://upidadv.up.gov.in/upload/PublicationRequest/168413/UPSSSCLKO070525Notice638822208905855378.pdf"]}
+      notice={["UPSSSC PET 2025 notice (PDF, Hindi)", "https://upsssc.gov.in/ViewPdf.aspx?tOQhA8AoFpWAWZlP+1jpvDH+Y6wRxaLDiEEoQsPJaag="]}
       faq={["Where can I find the requirements for my post?", <>Open the advertisement for that post on the <a href="https://upsssc.gov.in/">UPSSSC website</a>. Check which PET cycle it refers to and the qualifications it requires.</>]}>
       <div className={s.files}>
-        <article><h3>The PET notice</h3><p>Use this to check eligibility for the preliminary test, how to apply and the syllabus for that cycle.</p></article>
-        <article><h3>The post notice</h3><p>Read the requirements for the job you want. Check how PET is used and what you need to do for the next examination.</p></article>
+        <article><h3>Maths and reasoning</h3><p>Compare values in tables and graphs. Practise percentages, calendar problems and coding questions.</p></article>
+        <article><h3>Languages and general studies</h3><p>Read Hindi passages, revise English grammar and study Indian history, geography and current affairs.</p></article>
       </div>
     </Course>
   );

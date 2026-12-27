@@ -349,7 +349,7 @@
   .header { gap: 8px; }
   .sign { display: none; }
   .actions { gap: 4px; margin-right: -6px; }
-  .hero { height: auto; padding: 4vw 0 38px; text-align: center; }
+  .hero { height: auto; min-height: calc(100svh - 69px); padding: 4vw 0 68px; text-align: center; }
   .hero h1 { white-space: normal; font-size: min(25vw,12svh); line-height: .99; transform: scaleY(1.02); }
   .ride { width: min(68vw,31svh); position: relative; display: block; margin: -4vw auto 0; top: auto; left: auto; translate: none; }
   .ride::before { top: 103%; }
@@ -383,7 +383,8 @@
   .footHead { align-items: start; flex-direction: column; gap: 24px; }
   .footHead .phone { font-size: 11.6vw; }
   .footLinks { margin-top: 42px; padding-top: 24px; align-items: start; }
-  .footLinks nav { display: grid; justify-items: start; }
+  .footLinks { display: grid; grid-template-columns: 1fr auto; }
+  .footLinks nav { grid-row: 2; grid-column: 1/-1; display: grid; grid-template-columns: 1fr 1fr; justify-items: start; max-width: none; gap: 0 8px; font-size: 15px; }
   .site dialog { padding: 34px 20px 20px; }
   .speeds button { font-size: 15px; }
 

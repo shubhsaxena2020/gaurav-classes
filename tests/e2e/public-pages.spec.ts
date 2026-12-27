@@ -79,7 +79,7 @@ for (const exam of exams) {
     const main = page.getByRole("main");
     await expect(main.getByRole("heading", { name: "Eligibility" })).toBeVisible();
     await expect(main.getByRole("link", { name: /Check the official notice/ })).toHaveAttribute("href", /^https:/);
-    await expect(main.locator('a[href*=".pdf"]')).toHaveCount(1);
+    await expect(main.locator("#exam-notice")).toHaveCount(1);
     const quiz = main.locator("section").filter({ has: page.getByRole("heading", { name: "5-question quiz" }) });
     await expect(quiz.locator("details")).toHaveCount(5);
     await quiz.locator("summary").first().click();
