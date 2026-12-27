@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db";
-import { attendanceSheets, batches, chapters, enrolments, liveClasses as rooms, livePresence as presence, students, timetableOccurrences as occurrences } from "@/db/schema";
+import { batches, chapters, enrolments, liveClasses as rooms, livePresence as presence, students, timetableOccurrences as occurrences } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { nowMinIST } from "@/lib/dashboard-math";
 import { AuthzError, UserError } from "@/lib/errors";
@@ -121,9 +121,7 @@ export async function confirmRoll(tx: DB, s: Scope, r: Room, present: string[]) 
       teacherId: s.role === "teacher" ? s.userId : null, status: "extra", source: "exception", subject: r.title.slice(0, 60) }).returning();
     occurrenceId = o.id;
   }
-  const [sheet] = await tx.select().from(attendanceSheets).where(eq(attendanceSheets.occurrenceId, occurrenceId));
-  if (sheet) throw new UserError("This sheet was already saved. Review it in Attendance.");
   const ids = new Set(present);
-  await saveSheet(tx, s, r.batchId, date, { occurrenceId, absentIds: roster.filter(p => !ids.has(p.id)).map(p => p.id), lateIds: [] });
+  await saveSheet(tx, s, r.batchId, date, { occurrenceId, createOnly: true, absentIds: roster.filter(p => !ids.has(p.id)).map(p => p.id), lateIds: [] });
   await tx.update(rooms).set({ confirmedAt: new Date(), occurrenceId }).where(eq(rooms.id, r.id));
 }

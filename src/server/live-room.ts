@@ -17,8 +17,8 @@ async function heartbeat(tx: DB, s: Scope, room: Room) {
     .onConflictDoUpdate({ target: [people.classId, people.userId], set: {
       elapsedMs: sql`${people.elapsedMs} + case when ${active} then greatest(0, floor(extract(epoch from (now()-${people.seenAt}))*1000)::int) else 0 end`,
       seenAt: sql`greatest(${people.seenAt}, now())`, peerId: sql`case when ${active} then ${people.peerId} end`,
-    } }).returning({ ms: people.elapsedMs });
-  if (s.role === "student" && row.ms === 0) await emitLive(tx, room.branchId, "viewer_joined");
+    } }).returning({ arrived: sql<boolean>`not exists (select from live_presence old where old.class_id=${room.id} and old.user_id=${s.userId} and old.seen_at > now() - interval '12 seconds')` });
+  if (s.role === "student" && row.arrived) await emitLive(tx, room.branchId, "viewer_joined");
 }
 
 async function sync(db: DB, s: Scope, r: Room, cmd: Extract<Command, { type: "sync" }>) {
