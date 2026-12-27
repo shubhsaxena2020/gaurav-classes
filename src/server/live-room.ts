@@ -169,7 +169,7 @@ export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command) {
       try { await broadcastState(db, room.hostId, room.link, true); }
       catch {
         await logRoom(db, s, room, "youtube_stop_failed");
-        return { changed: true, warning: stopWarning };
+        return { status: "ended", updates: [], people: undefined, messages: undefined, poll: undefined, camera: undefined, changed: true, warning: stopWarning };
       }
     }
     return;
