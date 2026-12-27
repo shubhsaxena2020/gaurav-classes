@@ -1,58 +1,102 @@
-import { WorkResults } from "./work";
+import { fileResults, revise } from "./documents/revise";
+import type { FileCard } from "./events";
 import { defineTool, registerTool, type ToolCtx } from "./tools";
-import { fileSpec, resolveSpec, type DocumentSpec, type Spec } from "./documents/spec";
-import { checkNumbers } from "./answer";
+import { fileRequest, fileSpec, resolveSpec, type DocumentSpec, type Spec } from "./documents/spec";
+import { checkNumbers, supportedNumbers } from "./answer";
 import { UserError } from "@/lib/errors";
 import { createFile } from "./documents/store";
-import { loadPaper } from "./documents/paper";
+import { paperReader } from "./documents/paper";
 import { reportDocument } from "./documents/report";
 import { meeting } from "./documents/meeting";
 import { listBranches } from "@/server/branches";
+import { printLayout } from "./documents/stationery";
 
-export async function makeFile(ctx: ToolCtx, args: Spec) {
+export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number[] = []) {
   if (args.format === "pptx" && (args.blocks.some(b => b.type === "parents_meeting") ||
     /\bparents?['’]?\s*(?:teacher[s]?\s*)?meeting\b|\bptm\b/i.test([ctx.userText, args.title, args.subtitle].join(" ")))) {
-    return createFile(ctx, await meeting(ctx), args.format, { spec: { format: "pptx", title: "Parents’ meeting", blocks: [{ type: "parents_meeting" }] }, sources: [] });
+    const doc = await meeting(ctx);
+    if (args.slide_limit === 5) doc.blocks.splice(0, 2);
+    return createFile(ctx, { ...doc, slideLimit: args.slide_limit }, args.format, { spec: { format: "pptx", title: "Parents’ meeting", slide_limit: args.slide_limit, blocks: [{ type: "parents_meeting" }] }, sources: [] });
   }
-  const results = ctx.results ?? new WorkResults();
+  const results = await fileResults(ctx, args);
   const refs = new Set(args.blocks.flatMap(b => "ref" in b ? [b.ref] : b.type === "stats" ? b.items.map(s => s.ref) : []).map(s => s.toUpperCase()));
   const records = results.all().filter(r => refs.has(r.ref));
   const prose = [args.title, args.subtitle, ...args.blocks.flatMap(b => "text" in b ? [b.text] :
-    b.type === "list" ? b.items : b.type === "stats" ? b.items.map(i => i.label) : b.type === "table" ? [b.caption] : [])].join("\n");
+    b.type === "list" ? b.items : b.type === "stats" ? b.items.map(i => i.label) : b.type === "table" ? [b.caption, ...b.blank_columns ?? []] :
+    b.type === "blank_table" ? [b.caption, ...b.columns] : "labels" in b ? [...b.labels, ...b.type === "fields" ? b.values ?? [] : []] : [])].join("\n");
+  const userEvidence = [ctx.userText, ...previousNumbers].join(" ");
+  const userNumbers = supportedNumbers(prose, userEvidence);
   if (!args.blocks.some(b => b.type === "questions")) {
     const evidence = results.all().map(r => [r.rows.length, r.rows, r.columns.filter(c => c.type === "rupees").map(c =>
       r.rows.reduce((s, row) => s + Math.round(Number(row[c.key]) * 100), 0) / 100)]);
-    const { unknown } = checkNumbers(prose, [ctx.userText, JSON.stringify(evidence)].join("\n"));
+    const { unknown } = checkNumbers(prose, [userEvidence, JSON.stringify(evidence)].join("\n"));
     if (unknown.length) throw new UserError("Unverified number in the file: " + unknown.join(", ") + ". Check the records or use a stats block.");
   }
   const only = args.blocks.length === 1 && args.blocks[0].type === "person_report";
   const phones = args.blocks.some(b => b.type === "fee_reminders")
     ? new Map((await listBranches(ctx.db, ctx.scope)).map(b => [b.name, b.phone])) : undefined;
   let person: DocumentSpec | undefined;
-  const doc = await resolveSpec(args, results, ctx.now, q => loadPaper(ctx, q), async r => {
+  const readPaper = paperReader(ctx);
+  const doc = await resolveSpec(args, results, ctx.now, readPaper, async r => {
     const { name, kind } = r.source.args;
     const report = await reportDocument(ctx, { tool: "person_report", args: { name, kind } });
     if (only) person = report;
     return report.blocks;
   }, phones);
   const question = args.blocks[0];
+  const papers = doc.blocks.filter(b => b.type === "paper");
+  const source = papers[0]?.origin;
+  const origin = source && [source.bank + " from the bank, " + source.written + " newly written.",
+    ...papers.flatMap(p => p.origin?.review.length ? [p.title + " — teacher to check questions " + p.origin.review.join(", ")] : [])].join(" ");
+  const preview = (card: FileCard) => origin ? { ...card, title: card.title + " · " + origin, origin } : card;
   if (question.type === "questions" && !question.key_only && (question.with_answers ||
     /\b(?:with|and|plus|include)\s+(?:an?\s+|the\s+)?(?:answer\s*key|answers|solutions)\b/i.test(ctx.userText ?? ""))) {
     const paper: Spec = { ...args, blocks: [{ ...question, with_answers: false }] };
     const key: Spec = { ...args, blocks: [{ ...question, key_only: true, with_answers: false }] };
-    const answers = await resolveSpec(key, results, ctx.now, q => loadPaper(ctx, q));
-    const card = await createFile(ctx, doc, args.format, { spec: paper, sources: [] });
+    const answers = await resolveSpec(key, results, ctx.now, readPaper);
     const answerKey = await createFile(ctx, answers, args.format, { spec: key, sources: [] });
-    return { ...card, answerKey };
+    const card = await createFile(ctx, doc, args.format, { spec: paper, sources: [] });
+    return { ...preview(card), answerKey };
   }
-  return createFile(ctx, person ?? doc, args.format, { spec: args, sources: records.map(({ ref, source }) => ({ ref, source })) });
+  const output = person ?? doc;
+  output.slideLimit = args.slide_limit;
+  output.landscape = args.landscape ?? output.landscape;
+  if (args.address) {
+    const centres = await listBranches(ctx.db, ctx.scope);
+    const branches = new Set(records.flatMap(r => r.rows.map(row => row.branch).filter(Boolean)));
+    const addresses = centres.filter(c => c.address && (centres.length === 1 || branches.has(c.name) ||
+      (!branches.size && ctx.scope.role === "super_admin")));
+    if (!addresses.length) throw new UserError("Choose a branch with a saved address.");
+    output.subtitle = [output.subtitle, ...addresses.map(c => c.name + " · " + c.address)].filter(Boolean).join("   /   ");
+    if (output.print) output.print = printLayout({ ...args, subtitle: output.subtitle }, output.blocks, output.date);
+  }
+  const card = await createFile(ctx, output, args.format, { spec: args, userNumbers, sources: records.map(({ ref, source }) => ({ ref, source })) });
+  if (args.blocks.some(b => ["paragraph", "list", "heading", "fields", "signatures", "blank_table"].includes(b.type)))
+    card.title += " · Please check the wording";
+  return preview(card);
 }
 
 registerTool(defineTool({
-  name: "make_file", perm: "assistant.use", kind: "read", schema: fileSpec,
-  description: "Make a downloadable file. Use query_data or person_report refs, never type rows or numbers. Use parents_meeting alone for a group-safe PowerPoint. For fee_reminders, attendance_register, marksheet or daily_receipts use ungrouped fees, attendance (one batch and month), test_results (one test) or payments refs with all columns. For a saved test use questions alone, sets e.g. [A,B,C], with_answers for both files in one call or key_only for just the key.",
+  name: "make_file", perm: "assistant.use", kind: "read", schema: fileRequest,
+  description: "Make downloads with title, blocks and format or formats. To change the last file use edit ({} for layout, format or appending blocks). Use query_data or person_report refs for records. Never invent rows. Use blank_columns for write-in columns. For forms use fields with labels and supplied values, signatures and blank_table. Certificate layout accepts a student and course table or Name and Course fields. Letter fields are Name, Position, Branch, Joining date and Reporting time. For timetable posters read the batch timetable first. Use parents_meeting alone for shared slides. For fee_reminders, attendance_register, marksheet or daily_receipts use ungrouped fees, attendance (one batch and month), test_results (one test) or payments with all columns. Use questions alone with test for saved papers or bank for new papers. Only write new_questions for the returned shortage. Report the source counts and review numbers. Use sets [A,B,C] if requested, with_answers for a separate key or key_only for just the key.",
   async prepare(ctx, args) {
-    const card = await makeFile(ctx, args);
-    return { kind: "answer", card, model: { ready: true, format: card.format, bytes: card.bytes, parts: card.parts, separateKey: "answerKey" in card } };
+    const { edit, formats, ...input } = args;
+    const previous = edit ? await revise(ctx, args) : undefined;
+    const base = previous?.spec ?? fileSpec.parse({ ...input, format: args.format ?? formats?.[0] });
+    const cards: (FileCard & { origin?: string })[] = [], failed: string[] = [];
+    for (const format of new Set(formats ?? [base.format])) {
+      try {
+        cards.push(await makeFile(previous ? { ...ctx, results: previous.results } : ctx, { ...base, format }, previous?.userNumbers));
+      } catch (error) {
+        ctx.signal?.throwIfAborted();
+        if (!formats || formats.length === 1) throw error;
+        failed.push(format + " — " + (error instanceof UserError ? error.message : "Could not make this file."));
+      }
+    }
+    if (!cards.length) throw new UserError(failed.join(" "));
+    const card = cards[0];
+    for (const other of cards.slice(1)) ctx.emit?.({ type: "card", card: other });
+    return { kind: "answer", card, summary: card.origin, model: { ready: true, origin: card.origin, format: card.format, bytes: card.bytes, parts: card.parts,
+      separateKey: "answerKey" in card, files: cards.map(c => c.format), failed } };
   },
 }));

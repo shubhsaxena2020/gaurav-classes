@@ -5,19 +5,12 @@ import { toActionError } from "@/lib/action";
 import { aiScope, assertAiSwitches } from "../call";
 import type { CardSource, FileCard } from "../events";
 import { assistantContext } from "../request";
-import { and, eq } from "drizzle-orm";
-import { agentWork } from "@/db/schema";
-import { UserError } from "@/lib/errors";
-import { viewerContext } from "@/server/access";
-import { authRevision } from "../lifecycle";
+import { replay } from "./replay";
 import { WorkResults } from "../work";
-import { toolsFor } from "../tools";
 import { makeFile } from "../make-file";
 import "../data";
-import { kind } from "./download";
-import { fileSpec } from "./spec";
 import { reportDocument } from "./report";
-import { createFile, type Recipe } from "./store";
+import { createFile } from "./store";
 
 async function context() {
   const ctx = await assistantContext();
@@ -30,7 +23,12 @@ export async function exportReportAction(source: CardSource, format: "pdf" | "xl
   try {
     const kind = z.enum(["pdf", "xlsx", "docx", "pptx"]).parse(format);
     const fresh = await context();
-    return { card: await createFile(fresh, await reportDocument(fresh, source), kind) };
+    const doc = await reportDocument(fresh, source);
+    const recipe = source.tool === "person_report" ? {
+      spec: { format: kind, title: doc.title, blocks: [{ type: "person_report" as const, ref: "R1" }] },
+      sources: [{ ref: "R1", source: { tool: source.tool, args: { name: source.args.name, kind: source.args.kind, table: "Profile" } } }],
+    } : undefined;
+    return { card: await createFile(fresh, doc, kind, recipe) };
   } catch (e) {
     return { error: toActionError(e).error ?? "Could not export this report." };
   }
@@ -40,25 +38,8 @@ export async function exportReportAction(source: CardSource, format: "pdf" | "xl
 export async function remakeFileAction(id: string): Promise<{ card: FileCard } | { error: string }> {
   try {
     const ctx = await context();
-    const { db, scope } = ctx;
-    const [row] = await db.select({ data: agentWork.data }).from(agentWork).where(and(eq(agentWork.kind, kind),
-      eq(agentWork.ref, "remake:" + z.uuid().parse(id)), eq(agentWork.userId, scope.userId)));
-    const plan = row?.data as { recipe: Recipe; revision: string; student?: string } | undefined;
-    const missing = new UserError("The original records are unavailable. Ask for a fresh report in chat.");
-    if (!plan || plan.revision !== await authRevision(db, scope.userId)) throw missing;
-    if (plan.student && (await viewerContext(db, { id: scope.userId, role: scope.role }, ctx.child))?.studentId !== plan.student) throw missing;
-    const reads = toolsFor(scope.role);
-    for (const { ref, source } of plan.recipe.sources) {
-      const tool = reads.find(t => t.kind === "read" && t.name === source.tool);
-      if (!tool || !["person_report", "query_data"].includes(source.tool)) throw missing;
-      const { table, ...args } = source.args;
-      const results = new WorkResults();
-      const response = await tool.prepare({ ...ctx, results }, tool.schema.parse(args));
-      const fresh = results.all().find(r => r.source.args.table === table);
-      if (response.kind !== "answer" || !fresh) throw missing;
-      ctx.results.restore({ ...fresh, ref });
-    }
-    return { card: await makeFile(ctx, fileSpec.parse(plan.recipe.spec)) };
+    const saved = await replay(ctx, z.uuid().parse(id));
+    return { card: await makeFile({ ...ctx, results: saved.results }, saved.spec, saved.userNumbers) };
   } catch (e) {
     return { error: toActionError(e).error ?? "Could not make this file again." };
   }
