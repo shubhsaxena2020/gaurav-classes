@@ -1621,3 +1621,14 @@ export const authThrottle = pgTable("auth_throttle", {
   failures: integer("failures").notNull().default(0),
   windowStart: timestamp("window_start", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const planAnswers = pgTable("plan_answers", {
+  branchId: uuid("branch_id").notNull().references(() => branches.id),
+  question: text("question").notNull(),
+  answer: text("answer").notNull(),
+  note: text("note").notNull(),
+  later: boolean("later").notNull(),
+  confirmed: boolean("confirmed").notNull(),
+  savedBy: uuid("saved_by").notNull().references(() => users.id),
+  savedAt: timestamp("saved_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.branchId, t.question] })]);

@@ -568,5 +568,13 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "ALTER TABLE \"ai_jobs\" ENABLE ROW LEVEL SECURITY;",
       "DO $$\nBEGIN\n  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN\n    EXECUTE 'REVOKE ALL ON TABLE public.ai_jobs FROM anon';\n  END IF;\n  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN\n    EXECUTE 'REVOKE ALL ON TABLE public.ai_jobs FROM authenticated';\n  END IF;\nEND $$;"
     ]
+  },
+  {
+    "tag": "0028_plan_answers",
+    "statements": [
+      "CREATE TABLE IF NOT EXISTS \"plan_answers\" (\n  \"branch_id\" uuid NOT NULL REFERENCES \"branches\"(\"id\"),\n  \"question\" text NOT NULL,\n  \"answer\" text NOT NULL,\n  \"note\" text NOT NULL,\n  \"later\" boolean NOT NULL,\n  \"confirmed\" boolean NOT NULL,\n  \"saved_by\" uuid NOT NULL REFERENCES \"users\"(\"id\"),\n  \"saved_at\" timestamp with time zone DEFAULT now() NOT NULL,\n  PRIMARY KEY (\"branch_id\", \"question\")\n);",
+      "ALTER TABLE \"plan_answers\" ENABLE ROW LEVEL SECURITY;",
+      "DO $$\nBEGIN\n  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN\n    EXECUTE 'REVOKE ALL ON TABLE public.plan_answers FROM anon';\n  END IF;\n  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN\n    EXECUTE 'REVOKE ALL ON TABLE public.plan_answers FROM authenticated';\n  END IF;\nEND $$;"
+    ]
   }
 ];
