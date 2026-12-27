@@ -11,7 +11,7 @@ import { SiteAgent } from "@/components/site-agent";
 import { isAiEnabled } from "@/server/ai/service";
 import { agentDisabled } from "@/server/ai/agent/llm";
 
-export const metadata = { title: "Request admission", robots: { index: false, follow: false } };
+export const metadata = { title: "Request admission", description: "Send your admission request to Gaurav Classes in Kanpur and confirm your batch and fees with the centre.", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 
 export default async function RegisterPage() {

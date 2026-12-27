@@ -5,7 +5,7 @@ import { Site } from "@/components/pages/site";
 import intro from "@/components/intro/intro.module.css";
 import s from "./app.module.css";
 
-export const metadata = { title: "Student and parent app" };
+export const metadata = { title: "Student and parent app", description: "See the class timetable, live lessons, practice and tests, and how parents can check attendance and receipts.", robots: { index: true, follow: true } };
 
 const screens = [
   ["live", "Live classes", "Students can follow the whiteboard, raise a hand and vote in a live poll.", "A lesson on successive discounts with a four-option poll"],

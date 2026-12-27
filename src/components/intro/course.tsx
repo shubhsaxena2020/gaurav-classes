@@ -2,13 +2,17 @@ import Image from "next/image";
 import { ArrowDown, ArrowLeft, ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
 import Link from "@/components/ui/link";
+import { ExamFacts, Preparation } from "./exam-facts";
+import type { Exam } from "./exam-guides";
+import { Enquiry } from "./enquiry";
+import { Practice } from "./practice";
 import { centre } from "./centre";
 import { PhoneLink, Questions, Site } from "./site";
 import s from "./intro.module.css";
 import c from "./course.module.css";
 
 type CourseProps = {
-  name: string;
+  name: Exam;
   intro: string;
   artwork: ReactNode;
   lesson: ReactNode;
@@ -33,24 +37,24 @@ export function Course({ name, intro, artwork, lesson, children, notice, faq }: 
           </div>
           <div className={c.copy}>
             <p>{intro}</p>
-            <Link href="/register" className={s.action}>Request admission <ArrowUpRight /></Link>
+            <a href="#enquiry" className={s.action}>Enquire about a batch <ArrowUpRight /></a>
             <a href="#try" className={s.back}>Try a question <ArrowDown /></a>
           </div>
         </section>
+        <section className={c.guide}>
+          <ExamFacts exam={name} notice={notice} />
+          <div><h2>What to study</h2>{children}</div>
+        </section>
+        <Preparation exam={name} />
         <section id="try" className={c.lab}>
           {lesson}
         </section>
-        <section className={c.guide}>
-          {children}
-          <div className={c.notice}>
-            <p>Check the official notice for your recruitment cycle before applying. Dates, eligibility and exam rules can change.</p>
-            <a href={notice[1]} className={s.source}>{notice[0]} <ArrowUpRight /></a>
-          </div>
-        </section>
+        <Practice exam={name} />
+        <Enquiry exam={name} />
         <Questions items={[
           faq,
           [`How do I join ${/^(SSC|NDA|Airforce)$/i.test(name) ? "an" : "a"} ${name} batch?`, <>Call <PhoneLink /> to check subjects, timings and fees with Gaurav Classes in {centre.city}. You can also <Link href="/register">request admission</Link> online.</>],
-          ["Does joining register me for the exam?", <>No. Admission is for coaching only. Apply separately through the recruiting organisation named in the <a href={notice[1]}>exam notice</a>.</>],
+          ["Does joining register me for the exam?", <>No. Admission is for coaching only. Apply separately through the recruiting organisation named in the <a href="#exam-notice">exam notice</a>.</>],
         ]} />
       </Site>
     </div>
