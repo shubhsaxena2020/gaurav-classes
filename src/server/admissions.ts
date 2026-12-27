@@ -54,21 +54,24 @@ export async function submitRegistration(db: DB, input: RequestInput, ip = "", h
     const [bt] = await db.select({ id: batches.id }).from(batches).where(and(eq(batches.id, input.batchId), eq(batches.branchId, b.id), eq(batches.active, true), isNull(batches.deletedAt)));
     if (!bt) throw new UserError("That batch is not open for admission.");
   }
-  const [dup] = await db
-    .select({ id: registrationRequests.id })
-    .from(registrationRequests)
-    .where(and(eq(registrationRequests.branchId, b.id), eq(registrationRequests.phone, phone), eq(registrationRequests.status, "pending"),
-      hideDuplicate ? and(eq(registrationRequests.name, name), eq(registrationRequests.className, input.className.trim().slice(0, 40)),
-        input.batchId ? eq(registrationRequests.batchId, input.batchId) : isNull(registrationRequests.batchId)) : undefined))
-    .limit(1);
-  if (dup && hideDuplicate) return dup;
-  if (dup) throw new UserError("We already have a request from this number. The centre will contact you soon.");
-  const [row] = await db
-    .insert(registrationRequests)
-    .values({ branchId: b.id, batchId: input.batchId, name, phone, guardianPhone, guardianName: input.guardianName.trim().slice(0, 80), className: input.className.trim().slice(0, 40), school: input.school.trim().slice(0, 120), message: input.message.trim().slice(0, 500) })
-    .returning({ id: registrationRequests.id });
-  await audit(db, { branchId: b.id, action: "request.submit", entity: "registration_request", entityId: row.id, ip });
-  return row;
+  return db.transaction(async tx => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"admission:" + phone}))`);
+    const [dup] = await tx
+      .select({ id: registrationRequests.id })
+      .from(registrationRequests)
+      .where(and(eq(registrationRequests.branchId, b.id), eq(registrationRequests.phone, phone), eq(registrationRequests.status, "pending"),
+        hideDuplicate ? and(eq(registrationRequests.name, name), eq(registrationRequests.className, input.className.trim().slice(0, 40)),
+          input.batchId ? eq(registrationRequests.batchId, input.batchId) : isNull(registrationRequests.batchId)) : undefined))
+      .limit(1);
+    if (dup && hideDuplicate) return dup;
+    if (dup) throw new UserError("We already have a request from this number. The centre will contact you soon.");
+    const [row] = await tx
+      .insert(registrationRequests)
+      .values({ branchId: b.id, batchId: input.batchId, name, phone, guardianPhone, guardianName: input.guardianName.trim().slice(0, 80), className: input.className.trim().slice(0, 40), school: input.school.trim().slice(0, 120), message: input.message.trim().slice(0, 500) })
+      .returning({ id: registrationRequests.id });
+    await audit(tx, { branchId: b.id, action: "request.submit", entity: "registration_request", entityId: row.id, ip });
+    return row;
+  });
 }
 
 // ---------------------------------------------------------------------------------------------

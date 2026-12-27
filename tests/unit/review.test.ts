@@ -4,7 +4,8 @@ import { shiftSampleDay } from "@/db/exam-live";
 import { studentContext } from "@/server/access";
 import { listRooms, roomFor } from "@/server/live-classes";
 import { publishResults, startAttempt, studentTests, submitAttempt } from "@/server/tests";
-import { beforeAll, expect, it } from "vitest";
+import { beforeAll, expect, it, vi } from "vitest";
+import { requestAdmissionAction } from "@/actions/public";
 import { and, eq } from "drizzle-orm";
 import { createTestDb, schema as s, type DB } from "@/db";
 import { branchId, examId, groups, pilotAccounts, studentId } from "@/db/exam-config";
@@ -25,6 +26,8 @@ import type { Snapshot } from "@/lib/live";
 import { roomCommand } from "@/server/live-room";
 
 let db: DB;
+vi.mock("@/lib/auth", () => ({ clientIp: async () => "local-review" }));
+vi.mock("@/db", async original => ({ ...await original<typeof import("@/db")>(), getDb: () => db }));
 const [owner, desk, teacher, student, parent] = pilotAccounts.map(u => makeScope({ ...u, branchIds: [branchId] }));
 const ctx = (scope = owner) => ({ db, scope, ip: "", llm: scriptedLlm() });
 const room = examId(9000);
@@ -136,4 +139,17 @@ it("refresh preserves confirmed rooms and the next rehearsal can confirm", async
   expect((await roomFor(db, owner, next.id)).occurrenceId).not.toBe(before.occurrenceId);
   await shiftSampleDay(db, new Date());
   expect(await matches()).toHaveLength(1);
+});
+
+it("gives the same public form answer for new, repeated and changed enquiries", async () => {
+  const form = new FormData();
+  form.set("name", "Sample Applicant");
+  form.set("phone", "9000009998");
+  form.set("className", "SSC");
+  const sent = await requestAdmissionAction({}, form);
+  expect(sent.ok).toBe(true);
+  expect(await requestAdmissionAction({}, form)).toEqual(sent);
+  form.set("className", "Bank");
+  expect(await Promise.all([requestAdmissionAction({}, form), requestAdmissionAction({}, form)])).toEqual([sent, sent]);
+  expect(await db.$count(s.registrationRequests, eq(s.registrationRequests.phone, "9000009998"))).toBe(2);
 });

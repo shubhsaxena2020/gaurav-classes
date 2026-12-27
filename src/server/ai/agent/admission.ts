@@ -105,7 +105,6 @@ export async function confirmVisitor(db: DB, visitor: string, id: string, ip: st
     if (!row || row.status !== "pending" || row.payloadHash !== payloadHash(visitor, tool, row.payload)) throw new UserError("Preview expired. Review your details again.");
     const { branchId, name, phone, course } = request.extend({ branchId: z.uuid() }).parse(row.payload);
     await assertAiSwitches(tx, { userId: visitor, userName: "", role: "student", all: false, branchIds: [] }, "assistant", { branchId });
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"admission:" + phone}))`);
     await runVia("ai_assistant", () => submitRegistration(tx, { branchId, batchId: null, name, phone, guardianName: "", guardianPhone: "", className: course, school: "", message: "Course enquiry · " + course }, ip, true));
     await tx.update(aiPendingActions).set({ status: "confirmed", preview: { title: "Admission request", lines: [] } }).where(eq(aiPendingActions.id, id));
     await scrubPending(tx, visitor, id);

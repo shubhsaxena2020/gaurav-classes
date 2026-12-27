@@ -32,7 +32,7 @@ export async function requestAdmissionAction(_: ActionState, fd: FormData): Prom
     // One centre: the form does not ask for a branch; the server uses the only active one (a posted id is still checked by submitRegistration).
     const branchId = p.branchId ?? (await listPublicBranches(db))[0]?.id;
     if (!branchId) return { error: "Admission requests are closed right now. Please call the centre." };
-    await submitRegistration(db, { ...p, branchId, batchId }, ip);
+    await submitRegistration(db, { ...p, branchId, batchId }, ip, true);
     return { ok: true, message: "sent" };
   } catch (e) {
     return toActionError(e);

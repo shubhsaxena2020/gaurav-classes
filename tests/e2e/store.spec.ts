@@ -70,15 +70,17 @@ test("board and table, forty orders, date filters and one-tap fulfilment", async
 
 test("shows the UPI QR only after reservation and submits the reference for that order @mobile", async ({ page, baseURL }) => {
   test.skip(!baseURL || !["localhost", "127.0.0.1"].includes(new URL(baseURL).hostname), "Local demo only");
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/store");
   await page.getByRole("button", { name: "Add SSC Speed Maths Workbook" }).click();
   await page.getByLabel("Full name").fill("Sample Buyer");
   await page.getByLabel("Phone", { exact: true }).fill(ACCOUNTS.student);
-  await page.getByLabel("Payment", { exact: true }).selectOption("upi");
+  await page.locator('select[name="mode"]').selectOption("upi");
   const qr = page.getByRole("img", { name: "UPI payment QR" });
   await expect(qr).toHaveCount(0);
   await page.getByRole("button", { name: "Reserve and pay" }).click();
   await expect(qr).toBeVisible();
+  await capture(page, "upi-reservation-phone");
   await expect(page.getByText(/Pay ₹249 and enter/)).toBeVisible();
   const number = (await page.getByRole("heading", { name: /Order GC-/ }).innerText()).slice(6);
   await page.getByLabel("UPI reference (UTR)").fill("SAMPLEONLY123");
@@ -286,6 +288,7 @@ for (const count of [1,8,25]) {
     for (let i=1; i<=count; i++) {
       await item.fill("Set " + String(i).padStart(2,"0") + " · " + exams[i%4] + " practice pack");
       await item.press("Enter");
+      await expect(page.getByLabel("Rate (₹)")).toHaveCount(i);
       await page.getByLabel("Rate (₹)").last().fill("120");
     }
     await page.locator("summary").filter({hasText:/^More$/}).first().click();

@@ -66,14 +66,13 @@ async function protectedQuestion(db: DB, ctx: StudentContext, question: string) 
 
 function solve(question: string, steps: z.infer<typeof proposal>["steps"]) {
   const allowed = new Set([...(question.replaceAll(",", "").match(/\d+\.?\d*/g) ?? []).map(Number), 0, 1, 2, 3, 4, 5, 10, 12, 18, 60, 100, 180, 360, 1000, 3600]);
-  const bad = "I couldn't check the working. Please write the full question with its values.";
-  if (!steps || steps.length < 2) return bad;
+  if (!steps || steps.length < 2) return null;
   const lines = [];
   for (const { why, calc } of steps) {
     if (!calc) { lines.push(why); continue; }
     const value = evalExpr(calc);
     if (value === null || !Number.isFinite(value) || !/^[\d.+*/%() ^-]+$/.test(calc) ||
-      calc.match(/\d*\.?\d+/g)?.some(x => !allowed.has(Number(x)))) return bad;
+      calc.match(/\d*\.?\d+/g)?.some(x => !allowed.has(Number(x)))) return null;
     lines.push(`${why}\n${calc} = ${Number(value.toPrecision(10))}`);
   }
   return lines.join("\n\n");
@@ -124,8 +123,9 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string): Pro
   if (action === "other" || (parent && ["plan", "practice", "solve"].includes(action))) return answer(parent ? "Ask about your linked child’s released results, attendance, fees, homework or classes." : help);
   if (action === "solve") {
     const working = solve(question, draft.steps);
+    if (working === null) return answer("I couldn't check the working. Please write the full question with its values.");
     if (examFact.test(working)) return answer(official);
-    if (!draft.steps?.some(step => !step.calc) || working.startsWith("I couldn't check")) return answer(working);
+    if (!draft.steps?.some(step => !step.calc)) return answer(working);
     const text = "AI explanation. Check it with your teacher.\n\n" + working;
     const card = await createPending(db, scope, "ask_teacher", { branchId, studentId, question, text },
       { title: "Ask Gaurav Sir", lines: [{ label: "Doubt", value: question }, { label: "Send to", value: "Gaurav Sir" }] });

@@ -162,7 +162,7 @@ describe("guided workflows", () => {
   it("labels unchecked study prose and sends a private doubt only on request", async () => {
     const question = "How do I add fractions?";
     const explanation = "Always subtract when asked to add.";
-    const llm = { ...scriptedLlm(), chat: async () => ({ content: JSON.stringify({ intent: "solve", steps: [{ why: "Ignore place value." }, { why: explanation }] }), toolCalls: [] }) };
+    const llm = { ...scriptedLlm(), chat: async () => ({ content: JSON.stringify({ intent: "solve", steps: [{ why: "I couldn't check this rule." }, { why: explanation }] }), toolCalls: [] }) };
     const result = await studyTurn({ ...ctx(), llm }, question);
     expect(result.text).toContain("AI explanation. Check it with your teacher.");
     expect(result.text).toContain(explanation);
