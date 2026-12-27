@@ -1,0 +1,6 @@
+.field { border-radius: 22px; overflow: hidden; background: var(--paper); color: var(--pen); }
+.field svg { width: 100%; background: var(--sky); }
+.markers { display: flex; gap: 2%; padding: 18px 5%; }
+.markers button { flex: 1; border: 2px solid; border-radius: 10px; min-height: 46px; font-weight: 800; }
+.markers button:is(:hover,[aria-pressed=true]) { background: var(--pen); color: var(--paper); }
+.field p { margin: 0 5% 18px; min-height: 4.2em; }

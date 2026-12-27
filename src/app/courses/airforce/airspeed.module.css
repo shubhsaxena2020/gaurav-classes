@@ -1,0 +1,11 @@
+.instruments { background: var(--wash); color: var(--paper); border: 5px solid var(--sky); border-radius: 35px; padding: 5%; text-align: center; }
+.instruments > svg { width: min(100%,460px); margin: auto; }
+.instruments p { min-height: 4.2em; margin: 0 auto; }
+.dial { display: flex; justify-content: center; align-items: center; gap: 6%; margin: 18px 0; }
+.dial strong { min-width: 4.3em; font: 400 clamp(32px,3.6vw,68px)/1.1 var(--display); }
+.dial button { display: grid; place-items: center; border-radius: 50%; padding: 12px; background: var(--gold); color: var(--green); }
+.dial button:disabled { opacity: .6; }
+.dial button:active { transform: scale(.92); }
+.routes article { background: var(--wash); color: var(--paper); border-radius: 28px 28px 0 0; padding: 28px; }
+.routes article + article { border-radius: 0 0 28px 28px; background: var(--sky); color: var(--green); }
+.routes p { margin-top: 10px; }
