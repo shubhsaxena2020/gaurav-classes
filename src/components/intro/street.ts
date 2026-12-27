@@ -20,10 +20,65 @@ export function createStreet(canvas: HTMLCanvasElement, context: WebGL2Rendering
 
   const ink = 0x192633, cream = 0xffedc0, green = 0x007243, gold = 0xffae00, red = 0xd33115;
   const town = new T.Group(), auto = new T.Group(), body = new T.Group();
+  // A tiny studio panorama gives the windscreen and metalwork moving reflections
+  // without rendering a second view of the street every frame.
+  const sky = document.createElement("canvas");
+  sky.width = 512;
+  sky.height = 256;
+  const light = sky.getContext("2d")!;
+  const horizon = light.createLinearGradient(0, 0, 0, 256);
+  horizon.addColorStop(0, "#6991c6");
+  horizon.addColorStop(.43, "#fff9ef");
+  horizon.addColorStop(.5, "#ffbd7b");
+  horizon.addColorStop(.51, "#392135");
+  horizon.addColorStop(1, "#b39076");
+  light.fillStyle = horizon;
+  light.fillRect(0, 0, 512, 256);
+  for (let x = 12; x < 512; x += 64) {
+    light.fillStyle = "#362537";
+    light.fillRect(x, 69, 28, 66);
+    light.fillStyle = "#ffffff";
+    light.fillRect(x + 27, 40, 10, 85);
+  }
+  const reflections = new T.CanvasTexture(sky);
+  reflections.mapping = T.EquirectangularReflectionMapping;
+  reflections.colorSpace = T.SRGBColorSpace;
+  const chrome = 0xd8d5cf, glass = 0x243549, lamp = 0xffe2a1, enamel = 0x005134;
+  const windshield = document.createElement("canvas");
+  windshield.width = 256;
+  windshield.height = 128;
+  const pane = windshield.getContext("2d")!;
+  const glint = pane.createLinearGradient(0, 0, 226, 64);
+  for (const [stop, color] of [
+    [0, "#2b2025"], [.14, "#9aafc8"], [.18, "#f9efdd"], [.2, "#899bb1"],
+    [.36, "#544646"], [.63, "#2b2431"], [.73, "#8398ae"], [.76, "#fff5e0"],
+    [.82, "#c4cbde"], [.84, "#675f69"], [1, "#302635"],
+  ] as const) glint.addColorStop(stop, color);
+  pane.fillStyle = glint;
+  pane.fillRect(0, 0, 256, 128);
+  const tint = new T.CanvasTexture(windshield);
+  tint.colorSpace = T.SRGBColorSpace;
   const materials = new Map<number, T.MeshStandardMaterial>();
   function part(parent: T.Group, shape: T.BufferGeometry, color: number, x: number, y: number, z: number) {
-    if (!materials.has(color)) materials.set(color, new T.MeshStandardMaterial({ color, roughness: .55 }));
-    const mesh = new T.Mesh(shape, materials.get(color));
+    const finish = parent !== town && color === green ? enamel : color;
+    if (!materials.has(finish)) {
+      const paint = new T.MeshStandardMaterial({ color: finish, roughness: .55 });
+      if ([chrome, glass, enamel].includes(finish)) {
+        paint.envMap = reflections;
+        paint.metalness = finish === chrome ? .93 : finish === glass ? .55 : .22;
+        paint.roughness = finish === enamel ? .24 : .13;
+        paint.envMapIntensity = finish === chrome ? 1.45 : .7;
+      }
+      if (finish === glass) {
+        paint.color.setHex(0xffffff);
+        paint.map = tint;
+        paint.emissiveMap = tint;
+        paint.emissive.setHex(0x979797);
+      }
+      if (finish === lamp) paint.emissive.setHex(0xffb551).multiplyScalar(.65);
+      materials.set(finish, paint);
+    }
+    const mesh = new T.Mesh(shape, materials.get(finish));
     mesh.position.set(x, y, z);
     mesh.castShadow = mesh.receiveShadow = true;
     parent.add(mesh);
@@ -42,85 +97,131 @@ export function createStreet(canvas: HTMLCanvasElement, context: WebGL2Rendering
     const paint = sign.getContext("2d")!;
     paint.fillStyle = fill;
     paint.fillRect(0, 0, 512, sign.height);
-    paint.font = `900 ${Math.round(sign.height * .78)}px Arial`;
+    const badge = text === "GC";
+    paint.font = badge ? `italic 900 ${Math.round(sign.height * .74)}px Georgia` :
+      `900 ${Math.round(sign.height * .78)}px ${parent === auto ? "Georgia" : "Arial"}`;
     paint.fillStyle = ink;
     paint.textAlign = "center";
-    paint.fillText(text, 256, sign.height * .77, 472);
+    paint.fillText(text, 256, sign.height * .77, badge ? 418 : 472);
+    if (badge) {
+      paint.font = "62px Arial";
+      paint.fillText("★ ★ ★ ★", 256, 60);
+      paint.beginPath();
+      paint.moveTo(54, sign.height);
+      paint.quadraticCurveTo(118, sign.height * .76, 452, sign.height * .81);
+      paint.quadraticCurveTo(390, sign.height * .93, 54, sign.height);
+      paint.fill();
+    }
     const map = new T.CanvasTexture(sign);
     map.colorSpace = T.SRGBColorSpace;
-    const board = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map }));
+    const board = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map, transparent: badge }));
     board.position.set(x, y, z);
     board.rotation.y = angle;
     labels.push(board);
     parent.add(board);
   }
 
-  // The three wheels sit below the chassis. The front fork and passenger bench are visible through the sides.
+  // Share one set of buffers and draw the tyre, rim and hub once each per wheel.
+  const parts = new T.Group(), assembledWheel = new T.Group();
+  part(parts, new T.TorusGeometry(.22, .10, 12, 32), ink, 0, 0, 0);
+  part(parts, new T.CylinderGeometry(.16, .16, .21, 24), chrome, 0, 0, 0).rotation.x = Math.PI / 2;
+  part(parts, new T.TorusGeometry(.125, .014, 6, 20), ink, 0, 0, .109);
+  for (let i = 0; i < 3; i++) box(parts, ink, 0, 0, .11, .24, .018, .02).rotation.z = i * Math.PI / 3;
+  part(parts, new T.SphereGeometry(.065, 12, 8), gold, 0, 0, .121);
+  batch(parts, assembledWheel);
   const wheels = [[-.89, 0], [.73, -.56], [.73, .56]].map(([x, z]) => {
-    const wheel = new T.Group();
+    const wheel = assembledWheel.clone();
     wheel.position.set(x, .32, z);
-    part(wheel, new T.TorusGeometry(.22, .10, 12, 32), ink, 0, 0, 0);
-    part(wheel, new T.CylinderGeometry(.16, .16, .21, 24), cream, 0, 0, 0).rotation.x = Math.PI / 2;
-    part(wheel, new T.TorusGeometry(.125, .014, 6, 20), ink, 0, 0, .109);
-    for (let i = 0; i < 3; i++) box(wheel, ink, 0, 0, .11, .24, .018, .02).rotation.z = i * Math.PI / 3;
-    part(wheel, new T.SphereGeometry(.065, 12, 8), gold, 0, 0, .121);
     auto.add(wheel);
     return wheel;
   });
   box(body, ink, 0, .4, 0, 1.45, .15, 1.06, .06);
   box(body, green, .42, .68, 0, 1.38, .55, 1.09, .12);
-  box(body, 0x843920, .5, .97, 0, .74, .16, 1.05, .07);
+  box(body, 0xa04720, .5, .97, 0, .74, .16, 1.05, .07);
   box(body, gold, .98, 1.36, 0, .27, 1.08, 1.12, .12);
   box(body, green, -.78, .86, 0, .63, .66, 1.17, .17);
   box(body, gold, -.77, 1.17, 0, .64, .11, 1.17, .05);
-  box(body, 0x284c67, -.81, 1.49, 0, .21, .68, 1.09, .09).rotation.z = -.28;
-  box(body, ink, -.95, 1.42, .12, .028, .032, .74, .013).rotation.x = .25;
+  box(body, ink, -.805, 1.49, 0, .21, .68, 1.09, .09).rotation.z = -.28;
+  box(body, glass, -.829, 1.49, 0, .205, .587, .999, .083).rotation.z = -.28;
+  const wiper = box(body, ink, -.969, 1.41, .16, .028, .026, .65, .012);
+  wiper.rotation.order = "ZXY";
+  wiper.rotation.set(-.37, 0, -.28);
   box(body, ink, -.63, 1.12, 0, .05, .05, .93);
   box(body, cream, .4, .53, .544, 1.03, .04, .035);
   box(body, gold, .11, 1.87, 0, 2.08, .26, 1.28, .12);
-  box(body, green, -1, .67, 0, .63, .12, .36, .06);
+  const guard = part(body, new T.CylinderGeometry(.39, .39, .36, 32, 1, true, -1.35, 2.7), chrome, -.89, .32, 0);
+  guard.rotation.x = -Math.PI / 2;
   for (const side of [-1, 1]) {
     box(body, gold, -.81, 1.49, side * .54, .12, .7, .07, .03).rotation.z = -.28;
-    box(body, cream, -.14, 1.36, side * .53, .054, .95, .054);
-    part(body, new T.TorusGeometry(.12, .023, 8, 24), ink, -1.083, .87, side * .37).rotation.y = Math.PI / 2;
-    part(body, new T.SphereGeometry(.11, 16, 10), cream, -1.08, .87, side * .37);
-    box(body, 0xff8200, -1.083, 1.05, side * .37, .05, .06, .18, .02);
-    box(body, cream, -.88, .5, side * .13, .04, .39, .039).rotation.z = -.15;
-    box(body, red, .70, .68, side * .55, .68, .10, .13, .05);
-    box(body, ink, -.84, 1.37, side * .68, .1, .16, .14, .05);
+    box(body, chrome, -.14, 1.36, side * .53, .045, .95, .045);
+    part(body, new T.TorusGeometry(.12, .026, 8, 24), chrome, -1.106, .87, side * .37).rotation.y = Math.PI / 2;
+    part(body, new T.SphereGeometry(.114, 20, 12), lamp, -1.11, .87, side * .37).scale.x = .53;
+    box(body, ink, -1.081, 1.05, side * .37, .072, .091, .22, .03);
+    box(body, 0xff8200, -1.105, 1.05, side * .37, .066, .064, .18, .02);
+    box(body, chrome, -.88, .5, side * .13, .04, .39, .039).rotation.z = -.15;
+    const fender = part(body, new T.TorusGeometry(.36, .043, 10, 28, Math.PI), red, .73, .32, side * .573);
+    fender.scale.z = 2.55;
+    part(body, new T.TorusGeometry(.39, .014, 6, 28, 2.7), chrome, -.89, .32, side * .18).rotation.z = .22;
+    box(body, chrome, -.88, 1.36, side * .66, .034, .36, .034).rotation.x = side * .7;
+    part(body, new T.SphereGeometry(.094, 16, 12), chrome, -.88, 1.50, side * .78).scale.x = .59;
   }
-  for (const [i, color] of [red, cream, 0x234278].entries()) {
-    box(body, color, .33, 2.065 + i * .13, 0, 1.14, .13, .84, .035).rotation.y = (i - 1) * .12;
-    box(body, [green, red, gold][i], .5, 1.11 + i * .105, .14, .59, .1, .72, .025).rotation.y = (i - 1) * .085;
-  }
-  box(body, 0x8c3921, .84, 1.26, 0, .12, .56, 1, .05);
-  box(body, ink, -.32, 1.98, 0, .12, .19, .78, .04);
-  box(body, cream, -.38, 1.98, 0, .02, .11, .7);
-  box(body, cream, -1.092, .9, 0, .018, .045, .34);
-  box(body, gold, -1.096, .83, 0, .018, .035, .27);
-  box(body, 0x783411, .5, 2.2, 0, .09, .43, .89, .04);
-  // A painted mudguard, visor, lamps, brass rails and pages under the book covers.
-  const brass = 0xe8820c;
-  box(body, ink, .09, 1.765, 0, 2.06, .068, 1.3, .032);
-  box(body, gold, -.94, 1.79, 0, .32, .07, 1.23, .034).rotation.z = .15;
-  box(body, gold, -.28, 2.09, 0, .18, .23, .89, .055);
-  box(body, brass, -1.095, .65, 0, .073, .072, 1.13, .035);
-  box(body, green, -.94, .6, 0, .86, .13, .38, .06);
-  box(body, ink, -.4, .86, 0, .34, .12, .87, .055);
-  for (const side of [-1, 1]) {
-    box(body, brass, .37, .46, side * .605, 1.56, .045, .045);
-    box(body, green, .81, 1.38, side * .56, .055, .79, .055);
-    box(body, brass, -.78, .74, side * .578, .46, .045, .04);
-    box(body, ink, -.85, 1.31, side * .61, .048, .048, .23);
-    part(body, new T.TorusGeometry(.12, .015, 8, 24), gold, -1.105, .87, side * .37).rotation.y = Math.PI / 2;
-    for (let i = 0; i < 3; i++) {
-      box(body, cream, .33, 2.065 + i * .13, side * .42, 1.04, .074, .012).rotation.y = (i - 1) * .12;
+  // The same four bound volumes and buckled strap as the painted auto.
+  const navy = 0x162d5b, leather = 0x782d15, brass = 0xe8820c;
+  for (const [i, color] of [gold, red, cream, navy].entries()) {
+    const y = 2.073 + i * .146;
+    const angle = [-.07, .035, -.045, .085][i];
+    const cover = box(body, color, .37, y, 0, 1.28, .146, .85, .035);
+    cover.rotation.y = angle;
+    const pages = box(body, cream, .37, y, 0, .012, .095, .76);
+    pages.rotation.y = angle;
+    pages.translateX(-.642);
+    for (const edge of [-.54, -.51, .51, .54]) {
+      const band = box(body, gold, .37, y, 0, .013, .115, .008);
+      band.rotation.y = angle;
+      band.translateX(edge).translateZ(.426);
     }
   }
-  box(body, brass, .5, 2.4, 0, .09, .035, .89);
-  label(auto, "KANPUR", "#ffcd35", "#351908", -.375, 2.09, 0, .81, .185, -Math.PI / 2);
-  label(auto, "GC", "#006335", "#fff5d7", -1.106, .95, 0, .36, .21, -Math.PI / 2);
-  label(auto, "MATHS", "#163571", "#fff5d7", .14, 2.325, .47, .53, .117, .12);
+  for (const [i, color] of [green, red, navy].entries()) {
+    box(body, color, .48, 1.12 + i * .119, .14, .65, .118, .73, .028).rotation.y = (i - 1) * .085;
+  }
+  box(body, 0x8c3921, .84, 1.26, 0, .12, .56, 1, .05);
+  box(body, leather, .62, 2.585, 0, .105, .035, .97, .017);
+  box(body, leather, -.385, 2.09, 0, .13, .252, .91, .055);
+  box(body, ink, .09, 1.765, 0, 2.06, .068, 1.3, .032);
+  box(body, gold, -.94, 1.79, 0, .32, .07, 1.23, .034).rotation.z = .15;
+  box(body, red, -1.066, 1.107, 0, .045, .03, 1.04, .014);
+  box(body, cream, -1.074, 1.088, 0, .045, .014, 1.04);
+  box(body, ink, -.4, .86, 0, .34, .12, .87, .055);
+  for (const side of [-1, 1]) {
+    box(body, chrome, -.04, .46, side * .55, .79, .044, .044);
+    box(body, green, .81, 1.38, side * .56, .055, .79, .055);
+    box(body, red, -.78, .731, side * .578, .443, .026, .024);
+    box(body, cream, -.78, .747, side * .578, .443, .014, .024);
+    box(body, red, -.78, 1.1, side * .58, .47, .031, .02);
+    box(body, cream, -.78, 1.08, side * .58, .47, .013, .02);
+    box(body, red, .42, .856, side * .544, 1.21, .037, .024);
+    box(body, cream, .42, .878, side * .544, 1.21, .014, .024);
+    box(body, chrome, .32, 2.12, side * .532, 1.58, .026, .026);
+    for (const x of [-.45, -.12, .84, 1.09]) {
+      box(body, chrome, x, 2.05, side * .532, .025, .16, .025);
+    }
+    box(body, leather, .62, 2.29, side * .467, .105, .608, .036, .016);
+    box(body, brass, .62, 2.444, side * .49, .138, .118, .022, .011);
+    box(body, leather, .62, 2.444, side * .504, .1, .078, .012);
+  }
+  // Small hand-painted petals on both panels, following the art on the hero.
+  for (const [x, y, z] of [[-.78, .785, .589], [.14, .553, .549]]) {
+    for (const i of [-2, -1, 0, 1, 2]) {
+      const petal = part(body, new T.SphereGeometry(.026, 8, 6), i % 2 ? red : cream, x, y, z);
+      petal.scale.set(.72, 2.45, .28);
+      petal.rotation.z = i * .61;
+      petal.translateY(.097);
+    }
+    part(body, new T.SphereGeometry(.027, 8, 6), gold, x, y, z).scale.z = .32;
+  }
+  label(auto, "KANPUR", "#ffebbc", "#114330", -.451, 2.09, 0, .837, .19, -Math.PI / 2);
+  label(auto, "GC", "transparent", "#fff0ba", -1.106, .932, 0, .41, .31, -Math.PI / 2);
+  label(auto, "MATHS", "#162d5b", "#fff5d7", .18, 2.511, .447, .53, .12, .085);
   // Ground the wheels even when the sun falls directly behind the body.
   const shade = document.createElement("canvas");
   shade.width = shade.height = 128;
@@ -296,6 +397,8 @@ export function createStreet(canvas: HTMLCanvasElement, context: WebGL2Rendering
       cancelAnimationFrame(frame);
       scene.traverse(child => { if (child instanceof T.Mesh) child.geometry.dispose(); });
       materials.forEach(material => material.dispose());
+      reflections.dispose();
+      tint.dispose();
       shadow.material.map?.dispose();
       shadow.material.dispose();
       labels.forEach(board => {
