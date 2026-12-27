@@ -29,7 +29,7 @@ export default function SSCPage() {
           <Image src="/brand/ssc.webp" width={620} height={620} alt="" unoptimized loading="eager" fetchPriority="high" />
         </div>
         <div className={s.sscCopy}>
-          <p>Prepare for Staff Selection Commission exams in {centre.city} with <Link href="/#gaurav-sir">Gaurav Sir</Link>, who cleared SSC CGL.</p>
+          <p>Prepare for Staff Selection Commission exams in {centre.city} with <Link href="/gaurav-sir">Gaurav Sir</Link>, who cleared SSC CGL.</p>
           <Link href="/register" className={s.action}>Request admission <ArrowUpRight /></Link>
           <a href="#cgl" className={s.back}>Exam guide <ArrowDown /></a>
         </div>

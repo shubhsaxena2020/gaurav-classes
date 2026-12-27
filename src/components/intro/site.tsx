@@ -18,13 +18,14 @@ function Mark() {
         </g>
         <path d="M1 59Q43 52 94 56 55 58 0 67Z"/>
       </svg>
+      <span>Gaurav<br />Classes</span>
     </Link>
   );
 }
 
 const links = [
-  ["Courses", "/#courses"], ["Gaurav Sir", "/#gaurav-sir"],
-  ["Results", "/results"], ["Study store", "/store"], ["Contact", "/#contact"],
+  ["Courses", "/#courses"], ["Gaurav Sir", "/gaurav-sir"],
+  ["Results", "/results"], ["Study store", "/store"], ["Contact", "/contact"],
 ];
 
 function Navigation() {
@@ -39,7 +40,7 @@ function Navigation() {
         <Link href="/login" className={s.sign}>Sign in</Link>
         <Link href="/register" className={s.action}>Admission <ArrowUpRight /></Link>
         <MobileMenu>
-          {[["Home", "/"], ...links, ["Student app", "/#app"], ["Sign in", "/login"]].map(([name, href]) =>
+          {[["Home", "/"], ...links, ["Student app", "/student-app"], ["Demo", "/demo"], ["Sign in", "/login"]].map(([name, href]) =>
             <Link href={href} key={href}>{name}<ArrowUpRight /></Link>)}
           <PhoneLink />
         </MobileMenu>
@@ -82,8 +83,9 @@ function Footer() {
       <div className={s.footLinks}>
         <Mark />
         <nav aria-label="Footer">
-          {links.slice(0, -1).map(([name, href]) => <Link href={href} key={href}>{name}</Link>)}
-          <Link href="/#app">Student app</Link>
+          {links.map(([name, href]) => <Link href={href} key={href}>{name}</Link>)}
+          <Link href="/student-app">Student app</Link>
+          <Link href="/demo">Demo</Link>
           <Link href="/register">Admission</Link>
           <Link href="/login">Sign in</Link>
         </nav>

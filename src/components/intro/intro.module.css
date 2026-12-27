@@ -28,9 +28,11 @@
 }
 .skip { position: absolute; top: -90px; padding: 12px; background: var(--green); z-index: 10; }
 .skip:focus { top: 10px; }
-.mark { width: clamp(68px,5.8vw,125px); display: block; }
+.mark { display: inline-flex; align-items: center; gap: .55em; text-transform: uppercase; }
+.mark svg { width: clamp(56px,4.9vw,105px); }
+.mark span { font: 400 clamp(18px,1.5vw,30px)/1 var(--display); }
 .mark:hover { transform: rotate(-7deg); }
-.links { gap: 2.5vw; margin-left: 7vw; }
+.links { gap: 2.3vw; }
 .links a, .sign, .footLinks nav a { padding-block: 10px; }
 .links a:hover, .sign:hover, .footLinks nav a:hover { text-decoration: underline; text-underline-offset: 5px; }
 .actions { gap: 2.2vw; }
@@ -191,7 +193,7 @@
 .phone svg { width: .65em; height: .65em; }
 .phone:hover { color: var(--gold); }
 .footLinks { margin-top: 6vw; padding-top: 2.5vw; border-top: 1px solid #fff3d65c; }
-.footLinks nav { gap: 1.8vw; font-size: 16px; font-weight: 700; }
+.footLinks nav { flex-wrap: wrap; justify-content: center; gap: 0 1.6vw; font-size: 16px; font-weight: 700; }
 .site dialog {
   background: var(--paper); color: var(--green); border-radius: 24px;
   width: min(540px,92vw); max-height: 90svh; margin: auto; padding: 46px 38px 38px;
@@ -274,7 +276,10 @@
   .header { padding: 15px var(--gutter) 10px; }
   .header .action { gap: 8px; padding: 11px 16px; }
   .header .action svg { width: 19px; height: 19px; }
-  .mark { width: 61px; }
+  .mark { gap: 6px; }
+  .mark svg { width: 12vw; }
+  .mark span { font-size: clamp(15px,4.3vw,20px); }
+  .header { gap: 8px; }
   .sign { display: none; }
   .actions { gap: 12px; margin-right: -6px; }
   .hero { height: auto; padding: 4vw 0 38px; text-align: center; }
