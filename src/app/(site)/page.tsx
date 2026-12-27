@@ -3,6 +3,7 @@ import { getUser } from "@/lib/auth";
 import { homeFor } from "@/lib/permissions";
 import { Anton } from "next/font/google";
 import { Stage } from "@/site/stage";
+import { Round } from "@/site/round-copy";
 import { Maths } from "@/site/maths-copy";
 import { Exams } from "@/site/exam-picker";
 import { centre } from "@/site/centre";
@@ -60,6 +61,7 @@ export default async function Home() {
       </section>
       <Exams />
       <Maths />
+      <Round />
     </main>
   );
 }

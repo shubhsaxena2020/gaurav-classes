@@ -1,10 +1,11 @@
 import * as T from "three";
 import { opening } from "./opening";
+import { round } from "./round";
 import { maths } from "./maths";
 import { exams } from "./exams";
 import { unit } from "./paper";
 
-const stations = [opening, exams, maths];
+const stations = [opening, exams, maths, round];
 
 export function start(canvas: HTMLCanvasElement) {
   const gl = canvas.getContext("webgl2", { alpha: true, antialias: true, powerPreference: "high-performance" });

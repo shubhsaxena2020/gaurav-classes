@@ -109,6 +109,23 @@
   .omr .opening { min-height:0 }
   .omr *, .omr *::before, .omr *::after { transition:none !important; animation:none !important }
 }
+.omr #round { color:var(--paper) }
+.omr #round::after { content:""; position:absolute; inset:0; z-index:-2; background:var(--ink); mask:radial-gradient(circle at top,transparent 6px,#000 7px) 0 0/24px 100% }
+.omr #round .actions { margin-top:32px }
+.omr #round .action:hover, .omr .choices button:hover { background:var(--paper); color:var(--ink) }
+.omr #round :focus-visible { outline-color:white }
+.omr #round .copy:focus { outline:none }
+.omr .time { display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-block:1px dashed #ffffff80; font:bold 16px monospace }
+.omr .sum-text { font:400 clamp(36px,4vw,72px)/1.2 var(--press); margin:20px 0 }
+.omr .choices { display:grid; grid-template-columns:1fr 1fr; margin-bottom:16px; gap:8px }
+.omr .choices button { display:flex; align-items:center; gap:16px; font-weight:700; font-size:22px; padding:10px; border-radius:50px; border:1px solid #ffffff66 }
+.omr .choices b { display:grid; place-content:center; border-radius:50%; width:40px; height:40px; border:2px solid }
+.omr .counter { width:min(36vh,68vw); aspect-ratio:1; display:grid; place-content:center; background:var(--paper); border-radius:50%; color:var(--ink); border:12px dotted var(--red); font: 9vw var(--press); margin:auto; transform:rotate(-10deg) }
+@media(max-width:800px), (max-aspect-ratio:4/5) {
+  .omr #round .art { height:min(30svh,64vw) }
+  .omr .counter { width:min(28vh,60vw); font-size:18vw }
+  .omr #round .copy { min-height:365px }
+}
 .omr .world[data-ready] ~ section.hold { min-height:205svh }
 .omr .hold .frame { position:sticky; top:0 }
 .omr .steps { margin:24px 0 }
