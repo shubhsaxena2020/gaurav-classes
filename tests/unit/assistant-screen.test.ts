@@ -87,12 +87,13 @@ test("reconnects once after a dropped stream, replacing the partial reply", asyn
 });
 
 test("person reports leave summary, alerts and two tables open and count the rest", () => {
-  const html = renderToStaticMarkup(createElement(RichResult, { card: {
+  const html = renderToStaticMarkup(createElement(RichResult, { role: "teacher", card: {
     type: "report", title: "Staff", stats: [], asOf: "2026-12-28", source: { tool: "person_report", args: {} },
     sections: [{ heading: "Summary", text: "Teacher" }, { heading: "Alerts", text: "Check classes" },
       ...["Batches", "Attendance", "Feedback"].map(heading => ({ heading, columns: ["Name"], rows: [["A"], ["B"]] }))],
   } }));
-  expect(html.match(/<details/g)).toHaveLength(1);
+  expect(html.match(/<details/g)).toHaveLength(2);
+  expect(html).toMatch(/<summary[^>]*>Export report<\/summary>/);
   expect(html.replace(/\s+/g, " ")).toMatch(/Summary.*Alerts.*Batches.*Attendance.*<details.*Feedback \(2\)/);
 });
 
