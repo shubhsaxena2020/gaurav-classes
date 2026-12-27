@@ -34,7 +34,7 @@ const starters: Record<Role, [LucideIcon, string][]> = {
     [NotebookText, "Draft a fee reminder for parents."],
   ],
   teacher: [
-    [FilePenLine, "Make a 10-question SSC CGL test on percentages."],
+    [FilePenLine, "Make a 10 question SSC CGL test on percentages."],
     [Clock3, "Show my classes for today."],
     [ChartColumn, "Which topics need more practice?"],
     [NotebookText, "Write revision notes on simple interest."],
@@ -234,7 +234,12 @@ export function AssistantChat({ name, role, compact = false }: Viewer & { compac
 
   useEffect(() => {
     const thread = log.current;
-    if (thread && follow.current) thread.scrollTop = thread.scrollHeight;
+    if (!thread || !follow.current) return;
+    // Keep the start of a long paper or report in view as it arrives.
+    const last = thread.lastElementChild;
+    if (last && last.clientHeight > thread.clientHeight) {
+      thread.scrollTop += last.getBoundingClientRect().top - thread.getBoundingClientRect().top;
+    } else thread.scrollTop = thread.scrollHeight;
   }, [msgs, pending]);
 
   async function send(prompt?: string) {
@@ -310,7 +315,7 @@ export function AssistantChat({ name, role, compact = false }: Viewer & { compac
       {status && <div role="alert" className="mb-3 flex items-center justify-between gap-2 rounded-xl bg-warn-tint px-3 py-2 text-sm text-warn">
         <span>{status}</span><Button variant="secondary" onClick={async () => {
           setStatus(undefined);
-          setStatus(await assistantStatus().catch(() => offlineMessage));
+          setStatus(navigator.onLine ? await assistantStatus().catch(() => offlineMessage) : offlineMessage);
         }}>Try again</Button>
       </div>}
       {!loaded && <p role="status" className="my-auto text-center text-sm text-muted">Opening chat…</p>}

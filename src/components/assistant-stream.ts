@@ -1,10 +1,10 @@
-import type { AgentEvent, AgentStep, RichCard } from "@/server/ai/agent/events";
-import type { ChatCard } from "@/server/ai/agent/loop";
+import type { AgentEvent, AgentStep } from "@/server/ai/agent/events";
+import type { TurnCard } from "@/server/ai/agent/loop";
 
-export type TurnEvent = AgentEvent<ChatCard | RichCard>;
+export type TurnEvent = AgentEvent<TurnCard>;
 export type Reply = {
   content: string;
-  cards: (ChatCard | RichCard)[];
+  cards: TurnCard[];
   steps: AgentStep[];
   suggestions: string[];
   offline?: boolean;
@@ -23,7 +23,8 @@ export function applyEvent(reply: Reply, event: TurnEvent): Reply {
     }
     case "text": return { ...reply, content: event.text };
     case "card": return { ...reply, cards: [...reply.cards, event.card] };
-    case "suggestions": return { ...reply, suggestions: event.items };
+    case "suggestions": return { ...reply, suggestions: event.items.filter(item =>
+      !reply.cards.some(c => c.type === "choices" && c.options.includes(item))) };
     case "error": return { ...reply, error: event.message };
     case "done": return { ...reply, offline: event.offline || event.outcome === "offline" };
     default: return reply;

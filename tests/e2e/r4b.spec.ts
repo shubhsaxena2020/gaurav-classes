@@ -20,9 +20,9 @@ async function switchOn(page: Page) {
   await page.goto("/ai");
   for (const f of ["AI assistant (chat)", "AI test-paper generator"]) {
     const b = page.getByRole("button", { name: `Switch on ${f}` });
-    if (await b.count()) {
-      await b.click();
-      await expect(page.getByRole("button", { name: `Switch off ${f}` })).toBeVisible();
+    for (let remaining = await b.count(); remaining > 0; remaining--) {
+      await b.first().click();
+      await expect(b).toHaveCount(remaining - 1);
     }
   }
 }
@@ -33,6 +33,7 @@ async function newChat(page: Page) {
   if (await clear.isEnabled()) {
     await clear.click();
     await page.getByRole("button", { name: "Start new chat" }).click();
+    await expect(page.getByRole("dialog", { name: "Start a new chat?" })).toBeHidden();
   }
   await expect(clear).toBeDisabled();
 }
@@ -73,10 +74,12 @@ test.describe("assistant (scripted model)", () => {
     await ask(page, `add student Twice Tester${stamp} phone ${phone()} class 9`);
     await page.getByTestId("assistant-confirm").click();
     await expect(page.getByTestId("assistant-settled")).toContainText("added");
+    const student = await page.getByRole("link", { name: "Open student", exact: true }).getAttribute("href");
+    expect(student).toMatch(/^\/students\//);
     await page.reload();
-    // history is reloaded; the old card still offers Confirm, but the server refuses a second use
+    // A second confirmation returns the stored result for the original student.
     await page.getByTestId("assistant-confirm").first().click();
-    await expect(page.getByTestId("assistant-settled").first()).toContainText(/already done/i);
+    await expect(page.getByTestId("assistant-settled").first().getByRole("link")).toHaveAttribute("href", student!);
   });
 
   test("branch admin records a fee through the assistant and a receipt exists", async ({ page }) => {
@@ -114,6 +117,24 @@ test.describe("assistant (scripted model)", () => {
     await expect(page.getByTestId("assistant-reply").last()).toBeVisible();
     await expect(page.getByText(/Fee dues: .*top \d/)).toBeVisible();
     await expect(page.getByTestId("assistant-preview")).toHaveCount(0);
+  });
+
+  test("the fee graph has expandable work, exact values and a live switch", async ({ page }) => {
+    await loginAs(page, ACCOUNTS.owner);
+    await ask(page, "Show this month's fees in a graph.");
+    const chart = page.getByTestId("assistant-chart").first();
+    await expect(chart).toBeVisible();
+    const work = page.getByRole("button", { name: /Worked for .* steps/ }).last();
+    await expect(work).toHaveAttribute("aria-expanded", "false");
+    await work.click();
+    await expect(work).toHaveAttribute("aria-expanded", "true");
+    await chart.getByRole("button", { name: "Table", exact: true }).click();
+    await expect(chart.getByRole("table")).toBeVisible();
+    await chart.getByRole("button", { name: "Chart", exact: true }).click();
+    await expect(chart.locator("svg[role=group]")).toBeVisible();
+    const live = page.getByRole("button", { name: "Live updates" }).first();
+    await live.click();
+    await expect(live).toHaveAttribute("aria-pressed", "false");
   });
 
   for (const role of ["student", "parent"] as const) {
