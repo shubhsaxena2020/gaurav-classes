@@ -14,6 +14,7 @@ import { orderPage } from "../../store-orders";
 import { staffStudent } from "../../student-access";
 import { formatHm } from "../../timetable";
 import { resolveBatch, resolveStudent } from "./resolve";
+import { calendarPreview } from "./calendar";
 import { defineTool, registerTool, toDate, type ToolCtx } from "./tools";
 
 const label = z.string().trim().min(2).max(120);
@@ -31,7 +32,7 @@ registerTool(defineTool({
     const b = a.batch ? await resolveBatch(ctx.db, ctx.scope, a.batch) : null;
     if (b && "clarify" in b) return { kind: "clarify", ...b };
     if (b && !b.ok) throw new UserError(b.error);
-    const rows = await listOccurrences(ctx.db, ctx.scope, { from, to: addDays(from, (a.days ?? 1) - 1), batchId: b?.value.id });
+    const rows = await calendarPreview(ctx.db, db => listOccurrences(db, ctx.scope, { from, to: addDays(from, (a.days ?? 1) - 1), batchId: b?.value.id }));
     const card = { type: "result" as const, title: "Classes from " + from, columns: ["Date", "Time", "Batch", "Subject", "Room", "Status"],
       rows: rows.map(r => [r.date, formatHm(r.startMin) + " – " + formatHm(r.endMin), r.batchName, r.subject, r.room, r.status]) };
     return { kind: "answer", model: card, card };

@@ -132,7 +132,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     const scores = exams.marks.sort(order);
     highlights.attendance = months.slice(0, 3);
     highlights.tests = scores.slice(0, 3).map(({ date, test, score, maximum }) => ({ date, test, score, maximum }));
-    stats(linked ? "Released results" : "Tests submitted", scores.length);
+    stats(linked ? "Released tests" : "Tests taken", scores.length);
     table(linked ? "Released results" : "Test results", scores, "date batch test score:number maximum:number rank:number participants:number batch_average:number");
     if (!linked) {
       const taken = new Set(scores.map(s => s.test_id));

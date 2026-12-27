@@ -9,6 +9,7 @@ import { syllabusBySubject } from "../../../dashboards";
 import { listStaffHomework } from "../../../homework";
 import { examRows } from "./scores";
 import { occurrencesForBatches, MAX_WINDOW_DAYS } from "../../../occurrences";
+import { calendarPreview } from "../calendar";
 import { branchCond, inScope } from "../../../scope";
 import { listTests } from "../../../tests";
 import { formatHm, listSlots, WEEKDAYS } from "../../../timetable";
@@ -66,7 +67,7 @@ export async function classes(ctx: ToolCtx, range: Range, child?: StudentContext
   const rows: Row[] = [];
   for (let day = from; day <= to; day = addDays(day, MAX_WINDOW_DAYS + 1)) {
     const end = addDays(day, MAX_WINDOW_DAYS);
-    const list = await occurrencesForBatches(ctx.db, ids, day, end > to ? to : end);
+    const list = await calendarPreview(ctx.db, db => occurrencesForBatches(db, ids, day, end > to ? to : end));
     for (const s of list) if (inScope(ctx.scope, s.branchId)) rows.push({ ...slot(s), date: s.date, status: s.status, cover: s.badges.some(b => b.kind === "substitute") ? "yes" : "no" });
   }
   return rows;
