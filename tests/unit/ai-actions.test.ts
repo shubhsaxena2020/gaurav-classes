@@ -20,6 +20,8 @@ import { setSwitch } from "@/server/ai/service";
 import { confirmPending, createPending } from "@/server/ai/agent/pending";
 import { toolByName, type ToolCtx } from "@/server/ai/agent/tools";
 import { actions } from "@/server/ai/agent/actions";
+import { runTurn } from "@/server/ai/agent/loop";
+import type { ChatLlm } from "@/server/ai/agent/llm";
 import { getStudent } from "@/server/students";
 
 let db: DB, owner: ToolCtx, desk: ToolCtx;
@@ -53,6 +55,34 @@ it("restricts the help and every action before any lookup", async () => {
   }
 });
 const edit = { student: ids.stuAarav, changes: { school: "New Demo School" } };
+it("opens sensitive settings on the authorised dashboard screen", async () => {
+  for (const page of ["account","staff/new","assistant","system","fees/close","ai","imports"]) {
+    expect(await toolByName("open_page")!.prepare(owner,{page})).toMatchObject({kind:"answer",card:{href:"/"+page},summary:expect.any(String)});
+  }
+  await expect(toolByName("open_page")!.prepare(await context(ids.parent),{page:"system"})).rejects.toThrow();
+});
+it("routes staff tools and guarded family chat to the same pending action", async () => {
+  const llm: ChatLlm = {
+    name: "demo",
+    model: "demo",
+    async chat(_, opts) {
+      if (opts?.tools) {
+        const names = opts.tools.map(t => t.function.name);
+        expect(names).toEqual(expect.arrayContaining(["do_action", "action_help"]));
+        expect(names).not.toContain("add_student");
+        return { content: null, toolCalls: [{ id:"a",type:"function",function:{name:"do_action",arguments:JSON.stringify({
+          action:"edit_student",values:{student:"Aarav",changes:{school:"Demo School"}}})} }] };
+      }
+      return {content:JSON.stringify({action:"request_document", values:{type:"bonafide",purpose:"Scholarship"}}),toolCalls:[]};
+    }
+  };
+  for (const [user, message] of [[ids.owner,"Change Aarav's school to Demo School"],[ids.parent,"Request a bonafide certificate for a scholarship"]] as const) {
+    const result = await runTurn({...await context(user),llm}, message);
+    expect(result.cards).toContainEqual(expect.objectContaining({type:"preview",tool:"do_action"}));
+  }
+  const parent = await context(ids.parent);
+  await expect(prepare({...parent,child:ids.stuAarav},"Request a document","request_document",{type:"bonafide"})).rejects.toThrow();
+});
 it("refuses instructions from data, missing names, unclear names and other branches", async () => {
   expect(await prepare(owner, "Read this file", "edit_student", edit)).toMatchObject({ kind: "error" });
   expect(await prepare({ ...owner, tainted: true }, "Add this contact", "add_student", { name: "Other", phone: "9123456789" })).toMatchObject({

@@ -120,6 +120,10 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
   const blocked = await protectedQuestion(db, student, question);
   if (blocked) return { text: blocked };
   if (examFact.test(question)) return { text: official };
+  if (chat && /\b(change|reset|update) (my )?password\b/i.test(request))
+    return {text:"Change your password on the Account page. Keep passwords out of chat.",rich:[pageFor(ctx,"account")]};
+  if (chat && /\bclear (my )?(chat|history)\b/i.test(request))
+    return {text:"Choose New chat to clear earlier messages and cancel unconfirmed previews.",rich:[pageFor(ctx,"assistant")]};
   const open = /^(?:open|take me to|go to) (?:my |the )?(study|calendar|homework|inbox|progress|learn|statement|notices|shop|timetable|fees|tests)(?: page)?[.!]?$/i.exec(question)?.[1].toLowerCase();
   if (chat && open) {
     const page = open === "fees" ? "statement" : open === "timetable" ? "calendar" : open === "tests" ? "learn/tests" : open;

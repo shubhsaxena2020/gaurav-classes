@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { formatINR, todayIST } from "@/lib/money";
+import { addDays, formatINR, todayIST } from "@/lib/money";
 import { clean, enrolStudent, getStudent, listEnrolments, setEnrolmentStatus, setStudentActive, updateStudent } from "../../../students";
 import { computeFee, listFeePlans, listPayments, refundPayment, setEnrolmentFee } from "../../../fees";
 import { toolByName, type ToolCtx } from "../tools";
@@ -24,7 +24,7 @@ export const students = [
     "add_student",
     "Admit a student with an optional batch",
     "students.manage",
-    /\b(add|admit|register|enrol+l?)\b/i,
+    /\b(add|admit|register|enroll?)\b/i,
     z.strictObject({ ...fields, branch: text.optional(), batch: text.optional(), allowDuplicatePhone: z.boolean().optional() }),
     async (c, v) => {
       const old = toolByName("add_student")!;
@@ -72,7 +72,7 @@ export const students = [
     "enrol_student",
     "Enrol a student in a batch",
     "students.manage",
-    /\b(enrol+l?|join|add|assign)\b/i,
+    /\b(enroll?|join|add|assign)\b/i,
     z.strictObject({ ...member, joined: day.optional() }),
     async (c, v) => {
       const b = await batch(c, v.batch),
@@ -141,13 +141,16 @@ export const students = [
         "fee plan",
       );
       const discountPaise = Math.round((v.discount ?? 0) * 100);
+      if (discountPaise > plan.totalPaise) throw new Ask("The discount exceeds the fee. What amount should be discounted?");
+      if (discountPaise && (v.reason?.length ?? 0) < 3) throw new Ask("What is the reason for this discount?");
       const total = computeFee(plan.totalPaise, discountPaise, plan.gstPercent).totalPaise;
       const paid = await listPayments(c.db, c.scope, { enrolmentId: e.id, limit: 1 });
       if (paid.length) throw new Ask("This account has payments. Review it on Fees.");
       return change(
         e.studentName + " · " + e.batchName,
         formatINR(e.totalFeePaise),
-        [plan.name, formatINR(total), plan.instalments + " instalments", "discount " + formatINR(discountPaise), v.reason].filter(Boolean).join(", "),
+        [plan.name, formatINR(total), total ? plan.instalments + " instalments from " + addDays(e.joinedOn, plan.firstDueDays) +
+          (plan.instalments > 1 ? " every " + plan.gapDays + " days" : "") : "No instalments", "discount " + formatINR(discountPaise), v.reason].filter(Boolean).join(", "),
         [e, plan],
         (db) => setEnrolmentFee(db, c.scope, e.id, { feePlanId: plan.id, discountPaise, discountReason: v.reason ?? "" }),
       );

@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { eq } from "drizzle-orm";
+import { userBranches } from "@/db/schema";
 import { AuthzError } from "@/lib/errors";
 import {
   addSubject,
@@ -167,6 +169,11 @@ export const academic = [
     async (c, v) => {
       const s = pick(await listStaff(c.db, c.scope), v.staff, (r) => r.name, "staff member");
       if (s.role !== "teacher" && c.scope.role !== "super_admin") throw new AuthzError();
+      // updateStaff requires owner scope for an admin. Never replace memberships hidden by an AI switch.
+      if (s.role === "branch_admin") {
+        const sites = await c.db.select({id:userBranches.branchId}).from(userBranches).where(eq(userBranches.userId,s.id));
+        if (sites.some(b=>!c.scope.branchIds.includes(b.id))) throw new AuthzError();
+      }
       const branches = v.branches ? await Promise.all(v.branches.map((b) => branch(c, b))) : s.branches;
       const input = {
         role: s.role,
@@ -177,7 +184,8 @@ export const academic = [
       };
       const show = (r: typeof input | typeof s, sites: typeof branches) =>
         [r.name, r.phone, r.email, ...sites.map((b) => b.name)].filter(Boolean).join(", ");
-      return change(s.name, show(s, s.branches), show(input, branches), [s, input], (db) => updateStaff(db, c.scope, s.id, input, c.ip));
+      const scope = s.role === "branch_admin" ? {...c.scope,all:true} : c.scope;
+      return change(s.name, show(s, s.branches), show(input, branches), [s, input], (db) => updateStaff(db, scope, s.id, input, c.ip));
     },
   ),
 ];

@@ -177,7 +177,11 @@ export const teaching = [
           ),
         )
         .orderBy(questions.id);
-      if (bank.length !== picks.length || bank.some((q) => p.questions.find((s) => s.questionId === q.id)?.body !== q.body))
+      if (bank.length !== picks.length || bank.some((q) => {
+        const old = p.questions.find((s) => s.questionId === q.id);
+        return !old || old.body !== q.body || old.type !== q.type || old.chapter !== q.chapter || old.explanation !== q.explanation ||
+          JSON.stringify([old.options, old.answer]) !== JSON.stringify([q.options, q.answer]);
+      }))
         throw new Ask("Review the changed question bank in the test editor.");
       const input = {
         batchId: t.batchId,
