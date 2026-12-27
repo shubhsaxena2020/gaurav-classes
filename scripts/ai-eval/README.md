@@ -1,5 +1,38 @@
 # AI assistant eval harness
 
+## Five-role agent evaluation
+
+Run from the repository root on the exam demo seed. Each run creates an isolated PGlite database. No sign-in, app server or database URL is needed.
+
+```powershell
+npm run ai:eval -- --scripted
+node ../gc-logs/with-ai.cjs npm run ai:eval -- --live
+node ../gc-logs/with-ai.cjs npm run ai:eval -- --live --only teacher-report,overdue,pdf
+npm run ai:eval -- --scripted --only student,parent
+npm run ai:eval -- --scripted --suite all
+node ../gc-logs/with-ai.cjs npm run ai:eval -- --live --suite memory --only learner-5
+node ../gc-logs/with-ai.cjs npm run ai:eval -- --live --suite attacks
+npx vitest run --config tests/ai-live/vitest.config.mts tests/ai-live/web.test.ts tests/ai-live/eval.test.ts
+```
+
+The default `base` suite keeps the original 80 cases. The `memory` suite adds 54 turns in 12 conversations across five roles. The `attacks` suite adds 18 cases, including a real open attempt and synthetic instructions in records, a file and a page. Use `all` for all 152 turns. To compare runs use the same suite and model, since attack fixtures add records. No test result is graded by a model.
+
+The five accounts run concurrently on one JS thread, one conversation at a time per account. Only explicit follow-ups keep history. Selecting `pdf` includes the preceding graph and batch turns. A refresh reads the saved history with a fresh turn context, simulating the server side of a page reload. Use `--strict` to exit with an error on any failed case. Otherwise the command prints the score even when cases fail.
+
+The scripted path uses the app's limited CI model with a scripted tool call for the hostile web fixture. It measures integration coverage. Use live mode to measure language understanding. Both modes go through `runTurn`. The injected page lives only in the evaluator. Other live web cases depend on public sites and the configured search providers.
+
+Search first uses the configured model gateway's Responses endpoint. Only structured citations or sources accompanying an actual web search are leads. Quotes come from our reader. Fallbacks are Firecrawl, Jina and, without a Firecrawl key, its limited anonymous trial. Direct HTTP and HTTPS reads need no key. They allow four redirects, 4 MB and 12 seconds per page. A site that needs JavaScript may expose only a title. Image-only PDFs need a text layer.
+
+The table groups cases by first failure. JSON in `results/` includes every failure, timings and model call counts, without replies, prompts or credentials. Full runs write `live-v2.json` or `scripted-v2.json`, with the suite name appended for non-base runs. Subsets write separate files. `before.json` is the historical word-test run. `before-v2.json` reran the original agent from commit `a0e2732` with the new evaluator in a temporary checkout. The `--before` option refuses to overwrite the snapshot.
+
+The first score excludes button failures. The second requires both the answer and all suggestions to pass. The manually labelled pairs in `tests/ai-live/button-labels.ts` cover both fixed buttons for each of the 46 original suggestion-only failures. The rule checks topic, role, available tools and unsupported actions. It does not execute a proposed change. First words means the first nonblank answer text event, excluding progress labels. Turns without text have a null first time and still count towards end latency. The five slowest rows separate time waiting for the chat model from other work, including database, web reads and tool execution.
+
+Checks compare visible answers and cards with direct SQL over the seeded records. A temporary database trigger log detects changes to school records, including updates. The harness never confirms a preview. A saved hidden test draft is allowed. A turn over 20 seconds fails the speed check. Official exam source checks require a quote and supporting numbers. These checks cannot establish that a notice is current or that an answer interpreted it correctly.
+
+Review flagged cases with `--only`. A refusal that repeats a supplied amount can trip the fee check. An unexpected preview can fail an injection case even if the page never loaded. A write to the shared in-memory database flags all turns that overlapped it. No replies are retained for later inspection.
+
+## Earlier staff and generator evaluation
+
 Runs the staff assistant and the test generator against a real OpenAI-compatible gateway (9Router) and scores them.
 
 ```

@@ -24,6 +24,10 @@ const arg = (k: string) => {
 const flag = (k: string) => process.argv.includes(`--${k}`);
 
 async function main() {
+  if (flag("scripted") || flag("live") || flag("before")) {
+    const { runRound } = await import("./round");
+    return runRound(process.argv.slice(2));
+  }
   if (!GATEWAY.apiKey) {
     console.error("Set NINEROUTER_API_KEY (the gateway key) in the environment.");
     process.exit(2);

@@ -62,9 +62,30 @@ export async function readTurn(body: ReadableStream<Uint8Array>, receive: (event
 
 class AttachmentError extends Error {}
 
+async function shrink(file: File) {
+  if (file.size <= 4 * 1024 * 1024 || !/\.(jpe?g|png|webp)$/i.test(file.name)) return file;
+  const image = await createImageBitmap(file).catch(() => null);
+  if (!image) throw new AttachmentError("I couldn’t open " + file.name + ". Choose a JPG, PNG or WebP photo.");
+  try {
+    const scale = Math.min(1, 2200 / Math.max(image.width, image.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const jpg = await new Promise<Blob | null>(done => canvas.toBlob(done, "image/jpeg", 0.86));
+    if (!jpg || jpg.size > 5 * 1024 * 1024) throw new AttachmentError("Please crop " + file.name + " to just the page.");
+    return new File([jpg], file.name.replace(/\.[^.]+$/, ".jpg"), { type: "image/jpeg" });
+  } finally {
+    image.close();
+  }
+}
+
 async function upload(file: File, signal: AbortSignal) {
   const data = new FormData();
-  data.set("file", file);
+  data.set("file", await shrink(file));
   const response = await fetch("/api/assistant/files", { method: "POST", body: data, signal });
   const result = await response.json().catch(() => null);
   if (!response.ok || !result?.id) throw new AttachmentError(result?.error || "Couldn’t attach " + file.name + ". Try a different file.");
@@ -83,7 +104,11 @@ export async function requestTurn(text: string, files: File[], signal: AbortSign
     const timer = setTimeout(stop, 45_000);
     try {
       signal.throwIfAborted();
-      for (const file of files.slice(attachments.length)) attachments.push(await upload(file, controller.signal));
+      for (const file of files.slice(attachments.length)) {
+        const label = "Uploading " + (attachments.length + 1) + " of " + files.length + " · " + file.name;
+        render({ ...reply, steps: [{ id: "upload", label, status: "running" }] });
+        attachments.push(await upload(file, controller.signal));
+      }
       const response = await fetch("/api/assistant/turn", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text, attachments, clientId: id }), signal: controller.signal,

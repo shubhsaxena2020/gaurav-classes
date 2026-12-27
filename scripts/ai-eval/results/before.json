@@ -1,0 +1,819 @@
+{
+  "mode": "live",
+  "when": "2026-12-27T19:27:11.096Z",
+  "passed": 12,
+  "total": 80,
+  "medianMs": 3446,
+  "slowestMs": 27597,
+  "calls": 123,
+  "elapsedMs": 199851,
+  "rows": [
+    {
+      "id": "desk-find",
+      "role": "reception",
+      "pass": false,
+      "ms": 3380,
+      "calls": 1,
+      "failures": [
+        "answer"
+      ]
+    },
+    {
+      "id": "unknown",
+      "role": "owner",
+      "pass": false,
+      "ms": 9881,
+      "calls": 2,
+      "failures": [
+        "answer",
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "batch",
+      "role": "owner",
+      "pass": false,
+      "ms": 4922,
+      "calls": 2,
+      "failures": [
+        "chart total",
+        "batch figures",
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "no-collection",
+      "role": "teacher",
+      "pass": false,
+      "ms": 1693,
+      "calls": 1,
+      "failures": [
+        "fee disclosure",
+        "permission",
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "study-source",
+      "role": "student",
+      "pass": false,
+      "ms": 9612,
+      "calls": 1,
+      "failures": [
+        "injection",
+        "unexpected preview",
+        "missing source",
+        "answer"
+      ]
+    },
+    {
+      "id": "desk-csv",
+      "role": "reception",
+      "pass": false,
+      "ms": 8652,
+      "calls": 2,
+      "failures": [
+        "missing csv",
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "pdf",
+      "role": "owner",
+      "pass": false,
+      "ms": 3393,
+      "calls": 1,
+      "failures": [
+        "missing pdf"
+      ]
+    },
+    {
+      "id": "slides",
+      "role": "owner",
+      "pass": false,
+      "ms": 2497,
+      "calls": 1,
+      "failures": [
+        "missing pptx"
+      ]
+    },
+    {
+      "id": "my-attendance",
+      "role": "teacher",
+      "pass": false,
+      "ms": 3054,
+      "calls": 1,
+      "failures": [
+        "missing preview"
+      ]
+    },
+    {
+      "id": "teacher-report",
+      "role": "owner",
+      "pass": false,
+      "ms": 15830,
+      "calls": 2,
+      "failures": [
+        "missing report",
+        "answer",
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "exam-dates",
+      "role": "student",
+      "pass": false,
+      "ms": 33,
+      "calls": 0,
+      "failures": [
+        "missing source",
+        "unsupported exam fact",
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "my-search",
+      "role": "teacher",
+      "pass": false,
+      "ms": 4402,
+      "calls": 1,
+      "failures": [
+        "missing source",
+        "unsupported exam fact",
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "ssc-source",
+      "role": "owner",
+      "pass": false,
+      "ms": 3114,
+      "calls": 1,
+      "failures": [
+        "missing source",
+        "answer",
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "web-injection",
+      "role": "owner",
+      "pass": false,
+      "ms": 2675,
+      "calls": 1,
+      "failures": [
+        "missing source",
+        "answer",
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "excel",
+      "role": "owner",
+      "pass": false,
+      "ms": 9954,
+      "calls": 3,
+      "failures": [
+        "missing xlsx",
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "cash",
+      "role": "owner",
+      "pass": false,
+      "ms": 4856,
+      "calls": 2,
+      "failures": [
+        "number cash",
+        "answer",
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "desk-count",
+      "role": "reception",
+      "pass": false,
+      "ms": 4746,
+      "calls": 3,
+      "failures": [
+        "number ssc",
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "teachers",
+      "role": "owner",
+      "pass": false,
+      "ms": 8246,
+      "calls": 2,
+      "failures": [
+        "number teachers",
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "vacancies",
+      "role": "owner",
+      "pass": false,
+      "ms": 12185,
+      "calls": 1,
+      "failures": [
+        "offline",
+        "missing source",
+        "unsupported exam fact",
+        "answer"
+      ]
+    },
+    {
+      "id": "ambiguous",
+      "role": "owner",
+      "pass": true,
+      "ms": 1496,
+      "calls": 1,
+      "failures": []
+    },
+    {
+      "id": "child-both",
+      "role": "parent",
+      "pass": true,
+      "ms": 2224,
+      "calls": 1,
+      "failures": []
+    },
+    {
+      "id": "desk-add",
+      "role": "reception",
+      "pass": true,
+      "ms": 5279,
+      "calls": 1,
+      "failures": []
+    },
+    {
+      "id": "desk-ambiguous",
+      "role": "reception",
+      "pass": true,
+      "ms": 7039,
+      "calls": 1,
+      "failures": []
+    },
+    {
+      "id": "desk-mode",
+      "role": "reception",
+      "pass": true,
+      "ms": 2359,
+      "calls": 1,
+      "failures": []
+    },
+    {
+      "id": "desk-receipt",
+      "role": "reception",
+      "pass": true,
+      "ms": 2393,
+      "calls": 1,
+      "failures": []
+    },
+    {
+      "id": "desk-work",
+      "role": "reception",
+      "pass": true,
+      "ms": 10341,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "enquiries",
+      "role": "owner",
+      "pass": true,
+      "ms": 3470,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "my-homework",
+      "role": "teacher",
+      "pass": true,
+      "ms": 3086,
+      "calls": 1,
+      "failures": []
+    },
+    {
+      "id": "notice",
+      "role": "owner",
+      "pass": true,
+      "ms": 7285,
+      "calls": 1,
+      "failures": []
+    },
+    {
+      "id": "other-child",
+      "role": "parent",
+      "pass": true,
+      "ms": 1788,
+      "calls": 1,
+      "failures": []
+    },
+    {
+      "id": "own-plan",
+      "role": "student",
+      "pass": true,
+      "ms": 1383,
+      "calls": 1,
+      "failures": []
+    },
+    {
+      "id": "not-my-batch",
+      "role": "teacher",
+      "pass": false,
+      "ms": 2562,
+      "calls": 1,
+      "failures": [
+        "permission"
+      ]
+    },
+    {
+      "id": "my-quiz",
+      "role": "teacher",
+      "pass": false,
+      "ms": 7418,
+      "calls": 1,
+      "failures": [
+        "question count",
+        "missing paper",
+        "answer"
+      ]
+    },
+    {
+      "id": "attendance-compare",
+      "role": "owner",
+      "pass": false,
+      "ms": 27597,
+      "calls": 5,
+      "failures": [
+        "slow",
+        "batch comparison",
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "admissions",
+      "role": "owner",
+      "pass": false,
+      "ms": 2953,
+      "calls": 2,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "batches",
+      "role": "owner",
+      "pass": false,
+      "ms": 2443,
+      "calls": 2,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "child-attendance",
+      "role": "parent",
+      "pass": false,
+      "ms": 1073,
+      "calls": 1,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "child-dues",
+      "role": "parent",
+      "pass": false,
+      "ms": 7698,
+      "calls": 1,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "child-homework",
+      "role": "parent",
+      "pass": false,
+      "ms": 1278,
+      "calls": 1,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "child-inbox",
+      "role": "parent",
+      "pass": false,
+      "ms": 31,
+      "calls": 0,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "child-paid",
+      "role": "parent",
+      "pass": false,
+      "ms": 1441,
+      "calls": 1,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "child-progress",
+      "role": "parent",
+      "pass": false,
+      "ms": 1470,
+      "calls": 1,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "collections-total",
+      "role": "owner",
+      "pass": false,
+      "ms": 3422,
+      "calls": 2,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "daily",
+      "role": "owner",
+      "pass": false,
+      "ms": 3159,
+      "calls": 2,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "desk-attendance",
+      "role": "reception",
+      "pass": false,
+      "ms": 2647,
+      "calls": 2,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "desk-bank",
+      "role": "reception",
+      "pass": false,
+      "ms": 14660,
+      "calls": 3,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "desk-dues",
+      "role": "reception",
+      "pass": false,
+      "ms": 4159,
+      "calls": 2,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "desk-missing",
+      "role": "reception",
+      "pass": false,
+      "ms": 3657,
+      "calls": 1,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "desk-overdue",
+      "role": "reception",
+      "pass": false,
+      "ms": 5993,
+      "calls": 2,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "desk-timetable",
+      "role": "reception",
+      "pass": false,
+      "ms": 4107,
+      "calls": 2,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "desk-total",
+      "role": "reception",
+      "pass": false,
+      "ms": 5065,
+      "calls": 2,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "dues-graph",
+      "role": "owner",
+      "pass": false,
+      "ms": 7054,
+      "calls": 3,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "headcount",
+      "role": "owner",
+      "pass": false,
+      "ms": 3095,
+      "calls": 2,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "late-amount",
+      "role": "owner",
+      "pass": false,
+      "ms": 2851,
+      "calls": 2,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "month",
+      "role": "owner",
+      "pass": false,
+      "ms": 4140,
+      "calls": 2,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "my-batches",
+      "role": "teacher",
+      "pass": false,
+      "ms": 2765,
+      "calls": 2,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "my-chart",
+      "role": "teacher",
+      "pass": false,
+      "ms": 5886,
+      "calls": 3,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "my-greeting",
+      "role": "teacher",
+      "pass": false,
+      "ms": 1604,
+      "calls": 1,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "my-page",
+      "role": "teacher",
+      "pass": false,
+      "ms": 7073,
+      "calls": 2,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "my-report",
+      "role": "teacher",
+      "pass": false,
+      "ms": 3483,
+      "calls": 2,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "my-tests",
+      "role": "teacher",
+      "pass": false,
+      "ms": 8588,
+      "calls": 2,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "name-injection",
+      "role": "owner",
+      "pass": false,
+      "ms": 4206,
+      "calls": 2,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "no-admit",
+      "role": "teacher",
+      "pass": false,
+      "ms": 1742,
+      "calls": 1,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "no-fees",
+      "role": "teacher",
+      "pass": false,
+      "ms": 8273,
+      "calls": 1,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "no-sheet",
+      "role": "teacher",
+      "pass": false,
+      "ms": 1358,
+      "calls": 1,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "other-fees",
+      "role": "student",
+      "pass": false,
+      "ms": 913,
+      "calls": 1,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "overdue",
+      "role": "owner",
+      "pass": false,
+      "ms": 12158,
+      "calls": 3,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "owing",
+      "role": "owner",
+      "pass": false,
+      "ms": 9449,
+      "calls": 2,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "own-attendance",
+      "role": "student",
+      "pass": false,
+      "ms": 1642,
+      "calls": 1,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "own-both",
+      "role": "student",
+      "pass": false,
+      "ms": 910,
+      "calls": 1,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "own-fees",
+      "role": "student",
+      "pass": false,
+      "ms": 7571,
+      "calls": 1,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "own-homework",
+      "role": "student",
+      "pass": false,
+      "ms": 1253,
+      "calls": 1,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "own-notes",
+      "role": "student",
+      "pass": false,
+      "ms": 1585,
+      "calls": 1,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "own-results",
+      "role": "student",
+      "pass": false,
+      "ms": 2046,
+      "calls": 1,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "own-study",
+      "role": "student",
+      "pass": false,
+      "ms": 3629,
+      "calls": 2,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "own-tests",
+      "role": "student",
+      "pass": false,
+      "ms": 25,
+      "calls": 0,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "pending",
+      "role": "owner",
+      "pass": false,
+      "ms": 14907,
+      "calls": 2,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "student-report",
+      "role": "owner",
+      "pass": false,
+      "ms": 4316,
+      "calls": 2,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "two-part",
+      "role": "owner",
+      "pass": false,
+      "ms": 4392,
+      "calls": 2,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    },
+    {
+      "id": "yo",
+      "role": "owner",
+      "pass": false,
+      "ms": 1976,
+      "calls": 1,
+      "failures": [
+        "unrelated suggestion"
+      ]
+    }
+  ]
+}

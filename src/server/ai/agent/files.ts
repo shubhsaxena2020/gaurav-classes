@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, gt, lt, sql } from "drizzle-orm";
-import { unzipSync } from "fflate";
+import { csv, decode, office, type Part } from "./attachment-office";
+import { photo, readPictures } from "./attachment-vision";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import type { DB } from "@/db";
 import { agentWork } from "@/db/schema";
@@ -14,28 +15,12 @@ import { extractPdfText, joinPages } from "../testgen/extract";
 import { assertAiSwitches } from "./call";
 import type { ToolCtx } from "./tools";
 
-type Attachment = { name: string; size: number; kind: "pdf" | "txt" | "docx"; text: string; pdf?: string };
+export type Attachment = { name: string; size: number; kind: "pdf" | "txt" | "docx" | "xlsx" | "pptx" | "csv" | "image"; text: string; pdf?: string; image?: string; parts?: Part[] };
 const cutoff = () => new Date(Date.now() - 3600_000);
 const kind = "assistant_file";
+export const ATTACHMENT_BYTES = 5 * 1024 * 1024;
 // Generated downloads share the chat lifetime, but are not one-hour input attachments.
 const uploads = and(eq(agentWork.kind, kind), eq(agentWork.ref, sql`${agentWork.id}::text`));
-const decode = (bytes: Uint8Array) => new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-
-function wordText(bytes: Buffer) {
-  if (bytes.readUInt32LE(0) !== 0x04034b50) throw new Error();
-  let found = false;
-  const files = unzipSync(bytes, { filter: entry => {
-    if (entry.name !== "word/document.xml") return false;
-    if (found || !entry.originalSize || entry.originalSize > 4 * MAX_SOURCE_BYTES) throw new Error();
-    found = true;
-    return true;
-  } });
-  if (!files["word/document.xml"]) throw new Error();
-  const xml = decode(files["word/document.xml"]);
-  if (!xml.includes("<w:document") || /<!DOCTYPE/i.test(xml)) throw new Error();
-  return xml.replace(/<w:(?:tab|br)\b[^>]*>/g, " ").replace(/<\/w:p>/g, "\n").replace(/<[^>]*>/g, "")
-    .replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&apos;", "'").replaceAll("&amp;", "&");
-}
 
 async function pdfText(bytes: Buffer) {
   if (bytes.length > MAX_SOURCE_BYTES || sniffNoteFile(bytes) !== "pdf") throw new UserError("Choose a PDF up to 3 MB.");
@@ -45,22 +30,40 @@ async function pdfText(bytes: Buffer) {
 }
 
 export async function parseAttachment(file: File): Promise<Attachment> {
-  if (!file.size || file.size > MAX_SOURCE_BYTES) throw new UserError("Choose a non-empty file up to 3 MB.");
+  if (!file.size || file.size > ATTACHMENT_BYTES) throw new UserError("Choose a non-empty file up to 5 MB.");
   const name = file.name.split(/[\\/]/).pop()!.replace(/[\x00-\x1f]/g, "").slice(-120);
   const bytes = Buffer.from(await file.arrayBuffer());
   const detected = sniffNoteFile(bytes);
-  if (detected && detected !== "pdf") throw new UserError("Images need text recognition. Please use a text PDF, DOCX or TXT.");
+  const base = { name, size: file.size };
   try {
-    const ext = name.split(".").pop()?.toLowerCase();
-    if (ext === "pdf" && detected === "pdf") return { name, size: file.size, kind: "pdf", text: await pdfText(bytes), pdf: bytes.toString("base64") };
-    if (detected || (ext !== "txt" && ext !== "docx")) throw new Error();
-    const text = (ext === "docx" ? wordText(bytes) : decode(bytes)).trim();
+    if (detected === "pdf") {
+      const data = await extractPdfText(bytes, { hardMaxPages: 120, maxPages: 120, maxChars: MAX_SOURCE_CHARS, timeoutMs: 20000 });
+      if (data.truncated || data.pages.join("").length > MAX_SOURCE_CHARS) throw new UserError("Please split this long PDF into shorter files.");
+      const parts = data.pages.map((text, i) => ({ label: "Page " + (i + 1), text }));
+      return { ...base, kind: "pdf", parts, text: data.pages.join("\n"), pdf: bytes.toString("base64") };
+    }
+    if (detected || (bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP")) {
+      const image = await photo(bytes);
+      return { ...base, kind: "image", text: "", parts: [{ label: "Photo 1", text: "" }], image: image.toString("base64") };
+    }
+    if (bytes.subarray(0, 4).toString("hex") === "504b0304") {
+      const doc = office(bytes);
+      const text = doc.parts.map(p => p.text).join("\n").trim();
+      if (!text) throw new Error();
+      if (text.length > MAX_SOURCE_CHARS) throw new UserError("Please split the document into shorter sections.");
+      return { ...base, ...doc, text };
+    }
+    const text = decode(bytes).trim();
     if (!text || /[\x00-\x08\x0e-\x1f]/.test(text)) throw new Error();
     if (text.length > MAX_SOURCE_CHARS) throw new UserError("Please split the document into shorter sections.");
-    return { name, size: file.size, kind: ext, text };
+    const lines = text.split(/\r?\n/, 2);
+    const sep = [",", ";", "\t"].find(c => lines.length === 2 && lines.every(l => l.includes(c)));
+    if (sep || /\.csv$/i.test(name)) return { ...base, kind: "csv", text, parts: [csv(text, sep)] };
+    if (!/\.txt$/i.test(name)) throw new Error();
+    return { ...base, kind: "txt", text };
   } catch (e) {
     if (e instanceof UserError) throw e;
-    throw new UserError("I could not read this file. Use a text PDF, DOCX or UTF-8 TXT file.");
+    throw new UserError("I couldn’t read this file. Check for damage, a password or macros, then export a clean copy.");
   }
 }
 
@@ -93,7 +96,18 @@ export async function attachment(db: DB, scope: Scope, id: string): Promise<Atta
 
 export async function paperMaterial(ctx: ToolCtx, batchId: string, title?: string) {
   const parts: string[] = [];
-  for (const id of ctx.attachments ?? []) parts.push((await attachment(ctx.db, ctx.scope, id)).text);
+  for (const id of ctx.attachments ?? []) {
+    const file = await attachment(ctx.db, ctx.scope, id);
+    if (file.parts && (file.pdf || file.image) && file.parts.some(p => !p.text)) {
+      await readPictures(ctx, file, file.parts);
+      const read = file.parts.filter(p => p.picture);
+      if (read.length) ctx.emit?.({ type: "card", card: { type: "result", title: "Check the text read from " + file.name,
+        text: read.map(p => p.label + "\n" + p.text).join("\n") } });
+      file.text = file.parts.map(p => p.text).join("\n");
+      if (!file.text.trim()) throw new UserError("I couldn’t read the scan. Attach a clear photo of one page.");
+    }
+    parts.push(file.text);
+  }
   if (title) {
     const { chapters } = await getLibrary(ctx.db, ctx.scope, batchId);
     const matches = chapters.flatMap(c => c.items).filter(i => ["notes", "dpp"].includes(i.type) && i.title.toLowerCase().includes(title.toLowerCase()));
