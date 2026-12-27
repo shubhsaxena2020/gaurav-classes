@@ -174,10 +174,10 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
                 {choices.map((v, i) => {
                   const pct = count ? Math.round(poll.counts[i] * 100 / count) : 0;
                   const right = poll.correct === v;
-                  return <button key={v} disabled={staff || poll.closed} aria-label={"Vote " + v + " · " + poll.options[i] + (right ? " · Correct" : "")}
+                  return <button key={v} disabled={staff || poll.closed}
                     aria-pressed={poll.vote === v} onClick={() => send({ type: "vote", pollId: poll.id, vote: v })}
                     className={"relative overflow-hidden rounded-xl border p-3 text-left " + (right ? "border-ok bg-ok/10 text-ok" : "border-line enabled:hover:border-brand aria-pressed:border-brand aria-pressed:bg-brand-tint")}>
-                    <span className="flex items-start gap-2"><strong>{v}</strong><span className="min-w-0 flex-1 wrap-anywhere">{poll.options[i]}{right && " ✓ Correct"}</span><strong>{pct}%</strong></span>
+                    <span className="sr-only">Vote </span><span className="flex items-start gap-2"><strong>{v}</strong><span className="min-w-0 flex-1 wrap-anywhere">{poll.options[i]}{right && " ✓ Correct"}</span><strong>{pct}%</strong></span>
                     <span className={"absolute bottom-0 left-0 h-1 transition-[width] " + (right ? "bg-ok" : "bg-brand")} style={{ width: pct + "%" }} />
                   </button>;
                 })}
