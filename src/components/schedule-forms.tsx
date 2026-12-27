@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { cancelClassAction, extraClassAction, moveClassAction, revertChangeAction, roomClassAction, substituteClassAction } from "@/actions/schedule";
 import type { ActionState } from "@/lib/action";
 import { SCHEDULE_REASONS } from "@/lib/schedule-reasons";
@@ -8,6 +8,15 @@ import { keepForm } from "@/components/keep-form";
 import { Button, Field, FormMessage, Input, Select, useResultToast } from "@/components/ui";
 
 const init: ActionState = {};
+
+function useScheduleForm(save: typeof extraClassAction) {
+  const [state, action, pending] = useActionState(save, init);
+  const ref = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (state.ok) ref.current?.closest("dialog")?.close();
+  }, [state]);
+  return { state, form: { ref, ...keepForm(action) }, pending };
+}
 
 function ReasonField({ required = true }: { required?: boolean }) {
   return (
@@ -49,9 +58,9 @@ function Panel({ title, children }: { title: string; children: React.ReactNode }
 }
 
 function CancelForm({ id }: { id: string }) {
-  const [state, action, pending] = useActionState(cancelClassAction, init);
+  const { state, form, pending } = useScheduleForm(cancelClassAction);
   return (
-    <form {...keepForm(action)} className="grid gap-2">
+    <form {...form} className="grid gap-2">
       <input type="hidden" name="occurrenceId" value={id} />
       <ReasonField />
       <Field label="Note for staff (optional)">
@@ -68,9 +77,9 @@ function CancelForm({ id }: { id: string }) {
 }
 
 function MoveForm({ c }: { c: ChangeableClass }) {
-  const [state, action, pending] = useActionState(moveClassAction, init);
+  const { state, form, pending } = useScheduleForm(moveClassAction);
   return (
-    <form {...keepForm(action)} className="grid gap-2 sm:grid-cols-2">
+    <form {...form} className="grid gap-2 sm:grid-cols-2">
       <input type="hidden" name="occurrenceId" value={c.id} />
       <Field label="New date">
         <Input name="moveDate" type="date" required defaultValue={c.date} min={c.today} />
@@ -98,9 +107,9 @@ function MoveForm({ c }: { c: ChangeableClass }) {
 }
 
 function RoomForm({ c }: { c: ChangeableClass }) {
-  const [state, action, pending] = useActionState(roomClassAction, init);
+  const { state, form, pending } = useScheduleForm(roomClassAction);
   return (
-    <form {...keepForm(action)} className="grid gap-2">
+    <form {...form} className="grid gap-2">
       <input type="hidden" name="occurrenceId" value={c.id} />
       <Field label="New room">
         <Input name="newRoom" required maxLength={40} placeholder={c.room || "Room"} />
@@ -117,11 +126,11 @@ function RoomForm({ c }: { c: ChangeableClass }) {
 }
 
 function SubstituteForm({ c }: { c: ChangeableClass }) {
-  const [state, action, pending] = useActionState(substituteClassAction, init);
+  const { state, form, pending } = useScheduleForm(substituteClassAction);
   const options = c.teachers.filter((t) => t.id !== c.teacherId);
   if (!options.length) return <p className="text-sm text-muted">No other teacher is available.</p>;
   return (
-    <form {...keepForm(action)} className="grid gap-2">
+    <form {...form} className="grid gap-2">
       <input type="hidden" name="occurrenceId" value={c.id} />
       <Field label="Covering teacher">
         <Select name="coverTeacherId" required defaultValue="">
@@ -149,34 +158,33 @@ function SubstituteForm({ c }: { c: ChangeableClass }) {
 /** The "Change" drawer of one upcoming class: cancel, move, room, and (admins) substitute teacher. */
 export function ClassActions({ c, canSubstitute }: { c: ChangeableClass; canSubstitute: boolean }) {
   return (
-    <details className="group col-start-2 row-span-3 row-start-1 justify-self-end open:col-span-full open:row-auto open:w-full lg:col-start-4 lg:row-span-2 lg:open:col-span-full lg:open:row-auto">
-      <summary className="inline-flex h-8 cursor-pointer list-none items-center rounded-lg border border-line bg-surface px-3 text-xs font-semibold hover:bg-background">Change</summary>
-      <div className="mt-2 grid gap-3 lg:grid-cols-2">
-        <Panel title="Cancel">
-          <CancelForm id={c.id} />
+    <div className="mt-2 grid gap-3 lg:grid-cols-2">
+      <Panel title="Cancel">
+        <CancelForm id={c.id} />
+      </Panel>
+      <Panel title="Move to another day or time">
+        <MoveForm c={c} />
+      </Panel>
+      <Panel title="Change room">
+        <RoomForm c={c} />
+      </Panel>
+      {canSubstitute && (
+        <Panel title="Substitute teacher">
+          <SubstituteForm c={c} />
         </Panel>
-        <Panel title="Move to another day or time">
-          <MoveForm c={c} />
-        </Panel>
-        <Panel title="Change room">
-          <RoomForm c={c} />
-        </Panel>
-        {canSubstitute && (
-          <Panel title="Substitute teacher">
-            <SubstituteForm c={c} />
-          </Panel>
-        )}
-      </div>
-    </details>
+      )}
+    </div>
   );
 }
 
-export function ExtraClassForm({ batches, today }: { batches: { id: string; label: string; teachers: { id: string; name: string }[] }[]; today: string }) {
-  const [state, action, pending] = useActionState(extraClassAction, init);
+export function ExtraClassForm({ batches, today, initial }: { initial?: { date: string; start: string; end: string; batch: string; teacher: string; room: string }; batches: { id: string; label: string; teachers: { id: string; name: string }[] }[]; today: string }) {
+  const { state, form, pending } = useScheduleForm(extraClassAction);
+  const [batch, setBatch] = useState(initial?.batch || (batches.length === 1 ? batches[0].id : ""));
+  const teachers = batches.find(b => b.id === batch)?.teachers ?? [];
   return (
-    <form {...keepForm(action)} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <form {...form} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <Field label="Batch" className="sm:col-span-2">
-        <Select name="extraBatchId" required defaultValue="">
+        <Select name="extraBatchId" required value={batch} onChange={e => setBatch(e.target.value)}>
           <option value="" disabled>
             Choose a batch
           </option>
@@ -188,12 +196,12 @@ export function ExtraClassForm({ batches, today }: { batches: { id: string; labe
         </Select>
       </Field>
       <Field label="Date">
-        <Input name="extraDate" type="date" required defaultValue={today} min={today} />
+        <Input name="extraDate" type="date" required defaultValue={initial?.date ?? today} min={today} />
       </Field>
       <Field label="Teacher (optional)">
-        <Select name="extraTeacherId" defaultValue="">
+        <Select key={batch} name="extraTeacherId" defaultValue={teachers.find(t => t.id === initial?.teacher)?.id ?? ""}>
           <option value="">No teacher</option>
-          {[...new Map(batches.flatMap((b) => b.teachers).map((t) => [t.id, t])).values()].map((t) => (
+          {teachers.map((t) => (
             <option key={t.id} value={t.id}>
               {t.name}
             </option>
@@ -201,13 +209,13 @@ export function ExtraClassForm({ batches, today }: { batches: { id: string; labe
         </Select>
       </Field>
       <Field label="Starts">
-        <Input name="extraStart" type="time" required defaultValue="16:00" />
+        <Input name="extraStart" type="time" required defaultValue={initial?.start ?? "16:00"} />
       </Field>
       <Field label="Ends">
-        <Input name="extraEnd" type="time" required defaultValue="17:00" />
+        <Input name="extraEnd" type="time" required defaultValue={initial?.end ?? "17:00"} />
       </Field>
       <Field label="Room (optional)">
-        <Input name="extraRoom" maxLength={40} />
+        <Input name="extraRoom" defaultValue={initial?.room} maxLength={40} />
       </Field>
       <Field label="Subject (optional)">
         <Input name="extraSubject" maxLength={60} placeholder="e.g. Doubt class" />

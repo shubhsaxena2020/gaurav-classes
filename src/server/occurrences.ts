@@ -244,11 +244,11 @@ const teacherSees = (scope: Scope) =>
   scope.role === "teacher" ? sql`(exists (select 1 from ${batchTeachers} bt where bt.batch_id = ${timetableOccurrences.batchId} and bt.teacher_id = ${scope.userId}) or ${timetableOccurrences.teacherId} = ${scope.userId})` : undefined;
 
 /** Classes between two dates (inclusive, at most 62 days) for staff. Cancelled and moved classes are included and badged. */
-export async function listOccurrences(db: DB, scope: Scope, opts: { from: string; to: string; batchId?: string; branchId?: string; limit?: number }): Promise<OccurrenceRow[]> {
+export async function listOccurrences(db: DB, scope: Scope, opts: { from: string; to: string; batchId?: string; branchId?: string; limit?: number; fullWeek?: boolean }): Promise<OccurrenceRow[]> {
   if (!STAFF.includes(scope.role)) return [];
   const to = daysBetween(opts.from, opts.to) > MAX_WINDOW_DAYS ? addDays(opts.from, MAX_WINDOW_DAYS) : opts.to;
   await ensureOccurrences(db, { from: opts.from, to, branchIds: scope.all ? undefined : scope.branchIds });
-  const rows = await occurrenceQuery(db)
+  const query = occurrenceQuery(db)
     .where(
       and(
         branchCond(scope, timetableOccurrences.branchId),
@@ -259,8 +259,8 @@ export async function listOccurrences(db: DB, scope: Scope, opts: { from: string
         teacherSees(scope),
       ),
     )
-    .orderBy(asc(timetableOccurrences.date), asc(timetableOccurrences.startMin), asc(timetableOccurrences.id))
-    .limit(Math.min(opts.limit ?? 500, 500));
+    .orderBy(asc(timetableOccurrences.date), asc(timetableOccurrences.startMin), asc(timetableOccurrences.id));
+  const rows = opts.fullWeek && daysBetween(opts.from, to) === 6 ? await query : await query.limit(Math.min(opts.limit ?? 500, 500));
   return decorate(db, rows);
 }
 

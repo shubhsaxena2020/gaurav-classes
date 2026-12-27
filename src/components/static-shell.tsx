@@ -1,5 +1,5 @@
 import Link from "@/components/ui/link";
-import { BarChart3, ClipboardCheck, GraduationCap, Home, IndianRupee, LogOut, Moon, PlayCircle, Sun, type LucideIcon } from "lucide-react";
+import { BarChart3, CalendarDays, ClipboardCheck, GraduationCap, Home, IndianRupee, LogOut, Moon, PlayCircle, Sun, type LucideIcon } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { FamilyMore, FamilyRail, type RailItem } from "@/components/family-rail";
 import { cn } from "@/lib/utils";
@@ -9,13 +9,13 @@ import { cn } from "@/lib/utils";
  * plain markup: tabs are ordinary links and the language, child and sign-out controls are plain forms posting to
  * /api/session/*. Nothing here is interactive in the browser, so there is nothing to download, parse or hydrate.
  */
-const ICONS: Record<string, LucideIcon> = { home: Home, learn: PlayCircle, tests: GraduationCap, fees: IndianRupee, attendance: ClipboardCheck, results: BarChart3 };
+const ICONS: Record<string, LucideIcon> = { timetable: CalendarDays, home: Home, learn: PlayCircle, tests: GraduationCap, fees: IndianRupee, attendance: ClipboardCheck, results: BarChart3 };
 export type StaticTab = { href: string; label: string; icon: keyof typeof ICONS; active?: boolean };
 
 export function StaticShell({ tabs, rail, labels, children }: { tabs: StaticTab[]; /** Desktop menu: the tabs plus the pages that sit under "More" on a phone. */ rail: RailItem[]; labels: { tagline: string; signOut: string; menu: string }; children: React.ReactNode }) {
   return (
     <div className="gc-app min-h-screen bg-background">
-      <header className="sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur">
+      <header className="no-print sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-4 lg:max-w-none lg:px-6">
           <Link href="/home" className="min-w-0 flex-1">
             <Brand tagline={labels.tagline} onDark={false} />
@@ -37,7 +37,7 @@ export function StaticShell({ tabs, rail, labels, children }: { tabs: StaticTab[
           </form>
         </div>
       </header>
-      <div className="lg:grid lg:grid-cols-[14.5rem_1fr]">
+      <div className="lg:grid lg:grid-cols-[14.5rem_minmax(0,1fr)] print:block">
         <FamilyRail items={rail} label={labels.menu} staticLinks />
         <main id="main" className="mx-auto w-full min-w-0 max-w-2xl px-4 pb-28 pt-5 lg:max-w-6xl lg:px-8 lg:pb-12 lg:pt-8">{children}</main>
       </div>
@@ -46,7 +46,7 @@ export function StaticShell({ tabs, rail, labels, children }: { tabs: StaticTab[
           {tabs.map((t) => {
             const Icon = ICONS[t.icon];
             return (
-              <li key={t.href} className={cn("flex-1", t.icon === "attendance" ? "min-w-[72px]" : "min-w-0")}>
+              <li key={t.href} className={cn("flex-1", t.icon === "attendance" || t.icon === "timetable" ? "min-w-[72px]" : "min-w-0")}>
                 <a href={t.href} aria-current={t.active ? "page" : undefined} className={cn("flex h-16 flex-col items-center justify-center gap-0.5 text-xs font-bold", t.active ? "text-brand" : "text-muted")}>
                   <span className={cn("grid h-7 w-12 place-items-center rounded-full", t.active && "bg-brand-tint")}>
                     <Icon className="size-5" aria-hidden />

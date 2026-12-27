@@ -1,14 +1,12 @@
 import Link from "@/components/ui/link";
-import { addDays, formatDate, formatINR } from "@/lib/money";
+import { formatDate, formatINR } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import type { CalEvent, CalKind } from "@/server/calendar";
-import type { OccurrenceRow } from "@/server/occurrences";
 import type { Statement } from "@/server/ledger";
 import type { Progress } from "@/server/progress";
 import { Badge, Card, EmptyState } from "@/components/ui";
 import { Table, Td, Th } from "@/components/ui/table";
 
-const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 const dayName = (iso: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-IN", { ...o, timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
 
 // ---------------------------------------------------------------------------------------------
@@ -114,62 +112,6 @@ export function MonthCalendar({ month, today, events, basePath = "/calendar", ex
             ))}
           </ol>
         )}
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------------------------
-// Week timetable grid
-// ---------------------------------------------------------------------------------------------
-export function WeekGrid({ monday, today, rows, basePath = "/calendar/week", extra = "", showTeacher = true }: { monday: string; today: string; rows: OccurrenceRow[]; basePath?: string; extra?: string; showTeacher?: boolean }) {
-  const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
-  const go = (d: string) => `${basePath}?date=${d}${extra}`;
-  return (
-    <div data-testid="week-grid">
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <form method="get" action={basePath} className="flex items-end gap-2">
-          {extra.startsWith("&batch=") && <input type="hidden" name="batch" value={extra.slice(7)} />}
-          <label className="text-xs font-semibold text-muted">
-            Go to a date
-            <input type="date" name="date" defaultValue={monday} className="mt-1 block h-10 rounded-lg border border-line bg-surface px-3 text-sm text-foreground" />
-          </label>
-          <button type="submit" className="press h-10 rounded-lg bg-brand px-4 text-sm font-bold text-brand-fg">Go</button>
-        </form>
-        <Link href={go(addDays(monday, -7))} prefetch={false} className="press inline-flex h-10 items-center rounded-lg border border-line bg-surface px-3 text-sm font-semibold hover:bg-surface-2">Previous week</Link>
-        <Link href={go(addDays(monday, 7))} prefetch={false} className="press inline-flex h-10 items-center rounded-lg border border-line bg-surface px-3 text-sm font-semibold hover:bg-surface-2">Next week</Link>
-        <Link href={go(today)} prefetch={false} className="press inline-flex h-10 items-center px-2 text-sm font-bold text-brand hover:underline">This week</Link>
-        <p className="ml-auto text-sm font-semibold text-muted">{formatDate(monday)} to {formatDate(addDays(monday, 6))}</p>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
-        {days.map((d) => {
-          const list = rows.filter((r) => r.date === d);
-          return (
-            <section key={d} aria-label={dayName(d, { weekday: "long", day: "numeric", month: "long" })} className={cn("min-w-0 rounded-2xl border bg-surface p-3 shadow-card", d === today ? "border-brand ring-1 ring-brand/40" : "border-line")} data-testid={d === today ? "week-today" : undefined}>
-              <h3 className={cn("mb-2 text-sm font-extrabold", d === today && "text-brand")}>{dayName(d, { weekday: "short", day: "numeric", month: "short" })}{d === today && <span className="ml-1 text-xs font-semibold">today</span>}</h3>
-              {!list.length ? (
-                <p className="text-xs text-muted">No classes.</p>
-              ) : (
-                <ul className="space-y-2">
-                  {list.map((o) => (
-                    <li key={o.id} className={cn("rounded-xl border p-2 text-xs", o.live ? "border-line bg-surface-2/60" : "border-bad/30 bg-bad-tint/50")} data-testid={o.live ? "week-class" : "week-class-off"}>
-                      <p className="tabular font-bold">{hm(o.startMin)}-{hm(o.endMin)}</p>
-                      <p className={cn("break-words text-sm font-bold", !o.live && "line-through")}>{o.subject || o.batchName}</p>
-                      <p className="break-words text-muted">{o.batchName}{o.room ? ` · ${o.room}` : ""}{showTeacher && o.teacherName ? ` · ${o.teacherName}` : ""}</p>
-                      {o.badges.length > 0 && (
-                        <p className="mt-1 flex flex-wrap gap-1">
-                          {o.badges.map((b, k) => (
-                            <Badge key={k} tone={b.kind === "cancelled" || b.kind === "moved_away" ? "bad" : "warn"}>{b.text}</Badge>
-                          ))}
-                        </p>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          );
-        })}
       </div>
     </div>
   );

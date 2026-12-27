@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { DB } from "@/db";
-import { announcements, batches, closures, homework, tests, timetableOccurrences } from "@/db/schema";
+import { announcements, batches, branches, closures, homework, tests, timetableOccurrences } from "@/db/schema";
 import { addDays } from "@/lib/money";
 import type { StudentContext } from "./access";
 import { workableBatches } from "./access";
@@ -93,6 +93,14 @@ export async function staffMonthEvents(db: DB, scope: Scope, month: string): Pro
 /** Monday of the week containing `date`. */
 export const weekStart = (date: string) => addDays(date, -(((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7)));
 
+export async function weekClosures(db: DB, monday: string, scope: Scope | null, branchId?: string) {
+  if (!scope && !branchId) return [];
+  return db.select({ title: closures.title, from: closures.dateFrom, to: closures.dateTo, kind: closures.kind, branchId: closures.branchId, branch: branches.name })
+    .from(closures).leftJoin(branches, eq(branches.id, closures.branchId))
+    .where(and(eq(closures.status, "published"), lte(closures.dateFrom, addDays(monday, 6)), gte(closures.dateTo, monday),
+      scope?.all ? undefined : or(isNull(closures.branchId), scope ? branchCond(scope, closures.branchId) : eq(closures.branchId, branchId!))));
+}
+
 /** A family week: every class of the student's batches Monday to Sunday, cancelled and moved ones kept (the grid strikes them through). */
 export async function familyWeek(db: DB, ctx: StudentContext, monday: string): Promise<OccurrenceRow[]> {
   return occurrencesForBatches(db, ctx.batchIds, monday, addDays(monday, 6));
@@ -100,7 +108,7 @@ export async function familyWeek(db: DB, ctx: StudentContext, monday: string): P
 
 /** A staff week, scoped like listOccurrences (admins: their branches; teachers: their own batches). */
 export async function staffWeek(db: DB, scope: Scope, monday: string, batchId?: string): Promise<OccurrenceRow[]> {
-  return listOccurrences(db, scope, { from: monday, to: addDays(monday, 6), batchId, limit: 600 });
+  return listOccurrences(db, scope, { from: monday, to: addDays(monday, 6), batchId, fullWeek: true });
 }
 
 
