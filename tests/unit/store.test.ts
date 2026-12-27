@@ -2,7 +2,7 @@ import { beforeAll, expect, it } from "vitest";
 import { createTestDb, type DB } from "@/db";
 import { DEMO_IDS as ids } from "@/db/seed";
 import { eq } from "drizzle-orm";
-import { notificationRecipients } from "@/db/schema";
+import { liveEvents, notificationRecipients } from "@/db/schema";
 import { createRoom, listRooms, rollCall, roomFor } from "@/server/live-classes";
 import { roomCommand } from "@/server/live-room";
 import { getSheet, recentMarks } from "@/server/attendance";
@@ -105,6 +105,21 @@ it("reserves once, never accepts a typed price, scopes reads and reverses paid o
   await expect(reverseBill(db, admin, b.id, "Again", true)).rejects.toThrow();
   expect((await stock()).stock).toBe(p.stock);
   expect((await trackOrder(db, o.number, o.phone))?.status).toBe("Cancelled");
+});
+
+it("replays a matching last-item checkout once without repeating stock or events", async () => {
+  const item = async () => (await catalogue(db)).items.find(p => p.name === "Study Bag")!;
+  const p = await item();
+  const count = () => db.$count(liveEvents, eq(liveEvents.kind, "order_placed"));
+  const before = await count();
+  const data = { ...sale(), address: "", utr: "", items: [{ id: p.id, price: p.price, qty: p.stock }] };
+  const order = await placeOrder(db, null, data);
+  expect((await placeOrder(db, null, data)).number).toBe(order.number);
+  for (const changed of [{ phone: "9000000022" }, { address: "Another address" }, { items: [{ ...data.items[0], qty: 1 }] }])
+    await expect(placeOrder(db, null, { ...data, ...changed })).rejects.toThrow(/already used/);
+  expect((await item()).stock).toBe(0);
+  expect(await count()).toBe(before + 1);
+  await changeOrder(db, admin, order.id, "Cancelled", { reason: "Return stock" });
 });
 
 it("opens a digital batch after settlement and removes only that grant on cancellation", async () => {
