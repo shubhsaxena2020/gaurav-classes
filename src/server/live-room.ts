@@ -10,7 +10,7 @@ import { emitLive } from "./live-events";
 import type { Scope } from "./scope";
 
 const chatKinds = ["chat", "hand", "doubt"];
-const active = sql`${people.seenAt} > now() - interval '12 seconds'`;
+const active = sql<boolean>`${people.seenAt} > now() - interval '12 seconds'`;
 const member = (room: string, user: string) => and(eq(people.classId, room), eq(people.userId, user));
 
 async function heartbeat(tx: DB, s: Scope, room: Room) {

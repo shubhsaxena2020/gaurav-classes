@@ -126,7 +126,7 @@ export function CollectForm({
       </fieldset>
 
       {mode !== "cash" && (
-        <Field label={mode === "upi" ? "UTR / transaction id" : mode === "cheque" ? "Cheque number" : "Bank reference"} error={fe.reference}>
+        <Field label={mode === "upi" ? "UTR / transaction id" : mode === "cheque" ? "Cheque number" : "Bank reference"} hint={mode === "upi" ? "Copy the reference number from the successful payment in your UPI app." : undefined} error={fe.reference}>
           <Input name="reference" maxLength={60} autoComplete="off" />
         </Field>
       )}

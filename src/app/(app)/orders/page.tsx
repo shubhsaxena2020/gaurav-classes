@@ -56,7 +56,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<R
     </div>
     <form className="mb-3 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
       <input type="hidden" name="status" value={status} /><input type="hidden" name="view" value={board ? "board" : "table"} />
-      <Input name="q" className="col-span-2 min-w-40 flex-1" aria-label="Search orders" placeholder="Order number, name, phone or UTR" defaultValue={p.q} />
+      <Input name="q" className="col-span-2 min-w-40 flex-1" aria-label="Search orders" placeholder="Order number, name, phone or payment reference" defaultValue={p.q} />
       <Input name="date" aria-label="Order date" type="date" className="min-w-0 sm:w-auto" defaultValue={p.date} />
       <Select name="method" aria-label="Fulfilment" className="sm:w-auto" defaultValue={p.method}><option value="">All methods</option><option value="pickup">Pick up</option><option value="delivery">Delivery</option></Select>
       <Select name="mode" aria-label="Payment mode" className="sm:w-auto" defaultValue={p.mode}><option value="">All payments</option>{modeSchema.options.map((m) => <option key={m} value={m}>{m.toUpperCase()}</option>)}</Select>
@@ -81,7 +81,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<R
             <div><p className="text-sm font-bold">{o.name}</p><p className="mt-0.5 text-muted">{formatDateTime(o.createdAt)}</p></div>
             <p className="text-[13px] leading-snug sm:min-h-9">{items(o)}</p>
             <div className="flex flex-wrap items-center justify-between gap-1 border-t border-line pt-2"><span>{method(o)} · {o.mode.toUpperCase()}</span><b className="text-base tabular-nums">{formatINR(o.total)}</b></div>
-            {s === "New" && o.utr && <p className="text-muted">UTR {o.utr}</p>}
+            {s === "New" && o.utr && <p className="text-muted">Payment reference (UTR) {o.utr}</p>}
             <NextStep order={o} />
           </Card>)}
           {count(s) > cards.length && <LinkButton href={href(s)} variant="secondary" size="sm">View all {count(s)}</LinkButton>}
