@@ -2,6 +2,7 @@ import { Course, Problem } from "@/components/intro/course";
 import { Blackboard } from "./blackboard";
 
 export const metadata = {
+  robots: { index: true, follow: true },
   title: "TGT coaching in Kanpur",
   description: "Explore the Trained Graduate Teacher recruitment process using the KVS and NVS example, and correct a classroom equation.",
 };
@@ -9,7 +10,7 @@ export const metadata = {
 export default function TeacherExamPage() {
   return (
     <Course name="TGT"
-      intro="Preparing to be a Trained Graduate Teacher? Try a classroom maths problem with Gaurav Classes, Kanpur."
+      intro="Trained Graduate Teacher posts have different rules by subject. Here we look at maths teaching posts in KVS and NVS schools."
       artwork={<g transform="rotate(8 300 270)">
         <rect x="30" y="87" width="540" height="375" rx="20" fill="#ffce30" />
         <rect x="43" y="100" width="514" height="349" rx="11" fill="#126253" />
@@ -24,10 +25,6 @@ export default function TeacherExamPage() {
       </>}
       notice={["KVS and NVS recruitment 01/2025 (PDF)", "https://www.cbse.gov.in/CBSENew/documents/Detailed_Notification_KVS_NVS_2025_13112025.pdf"]}
       faq={["Is there one exam for every TGT job?", "No. TGT is a teaching post. Different recruiting bodies set their own subject requirements, qualifications and selection stages. Start with the organisation and subject you want to teach."]}>
-      <div>
-        <h2>Teaching posts</h2>
-        <p>For one example, look at the joint recruitment for Kendriya Vidyalaya Sangathan and Navodaya Vidyalaya Samiti. Its TGT selection process includes two tiers and an interview.</p>
-      </div>
       <dl>
         <dt>Tier 1 · General skills</dt><dd>Revise reasoning, number skills, basic computing, general knowledge, English and another Indian language from the listed options.</dd>
         <dt>Tier 2 · Your subject</dt><dd>Use the syllabus for the subject you intend to teach. Practise writing clear explanations as well as solving objective questions.</dd>

@@ -3,6 +3,7 @@ import { Platform } from "./platform";
 import s from "./platform.module.css";
 
 export const metadata = {
+  robots: { index: true, follow: true },
   title: "Railway coaching in Kanpur",
   description: "See the RRB NTPC undergraduate exam route and practise the classic train and platform problem.",
 };
@@ -10,7 +11,7 @@ export const metadata = {
 export default function RailwayPage() {
   return (
     <Course name="Railway"
-      intro="Get ready for Railway Recruitment Board exams in Kanpur. Start with a train, a platform and a question about distance."
+      intro="Preparing for an RRB Non-Technical Popular Categories post after Class 12? Check the undergraduate route and practise a train problem."
       artwork={<>
         <path d="M72 367V225a217 217 0 0 1 434 0v142Z" fill="#f47229" />
         <path d="M58 535 474 302M153 540l330-234" stroke="#15396a" strokeWidth="9" />
@@ -24,10 +25,6 @@ export default function RailwayPage() {
       </>}
       notice={["RRB NTPC undergraduate notice (PDF)", "https://www.rrbcdg.gov.in/uploads/2025/07-NTPCUG/072025NTPCUG-CEN.pdf#page=19"]}
       faq={["Do all NTPC posts have a typing test?", "No. The undergraduate notice lists a typing skill test for specific clerical posts. Look up the stages against the exact post you want."]}>
-      <div>
-        <h2>RRB NTPC</h2>
-        <p>NTPC stands for Non-Technical Popular Categories. The undergraduate recruitment notice lists two computer-based tests, followed by further checks that depend on the post.</p>
-      </div>
       <div className={s.line}>
         <h3>Mathematics</h3>
         <p>Work through speed, time and distance. Write the units at every step, especially when converting km/h to m/s.</p>

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ArrowUpRight, Trophy } from "lucide-react";
 import { getDb, isDemoMode } from "@/db";
+import { centre } from "@/components/intro/centre";
 import { Site } from "@/components/pages/site";
 import Link from "@/components/ui/link";
 import intro from "@/components/intro/intro.module.css";
@@ -9,7 +10,8 @@ import { publicWins } from "@/server/wins";
 
 export const metadata: Metadata = {
   title: "Our results",
-  description: "Achievements of Gaurav Classes students in competitive exams.",
+  description: "Read the Google rating for Gaurav Classes, see selections shared with permission and find your own test marks.",
+  robots: { index: true, follow: true },
 };
 export const dynamic = "force-dynamic";
 
@@ -26,7 +28,8 @@ export default async function ResultsPage({ searchParams }: { searchParams: Prom
     <Site>
       <div className={s.banner}>
         <h1>Our results</h1>
-        <p>We share student achievements here with permission from their families.</p>
+        <p>We will list selections here only with the student&apos;s permission.</p>
+        <p><Link href="/#reviews" className="underline underline-offset-4">{centre.rating} on Google from {centre.reviews} reviews</Link></p>
         <svg className={s.rosette} viewBox="0 0 340 360" aria-hidden>
           <path fill="var(--sky)" d="m125 180 79 25-82 147-17-51-55 14Z" />
           <path fill="var(--green)" d="m157 200 77-19 61 136-53-14-19 49Z" />

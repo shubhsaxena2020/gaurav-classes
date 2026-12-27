@@ -1,0 +1,70 @@
+.banner, .schedule, .enquiry, .sheets, .steps, .reviews, .compare { padding: clamp(44px,5vw,110px) var(--gutter); }
+.banner { background: var(--red); color: var(--paper); }
+.banner h1 { font-size: clamp(60px,10vw,190px); text-shadow: 0 .045em #a01c0c; text-wrap: balance; }
+.banner p { font-size: clamp(19px,1.65vw,30px); margin: 22px 0; max-width: 50ch; }
+.schedule h2, .enquiry h2, .steps h2, .reviews h2 { font-size: clamp(44px,5.5vw,110px); text-wrap: balance; }
+.schedule h2 { margin-block: 20px; }
+.schedule a, .enquiry a { font-weight: 800; text-decoration: underline; text-underline-offset: 4px; }
+.schedule table { width: 100%; text-align: left; margin-top: 32px; }
+.schedule :is(th,td) { border-bottom: 2px solid; padding: 18px 1.5vw; vertical-align: top; }
+.schedule thead { background: var(--green); color: var(--paper); }
+.schedule td:nth-child(2) { white-space: nowrap; }
+.schedule strong { display: inline-block; min-width: 10em; }
+.enquiry, .reviews { display: grid; grid-template-columns: 4fr 5fr; align-items: center; gap: 5vw; background: var(--gold); }
+.enquiry p { max-width: 38ch; margin-block: 16px; }
+.enquiry form { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px; }
+.enquiry label { font-size: 16px; font-weight: 800; }
+.enquiry :is(input,select) { display: block; margin-top: 6px; border: 2px solid; border-radius: 10px; padding: 12px; width: 100%; background: var(--paper); font-weight: 550; }
+.enquiry form button { background: var(--green); color: var(--paper); grid-column: 1/-1; justify-self: start; }
+.enquiry form p { grid-column: 1/-1; margin: 0; font-weight: 800; }
+.sheets { display: grid; grid-template-columns: 1fr 1fr; gap: 3vw; }
+.sheets article { border-block: 3px solid; padding: 28px 0; }
+.sheets h2 { font-size: clamp(38px,4.25vw,84px); }
+.sheets p { margin-top: 18px; max-width: 60ch; }
+.sheets .rule { background: var(--gold); font-weight: 800; padding: 14px 18px; }
+.sheets .answer { padding-top: 14px; border-top: 1px dashed; }
+@media (max-width: 850px) {
+  .enquiry, .sheets, .reviews { grid-template-columns: 1fr; gap: 28px; }
+  .schedule strong { display: block; min-width: 0; }
+}
+@media (max-width: 560px) {
+  .enquiry form { grid-template-columns: minmax(0,1fr); gap: 14px; }
+  .schedule table { font-size: 16px; }
+  .schedule :is(th,td) { padding: 14px 7px; }
+}
+@media print {
+  .banner, .sheets { padding: 0; color: black; background: white; }
+  .banner h1 { font-size: 23pt; text-shadow: none; }
+  .banner p, .banner button { display: none; }
+  .sheets { display: block; }
+  .sheets article { break-inside: avoid; margin-top: 7mm; padding-block: 5mm; border-width: 1pt; }
+  .sheets h2 { font-size: 20pt; }
+  .sheets p, .sheets .rule { max-width: none; font-size: 12pt; margin-top: 3mm; padding: 0; background: white; }
+}
+.compare a { display: grid; grid-template-columns: 1fr 2fr 2fr auto; gap: 3vw; align-items: center; border-bottom: 2px solid; padding: 26px 0; }
+.compare h2 { font-size: clamp(34px,4vw,80px); color: var(--red); }
+.compare a:hover h2 { text-decoration: underline; text-underline-offset: 5px; }
+.compare p { margin-top: 5px; }
+@media (max-width: 760px) {
+  .compare a { grid-template-columns: 1fr auto; }
+  .compare a div { grid-column: 1/-1; }
+  .compare svg { grid-area: 1/2; }
+}
+.steps { background: var(--green); color: var(--paper); }
+.steps h2 { color: var(--gold); }
+.steps ol { display: grid; grid-template-columns: repeat(4,1fr); gap: 3vw; margin-block: 3vw; counter-reset: step; }
+.steps li { counter-increment: step; border-top: 2px solid var(--gold); }
+.steps li::before { content: counter(step); display: block; font: 700 52px/1.2 var(--script); color: var(--gold); margin-top: 12px; }
+.steps strong { display: block; font-size: clamp(21px,1.7vw,36px); line-height: 1.12; margin-block: 8px 12px; }
+.steps li a { text-decoration: underline; text-underline-offset: 4px; }
+.reviews p { margin-top: 20px; font-weight: 800; }
+.reviews blockquote { font-size: clamp(21px,2vw,44px); font-weight: 700; }
+.reviews blockquote:first-child { font: 700 clamp(32px,4vw,90px)/1.1 var(--script); border-bottom: 2px solid; padding-bottom: 24px; margin-bottom: 24px; }
+@media (max-width: 950px) {
+  .steps ol { grid-template-columns: 1fr 1fr; gap: 24px; margin-block: 32px; }
+}
+@media (max-width: 560px) {
+  .steps ol { grid-template-columns: 1fr; gap: 16px; }
+  .steps li { position: relative; padding: 8px 0 0 46px; }
+  .steps li::before { position: absolute; left: 0; top: 0; }
+}

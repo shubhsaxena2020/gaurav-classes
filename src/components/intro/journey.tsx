@@ -1,11 +1,19 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { MoveHorizontal, RotateCcw } from "lucide-react";
+import Link from "@/components/ui/link";
 import s from "./journey.module.css";
 
+const stops = [
+  ["Compare exams", "/exams"],
+  ["Check batch times", "/batches-and-timetable"],
+  ["Get free notes", "/study-material"],
+];
+
 export function Journey() {
+  const [stopIndex, setStopIndex] = useState(0);
   const track = useRef<HTMLElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const range = useRef<HTMLInputElement>(null);
@@ -31,13 +39,14 @@ export function Journey() {
       frame = 0;
       if (!street) return;
       if (replayStart) {
-        progress = target = Math.min(1, (time - replayStart) / 4700);
+        progress = target = Math.min(1, (time - replayStart) / 3300);
         if (progress >= 1) replayStart = 0;
       } else {
         progress += (target - progress) * .17;
         if (Math.abs(target - progress) < .0004) progress = target;
       }
       street.seek(progress);
+      setStopIndex(Math.round(progress * (stops.length - 1)));
       slider.value = String(Math.round(target * 100));
       if (replayStart || progress !== target) requestDraw();
     }
@@ -52,7 +61,7 @@ export function Journey() {
     }
     function position() {
       const { top, height } = section.getBoundingClientRect();
-      return -top / Math.max(1, height - surface.clientHeight);
+      return (innerHeight * .8 - top) / (innerHeight * .6 + height);
     }
     function follow() {
       if (!street || drag) return;
@@ -88,16 +97,14 @@ export function Journey() {
       street?.dispose();
       street = undefined;
       manual = undefined;
-      section.removeAttribute("data-pinned");
       surface.removeAttribute("data-ready");
     }
     async function load() {
       if (reduced.matches) return stop();
       const rect = section.getBoundingClientRect();
-      if (pending || street || disposed || rect.top > innerHeight + 600 || rect.bottom < 0) return;
+      if (pending || street || disposed || rect.top > innerHeight || rect.bottom < 0) return;
       const context = surface.getContext("webgl2", { antialias: true, alpha: true });
       if (!context) return;
-      section.dataset.pinned = "";
       pending = true;
       try {
         const { createStreet } = await import("./street");
@@ -112,7 +119,7 @@ export function Journey() {
     }
     const near = new IntersectionObserver(([entry]) => {
       if (entry.isIntersecting) void load();
-    }, { rootMargin: "0px 0px 600px 0px" });
+    });
     near.observe(section);
     window.addEventListener("scroll", follow, { passive: true });
     window.addEventListener("resize", follow);
@@ -146,10 +153,14 @@ export function Journey() {
           <Image src="/brand/kanpur-street.webp" alt="A miniature auto carrying maths books over a river bridge in Kanpur" fill unoptimized />
         </div>
         <canvas ref={canvas} aria-hidden />
-        <h2>Off to class!</h2>
+        <nav className={s.stops} aria-label="Class information">
+          {stops.map(([label, href], i) => (
+            <Link key={href} href={href} data-current={i === stopIndex}>{label}</Link>
+          ))}
+        </nav>
         <div className={s.controls}>
           <label><MoveHorizontal /> Drag to drive
-            <input type="range" min="0" max="100" defaultValue="0" ref={range} aria-label="Journey to class" />
+            <input type="range" min="0" max="100" defaultValue="0" ref={range} aria-label="Ride to class" />
           </label>
           <button type="button" ref={replay} aria-label="Replay the ride"><RotateCcw /></button>
         </div>

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import localFont from "next/font/local";
-import { ArrowUp, ArrowUpRight, Phone, Plus } from "lucide-react";
+import { ArrowUp, ArrowUpRight, CalendarDays, LogIn, Phone, Plus } from "lucide-react";
 import { MobileMenu } from "./mobile-menu";
 import Link from "@/components/ui/link";
 import { centre } from "./centre";
@@ -24,9 +24,10 @@ function Mark() {
 }
 
 const links = [
-  ["Courses", "/#courses"], ["Gaurav Sir", "/gaurav-sir"],
-  ["Results", "/results"], ["Study store", "/store"], ["Contact", "/contact"],
+  ["Courses", "/#courses"], ["Exams", "/exams"], ["Timetable & batches", "/batches-and-timetable"],
+  ["Study material", "/study-material"], ["Results", "/results"], ["About", "/gaurav-sir"], ["Contact", "/contact"],
 ];
+const more = [["Student app", "/student-app"], ["FAQ", "/faq"], ["Admission", "/register"], ["Student login", "/login"]];
 
 function Navigation() {
   return (
@@ -37,10 +38,10 @@ function Navigation() {
         {links.map(([name, href]) => <Link key={href} href={href}>{name}</Link>)}
       </nav>
       <div className={s.actions}>
-        <Link href="/login" className={s.sign}>Sign in</Link>
-        <Link href="/register" className={s.action}>Admission <ArrowUpRight /></Link>
+        <Link href="/login" className={s.sign}>Student login</Link>
+        <Link href="/contact#enquiry" className={s.action}>Book a free demo class</Link>
         <MobileMenu>
-          {[["Home", "/"], ...links, ["Student app", "/student-app"], ["Demo", "/demo"], ["Sign in", "/login"]].map(([name, href]) =>
+          {[["Home", "/"], ...links, ...more].map(([name, href]) =>
             <Link href={href} key={href}>{name}<ArrowUpRight /></Link>)}
           <PhoneLink />
         </MobileMenu>
@@ -54,10 +55,10 @@ export function PhoneLink({ index = 0 }) {
   return <a className={s.phone} href={`tel:+91${number}`}><Phone aria-hidden />{number.slice(0, 5)} {number.slice(5)}</a>;
 }
 
-export function Questions({ items, help }: { items: [string, ReactNode][]; help?: ReactNode }) {
+export function Questions({ items, help, title = "FAQs" }: { items: [string, ReactNode][]; help?: ReactNode; title?: string }) {
   return (
     <section className={s.questions}>
-      <div><h2>FAQs</h2>{help}</div>
+      <div><h2>{title}</h2>{help}</div>
       <div>
         {items.map(([question, answer]) => (
           <details key={question}>
@@ -75,19 +76,15 @@ function Footer() {
     <footer id="contact" className={s.footer}>
       <div className={s.footHead}>
         <div>
-          <h2>Talk to us</h2>
-          <p>Call Gaurav Classes, {centre.city} for directions, batch timings and fees.</p>
+          <h2>Visit or call</h2>
+          <p>Gaurav Classes, {centre.city}, call for directions.<br /><Link href="/contact" className="underline underline-offset-4">Map and class enquiries</Link></p>
         </div>
         <div><PhoneLink /><PhoneLink index={1} /></div>
       </div>
       <div className={s.footLinks}>
         <Mark />
         <nav aria-label="Footer">
-          {links.map(([name, href]) => <Link href={href} key={href}>{name}</Link>)}
-          <Link href="/student-app">Student app</Link>
-          <Link href="/demo">Demo</Link>
-          <Link href="/register">Admission</Link>
-          <Link href="/login">Sign in</Link>
+          {[...links, ...more, ["Study store", "/store"]].map(([name, href]) => <Link href={href} key={href}>{name}</Link>)}
         </nav>
         <a href="#top" aria-label="Back to top"><ArrowUp /></a>
       </div>
@@ -104,6 +101,11 @@ export function Site({ children, course = false }: { children: ReactNode; course
       <Navigation />
       <main id="main">{children}</main>
       <Footer />
+      <nav className={s.dock} aria-label="Quick actions">
+        <a href={`tel:+91${centre.phones[0]}`}><Phone />Call</a>
+        <Link href="/contact#enquiry"><CalendarDays />Demo class</Link>
+        <Link href="/login"><LogIn />Login</Link>
+      </nav>
     </div>
   );
 }

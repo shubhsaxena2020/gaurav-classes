@@ -1,12 +1,16 @@
 import Image from "next/image";
 import { ArrowDown, ArrowLeft, ArrowUpRight } from "lucide-react";
 import Link from "@/components/ui/link";
+import { ExamFacts, Preparation } from "@/components/intro/exam-facts";
+import { Enquiry } from "@/components/intro/enquiry";
+import { Practice } from "@/components/intro/practice";
 import { centre } from "@/components/intro/centre";
 import { PhoneLink, Questions, Site } from "@/components/intro/site";
 import { AutoRide } from "@/components/intro/auto-ride";
 import s from "@/components/intro/intro.module.css";
 
 export const metadata = {
+  robots: { index: true, follow: true },
   title: `SSC coaching in ${centre.city}`,
   description: "Explore SSC coaching with Gaurav Sir, review the CGL exam subjects and try a time and distance question.",
 };
@@ -29,18 +33,13 @@ export default function SSCPage() {
           <Image src="/brand/ssc.webp" width={620} height={620} alt="" unoptimized loading="eager" fetchPriority="high" />
         </div>
         <div className={s.sscCopy}>
-          <p>Prepare for Staff Selection Commission exams in {centre.city} with <Link href="/gaurav-sir">Gaurav Sir</Link>, who cleared SSC CGL.</p>
-          <Link href="/register" className={s.action}>Request admission <ArrowUpRight /></Link>
+          <p>Prepare for Staff Selection Commission exams in {centre.city} with <Link href="/gaurav-sir">Gaurav Sir</Link>, who was selected in the Combined Graduate Level (CGL) exam.</p>
+          <a href="#enquiry" className={s.action}>Enquire about a batch <ArrowUpRight /></a>
           <a href="#cgl" className={s.back}>Exam guide <ArrowDown /></a>
         </div>
       </section>
       <section id="cgl" className={s.guide}>
-        <div>
-          <h2>Inside<br /> SSC CGL</h2>
-          <p>The Combined Graduate Level exam is a route to Group B and C posts in central government. It has two computer-based tiers.</p>
-          <p>Here’s where to start for Tier I. Check the official notice for dates, eligibility, marking and any changes to the exam.</p>
-          <a href={notice} className={s.source}>SSC CGL 2026 notice (PDF) <ArrowUpRight /></a>
-        </div>
+        <ExamFacts exam="SSC" notice={["SSC CGL 2026 notice (PDF)", notice]} />
         <dl>
           <dt>Quantitative aptitude</dt>
           <dd>Fractions, ratios, percentages and averages. Move on to time and distance, algebra, geometry and trigonometry.</dd>
@@ -52,6 +51,7 @@ export default function SSCPage() {
           <dd>Review current affairs, history, geography, the economy and science, with a focus on India and its neighbours.</dd>
         </dl>
       </section>
+      <Preparation exam="SSC" />
       <section className={s.practice}>
         <div>
           <span className={s.sample}>Sample</span>
@@ -60,6 +60,8 @@ export default function SSCPage() {
         </div>
         <AutoRide />
       </section>
+      <Practice exam="SSC" />
+      <Enquiry exam="SSC" />
       <Questions items={[
         ["Can I apply for SSC CGL?", <>Most posts require a bachelor’s degree or equivalent. Some have specific subject or language requirements. Check the age limits and qualifications for your post in the <a href="https://ssc.gov.in/">current SSC notice</a>.</>],
         ["How do I choose an SSC batch?", <>Call <PhoneLink /> with your target exam and the topics you want to work on. Ask about subject coverage, class times and fees before you apply.</>],

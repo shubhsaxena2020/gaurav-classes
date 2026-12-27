@@ -2,6 +2,7 @@ import { Course, Problem } from "@/components/intro/course";
 import { Passbook } from "./passbook";
 
 export const metadata = {
+  robots: { index: true, follow: true },
   title: "Bank coaching in Kanpur",
   description: "Explore the IBPS PO preliminary exam and work out simple interest in a sample passbook.",
 };
@@ -9,7 +10,7 @@ export const metadata = {
 export default function BankPage() {
   return (
     <Course name="Bank"
-      intro="Preparing for bank exams in Kanpur? Try a simple interest problem, then see what the IBPS PO preliminary exam covers."
+      intro="Prepare for Probationary Officer recruitment at participating public sector banks. Start with the IBPS PO prelims and practise simple interest."
       artwork={<>
         <circle cx="300" cy="267" r="236" fill="#ffce30" />
         <g stroke="#fff3d6" strokeWidth="8">
@@ -23,10 +24,6 @@ export default function BankPage() {
       </>}
       notice={["IBPS PO/MT XV notice (PDF)", "https://www.ibps.in/wp-content/uploads/Detailed-Notification_CRP-PO-XV.pdf"]}
       faq={["What does PO stand for?", "Probationary Officer. IBPS runs a common recruitment process for participating banks. Check which banks and vacancies are included in your notice."]}>
-      <div>
-        <h2>IBPS PO prelims</h2>
-        <p>The Institute of Banking Personnel Selection runs preliminary and main online exams for Probationary Officer recruitment. Start with these three areas for the prelims.</p>
-      </div>
       <dl>
         <dt>Quantitative aptitude</dt>
         <dd>Translate money problems into ratios and percentages. Work out what one per cent represents before you multiply.</dd>

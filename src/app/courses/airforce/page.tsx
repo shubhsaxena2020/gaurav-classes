@@ -3,6 +3,7 @@ import { Airspeed } from "./airspeed";
 import s from "./airspeed.module.css";
 
 export const metadata = {
+  robots: { index: true, follow: true },
   title: "Airforce coaching in Kanpur",
   description: "Compare Agniveervayu subject groups and try a physics problem on uniform acceleration.",
 };
@@ -10,7 +11,7 @@ export const metadata = {
 export default function AirforcePage() {
   return (
     <Course name="Airforce"
-      intro="Explore the Indian Air Force Agniveervayu test in Kanpur. Try a physics problem at the controls of an aircraft."
+      intro="Compare the science and other subject options for Indian Air Force Agniveervayu entry. Try a physics problem from the cockpit."
       artwork={<>
         <circle cx="301" cy="267" r="227" fill="#78c6f2" />
         <path d="M87 358 577 26 178 361Zm146-8L580 83 266 356Z" fill="#fff3d6" />
@@ -23,10 +24,6 @@ export default function AirforcePage() {
       </>}
       notice={["Agniveervayu 01/2027 notice (PDF)", "https://cdn.s3waas.gov.in/s32a084e55c87b1ebcdaad1f62fdbbac8e/uploads/2026/01/17692725028305.pdf#page=7"]}
       faq={["Can I take both subject groups?", "The 01/2027 intake notice describes a combined test covering both groups. Check the qualifications for your chosen option in the current intake notice."]}>
-      <div>
-        <h2>Agniveervayu</h2>
-        <p>Check your subject group before choosing practice papers. The Air Force notice describes these two routes for the online test and an option covering both.</p>
-      </div>
       <div className={s.routes}>
         <article><h3>Science subjects</h3><p>Study physics, mathematics and English at 10+2 level. Try sketching force diagrams before substituting numbers into a formula.</p></article>
         <article><h3>Other than science</h3><p>Prepare English, reasoning and general awareness. Give yourself time to practise both short passages and logical puzzles.</p></article>

@@ -1,9 +1,12 @@
+import { MapPin } from "lucide-react";
+import { Enquiry } from "@/components/intro/enquiry";
+import intro from "@/components/intro/intro.module.css";
 import { centre } from "@/components/intro/centre";
 import { Site, PhoneLink, Questions } from "@/components/pages/site";
 import Link from "@/components/ui/link";
 import s from "./contact.module.css";
 
-export const metadata = { title: `Contact Gaurav Classes, ${centre.city}` };
+export const metadata = { title: `Contact us in ${centre.city}`, description: "Call Gaurav Classes in Kanpur for directions, fees and batch timings, or request a free demo class.", robots: { index: true, follow: true } };
 
 function Telephone() {
   return (
@@ -49,10 +52,12 @@ export default function ContactPage() {
         <h1>Call us</h1>
         <Telephone />
         <div className={s.numbers}>
-          <p>Gaurav Classes, {centre.city}. Call for directions, class times or fees.</p>
+          <p>{centre.city}, call for directions before you visit. Ask us about class times and fees.</p>
           <PhoneLink /><PhoneLink index={1} />
+          <a className={intro.action} href="https://www.google.com/maps/search/?api=1&query=Gaurav+Classes+Kanpur"><MapPin />Search Google Maps</a>
         </div>
       </div>
+      <Enquiry />
       <Questions items={[
         ["What should I ask about a course?", <>Tell us which exam you’re preparing for and when you can attend. Ask about the next batch, fees and how to join <Link href="/gaurav-sir">Gaurav Sir’s classes</Link>.</>],
         ["Can I request admission online?", <>Yes. Send your name and number on the <Link href="/register">admission form</Link>. The centre will call you to confirm.</>],
