@@ -167,7 +167,7 @@ export const office = [
         (r) => r.name,
         "linked parent",
       );
-      return change(s.name, p.name + " · phone ending " + p.phone.slice(-4), "Unlinked", [s, p], (db) => unlinkParent(db, c.scope, s.id, p.id, c.ip));
+      return change(s.name, p.name + " · phone ending " + p.phone.slice(-4), "Unlinked. This parent loses access to this child's records. The account and other links remain. No alert sent.", [s, p], (db) => unlinkParent(db, c.scope, s.id, p.id, c.ip));
     },
   ),
 ];

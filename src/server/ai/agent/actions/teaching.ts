@@ -1,3 +1,4 @@
+import { todayIST } from "@/lib/money";
 import { z } from "zod";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { announcements, questions } from "@/db/schema";
@@ -119,7 +120,8 @@ export const teaching = [
   ),
   action("remove_homework", "Remove homework", "homework.manage", z.strictObject(hw), async (c, v) => {
     const h = await homework(c, v);
-    return change(h.batchName, h.title + " due " + h.dueOn, "Removed", h, (db) => removeHomework(db, c.scope, h.id, c.ip));
+    return change(h.batchName, h.title + " due " + h.dueOn + ", " + h.done + " submissions from " + h.total +
+      " active students. Teacher checks are not recorded.", "Hidden from the class. No alert sent.", h, (db) => removeHomework(db, c.scope, h.id, c.ip));
   }),
   action(
     "lock_homework",
@@ -212,7 +214,9 @@ export const teaching = [
   ),
   action("remove_test", "Remove a test", "tests.manage", z.strictObject({ test: text }), async (c, v) => {
     const p = await paper(c, v.test);
-    return change(p.batch.name, p.test.title + " · " + p.phase, "Removed", p, (db) => removeTest(db, c.scope, p.test.id, c.ip));
+    const impact = p.attempts + " attempts, results " + (p.test.resultsPublishedAt && p.test.endsAt <= c.now ? "released" : "not released");
+    if (p.attempts) throw new Ask(p.test.title + " has " + impact + ". A test with attempts cannot be deleted.");
+    return change(p.batch.name, p.test.title + " · " + p.phase + ", " + impact, "Removed. No alert sent.", p, (db) => removeTest(db, c.scope, p.test.id, c.ip));
   }),
   ...(["hide", "remove"] as const).map((op) =>
     action(
@@ -301,6 +305,8 @@ export const teaching = [
   ),
   action("remove_unit", "Remove a syllabus unit", "syllabus.manage", z.strictObject(unit), async (c, v) => {
     const { b, u } = await findUnit(c, v);
-    return change(b.name, u.title + " · " + u.subject, "Removed", u, (db) => removeUnit(db, c.scope, u.id, c.ip));
+    return change(b.name, u.title + " · " + u.subject +
+      (u.coveredAt ? ", covered " + todayIST(u.coveredAt) + " by " + u.coveredByName : ", pending, target " + u.targetDate),
+      "Removed from syllabus and coverage totals. No alert sent.", u, (db) => removeUnit(db, c.scope, u.id, c.ip));
   }),
 ];

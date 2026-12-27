@@ -10,6 +10,7 @@ import { createTest } from "@/server/tests";
 import { createLeaveRequest } from "@/server/requests";
 import { addRemark } from "@/server/remarks";
 import { listPayments } from "@/server/fees";
+import { listSlots, formatHm } from "@/server/timetable";
 import { addExtraClass } from "@/server/occurrences";
 import { single } from "@/lib/store";
 import { aiScope } from "@/server/ai/agent/call";
@@ -54,6 +55,17 @@ it("restricts the help and every action before any lookup", async () => {
       else expect(await toolByName("action_help")!.prepare(c, { action: a.name })).toMatchObject({ kind: "answer" });
     }
   }
+});
+it("keeps the original weekly class on a clash", async () => {
+  const slots = () => listSlots(db, owner.scope, { batchId: ids.batchGnMaths10 });
+  const [first, other] = await slots();
+  const p = await pending(owner, "Replace the weekly class", "change_slot", {
+    batch:first.batchId, weekday:first.weekday, start:formatHm(first.startMin),
+    changes:{ weekday:other.weekday, start:formatHm(other.startMin), end:formatHm(other.endMin) },
+  });
+  expect(JSON.stringify(p)).toContain("Families are not notified");
+  expect(await confirmPending(db,owner.scope,p.actionId)).toMatchObject({ok:false,error:expect.stringMatching(/clash/i)});
+  expect(await slots()).toContainEqual(first);
 });
 const edit = { student: ids.stuAarav, changes: { school: "New Demo School" } };
 it("opens sensitive settings on the authorised dashboard screen", async () => {

@@ -1,3 +1,4 @@
+import { addDays, todayIST, formatDate } from "@/lib/money";
 import { z } from "zod";
 import { SCHEDULE_REASONS } from "@/lib/schedule-reasons";
 import { addSlot, listSlots, removeSlot, WEEKDAYS } from "../../../timetable";
@@ -34,6 +35,13 @@ async function weekly(c: ToolCtx, v: { batch: string; weekday: number; start: st
 }
 const label = (s: Awaited<ReturnType<typeof weekly>>) =>
   [WEEKDAYS[s.weekday - 1], hm(s.startMin), hm(s.endMin), s.subject, s.teacherName, s.room].join(" ");
+function weeklyImpact(c: ToolCtx, weekday: number) {
+  const today = todayIST(c.now);
+  const first = addDays(today, (weekday - new Date(today).getUTCDay() + 7) % 7);
+  return ". From " + formatDate(today) + ". Next weekly dates " +
+    [0, 7, 14].map(n => formatDate(addDays(first, n))).join(", ") +
+    ". Past classes, manual changes and attendance stay. Families are not notified.";
+}
 const reason = z.enum(Object.keys(SCHEDULE_REASONS) as [keyof typeof SCHEDULE_REASONS, ...(keyof typeof SCHEDULE_REASONS)[]]);
 const undoClass = (r: unknown) => ({ undo: { action: "undo_class", values: { change: (r as { exceptionId: string }).exceptionId } } });
 export const schedule = [
@@ -65,8 +73,8 @@ export const schedule = [
       };
       return change(
         s.batchName,
-        label(s),
-        [WEEKDAYS[input.weekday - 1], input.start, input.end, input.subject, t?.name ?? s.teacherName, input.room].join(" "),
+        label(s) + weeklyImpact(c, s.weekday),
+        [WEEKDAYS[input.weekday - 1], input.start, input.end, input.subject, t?.name ?? s.teacherName, input.room].join(" ") + weeklyImpact(c, input.weekday),
         [s, t],
         async (db) => {
           await removeSlot(db, c.scope, s.id, c.ip);
@@ -77,7 +85,7 @@ export const schedule = [
   ),
   action("remove_slot", "Remove a weekly class", "timetable.manage", z.strictObject(original), async (c, v) => {
     const s = await weekly(c, v);
-    return change(s.batchName, label(s), "Removed", s, (db) => removeSlot(db, c.scope, s.id, c.ip));
+    return change(s.batchName, label(s), "Removed" + weeklyImpact(c, s.weekday), s, (db) => removeSlot(db, c.scope, s.id, c.ip));
   }),
   action(
     "closure",

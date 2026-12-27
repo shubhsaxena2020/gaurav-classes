@@ -15,7 +15,9 @@ import {
   setProgrammeActive,
   updateBatch,
 } from "../../../academic";
-import { listFeePlans } from "../../../fees";
+import { formatINR } from "@/lib/money";
+import { listEnrolments } from "../../../students";
+import { enrolmentFees, listFeePlans } from "../../../fees";
 import { listStaff, updateStaff } from "../../../staff";
 import type { ToolCtx } from "../tools";
 import { action, batch, branch, change, day, describe, need, pick, text } from "./base";
@@ -107,7 +109,11 @@ export const academic = [
   ),
   action("batch_active", "Open or close a batch", "batches.manage", z.strictObject({ batch: text, active: z.boolean() }), async (c, v) => {
     const b = pick(await listBatches(c.db, c.scope, { includeInactive: true }), v.batch, (r) => r.name, "batch");
-    return change(b.name, b.active ? "Open" : "Closed", v.active ? "Open" : "Closed", b, (db) => setBatchActive(db, c.scope, b.id, v.active, c.ip));
+    const active = await listEnrolments(c.db, c.scope, { batchId: b.id, status: "active" });
+    const accounts = await enrolmentFees(c.db, c.scope, active.map(e => e.id));
+    const unpaid = accounts.reduce((sum, f) => sum + f.balancePaise, 0);
+    return change(b.name, (b.active ? "Open" : "Closed") + ", " + active.length + " active students, " + formatINR(unpaid) + " unpaid",
+      (v.active ? "Open" : "Closed") + ". Enrolments and fees stay in place. No alerts sent.", [b, unpaid], (db) => setBatchActive(db, c.scope, b.id, v.active, c.ip));
   }),
   action(
     "save_course",
@@ -179,7 +185,9 @@ export const academic = [
       const show = (r: typeof input | typeof s, sites: typeof branches) =>
         [r.name, r.phone, r.email, ...sites.map((b) => b.name)].filter(Boolean).join(", ");
       const scope = s.role === "branch_admin" ? {...c.scope,all:true} : c.scope;
-      return change(s.name, show(s, s.branches), show(input, branches), [s, input], (db) => updateStaff(db, scope, s.id, input, c.ip));
+      return change(s.name, show(s, s.branches), show(input, branches) +
+        (input.phone !== s.phone ? ". Sign-in phone changes too" : "") +
+        (input.email !== (s.email ?? "") ? ". Sign-in email changes too" : ""), [s, input], (db) => updateStaff(db, scope, s.id, input, c.ip));
     },
   ),
 ];
