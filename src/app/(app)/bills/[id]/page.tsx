@@ -23,9 +23,9 @@ export default async function BillDetail({ params }: { params: Promise<{ id: str
     (b.reversedOn ? " · Reversed" : " · Received " + formatINR(b.paid) + " · Balance " + formatINR(balance));
   return <>
     <div className="no-print"><PageHeader title={b.number} actions={<><LinkButton href="/bills/history" variant="secondary">Bill history</LinkButton><LinkButton href="/bills">New bill</LinkButton></>} /></div>
-    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]">
+    <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]">
       <BillPaper bill={b} payee={await centre(db,scope)} demo={isDemoMode()} />
-      <div className="no-print space-y-4">
+      <div className="no-print min-w-0 space-y-4">
         <Card className="space-y-3 p-4">
           <div className="flex flex-wrap gap-2">
             <LinkButton size="sm" variant="secondary" href={"/bills?copy=" + b.id}>Duplicate</LinkButton>

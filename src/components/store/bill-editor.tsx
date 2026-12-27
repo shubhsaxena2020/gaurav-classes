@@ -141,7 +141,7 @@ export function BillEditor({ products, copy, token, day, payee, demo, gstin }: {
         <Button loading={busy} disabled={!total || !!error || lines.some((l) => !l.price)} className="w-full">Issue bill · {formatINR(total)} <span className="hidden text-xs sm:inline">Ctrl + Enter</span></Button>
       </Card>
     </form>
-    <div className="min-w-0 lg:sticky lg:top-16">
+    <div className="min-w-0 lg:sticky lg:top-16 lg:pr-6">
       {!error ? <BillPaper bill={{ ...draft, issuedOn: day }} payee={payee} demo={demo} /> : <Card className="p-5 text-bad">{error}</Card>}
     </div>
   </div>;
