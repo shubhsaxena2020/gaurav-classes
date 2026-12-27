@@ -43,7 +43,7 @@ for (const name of ["remember", "forget"] as const) {
         } else {
           fact = preferenceFrom(message);
           const issue = await preferenceIssue(ctx.db, ctx.scope, fact ?? message);
-          if (issue === "batch") return { kind: "clarify", question: "Which batch? Use its full name as shown on Batches." };
+          if (issue === "batch") return { kind: "clarify", question: "Which batch? Use its full name as shown on Batches.", options: [] };
           if (issue === "person") {
             const summary = "I can't save student or family details as a work preference. Use the student's Remarks for your note.";
             return can(ctx.scope.role, "remarks.view")

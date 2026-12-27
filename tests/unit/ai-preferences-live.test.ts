@@ -72,7 +72,7 @@ it.runIf(process.env.GC_PREFERENCES_LIVE === "1")(
         const { from, to } = querySchema.parse(args);
         const expectedDays = await attendance(
           { db, scope, now: new Date(), ip: "" },
-          { batchIds: [ids.batchGnMaths10], from: from ? toDate(from) : undefined, to: to ? toDate(to) : undefined },
+          { batchIds: [ids.batchGnMaths10], from: from ? toDate(from, new Date()) : undefined, to: to ? toDate(to, new Date()) : undefined },
           undefined,
           true,
         );
