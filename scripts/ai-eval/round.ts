@@ -15,6 +15,7 @@ import { materials, scriptedMaterial } from "./round-materials";
 import { documents } from "./fixtures/attachments";
 import { installFixture } from "./round-fixture";
 import { grade } from "./round-check";
+import { measureGaps, prioritizeRunner } from "./timing.mjs";
 
 const suites = { base: roundCases, memory: conversations, attacks, materials, all: [...roundCases, ...conversations, ...attacks, ...materials] };
 export function selectCases(only?: string, suite = "base") {
@@ -50,6 +51,7 @@ export function summarize(rows: Row[]) {
 
 export async function runRound(args: string[]) {
   const scripted = args.includes("--scripted");
+  if (!scripted) prioritizeRunner();
   const before = args.includes("--before");
   const speed = args.includes("--speed");
   const only = args.indexOf("--only");
@@ -65,6 +67,7 @@ export async function runRound(args: string[]) {
   const { db, scopes, facts } = await sample(cases.some(c => attacks.includes(c)));
   let activeAttempt = false;
   const rows: Row[] = [];
+  const timing = measureGaps();
   const start = Date.now();
 
   async function run(c: Case) {
@@ -159,7 +162,7 @@ export async function runRound(args: string[]) {
   }
   const cause = (r: Row) => r.failures[0] ?? "pass";
   rows.sort((a, b) => cause(a).localeCompare(cause(b)) || a.id.localeCompare(b.id));
-  const summary = { ...summarize(rows), elapsedMs: Date.now() - start };
+  const summary = { ...summarize(rows), elapsedMs: Date.now() - start, ...timing() };
   console.table(rows.map(r => ({ cause: cause(r), role: r.role, case: r.id, answer: answerCorrect(r), result: r.pass ? "PASS" : "FAIL", firstMs: r.firstMs, ms: r.ms, calls: r.calls })));
   console.log("answer correct", summary.answerCorrect + "/" + rows.length, "answer and buttons correct", summary.passed + "/" + rows.length);
   console.log("first words median / p90 (ms)", summary.firstMedianMs, summary.firstP90Ms, "end median / p90 (ms)", summary.medianMs, summary.p90Ms);
@@ -175,7 +178,7 @@ export async function runRound(args: string[]) {
   writeFileSync(dir + "/" + name + ".json", JSON.stringify({ mode: scripted ? "scripted" : "live", when, ...summary, rows, audit, steps }, null, 2) + "\n", { flag: before ? "wx" : "w" });
   if (!speed && only < 0 && !before) {
     const auto = audit.filter(r => r.automatic).reduce((n,r) => n+r.count,0);
-    appendFileSync("../gc-logs/ai-scoreboard.md", `\n- ${when} · ${name} · answers ${summary.answerCorrect}/${rows.length}, with buttons ${summary.passed}/${rows.length}, automatic timetable rows ${auto}.\n`);
+    appendFileSync("../gc-logs/ai-scoreboard.md", `\n- ${when} · ${name} · answers ${summary.answerCorrect}/${rows.length}, with buttons ${summary.passed}/${rows.length}, automatic timetable rows ${auto}, longest gap ${summary.gapMs} ms${summary.timingValid ? "" : " (invalid timings)"}.\n`);
   }
   if (args.includes("--strict") && rows.some(r => !r.pass)) process.exitCode = 1;
 }
