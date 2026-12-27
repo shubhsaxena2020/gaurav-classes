@@ -5,14 +5,13 @@ import { userSessions } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { loadAuthedUser, type AuthedUser } from "./auth-core";
 import { cancelAllPending } from "./ai/agent/lifecycle";
+import { secret } from "./session-secret";
 
 /** Session logic with no dependency on next/headers, so both the App Router (cookies()) and Pages Router (req.cookies) can use it. */
 export type SessionUser = AuthedUser & { sessionId: string };
 export const SESSION_COOKIE = "gc_session";
 
-import { secret } from "./session-secret";
 export { secret };
-
 
 /**
  * The user behind a session token, validated against the DB on every request (active, session version, not revoked).

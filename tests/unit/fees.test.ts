@@ -110,9 +110,15 @@ describe("fee plans and the instalment schedule", () => {
     expect(off.gstPercent).toBe(0);
     expect(off.gstPaise).toBe(0);
     expect(off.totalFeePaise).toBe(100000);
-    const on = (await getLedger(db, adminGeeta, (await freshEnrolment(adminGeeta, DEMO_IDS.geeta, 1000, { gst: 18 })).enrolmentId))!;
-    expect(on.gstPaise).toBe(18000);
-    expect(on.totalFeePaise).toBe(118000);
+    await expect(freshEnrolment(adminGeeta, DEMO_IDS.geeta, 1000, { gst: 18 })).rejects.toThrow(/GSTIN/);
+    await db.update(s.branches).set({ gstin: "09DEMPC1234A1Z2" }).where(eq(s.branches.id, DEMO_IDS.geeta));
+    try {
+      const on = (await getLedger(db, adminGeeta, (await freshEnrolment(adminGeeta, DEMO_IDS.geeta, 1000, { gst: 18 })).enrolmentId))!;
+      expect(on.gstPaise).toBe(18000);
+      expect(on.totalFeePaise).toBe(118000);
+    } finally {
+      await db.update(s.branches).set({ gstin: "" }).where(eq(s.branches.id, DEMO_IDS.geeta));
+    }
   });
 
   it("discount needs a reason and cannot exceed the fee; the fee is frozen after the first payment", async () => {

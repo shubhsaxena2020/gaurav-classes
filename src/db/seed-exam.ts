@@ -24,7 +24,7 @@ const teacherFor = (subject: Subject) => teachers[{
   "English literature": 2, "Data interpretation": 0,
 }[subject]];
 
-export async function seedExam(db: DB) {
+export async function seedExam(db: DB, loadStore = seedExamStore) {
   await db.transaction(async (raw) => {
     const tx = raw as unknown as DB;
     await tx.execute(sql`lock table users, branches, programmes in share row exclusive mode`);
@@ -78,11 +78,11 @@ export async function seedExam(db: DB) {
     await seedHistory(tx, today, learners.map(l => l.joined), plans);
     await seedLearning(tx, day);
     const now = new Date();
-    await seedExamStore(tx, learners.map(l => l.row), now);
-    await seedExamLive(tx, now);
+    await loadStore(tx, learners.map(l => l.row), now);
     const scope = makeScope({ ...owner, branchIds: [] });
     await createAnnouncement(tx, scope, { target: "branch", branchId, title: "Timed practice is open", body: "Open Tests for a fresh set. Keep rough paper ready and check the penalty for wrong answers before starting.", category: "exam", pinned: true });
     await createAnnouncement(tx, scope, { target: "batch", batchId: groups[0].id, title: "Bring your error log", body: "We will compare two ways to solve the train problem. Mark the step where you converted the units." });
+    await seedExamLive(tx, now);
   });
 }
 

@@ -55,6 +55,9 @@ export async function seedExamLive(db: DB, now: Date) {
   ]);
   // Inside the initial empty-centre import only. Replay real records in time order
   // instead of presenting three months of trigger events as one minute of activity.
+  // The attendance trigger normally waits until commit, after exceptions are saved.
+  // Flush it before replacing the fixture's events or it buries the new timeline.
+  await db.execute(sql`set constraints live_sheet immediate`);
   await db.delete(liveEvents).where(eq(liveEvents.branchId, branchId));
   await db.execute(sql`insert into live_events (branch_id, kind, created_at, audience, payload)
     select ${branchId}, kind, happened, audience, payload from (
@@ -65,6 +68,9 @@ export async function seedExamLive(db: DB, now: Date) {
         where p.branch_id=${branchId} and p.received_on=${todayIST(now)}
       union all select 'admission_requested', r.created_at, 'admins', jsonb_build_object('name',r.name,'batch',b.name)
         from registration_requests r join batches b on b.id=r.batch_id where r.branch_id=${branchId}
+      union all select 'attendance_saved', a.updated_at, 'admins', jsonb_build_object('name',a.marked_by_name,'batch',b.name,
+        'total',a.roster_size,'present',a.roster_size-(select count(*) from attendance_exceptions x where x.sheet_id=a.id and x.code<>'late'))
+        from attendance_sheets a join batches b on b.id=a.batch_id where a.branch_id=${branchId} and a.sheet_date=${todayIST(now)}
       union all select 'class_started', started_at, 'batch', jsonb_build_object('classId',id,'batchId',batch_id,'title',title,'batch',${groups[0].name}::text)
         from live_classes where branch_id=${branchId} and started_at is not null
       union all select 'class_ended', ended_at, 'batch', jsonb_build_object('classId',id,'batchId',batch_id,'title',title,'batch',${groups[0].name}::text)
@@ -81,12 +87,13 @@ export async function shiftSampleDay(db: DB, now: Date) {
     await ensureOccurrences(tx, { from: today, to: addDays(today, 1), branchIds: [branchId] });
     for (const [i, plannedAt] of times.entries()) {
       const [room] = await tx.update(liveClasses).set({ plannedAt, startedAt: i === 1 || i === 2 ? null : plannedAt,
-        endedAt: i < 3 ? null : new Date(+plannedAt + 60 * minute), confirmedAt: i < 3 ? null : undefined, cameraId: null })
+        endedAt: i < 3 ? null : new Date(+plannedAt + 60 * minute), confirmedAt: i < 3 ? null : undefined,
+        cameraId: null, pollClosed: i === 0 ? false : undefined })
         .where(and(eq(liveClasses.branchId, branchId), eq(liveClasses.id, examId(9000 + i)))).returning();
       if (!room) throw new Error("Missing sample room");
-      if (i < 3) await emitLive(tx, branchId, i ? "class_planned" : "class_started", room);
+      if (!i) await emitLive(tx, branchId, "class_started", room);
     }
-    await tx.update(tests).set({ startsAt: new Date(today + "T00:00:00+05:30"), endsAt: new Date(addDays(today, 7) + "T00:00:00+05:30") })
+    await tx.update(tests).set({ endsAt: new Date(addDays(today, 7) + "T00:00:00+05:30") })
       .where(and(eq(tests.branchId, branchId), eq(tests.id, paperId(0, 2))));
     await audit(tx, { userId: owner.id, userName: owner.name, branchId, action: "demo.refresh", entity: "live_class", entityId: roomId });
   });

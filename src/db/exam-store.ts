@@ -12,7 +12,7 @@ import { storeOrders, storeProducts } from "./schema";
 const scope = makeScope({ ...desk, branchIds: [branchId] });
 const workbook = examId(8000);
 
-export async function seedExamStore(db: DB, students: { name: string; phone: string; id: string }[], now: Date) {
+export async function seedExamStore(db: DB, students: { name: string; phone: string; id: string; createdAt: Date }[], now: Date) {
   const catalogue = courses.flatMap(({ name, subjects }, i) => [
     { kind: "Book", name: name + " " + subjects[0] + " Workbook", price: 24900, stock: 32 },
     { kind: "Printed notes", name: name + " " + subjects[1] + " Revision Notes", price: 12000, stock: 18 },
@@ -28,7 +28,8 @@ export async function seedExamStore(db: DB, students: { name: string; phone: str
     const at = age ? new Date(addDays(todayIST(now), -age) + "T" + (10 + i % 9) + ":15:00+05:30")
       : new Date(+now - (5 + (39 - i) * 19) * 60000);
     const status = recent[i - 29] ?? (i % 7 === 2 ? "Cancelled" : "Handed over");
-    const buyer = students[i === 37 ? 0 : i % 10];
+    const enrolled = students.filter(s => s.createdAt <= at);
+    const buyer = enrolled[i === 37 ? 0 : i * 17 % enrolled.length];
     const p = products[(i * 7) % products.length];
     const order = await placeOrder(db, null, {
       token: crypto.randomUUID(), name: buyer.name, phone: buyer.phone, address: i % 5 || p.batchId ? "" : "Sample delivery, Kanpur",
