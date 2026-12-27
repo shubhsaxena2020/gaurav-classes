@@ -67,7 +67,7 @@ export function queueCommand(queue: PendingCommand[], cmd: PendingCommand) {
 export type Signal = { camera: string; peer: string; sdp: string };
 export type Snapshot = {
   status: "planned" | "live" | "ended";
-  people: { id: string; name: string; muted: boolean; peer: string | null; student: boolean }[];
+  people: { id: string; name: string; joined?: boolean; here?: boolean; muted: boolean; peer: string | null; student: boolean }[];
   messages: { id: number; userId: string; name: string; kind: string; text: string; answered: boolean }[];
   poll: { id: string; question: string; options: string[]; correct: string | null; closed: boolean; counts: number[]; vote: string | null } | null;
   camera: string | null;

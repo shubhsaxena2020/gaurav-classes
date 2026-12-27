@@ -12,10 +12,16 @@ import { formatDate, todayIST } from "@/lib/money";
 import type { Room, rollCall } from "@/server/live-classes";
 import { Board } from "./board";
 import { Camera } from "./camera";
+import { JoinMeeting } from "./join";
+import { meetingNames, parseMeeting } from "@/lib/meeting";
 
-class Refused extends Error {}
+class Refused extends Error { constructor(message: string, readonly roomId?: string) { super(message); } }
 async function post(id: string, cmd: Command) {
   const res = await fetch("/api/live/" + id, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cmd), signal: AbortSignal.timeout(cmd.type === "sync" ? 12000 : 30000) });
+  if (res.status === 409) {
+    const { error, roomId } = await res.json();
+    throw new Refused(error, roomId);
+  }
   if (res.status === 400 || res.status === 403) throw new Refused((await res.json().catch(() => null))?.error ?? "This action is no longer available.");
   if (!res.ok) throw Error((await res.json().catch(() => null))?.error ?? "Cannot reach the room. Sign in again or check your connection.");
   return await res.json() as Snapshot;
@@ -34,6 +40,11 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
     return () => clearTimeout(timer);
   }, [laser]);
   const [error, setError] = useState("");
+  const [running, setRunning] = useState("");
+  const meeting = room.source === "meeting" ? parseMeeting(room.link) : null;
+  const noteKey = "gc.notes." + userId + "." + room.id;
+  const [notes, setNotes] = useState(() => readDraft<string>(noteKey) ?? "");
+  const [noteSaved, setNoteSaved] = useState(true);
   const [offline, setOffline] = useState(false);
   const [ending, setEnding] = useState(false);
   const [message, setMessage] = useState("");
@@ -75,7 +86,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
     }
     queue.current = readDraft<PendingCommand[]>(draftKey) ?? [];
     let after = 0, lastBeat = 0, timer = 0, failures = 0, busy = false, stopped = false, requested = false;
-    const board = room.source === "board" && status === "live";
+    const board = room.source !== "youtube" && status === "live";
     async function read() {
       if (document.hidden || stopped) return;
       if (!navigator.onLine) { setOffline(true); return; }
@@ -159,6 +170,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
       else if (cmd.type !== "signal" && cmd.type !== "stroke") refresh.current();
       return true;
     } catch (e) {
+      setRunning(e instanceof Refused ? e.roomId ?? "" : "");
       setError(e instanceof Error ? e.message : "Try again.");
       return false;
     }
@@ -191,6 +203,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
         offline ? "Your last board is still here." : "Sent to class"}
     </p>}
     <FormMessage state={{ error }} />
+    {running && <LinkButton href={"/classes/" + running}>Open running class</LinkButton>}
     {status === "planned" && <Card className="p-5">Waiting for the teacher to start this class.</Card>}
     {staff && (ending || (status === "ended" && !room.recording)) &&
       <form className="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface p-4" action={async fd => {
@@ -223,11 +236,11 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
       {room.recording && <LinkButton href={staff ? "/content/" + room.batchId : "/learn/" + room.batchId}>View recording in study material</LinkButton>}
       {staff && (room.confirmedAt ? <p className="font-bold text-ok">Attendance confirmed</p> :
         <Panel title="Review attendance">
-          <p className="mb-3 text-sm text-muted">Checked students attended at least half the class. Adjust the marks before saving. Approved leave is respected.</p>
+          <p className="mb-3 text-sm text-muted">{meeting ? "Checked students tapped Join. Check the meeting roster before confirming." : "Checked students attended at least half the class. Adjust the marks before saving."} Approved leave is respected.</p>
           <form action={async fd => { await send({ type: "confirm", present: fd.getAll("present").map(String) }); }}>
             {roster.map(p => <label key={p.id} className="flex items-center gap-3 border-t border-line py-3">
               <input className="size-5 accent-brand" type="checkbox" name="present" value={p.id} defaultChecked={p.present} />
-              {p.name}<span className="ml-auto text-muted">{Math.floor(p.ms / 60000)}m {Math.floor(p.ms / 1000) % 60}s</span>
+              {p.name}<span className="ml-auto text-muted">{meeting ? (p.joined ? "Joined" : "No join recorded") : `${Math.floor(p.ms / 60000)}m ${Math.floor(p.ms / 1000) % 60}s`}</span>
             </label>)}
             <Button type="submit" disabled={!roster.length}>Confirm attendance</Button>
           </form>
@@ -235,16 +248,27 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
     </div>}
     {status === "live" && <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(21rem,28%)] lg:gap-5">
       <div className="min-w-0 space-y-4">
-        {room.source === "board" ? <Card className="overflow-hidden">
-          <Board staff={staff && !saving} strokes={strokes} laser={laser} userId={userId} cameraOff={!staff && !state.camera} send={stroke => {
+        {meeting && <Card className="space-y-3 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-bold">Class companion</h2>
+            {staff ? <a href={meeting.url} className={buttonClass("primary", "lg")} target="_blank" rel="noopener noreferrer">
+              Join on {meetingNames[meeting.provider]}</a> : <JoinMeeting id={room.id} provider={meeting.provider} />}
+          </div>
+          {(room.meetingId || room.passcode) && <p className="flex flex-wrap gap-x-5 text-sm wrap-anywhere">
+            {room.meetingId && <span>Meeting ID <strong>{room.meetingId}</strong></span>}
+            {room.passcode && <span>Passcode <strong>{room.passcode}</strong></span>}
+          </p>}
+          <p className="text-sm text-muted">{staff ? `${state.people.filter(p => p.student && p.joined).length} joined · ${state.people.filter(p => p.student && p.here).length} in the companion now. See People for names.` :
+            "Join records your attendance and opens the meeting in another tab or app. Come back here for the board, chat, polls and doubts."}</p>
+        </Card>}
+        {room.source !== "youtube" ? <Card className="overflow-hidden">
+          <Board staff={staff && !saving} strokes={strokes} laser={laser} userId={userId} cameraOff={room.source === "board" && !staff && !state.camera} send={stroke => {
             if (finishing.current) return;
             if (stroke.tool === "laser") { void send({ type: "stroke", stroke }); return; }
             enqueue({ type: "stroke", stroke });
           }} />
-          {(staff || state.camera) && <Camera host={userId === room.hostId} student={!staff} userId={userId} state={state} send={send} />}
-        </Card> : room.source === "youtube" ? <VideoPlayer itemId={room.id} videoId={room.link} start={0} track={false} watermark={watermark} /> :
-          <Card className="p-6"><a href={room.link} className={buttonClass("primary", "md")} target="_blank" rel="noopener noreferrer">Open meeting in a new tab ↗</a>
-            <p className="mt-3 text-muted">Return here for polls, doubts and attendance. Only time with this room visible counts automatically.</p></Card>}
+          {room.source === "board" && (staff || state.camera) && <Camera host={userId === room.hostId} student={!staff} userId={userId} state={state} send={send} />}
+        </Card> : <VideoPlayer itemId={room.id} videoId={room.link} start={0} track={false} watermark={watermark} />}
       </div>
       <div className="min-w-0 space-y-3">
         <nav className="flex gap-1 rounded-xl border border-line bg-surface p-1" aria-label="Classroom">
@@ -308,13 +332,18 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
         </Panel>
         </div>
         <div hidden={tab !== "People"}>
-        <Panel title={"Here now · " + state.people.length} actions={<Radio aria-hidden className="size-5 text-ok" />}>
+        <Panel title={(meeting ? "Participants · " : "Here now · ") + state.people.length} actions={<Radio aria-hidden className="size-5 text-ok" />}>
           {state.people.map(p => <div key={p.id} className="flex items-center justify-between gap-2 border-t border-line py-2 text-sm">
-            <span>{p.name} {!p.student && <Badge>Staff</Badge>}</span>
+            <span>{p.name} {!p.student && <Badge>Staff</Badge>} {meeting && p.joined && <Badge tone="ok">Joined</Badge>}</span>
             {staff && p.student && <Button variant="ghost" size="sm" onClick={() => send({ type: "mute", userId: p.id, muted: !p.muted })}>{p.muted ? "Unmute" : "Mute"}</Button>}
           </div>)}
         </Panel>
         </div>
+        {meeting && <Panel title="My notes">
+          <textarea aria-label="My notes" className="w-full rounded-xl border border-line bg-surface p-3 text-sm" rows={4} value={notes}
+            onChange={e => { setNotes(e.target.value); setNoteSaved(keepDraft(noteKey, e.target.value)); }} />
+          <p className="text-xs text-muted">{noteSaved ? "Private to this tab. Copy before closing." : "Could not save. Copy your notes before leaving."}</p>
+        </Panel>}
       </div>
     </div>}
   </>;

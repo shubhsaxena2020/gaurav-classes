@@ -144,6 +144,7 @@ it("includes a settled course buyer in class notices, access and confirmed atten
   const start = () => createRoom(db, admin, { batchId: p.batchId, title: "Workshop", source: "board" });
   const first = await start();
   await expect(roomFor(db, student, first)).rejects.toThrow();
+  await roomCommand(db, admin, first, { type: "end", recording: "" });
   expect(await notices()).toBe(before);
   await collectBalance(db, admin, bill.id, bill.paid, bill.total - bill.paid, "upi");
   const id = await start();

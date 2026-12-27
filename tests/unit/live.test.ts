@@ -7,12 +7,12 @@ import { AuthzError } from "@/lib/errors";
 import { boardPage, command, queueCommand, type BoardMark } from "@/lib/live";
 import { activityText, recentEvents } from "@/components/live/activity";
 import { makeScope } from "@/server/scope";
-import { attended, createRoom, rollCall, roomFor } from "@/server/live-classes";
+import { attended, createRoom, rollCall, roomFor, savedMeetings } from "@/server/live-classes";
 import { centreNow } from "@/server/live-dashboard";
 import { liveFeed, emitLive } from "@/server/live-events";
 import { runRetention } from "@/server/retention";
 import { exportBackup, restoreBackup } from "@/server/backup";
-import { roomCommand } from "@/server/live-room";
+import { joinMeeting, roomCommand } from "@/server/live-room";
 
 const admin = makeScope({ id: ids.adminGeeta, name: "Admin", role: "branch_admin", branchIds: [ids.geeta] });
 const teacher = makeScope({ id: ids.teacherMath, name: "Teacher", role: "teacher", branchIds: [ids.geeta] });
@@ -41,9 +41,11 @@ it("undo affects only the author's marks and paper and clear apply to one page",
 describe("live classroom", () => {
   let db: DB;
   let id: string;
+  let isolated: DB;
   beforeAll(async () => {
     db = await createTestDb("multi");
     id = await createRoom(db, teacher, input);
+    isolated = await createTestDb("multi");
   });
   it("enforces role, branch, teacher assignment and active enrolment", async () => {
     expect((await roomFor(db, student, id)).id).toBe(id);
@@ -96,6 +98,7 @@ describe("live classroom", () => {
     await expect(roomCommand(db, student, id, { type: "vote", pollId, vote: "C" })).rejects.toThrow(AuthzError);
   });
   it("rejoins after 60 seconds before replaying work, deduplicates messages and keeps the last vote", async () => {
+    const db = isolated;
     const room = await createRoom(db, teacher, input);
     await roomCommand(db, student, room, sync);
     const filter = and(eq(livePresence.classId, room), eq(livePresence.userId, student.userId));
@@ -147,6 +150,7 @@ describe("live classroom", () => {
     expect((await roomCommand(db, teacher, id, sync))?.updates).toHaveLength(0);
   });
   it("keeps unanswered doubts and hands visible to staff beyond 50 chats", async () => {
+    const db = isolated;
     const classId = await createRoom(db, teacher, input);
     const from = { classId, branchId: ids.geeta, userId: student.userId };
     const [doubt, hand] = await db.insert(liveMessages).values(["doubt", "hand", ...Array(50).fill("chat")]
@@ -157,8 +161,10 @@ describe("live classroom", () => {
     await roomCommand(db, teacher, classId, { type: "answer", id: doubt.id });
     expect(await read()).not.toContain(doubt.id);
     expect(await read()).toContain(hand.id);
+    await roomCommand(db, teacher, classId, { type: "end", recording: "" });
   });
   it("skips cleared strokes on replay but keeps other pages and squared paper", async () => {
+    const db = isolated;
     const classId = await createRoom(db, teacher, input);
     const stroke = { tool: "pen", page: 1, points: [10, 10], ink: "#1a1a1d" } as const;
     const row = { classId, branchId: ids.geeta, userId: teacher.userId, kind: "stroke" };
@@ -171,8 +177,10 @@ describe("live classroom", () => {
     expect(replay?.updates.map(u => u.body)).toEqual([{ ...stroke, page: 2 }, { ...stroke, tool: "grid" }, { ...stroke, tool: "clear", points: [0, 0] }]);
     const next = await roomCommand(db, student, classId, { ...sync, after: first!.updates[149].id });
     expect(next?.updates.map(u => u.body)).toMatchObject([{ tool: "clear" }]);
+    await roomCommand(db, teacher, classId, { type: "end", recording: "" });
   });
   it("restores unconfirmed attendance time without reconnecting viewers", async () => {
+    const db = isolated;
     const classId = await createRoom(db, teacher, input);
     await db.insert(livePresence).values({ classId, branchId: ids.geeta, userId: student.userId, elapsedMs: 60000, peerId: crypto.randomUUID() });
     await roomCommand(db, teacher, classId, { type: "end", recording: "" });
@@ -189,6 +197,32 @@ describe("live classroom", () => {
     await runRetention(clean, { now: new Date(Date.now() + 31 * 86400000) });
     expect(await clean.$count(livePresence, eq(livePresence.classId, classId))).toBe(0);
   });
+  it("refuses a second start and marks only explicit meeting joins present", async () => {
+    const db = isolated;
+    const link = "https://us02web.zoom.us/j/83512345678?pwd=demo";
+    const zoom = { ...input, source: "meeting", provider: "zoom", reuse: "yes", link: "Join Zoom Meeting\n" + link + "\nPasscode: 001122" };
+    const starts = await Promise.allSettled([createRoom(db, teacher, zoom), createRoom(db, teacher, zoom)]);
+    const [ok, failed] = starts.sort((a, b) => a.status.localeCompare(b.status));
+    if (ok.status !== "fulfilled" || failed.status !== "rejected") throw Error("Expected exactly one live room.");
+    expect(failed.reason.roomId).toBe(ok.value);
+    const current = ok.value;
+    expect(await savedMeetings(db, teacher)).toEqual([{ batchId: input.batchId, link, meetingId: "83512345678", passcode: "001122" }]);
+    expect(await savedMeetings(db, student)).toEqual([]);
+    const scheduled = await createRoom(db, teacher, { ...input, time: "2099-01-01T15:00" });
+    await expect(roomCommand(db, teacher, scheduled, { type: "start" })).rejects.toMatchObject({ roomId: current });
+    await expect(joinMeeting(db, { ...student, userId: ids.student2 }, current)).rejects.toThrow(AuthzError);
+    await roomCommand(db, student, current, sync);
+    expect((await roomCommand(db, teacher, current, sync))?.people?.find(p => p.student)?.joined).toBe(false);
+    expect(await joinMeeting(db, student, current)).toBe(link);
+    expect(await joinMeeting(db, student, current)).toBe(link);
+    await roomCommand(db, teacher, current, { type: "stroke", stroke: { tool: "pen", page: 1, points: [1, 2], ink: "#1a1a1d" } });
+    expect((await roomCommand(db, student, current, sync))?.updates).toHaveLength(1);
+    await roomCommand(db, teacher, current, { type: "end", recording: "" });
+    await expect(joinMeeting(db, student, current)).rejects.toThrow(/not live/);
+    const roll = await rollCall(db, teacher, await roomFor(db, teacher, current));
+    expect(roll.filter(p => p.present).map(p => p.id)).toEqual([ids.stuDemo]);
+  });
+
   it("publishes a recording once and saves a separate attendance sheet after confirmation", async () => {
     await roomCommand(db, teacher, id, { type: "end", recording: "https://example.org/lesson" });
     const room = await roomFor(db, teacher, id);

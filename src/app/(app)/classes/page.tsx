@@ -1,3 +1,5 @@
+import { cookies } from "next/headers";
+import { JoinMeeting } from "@/components/live/join";
 import { redirect } from "next/navigation";
 import { getDb, isDemoMode } from "@/db";
 import { requirePath, requirePerm, scopeOf } from "@/lib/auth";
@@ -6,7 +8,7 @@ import { indiaTime } from "@/lib/live";
 import { formatDate, todayIST } from "@/lib/money";
 import { can } from "@/lib/permissions";
 import { workableBatches } from "@/server/access";
-import { createRoom, listRooms } from "@/server/live-classes";
+import { createRoom, listRooms, RunningClass, savedMeetings } from "@/server/live-classes";
 import { liveFeed } from "@/server/live-events";
 import { listOccurrences } from "@/server/occurrences";
 import { inLiveWindow } from "@/lib/dashboard-math";
@@ -20,7 +22,9 @@ async function create(_: { error?: string }, data: FormData) {
   try {
     const user = await requirePerm("live.host");
     id = await createRoom(await getDb(), scopeOf(user), Object.fromEntries(data));
+    (await cookies()).set("gc-teach-" + user.id, String(data.get("provider") ?? data.get("source")), { httpOnly: true, sameSite: "lax", path: "/classes", maxAge: 31536000 });
   } catch (e) {
+    if (e instanceof RunningClass) return { error: e.message, roomId: e.roomId };
     if (e instanceof UserError || e instanceof AuthzError) return { error: e.message };
     throw e;
   }
@@ -35,6 +39,9 @@ export default async function Classes({ searchParams }: { searchParams: Promise<
   const today = todayIST();
   const [events, rooms, batches, slots] = await Promise.all([liveFeed(db, s), listRooms(db, s), workableBatches(db, s),
     slot && staff ? listOccurrences(db, s, { from: today, to: today, limit: 200 }) : []]);
+  const last = (await cookies()).get("gc-teach-" + s.userId)?.value;
+  const saved = staff ? await savedMeetings(db, s) : [];
+  const initial = last && ["meet", "zoom", "youtube", "board"].includes(last) ? last : "board";
   const current = slots.find(o => o.id === slot && o.live && o.status !== "completed" && inLiveWindow(o));
   const existing = current && rooms.find(r => r.occurrenceId === current.id);
   if (existing) redirect("/classes/" + existing.id);
@@ -45,7 +52,11 @@ export default async function Classes({ searchParams }: { searchParams: Promise<
     <FeedRefresh cursor={events[0]?.id ?? 0} />
     <div className="grid items-start gap-3 sm:gap-5 lg:grid-cols-5">
       {staff && <Card className="p-4 sm:p-5 lg:col-span-2 lg:row-span-2">
-        {options.length ? <NewClass action={create} batches={options} slot={current?.id} subject={current?.subject} /> : "Choose an active batch or a class starting within 30 minutes."}
+        {options.length ? <NewClass action={create} saved={saved} initial={initial} batches={options} slot={current?.id} subject={current?.subject} /> : "Choose an active batch or a class starting within 30 minutes."}
+        {s.role === "super_admin" && <aside className="mt-5 border-t border-line pt-4 text-sm">
+          <h3 className="font-bold">Connect Zoom or Google account</h3>
+          <p className="mt-1 text-muted">Automatic meeting creation is not connected. Needs the centre&apos;s account. Links work without it.</p>
+        </aside>}
       </Card>}
       {!rooms.length && <p className="lg:col-span-3">No classes yet.</p>}
       {[inProgress, rooms.filter(r => !r.startedAt || r.endedAt)].map((group, i) => group.length > 0 && (
@@ -56,7 +67,10 @@ export default async function Classes({ searchParams }: { searchParams: Promise<
             <h2 className="my-1 text-xl font-bold wrap-anywhere">{r.title}</h2>
             <p className="text-sm text-muted">{r.batch} · {formatDate(todayIST(r.plannedAt))} · {indiaTime(r.startedAt ?? r.plannedAt)}</p>
           </div>
-          <LinkButton href={"/classes/" + r.id} variant={r.startedAt && !r.endedAt ? "primary" : "secondary"}>{r.endedAt ? "Review" : r.startedAt ? "Join class" : "Open room"}</LinkButton>
+          {!staff && r.provider && r.startedAt && !r.endedAt ? <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <JoinMeeting id={r.id} provider={r.provider} />
+            <LinkButton variant="ghost" href={"/classes/" + r.id}>Class companion</LinkButton>
+          </div> : <LinkButton href={"/classes/" + r.id} variant={r.startedAt && !r.endedAt ? "primary" : "secondary"}>{r.endedAt ? "Review" : r.startedAt ? "Join class" : "Open room"}</LinkButton>}
         </Card>)}
       </div>))}
     </div>
