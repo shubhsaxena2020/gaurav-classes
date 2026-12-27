@@ -78,6 +78,13 @@ describe("live classroom", () => {
     await roomCommand(db, teacher, id, { type: "signal", camera, to: student.userId, peer: viewer.peerId!, sdp: "offer" });
     expect((await roomCommand(db, student, id, sync))?.updates).toHaveLength(1);
     expect((await roomCommand(db, admin, id, sync))?.updates).toHaveLength(0);
+    const answer = { type: "signal", camera, to: teacher.userId, peer: viewer.peerId!, sdp: "answer" } as const;
+    await expect(roomCommand(db, student, id, { ...answer, to: admin.userId })).rejects.toThrow(AuthzError);
+    await roomCommand(db, student, id, answer);
+    expect((await roomCommand(db, teacher, id, sync))?.updates).toMatchObject([{ body: { sdp: "answer" } }]);
+    await roomCommand(db, teacher, id, { type: "camera", on: false });
+    await expect(roomCommand(db, student, id, answer)).rejects.toThrow(AuthzError);
+    expect((await roomCommand(db, teacher, id, sync))?.updates).toHaveLength(0);
   });
   it("publishes a recording once and saves a separate attendance sheet after confirmation", async () => {
     await roomCommand(db, teacher, id, { type: "end", recording: "https://example.org/lesson" });

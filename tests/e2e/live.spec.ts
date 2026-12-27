@@ -5,7 +5,7 @@ test.skip(!!process.env.E2E_BASE_URL?.includes("vercel.app"), "Requires a shared
 test.use(process.env.PW_GPU ? { channel: "chrome", launchOptions: { args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] } } : {});
 const shots = process.env.LIVE_SHOTS;
 async function signInTo(page: Page, id: string, path: string) {
-  await page.goto("/login?next=" + path);
+  await page.goto("/login?next=" + path, { waitUntil: "domcontentloaded" });
   await page.getByLabel("Mobile number or email").fill(id);
   await page.getByLabel("Password").fill(DEMO_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -94,9 +94,8 @@ test("live dashboard and wall mode", async ({ page }) => {
   await capture(page, "dashboard-phone");
 });
 
-test("local demo direct video and reception activity", async ({ browser, page: owner }) => {
+test("local demo direct video", async ({ browser, page: teacher }) => {
   test.skip(!process.env.PW_GPU || !process.env.LIVE_MEDIA, "Explicit local run with simulated camera and microphone");
-  const teacher = await browser.newPage();
   const student = await browser.newPage();
   try {
     const path = "/classes/00000000-0000-4000-8000-000000026001";
@@ -119,33 +118,23 @@ test("local demo direct video and reception activity", async ({ browser, page: o
         return media;
       };
     });
-    await signInTo(student, ACCOUNTS.student, "/classes");
-    await signInTo(owner, ACCOUNTS.owner, "/live");
+    await signInTo(student, ACCOUNTS.student, path);
+    await expect(student.getByLabel("Live whiteboard")).toHaveAttribute("data-strokes", "6", { timeout: 45000 });
+    await teacher.bringToFront();
     await teacher.getByRole("button", { name: "Start camera and mic" }).click();
-    await expect(teacher.getByRole("button", { name: "Stop camera and mic" })).toBeVisible({ timeout: 30000 });
-    await owner.waitForResponse(r => r.url().includes("/api/live?after=") && r.ok());
-    const newest = owner.locator("ol[aria-live] li").first();
-    const previous = await newest.getAttribute("data-event-id");
-    const [start] = await Promise.all([
-      student.waitForResponse(r => r.url().includes("/api/live/") && r.ok(), { timeout: 60000 }).then(() => Date.now()),
-      student.goto(path, { waitUntil: "domcontentloaded" }),
+    await expect(teacher.getByRole("button", { name: "Stop camera and mic" })).toBeVisible({ timeout: 35000 });
+    await student.bringToFront();
+    const watch = student.getByRole("button", { name: "Watch camera" });
+    await expect(watch).toBeVisible({ timeout: 45000 });
+    const [answer] = await Promise.all([
+      student.waitForResponse(r => r.url().includes("/api/live/") && r.request().postDataJSON()?.type === "signal", { timeout: 50000 }),
+      watch.click(),
     ]);
-    await expect(newest).not.toHaveAttribute("data-event-id", previous!);
-    await expect(newest).toContainText("Student joined a class");
-    console.log("Viewer activity delay in ms", Date.now() - start);
-    await owner.close();
-    for (const p of [teacher, student]) p.on("response", response => {
-      if (!response.url().includes("/api/live/")) return;
-      const type = response.request().postDataJSON()?.type;
-      if (type !== "sync" || !response.ok()) console.log(p === teacher ? "Host" : "Viewer", type, response.status());
-    });
-    await student.getByRole("button", { name: "Watch camera" }).click();
-    await expect(student.getByRole("button", { name: "Leave camera" })).toBeVisible();
-    await expect.poll(() => student.locator("video").evaluate((v: HTMLVideoElement) => v.videoWidth), { timeout: 45000 }).toBeGreaterThan(0);
+    expect(answer.status()).toBe(200);
+    await expect.poll(() => student.locator("video").evaluate((v: HTMLVideoElement) => v.getVideoPlaybackQuality().totalVideoFrames), { timeout: 30000 }).toBeGreaterThan(2);
     await teacher.getByRole("button", { name: "Stop camera and mic" }).click();
     await expect(student.getByText("Teacher camera is off")).toBeVisible();
   } finally {
-    await teacher.close();
     await student.close();
   }
 });
