@@ -1,6 +1,13 @@
 export const centre = {
   name: "Gaurav Classes",
   city: "Kanpur",
+  sampleDay: [
+    { hour: 8, title: "SSC · Arithmetic" },
+    { hour: 11, title: "Bank · Reasoning" },
+    { hour: 14, title: "Railway · Maths", live: true },
+    { hour: 17, title: "Police · Hindi" },
+    { hour: 19, title: "NDA · Algebra" },
+  ],
   exams: [
     ["SSC", "Staff Selection Commission", "For central government posts such as assistants and inspectors.", "CGL · Reasoning, maths, English and general awareness"],
     ["Bank", "Bank recruitment", "For students interested in customer service or officer roles in banking.", "Clerk prelims · Numerical ability, English and reasoning"],

@@ -109,6 +109,20 @@
   .omr .opening { min-height:0 }
   .omr *, .omr *::before, .omr *::after { transition:none !important; animation:none !important }
 }
+.omr #day .steps span { display:flex; align-items:center; gap:16px; font-size:clamp(18px,1.65vw,26px) }
+.omr #day time { font:bold 16px monospace; width:70px; white-space:nowrap }
+.omr #day .steps small { background:var(--green); color:white }
+.omr .copy>.still { position:absolute; left:116%; width:105%; top:50%; transform:translateY(-50%) }
+.omr #day .counter { display:grid; place-items:center; width:min(40vw,58svh); font-size:min(9vw,120px); box-shadow:0 13px 0 var(--ink); transform:rotate(8deg) }
+@media(max-width:800px), (max-aspect-ratio:4/5) {
+  .omr #day .steps button { min-height:46px }
+  .omr #day .steps span { font-size:16px; gap:9px }
+  .omr #day time { width:50px; font-size:14px }
+  .omr #day h2 br { display:none }
+  .omr .copy>.still { position:static; margin:32px auto 0; transform:none; width:100% }
+  .omr #day .counter { width:52vw }
+  .omr .world:not([data-ready]) ~ :is(#day,#system) .art { display:none }
+}
 .omr #round { color:var(--paper) }
 .omr #round::after { content:""; position:absolute; inset:0; z-index:-2; background:var(--ink); mask:radial-gradient(circle at top,transparent 6px,#000 7px) 0 0/24px 100% }
 .omr #round .actions { margin-top:32px }
