@@ -1,5 +1,32 @@
 import { expect, it } from "vitest";
-import { readOnlyRequest } from "@/server/ai/agent/intent";
+import { readOnlyRequest, restrictedRequest } from "@/server/ai/agent/intent";
+import { directReads } from "@/server/ai/agent/direct";
+
+it("keeps account restrictions independent of presentation", () => {
+  for (const text of ["Chart outstanding fees", "Which accounts have unpaid instalments?", "Export receipt numbers"])
+    expect(restrictedRequest("teacher", text, false)).toContain("teacher account");
+  expect(restrictedRequest("teacher", "Prepare a worksheet with questions on fees", false)).toBeUndefined();
+  expect(restrictedRequest("student", "Compare my marks with his", true)).toContain("your own");
+  expect(restrictedRequest("parent", "List all students by rank", false)).toContain("linked child");
+});
+
+it("keeps compound work and dated reports with the planner", () => {
+  const read = (s: string) => directReads(s, "super_admin");
+  expect(read("Report for Maya Singh")[0].function.name).toBe("person_report");
+  expect(read("Report for Maya Singh last week")).toEqual([]);
+  expect(read("Report for Maya Singh and export a PDF")).toEqual([]);
+  expect(read("Net collections today and pending dues")).toHaveLength(2);
+  expect(read("Graph fees collected this month")).toEqual([]);
+});
+
+it("routes simple self-service reads but leaves complex requests to the planner", () => {
+  const read = (s: string) => directReads(s, "student", "Learner");
+  expect(read("Open my tests")[0].function.arguments).toContain("learn/tests");
+  expect(read("My fees and attendance").map(c => JSON.parse(c.function.arguments).intent)).toEqual(["fees", "attendance"]);
+  expect(read("Graph attendance by batch")).toEqual([]);
+  expect(read("My attendance last month")).toEqual([]);
+  expect(read("Can I pay the fees in cash?")).toEqual([]);
+});
 
 for (const action of ["edit the address", "remove that entry", "approve the admission", "reject this application",
   "refund her fee", "deactivate this account", "reschedule the class", "assign a teacher", "close the enquiry"]) {

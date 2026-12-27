@@ -179,7 +179,7 @@ it("does not infer a person's role from a masked surname and replays a report ta
   await clearHistory(db, scope.userId);
   const model = script({ content: null, toolCalls: [call("person_report", { name: "Abhishek Verma", kind: "student" })] },
     say("Teacher report."), { content: null, toolCalls: [call("sample_tables", { refs: ["R2", "R1"] })] }, say("Ready."));
-  await runTurn(ctx(model), "Give me a report on Abhishek Verma");
+  await runTurn(ctx(model), "Give me a report on Abhishek Verma and highlight the classes");
   await runTurn(ctx(model), "Make a PDF of that");
   expect(lookups).toEqual([{ name: "Abhishek Verma" }, { name: "staff-id", kind: "teacher" }]);
   expect(vi.mocked(model.chat).mock.calls.at(-1)?.[0].at(-1)?.content).toContain('["Feedback","Classes"]');

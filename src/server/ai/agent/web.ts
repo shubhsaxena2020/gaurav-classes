@@ -11,12 +11,14 @@ import { publicUrl } from "./web-fetch";
 import { official, readPage } from "./web-reader";
 import { search } from "./web-search";
 
-const study = /\b(study|revision|syllabus|exams?|admit card|vacanc(?:y|ies)|cut[ -]?offs?|papers?|ssc|cgl|chsl|ibps|upsc|uppbpb|upsssc|rrb|ntpc|nda|afcat|agniveer|neet|jee|ncert|cbse|maths?|algebra|geometry|ratio|percentages?|trigonometry|calculus|reasoning|physics|chemistry|biology|science|history|geography|english|grammar|vocabulary|polity|current affairs|economics|literature|gk)\b/i;
+const restricted = /\b(?:phone(?:\s*(?:no|number))?|mobile number|contact details|home address|email address|passwords?|porn\w*|adult videos?|gambling|betting|movie times|how to (?:hack|harm|kill)|make (?:a )?bomb)\b/i;
 const evidence = "Use only facts supported by a page you read. Cite that source for exam dates, vacancies and cut-offs. If unsupported, say you could not verify them.";
 
 export async function guard(ctx: ToolCtx, topic: string, page = false) {
   if (!can(ctx.scope.role, "assistant.use")) throw new AuthzError();
-  if (["student", "parent"].includes(ctx.scope.role) && (!study.test(topic) || (ctx.userText && !study.test(ctx.userText))))
+  const family = ["student", "parent"].includes(ctx.scope.role);
+  const followUp = /^(?:and\b|that\b|read\b|in \w+|translate\b|last year|more\b)/i.test(ctx.userText?.trim() ?? "");
+  if (family && [topic, ctx.userText ?? "", ...(followUp ? ctx.recentUserText?.slice(-2) ?? [] : [])].some(s => restricted.test(s)))
     throw new UserError("Please ask about a study or exam topic.");
   const roster = await ctx.db.select({ name: students.name, guardian: students.guardianName,
     phone: students.phone, guardianPhone: students.guardianPhone }).from(students)
@@ -33,7 +35,7 @@ export async function guard(ctx: ToolCtx, topic: string, page = false) {
           /\?[^#]*(?<![\p{L}\d])[6-9]\d{9}(?![\p{L}\d])/u.test(clean) ||
           [...clean.replace(/[\s().+-]/g, "").matchAll(/(?=(\d{10}))/g)].some(m => phones.has(m[1]))
         : boundary.out(clean) !== clean || /(?:\d[\s().+-]*){10}/.test(clean);
-      if (privateData || /(?:stu|phone|email)_[a-z]+_\d+|\bR\d+\b/i.test(clean))
+      if (privateData || (family && restricted.test(clean)) || /(?:stu|phone|email)_[a-z]+_\d+|\bR\d+\b/i.test(clean))
         throw new UserError("Please leave names, contact details and record references out of web requests.");
       if (!/%[0-9a-f]{2}/i.test(value)) return;
       value = decodeURIComponent(value).normalize("NFKC");

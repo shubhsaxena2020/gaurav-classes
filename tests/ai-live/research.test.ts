@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import https from "node:https";
 import { Readable } from "node:stream";
 import { allowed } from "@/server/ai/agent/web-robots";
-import { factsFrom, searches } from "@/server/ai/agent/web-research";
+import { day, factsFrom, searches } from "@/server/ai/agent/web-research";
 import { toolByName, type ToolCtx } from "@/server/ai/agent/tools";
 import { WorkResults } from "@/server/ai/agent/work";
 import { makeScope } from "@/server/scope";
@@ -12,6 +12,22 @@ vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "93.184.21
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("research", () => {
+  it("keeps calendar days independent of time zone", () => {
+    for (const tz of ["UTC", "Asia/Kolkata"]) {
+      vi.stubEnv("TZ", tz);
+      for (const raw of ["28 Dec 2026", "December 28, 2026", "28/12/2026", "2026-12-28T00:00:00+05:30"])
+        expect(day(raw)).toBe("2026-12-28");
+      expect(day("31 Feb 2026")).toBeNull();
+    }
+  });
+  it("keeps several ranked passages with rows and caps the total evidence", () => {
+    const body = Array.from({length: 100}, (_, i) => "Maths " + i + " | Arithmetic | Ratio | 15 marks").join("\n");
+    const pages = Array.from({length: 10}, (_, i) => ({ body, date: "", title: "Maths", links: [], url: "https://example.org/" + i }));
+    const facts = factsFrom(pages, "Maths ratio");
+    expect(facts[0].passages.length).toBeGreaterThanOrEqual(3);
+    expect(facts[0].passages[0]).toContain("Maths 0 | Arithmetic | Ratio | 15 marks");
+    expect(facts.flatMap(f => f.passages).join("").length).toBeLessThanOrEqual(9000);
+  });
   it("honours agent-specific and most specific paths", () => {
     const rules = "User-agent: *\nDisallow: /\nUser-agent: GauravClassesResearch\nDisallow: /papers/*\nAllow: /papers/notice$\n";
     expect(allowed(rules, "/")).toBe(true);
@@ -77,5 +93,10 @@ describe("research", () => {
     const delegated = await toolByName("web_search")!.prepare({ ...ctx }, { query: args.question });
     expect(delegated).toMatchObject({ model: { searched: 3, opened: 2 } });
     expect(fake.mock.calls.length - calls).toBe(3);
+    await tool.prepare(ctx, { ...args, queries: ["specific marks by topic"] });
+    expect(fake.mock.calls.length - calls).toBe(4);
+    expect(JSON.stringify(fake.mock.calls.at(-1))).toContain("specific marks by topic");
+    await tool.prepare(ctx, { ...args, queries: ["valid words", "9876543210"] });
+    expect(fake.mock.calls.length - calls).toBe(4);
   });
 });

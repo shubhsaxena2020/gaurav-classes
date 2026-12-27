@@ -125,7 +125,7 @@ export async function requestTurn(text: string, files: File[], signal: AbortSign
       });
       break;
     } catch (error) {
-      if (signal.aborted) { reply = { ...reply, error: "Stopped." }; break; }
+      if (signal.aborted) { reply = { ...reply, error: "Stopped showing this answer. It may still finish in your chat." }; break; }
       if (error instanceof AttachmentError) { reply = { ...reply, error: error.message }; break; }
       if (!attempt) {
         reply = { ...emptyReply, steps: [{ id: "retry", status: "running", label: "Reconnecting" }] };
