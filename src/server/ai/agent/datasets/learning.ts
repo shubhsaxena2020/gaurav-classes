@@ -73,7 +73,7 @@ export async function classes(ctx: ToolCtx, range: Range, child?: StudentContext
   return rows;
 }
 
-// An older attendance sheet without an occurrence covers its whole batch and date.
+// As in resolveTarget, a legacy sheet belongs to the first live class of its batch that day.
 export async function classAlerts(ctx: ToolCtx, today: string, includeMarked = false): Promise<Row[]> {
   const ids = (await workableBatches(ctx.db, ctx.scope)).map(b => b.id);
   if (!ids.length) return [];
@@ -83,7 +83,11 @@ export async function classAlerts(ctx: ToolCtx, today: string, includeMarked = f
     const missing = await db.select({ id: occurrence.id }).from(occurrence).where(and(
       inArray(occurrence.batchId, ids), eq(occurrence.date, yesterday), eq(occurrence.countsForAttendance, true),
       sql`not exists (select from attendance_sheets sh where sh.occurrence_id=${occurrence.id}
-        or (sh.occurrence_id is null and sh.batch_id=${occurrence.batchId} and sh.sheet_date=${occurrence.date}))`
+        or (sh.occurrence_id is null and sh.batch_id=${occurrence.batchId} and sh.sheet_date=${occurrence.date}
+          and ${occurrence.id}=(select first_class.id from timetable_occurrences first_class
+            where first_class.batch_id=sh.batch_id and first_class.date=sh.sheet_date
+              and first_class.status not in ('cancelled','rescheduled')
+            order by first_class.start_min,first_class.id limit 1)))`
     ));
     const unmarked = new Set(missing.map(r => r.id));
     return classes.filter(s => inScope(ctx.scope, s.branchId) && (includeMarked || s.date === today || unmarked.has(s.id)))

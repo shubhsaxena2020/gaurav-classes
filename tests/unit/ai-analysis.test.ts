@@ -18,8 +18,8 @@ const context = async (id: string) => ({ db, scope: makeScope((await loadAuthedU
 beforeAll(async () => {
   db = await createTestDb("multi");
 }, 150000);
-async function report(topic: string, id = ids.owner) {
-  const card = await refreshReport(await context(id), { tool: "insights", args: { topic } });
+async function report(topic: string, id = ids.owner, asOf = now) {
+  const card = await refreshReport({ ...await context(id), now: asOf }, { tool: "insights", args: { topic } });
   if (card.type !== "report") throw Error("Missing report");
   return card.sections;
 }
@@ -148,4 +148,27 @@ it("counts wrong responses from the whole released paper, skips are not wrong", 
   }
   const sections = await report("teaching");
   expect(sections[2].rows).toContainEqual(["Class 10 Morning", "Review sample", "1", "2", "3", "66.7%"]);
+});
+it("shows one reason per call and flags missed sheets and missing cover on the right dates", async () => {
+  const asOf=new Date(+now+7*86400000), today=todayIST(asOf), batchId=ids.batchGnMaths10, branchId=ids.geeta;
+  const sheets=await db.insert(s.attendanceSheets).values([-4,-3,-2].map(days=>({
+    branchId,batchId,sheetDate:addDays(today,days),rosterSize:3,
+  }))).returning();
+  await db.insert(s.attendanceExceptions).values(sheets.map(sheet=>({sheetId:sheet.id,studentId:ids.stuAarav,code:"absent" as const})));
+  const calls=(await report("students",ids.owner,asOf))[0].rows!.filter(r=>r[0]==="Aarav Demo Sharma");
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toHaveLength(2);
+  expect(calls[0][1]).toBe("3 consecutive absences");
+  const dates=[today,addDays(today,-1)];
+  await db.insert(s.timetableOccurrences).values(dates.map(date=>({
+    branchId,batchId,date,teacherId:null,subject:"Extra review",status:"extra" as const,source:"exception" as const,
+    startMin:1210,endMin:1250,countsForAttendance:true,
+  })));
+  // A legacy sheet covers the first lesson only. A second session still needs attendance.
+  await db.insert(s.attendanceSheets).values({batchId,branchId,sheetDate:dates[1],rosterSize:3});
+  await db.insert(s.timetableOccurrences).values({branchId,batchId,date:dates[1],startMin:300,endMin:350,subject:"First lesson",source:"exception",status:"extra"});
+  const classes=(await report("teaching",ids.owner,asOf))[3].rows!;
+  expect(classes).toContainEqual([today,"Class 10 Morning",expect.any(String),"No teacher assigned"]);
+  expect(classes).toContainEqual([dates[1],"Class 10 Morning",expect.stringMatching(/8:10|20:10/),"Attendance not marked"]);
+  expect(classes).not.toContainEqual([dates[1],"Class 10 Morning",expect.stringMatching(/5:00/),"Attendance not marked"]);
 });
