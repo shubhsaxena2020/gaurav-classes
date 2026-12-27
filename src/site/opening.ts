@@ -115,7 +115,7 @@ export function opening(section: HTMLElement, wake: () => void, signal: AbortSig
   contact.renderOrder = 2;
   sheet.add(contact);
   root.add(sheet, pen);
-  let age = 0;
+  const started = performance.now();
   section.addEventListener("pointermove", (event) => {
     if (event.pointerType !== "mouse") return;
     target.set(Math.max(-1.25, (event.clientX / innerWidth - .65) * 6), (.58 - event.clientY / innerHeight) * 4);
@@ -124,7 +124,7 @@ export function opening(section: HTMLElement, wake: () => void, signal: AbortSig
   return {
     root,
     update(t, travel, phone, dt) {
-      age += dt;
+      const age = (performance.now()-started)/1000;
       const lift = ease(t/.72);
       section.style.setProperty("--leave",String(ease(t/.34)));
       zoom.value = lift;
@@ -153,7 +153,7 @@ export function opening(section: HTMLElement, wake: () => void, signal: AbortSig
         states.needsUpdate = true;
       }
       root.rotation.z = 0;
-      return filling || age < 1.5 || point.distanceToSquared(target) > .00001;
+      return filling || age < 1.1 || point.distanceToSquared(target) > .00001;
     },
   };
 }

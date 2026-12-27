@@ -60,7 +60,7 @@ function lamp(){
   return group;
 }
 
-export function day(section:HTMLElement,wake:()=>void,signal:AbortSignal):Beat {
+export function day(section:HTMLElement,wake:()=>void,signal:AbortSignal,key:T.DirectionalLight):Beat {
   const root=new T.Group(), desk=new T.Group(), pen=pencil(), light=lamp();
   const uniforms={
     day:{value:0}, night:{value:0}, ray:{value:new T.Vector2()}, radius:{value:5},
@@ -105,8 +105,7 @@ export function day(section:HTMLElement,wake:()=>void,signal:AbortSignal):Beat {
   desk.add(floor,pen);
   root.add(desk,light);
   const sun=new T.Mesh(new T.CircleGeometry(.46,64),new T.MeshBasicMaterial({color:"#fff5bc"}));
-  const key=new T.DirectionalLight("#ffba62",2);
-  root.add(sun,key,key.target);
+  root.add(sun);
   const rows=section.querySelectorAll("button");
   let selected=-1, cursor=0;
   section.addEventListener("pointermove",e=>{cursor=e.clientX/innerWidth-.5;wake()},{signal});
