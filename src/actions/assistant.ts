@@ -42,10 +42,10 @@ export async function sendAssistantMessage(text: string): Promise<AssistantReply
 }
 
 /** The person pressed Confirm on a preview card. */
-export async function confirmAssistantAction(id: string): Promise<ConfirmReply> {
+export async function confirmAssistantAction(id: string, omit?: number[]): Promise<ConfirmReply> {
   try {
     const u = await requirePerm("assistant.use");
-    const out = await confirmPending(await getDb(), scopeOf(u), String(id), { ip: await clientIp() });
+    const out = await confirmPending(await getDb(), scopeOf(u), String(id), { ip: await clientIp(), omit });
     if (!out.ok) return { ok: false, error: out.error, refreshed: out.refreshed };
     for (const p of ["/students", "/batches", "/attendance", "/announcements", "/tests", "/dashboard", "/admissions", "/homework", "/timetable", "/classes", "/inbox", "/study"]) revalidatePath(p);
     revalidatePath("/fees", "layout");

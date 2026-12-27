@@ -8,6 +8,7 @@ import { ROLE_LABEL } from "@/lib/permissions";
 import { studyTurn } from "./study";
 import "./reports";
 import "./data";
+import "./actions";
 import "./authoring";
 import "./operations";
 import { attachment } from "./files";
