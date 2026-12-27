@@ -93,10 +93,20 @@
   filter: blur(5px);
   transition: transform .35s;
 }
-.ride:is(:hover,:focus-visible) img { transform: translateY(-4%) rotate(-14deg) scale(1.06); }
+.ride:is(:hover,:focus-visible) img { transform: translateY(-3%) rotate(-14deg) scale(1.045); }
 .ride:hover::before { transform: scale(.7); }
 .ride .streaks { position: absolute; width: 130%; left: -14%; top: 6%; fill: var(--gold); transition: transform .5s; }
 .ride:hover .streaks { transform: scale(1.1); }
+@media (prefers-reduced-motion: no-preference) {
+  .grid > :first-child img, .landmark img { view-transition-name: ssc-building; }
+  .streaks path { transform-box: fill-box; transform-origin: center; animation: flash .55s .18s both; }
+  .streaks path:nth-child(2) { animation-delay: .28s; transform-origin: left; }
+  .try path { stroke-dasharray: 220; animation: draw .55s .4s both; }
+  .ride:hover .streaks path:first-child { animation: toot .22s 2 alternate; transform-origin: right; }
+}
+@keyframes flash { from { transform: scale(0); } 70% { transform: scale(1.2); } to { transform: scale(1); } }
+@keyframes draw { from { stroke-dashoffset: 220; } to { stroke-dashoffset: 0; } }
+@keyframes toot { to { transform: scale(1.35); } }
 .try {
   font: 700 clamp(28px,2.6vw,65px)/1 var(--script), cursive;
   display: flex;
@@ -168,7 +178,7 @@
 .questions details { border-bottom: solid 2px; }
 .questions summary { gap: 20px; justify-content: space-between; padding: 22px 0; font-weight: 750; font-size: clamp(20px,1.85vw,38px); letter-spacing: -.02em; }
 .questions summary::-webkit-details-marker { display: none; }
-.questions [open] svg { transform: rotate(45deg); }
+.questions [open] summary svg { transform: rotate(45deg); }
 .questions details p { padding-bottom: 25px; max-width: 54ch; }
 .questions a { text-decoration: underline; text-underline-offset: 3px; font-weight: 750; }
 .questions .phone { display: inline; font: inherit; white-space: nowrap; font-weight: 750; }
@@ -212,7 +222,7 @@
 }
 .landmark { position: absolute; width: 53%; top: 48%; right: 2%; translate: 0 -50%; }
 .landmark svg { position: absolute; top: 2%; width: 100%; }
-.landmark img { position: relative; width: 87%; margin: 3vw auto 0; rotate: 4deg; filter: drop-shadow(0 2vw 1vw #13355738); }
+.landmark img { position: relative; width: 87%; margin: 3vw auto 0; rotate: 2deg; filter: drop-shadow(0 2vw 1vw #13355738); }
 .sscCopy { width: 43%; }
 .sscCopy p { font-size: clamp(20px,1.72vw,36px); font-weight: 650; letter-spacing: -.02em; margin-bottom: 1.35em; max-width: 35ch; }
 .sscCopy p a { text-decoration: underline; text-underline-offset: 4px; }

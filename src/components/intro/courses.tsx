@@ -21,8 +21,9 @@ export function Courses() {
             <Image src={`/brand/${name.toLowerCase()}.webp`} alt="" width={420} height={420} unoptimized />
             {isSSC ? <ArrowUpRight aria-hidden /> : <Phone aria-hidden />}
           </>;
+          // A document navigation carries the miniature into the course hero via the browser's view transition.
           return isSSC
-            ? <Link key={name} href="/courses/ssc" aria-label="SSC course">{content}</Link>
+            ? <a key={name} href="/courses/ssc" aria-label="SSC course">{content}</a>
             : <button key={name} aria-label={`Ask about ${name} coaching`} aria-haspopup="dialog"
                 onClick={() => { setExam(name); dialog.current?.showModal(); }}>{content}</button>;
         })}

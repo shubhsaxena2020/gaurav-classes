@@ -17,7 +17,7 @@ export default function SSCPage() {
   return (
     <Site course>
       <section className={s.ssc}>
-        <Link href="/#courses" className={s.back}><ArrowLeft /> All courses</Link>
+        <a href="/#courses" className={s.back}><ArrowLeft /> All courses</a>
         <h1>SSC <span>coaching</span></h1>
         <div className={s.landmark}>
           <svg viewBox="0 0 600 500" aria-hidden>
