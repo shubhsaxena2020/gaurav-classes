@@ -18,9 +18,8 @@ import {
 import { listFeePlans } from "../../../fees";
 import { listStaff, updateStaff } from "../../../staff";
 import type { ToolCtx } from "../tools";
-import { action, add, batch, branch, change, day, describe, edit, need, pick, remove, text } from "./base";
+import { action, batch, branch, change, day, describe, need, pick, text } from "./base";
 
-const active = /\b(open|close|activate|reactivate|deactivate|active|inactive|enable|disable)\b/i;
 const course = async (c: ToolCtx, name: string) => pick(await listProgrammes(c.db, c.scope), name, (r) => r.name, "course");
 // The programme catalogue is global. Only programmes.manage may use the owner's global scope.
 const globalCatalogue = (c: ToolCtx) => ({ ...c.scope, all: true });
@@ -32,7 +31,6 @@ export const academic = [
     "save_batch",
     "Create or edit a batch and assign its teachers",
     "batches.manage",
-    /\b(add|create|edit|assign|change|update|rename|set|replace)\b/i,
     z.strictObject({
       batch: text.optional().describe("Existing batch to edit. Omit for creation."),
       branch: text.optional(),
@@ -107,7 +105,7 @@ export const academic = [
       );
     },
   ),
-  action("batch_active", "Open or close a batch", "batches.manage", active, z.strictObject({ batch: text, active: z.boolean() }), async (c, v) => {
+  action("batch_active", "Open or close a batch", "batches.manage", z.strictObject({ batch: text, active: z.boolean() }), async (c, v) => {
     const b = pick(await listBatches(c.db, c.scope, { includeInactive: true }), v.batch, (r) => r.name, "batch");
     return change(b.name, b.active ? "Open" : "Closed", v.active ? "Open" : "Closed", b, (db) => setBatchActive(db, c.scope, b.id, v.active, c.ip));
   }),
@@ -115,7 +113,6 @@ export const academic = [
     "save_course",
     "Create or edit a course",
     "programmes.manage",
-    /\b(create|add|edit|rename|change|update)\b/i,
     z.strictObject({ course: text.optional().describe("Current course, omit for new"), name: text, description: text.optional() }),
     async (c, v) => {
       const p = v.course ? await course(c, v.course) : null;
@@ -129,7 +126,6 @@ export const academic = [
     "course_active",
     "Activate or deactivate a course",
     "programmes.manage",
-    active,
     z.strictObject({ course: text, active: z.boolean() }),
     async (c, v) => {
       const p = await course(c, v.course);
@@ -138,7 +134,7 @@ export const academic = [
       );
     },
   ),
-  action("add_subject", "Add a subject to a course", "programmes.manage", add, z.strictObject({ course: text, subject: text }), async (c, v) => {
+  action("add_subject", "Add a subject to a course", "programmes.manage", z.strictObject({ course: text, subject: text }), async (c, v) => {
     const p = await course(c, v.course);
     return change(p.name, "New subject", v.subject, p, (db) => addSubject(db, globalCatalogue(c), p.id, v.subject, c.ip));
   }),
@@ -146,7 +142,6 @@ export const academic = [
     "remove_subject",
     "Remove a subject from a course",
     "programmes.manage",
-    remove,
     z.strictObject({ course: text, subject: text }),
     async (c, v) => {
       const p = await course(c, v.course),
@@ -158,7 +153,6 @@ export const academic = [
     "edit_staff",
     "Edit staff contact details or branches",
     "staff.manage",
-    edit,
     z.strictObject({
       staff: text,
       name: text.optional(),

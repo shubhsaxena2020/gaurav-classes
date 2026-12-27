@@ -3,7 +3,7 @@ import { addDays, formatINR, todayIST } from "@/lib/money";
 import { clean, enrolStudent, moveEnrolment, getStudent, listEnrolments, setEnrolmentStatus, setStudentActive, updateStudent } from "../../../students";
 import { computeFee, enrolmentFees, listFeePlans, listPayments, refundPayment, setEnrolmentFee } from "../../../fees";
 import { toolByName, type ToolCtx } from "../tools";
-import { action, Ask, batch, change, day, describe, edit, money, need, pick, student, text } from "./base";
+import { action, Ask, batch, change, day, describe, money, need, pick, student, text } from "./base";
 
 const fields = {
   name: text,
@@ -24,7 +24,6 @@ export const students = [
     "add_student",
     "Admit a student with an optional batch",
     "students.manage",
-    /\b(add|admit|register|enroll?)\b/i,
     z.strictObject({ ...fields, branch: text.optional(), batch: text.optional(), allowDuplicatePhone: z.boolean().optional() }),
     async (c, v) => {
       const old = toolByName("add_student")!;
@@ -44,7 +43,6 @@ export const students = [
     "edit_student",
     "Edit student or guardian details",
     "students.manage",
-    edit,
     z.strictObject({ student: text, changes: z.strictObject(fields).partial() }),
     async (c, { student: key, changes }) => {
       const s = need(await getStudent(c.db, c.scope, (await student(c, key)).id), "Which student?");
@@ -59,7 +57,6 @@ export const students = [
     "student_active",
     "Activate or deactivate a student",
     "students.manage",
-    /\b(deactivate|activate|reactivate|disable|enable|inactive|active)\b/i,
     z.strictObject({ student: text, active: z.boolean() }),
     async (c, v) => {
       const s = need(await getStudent(c.db, c.scope, (await student(c, v.student, undefined, true)).id), "Which student?");
@@ -72,7 +69,6 @@ export const students = [
     "enrol_student",
     "Enrol a student in a batch",
     "students.manage",
-    /\b(enroll?|join|add|assign)\b/i,
     z.strictObject({ ...member, joined: day.optional() }),
     async (c, v) => {
       const b = await batch(c, v.batch),
@@ -89,7 +85,6 @@ export const students = [
     "leave_batch",
     "Drop or complete an enrolment",
     "students.manage",
-    /\b(drop|leave|remove|withdraw|complete)\b/i,
     z.strictObject({ ...member, status: z.enum(["dropped", "completed"]) }),
     async (c, v) => {
       const e = await enrolment(c, v);
@@ -102,13 +97,12 @@ export const students = [
     "move_batch",
     "Move a student or an entire active roster",
     "students.manage",
-    /\b(move|transfer|shift|switch)\b/i,
     z.strictObject({ student: text.describe("Name or exactly ALL if explicitly requested"), from: text, to: text, fees: z.enum(["carry","keep"]).optional().describe("Ask first unless explicitly told to preserve fees. Keep cancels the move.") }),
     async (c, v) => {
       const from = await batch(c, v.from),
         to = await batch(c, v.to);
       if (from.id === to.id || from.branchId !== to.branchId) throw new Ask("Choose two different batches of the same branch.");
-      if (v.student === "ALL" && !c.actionId && !/\b(all|every|entire|whole)\b/i.test(c.userText ?? "")) throw new Ask("Which students should move?");
+      if (v.student === "ALL" && !c.actionId && !/\b(all|every|entire|whole)\b/i.test([...(c.recentUserText ?? []), c.userText].join(" "))) throw new Ask("Which students should move?");
       const rows =
         v.student === "ALL"
           ? await listEnrolments(c.db, c.scope, { batchId: from.id, status: "active" })
@@ -135,7 +129,6 @@ export const students = [
     "assign_fee_plan",
     "Assign a fee plan before a payment",
     "fees.manage",
-    /\b(assign|apply|change|set)\b/i,
     z.strictObject({ ...member, plan: text, discount: money.optional(), reason: text.optional() }),
     async (c, v) => {
       const e = await enrolment(c, v);
@@ -165,7 +158,6 @@ export const students = [
     "refund",
     "Refund a receipt",
     "fees.refund",
-    /\b(refund|return money)\b/i,
     z.strictObject({
       receipt: text,
       amount: money,

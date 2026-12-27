@@ -4,6 +4,7 @@ import { z } from "zod";
 import { aiPendingActions, auditLog } from "@/db/schema";
 import type { DB } from "@/db";
 import { AuthzError, UserError } from "@/lib/errors";
+import { readOnlyRequest } from "../change-request";
 import { aiScope } from "../call";
 import { defineTool, registerTool, type Prepared, type ToolCtx } from "../tools";
 import { Ask, type Plan, type Undo } from "./base";
@@ -119,13 +120,9 @@ registerTool(
             card: pageFor(ctx, "staff/new"),
             summary: "Add this account on the Staff page. Keep passwords out of chat.",
           };
-        const intent = req.action === "undo" ? /\b(undo|revert)\b/i : entry(ctx, req.action).intent;
-        const message = (ctx.userText ?? "").split(/\r?\n/)[0];
-        if (
-          !intent.test(message) ||
-          /\b(do not|don't|never|how (to|can|do)|explain|summari[sz]e|what if|without)\b/i.test(message) ||
-          !requested(req, message, !!ctx.tainted || !!ctx.attachments?.length)
-        )
+        if (req.action !== "undo") entry(ctx, req.action);
+        const values = Array.isArray(req.values) ? req.values : [req.values];
+        if (readOnlyRequest(ctx.userText ?? "", ctx.recentUserText, !!ctx.tainted || !!ctx.attachments?.length, req.action, values))
           return { kind: "error", message: "Please ask for this change in your own message." };
         return (await build(ctx, req)).preview;
       } catch (e) {
@@ -173,26 +170,3 @@ registerTool(
     },
   }),
 );
-
-// Data may fill fields, but a verb in an unrelated request must not authorise another operation.
-function requested(req: Request, message: string, external: boolean) {
-  if (
-    /^(?:please )?(?:read|list|show|find|describe|review|analyse|analyze|check|what|which|who|when|is|has|did)\b/i.test(message.trim()) &&
-    !/\b(and|then|also)\b/i.test(message)
-  )
-    return false;
-  if (external && req.action !== "undo") {
-    const subjects = req.action.split("_").filter((k) => !["add", "edit", "remove", "save", "change", "ask", "request", "set", "start"].includes(k));
-    if (!subjects.some((k) => message.toLowerCase().includes(k)) && !/\b(admit|enrol|enroll|refund|substitute)\b/i.test(message)) return false;
-  }
-  const rows = Array.isArray(req.values) ? req.values : [req.values];
-  return rows.every((v) => {
-    if (req.action === "decide_request") return (v.decision === "approve" ? /\b(approve|accept)\b/i : /\b(reject|deny|decline)\b/i).test(message);
-    if (req.action === "change_class") return (v.action === "cancel" ? /\bcancel\b/i : /\b(change|move|shift|reschedule|switch)\b/i).test(message);
-    if (req.action.endsWith("_active"))
-      return (v.active ? /\b(activate|reactivate|active|enable|open)\b/i : /\b(deactivate|inactive|disable|close)\b/i).test(message);
-    if (req.action === "order_status" && v.status === "Cancelled") return /\bcancel\b/i.test(message);
-    if (v.allowDuplicatePhone) return /\b(anyway|duplicate|same (phone|mobile))\b/i.test(message);
-    return true;
-  });
-}
