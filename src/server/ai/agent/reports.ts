@@ -12,7 +12,10 @@ import { collectionsReport } from "../../reports";
 import { searchStaffStudents, staffStudent } from "../../student-access";
 import { listTests, studentResult, studentTests, testResults } from "../../tests";
 import { resolveBatch } from "./resolve";
-import { defineTool, registerTool, toolsFor, type ToolCtx } from "./tools";
+import { can } from "@/lib/permissions";
+import { defineTool, registerTool, toolByName, type ToolCtx } from "./tools";
+import "./data";
+import { WorkResults } from "./work";
 import type { CardSource, ChartCard, ReportCard } from "./events";
 
 type LiveCard = ChartCard | ReportCard;
@@ -26,7 +29,7 @@ function answer(tool: string, args: Record<string, unknown>, card: LiveCard) {
 }
 
 registerTool(defineTool({
-  name: "collections", perm: "fees.view", kind: "read",
+  hidden: true, name: "collections", perm: "fees.view", kind: "read",
   description: "Live chart of net fees collected by day (this month by default) or month (last 12 months). For who to call also use top_dues.",
   schema: z.strictObject({ group: z.enum(["day", "month"]).optional(), from: z.iso.date().optional(), to: z.iso.date().optional() }),
   async prepare(ctx, a) {
@@ -46,7 +49,7 @@ registerTool(defineTool({
 }));
 
 registerTool(defineTool({
-  name: "dues_by_batch", perm: "fees.view", kind: "read", untrustedText: true,
+  hidden: true, name: "dues_by_batch", perm: "fees.view", kind: "read", untrustedText: true,
   description: "Live chart of outstanding fees and overdue amounts by batch.",
   schema: z.strictObject({}),
   async prepare(ctx) {
@@ -66,7 +69,7 @@ registerTool(defineTool({
 }));
 
 registerTool(defineTool({
-  name: "attendance_trend", perm: "attendance.mark", kind: "read", untrustedText: true,
+  hidden: true, name: "attendance_trend", perm: "attendance.mark", kind: "read", untrustedText: true,
   description: "Attendance chart for one batch over six months, or all your classes over 30 days.",
   schema: z.strictObject({ batch: name.optional() }),
   async prepare(ctx, a) {
@@ -89,7 +92,7 @@ registerTool(defineTool({
 }));
 
 registerTool(defineTool({
-  name: "test_results", perm: "tests.manage", kind: "read", untrustedText: true,
+  hidden: true, name: "test_results", perm: "tests.manage", kind: "read", untrustedText: true,
   description: "Test results by batch and weak topics. Analyses up to six recent closed tests with submissions. Optionally filter by batch or test title.",
   schema: z.strictObject({ batch: name.optional(), test: name.optional() }),
   async prepare(ctx, a) {
@@ -146,7 +149,7 @@ export async function progressCard(ctx: ToolCtx, student: StudentContext, source
 }
 
 registerTool(defineTool({
-  name: "student_progress", perm: "remarks.view", kind: "read", untrustedText: true,
+  hidden: true, name: "student_progress", perm: "remarks.view", kind: "read", untrustedText: true,
   description: "One student's full progress report with released scores, ranks, topics and attendance.",
   schema: z.strictObject({ student: name }),
   async prepare(ctx, a) {
@@ -162,7 +165,7 @@ registerTool(defineTool({
 }));
 
 registerTool(defineTool({
-  name: "centre_overview", perm: "brief.manage", kind: "read", untrustedText: true,
+  hidden: true, name: "centre_overview", perm: "brief.manage", kind: "read", untrustedText: true,
   description: "Owner's overview of student numbers, collections, overdue fees and attendance across branches.",
   schema: z.strictObject({}),
   async prepare(ctx) {
@@ -180,7 +183,7 @@ registerTool(defineTool({
 }));
 
 export const refreshSource = z.strictObject({
-  tool: z.enum(["collections", "dues_by_batch", "attendance_trend", "test_results", "student_progress", "centre_overview", "my_progress"]),
+  tool: z.enum(["collections", "dues_by_batch", "attendance_trend", "test_results", "student_progress", "centre_overview", "my_progress", "query_data", "person_report", "make_chart"]),
   args: z.record(z.string(), z.unknown()),
 });
 
@@ -195,9 +198,21 @@ export async function refreshReport(ctx: ToolCtx, source: CardSource): Promise<L
     if ((await studentTests(ctx.db, student)).some(t => t.state === "in_progress")) throw new AuthzError();
     return progressCard(ctx, student, source);
   }
-  const read = toolsFor(ctx.scope.role).find(t => t.name === tool && t.kind === "read");
-  if (!read) throw new AuthzError();
-  const result = await read.prepare(ctx, read.schema.parse(args));
+  const read = toolByName(tool);
+  if (!read || read.kind !== "read" || !can(ctx.scope.role, read.perm)) throw new AuthzError();
+  let request = tool === "query_data" ? { ...args, show: true } : args;
+  if (tool === "make_chart") {
+    // Never accept rows, a caller-supplied reference, or nested chart sources from the browser.
+    const { input, ...chart } = args;
+    const base = refreshSource.extend({ tool: z.enum(["query_data", "person_report"]) }).parse(input);
+    const { table, ...params } = base.args;
+    ctx = { ...ctx, results: new WorkResults() };
+    await refreshReport(ctx, { tool: base.tool, args: params });
+    const data = ctx.results!.all().find(r => r.source.args.table === table);
+    if (!data) throw new AuthzError();
+    request = { ...chart, ref: data.ref };
+  }
+  const result = await read.prepare(ctx, read.schema.parse(request));
   if (result.kind !== "answer" || (result.card?.type !== "chart" && result.card?.type !== "report")) throw new UserError("This report is no longer available.");
   return result.card;
 }

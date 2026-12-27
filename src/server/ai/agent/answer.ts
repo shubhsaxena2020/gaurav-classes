@@ -1,3 +1,20 @@
+/** A follow-up can only transform the result on screen. No free-form names or new targets. */
+export function followUps(items: string[], question: string, answer: string, tools: string[], hasRecords: boolean) {
+  if (!hasRecords || !answer || /\b(?:couldn’t|cannot|unable|no matching|not found|no records)\b/i.test(answer)) return [];
+  const seen = new Set<string>();
+  return items.filter(item => {
+    const action = /^(?:(?:graph|chart|plot) (?:it|this|these results)|(?:make|draw|show) a (?:bar |line )?(?:graph|chart))$/i.test(item) ? "chart"
+      : /^(?:export|make|create|download) (?:(?:it|this|this report) (?:as|to) )?(?:a |an )?(?:pdf|excel|xlsx|csv|word|docx|powerpoint|pptx)(?: file| of (?:it|this))?$/i.test(item) ? "file"
+      : /^summari[sz]e (?:it|this|this report|these results)$/i.test(item) ? "summary" : "";
+    if (!action || seen.has(action)) return false;
+    if (action === "chart" && (!tools.includes("make_chart") || !/\d/.test(answer) || /\b(graph|chart|plot)\b/i.test(question))) return false;
+    if (action === "file" && (!tools.includes("make_file") || /\b(pdf|excel|xlsx|csv|word|docx|powerpoint|pptx|export|download|file)\b/i.test(question))) return false;
+    if (action === "summary" && (answer.length < 400 || /\b(summary|summari[sz]e|brief)\b/i.test(question))) return false;
+    seen.add(action);
+    return true;
+  });
+}
+
 /** Keep even a partially streamed NEXT marker off screen. */
 export function splitAnswer(raw: string, streaming = false) {
   const marker = /^[ \t]*NEXT:[ \t]*(.*)$/im.exec(raw);

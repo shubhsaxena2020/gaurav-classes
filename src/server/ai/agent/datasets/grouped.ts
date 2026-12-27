@@ -1,0 +1,106 @@
+import { sql, type SQL } from "drizzle-orm";
+import { todayIST } from "@/lib/money";
+import { workableBatches } from "../../../access";
+import { execRows } from "../../../attendance";
+import type { ToolCtx } from "../tools";
+import type { Dataset, Range, Row } from "./base";
+import type { Query } from "./query";
+
+// Only catalogue columns and fixed operators enter this statement. Group the day rows, not individual exceptions.
+export async function groupedRows(ctx: ToolCtx, ds: Dataset, range: Range, q: Query) {
+  if (!["attendance", "batch_attendance", "submissions"].includes(ds.name) || !ds.columns.some(c => c.key === "student_id" || c.key === "batch_id")) return;
+  const allowed = new Set(ds.columns.map(c => c.key));
+  const groups = (q.group_by ?? []).map(g => typeof g === "string" ? { column: g, period: undefined } : g);
+  const measures = q.measures?.length ? q.measures : [{ column: "*", fn: "count" } as const];
+  if (groups.some(g => !allowed.has(g.column)) || measures.some(m => !allowed.has(m.column) && !(m.fn === "count" && m.column === "*"))) return;
+  const keys = groups.map(g => {
+    const k = sql.identifier(g.column);
+    if (g.period === "month") return sql`to_char(${k}::date,'YYYY-MM') as ${k}`;
+    if (g.period === "week") return sql`date_trunc('week',${k}::date)::date::text as ${k}`;
+    return sql`${k}`;
+  });
+  const values = measures.map(m => {
+    const k = sql.identifier(m.column);
+    const alias = sql.identifier(m.column === "*" ? "count" : m.fn + "_" + m.column);
+    if (m.fn === "count_distinct") return sql`count(distinct ${k})::int as ${alias}`;
+    if (m.fn === "count") return sql`count(${m.column === "*" ? sql`*` : k})::int as ${alias}`;
+    const expr = sql`${sql.raw(m.fn)}(${k})`;
+    return ds.columns.find(c => c.key === m.column)?.type === "date" ? sql`${expr} as ${alias}` : sql`${expr}::float8 as ${alias}`;
+  });
+  const ids = (await workableBatches(ctx.db, ctx.scope)).map(b => b.id).filter(id => !range.batchIds || range.batchIds.includes(id));
+  const list = (items: string[]) => items.length ? sql.join(items.map(id => sql`${id}::uuid`), sql`,`) : sql`null`;
+  const dates = (date: SQL) => sql`${range.from ? sql`and ${date}>=${range.from}` : sql``} ${range.to ? sql`and ${date}<=${range.to}` : sql``}`;
+  const pupil = range.studentIds ? sql`and st.id in (${list(range.studentIds)})` : sql``;
+  const batchOnly = ds.name === "batch_attendance";
+  const tasks = ds.name === "submissions";
+  const sheets = sql`select id,batch_id,branch_id,sheet_date,occurrence_id,purchase_ids from attendance_sheets
+      where counts and batch_id in (${list(ids)}) ${dates(sql`sheet_date`)}`;
+  let source = tasks ? sql`
+    select b.name batch, st.id student_id, st.name student, h.title homework,h.subject,h.due_on::text date,
+      case when d.done_at is not null then 'done' when h.due_on<${todayIST(ctx.now)} then 'overdue' else 'pending' end status,
+      (d.done_at at time zone 'Asia/Kolkata')::date::text submitted
+    from homework h join batches b on b.id=h.batch_id join enrolments en on en.batch_id=h.batch_id and en.status='active'
+    join students st on st.id=en.student_id and st.active and st.deleted_at is null and st.branch_id=h.branch_id
+    left join homework_done d on d.homework_id=h.id and d.student_id=st.id
+    where h.deleted_at is null and h.batch_id in (${list(ids)}) ${dates(sql`h.due_on`)} ${pupil}` : sql`
+    with sheets as (${sheets}), members as (
+      select sh.id, sh.batch_id, sh.branch_id, sh.sheet_date, en.student_id from sheets sh
+      join enrolments en on en.batch_id=sh.batch_id and en.status='active' and en.joined_on<=sh.sheet_date
+      union all
+      select sh.id,sh.batch_id,sh.branch_id,sh.sheet_date,buyer.id::uuid from sheets sh
+      cross join lateral jsonb_array_elements_text(sh.purchase_ids) buyer(id)
+      where sh.occurrence_id is not null and not exists (select from enrolments en where en.batch_id=sh.batch_id
+        and en.status='active' and en.joined_on<=sh.sheet_date and en.student_id=buyer.id::uuid)
+    ), daily as (
+      select ${batchOnly ? sql`null::uuid` : sql`st.id`} student_id, m.batch_id, m.sheet_date::text date,
+        count(*)::int classes,count(*) filter(where x.code is null)::int present,count(*) filter(where x.code='late')::int late,
+        count(*) filter(where x.code='absent')::int absent,count(*) filter(where x.code='leave')::int "leave",count(*) filter(where x.code='medical')::int medical
+      from members m join students st on st.id=m.student_id and st.branch_id=m.branch_id and st.active and st.deleted_at is null
+      left join attendance_exceptions x on x.sheet_id=m.id and x.student_id=m.student_id
+      where true ${pupil} group by 1,2,3
+    ) select d.*, b.name batch, s.name student, round((classes-absent)*100.0/classes,1) percent,
+      concat_ws(', ',case when present>0 then 'present' end,case when late>0 then 'late' end,case when absent>0 then 'absent' end,
+        case when "leave">0 then 'leave' end,case when medical>0 then 'medical' end) status
+      from daily d join batches b on b.id=d.batch_id left join students s on s.id=d.student_id`;
+  const filters: SQL[] = [];
+  for (const f of q.filters ?? []) {
+    if (["student", "student_id", "batch", "batch_id"].includes(f.column) && ["is", "in", "contains"].includes(f.op)) continue;
+    if (!allowed.has(f.column) || !["is","not","lt","lte","gt","gte"].includes(f.op) || Array.isArray(f.value)) return;
+    const op = { is: "=", not: "<>", lt: "<", lte: "<=", gt: ">", gte: ">=" }[f.op as "is"];
+    if (ds.columns.find(c => c.key === f.column)?.type !== "number" || !Number.isFinite(Number(f.value))) return;
+    filters.push(sql`${sql.identifier(f.column)} ${sql.raw(op)} ${Number(f.value)}`);
+  }
+  // For additive reports, a cohort joining on the same date contributes one count per sheet.
+  // Purchased lessons can have a different roster each time and need the full day grouping.
+  let n = sql`count(*)::int`, distinct = sql`count(distinct student_id)::int`;
+  if (!tasks && !batchOnly && !filters.length && groups.every(g => ["date","batch","batch_id"].includes(g.column)) &&
+      measures.every(m => m.fn === "sum" && m.column !== "percent") &&
+      !execRows(await ctx.db.execute(sql`select from (${sheets}) s where occurrence_id is not null and jsonb_array_length(purchase_ids)>0 limit 1`)).length) {
+    const roster = sql`select en.batch_id,en.joined_on,st.id from enrolments en join students st on st.id=en.student_id
+      and st.branch_id=en.branch_id and st.active and st.deleted_at is null
+      where en.status='active' and en.batch_id in (${list(ids)}) ${pupil}`;
+    source = sql`with sheets as (${sheets}), roster as (${roster}),
+      cohorts as (select batch_id, joined_on, count(*) size from roster group by 1,2),
+      sizes as (select sh.id,sh.batch_id,sh.sheet_date,sum(c.size) size from sheets sh
+        join cohorts c on c.batch_id=sh.batch_id and c.joined_on<=sh.sheet_date group by 1,2,3),
+      exceptions as (select sh.id,count(*) marked,count(*) filter(where code='absent') absent,
+        count(*) filter(where code='late') late,count(*) filter(where code='leave') excused,count(*) filter(where code='medical') medical
+        from sheets sh join attendance_exceptions x on x.sheet_id=sh.id
+        join roster r on r.id=x.student_id and r.batch_id=sh.batch_id and r.joined_on<=sh.sheet_date group by 1)
+      select b.id batch_id,b.name batch,s.sheet_date::text date,max(s.size) pupils,sum(s.size) classes,
+        sum(s.size-coalesce(e.marked,0)) present,coalesce(sum(e.absent),0) absent,coalesce(sum(e.late),0) late,
+        coalesce(sum(e.excused),0) "leave",coalesce(sum(e.medical),0) medical
+        from sizes s join batches b on b.id=s.batch_id left join exceptions e on e.id=s.id group by 1,2,3`;
+    n = sql`coalesce(sum(pupils),0)::int`;
+    distinct = sql`(select count(distinct r.id)::int from (${roster}) r join
+      (select batch_id,max(date)::date last_day from filtered group by 1) d on d.batch_id=r.batch_id and r.joined_on<=d.last_day)`;
+  }
+  const totals = ds.columns.filter(c => c.type === "number").map(c => sql`coalesce(sum(${sql.identifier(c.key)}),0)::float8 as ${sql.identifier(c.key)}`);
+  const data = execRows<{ rows: Row[]; totals: Record<string, number>; n: number; students: number }>(await ctx.db.execute(sql`
+    with facts as (${source}), filtered as (select * from facts ${filters.length ? sql`where ${sql.join(filters,sql` and `)}` : sql``}),
+    grouped as (select ${sql.join([...keys,...values],sql`,`)} from filtered
+      ${keys.length ? sql`group by ${sql.join(keys.map((_,i) => sql.raw(String(i+1))),sql`,`)}` : sql``})
+    select coalesce((select json_agg(g) from grouped g),'[]') as rows, ${n} n, ${distinct} students,
+      ${totals.length ? sql`(select row_to_json(t) from (select ${sql.join(totals,sql`,`)} from filtered) t)` : sql`'{}'::json`} as totals from filtered`));
+  return data[0];
+}

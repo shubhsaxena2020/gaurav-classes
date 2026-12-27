@@ -1,0 +1,103 @@
+import { and, eq, inArray, isNull } from "drizzle-orm";
+import { enrolments, feeInstalments, payments, refunds, students } from "@/db/schema";
+import { todayIST } from "@/lib/money";
+import { listBatches, listProgrammes } from "../../../academic";
+import { workableBatches } from "../../../access";
+import { allocateInstalments, listCashCloses, pagePayments } from "../../../fees";
+import { branchCond } from "../../../scope";
+import { listEnrolments, pageStudents } from "../../../students";
+import type { ToolCtx } from "../tools";
+import { dataset, pages, status } from "./base";
+
+const member = { student_id: "text", student: "text", batch: "text", branch: "text", enrolment_id: "text" } as const;
+const feeColumns = { ...member, total: "rupees", paid: "rupees", balance: "rupees", overdue: "rupees", next_due: "date" } as const;
+const instalmentColumns = { ...member, date: "date", instalment: "number", amount: "rupees", paid: "rupees", balance: "rupees", status: "text" } as const;
+
+// Receipts and refunds are separate events. A later refund changes collections on the refund date only.
+export async function movements({ db, scope }: ToolCtx, studentId?: string) {
+  const receipts = await pages(cursor => pagePayments(db, scope, { cursor, size: 50, studentId }));
+  const returns = await db.select({ r: refunds }).from(refunds).innerJoin(payments, eq(payments.id, refunds.paymentId))
+    .where(and(branchCond(scope, refunds.branchId), branchCond(scope, payments.branchId), studentId ? eq(payments.studentId, studentId) : undefined));
+  const byId = new Map(receipts.map(p => [p.id, p]));
+  const identity = (p: typeof receipts[number]) => ({ student_id: p.studentId, student: p.studentName, batch: p.batchName,
+    branch: p.branchName, enrolment_id: p.enrolmentId, receipt: p.receiptLabel });
+  return [
+    ...receipts.map(p => ({ ...identity(p), date: p.receivedOn, kind: "payment", mode: p.mode, received: p.amountPaise / 100, refunded: 0, net: p.amountPaise / 100, cashier: p.receivedByName })),
+    ...returns.flatMap(({ r }) => {
+      const p = byId.get(r.paymentId);
+      return p ? [{ ...identity(p), date: r.refundedOn, kind: "refund", mode: r.mode, received: 0, refunded: r.amountPaise / 100, net: -r.amountPaise / 100, cashier: r.refundedByName }] : [];
+    }),
+  ];
+}
+
+export async function balances(ctx: ToolCtx, studentId?: string, transactions?: Awaited<ReturnType<typeof movements>>) {
+  const { db, scope, now } = ctx;
+  const all = await listEnrolments(db, scope, { studentId, status: "active" });
+  const paid = new Map<string, number>();
+  for (const p of transactions ?? await movements(ctx, studentId)) paid.set(p.enrolment_id, (paid.get(p.enrolment_id) ?? 0) + Math.round(p.net * 100));
+  const schedule = await db.select({ i: feeInstalments }).from(feeInstalments).innerJoin(enrolments, eq(enrolments.id, feeInstalments.enrolmentId))
+    .where(and(branchCond(scope, enrolments.branchId), eq(enrolments.status, "active"), studentId ? eq(enrolments.studentId, studentId) : undefined));
+  const byId = Map.groupBy(schedule.map(r => r.i), i => i.enrolmentId);
+  const today = todayIST(now);
+  return all.map(e => {
+    const net = paid.get(e.id) ?? 0;
+    const items = allocateInstalments(byId.get(e.id) ?? [], net, today);
+    const overdue = items.reduce((n, i) => n + (i.status === "overdue" ? i.amountPaise - i.paidPaise : 0), 0);
+    const person = { student_id: e.studentId, student: e.studentName, batch: e.batchName, branch: e.branchName, enrolment_id: e.id };
+    return {
+      fee: { ...person, total: e.totalFeePaise / 100, paid: net / 100, balance: (e.totalFeePaise - net) / 100, overdue: overdue / 100, next_due: items.find(i => i.status !== "paid")?.dueOn ?? null },
+      instalments: items.map(i => ({ ...person, date: i.dueOn, instalment: i.seq, amount: i.amountPaise / 100, paid: i.paidPaise / 100, balance: (i.amountPaise - i.paidPaise) / 100, status: i.status })),
+    };
+  });
+}
+
+export async function roster(ctx: ToolCtx) {
+  const { db, scope } = ctx;
+  if (scope.role !== "teacher") return listEnrolments(db, scope);
+  const ids = await workableBatches(db, scope);
+  const rows = [];
+  for (const b of ids) rows.push(...await listEnrolments(db, scope, { batchId: b.id, status: "active" }));
+  return rows;
+}
+
+export const records = [
+  dataset("students", "One student, including inactive. Filter status for active only. Date added in India.", "progress.view",
+    { student_id: "text", student: "text", branch: "text", class: "text", school: "text", status: "text", date: "date", batches: "text", enrolled: "number" }, async ctx => {
+      const { db, scope } = ctx;
+      const membership = Map.groupBy((await roster(ctx)).filter(e => e.status === "active"), e => e.studentId);
+      const rows = scope.role === "teacher"
+        ? await db.select({ id: students.id, name: students.name, className: students.className, active: students.active, createdAt: students.createdAt })
+          .from(students).where(and(branchCond(scope, students.branchId), isNull(students.deletedAt), inArray(students.id, [...membership.keys()])))
+          .then(rs => rs.map(r => ({ ...r, school: "", branchName: membership.get(r.id)![0].branchName })))
+        : await pages(cursor => pageStudents(db, scope, { cursor, size: 50, includeInactive: true }));
+      return rows.map(s => ({ student_id: s.id, student: s.name, branch: s.branchName, class: s.className || null, school: s.school || null,
+        status: status(s.active), date: todayIST(s.createdAt), batches: membership.get(s.id)?.map(e => e.batchName).join(", ") || null, enrolled: membership.get(s.id)?.length ?? 0 }));
+    }),
+  dataset("enrolments", "One student per batch, by joining date. Teachers see active memberships only.", "attendance.mark",
+    { ...member, batch_id: "text", course: "text", date: "date", status: "text" }, async ctx => (await roster(ctx)).map(e => ({
+      student_id: e.studentId, student: e.studentName, batch: e.batchName, batch_id: e.batchId, branch: e.branchName,
+      enrolment_id: e.id, course: e.programmeName, date: e.joinedOn, status: e.status,
+    }))),
+  dataset("fees", "Current active enrolments. Paid is net of refunds. Count distinct student_id for people. Dates filter next due.", "fees.view", feeColumns,
+    async ctx => (await balances(ctx)).map(r => r.fee)),
+  dataset("instalments", "Active fee instalments by due date. Overdue starts the next day.", "fees.view", instalmentColumns,
+    async ctx => (await balances(ctx)).flatMap(r => r.instalments)),
+  dataset("payments", "Receipts and refunds by transaction day. Sum net for collections. Filter kind payment for receipts.", "fees.view",
+    { ...member, receipt: "text", date: "date", kind: "text", mode: "text", received: "rupees", refunded: "rupees", net: "rupees", cashier: "text" },
+    ctx => movements(ctx)),
+  dataset("cash_close", "Daily cash closes by branch.", "cash.close",
+    { branch: "text", date: "date", expected: "rupees", counted: "rupees", difference: "rupees", cashier: "text" },
+    async ({ db, scope }) => (await listCashCloses(db, scope, { limit: 2147483647 })).map(c => ({ branch: c.branchName, date: c.closeDate,
+      expected: c.expectedPaise / 100, counted: c.countedPaise / 100, difference: (c.countedPaise - c.expectedPaise) / 100, cashier: c.closedByName }))),
+  dataset("batches", "Assigned batches with active enrolment counts.", "attendance.mark",
+    { batch_id: "text", batch: "text", branch: "text", course: "text", status: "text", enrolled: "number", teachers: "text", capacity: "number" },
+    async ({ db, scope }) => {
+      const allowed = new Set((await workableBatches(db, scope)).map(b => b.id));
+      return (await listBatches(db, scope, { includeInactive: true })).filter(b => allowed.has(b.id)).map(b => ({
+        batch_id: b.id, batch: b.name, branch: b.branchName, course: b.programmeName, status: status(b.active),
+        enrolled: b.enrolled, teachers: b.teachers.map(t => t.name).join(", ") || null, capacity: b.capacity,
+      }));
+    }),
+  dataset("courses", "Courses and subjects in the centre catalogue.", "programmes.view", { course: "text", status: "text", subjects: "text" },
+    async ({ db, scope }) => (await listProgrammes(db, scope, { includeInactive: true })).map(p => ({ course: p.name, status: status(p.active), subjects: p.subjects.map(s => s.name).join(", ") || null }))),
+];

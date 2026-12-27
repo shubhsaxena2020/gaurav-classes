@@ -7,7 +7,7 @@ import { DEMO_IDS } from "@/db/seed";
 import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope, type Scope } from "@/server/scope";
 import { setSwitch } from "@/server/ai/service";
-import { checkNumbers, splitAnswer } from "@/server/ai/agent/answer";
+import { checkNumbers, followUps, splitAnswer } from "@/server/ai/agent/answer";
 import { runTurn, chatHistory, clearHistory } from "@/server/ai/agent/loop";
 import { recall, recentMessages } from "@/server/ai/agent/memory";
 import type { AgentEvent } from "@/server/ai/agent/events";
@@ -99,7 +99,14 @@ it("streams restored references only and presents suggestions separately", async
   const text = events.flatMap(e => e.type === "text" ? [e.text] : []);
   expect(text).toContain("Hello Sam");
   expect(text.join("")).not.toMatch(/\[|STU_|NEXT/);
-  expect(events.at(-2)).toMatchObject({ type: "suggestions", items: ["Look up my classes"] });
+  expect(events.some(e => e.type === "suggestions")).toBe(false);
+});
+
+it("keeps only new, available transformations of actual results", () => {
+  const items = ["Show Riya", "Chart SSC morning", "Open secret.pdf", "Make a PDF", "Graph it", "Plot this"];
+  expect(followUps(items, "Graph fees", "Paid ₹500", ["make_file", "make_chart"], true)).toEqual(["Make a PDF"]);
+  expect(followUps(items, "List fees", "Paid ₹500", ["make_chart"], true)).toEqual(["Graph it"]);
+  expect(followUps(items, "List fees", "Paid ₹500", ["make_chart"], false)).toEqual([]);
 });
 
 it("requests one correction and names the figure it still cannot verify", async () => {

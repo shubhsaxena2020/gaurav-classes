@@ -4,7 +4,7 @@ import { MessageCircle, Search } from "lucide-react";
 import { getDb } from "@/db";
 import { requirePath, scopeOf } from "@/lib/auth";
 import { formatDate, formatINR, todayIST } from "@/lib/money";
-import { duesSummary, pageDues } from "@/server/fees";
+import { duesLabel, duesSummary, pageDues } from "@/server/fees";
 import { Pager } from "@/components/pager";
 import { Badge, Button, Card, EmptyState, Input, LinkButton } from "@/components/ui";
 
@@ -34,12 +34,12 @@ export default async function DuesPage({ searchParams }: { searchParams: Promise
           <p className="tabular mt-1 text-2xl font-extrabold" data-testid="dues-total">
             {formatINR(total)}
           </p>
-          <p className="text-xs text-muted">{sum.count} students</p>
+          <p className="text-xs text-muted">{duesLabel(sum.studentCount, sum.count)}</p>
         </Card>
         <Card className="p-4">
           <p className="text-xs font-bold uppercase tracking-wide text-muted">Overdue</p>
           <p className="tabular mt-1 text-2xl font-extrabold text-bad">{formatINR(over)}</p>
-          <p className="text-xs text-muted">{sum.overdueCount} students</p>
+          <p className="text-xs text-muted">{duesLabel(sum.overdueStudentCount, sum.overdueCount)}</p>
         </Card>
       </div>
       <form className="mb-4 flex flex-wrap gap-2" role="search">
