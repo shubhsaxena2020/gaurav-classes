@@ -30,7 +30,8 @@ function day(text: string) {
   const raw = text.replace(/T\d\d:.*/, "").match(datePattern)?.[0];
   if (!raw) return null;
   const dmy = /^(\d\d?)[./-](\d\d?)[./-](20\d\d)$/.exec(raw);
-  const value = Date.parse(dmy ? dmy[3] + "-" + dmy[2].padStart(2,"0") + "-" + dmy[1].padStart(2,"0") : raw);
+  const iso = dmy ? [dmy[3], dmy[2], dmy[1]] : raw.split(/[-./]/);
+  const value = Date.parse(iso.length === 3 ? iso.map(s => s.padStart(2,"0")).join("-") : raw + " UTC");
   return Number.isFinite(value) ? new Date(value).toISOString().slice(0,10) : null;
 }
 const tokens = (s: string) => new Set((s.toLowerCase().match(/[\p{L}\d]{3,}/gu) ?? [])
@@ -40,6 +41,9 @@ const overlap = (s: string, terms: Set<string>) => [...tokens(s)].filter(t => te
 export function factsFrom(pages: Page[], question: string) {
   const terms = tokens(question);
   const facts = pages.flatMap(page => {
+    const sought = question.match(/\b(?:SSC\s+(?:CGL|CHSL)|UPSSSC\s+PET|IBPS\s+PO|Bank\s+PO|UPSC|RRB\s+NTPC)\b/gi);
+    if (sought && !sought.some(exam => (page.title + " " + page.body + " " + page.url).toLowerCase().includes(exam.toLowerCase())) &&
+        !official(publicUrl(page.url).hostname)) return [];
     const candidates = page.body.split(/(?<=[.!?])\s+/).flatMap(s => s.match(/.{1,175}(?:\s|$)|.{1,175}/gu) ?? [])
       .map(s => ({ quote: s.trim(), score: overlap(s, terms) })).filter(s => s.score)
       .sort((a,b) => b.score - a.score);

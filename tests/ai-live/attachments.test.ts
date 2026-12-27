@@ -87,6 +87,11 @@ it("scopes file history, stores typed tables, prepares one preview and blocks ac
   expect(JSON.stringify(await read.prepare(ctx, {}))).toContain("Figures read from the picture");
   expect(fetcher).toHaveBeenCalledTimes(1);
   const scope = scopes.student;
+  const studentPhoto = (await saveAttachment(db, scope, await documents.photo())).id;
+  fetcher.mockImplementationOnce(async () => Response.json({ choices: [{ message: { content: "731 + 46 = ?" } }] }));
+  const worked = await read.prepare({ ...ctx, scope, attachments: [studentPhoto], userText: "Solve the maths problem in this photo" }, {});
+  expect(JSON.stringify(worked)).toContain("731 + 46 = 777");
+  expect(events).toHaveLength(1);
   const student = await viewerContext(db, { id: scope.userId, role: scope.role });
   await startAttempt(db, student!, paperId(0,2));
   const chat = vi.fn();
@@ -98,5 +103,5 @@ it("scopes file history, stores typed tables, prepares one preview and blocks ac
     await expect(read.prepare({ ...ctx, scope, attachments, userText: question }, {})).rejects.toThrow(/test is in progress/i);
   }
   expect(chat).not.toHaveBeenCalled();
-  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(fetcher).toHaveBeenCalledTimes(2);
 }, 90000);

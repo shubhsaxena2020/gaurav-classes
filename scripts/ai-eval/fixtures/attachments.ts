@@ -34,6 +34,12 @@ export const documents = {
     return new File([new Uint8Array(await pdf.save())], "wheel.pdf");
   },
   photo: () => picture("png"),
+  register: async () => {
+    const svg = '<svg width="680" height="230" xmlns="http://www.w3.org/2000/svg"><rect width="680" height="230" fill="white"/>' +
+      '<g font-family="Segoe Print" font-size="38" fill="navy"><text x="20" y="60">Attendance</text>' +
+      '<text x="20" y="130">Roll 41      Present</text><text x="20" y="200">Roll 42      Absent</text></g></svg>';
+    return new File([new Uint8Array(await sharp(Buffer.from(svg)).png().toBuffer())], "rolls.png");
+  },
   jpeg: () => picture("jpeg"),
   webp: () => picture("webp"),
   scan: async () => {
