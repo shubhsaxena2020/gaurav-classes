@@ -87,7 +87,7 @@ export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Pr
     setOutbox(next);
   }, [draftKey]);
   const enqueue = (cmd: PendingCommand) => {
-    const next = cmd.type === "vote" ? cmd : { ...cmd, clientId: crypto.randomUUID() };
+    const next = cmd.type === "vote" || cmd.type === "closePoll" ? cmd : { ...cmd, clientId: crypto.randomUUID() };
     saveQueue(queueCommand(queue.current, next));
     setSent(false);
     setError("");
@@ -204,6 +204,7 @@ export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Pr
   const pendingVote = outbox.find(c => c.type === "vote" && c.pollId === poll?.id);
   const count = poll?.counts.reduce((a, b) => a + b, 0) ?? 0;
   const muted = state.people.find(p => p.id === userId)?.muted;
+  const here = 1 + state.people.filter(p => p.here && p.id !== userId).length;
   return <>
     {status === "live" ? <header className="mb-3 sm:flex sm:items-center sm:justify-between sm:gap-4">
       <h1 className="t-page wrap-anywhere">{room.title}</h1>
@@ -221,7 +222,7 @@ export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Pr
       className={"mb-3 rounded-xl p-3 text-sm font-semibold " + (offline || outbox.length ? "bg-warn-tint text-warn" : "bg-ok-tint text-ok")}>
       {offline && "Connection lost. Reconnecting… "}
       {outbox.length ? <>{outbox.length} pending · {stored ? "Saved on this device" : "Kept in memory only"}. Keep this tab open. Poll answers must arrive before the poll closes.</> :
-        offline ? "Your last board is still here." : "Sent to class"}
+        offline ? "Keep this tab open while you reconnect." : "Sent to class"}
     </p>}
     <FormMessage state={{ error }} />
     {warning && <FormMessage state={{ error: warning }} />}
@@ -241,7 +242,7 @@ export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Pr
           await new Promise(done => setTimeout(done, 400));
         }
         if (queue.current.length) {
-          setError("Some board marks are still being sent. Check the connection, then press Finish class again.");
+          setError("Some changes are still being sent. Check the connection, then press Finish class again.");
         } else if (missedMark.current) {
           missedMark.current = false;
           setError("Some board marks did not save. Check the board and add them again before finishing.");
@@ -298,7 +299,7 @@ export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Pr
         <nav className="flex gap-1 rounded-xl border border-line bg-surface p-1" aria-label="Classroom">
           {["Chat", "Poll", "People"].map(label => <button key={label} onClick={() => setTab(label)} aria-pressed={tab === label}
             className="min-h-10 flex-1 rounded-lg font-bold text-muted aria-pressed:bg-brand-tint aria-pressed:text-brand">
-            {label}{label === "People" && " " + state.people.length}
+            {label}{label === "People" && " " + here}
             {label === "Poll" && poll && !poll.closed && <span className="ml-2 inline-block size-2 rounded-full bg-brand" />}
           </button>)}
         </nav>
@@ -318,10 +319,10 @@ export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Pr
                   </button>;
                 })}
               </div>
-              {staff && !poll.closed && <Button className="mt-3 w-full" variant="secondary" onClick={() => send({ type: "closePoll", pollId: poll.id })}>Close poll</Button>}
+              {staff && !poll.closed && <Button className="mt-3 w-full" variant="secondary" disabled={outbox.some(c => c.type === "closePoll")} onClick={() => enqueue({ type: "closePoll", pollId: poll.id })}>Close poll</Button>}
             </> : !staff && <p className="text-sm text-muted">Your teacher’s next question will appear here.</p>}
             {staff && (!poll || poll.closed) && <form className="mt-3 space-y-2" action={async fd => {
-              await send({ type: "poll", question: String(fd.get("question")), options: choices.map(v => String(fd.get(v))), correct: fd.get("correct") as typeof choices[number] });
+              enqueue({ type: "poll", previous: poll?.id ?? null, question: String(fd.get("question")), options: choices.map(v => String(fd.get(v))), correct: fd.get("correct") as typeof choices[number] });
             }}>
               <Input required name="question" aria-label="Poll question" maxLength={360} placeholder="Ask a question" />
               {choices.map(v => <label key={v} className="flex items-center gap-3 font-semibold">{v}
@@ -329,13 +330,13 @@ export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Pr
               <label className="flex items-center gap-2 text-sm"><span className="shrink-0">Correct answer</span>
                 <Select name="correct" required>{choices.map(v => <option key={v}>{v}</option>)}</Select>
               </label>
-              <Button className="w-full" type="submit">Ask poll</Button>
+              <Button className="w-full" type="submit" disabled={outbox.some(c => c.type === "poll")}>Ask poll</Button>
             </form>}
           </Panel>
         </div>
         <div hidden={tab !== "Chat"}>
         <Panel title="Class chat" actions={staff ? <Button variant="ghost" size="sm" onClick={() => send({ type: "clear" })}>Clear chat</Button> :
-          <Button variant="secondary" size="sm" disabled={muted} onClick={() => send({ type: "chat", kind: "hand", text: "Raised a hand" })}><Hand className="size-4" />Raise hand</Button>}>
+          <Button variant="secondary" size="sm" disabled={muted} onClick={() => enqueue({ type: "chat", kind: "hand", text: "Raised a hand" })}><Hand className="size-4" />Raise hand</Button>}>
           <div role="log" ref={chat} className="mb-3 max-h-32 space-y-2 overflow-y-auto lg:max-h-72 lg:min-h-32">
             {!state.messages.length && <p className="text-sm text-muted">No messages yet.</p>}
             {state.messages.map(m => <div key={m.id} className="rounded-xl bg-surface-2 p-2 text-sm wrap-anywhere lg:p-3">
@@ -356,9 +357,10 @@ export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Pr
         </Panel>
         </div>
         <div hidden={tab !== "People"}>
-        <Panel title={(meeting ? "Participants · " : "Here now · ") + state.people.length} actions={<Radio aria-hidden className="size-5 text-ok" />}>
+        <Panel title={"Here now · " + here} actions={<Radio aria-hidden className="size-5 text-ok" />}>
+          {!state.people.some(p => p.id === userId) && <p className="py-2 text-sm">You</p>}
           {state.people.map(p => <div key={p.id} className="flex items-center justify-between gap-2 border-t border-line py-2 text-sm">
-            <span>{p.name} {!p.student && <Badge>Staff</Badge>} {meeting && p.joined && <Badge tone="ok">Joined</Badge>}</span>
+            <span>{p.name} {!p.student && <Badge>Staff</Badge>} {meeting && p.joined && <Badge tone="ok">{p.here ? "Joined" : "Joined earlier"}</Badge>}</span>
             {staff && p.student && <Button variant="ghost" size="sm" onClick={() => send({ type: "mute", userId: p.id, muted: !p.muted })}>{p.muted ? "Unmute" : "Mute"}</Button>}
           </div>)}
         </Panel>

@@ -49,7 +49,7 @@ export const command = z.discriminatedUnion("type", [
   z.object({ type: z.literal("answer"), id: z.int().positive() }),
   z.object({ type: z.literal("mute"), userId: id, muted: z.boolean() }),
   z.object({ type: z.literal("clear") }),
-  z.object({ type: z.literal("poll"), question: line, options: z.array(z.string().trim().min(1).max(100)).length(4), correct: z.enum(choices) }),
+  z.object({ type: z.literal("poll"), clientId: id.optional(), previous: id.nullable().optional(), question: line, options: z.array(z.string().trim().min(1).max(100)).length(4), correct: z.enum(choices) }),
   z.object({ type: z.literal("closePoll"), pollId: id }),
   z.object({ type: z.literal("vote"), pollId: id, vote: z.enum(choices) }),
   z.object({ type: z.literal("stroke"), stroke, clientId: id.optional() }),
@@ -58,7 +58,7 @@ export const command = z.discriminatedUnion("type", [
   z.object({ type: z.literal("signal"), to: id, camera: id, peer: id, sdp: z.string().max(24000) }),
 ]);
 export type Command = z.infer<typeof command>;
-export type PendingCommand = Extract<Command, { type: "chat" | "vote" | "stroke" }>;
+export type PendingCommand = Extract<Command, { type: "chat" | "vote" | "stroke" | "poll" | "closePoll" }>;
 
 /** A replacement vote supersedes a queued vote for the same poll, never a later poll. */
 export function queueCommand(queue: PendingCommand[], cmd: PendingCommand) {

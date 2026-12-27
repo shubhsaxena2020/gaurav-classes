@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Maximize2 } from "lucide-react";
 import { saveProgressAction } from "@/actions/content";
 import { Button } from "@/components/ui";
@@ -22,6 +22,7 @@ const EN_LABELS: PlayerLabels = { title: "Lecture video", resumed: "Resumed from
 export function VideoPlayer({ itemId, videoId, start, watermark, track, live, labels = EN_LABELS }: { itemId: string; videoId: string; start: number; watermark: string; track: boolean; live?: boolean; labels?: PlayerLabels }) {
   const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
+  const [reload, setReload] = useState(0);
   const pos = useRef({ t: start, dur: 0, done: false, sent: -1 });
   const src = useMemo(() => {
     const q = new URLSearchParams({ rel: "0", modestbranding: "1", playsinline: "1", fs: "0", enablejsapi: "1", iv_load_policy: "3" });
@@ -71,6 +72,7 @@ export function VideoPlayer({ itemId, videoId, start, watermark, track, live, la
       <div ref={box} className="relative aspect-video min-h-[200px] w-full overflow-hidden rounded-2xl bg-black shadow-card" data-testid="player-box">
         {
           <iframe
+            key={reload}
             ref={frame}
             src={src}
             title={labels.title}
@@ -88,7 +90,8 @@ export function VideoPlayer({ itemId, videoId, start, watermark, track, live, la
           <span className="wm wm-b">{watermark}</span>
         </div>}
       </div>
-      <div className="mt-2 flex items-center justify-between gap-2">
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        {!track && <Button type="button" variant="secondary" size="sm" onClick={() => setReload(n => n + 1)}>Reload video</Button>}
         <p className="text-xs text-muted">{live ? "Tap play or unmute to hear the class." : !track ? "YouTube may still be processing the recording." : start > 3 ? labels.resumed.replace("{time}", clock(start)) : labels.saved}</p>
         <Button type="button" variant="ghost" size="sm" onClick={() => box.current?.requestFullscreen?.().catch(() => {})}>
           <Maximize2 className="size-4" aria-hidden /> {labels.fullscreen}

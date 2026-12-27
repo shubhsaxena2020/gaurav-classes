@@ -217,10 +217,13 @@ export async function roomCommand(db: DB, s: Scope, id: string, cmd: Command) {
         await tx.delete(messages).where(and(eq(messages.classId, id), inArray(messages.kind, chatKinds)));
         break;
       case "poll":
-        await tx.update(rooms).set({ question: cmd.question, pollOptions: cmd.options, correctAnswer: cmd.correct, pollClosed: false, pollId: crypto.randomUUID() }).where(where);
+        if (cmd.clientId === r.pollId) return;
+        if (cmd.previous !== undefined && cmd.previous !== r.pollId) throw new UserError("A newer poll is already in this class.");
+        await tx.update(rooms).set({ question: cmd.question, pollOptions: cmd.options, correctAnswer: cmd.correct, pollClosed: false, pollId: cmd.clientId ?? crypto.randomUUID() }).where(where);
         break;
       case "closePoll":
         if (cmd.pollId !== r.pollId) throw new UserError("That poll has been replaced.");
+        if (r.pollClosed) return;
         await tx.update(rooms).set({ pollClosed: true }).where(where);
         break;
       case "vote":
