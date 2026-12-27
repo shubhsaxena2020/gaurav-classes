@@ -60,7 +60,7 @@ function Donut({ chart }: { chart: ChartCard }) {
       <div className="min-w-0 flex-1 basis-44">
         {chart.labels.map((label, i) => <button key={i} type="button" aria-pressed={picked === i} onFocus={() => pick(i)} onPointerEnter={() => pick(i)} onClick={() => pick(i)}
           className="flex min-h-10 w-full items-center gap-2 rounded-lg px-2 text-left text-sm aria-pressed:bg-[#f4f4f5]">
-          <span className="size-3 shrink-0 rounded-sm" style={{ background: colour(i) }} />{label}
+          <span className="size-3 shrink-0 rounded-sm" style={{ background: colour(i) }} /><span className="min-w-0 break-words">{axisLabel(label, 45)}</span>
           <strong className="tabular ml-auto">{value(chart, values[i])}</strong>
         </button>)}
       </div>
@@ -87,10 +87,13 @@ function Plot({ chart }: { chart: ChartCard }) {
     observer.observe(frame.current!);
     return () => observer.disconnect();
   }, []);
-  const width = Math.max(available, line ? 48 + labels.length * 8 : labels.length * (stacked ? 52 : Math.max(52, series.length * 22)));
-  const margin = line && width / labels.length < 52 ? 24 : 0;
+  const ticks = [high, (high + low) / 2, low].map(n => value(chart, n, true));
+  const gutter = Math.max(...ticks.map(t => t.length)) * 7 + 10;
+  const spacing = chart.unit === "rupees" ? 74 : 62;
+  const width = Math.max(available, line ? spacing + labels.length * 9 : labels.length * (stacked ? spacing : Math.max(spacing, series.length * 22)));
+  const margin = line && width / labels.length < spacing ? spacing / 2 : 0;
   const step = (width - margin * 2) / labels.length;
-  const interval = Math.ceil(52 / step);
+  const interval = Math.ceil(spacing / step);
   const x = (i: number) => margin + (i + 0.5) * step;
   const y = (n: number) => 185 - (n - low) / (high - low) * 155;
   const bar = Math.min(44, step * 0.7 / (stacked ? 1 : series.length));
@@ -98,11 +101,15 @@ function Plot({ chart }: { chart: ChartCard }) {
 
   return <div className="rounded-xl bg-white px-2 py-3 text-[#1a1a1d]">
     <div className="tabular flex flex-wrap items-baseline gap-x-4 gap-y-1 px-2 text-sm" aria-live="polite">
-      <strong>{labels[active]}</strong>
+      <strong className="break-words">{axisLabel(labels[active], 60)}</strong>
       {series.map((s, j) => <span key={j}><span className="mr-1.5 inline-block size-2.5 rounded-sm" style={{ background: colour(j) }} />
         {s.name} <strong>{value(chart, groups[active][j])}</strong></span>)}
     </div>
-    <div ref={frame} className="overflow-x-auto print:overflow-visible">
+    <div className="flex items-start">
+    <svg width={gutter} height="224" className="shrink-0" aria-hidden>
+      {ticks.map((tick, i) => <text key={i} x={gutter - 5} y={34 + i * 77.5} textAnchor="end" fontSize="11" fill="#455569">{tick}</text>)}
+    </svg>
+    <div ref={frame} className="min-w-0 flex-1 overflow-x-auto print:overflow-visible">
       <svg role="group" aria-label={chart.title} className="block h-[224px] w-full print:h-auto print:min-w-0!" style={{ minWidth: width }} viewBox={"0 0 " + width + " 224"} preserveAspectRatio="none">
         {[0, .5, 1].map(k => <line key={k} x1="0" x2={width} y1={30 + k * 155} y2={30 + k * 155} stroke="#e3e3e6" strokeDasharray="4 4" />)}
         <line x1="0" x2={width} y1={y(0)} y2={y(0)} stroke="#9ea1a8" />
@@ -115,7 +122,8 @@ function Plot({ chart }: { chart: ChartCard }) {
           const top = stacked ? row.reduce((a, b) => a + b, 0) : row[0];
           const peak = top !== 0 && groups.slice(Math.max(0, i - interval + 1), i + interval)
             .every(other => other === row || Math.abs(other[0]) < Math.abs(top));
-          const showValue = interval === 1 || active === i || (peak && Math.abs(active - i) >= interval);
+          const showValue = (interval === 1 || active === i || (peak && Math.abs(active - i) >= interval)) &&
+            !(stacked && row.some(n => n < 0) && row.some(n => n > 0));
           return <g key={i} tabIndex={0} role="button" aria-label={description(i)} aria-pressed={i === active} className="cursor-pointer"
             onPointerEnter={() => select(i)} onClick={() => select(i)} onFocus={() => select(i)}
             onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(i); } }}>
@@ -134,6 +142,7 @@ function Plot({ chart }: { chart: ChartCard }) {
           </g>;
         })}
       </svg>
+    </div>
     </div>
   </div>;
 }

@@ -1,0 +1,28 @@
+import { can, type Role } from "@/lib/permissions";
+import { records } from "./datasets/records";
+import { query, querySchema } from "./datasets/query";
+import { defineTool, registerTool } from "./tools";
+import { centre } from "./datasets/centre";
+import { learning } from "./datasets/learning";
+import { teaching } from "./datasets/teaching";
+import { familyDatasets } from "./datasets/family";
+import "./people";
+import "./datasets/charts";
+export { familyDatasets };
+
+const staffDatasets = [...records, ...centre, ...learning, ...teaching];
+export function datasetsFor(role: Role) {
+  return (role === "student" || role === "parent" ? familyDatasets : staffDatasets).filter(d => can(role, d.perm));
+}
+
+const description = "Read all matching records. Money in rupees. Grouped columns are fn_column or count for *. Use the returned ref for charts and files.";
+registerTool(defineTool({
+  name: "query_data", kind: "read", perm: "assistant.use", untrustedText: true, description, schema: querySchema,
+  forRole: role => [description, ...datasetsFor(role).map(d => d.name + " (" + d.columns.map(c => c.key).join(", ") + ") " + d.description)].join("\n"),
+  async prepare(ctx, q) {
+    const visible = datasetsFor(ctx.scope.role);
+    const ds = visible.find(d => d.name === q.dataset);
+    if (!ds) return { kind: "error", message: "Choose a dataset from " + visible.map(d => d.name).join(", ") + "." };
+    return query(ctx, ds, q);
+  },
+}));
