@@ -1,45 +1,18 @@
-import type { Metadata } from "next";
-import { ChevronRight } from "lucide-react";
 import { getDb } from "@/db";
 import { requirePath, scopeOf } from "@/lib/auth";
-import { contentOverview } from "@/server/content";
-import { Badge, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
+import { workableBatches } from "@/server/access";
+import { staffLibraries } from "@/server/content";
+import { uploadsAvailable } from "@/server/storage";
+import { StudyMaterial } from "@/components/content-forms";
 
-export const metadata: Metadata = { title: "Content library" };
+export const metadata = { title: "Study material" };
 export const dynamic = "force-dynamic";
 
-export default async function ContentPage() {
+export default async function ContentPage({ searchParams }: { searchParams: Promise<{ class?: string }> }) {
   const user = await requirePath("/content");
-  const rows = await contentOverview(await getDb(), scopeOf(user));
-  return (
-    <>
-      <PageHeader title="Content library" subtitle={user.role === "teacher" ? "Videos, notes and DPPs for the batches you teach." : "Videos, notes and DPPs per batch."} />
-      {!rows.length ? (
-        <EmptyState title="No batches" body={user.role === "teacher" ? "You are not assigned to any batch yet." : "Create a batch first."} />
-      ) : (
-        <ul className="grid gap-3 sm:grid-cols-2">
-          {rows.map(({ batch, live, draft, scheduled }) => (
-            <li key={batch.id}>
-              <Card className="flex h-full flex-col gap-3 p-5">
-                <div>
-                  <h2 className="text-base font-bold">{batch.name}</h2>
-                  <p className="text-xs text-muted">
-                    {batch.programmeName}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <Badge tone="ok">{live} live</Badge>
-                  <Badge tone="neutral">{draft} draft</Badge>
-                  <Badge tone="warn">{scheduled} scheduled</Badge>
-                </div>
-                <LinkButton href={`/content/${batch.id}`} className="mt-auto">
-                  Open library <ChevronRight className="size-4" aria-hidden />
-                </LinkButton>
-              </Card>
-            </li>
-          ))}
-        </ul>
-      )}
-    </>
-  );
+  const db = await getDb();
+  const batches = await workableBatches(db, scopeOf(user));
+  const filter = (await searchParams).class;
+  return <StudyMaterial libraries={await staffLibraries(db, batches)} userId={user.id}
+    initial={batches.find(b => b.id === filter)?.id ?? ""} canUpload={uploadsAvailable()} />;
 }

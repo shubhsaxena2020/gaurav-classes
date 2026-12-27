@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { MessageCircle } from "lucide-react";
 import { draftRemindersAction, generateMcqAction, postAnnouncementAction, uploadNoteAction } from "@/actions/comms";
 import type { ActionState } from "@/lib/action";
@@ -250,8 +250,10 @@ export function McqGenerateForm({ batches, subjects, providerName }: { batches: 
 // ---------------------------------------------------------------------------------------------
 export function NoteUploadForm({ batches, labels }: { batches: { id: string; name: string }[]; labels: { title: string; batch: string; file: string; fileHint: string; share: string; save: string; heading: string } }) {
   const [state, action, pending] = useActionState(uploadNoteAction, init);
+  const noteForm = useRef<HTMLFormElement>(null);
+  useEffect(() => { if (state.ok) noteForm.current?.reset(); }, [state]);
   return (
-    <form action={action} className="space-y-3 rounded-2xl border border-line bg-surface p-4 shadow-card" encType="multipart/form-data">
+    <form ref={noteForm} {...keepForm(action)} className="space-y-3 rounded-2xl border border-line bg-surface p-4 shadow-card">
       <h2 className="text-base font-extrabold">{labels.heading}</h2>
       <Field label={labels.title}>
         <Input name="title" required minLength={2} maxLength={120} className="h-11" />
@@ -270,7 +272,15 @@ export function NoteUploadForm({ batches, labels }: { batches: { id: string; nam
         <input type="hidden" name="batchId" value={batches[0]?.id ?? ""} />
       )}
       <Field label={labels.file} hint={labels.fileHint}>
-        <input name="file" type="file" required onChange={fileLimit(3 * 1024 * 1024, "The file is larger than 3 MB.")} accept="application/pdf,image/png,image/jpeg,.pdf,.png,.jpg,.jpeg" className="block w-full text-sm file:mr-3 file:h-11 file:rounded-lg file:border-0 file:bg-brand-tint file:px-4 file:text-sm file:font-semibold file:text-brand" />
+        <input name="file" type="file" required onChange={event => {
+            fileLimit(3 * 1024 * 1024, "The file is larger than 3 MB.")(event);
+            const title = noteForm.current?.querySelector<HTMLInputElement>("input[name=title]");
+            const file = event.target.files?.[0];
+            if (file && title && (!title.value || title.value === title.dataset.auto)) {
+              title.value = file.name.replace(/\.[^.]+$/, "").slice(0, 120);
+              title.dataset.auto = title.value;
+            }
+          }} accept="application/pdf,image/png,image/jpeg,.pdf,.png,.jpg,.jpeg" className="block w-full text-sm file:mr-3 file:h-11 file:rounded-lg file:border-0 file:bg-brand-tint file:px-4 file:text-sm file:font-semibold file:text-brand" />
       </Field>
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" name="share" value="1" className="mt-0.5 size-5 accent-[var(--brand)]" /> <span>{labels.share}</span>

@@ -70,7 +70,7 @@ const LINKS: { perm: Permission; href: string; label: string }[] = [
   { perm: "reports.view", href: "/reports", label: "Reports" },
   { perm: "tests.manage", href: "/tests", label: "Tests" },
   { perm: "homework.view", href: "/homework", label: "Homework" },
-  { perm: "content.manage", href: "/content", label: "Content" },
+  { perm: "content.manage", href: "/content", label: "Study material" },
 ];
 
 /** The compact quick-links strip for a role: only pages that role may open. */

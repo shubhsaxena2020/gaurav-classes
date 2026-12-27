@@ -20,6 +20,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const disposition = req.nextUrl.searchParams.get("d") === "attachment" ? "attachment" : "inline";
   const link = await fileLinkFor(await getDb(), { id: u.id, name: u.name, role: u.role, branchIds: u.branchIds }, scopeOf(u), id, disposition, await clientIp());
   if (!link) return NextResponse.json({ error: "Not found" }, { status: 404, headers: { "Cache-Control": "no-store" } });
+  // The reader's CSP permits same-origin files only. Fetch solely the store-generated signed URL.
+  if (disposition === "inline" && req.nextUrl.searchParams.has("preview") && link.url.startsWith("https://")) {
+    const file = await fetch(link.url, { cache: "no-store", redirect: "error" });
+    if (!file.ok) return new Response(null, { status: 404 });
+    return new Response(file.body, { headers: { "Content-Type": file.headers.get("content-type") ?? "application/octet-stream", "Cache-Control": "private, no-store" } });
+  }
   const res = NextResponse.redirect(new URL(link.url, req.url), 302);
   res.headers.set("Cache-Control", "no-store");
   return res;

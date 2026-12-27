@@ -89,8 +89,7 @@ test("timetable: clashing classes are refused (batch and teacher)", async ({ pag
 test("student sees published items only and the watermark in the player", async ({ page }) => {
   await loginAs(page, ACCOUNTS.student);
   await page.goto("/learn");
-  await page.getByRole("link", { name: /Open/ }).first().click();
-  await expect(page.getByRole("heading", { name: "Class 10 Morning" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "My study material" })).toBeVisible();
   await expect(page.getByText("Algebra notes (PDF)")).toBeVisible();
   await expect(page.getByText("Linear equations in one variable")).toBeVisible();
   await expect(page.getByText("Algebra DPP 1 (draft)")).toHaveCount(0);
@@ -158,35 +157,35 @@ test("teacher uploads a PDF, schedules and publishes it; the student sees it onl
   test.skip(deployed, "stateful flow: needs a single server instance");
   await loginAs(page, ACCOUNTS.teacher);
   await page.goto(`/content/${MATHS10}`);
-  await page.getByPlaceholder(/New chapter/).fill("E2E chapter");
-  await page.getByRole("button", { name: "Add chapter" }).click();
-  await expect(page.getByRole("heading", { name: "E2E chapter" })).toBeVisible();
-  const card = page.locator("form", { has: page.getByRole("button", { name: "Add item" }) });
-  await card.locator("select[name=chapterId]").selectOption({ label: "E2E chapter" });
-  await card.locator("select[name=type]").selectOption("notes");
-  await card.locator("input[name=title]").fill("E2E uploaded notes");
-  // A renamed executable is refused.
-  await card.locator("input[name=file]").setInputFiles({ name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.concat([Buffer.from("MZ\x90\x00"), Buffer.alloc(500)]) });
-  await card.getByRole("button", { name: "Add item" }).click();
-  await expect(page.locator("p[role=alert]")).toContainText("real PDF");
-  await card.locator("input[name=file]").setInputFiles({ name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n1 0 obj\n<< >>\nendobj\ntrailer\n<< >>\n%%EOF\n") });
-  await card.locator("select[name=publish]").selectOption("draft");
-  await card.getByRole("button", { name: "Add item" }).click();
-  await expect(page.getByText("Saved as a draft")).toBeVisible();
+  await page.getByRole("button", { name: "Add material" }).click();
+  await page.getByRole("combobox", { name: "Chapter", exact: true }).selectOption("");
+  await page.getByLabel("New chapter name").fill("E2E chapter");
+  const file = page.getByLabel("Choose files");
+  await file.setInputFiles({ name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("MZinvalid") });
+  await page.getByRole("button", { name: "Save for later" }).click();
+  await expect(page.getByText(/Choose a real PDF/)).toBeVisible();
+  await page.getByRole("button", { name: "Remove notes.pdf" }).click();
+  await file.setInputFiles({ name: "E2E uploaded notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\\n%%EOF") });
+  await page.getByRole("button", { name: "Save for later" }).click();
+  await expect(page.getByText(/Saved for later/)).toBeVisible();
   const row = page.getByTestId("content-item").filter({ hasText: "E2E uploaded notes" });
-  await expect(row).toContainText("Draft");
+  await expect(row).toContainText("Not shared");
 
   const s = await loginInNewContext(browser, ACCOUNTS.student);
   await s.page.goto("/learn");
-  await s.page.getByRole("link", { name: /Open/ }).first().click();
+  await expect(s.page.getByRole("heading", { name: "My study material" })).toBeVisible();
   await expect(s.page.getByText("E2E uploaded notes")).toHaveCount(0);
 
-  await row.getByRole("button", { name: "Publish now" }).click();
-  await expect(row).toContainText("Live");
+  await row.getByRole("button", { name: "Edit" }).click();
+  await row.getByLabel("Share at (India time)").fill("2099-01-01T12:00");
+  await row.getByRole("button", { name: "Schedule", exact: true }).click();
+  await expect(row).toContainText("Scheduled for");
+  await row.getByRole("button", { name: "Share now" }).click();
+  await expect(row).toContainText("Shared");
   await s.page.reload();
   await expect(s.page.getByText("E2E uploaded notes")).toBeVisible();
-  await row.getByRole("button", { name: "Unpublish" }).click();
-  await expect(row).toContainText("Draft");
+  await row.getByRole("button", { name: "Stop sharing" }).click();
+  await expect(row).toContainText("Not shared");
   await s.page.reload();
   await expect(s.page.getByText("E2E uploaded notes")).toHaveCount(0);
   await s.ctx.close();
