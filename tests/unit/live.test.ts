@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { and, eq, sql } from "drizzle-orm";
 import { createTestDb, type DB } from "@/db";
 import { DEMO_IDS as ids } from "@/db/seed";
-import { attendanceSheets, contentItems, liveEvents, livePresence, notificationRecipients } from "@/db/schema";
+import { attendanceSheets, contentItems, liveEvents, liveMessages, livePresence, notificationRecipients } from "@/db/schema";
 import { AuthzError } from "@/lib/errors";
 import { boardPage, command, type BoardMark } from "@/lib/live";
 import { activityText, recentEvents } from "@/components/live/activity";
@@ -126,6 +126,18 @@ describe("live classroom", () => {
     await roomCommand(db, teacher, id, { type: "camera", on: false });
     await expect(roomCommand(db, student, id, answer)).rejects.toThrow(AuthzError);
     expect((await roomCommand(db, teacher, id, sync))?.updates).toHaveLength(0);
+  });
+  it("keeps unanswered doubts and hands visible to staff beyond 50 chats", async () => {
+    const classId = await createRoom(db, teacher, input);
+    const from = { classId, branchId: ids.geeta, userId: student.userId };
+    const [doubt, hand] = await db.insert(liveMessages).values(["doubt", "hand", ...Array(50).fill("chat")]
+      .map(kind => ({ ...from, kind, body: { text: kind } }))).returning();
+    const read = async (s = teacher) => (await roomCommand(db, s, classId, sync))?.messages?.map(m => m.id);
+    expect(await read()).toEqual(expect.arrayContaining([doubt.id, hand.id]));
+    expect(await read(student)).toHaveLength(50);
+    await roomCommand(db, teacher, classId, { type: "answer", id: doubt.id });
+    expect(await read()).not.toContain(doubt.id);
+    expect(await read()).toContain(hand.id);
   });
   it("restores unconfirmed attendance time without reconnecting viewers", async () => {
     const classId = await createRoom(db, teacher, input);

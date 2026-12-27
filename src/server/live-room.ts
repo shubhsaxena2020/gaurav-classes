@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { liveClasses as rooms, liveMessages as messages, livePresence as people, users } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
@@ -35,12 +35,18 @@ async function sync(db: DB, s: Scope, r: Room, cmd: Extract<Command, { type: "sy
     poll: people.pollId, vote: people.vote, here: active })
     .from(people).innerJoin(users, eq(users.id, people.userId))
     .where(and(eq(people.classId, r.id), or(active, r.pollId ? eq(people.pollId, r.pollId) : undefined))).orderBy(users.name);
-  const chat = await db.select({ id: messages.id, userId: messages.userId, name: users.name, kind: messages.kind, text: sql<string>`${messages.body}->>'text'`, answered: messages.answered })
-    .from(messages).innerJoin(users, eq(users.id, messages.userId)).where(and(eq(messages.classId, r.id), inArray(messages.kind, chatKinds)))
+  const chatRows = () => db.select({ id: messages.id, userId: messages.userId, name: users.name, kind: messages.kind, text: sql<string>`${messages.body}->>'text'`, answered: messages.answered })
+    .from(messages).innerJoin(users, eq(users.id, messages.userId));
+  const chat = await chatRows().where(and(eq(messages.classId, r.id), inArray(messages.kind, chatKinds)))
     .orderBy(desc(messages.id)).limit(50);
+  // Keep the oldest outstanding questions in reach even as recent chat scrolls past.
+  const pending = chat.length === 50 && can(s.role, "live.host")
+    ? await chatRows().where(and(eq(messages.classId, r.id), lt(messages.id, chat[49].id),
+        eq(messages.answered, false), inArray(messages.kind, ["hand", "doubt"]))).orderBy(messages.id).limit(50)
+    : [];
   const votes = participants.filter(p => p.poll === r.pollId);
   return {
-    status, camera: r.cameraId, updates: updates as Snapshot["updates"], messages: chat.reverse(),
+    status, camera: r.cameraId, updates: updates as Snapshot["updates"], messages: chat.reverse().concat(pending),
     people: participants.filter(p => p.here).map(({ id, name, student, muted, peer }) => ({ id, name: student && s.role === "student" && s.userId !== id ? name.split(" ")[0] : name,
       student, muted, peer: s.userId === r.hostId || s.userId === id ? peer : null })),
     poll: r.pollId ? { id: r.pollId, question: r.question, options: r.pollOptions, closed: r.pollClosed,
