@@ -68,3 +68,38 @@ it("reads only the role catalogue and checks the selected child", async () => {
   parent.child = ids.stuAarav;
   await expect(read(parent, "fees")).rejects.toThrow();
 });
+
+it("computes from full references, orders dates, preserves paise and re-reads chart inputs", async () => {
+  const ref = (await read(owner, "payments", { group_by: ["date"], measures: [{ column: "net", fn: "sum" }], limit: 1, sort: { column: "date", direction: "desc" } })).ref;
+  const args = { ref, label: "date", values: ["sum_net"], kind: "line" };
+  const chart = await run(owner, "make_chart", args);
+  if (chart.kind !== "answer" || chart.card?.type !== "chart") throw Error("Missing chart");
+  expect(chart.card.labels).toEqual([...chart.card.labels].sort());
+  expect(chart.card.labels.length).toBeGreaterThan(1);
+  expect(chart.card.unit).toBe("rupees");
+  expect(await refreshReport(owner, chart.card.source!)).toMatchObject({ series: chart.card.series });
+  await expect(refreshReport(await context(ids.teacherMath), chart.card.source!)).rejects.toThrow();
+  const top = await run(owner, "make_chart", { ...args, top: 2, kind: "bar" });
+  if (top.kind !== "answer" || top.card?.type !== "chart") throw Error("Missing bar chart");
+  expect(top.card.labels.at(-1)).toBe("Others");
+  const total = await number(sql`select sum(amount_paise)/100.0 n from payments`);
+  expect(top.card.series[0].values.reduce((n, v) => n + v, 0)).toBe(total);
+  const operand = { ref, column: "sum_net" };
+  for (const [operation, values, value] of [
+    ["sum", [operand, 0.01, 0.02], total + 0.03], ["share", [operand, total], 100],
+    ["difference", [operand, 0.1], total - 0.1], ["percentage_change", [80, 100], 25],
+  ]) expect(await run(owner, "calculate", { operation, values })).toMatchObject({ model: { value } });
+  await expect(run(owner, "calculate", { operation: "share", values: [operand, 0] })).rejects.toThrow(/zero/);
+  const mixed = await read(owner, "instalments");
+  await expect(run(owner, "make_chart", { ...args, ref: mixed.ref, values: ["amount", "instalment"] })).rejects.toThrow(/unit/);
+});
+
+it("returns correction hints, handles dates and matches incomplete names", async () => {
+  await expect(read(owner, "fees", { columns: ["bogus"] })).rejects.toThrow(/overdue/);
+  await expect(read(owner, "enrolments", { filters: [{ column: "status", op: "is", value: "bogus" }] })).rejects.toThrow(/active/);
+  const r = await read(owner, "students", { filters: [{ column: "student", op: "is", value: "aar    sha" }] });
+  expect(r.basis).toContain("Aarav Demo Sharma");
+  expect(r.rows).toHaveLength(1);
+  await expect(read(owner, "payments", { from: "2026-02-30" })).rejects.toThrow(/date/);
+  expect((await refreshReport(owner, { tool: "collections", args: {} })).type).toBe("chart");
+});

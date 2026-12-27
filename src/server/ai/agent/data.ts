@@ -6,6 +6,8 @@ import { centre } from "./datasets/centre";
 import { learning } from "./datasets/learning";
 import { teaching } from "./datasets/teaching";
 import { familyDatasets } from "./datasets/family";
+import "./people";
+import "./datasets/charts";
 export { familyDatasets };
 
 const staffDatasets = [...records, ...centre, ...learning, ...teaching];

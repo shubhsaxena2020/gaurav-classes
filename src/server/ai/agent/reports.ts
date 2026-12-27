@@ -15,6 +15,7 @@ import { resolveBatch } from "./resolve";
 import { can } from "@/lib/permissions";
 import { defineTool, registerTool, toolByName, type ToolCtx } from "./tools";
 import "./data";
+import { WorkResults } from "./work";
 import type { CardSource, ChartCard, ReportCard } from "./events";
 
 type LiveCard = ChartCard | ReportCard;
@@ -199,7 +200,19 @@ export async function refreshReport(ctx: ToolCtx, source: CardSource): Promise<L
   }
   const read = toolByName(tool);
   if (!read || read.kind !== "read" || !can(ctx.scope.role, read.perm)) throw new AuthzError();
-  const result = await read.prepare(ctx, read.schema.parse(args));
+  let request = args;
+  if (tool === "make_chart") {
+    // Never accept rows, a caller-supplied reference, or nested chart sources from the browser.
+    const { input, ...chart } = args;
+    const base = refreshSource.extend({ tool: z.enum(["query_data", "person_report"]) }).parse(input);
+    const { table, ...params } = base.args;
+    ctx = { ...ctx, results: new WorkResults() };
+    await refreshReport(ctx, { tool: base.tool, args: params });
+    const data = ctx.results!.all().find(r => r.source.args.table === table);
+    if (!data) throw new AuthzError();
+    request = { ...chart, ref: data.ref };
+  }
+  const result = await read.prepare(ctx, read.schema.parse(request));
   if (result.kind !== "answer" || (result.card?.type !== "chart" && result.card?.type !== "report")) throw new UserError("This report is no longer available.");
   return result.card;
 }
