@@ -10,7 +10,8 @@ import { saveFeePlan } from "@/server/fees";
 import { formatINR, todayIST } from "@/lib/money";
 import { makeScope } from "@/server/scope";
 import { studentContext, viewerContext } from "@/server/access";
-import { closeCashDay, getCashDay, getLedger } from "@/server/fees";
+import { toActionError } from "@/lib/action";
+import { closeCashDay, recordPayment, refundPayment, getCashDay, getLedger } from "@/server/fees";
 import { catalogue, feeChoices } from "@/server/store-products";
 import { orderPage, changeOrder, placeOrder, reverseBill, selectedOrders, trackOrder } from "@/server/store-orders";
 import { billById, collectBalance, issueBill, sharedBill } from "@/server/store-bills";
@@ -111,6 +112,26 @@ it("opens a digital batch after settlement and removes only that grant on cancel
   expect(await batches()).toContain(product.batchId);
   await reverseBill(db, admin, b.id, "Changed course", false);
   expect(await batches()).toEqual(original);
+});
+
+it("routes payments and refunds through the open fee bill until cancellation", async () => {
+  const [fee] = await feeChoices(db, admin, ids.stuDemo);
+  const enrolmentId = fee.enrolmentId!;
+  const payment = { enrolmentId, amountPaise: 1000, mode: "cash" as const };
+  const due = async () => (await getLedger(db, admin, enrolmentId))!;
+  const start = (await due()).balancePaise;
+  const bill = await issueBill(db, admin, { ...sale(), lines: [fee, single("Bag", 2500)], paid: 0 });
+  const link = { billId: bill.id, error: expect.stringMatching(/bill/i) };
+  expect(await recordPayment(db, admin, { ...payment, amountPaise: fee.price }).catch(toActionError)).toMatchObject(link);
+  await collectBalance(db, admin, bill.id, 0, 1000, "cash");
+  expect(await recordPayment(db, admin, payment).catch(toActionError)).toMatchObject(link);
+  const receipt = (await due()).payments[0];
+  expect(await refundPayment(db, admin, { paymentId: receipt.id, amountPaise: 1000, reason: "Return" }).catch(toActionError)).toMatchObject(link);
+  expect((await due()).balancePaise).toBe(start - 1000);
+  await reverseBill(db, admin, bill.id, "Cancelled sale", false);
+  expect((await due()).balancePaise).toBe(start);
+  await recordPayment(db, admin, payment);
+  expect((await due()).balancePaise).toBe(start - 1000);
 });
 
 it("counts mixed and part payments once and refunds through the ledger", async () => {

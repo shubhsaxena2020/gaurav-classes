@@ -75,6 +75,7 @@ export function CollectForm({
       <input type="hidden" name="enrolmentId" value={enrolmentId} />
       <input type="hidden" name="formToken" value={formToken} />
       <FormMessage state={state} />
+      {state.billId && <Link href={"/bills/" + state.billId}>Open bill</Link>}
       <div>
         <label htmlFor="amount" className="mb-1.5 block text-xs font-semibold text-foreground/80">
           Amount received (Rs)
@@ -172,6 +173,7 @@ export function RefundForm({ paymentId, maxPaise, defaultMode, allowDrop }: { pa
       <input type="hidden" name="paymentId" value={paymentId} />
       <input type="hidden" name="formToken" value={formToken} />
       <FormMessage state={state} />
+      {state.billId && <Link href={"/bills/" + state.billId}>Open bill</Link>}
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label={`Amount (max ${formatINR(maxPaise)})`} error={state.fieldErrors?.amount}>
           <Input name="amount" inputMode="decimal" defaultValue={String(maxPaise / 100)} required />
