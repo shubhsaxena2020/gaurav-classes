@@ -1,5 +1,5 @@
 import { test, expect, type Browser } from "@playwright/test";
-import { ACCOUNTS, loginAs } from "./helpers";
+import { ACCOUNTS, loginAs, openTimetableOption } from "./helpers";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const MATHS10 = id(301);
@@ -25,10 +25,12 @@ test.describe("phase D: session attendance", () => {
     await loginAs(page, ACCOUNTS.adminGeeta);
     await page.goto(`/attendance/${MATHS10}`);
     await expect(page.getByTestId("roster").getByRole("button").first()).toBeVisible();
+    // A live class or a retry may already have saved marks for today's batch.
+    await page.getByRole("button", { name: "All present", exact: true }).click();
     // Tap once: absent. The menu on a marked row switches it to leave or medical.
-    await page.getByRole("button", { name: /^Demo Student (Present|Absent|Late)/ }).click();
+    await page.getByRole("button", { name: /^Demo Student Present/ }).click();
     await page.getByLabel("Reason for Demo Student").selectOption("medical");
-    await page.getByRole("button", { name: /^Aarav Demo Sharma (Present|Absent|Late)/ }).click();
+    await page.getByRole("button", { name: /^Aarav Demo Sharma Present/ }).click();
     await page.getByLabel("Reason for Aarav Demo Sharma").selectOption("leave");
     await expect(page.getByTestId("attendance-summary")).toContainText("1 leave");
     await expect(page.getByTestId("attendance-summary")).toContainText("1 medical");
@@ -62,8 +64,11 @@ test.describe("phase D: session attendance", () => {
   test("an extra class can be kept out of the attendance percentage", async ({ page }) => {
     await loginAs(page, ACCOUNTS.adminGeeta);
     await page.goto("/timetable");
+    await openTimetableOption(page, "Add an extra class");
     const form = page.locator("form", { has: page.locator('select[name="extraCounts"]') });
     await expect(form.locator('select[name="extraCounts"]')).toHaveValue("1");
     await expect(form.locator('select[name="extraCounts"] option')).toHaveCount(2);
+    await form.getByLabel("Attendance percentage").selectOption("0");
+    await expect(form.getByLabel("Attendance percentage")).toHaveValue("0");
   });
 });
