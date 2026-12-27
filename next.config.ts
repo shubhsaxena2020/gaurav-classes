@@ -37,7 +37,8 @@ const nextConfig: NextConfig = {
       },
     },
   },
-  serverExternalPackages: ["@electric-sql/pglite"],
+  // Fontkit reads Unicode tables through native file URLs. Turbopack's URL shim fails in node:fs.
+  serverExternalPackages: ["@electric-sql/pglite", "pdfkit"],
   // The in-memory demo database (wasm + data, ~25 MB) is only bundled outside Vercel production; a real deployment has a real database,
   // and a smaller function starts faster. DEMO_FALLBACK=1 at build time keeps it.
   outputFileTracingIncludes: process.env.VERCEL_ENV === "production" && process.env.DEMO_FALLBACK !== "1" ? {} : { "/**": ["./node_modules/@electric-sql/pglite/dist/**/*"] },
