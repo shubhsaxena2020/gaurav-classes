@@ -3,7 +3,7 @@ import { extractPdfText } from "../testgen/extract";
 import { bounded, fetchPage } from "./web-fetch";
 
 export function official(host: string) {
-  return /(^|\.)(ssc\.gov\.in|ibps\.in|uppbpb\.gov\.in|rrb[a-z0-9-]*\.gov\.in|upsssc\.gov\.in|joinindianarmy\.nic\.in|afcat\.cdac\.in|afcat\.edcil\.co\.in|upsc\.gov\.in|nda\.nic\.in|nda\.edu\.in)$/i.test(host.replace(/\.$/, ""));
+  return /(^|\.)(ssc\.gov\.in|ibps\.in|uppbpb\.gov\.in|rrb[a-z0-9-]*\.gov\.in|upsssc\.gov\.in|joinindianarmy\.nic\.in|afcat\.cdac\.in|afcat\.edcil\.co\.in|careerairforce\.gov\.in|upsc\.gov\.in|nda\.nic\.in)$/i.test(host.replace(/\.$/, ""));
 }
 
 // Every quote is a contiguous slice of the page's extracted text. Rank nearby sentences together.
@@ -41,7 +41,9 @@ export async function readPage(raw: string, focus: string, check: (address: stri
     for (const tag of root.querySelectorAll("script, style, noscript, svg, template, head")) tag.remove();
     text = (root.querySelector("main") ?? root).structuredText;
   }
-  const { quote, excerpts } = passages(text.replace(/\s+/g, " ").trim().slice(0, 250_000), focus);
+  const body = text.replace(/\s+/g, " ").trim().slice(0, 250_000);
+  const { quote, excerpts } = passages(body, focus);
   signal.throwIfAborted();
-  return { title, url: url.href, official: official(url.hostname), quote, excerpts };
+  // A script-rendered homepage may expose only a loading indicator and its document title.
+  return { title, url: url.href, official: official(url.hostname), quote: body.length < 25 && title !== url.hostname ? title : quote, excerpts };
 }

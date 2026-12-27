@@ -51,7 +51,11 @@ registerTool(defineTool({
       const check = await guard(ctx, official(publicUrl(url).hostname) ? "exam" : topic);
       const { title, url: address, quote, official: primary, excerpts } = await readPage(url, topic, check, ctx.signal);
       const item = { title, url: address, quote };
-      return { kind: "answer", model: { ...item, official: primary, excerpts }, card: { type: "sources", items: [item] } };
+      const model = { ...item, official: primary, excerpts };
+      // Leave the quote intact even for long URLs and JSON-escaped text.
+      const excess = JSON.stringify(model).length - 6000;
+      if (excess > 0) model.excerpts = excerpts.slice(0, Math.max(0, excerpts.length - excess));
+      return { kind: "answer", model, card: { type: "sources", items: [item] } };
     } catch (error) {
       ctx.signal?.throwIfAborted();
       if (error instanceof AuthzError || error instanceof UserError) throw error;

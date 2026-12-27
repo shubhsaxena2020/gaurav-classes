@@ -9,6 +9,7 @@ import { studyTurn } from "./study";
 import "./reports";
 import "./authoring";
 import "./operations";
+import "./web";
 import { attachment } from "./files";
 import type { AgentEvent, RichCard } from "./events";
 import { Boundary, rosterNames } from "../boundary";

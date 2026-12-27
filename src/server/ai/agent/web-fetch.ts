@@ -17,7 +17,7 @@ for (const cidr of [
 export function publicAddress(address: string) {
   if (isIP(address) === 4) return !blocked.check(address);
   // Only global unicast. Excludes mapped, NAT64, local and scoped addresses.
-  return isIP(address) === 6 && /^[23]/.test(address) && !address.includes("%") && !blocked.check(address, "ipv6");
+  return isIP(address) === 6 && /^[23][a-f\d]{3}:/i.test(address) && !address.includes("%") && !blocked.check(address, "ipv6");
 }
 
 export function publicUrl(raw: string) {

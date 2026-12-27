@@ -45,6 +45,7 @@ describe("direct reader", () => {
     for (const ip of ["127.0.0.1", "169.254.169.254", "100.100.100.200", "10.0.0.1", "192.168.0.2", "172.17.2.3", "fe80::1", "fc00::1", "::ffff:127.0.0.1", "2002:7f00::1", "2001:db8::1", "bad"])
       expect(publicAddress(ip), ip).toBe(false);
     expect(publicAddress("2606:4700:4700::1111")).toBe(true);
+    expect(publicAddress("2::1")).toBe(false);
     expect(publicUrl("http://example.org/#hash").href).toBe("http://example.org/");
   });
   it("rechecks every DNS answer even after a same-host redirect", async () => {
