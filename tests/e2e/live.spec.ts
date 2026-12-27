@@ -175,7 +175,14 @@ test("a saved payment reaches the owner in four seconds", async ({ page, baseURL
     await desk.goto("/fees/collect?q=Diya", { waitUntil: "domcontentloaded" });
     await desk.getByRole("link", { name: /Diya Demo Verma/ }).click();
     const amount = String(100 + Date.now() % 800);
-    await desk.getByLabel("Amount received (Rs)").fill(amount);
+    const field = desk.getByLabel("Amount received (Rs)");
+    const record = desk.getByRole("button", { name: "Record ₹" + amount });
+    // The server-rendered input can accept edits before React updates the button.
+    await expect(async () => {
+      await field.clear();
+      await field.fill(amount);
+      await expect(record).toBeEnabled({ timeout: 1000 });
+    }).toPass({ timeout: 15000 });
     await signInTo(page, ACCOUNTS.owner, "/live");
     const row = "Diya Demo Verma paid ₹" + amount;
     await page.waitForResponse(r => r.url().includes("/api/live?after=") && r.ok(), { timeout: 40000 });
@@ -190,7 +197,7 @@ test("a saved payment reaches the owner in four seconds", async ({ page, baseURL
       });
       observer.observe(list, { childList: true, subtree: true });
     }, row);
-    await desk.getByRole("button", { name: "Record ₹" + amount }).click();
+    await record.click();
     await expect(page.getByText(row, { exact: true }).first()).toBeVisible({ timeout: 35000 });
     await expect(desk.getByText("Payment recorded")).toBeVisible({ timeout: 45000 });
     const ms = Number(await page.locator("ol[data-delay]").getAttribute("data-delay"));

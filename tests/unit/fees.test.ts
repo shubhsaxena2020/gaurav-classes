@@ -110,7 +110,9 @@ describe("fee plans and the instalment schedule", () => {
     expect(off.gstPercent).toBe(0);
     expect(off.gstPaise).toBe(0);
     expect(off.totalFeePaise).toBe(100000);
+    await db.update(s.branches).set({ gstin: "09DEMPC1234A1Z2" }).where(eq(s.branches.id, DEMO_IDS.geeta));
     const on = (await getLedger(db, adminGeeta, (await freshEnrolment(adminGeeta, DEMO_IDS.geeta, 1000, { gst: 18 })).enrolmentId))!;
+    await db.update(s.branches).set({ gstin: "" }).where(eq(s.branches.id, DEMO_IDS.geeta));
     expect(on.gstPaise).toBe(18000);
     expect(on.totalFeePaise).toBe(118000);
   });
