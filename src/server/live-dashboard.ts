@@ -1,6 +1,6 @@
-import { and, eq, gte, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import type { DB } from "@/db";
-import { batches, collectionsDaily, liveClasses, liveEvents, livePresence, registrationRequests, timetableOccurrences as occ, users } from "@/db/schema";
+import { batches, collectionsDaily, enrolments, liveClasses, liveEvents, livePresence, payments, refunds, registrationRequests, students, timetableOccurrences as occ, users } from "@/db/schema";
 import { AuthzError } from "@/lib/errors";
 import { todayIST } from "@/lib/money";
 import { can } from "@/lib/permissions";
@@ -14,9 +14,9 @@ export async function centreNow(db: DB, s: Scope, now = new Date()) {
   const today = todayIST(now);
   const midnight = new Date(today + "T00:00:00+05:30");
   await ensureOccurrences(db, { from: today, to: today, branchIds: s.all ? undefined : s.branchIds });
-  const [events, rooms, schedule, visitors, [money], [admissions], [orders]] = await Promise.all([
+  const [events, rooms, schedule, visitors, [money], [admissions], [orders], sizes, receipts, returns] = await Promise.all([
     liveFeed(db, s), listRooms(db, s),
-    db.select({ id: occ.id, batch: batches.name, subject: occ.subject, start: occ.startMin, end: occ.endMin, room: occ.room, teacher: users.name,
+    db.select({ id: occ.id, batchId: occ.batchId, batch: batches.name, subject: occ.subject, start: occ.startMin, end: occ.endMin, room: occ.room, teacher: users.name,
       present: sql<string[] | null>`(select array(select st.name from enrolments en join students st on st.id=en.student_id
         where en.batch_id=${occ.batchId} and en.status='active' and en.joined_on<=${today} and st.active and st.deleted_at is null
         and not exists(select from attendance_exceptions x where x.sheet_id=a.id and x.student_id=st.id and x.code<>'late') order by st.name)
@@ -30,18 +30,34 @@ export async function centreNow(db: DB, s: Scope, now = new Date()) {
       .where(and(branchCond(s, collectionsDaily.branchId), eq(collectionsDaily.day, today))),
     db.select({ n: sql<number>`count(*)::int` }).from(registrationRequests).where(and(branchCond(s, registrationRequests.branchId), gte(registrationRequests.createdAt, midnight))),
     db.select({ n: sql<number>`count(*)::int` }).from(liveEvents).where(and(branchCond(s, liveEvents.branchId), gte(liveEvents.createdAt, midnight), eq(liveEvents.kind, "order_placed"))),
+    db.select({ id: enrolments.batchId, n: sql<number>`count(*)::int` }).from(enrolments)
+      .innerJoin(students, eq(students.id, enrolments.studentId))
+      .where(and(branchCond(s, enrolments.branchId), eq(enrolments.status, "active"), lte(enrolments.joinedOn, today), eq(students.active, true), isNull(students.deletedAt)))
+      .groupBy(enrolments.batchId),
+    db.select({ hour: sql<number>`extract(hour from ${payments.createdAt} at time zone 'Asia/Kolkata')::int`, n: sql<number>`sum(${payments.amountPaise})`.mapWith(Number) })
+      .from(payments).where(and(branchCond(s, payments.branchId), eq(payments.receivedOn, today))).groupBy(sql`1`),
+    db.select({ hour: sql<number>`extract(hour from ${refunds.createdAt} at time zone 'Asia/Kolkata')::int`, n: sql<number>`sum(${refunds.amountPaise})`.mapWith(Number) })
+      .from(refunds).where(and(branchCond(s, refunds.branchId), eq(refunds.refundedOn, today))).groupBy(sql`1`),
   ]);
+  const hourly = Array<number>(24).fill(0);
+  for (const r of receipts) hourly[r.hour] += r.n;
+  for (const r of returns) hourly[r.hour] -= r.n;
+  const seats = new Map(sizes.map(b => [b.id, b.n]));
   const linked = new Set(rooms.map(r => r.occurrenceId));
   const classes = [
     ...rooms.filter(r => !r.endedAt && (r.startedAt || todayIST(r.plannedAt) === today)).map(r => ({
       id: r.id, title: r.title, batch: r.batch, location: r.source === "board" ? "Whiteboard" : r.source === "youtube" ? "YouTube Live" : "Meeting",
       start: +(r.startedAt ?? r.plannedAt), duration: r.duration, running: !!r.startedAt, online: true,
-      present: visitors.filter(v => v.classId === r.id).map(v => v.name),
+      enrolled: seats.get(r.batchId) ?? 0, present: visitors.filter(v => v.classId === r.id && v.student).map(v => v.name),
     })),
     ...schedule.filter(o => !linked.has(o.id) && +midnight + o.end * 60000 > +now).map(o => ({
-      id: o.id, title: o.subject || o.batch, batch: o.subject ? o.batch : o.teacher ?? "", location: o.room || "At centre",
+      id: o.id, title: o.subject || o.batch, batch: o.subject ? o.batch : "", enrolled: seats.get(o.batchId) ?? 0, location: o.room || "At centre",
       start: +midnight + o.start * 60000, duration: o.end - o.start, running: +midnight + o.start * 60000 <= +now, online: false, present: o.present,
     })),
   ].sort((a, b) => a.start - b.start);
-  return { now: +now, classes, net: money.net, admissions: admissions.n, orders: orders.n, viewers: visitors.filter(v => v.student).length, events };
+  const day = [
+    ...schedule.filter(o => !linked.has(o.id)).map(o => ({ id: o.id, title: o.subject || o.batch, start: +midnight + o.start * 60000 })),
+    ...rooms.filter(r => todayIST(r.startedAt ?? r.plannedAt) === today).map(r => ({ id: r.id, title: r.title, start: +(r.startedAt ?? r.plannedAt) })),
+  ].sort((a, b) => a.start - b.start);
+  return { now: +now, classes, day, hourly, net: money.net, admissions: admissions.n, orders: orders.n, viewers: visitors.filter(v => v.student).length, events };
 }

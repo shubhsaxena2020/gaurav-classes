@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DB } from "@/db";
-import { liveEvents as events } from "@/db/schema";
+import { batches, liveEvents as events } from "@/db/schema";
 import { can } from "@/lib/permissions";
 import { studentContext, workableBatches } from "./access";
 import { branchCond, inScope, type Scope } from "./scope";
@@ -8,9 +8,12 @@ import { branchCond, inScope, type Scope } from "./scope";
 export type LiveKind = "class_started" | "class_ended" | "class_planned" | "viewer_joined" | "order_placed" | "bill_paid";
 
 /** Call with the transaction that owns the write. Only class events can be batch-visible. */
-export async function emitLive(tx: DB, branchId: string, kind: LiveKind, room?: { batchId: string; id: string }) {
-  const batch = kind.startsWith("class_") && room;
-  await tx.insert(events).values({ branchId, kind, audience: batch ? "batch" : "admins", payload: batch ? { classId: batch.id, batchId: batch.batchId } : {} });
+export async function emitLive(tx: DB, branchId: string, kind: LiveKind, room?: { batchId: string; id: string; title?: string }, viewer?: string) {
+  const shared = kind.startsWith("class_") && room;
+  const [batch] = room ? await tx.select({ name: batches.name }).from(batches).where(and(eq(batches.id, room.batchId), eq(batches.branchId, branchId))) : [];
+  await tx.insert(events).values({ branchId, kind, audience: shared ? "batch" : "admins", payload: shared
+    ? { classId: shared.id, batchId: shared.batchId, batch: batch?.name, title: shared.title }
+    : { batch: batch?.name, name: viewer } });
 }
 
 export async function liveBatchIds(db: DB, s: Scope) {

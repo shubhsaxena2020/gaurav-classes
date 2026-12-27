@@ -3,9 +3,10 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
-/** One timer per screen. Keep the reception display responsive even without pointer input. */
-type EventRow = { id: number; kind: string; createdAt: string };
+import type { liveEvents } from "@/db/schema";
+export type EventRow = { id: number; kind: string; createdAt: string | Date; payload: typeof liveEvents.$inferSelect.payload };
 
+/** One timer per screen. Keep the reception display responsive even without pointer input. */
 export function useLive(initial: number, wall = false) {
   const router = useRouter();
   const [offline, setOffline] = useState(false);
@@ -33,7 +34,7 @@ export function useLive(initial: number, wall = false) {
         }
       } catch {
         failures++;
-        if (!stopped) setOffline(true);
+        if (!stopped && failures >= 2) setOffline(true);
       } finally {
         busy = false;
         if (!stopped && !document.hidden) timer = window.setTimeout(poll, failures ? Math.min(30000, 3000 * 2 ** failures) : !wall && idle > 20 ? 12000 : 3000);

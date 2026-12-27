@@ -16,5 +16,5 @@ export default async function RoomPage({ params }: { params: Promise<{ id: strin
   });
   const staff = can(user.role, "live.host");
   const roster = staff && room.endedAt && !room.confirmedAt ? await rollCall(db, scope, room) : [];
-  return <Classroom key={room.id + String(room.startedAt) + String(room.endedAt)} room={room} staff={staff} roster={roster} userId={user.id} watermark={user.name + " · ••" + user.phone.slice(-4)} />;
+  return <Classroom key={room.id + String(room.startedAt) + String(room.endedAt)} room={{ ...room, correctAnswer: null }} staff={staff} roster={roster} userId={user.id} watermark={user.name + " · ••" + user.phone.slice(-4)} />;
 }

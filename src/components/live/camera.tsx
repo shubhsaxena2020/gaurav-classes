@@ -119,9 +119,9 @@ export function Camera({ host, student, userId, state, send }: {
   if (!host && !student) return null;
   return <div className="flex flex-wrap items-center gap-3 border-t border-line p-3 text-sm">
     <video ref={video} autoPlay muted={host} playsInline controls={!host} className={sharing || mine ? "aspect-video w-64 max-w-full rounded-xl bg-surface-2" : "hidden"} />
-    {host || state.camera ? <Button size="sm" loading={busy} variant="secondary" onClick={toggle}>
+    <Button size="sm" loading={busy} variant="secondary" onClick={toggle}>
       {host ? sharing ? "Stop camera and mic" : "Start camera and mic" : mine ? "Leave camera" : "Watch camera"}
-    </Button> : <span className="text-muted">Teacher camera is off</span>}
+    </Button>
     {host && <span className="text-muted">Direct video · up to 8 students</span>}
     {error && <p role="status" className="text-warn">{error}</p>}
   </div>;

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const tools = ["pen", "eraser", "line", "rectangle", "circle", "text", "page", "undo"] as const;
+export const tools = ["pen", "eraser", "line", "rectangle", "circle", "text", "page", "undo", "grid", "plain", "clear", "laser"] as const;
 export const inks = ["#1a1a1d", "#c62828", "#17693d", "#19498e"] as const;
 export const stroke = z.object({
   tool: z.enum(tools), page: z.int().min(1).max(100), ink: z.enum(inks),
@@ -8,6 +8,22 @@ export const stroke = z.object({
   text: z.string().max(150).optional(),
 });
 export type Stroke = z.infer<typeof stroke>;
+export type BoardMark = Stroke & { author: string };
+export function boardPage(marks: BoardMark[]) {
+  const page = marks.at(-1)?.page ?? 1;
+  let grid = false;
+  const items: BoardMark[] = [];
+  for (const mark of marks) {
+    if (mark.page !== page || mark.tool === "page") continue;
+    if (mark.tool === "grid" || mark.tool === "plain") grid = mark.tool === "grid";
+    else if (mark.tool === "clear") items.length = 0;
+    else if (mark.tool === "undo") {
+      const i = items.findLastIndex(m => m.author === mark.author);
+      if (i >= 0) items.splice(i, 1);
+    } else items.push(mark);
+  }
+  return { page, grid, items };
+}
 export const choices = ["A", "B", "C", "D"] as const;
 const id = z.string().uuid();
 const line = z.string().trim().min(1).max(360);
@@ -21,7 +37,8 @@ export const command = z.discriminatedUnion("type", [
   z.object({ type: z.literal("answer"), id: z.int().positive() }),
   z.object({ type: z.literal("mute"), userId: id, muted: z.boolean() }),
   z.object({ type: z.literal("clear") }),
-  z.object({ type: z.literal("poll"), question: line }),
+  z.object({ type: z.literal("poll"), question: line, options: z.array(z.string().trim().min(1).max(100)).length(4), correct: z.enum(choices) }),
+  z.object({ type: z.literal("closePoll"), pollId: id }),
   z.object({ type: z.literal("vote"), pollId: id, vote: z.enum(choices) }),
   z.object({ type: z.literal("stroke"), stroke }),
   z.object({ type: z.literal("camera"), on: z.boolean() }),
@@ -34,7 +51,7 @@ export type Snapshot = {
   status: "planned" | "live" | "ended";
   people: { id: string; name: string; muted: boolean; peer: string | null; student: boolean }[];
   messages: { id: number; userId: string; name: string; kind: string; text: string; answered: boolean }[];
-  poll: { id: string; question: string; counts: number[]; vote: string | null } | null;
+  poll: { id: string; question: string; options: string[]; correct: string | null; closed: boolean; counts: number[]; vote: string | null } | null;
   camera: string | null;
   updates: { id: number; kind: string; userId: string; body: Stroke | Signal }[];
 };

@@ -18,6 +18,7 @@ CREATE TABLE live_classes (
   planned_at timestamptz NOT NULL, duration integer NOT NULL DEFAULT 60,
   started_at timestamptz, ended_at timestamptz, confirmed_at timestamptz,
   recording text NOT NULL DEFAULT '', poll_id uuid, question text NOT NULL DEFAULT '',
+  poll_options jsonb NOT NULL DEFAULT '[]', correct_answer text, poll_closed boolean NOT NULL DEFAULT false,
   camera_id uuid, created_at timestamptz NOT NULL DEFAULT now()
 );
 --> statement-breakpoint
@@ -42,11 +43,37 @@ CREATE INDEX live_messages_class_idx ON live_messages(class_id,kind,id);
 --> statement-breakpoint
 CREATE INDEX live_messages_age_idx ON live_messages(created_at);
 --> statement-breakpoint
--- Emit only fixed labels. No text, amounts or contact fields from the source rows.
--- The trigger covers every writer (including imports and bulk timetable changes).
+-- Staff-only snapshots. Never copy contact fields, message bodies or receipt references.
 CREATE FUNCTION gc_live_event() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE detail jsonb := '{}'; batch uuid;
 BEGIN
-  INSERT INTO live_events(branch_id,kind) VALUES (NEW.branch_id,TG_ARGV[0]);
+  IF TG_TABLE_NAME IN ('payments','refunds') THEN
+    SELECT e.batch_id, jsonb_build_object('name',s.name,'paise',NEW.amount_paise)
+      INTO batch,detail FROM enrolments e JOIN students s ON s.id=e.student_id AND s.branch_id=e.branch_id
+      WHERE e.id=NEW.enrolment_id AND e.branch_id=NEW.branch_id;
+  ELSIF TG_TABLE_NAME='attendance_sheets' THEN
+    batch := NEW.batch_id;
+    detail := jsonb_build_object('name',NEW.marked_by_name,'total',NEW.roster_size,
+      'present',NEW.roster_size-(SELECT count(*) FROM attendance_exceptions WHERE sheet_id=NEW.id AND code<>'late'));
+  ELSIF TG_TABLE_NAME='students' THEN
+    detail := jsonb_build_object('name',NEW.name);
+  ELSIF TG_TABLE_NAME='registration_requests' THEN
+    batch := NEW.batch_id;
+    detail := jsonb_build_object('name',NEW.name);
+  ELSIF TG_TABLE_NAME='attempts' THEN
+    batch := NEW.batch_id;
+    detail := jsonb_build_object('name',(SELECT name FROM students WHERE id=NEW.student_id AND branch_id=NEW.branch_id),
+      'title',(SELECT title FROM tests WHERE id=NEW.test_id AND branch_id=NEW.branch_id));
+  ELSIF TG_TABLE_NAME='announcements' THEN
+    batch := NEW.batch_id;
+    detail := jsonb_build_object('title',NEW.title);
+  ELSE
+    batch := NEW.batch_id;
+  END IF;
+  IF batch IS NOT NULL THEN
+    detail := detail || jsonb_build_object('batch',(SELECT name FROM batches WHERE id=batch AND branch_id=NEW.branch_id));
+  END IF;
+  INSERT INTO live_events(branch_id,kind,payload) VALUES (NEW.branch_id,TG_ARGV[0],coalesce(detail,'{}'));
   RETURN NEW;
 END $$;
 --> statement-breakpoint
@@ -58,7 +85,8 @@ CREATE TRIGGER live_request AFTER INSERT ON registration_requests FOR EACH ROW E
 --> statement-breakpoint
 CREATE TRIGGER live_student AFTER INSERT ON students FOR EACH ROW EXECUTE FUNCTION gc_live_event('student_added');
 --> statement-breakpoint
-CREATE TRIGGER live_sheet AFTER INSERT OR UPDATE ON attendance_sheets FOR EACH ROW EXECUTE FUNCTION gc_live_event('attendance_saved');
+-- Absences are written after the sheet in the same transaction.
+CREATE CONSTRAINT TRIGGER live_sheet AFTER INSERT OR UPDATE ON attendance_sheets DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION gc_live_event('attendance_saved');
 --> statement-breakpoint
 CREATE TRIGGER live_cancel AFTER UPDATE OF status ON timetable_occurrences FOR EACH ROW WHEN (NEW.status='cancelled' AND OLD.status<>NEW.status) EXECUTE FUNCTION gc_live_event('class_cancelled');
 --> statement-breakpoint

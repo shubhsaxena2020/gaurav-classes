@@ -1629,7 +1629,7 @@ export const liveEvents = pgTable("live_events", {
   branchId: uuid("branch_id").references(() => branches.id),
   audience: text("audience").notNull().default("admins"),
   kind: text("kind").notNull(),
-  payload: jsonb("payload").$type<{ batchId?: string; classId?: string }>().notNull().default({}),
+  payload: jsonb("payload").$type<{ batchId?: string; classId?: string; batch?: string; name?: string; title?: string; paise?: number; present?: number; total?: number }>().notNull().default({}),
   createdAt: ts(),
 }, (t) => [index("live_events_branch_idx").on(t.branchId, t.id), index("live_events_age_idx").on(t.createdAt)]);
 
@@ -1650,6 +1650,9 @@ export const liveClasses = pgTable("live_classes", {
   recording: text("recording").notNull().default(""),
   pollId: uuid("poll_id"),
   question: text("question").notNull().default(""),
+  pollOptions: jsonb("poll_options").$type<string[]>().notNull().default([]),
+  correctAnswer: text("correct_answer"),
+  pollClosed: boolean("poll_closed").notNull().default(false),
   cameraId: uuid("camera_id"),
   createdAt: ts(),
 }, (t) => [index("live_classes_batch_idx").on(t.batchId, t.plannedAt)]);
