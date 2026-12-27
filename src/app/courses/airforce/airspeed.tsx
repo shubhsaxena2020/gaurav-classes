@@ -14,7 +14,7 @@ export function Airspeed() {
         <path d="M180 145 177 41l6 0Z" fill="#ffce30" transform={`rotate(${acceleration * 36 - 90} 180 145)`} />
         <circle cx="180" cy="145" r="10" fill="#ffce30" />
         <path d="M214 36 223 9" stroke="#fff3d6" strokeWidth="6" />
-        <g fontSize="16" fontWeight="800" fill="#fff3d6"><text x="60" y="149">0</text><text x="273" y="149">5</text><text x="206" y="60">3</text></g>
+        <g fontSize="16" fontWeight="800" fill="#fff3d6"><text x="60" y="149">0</text><text x="285" y="149">5</text><text x="223" y="57">3</text></g>
       </svg>
       <div className={s.dial}>
         <button disabled={thrust === 2000} onClick={() => setThrust(thrust - 1000)} aria-label="Reduce thrust"><Minus /></button>

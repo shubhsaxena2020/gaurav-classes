@@ -40,7 +40,12 @@
 .copy a:first-of-type { background: var(--green); color: var(--paper); margin-right: 2vw; }
 .course[data-course="airforce"] .copy a:first-of-type { background: var(--gold); color: var(--green); }
 .lab, .guide { padding: 7.5vw var(--gutter); display: grid; grid-template-columns: 4fr 5fr; gap: 5vw; }
-.lab { align-items: center; color: var(--paper); background: var(--green); }
+.lab { align-items: center; color: var(--paper); background: var(--pen); }
+.course[data-course="airforce"] .lab { background: #101e44; }
+.lab input[type="range"]:focus-visible { outline-offset: -2px; border-radius: 10px; }
+.lab button:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
+.course[data-course="tgt"] .lab button:focus-visible,
+.course[data-course="airforce"] .lab button:focus-visible { outline-color: var(--gold); }
 .lab h2 { color: var(--gold); font-size: clamp(56px,7.2vw,136px); margin: .25em 0; text-wrap: balance; }
 .lab > div:first-child > span { color: var(--green); }
 .lab p, .guide p { max-width: 42ch; }
@@ -52,6 +57,14 @@
 .notice { grid-column: 1/-1; display: flex; align-items: center; justify-content: space-between; gap: 24px; border-top: 2px solid; padding-top: 2vw; }
 .notice p { max-width: 56ch; }
 .notice a { margin-top: 0; }
+@media (min-width: 1101px) {
+  .course:is([data-course="railway"],[data-course="tgt"],[data-course="airforce"]) .lab {
+    grid-template-columns: 5fr 4fr;
+  }
+  .course:is([data-course="railway"],[data-course="tgt"],[data-course="airforce"]) .lab > :first-child {
+    grid-column: 2; grid-row: 1;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   .object img { view-transition-name: var(--object); }
   .object svg { animation: unfold .72s cubic-bezier(.3,1.44,.46,1) both; }
