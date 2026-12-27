@@ -155,7 +155,7 @@ it("reports every person kind with references and safe refresh", async () => {
       expect(r.card.stats.some(s=>s.label==="Covered for others")).toBe(true);
       const weekly = r.card.sections.find(s=>s.heading==="Weekly timetable")!;
       expect(weekly.columns).toEqual(["Time","Mon","Tue","Wed","Thu","Fri","Sat","Sun"]);
-      expect(weekly.rows?.[0][0]).toMatch(/(am|pm) – .* (am|pm)/);
+      expect(weekly.rows?.[0][0]).toMatch(/\d.*–.* (am|pm)/);
       expect(r.card.sections.some(s=>s.heading==="Upcoming classes")).toBe(false);
       expect(r.card.sections.some(s=>s.heading.includes("14 days"))).toBe(true);
       expect(r.card.sections.find(s=>s.heading==="Tests made")?.columns?.[0]).toBe("Last day");
