@@ -1,5 +1,5 @@
-import { and, desc, eq, like } from "drizzle-orm";
-import { agentWork } from "@/db/schema";
+import { and, desc, eq, inArray, like } from "drizzle-orm";
+import { agentWork, aiChatMessages } from "@/db/schema";
 import { UserError } from "@/lib/errors";
 import { viewerContext } from "@/server/access";
 import { authRevision } from "../lifecycle";
@@ -9,16 +9,41 @@ import { kind } from "./download";
 import { fileSpec } from "./spec";
 import type { Recipe } from "./store";
 
-export async function replay(ctx: ToolCtx, id?: string) {
+type Plan = { recipe: Recipe; revision: string; student?: string };
+
+export async function replay(ctx: ToolCtx, id?: string, target?: string) {
   const restored = new WorkResults();
   const { db, scope } = ctx;
-  const [row] = await db.select({ data: agentWork.data }).from(agentWork).where(and(eq(agentWork.kind, kind),
-    id ? eq(agentWork.ref, "remake:" + id) : like(agentWork.ref, "remake:%"), eq(agentWork.userId, scope.userId)))
-    .orderBy(desc(agentWork.createdAt)).limit(1);
-  const plan = row?.data as { recipe: Recipe; revision: string; student?: string } | undefined;
+  // Only assistant cards in this conversation qualify for edits. A button supplies its own exact ID.
+  let refs: string[] | undefined;
+  if (!id && "fileIds" in ctx && Array.isArray(ctx.fileIds)) {
+    refs = ctx.fileIds.map(value => "remake:" + value);
+  } else if (!id && "message" in ctx) {
+    const messages = await db.select({ cards: aiChatMessages.cards }).from(aiChatMessages)
+      .where(and(eq(aiChatMessages.userId, scope.userId), eq(aiChatMessages.role, "assistant")))
+      .orderBy(desc(aiChatMessages.createdAt)).limit(40);
+    refs = messages.flatMap(m => Array.isArray(m.cards) ? m.cards.flatMap(c => c?.type === "file" && typeof c.href === "string"
+      ? ["remake:" + c.href.split("/").pop()] : []) : []);
+  }
+  const rows = await db.select({ ref: agentWork.ref, data: agentWork.data }).from(agentWork).where(and(eq(agentWork.kind, kind),
+    id ? eq(agentWork.ref, "remake:" + id) : refs ? inArray(agentWork.ref, refs) : like(agentWork.ref, "remake:%"),
+    eq(agentWork.userId, scope.userId))).orderBy(desc(agentWork.createdAt)).limit(id ? 1 : 100);
+  const revision = await authRevision(db, scope.userId);
+  const child = scope.role === "student" || scope.role === "parent" ?
+    (await viewerContext(db, { id: scope.userId, role: scope.role }, ctx.child))?.studentId : undefined;
+  const matches = rows.map(r => ({ id: r.ref.slice(7), plan: r.data as Plan })).filter(({ plan }) =>
+    plan.revision === revision && plan.student === child).filter(({ id, plan }) => {
+    if (!target || id === target) return true;
+    const { spec, sources } = plan.recipe;
+    const words = [spec.title, spec.format, spec.layout, ...spec.blocks.map(b => b.type), ...sources.map(s => s.source.args.dataset)]
+      .join(" ").replaceAll("_", " ").toLowerCase();
+    return target.toLowerCase().split(/\s+/).filter(k => !["the", "file", "sheet", "report"].includes(k)).every(k => words.includes(k));
+  });
+  if (target && matches.length > 1) throw new UserError("Which file? " + matches.slice(0, 5).map(m =>
+    m.plan.recipe.spec.title + " (" + m.plan.recipe.spec.format + ", " + m.id + ")").join(" or "));
+  const plan = matches[0]?.plan;
   const missing = new UserError("The original records are unavailable. Ask for a fresh report in chat.");
-  if (!plan || plan.revision !== await authRevision(db, scope.userId)) throw missing;
-  if (plan.student && (await viewerContext(db, { id: scope.userId, role: scope.role }, ctx.child))?.studentId !== plan.student) throw missing;
+  if (!plan) throw missing;
   const reads = toolsFor(scope.role);
   const spec = fileSpec.parse(plan.recipe.spec);
   for (const { ref, source } of plan.recipe.sources) {
@@ -38,5 +63,5 @@ export async function replay(ctx: ToolCtx, id?: string) {
     if (response.kind !== "answer" || !fresh) throw missing;
     restored.restore({ ...fresh, ref });
   }
-  return { spec, results: restored, userNumbers: plan.recipe.userNumbers };
+  return { spec, results: restored, userNumbers: plan.recipe.userNumbers, edition: plan.recipe.edition };
 }

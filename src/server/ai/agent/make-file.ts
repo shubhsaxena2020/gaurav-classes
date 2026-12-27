@@ -5,13 +5,14 @@ import { fileRequest, fileSpec, resolveSpec, type DocumentSpec, type Spec } from
 import { checkNumbers, supportedNumbers } from "./answer";
 import { UserError } from "@/lib/errors";
 import { createFile } from "./documents/store";
+import type { Selection } from "./documents/bank";
 import { paperReader } from "./documents/paper";
 import { reportDocument } from "./documents/report";
 import { meeting } from "./documents/meeting";
 import { listBranches } from "@/server/branches";
 import { printLayout } from "./documents/stationery";
 
-export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number[] = []) {
+export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number[] = [], state: Selection = {}) {
   if (args.format === "pptx" && (args.blocks.some(b => b.type === "parents_meeting") ||
     /\bparents?['’]?\s*(?:teacher[s]?\s*)?meeting\b|\bptm\b/i.test([ctx.userText, args.title, args.subtitle].join(" ")))) {
     const doc = await meeting(ctx);
@@ -36,7 +37,7 @@ export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number
   const phones = args.blocks.some(b => b.type === "fee_reminders")
     ? new Map((await listBranches(ctx.db, ctx.scope)).map(b => [b.name, b.phone])) : undefined;
   let person: DocumentSpec | undefined;
-  const readPaper = paperReader(ctx);
+  const readPaper = paperReader(ctx, state);
   const doc = await resolveSpec(args, results, ctx.now, readPaper, async r => {
     const { name, kind } = r.source.args;
     const report = await reportDocument(ctx, { tool: "person_report", args: { name, kind } });
@@ -47,6 +48,7 @@ export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number
   const papers = doc.blocks.filter(b => b.type === "paper");
   const source = papers[0]?.origin;
   const origin = source && [source.bank + " from the bank, " + source.written + " newly written.",
+    (source.repeated ?? 0) + " repeated from recent tests or papers.", source.pattern,
     ...papers.flatMap(p => p.origin?.review.length ? [p.title + " — teacher to check questions " + p.origin.review.join(", ")] : [])].join(" ");
   const preview = (card: FileCard) => origin ? { ...card, title: card.title + " · " + origin, origin } : card;
   if (question.type === "questions" && !question.key_only && (question.with_answers ||
@@ -54,8 +56,8 @@ export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number
     const paper: Spec = { ...args, blocks: [{ ...question, with_answers: false }] };
     const key: Spec = { ...args, blocks: [{ ...question, key_only: true, with_answers: false }] };
     const answers = await resolveSpec(key, results, ctx.now, readPaper);
-    const answerKey = await createFile(ctx, answers, args.format, { spec: key, sources: [] });
-    const card = await createFile(ctx, doc, args.format, { spec: paper, sources: [] });
+    const answerKey = await createFile(ctx, answers, args.format, { spec: key, sources: [], edition: state.edition });
+    const card = await createFile(ctx, doc, args.format, { spec: paper, sources: [], edition: state.edition });
     return { ...preview(card), answerKey };
   }
   const output = person ?? doc;
@@ -70,7 +72,7 @@ export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number
     output.subtitle = [output.subtitle, ...addresses.map(c => c.name + " · " + c.address)].filter(Boolean).join("   /   ");
     if (output.print) output.print = printLayout({ ...args, subtitle: output.subtitle }, output.blocks, output.date);
   }
-  const card = await createFile(ctx, output, args.format, { spec: args, userNumbers, sources: records.map(({ ref, source }) => ({ ref, source })) });
+  const card = await createFile(ctx, output, args.format, { spec: args, userNumbers, edition: state.edition, sources: records.map(({ ref, source }) => ({ ref, source })) });
   if (args.blocks.some(b => ["paragraph", "list", "heading", "fields", "signatures", "blank_table"].includes(b.type)))
     card.title += " · Please check the wording";
   return preview(card);
@@ -78,15 +80,16 @@ export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number
 
 registerTool(defineTool({
   name: "make_file", perm: "assistant.use", kind: "read", schema: fileRequest,
-  description: "Make downloads with title, blocks and format or formats. To change the last file use edit ({} for layout, format or appending blocks). Use query_data or person_report refs for records. Never invent rows. Use blank_columns for write-in columns. For forms use fields with labels and supplied values, signatures and blank_table. Certificate layout accepts a student and course table or Name and Course fields. Letter fields are Name, Position, Branch, Joining date and Reporting time. For timetable posters read the batch timetable first. Use parents_meeting alone for shared slides. For fee_reminders, attendance_register, marksheet or daily_receipts use ungrouped fees, attendance (one batch and month), test_results (one test) or payments with all columns. Use questions alone with test for saved papers or bank for new papers. Only write new_questions for the returned shortage. Report the source counts and review numbers. Use sets [A,B,C] if requested, with_answers for a separate key or key_only for just the key.",
+  description: "Make downloads with title, blocks and format or formats. To change the last file use edit ({} for layout, format or appending blocks). Use query_data or person_report refs for records. Never invent rows. Use blank_columns for write-in columns. For forms use fields with labels and supplied values, signatures and blank_table. Certificate layout accepts a student and course table or Name and Course fields. Letter fields are Name, Position, Branch, Joining date and Reporting time. For timetable posters read the batch timetable first. Use parents_meeting alone for shared slides. For fee_reminders, attendance_register, marksheet or daily_receipts use ungrouped fees, attendance (one batch and month), test_results (one test) or payments with all columns. Use questions alone with test for saved papers or bank for new papers. For a mock pass bank.sections with subject, chapter, count, marks and negative, or bank.pattern. Shortages are generated and independently checked automatically. Report the source counts and review numbers. Use sets [A,B,C] if requested, with_answers for a separate key or key_only for just the key.",
   async prepare(ctx, args) {
     const { edit, formats, ...input } = args;
     const previous = edit ? await revise(ctx, args) : undefined;
     const base = previous?.spec ?? fileSpec.parse({ ...input, format: args.format ?? formats?.[0] });
     const cards: (FileCard & { origin?: string })[] = [], failed: string[] = [];
+    const state = { edition: previous?.edition };
     for (const format of new Set(formats ?? [base.format])) {
       try {
-        cards.push(await makeFile(previous ? { ...ctx, results: previous.results } : ctx, { ...base, format }, previous?.userNumbers));
+        cards.push(await makeFile(previous ? { ...ctx, results: previous.results } : ctx, { ...base, format }, previous?.userNumbers, state));
       } catch (error) {
         ctx.signal?.throwIfAborted();
         if (!formats || formats.length === 1) throw error;
