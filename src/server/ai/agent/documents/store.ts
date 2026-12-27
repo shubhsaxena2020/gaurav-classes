@@ -24,7 +24,7 @@ export async function render(doc: DocumentSpec, format: Format): Promise<Output>
   }
 }
 
-export type Recipe = { spec: Spec; sources: { ref: string; source: CardSource }[] };
+export type Recipe = { spec: Spec; sources: { ref: string; source: CardSource }[]; userNumbers?: number[] };
 
 export async function createFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?: Recipe): Promise<FileCard> {
   const { db, scope, signal } = ctx;
