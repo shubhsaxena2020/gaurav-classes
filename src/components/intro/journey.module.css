@@ -4,7 +4,12 @@
   background: var(--sky) center / cover no-repeat;
   isolation: isolate;
 }
-.trip img { object-fit: cover; }
+@media (prefers-reduced-motion: no-preference) {
+  .track[data-pinned] { height: calc(100dvh + 120svh); }
+  .track[data-pinned] .trip { position: sticky; top: 0; height: 100dvh; }
+}
+.poster { position: absolute; inset: 0; }
+.poster img { object-fit: cover; }
 .trip canvas {
   position: relative;
   width: 100%;
@@ -46,6 +51,9 @@ canvas[data-ready] ~ .controls, .controls label, .controls button { display: fle
 .controls button { background: var(--gold); color: var(--green); padding: 13px; }
 .controls button:hover svg { transform: rotate(-60deg); }
 @media (max-width: 700px) {
+  @media (prefers-reduced-motion: no-preference) {
+    .track[data-pinned] { height: calc(100dvh + 70svh); }
+  }
   .trip { height: min(115vw, 62svh); }
   .controls { font-size: 14px; gap: 6px; }
   .controls label { padding: 0 14px; gap: 8px; }

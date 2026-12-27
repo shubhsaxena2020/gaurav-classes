@@ -6,11 +6,13 @@ import { MoveHorizontal, RotateCcw } from "lucide-react";
 import s from "./journey.module.css";
 
 export function Journey() {
+  const track = useRef<HTMLElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const range = useRef<HTMLInputElement>(null);
   const replay = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    const section = track.current!;
     const surface = canvas.current!;
     const slider = range.current!;
     const button = replay.current!;
@@ -23,6 +25,7 @@ export function Journey() {
     let replayStart = 0;
     let frame = 0;
     let drag: { x: number; start: number } | undefined;
+    let manual: { scroll: number; value: number } | undefined;
 
     function draw(time: number) {
       frame = 0;
@@ -41,10 +44,15 @@ export function Journey() {
     function requestDraw() {
       if (!frame) frame = requestAnimationFrame(draw);
     }
-    function seek(value: number) {
+    function seek(value: number, byHand = false) {
       replayStart = 0;
       target = Math.max(0, Math.min(1, value));
+      if (byHand) manual = { scroll: position(), value: target };
       requestDraw();
+    }
+    function position() {
+      const { top, height } = section.getBoundingClientRect();
+      return -top / Math.max(1, height - surface.clientHeight);
     }
     function follow() {
       if (!street || drag) return;
@@ -54,34 +62,42 @@ export function Journey() {
         frame = replayStart = 0;
         return;
       }
-      // Finish while the school sign is still in view, before the street leaves the top.
-      const entry = innerHeight - Math.min(height * .58, innerHeight * .48);
-      seek(1 - top / entry);
+      const scroll = position();
+      if (scroll <= 0 || scroll >= 1) manual = undefined;
+      // After a scrub, use the remaining scroll distance to reach either end without snapping back.
+      if (manual && manual.scroll > 0 && manual.scroll < 1) {
+        const { scroll: at, value } = manual;
+        seek(scroll < at ? value * scroll / at : value + (1 - value) * (scroll - at) / (1 - at));
+      } else seek(scroll);
     }
     function startDrag(event: PointerEvent) {
       if (!event.isPrimary) return;
       surface.setPointerCapture(event.pointerId);
       drag = { x: event.clientX, start: progress };
-      seek(progress);
+      seek(progress, true);
     }
     function move(event: PointerEvent) {
-      if (drag && event.isPrimary) seek(drag.start + (drag.x - event.clientX) / (surface.clientWidth * .65));
+      if (drag && event.isPrimary) seek(drag.start + (drag.x - event.clientX) / (surface.clientWidth * .65), true);
     }
     function release() { drag = undefined; }
-    function scrub() { seek(Number(slider.value) / 100); }
-    function play() { replayStart = performance.now(); requestDraw(); }
+    function scrub() { seek(Number(slider.value) / 100, true); }
+    function play() { manual = undefined; replayStart = performance.now(); requestDraw(); }
     function stop() {
       cancelAnimationFrame(frame);
       frame = replayStart = 0;
       street?.dispose();
       street = undefined;
+      manual = undefined;
+      section.removeAttribute("data-pinned");
       surface.removeAttribute("data-ready");
     }
     async function load() {
       if (reduced.matches) return stop();
-      if (pending || street || disposed || surface.getBoundingClientRect().top > innerHeight + 400) return;
+      const rect = section.getBoundingClientRect();
+      if (pending || street || disposed || rect.top > innerHeight + 600 || rect.bottom < 0) return;
       const context = surface.getContext("webgl2", { antialias: true, alpha: true });
       if (!context) return;
+      section.dataset.pinned = "";
       pending = true;
       try {
         const { createStreet } = await import("./street");
@@ -96,9 +112,10 @@ export function Journey() {
     }
     const near = new IntersectionObserver(([entry]) => {
       if (entry.isIntersecting) void load();
-    }, { rootMargin: "400px" });
-    near.observe(surface);
+    }, { rootMargin: "0px 0px 600px 0px" });
+    near.observe(section);
     window.addEventListener("scroll", follow, { passive: true });
+    window.addEventListener("resize", follow);
     reduced.addEventListener("change", load);
     surface.addEventListener("webglcontextlost", stop);
     surface.addEventListener("pointerdown", startDrag);
@@ -110,6 +127,7 @@ export function Journey() {
       disposed = true;
       near.disconnect();
       window.removeEventListener("scroll", follow);
+      window.removeEventListener("resize", follow);
       reduced.removeEventListener("change", load);
       surface.removeEventListener("webglcontextlost", stop);
       surface.removeEventListener("pointerdown", startDrag);
@@ -122,15 +140,19 @@ export function Journey() {
   }, []);
 
   return (
-    <section className={s.trip} aria-label="A miniature ride through Kanpur">
-      <Image src="/brand/kanpur-street.webp" alt="A miniature auto carrying maths books over a river bridge in Kanpur" fill unoptimized />
-      <canvas ref={canvas} aria-hidden />
-      <h2>Off to class!</h2>
-      <div className={s.controls}>
-        <label><MoveHorizontal /> Drag to drive
-          <input type="range" min="0" max="100" defaultValue="0" ref={range} aria-label="Journey to class" />
-        </label>
-        <button type="button" ref={replay} aria-label="Replay the ride"><RotateCcw /></button>
+    <section ref={track} className={s.track} aria-label="A miniature ride through Kanpur">
+      <div className={s.trip}>
+        <div className={s.poster}>
+          <Image src="/brand/kanpur-street.webp" alt="A miniature auto carrying maths books over a river bridge in Kanpur" fill unoptimized />
+        </div>
+        <canvas ref={canvas} aria-hidden />
+        <h2>Off to class!</h2>
+        <div className={s.controls}>
+          <label><MoveHorizontal /> Drag to drive
+            <input type="range" min="0" max="100" defaultValue="0" ref={range} aria-label="Journey to class" />
+          </label>
+          <button type="button" ref={replay} aria-label="Replay the ride"><RotateCcw /></button>
+        </div>
       </div>
     </section>
   );
