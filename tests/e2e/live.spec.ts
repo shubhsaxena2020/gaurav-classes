@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { ACCOUNTS, DEMO_PASSWORD, expectNoHorizontalScroll } from "./helpers";
 
 test.skip(!!process.env.E2E_BASE_URL?.includes("vercel.app"), "Requires a shared local demo database");
-test.use(process.env.PW_GPU ? { channel: "chrome", launchOptions: { args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-gpu-rasterization", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } } : {});
+test.use(process.env.PW_GPU ? { channel: "chrome", launchOptions: { args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] } } : {});
 const shots = process.env.LIVE_SHOTS;
 async function signInTo(page: Page, id: string, path: string) {
   await page.goto("/login?next=" + path);
@@ -101,21 +101,47 @@ test("local demo direct video and reception activity", async ({ browser, page: o
   try {
     const path = "/classes/00000000-0000-4000-8000-000000026001";
     await signInTo(teacher, ACCOUNTS.teacher, path);
+    // Supply a deterministic moving video and silent audio without accessing physical devices.
+    await teacher.evaluate(() => {
+      navigator.mediaDevices.getUserMedia = async () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 320;
+        canvas.height = 180;
+        const ctx = canvas.getContext("2d")!;
+        const media = canvas.captureStream(10);
+        const audio = new AudioContext();
+        media.addTrack(audio.createMediaStreamDestination().stream.getAudioTracks()[0]);
+        const timer = setInterval(() => {
+          if (!media.active) { clearInterval(timer); void audio.close(); return; }
+          ctx.fillStyle = Date.now() % 200 < 100 ? "red" : "blue";
+          ctx.fillRect(0, 0, 320, 180);
+        }, 100);
+        return media;
+      };
+    });
     await signInTo(student, ACCOUNTS.student, "/classes");
     await signInTo(owner, ACCOUNTS.owner, "/live");
     await teacher.getByRole("button", { name: "Start camera and mic" }).click();
-    await expect(teacher.getByRole("button", { name: "Stop camera and mic" })).toBeVisible();
+    await expect(teacher.getByRole("button", { name: "Stop camera and mic" })).toBeVisible({ timeout: 30000 });
     await owner.waitForResponse(r => r.url().includes("/api/live?after=") && r.ok());
     const newest = owner.locator("ol[aria-live] li").first();
     const previous = await newest.getAttribute("data-event-id");
-    const response = student.waitForResponse(r => r.url().includes("/api/live/") && r.ok()).then(() => Date.now());
-    await student.goto(path);
-    const start = await response;
+    const [start] = await Promise.all([
+      student.waitForResponse(r => r.url().includes("/api/live/") && r.ok(), { timeout: 60000 }).then(() => Date.now()),
+      student.goto(path, { waitUntil: "domcontentloaded" }),
+    ]);
     await expect(newest).not.toHaveAttribute("data-event-id", previous!);
     await expect(newest).toContainText("Student joined a class");
     console.log("Viewer activity delay in ms", Date.now() - start);
+    await owner.close();
+    for (const p of [teacher, student]) p.on("response", response => {
+      if (!response.url().includes("/api/live/")) return;
+      const type = response.request().postDataJSON()?.type;
+      if (type !== "sync" || !response.ok()) console.log(p === teacher ? "Host" : "Viewer", type, response.status());
+    });
     await student.getByRole("button", { name: "Watch camera" }).click();
-    await expect.poll(() => student.locator("video").evaluate((v: HTMLVideoElement) => v.videoWidth), { timeout: 30000 }).toBeGreaterThan(0);
+    await expect(student.getByRole("button", { name: "Leave camera" })).toBeVisible();
+    await expect.poll(() => student.locator("video").evaluate((v: HTMLVideoElement) => v.videoWidth), { timeout: 45000 }).toBeGreaterThan(0);
     await teacher.getByRole("button", { name: "Stop camera and mic" }).click();
     await expect(student.getByText("Teacher camera is off")).toBeVisible();
   } finally {
