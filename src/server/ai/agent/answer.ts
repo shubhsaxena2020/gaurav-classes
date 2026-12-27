@@ -11,6 +11,20 @@ const calendar = /\b(?:\d{4}[-/]\d\d?[-/]\d\d?|\d\d?[-/]\d\d?[-/]\d{4}|\d\d?:\d\
 const quantity = /(?<![\w.])(?:(₹|rs\.?|inr|\$)\s*)?([-−+]?\d+(?:,\d{2,3})*(?:\.\d+)?)\s*(%|percent\b|per cent\b|rupees?\b|inr\b)?/gi;
 const value = (token: string) => Number(token.replaceAll(",", "").replace("−", "-"));
 
+/** Prior records should not turn the rest of a conversation into a ledger check. */
+export function reusesRecords(request: string, answer: string, verified: number[]) {
+  if (!verified.length || /\b(?:example|explain|draft|imagine|suppose|illustrate|discount|off)\b|\d\s*[-+*/×x]\s*\d/i.test(request)) return false;
+  return /\b(?:that|those|these|them|he|she|his|her|their|same|above|earlier|previous|total|balance|paid|attendance|dues|collections|fees?|students?|batches|rank)\b/i.test(request)
+    || supportedNumbers(answer, verified.join(" ")).some(n => Math.abs(n) >= 100);
+}
+
+export function checkedAnswer(answer: string, facts: string) {
+  const { text, unknown } = checkNumbers(answer, facts);
+  if (!unknown.length) return text;
+  const explanation = "I couldn’t verify " + unknown.join(", ") + " from the records.";
+  return [text, explanation].filter(Boolean).join("\n\n");
+}
+
 /** Carry forward only values actually shown and grounded in records or user input, never the rows. */
 export function supportedNumbers(answer: string, evidence: string) {
   const values = (text: string) => new Set(Array.from(text.replace(calendar, " ").matchAll(quantity), m => value(m[2])));

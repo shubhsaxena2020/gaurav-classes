@@ -102,12 +102,28 @@ it("streams restored references only and presents suggestions separately", async
   expect(events.at(-2)).toMatchObject({ type: "suggestions", items: ["Look up my classes"] });
 });
 
-it("requests one correction and removes an unsupported sentence even after correction", async () => {
-  const model = script(say("There are 801. You supplied 150."), say("There are 802. You supplied 150."));
+it("requests one correction and names the figure it still cannot verify", async () => {
+  const model = script({ content: null, toolCalls: [call("sample_read")] }, say("There are 801. You supplied 150."), say("There are 802. You supplied 150."));
   const result = await runTurn(ctx(model), "Check 150");
-  expect(result.text).toBe("You supplied 150.");
-  expect(model.chat).toHaveBeenCalledTimes(2);
-  expect(vi.mocked(model.chat).mock.calls[1][0].at(-1)?.content).toContain("801");
+  expect(result.text).toContain("couldn’t verify 802");
+  expect(model.chat).toHaveBeenCalledTimes(3);
+  expect(vi.mocked(model.chat).mock.calls[2][0].at(-1)?.content).toContain("801");
+});
+
+it("can verify a new total using only calculate during correction", async () => {
+  if (!toolByName("calculate")) registerTool(defineTool({
+    name: "calculate", description: "sum", kind: "read", perm: "assistant.use", schema: z.looseObject({}),
+    async prepare() { return { kind: "answer", model: { value: 650 } }; },
+  }));
+  const model = script({ content: null, toolCalls: [call("sample_read")] }, say("It is ₹650."),
+    { content: null, toolCalls: [call("calculate", { operation: "sum", values: [500, 150] })] });
+  expect((await runTurn(ctx(model), "Add ₹150 to the payment")).text).toBe("It is ₹650.");
+  expect(vi.mocked(model.chat).mock.calls[2][1]?.tools?.map(t => t.function.name)).toEqual(["calculate"]);
+});
+
+it.each([["234 x 567?", "132678"], ["15% off Rs 4,000", "₹3400"], ["Draft an example notice", "Please pay ₹800."],
+  ["Explain a share", "Half of ₹650 is ₹325."]])("keeps non-record numbers for %s", async (request, reply) => {
+  expect((await runTurn(ctx(script(say(reply))), request)).text).toBe(reply);
 });
 
 it("accepts a previously verified amount in a pronoun follow-up without another correction", async () => {

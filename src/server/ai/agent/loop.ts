@@ -18,7 +18,7 @@ import { AGENT_CONFIG, applyOverrides, type AgentConfig } from "./config";
 import { createPending, payloadHash, type PendingCard } from "./pending";
 import { cancelAllPending, ensureAssistantRev } from "./lifecycle";
 import "../testgen/tool";
-import { splitAnswer, checkNumbers, supportedNumbers } from "./answer";
+import { splitAnswer, checkNumbers, checkedAnswer, reusesRecords, supportedNumbers } from "./answer";
 import { recall, recentMessages, restoreRefs, wrapToolResult, type MemoryCard } from "./memory";
 export { HISTORY_MESSAGES, wrapToolResult } from "./memory";
 import { allTools, toolByName, toolDefs, toolsFor, type Card, type ToolCtx } from "./tools";
@@ -179,6 +179,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit): Promise<Tur
   const stopTexts: string[] = [];
   const evidence = [...history.filter(m => m.role === "user").map(m => m.content), text, verified.join(" ")];
   let facts = "";
+  let usedRecords = false;
   let final = "", shown = "";
   let items: string[] = [];
   const onText = (partial: string) => {
@@ -242,7 +243,12 @@ async function work(ctx: TurnContext, userText: string, emit: Emit): Promise<Tur
       }
       calls.forEach((call, i) => {
         const result = results[i] ?? "Skipped";
-        if (results[i] && !result.startsWith('{"error":')) evidence.push(JSON.stringify(JSON.parse(result), null, 1));
+        if (results[i] && !result.startsWith('{"error":')) {
+          const name = call.function.name;
+          if (reads[i] && !["ask_user", "action_help", "open_page", "calculate", "web_search", "read_web_page", "make_file"].includes(name)
+              || name === "child_progress" || name === "study_help" && !checked.length) usedRecords = true;
+          evidence.push(JSON.stringify(JSON.parse(result), null, 1));
+        }
         messages.push({ role: "tool", tool_call_id: call.id, content: wrapToolResult(result.slice(0, MAX_RESULT_CHARS)) });
       });
       if (stopTexts.length || cards.some(c => c.type === "choices")) break;
@@ -262,19 +268,31 @@ async function work(ctx: TurnContext, userText: string, emit: Emit): Promise<Tur
       final = (await ask("Writing the answer", false)).content ?? "";
     }
     ({ text: final, items } = splitAnswer(final));
-    facts = evidence.concat(JSON.stringify(workResults.all().map(r => r.rows))).join("\n");
-    const { unknown } = checkNumbers(final, facts);
+    if (usedRecords || workResults.all().length || reusesRecords(text, final, verified)) {
+      facts = evidence.concat(JSON.stringify(workResults.all().map(r => r.rows))).join("\n");
+    }
+    const unknown = facts ? checkNumbers(final, facts).unknown : [];
     if (unknown.length) {
       messages.push({ role: "assistant", content: wrapToolResult(final) }, {
-        role: "system", content: "Correct this answer once. Remove or replace these unsupported numbers using only recorded results and user input: " + unknown.join(", "),
+        role: "system", content: "Correct this answer once. Use calculate for any sum, difference or share, with only recorded operands. Otherwise replace unsupported figures or say which could not be verified: " + unknown.join(", "),
       });
       try {
-        const corrected = (await ask("Checking the numbers", false)).content;
-        if (corrected) ({ text: final, items } = splitAnswer(corrected));
+        remainingTools = tools.filter(t => t.name === "calculate");
+        const corrected = await ask("Checking the numbers", true);
+        for (const call of corrected.toolCalls.slice(0, cfg.loop.maxToolCallsPerStep)) {
+          if (call.function.name !== "calculate") continue;
+          let args: { values?: number[] };
+          try { args = JSON.parse(call.function.arguments); } catch { continue; }
+          if (Array.isArray(args?.values) && args.values.some(n => !supportedNumbers(String(n), facts).includes(n))) continue;
+          const result = await runTool(toolCtx, remainingTools, call, [], [], boundary);
+          const { value } = JSON.parse(result);
+          if (typeof value === "number") facts += "\n" + value;
+        }
+        if (corrected.content && !corrected.toolCalls.length) ({ text: final, items } = splitAnswer(corrected.content));
       } catch (e) {
         if (!(e instanceof AssistantOffline)) throw e;
       }
-      final = checkNumbers(final, facts).text;
+      final = checkedAnswer(final, facts);
     }
   } catch (e) {
     if (!(e instanceof AssistantOffline)) throw e;
