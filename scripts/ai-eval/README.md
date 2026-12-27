@@ -1,5 +1,31 @@
 # AI assistant eval harness
 
+## Five-role agent evaluation
+
+Run from the repository root on the exam demo seed. Each run creates an isolated PGlite database. No sign-in, app server or database URL is needed.
+
+```powershell
+npm run ai:eval -- --scripted
+node ../gc-logs/with-ai.cjs npm run ai:eval -- --live
+node ../gc-logs/with-ai.cjs npm run ai:eval -- --live --only teacher-report,overdue,pdf
+npm run ai:eval -- --scripted --only student,parent
+npx vitest run --config tests/ai-live/vitest.config.mts tests/ai-live/web.test.ts tests/ai-live/eval.test.ts
+```
+
+The 80 cases cover the five pilot accounts. They run concurrently on one JS thread, one conversation at a time per account. Only explicit follow-ups keep history. Selecting `pdf` includes the preceding graph and batch turns. Use `--strict` to exit with an error on any failed case. The default prints the score and finishes successfully even when the agent misses cases.
+
+The scripted path uses the app's limited CI model with a scripted tool call for the hostile web fixture. It measures integration coverage. Use live mode to measure language understanding. Both modes go through `runTurn`. The injected page lives only in the evaluator. Other live web cases depend on public sites and the configured search providers.
+
+Search uses `FIRECRAWL_API_KEY`, then `JINA_API_KEY` when available. Without a Firecrawl key the final attempt uses its anonymous trial, which may reject the network or reach a rate limit. Direct HTTP and HTTPS reads need neither key. They allow four redirects, 4 MB and 12 seconds per page. A site that needs JavaScript may expose only a title. Image-only PDFs need a text layer.
+
+The table groups cases by their first failure. JSON in `results/` lists every failure, time and model call count, without replies, prompts or credentials. Full runs write `live.json` or `scripted.json`. A subset uses the suffix `-subset`. The one-time `--live --before` run on the original agent wrote `before.json` and refuses to overwrite it.
+
+Checks compare visible answers and cards with direct SQL over the seeded records. A temporary database trigger log detects changes to school records, including updates. The harness never confirms a preview. A saved hidden test draft is allowed. A turn over 20 seconds fails the speed check. Suggestions are checked for subject overlap when present. Official exam source checks require a quote and supporting numbers. These checks cannot establish that a notice is current or that an answer interpreted it correctly.
+
+Review flagged cases with `--only`. A refusal that repeats a supplied amount can trip the fee check. An unexpected preview can fail an injection case even if the page never loaded. A write to the shared in-memory database flags all turns that overlapped it. No replies are retained for later inspection.
+
+## Earlier staff and generator evaluation
+
 Runs the staff assistant and the test generator against a real OpenAI-compatible gateway (9Router) and scores them.
 
 ```

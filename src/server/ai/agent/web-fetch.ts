@@ -47,7 +47,7 @@ function request(url: URL, address: string, signal: AbortSignal): Promise<Respon
     const client = url.protocol === "https:" ? https : http;
     // Pin the checked IP, keeping the original hostname for TLS and Host. No socket reuse.
     client.get(url, {
-      signal, agent: false, family: isIP(address), autoSelectFamily: false,
+      signal, agent: false, family: isIP(address),
       lookup: (_host, _options, done) => done(null, address, isIP(address)),
       headers: { "Accept-Encoding": "identity", "User-Agent": "GauravClassesResearch/1" },
     }, res => {
