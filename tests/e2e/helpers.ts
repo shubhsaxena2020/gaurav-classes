@@ -11,6 +11,18 @@ export const ACCOUNTS = {
   parent2: "9000000032",
 } as const;
 
+// The local demo starts with a live board in Class 10 Morning. Only one room can run per batch.
+export async function finishDemoBoard(page: Page) {
+  if (!/^http:\/\/(localhost|127\.0\.0\.1):/.test(page.url())) return;
+  const live = page.locator('main a[href="/classes/00000000-0000-4000-8000-000000026001"]').filter({ hasText: "Join class" });
+  if (!(await live.count())) return;
+  await live.click();
+  await page.getByRole("button", { name: "End class", exact: true }).click();
+  await page.getByRole("button", { name: "Finish class" }).click();
+  await expect(page.getByText("Class ended", { exact: true })).toBeVisible();
+  await page.goto("/classes");
+}
+
 export async function login(page: Page, identifier: string, password = DEMO_PASSWORD) {
   await page.goto("/login");
   await page.getByLabel("Mobile number or email").fill(identifier);
