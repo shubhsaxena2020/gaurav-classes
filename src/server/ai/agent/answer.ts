@@ -32,12 +32,12 @@ const value = (token: string) => Number(token.replaceAll(",", "").replace("−",
 /** Prior records should not turn the rest of a conversation into a ledger check. */
 export function reusesRecords(request: string, answer: string, verified: number[]) {
   if (!verified.length || /\b(?:example|explain|draft|imagine|suppose|illustrate|discount|off)\b|\d\s*[-+*/×x]\s*\d/i.test(request)) return false;
-  return /\b(?:that|those|these|them|he|she|his|her|their|same|above|earlier|previous|total|balance|paid|attendance|dues|collections|fees?|students?|batches|rank)\b/i.test(request)
+  return /\b(?:that|those|these|them|he|she|his|her|their|same|above|earlier|previous|total|balance|paid|attendance|dues|collections|fees?|students?|batches|rank|marks?|scores?|classes|lessons?|absences?|last|again|remind|miss(?:ed)?)\b/i.test(request)
     || supportedNumbers(answer, verified.join(" ")).some(n => Math.abs(n) >= 100);
 }
 
-export function checkedAnswer(answer: string, facts: string, tables?: Table[]) {
-  const { text, unknown } = checkNumbers(answer, facts, tables);
+export function checkedAnswer(answer: string, facts: string, tables?: Table[], supplied?: string) {
+  const { text, unknown } = checkNumbers(answer, facts, tables, supplied);
   if (!unknown.length) return text;
   return text || "I couldn’t verify the requested figure from the records. Please try a narrower date range.";
 }
@@ -50,7 +50,7 @@ export function supportedNumbers(answer: string, evidence: string) {
 }
 
 /** Compare numeric values, allowing both Indian and international digit grouping. */
-export function checkNumbers(answer: string, evidence: string, tables = cardTables(evidence)) {
+export function checkNumbers(answer: string, evidence: string, tables = cardTables(evidence), supplied = "") {
   const known = new Set(Array.from(evidence.replace(calendar, " ").matchAll(quantity), m => value(m[2])));
   // Derive only within one row. A flattened list of unrelated figures has no units or relationships.
   const derived = new Set<number>(), rates = new Set<number>();
@@ -66,7 +66,9 @@ export function checkNumbers(answer: string, evidence: string, tables = cardTabl
     const ns = numbers(row);
     if (ns.length === 2 && /,|\b(?:of|held|and|out|paid|present)\b|\/|\|/i.test(row)) pair(ns[0], ns[1]);
   }
+  const stated = new Set(numbers(supplied));
   const lines = answer.split("\n");
+  const listed = lines.filter(line => /^\s*(?:[-*•]|\d+[.)])\s+\S/.test(line)).length;
   const nearby = lines.map(line => numbers(line).filter(n => known.has(n)));
   // An unlabelled scalar can be a calculation result. Mixed records need evidence of the unit.
   const scalar = /^[\d ,.\-+]+$/.test(evidence.trim());
@@ -77,6 +79,8 @@ export function checkNumbers(answer: string, evidence: string, tables = cardTabl
   function matches(n: number, digits: string, percentage: boolean, money: boolean, line: number, sentence: string) {
     const places = digits.split(".")[1]?.length ?? 0;
     const near = (x: number) => Math.abs(x - n) <= 0.5 * 10 ** -places + 1e-9;
+    if (stated.has(n)) return true;
+    if (!money && !percentage && n > 0 && n === listed && /\b(?:classes|batches|students|teachers|items)\b/i.test(sentence)) return true;
     if (tables.length) {
       const result = recordNumbers(tables, sentence, percentage ? "percent" : money ? "rupees" : "number");
       if (result.values.some(v => percentage ? near(v) : Math.abs(v - n) < 1e-8)) return true;
