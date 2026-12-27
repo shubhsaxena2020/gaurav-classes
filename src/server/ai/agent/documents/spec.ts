@@ -30,7 +30,13 @@ export const fileSpec = z.strictObject({
     z.strictObject({ type: z.literal("person_report"), ref }),
     z.strictObject({ type: z.enum(templates), ref }),
     z.strictObject({ type: z.literal("parents_meeting") }),
-    z.strictObject({ type: z.literal("questions"), test: short.describe("Saved test title or ID"), with_answers: z.boolean().optional().describe("Also deliver a separate answer key. Never puts answers in the paper."),
+    z.strictObject({ type: z.literal("questions"), test: short.optional().describe("Saved test title or ID"),
+      bank: z.strictObject({ batch: short, subject: short, chapter: short.optional(), count: z.number().int().min(1).max(100),
+        minutes: z.number().int().min(1).max(600).optional() }).optional(),
+      new_questions: z.array(z.strictObject({ body: z.string().trim().min(3).max(8000),
+        options: z.array(z.string().trim().min(1).max(1000)).min(2).max(6).optional(),
+        answer: z.number().describe("Zero-based option index or numerical answer if no options"), explanation: z.string().trim().min(1).max(4000) })).max(100).optional(),
+      with_answers: z.boolean().optional().describe("Also deliver a separate answer key. Never puts answers in the paper."),
       sets: z.array(z.enum(["A", "B", "C"])).min(1).max(3).optional(),
       answer_sheet: z.boolean().optional(), key_only: z.boolean().optional().describe("Make a separate staff answer key with solutions") }),
     z.strictObject({ type: z.literal("page_break") }),
@@ -47,6 +53,7 @@ export const fileRequest = fileSpec.partial({ format: true, title: true, blocks:
 type Input = Spec["blocks"][number];
 export type Questions = Extract<Input, { type: "questions" }>;
 export type Paper = { type: "paper"; title: string; minutes: number; marks: number; each?: number; sheet?: boolean; keyOnly?: boolean; penalty: string;
+  origin?: { bank: number; written: number; review: number[] };
   questions: { section: string; stem: string; options: string[]; solution?: string }[] };
 export type Grid = { type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds>; register?: boolean };
 export type Stat = { label: string; value: Cell; unit: CellType };
@@ -64,6 +71,10 @@ export function chartKind(kind: Grid["kind"], labels: Cell[], column?: Column) {
 }
 export function cellValue(value: Cell, column: Column): Cell {
   if (typeof value !== "string" || column.type !== "text") return value;
+  if (/^(start|end|time)$/.test(column.key) && /^\d\d?:\d\d$/.test(value)) {
+    const [h, m] = value.split(":");
+    return (Number(h) % 12 || 12) + ":" + m + (Number(h) < 12 ? " am" : " pm");
+  }
   if (column.key === "mode" && value.toLowerCase() === "upi") return "UPI";
   if (["mode", "kind", "role", "status", "covered"].includes(column.key)) return value.charAt(0).toUpperCase() + value.slice(1);
   return readableMonths(value);
@@ -101,6 +112,9 @@ function measure(r: WorkResult, { label, measure }: z.infer<typeof stat>): Stat 
 }
 
 export function grid(r: WorkResult, columns = r.columns, title = r.title, kind?: Grid["kind"]): Grid {
+  if (Array.isArray(r.source.args.measures) && r.source.args.measures.some(m => m.fn === "avg" &&
+    (/(?:^|_)(avg|average|mean|percent|rate)(?:_|$)/i.test(m.column) || columns.some(c => c.key === "avg_" + m.column && c.type === "percent"))))
+    throw new UserError("Use underlying counts instead of averaging group rates or averages.");
   if (!columns.length || columns.length > 32 || r.rows.length * columns.length > 100000)
     throw new UserError("Choose fewer columns or a shorter reporting period.");
   if (kind) {
@@ -158,7 +172,8 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
           rows = rows.filter(row => Number(row[balance.key]) > 0);
         }
         if (b.sort_by) {
-          const key = column(r, b.sort_by).key;
+          const key = column(r, b.sort_by === "amount" && !r.columns.some(c => c.key === "amount")
+            ? r.columns.find(c => c.key === "balance" || c.key === "net")?.key ?? b.sort_by : b.sort_by).key;
           rows = [...rows].sort((a, z) => (b.descending ? -1 : 1) *
             (typeof a[key] === "number" && typeof z[key] === "number" ? Number(a[key]) - Number(z[key]) :
               String(a[key] ?? "").localeCompare(String(z[key] ?? ""), "en-IN", { numeric: true })));
