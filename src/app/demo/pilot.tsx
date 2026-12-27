@@ -44,12 +44,13 @@ export function Accounts({ accounts }: { accounts: { role: string; name: string;
   );
 }
 
-const steps = ["Collect ₹500", "Save attendance", "Request admission", "Submit a test"];
+const steps = ["Collect ₹500", "Save attendance", "Request admission", "Place a workbook order", "Confirm payment and issue its bill", "Submit a test"];
 
 export function Show() {
   const [running, setRunning] = useState(false);
   const [done, setDone] = useState<string[]>([]);
   const [error, setError] = useState("");
+  const [refresh, refreshDay, refreshing] = useActionState(() => runDemoStep(-1, crypto.randomUUID()), {});
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -69,7 +70,7 @@ export function Show() {
         }
         setDone(prev => [...prev, result.message!]);
         if (i === steps.length - 1) setRunning(false);
-        else timer.current = setTimeout(() => next(i + 1), Math.max(0, startTime + (i + 1) * 40000 - Date.now()));
+        else timer.current = setTimeout(() => next(i + 1), Math.max(0, startTime + (i + 1) * 24000 - Date.now()));
       } catch {
         setRunning(false);
         setError("Connection interrupted. Check the dashboard before restarting.");
@@ -84,7 +85,11 @@ export function Show() {
         <h2 className="font-bold">Gaurav Sir</h2>
         <a className="inline-flex items-center gap-1 text-sm font-bold text-brand" href="/dashboard" target="_blank" rel="noopener">Open dashboard <ArrowUpRight className="size-4" aria-hidden /></a>
       </div>
-      <p className="text-sm text-muted">Keep this tab open and stay signed in as owner. Watch the dashboard in another tab as four sample records are saved over two minutes.</p>
+      <p className="text-sm text-muted">Keep this tab open and stay signed in as owner. Watch the live dashboard in another tab as six sample actions run over two minutes.</p>
+      <div className="flex flex-wrap gap-4 text-sm font-bold text-brand">
+        <a href="/live" target="_blank" rel="noopener">Live dashboard</a>
+        <a href="/plan">Centre plan</a>
+      </div>
       <ol aria-live="polite" className="space-y-2">
         {steps.map((step, i) => <li className="flex items-center gap-2 text-sm" key={step}>
           {done[i] ? <Check aria-hidden className="size-4 text-ok" /> : <span className="w-4 text-center text-muted">{i + 1}</span>}
@@ -92,7 +97,11 @@ export function Show() {
         </li>)}
       </ol>
       {error && <FormMessage state={{ error }} />}
-      <Button className="w-full" onClick={start} loading={running}>{running ? "Demo in progress" : "Bring the centre to life"}</Button>
+      <Button className="w-full" onClick={start} loading={running} disabled={refreshing}>{running ? "Demo in progress" : "Bring the centre to life"}</Button>
+      <form action={refreshDay}>
+        <Button className="w-full" variant="secondary" disabled={running} loading={refreshing}>Refresh sample day</Button>
+        <FormMessage state={refresh} />
+      </form>
     </section>
   );
 }

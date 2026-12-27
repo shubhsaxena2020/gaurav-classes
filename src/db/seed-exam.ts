@@ -12,6 +12,8 @@ import * as s from "./schema";
 import { DEMO_PASSWORD } from "./seed";
 import { account, branchId, courses, demoPhone, desk, examId, groups, owner, pilotAccounts, studentId, teachers, topics, type Subject } from "./exam-config";
 import { seedHistory } from "./exam-history";
+import { seedExamStore } from "./exam-store";
+import { seedExamLive } from "./exam-live";
 
 const names = "Aditi Aman Anjali Prateek Isha Shivam Riya Aditya Shreya Danish Nisha Vivek Priya Ravi Sakshi Ashish Farah Yash Divya Mayank Saumya Akash Pooja Arjun Muskan Rohan Sneha Nikhil Prachi Kunal".split(" ");
 const surnames = "Tiwari Yadav Gupta Mishra Verma Singh Maurya Shukla Srivastava Pal Patel Dubey Pandey Tripathi Kushwaha Dixit Sahu Jain Nishad Chaurasia Awasthi Saxena Sharma".split(" ");
@@ -75,6 +77,9 @@ export async function seedExam(db: DB) {
     await tx.insert(s.parentLinks).values(families.map(l => ({ branchId, parentUserId: l.parent.id, studentId: l.row.id })));
     await seedHistory(tx, today, learners.map(l => l.joined), plans);
     await seedLearning(tx, day);
+    const now = new Date();
+    await seedExamStore(tx, learners.map(l => l.row), now);
+    await seedExamLive(tx, now);
     const scope = makeScope({ ...owner, branchIds: [] });
     await createAnnouncement(tx, scope, { target: "branch", branchId, title: "Timed practice is open", body: "Open Tests for a fresh set. Keep rough paper ready and check the penalty for wrong answers before starting.", category: "exam", pinned: true });
     await createAnnouncement(tx, scope, { target: "batch", batchId: groups[0].id, title: "Bring your error log", body: "We will compare two ways to solve the train problem. Mark the step where you converted the units." });

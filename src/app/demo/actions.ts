@@ -41,7 +41,7 @@ export async function signInDemo(_: ActionState, fd: FormData): Promise<ActionSt
 export async function runDemoStep(step: number, run: string): Promise<ActionState> {
   try {
     if (!pilotEnabled()) throw new AuthzError();
-    const message = await pilotStep(await getDb(), await getUser(), z.number().int().min(0).max(3).parse(step), z.uuid().parse(run), await clientIp(), (await cookies()).get(DEMO_COOKIE)?.value);
+    const message = await pilotStep(await getDb(), await getUser(), z.number().int().min(-1).max(5).parse(step), z.uuid().parse(run), await clientIp(), (await cookies()).get(DEMO_COOKIE)?.value);
     return { ok: true, message };
   } catch (e) {
     return toActionError(e);

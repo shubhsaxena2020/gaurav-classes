@@ -13,6 +13,8 @@ import { saveSheet } from "./attendance";
 import { submitRegistration } from "./admissions";
 import { studentContextById } from "./access";
 import { attemptPaper, startAttempt, submitAttempt } from "./tests";
+import { sampleBill, sampleOrder } from "@/db/exam-store";
+import { shiftSampleDay } from "@/db/exam-live";
 
 export { pilotEnabled };
 
@@ -37,7 +39,11 @@ export async function pilotStep(db: DB, user: AuthedUser | null, step: number, r
   enforceLimit("pilot-step:" + user.id, 8, 60000, "demo actions");
   const scope = makeScope(user);
   switch (step) {
+    case -1:
+      await shiftSampleDay(db, new Date());
+      return "Sample classes refreshed";
     case 0: {
+      await shiftSampleDay(db, new Date());
       const payment = await recordPayment(db, scope, { enrolmentId: enrolmentId(0), amountPaise: 50000, mode: "cash", note: "Sample · guided demo", idempotencyKey: "pilot-" + run }, ip);
       return "Receipt " + payment.issuedLabel + " issued";
     }
@@ -53,6 +59,14 @@ export async function pilotStep(db: DB, user: AuthedUser | null, step: number, r
       return name + " requested admission";
     }
     case 3: {
+      const order = await sampleOrder(db, run, ip);
+      return "Order " + order.number + " placed";
+    }
+    case 4: {
+      const bill = await sampleBill(db, scope, run, ip);
+      return "Bill " + bill!.number + " paid";
+    }
+    case 5: {
       const testId = paperId(0, 2);
       const used = await db.select({ id: attempts.studentId }).from(attempts).where(and(eq(attempts.testId, testId), eq(attempts.branchId, branchId)));
       // Keep the featured student's practice set untouched for the walkthrough.

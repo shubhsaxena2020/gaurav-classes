@@ -45,12 +45,15 @@ export async function seedHistory(db: DB, today: string, joined: number[], plans
   });
   await db.insert(s.feeInstalments).values(instalments);
   payments.sort((a, b) => a.receivedOn.localeCompare(b.receivedOn));
-  await db.insert(s.payments).values(payments.map((p, i) => ({ ...p, receiptNo: i + 1, issuedNo: i + 1, issuedLabel: receiptLabel("GC", i + 1) })));
+  const issued = await db.insert(s.payments).values(payments.map((p, i) => ({ ...p, receiptNo: i + 1, issuedNo: i + 1, issuedLabel: receiptLabel("GC", i + 1) }))).returning({ id: s.payments.id, enrolment: s.payments.enrolmentId });
   await db.insert(s.branchCounters).values({ branchId, kind: "receipt", value: payments.length });
   await rebuildCollectionsDaily(db);
+  await refundPayment(db, scope, { paymentId: issued.find(p => p.enrolment === enrolmentId(7))!.id,
+    refundedOn: day(-5), amountPaise: 20000, reason: "Sample · part payment corrected at the desk" });
   for (const i of [0, 4, 7]) {
     const p = await recordPayment(db, scope, { enrolmentId: enrolmentId(i), amountPaise: 100000, mode: i ? "cash" : "upi" });
-    if (i) await refundPayment(db, scope, { paymentId: p.id, amountPaise: 20000, reason: "Sample · part payment corrected at the desk" });
+    const elapsed = Date.now() - Date.parse(today + "T00:00:00+05:30");
+    await db.update(s.payments).set({ createdAt: new Date(Date.now() - Math.min(elapsed * 0.8, (52 - 6 * i) * 60000)) }).where(eq(s.payments.id, p.id));
   }
 
   // Repeatable variation without a dependency or a different world on every cold start.
