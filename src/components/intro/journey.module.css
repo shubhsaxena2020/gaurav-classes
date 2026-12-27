@@ -1,0 +1,55 @@
+.trip {
+  position: relative;
+  height: clamp(460px, 48vw, 88svh);
+  background: var(--sky) center / cover no-repeat;
+  isolation: isolate;
+}
+.trip img { object-fit: cover; }
+.trip canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity .35s;
+}
+.trip canvas[data-ready] { opacity: 1; cursor: grab; touch-action: pan-y pinch-zoom; }
+.trip canvas:active { cursor: grabbing; }
+.trip.trip h2 {
+  position: absolute;
+  top: 9%;
+  left: var(--gutter);
+  transform: rotate(-7deg);
+  font: 700 clamp(32px,4.8vw,96px)/1 var(--script);
+  letter-spacing: -.05em;
+  text-transform: none;
+  background: var(--red);
+  color: var(--paper);
+  padding: 0 .45em .19em;
+  border-radius: .18em;
+  pointer-events: none;
+}
+.controls {
+  position: absolute;
+  bottom: 6%;
+  left: 50%;
+  translate: -50% 0;
+  display: none;
+  gap: 10px;
+  font-size: 16px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: var(--paper);
+}
+canvas[data-ready] ~ .controls, .controls label, .controls button { display: flex; align-items: center; }
+.controls label, .controls button { border-radius: 50px; background: var(--green); gap: 12px; padding: 0 22px; }
+.controls input { width: clamp(90px,15vw,240px); height: 50px; accent-color: var(--gold); cursor: ew-resize; }
+.controls button { background: var(--gold); color: var(--green); padding: 13px; }
+.controls button:hover svg { transform: rotate(-60deg); }
+@media (max-width: 700px) {
+  .trip { height: min(115vw, 62svh); }
+  .controls { font-size: 14px; gap: 6px; }
+  .controls label { padding: 0 14px; gap: 8px; }
+  .controls svg { width: 20px; }
+  .controls input { height: 44px; }
+  .controls button { padding: 10px 12px; }
+}

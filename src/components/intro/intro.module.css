@@ -109,6 +109,33 @@
 @keyframes flash { from { transform: scale(0); } 70% { transform: scale(1.2); } to { transform: scale(1); } }
 @keyframes draw { from { stroke-dashoffset: 220; } to { stroke-dashoffset: 0; } }
 @keyframes toot { to { transform: scale(1.35); } }
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .hero { view-timeline: --departure; }
+    .hero h1, .hero .ride {
+      animation: recede linear both;
+      animation-timeline: --departure;
+      animation-range: exit 0% exit 82%;
+    }
+    .hero .ride { animation-name: departure; }
+    .grid > *, .teacher figure {
+      animation: arrive linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 85%;
+    }
+    .grid > :nth-child(even) { --bank: 9deg; animation-range: entry 0% entry 100%; }
+    .teacher figure { --bank: 15deg; }
+  }
+}
+@keyframes recede { to { translate: 0 30%; scale: .84; } }
+@keyframes departure {
+  35% { transform: translate(0, 4%) rotate(6deg); }
+  to { transform: translate(-65%, -15%) rotate(-16deg) scale(1.1); }
+}
+@keyframes arrive {
+  from { transform: perspective(850px) rotateX(32deg) rotateZ(var(--bank,-8deg)) scale(.76); }
+  to { transform: none; }
+}
 .try {
   font: 700 clamp(28px,2.6vw,65px)/1 var(--script), cursive;
   display: flex;

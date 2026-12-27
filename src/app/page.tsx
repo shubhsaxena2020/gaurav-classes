@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUpRight, BookOpen, CalendarDays, MonitorPlay, Star } fr
 import Link from "@/components/ui/link";
 import { centre } from "@/components/intro/centre";
 import { Courses } from "@/components/intro/courses";
+import { Journey } from "@/components/intro/journey";
 import { AutoRide } from "@/components/intro/auto-ride";
 import { Site, Questions, PhoneLink } from "@/components/intro/site";
 import s from "@/components/intro/intro.module.css";
@@ -36,6 +37,7 @@ export default async function Home() {
         </a>
       </section>
       <Courses />
+      <Journey />
       <section className={s.teacher} id="gaurav-sir">
         <figure>
           <Image src="/brand/gaurav-sir.webp" alt="Gaurav Sir" width={178} height={205} unoptimized loading="eager" />
