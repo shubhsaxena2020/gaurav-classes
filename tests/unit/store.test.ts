@@ -6,6 +6,7 @@ import { liveEvents, notificationRecipients } from "@/db/schema";
 import { createRoom, listRooms, rollCall, roomFor } from "@/server/live-classes";
 import { roomCommand } from "@/server/live-room";
 import { getSheet, recentMarks } from "@/server/attendance";
+import { centreNow } from "@/server/live-dashboard";
 import { storeReport } from "@/server/store-reports";
 import { calculate, financialYear, inWords, single } from "@/lib/store";
 import { addOrderExamples } from "../fixtures/store-orders";
@@ -285,6 +286,19 @@ it("replays the original guest cart after staff link a student and change mode",
   await expect(placeOrder(db, null, { ...data, mode: "upi" })).rejects.toThrow(/already used/);
   const ctx = (await studentContext(db, ids.student))!;
   await expect(placeOrder(db, { ctx, userId: ids.student }, data)).rejects.toThrow(/already used/);
+});
+
+it("includes signed store money once in live net and hourly bars", async () => {
+  const snapshot = async () => {
+    const { net, hourly } = await centreNow(db, admin);
+    return [net, hourly.reduce((a, b) => a + b, 0)];
+  };
+  const start = await snapshot();
+  const [fee] = await feeChoices(db, admin, ids.stuDemo);
+  const b = await issueBill(db, admin, { ...sale(), lines: [fee, single("Workbook", 15000)], paid: fee.price + 15000 });
+  expect(await snapshot()).toEqual(start.map(n => n + b.total));
+  await reverseBill(db, admin, b.id, "Returned sale", false, b.paid);
+  expect(await snapshot()).toEqual(start);
 });
 
 it("cannot book cash on a closed day", async () => {

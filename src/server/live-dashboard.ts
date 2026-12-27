@@ -1,6 +1,6 @@
 import { and, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import type { DB } from "@/db";
-import { batches, collectionsDaily, enrolments, liveClasses, liveEvents, livePresence, payments, refunds, registrationRequests, students, timetableOccurrences as occ, users } from "@/db/schema";
+import { batches, collectionsDaily, enrolments, liveClasses, liveEvents, livePresence, payments, refunds, storeEntries, registrationRequests, students, timetableOccurrences as occ, users } from "@/db/schema";
 import { AuthzError } from "@/lib/errors";
 import { todayIST } from "@/lib/money";
 import { can } from "@/lib/permissions";
@@ -15,7 +15,7 @@ export async function centreNow(db: DB, s: Scope, now = new Date()) {
   const today = todayIST(now);
   const midnight = new Date(today + "T00:00:00+05:30");
   await ensureOccurrences(db, { from: today, to: today, branchIds: s.all ? undefined : s.branchIds });
-  const [events, rooms, schedule, visitors, [money], [admissions], [orders], sizes, liveSizes, receipts, returns] = await Promise.all([
+  const [events, rooms, schedule, visitors, [money], [admissions], [orders], sizes, liveSizes, receipts, returns, sales] = await Promise.all([
     liveFeed(db, s), listRooms(db, s),
     db.select({ id: occ.id, batchId: occ.batchId, batch: batches.name, subject: occ.subject, start: occ.startMin, end: occ.endMin, room: occ.room, teacher: users.name,
       present: sql<string[] | null>`(select array(select st.name from enrolments en join students st on st.id=en.student_id
@@ -42,8 +42,11 @@ export async function centreNow(db: DB, s: Scope, now = new Date()) {
       .from(payments).where(and(branchCond(s, payments.branchId), eq(payments.receivedOn, today))).groupBy(sql`1`),
     db.select({ hour: sql<number>`extract(hour from ${refunds.createdAt} at time zone 'Asia/Kolkata')::int`, n: sql<number>`sum(${refunds.amountPaise})`.mapWith(Number) })
       .from(refunds).where(and(branchCond(s, refunds.branchId), eq(refunds.refundedOn, today))).groupBy(sql`1`),
+    db.select({ hour: sql<number>`extract(hour from ${storeEntries.createdAt} at time zone 'Asia/Kolkata')::int`, n: sql<number>`sum(${storeEntries.amount})`.mapWith(Number) })
+      .from(storeEntries).where(and(branchCond(s, storeEntries.branchId), eq(storeEntries.day, today), isNull(storeEntries.paymentId))).groupBy(sql`1`),
   ]);
   const hourly = Array<number>(24).fill(0);
+  for (const r of sales) { hourly[r.hour] += r.n; money.net += r.n; }
   for (const r of receipts) hourly[r.hour] += r.n;
   for (const r of returns) hourly[r.hour] -= r.n;
   const seats = new Map(sizes.map(b => [b.id, b.n]));
