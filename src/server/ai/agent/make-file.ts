@@ -11,6 +11,7 @@ import { reportDocument } from "./documents/report";
 import { meeting } from "./documents/meeting";
 import { listBranches } from "@/server/branches";
 import { printLayout } from "./documents/stationery";
+import { award } from "./documents/records";
 
 export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number[] = [], state: Selection = {}) {
   if (args.format === "pptx" && (args.blocks.some(b => b.type === "parents_meeting") ||
@@ -19,9 +20,17 @@ export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number
     if (args.slide_limit === 5) doc.blocks.splice(0, 2);
     return createFile(ctx, { ...doc, slideLimit: args.slide_limit }, args.format, { spec: { format: "pptx", title: "Parents’ meeting", slide_limit: args.slide_limit, blocks: [{ type: "parents_meeting" }] }, sources: [] });
   }
+  args = await award(ctx, args);
+  // A generic table of debtors must never be printed as a letter to one household.
+  const recipients = args.blocks.find(b => b.type === "table" && ctx.results?.get(b.ref)?.source.args.dataset === "fees");
+  if (recipients?.type === "table" && (args.layout === "letter" || /\breminders?\b/i.test(args.title) && /\bletters?\b/i.test(args.title))) {
+    args = { ...args, layout: undefined, blocks: [{ type: "fee_reminders", ref: recipients.ref }] };
+  }
   const results = await fileResults(ctx, args);
   const refs = new Set(args.blocks.flatMap(b => "ref" in b ? [b.ref] : b.type === "stats" ? b.items.map(s => s.ref) : []).map(s => s.toUpperCase()));
   const records = results.all().filter(r => refs.has(r.ref));
+  if (records.some(r => r.source.args.dataset === "classes") && /\b(?:classes? (?:taken|taught|completed)|teaching hours)\b/i.test(args.title))
+    throw new UserError("Scheduled classes are not proof of classes taken. Use teacher_work with from and to, no date filter, and columns teacher and taken.");
   const prose = [args.title, args.subtitle, ...args.blocks.flatMap(b => "text" in b ? [b.text] :
     b.type === "list" ? b.items : b.type === "stats" ? b.items.map(i => i.label) : b.type === "table" ? [b.caption, ...b.blank_columns ?? []] :
     b.type === "blank_table" ? [b.caption, ...b.columns] : "labels" in b ? [...b.labels, ...b.type === "fields" ? b.values ?? [] : []] : [])].join("\n");
@@ -30,7 +39,8 @@ export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number
   if (!args.blocks.some(b => b.type === "questions")) {
     const evidence = results.all().map(r => [r.rows.length, r.rows, r.columns.filter(c => c.type === "rupees").map(c =>
       r.rows.reduce((s, row) => s + Math.round(Number(row[c.key]) * 100), 0) / 100)]);
-    const { unknown } = checkNumbers(prose, [userEvidence, JSON.stringify(evidence)].join("\n"));
+    const { unknown } = checkNumbers(prose, [ctx.userText, "Prior verified amounts and percentages: " + previousNumbers.join(" "),
+      JSON.stringify(evidence)].join("\n"), results.all());
     if (unknown.length) throw new UserError("Unverified number in the file: " + unknown.join(", ") + ". Check the records or use a stats block.");
   }
   const only = args.blocks.length === 1 && args.blocks[0].type === "person_report";
@@ -74,7 +84,14 @@ export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number
     output.subtitle = [output.subtitle, ...addresses.map(c => c.name + " · " + c.address)].filter(Boolean).join("   /   ");
     if (output.print) output.print = printLayout({ ...args, subtitle: output.subtitle }, output.blocks, output.date);
   }
+  if (args.example && records.some(r => !["query_data", "person_report"].includes(r.source.tool)))
+    throw new UserError("Use the example for headings and read the centre records for the rows.");
+  const missing = args.example ? await (await import("./documents/example")).applyExample(ctx, args, output) : [];
   const card = await createFile(ctx, output, args.format, { spec: args, userNumbers, edition: state.edition, sources: records.map(({ ref, source }) => ({ ref, source })) });
+  if (missing.length) {
+    const note = "Left blank because no data was available for " + missing.join(", ") + ".";
+    return { ...card, title: card.title + " · " + note, note };
+  }
   if (args.blocks.some(b => ["paragraph", "list", "heading", "fields", "signatures", "blank_table"].includes(b.type)))
     card.title += " · Please check the wording";
   return preview(card);
@@ -87,7 +104,9 @@ registerTool(defineTool({
     const { edit, formats, ...input } = args;
     const previous = edit ? await revise(ctx, args) : undefined;
     const base = previous?.spec ?? fileSpec.parse({ ...input, format: args.format ?? formats?.[0] });
-    const cards: (FileCard & { origin?: string })[] = [], failed: string[] = [];
+    if (base.blocks.some(b => b.type === "fee_reminders") && /\b(?:two|2)\s+(?:letters?\s+)?(?:per|on (?:one|a)|to (?:one|a))\s+(?:a4\s+)?page\b/i.test(ctx.userText ?? ""))
+      base.half_page = true;
+    const cards: (FileCard & { origin?: string; note?: string })[] = [], failed: string[] = [];
     const state = { edition: previous?.edition };
     for (const format of new Set(formats ?? [base.format])) {
       try {
@@ -101,7 +120,7 @@ registerTool(defineTool({
     if (!cards.length) throw new UserError(failed.join(" "));
     const card = cards[0];
     for (const other of cards.slice(1)) ctx.emit?.({ type: "card", card: other });
-    return { kind: "answer", card, summary: card.origin, model: { ready: true, origin: card.origin, format: card.format, bytes: card.bytes, parts: card.parts,
+    return { kind: "answer", card, summary: card.note ?? card.origin, model: { ready: true, note: card.note, origin: card.origin, format: card.format, bytes: card.bytes, parts: card.parts,
       separateKey: "answerKey" in card, files: cards.map(c => c.format), failed } };
   },
 }));

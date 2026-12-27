@@ -31,6 +31,7 @@ export function readOnlyRequest(text: string, recent: string[] = [], external = 
   const context = relevant.toLowerCase();
   if (lookup.test(own) && !polite.test(own) && !clauses.slice(1).some(s=>!lookup.test(s) && /\b(?:please|now|then)\b/i.test(s) || s.toLowerCase().startsWith(operation.split("_")[0]+" "))) return true;
   if (!subject) return true;
+  if (operation === "publish_material" && /\b(?:share|publish|post|upload)\b.*\b(?:file|attachment|notes|pdf|material)\b/i.test(own)) return false;
   const nouns = operation.split("_").slice(1).filter(w => w.length > 3);
   return !nouns.some(w => context.includes(w)) &&
     !(subject === "student" && /\b(admit|enroll?|school|guardian)\b/i.test(context)) &&

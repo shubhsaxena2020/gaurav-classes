@@ -101,7 +101,7 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
     family.homeClasses(db, ctx, now),
     student ? family.newContent(db, ctx, now) : Promise.resolve([]),
     student ? testsP : Promise.resolve([]),
-    family.feeView(db, ctx, user.id),
+    family.homeFees(db, ctx, user.id, todayIST(now)),
     attendance.attendanceByStudent(db, ctx.studentId, attendance.monthOf(todayIST(now))),
     dash.latestResults(db, ctx, now, 3, testsP),
     announcements.announcementsFor(db, ctx, 5, { userId: user.id, role: user.role }),

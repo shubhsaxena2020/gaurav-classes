@@ -1,4 +1,4 @@
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, lte } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "@/db";
 import { agentWork } from "@/db/schema";
@@ -26,7 +26,11 @@ export async function download(db: DB, scope: Scope, id: string, view: boolean) 
     eq(agentWork.id, id), eq(agentWork.userId, scope.userId), eq(agentWork.kind, kind),
     eq(agentWork.ref, "export:" + id), gt(agentWork.createdAt, expiry())));
   const file = stored.safeParse(row?.data);
-  if (!file.success) return null;
+  if (!file.success) {
+    await db.delete(agentWork).where(and(eq(agentWork.id, id), eq(agentWork.userId, scope.userId),
+      eq(agentWork.kind, kind), eq(agentWork.ref, "export:" + id), lte(agentWork.createdAt, expiry())));
+    return null;
+  }
   const f = file.data;
   if (f.revision !== await authRevision(db, scope.userId)) return null;
   const current = await aiScope(db, scope, "assistant");

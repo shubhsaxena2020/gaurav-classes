@@ -26,7 +26,7 @@ export async function groupedRows(ctx: ToolCtx, ds: Dataset, range: Range, q: Qu
     const alias = sql.identifier(m.column === "*" ? "count" : m.fn + "_" + m.column);
     if (m.fn === "count_distinct") return sql`count(distinct ${k})::int as ${alias}`;
     if (m.fn === "count") return sql`count(${m.column === "*" ? sql`*` : k})::int as ${alias}`;
-    if (!exams && ds.name!=="submissions" && m.column==="percent" && m.fn==="avg")
+    if (m.fn==="weighted")
       return sql`round(100.0*(sum(classes)-sum(absent))/nullif(sum(classes),0),1)::float8 as ${alias}`;
     if (exams && m.column==="score" && m.fn==="avg")
       return sql`floor(avg(score)*100+0.5)/100 as ${alias}`;

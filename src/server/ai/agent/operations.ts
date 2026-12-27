@@ -1,3 +1,4 @@
+import { workableBatches } from "../../access";
 import { z } from "zod";
 import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, formatINR, todayIST } from "@/lib/money";
@@ -35,7 +36,10 @@ registerTool(defineTool({
     const rows = await calendarPreview(ctx.db, db => listOccurrences(db, ctx.scope, { from, to: addDays(from, (a.days ?? 1) - 1), batchId: b?.value.id }));
     const card = { type: "result" as const, title: "Classes from " + from, columns: ["Date", "Time", "Batch", "Subject", "Room", "Status"],
       rows: rows.map(r => [r.date, formatHm(r.startMin) + " – " + formatHm(r.endMin), r.batchName, r.subject, r.room, r.status]) };
-    return { kind: "answer", model: card, card };
+    const assigned = ctx.scope.role === "teacher"
+      ? (await workableBatches(ctx.db, ctx.scope)).filter(b => b.active).map(b => b.name) : undefined;
+    return { kind: "answer", model: assigned
+      ? { ...card, scope: "Your classes", assigned_batches: assigned, batch_count: assigned.length } : card, card };
   },
 }));
 
@@ -116,7 +120,7 @@ registerTool(defineTool({
 
 registerTool(defineTool({
   name: "work_list", kind: "read", perm: "admissions.manage", untrustedText: true,
-  description: "Today's front desk work list, including pending enquiries, overdue fees, orders and attendance.",
+  description: "Today's pending admissions, overdue fees, orders and attendance. No collections or cash. Use payments for those.",
   schema: z.strictObject({}),
   async prepare(ctx) {
     const today = todayIST(ctx.now);
@@ -190,7 +194,7 @@ export const destinations = ["assistant", "account", "staff", "staff/new", "fees
   "products", "programmes", "remarks", "requests", "shop/orders", "students/new", "syllabus", "system/live", "tests/ai",
   "tests/bank", "tests/new", "timetable/bulk", "timetable/closures", "wins", "plan"] as const;
 const onScreen: Record<string,string> = {
-  assistant: "Choose New chat to clear earlier messages and cancel unconfirmed previews.",
+  assistant: "New chat saves this conversation in Past chats. Use Clear history to erase all your chats.",
   account: "Change your password on the Account page. Keep passwords out of chat.",
   staff: "Manage staff logins on the Staff page. Keep passwords out of chat.",
   "staff/new": "Set up the new login privately on the Staff page.",

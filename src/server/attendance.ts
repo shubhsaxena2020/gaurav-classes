@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { DB } from "@/db";
 import { attendanceExceptions, attendanceMonthly, attendancePremarks, attendanceSheets, students, timetableOccurrences } from "@/db/schema";
-import { sheetMembers } from "./live-members";
+import { savedMember, sheetMembers } from "./live-members";
 import { audit } from "@/lib/audit";
 import { ATTENDANCE_CODES, LOW_ATTENDANCE_PERCENT, attendancePercent, type AttendanceCode } from "@/lib/attendance-rules";
 import { AuthzError, UserError } from "@/lib/errors";
@@ -337,8 +337,7 @@ export async function recentMarks(db: DB, studentId: string, limit = 14) {
     .select({ date: attendanceSheets.sheetDate, batchId: attendanceSheets.batchId, code: attendanceExceptions.code })
     .from(attendanceSheets)
     .leftJoin(attendanceExceptions, and(eq(attendanceExceptions.sheetId, attendanceSheets.id), eq(attendanceExceptions.studentId, studentId)))
-    .where(and(eq(attendanceSheets.counts, true), sql`(${studentId}::uuid, ${attendanceSheets.branchId}) in
-      ${sheetMembers(sql`${attendanceSheets.batchId}`, sql`${attendanceSheets.sheetDate}`, sql`${attendanceSheets.occurrenceId}`)}`))
+    .where(and(eq(attendanceSheets.counts, true), savedMember(studentId)))
     .orderBy(desc(attendanceSheets.sheetDate), desc(attendanceSheets.createdAt))
     .limit(limit);
   return rows.map((r) => ({ date: r.date, batchId: r.batchId, status: (r.code ?? "present") as AttendanceCode }));

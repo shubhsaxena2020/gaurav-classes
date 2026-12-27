@@ -51,7 +51,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         </Suspense>
         <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <Suspense fallback={<CardSkeleton rows={4} label="Loading collections chart" />}>
-            <AnalyticsMain scope={ctx.scope} range={range} />
+            <AnalyticsMain ctx={ctx} range={range} />
           </Suspense>
           <Suspense fallback={<CardSkeleton rows={3} label="Loading what needs attention" />}>
             <NeedsAttentionList ctx={ctx} />
@@ -61,7 +61,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         <div className="space-y-2">
           <Collapsible summary="More charts" count="attendance, dues ageing, admissions, batch fill, scores" testId="more-charts">
             <Suspense fallback={<CardSkeleton rows={3} label="Loading charts" />}>
-              <AnalyticsRest scope={ctx.scope} range={range} />
+              <AnalyticsRest ctx={ctx} range={range} />
             </Suspense>
           </Collapsible>
           <>

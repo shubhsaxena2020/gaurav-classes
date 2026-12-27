@@ -16,6 +16,11 @@ export const formats = z.enum(["pdf", "xlsx", "docx", "pptx", "csv"]);
 export type Format = z.infer<typeof formats>;
 export const fileSpec = z.strictObject({
   format: formats, title: short, subtitle: z.string().max(400).optional(),
+  example: z.strictObject({
+    file: z.number().int().positive().optional(), sheet: z.number().int().positive().optional(),
+    header: z.number().int().positive().optional(), headings: z.array(short).min(1).max(32).optional(),
+    fill: z.boolean().optional(),
+  }).optional().describe("Match an attached example. Use read_attachment first. File, sheet and heading row start at 1. For a PDF or photo copy headings in order. For fill use xlsx and fill true. Use one ungrouped centre table with all needed columns."),
   landscape: z.boolean().optional(), half_page: z.boolean().optional().describe("Two fee reminders per A4 page"),
   address: z.boolean().optional().describe("Include the centre address from branch settings"),
   layout: z.enum(["certificate", "form", "notice", "letter", "receipt", "poster"]).optional(),
@@ -62,7 +67,7 @@ export type Paper = { type: "paper"; title: string; minutes: number; marks: numb
 export type Grid = { type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds>; register?: boolean };
 export type Stat = { label: string; value: Cell; unit: CellType };
 export type Block = Exclude<Input, { ref: string } | { type: "stats" | "questions" | "parents_meeting" | "fields" | "signatures" | "blank_table" }> | Grid | { type: "stats"; items: Stat[] } | Paper;
-export type DocumentSpec = { title: string; subtitle?: string; date: string; blocks: Block[]; landscape?: boolean; letters?: "full" | "half"; slideLimit?: number; print?: PrintLayout };
+export type DocumentSpec = { title: string; subtitle?: string; date: string; blocks: Block[]; landscape?: boolean; letters?: "full" | "half"; slideLimit?: number; print?: PrintLayout; fill?: () => Output };
 export type Output = { bytes: Buffer; parts?: number };
 export const centre = "Gaurav Classes";
 const month = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
@@ -182,9 +187,18 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
             (typeof a[key] === "number" && typeof z[key] === "number" ? Number(a[key]) - Number(z[key]) :
               String(a[key] ?? "").localeCompare(String(z[key] ?? ""), "en-IN", { numeric: true })));
         }
-        const g = grid({ ...r, rows }, b.columns?.map(k => column(r, k)), b.caption);
+        const visible = (b.columns?.map(k => column(r, k)) ?? r.columns).filter(c =>
+          !/^(?:id|.*_id)$/.test(c.key) || !rows.some(row => /^[\da-f]{8}-[\da-f-]{27}$/i.test(String(row[c.key]))));
+        const g = grid({ ...r, rows }, visible, b.caption);
+        if (r.source.args.dataset === "teacher_work") {
+          const taken = g.columns.findIndex(c => c.key === "taken" || c.key === "sum_taken");
+          if (taken >= 0 && !g.rows.some(row => Number(row[taken]) > 0)) {
+            g.columns[taken] = { key: "taken", label: "Classes taken", type: "text" };
+            for (const row of g.rows) row[taken] = "Not recorded";
+          }
+        }
         if (b.blank_columns) {
-          const blanks = b.blank_columns;
+          const blanks = b.blank_columns.map(s => s.replaceAll("_", " ").replace(/^./, c => c.toUpperCase()));
           if (g.columns.length + blanks.length > 32) throw new UserError("Choose at most 32 columns.");
           g.columns = [...g.columns, ...blanks.map((label, i) => ({ label, type: "text" as const, key: "blank_" + i }))];
           g.rows = g.rows.map(row => [...row, ...blanks.map(() => "")]);

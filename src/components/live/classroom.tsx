@@ -20,15 +20,16 @@ const StreamSetup = dynamic(() => import("./stream-setup").then(m => m.StreamSet
 const ClassDraft = dynamic(() => import("@/components/class-draft").then(m => m.ClassDraft));
 
 class Refused extends Error { constructor(message: string, readonly roomId?: string) { super(message); } }
-async function post(id: string, cmd: Command) {
-  const res = await fetch("/api/live/" + id, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cmd), signal: AbortSignal.timeout(cmd.type === "sync" ? 12000 : 30000) });
+async function post(id: string, cmd: Command, cancel?: AbortSignal) {
+  const timeout = AbortSignal.timeout(cmd.type === "sync" ? cmd.version ? 145000 : 35000 : 55000);
+  const res = await fetch("/api/live/" + id, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cmd), signal: cancel ? AbortSignal.any([timeout, cancel]) : timeout });
   if (res.status === 409) {
     const { error, roomId } = await res.json();
     throw new Refused(error, roomId);
   }
   if (res.status === 400 || res.status === 403) throw new Refused((await res.json().catch(() => null))?.error ?? "This action is no longer available.");
   if (!res.ok) throw Error((await res.json().catch(() => null))?.error ?? "Cannot reach the room. Sign in again or check your connection.");
-  return await res.json() as Snapshot & { warning?: string };
+  return await res.json() as Snapshot & { warning?: string; version?: string; bell?: unknown };
 }
 
 function Countdown({ start }: { start: Date }) {
@@ -108,7 +109,9 @@ export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Pr
     }
     queue.current = readDraft<PendingCommand[]>(draftKey) ?? [];
     let after = 0, lastBeat = 0, timer = 0, failures = 0, busy = false, stopped = false, requested = false;
-    const board = room.source !== "youtube" && status === "live";
+    const waiting = !staff && room.source !== "board" && status === "live";
+    const board = room.source !== "youtube" && !waiting && status === "live";
+    let version = "", pending: AbortController | undefined;
     async function read() {
       if (document.hidden || stopped) return;
       if (!navigator.onLine) { setOffline(true); return; }
@@ -118,9 +121,14 @@ export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Pr
       const started = Date.now();
       const heartbeat = !board || requested || queue.current.length > 0 || started - lastBeat >= 2700;
       let more = false;
+      const cursor = waiting ? requested || queue.current.length ? "" : version : undefined;
       requested = false;
       try {
-        const data = await post(room.id, { type: "sync", after, heartbeat });
+        pending = new AbortController();
+        const data = await post(room.id, { type: "sync", after, heartbeat, version: cursor }, pending.signal);
+        pending = undefined;
+        version = data.version ?? "";
+        if (!stopped && data.bell) window.dispatchEvent(new CustomEvent("live-bell", { detail: data.bell }));
         if (stopped) return;
         failures = 0;
         if (data.warning) setWarning(data.warning);
@@ -139,6 +147,7 @@ export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Pr
         if (data.updates.length) {
           after = data.updates.at(-1)!.id;
           more = data.updates.length === replaySize;
+          if (more) version = "";
           const added = data.updates.filter(u => u.kind === "stroke").map(u => ({ ...u.body as Stroke, author: u.userId }));
           const point = data.updates.findLast(u => u.kind === "laser" && u.userId !== userId);
           if (point) setLaser(point.body as Stroke);
@@ -149,7 +158,7 @@ export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Pr
         for (const item of heartbeat ? queue.current.slice(0, 20) : []) {
           if (stopped || !queue.current.includes(item)) continue;
           try {
-            if (item.type === "vote" && (!data.poll || data.poll.id !== item.pollId || data.poll.closed)) {
+            if (item.type === "vote" && "poll" in data && (!data.poll || data.poll.id !== item.pollId || data.poll.closed)) {
               throw new Refused("The poll closed or changed before your answer arrived.");
             }
             await post(room.id, item);
@@ -163,34 +172,36 @@ export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Pr
           requested = true;
         }
       } catch {
+        if (pending?.signal.aborted) return;
         if (!stopped) setOffline(true);
         failures++;
       } finally {
         busy = false;
-        if (!stopped && !document.hidden) timer = window.setTimeout(read, failures ? Math.min(30000, 2000 * 2 ** failures) : requested || more ? 0 : board ? 1000 : 3000);
+        if (!stopped && !document.hidden) timer = window.setTimeout(read, failures ? Math.min(30000, 2000 * 2 ** failures) + Math.random() * 1200 : requested || more ? 0 : waiting ? 300 + Math.random() * 1200 : board ? 1000 : 3000);
       }
     }
-    refresh.current = () => { requested = true; void read(); };
-    const resume = () => { clearTimeout(timer); refresh.current(); };
-    const pause = () => { clearTimeout(timer); setOffline(true); };
+    refresh.current = () => { requested = true; pending?.abort(); void read(); };
+    const resume = () => { clearTimeout(timer); pending?.abort(); if (!document.hidden) timer = window.setTimeout(refresh.current, Math.random() * 1800); };
+    const pause = () => { pending?.abort(); clearTimeout(timer); setOffline(true); };
     window.addEventListener("online", resume);
     window.addEventListener("offline", pause);
     document.addEventListener("visibilitychange", resume);
     timer = window.setTimeout(() => { setOutbox(queue.current); void read(); }, 0);
     return () => {
       stopped = true;
+      pending?.abort();
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("online", resume);
       window.removeEventListener("offline", pause);
     };
-  }, [room.id, room.source, status, refreshStatus, userId, draftKey, saveQueue]);
+  }, [room.id, room.source, status, refreshStatus, userId, draftKey, saveQueue, staff]);
   const send = useCallback(async (cmd: Command) => {
     try {
       await post(room.id, cmd);
       setError("");
       if (cmd.type === "start" || cmd.type === "end") refreshStatus();
-      else if (cmd.type === "confirm" || cmd.type === "recording") router.refresh();
+      else if (cmd.type === "confirm" || cmd.type === "recording" || cmd.type === "recreate") router.refresh();
       else if (cmd.type !== "signal" && cmd.type !== "stroke") refresh.current();
       return true;
     } catch (e) {
@@ -209,7 +220,7 @@ export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Pr
   const muted = state.people.find(p => p.id === userId)?.muted;
   const here = 1 + state.people.filter(p => p.here && p.id !== userId).length;
   return <>
-    {status === "live" ? <header className="mb-3 sm:flex sm:items-center sm:justify-between sm:gap-4">
+    {status === "live" ? <header data-live-wait={!staff && room.source !== "board" || undefined} className="mb-3 sm:flex sm:items-center sm:justify-between sm:gap-4">
       <h1 className="t-page wrap-anywhere">{room.title}</h1>
       <div className="mt-1 flex shrink-0 flex-wrap items-center gap-2 text-sm">
         <span className="mr-auto flex items-center gap-1.5 font-semibold text-brand"><Radio className="size-4" /> Live now · {indiaTime(room.startedAt!)} IST</span>
@@ -231,7 +242,13 @@ export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Pr
     {warning && <FormMessage state={{ error: warning }} />}
     {room.managed && staff && userId === room.hostId && status === "planned" && <StreamSetup id={room.id} />}
     {staff && status === "planned" && !room.link && room.source !== "board" &&
-      <p role="status" className="mb-4 rounded-xl bg-warn-tint p-4">No joining link yet. Ask the assistant to add your {room.source === "youtube" ? "YouTube live" : "Meet"} link to this class before opening it.</p>}
+      <div className="mb-4 space-y-2 rounded-xl bg-warn-tint p-4">
+        <p>No joining link yet. You can also paste your link in Ask AI.</p>
+        {userId === room.hostId && <Button disabled={saving} onClick={async () => {
+          setSaving(true);
+          try { await send({ type: "recreate" }); } finally { setSaving(false); }
+        }}>Create the {room.source === "youtube" ? "YouTube" : "Meet"} link again</Button>}
+      </div>}
     {running && <LinkButton href={"/classes/" + running}>Open running class</LinkButton>}
     {status === "planned" && <Countdown start={room.plannedAt} />}
     {staff && (ending || (status === "ended" && !room.recording)) &&
@@ -266,7 +283,7 @@ export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Pr
       {room.recording && <LinkButton href={staff ? "/content/" + room.batchId : "/learn/" + room.batchId}>View recording in study material</LinkButton>}
       {staff && (room.confirmedAt ? <p className="font-bold text-ok">Attendance confirmed</p> :
         <Panel title="Review attendance">
-          <p className="mb-3 text-sm text-muted">{meeting ? "Checked students tapped Join. Check the meeting roster before confirming." : "Checked students attended at least half the class. Adjust the marks before saving."} Approved leave is respected.</p>
+          <p className="mb-3 text-sm text-muted">{meeting ? "Attendance is an estimate from Join taps. Check the meeting roster before confirming." : "Checked students attended at least half the class. Adjust the marks before saving."} Approved leave is respected.</p>
           <form action={async fd => { await send({ type: "confirm", present: fd.getAll("present").map(String) }); }}>
             {roster.map(p => <label key={p.id} className="flex items-center gap-3 border-t border-line py-3">
               <input className="size-5 accent-brand" type="checkbox" name="present" value={p.id} defaultChecked={p.present} />
@@ -284,12 +301,13 @@ export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Pr
             {staff ? <a href={meeting.url} className={buttonClass("primary", "lg")} target="_blank" rel="noopener noreferrer">
               Join on {meetingNames[meeting.provider]}</a> : <JoinMeeting id={room.id} provider={meeting.provider} />}
           </div>
+          {!staff && <p className="font-semibold">{state.people.some(p => p.id === room.hostId && p.here) ? "Teacher present in the companion" : "Teacher not visible in the companion"}</p>}
           {(room.meetingId || room.passcode) && <p className="flex flex-wrap gap-x-5 text-sm wrap-anywhere">
             {room.meetingId && <span>Meeting ID <strong>{room.meetingId}</strong></span>}
             {room.passcode && <span>Passcode <strong>{room.passcode}</strong></span>}
           </p>}
           <p className="text-sm text-muted">{staff ? `${state.people.filter(p => p.student && p.joined).length} joined · ${state.people.filter(p => p.student && p.here).length} in the companion now. See People for names.` :
-            "Join records your attendance and opens the meeting in another tab or app. Come back here for the board, chat, polls and doubts."}</p>
+            "Join opens the meeting in another tab or app. We record the tap, not how long you attend. Return here for doubts, polls and notes."}</p>
         </Card>}
         {room.source !== "youtube" ? <Card className="overflow-hidden">
           <Board staff={staff && !saving} strokes={strokes} laser={laser} userId={userId} cameraOff={room.source === "board" && !staff && !state.camera} send={stroke => {
@@ -309,7 +327,7 @@ export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Pr
           </button>)}
         </nav>
         <div hidden={tab !== "Poll"}>
-          <Panel title="Quick poll" actions={poll && <Badge tone={poll.closed ? "ok" : "brand"}>{poll.closed ? "Closed · " : ""}{count} {count === 1 ? "vote" : "votes"}</Badge>}>
+          <Panel title="Quick poll" actions={poll && (staff || poll.closed) && <Badge tone={poll.closed ? "ok" : "brand"}>{poll.closed ? "Closed · " : ""}{count} {count === 1 ? "vote" : "votes"}</Badge>}>
             {poll ? <>
               <h3 className="mb-3 text-lg font-semibold wrap-anywhere">{poll.question}</h3>
               <div className="grid grid-cols-2 gap-2 lg:grid-cols-1">
@@ -319,7 +337,7 @@ export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Pr
                   return <button key={v} disabled={staff || poll.closed}
                     aria-pressed={(pendingVote?.type === "vote" ? pendingVote.vote : poll.vote) === v} onClick={() => enqueue({ type: "vote", pollId: poll.id, vote: v })}
                     className={"relative overflow-hidden rounded-xl border p-3 text-left " + (right ? "border-ok bg-ok/10 text-ok" : "border-line enabled:hover:border-brand aria-pressed:border-brand aria-pressed:bg-brand-tint")}>
-                    <span className="sr-only">Vote </span><span className="flex items-start gap-2"><strong>{v}</strong><span className="min-w-0 flex-1 wrap-anywhere">{poll.options[i]}{right && " ✓ Correct"}</span><strong>{pct}%</strong></span>
+                    <span className="sr-only">Vote </span><span className="flex items-start gap-2"><strong>{v}</strong><span className="min-w-0 flex-1 wrap-anywhere">{poll.options[i]}{right && " ✓ Correct"}</span>{(staff || poll.closed) && <strong>{pct}%</strong>}</span>
                     <span className={"absolute bottom-0 left-0 h-1 transition-[width] " + (right ? "bg-ok" : "bg-brand")} style={{ width: pct + "%" }} />
                   </button>;
                 })}

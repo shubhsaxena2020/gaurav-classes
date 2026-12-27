@@ -3,6 +3,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { DB } from "@/db";
 import { aiCalls, aiChatMessages as chat, aiPendingActions as pending, tests } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
+import { chatThread } from "./chat-thread";
 import type { MemoryCard } from "./memory";
 
 type State = MemoryCard & {
@@ -62,7 +63,7 @@ export async function checkTurn(db: DB) {
 export async function acquire(db: DB, ticket: Ticket, content: string, memory: MemoryCard, attachments: string[], now: Date, signal?: AbortSignal) {
   if (!ticket.id) return;
   const id = ticket.id, userId = ticket.userId;
-  const next: State = { ...memory, attachments, replyId: crypto.randomUUID(), heartbeat: Date.now() };
+  const next: State = { ...memory, thread: chatThread.getStore(), attachments, replyId: crypto.randomUUID(), heartbeat: Date.now() };
   const [inserted] = await db.insert(chat).values({ id, userId, content, role: "user", createdAt: now, cards: [next] })
     .onConflictDoNothing().returning({ id: chat.id });
   if (inserted) { ticket.replyId = next.replyId; return; }
@@ -72,7 +73,7 @@ export async function acquire(db: DB, ticket: Ticket, content: string, memory: M
     const result = await db.transaction(async raw => {
       const tx = raw as unknown as DB;
       const { row, state } = await locked(tx, id, userId);
-      if (!state?.replyId || row.content !== content || state.child !== memory.child ||
+      if (!state?.replyId || (state.thread ?? "") !== (next.thread ?? "") || row.content !== content || state.child !== memory.child ||
           state.branches.some(b => !memory.branches.includes(b)) || JSON.stringify(state.attachments) !== JSON.stringify(attachments)) throw new AuthzError();
       if (state.stopped) throw stopped();
       const [answer] = await tx.select().from(chat).where(and(eq(chat.id, state.replyId), eq(chat.userId, userId), eq(chat.role, "assistant")));

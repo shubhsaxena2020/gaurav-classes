@@ -2,10 +2,9 @@ import Link from "@/components/ui/link";
 import { buttonClass } from "@/components/ui/button-class";
 import { can, type Permission } from "@/lib/permissions";
 import type { Role } from "@/lib/permissions";
-import { duesTotalOnce, unmarkedClasses } from "@/server/dashboards";
-import { addDays, formatDate, formatINR, todayIST } from "@/lib/money";
+import { formatDate, formatINR, todayIST } from "@/lib/money";
 import { QuickLinks, type QuickLink } from "./parts";
-import { getDb, prepareToday, type DashCtx } from "./context";
+import { dashboardDues, outstanding, getDb, prepareToday, type DashCtx } from "./context";
 
 /** The top row of a dashboard: quiet outlined buttons on the left, ONE primary call to action on the right. The page's h1 is the top bar title, so it is screen-reader only here. */
 export function ActionBar({ secondary, primary }: { secondary: { href: string; label: string }[]; primary: React.ReactNode }) {
@@ -49,15 +48,14 @@ export function PrimaryAction({ href, label, stake, testId = "primary-cta" }: { 
 
 /** "Collect fees", with the overdue amount shown on hover. Streams in after the rest of the page; until then the button works without the amount. */
 export async function CollectFeesCta({ ctx }: { ctx: DashCtx }) {
-  const dues = await duesTotalOnce(await getDb(), ctx.scope, ctx.today);
+  const dues = await dashboardDues(ctx, await getDb());
   return <PrimaryAction href="/fees/collect" label="Collect fees" stake={dues.overduePaise > 0 ? `${formatINR(dues.overduePaise)} overdue` : undefined} />;
 }
 
 /** The teacher's version: "Mark attendance", with the number of finished classes still unmarked on hover. */
 export async function MarkAttendanceCta({ ctx }: { ctx: DashCtx }) {
-  const { scope, today, nowMin } = ctx;
   await prepareToday(ctx);
-  const un = await unmarkedClasses(await getDb(), scope, { from: addDays(today, -7), to: today, today, nowMin, limit: 1 });
+  const un = await outstanding(ctx, await getDb());
   return <PrimaryAction href="/attendance" label="Mark attendance" stake={un.total ? `${un.total} class${un.total === 1 ? "" : "es"} unmarked` : undefined} />;
 }
 

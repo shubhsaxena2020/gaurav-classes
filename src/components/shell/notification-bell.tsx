@@ -58,6 +58,7 @@ export function useNotifications(initial: BellFeed, refresh: () => void) {
       pending = true;
       const rev = revision.current;
       try {
+        if (document.querySelector("[data-live-wait]")) return;
         const res = await fetch("/api/notifications", { cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]) });
         if (res.ok) {
           const next: BellFeed = await res.json();
@@ -79,12 +80,15 @@ export function useNotifications(initial: BellFeed, refresh: () => void) {
       channel.current = new BroadcastChannel("gc-inbox-" + initial.userId);
       channel.current.onmessage = resume;
     }
+    const fromClass = (e: Event) => { update((e as CustomEvent<BellFeed>).detail); };
+    window.addEventListener("live-bell", fromClass);
     window.addEventListener("focus", resume);
     document.addEventListener("visibilitychange", resume);
     return () => {
       clearTimeout(timer);
       controller.abort();
       channel.current?.close();
+      window.removeEventListener("live-bell", fromClass);
       window.removeEventListener("focus", resume);
       document.removeEventListener("visibilitychange", resume);
     };

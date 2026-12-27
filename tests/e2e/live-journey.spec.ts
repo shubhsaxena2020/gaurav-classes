@@ -250,6 +250,105 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1366, height: 768 
       }
     });
 
+    if (viewport.width === 390) test("owner setup phone checks and no-account fallback", async ({ browser, baseURL }, info) => {
+      const owner = await browser.newPage({ baseURL, viewport });
+      try {
+        await loginAs(owner, ACCOUNTS.owner);
+        await owner.goto("/system/live");
+        await expect(owner.getByRole("heading", { name: "Live classes setup" })).toBeVisible();
+        await owner.evaluate(() => {
+          Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => { document.body.dataset.copied = text; } } });
+        });
+        await button(owner, "Copy setup list").click();
+        await expect(owner.getByText("Copied", { exact: true })).toBeVisible();
+        expect(await owner.evaluate(() => document.body.dataset.copied)).toContain("/api/cron/jobs");
+        const connect = owner.getByRole("link", { name: /Connect Google|Reconnect Google/ });
+        const auth = await owner.request.get((await connect.getAttribute("href"))!, { maxRedirects: 0 });
+        const request = new URL(auth.headers().location);
+        const callback = new URL(request.searchParams.get("redirect_uri")!);
+        expect(callback.origin).toBe(baseURL);
+        callback.searchParams.set("code", "local");
+        callback.searchParams.set("state", request.searchParams.get("state")!);
+        await owner.goto(callback.href);
+        await expect(owner).toHaveURL(/system\/live/);
+        for (const [buttonText, response] of [["Check Google access", "Google granted access"], ["Check channel access", "Long videos are enabled"],
+          ["Check live streaming", "YouTube lets this channel"], ["Create and remove test", "YouTube created and removed"], ["Check number", "Your website manager needs to connect"]]) {
+          await button(owner, buttonText).click();
+          await expect(owner.getByText(response, { exact: false }).first()).toBeVisible();
+        }
+        expect(await owner.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+        await owner.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+        await owner.screenshot({ path: info.outputPath("setup.png"), animations: "disabled" });
+      } finally { await owner.close(); }
+    });
+
+    if (viewport.width === 390) for (const provider of ["Google Meet", "Zoom"]) {
+      test(provider + " planned phone lesson through recording", async ({ page, browser, baseURL }, info) => {
+        const student = await browser.newPage({ baseURL, viewport });
+        const url = provider === "Zoom" ? "https://zoom.us/j/123456789" : meet;
+        const title = provider + " geometry " + Date.now();
+        try {
+          for (const p of [page, student]) await p.context().route(url + "**", route =>
+            route.fulfill({ contentType: "text/html", body: "Local meeting" }));
+          await button(page, "Plan a class").click();
+          await button(page, provider).click();
+          await batch(page);
+          await page.getByLabel("Paste the meeting link").fill(url);
+          await page.getByLabel("Class title").fill(title);
+          await page.getByLabel("Start time (IST)").fill(planned(10));
+          await button(page, "Schedule class").click();
+          await expect(button(page, "Start class")).toBeVisible();
+          await loginAs(student, ACCOUNTS.student);
+          await student.goto("/inbox");
+          await expect(student.getByText("Scheduled · " + title).first()).toBeVisible();
+          await button(page, "Start class").click();
+          const join = "Join on " + provider;
+          const hostTab = page.context().waitForEvent("page");
+          await page.getByRole("link", { name: join }).click();
+          const host = await hostTab;
+          await expect(host.getByText("Local meeting")).toBeVisible();
+          await host.close();
+          await page.bringToFront();
+          await student.goto("/home");
+          const popup = student.context().waitForEvent("page");
+          await button(student, join).click();
+          const meeting = await popup;
+          await expect(meeting.getByText("Local meeting")).toBeVisible();
+          await expect(student).toHaveURL(page.url());
+          await meeting.close();
+          await student.bringToFront();
+          await expect(student.getByText("Teacher present in the companion")).toBeVisible();
+          await student.getByLabel("My notes").fill("Revise triangles");
+          await student.getByLabel("Message type").selectOption("doubt");
+          await student.getByPlaceholder("Write a message").fill("Why is it 180 degrees?");
+          await button(student, "Send").click();
+          await expect(page.getByText("Why is it 180 degrees?").first()).toBeVisible();
+          await button(page, "Poll").click();
+          await page.getByLabel("Poll question").fill("How many sides?");
+          for (const [i, v] of ["A","B","C","D"].entries()) await page.getByLabel("Option " + v).fill(String(i + 2));
+          await page.getByLabel("Correct answer").selectOption("B");
+          await button(page, "Ask poll").click();
+          await button(student, "Poll").click();
+          const vote = student.getByRole("button", { name: /Vote B/ });
+          await vote.click();
+          await expect(page.getByRole("button", { name: /Vote B/ })).toContainText("100%");
+          await expect(vote).not.toContainText("%");
+          await button(page, "Close poll").click();
+          await expect(vote).toContainText("100%");
+          await expect(student.getByLabel("My notes")).toHaveValue("Revise triangles");
+          expect(await student.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+          await student.screenshot({ path: info.outputPath("meeting.png"), fullPage: true });
+          await button(page, "End class").click();
+          await page.getByLabel("Recording link").fill("https://example.test/recording");
+          await button(page, "Finish class").click();
+          await expect(page.getByText(/Attendance is an estimate/)).toBeVisible();
+          await expect(page.getByRole("checkbox", { name: /^Demo Student Joined/ })).toBeChecked();
+          await student.getByRole("link", { name: "View recording in study material" }).click();
+          await expect(student.locator("main").getByText(title).first()).toBeVisible();
+        } finally { await student.close(); }
+      });
+    }
+
     test("Meet opens a companion, records attendance and reuses the saved link tomorrow", async ({ page, browser, baseURL }, info) => {
       const student = await browser.newPage({ baseURL, viewport });
       try {

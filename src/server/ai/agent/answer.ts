@@ -1,3 +1,4 @@
+import { cardTables, recordNumbers, type Table } from "./record-numbers";
 /** A follow-up can only transform the result on screen. No free-form names or new targets. */
 export function followUps(items: string[], question: string, answer: string, tools: string[], hasRecords: boolean) {
   if (!hasRecords || !answer || /\b(?:couldn’t|cannot|unable|no matching|not found|no records)\b/i.test(answer)) return [];
@@ -35,8 +36,8 @@ export function reusesRecords(request: string, answer: string, verified: number[
     || supportedNumbers(answer, verified.join(" ")).some(n => Math.abs(n) >= 100);
 }
 
-export function checkedAnswer(answer: string, facts: string) {
-  const { text, unknown } = checkNumbers(answer, facts);
+export function checkedAnswer(answer: string, facts: string, tables?: Table[]) {
+  const { text, unknown } = checkNumbers(answer, facts, tables);
   if (!unknown.length) return text;
   return text || "I couldn’t verify the requested figure from the records. Please try a narrower date range.";
 }
@@ -49,24 +50,62 @@ export function supportedNumbers(answer: string, evidence: string) {
 }
 
 /** Compare numeric values, allowing both Indian and international digit grouping. */
-export function checkNumbers(answer: string, evidence: string) {
+export function checkNumbers(answer: string, evidence: string, tables = cardTables(evidence)) {
   const known = new Set(Array.from(evidence.replace(calendar, " ").matchAll(quantity), m => value(m[2])));
-  const inputs = [...known].filter(n => Math.abs(n) < 1e10).slice(0, 80);
-  function matches(n: number, digits: string, percentage: boolean) {
-    if (known.has(n)) return true;
+  // Derive only within one row. A flattened list of unrelated figures has no units or relationships.
+  const derived = new Set<number>(), rates = new Set<number>();
+  const pair = (a: number, b: number) => {
+    derived.add(a + b);
+    derived.add(a - b);
+    derived.add(b - a);
+    rates.add((a + b) / 2);
+    if (b) rates.add(100 * a / b);
+  };
+  const numbers = (line: string) => Array.from(line.replace(calendar, " ").matchAll(quantity), m => value(m[2]));
+  for (const row of evidence.split(/[;\n{}\[\]]/)) {
+    const ns = numbers(row);
+    if (ns.length === 2 && /,|\b(?:of|held|and|out|paid|present)\b|\/|\|/i.test(row)) pair(ns[0], ns[1]);
+  }
+  const lines = answer.split("\n");
+  const nearby = lines.map(line => numbers(line).filter(n => known.has(n)));
+  // An unlabelled scalar can be a calculation result. Mixed records need evidence of the unit.
+  const scalar = /^[\d ,.\-+]+$/.test(evidence.trim());
+  const typed = (unit: RegExp) => new Set(evidence.split(/[;\n]/).flatMap(row =>
+    scalar || unit.test(row) ? numbers(row) : []));
+  const currency = typed(/₹|\brs\.?|\binr\b|rupee|paid|net|due|receiv|amount|balance|total|fee|cash|payment|refund|collection|price/i);
+  const percentages = typed(/%|percent|rate|score|attendance|marks?|accuracy/i);
+  function matches(n: number, digits: string, percentage: boolean, money: boolean, line: number, sentence: string) {
     const places = digits.split(".")[1]?.length ?? 0;
     const near = (x: number) => Math.abs(x - n) <= 0.5 * 10 ** -places + 1e-9;
-    if (inputs.some(x => near(x) || percentage && Math.abs(x - n) <= 0.05 + 1e-9)) return true;
-    return inputs.some((a, i) => inputs.some((b, j) => i !== j &&
-      (percentage ? b !== 0 && near(100 * a / b) || near((a + b) / 2) : near(a + b) || near(a - b) || near((a + b) / 2))));
+    if (tables.length) {
+      const result = recordNumbers(tables, sentence, percentage ? "percent" : money ? "rupees" : "number");
+      if (result.values.some(v => percentage ? near(v) : Math.abs(v - n) < 1e-8)) return true;
+      if (result.strict) {
+        if (!percentage && /\b(?:gap|difference|more|less|fewer)\b/i.test(sentence)) {
+          const operands = numbers(sentence).filter(x => result.values.includes(x));
+          return operands.some((a, i) => operands.some((b, j) => i !== j && a - b === n));
+        }
+        return false;
+      }
+    }
+    if (money ? currency.has(n) : percentage ? percentages.has(n) : known.has(n)) return true;
+    if (percentage && [...percentages].some(x => near(x) || !Number.isInteger(x) && Math.abs(x - n) <= 0.05 + 1e-9)) return true;
+    const local = [...new Set(nearby.slice(Math.max(0, line - 1), line + 2).flat())].slice(0, 24);
+    if (percentage ? [...rates].some(near) : derived.has(n)) return true;
+    return local.some(a => local.some(b => a !== b && (percentage
+      ? b !== 0 && near(100 * a / b) || near((a + b) / 2)
+      : a + b === n || a - b === n)));
   }
+  let line = 0;
   const unknown = new Set<string>();
   const kept = answer.split(/(?<!\bRs\.)(?<=[.!?])(?=\s)|(?=\n)/i).filter(sentence => {
+    line += sentence.split("\n").length - 1;
     let valid = true;
     for (const [token, money, digits, unit] of sentence.replace(calendar, " ").matchAll(quantity)) {
       const n = value(digits);
-      if (!money && !unit && (Math.abs(n) < 100 || /^(19|20)\d\d$/.test(digits))) continue;
-      if (!matches(n, digits, !!unit && /%|per/i.test(unit))) {
+      if (!money && !unit && (/^(19|20)\d\d$/.test(digits) || Math.abs(n) < 100 &&
+          !/\d\s*(?:students?|learners?|children|people|staff|teachers?|classes|batches|payments?|receipts?|absentees?)\b/i.test(sentence))) continue;
+      if (!matches(n, digits, !!unit && /%|per/i.test(unit), !!money || /rupee|inr/i.test(unit ?? ""), line, sentence)) {
         unknown.add(token.trim());
         valid = false;
       }
