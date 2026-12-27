@@ -1,5 +1,5 @@
-import { chromium, expect, test, type Page } from "@playwright/test";
-import { ACCOUNTS, DEMO_PASSWORD, expectNoHorizontalScroll } from "./helpers";
+import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
+import { ACCOUNTS, DEMO_PASSWORD, expectNoHorizontalScroll, finishDemoBoard } from "./helpers";
 
 test.skip(!!process.env.E2E_BASE_URL?.includes("vercel.app"), "Requires a shared local demo database");
 const gpu = { channel: "chrome", args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] };
@@ -20,11 +20,13 @@ async function capture(page: Page, name: string) {
   }
 }
 
-test("teacher and student share a class, board, doubt, poll and attendance", async ({ browser, page: teacher }) => {
+async function shareClass({ browser, page: teacher }: { browser: Browser; page: Page }) {
   const second = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   try {
     const student = await second.newPage();
     await signInTo(teacher, ACCOUNTS.teacher, "/classes");
+    await finishDemoBoard(teacher);
+    await teacher.getByRole("button", { name: "In-app board", exact: true }).click();
     await signInTo(student, ACCOUNTS.student, "/home");
     const title = "Percentages · Practice " + Date.now().toString().slice(-4);
     await teacher.getByRole("combobox", { name: "Batch" }).selectOption({ label: "Class 10 Morning" });
@@ -90,7 +92,7 @@ test("teacher and student share a class, board, doubt, poll and attendance", asy
   } finally {
     await second.close();
   }
-});
+}
 
 test("finish waits until every queued mark has arrived", async ({ page }) => {
   await signInTo(page, ACCOUNTS.teacher, "/classes/00000000-0000-4000-8000-000000026001");
@@ -332,3 +334,6 @@ test("local demo direct video", async ({ browser, page: teacher }) => {
     await student.close();
   }
 });
+
+// The other tests need the seeded board to stay live until this point.
+test("teacher and student share a class, board, doubt, poll and attendance", shareClass);
