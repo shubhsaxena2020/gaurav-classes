@@ -48,7 +48,7 @@ export async function confirmAssistantAction(id: string, omit?: number[]): Promi
     const u = await requirePerm("assistant.use");
     const out = await confirmPending(await getDb(), scopeOf(u), String(id), { ip: await clientIp(), omit });
     if (!out.ok) return { ok: false, error: out.error, refreshed: out.refreshed };
-    if (!out.replayed && out.result.link?.href.startsWith("/classes/")) await finishLiveAction(await getDb(), scopeOf(u), out.result);
+    if (!out.replayed && out.result.link?.href.startsWith("/classes/")) await finishLiveAction(await getDb(), scopeOf(u), out.result, String(id));
     for (const p of ["/students", "/batches", "/attendance", "/announcements", "/tests", "/dashboard", "/admissions", "/homework", "/timetable", "/classes", "/inbox", "/study"]) revalidatePath(p);
     revalidatePath("/fees", "layout");
     revalidatePath("/content", "layout");

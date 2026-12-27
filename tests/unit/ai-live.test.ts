@@ -2,7 +2,7 @@ import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { and, eq, sql } from "drizzle-orm";
 import { createTestDb, type DB } from "@/db";
 import { DEMO_IDS as ids } from "@/db/seed";
-import { auditLog, batches, contentItems, liveClasses, liveGoogle, livePresence, liveWaConsent, notificationEvents, students } from "@/db/schema";
+import { aiCalls, aiChatMessages, aiPendingActions, auditLog, batches, contentItems, liveClasses, liveGoogle, livePresence, liveWaConsent, notificationEvents, students } from "@/db/schema";
 import { addDays, todayIST } from "@/lib/money";
 import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope } from "@/server/scope";
@@ -86,15 +86,26 @@ it("keeps a class on provider failure, changes time, attaches a link and cancels
   await db.insert(liveGoogle).values({ userId: teacher.scope.userId, token: seal("private-grant-marker", teacher.scope.userId), youtube: true, meet: true });
   const fake = vi.fn(async () => new Response(null, { status: 503 }));
   vi.stubGlobal("fetch", fake);
-  const result = await confirm(teacher, request, plan);
+  const first = await turn(teacher, request, { action: "live_class", values: plan });
+  const card = first.cards.find(c => c.type === "preview");
+  if (!card || card.type !== "preview") throw Error("Missing class preview");
+  const saved = await confirmPending(db, teacher.scope, card.actionId);
+  if (!saved.ok) throw Error(saved.error);
+  const result = saved.result;
   expect(fake).not.toHaveBeenCalled();
   const id = result.link!.href.split("/").pop()!;
-  await finishLiveAction(db, teacher.scope, result);
+  await finishLiveAction(db, teacher.scope, result, card.actionId);
   expect(result.message).toContain("Paste your joining link");
+  expect(await confirmPending(db, teacher.scope, card.actionId)).toMatchObject({ replayed: true, result: { message: result.message } });
   expect(fake).toHaveBeenCalledTimes(1);
   expect(await roomFor(db, student.scope, id)).toMatchObject({ link: "", startedAt: null });
   const move = { operation: "move", room: id, date: tomorrow, time: "19:00" };
-  await confirm(teacher, "make it 7 instead", move);
+  const next = await turn(teacher, "make it 7 instead", { action: "live_class", values: move });
+  expect(next.sent[0]).toContain(request);
+  const later = next.cards.find(c => c.type === "preview");
+  if (!later || later.type !== "preview") throw Error("Missing reschedule preview");
+  expect(await confirmPending(db, teacher.scope, later.actionId)).toMatchObject({ ok: true });
+  expect((await roomFor(db, teacher.scope, id)).plannedAt.toISOString()).toContain("T13:30:");
   await confirm(teacher, "move the live class again", { ...move, time: "19:30" });
   const link = "https://youtu.be/abcdefghijk";
   await confirm(teacher, "use this YouTube link " + link, { operation: "link", room: id, link });
@@ -103,7 +114,57 @@ it("keeps a class on provider failure, changes time, attaches a link and cancels
   const notices = await db.select().from(notificationEvents).where(eq(notificationEvents.liveClassId, id));
   expect(notices.filter(n => n.kind === "class_cancelled")).toHaveLength(1);
   await expect(roomCommand(db, teacher.scope, id, { type: "start" })).rejects.toThrow();
-  expect(JSON.stringify([result, notices, await db.select().from(auditLog)])).not.toMatch(/private-(client|grant)-marker/);
+  const outputs = [first, next, result, notices, await db.select().from(auditLog), await db.select().from(aiCalls),
+    await db.select().from(aiChatMessages), await db.select().from(aiPendingActions)];
+  expect(JSON.stringify(outputs)).not.toMatch(/private-(client|grant|stream|access)-marker/);
+});
+
+it("attaches a Google broadcast after commit without exposing the stream key or access token", async () => {
+  vi.stubEnv("GOOGLE_CLIENT_ID", "local");
+  vi.stubEnv("GOOGLE_CLIENT_SECRET", "private-client-marker");
+  vi.stubEnv("GOOGLE_TOKEN_KEY", Buffer.alloc(32, 3).toString("base64"));
+  await db.insert(liveGoogle).values({ userId: teacher.scope.userId, token: seal("private-grant-marker", teacher.scope.userId), youtube: true, meet: true }).onConflictDoNothing();
+  const fake = vi.fn(async (url: string) => {
+    const path = new URL(url).pathname;
+    if (path === "/token") return Response.json({ access_token: "private-access-marker" });
+    if (path.endsWith("/liveBroadcasts")) return Response.json({ id: "abc123def45", status: { privacyStatus: "unlisted" }, contentDetails: { enableEmbed: true } });
+    if (path.endsWith("/liveStreams")) return Response.json({ id: "local-stream", cdn: { ingestionInfo: { streamName: "private-stream-marker" } } });
+    return Response.json({});
+  });
+  vi.stubGlobal("fetch", fake);
+  const result = await confirm(teacher, request, { ...plan, subject: "Percentages II" });
+  const id = result.link!.href.split("/").pop()!;
+  expect(fake).not.toHaveBeenCalled();
+  await finishLiveAction(db, teacher.scope, result);
+  expect(await roomFor(db, teacher.scope, id)).toMatchObject({ link: "abc123def45", managed: true });
+  const answer = await turn(teacher, "Show planned live classes", { dataset: "live_classes", show: true }, "query_data");
+  expect(JSON.stringify([answer, result, await db.select().from(aiCalls), await db.select().from(aiChatMessages),
+    await db.select().from(aiPendingActions), await db.select().from(auditLog)])).not.toMatch(/private-(client|grant|stream|access)-marker/);
+  await confirm(teacher, "Cancel the live class", { operation: "cancel", room: id });
+});
+
+it("keeps pasted Meet and Zoom joining details out of cards and limits setup to the owner", async () => {
+  const fake = vi.fn();
+  vi.stubGlobal("fetch", fake);
+  for (const [provider, link] of [["meet", "https://meet.google.com/abc-defg-hij"], ["zoom", "https://zoom.us/j/123456789?pwd=localtest"]]) {
+    const text = "Plan a live class using " + link;
+    const values = { ...plan, provider, subject: provider + " class", link };
+    const prep = await prepare(teacher, text, values);
+    if (prep.kind !== "preview") throw Error("Expected a preview");
+    expect(JSON.stringify(prep.preview)).not.toContain(link);
+    const result = await confirm(teacher, text, values);
+    await finishLiveAction(db, teacher.scope, result);
+    const room = result.link!.href.split("/").pop()!;
+    const data = await rows(student, "live_classes", room);
+    expect(data).toContainEqual(expect.objectContaining({ provider, status: "planned" }));
+    expect(JSON.stringify(data)).not.toMatch(/localtest|123456789|abc-defg-hij/);
+    await confirm(teacher, "Cancel the live class", { operation: "cancel", room });
+  }
+  expect(fake).not.toHaveBeenCalled();
+  for (const c of [owner, teacher, student]) {
+    const answer = await turn(c, "How do I set up YouTube?", { dataset: "live_classes" }, "query_data");
+    expect(answer.cards.some(card => card.type === "link" && card.href === "/system/live")).toBe(c === owner);
+  }
 });
 
 it("uses real confirmed changes, scoped reads, links, doubts, vote totals, attendance and replay removal", async () => {

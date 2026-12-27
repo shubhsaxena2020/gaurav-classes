@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { DB } from "@/db";
-import { auditLog, chapters, contentItems, jobs, liveClasses, liveWa, liveWaConsent, notificationEvents, students } from "@/db/schema";
+import { aiPendingActions, auditLog, chapters, contentItems, jobs, liveClasses, liveWa, liveWaConsent, notificationEvents, students } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
 import { parseMeeting } from "@/lib/meeting";
 import { can } from "@/lib/permissions";
@@ -80,17 +80,26 @@ async function connectRoom(db: DB, s: Scope, room: Room) {
   const yt = room.source === "youtube";
   const broadcast = yt ? await prepareBroadcast(db, s.userId, room.title, room.plannedAt, null) : null;
   const details = broadcast ? { link: broadcast.id, managed: true } : joiningDetails("meet", await makeMeet(db, s.userId));
-  const [saved] = await db.update(liveClasses).set(details).where(and(eq(liveClasses.id, room.id), eq(liveClasses.link, ""),
-    eq(liveClasses.hostId, s.userId), eq(liveClasses.plannedAt, room.plannedAt), isNull(liveClasses.endedAt))).returning({ id: liveClasses.id });
-  if (!saved) {
-    if (broadcast) await discardBroadcast(db, s.userId, broadcast.id);
-    throw new UserError("The class changed.");
+  try {
+    await db.transaction(async raw => {
+      const tx = raw as unknown as DB;
+      const [saved] = await tx.update(liveClasses).set(details).where(and(eq(liveClasses.id, room.id), eq(liveClasses.link, ""),
+        eq(liveClasses.hostId, s.userId), eq(liveClasses.plannedAt, room.plannedAt), isNull(liveClasses.endedAt))).returning({ id: liveClasses.id });
+      if (!saved) throw new UserError("The class changed.");
+      if (broadcast) await enqueue(tx, { kind: "youtube", key: "youtube:" + room.id, payload: { id: room.id }, runAfter: new Date(+room.plannedAt - 1800000) });
+    });
+  } catch (error) {
+    if (broadcast) {
+      const [saved] = await db.select({ link: liveClasses.link }).from(liveClasses).where(eq(liveClasses.id, room.id));
+      if (saved?.link === broadcast.id) return;
+      await discardBroadcast(db, s.userId, broadcast.id);
+    }
+    throw error;
   }
-  if (broadcast) await enqueue(db, { kind: "youtube", key: "youtube:" + room.id, payload: { id: room.id }, runAfter: new Date(+room.plannedAt - 1800000) });
 }
 
 // Called only by the confirmation endpoint, after the catalogue transaction has committed.
-export async function finishLiveAction(db: DB, s: Scope, result: { message: string; link?: { href: string; label: string } }) {
+export async function finishLiveAction(db: DB, s: Scope, result: { message: string; link?: { href: string; label: string } }, actionId?: string) {
   const link = result.link;
   if (!link || !("google" in link) || !link.google || !can(s.role, "live.host")) return;
   const stop = link.google === "stop";
@@ -105,4 +114,8 @@ export async function finishLiveAction(db: DB, s: Scope, result: { message: stri
       result.message = "Class planned. Open the class to check the joining details.";
     }
   } catch { result.message = fallback; }
+  result.link = { href: link.href, label: link.label };
+  // Keep the recovery instruction on a repeated confirmation without calling Google again.
+  if (actionId) await db.update(aiPendingActions).set({ result }).where(and(eq(aiPendingActions.id, actionId),
+    eq(aiPendingActions.userId, s.userId), eq(aiPendingActions.status, "confirmed"))).catch(() => {});
 }

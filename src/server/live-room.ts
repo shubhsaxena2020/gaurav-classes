@@ -102,7 +102,7 @@ export async function watchBroadcast(db: DB, room: Room) {
   return db.transaction(async raw => {
     const tx = raw as unknown as DB;
     const r = await roomFor(tx, scope, room.id, true);
-    if (r.endedAt) return false;
+    if (r.endedAt || !r.managed || r.link !== room.link || +r.plannedAt !== +room.plannedAt) return false;
     if (state === "complete") {
       // A short broadcast can finish between checks. Publish its replay without a stale "Live now" alert.
       if (!r.startedAt) {

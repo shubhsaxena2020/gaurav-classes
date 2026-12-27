@@ -5,7 +5,7 @@ import { AuthzError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
 import { roomFor, rollCall } from "@/server/live-classes";
 import { Classroom } from "@/components/live/classroom";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { auditLog, notificationEvents } from "@/db/schema";
 import { stopWarning } from "@/server/live-room";
 import { CopyMessage } from "@/components/live/copy-message";
@@ -27,7 +27,8 @@ export default async function RoomPage({ params }: { params: Promise<{ id: strin
     .where(and(eq(auditLog.entityId, room.id), eq(auditLog.action, "live.youtube_stop_failed"))).limit(1) : [];
   const roster = staff && room.endedAt && !room.confirmedAt ? await rollCall(db, scope, room) : [];
   const [notice] = staff && !room.endedAt ? await db.select().from(notificationEvents)
-    .where(and(eq(notificationEvents.liveClassId, room.id), eq(notificationEvents.kind, room.startedAt ? "class_started" : "class_planned"))) : [];
+    .where(and(eq(notificationEvents.liveClassId, room.id), room.startedAt ? eq(notificationEvents.kind, "class_started") :
+      inArray(notificationEvents.kind, ["class_moved", "class_planned"]))).orderBy(desc(notificationEvents.createdAt)).limit(1) : [];
   return <>
     {notice && <div className="mb-3 flex flex-wrap items-center gap-2">
       <LinkButton variant="secondary" size="sm" href={"/notifications/" + notice.id}>WhatsApp families</LinkButton>
