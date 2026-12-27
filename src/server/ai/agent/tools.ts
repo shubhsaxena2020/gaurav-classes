@@ -209,8 +209,8 @@ const sourcesTool = defineTool({
 // Writes: prepare() only builds a preview; execute() runs after the person confirms
 // ---------------------------------------------------------------------------------------------
 const addStudent = defineTool({
-  hidden: true, name: "add_student",
-  description: "Admit a new student and quote the first instalment. Only name and mobile reference are required. Pass their requested course as batch. All school and guardian fields are optional.",
+  name: "add_student",
+  description: "Prepare admission for a new arrival and quote the first instalment. Only name and mobile reference are required. Pass their requested course as batch. All school and guardian fields are optional.",
   perm: "students.manage",
   kind: "write",
   schema: z.object({
@@ -297,7 +297,7 @@ const addStudent = defineTool({
 
 const recordFee = defineTool({
   name: "record_fee",
-  description: "Record a fee payment received for a student. Needs the student, the amount in rupees and how it was paid (cash, upi, bank or cheque; ask the user if they did not say).",
+  description: "Prepare a receipt when a student pays or hands money to the desk. Omit batch unless supplied. Needs the student, the amount in rupees and how it was paid (cash, upi, bank or cheque; ask the user if they did not say).",
   perm: "fees.collect",
   kind: "write",
   schema: z.object({

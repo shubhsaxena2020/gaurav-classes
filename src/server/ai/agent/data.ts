@@ -26,6 +26,8 @@ registerTool(defineTool({
   async prepare(ctx, q) {
     const visible = datasetsFor(ctx.scope.role);
     const ds = visible.find(d => d.name === q.dataset);
+    if (!ds && ctx.scope.role === "teacher" && ["fees", "payments"].includes(q.dataset))
+      return { kind: "error", message: "Fees are kept by the office. You have no fee records." };
     if (!ds) return { kind: "error", message: "Choose a dataset from " + visible.map(d => d.name).join(", ") + "." };
     return ds.name.startsWith("live_") ? liveQuery(ctx, ds, q) : query(ctx, ds, q);
   },

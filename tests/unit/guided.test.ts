@@ -54,11 +54,12 @@ describe("guided workflows", () => {
 
   it("answers every fact a family names in one message", async () => {
     const says = (intent: string) => ({ ...scriptedLlm(), chat: async () => ({ content: JSON.stringify({ intent }), toolCalls: [] }) });
-    for (const intent of ["other", "attendance", "fees"]) {
-      const { text } = await studyTurn({ ...ctx(parent), llm: says(intent) }, "How is my child's attendance and what fee is due?", undefined, true);
-      expect(text).toContain("Balance");
-      expect(text).toMatch(/Attendance\n/);
-    }
+    const llm = { ...scriptedLlm(), chat: async (messages: { role: string }[]) => messages.at(-1)?.role === "tool"
+      ? { content: "Both records checked.", toolCalls: [] }
+      : { content: null, toolCalls: ["attendance", "fees"].map(intent => ({ id: intent, type: "function" as const,
+          function: { name: "child_progress", arguments: JSON.stringify({ intent }) } })) } };
+    const answer = await runTurn({ ...ctx(parent), llm }, "How is my child's attendance and what fee is due?");
+    expect(answer.text).toContain("Both records checked.");
     expect((await studyTurn({ ...ctx(parent), llm: says("fees") }, "What fee is due?", undefined, true)).text).toMatch(/^Balance/);
     expect((await studyTurn({ ...ctx(parent), llm: says("other") }, "Who won the match?", undefined, true)).text).toContain("Ask about");
   });
@@ -91,17 +92,23 @@ describe("guided workflows", () => {
     await submitAttempt(db, c, attempt.id, {});
   });
 
-  it("checks family maths locally and refuses exam dates and unlinked children before planning", async () => {
+  it("checks family maths locally, allows public research and rejects unlinked children", async () => {
     await expect(runTurn({ ...ctx(parent), child: crypto.randomUUID() }, "fees")).rejects.toThrow();
-    expect((await runTurn(ctx(), "When is the SSC exam?")).text).toContain("official exam notice");
+    let offered = false;
+    const planner = { ...scriptedLlm(), chat: async (...[, opts]: Parameters<ReturnType<typeof scriptedLlm>["chat"]>) => {
+      offered = !!opts?.tools?.some(t => t.function.name === "research");
+      return { content: "I need an official source.", toolCalls: [] };
+    } };
+    await runTurn({ ...ctx(), llm: planner }, "When is the SSC exam?");
+    expect(offered).toBe(true);
     const result = await runTurn(ctx(), "What is 20% of 450?");
     expect(result.text).toContain("= 90");
     expect(result.cards).toEqual([]);
   });
 
-  it("returns local facts and a clear warning offline", async () => {
+  it("does not guess a record category when offline", async () => {
     const llm = { ...scriptedLlm(), chat: async () => { throw new AiOfflineError(); } };
-    expect(await studyTurn({ ...ctx(), llm }, "fees")).toMatchObject({ warning: expect.stringContaining("offline"), text: expect.stringContaining("Balance") });
+    expect(await studyTurn({ ...ctx(), llm }, "fees")).toMatchObject({ warning: expect.stringContaining("offline"), text: expect.not.stringContaining("Balance") });
   });
 
   it("restricts the classroom to assigned staff and rejects injected numbers", async () => {
@@ -208,7 +215,14 @@ describe("guided workflows", () => {
     expect((await confirmPending(db, owner, card.actionId)).ok).toBe(true);
     expect(await doubt()).toBeUndefined();
     for (const q of ["SSC exam date?", "Bank cut-off?", "Railway vacancies?"]) {
-      const reply = await studyTurn({ ...ctx(), llm }, q);
+      let planning = true;
+      const research = { ...scriptedLlm(), chat: async () => {
+        const content = planning ? JSON.stringify({ intent: "research" }) : "I need a source.";
+        planning = false;
+        return { content, toolCalls: [] };
+      } };
+      const reply = await studyTurn({ ...ctx(), llm: research }, q);
+      expect(reply.text).toBe("I need a source.");
       expect(reply.text).not.toContain(explanation);
       expect(reply.card).toBeUndefined();
     }
