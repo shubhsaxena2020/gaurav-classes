@@ -23,6 +23,15 @@ const table = { type: "table", ref: "R1" } as const;
 const resolve = (blocks: Spec["blocks"], n?: number) => resolveSpec({ format: "pdf", title: "Fee report", blocks }, records(n), new Date(), async () => { throw Error(); });
 
 describe("assistant documents", () => {
+  it("combines a person's section references while keeping other people out", async () => {
+    const results = new WorkResults();
+    for (const [name, section] of [["one", "Profile"], ["two", "Profile"], ["one", "Batches"]]) {
+      results.add({ ...records().all()[0], title: section + " " + name, source: { tool: "person_report", args: { name, kind: "student", table: section } } });
+    }
+    const doc = await resolveSpec({ format: "pdf", title: "Progress", blocks: [{ type: "person_report", ref: "R3" }] },
+      results, new Date(), async () => { throw Error(); });
+    expect(doc.blocks).toMatchObject([{ title: "Profile one" }, { title: "Batches one" }]);
+  });
   it("uses only registered rows, typed aggregates and selected columns", async () => {
     expect(fileSpec.safeParse({ title: "T", format: "pdf", blocks: [{ ...table, rows: [[999]] }] }).success).toBe(false);
     await expect(resolve([{ ...table, ref: "R3" }])).rejects.toThrow(/again/);
@@ -36,7 +45,7 @@ describe("assistant documents", () => {
     const doc = await resolve([table, { ...table, caption: "Again" }], 200);
     expect(csv(doc).bytes.toString()).toContain("\"' \u200B=1+1\"");
     const book = new Workbook();
-    await book.xlsx.load((await xlsx(doc)).bytes);
+    await book.xlsx.load(new Uint8Array((await xlsx(doc)).bytes).buffer);
     expect(book.worksheets).toHaveLength(2);
     const sheet = book.worksheets[0];
     expect(sheet.views[0]).toMatchObject({ state: "frozen", ySplit: 3 });
@@ -53,7 +62,7 @@ describe("assistant documents", () => {
   });
   it("shows empty data without a false total", async () => {
     const book = new Workbook();
-    await book.xlsx.load((await xlsx(await resolve([table], 0))).bytes);
+    await book.xlsx.load(new Uint8Array((await xlsx(await resolve([table], 0))).bytes).buffer);
     expect(book.worksheets[0].getCell("A4").value).toBe("No matching records.");
     expect(book.worksheets[0].rowCount).toBe(4);
   });

@@ -80,7 +80,8 @@ export function grid(r: WorkResult, columns = r.columns, title = r.title, kind?:
   return { type: kind ? "chart" : "table", title, basis: r.basis, columns, rows, kind };
 }
 
-export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, paper: (q: Questions) => Promise<Paper>): Promise<DocumentSpec> {
+export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, paper: (q: Questions) => Promise<Paper>,
+  person?: (r: WorkResult) => Promise<Block[]>): Promise<DocumentSpec> {
   const get = (ref: string) => {
     const r = results.get(ref);
     if (!r) throw new UserError("Read the records again before using " + ref + ".");
@@ -108,9 +109,17 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
       case "stats": add({ type: "stats", items: b.items.map(s => measure(get(s.ref), s)) }); break;
       case "person_report": {
         const r = get(b.ref);
-        const related = r.source.tool === "person_report" ? results.all().filter(x =>
-          x.source.tool === r.source.tool && JSON.stringify(x.source.args) === JSON.stringify(r.source.args)) : [r];
-        for (const table of related) add(grid(table));
+        if (r.source.tool !== "person_report") throw new UserError("Look up this person with person_report first.");
+        // Each section has its own table argument. Never join two different people's records.
+        const { name, kind } = r.source.args;
+        const related = results.all().filter(x => x.source.tool === "person_report" && x.source.args.name === name &&
+          x.source.args.kind === kind && x.asOf === r.asOf);
+        if (person && related.length === 1) {
+          // A follow-up can restore just one reference from the original report.
+          for (const block of await person(r)) add(block);
+        } else {
+          for (const section of related) add(grid(section));
+        }
         break;
       }
       case "questions":
