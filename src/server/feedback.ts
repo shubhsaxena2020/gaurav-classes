@@ -1,3 +1,4 @@
+import { sheetMembers } from "./live-members";
 import { sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { sessionFeedback } from "@/db/schema";
@@ -41,16 +42,16 @@ export type DueFeedback = { sheetId: string; date: string; subject: string; batc
 
 /** The classes this student can still rate: attended, took place, saved within the last 48 hours, not rated yet. Newest first, at most 20. */
 export async function feedbackDue(db: DB, ctx: StudentContext, now = new Date()): Promise<DueFeedback[]> {
-  if (!ctx.batchIds.length) return [];
   const res = await db.execute(sql`
     select sh.id, sh.sheet_date::text as date, sh.created_at, coalesce(o.subject, '') as subject, o.start_min, b.name as batch_name, coalesce(u.name, '') as teacher_name
-    from enrolments e
-    join attendance_sheets sh on sh.batch_id = e.batch_id and sh.created_at > ${windowStart(now).toISOString()}::timestamptz and e.joined_on <= sh.sheet_date
+    from attendance_sheets sh
+    join lateral ${sheetMembers(sql`sh.batch_id`,sql`sh.sheet_date`,sql`sh.occurrence_id`)} e on e.branch_id=sh.branch_id
     join batches b on b.id = sh.batch_id
     left join timetable_occurrences o on o.id = sh.occurrence_id
     left join users u on u.id = coalesce(o.teacher_id, sh.marked_by)
     left join attendance_exceptions x on x.sheet_id = sh.id and x.student_id = e.student_id
-    where e.student_id = ${ctx.studentId}::uuid and e.status = 'active'
+    where e.student_id = ${ctx.studentId}::uuid and sh.branch_id=${ctx.branchId}
+      and sh.created_at > ${windowStart(now).toISOString()}::timestamptz
       and (x.code is null or x.code = 'late')
       and (o.id is null or o.status not in ('cancelled', 'rescheduled'))
       and not exists (select 1 from session_feedback f where f.sheet_id = sh.id and f.student_id = e.student_id)
@@ -75,7 +76,8 @@ export async function submitFeedback(db: DB, ctx: StudentContext, input: { sheet
   const res = await db.execute(sql`
     select sh.branch_id, sh.batch_id, sh.created_at, o.id as occ_id, o.status as occ_status, coalesce(o.subject, '') as subject, coalesce(o.teacher_id, sh.marked_by) as teacher_id, x.code
     from attendance_sheets sh
-    join enrolments e on e.batch_id = sh.batch_id and e.student_id = ${ctx.studentId}::uuid and e.status = 'active' and e.joined_on <= sh.sheet_date
+    join lateral ${sheetMembers(sql`sh.batch_id`,sql`sh.sheet_date`,sql`sh.occurrence_id`)} e
+      on e.student_id=${ctx.studentId}::uuid and e.branch_id=sh.branch_id and sh.branch_id=${ctx.branchId}
     left join timetable_occurrences o on o.id = sh.occurrence_id
     left join attendance_exceptions x on x.sheet_id = sh.id and x.student_id = e.student_id
     where sh.id = ${input.sheetId}::uuid
