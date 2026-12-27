@@ -6,8 +6,8 @@ import { DEMO_TEST_IDS as tests } from "@/db/seed-phase67";
 import * as s from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
 import { studentContext, type StudentContext } from "@/server/access";
-import { compareAttempts, practiceHistory, practicePaper, startPractice, writePractice } from "@/server/practice";
-import { boundedTimes, studentResult, testResults } from "@/server/tests";
+import { compareAttempts, mistakeSchedule, practiceHistory, practicePaper, startPractice, submittedPace, writePractice } from "@/server/practice";
+import { attemptPaper, boundedTimes, startAttempt, studentResult, submitAttempt, testResults } from "@/server/tests";
 import { makeScope } from "@/server/scope";
 
 let db: DB;
@@ -31,6 +31,56 @@ it("requires a released test, a completed official attempt and current access", 
 
 it("bounds dwell time to server elapsed time and known questions", () => {
   expect(boundedTimes({ a: 100, b: 200, c: -5, d: 1.2, other: 300 }, ["a", "b", "c", "d"], 210)).toEqual({ a: 100, b: 110 });
+});
+
+it("shows only own timings while a result is sealed and enforces access again on save", async () => {
+  const a = await startAttempt(db, me, tests.geometry);
+  const paper = (await attemptPaper(db, me, tests.geometry))!;
+  const q = paper.questions[0].id;
+  const now = new Date(+a.startedAt + 30000);
+  await expect(submitAttempt(db, { ...me, batchIds: [] }, a.id, {}, now)).rejects.toThrow(AuthzError);
+  await submitAttempt(db, me, a.id, { [q]: { options: [1] } }, now, { [q]: 21000 });
+  const rows = await submittedPace(db, me, tests.geometry, now);
+  expect(rows[0]).toEqual({ ord: 1, ms: 21000 });
+  expect(JSON.stringify(rows)).not.toMatch(/answer|verdict|score|average|explanation/);
+  expect(await studentResult(db, me, tests.geometry, now)).toBeNull();
+  await expect(startPractice(db, me, tests.geometry, now)).rejects.toThrow(AuthzError);
+});
+
+it("keeps wrong and skipped questions due at 1, 3 and 7 day intervals, resetting the correct streak", () => {
+  const day = (n: number) => new Date(n * 86400000);
+  const run = (n: number, verdict: "correct" | "wrong" | "skipped") => ({
+    submittedAt: day(n), targeted: n !== 0, questions: [{ id: "a", ord: 1, ms: 500, verdict }],
+  });
+  const rows = [run(0, "skipped"), run(1, "correct")];
+  expect(mistakeSchedule(rows, day(1))).toMatchObject({ due: [], next: day(2), once: 1 });
+  rows.push(run(2, "wrong"));
+  expect(mistakeSchedule(rows, day(4))).toMatchObject({ due: [], next: day(5), once: 0 });
+  expect(mistakeSchedule(rows, day(5)).due).toEqual(["a"]);
+  rows.push(run(5, "skipped"), run(12, "correct"));
+  expect(mistakeSchedule(rows, day(18))).toMatchObject({ next: day(19), once: 1 });
+  rows.push(run(19, "correct"));
+  expect(mistakeSchedule(rows, day(100)).remaining).toBe(0);
+});
+
+it("selects only this student's misses, rejects injected questions, and retires after two correct reviews", async () => {
+  const learner = { ...me, studentId: DEMO_IDS.stuDiya };
+  const at = (days: number) => new Date(Date.now() + days * 86400000);
+  const data = await practiceHistory(db, learner, test);
+  expect(data.history[0]).toMatchObject({ lost: 100, shouldSkip: [1], skipped: 2 });
+  expect(data.history[0].weak.length).toBeGreaterThan(0);
+  const first = await startPractice(db, learner, test, at(0), true);
+  const paper = (await practicePaper(db, learner, test))!;
+  expect(paper.questions.map(q => q.ord)).toEqual([1, 2, 4]);
+  const excluded = data.history[0].questions[2].id;
+  await expect(writePractice(db, learner, first, { [excluded]: { value: "8" } }, {}, false)).rejects.toThrow("Question not found");
+  const [a, b, c] = paper.questions;
+  const right = { [a.id]: { options: [2] }, [b.id]: { options: [0, 2] }, [c.id]: { options: [2] } };
+  await writePractice(db, learner, first, right, {}, true);
+  await expect(startPractice(db, learner, test, at(0), true)).rejects.toThrow("No mistakes");
+  const next = await startPractice(db, learner, test, at(1), true);
+  await writePractice(db, learner, next, right, {}, true, at(1));
+  expect((await practiceHistory(db, learner, test, at(2))).schedule.remaining).toBe(0);
 });
 
 it("keeps the paper, section, penalty and timer, resumes, compares, and leaves all official results unchanged", async () => {

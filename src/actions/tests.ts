@@ -208,7 +208,7 @@ export async function startAttemptAction(fd: FormData) {
 export async function startPracticeAction(fd: FormData): Promise<ActionState> {
   try {
     const testId = uuid.parse(fd.get("testId"));
-    const id = await startPractice(await getDb(), await me(), testId);
+    const id = await startPractice(await getDb(), await me(), testId, new Date(), fd.get("mode") === "mistakes");
     redirect(`/learn/tests/${testId}?attempt=${id}`);
   } catch (e) {
     return toActionError(e);

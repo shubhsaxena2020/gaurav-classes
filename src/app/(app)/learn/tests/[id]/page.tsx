@@ -9,8 +9,8 @@ import { attemptPaper, markingOf, studentResult, studentTests } from "@/server/t
 import { fmtMarks } from "@/server/tests-core";
 import { AttemptRunner } from "@/components/attempt-runner";
 import { ResultView } from "@/components/family-views";
-import { practiceHistory, practicePaper } from "@/server/practice";
-import { PracticeReview } from "@/components/practice-review";
+import { practiceHistory, practicePaper, submittedPace } from "@/server/practice";
+import { Pace, PracticeReview } from "@/components/practice-review";
 import { ActionForm, Badge, Button, Card } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Test" };
@@ -108,6 +108,7 @@ export default async function StudentTestPage({ params, searchParams }: { params
           <Badge tone="ok">{t("tests.state.submitted")}</Badge>
           <h2 className="mt-3 text-base font-bold">{t("tests.waitingResults")}</h2>
           <p className="mt-1 text-sm text-muted">{t("tests.waitingResultsBody")}</p>
+          <Pace rows={await submittedPace(db, ctx, id, now)} />
         </Card>
       )}
       {row.state === "missed" && (

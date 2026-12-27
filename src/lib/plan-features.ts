@@ -90,6 +90,7 @@ export const areas = [
     item("Saved attempts", "/tests", "Students", "Sign in as a student to take a timed test that saves each answer."),
     item("Published results", "/tests", all, "Release marks, rank and topic scores after a test closes."),
     item("Retakes", "/tests", "Students", "Repeat a released test under the same time limit and compare attempts without changing the official rank."),
+    item("Mistake review", "/tests", "Students", "Compare pace and penalties, then revisit wrong and skipped questions after 1, 3 and 7 days."),
     item("Homework", "/homework", all, "Teachers set homework and families mark it complete."),
     item("Syllabus coverage", "/syllabus", staff, "Plan topics and mark what each batch has covered."),
     item("Teacher remarks", "/remarks", staff, "Add and review comments on a student’s work."),

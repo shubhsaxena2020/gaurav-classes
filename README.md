@@ -215,7 +215,7 @@ So the two costs were hydration and the web font (blocking the font alone took t
 ## Known limits (phases 6-7)
 
 - Marks, rank and answers are **not instant**: they appear when the teacher publishes results, which is only allowed after the window closes. This is deliberate (acceptance rule: no answers before results are published); SPEC's "instant result" is replaced by it.
-- Each student gets one attempt per test; there is no practice mode, no shuffle, no subjective (photo) answers and no re-attempt.
+- Each student gets one official attempt. Released results offer unlimited timed practice and separate wrong/skipped sets. Practice stays out of ranks and reports. Review intervals are 1, 3 and 7 days, then weekly until two consecutive correct answers. The paper keeps its subject order. There is no shuffle or subjective (photo) marking.
 - Test content is plain text (no images or maths markup yet).
 - A student's login is created by staff from the student page (phase 10); parent logins likewise.
 - Parent screens do not show announcements (phase 8) and show the UPI ID as text rather than a QR.

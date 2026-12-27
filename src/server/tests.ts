@@ -541,7 +541,7 @@ export async function studentTests(db: DB, ctx: StudentContext, now = new Date()
   return rows.map((r): StudentTestRow => {
     const over = r.deadlineAt && r.deadlineAt <= now;
     let state: StudentTestState;
-    if (r.attemptId && (r.submittedAt || over)) state = r.t.resultsPublishedAt ? "results" : "submitted";
+    if (r.attemptId && (r.submittedAt || over)) state = r.t.resultsPublishedAt && r.t.resultsPublishedAt <= now && r.t.endsAt <= now ? "results" : "submitted";
     else if (r.attemptId) state = "in_progress";
     else if (now < r.t.startsAt) state = "upcoming";
     else if (now < r.t.endsAt) state = "open";
