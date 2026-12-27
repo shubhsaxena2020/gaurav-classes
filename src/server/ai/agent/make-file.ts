@@ -39,7 +39,8 @@ export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number
   if (!args.blocks.some(b => b.type === "questions")) {
     const evidence = results.all().map(r => [r.rows.length, r.rows, r.columns.filter(c => c.type === "rupees").map(c =>
       r.rows.reduce((s, row) => s + Math.round(Number(row[c.key]) * 100), 0) / 100)]);
-    const { unknown } = checkNumbers(prose, [userEvidence, JSON.stringify(evidence)].join("\n"));
+    const { unknown } = checkNumbers(prose, [ctx.userText, "Prior verified amounts and percentages: " + previousNumbers.join(" "),
+      JSON.stringify(evidence)].join("\n"), results.all());
     if (unknown.length) throw new UserError("Unverified number in the file: " + unknown.join(", ") + ". Check the records or use a stats block.");
   }
   const only = args.blocks.length === 1 && args.blocks[0].type === "person_report";

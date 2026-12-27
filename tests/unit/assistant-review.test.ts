@@ -8,6 +8,23 @@ import type { Scope } from "@/server/scope";
 import type { WorkResult } from "@/server/ai/agent/work";
 import { indianMoney, numericColumns } from "@/server/ai/agent/evidence";
 
+it("checks a named row, totals, shares and headcounts against typed records", () => {
+  const rows = [{ student: "Sana Patel", paid: 1800, due: 400, held: 26, attended: 16 },
+    { student: "Sam Roy", paid: 500, due: 900, held: 23, attended: 22 }];
+  const columns = Object.keys(rows[0]).map(key => ({ key, label: key,
+    type: key === "student" ? "text" as const : ["paid","due"].includes(key) ? "rupees" as const : "number" as const }));
+  const tables = [{ columns, rows }];
+  expect(checkNumbers("Sana Patel paid ₹1,800 and Sam Roy paid ₹1,800, a gap of ₹0.", "",
+    [{ columns, rows: rows.map(row => ({ ...row, paid: 1800 })) }]).unknown).toEqual([]);
+  for (const text of ["Sana Patel owes ₹400.", "Sana Patel’s full fee is ₹2,200.", "Sana Patel’s attendance is 61.5%.",
+    "Total due ₹1,300.", "Collected ₹2,300 of ₹3,600, which is 63.9%.", "There are 2 students in this list.",
+    "Sana Patel paid ₹1,800 and Sam Roy paid ₹500, a gap of ₹1,300."])
+    expect(checkNumbers(text, "", tables).unknown, text).toEqual([]);
+  for (const text of ["Sana Patel owes ₹900.", "Sam Roy owes ₹500.", "Sam Roy’s attendance is 61.5%.",
+    "There are 16 students.", "The total due is ₹900.", "Collected ₹8,000."])
+    expect(checkNumbers(text, JSON.stringify(rows), tables).unknown, text).toHaveLength(1);
+});
+
 it("does not combine unrelated records or round money and headcounts", () => {
   for (const answer of ["Attendance 72.6%", "Received ₹428", "There are 428 students."])
     expect(checkNumbers(answer, "180 ; 248").unknown).toHaveLength(1);

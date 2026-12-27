@@ -1,3 +1,4 @@
+import { cardTables, recordNumbers, type Table } from "./record-numbers";
 /** A follow-up can only transform the result on screen. No free-form names or new targets. */
 export function followUps(items: string[], question: string, answer: string, tools: string[], hasRecords: boolean) {
   if (!hasRecords || !answer || /\b(?:couldn’t|cannot|unable|no matching|not found|no records)\b/i.test(answer)) return [];
@@ -35,8 +36,8 @@ export function reusesRecords(request: string, answer: string, verified: number[
     || supportedNumbers(answer, verified.join(" ")).some(n => Math.abs(n) >= 100);
 }
 
-export function checkedAnswer(answer: string, facts: string) {
-  const { text, unknown } = checkNumbers(answer, facts);
+export function checkedAnswer(answer: string, facts: string, tables?: Table[]) {
+  const { text, unknown } = checkNumbers(answer, facts, tables);
   if (!unknown.length) return text;
   return text || "I couldn’t verify the requested figure from the records. Please try a narrower date range.";
 }
@@ -49,7 +50,7 @@ export function supportedNumbers(answer: string, evidence: string) {
 }
 
 /** Compare numeric values, allowing both Indian and international digit grouping. */
-export function checkNumbers(answer: string, evidence: string) {
+export function checkNumbers(answer: string, evidence: string, tables = cardTables(evidence)) {
   const known = new Set(Array.from(evidence.replace(calendar, " ").matchAll(quantity), m => value(m[2])));
   // Derive only within one row. A flattened list of unrelated figures has no units or relationships.
   const derived = new Set<number>(), rates = new Set<number>();
@@ -73,10 +74,21 @@ export function checkNumbers(answer: string, evidence: string) {
     scalar || unit.test(row) ? numbers(row) : []));
   const currency = typed(/₹|\brs\.?|\binr\b|rupee|paid|net|due|receiv|amount|balance|total|fee|cash|payment|refund|collection|price/i);
   const percentages = typed(/%|percent|rate|score|attendance|marks?|accuracy/i);
-  function matches(n: number, digits: string, percentage: boolean, money: boolean, line: number) {
-    if (money ? currency.has(n) : percentage ? percentages.has(n) : known.has(n)) return true;
+  function matches(n: number, digits: string, percentage: boolean, money: boolean, line: number, sentence: string) {
     const places = digits.split(".")[1]?.length ?? 0;
     const near = (x: number) => Math.abs(x - n) <= 0.5 * 10 ** -places + 1e-9;
+    if (tables.length) {
+      const result = recordNumbers(tables, sentence, percentage ? "percent" : money ? "rupees" : "number");
+      if (result.values.some(v => percentage ? near(v) : Math.abs(v - n) < 1e-8)) return true;
+      if (result.strict) {
+        if (!percentage && /\b(?:gap|difference|more|less|fewer)\b/i.test(sentence)) {
+          const operands = numbers(sentence).filter(x => result.values.includes(x));
+          return operands.some((a, i) => operands.some((b, j) => i !== j && a - b === n));
+        }
+        return false;
+      }
+    }
+    if (money ? currency.has(n) : percentage ? percentages.has(n) : known.has(n)) return true;
     if (percentage && [...percentages].some(x => near(x) || !Number.isInteger(x) && Math.abs(x - n) <= 0.05 + 1e-9)) return true;
     const local = [...new Set(nearby.slice(Math.max(0, line - 1), line + 2).flat())].slice(0, 24);
     if (percentage ? [...rates].some(near) : derived.has(n)) return true;
@@ -93,7 +105,7 @@ export function checkNumbers(answer: string, evidence: string) {
       const n = value(digits);
       if (!money && !unit && (/^(19|20)\d\d$/.test(digits) || Math.abs(n) < 100 &&
           !/\d\s*(?:students?|learners?|children|people|staff|teachers?|classes|batches|payments?|receipts?|absentees?)\b/i.test(sentence))) continue;
-      if (!matches(n, digits, !!unit && /%|per/i.test(unit), !!money || /rupee|inr/i.test(unit ?? ""), line)) {
+      if (!matches(n, digits, !!unit && /%|per/i.test(unit), !!money || /rupee|inr/i.test(unit ?? ""), line, sentence)) {
         unknown.add(token.trim());
         valid = false;
       }

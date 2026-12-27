@@ -191,7 +191,9 @@ it.each([["How many students attend?", "There are 73 students."], ["How much was
 it("requests one silent correction without repeating a false figure", async () => {
   const model = script({ content: null, toolCalls: [call("sample_read")] }, say("There are 801. You supplied 150."), say("There are 802. You supplied 150."));
   const result = await runTurn(ctx(model), "Check 150");
-  expect(result.text).toBe("You supplied 150.");
+  expect(result.text).toContain("You supplied 150.");
+  expect(result.text).not.toMatch(/801|802/);
+  expect(result.text).toContain("couldn’t verify part");
   expect(model.chat).toHaveBeenCalledTimes(3);
   expect(vi.mocked(model.chat).mock.calls[2][0].at(-1)?.content).toContain("801");
 });
