@@ -16,12 +16,13 @@ import { students, restoreStudent } from "./students";
 import { academic } from "./academic";
 import { schedule } from "./schedule";
 import { teaching } from "./teaching";
+import { registers } from "./registers";
 import { office } from "./office";
 import { family } from "./family";
 import { live } from "./live";
 import { pageFor } from "../operations";
 
-export const actions = [...students, ...academic, ...schedule, ...teaching, ...office, ...family, ...live];
+export const actions = [...students, ...academic, ...schedule, ...teaching, ...office, ...registers, ...family, ...live];
 const entry = (ctx: ToolCtx, name: string) => {
   const e = actions.find((a) => a.name === name);
   if (!e?.allowed(ctx.scope.role)) throw new AuthzError();

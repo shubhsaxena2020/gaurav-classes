@@ -25,6 +25,7 @@ export async function listPublicBatches(db: DB) {
 }
 
 export type RequestInput = {
+  source?: "Admission chat" | "Website form";
   branchId: string;
   batchId: string | null;
   name: string;
@@ -67,7 +68,7 @@ export async function submitRegistration(db: DB, input: RequestInput, ip = "", h
     if (dup) throw new UserError("We already have a request from this number. The centre will contact you soon.");
     const [row] = await tx
       .insert(registrationRequests)
-      .values({ branchId: b.id, batchId: input.batchId, name, phone, guardianPhone, guardianName: input.guardianName.trim().slice(0, 80), className: input.className.trim().slice(0, 40), school: input.school.trim().slice(0, 120), message: input.message.trim().slice(0, 500) })
+      .values({ source: input.source ?? "Website form", branchId: b.id, batchId: input.batchId, name, phone, guardianPhone, guardianName: input.guardianName.trim().slice(0, 80), className: input.className.trim().slice(0, 40), school: input.school.trim().slice(0, 120), message: input.message.trim().slice(0, 500) })
       .returning({ id: registrationRequests.id });
     await audit(tx, { branchId: b.id, action: "request.submit", entity: "registration_request", entityId: row.id, ip });
     return row;

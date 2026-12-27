@@ -702,5 +702,13 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "CREATE FUNCTION remove_assistant_preferences() RETURNS trigger LANGUAGE plpgsql AS $$\nBEGIN\n  DELETE FROM assistant_preferences WHERE user_id = NEW.id;\n  RETURN NEW;\nEND $$;",
       "CREATE TRIGGER remove_assistant_preferences AFTER UPDATE OF deleted_at ON users\n  FOR EACH ROW WHEN (NEW.deleted_at IS NOT NULL) EXECUTE FUNCTION remove_assistant_preferences();"
     ]
+  },
+  {
+    "tag": "0037_office_records",
+    "statements": [
+      "ALTER TABLE registration_requests ADD COLUMN source text;",
+      "CREATE TABLE expenses (\n  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  branch_id uuid NOT NULL REFERENCES branches(id),\n  recorded_by uuid NOT NULL REFERENCES users(id),\n  spent_on date NOT NULL,\n  purpose text NOT NULL,\n  amount_paise integer NOT NULL CHECK (amount_paise > 0),\n  created_at timestamptz DEFAULT now() NOT NULL\n);",
+      "CREATE TABLE offline_marks (\n  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  batch_id uuid NOT NULL REFERENCES batches(id),\n  student_id uuid NOT NULL REFERENCES students(id),\n  recorded_by uuid NOT NULL REFERENCES users(id),\n  taken_on date NOT NULL,\n  test text NOT NULL,\n  score integer NOT NULL,\n  maximum integer NOT NULL CHECK (maximum > 0 AND score BETWEEN 0 AND maximum),\n  created_at timestamptz DEFAULT now() NOT NULL,\n  UNIQUE(batch_id, student_id, taken_on, test)\n);"
+    ]
   }
 ];

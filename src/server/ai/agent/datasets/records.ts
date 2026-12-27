@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
-import { enrolments, feeInstalments, payments, refunds, students } from "@/db/schema";
+import { batches, branches, expenses, offlineMarks, enrolments, feeInstalments, payments, refunds, students } from "@/db/schema";
 import { todayIST } from "@/lib/money";
 import { listBatches, listProgrammes } from "../../../academic";
 import { workableBatches } from "../../../access";
@@ -68,6 +68,16 @@ export async function roster(ctx: ToolCtx, studentId?: string) {
 }
 
 export const records = [
+  dataset("expenses", "Centre expenses by spending date.", "fees.view", {branch:"text",date:"date",purpose:"text",amount:"rupees"},
+    async ({db,scope}) => (await db.select({branch:branches.name,date:expenses.spentOn,purpose:expenses.purpose,amount:expenses.amountPaise})
+      .from(expenses).innerJoin(branches,eq(expenses.branchId,branches.id)).where(branchCond(scope,expenses.branchId))).map(r=>({...r,amount:r.amount/100}))),
+  dataset("offline_marks", "Manually recorded test marks.", "tests.manage",
+    {batch:"text",student:"text",student_id:"text",test:"text",date:"date",score:"number",maximum:"number"}, async ({db,scope}) => {
+      const m = offlineMarks, ids = (await workableBatches(db,scope)).map(b=>b.id);
+      return (await db.select({batch:batches.name,student:students.name,student_id:m.studentId,test:m.test,date:m.takenOn,score:m.score,maximum:m.maximum})
+        .from(m).innerJoin(batches,eq(m.batchId,batches.id)).innerJoin(students,and(eq(m.studentId,students.id),eq(students.branchId,batches.branchId)))
+        .where(and(inArray(m.batchId,ids),isNull(students.deletedAt)))).map(r=>({...r,score:r.score/100,maximum:r.maximum/100}));
+    }),
   dataset("fee_plans", "Fee plans before discounts and tax.", "fees.view",
     { plan:"text", branch:"text", amount:"rupees", gst:"percent", instalments:"number", status:"text" },
     async ({db,scope})=>(await listFeePlans(db,scope)).map(p=>({plan:p.name,branch:p.branchName,amount:p.totalPaise/100,
