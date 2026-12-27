@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getUser } from "@/lib/auth";
 import { homeFor } from "@/lib/permissions";
 import { Anton } from "next/font/google";
+import { Admission } from "@/site/admission-copy";
 import { Stage } from "@/site/stage";
 import { System } from "@/site/system-copy";
 import { Day } from "@/site/day-copy";
@@ -66,6 +67,19 @@ export default async function Home() {
       <Round />
       <Day />
       <System />
+      <section id="teacher" className="hold">
+        <div className="frame">
+          <div className="art" role="img" aria-label={centre.teacher+" in answer bubbles"} style={{backgroundImage:"url("+centre.portrait+")"}} />
+          <div className="copy">
+            <p className="caption"><i/>07 / 08 · Meet your teacher</p>
+            <h2>{centre.teacher}</h2>
+            {centre.credentials.map(line=><p className="credential" key={line}>{line}</p>)}
+            <p className="rating"><b>★ {centre.google.rating}</b> from {centre.google.reviews} Google reviews</p>
+            {centre.google.quotes.map(line=><blockquote key={line}>“{line}” <cite>Google review</cite></blockquote>)}
+          </div>
+        </div>
+      </section>
+      <Admission />
     </main>
   );
 }

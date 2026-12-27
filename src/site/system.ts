@@ -1,6 +1,6 @@
 import * as T from "three";
 import { centre } from "./centre";
-import { type Beat, ease, label, print, shadow, slab } from "./paper";
+import { type Beat, ease, label, print, slab } from "./paper";
 
 export function system(section:HTMLElement,wake:()=>void,signal:AbortSignal): Beat {
   const root=new T.Group(), laptop=new T.Group(), hinge=new T.Group(), phone=new T.Group();
@@ -29,52 +29,113 @@ export function system(section:HTMLElement,wake:()=>void,signal:AbortSignal): Be
   glass.position.z=.1;
   const lens=slab(.67,.092,.054,.026,"#6b7078",.4);
   lens.position.set(0,2.816,.26);
-  const floor=shadow(13,2.5);
-  floor.position.set(0,-3.75,1);
-  root.add(laptop,phone,floor);
+  const shade=print(768,512);
+  shade.ctx.shadowColor="#14273983";
+  shade.ctx.shadowBlur=32;
+  shade.ctx.shadowOffsetY=22;
+  shade.ctx.fillStyle="#233549";
+  shade.ctx.fillRect(86,75,596,348);
+  const contact=label(11,7,shade.map);
+  contact.material.depthWrite=false;
+  contact.rotation.x=-Math.PI/2;
+  contact.position.set(-.06,-3.07,2.9);
+  laptop.add(contact);
+  root.add(laptop,phone);
   laptop.add(hinge,base,keyboard);
   hinge.add(lid,bezel);
   phone.add(casing,glass,lens);
-
+  // The lid and the stack of pages share an origin at the centre of the glass.
+  hinge.position.set(0,-2.9,-.17);
+  base.position.add(hinge.position);
+  keyboard.position.add(hinge.position);
   const loader=new T.TextureLoader();
-  const screens=centre.screens.map(([key])=>{
-    const wide=label(8.45,5.28,new T.Texture());
-    const small=label(2.53,5.47,new T.Texture());
-    wide.position.set(0,2.9,.16);
-    small.position.z=.265;
-    hinge.add(wide);
-    phone.add(small);
-    return {key,wide,small};
+  const layers=centre.screens.map(({key,at},i)=>{
+    const geometry=new T.PlaneGeometry(1,1,40,8);
+    const sheet=new T.Mesh(geometry,new T.MeshBasicMaterial({side:T.DoubleSide,color:0xffffff}));
+    root.add(sheet);
+    return {key,at,sheet,i,small:undefined as boolean|undefined,amount:-1};
   });
+  function display(layer:typeof layers[number],small:boolean){
+    layer.small=small;
+    const material=layer.sheet.material;
+    const set=(map:T.Texture)=>{
+      if(signal.aborted || layer.small!==small){map.dispose();return}
+      map.colorSpace=T.SRGBColorSpace;
+      material.map?.dispose();
+      material.map=map;
+      material.needsUpdate=true;
+      wake();
+    };
+    loader.load(centre.screen(layer.key,small),set,undefined,()=>{
+      const fallback=["home","live","fees","home"][layer.i];
+      loader.load("/site/"+fallback+(small?"-small":"-wide")+".webp",set);
+    });
+  }
+  function peel(layer:typeof layers[number],amount:number) {
+    if(layer.amount===amount)return;
+    layer.amount=amount;
+    const {position,uv}=layer.sheet.geometry.attributes;
+    for(let k=0;k<position.count;k++){
+      const x=uv.getX(k), y=uv.getY(k);
+      const curl=ease((amount*1.8+x+.15*y-1.15)/.8);
+      position.setXYZ(k,x-.5-amount*1.45-.22*curl,y-.5+.3*amount+.07*curl,.24*curl);
+    }
+    position.needsUpdate=true;
+    layer.sheet.material.color.setScalar(1-amount*.28);
+    layer.sheet.frustumCulled=false;
+  }
   const rows=section.querySelectorAll(".steps button");
-  let loaded=false, active=-1;
+  let active=-1,cursor=0;
+  section.addEventListener("pointermove",e=>{cursor=e.clientX/innerWidth-.5;wake()},{signal});
   return {root,update(p,travel,mobile){
-    if (!loaded) {
-      loaded=true;
-      for(const {key,wide,small} of screens){
-        for(const screen of [wide,small]){
-          const map=loader.load(`/site/${key}-${screen===wide?"wide":"small"}.webp`,()=>{
-            if(!signal.aborted) wake();
-          });
-          map.colorSpace=T.SRGBColorSpace;
-          screen.material.map=map;
-        }
-      }
-    }
-    const pos=p*(screens.length-1);
-    const change=Math.sin(pos*Math.PI)**6;
-    if (Math.round(pos)!==active) {
-      active=Math.round(pos);
+    const enter=ease(p/.168), exit=ease((p-.8)/.2);
+    const close=enter*(1-exit);
+    const reflow=mobile?ease((p-.088)/.08):0;
+    const narrow=reflow>.5;
+    const aspect=innerWidth/innerHeight;
+    const fullWidth=mobile?Math.min(9.85,3.82/aspect):Math.min(9.7*aspect,13.1);
+    const openScale=mobile?.79:.88;
+    const zoom=T.MathUtils.lerp(openScale,fullWidth/8.45,enter);
+    laptop.rotation.set((1-enter)*.24,(-.26+cursor*.2)*(1-enter),.025*(1-enter));
+    laptop.scale.setScalar(zoom);
+    laptop.position.y=(1-enter)*.74;
+    laptop.visible=enter<1 && reflow<.56;
+    const phoneScale=mobile?Math.min(2.75,1.09/aspect):1.19;
+    phone.rotation.set(.035*exit,exit*(-.33+cursor*.26),-.09*exit);
+    phone.scale.setScalar(phoneScale);
+    phone.position.set(0,0,-.28*phoneScale);
+    phone.visible=exit>.001;
+    const current=Math.max(0,layers.findLastIndex(({at})=>p>=at-.1));
+    if(current!==active){
+      active=current;
       rows.forEach((row,i)=>row.setAttribute("aria-pressed",String(i===active)));
-      screens.forEach(({wide,small},i)=>wide.visible=small.visible=i===active);
+      section.dataset.screen=String(active);
     }
-    laptop.position.set(-.78,-2,0);
-    laptop.rotation.set(.25+change*.16,.28-.38*p,-.045);
-    hinge.rotation.x=1.45*(1-ease(1+travel))-.16;
-    phone.position.set(2.78-change,-.45,3.7+change);
-    phone.rotation.set(-.06,-.28+change*.65,-.1+travel*.5);
-    const k=mobile ? .8 : .86;
-    laptop.scale.setScalar(k);
-    phone.scale.setScalar(k);
+    section.style.setProperty("--zoom",String(close));
+    for(const layer of layers){
+      const {sheet,i,at}=layer;
+      const amount=i===layers.length-1?0:ease((p-at-.036)/.133);
+      const small=narrow || (i===3 && exit>.46);
+      if(layer.small!==small && i<=current+1 && amount<1)display(layer,small);
+      sheet.visible=amount<1 && (i===0 || p>layers[i-1].at+.036);
+      if(!sheet.visible)continue;
+      peel(layer,amount);
+      const width=T.MathUtils.lerp(8.45*zoom,2.53*phoneScale,exit);
+      const height=T.MathUtils.lerp(T.MathUtils.lerp(5.28*zoom,fullWidth*844/390,reflow),5.47*phoneScale,exit);
+      const map=sheet.material.map;
+      if(map){
+        // Crop the glass as it changes shape instead of stretching the app text.
+        const ratio=width/height/(layer.small?390/844:1.6);
+        map.repeat.set(Math.min(1,ratio),Math.min(1,1/ratio));
+        map.offset.set((1-map.repeat.x)/2,(1-map.repeat.y)/2);
+      }
+      sheet.scale.set(width,height,width);
+      sheet.rotation.copy(exit>0?phone.rotation:laptop.rotation);
+      sheet.position.copy(laptop.position);
+      sheet.position.z=(3-i)*.018+.025;
+      sheet.rotation.z+=amount*.22;
+
+    }
   }};
 }
+

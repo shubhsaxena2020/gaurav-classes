@@ -2,11 +2,13 @@ export const centre = {
   name: "Gaurav Classes",
   city: "Kanpur",
   screens: [
-    ["home", "Student home"],
-    ["live", "Live class"],
-    ["fees", "Fee statement"],
-    ["parent", "Parent view"],
+    { key:"dashboard", title:"Dashboard", at:.18 },
+    { key:"live", title:"Live class", at:.38 },
+    { key:"bill", title:"Fee bill", at:.58 },
+    { key:"timetable", title:"Timetable", at:.78 },
   ],
+  screen: (key:string,phone:boolean) => "/site/screens/"+key+(phone?"-phone":"")+".webp",
+  time: (hour: number) => (hour % 12 || 12) + (hour<12 ? " AM" : " PM"),
   sampleDay: [
     { hour: 8, title: "SSC · Arithmetic" },
     { hour: 11, title: "Bank · Reasoning" },
@@ -25,7 +27,8 @@ export const centre = {
     ["NDA", "National Defence Academy", "For aspiring officers in the Army, Navy or Air Force.", "Mathematics and General Ability Test"],
   ],
   teacher: "Gaurav Sir",
+  portrait: "/site/teacher.webp",
   phones: ["9956309638", "7897336661"],
-  credentials: ["SSC CGL & UPSI Selected", "15 Year Experience"],
-  google: { rating: 4.9, reviews: 127, date: "27 Dec 2026", quote: "magician of Maths" },
+  credentials: ["SSC CGL & UPSI Selected", "15 years of experience"],
+  google: { rating: 4.9, reviews: 127, date: "27 Dec 2026", quotes: ["magician of Maths", "The way of teaching of Gaurav Sir is simply superb."] },
 };

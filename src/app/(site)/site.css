@@ -109,23 +109,49 @@
   .omr .opening { min-height:0 }
   .omr *, .omr *::before, .omr *::after { transition:none !important; animation:none !important }
 }
-.omr #system .steps b { display:inline-block; margin-right:10px }
-.omr #system .still img { border:9px solid #22232a; border-radius:14px; box-shadow:0 14px 0 #9e9daa,0 30px 40px #101f4533; transform:perspective(900px) rotateY(-8deg); margin-bottom:34px }
-.omr #system .under { display:inline-block; font-size:16px }
-.omr #system .steps button { padding-block:13px }
-.omr #day .steps span { display:flex; align-items:center; gap:16px; font-size:clamp(18px,1.65vw,26px) }
-.omr #day time { font:bold 16px monospace; width:70px; white-space:nowrap }
-.omr #day .steps small { background:var(--green); color:white }
-.omr .copy>.still { position:absolute; left:116%; width:105%; top:50%; transform:translateY(-50%) }
-.omr #day .counter { display:grid; place-items:center; width:min(40vw,58svh); font-size:min(9vw,120px); box-shadow:0 13px 0 var(--ink); transform:rotate(8deg) }
+.omr #system::after { content:""; position:absolute; inset:0; z-index:-2; background:linear-gradient(125deg,#a7cec4,#e3f2e1 48%,#8ab5b9) }
+.omr #system .frame { flex-direction:column; align-items:stretch; justify-content:space-between; padding-block:3svh }
+.omr .world[data-ready] ~ #system { min-height:460svh }
+.omr #system header { display:flex; align-items:center; justify-content:space-between }
+.omr #system h2 { margin:0; font-size:min(5vw,6svh); transform:translateY(calc(var(--zoom,0) * -20svh)) }
+.omr #system .caption { background:var(--paper); padding:6px 10px; transform:translateY(calc(var(--zoom,0) * -1.5svh)) }
+.omr #system .under { font-size:16px; transform:translateY(calc(var(--zoom,0) * -20svh)) }
+.omr #system .art { position:absolute; width:100%; height:100%; inset:0; margin:0 }
+.omr #system .steps { order:3; background:var(--ink); color:white; margin:0; box-shadow:0 5px 18px #101f4525 }
+.omr #system .steps button { padding-block:1.5svh; transform:none }
+.omr #system .steps button:is(:hover,[aria-pressed=true]) { color:white; background:var(--red) }
+.omr #system .steps :focus-visible { outline-color:white; outline-offset:-4px }
+.omr #system .still img { height:auto; max-height:66svh; width:auto; margin:auto; border:9px solid #22232a; border-radius:14px; box-shadow:0 14px 0 #9e9daa,0 30px 40px #101f4533 }
 @media(max-width:800px), (max-aspect-ratio:4/5) {
-  .omr #day .steps button { min-height:46px }
-  .omr #day .steps span { font-size:16px; gap:9px }
-  .omr #day time { width:50px; font-size:14px }
-  .omr #day h2 br { display:none }
+  .omr #system header { flex-wrap:wrap; gap:12px }
+  .omr #system .caption { font-size:9px; gap:5px }
+  .omr #system .caption i { display:none }
+  .omr #system h2 { order:3; width:100%; font-size:9vw; text-align:center }
+  .omr #system .under { font-size:14px }
+}
+.omr #day { color:white }
+.omr #day::after { content:""; position:absolute; z-index:-2; inset:0; background:linear-gradient(var(--sky,#194269),var(--light,#cee6ef) 38%); background-size:100% 100svh; background-attachment:fixed }
+.omr #day .frame { flex-direction:column; justify-content:space-between; align-items:stretch; padding-block:5svh }
+.omr #day h2 { font-size:min(5vw,8svh); margin:.2em 0; text-shadow:0 2px 15px #101f4555 }
+.omr .world[data-ready] ~ #day { min-height:305svh }
+.omr #day .art { position:absolute; inset:0; width:100%; height:100%; margin:0 }
+.omr #day .steps { color:var(--ink); background:var(--paper); border-bottom:4px solid var(--red); box-shadow:0 8px 20px #101f4533 }
+.omr #day .steps time { display:block; font:400 30px var(--press) }
+.omr #day .steps button { border-right:1px dashed #101f4566; transform:none }
+.omr #day .steps button:is([aria-pressed=true],:hover) { background:var(--ink); color:white }
+.omr #day .steps small { display:block; width:fit-content; margin:5px auto 0; color:inherit; font-size:10px; padding:1px 3px }
+.omr #day strong { color:#298c66 }
+.omr #day [aria-pressed=true] strong { color:#97ece2 }
+.omr .hour { color:var(--ink); font:400 7vw var(--press); text-align:center }
+.omr .copy>.still { position:absolute; left:116%; width:105%; top:50%; transform:translateY(-50%) }
+@media(max-width:800px), (max-aspect-ratio:4/5) {
+  .omr #day h2 { font-size:9vw }
+  .omr #day .steps time { font-size:20px; margin-bottom:4px }
+  .omr #day .steps span { font-size:12px; line-height:1.25; display:block }
+  .omr #day .steps { margin-inline:-3vw }
+  .omr #day .steps small { font-size:9px }
   .omr .copy>.still { position:static; margin:32px auto 0; transform:none; width:100% }
-  .omr #day .counter { width:52vw }
-  .omr .world:not([data-ready]) ~ :is(#day,#system) .art { display:none }
+  .omr .world:not([data-ready]) ~ #system .art { display:none }
 }
 .omr #round { color:var(--paper) }
 .omr #round::after { content:""; position:absolute; inset:0; z-index:-2; background:var(--ink); mask:radial-gradient(circle at top,transparent 6px,#000 7px) 0 0/24px 100% }
@@ -191,31 +217,82 @@
   background:repeating-linear-gradient(90deg,var(--red) 0 6px,transparent 6px 10px);
 }
 .omr h2 { font-size:min(5.65vw,10.4svh); margin:22px 0 30px }
-.omr .options { display:flex; flex-wrap:wrap; gap:9px }
-.omr .options button { padding:9px 19px; border:1px solid #101f4566; border-radius:50px; font-weight:700; font-size:16px }
-.omr .options button[aria-pressed=true],.omr .options button:hover { background:var(--ink); color:white }
-.omr .description { margin-top:28px; padding-top:20px; border-top:1px dashed #101f4566; min-height:211px }
-.omr h3 { font-size:26px; font-weight:700; line-height:1.15; margin-bottom:10px }
-.omr small { display:inline-block; border:1px solid; color:var(--red); padding:3px 6px; font: bold 12px/1.2 monospace; letter-spacing:.04em; text-transform:uppercase; vertical-align:2px }
+.omr #exams { color:white }
+.omr #exams::after { content:""; position:absolute; inset:0; z-index:-2; background:radial-gradient(ellipse at center,#fd4238,#cc101f 68%,#a80b20) }
+.omr .world[data-ready] ~ #exams { min-height:148svh }
+.omr #exams .frame { flex-direction:column; justify-content:space-between; align-items:center; padding-block:4svh }
+.omr #exams header { display:flex; justify-content:space-between; width:100%; align-items:center; position:relative; z-index:1; pointer-events:none }
+.omr #exams h2 { margin:0; font-size:6.4svh }
+.omr #exams .caption i { color:white }
+.omr #exams :focus-visible { outline-color:#ffdb76 }
+.omr .options { display:flex; gap:9px; justify-content:center; flex-wrap:wrap; z-index:1 }
+.omr .options button { padding:9px 19px; border:1px solid #ffffffaa; border-radius:50px; font-weight:700; font-size:16px }
+.omr .options button[aria-pressed=true],.omr .options button:hover { background:var(--paper); color:var(--ink) }
+.omr small { display:inline-block; border:1px solid; color:var(--red); padding:3px 6px; font:bold 12px/1.2 monospace; letter-spacing:.04em; text-transform:uppercase; vertical-align:2px }
 .omr p+p { margin-top:14px }
-.omr .deck { pointer-events:auto; touch-action:pan-y; cursor:grab; user-select:none; position:relative }
-.omr .deck:active { cursor:grabbing }
-.omr .deck .caption { display:block; position:absolute; bottom:-15px; left:0; width:100%; text-align:center }
-.omr .stub {
-  display:grid; place-items:center; position:absolute; inset:15% 20%; transform:rotate(-7deg);
-  background:var(--paper); box-shadow:0 16px 36px #101f4526,12px 8px var(--red),24px 16px var(--ink);
-  border:3px solid var(--ink); color:var(--red); text-transform:uppercase; font: 6vw var(--press);
+.omr #exams .deck { pointer-events:auto; touch-action:pan-y; cursor:grab; user-select:none; position:relative; width:min(100%,45svh); height:63svh; margin:0 }
+.omr #exams .deck:active { cursor:grabbing }
+.omr .world[data-ready] ~ #exams .deck { position:absolute; inset:0; width:100%; height:100%; outline-offset:-8px }
+.omr .stub,.omr #exam-details {
+  display:grid; place-content:center; gap:22px; position:absolute; inset:0; padding:28px; text-align:center;
+  background:var(--paper); box-shadow:0 16px 36px #101f4526,0 5px #ccac8d;
+  border:3px solid var(--ink); color:var(--ink)
 }
-.omr .stub::before,.omr .stub::after { content:"SAMPLE ADMIT CARD"; font:bold 13px monospace; color:var(--ink); letter-spacing:.07em }
-.omr .stub::after { content:"Ⓐ   Ⓑ   Ⓒ   Ⓓ"; font-size:24px }
-.omr .world[data-ready] ~ section .stub { display:none }
+.omr .stub { text-transform:uppercase; font:400 min(7vw,10svh) var(--press) }
+.omr .stub::before,.omr .stub::after { content:"SAMPLE ADMIT CARD"; font:bold 15px monospace; color:var(--red); letter-spacing:.07em }
+.omr .stub::after { content:"Ⓐ   Ⓑ   Ⓒ   Ⓓ"; font-size:28px; border-top:2px dashed; padding-top:20px }
+.omr .world[data-ready] ~ #exams .stub,.omr [data-back=true] .stub { display:none }
+.omr .world[data-ready] ~ #exams #exam-details,.omr #exams[data-back=false] #exam-details { clip-path:inset(50%); width:1px; height:1px; overflow:hidden; padding:0 }
 @media(max-width:800px), (max-aspect-ratio:4/5) {
   .omr { font-size:16px }
   .omr h2 { font-size:clamp(38px,10.8vw,62px); margin:15px 0 22px }
-  .omr h3 { font-size:21px }
-  .omr .options { gap:6px }
-  .omr .options button { font-size:14px; padding:9px 13px }
-  .omr .description { min-height:168px; margin-top:18px; padding-top:14px }
-  .omr .deck { height:min(34svh,76vw) }
+  .omr #exams header { flex-direction:column; gap:12px }
+  .omr #exams h2 { font-size:min(10vw,6svh) }
+  .omr .options { gap:6px; max-width:410px }
+  .omr .options button { font-size:14px; padding:9px 12px }
+  .omr #exams .deck { height:54svh; width:min(85vw,37svh) }
   .omr .stub { font-size:11vw }
+}
+.omr #teacher .art { pointer-events:auto; background:center / contain no-repeat; mix-blend-mode:multiply; height:78svh }
+.omr .world[data-ready] ~ #teacher[data-printed] .art { background-image:none !important }
+.omr .world[data-ready] ~ #teacher { min-height:151svh }
+.omr #teacher h2 { font-size:min(9vw,14svh); color:var(--red); margin-bottom:.28em }
+.omr #teacher .credential { font:400 clamp(22px,2.4vw,40px)/1.2 var(--press); margin-top:4px; text-transform:uppercase }
+.omr .rating { display:flex; gap:15px; align-items:center; padding:15px 0; border-block:1px dashed; margin:32px 0 24px }
+.omr .rating b { font:400 40px/1.25 var(--press); color:var(--green) }
+.omr blockquote { font:italic 24px/1.25 Georgia,serif; margin:18px 0 0; max-width:26em }
+.omr cite { font:bold 12px monospace; display:block; margin-top:6px; text-transform:uppercase; color:#a31826 }
+@media(max-width:800px), (max-aspect-ratio:4/5) {
+  .omr #teacher .frame { padding-block:4svh; text-align:center }
+  .omr #teacher .art { height:min(41svh,80vw); margin:0 0 20px }
+  .omr #teacher h2 { font-size:13vw; margin:12px 0 }
+  .omr #teacher .caption,.omr .rating { justify-content:center }
+  .omr #teacher .credential { font-size:20px }
+  .omr .rating { margin:14px 0; padding:7px 0 }
+  .omr .rating b { font-size:26px }
+  .omr blockquote { font-size:18px; margin:12px auto 0 }
+}
+.omr #admission::after { content:""; position:absolute; inset:0; z-index:-2; background:repeating-linear-gradient(0deg,#203c790d 0 1px,transparent 1px 38px),#f1e8d6 }
+.omr .world[data-ready] ~ #admission { min-height:160svh }
+.omr #admission .frame { flex-direction:column; padding-block:5svh 3svh; text-align:center; justify-content:space-between; align-items:center; gap:12px }
+.omr #admission .caption { justify-content:center }
+.omr #admission h2 { margin:.21em 0 0; font-size:min(8.2vw,10.6svh) }
+.omr #admission .art { width:min(90svh,86vw); height:min(45svh,44vw); margin:0 }
+.omr #admission .pass { display:grid; place-content:center; gap:12px; background:var(--paper); width:100%; height:100%; padding:8px; box-shadow:0 16px 30px #101f4526,0 4px #c4aa86; transform:rotate(-4deg); overflow-wrap:anywhere }
+.omr .world[data-ready] ~ #admission .pass { display:none }
+.omr #admission .pass strong { font:400 min(6vw,6svh) var(--press); text-transform:uppercase }
+.omr #admission .pass b { color:var(--red); font-size:clamp(14px,2vw,30px); border-top:1px dashed; padding-top:12px }
+.omr #admission label { display:block; font:700 14px monospace; text-transform:uppercase; text-align:left }
+.omr .entry { display:flex; align-items:center; gap:20px; margin-block:8px 14px }
+.omr .entry input { min-width:0; padding:13px; font:700 22px var(--font-body); border-bottom:2px solid; background:#ffffffb3 }
+.omr #admission footer { width:100%; display:flex; flex-wrap:wrap; align-items:center; gap:24px; justify-content:center; font-weight:700; border-top:1px dashed; padding-top:2svh }
+.omr #admission footer .imprint { margin-right:auto }
+@media(max-width:800px), (max-aspect-ratio:4/5) {
+  .omr #admission h2 { font-size:12vw }
+  .omr #admission .frame { padding-block:7svh 4svh }
+  .omr #admission .entry { flex-direction:column; gap:14px }
+  .omr .entry :is(input,button) { width:100%; justify-content:space-between }
+  .omr #admission footer { font-size:14px; gap:12px }
+  .omr #admission footer .imprint { width:100%; justify-content:center }
+  .omr #admission .pass { font-size:13px; gap:6px; min-height:175px }
 }
