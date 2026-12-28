@@ -94,6 +94,15 @@ describe("Boundary: opaque references, local rehydration, fail closed", () => {
   const names = ["Aarav Demo Sharma", "Diya Demo Verma"];
   const text = "Aarav Demo Sharma paid on 2026-12-20, call 98765 43210 or +91 9876543210, mail aarav@example.com, Rs 1,20,000, receipt GC-2026-000123. diya is late; Verma asked about it.";
 
+  it("lets large totals of a table through and still hides every number that could be a contact", () => {
+    const b = new Boundary({ names: [] });
+    const table = '{"total":2160000,"net":-1234567.5,"values":[1250000,900,null,23456789],"last":123456789}';
+    expect(b.out(table)).toBe(table);
+    expect(b.leaks(JSON.stringify({ messages: [{ content: table }] }))).toEqual([]);
+    for (const text of ['{"phone":"2345678"}', '{"phone":9876543210}', '{"values":[9876543210]}', "call 2345678", "Ravi,2345678,Maths", "total: 2160000", '{"note":"[1,2345678]"}'])
+      { expect(b.out(text), text).toContain("[PHONE_"); expect(b.leaks(JSON.stringify({ content: text })), text).toEqual(["phone"]); }
+  });
+
   it("hides names (full and parts), phones and e-mails, and leaves dates, amounts and receipt numbers alone", () => {
     const b = new Boundary({ names });
     const out = b.out(text);

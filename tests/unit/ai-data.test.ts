@@ -188,6 +188,12 @@ it("computes from full references, orders dates, preserves paise and re-reads ch
 
 it("returns correction hints, handles dates and matches incomplete names", async () => {
   await expect(read(owner, "fees", { columns: ["bogus"] })).rejects.toThrow(/overdue/);
+  // "Overdue is 1" means "is overdue", never "exactly one rupee". It once answered that nobody was late.
+  const late = await read(owner, "fees", { filters: [{ column: "overdue", op: "gt", value: 0 }] });
+  expect(late.rows.length).toBeGreaterThan(0);
+  for (const [column, value] of [["overdue", 1], ["overdue", "true"], ["overdue", "yes"]] as const)
+    expect((await read(owner, "fees", { filters: [{ column, op: "is", value }] })).rows).toEqual(late.rows);
+  expect((await read(owner, "fees", { filters: [{ column: "balance", op: "is", value: 0 }] })).rows.every(r => r.balance === 0)).toBe(true);
   await expect(read(owner, "enrolments", { filters: [{ column: "status", op: "is", value: "bogus" }] })).rejects.toThrow(/active/);
   const r = await read(owner, "students", { filters: [{ column: "student", op: "is", value: "aar    sha" }] });
   expect(r.basis).toContain("Aarav Demo Sharma");
