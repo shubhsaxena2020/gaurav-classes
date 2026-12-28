@@ -2,7 +2,7 @@ import { z } from "zod";
 import { and, eq, inArray } from "drizzle-orm";
 import { batches, payments, refunds, serviceRequests } from "@/db/schema";
 import { attendancePercent, LOW_ATTENDANCE_PERCENT } from "@/lib/attendance-rules";
-import { UserError } from "@/lib/errors";
+import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, formatDate, formatINR, todayIST } from "@/lib/money";
 import { can } from "@/lib/permissions";
 import { listSlots, WEEKDAYS } from "../../timetable";
@@ -74,7 +74,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
   const self = linked && /^(?:(?:my|the|our|linked|selected)\s+)*(?:me|myself|child|daughter|son|learner|student|she|he|her|him)$/i.test(args.name.trim());
   const matches = self ? people : exactChoice.length ? exactChoice : eligible.filter(p => matchRank(args.name, p.name) &&
     args.name.toLowerCase().trim().split(/\s+/).every(word => p.name.toLowerCase().split(/\s+/).some(part => part.startsWith(word))));
-  if (linked && !matches.length) throw new UserError("Only the selected learner’s records are available. Do not repeat other names or request a different identity.");
+  if (linked && !matches.length) throw new AuthzError();
   if (!matches.length) throw new UserError("No matching person in your records.");
   if (!linked && matches.length === 1 && !exactChoice.length) {
     const rivals = rivalsOf(ctx.userText, matches[0].name, eligible.map(p => p.name));
