@@ -132,3 +132,15 @@ it.each(["Total collected here?", "How many students do we have?", "My attendanc
 it("groups rupees without changing paise or other numbers", () => {
   expect(indianMoney("₹997,700.25 and ₹-145000, receipt 123456")).toBe("₹9,97,700.25 and ₹-1,45,000, receipt 123456");
 });
+
+it("reads written dates as dates, beside counts and money", () => {
+  const facts = '{"totals":{"net":3000},"distinct_students":3}\n{"distinct_students":180}\n{"date":"2026-12-28"}';
+  for (const ok of [
+    "Today, 28 December 2026, we collected ₹3,000 in net fees from 3 students.",
+    "Fees collected today (28 December 2026): **₹3,000 net**, from **3 students**",
+    "From December 1–28, 2026, ₹3,000 came from 3 students.",
+    "Between 1st and 28th December, 3 students paid ₹3,000.",
+  ]) expect(checkNumbers(ok, facts), ok).toEqual({ unknown: [], text: ok });
+  for (const bad of ["In December 30 students paid.", "Today, 28 December 2026, 31 students paid.", "₹28 December fees from 3 students."])
+    expect(checkNumbers(bad, facts).unknown, bad).not.toEqual([]);
+});
