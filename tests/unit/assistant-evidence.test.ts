@@ -40,3 +40,10 @@ it.each(["fee", "results", "attendance", "students", "marks"].flatMap(field =>
   const sentence = subject + " total is 215.";
   expect(webAnswer(sentence, [{ url: "https://exams.gov.in/notice", text: sentence }])).toBe(sentence + " [Source](https://exams.gov.in/notice)");
 });
+
+it("keeps the confirmed sentence when an adjacent date is unsupported", () => {
+  const answer = webAnswer("The fee is 430. Registration ends 9 May 2026.",
+    [{ url: "https://exams.gov.in/fee", text: "The registration fee is 430." }]);
+  expect(answer).toContain("The fee is 430.");
+  expect(answer).not.toContain("9 May");
+});

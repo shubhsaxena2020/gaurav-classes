@@ -58,7 +58,7 @@ export function checkPages(answer: string, pages: PageEvidence[]) {
   const rows = pages.flatMap(p => p.text.split(/\n|(?<=[.!?])\s+/).map(row =>
     ({ url: p.url, numbers: new Set(figures(row)), terms: new Set(words(row)) })));
   const unknown = new Set<string>();
-  const text = answer.split("\n").flatMap(line => {
+  const text = answer.split(/\n|(?<=[.!?])\s+(?=[A-Z*])/).flatMap(line => {
     const numbers = figures(line.replace(/^\s*\d+[.)]\s+/, ""));
     if (!numbers.length) return [line];
     const terms = words(line);
