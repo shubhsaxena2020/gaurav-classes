@@ -1,19 +1,21 @@
+import { demoLive, liveFetch } from "./live-provider";
 import { and, eq, sql } from "drizzle-orm";
 import { auditLog, users } from "@/db/schema";
 import type { DB } from "@/db";
 import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
 import { normalizePhone } from "@/lib/phone";
-import { googleApi } from "./live-google";
+import { parseMeeting } from "@/lib/meeting";
+import { googleApi, makeMeet } from "./live-google";
 import { discardBroadcast } from "./live-youtube";
 import { sendTemplate } from "./live-whatsapp";
 import type { Scope } from "./scope";
 
-export const steps = ["google", "channel", "stream", "broadcast", "number", "template", "message"] as const;
+export const steps = ["google", "channel", "stream", "broadcast", "meet", "number", "template", "message"] as const;
 export type Step = typeof steps[number];
 
 async function meta<T>(path: string) {
-  const res = await fetch("https://graph.facebook.com/v27.0/" + path, {
+  const res = await liveFetch("https://graph.facebook.com/v27.0/" + path, {
     headers: { Authorization: "Bearer " + process.env.WHATSAPP_TOKEN }, cache: "no-store", signal: AbortSignal.timeout(8000),
   });
   if (!res.ok) throw new UserError(res.status === 401 || res.status === 403
@@ -43,6 +45,12 @@ async function checkTemplate() {
 }
 
 async function check(db: DB, id: string, phone: string, step: Step, origin: string) {
+  if (demoLive()) throw new UserError("Demo mode keeps Google and WhatsApp offline. No message was sent.");
+  if (step === "meet") {
+    const url = await makeMeet(db, id);
+    if (!parseMeeting(url || "", "meet")) throw new UserError("Google did not return a valid Meet link. Check access and try again.");
+    return "Google created a Meet link. Nobody was invited.";
+  }
   if (step === "number") { await checkNumber(); return "WhatsApp confirmed this number is connected."; }
   if (step === "template") { await checkTemplate(); return "Meta approved the English wording with three fields."; }
   if (step === "message") {

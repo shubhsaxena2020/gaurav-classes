@@ -80,7 +80,7 @@ it("prepares a manual link, queues only consenting phones, retries a rejection a
   for (const name of ["WHATSAPP_TOKEN", "WHATSAPP_PHONE_ID", "WHATSAPP_TEMPLATE"]) vi.stubEnv(name, "local");
   const fake = vi.fn().mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": "40" } }))
     .mockResolvedValueOnce(Response.json({ messages: [{ id: "fake-accepted" }] }));
-  vi.stubGlobal("fetch", fake);
+  vi.stubGlobal("liveProviderFixture", fake);
   try {
     const next = await createRoom(db, teacher, input, origin);
     const [notice] = await db.select().from(notificationEvents).where(eq(notificationEvents.liveClassId, next));
@@ -142,7 +142,7 @@ it("delivers 200 consenting families in under a minute, five concurrent sends at
   let active = 0, peak = 0;
   const sent: string[] = [];
   for (const name of ["WHATSAPP_TOKEN", "WHATSAPP_PHONE_ID", "WHATSAPP_TEMPLATE"]) vi.stubEnv(name, "local");
-  vi.stubGlobal("fetch", async (_url: string, options: RequestInit) => {
+  vi.stubGlobal("liveProviderFixture", async (_url: string, options: RequestInit) => {
     peak = Math.max(peak, ++active);
     sent.push(JSON.parse(String(options.body)).to);
     await new Promise(done => setTimeout(done, 100));

@@ -44,15 +44,15 @@ async function accessible(ctx: ToolCtx, range: Range, history = false) {
 
 const classes = dataset("live_classes", "Live rooms only, not timetable lessons. Filter status by live, planned, ended or cancelled. Use room for do_action live_class.",
   "assistant.use", { ...common, provider: "text", status: "text", replay: "text" }, async (ctx, range) =>
-    (await accessible(ctx, range)).list.map(r => ({ ...lesson(r), provider: r.provider,
+    (await accessible(ctx, range)).list.filter(r => ctx.scope.role !== "student" || (r.start && !r.end)).map(r => ({ ...lesson(r), provider: r.provider,
       status: r.end ? r.start ? "ended" : "cancelled" : r.start ? "live" : "planned", replay: r.replay ? "published" : "none" })));
 
-const attendance = dataset("live_attendance", "Live classes attended or missed. Filter status by present, absent, late, medical or leave. Seconds in the school tab, not time in Meet. Estimates until the teacher confirms.",
+const attendance = dataset("live_attendance", "For a running class filter status by joined or not joined. After class filter by present, absent, late, medical or leave. Seconds in the school tab, not time in Meet. Estimates until the teacher confirms.",
   "assistant.use", { ...common, student: "text", student_id: "text", seconds: "number", status: "text", basis: "text" },
   async (ctx, range) => {
     const { list, child } = await accessible(ctx, range, true);
-    const ended = list.filter(r => r.start && r.end);
-    if (!ended.length) return [];
+    const lessons = list.filter(r => r.start && (r.end || !child));
+    if (!lessons.length) return [];
     const roster = await ctx.db.select({ room: rooms.id, id: students.id, name: students.name,
       ms: presence.elapsedMs, joined: presence.joinedMeeting, code: attendanceExceptions.code, sheet: attendanceSheets.id })
       .from(rooms).leftJoin(attendanceSheets, and(eq(attendanceSheets.occurrenceId, rooms.occurrenceId), eq(attendanceSheets.batchId, rooms.batchId)))
@@ -62,10 +62,15 @@ const attendance = dataset("live_attendance", "Live classes attended or missed. 
           or coalesce(${attendanceSheets.purchaseIds} ? ${students.id}::text, false))`))
       .leftJoin(presence, and(eq(presence.classId, rooms.id), eq(presence.userId, students.userId)))
       .leftJoin(attendanceExceptions, and(eq(attendanceExceptions.sheetId, attendanceSheets.id), eq(attendanceExceptions.studentId, students.id)))
-      .where(and(inArray(rooms.id, ended.map(r => r.id)), child ? eq(students.id, child.studentId) : undefined));
-    const byId = new Map(ended.map(r => [r.id, r]));
+      .where(and(inArray(rooms.id, lessons.map(r => r.id)), child ? eq(students.id, child.studentId) : undefined));
+    const byId = new Map(lessons.map(r => [r.id, r]));
     return roster.map(p => {
       const r = byId.get(p.room)!;
+      if (!r.end) {
+        const joined = r.source === "meeting" ? p.joined : p.ms !== null;
+        return { ...lesson(r), student: p.name, student_id: p.id, seconds: Math.floor((p.ms ?? 0) / 1000),
+          status: joined ? "joined" : "not joined", basis: r.source === "meeting" ? "join tap" : "classroom entry" };
+      }
       const present = r.source === "meeting" ? p.joined : attended(p.ms ?? 0, +r.end! - +r.start!);
       const confirmed = r.confirmed && p.sheet;
       return { ...lesson(r), student: p.name, student_id: p.id, seconds: Math.floor((p.ms ?? 0) / 1000),
@@ -120,7 +125,9 @@ export function liveTeaching(teaching: Dataset[]): Dataset[] {
 }
 
 export async function liveQuery(ctx: ToolCtx, ds: Dataset, q: Query) {
-  const result = await query(ctx, ds, q);
+  // Keep the join target even when the model requests only the status column.
+  const studentStatus = ctx.scope.role === "student" && ds.name === "live_classes";
+  const result = await query(ctx, ds, studentStatus ? { dataset: q.dataset, filters: q.filters, columns: ["room", "subject", "batch", "status"] } : q);
   const first = result.model.sample[0];
   if (first?.room && can(ctx.scope.role, "live.join") && (ds.name === "live_classes" || ds.name === "live_replays")) {
     ctx.emit?.({ type: "card", card: { type: "link", href: "/classes/" + first.room, title: String(first.subject ?? "Live class"),
