@@ -18,12 +18,13 @@ const key = z.string().trim().min(1);
 export const sort = z.strictObject({ column: key, direction: z.enum(["asc", "desc"]).optional() });
 const scalar = z.union([z.string(), z.number()]);
 export const querySchema = z.strictObject({
-  dataset: key, columns: z.array(key).optional().describe("Omit to return all valid columns. For grouped results omit this field or use group keys and fn_column only."),
+  dataset: key, columns: z.array(key).optional().describe("Choose just the fields needed for the answer. For grouped results omit this field or use group keys and fn_column only."),
   filters: z.array(z.strictObject({ column: key, op: z.enum(["is", "not", "contains", "gt", "gte", "lt", "lte", "between", "in"]),
     value: z.union([scalar, z.array(scalar).min(1)]) })).optional(),
   group_by: z.array(z.union([key, z.strictObject({ column: key, period: z.enum(["day", "week", "month"]).optional() })])).max(2).optional(),
   measures: z.array(z.strictObject({ column: key.describe("Use * for row count"), fn: z.enum(["count", "count_distinct", "sum", "avg", "min", "max", "weighted"]).describe("Attendance percent uses weighted, based on lesson counts") })).optional(),
   sort: z.union([sort, z.array(sort)]).optional(), limit: z.number().int().positive().optional().describe("Display only. The reference always includes every result."),
+  period: z.enum(["today","this_month","last_month","session","past_10_days"]).optional().describe("India dates. This month includes since the 1st. Session starts 1 April. Past 10 days includes today. Omit from and to."),
   from: z.string().trim().optional(), to: z.string().trim().optional(), show: z.boolean().optional().describe("Show a table only for a requested list or table."),
 });
 export type Query = z.infer<typeof querySchema>;
@@ -144,12 +145,21 @@ function aggregate(input: Row[], columns: Column[], q: Query, basis: string[]) {
 }
 
 export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
-  let from = q.from ? toDate(q.from, ctx.now) : undefined;
-  let to = q.to ? toDate(q.to, ctx.now) : undefined;
+  const today = todayIST(ctx.now);
+  let from = q.from ? toDate(q.from,ctx.now) : undefined;
+  let to = q.to ? toDate(q.to,ctx.now) : undefined;
+  if (q.period) {
+    if (q.from || q.to) throw new UserError("Choose a period or exact dates, not both.");
+    const month = today.slice(0,8)+"01";
+    const previousEnd = addDays(month,-1);
+    const session = Number(today.slice(0,4)) - Number(today.slice(5,7)<"04");
+    const start = { today, this_month:month, last_month:previousEnd.slice(0,8)+"01", session:session+"-04-01", past_10_days:addDays(today,-9) };
+    from = start[q.period];
+    to = q.period==="last_month" ? previousEnd : today;
+  }
   if ((from && !isRealDate(from)) || (to && !isRealDate(to)) || (from && to && from > to)) throw new UserError("Use valid dates in order, YYYY-MM-DD.");
   const basis = [ds.description];
   const lessons = ds.name === "attendance" || ds.name === "batch_attendance";
-  const today = todayIST(ctx.now);
   if (lessons && !from && !to && !q.filters?.some(f=>f.column==="date")) {
     from = today.slice(0,8)+"01";
     to = today;
