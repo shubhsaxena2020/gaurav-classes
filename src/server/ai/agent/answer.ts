@@ -46,15 +46,19 @@ export function supportedNumbers(answer: string, evidence: string) {
   return [...values(answer)].filter(n => known.has(n));
 }
 
-/** Verify a standalone arithmetic result against two supplied operands, without routing the question. */
+/** A word problem can use the same units as a report. Check the actual arithmetic. */
 export function suppliedCalculation(answer: string, supplied: string) {
-  if (!/^(?:₹|Rs\.?|INR)?\s*[\d,.]+%?[.!]?$/i.test(answer.trim())) return false;
-  const operands = Array.from(supplied.replace(calendar, " ").matchAll(quantity), m => value(m[2]));
-  if (operands.length !== 2) return false;
-  const [a, b] = operands;
-  const n = value(answer.replace(/[^0-9.,]/g, ""));
-  return [a + b, a - b, b - a, a * b, a / b, b / a, a * b / 100, a - a * b / 100, b - a * b / 100]
-    .some(v => Math.abs(v - n) < 1e-8);
+  const numbers = (s: string) => Array.from(s.replace(calendar, " ").matchAll(quantity), m => value(m[2]));
+  const operands = numbers(supplied);
+  if (operands.length < 2 || operands.length > 3) return false;
+  const [a, b, years] = operands;
+  const interest = a * b * (years ?? 1) / 100;
+  const results = years === undefined
+    ? [a + b, a - b, b - a, a * b, a / b, b / a, interest, a - interest, b - interest, a + interest, 100 - b]
+    : [interest, a + interest, a * b / 100];
+  const stated = numbers(answer.replace(/^\s*\d+[.)]\s+/gm, ""));
+  const derived = (n: number) => results.some(v => Math.abs(v - n) < 1e-8);
+  return stated.some(derived) && stated.every(n => operands.includes(n) || n === 100 || derived(n));
 }
 
 /** Compare numeric values, allowing both Indian and international digit grouping. */
