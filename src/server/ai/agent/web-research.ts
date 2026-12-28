@@ -218,7 +218,7 @@ registerTool(defineTool({
           { key: "subject", label: "Exam", type: "text" }, { key: "vacancies", label: "Vacancies", type: "number" },
           { key: "eventDate", label: "Date in quote", type: "date" }, { key: "quote", label: "Evidence", type: "text" },
           { key: "url", label: "Link", type: "text" }, { key: "note", label: "Check", type: "text" }],
-        rows: facts.map(({ passages: _passages, ...f }) => ({ ...f, official: f.official ? "Yes" : "No" })) });
+        rows: facts.map(({ passages: _passages, ...f }) => ({ ...f, cycle: f.cycle ?? null, official: f.official ? "Yes" : "No" })) });
       const group = sourceGroup(ctx);
       for (const { title, url, quote } of facts)
         if (!group.card.items.some(i => i.url === url)) group.card.items.push({ title, url, quote });

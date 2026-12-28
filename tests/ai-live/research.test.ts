@@ -178,6 +178,7 @@ describe("research", () => {
     expect(result).toMatchObject({ kind: "answer", card: { type: "sources" }, model: { ref: "R1", opened: 2 } });
     expect(ctx.results!.get("R1")?.rows).toHaveLength(2);
     expect(ctx.results!.get("R1")?.rows[0].vacancies).toBe(402);
+    expect(ctx.results!.get("R1")?.rows[0].cycle).toBeNull();
     expect(fetched).not.toContain("/private");
     expect(fetched).not.toContain("/private/redirect");
     expect(fetched).toContain("/notice.pdf");
