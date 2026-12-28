@@ -16,15 +16,17 @@ import { academic } from "./academic";
 import { schedule } from "./schedule";
 import { teaching } from "./teaching";
 import { registers } from "./registers";
+import { importStudents, undoImport } from "./import-students";
 import { office } from "./office";
 import { family } from "./family";
 import { live } from "./live";
 import { pageFor } from "../operations";
 
-export const actions = [...students, ...academic, ...schedule, ...teaching, ...office, ...registers, ...family, ...live];
+export const actions = [...students, ...academic, ...schedule, ...teaching, ...office, ...registers, ...family, ...live, importStudents];
 // Frequent operations fit in one call. Keep their field names visible even before action_help.
 const commonFields: Record<string, string> = {
   add_student: "name,phone,batch?,branch?",
+  import_students: "branch? (import the attached Excel student list directly, never copy cells or call read_attachment first)",
   edit_student: "student,changes:{phone?,school?,guardianPhone?}",
   change_class: "batch,date,start (original HH:MM),action (move/room/cancel),reason (other/exam/illness/weather/teacher_leave/room_unavailable/holiday),newStart?,newEnd?,newDate?,room?",
   decide_request: "request (student name plus leave, or request id),decision (approve/reject),reason?",
@@ -123,7 +125,8 @@ async function build(c: ToolCtx, req: Request) {
   for (const item of items) {
     const index = plans.length;
     const action = entry(ctx, item.action);
-    const result = prior && item.values.version ? await restoreStudent(ctx,item) : await action.prepare({ ...ctx, actionId: ctx.actionId && ctx.actionId + "-" + index }, item.values);
+    const result = prior && action === importStudents ? await undoImport(ctx,item.values)
+      : prior && item.values.version ? await restoreStudent(ctx,item) : await action.prepare({ ...ctx, actionId: ctx.actionId && ctx.actionId + "-" + index }, item.values);
     plans.push(...(Array.isArray(result) ? result : [result]));
     if (plans.length > 50) throw new Ask("Choose up to 50 changes at a time.");
   }
@@ -167,6 +170,10 @@ registerTool(
       try {
         const screen = Object.hasOwn(screens,req.action);
         if (!screen && req.action !== "undo") entry(ctx, req.action);
+        if (req.action === "import_students") {
+          if (ctx.attachments?.length !== 1 || Array.isArray(req.values)) throw new Ask("Attach one Excel workbook with a single student list.");
+          req = { ...req, values: { ...req.values, file: ctx.attachments[0] } };
+        }
         if (screen && req.action!=="refund") return onScreen(ctx,req.action);
         const values = Array.isArray(req.values) ? req.values : [req.values];
         if ((ctx.tainted || ctx.attachments?.length) && values.length > 1)
