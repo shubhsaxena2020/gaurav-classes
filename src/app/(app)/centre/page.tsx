@@ -22,7 +22,7 @@ export default async function CentrePage({ searchParams }: { searchParams: Promi
   if (!centre) return <EmptyState title="Centre not set up" body="Ask the system administrator." />;
   const manage = can(user.role, "branches.manage");
   const settings = manage ? await letterhead(await getDb(), centre.id) : undefined;
-  async function save(form: FormData) {
+  async function saveLetterheadAction(form: FormData) {
     "use server";
     const owner = await requirePath("/centre");
     try {
@@ -41,7 +41,7 @@ export default async function CentrePage({ searchParams }: { searchParams: Promi
         <>
           <CentreForm branch={centre} />
           <Card className="mt-5 max-w-2xl p-6">
-            <form action={save} className="grid gap-4 text-sm">
+            <form action={saveLetterheadAction} className="grid gap-4 text-sm">
               <h2 className="text-lg font-semibold">Letterhead for assistant files</h2>
               <p className="text-muted">Files use the name, address and phone saved above. Both fields below are optional.</p>
               {status === "saved" && <p role="status">Letterhead saved.</p>}
