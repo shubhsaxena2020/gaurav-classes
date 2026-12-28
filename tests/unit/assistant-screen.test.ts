@@ -4,7 +4,7 @@ import { expect, test, vi } from "vitest";
 import { watchReply, applyEvent, readTurn, requestTurn, type Reply, type TurnEvent } from "@/components/assistant-stream";
 import { clientId } from "@/lib/client-id";
 import { Answer } from "@/components/assistant-markdown";
-import { chartPalette } from "@/components/assistant-chart";
+import { Chart, chartPalette, darkChartPalette } from "@/components/assistant-chart";
 import { reportCsv, RichResult } from "@/components/assistant-cards";
 
 function stream(events: TurnEvent[]) {
@@ -158,11 +158,21 @@ test("answers render maths, lists and tables without interpreting HTML or URLs",
   expect(html).not.toMatch(/<img|href=/);
 });
 
-test("every plot colour contrasts with the white chart surface", () => {
-  for (const colour of chartPalette) {
+test("count axes use whole ticks and distinguish students from percentages", () => {
+  const plot = (unit: "count" | "percent") => renderToStaticMarkup(createElement(Chart, { chart: {
+    type: "chart", title: "Class attendance", asOf: "18:00", kind: "bar", labels: ["Today"], series: [{ name: "Present", values: [21] }], unit,
+  } }));
+  expect(plot("count")).toContain("Students");
+  expect(plot("count")).not.toContain("10.5");
+  expect(plot("percent")).toContain("10.5%");
+});
+
+test("every plot colour contrasts with its chart surface", () => {
+  for (const colour of [...chartPalette, ...darkChartPalette]) {
     const [r, g, b] = colour.slice(1).match(/../g)!.map(s => parseInt(s, 16) / 255)
       .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-    expect(1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05)).toBeGreaterThanOrEqual(3);
+    const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
+    expect(chartPalette.includes(colour) ? 1.05 / luminance : luminance / 0.061).toBeGreaterThanOrEqual(3);
   }
 });
 
