@@ -536,9 +536,16 @@ test("a dropped response restores one saved turn in both tabs and preserves a dr
   await expect(button(reply(page), "Copy")).toBeVisible();
   const other = await page.context().newPage();
   try {
-    await other.goto("/assistant");
+    // The server-rendered box is writable even while the browser is still loading scripts.
+    let release!: () => void;
+    const loading = new Promise<void>(resolve => { release = resolve; });
+    await other.route(/\.js(?:\?|$)/, async route => { await loading; await route.continue(); });
+    try {
+      await other.goto("/assistant", { waitUntil: "commit" });
+      await input(other).fill("A different follow-up");
+    } finally { release(); }
+    await expect(button(other, "Send")).toBeEnabled();
     await expect(button(reply(other), "Copy")).toBeVisible();
-    await input(other).fill("A different follow-up");
     await page.bringToFront();
     const attempts: string[] = [];
     await page.route("**/api/assistant/turn", async route => {
