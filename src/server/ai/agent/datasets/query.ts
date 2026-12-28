@@ -9,6 +9,7 @@ import { and, isNull, sql } from "drizzle-orm";
 import { students as roster, batchTeachers } from "@/db/schema";
 import { workableBatches } from "../../../access";
 import { branchCond } from "../../../scope";
+import { viewer } from "./family";
 import { groupedRows } from "./grouped";
 import { toDate, type ToolCtx } from "../tools";
 import { WorkResults, type WorkResult, type Cell, type Column } from "../work";
@@ -253,6 +254,7 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
     }
   }
   const staff = !["parent","student"].includes(ctx.scope.role);
+  if (!staff) basis.unshift(ctx.scope.role === "student" ? "Yours only" : "For " + (await viewer(ctx)).name + " only");
   const long = !from || addDays(from,30) < (to ?? today);
   if (staff && long && !range.studentIds && !filters.length && !q.group_by?.length && !q.measures?.length &&
       !q.columns?.length && !q.sort && (ds.name==="test_results" || ds.name==="topics")) {
@@ -340,7 +342,7 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
     balance = sum(cohort.map(r=>Number(r.balance)), "rupees");
   }
   const absentDates = !staff && lessons ? [...new Set(input.filter(r=>Number(r.absent)>0).map(r=>String(r.date)))].sort() : undefined;
-  const facts = ds.name==="fees" ? {...counts,overdue_only_rupees:totals.overdue,full_balance_including_future_rupees:balance,
+  const facts = ds.name==="fees" ? {...counts,...(staff ? {} : {agreed_fee_rupees:totals.total,paid_so_far_rupees:totals.paid}),overdue_only_rupees:totals.overdue,full_balance_including_future_rupees:balance,
       ...(balance === totals.balance ? {} : {balance_of_these_students_rupees:totals.balance})}
     : ds.name==="payments" ? {net_collections_rupees:totals.net,gross_receipts_rupees:totals.received,refunds_rupees:totals.refunded}
     : lessons ? {counted_lessons:totals.classes,absent_lessons:totals.absent,

@@ -12,6 +12,7 @@ import { getTestForStaff, listTests, publishResults, removeTest, updateTest } fr
 import { staffStudent } from "../../../student-access";
 import { addRemark, editRemark, listRemarks, removeRemark } from "../../../remarks";
 import { getPlan, addUnit, removeUnit, markCovered, unmarkCovered, setTargetDate } from "../../../syllabus";
+import { matchRank } from "../resolve";
 import { pages } from "../datasets/base";
 import type { ToolCtx } from "../tools";
 import { action, Ask, batch, change, day, describe, need, pick, student, text } from "./base";
@@ -31,19 +32,21 @@ async function paper(c: ToolCtx, name: string) {
   const t = pick(await listTests(c.db, c.scope, c.now), name, (r) => r.title, "test");
   return getTestForStaff(c.db, c.scope, t.id, c.now);
 }
-const unit = { batch: text, unit: text };
-async function findUnit(c: ToolCtx, v: { batch: string; unit: string }) {
+const unit = { batch: text, unit: text, subject:text.optional() };
+async function findUnit(c: ToolCtx, v: { batch: string; unit: string; subject?: string }) {
   const b = await batch(c, v.batch);
   const plan = need(await getPlan(c.db, c.scope, b.id, c.now), "Which batch?");
-  return {
-    b,
-    u: pick(
-      plan.subjects.flatMap((s) => s.units),
-      v.unit,
-      (r) => r.title,
-      "unit",
-    ),
-  };
+  const all = plan.subjects.flatMap(s => s.units);
+  const label = (u: typeof all[number]) => u.subject + " · " + u.title;
+  const units = all.filter(u => !v.subject || matchRank(v.subject, u.subject) === 3);
+  const exact = units.filter(u => u.id === v.unit || [u.title, label(u)].some(name => matchRank(v.unit, name) === 3));
+  if (exact.length === 1) return { b, u: exact[0] };
+  const matches = exact.length ? exact : units.filter(u => matchRank(v.unit, u.title));
+  if (matches.length === 1) return { b, u: matches[0] };
+  const words = v.unit.split(/\s+/);
+  const score = (u: typeof all[number]) => words.filter(w => matchRank(w, label(u))).length;
+  const nearest = matches.length ? matches : all.sort((x,y) => score(y) - score(x));
+  throw new Ask("Which unit in " + b.name + " do you mean?", nearest.slice(0, 6).map(label));
 }
 const local = z
   .string()
