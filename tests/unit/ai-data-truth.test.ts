@@ -300,6 +300,20 @@ it("uses lesson counts for batch percentages, chart points and chart downloads",
   }
 });
 
+it("returns the actual teacher instructions, family quotation and two requested headcounts",async()=>{
+  const [hw]=execRows<{teacher:string;title:string;details:string}>(await db.execute(sql`select created_by teacher,title,details from homework
+    where batch_id=${groups[0].id} and title='Ratios against the clock' limit 1`));
+  const teacher=await as(hw.teacher);
+  expect((await read("homework",{},teacher)).rows).toContainEqual(expect.objectContaining({homework:hw.title,instructions:hw.details}));
+  const parent=await as(pilotAccounts.find(a=>a.role==="parent")!.id);
+  const child=await viewer(parent);
+  const [remark]=execRows<{body:string}>(await db.execute(sql`select body from teacher_remarks where student_id=${child.studentId}`));
+  expect((await read("teacher_feedback",{},parent)).rows).toContainEqual(expect.objectContaining({comment:remark.body}));
+  const headcount=await read("batches",{filters:[{column:"batch",op:"in",value:["NDA Foundation","Bank PO Morning"]},{column:"status",op:"is",value:"active"}]});
+  expect(headcount.rows).toHaveLength(2);
+  expect(headcount.rows.reduce((n,r)=>n+Number(r.enrolled),0)).toBe(39);
+});
+
 it("counts absent dates independently of grouped rows",async()=>{
   const actor=await as(pilotAccounts.find(a=>a.role==="parent")!.id);
   const child=await viewer(actor);
@@ -307,7 +321,11 @@ it("counts absent dates independently of grouped rows",async()=>{
     from attendance_sheets s join attendance_exceptions x on x.sheet_id=s.id where s.counts and x.student_id=${child.studentId}
     and x.code='absent' and s.sheet_date between ${from} and ${today}`));
   const query=await call("query_data",{dataset:"attendance",from,to:today,group_by:["batch"],...money("absent")},actor);
-  expect(query.model).toMatchObject({facts:{absent_days:r.days,absent_lessons:r.absent}});
+  const dates=execRows<{d:string}>(await db.execute(sql`select distinct s.sheet_date::text d from attendance_sheets s join attendance_exceptions x on x.sheet_id=s.id
+    where s.counts and x.student_id=${child.studentId} and x.code='absent' and s.sheet_date between ${from} and ${today} order by d`)).map(x=>x.d);
+  expect(query.model).toMatchObject({facts:{absent_days:r.days,absent_lessons:r.absent,absent_dates:dates}});
+  const only=await call("query_data",{dataset:"attendance",period:"this_month",columns:["date"],...filter("absent",0,"gt")},actor);
+  expect(only.model).toMatchObject({facts:{absent_dates:dates}});
   const report=await call("person_report",{name:"Aditi Tiwari"},actor);
   const {facts}=query.model as {facts:{attendance_percent:number}};
   expect(report.model).toMatchObject({highlights:{attendance:expect.arrayContaining([expect.objectContaining({month,absent:r.absent,percent:facts.attendance_percent})])}});

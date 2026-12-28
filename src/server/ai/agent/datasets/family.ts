@@ -25,7 +25,7 @@ export async function viewer(ctx: ToolCtx) {
 }
 
 export const familyDatasets = [
-  dataset("attendance", "Your counted lessons per batch and day. Only absence lowers attendance.", "progress.view",
+  dataset("attendance", "Your counted lessons by date. For days missed filter absent > 0 and select date. Use absent_dates for distinct dates.", "progress.view",
     { batch: "text", date: "date", status: "text", classes: "number", present: "number", late: "number", absent: "number", leave: "number", medical: "number", percent: "percent" },
     async (ctx, range) => attendance(ctx, range, await viewer(ctx))),
   dataset("results", "Your released results and ranks by test end date.", "progress.view", scores, async (ctx, range) => results(ctx, false, await viewer(ctx), range)),
@@ -43,7 +43,7 @@ export const familyDatasets = [
       title: r.homework, instructions: r.instructions?.trim() || "No instructions were written.", assigned_at_ist: r.assigned_at_ist,
       due_date: r.date, status: r.status, batch: r.batch, subject: r.subject, submitted: r.submitted,
     }))),
-  dataset("teacher_feedback", "Teacher comments shown to the parent on Progress. Separate from assignments and notes.", "progress.view",
+  dataset("teacher_feedback", "Quote only the recorded comment verbatim. Never infer a teacher remark from marks. Separate from assignments and notes.", "progress.view",
     { date: "date", teacher: "text", comment: "text" }, async ctx =>
       (await familyRemarks(ctx.db, await viewer(ctx), ctx.scope.role === "parent" ? "parent" : "student", "all"))
         .map(r => ({ date: todayIST(r.createdAt), teacher: r.teacherName, comment: r.body }))),
