@@ -104,7 +104,7 @@ export function printLayout(spec: Spec, blocks: Block[], date: string, centre = 
         add("text", "I confirm that the details given above are correct to the best of my knowledge.", 34, 12);
         add("cell", ["Office use     /     Admission no. __________________     Verified by __________________"], 42, 11);
         fill(room - 65);
-        add("signature", ["Student or guardian", "Admissions officer"], 44, 12, true);
+        signature(["Student or guardian", "Admissions officer"]);
         return rows;
       }
       let grid = 0;
