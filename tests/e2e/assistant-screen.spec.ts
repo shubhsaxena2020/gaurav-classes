@@ -422,6 +422,40 @@ test("file conversion steps follow the finished file and keep the correct chat",
   }
 });
 
+test("retry restores a failed background turn without resending the other chat", async ({ page }) => {
+  const title = "Register " + Date.now();
+  const failed: object[] = [];
+  let fail!: () => void;
+  const gate = new Promise<void>(resolve => { fail = resolve; });
+  await page.route("**/api/assistant/turn", async route => {
+    const body = route.request().postDataJSON();
+    if (body.text === title) {
+      failed.push(body);
+      if (failed.length === 1) {
+        await gate;
+        return route.fulfill({ status: 503, json: { error: "Temporarily unavailable" } });
+      }
+    }
+    await route.fulfill({ body: JSON.stringify({ type: "text", text: body.text + " ready" }) + "\n" +
+      JSON.stringify({ type: "done", outcome: "answer" }) + "\n" });
+  });
+  await input(page).fill(title);
+  await button(page, "Send").click();
+  await expect.poll(() => failed.length).toBe(1);
+  await fresh(page);
+  await ask(page, "Different question");
+  fail();
+  await expect(reply(page)).toContainText("Different question ready");
+  await button(page, "Past chats").click();
+  await button(page, title).click();
+  await expect(reply(page)).toContainText("Temporarily unavailable");
+  await button(page, "Retry").click();
+  await expect(reply(page)).toContainText(title + " ready");
+  expect(failed).toHaveLength(2);
+  expect(failed[1]).toEqual(failed[0]);
+  await expect(page.getByTestId("assistant-user-msg")).toHaveCount(1);
+});
+
 test("history, copy, edit, retry and stop", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await snap(page, "owner-1366-light");

@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
-import { applyEvent, readTurn, requestTurn, type Reply, type TurnEvent } from "@/components/assistant-stream";
+import { watchReply, applyEvent, readTurn, requestTurn, type Reply, type TurnEvent } from "@/components/assistant-stream";
 import { clientId } from "@/lib/client-id";
 import { Answer } from "@/components/assistant-markdown";
 import { chartPalette } from "@/components/assistant-chart";
@@ -96,6 +96,46 @@ test("person reports leave summary, alerts and two tables open and count the res
   expect(html).toMatch(/<summary[^>]*>Export report<\/summary>/);
   expect(html.match(/<summary[^>]*>[^<]*\(\d+\)<\/summary>/g)).toHaveLength(1);
   expect(html.replace(/\s+/g, " ")).toMatch(/Summary.*Alerts.*Batches.*Attendance.*<details.*Feedback \(2\)/);
+});
+
+test("untrusted prose cannot render pretend actions or download locations", () => {
+  const html = renderToStaticMarkup(createElement(Answer, { text:
+    "Open doubts: 3\nMorning has 21 students.\n**View the batch attendance graph**\n[Download](sandbox:/fake.pdf)\n[Check details](https://fake.test/page)\n[Open Fees]\n<button>Join now</button>" }));
+  expect(html).toContain("Open doubts: 3");
+  expect(html).toContain("Morning has 21 students.");
+  expect(html).toContain("Check details");
+  expect(html).not.toMatch(/View the|Download|Open Fees|Join now|sandbox|fake\.test|<button|href/);
+});
+
+test("a failing reconnect backs off, pauses when hidden and expires even when a request hangs", async () => {
+  vi.useFakeTimers();
+  const doc = Object.assign(new EventTarget(), { hidden: false });
+  vi.stubGlobal("document", doc);
+  const failure = vi.fn(), read = vi.fn().mockRejectedValue(new Error("No session"));
+  try {
+    const stop = watchReply(read, () => false, failure);
+    await vi.advanceTimersByTimeAsync(6999);
+    expect(read).toHaveBeenCalledTimes(2);
+    doc.hidden = true;
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(12000);
+    expect(read).toHaveBeenCalledTimes(2);
+    doc.hidden = false;
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(43000);
+    expect(read).toHaveBeenCalledTimes(5);
+    expect(failure).toHaveBeenLastCalledWith(true);
+    await vi.advanceTimersByTimeAsync(120000);
+    expect(read).toHaveBeenCalledTimes(5);
+    stop();
+    failure.mockClear();
+    watchReply(() => new Promise(() => {}), () => false, failure);
+    await vi.advanceTimersByTimeAsync(62000);
+    expect(failure).toHaveBeenCalledWith(true);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
 });
 
 test("plain HTTP still produces distinct v4 form IDs", () => {

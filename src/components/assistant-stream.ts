@@ -63,6 +63,45 @@ export async function readTurn(body: ReadableStream<Uint8Array>, receive: (event
   }
 }
 
+// Only one read at a time. A healthy heartbeat resets the failure budget.
+export function watchReply<T>(read: () => Promise<T>, receive: (next: T) => boolean, problem: (expired: boolean) => void) {
+  let active = true, busy = false, delay = 1000;
+  let timer: ReturnType<typeof setTimeout>;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => {
+    active = false;
+    clearTimeout(timer);
+    clearTimeout(deadline);
+    document.removeEventListener("visibilitychange", schedule);
+  };
+  function schedule() {
+    clearTimeout(timer);
+    if (active && !busy && !document.hidden) timer = setTimeout(check, delay);
+  }
+  async function check() {
+    if (document.hidden || !active) return;
+    busy = true;
+    deadline ??= setTimeout(() => { stop(); problem(true); }, 60_000);
+    try {
+      const next = await read();
+      if (!active) return;
+      clearTimeout(deadline);
+      deadline = undefined;
+      if (receive(next)) return stop();
+      delay = 2000;
+    } catch {
+      if (!active) return;
+      problem(false);
+      delay = Math.min(16000, delay * 2);
+    }
+    busy = false;
+    schedule();
+  }
+  document.addEventListener("visibilitychange", schedule);
+  schedule();
+  return stop;
+}
+
 class AttachmentError extends Error {}
 
 async function shrink(file: File) {

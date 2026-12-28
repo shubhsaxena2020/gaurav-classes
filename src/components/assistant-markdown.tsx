@@ -42,8 +42,18 @@ export function DataTable({ columns, rows, label, limit }: { limit?: number; col
 const cells = (line: string) => line.trim().replace(/^\||\|$/g, "").split("|").map(s => s.trim());
 const list = /^\s*([-*+]|\d+[.)])\s+(.+)/;
 
+// Navigation comes from checked cards. Keep factual captions, never model-written targets.
+export function answerText(text: string) {
+  return text.split(/(\x60\x60\x60[\s\S]*?(?:\x60\x60\x60|$))/g).map((block, i) => i % 2 ? block : block
+    .replace(/!?\[([^\]\n]*)\]\s*(?:\((?:[^()\n]|\([^()\n]*\))*\)|\[[^\]\n]*\])/g, "$1")
+    .replace(/<\/?(?:a|button)\b[^>]*>|(?:https?:\/\/|www\.|sandbox:\/|\/api\/assistant\/files\/)[^\s<>]+/gi, "")
+    .replace(/^\s*(?:[-*+>]\s+)?(?:#{1,4}\s*)?[*_\x60\[]*(?:click|tap|open|view|download|join|press)\b[^:\n.!?]{0,140}[.!]?$/gim, "")
+    .replace(/^\s*\[([^\]\n]+)\]\s*$/gm, "$1")).join("");
+}
+
 export function Answer({ text }: { text: string }) {
-  const lines = text.replace(/\[[^\]\n]*\]\(sandbox:[^)]+\)|sandbox:\/[^\s)]+/gi, "")
+  const clean = answerText(text);
+  const lines = clean
     .replace(/\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$/g, block => block.replace(/\s+/g, " ")).split(/\r?\n/);
   const blocks: ReactNode[] = [];
   for (let i = 0; i < lines.length; i++) {
