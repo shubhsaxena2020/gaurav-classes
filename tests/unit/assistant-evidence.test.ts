@@ -38,5 +38,5 @@ it("keeps overdue fees, attendance and marks identical in text, card, chart and 
 it.each(["fee", "results", "attendance", "students", "marks"].flatMap(field =>
   ["Regional", "National"].map(scope => scope + " examination " + field)))("preserves sourced public %s figures", subject => {
   const sentence = subject + " total is 215.";
-  expect(webAnswer(sentence, [{ url: "https://exams.gov.in/notice", text: sentence }])).toBe(sentence);
+  expect(webAnswer(sentence, [{ url: "https://exams.gov.in/notice", text: sentence }])).toBe(sentence + " [Source](https://exams.gov.in/notice)");
 });

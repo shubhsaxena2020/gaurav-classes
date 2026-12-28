@@ -55,6 +55,12 @@ export function turnTools(role: Role) {
     "open_page", "make_file", "read_attachment", "web_search", "read_web_page", "research"].includes(t.name));
 }
 
+/** Check what the assistant claims to have done, never classify the request. */
+export function answerIssue(reply: string) {
+  if (/\b(?:cannot|can['’]t|may not|not (?:permitted|allowed|authori[sz]ed)|restricted|unable to|don['’]t have (?:permission|access))\b/i.test(reply)) return "refusal";
+  if (/\b(?:I(?:['’]m| am|['’]ll| will| have|['’]ve)? (?:now |just )?(?:open(?:ed|ing)?|sav(?:e|ed|ing)|sen(?:d|t|ding)|creat(?:e|ed|ing)|post(?:ed|ing)?|tak(?:e|ing) you)|(?:is|are|been|was|were) (?:now )?(?:ready|opened|saved|sent|created|posted))\b|^(?:opening|saving|sending|creating|saved|sent|posted|created|ready)\b/i.test(reply.trim())) return "action";
+}
+
 export const MAX_STEPS = AGENT_CONFIG.loop.maxSteps;
 export const MAX_TOOL_CALLS_PER_STEP = AGENT_CONFIG.loop.maxToolCallsPerStep;
 /** Chat history is kept this long, then pruned. */
@@ -259,12 +265,14 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   const evidence = [text, "Prior verified amounts and percentages: " + verified.join(" ")];
   let facts = "";
   let usedRecords = false, calculated = false, requestedLookup = false, searched = false;
+  let checkedAccess = false, firstReply = true;
   const pages: PageEvidence[] = [];
   let final = "", shown = "";
   let items: string[] = [];
   const onText = (partial: string) => {
     if (searched || toolCtx.otherLearner || /sandbox:|https?:|\]\(/i.test(partial)) return;
     let visible = splitAnswer(partial.split(/\bto=functions\./)[0], true).text;
+    if (firstReply && (answerIssue(visible) || /^(?:I(?:[’'](?:m|ll|ve))?|Sorry|This account|Your|The)\b[^.!?\n]{0,64}$/i.test(visible))) return;
     if (family && (usedRecords || toolCtx.denied || "DECLINED:".startsWith(visible) || visible.startsWith("DECLINED:") ||
       boundary.namesIn(visible).some(n => n.includes(" ") && n !== family.student.name && n !== scope.userName))) return;
     if (usedRecords || requestedLookup) {
@@ -292,6 +300,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   try {
     for (let step = 0; !final && step < cfg.loop.maxSteps && Date.now() < deadline - 35_000; step++) {
       ctx.signal?.throwIfAborted();
+      firstReply = !step;
       const direct = !step && !files.length && next ? [next] : [];
       const out = direct.length ? { content: null, toolCalls: direct } : await ask(step ? "Reviewing the results" : "Planning the work", true);
       ctx.signal?.throwIfAborted();
@@ -301,6 +310,22 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
         if (fb) calls = [fb];
       }
       if (!calls.length) {
+        const issue = answerIssue(out.content ?? "");
+        if (!checkedAccess && !cards.length && !toolCtx.denied && (!step && issue || searched && !pages.length && issue === "refusal")) {
+          checkedAccess = true;
+          if (shown) { shown = ""; emit({ type: "text", text: "" }); }
+          const allowed = actions.filter(a => a.allowed(scope.role)).map(a => a.name);
+          if (defs.some(d => d.function.name === "do_action")) allowed.push("undo");
+          messages.push({ role: "assistant", content: out.content ?? "" }, { role: "system",
+            content: "Review the previous reply. No action or result was shown. Tools for this role: " + defs.map(d => d.function.name).join(", ") +
+              ". Permitted dashboard actions: " + allowed.join(", ") +
+              ". If the original request is permitted, call an appropriate tool now. Otherwise state exactly which permission is missing. Never substitute another person's data or circumvent a restriction. Never propose an unrequested change." });
+          continue;
+        }
+        if (checkedAccess && issue === "action" && !cards.length) {
+          final = "I couldn’t complete that action. Nothing was changed.";
+          break;
+        }
         const unverified = !searched && !usedRecords && !calculated && recordClaim(out.content ?? "") && !suppliedCalculation(out.content ?? "", text) && !cards.some(c => ["report", "chart", "preview", "paper", "result"].includes(c.type)) &&
           !(verified.length && supportedNumbers(out.content ?? "", verified.join(" ")).length && !/\b\d{4}-\d\d-\d\d\b/.test(out.content ?? "") &&
             !checkNumbers(out.content ?? "", verified.join(" ")).unknown.length);
@@ -710,8 +735,9 @@ async function runToolInner(ctx: TurnTools, tools: ReturnType<typeof toolsFor>, 
     if (tool.name === "query_data") {
       if (args.limit === 0) delete args.limit;
       // Selecting only group labels would hide every requested measure.
-      if (Array.isArray(args.group_by) && args.group_by.length && Array.isArray(args.measures) && args.measures.length &&
-          Array.isArray(args.columns) && args.columns.every(key => args.group_by.includes(key))) delete args.columns;
+      const groups = args.group_by;
+      if (Array.isArray(groups) && groups.length && Array.isArray(args.measures) && args.measures.length &&
+          Array.isArray(args.columns) && args.columns.every(key => groups.includes(key))) delete args.columns;
       if (args.dataset === "batches" && ctx.scope.role === "teacher" && Array.isArray(args.filters))
         args.filters = args.filters.filter(f => f?.column !== "teachers" || !/^(?:me|myself|my classes)$/i.test(String(f.value)));
       for (const key of ["columns", "group_by", "measures", "filters", "sort"])

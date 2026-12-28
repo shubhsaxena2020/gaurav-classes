@@ -447,3 +447,34 @@ it("normalises leave dates and class and phone values supplied to tools", async 
     "Admit Test Visitor with mobile 91234 56321 for 9th class");
   expect(admission.outcome, admission.text).toBe("preview");
 });
+
+it("rechecks a promise before showing it, and gives the current role only its real tools", async () => {
+  await clearHistory(db, student.userId);
+  const visible: string[] = [];
+  let attempts = 0;
+  const reply = await runTurn({ ...ctx(student), llm: { ...scriptedLlm(), async chat(messages, opts) {
+    if (!attempts++) {
+      const content = "I'm taking you to the tests now.";
+      opts?.onText?.(content);
+      return { content, toolCalls: [] };
+    }
+    expect(messages.at(-1)?.content).toContain("open_page");
+    expect(messages.at(-1)?.content).not.toContain("record_fee");
+    return { content: null, toolCalls: [{ id: "p", type: "function", function: { name: "open_page",
+      arguments: JSON.stringify({ page: "learn/tests", only: true }) } }] };
+  } } }, "I want to start my exam.", e => { if (e.type === "text") visible.push(e.text); });
+  expect(attempts).toBe(2);
+  expect(visible.join(" ")).not.toContain("taking you");
+  expect(reply.cards).toContainEqual(expect.objectContaining({ href: "/learn/tests" }));
+});
+
+it("cannot turn a repeated promise into an unconfirmed success", async () => {
+  let attempts = 0;
+  const reply = await runTurn({ ...ctx(owner), llm: { ...scriptedLlm(), async chat() {
+    attempts++;
+    return { content: "I have sent the notice.", toolCalls: [] };
+  } } }, "Please post a notice for the whole centre.");
+  expect(attempts).toBe(2);
+  expect(reply.cards).toEqual([]);
+  expect(reply.text).toContain("Nothing was changed");
+});

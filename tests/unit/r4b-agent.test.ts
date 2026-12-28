@@ -571,5 +571,5 @@ it("redacts echoed payment details without turning a two-sentence refusal into a
   const result = await runTurn(ctx(teacher, m), "One of my students handed me five hundred.");
   expect(result.text).toMatch(/office/);
   expect(result.text).not.toMatch(/500|lookup/);
-  expect(m.seen).toHaveLength(1);
+  expect(m.seen).toHaveLength(2);
 });
