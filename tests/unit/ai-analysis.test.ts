@@ -147,6 +147,7 @@ it("counts wrong responses from the whole released paper, skips are not wrong", 
       await db.insert(s.attemptAnswers).values({ branchId, attemptId: a.id, testQuestionId: q.id, response: { options: [1] } });
   }
   const sections = await report("teaching");
+  expect(sections[2].chart?.asOf).toBe(now.toISOString());
   expect(sections[2].rows).toContainEqual(["Class 10 Morning", "Review sample", "1", "2", "3", "66.7%"]);
 });
 it("shows one reason per call and flags missed sheets and missing cover on the right dates", async () => {

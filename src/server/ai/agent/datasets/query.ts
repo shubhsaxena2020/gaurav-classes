@@ -141,6 +141,30 @@ function aggregate(input: Row[], columns: Column[], q: Query, basis: string[]) {
   return { rows, columns: [...keys, ...outputs] };
 }
 
+/** A total may be named by its own column ("balance" for sum_balance). A list with totals is a list, because totals always come with it. */
+export function plainNames(ds: Dataset, q: Query): Query {
+  const measures = q.measures ?? [], groups = (q.group_by ?? []).map(g => typeof g === "string" ? g : g.column);
+  if (!measures.length && !groups.length) return q;
+  const output = (m: (typeof measures)[number]) => m.column === "*" ? "count" : m.fn + "_" + m.column;
+  const own = (k: string) => ds.columns.some(c => c.key === k);
+  // null marks a real column of the dataset that this grouped result cannot show.
+  const name = (k: string) => {
+    if (groups.includes(k) || measures.some(m => output(m) === k)) return k;
+    const measure = measures.find(m => m.column === k);
+    return measure ? output(measure) : own(k) ? null : k;
+  };
+  const sorts = q.sort ? [q.sort].flat() : [];
+  if (measures.length && !groups.length && !["attendance", "batch_attendance"].includes(ds.name) && q.columns?.some(k => name(k) === null) &&
+      measures.every(m => ["sum", "count", "count_distinct"].includes(m.fn) && (m.column === "*" || own(m.column)))) {
+    const raw = (k: string) => own(k) ? k : measures.find(m => output(m) === k)?.column ?? k;
+    return { ...q, measures: undefined, columns: [...new Set(q.columns.map(raw))].filter(k => k !== "*"),
+      sort: sorts.map(o => ({ ...o, column: raw(o.column) })).filter(o => o.column !== "*") };
+  }
+  const columns = [...new Set((q.columns ?? []).map(name).filter(k => k !== null))];
+  return { ...q, columns: columns.length ? columns : undefined,
+    sort: sorts.flatMap(o => { const column = name(o.column); return column === null ? [] : [{ ...o, column }]; }) };
+}
+
 export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   let from = q.from ? toDate(q.from, ctx.now) : undefined;
   let to = q.to ? toDate(q.to, ctx.now) : undefined;
@@ -221,6 +245,7 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
       measures:[{fn:"count",column:"*"},{fn:"sum",column:"score"},{fn:"sum",column:"maximum"},{fn:"avg",column:"score"}]};
     basis.push("Period summary. Select a student or a shorter period for individual marks");
   }
+  q = plainNames(ds, q);
   const grouped = !!(q.group_by?.length || q.measures?.length);
   if (grouped) aggregate([], ds.columns, q, []);
   const summary = lessons && staff && long && range.studentIds?.length !== 1;
@@ -244,7 +269,7 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   const output = grouped ? aggregate(input, ds.columns, q, basis) : { rows: input, columns: ds.columns };
   const { columns } = output;
   if(overdueFilter) for(const c of columns) {
-    if(c.key==="sum_balance") c.label="Full unpaid balance including future instalments";
+    if(c.key==="sum_balance") c.label="Unpaid balance of the overdue students only";
     if(c.key==="sum_overdue") c.label="Overdue only";
   }
   const rows = remote?.rows ?? output.rows;
@@ -274,12 +299,15 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   const students = ds.columns.some(c => c.key === "student_id") ? remote?.students ?? new Set(input.map(r => r.student_id).filter(Boolean)).size : undefined;
   // Compare the same cohort before choosing either financial threshold.
   const counts: Record<string,number> = {};
+  let balance = totals.balance;
   if (staff && ds.name==="fees" && filters.some(f=>["balance","overdue"].includes(f.column))) {
     const cohort = filtered(data, ds.columns, filters.filter(f=>!["balance","overdue"].includes(f.column)), []);
     for (const key of ["balance","overdue"])
       counts[key+"_students_before_amount_filters"] = new Set(cohort.filter(r=>Number(r[key])>0).map(r=>r.student_id)).size;
+    balance = sum(cohort.map(r=>Number(r.balance)), "rupees");
   }
-  const facts = ds.name==="fees" ? {...counts,overdue_only_rupees:totals.overdue,full_balance_including_future_rupees:totals.balance}
+  const facts = ds.name==="fees" ? {...counts,overdue_only_rupees:totals.overdue,full_balance_including_future_rupees:balance,
+      ...(balance === totals.balance ? {} : {balance_of_these_students_rupees:totals.balance})}
     : ds.name==="payments" ? {net_collections_rupees:totals.net,gross_receipts_rupees:totals.received,refunds_rupees:totals.refunded}
     : lessons ? {counted_lessons:totals.classes,absent_lessons:totals.absent,
       attendance_percent:attendancePercent(Number(totals.classes)-Number(totals.absent),0,Number(totals.absent)),
