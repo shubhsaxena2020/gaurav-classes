@@ -319,6 +319,11 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
           final = "This account cannot access the requested records.";
           break;
         }
+        if (unverified && cards.some(c => c.type === "file")) {
+          // The file was made from checked records. Never replace its description with a lookup error.
+          final = checkNumbers(out.content ?? "", verified.join(" "), [], text).unknown.length ? "Your file is ready." : out.content!.trim();
+          break;
+        }
         if (unverified && !requestedLookup) {
           requestedLookup = true;
           messages.push({ role: "system", content: verified.length ? "Use calculate with the earlier verified values for a derived result, or look up any new facts. Do not invent figures." : "No records have been read. Look up the requested figures before answering." });

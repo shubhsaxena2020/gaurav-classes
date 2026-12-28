@@ -370,6 +370,23 @@ it("names the delivered file when the accompanying figure was not supported", as
   expect(result.text).not.toMatch(/850|couldn.t verify/);
 });
 
+it("keeps the description of a finished file made from an earlier answer", async () => {
+  await clearHistory(db, scope.userId);
+  const text = "Your PDF is ready. It shows fee collections by batch for 1–28 December 2026.";
+  const made = vi.spyOn(toolByName("make_file")!, "prepare").mockResolvedValue({ kind: "answer", model: { ready: true },
+    card: { type: "file", title: "Fees", format: "pdf", name: "Fees.pdf", href: "/api/assistant/files/example", bytes: 201, parts: 1 } });
+  const make = () => call("make_file", { title: "Fees", format: "pdf", blocks: [{ type: "paragraph", text: "By batch" }] });
+  try {
+    const model = script({ content: null, toolCalls: [make()] }, say(text), say(text));
+    const result = await runTurn(ctx(model), "good, now as a pdf");
+    expect(result.text).toContain(text);
+    expect(model.chat).toHaveBeenCalledTimes(2);
+    const wrong = await runTurn(ctx(script({ content: null, toolCalls: [make()] }, say("It lists 850 students."), say("It lists 850 students."))), "and once more");
+    expect(wrong.text).toContain("Fees.pdf");
+    expect(wrong.text).not.toMatch(/850|look up/);
+  } finally { made.mockRestore(); }
+});
+
 it.each([
   ["Of 40 students 60% are girls. How many boys?", "16 students."],
   ["Rita got 71 marks then 13 extra. Find the total.", "84 marks."],
