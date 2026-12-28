@@ -1,11 +1,12 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Copy } from "lucide-react";
+import { ArrowUpRight, Copy } from "lucide-react";
 import type { Role } from "@/lib/permissions";
 import type { TurnCard } from "@/server/ai/agent/loop";
 import Link from "@/components/ui/link";
-import { allowedPage } from "./assistant-buttons";
+import { Button } from "@/components/ui";
+import { allowedPage, nextButtons } from "./assistant-buttons";
 
 function formula(value: string) {
   const symbols: Record<string, string> = { times: "×", div: "÷", cdot: "·", pm: "±", pi: "π", leq: "≤", geq: "≥", approx: "≈", "%": "%" };
@@ -133,6 +134,15 @@ export function Answer({ text, standalone = false, ...context }: { text: string;
     }
   }
   return <div className="min-w-0 space-y-2 leading-relaxed [overflow-wrap:anywhere]">{blocks}</div>;
+}
+
+export function FollowUps({ role, cards, suggestions, disabled, onPick }: {
+  role: Role; cards: TurnCard[]; suggestions: string[]; disabled: boolean; onPick: (label: string, activity?: string) => void;
+}) {
+  return <div className="flex flex-wrap gap-2">{nextButtons(role, cards, suggestions).map(({ label, href }) =>
+    href ? <Link key={label} className="inline-flex items-center gap-1 rounded-xl border border-line bg-surface px-4 font-semibold" href={href}>{label}<ArrowUpRight size={16} /></Link> :
+    <Button key={label} variant="secondary" className="h-auto min-h-11 whitespace-normal rounded-2xl py-2 text-left" disabled={disabled} onClick={() => onPick(label,
+      label === "Make an Excel file" ? "Making the Excel file" : label === "Make a PDF" ? "Making the PDF" : undefined)}>{label}</Button>)}</div>;
 }
 
 export function CopyAnswer({ content, ...context }: { content: string } & AnswerContext) {

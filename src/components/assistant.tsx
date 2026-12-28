@@ -9,7 +9,6 @@ import type { ChatCard } from "@/server/ai/agent/loop";
 import type { Role } from "@/lib/permissions";
 import { Button, Card } from "@/components/ui";
 import { emptyReply, requestTurn, watchReply, type Reply } from "./assistant-stream";
-import { nextButtons } from "./assistant-buttons";
 import { chatHome, openChat } from "@/actions/assistant-chats";
 import { Composer } from "./assistant-composer";
 import type { Settled } from "./assistant-preview";
@@ -18,6 +17,7 @@ import { WorkSteps } from "./assistant-steps";
 const Answer = memo(dynamic(() => import("./assistant-markdown").then(m => m.Answer), { loading: () => <p role="status">Opening answer…</p> }));
 const DataTable = dynamic(() => import("./assistant-markdown").then(m => m.DataTable));
 const CopyAnswer = memo(dynamic(() => import("./assistant-markdown").then(m => m.CopyAnswer)));
+const FollowUps = dynamic(() => import("./assistant-markdown").then(m => m.FollowUps));
 const RichResult = memo(dynamic(() => import("./assistant-cards").then(m => m.RichResult), { loading: () => <p role="status">Opening card…</p> }));
 const PreviewCard = dynamic(() => import("./assistant-preview").then(m => m.PreviewCard), { loading: () => <p role="status">Opening preview…</p> });
 const PastChats = dynamic(() => import("./assistant-history").then(m => m.PastChats), { loading: () => <p role="status">Opening past chats…</p> });
@@ -420,10 +420,8 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
               </div>
               {m.error && <p className="text-sm text-muted" role="status">{m.error}</p>}
               {index === msgs.length - 1 && !pending && !m.error && !m.offline && !!m.suggestions.length &&
-                <div className="flex flex-wrap gap-2">{nextButtons(role, m.cards, m.suggestions).map(({ label, href }) =>
-                  href ? <Link key={label} className="inline-flex items-center gap-1 rounded-xl border border-line bg-surface px-4 font-semibold" href={href}>{label}<ArrowUpRight size={16} /></Link> :
-                  <Button key={label} variant="secondary" className="h-auto min-h-11 whitespace-normal rounded-2xl py-2 text-left" disabled={disabled} onClick={() => send(label, false,
-                    label === "Make an Excel file" ? "Making the Excel file" : label === "Make a PDF" ? "Making the PDF" : undefined)}>{label}</Button>)}</div>}
+                <FollowUps role={role} cards={m.cards} suggestions={m.suggestions} disabled={disabled}
+                  onPick={(label, activity) => send(label, false, activity)} />}
             </div>
           ))}
           {waiting && <WorkSteps steps={[{ id: "resume", label: "Still working", status: "running" }]} pending />}
