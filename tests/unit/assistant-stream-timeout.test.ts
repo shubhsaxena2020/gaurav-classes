@@ -88,3 +88,19 @@ it("ignores keep-alives and reasoning and lets the third reply end both stalled 
   expect(urls.slice(1)).toEqual(Array(2).fill(backup.baseUrl + "/chat/completions"));
   expect(signals.every(s => s.aborted)).toBe(true);
 });
+
+it("shares the competing request limit across users of a branch", async () => {
+  vi.useFakeTimers();
+  const starts: boolean[] = [];
+  const stop = new AbortController();
+  const client = openAiChat({ baseUrl: "https://example.com", apiKey: "fixture", model: "main" }, async (_, init) =>
+    new Promise((_, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason))));
+  const requests = Array.from({ length: 4 }, () => client.chat([], { branchId: "same", signal: stop.signal,
+    onAttempt: (event, extra) => { if (event === "start") starts.push(extra); } }));
+  const end = Promise.allSettled(requests);
+  await vi.advanceTimersByTimeAsync(9100);
+  expect(starts.filter(Boolean)).toHaveLength(2);
+  expect(starts).toHaveLength(6);
+  stop.abort();
+  await end;
+});
