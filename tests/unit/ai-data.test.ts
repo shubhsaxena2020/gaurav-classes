@@ -39,6 +39,26 @@ async function read(ctx: ToolCtx, dataset: string, opts: object = {}) {
 async function number(q: SQL) {
   return Number(execRows<{ n: string }>(await db.execute(q))[0].n);
 }
+it("separates assignment instructions, family feedback and personal uploads", async () => {
+  const student = await context(ids.student), parent = await context(ids.parent);
+  const child = await viewer(parent);
+  expect(child.studentId).toBe((await viewer(student)).studentId);
+  await db.execute(sql`insert into homework(branch_id,batch_id,title,details,due_on,created_by,created_at) values
+    (${child.branchId},${child.batchIds[0]},'Six sums','Solve at 4 pm',current_date,${ids.teacherMath},'2026-12-01 19:00Z'),
+    (${child.branchId},${child.batchIds[0]},'Blank task',' ',current_date,${ids.teacherMath},now())`);
+  await db.execute(sql`insert into teacher_remarks(branch_id,student_id,teacher_id,body)
+    select ${child.branchId},${child.studentId},${ids.teacherMath},'Feedback '||i from generate_series(1,55) i`);
+  for (const ctx of [student,parent]) {
+    const rows = (await read(ctx,"homework")).rows;
+    expect(rows).toContainEqual(expect.objectContaining({title:"Six sums",instructions:"Solve at 4 pm",assigned_at_ist:"2026-12-02 00:30"}));
+    expect(rows).toContainEqual(expect.objectContaining({title:"Blank task",instructions:"No instructions were written."}));
+    expect(JSON.stringify(rows)).not.toContain("Feedback ");
+  }
+  expect((await read(parent,"teacher_feedback")).rows.filter(r=>String(r.comment).startsWith("Feedback "))).toHaveLength(55);
+  expect(await run(student,"query_data",{dataset:"teacher_feedback"})).toMatchObject({kind:"error"});
+  expect(await run(parent,"query_data",{dataset:"private_notes"})).toMatchObject({kind:"error"});
+  expect(datasetsFor("student").map(d=>d.name)).toContain("private_notes");
+});
 it("keeps every small batch group visible even when the model supplied a top limit", async () => {
   const row = await read(owner, "payments", { group_by: ["batch"], measures: [{ column: "net", fn: "sum" }] });
   expect(row.rows.length).toBeLessThanOrEqual(8);

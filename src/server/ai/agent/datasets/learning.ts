@@ -100,7 +100,9 @@ export async function submissions(ctx: ToolCtx, child?: StudentContext, range: R
   const ids = child ? child.batchIds : (await workableBatches(ctx.db, ctx.scope)).map(b => b.id).filter(id => !range.batchIds || range.batchIds.includes(id));
   const today = todayIST(ctx.now);
   const rows = await ctx.db.select({ batch: batches.name, student: students.name, student_id: students.id, subject: homework.subject,
-    homework: homework.title, date: homework.dueOn, done: homeworkDone.doneAt }).from(homework)
+    homework: homework.title, date: homework.dueOn, done: homeworkDone.doneAt,
+    instructions: child ? homework.details : sql<string>`''`,
+    assigned_at_ist: child ? sql<string>`to_char(${homework.createdAt} at time zone 'Asia/Kolkata','YYYY-MM-DD HH24:MI')` : sql<string>`''` }).from(homework)
     .innerJoin(batches, eq(batches.id, homework.batchId))
     .innerJoin(students, child ? eq(students.id, child.studentId) : sql`exists (select from ${enrolments} e where e.batch_id=homework.batch_id and e.student_id=students.id and e.status='active')`)
     .leftJoin(homeworkDone, and(eq(homeworkDone.homeworkId, homework.id), eq(homeworkDone.studentId, students.id)))

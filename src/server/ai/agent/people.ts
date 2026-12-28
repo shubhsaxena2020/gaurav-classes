@@ -118,7 +118,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     const joined = memberships.map(m=>String(m.date)).sort()[0] ?? null;
     table("Profile", [{...profile,joined}],linked ? "student" : "student class school branch status joined:date");
     days.sort(order);
-    const [tasks, rows, requests, papers] = await Promise.all([
+    const [assignments, rows, requests, papers] = await Promise.all([
       mine(linked ? "homework" : "submissions"), finance ? balances(ctx, id, transactions) : [], mine("requests"), linked ? [] : read("tests"),
     ]);
     if (!linked) table("Batches", memberships.map(e => ({...e,since:e.date})), "batch course since:date status");
@@ -181,11 +181,13 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     }
     highlights.weakest = areas.length >= 2 ? areas.slice(0, 3) : [];
     highlights.strongest = areas.length >= 2 ? areas.slice(-3).reverse() : [];
+    const tasks = linked ? assignments.map(r => ({ ...r, homework: r.title, date: r.due_date })) : assignments;
     const late = tasks.filter(h => h.status === "overdue").length;
     if (late) warnings.push(late + " overdue homework items.");
     highlights.untrusted_homework = tasks.sort(order).slice(0,3).map(({homework,status,date})=>({homework,status,date}));
     highlights.untrusted_requests = requests.sort(order).slice(0,3).map(({kind,status,reason})=>({kind,status,reason}));
-    table("Homework", tasks.sort(order), "date batch subject homework status submitted:date");
+    table("Homework", tasks.sort(order), linked ? "due_date:date batch subject title instructions assigned_at_ist status submitted:date" : "date batch subject homework status submitted:date");
+    if (scope.role === "parent") table("Teacher feedback", await read("teacher_feedback"), "date teacher comment");
     if (!linked) {
       const [remarks, live, contacts] = await Promise.all([mine("remarks"), mine("live_joins"), mine("contacts")]);
       highlights.untrusted_remarks = remarks.sort(order).slice(0,3).map(({date,remark})=>({date,remark}));

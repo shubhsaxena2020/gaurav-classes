@@ -6,12 +6,13 @@ import { studentLibraries } from "../../../content";
 import { overduePaiseFor } from "../../../fees";
 import { feeView } from "../../../family";
 import { myNotes } from "../../../notes";
+import { familyRemarks } from "../../../remarks";
 import { assertBranch } from "../../../scope";
 import { studentTests } from "../../../tests";
 import type { ToolCtx } from "../tools";
 import { dataset, pages } from "./base";
 import { requestFields, requests } from "./centre";
-import { attendance, classes, classTypes, results, scores, submissions, task, topics } from "./learning";
+import { attendance, classes, classTypes, results, scores, submissions, topics } from "./learning";
 
 export async function viewer(ctx: ToolCtx) {
   const { db, scope, child, now } = ctx;
@@ -36,13 +37,26 @@ export const familyDatasets = [
         overdue: overduePaiseFor(l.instalments) / 100, overdue_since:l.instalments.find(i=>i.status==="overdue")?.dueOn ?? null,
         next_due: l.instalments.find(i => i.status !== "paid" && i.status !== "overdue")?.dueOn ?? null }));
     }),
-  dataset("homework", "Your homework and completion status by due date.", "homework.view", task, async ctx => submissions(ctx, await viewer(ctx))),
+  dataset("homework", "Assignments only. Read instructions verbatim for details and times. Assigned time is not a deadline. Only report missing instructions when the field says so.", "homework.view",
+    { title: "text", instructions: "text", assigned_at_ist: "text", due_date: "date", status: "text", batch: "text", subject: "text", submitted: "date" },
+    async ctx => (await submissions(ctx, await viewer(ctx))).map(r => ({
+      title: r.homework, instructions: r.instructions?.trim() || "No instructions were written.", assigned_at_ist: r.assigned_at_ist,
+      due_date: r.date, status: r.status, batch: r.batch, subject: r.subject, submitted: r.submitted,
+    }))),
+  dataset("teacher_feedback", "Teacher comments shown to the parent on Progress. Separate from assignments and notes.", "progress.view",
+    { date: "date", teacher: "text", comment: "text" }, async ctx =>
+      (await familyRemarks(ctx.db, await viewer(ctx), ctx.scope.role === "parent" ? "parent" : "student", "all"))
+        .map(r => ({ date: todayIST(r.createdAt), teacher: r.teacherName, comment: r.body }))),
   dataset("classes", "Your classes with timetable changes. Defaults to 30 days either side of today.", "timetable.view", classTypes, async (ctx, range) => classes(ctx, range, await viewer(ctx))),
-  dataset("notes", "Your own notes and released class notes.", "learn.view", { title: "text", batch: "text", status: "text" }, async ctx => {
+  dataset("private_notes", "Only private files uploaded by the learner.", "learn.view",
+    { title: "text", batch: "text", date: "date" }, async ctx =>
+      (await myNotes(ctx.db, await viewer(ctx))).filter(n => n.status === "private")
+        .map(n => ({ title: n.title, batch: n.batchName, date: todayIST(n.createdAt) }))),
+  dataset("notes", "Class materials and your non-private uploads.", "learn.view", { title: "text", batch: "text", status: "text" }, async ctx => {
     const s = await viewer(ctx);
     const own = await myNotes(ctx.db, s);
     const libs = await studentLibraries(ctx.db, ctx.scope.userId, s, s.batchIds, ctx.now);
-    return [...own.map(n => ({ title: n.title, batch: n.batchName, status: n.status })),
+    return [...own.filter(n => n.status !== "private").map(n => ({ title: n.title, batch: n.batchName, status: n.status })),
       ...libs.flatMap(l => l.chapters.flatMap(c => c.items.filter(i => i.type === "notes").map(i => ({ title: i.title, batch: l.batch.name, status: "published" }))))];
   }),
   dataset("notices", "Current and archived notices for your account.", "notices.view",
