@@ -36,8 +36,8 @@ export const fileSpec = z.strictObject({
   example: group(z.strictObject({
     file: unused(z.number().int().positive()), sheet: unused(z.number().int().positive()),
     header: unused(z.number().int().positive()), headings: unused(z.array(short).min(1).max(32)),
-    fill: z.boolean().optional(),
-  })).describe("Match an attached example. Use read_attachment first. File, sheet and heading row start at 1. For a PDF or photo copy headings in order. For fill use the original xlsx or docx format and fill true. Use one ungrouped centre table with all needed columns."),
+    fill: z.boolean().optional(), replace: unused(z.boolean()),
+  })).describe("Match an attached example. Use read_attachment first. File, sheet and heading row start at 1. For a PDF or photo copy headings in order. For a blank xlsx or docx use fill true. For existing rows use replace true in the original docx, xlsx or pptx format. Use one ungrouped centre table with all needed columns."),
   landscape: z.boolean().optional(), half_page: z.boolean().optional().describe("Two fee reminders per A4 page"),
   address: z.boolean().optional().describe("Include the centre address from branch settings"),
   layout: choice(["certificate", "form", "notice", "letter", "receipt", "poster"]),
@@ -67,7 +67,7 @@ export const fileSpec = z.strictObject({
         sections: unused(z.array(section).min(1).max(12)), minutes: unused(z.number().int().min(1).max(600)) })),
       with_answers: z.boolean().optional().describe("Also deliver a separate answer key. Never puts answers in the paper."),
       sets: unused(z.array(z.enum(["A", "B", "C", "D"])).min(1).max(4)), rough_work: z.boolean().optional(),
-      omr_only: z.boolean().optional(), answer_sheet: z.boolean().optional(), key_only: z.boolean().optional().describe("Make a separate staff answer key with solutions") }),
+      omr_only: unused(z.boolean()), answer_sheet: z.boolean().optional(), key_only: z.boolean().optional().describe("Make a separate staff answer key with solutions") }),
     z.strictObject({ type: z.literal("page_break") }),
   ])).min(1).max(80),
 });
@@ -262,7 +262,7 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
             (typeof a[key] === "number" && typeof z[key] === "number" ? Number(a[key]) - Number(z[key]) :
               String(a[key] ?? "").localeCompare(String(z[key] ?? ""), "en-IN", { numeric: true })));
         }
-        const g = grid({ ...r, rows }, b.columns?.map(k => column(r, k)), b.caption);
+        const g = grid({ ...r, rows }, spec.example?.replace ? undefined : b.columns?.map(k => column(r, k)), b.caption);
         if (r.source.args.dataset === "teacher_work") {
           g.columns = g.columns.map(c => c.key === "sum_taken" ? { ...c, label: "Classes taken" } :
             c.key === "sum_covered" ? { ...c, label: "Classes covered" } : c);

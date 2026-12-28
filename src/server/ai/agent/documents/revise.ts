@@ -90,7 +90,10 @@ export async function fileResults(ctx: ToolCtx, spec: Spec) {
       const block = uses[0];
       const filters = Array.isArray(args.filters) ? args.filters : [];
       const range = filters.find(f => f.column === "date" && f.op === "between" && Array.isArray(f.value));
-      if (block.type === "daily_receipts" && args.dataset === "payments" && (args.measures || filters.some(f => f.column === "kind"))) {
+      // An uploaded layout supplies its own projection. Re-read only this scoped selection, preserving all filters.
+      if (block.type === "table" && spec.example?.replace && !args.measures && !args.group_by && Array.isArray(args.columns)) {
+        r = { ...await records(ctx, String(args.dataset), { ...args, columns: undefined }), ref: r.ref };
+      } else if (block.type === "daily_receipts" && args.dataset === "payments" && (args.measures || filters.some(f => f.column === "kind"))) {
         // The closing register accounts for both directions, retaining all date, mode and person filters.
         r = { ...await records(ctx, "payments", { from: args.from, to: args.to, period: args.period,
           filters: filters.filter(f => f.column !== "kind") }), ref: r.ref };

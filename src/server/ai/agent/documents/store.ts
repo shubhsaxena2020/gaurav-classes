@@ -84,7 +84,7 @@ async function encode(doc: DocumentSpec, format: Format): Promise<Output> {
   switch (format) {
     case "pdf": return (await import("./pdf")).pdf(doc);
     case "docx": return doc.fill ? doc.fill() : (await import("./word")).word(doc);
-    case "pptx": return (await import("./slides")).slides(doc);
+    case "pptx": return doc.fill ? doc.fill() : (await import("./slides")).slides(doc);
     case "xlsx": return doc.fill ? doc.fill() : (await import("./sheets")).xlsx(doc);
     case "csv": return (await import("./sheets")).csv(doc);
   }
