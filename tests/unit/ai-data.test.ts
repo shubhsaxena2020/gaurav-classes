@@ -39,6 +39,16 @@ async function read(ctx: ToolCtx, dataset: string, opts: object = {}) {
 async function number(q: SQL) {
   return Number(execRows<{ n: string }>(await db.execute(q))[0].n);
 }
+it("preserves a complete month of dates even with an incidental top limit", async () => {
+  const results = new WorkResults();
+  const dates = Array.from({ length: 31 }, (_, i) => "2026-03-" + String(i + 1).padStart(2, "0"));
+  const row = results.add({ title: "Daily", basis: "March", asOf: "", source: { tool: "query_data", args: {} },
+    columns: [{ key: "date", label: "Date", type: "date" }, { key: "net", label: "Net", type: "rupees" }],
+    rows: dates.map((date, i) => ({ date, net: i })).reverse() });
+  const result = await run({ ...owner, results }, "make_chart", { ref: row.ref, kind: "bar", label: "date", values: ["net"], top: 7 });
+  expect(result).toMatchObject({ card: { kind: "line", labels: dates } });
+});
+
 it("keeps every small batch group visible even when the model supplied a top limit", async () => {
   const row = await read(owner, "payments", { group_by: ["batch"], measures: [{ column: "net", fn: "sum" }] });
   expect(row.rows.length).toBeLessThanOrEqual(8);
@@ -129,7 +139,8 @@ it("computes from full references, orders dates, preserves paise and re-reads ch
   await expect(refreshReport(await context(ids.teacherMath), chart.card.source!)).rejects.toThrow();
   const top = await run(owner, "make_chart", { ...args, top: 2, kind: "bar" });
   if (top.kind !== "answer" || top.card?.type !== "chart") throw Error("Missing bar chart");
-  expect(top.card.labels.at(-1)).toBe("Others");
+  expect(top.card.kind).toBe("line");
+  expect(top.card.labels).toEqual(chart.card.labels);
   const total = await number(sql`select sum(amount_paise)/100.0 n from payments`);
   expect(top.card.series[0].values.reduce((n, v) => n + v, 0)).toBe(total);
   const operand = { ref, column: "sum_net" };
