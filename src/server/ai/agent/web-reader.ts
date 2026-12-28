@@ -9,10 +9,13 @@ export function official(host: string) {
 }
 
 // Avoid section numbers such as "3.3 Vacancies" in the notice.
-export const vacancyCount = /(?<![\d.,])(\d[\d,]*)\s+(?:vacancies|posts|openings)\b|(?:vacancies|posts|openings)\s*[:–-]\s*(\d[\d,]*)/i;
+export const vacancyCount = /(?<![\d.,])(\d[\d,]*)\s+(?:vacancies|posts|openings)\b|(?:vacancies|posts|openings)\s*[:–-]\s*(\d[\d,]*)(?![\d,]|\.\d)/i;
 
 // A notice repeats its title on many pages. Prefer a measured value over title matches.
 export function fieldScore(part: string, focus: string) {
+  if (/\b(?:window|dates?|comparison|compare|changes?)\b/i.test(focus) &&
+    !/\b(?:vacancies|posts|openings)\b/i.test(part) &&
+    /(?:submission|correction|receipt|last date|online fee payment)/i.test(part) && day(part)) return 23;
   if (/\b(?:schedule|dates?|when)\b/i.test(focus) && !/\b(?:posts|vacancies|cut[ -]?offs?|fees?)\b/i.test(focus) &&
       /\b(?:conducted|held|scheduled|rescheduled)\b/i.test(part) && /\b\d{1,2}[./-]\d{1,2}[./-]20\d\d\b/.test(part))
     return /\b(?:was|were)\s+(?:conducted|held)\b/i.test(part) ? 40 : 25;
@@ -25,7 +28,7 @@ export function fieldScore(part: string, focus: string) {
     if (vacancyCount.test(part.replace(/approx\.(?=\d)/gi, "approx. "))) return 30;
     return /vacanc(?:y|ies)|पदों/i.test(part) ? 6 : 1;
   }
-  if (/\bfees?\b/i.test(focus) && /fees?/i.test(part) && /(?:₹|rs\.?|inr)\s*\d/i.test(part)) return 20;
+  if (/\bfees?\b/i.test(focus) && /fees?/i.test(part) && /(?:₹|rs\.?|inr)\s*\d/i.test(part)) return /fee payable/i.test(part) ? 26 : 20;
   if (/\bage\b/i.test(focus) && /age/i.test(part) && /\d+\s*years/i.test(part)) return 20;
   if (/cut[ -]?off/i.test(focus) && /cut[ -]?off/i.test(part) && /\d/.test(part))
     return /cut[ -]?offs?(?: marks)?\s*[:=-]?\s*\d{1,3}\b/i.test(part) ? 20 : 8;
@@ -51,9 +54,13 @@ export function passages(text: string, focus: string) {
   return { quote, excerpts };
 }
 
-type Page = { title: string; url: string; body: string; date: string; links: { url: string; text: string }[] };
+type Page = { title: string; url: string; body: string; date: string; links: { url: string; text: string }[]; checkedAt?: number };
 type Scan = (bytes: Buffer, signal: AbortSignal) => Promise<string>;
-export const publicLifetime = 24 * 60 * 60 * 1000;
+export const listingLifetime = 30 * 60 * 1000;
+const indiaTime = new Intl.DateTimeFormat("en-GB",{ timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit" });
+export function sourceTitle(title:string, checkedAt = Date.now()) {
+  return title + " · checked at " + indiaTime.format(checkedAt) + " IST";
+}
 const cache = new Map<string, { page: Page; until: number; path: string[] }>();
 export function cachedPage(raw: string, check: (address: string) => void, host?: string) {
   const saved = cache.get(publicUrl(raw).href);
@@ -65,13 +72,13 @@ export function cachedPage(raw: string, check: (address: string) => void, host?:
   return saved.page;
 }
 
-export async function researchPage(raw: string, check: (address: string) => void, parent: AbortSignal, host?: string, scan?: Scan, fresh = false) {
+export async function researchPage(raw: string, check: (address: string) => void, parent: AbortSignal, host?: string, scan?: Scan, fresh = false): Promise<Page> {
   const key = publicUrl(raw).href;
   parent.throwIfAborted();
   const saved = !fresh && cachedPage(raw, check, host);
   if (saved) return saved;
   const path: string[] = [];
-  const signal = AbortSignal.any([parent, AbortSignal.timeout(6000)]);
+  const signal = AbortSignal.any([parent, AbortSignal.timeout(12000)]);
   async function verify(address: string) {
     check(address);
     if (host && publicUrl(address).hostname !== host) throw Error("Link left the site");
@@ -80,20 +87,23 @@ export async function researchPage(raw: string, check: (address: string) => void
   }
   const page = await extract(raw, verify, signal, true, scan);
   if (!page.body.trim()) throw Error("No readable text");
-  if (fresh || page.body.length < 25 || path.some(a => publicUrl(a).search)) return page;
+  if (fresh || !page.cacheable || page.body.length < 25 || path.some(a => publicUrl(a).search)) return page;
   if (cache.size >= 40) cache.delete(cache.keys().next().value!);
-  cache.set(key, { page, until: Date.now() + publicLifetime, path });
+  // Even a dated HTML page can be a changing notice board.
+  const lifetime = page.pdf ? 24 * 60 * 60 * 1000 : listingLifetime;
+  cache.set(key, { page, until: page.checkedAt + lifetime, path });
   return page;
 }
 
-async function extract(raw: string, check: (address: string) => void | Promise<void>, signal: AbortSignal, research: boolean, scan?: Scan): Promise<Page> {
-  const { bytes, type, url } = await fetchPage(raw, signal, check);
+async function extract(raw: string, check: (address: string) => void | Promise<void>, signal: AbortSignal, research: boolean, scan?: Scan) {
+  const { bytes, type, url, cacheable } = await fetchPage(raw, signal, check);
   let title = url.hostname;
   let date = "";
   const links: Page["links"] = [];
   let text: string;
   if (type === "application/pdf") {
-    const pdf = await bounded(extractPdfText(bytes, { hardMaxPages: 600, maxPages: 600, maxChars: 1_500_000, timeoutMs: 8000 }), signal);
+    const pdf = await bounded(extractPdfText(bytes, { hardMaxPages: 600, maxPages: bytes.length > 10_000_000 ? 20 : 600,
+      maxChars: 1_500_000, timeoutMs: 10000 }), signal);
     text = pdf.pages.join("\f");
     if (pdf.truncated) title += " · partial, read through PDF page " + pdf.pages.length;
     if (!text.trim() && scan && official(url.hostname)) {
@@ -106,20 +116,27 @@ async function extract(raw: string, check: (address: string) => void | Promise<v
     // ASP.NET notice boards embed megabytes of view state in invisible form inputs.
     // Do not feed those attributes to the synchronous DOM parser.
     const html = bytes.toString("utf8").replace(/<input\b[^<>]*>/gi, "")
-      .replace(/<([a-z][\w:-]*)\s[^<>]*>/gi, (tag, name) => /^(a|time|meta)$/i.test(name) ? tag : "<" + name + ">");
+      .replace(/<([a-z][\w:-]*)\s[^<>]*>/gi, (tag, name) => {
+        const end = tag.endsWith("/>") ? " />" : ">";
+        if (/\s(?:hidden(?=[\s=>])|aria-hidden\s*=\s*["']?true|style\s*=\s*["'][^"']*(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?![.\d])))/i.test(tag))
+          return "<" + name + " hidden" + end;
+        return /^(a|time|meta)$/i.test(name) ? tag : "<" + name + end;
+      });
     // Reparenting thousands of unclosed elements can block the event loop past the deadline.
     const root = parse(html, { parseNoneClosedTags: true });
+    const main = root.querySelector("main") ?? root.querySelector("body") ?? root;
     title = root.querySelector("title")?.text.trim().slice(0, 160) || title;
+    for (const meta of root.querySelectorAll("meta")) {
+      const key = meta.getAttribute("property") || meta.getAttribute("name");
+      const value = meta.getAttribute("content") || "";
+      if (/^(?:robots|gauravclassesresearch)$/i.test(key ?? "") && /\b(?:none|noai|nosnippet|noarchive)\b/i.test(value))
+        throw Error("Publisher does not permit excerpts");
+      if (/^(?:article:published_time|date|datePublished)$/i.test(key ?? "")) date = value.slice(0, 40);
+    }
+    for (const el of main.querySelectorAll("[hidden], script, style, noscript, svg, template, head")) el.remove();
     if (research) {
-      for (const meta of root.querySelectorAll("meta")) {
-        const key = meta.getAttribute("property") || meta.getAttribute("name");
-        const value = meta.getAttribute("content") || "";
-        if (/^(?:robots|gauravclassesresearch)$/i.test(key ?? "") && /\b(?:none|noai|nosnippet|noarchive)\b/i.test(value))
-          throw Error("Publisher does not permit excerpts");
-        if (/^(?:article:published_time|date|datePublished)$/i.test(key ?? "")) date = value.slice(0, 40);
-      }
       date ||= root.querySelector("time")?.getAttribute("datetime") ?? "";
-      for (const a of root.querySelectorAll("a").slice(0, 400)) {
+      for (const a of main.querySelectorAll("a").slice(0, 400)) {
         const href = a.getAttribute("href");
         if (!href || href.startsWith("#") || href.length > 1024) continue;
         try {
@@ -128,8 +145,6 @@ async function extract(raw: string, check: (address: string) => void | Promise<v
         } catch { /* Skip non-public links. */ }
       }
     }
-    const main = root.querySelector("main") ?? root.querySelector("body") ?? root;
-    for (const tag of main.querySelectorAll("script, style, noscript, svg, template, head")) tag.remove();
     if (research) {
       for (const el of main.querySelectorAll("nav, footer, aside")) el.remove();
       for (const row of main.querySelectorAll("tr")) {
@@ -140,10 +155,10 @@ async function extract(raw: string, check: (address: string) => void | Promise<v
     text = main.structuredText;
   }
   const body = (research ? text.replace(/[^\S\n\f]+/g, " ").replace(/ *\n[ \n]*/g, "\n").replace(/^[ \n]+|[ \n]+$/g,"") : text.replace(/\s+/g, " ").trim()).slice(0, type === "application/pdf" ? 1_500_000 : 250_000);
-  if (research && /\b(?:access denied|verify you are human|enable cookies to continue|sign in to continue|automated access is prohibited)\b/i.test(body))
+  if (/\b(?:access denied|verify you are human|enable cookies to continue|sign in to continue|automated access is prohibited)\b/i.test(body))
     throw Error("Restricted page");
   signal.throwIfAborted();
-  return { title, url: url.href, body, date, links };
+  return { title, url: url.href, body, date, links, cacheable, pdf:type==="application/pdf", checkedAt:Date.now() };
 }
 
 export async function readPage(raw: string, focus: string, check: (address: string) => void, parent?: AbortSignal) {

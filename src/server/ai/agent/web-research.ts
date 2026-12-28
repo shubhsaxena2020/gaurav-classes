@@ -6,12 +6,15 @@ import { UserError } from "@/lib/errors";
 import { defineTool, registerTool, type ToolCtx } from "./tools";
 import { guard, sourceGroup } from "./web";
 import { bounded, publicUrl } from "./web-fetch";
-import { cachedPage, fieldScore, official, publicLifetime, researchPage, vacancyCount } from "./web-reader";
+import { cachedPage, fieldScore, listingLifetime, official, researchPage, sourceTitle, vacancyCount } from "./web-reader";
 import { search } from "./web-search";
 import { readPictures } from "./attachment-vision";
+import { dailyNews, makeQuiz, releases } from "./web-daily";
 
 type Page = Awaited<ReturnType<typeof researchPage>>;
 const input = z.strictObject({ question: z.string().trim().min(3).max(600),
+  currentAffairs: z.enum(["today","this_week"]).optional(),
+  quizSize:z.number().int().min(1).max(10).optional(),
   queries: z.array(z.string().trim().min(2).max(300)).max(5).optional(),
   depth: z.enum(["quick", "standard", "deep"]).optional() });
 const publishers = /(^|\.)(?:thehindu\.com|indianexpress\.com|hindustantimes\.com|business-standard\.com|reuters\.com|bbc\.com|testbook\.com|careerpower\.in|jagranjosh\.com|adda247\.com)$/;
@@ -64,7 +67,11 @@ function excerpts(body: string, terms: Set<string>, budget: number, question: st
     }
   }
   if (current && !parts.has(current)) parts.set(current, page);
-  const ranked = [...parts.keys()].map((part,i) => ({ part, i, score: fieldScore(part, question) + overlap(part, terms) }))
+  const headings = new Map<number,number>();
+  const ranked = [...parts].map(([part,n]) => {
+    if (!headings.has(n)) headings.set(n,overlap(part,terms));
+    return {part,score:fieldScore(part,question) + overlap(part,terms) + headings.get(n)!};
+  })
     .sort((a,b) => b.score - a.score);
   if (!ranked[0]?.score) return;
   const chosen = [];
@@ -109,23 +116,25 @@ export function factsFrom(pages: Page[], question: string, total = 9000) {
   const facts = pages.flatMap(page => {
     const sought = question.match(/\b(?:SSC\s+(?:CGL|CHSL)|UPSSSC\s+PET|IBPS\s+PO|Bank\s+PO|UPSC|RRB\s+NTPC)\b/gi);
     if (sought && !sought.some(exam => (page.title + " " + page.body + " " + page.url).toLowerCase().includes(exam.toLowerCase())) &&
+        overlap(page.body.slice(0,1800), terms) < 3 &&
         !official(publicUrl(page.url).hostname)) return [];
     const evidence = excerpts(page.body, terms, Math.min(1200, Math.floor(total / pages.length)), question);
     if (!evidence) return [];
     const { quote, passages } = evidence;
     const date = day(page.date) ?? day(page.body.match(/(?:issued|published|updated|dated|posted|notice date)\s*(?:on)?\s*[:.-]?\s*.{0,25}/i)?.[0] ?? "");
-    const metric = vacancyCount.exec(quote.replace(/approx\.(?=\d)/gi, "approx. "));
+    const metric = vacancyCount.exec(passages.join("\n").replace(/approx\.(?=\d)/gi, "approx. "));
     const amount = metric ? Number((metric[1] ?? metric[2]).replaceAll(",", "")) : null;
     const eventDate = day(quote);
     const subject = (quote.match(/\b(?:SSC\s+(?:CGL|CHSL)|UPSSSC\s+PET|IBPS\s+PO|Bank\s+PO|UPSC|RRB\s+NTPC)\b/i)?.[0] ?? "").toUpperCase();
-    const year = sourceYear(page.title) || sourceYear(date ?? "") || sourceYear(quote) || null;
+    const noticeYear = page.body.slice(0,1400).match(/(?:exam(?:ination)?|recruitment)[, –-]+(20\d\d)\b/i)?.[1];
+    const year = Number(noticeYear) || sourceYear(page.title) || sourceYear(date ?? "") || sourceYear(quote) || null;
     const cycle = page.body.match(/CRP[\s-]*PO\s*\/\s*MT[\s-]+[IVX]+\b/i)?.[0];
-    return [{ title: page.title, url: page.url, official: rank(page.url) === 2, date, year, cycle, quote, passages, eventDate, vacancies: amount, subject }];
+    return [{ title: page.title, checkedAt: page.checkedAt, url: page.url, official: rank(page.url) === 2, date, year, cycle, quote, passages, eventDate, vacancies: amount, subject }];
   }).sort((a,b) => (a.official && b.official ? fieldScore(b.quote,question) - fieldScore(a.quote,question) : 0) ||
     (latest ? (b.year ?? 0) - (a.year ?? 0) : 0) ||
     Number(b.official) - Number(a.official) || (b.date ?? "").localeCompare(a.date ?? ""));
   return facts.map((f, i) => {
-    const conflict = facts.slice(0, i).find(g => f.subject && g.subject === f.subject &&
+    const conflict = facts.slice(0, i).find(g => f.subject && g.subject === f.subject && !(f.year && g.year && f.year!==g.year) &&
       (f.vacancies !== null && g.vacancies !== null && f.vacancies !== g.vacancies ||
        f.eventDate && g.eventDate && f.eventDate !== g.eventDate && /deadline|last date/i.test(f.quote) && /deadline|last date/i.test(g.quote)));
     return { ...f, note: conflict ? "Sources disagree. Check the official or newer notice first at " + conflict.url : "" };
@@ -142,6 +151,7 @@ async function track<T>(ctx: ToolCtx, label: string, run: () => Promise<T>, deta
 
 // A planner may try several searches in one answer. They share the original time budget.
 const deadlines = new WeakMap<ToolCtx, number>();
+const quizzes = new WeakMap<ToolCtx,object>();
 // Retain references to public pages only. No chat text, model answers or account state.
 const questions = new Map<string,{ until:number; addresses:string[] }>();
 async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: AbortSignal) {
@@ -152,6 +162,8 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
   const years = (s:string) => s.replace(/(?<!\d[\s().+-]*)\b(20\d\d)[ -](20\d\d)\b(?![\s().+-]*\d)/g, "$1 to $2");
   const plan = [...new Set((args.queries?.length ? args.queries : searches(question, queries, ctx.now)).map(years))];
   const clean = await guard(ctx, question);
+  if (ctx.tainted && sourceGroup(ctx).card.items.length)
+    throw new UserError("Start a fresh request to search beyond the pages already read.");
   clean(years(question));
   plan.forEach(clean);
   const check = await guard(ctx, question, true);
@@ -213,8 +225,10 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
       const hits = await track(ctx, "Searching " + (i+j+1) + " of " + plan.length + " · " + q, () => search(q, signal));
       if (!hits) return;
       connected = true;
-      for (const h of hits) leads.set(h.url, h);
-      const first = hits.sort(order).find(h => !tried.has(h.url));
+      for (const h of hits) {
+        try { check(h.url); leads.set(h.url, h); } catch { /* Never open or reuse an unsafe lead. */ }
+      }
+      const first = hits.sort(order).find(h => leads.has(h.url) && !tried.has(h.url));
       if (first && tried.size < limit-1) early.push(read(first.url).catch(() => {}));
     }));
   }
@@ -228,7 +242,8 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
   // Only the first set of pages can supply a link. Never recurse from a follow-up.
   const linked = [...pages.values()].flatMap(p => p.links.map(l => ({ ...l, host: publicUrl(p.url).hostname,
     score: overlap(l.text + " " + l.url, terms) + Number(/\.pdf\b/i.test(l.url)) })))
-    .filter(l => l.score && !tried.has(l.url)).sort((a,b) => rank(b.url) - rank(a.url) || b.score - a.score);
+    .filter(l => l.score && !tried.has(l.url) && !publicUrl(l.url).search && /\.pdf$/i.test(l.url))
+    .sort((a,b) => rank(b.url) - rank(a.url) || b.score - a.score);
   const primary = !officialSettled && main[0] && rank(main[0].url) === 2 ? main.shift() : undefined;
   const rest = [...(primary ? [{ ...primary, host: undefined }] : []), ...linked.slice(0,1),
     ...main.map(l => ({ ...l, host: undefined })), ...linked.slice(1)];
@@ -250,19 +265,45 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
   const facts = factsFrom([...pages.values()], question, budget);
   if (facts.length && !refinement(question,first,[...pages.values()]) && addresses.every(a => cachedPage(a, check))) {
     if (questions.size >= 40) questions.delete(questions.keys().next().value!);
-    questions.set(key,{until:Date.now()+publicLifetime,addresses});
+    questions.set(key,{until:Date.now()+listingLifetime,addresses});
   }
   return { facts, opened: pages.size, searched: plan.length };
 }
 
 registerTool(defineTool({
   name: "research", kind: "read", perm: "assistant.use", untrustedText: true, schema: input,
-  description: "Use first for notifications, vacancies, cut-offs, calendars, comparisons, current affairs and topic weightage. New or last means the latest published cycle. Search before asking for a year. Show available stages and categories, year first. Give a short question and up to 5 optional queries (2–300 characters each). Include broad and official queries. Cite URLs and dates. For a handout use make_file for a one-page PDF with plain formulas.",
+  description: "Use first for notifications, vacancies, cut-offs, calendars, comparisons, current affairs and topic weightage. For current affairs quizzes set currentAffairs to today or this_week and quizSize up to 10. Status 'Quiz delivered' means the answer key, dates and links are shown in the Sources card. Present the question texts verbatim as a practice list without answers, then point to the answer key below. For other research cite URLs and dates. New or last means latest published cycle. Search before asking for a year. Show available stages and categories, year first. Give a short question and up to 5 optional queries (2–300 characters each). Include broad and official queries. For a handout use make_file for a one-page PDF with plain formulas.",
   async prepare(ctx, args) {
     const timeout = AbortSignal.timeout(60000);
     const signal = ctx.signal ? AbortSignal.any([timeout, ctx.signal]) : timeout;
     try {
-      const { facts, opened, searched } = await bounded(investigate(ctx, args, signal), signal);
+      const displayed = quizzes.get(ctx);
+      if (displayed && args.currentAffairs) return {kind:"answer",model:displayed};
+      if (args.currentAffairs) {
+        const group = sourceGroup(ctx);
+        if (group.sent) throw new UserError("The sources are already displayed. Do not repeat the search.");
+        const check = await guard(ctx,args.question,true);
+        const pages = await track(ctx,"Reading dated government releases",() =>
+          dailyNews(ctx.now,args.currentAffairs!,check,signal)).catch(()=>[]);
+        ctx.signal?.throwIfAborted();
+        const size=args.quizSize??10;
+        const facts=await track(ctx,"Checking the answer key",()=>makeQuiz({...ctx,signal},pages,size));
+        if (!facts.length) throw new UserError("I could not verify releases in that period. Check the daily bulletin at " + releases);
+        group.card.items.push(...facts.map(({title,url,quote,checkedAt})=>({title:sourceTitle(title,checkedAt),url,quote})));
+        group.sent = true;
+        // A repeated request in the same turn is a successful read of the displayed quiz.
+        // Keep the key on the dated card. The practice list in chat must use the same questions.
+        const model = {status:"Quiz delivered", requested:size, verified:facts.length,
+          delivered:"Questions, answers, publication dates and direct links are visible in the Sources card.",
+          // Background paragraphs can mention older events. Only pass the checked pair to the writer.
+          facts:facts.map(({url,date,title})=>({url,date,quote:title.slice(0,-(" · "+date).length)})),
+          message:facts.length===size ? "Your quiz is ready. Each question below links to its dated source and includes the answer." :
+            "I could verify only part of the quiz. The questions below link to their dated sources and include answers."};
+        quizzes.set(ctx,model);
+        return {kind:"answer",card:group.card,model};
+      }
+      const { facts: readings, opened, searched } = await bounded(investigate(ctx, args, signal), signal);
+      const facts = readings.map(({checkedAt: _checkedAt,...fact})=>fact);
       if (!facts.length) throw new UserError("I couldn’t verify this from the available public pages. Please share a source.");
       const result = ctx.results?.add({ title: args.question, basis: "Public sources · official and newer evidence first", asOf: ctx.now.toISOString(),
         source: { tool: "research", args }, columns: [
@@ -272,8 +313,8 @@ registerTool(defineTool({
           { key: "url", label: "Link", type: "text" }, { key: "note", label: "Check", type: "text" }],
         rows: facts.map(({ passages: _passages, ...f }) => ({ ...f, cycle: f.cycle ?? null, official: f.official ? "Yes" : "No" })) });
       const group = sourceGroup(ctx);
-      for (const { title, url, quote } of facts)
-        if (!group.card.items.some(i => i.url === url)) group.card.items.push({ title, url, quote });
+      for (const { title, url, quote, checkedAt } of readings)
+        if (!group.card.items.some(i => i.url === url)) group.card.items.push({ title:sourceTitle(title,checkedAt), url, quote });
       const card = group.sent ? undefined : group.card;
       group.sent = true;
       return { kind: "answer", card, model: { ref: result?.ref, searched, opened, facts,
