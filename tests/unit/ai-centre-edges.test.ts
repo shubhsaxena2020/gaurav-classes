@@ -85,6 +85,16 @@ it.each(periods)("checks net receipts for %s",async(label,args,expected,now)=>{
   console.log("ACTUAL",label,expected,r.sum_net);
   expect(r.sum_net).toBe(expected);
 });
+it("reads every record when the period is any, also next to empty or exact dates",async()=>{
+  const net={...filter("student_id",studentId),measures:[{column:"net",fn:"sum"}]};
+  const [all]=await read("payments",net);
+  const [any]=await read("payments",{...net,period:"any",from:"",to:""});
+  expect(any.sum_net).toBe(all.sum_net);
+  const [exact]=await read("payments",{...net,period:"any",from:"2024-02-29",to:"2024-02-29"});
+  expect(exact.sum_net).toBe(100);
+  expect(await read("batches",{period:"any",from:"",to:""})).toEqual(await read("batches",{}));
+  await expect(read("batches",{period:"today"})).rejects.toThrow(/period any/);
+});
 it("rejects impossible dates and conflicting periods",async()=>{
   await expect(read("payments",{from:"2025-02-29"})).rejects.toThrow();
   await expect(read("payments",{from:"2024-01-01",period:"today"})).rejects.toThrow();

@@ -25,7 +25,7 @@ export const querySchema = z.strictObject({
   group_by: z.array(z.union([key, z.strictObject({ column: key, period: z.enum(["day", "week", "month"]).optional() })])).max(2).optional(),
   measures: z.array(z.strictObject({ column: key.describe("Use * for row count"), fn: z.enum(["count", "count_distinct", "sum", "avg", "min", "max", "weighted"]).describe("Attendance percent uses weighted, based on lesson counts") })).optional(),
   sort: z.union([sort, z.array(sort)]).optional(), limit: z.number().int().positive().optional().describe("Display only. The reference always includes every result."),
-  period: z.enum(["today","this_month","last_month","session","past_10_days"]).optional().describe("India dates. This month includes since the 1st. Session starts 1 April. Past 10 days includes today. Omit from and to."),
+  period: z.enum(["any","today","this_month","last_month","session","past_10_days"]).optional().describe("India dates. Use any (no date limit) for head counts, lists, batches, money owed and whenever no time was asked for. This month includes since the 1st. Session starts 1 April. Past 10 days includes today. Omit from and to."),
   from: z.string().trim().optional(), to: z.string().trim().optional(), show: z.boolean().optional().describe("Show a table only for a requested list or table."),
 });
 export type Query = z.infer<typeof querySchema>;
@@ -176,7 +176,7 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   const today = todayIST(ctx.now);
   let from = q.from ? toDate(q.from,ctx.now) : undefined;
   let to = q.to ? toDate(q.to,ctx.now) : undefined;
-  if (q.period) {
+  if (q.period && q.period !== "any") {
     if (q.from || q.to) throw new UserError("Choose a period or exact dates, not both.");
     const month = today.slice(0,8)+"01";
     const previousEnd = addDays(month,-1);
@@ -214,7 +214,7 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   }
   const date = ds.columns.find(c => c.type === "date");
   if ((from || to) && !date) {
-    if (ds.name !== "teacher_work") throw new UserError("This dataset has no date. Choose a dated dataset.");
+    if (ds.name !== "teacher_work") throw new UserError("This dataset has no date. Use period any with empty from and to.");
     basis.push((from ?? "Start") + " through " + (to ?? "latest") + " (India)");
   }
   const range: Range = { from, to };
