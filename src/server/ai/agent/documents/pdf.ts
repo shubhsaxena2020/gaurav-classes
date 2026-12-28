@@ -459,7 +459,16 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
       case "heading": {
         const name = doc.studentPages && (!i || doc.blocks[i - 1].type === "page_break");
         if (doc.studentPages && b.text === "Teacher’s comments") {
-          const start = Math.max(y + 3, bottom - 119);
+          // Leave real writing space on quiet months without inventing advice or grades.
+          if (bottom - y > 265) {
+            const top = Math.max(y + 12, bottom - 290);
+            for (const [i, label] of ["A question I want to ask", "What I will practise next"].entries()) {
+              text(label, margin, top + i * 62, w, 12, true, teal);
+              rect(margin, top + i * 62 + 43, w, .6, "#94A9B2");
+            }
+            y = top + 121;
+          }
+          const start = Math.max(y + 3, bottom - 149);
           const line = (bottom - start - 36) / 4;
           if (line < 10) throw new UserError("The comments area needs more space on this student report.");
           text(b.text, margin, start, w, 13, true, teal);

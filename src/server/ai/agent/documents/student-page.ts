@@ -39,7 +39,7 @@ export function studentPage(s: Student): Block[] {
       columns: [{ key: "test", label: "Test", type: "text" }, { key: "score", label: "Marks", type: "text" },
         { key: "percent", label: "Score", type: "percent" }, { key: "average", label: "Batch average", type: "percent" }],
       rows: latest.map(t => [short(String(t.test), 33), t.score + " / " + t.maximum,
-        percent(Number(t.score), Number(t.maximum)), percent(Number(t.batch_average), Number(t.maximum))]) });
+        percent(Number(t.score), Number(t.maximum)), t.batch_average == null ? null : percent(Number(t.batch_average), Number(t.maximum))]) });
     const topics = Map.groupBy(s.topics.filter(t => t.topic && Number(t.maximum) > 0), t => t.subject + " · " + t.topic);
     const practice = [...topics].map(([name, rows]) => ({ name, rate: percent(rows.reduce((n, r) => n + Number(r.score), 0),
       rows.reduce((n, r) => n + Number(r.maximum), 0))! })).filter(t => t.rate < 100).sort((a, b) => a.rate - b.rate).slice(0, 2);
