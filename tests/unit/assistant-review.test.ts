@@ -144,3 +144,17 @@ it("reads written dates as dates, beside counts and money", () => {
   for (const bad of ["In December 30 students paid.", "Today, 28 December 2026, 31 students paid.", "₹28 December fees from 3 students."])
     expect(checkNumbers(bad, facts).unknown, bad).not.toEqual([]);
 });
+
+it("does not take a status word in a sentence for a person's name", () => {
+  const roster = { columns: [{ key: "student", label: "Student", type: "text" as const }, { key: "batch", label: "Batch", type: "text" as const },
+    { key: "status", label: "Status", type: "text" as const }],
+    rows: Array.from({ length: 180 }, (_, i) => ({ student: "Learner " + (1000 + i), batch: i < 24 ? "SSC CGL Morning" : "NDA Foundation", status: "active" })) };
+  const paid = { columns: [{ key: "student", label: "Student", type: "text" as const }, { key: "mode", label: "Mode", type: "text" as const },
+    { key: "net", label: "Net", type: "rupees" as const }],
+    rows: [{ student: "Neel Singh", mode: "cash", net: 1000 }, { student: "Sana Patel", mode: "cash", net: 1500 }, { student: "Sam Roy", mode: "upi", net: 500 }] };
+  for (const ok of ["Children studying here: 180 active students", "180 students are active.", "SSC CGL Morning has 24 students.",
+    "We took ₹2,500 in cash.", "Cash came to ₹2,500 from 2 students.", "Neel Singh paid ₹1,000 in cash."])
+    expect(checkNumbers(ok, "", [roster, paid]).unknown, ok).toEqual([]);
+  for (const bad of ["181 active students study here.", "SSC CGL Morning has 25 students.", "We took ₹2,600 in cash.", "Neel Singh paid ₹1,500 in cash."])
+    expect(checkNumbers(bad, "", [roster, paid]).unknown, bad).toHaveLength(1);
+});
