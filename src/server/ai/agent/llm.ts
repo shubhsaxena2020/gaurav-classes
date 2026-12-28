@@ -16,7 +16,7 @@ export type ChatResult = { content: string | null; toolCalls: ToolCall[] };
 export interface ChatLlm {
   name: string;
   model: string;
-  chat(messages: ChatMessage[], opts?: { onText?: (text: string) => void; signal?: AbortSignal; tools?: ToolDef[]; timeoutMs?: number; maxTokens?: number; json?: boolean; temperature?: number; feature?: string }): Promise<ChatResult>;
+  chat(messages: ChatMessage[], opts?: { onText?: (text: string) => void; signal?: AbortSignal; tools?: ToolDef[]; timeoutMs?: number; maxTokens?: number; json?: boolean; temperature?: number; feature?: string; branchId?: string; onAttempt?: (event: "start" | "complete" | "refused" | "throttled", competing: boolean) => void }): Promise<ChatResult>;
 }
 
 /** The endpoint cannot be reached at all (laptop off, tunnel down). The UI shows the "offline" message. */
@@ -30,14 +30,20 @@ export const AI_DISABLED_MESSAGE = "The AI assistant has been switched off by th
 
 export const agentDisabled = (env: NodeJS.ProcessEnv = process.env) => env.AI_AGENT_DISABLED === "1" || env.AI_AGENT_DISABLED === "true";
 
-export type LlmConfig = { baseUrl: string; apiKey: string; model: string; extraHeaders?: Record<string, string> };
+type Connection = { baseUrl: string; apiKey: string; model: string; extraHeaders?: Record<string, string> };
+export type LlmConfig = Connection & { backup?: Connection };
 
 export function agentConfigFromEnv(env: NodeJS.ProcessEnv = process.env): LlmConfig | null {
   const baseUrl = env.AI_BASE_URL;
   const apiKey = env.AI_API_KEY;
   const model = env.AI_AGENT_MODEL || env.AI_MODEL;
   const extraHeaders = parseExtraHeaders(env.AI_EXTRA_HEADERS);
-  return baseUrl && apiKey && model && isSafeBaseUrl(baseUrl) && extraHeaders ? { baseUrl, apiKey, model, extraHeaders } : null;
+  if (!baseUrl || !apiKey || !model || !isSafeBaseUrl(baseUrl, env) || !extraHeaders) return null;
+  const config: LlmConfig = { baseUrl, apiKey, model, extraHeaders };
+  const spare = env.AI_BACKUP_BASE_URL;
+  if (spare && env.AI_BACKUP_API_KEY && env.AI_BACKUP_MODEL && isSafeBaseUrl(spare, env))
+    config.backup = { baseUrl: spare, apiKey: env.AI_BACKUP_API_KEY, model: env.AI_BACKUP_MODEL };
+  return config;
 }
 
 /** The scripted stand-in model: never in production, unless the E2E flag is explicitly set too. */
@@ -49,8 +55,8 @@ const probeCache = new Map<string, { ok: boolean; at: number; reason: string }>(
  * Check the gateway twice at most, allowing six seconds per attempt. Cached for 20 s when up and 5 s when down. Only a 2xx answer counts as up:
  * a 401/403 (bad key or missing header), a 404 or a 5xx means a completion would fail too. The feature name goes into the header the same way as on a real call.
  */
-export async function gatewayUp(baseUrl: string, apiKey: string, fetchImpl: typeof fetch = fetch, now = Date.now(), extraHeaders: Record<string, string> = {}, feature = "assistant"): Promise<boolean> {
-  const key = `${feature}|${baseUrl}`;
+export async function gatewayUp(baseUrl: string, apiKey: string, fetchImpl: typeof fetch = fetch, now = Date.now(), extraHeaders: Record<string, string> = {}, feature = "assistant", backup = false): Promise<boolean> {
+  const key = `${feature}|${baseUrl}|${backup}`;
   const hit = probeCache.get(key);
   if (hit && now - hit.at < (hit.ok ? 20_000 : 5_000)) return hit.ok;
   let ok = false;
@@ -70,6 +76,12 @@ export async function gatewayUp(baseUrl: string, apiKey: string, fetchImpl: type
 }
 export const resetGatewayProbe = () => probeCache.clear();
 
+export async function chatAvailable(config: LlmConfig, fetchImpl: typeof fetch = fetch) {
+  for (const route of [config, config.backup])
+    if (route && await gatewayUp(route.baseUrl, route.apiKey, fetchImpl, Date.now(), route.extraHeaders, "assistant", route === config.backup)) return true;
+  return false;
+}
+
 type Chunk = {
   content?: string;
   tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: unknown } }[];
@@ -80,6 +92,7 @@ async function completion(res: Response, onText: (text: string) => void, progres
   const calls = new Map<number, ToolCall>();
   let content = "";
   function accept(chunk?: Chunk) {
+    if (chunk?.content?.trim() || chunk?.tool_calls?.some(c => c.function?.name || c.function?.arguments)) progress();
     if (typeof chunk?.content === "string") {
       content += chunk.content;
       if (!calls.size) onText?.(content);
@@ -100,7 +113,6 @@ async function completion(res: Response, onText: (text: string) => void, progres
     try {
       while (!finished) {
         const { done, value } = await reader.read();
-        if (value) progress();
         const lines = (buffer + (value ?? "")).split("\n");
         buffer = done ? "" : lines.pop()!;
         for (const line of lines) {
@@ -128,34 +140,42 @@ async function completion(res: Response, onText: (text: string) => void, progres
   return { content: content || null, toolCalls };
 }
 
+// One racing turn per branch in this process, with at most two competitors.
+const racingBranches = new Set<string>();
+
 export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, secondary = false): ChatLlm {
-  const url = cfg.baseUrl.replace(/\/+$/, "") + "/chat/completions";
   return {
     name: "openai-compatible",
     model: cfg.model,
     async chat(messages, opts = {}) {
-      const headers = { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(cfg.extraHeaders, opts.feature ?? "assistant"), "Content-Type": "application/json", Authorization: "Bearer " + cfg.apiKey };
       const body: Record<string, unknown> = {
         model: cfg.model, messages, stream: true, temperature: opts.temperature ?? 0,
         max_tokens: opts.maxTokens ?? 2000, reasoning_effort: process.env.AI_REASONING_EFFORT || "low",
       };
       if (opts.tools?.length) Object.assign(body, { tools: opts.tools, tool_choice: "auto" });
       const fallback = process.env.AI_FALLBACK_MODEL;
-      const models = secondary ? [cfg.model] : [cfg.model, cfg.model];
-      if (!secondary && fallback && fallback !== cfg.model) models.push(fallback);
+      const connections: Connection[] = secondary ? [cfg] : [cfg, cfg];
+      if (!secondary && cfg.backup) connections.push(cfg.backup);
+      else if (!secondary && fallback && fallback !== cfg.model) connections.push({ ...cfg, model: fallback });
       const budget = AbortSignal.timeout(opts.timeoutMs ?? 60_000);
       const parent = opts.signal ? AbortSignal.any([budget, opts.signal]) : budget;
       const primary = new AbortController(), alternate = new AbortController();
       const signal = AbortSignal.any([parent, primary.signal]);
       const stalled = Promise.withResolvers<ChatResult>();
       let timer: ReturnType<typeof setTimeout>, racing = false, visible = false;
+      let attempts = 0;
+      const branch = opts.branchId ?? "default";
+      // One competing request per branch in this process. Only a complete reply can
+      // replace an in-flight stream, and a failed competitor cannot cancel it.
       const watch = (ms = 8000) => {
         clearTimeout(timer);
+        if (secondary || racing || signal.aborted || attempts >= 3) return;
         timer = setTimeout(() => {
-          // Silence permits one competing request. Only the parent deadline or Stop cancels both.
-          if (secondary || signal.aborted || racing) return;
+          if (signal.aborted || racing || attempts >= 3 || racingBranches.has(branch)) return;
+          racingBranches.add(branch);
           racing = true;
-          const other = openAiChat({ ...cfg, model: fallback || cfg.model }, fetchImpl, true);
+          const model = fallback || cfg.model;
+          const other = openAiChat(cfg.backup ?? { ...cfg, model }, fetchImpl, true);
           void other.chat(messages, { ...opts, signal: AbortSignal.any([parent, alternate.signal]), onText: undefined })
             .then(result => {
               if (signal.aborted) return;
@@ -168,13 +188,22 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
         }, ms);
       };
       const run = async () => {
-        const post = () => fetchImpl(url, { method: "POST", headers, redirect: "manual", signal, body: JSON.stringify(body) });
         let unavailable = false;
-        for (const model of models) {
-          if (unavailable && model === cfg.model) continue;
+        for (const connection of connections) {
+          if (unavailable && connection === cfg) continue;
           if (racing) return stalled.promise;
-          body.model = model;
-          watch(5000);
+          const url = connection.baseUrl.replace(/\/+$/, "") + "/chat/completions";
+          const headers = { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(connection.extraHeaders, opts.feature ?? "assistant"), "Content-Type": "application/json", Authorization: "Bearer " + connection.apiKey };
+          body.model = connection.model;
+          const post = async () => {
+            opts.onAttempt?.("start", secondary);
+            const response = await fetchImpl(url, { method: "POST", headers, redirect: "manual", signal, body: JSON.stringify(body) });
+            if (response.status === 429) opts.onAttempt?.("throttled", secondary);
+            else if ([401, 402, 403].includes(response.status)) opts.onAttempt?.("refused", secondary);
+            return response;
+          };
+          attempts++;
+          watch(4000);
           let partial = false;
           try {
             let res = await post();
@@ -189,18 +218,20 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
             }
             if (!res.ok) {
               if (!res.bodyUsed) await res.body?.cancel();
-              if (res.status === 429 || res.status >= 500) continue;
-              if ([401, 403, 404].includes(res.status)) {
+              if (res.status >= 500 || res.status === 429 && !cfg.backup) continue;
+              if ([401, 402, 403, 404, 429].includes(res.status)) {
                 unavailable = true;
                 continue;
               }
               throw new AiProviderError(isRedirect(res) ? "redirect refused" : "HTTP " + res.status);
             }
-            return await completion(res, text => {
+            const result = await completion(res, text => {
               if (signal.aborted) return;
               visible = partial = true;
               opts.onText?.(text);
-            }, watch);
+            }, () => watch());
+            if (!signal.aborted) opts.onAttempt?.("complete", secondary);
+            return result;
           } catch (e) {
             if (signal.aborted) throw signal.reason instanceof AiProviderError ? signal.reason : new AiProviderError("timeout");
             if (partial) { visible = false; opts.onText?.(""); }
@@ -222,6 +253,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
         })]);
       } finally {
         clearTimeout(timer!);
+        if (racing) racingBranches.delete(branch);
         primary.abort();
         alternate.abort();
       }

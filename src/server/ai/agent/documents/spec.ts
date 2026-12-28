@@ -33,15 +33,18 @@ export const fileSpec = z.strictObject({
     z.strictObject({ type: z.literal("paragraph"), text: z.string().max(8000) }),
     z.strictObject({ type: z.literal("list"), items: z.array(z.string().max(800)).min(1).max(100) }),
     z.strictObject({ type: z.literal("table"), ref, columns: z.array(short).min(1).max(32).optional(), caption: short.optional(),
+      register_month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional().describe("YYYY-MM for a blank daily attendance register with names"),
+      max_rank: z.number().int().positive().optional().describe("Keep every student up to this rank, including ties"),
       blank_columns: labelsList.optional(), unpaid_only: z.boolean().optional(), sort_by: short.optional(), descending: z.boolean().optional() }),
     z.strictObject({ type: z.literal("fields"), labels: labelsList, values: z.array(z.string().trim().max(180)).max(24).optional() }),
     z.strictObject({ type: z.literal("signatures"), labels: labelsList }),
     z.strictObject({ type: z.literal("blank_table"), caption: short, columns: labelsList, rows: z.number().int().min(1).max(500) }),
     z.strictObject({ type: z.literal("chart"), ref, kind: kinds, label: short, values: z.array(short).min(1).max(6) }),
     z.strictObject({ type: z.literal("stats"), items: z.array(stat).min(1).max(24) }),
-    z.strictObject({ type: z.literal("person_report"), ref }),
+    z.strictObject({ type: z.literal("person_report"), ref, for_parents: z.boolean().optional().describe("Student progress to share with a family, without staff or finance details") }),
     z.strictObject({ type: z.enum(templates), ref }),
-    z.strictObject({ type: z.literal("parents_meeting") }),
+    z.strictObject({ type: z.literal("parents_meeting"), date: z.string().refine(isRealDate).optional().describe("Meeting date as YYYY-MM-DD when given") }),
+    z.strictObject({ type: z.literal("my_progress") }).describe("Full report for the signed-in learner or linked child"),
     z.strictObject({ type: z.literal("questions"), test: short.optional().describe("Saved test title or ID"),
       bank: section.partial().extend({ batch: short, pattern: z.literal("SSC CGL Tier 1").optional(),
         sections: z.array(section).min(1).max(12).optional(), minutes: z.number().int().min(1).max(600).optional() }).optional(),
@@ -65,13 +68,12 @@ export type Questions = Extract<Input, { type: "questions" }>;
 export type Paper = { type: "paper"; title: string; minutes: number; marks: number; each?: number; sheet?: boolean; keyOnly?: boolean; penalty: string;
   warning?: string;
   origin?: { bank: number; written: number; review: number[]; repeated?: number; pattern?: string };
-  questions: { section: string; stem: string; options: string[]; solution?: string }[] };
+  questions: { section: string; stem: string; options: string[]; answer?: string; solution?: string }[] };
 export type Grid = { type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds>; register?: boolean };
 export type Stat = { label: string; value: Cell; unit: CellType };
-export type Block = Exclude<Input, { ref: string } | { type: "stats" | "questions" | "parents_meeting" | "fields" | "signatures" | "blank_table" }> | Grid | { type: "stats"; items: Stat[] } | Paper;
-export type DocumentSpec = { title: string; subtitle?: string; date: string; blocks: Block[]; landscape?: boolean; letters?: "full" | "half"; slideLimit?: number; print?: PrintLayout; fill?: () => Output };
+export type Block = Exclude<Input, { ref: string } | { type: "stats" | "questions" | "parents_meeting" | "my_progress" | "fields" | "signatures" | "blank_table" }> | Grid | { type: "stats"; items: Stat[] } | Paper;
+export type DocumentSpec = { centre?: string; title: string; subtitle?: string; date: string; blocks: Block[]; landscape?: boolean; letters?: "full" | "half"; slideLimit?: number; print?: PrintLayout; fill?: () => Output };
 export type Output = { bytes: Buffer; parts?: number };
-export const centre = "Gaurav Classes";
 const month = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 export function readableMonths(text: string) {
   return displayDates(text).replace(/\b\d{4}-(?:0[1-9]|1[0-2])\b(?!-\d)/g, s => month.format(new Date(s + "-01T00:00:00Z")));
@@ -139,6 +141,14 @@ export function grid(r: WorkResult, columns = r.columns, title = r.title, kind?:
   const rows = r.rows.map(row => columns.map(c => cellValue(row[c.key] ?? null, c)));
   if (kind && rows.some(row => row.slice(1).some(v => typeof v !== "number" || (kind === "donut" && v < 0))))
     throw new UserError("Exclude missing values and use non-negative amounts for a doughnut.");
+  if (r.source.tool === "person_report" && title === r.title) {
+    title = String(r.source.args.table);
+    r = { ...r, basis: "" };
+  }
+  if (r.source.args.table === "Weak and strong topics") {
+    columns = columns.map(c => c.key === "percent" ? { ...c, label: "Net score" } : c);
+    r = { ...r, basis: "Net score is marks earned after negative marking as a percentage of available marks." };
+  }
   return { type: kind && rows.length >= 3 ? "chart" : "table", title: readableMonths(title), basis: readableMonths(r.basis), columns, rows,
     kind: kind && chartKind(kind, rows.map(r => r[0]), columns[0]) };
 }
@@ -161,6 +171,7 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
   };
   for (const b of spec.blocks) {
     switch (b.type) {
+      case "my_progress": throw new UserError("Use my_progress alone on a learner or parent account.");
       case "parents_meeting": throw new UserError("Choose PowerPoint for the parents' meeting.");
       case "attendance_register": case "daily_receipts": case "marksheet": case "fee_reminders":
         if (b.type === "fee_reminders" && spec.blocks.length !== 1) throw new UserError("Make family letters in their own file.");
@@ -181,7 +192,16 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
         break;
       case "table": {
         const r = get(b.ref);
+        if (r.source.tool === "person_report" && r.source.args.table === "Next 14 days" && r.rows.length === 1 && r.columns.length === 1 && r.rows[0].schedule) {
+          add({ type: "paragraph", text: String(r.rows[0].schedule) });
+          break;
+        }
         let rows = r.rows;
+        const limit = b.max_rank;
+        if (limit) {
+          const rank = column(r, "rank").key;
+          rows = rows.filter(row => Number(row[rank]) > 0 && Number(row[rank]) <= limit);
+        }
         if (b.unpaid_only) {
           const balance = column(r, "balance");
           rows = rows.filter(row => Number(row[balance.key]) > 0);
@@ -201,12 +221,30 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
             for (const row of g.rows) row[taken] = "Not recorded";
           }
         }
+        if (b.register_month) {
+          const student = column(r, "student");
+          const [year, month] = b.register_month.split("-").map(Number);
+          const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+          for (const start of [1, 17]) {
+            if (start > 1) add({ type: "page_break" });
+            const end = Math.min(start + 15, days);
+            const dates = Array.from({ length: end - start + 1 }, (_, i) => ({
+              key: "day_" + (start + i), type: "text" as const, label: String(start + i),
+            }));
+            add({ type: "table", register: true, basis: "", title: start + "–" + end + " " + readableMonths(b.register_month),
+              columns: [student, ...dates], rows: rows.map(row => [row[student.key], ...dates.map(() => "")]) });
+          }
+          break;
+        }
         if (b.blank_columns) {
           const blanks = b.blank_columns.map(s => s.replaceAll("_", " ").replace(/^./, c => c.toUpperCase()));
           if (g.columns.length + blanks.length > 32) throw new UserError("Choose at most 32 columns.");
           g.columns = [...g.columns, ...blanks.map((label, i) => ({ label, type: "text" as const, key: "blank_" + i }))];
           g.rows = g.rows.map(row => [...row, ...blanks.map(() => "")]);
-          g.basis = [g.basis, "Blank fields to fill in — " + blanks.join(", ")].filter(Boolean).join(". ");
+          if (g.columns.length - blanks.length === 1 && blanks.length >= 7 && blanks.every(v => /^\d{1,2}(?: [a-z]+)?$/i.test(v))) {
+            g.register = true;
+            g.basis = "";
+          } else g.basis = [g.basis, "Blank fields to fill in — " + blanks.join(", ")].filter(Boolean).join(". ");
         }
         add(g);
         break;
@@ -240,6 +278,9 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
           add(await paper({ ...b, sets: [set] }));
         }
         break;
+      case "heading":
+        if (blocks.length || b.text !== spec.title) add(b);
+        break;
       default: add(b);
     }
   }
@@ -248,7 +289,7 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
   const print = !letters && ["pdf", "docx"].includes(spec.format) ? printLayout(spec, blocks, formatDate(todayIST(now))) : undefined;
   return { print, title: first?.type === "paper" ? (first.keyOnly ? "Answer key and solutions" : "Question paper") : letters ? "Fee reminders" : readableMonths(spec.title),
     subtitle: first?.type === "paper" || letters || !spec.subtitle ? undefined : displayDates(spec.subtitle), date: formatDate(todayIST(now)), blocks,
-    letters: letters ? spec.half_page ? "half" : "full" : undefined, landscape: spec.landscape };
+    letters: letters ? spec.half_page ? "half" : "full" : undefined, landscape: spec.blocks.some(b => b.type === "table" && b.register_month) || spec.landscape };
 }
 
 export function lines(b: Extract<Block, { type: "heading" | "paragraph" | "list" }>) {

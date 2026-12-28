@@ -25,7 +25,7 @@ export type Prepared =
   | { kind: "error"; message: string }
   | { kind: "preview"; payload: Record<string, unknown>; preview: PreviewLines };
 export type ExecResult = { message: string; link?: { href: string; label: string }; kick?: boolean };
-export type ToolCtx = { previousCalculation?: number; fileIds?: string[]; recentUserText?: string[]; editRows?: Map<string, import("../../students").StudentRow>; omit?: number[]; /** rows read in this conversation, by reference (see work.ts) */ results?: import("./work").WorkResults; signal?: AbortSignal; child?: string; attachments?: string[]; emit?: (event: import("./events").AgentEvent) => void; /** set by the loop once a tool in this turn returned text written by other people (see ToolDefn.untrustedText) */ tainted?: boolean; /** the user's own message, used to catch a model completing a half-typed name */ userText?: string; /** set by the loop when the model reached for a tool or action this account does not hold */ denied?: boolean; db: DB; scope: Scope; ip: string; now: Date; /** the pending action id, used as an idempotency key */ actionId?: string; llm?: ChatLlm; calls?: { n: number } };
+export type ToolCtx = { fileIds?: string[]; recentUserText?: string[]; editRows?: Map<string, import("../../students").StudentRow>; omit?: number[]; /** rows read in this conversation, by reference (see work.ts) */ results?: import("./work").WorkResults; signal?: AbortSignal; child?: string; attachments?: string[]; emit?: (event: import("./events").AgentEvent) => void; /** set by the loop once a tool in this turn returned text written by other people (see ToolDefn.untrustedText) */ tainted?: boolean; /** the user's own message, used to catch a model completing a half-typed name */ userText?: string; /** set by the loop when the model reached for a tool or action this account does not hold */ denied?: boolean; db: DB; scope: Scope; ip: string; now: Date; /** the pending action id, used as an idempotency key */ actionId?: string; llm?: ChatLlm; calls?: { n: number } };
 
 export type ToolDefn<S extends z.ZodType = z.ZodType> = {
   name: string;
@@ -268,8 +268,10 @@ const addStudent = defineTool({
     if (feePlanId && !plan) return err("This fee plan is unavailable. Check the batch settings first.");
     const total = plan && computeFee(plan.totalPaise, 0, plan.gstPercent).totalPaise;
     const lines = [
+      { label: "Admission", value: "No entry → New student at " + branchName },
       { label: "Name", value: c.name },
       { label: "Mobile", value: c.phone },
+      ...dups.map(d => ({ label: "Shared mobile", value: "This phone number already belongs to " + d.name })),
       ...(c.className ? [{ label: "Exam or level", value: c.className }] : []),
       ...(c.school ? [{ label: "Institution", value: c.school }] : []),
       ...(c.guardianName || c.guardianPhone ? [{ label: "Guardian", value: `${c.guardianName}${c.guardianPhone ? ` ${c.guardianPhone}` : ""}`.trim() }] : []),
@@ -280,7 +282,7 @@ const addStudent = defineTool({
         { label: "Payment", value: "No fee will be collected by this admission." },
       ] : []),
     ];
-    return { kind: "preview", payload: { ...c, branchId, batchId: batchId ?? null, feePlanId, planVersion: plan?.updatedAt.toISOString(), confirmDuplicate: dups.length > 0 }, preview: { title: "Add student", lines, warnings: dups.length ? ["This phone number is already used by another student."] : [] } };
+    return { kind: "preview", payload: { ...c, branchId, batchId: batchId ?? null, feePlanId, planVersion: plan?.updatedAt.toISOString(), confirmDuplicate: dups.length > 0 }, preview: { title: "Add student", lines } };
   },
   async execute(ctx, p) {
     // The student and the enrolment commit together or not at all (a nested transaction inside enrolStudent is a savepoint).

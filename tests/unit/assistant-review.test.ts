@@ -121,6 +121,10 @@ it("requires a page for a public figure and keeps its link alongside it", () => 
   const pages = [{ url: "https://example.org/notice", text: "There are 3,421 vacancies." }];
   expect(webAnswer("3,421 vacancies.", pages)).toContain(pages[0].url);
   expect(webAnswer("3,424 vacancies.", pages)).not.toContain("3,424");
+  const bulletin = [{ ...pages[0], text: "Publication date 2026-04-08. There are 3,421 vacancies." }];
+  expect(webAnswer("Published 8 April 2026, with 3,421 posts.", bulletin)).toContain("3,421 posts");
+  expect(webAnswer("Published 8 May 2026.", bulletin)).not.toContain("8 May");
+  expect(webAnswer("Open the official notification (PDF)", pages)).toContain("couldn’t verify");
   expect(webAnswer("[Official notice](https://example.org/notice)", pages)).toContain("couldn’t verify");
 });
 it.each(["Total collected here?", "How many students do we have?", "My attendance percentage?", "When is her fee due?"])("recognises ungrounded records in %s", s => expect(recordQuestion(s)).toBe(true));

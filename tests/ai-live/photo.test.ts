@@ -1,0 +1,55 @@
+import { expect, it, vi } from "vitest";
+import { count as countRows, eq } from "drizzle-orm";
+import { tests, offlineMarks } from "@/db/schema";
+import "@/server/ai/agent/loop";
+import { sample } from "../../scripts/ai-eval/round-facts";
+import { confirmPending, type PendingCard } from "@/server/ai/agent/pending";
+import { marksPreview, paperPreview } from "@/server/ai/agent/web-assessment";
+import type { ToolCtx } from "@/server/ai/agent/tools";
+import type { AgentEvent } from "@/server/ai/agent/events";
+
+it("matches the exact roster, holds ambiguous marks and saves only a confirmed, independently solved draft", async () => {
+  const { db, scopes } = await sample();
+  const events:AgentEvent[]=[];
+  const reply = (content:string)=>({content,toolCalls:[]});
+  const chat=vi.fn().mockResolvedValueOnce(reply('["B"]')).mockResolvedValueOnce(reply('["C"]'));
+  const ctx:ToolCtx = {db,scope:scopes.teacher,ip:"127.0.0.1",now:new Date(),llm:{chat,name:"test",model:"test"},emit:e=>events.push(e)};
+  const count = async () => (await db.select({ n:countRows() }).from(tests))[0].n;
+  const previewAt = (index:number) => {
+    const event = events[index];
+    const card = event?.type === "card" ? event.card as PendingCard : undefined;
+    if (card?.type !== "preview") throw Error("Expected Confirm preview");
+    return card;
+  };
+  const before=await count();
+  const marks=await marksPreview(ctx,"SSC CGL Morning\nMaths quiz    Marks out of 25\nAditi Tiwari  19\nNisha Yadav  22\nAditi  16");
+  expect(marks).toMatchObject({card:{rows:[["Aditi Tiwari","19","Matched"],["Nisha Yadav","22","Matched"],["Aditi","16",expect.stringContaining("full name")]]}});
+  const sheet="SSC CGL Morning\nMaths practice\n1. What is 20% of 350?\nA) 60  B) 70  C) 75  D) 80";
+  await paperPreview(ctx,sheet);
+  expect(chat).toHaveBeenCalledTimes(2);
+  expect(JSON.stringify(chat.mock.calls[1][0])).not.toContain('["B"]');
+  const preview = previewAt(0);
+  expect(preview.preview.lines[0].value).toContain("Key B");
+  expect(await count()).toBe(before);
+  const result=await confirmPending(db,ctx.scope,preview.actionId);
+  expect(result).toMatchObject({ok:true});
+  expect(await count()).toBe(before+1);
+  await confirmPending(db,ctx.scope,preview.actionId);
+  expect(await count()).toBe(before+1);
+  chat.mockResolvedValueOnce(reply('["B"]')).mockResolvedValueOnce(reply('["A"]'));
+  const unsure=await paperPreview({...ctx},sheet);
+  expect(JSON.stringify(unsure)).toContain("Check answer");
+  expect(events).toHaveLength(1);
+  expect(await count()).toBe(before+1);
+  const scores = () => db.select({score:offlineMarks.score}).from(offlineMarks)
+    .where(eq(offlineMarks.test,"Maths quiz")).orderBy(offlineMarks.score);
+  const list = "SSC CGL Morning\nMaths quiz Marks out of 25\nAditi Tiwari 19\nNisha Yadav 22";
+  const duplicated = await marksPreview({...ctx},list+"\nAditi Tiwari 13");
+  expect(JSON.stringify(duplicated)).toContain("Repeated name");
+  expect(events).toHaveLength(1);
+  await marksPreview({...ctx,userText:"Enter these marks"},list);
+  const marksCard = previewAt(1);
+  expect(await scores()).toEqual([]);
+  expect(await confirmPending(db,ctx.scope,marksCard.actionId)).toMatchObject({ok:true});
+  expect(await scores()).toEqual([{score:1900},{score:2200}]);
+},120000);

@@ -19,7 +19,7 @@ it.each(["no headers", "stalled", "slow"])("handles a %s provider and cancels th
           c.enqueue(chunk(main ? "Slow but valid" : "Recovered"));
           c.enqueue(new TextEncoder().encode("data: [DONE]\n\n"));
           c.close();
-        }, main ? 4100 : 30);
+        }, main ? 3900 : 30);
       },
     }), { headers: { "Content-Type": "text/event-stream" } });
   };
@@ -44,7 +44,8 @@ it.each(["", "main", "backup"])("lets a nine-second response win even with fallb
   const answer = llm.chat([]);
   await vi.advanceTimersByTimeAsync(9100);
   expect((await answer).content).toBe("Completed");
-  expect(models).toEqual(["main", fallback || "main"]);
+  expect(models.slice(0, 2)).toEqual(["main", fallback || "main"]);
+  expect(models).toHaveLength(2);
 });
 
 it("ends two silent requests at the shared deadline", async () => {
@@ -61,4 +62,46 @@ it("ends two silent requests at the shared deadline", async () => {
   expect(calls).toBe(2);
   budget.abort();
   await answer;
+});
+
+it("ignores keep-alives and reasoning and lets the spare replace a stalled request", async () => {
+  vi.useFakeTimers();
+  const signals: AbortSignal[] = [], urls: string[] = [];
+  const backup = { baseUrl: "https://spare.test/v1", apiKey: "second-fixture", model: "reserve" };
+  const llm = openAiChat({ baseUrl: "https://example.com", apiKey: "fixture", model: "main", backup }, async (url, init) => {
+    urls.push(String(url));
+    signals.push(init!.signal!);
+    if (signals.length === 2) return Response.json({ choices: [{ message: { content: "Ready" } }] });
+    return new Response(new ReadableStream({
+      start(c) {
+        const blank = new TextEncoder().encode(': ping\n\ndata: {"choices":[{"delta":{"role":"assistant","reasoning":"wait"}}]}\n\n');
+        for (const ms of [1000, 2500, 3700]) setTimeout(() => c.enqueue(blank), ms);
+      },
+    }), { headers: { "Content-Type": "text/event-stream" } });
+  });
+  const winners: boolean[] = [];
+  const reply = llm.chat([], { onAttempt(event, extra) { if (event === "complete") winners.push(extra); } });
+  await vi.advanceTimersByTimeAsync(4050);
+  expect(signals).toHaveLength(2);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect((await reply).content).toBe("Ready");
+  expect(winners).toEqual([true]);
+  expect(urls.slice(1)).toEqual([backup.baseUrl + "/chat/completions"]);
+  expect(signals.every(s => s.aborted)).toBe(true);
+});
+
+it("shares the competing request limit across users of a branch", async () => {
+  vi.useFakeTimers();
+  const starts: boolean[] = [];
+  const stop = new AbortController();
+  const client = openAiChat({ baseUrl: "https://example.com", apiKey: "fixture", model: "main" }, async (_, init) =>
+    new Promise((_, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason))));
+  const requests = Array.from({ length: 4 }, () => client.chat([], { branchId: "same", signal: stop.signal,
+    onAttempt: (event, extra) => { if (event === "start") starts.push(extra); } }));
+  const end = Promise.allSettled(requests);
+  await vi.advanceTimersByTimeAsync(9100);
+  expect(starts.filter(Boolean)).toHaveLength(1);
+  expect(starts).toHaveLength(5);
+  stop.abort();
+  await end;
 });

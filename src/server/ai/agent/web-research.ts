@@ -1,14 +1,16 @@
 import { z } from "zod";
+import { day } from "./web-dates";
+export { day } from "./web-dates";
 import { UserError } from "@/lib/errors";
 import { defineTool, registerTool, type ToolCtx } from "./tools";
 import { guard, sourceGroup } from "./web";
 import { bounded, publicUrl } from "./web-fetch";
-import { official, researchPage } from "./web-reader";
+import { fieldScore, official, researchPage, vacancyCount } from "./web-reader";
 import { search } from "./web-search";
 import { readPictures } from "./attachment-vision";
 
 type Page = Awaited<ReturnType<typeof researchPage>>;
-const input = z.strictObject({ question: z.string().trim().min(3).max(250),
+const input = z.strictObject({ question: z.string().trim().min(3).max(600),
   queries: z.array(z.string().trim().min(2).max(300)).max(5).optional(),
   depth: z.enum(["quick", "standard", "deep"]).optional() });
 const publishers = /(^|\.)(?:thehindu\.com|indianexpress\.com|hindustantimes\.com|business-standard\.com|reuters\.com|bbc\.com|testbook\.com|careerpower\.in|jagranjosh\.com|adda247\.com)$/;
@@ -27,17 +29,6 @@ export function searches(question: string, n: number, now: Date) {
     q + " official " + topic, q + " pdf", q + " updates corrections", q + " analysis", q + " primary sources"])]
     .slice(0, n).map(s => s.slice(0,300));
 }
-const datePattern = /\b(?:20\d\d[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]20\d\d|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*,?\s+20\d\d|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+20\d\d)\b/i;
-export function day(text: string) {
-  const raw = text.replace(/T\d\d:.*/, "").match(datePattern)?.[0];
-  if (!raw) return null;
-  const month = raw.match(/[a-z]{3}/i)?.[0].toLowerCase();
-  const numbers = raw.match(/\d+/g)!.map(Number);
-  const [y,m,d] = month ? [numbers[1], "jan feb mar apr may jun jul aug sep oct nov dec".split(" ").indexOf(month) + 1, numbers[0]]
-    : numbers[0] > 31 ? numbers : numbers.reverse();
-  const date = new Date(Date.UTC(y, m - 1, d));
-  return date.getUTCDate() === d && date.getUTCMonth() === m - 1 ? date.toISOString().slice(0,10) : null;
-}
 const tokens = (s: string) => new Set((s.toLowerCase().match(/[\p{L}\p{M}\d]{3,}/gu) ?? [])
   .filter(t => !/^(the|and|for|are|make|report|this|from|what|compare|find|with|latest|official|please|research|about|that|give|page)$/.test(t)));
 const overlap = (s: string, terms: Set<string>) => [...tokens(s)].filter(t => terms.has(t)).length;
@@ -51,7 +42,7 @@ function topicTerms(question: string) {
 }
 
 // Prefer whole lines (including table rows) and keep short headings with what follows.
-function excerpts(body: string, terms: Set<string>, budget: number) {
+function excerpts(body: string, terms: Set<string>, budget: number, question: string) {
   const parts: string[] = [];
   let current = "";
   for (const line of body.split("\n")) {
@@ -64,7 +55,7 @@ function excerpts(body: string, terms: Set<string>, budget: number) {
     }
   }
   if (current) parts.push(current);
-  const ranked = [...new Set(parts)].map((part,i) => ({ part, i, score: overlap(part, terms) }))
+  const ranked = [...new Set(parts)].map((part,i) => ({ part, i, score: fieldScore(part, question) + overlap(part, terms) }))
     .sort((a,b) => b.score - a.score);
   if (!ranked[0]?.score) return;
   const chosen = [];
@@ -74,25 +65,32 @@ function excerpts(body: string, terms: Set<string>, budget: number) {
     chosen.push({ i: item.i, text });
     budget -= text.length;
   }
-  return { quote: chosen[0].text.slice(0,175), passages: chosen.sort((a,b) => a.i - b.i).map(p => p.text) };
+  return { quote: chosen[0].text, passages: chosen.sort((a,b) => a.i - b.i).map(p => p.text) };
+}
+
+function sourceYear(text: string) {
+  return Math.max(0, ...(text.match(/\b20\d{2}\b/g) ?? []).map(Number));
 }
 
 export function factsFrom(pages: Page[], question: string, total = 9000) {
   const terms = topicTerms(question);
+  const latest = /\b(?:latest|last|newest|current|recent)\b/i.test(question);
   const facts = pages.flatMap(page => {
     const sought = question.match(/\b(?:SSC\s+(?:CGL|CHSL)|UPSSSC\s+PET|IBPS\s+PO|Bank\s+PO|UPSC|RRB\s+NTPC)\b/gi);
     if (sought && !sought.some(exam => (page.title + " " + page.body + " " + page.url).toLowerCase().includes(exam.toLowerCase())) &&
         !official(publicUrl(page.url).hostname)) return [];
-    const evidence = excerpts(page.body, terms, Math.min(1200, Math.floor(total / pages.length)));
+    const evidence = excerpts(page.body, terms, Math.min(1200, Math.floor(total / pages.length)), question);
     if (!evidence) return [];
     const { quote, passages } = evidence;
     const date = day(page.date) ?? day(page.body.match(/(?:issued|published|updated|dated|posted|notice date)\s*(?:on)?\s*[:.-]?\s*.{0,25}/i)?.[0] ?? "");
-    const metric = /(\d[\d,]*)\s+(?:vacancies|posts|openings)\b|(?:vacancies|posts|openings)\s*[:–-]?\s*(\d[\d,]*)/i.exec(quote);
+    const metric = vacancyCount.exec(quote.replace(/approx\.(?=\d)/gi, "approx. "));
     const amount = metric ? Number((metric[1] ?? metric[2]).replaceAll(",", "")) : null;
     const eventDate = day(quote);
     const subject = (quote.match(/\b(?:SSC\s+(?:CGL|CHSL)|UPSSSC\s+PET|IBPS\s+PO|Bank\s+PO|UPSC|RRB\s+NTPC)\b/i)?.[0] ?? "").toUpperCase();
-    return [{ title: page.title, url: page.url, official: rank(page.url) === 2, date, quote, passages, eventDate, vacancies: amount, subject }];
-  }).sort((a,b) => Number(b.official) - Number(a.official) || (b.date ?? "").localeCompare(a.date ?? ""));
+    const year = sourceYear(page.title) || sourceYear(date ?? "") || sourceYear(quote) || null;
+    return [{ title: page.title, url: page.url, official: rank(page.url) === 2, date, year, quote, passages, eventDate, vacancies: amount, subject }];
+  }).sort((a,b) => (latest ? (b.year ?? 0) - (a.year ?? 0) : 0) ||
+    Number(b.official) - Number(a.official) || (b.date ?? "").localeCompare(a.date ?? ""));
   return facts.map((f, i) => {
     const conflict = facts.slice(0, i).find(g => f.subject && g.subject === f.subject &&
       (f.vacancies !== null && g.vacancies !== null && f.vacancies !== g.vacancies ||
@@ -114,15 +112,16 @@ const deadlines = new WeakMap<ToolCtx, number>();
 async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: AbortSignal) {
   const { question, depth = "standard" } = args;
   const [queries, limit] = depth === "deep" ? [5,10] : depth === "quick" ? [2,4] : [3,7];
-  const plan = args.queries?.length ? [...new Set(args.queries)] : searches(question, queries, ctx.now);
+  // Isolated exam years otherwise look like grouped phone digits. Validate the exact
+  // expanded text that will leave the server. Never split digits next to another group.
+  const years = (s:string) => s.replace(/(?<!\d[\s().+-]*)\b(20\d\d)[ -](20\d\d)\b(?![\s().+-]*\d)/g, "$1 to $2");
+  const plan = [...new Set((args.queries?.length ? args.queries : searches(question, queries, ctx.now)).map(years))];
   const clean = await guard(ctx, question);
-  // The local description can say "2023-2025", which looks like a grouped phone
-  // number. Only normalize isolated exam years here. Check every outbound query verbatim.
-  clean(question.replace(/(?<!\d[\s().+-]*)\b(20\d\d)-(20\d\d)\b(?![\s().+-]*\d)/g, "$1 to $2"));
+  clean(years(question));
   plan.forEach(clean);
   const check = await guard(ctx, question, true);
   const stop = new AbortController();
-  const end = deadlines.get(ctx) ?? Date.now() + (depth === "deep" ? 25000 : depth === "quick" ? 9500 : 15500);
+  const end = deadlines.get(ctx) ?? Date.now() + (depth === "deep" ? 25000 : depth === "quick" ? 9500 : 19000);
   deadlines.set(ctx, end);
   const left = end - Date.now();
   if (left < 3500) throw new UserError("Research time is up. Use only the pages already read and say what is still missing. Do not search again.");
@@ -137,17 +136,20 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
     if (!officialSettled && [...leads.keys()].some(url => rank(url) === 2)) return;
     stop.abort();
   }
+  const searchesDone = Promise.withResolvers<void>();
   async function scan(bytes: Buffer, signal: AbortSignal) {
+    // A scan needs a model slot. Keep early PDFs until the concurrent searches release theirs.
+    if (searching) await bounded(searchesDone.promise, signal);
     if (scanned) return "";
     scanned = true;
     const parts = [1,2].map(i => ({ label: "Page " + i, text: "" }));
     await readPictures({ ...ctx, signal }, { pdf: bytes.toString("base64") }, parts, true);
-    return parts[0].text;
+    return parts.map(p => p.text).join("\n");
   }
   async function read(url: string, host?: string) {
     if (signal.aborted || tried.has(url) || tried.size >= limit) return;
     tried.add(url);
-    const page = await track(ctx, "Reading " + publicUrl(url).hostname + " …", () => researchPage(url, check, signal, host, searching ? undefined : scan), p => p.url)
+    const page = await track(ctx, "Reading " + publicUrl(url).hostname + " …", () => researchPage(url, check, signal, host, scan), p => p.url)
       .finally(() => { if (rank(url) === 2) officialSettled = true; });
     if (pages.has(page.url)) return;
     pages.set(page.url, page);
@@ -155,6 +157,7 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
     enough();
   }
   const order = (a: {url:string; title:string}, b: {url:string; title:string}) =>
+    (/\b(?:latest|last|newest|current|recent)\b/i.test(question) ? sourceYear(b.title) - sourceYear(a.title) : 0) ||
     rank(b.url) - rank(a.url) || overlap(b.title, terms) - overlap(a.title, terms);
   // Start a read for each completed query while other searches are still in flight.
   const early: Promise<unknown>[] = [];
@@ -169,6 +172,7 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
     }));
   }
   searching = false;
+  searchesDone.resolve();
   enough();
   await Promise.allSettled(early);
   if (!connected) throw new UserError("Web search is unavailable. I couldn’t verify this. Please send a public notice or PDF.");
@@ -189,7 +193,7 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
 
 registerTool(defineTool({
   name: "research", kind: "read", perm: "assistant.use", untrustedText: true, schema: input,
-  description: "Use first for research, exam calendars, notifications, comparisons, current affairs and topic weightage (default SSC CGL to Tier 1, offer Tier 2). Give a question (3–250 characters) and optionally up to 5 queries (2–300 characters each). Include a broad query alongside official sites. Use one year per query. Cite URLs and dates. For a handout use make_file for a one-page PDF with plain formulas.",
+  description: "Use first for notifications, vacancies, cut-offs, calendars, comparisons, current affairs and topic weightage. New or last means the latest published cycle. Search before asking for a year. For IBPS PO show available stages and categories, year first. Default SSC CGL to Tier 1, offer Tier 2. Give a short question and up to 5 optional queries (2–300 characters each). Include broad and official queries. Cite URLs and dates. For a handout use make_file for a one-page PDF with plain formulas.",
   async prepare(ctx, args) {
     const timeout = AbortSignal.timeout(60000);
     const signal = ctx.signal ? AbortSignal.any([timeout, ctx.signal]) : timeout;
@@ -209,7 +213,7 @@ registerTool(defineTool({
       const card = group.sent ? undefined : group.card;
       group.sent = true;
       return { kind: "answer", card, model: { ref: result?.ref, searched, opened, facts,
-        instruction: "Answer now, without another search. Use only the passages. Link every fact. Compare figures, periods and dates yourself even when note is empty. Prefer current official evidence. State disagreements and missing facts. Count only verified points and offer Find more if short. For SSC CGL weightage state Tier 1 by default and offer Tier 2. Do not infer dates or complete unclear scans." } };
+        instruction: "Answer now from the passages. Link every fact. For a cut-off lead with the newest supported exam year and stage. If a notice lacks a vacancy total, say what it actually states. Compare figures and dates, prefer current official evidence and state disagreements. Count verified points and offer Find more if short. Default SSC CGL weightage to Tier 1 and offer Tier 2. Never infer dates or unclear scans." } };
     } catch (e) {
       ctx.signal?.throwIfAborted();
       const summary = e instanceof UserError ? e.message : "The search did not finish. I could not verify these facts.";

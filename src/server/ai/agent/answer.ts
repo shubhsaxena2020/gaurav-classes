@@ -31,7 +31,7 @@ const value = (token: string) => Number(token.replaceAll(",", "").replace("−",
 
 /** Prior records should not turn the rest of a conversation into a ledger check. */
 export function reusesRecords(request: string, answer: string, verified: number[]) {
-  if (!verified.length || /\b(?:example|explain|draft|imagine|suppose|illustrate|discount|off)\b|\d\s*[-+*/×x]\s*\d/i.test(request)) return false;
+  if (!verified.length || /\b(?:example|explain|draft|imagine|suppose|illustrate|discount|off|revision|practice|exercises?|worksheet)\b|\d\s*[-+*/×x]\s*\d/i.test(request)) return false;
   return /\b(?:that|those|these|them|he|she|his|her|their|same|above|earlier|previous|total|balance|paid|attendance|dues|collections|fees?|students?|batches|rank|marks?|scores?|classes|lessons?|absences?|last|again|remind|miss(?:ed)?)\b/i.test(request)
     || supportedNumbers(answer, verified.join(" ")).some(n => Math.abs(n) >= 100);
 }

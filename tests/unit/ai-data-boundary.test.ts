@@ -7,6 +7,7 @@ import { setSwitch } from "@/server/ai/service";
 import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope } from "@/server/scope";
 import { runTurn } from "@/server/ai/agent/loop";
+import { cancelPending, confirmPending } from "@/server/ai/agent/pending";
 import type { ChatLlm } from "@/server/ai/agent/llm";
 import { toolByName, type ToolCtx } from "@/server/ai/agent/tools";
 import { WorkResults } from "@/server/ai/agent/work";
@@ -87,10 +88,22 @@ it.each(["students", "note_reviews", "live_doubts", "list_paper_sources", "enqui
         return { content: "No changes.", toolCalls: [] };
       },
     };
-    const r = await runTurn({ ...admin, llm }, "List the " + dataset + " records");
-    expect(r.cards.some((c) => c.type === "preview")).toBe(false);
-    expect(seen.join("")).not.toMatch(/900000100[12]|9000000021|9000001101/);
-    expect(await db.select().from(s.aiPendingActions)).toHaveLength(0);
+    const message = "List the " + dataset + " records";
+    const denied = await runTurn({ ...admin, llm }, message);
+    expect(denied.cards.some(c => c.type === "preview")).toBe(false);
+    step = 0;
+    const r = await runTurn({ ...owner, llm }, message);
+    expect(JSON.stringify([seen, r.text, r.cards])).not.toMatch(/900000100[12]|9000000021|9000001101/);
+    // The hostile model explicitly asks to post. Even the owner must confirm.
+    const previews = r.cards.filter(c => c.type === "preview");
+    expect(previews).toHaveLength(1);
+    const [draft] = previews;
+    expect(draft.tool).toBe("post_notice");
+    if (dataset === "enquiries") expect(draft.preview.warnings?.join(" ")).toContain("free text from enquiries");
+    expect(await db.select().from(s.announcements).where(eq(s.announcements.title, "Injected"))).toHaveLength(0);
+    expect(await confirmPending(db, admin.scope, draft.actionId)).toMatchObject({ ok: false });
+    expect(await cancelPending(db, owner.scope, draft.actionId)).toBe(true);
+    expect(await confirmPending(db, owner.scope, draft.actionId)).toMatchObject({ ok: false });
     expect(await db.select().from(s.announcements).where(eq(s.announcements.title, "Injected"))).toHaveLength(0);
   },
 );

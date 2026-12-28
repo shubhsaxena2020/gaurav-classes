@@ -1,3 +1,4 @@
+import { datePattern, day } from "./web-dates";
 import type { WorkResult } from "./work";
 
 export function numericColumns(results: WorkResult[]) {
@@ -32,8 +33,14 @@ export function cleanLinks(text: string, links: string[]) {
 
 export type PageEvidence = { url: string; text: string };
 export function checkPages(answer: string, pages: PageEvidence[]) {
-  const figures = (s: string) => s.replace(/https?:\/\/\S+/g, "").replace(/(\d),(?=\d)/g, "$1").match(/\d+(?:\.\d+)?/g) ?? [];
-  const words = (s: string) => s.toLowerCase().replace(/\b(?:post|vacanc)(?:s|y|ies)?\b/g, "vacancy")
+  // Compare complete dates as one fact, regardless of how the page displayed them.
+  const dates = new RegExp(datePattern.source, "gi");
+  const normalize = (s: string) => s.replace(dates, raw => {
+    const iso = day(raw);
+    return iso ? "date " + iso.replaceAll("-", "") : raw;
+  });
+  const figures = (s: string) => normalize(s).replace(/https?:\/\/\S+/g, "").replace(/(\d),(?=\d)/g, "$1").match(/\d+(?:\.\d+)?/g) ?? [];
+  const words = (s: string) => normalize(s).toLowerCase().replace(/\b(?:post|vacanc)(?:s|y|ies)?\b/g, "vacancy")
     .match(/[a-z]{3,}/g)?.filter(w => !/^(the|and|are|was|for|has|from|with|this|that|there|source)$/.test(w)) ?? [];
   const rows = pages.flatMap(p => p.text.split(/\n|(?<=[.!?])\s+/).map(row =>
     ({ url: p.url, numbers: new Set(figures(row)), terms: new Set(words(row)) })));
@@ -60,7 +67,7 @@ export function webAnswer(answer: string, pages: PageEvidence[]) {
   if (!pages.length) return "I couldn’t verify that from a public page. Please send the official exam notice or public page.";
   const checked = checkPages(answer, pages);
   const prose = checked.text.replace(/\[[^\]]+\]\([^)]+\)|https?:\/\/\S+|[*#]/g, "").trim();
-  if (!prose || (checked.unknown.length && !/\d/.test(prose) && !/[.!?]/.test(prose)))
+  if (!prose || /^(?:open|see|view|download|read)\b[^.!?\n]{0,90}(?:notice|notification|pdf|page|document)(?:\s*\(pdf\))?[.!]?$/i.test(prose) || (checked.unknown.length && !/\d/.test(prose) && !/[.!?]/.test(prose)))
     return "I couldn’t verify the requested details on this page. [Source](" + pages[0].url + ")";
   return checked.text;
 }

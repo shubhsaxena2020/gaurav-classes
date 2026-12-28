@@ -22,6 +22,16 @@ import { live } from "./live";
 import { pageFor } from "../operations";
 
 export const actions = [...students, ...academic, ...schedule, ...teaching, ...office, ...registers, ...family, ...live];
+// Frequent operations fit in one call. Keep their field names visible even before action_help.
+const commonFields: Record<string, string> = {
+  add_student: "name,phone,batch?,branch?",
+  edit_student: "student,changes:{phone?,school?,guardianPhone?}",
+  change_class: "batch,date,start (original HH:MM),action (move/room/cancel),reason (other/exam/illness/weather/teacher_leave/room_unavailable/holiday),newStart?,newEnd?,newDate?,room?",
+  decide_request: "request (student name plus leave, or request id),decision (approve/reject),reason?",
+  enter_marks: "student,batch,test,score,maximum,date?",
+  make_test: "batch,title,date,start,end (HH:MM),durationMin,count,chapter? (omit for any bank questions),publish (boolean)",
+  add_expense: "purpose,amount (rupees),branch?,date?",
+};
 const entry = (ctx: ToolCtx, name: string) => {
   const e = actions.find((a) => a.name === name);
   if (!e?.allowed(ctx.scope.role)) throw new AuthzError();
@@ -119,6 +129,12 @@ async function build(c: ToolCtx, req: Request) {
   }
   if (!plans.length) throw new Ask("No matching records. Which records should change?");
   const lines = plans.map((p) => p.line);
+  const decisions = new Set(rows.map(row => row.decision));
+  if (decisions.size > 1) throw new Ask("Prepare approvals and rejections separately.");
+  const decision = rows[0].decision;
+  const title = decision === "approve" || decision === "reject"
+    ? (decision === "approve" ? "Approve " : "Reject ") + (req.action === "moderate_note" ? "note" : "request")
+    : e.purpose;
   const digest = createHash("sha256")
     .update(
       JSON.stringify(
@@ -131,10 +147,20 @@ async function build(c: ToolCtx, req: Request) {
   const preview: Preview = {
     kind: "preview",
     payload: { ...req, child: c.child, digest },
-    preview: { title: (prior ? "Undo · " : "") + e.purpose + (lines.length > 1 ? " (" + lines.length + ")" : ""), lines },
+    preview: { title: (prior ? "Undo · " : "") + title + (lines.length > 1 ? " (" + lines.length + ")" : ""), lines },
   };
   return { preview, plans, scope:ctx.scope };
 }
+// A single uploaded list is reconstructed from the stored table, never from model-supplied rows.
+export async function previewStudentImport(ctx: ToolCtx, rows: Record<string, string>[]) {
+  try {
+    return (await build(ctx, schema.parse({ action: "add_student", values: rows }))).preview;
+  } catch (e) {
+    if (e instanceof Ask) return { kind: "clarify" as const, question: e.message, options: e.options };
+    throw e;
+  }
+}
+
 registerTool(
   defineTool({
     name: "do_action",
@@ -143,6 +169,10 @@ registerTool(
     schema,
     description:
       "Preview one dashboard action, or up to 50 of the same action as a values array. Check action_help first. Only for an explicit request in the user's own message. Use undo for Undo that.",
+    forRole: role => [
+      "Preview only explicit user changes. Pass action and a values object with these exact keys. Use action_help for other actions or details. Copy masked references including PHONE verbatim into fields, the server resolves them. Never request unmasking. Use action undo with empty values.",
+      ...actions.filter(a => a.allowed(role) && commonFields[a.name]).map(a => a.name + "(" + commonFields[a.name] + ")"),
+    ].join("\n"),
     async prepare(ctx, req) {
       try {
         const screen = Object.hasOwn(screens,req.action);
