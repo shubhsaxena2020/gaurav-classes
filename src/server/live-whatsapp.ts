@@ -1,3 +1,4 @@
+import { demoLive, liveFetch } from "./live-provider";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { liveClasses, liveWa, liveWaConsent, notificationEvents, notificationRecipients as recipients, students } from "@/db/schema";
@@ -7,7 +8,7 @@ import { members } from "./live-members";
 import { enqueue, registerJob } from "./jobs";
 import { rowsOf } from "./rows";
 
-export const whatsappEnabled = () => !!(process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_ID && process.env.WHATSAPP_TEMPLATE);
+export const whatsappEnabled = () => !demoLive() && !!(process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_ID && process.env.WHATSAPP_TEMPLATE);
 
 export function liveAudience(batchId: string) {
   return and(eq(students.active, true), isNull(students.deletedAt),
@@ -28,7 +29,7 @@ export async function queueWhatsapp(tx: DB, eventId: string) {
 }
 
 export async function sendTemplate(phone: string, fields: string[]) {
-  const res = await fetch("https://graph.facebook.com/v27.0/" + encodeURIComponent(process.env.WHATSAPP_PHONE_ID!) + "/messages", {
+  const res = await liveFetch("https://graph.facebook.com/v27.0/" + encodeURIComponent(process.env.WHATSAPP_PHONE_ID!) + "/messages", {
     method: "POST", signal: AbortSignal.timeout(7000), cache: "no-store",
     headers: { Authorization: "Bearer " + process.env.WHATSAPP_TOKEN, "Content-Type": "application/json" },
     body: JSON.stringify({ messaging_product: "whatsapp", to: "91" + phone, type: "template",
