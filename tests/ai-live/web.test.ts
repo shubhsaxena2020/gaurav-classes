@@ -214,6 +214,13 @@ describe("direct reader", () => {
     page(makePagedPdf([["The admission test has two papers."]]), "application/pdf");
     expect((await readPage(url, "papers", noop)).quote).toContain("two papers");
   });
+  it("keeps the release lead ahead of the ministry navigation",async()=>{
+    const lead="The Commission opened a new regional office in Hyderabad on Monday.";
+    page("<main>Home News Posted On: 28 DEC 2026 2:05PM by PIB Delhi "+lead+" More links.<textarea>Hidden form value</textarea></main>");
+    const result=await readPage("https://www.pib.gov.in/release","news",noop);
+    expect(result).toMatchObject({official:true,quote:lead});
+    expect(result.excerpts).not.toContain("Hidden form value");
+  });
   it("ranks a late passage, omits scripts and quotes extracted text exactly", async () => {
     const words = "Filler and other text. ".repeat(1000) + "CGL vacancy notice published today.";
     page("<title>SSC</title><script>alert(1)</script><main>" + words + "</main>");

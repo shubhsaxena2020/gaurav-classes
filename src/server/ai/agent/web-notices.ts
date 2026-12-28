@@ -19,13 +19,15 @@ export const boards:Board[] = [
   { name:"RRB", subject:/ntpc|non.technical popular/i, listing:"https://www.rrbkolkata.gov.in/", seeds:[
     "https://www.rrbkolkata.gov.in/file/CBT-1%20Tentative%20Exam%20Date%2006%202025%20NTPC%20Graduate%20English.pdf",
     "https://www.rrbkolkata.gov.in/file/Objection%20Tracker%20CBT%20I%2006-2025%20NTPC%20Graduate%20English.pdf"] },
-  { name:"UPSSSC", subject:/\bupsssc\b/i, listing:"https://upsssc.gov.in/OuterPages/View_Advertisement.aspx", seeds:[] },
+  { name:"UPSSSC", subject:/\bupsssc\b/i, listing:"https://upsssc.gov.in/OuterPages/View_Advertisement.aspx", seeds:[
+    "https://upidadv.up.gov.in/upload/PublicationRequest/168413/UPSSSCLKO070525Notice638822208905855378.pdf"] },
   { name:"UP Police", subject:/up police|uppbpb|उत्तर प्रदेश पुलिस/i, listing:"https://www.uppbpb.gov.in/Home/Notice", seeds:[
     "https://www.uppbpb.gov.in/FilesUploaded/Notice/Notice_Constable_2026eb1b9005-fc79-4111-bc25-4b935dc60727.pdf"] },
   { name:"NDA", subject:/\bnda\b|national defence academy/i, listing:"https://www.upsc.gov.in/exam-notification/", seeds:[
     "https://upsc.gov.in/uploads/2026/09/Notif-NDANA-I-27-Engl-02122027.pdf"] },
   { name:"Airforce", subject:/afcat|air ?force/i, listing:"https://www.careerairforce.gov.in/notification", seeds:[
-    "https://www.careerairforce.gov.in/sites/default/files/2026-11/Notification-for-AFCAT-2027.pdf"] },
+    "https://www.careerairforce.gov.in/sites/default/files/2026-11/Notification-for-AFCAT-2027.pdf",
+    "https://www.careerairforce.gov.in/sites/default/files/inline-files/AFCAT-Cycle-02-2026-Notification.pdf"] },
   { name:"TGT", subject:/\btgt\b|trained graduate teacher/i, listing:"https://upessc.up.gov.in/", seeds:[] },
   { name:"CTET",subject:/\bctet\b|central teacher eligibility test/i,listing:"https://ctet.nic.in/information-bulletin/",seeds:[
     "https://cdnbbsr.s3waas.gov.in/s3443dec3062d0286986e21dc0631734c9/uploads/2026/05/202605111250310617.pdf"] },
@@ -33,8 +35,9 @@ export const boards:Board[] = [
     "https://sbi.bank.in/documents/77530/57941334/18062026_1_Detailed_Adv.2026.pdf/1f1a9532-8a2f-6e59-08a0-616d62a497b1"] },
 ];
 // Scope the document index to the public plan after the planner chose research.
+export function boardsFor(plan:string){return boards.filter(b=>b.subject.test(plan))}
 export function boardFor(plan:string){
-  const found=boards.filter(b=>b.subject.test(plan));
+  const found=boardsFor(plan);
   return found.length===1?found[0]:undefined;
 }
 function site(board:Board,url:string){
