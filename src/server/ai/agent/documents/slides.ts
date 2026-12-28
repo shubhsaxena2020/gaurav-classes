@@ -19,7 +19,7 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
   function slide(title: string, note = "", cover = false) {
     if (++parts > 200) throw new UserError("Split this presentation into shorter reports.");
     const s = deck.addSlide();
-    s.addNotes([["Source", centre, note || doc.title, doc.date].filter(Boolean).join(" · ")]);
+    s.addNotes(["Source", centre, note || doc.title, doc.date].filter(Boolean).join(" · "));
     s.background = { color: cover ? navy : white };
     if (doc.logo) s.addImage({ data: doc.logo, x: .64, y: .13, w: .52, h: .52 });
     const footer = [doc.address, doc.signature && doc.signature + " __________"].filter(Boolean).join("       ");
@@ -132,14 +132,26 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
       if (graphs.length + extra.length >= 2) break;
     }
   }
+  for (const b of doc.blocks) {
+    if (b.type !== "stats" || graphs.length + extra.length >= 2) continue;
+    for (const [unit, items] of Map.groupBy(b.items, item => item.unit)) {
+      if (items.length < 2 || !numeric(unit) || !items.every(item => typeof item.value === "number") || graphs.length + extra.length >= 2) continue;
+      extra.push({ type: "chart", kind: "bar", title: doc.title, basis: "Summary figures",
+        columns: [{ key: "label", label: "Measure", type: "text" }, { key: "value", label: "Value", type: unit }],
+        rows: items.map(item => [item.label, item.value]) });
+    }
+  }
   const single = [...graphs, ...extra];
-  if (single.length === 1 && single[0].rows.length > 1 && single[0].rows.length <= 9) {
+  if (single.length === 1 && single[0].rows.length > 1 && single[0].rows.length <= (single[0].kind === "donut" ? 12 : 9)) {
     const g = single[0], unit = g.columns[1].type;
     const high = Math.max(...g.rows.map(r => Number(r[1])));
     extra.push({ ...g, kind: "bar", title: "Gap to the highest " + g.columns[1].label.toLowerCase(),
       columns: [g.columns[0], { key: "gap", label: unit === "percent" ? "Gap in percentage points" : "Gap", type: unit === "percent" ? "number" : unit }],
       rows: g.rows.map(r => [r[0], Math.round((high - Number(r[1])) * 1000) / 1000]) });
   }
+  const figures = records.some(g => g.columns.some(c => numeric(c.type))) || doc.blocks.some(b => b.type === "stats");
+  if (figures && (!single.length || single.length === 1 && single[0].rows.length === 1))
+    throw new UserError("Choose at least two labelled figures from the records for a presentation with two charts.");
   if ((graphs.length || extra.length) && doc.slideLimit && doc.slideLimit < 3)
     throw new UserError("Use at least three slides for a title and two charts.");
   slide(doc.title, doc.subtitle, true);

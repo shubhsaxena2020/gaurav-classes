@@ -221,6 +221,8 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
         }
         const g = grid({ ...r, rows }, b.columns?.map(k => column(r, k)), b.caption);
         if (r.source.args.dataset === "teacher_work") {
+          g.columns = g.columns.map(c => c.key === "sum_taken" ? { ...c, label: "Classes taken" } :
+            c.key === "sum_covered" ? { ...c, label: "Classes covered" } : c);
           const taken = g.columns.findIndex(c => c.key === "taken" || c.key === "sum_taken");
           if (taken >= 0 && !g.rows.some(row => Number(row[taken]) > 0)) {
             g.columns[taken] = { key: "taken", label: "Classes taken", type: "text" };

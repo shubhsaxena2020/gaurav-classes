@@ -197,7 +197,7 @@ export async function reportDocument(ctx: ToolCtx, source: CardSource, full = fa
           const sorted = topics.rows.filter(r => typeof r.percent === "number").sort((a, b) => Number(a.percent) - Number(b.percent));
           const weak = sorted[0], strong = sorted.at(-1);
           if (strong && weak && strong.percent !== weak.percent)
-            blocks.unshift({ type: "paragraph", text: "Strongest topic: " + strong.topic + ". Practise " + weak.topic + " next." });
+            blocks.unshift({ type: "paragraph", text: strong.topic + " went well. Practise " + weak.topic + " next." });
           const scores = grid(topics, topics.columns, "Net scores by topic");
           const i = scores.columns.findIndex(c => c.key === "percent");
           if (i >= 0 && scores.rows.some(r => Number(r[i]) < 0)) {
