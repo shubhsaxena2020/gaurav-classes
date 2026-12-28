@@ -204,7 +204,7 @@ export async function refreshReport(ctx: ToolCtx, source: CardSource): Promise<L
   if (tool === "make_chart") {
     // Never accept rows, a caller-supplied reference, or nested chart sources from the browser.
     const { input, ...chart } = args;
-    const base = refreshSource.extend({ tool: z.enum(["query_data", "person_report"]) }).parse(input);
+    const base = refreshSource.extend({ tool: z.enum(["query_data", "person_report", "insights"]) }).parse(input);
     const { table, ...params } = base.args;
     ctx = { ...ctx, results: new WorkResults() };
     await refreshReport(ctx, { tool: base.tool, args: params });
