@@ -35,7 +35,7 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
     return s;
   }
   function prose(title: string, value: string) {
-    const chunks = value.match(/[\s\S]{1,380}(?:\s|$)|[\s\S]{1,380}/g) ?? [];
+    const chunks = doc.slideLimit && value.length <= 650 ? [value] : value.match(/[\s\S]{1,380}(?:\s|$)|[\s\S]{1,380}/g) ?? [];
     for (const chunk of chunks.slice(0, doc.slideLimit ? doc.slideLimit - parts : undefined)) slide(title).addText(chunk.trim(), { ...fit, x: .64, y: 2, w: width, h: 4.3,
       fontSize: chunk.length > 180 ? 21 : 27, color: navy, paraSpaceAfter: 12 });
   }
@@ -76,7 +76,7 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
     const fmt = unit === "rupees" ? '"₹"#,##0' : unit === "percent" ? '0.0"%"' : "#,##0";
     if (donut && g.rows.length > 12) throw new UserError("Use at most 12 categories for a doughnut.");
     const chunk = donut ? 12 : 9;
-    const ordered = line || donut ? g.rows : [...g.rows].sort((a, b) => Number(b[1]) - Number(a[1]));
+    const ordered = line || donut || g.ordered ? g.rows : [...g.rows].sort((a, b) => Number(b[1]) - Number(a[1]));
     for (let i = 0; i < g.rows.length; i += chunk) {
       if (doc.slideLimit && parts >= doc.slideLimit) break;
       const rows = ordered.slice(i, i + chunk);
@@ -113,6 +113,32 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
         barDir: labels.some(l => l.length > 15) ? "bar" : "col", barGrouping: g.kind === "stacked" ? "stacked" : "clustered",
       });
     }
+  }
+  // Keep short explanations and examples with their heading when a slide budget is supplied.
+  if (doc.slideLimit && doc.blocks.every(b => ["heading", "list", "paragraph", "page_break"].includes(b.type))) {
+    const groups: { title: string; body: string[] }[] = [];
+    for (const block of doc.blocks) {
+      if (block.type === "heading") groups.push({ title: block.text, body: [] });
+      if (block.type !== "list" && block.type !== "paragraph") continue;
+      if (!groups.length) groups.push({ title: doc.title, body: [] });
+      groups.at(-1)!.body.push(...lines(block));
+    }
+    const sections = groups.filter(g => g.body.length);
+    while (sections.length >= doc.slideLimit) {
+      const last = sections.pop()!;
+      sections.at(-1)!.body.push(last.title, ...last.body);
+    }
+    if (sections.some(g => g.body.join(" ").length > 650))
+      throw new UserError("The text needs more slides at reading size. Shorten it or raise the slide limit.");
+    doc = { ...doc, blocks: sections.flatMap(g => [
+      { type: "heading" as const, text: g.title }, { type: "paragraph" as const, text: g.body.join("\n") },
+    ]) };
+  }
+  // When narrative would consume the budget, give the requested tables and
+  // figures the same priority as charts, including one-row chart fallbacks.
+  if (doc.slideLimit && doc.blocks.filter(b => b.type !== "heading" && b.type !== "page_break").length >= doc.slideLimit) {
+    const priority = (b: typeof doc.blocks[number]) => b.type === "table" || b.type === "stats";
+    doc = { ...doc, blocks: [...doc.blocks.filter(priority), ...doc.blocks.filter(b => !priority(b))] };
   }
   const records = doc.blocks.filter((b): b is Grid => (b.type === "chart" || b.type === "table") && b.rows.length > 0);
   const graphs = records.filter(g => g.type === "chart");

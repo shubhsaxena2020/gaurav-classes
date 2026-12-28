@@ -25,9 +25,16 @@ async function snapshot(ctx: ToolCtx, block: Questions, state: Selection) {
   if (block.bank && !block.test) return selectBank(ctx, block.bank, state);
   const name = block.test;
   if (!name || block.bank) throw new UserError("Choose either a saved test or a question bank request.");
-  const tests = await listTests(ctx.db, ctx.scope, ctx.now);
+  const tests = (await listTests(ctx.db, ctx.scope, ctx.now)).filter(t =>
+    !block.batch || t.batchName.toLowerCase() === block.batch.trim().toLowerCase());
   const exact = tests.filter(t => t.id === name || t.title.toLowerCase() === name.toLowerCase());
-  const matches = exact.length ? exact : tests.filter(t => matchesTest(t, name));
+  let matches = exact.length ? exact : tests.filter(t => matchesTest(t, name));
+  if (matches.length > 1) {
+    // A preceding scoped lookup can have resolved a duplicate title to one ID.
+    const last = ctx.results?.all().findLast(r => r.source.args.dataset === "tests");
+    if (last?.rows.length === 1 && matches.some(t => t.id === last.rows[0].test_id))
+      matches = matches.filter(t => t.id === last.rows[0].test_id);
+  }
   if (matches.length !== 1) throw new UserError(matches.length ? "Several tests have that title. Use the test ID." : "Choose a saved test from your classes.");
   const { test, questions } = await getTestForStaff(ctx.db, ctx.scope, matches[0].id, ctx.now);
   if (!questions.length) throw new UserError("Add questions to this test first.");
