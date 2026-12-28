@@ -424,3 +424,26 @@ describe("streaming assistant", () => {
     await expect(runTurn({ ...ctx(desk), attachments: [saved.id] }, "Use this file")).rejects.toThrow();
   });
 });
+
+it("uses the model's navigation decision across six account situations", async () => {
+  for (const [scope, question, page, href] of [
+    [owner, "Where can I see the whole centre?", "centre", "/centre"],
+    [desk, "Can you take me to the fee screen?", "fees", "/fees"],
+    [teacher, "Show me where I'll be teaching next week", "calendar/week", "/calendar/week"],
+    [student, "I want to sit my paper now", "tests", "/learn/tests"],
+    [parent, "Where can I see how she did on tests?", "tests", "/parent/results"],
+    [student, "Where are class announcements?", "announcements", "/notices"],
+  ] as const) {
+    const result = await propose(scope, "open_page", { page, only: true }, question);
+    expect(result.cards).toContainEqual(expect.objectContaining({ type: "link", href }));
+  }
+});
+
+it("normalises leave dates and class and phone values supplied to tools", async () => {
+  const day = await propose(parent, "do_action", { action: "ask_leave",
+    values: { from: "tomorrow", to: "friday", kind: "leave", reason: "family event" } }, "Please request leave tomorrow to Friday for a family event");
+  expect(day.outcome, day.text).toBe("preview");
+  const admission = await propose(desk, "add_student", { name: "Test Visitor", phone: "91234 56321", className: "9th" },
+    "Admit Test Visitor with mobile 91234 56321 for 9th class");
+  expect(admission.outcome, admission.text).toBe("preview");
+});

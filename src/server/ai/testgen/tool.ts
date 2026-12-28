@@ -10,7 +10,7 @@ const schema = z.object({
   exam: z.string().optional().describe("Exam pattern to follow, for example SSC CGL Tier 1"),
   subject: z.string().optional().describe("Subject or topic area, for example Quantitative Aptitude"),
   count: z.number().int().min(1).max(MAX_QUESTIONS).optional().describe("Number of questions (default 20)"),
-  difficulty: z.enum(["easy", "medium", "hard", "mixed"]).optional(),
+  difficulty: z.enum(["mixed", "easy", "medium", "hard"]).optional(),
   instructions: z.string().optional().describe("Free-text wishes, for example only trigonometry, tougher quant, like the 2024 paper"),
   durationMin: z.number().int().min(1).max(300).optional(),
   marks: z.number().positive().optional().describe("Marks per question"),
