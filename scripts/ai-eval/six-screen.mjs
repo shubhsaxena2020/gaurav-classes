@@ -50,8 +50,12 @@ async function snapshot(id) {
 }
 async function fresh(p) {
   const b=p.getByRole("button",{name:"New chat",exact:true});
+  if(eighth)await p.waitForFunction(()=>Array.from(document.querySelectorAll("button")).some(b=>b.textContent.includes("Past chats")&&!b.disabled));
   if(await b.isEnabled()){
     await b.click();
+    if(eighth)await p.getByTestId("assistant-user-msg").first().waitFor({state:"hidden",timeout:3500}).catch(async()=>{
+      if(await b.isEnabled())await b.click();
+    });
     await p.getByTestId("assistant-user-msg").first().waitFor({state:"hidden"});
     await p.getByText("Opening chat…",{exact:true}).waitFor({state:"hidden"});
   }
@@ -78,8 +82,9 @@ async function turn(p,id,question,file) {
   await send.click();
   const r=await response;
   await send.or(p.getByTestId("assistant-confirm")).first().waitFor({timeout:280000});
-  const ms=Date.now()-start, timing=end();
   const reply=p.getByTestId("assistant-reply").last();
+  if(eighth)await reply.getByText(/Opening (preview|card)…/).first().waitFor({state:"hidden",timeout:12000});
+  const ms=Date.now()-start, timing=end();
   const visible=await reply.innerText({timeout:3500}).catch(()=>"");
   const links=await reply.locator("a").evaluateAll(nodes=>nodes.map(a=>a.href));
   const row={id,question,ms,...timing,status:r.status(),visible,links};
@@ -112,14 +117,14 @@ async function run(role,items) {
   try{
     if(mode==="setup"){
       if(!eighth)await p.screenshot({path:root+"setup.png"});
-      const db=await snapshot("start");
+      const db=await snapshot(eighth&&process.env.SEED_CHECK||"start");
       console.log("sample",db.students.length,db.batches.length,db.available.filter(n=>n.includes("request")));
       return;
     }
     for(const item of items){
       const {id,question,formats,file}=item;
       const prior=existsSync(root+dir+id+".json")?read(dir+id):null;
-      const changing=mode==="changes"||mode==="recheck";
+      const changing=mode==="changes"||mode==="recheck"||mode==="repeat";
       const reverseOnly=changing&&prior?.single&&!existsSync(root+dir+id+"-reverse.json");
       if(prior&&!reverseOnly&&(!formats||existsSync(root+dir+id+"-slides.json"))&&(!item.follow||existsSync(root+dir+id+"-next.json")))continue;
       await fresh(p);
@@ -129,7 +134,7 @@ async function run(role,items) {
       }else if(resume||item.history){
         await p.getByRole("button",{name:"Past chats",exact:true}).click();
         const titles=p.getByRole("dialog").locator("li button:first-child");
-        const pick=resume?titles.filter({hasText:(item.origin??question).slice(0,37)}):titles;
+        const pick=resume&&!(eighth&&reverseOnly)?titles.filter({hasText:(item.origin??question).slice(0,37)}):titles;
         await pick.first().click();
         await p.getByTestId("assistant-user-msg").first().waitFor();
         await p.getByText("Opening chat…",{exact:true}).waitFor({state:"hidden"});
@@ -177,7 +182,8 @@ try{
   await Promise.all(Array.from({length:Math.min(3,queue.length)},async()=>{
     for(let i=0;i<5&&queue.length;i++){
       const role=queue.shift();
-      try{await run(role,cases.filter(c=>c.role===role))}catch(e){errors.push(role);console.log("ERROR",role,e.message.slice(0,130))}
+      const selected=cases.filter(c=>c.role===role);
+      try{await run(role,eighth&&mode==="study"&&process.env.STUDY_PART==="first"?selected.slice(0,36):selected)}catch(e){errors.push(role);console.log("ERROR",role,e.message.slice(0,130))}
     }
   }));
   if(errors.length)process.exitCode=1;
