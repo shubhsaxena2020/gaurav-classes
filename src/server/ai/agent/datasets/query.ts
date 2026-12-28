@@ -39,7 +39,7 @@ export function compare(a: Cell, b: Cell) {
   return typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), "en", { numeric: true, sensitivity: "base" });
 }
 
-function filtered(data: Row[], columns: Column[], filters: Query["filters"], basis: string[]) {
+function filtered(data: Row[], columns: Column[], filters: Query["filters"], basis: string[], live = false) {
   let rows = data;
   for (const { column: k, op, value } of filters ?? []) {
     const c = findColumn(columns, k);
@@ -61,7 +61,9 @@ function filtered(data: Row[], columns: Column[], filters: Query["filters"], bas
     };
     const choice = ["is", "in", "not", "contains"].includes(op);
     const valid = [...new Set(data.map(r => r[k]).filter(v => v != null))];
-    if (choice && c.type === "text" && valid.length && values.some(v => !valid.some(x => matches(x, v))))
+    // A live room can have no open doubts, no replay or nobody left to join.
+    const emptyAllowed = live && (k === "room" || k === "status");
+    if (!emptyAllowed && choice && c.type === "text" && valid.length && values.some(v => !valid.some(x => matches(x, v))))
       throw new UserError("No such " + k + ". Recorded values include " + valid.slice(0, 30).join(", ") + ".");
     const hit = new Set<Cell>();
     rows = rows.filter(r => {
@@ -238,7 +240,7 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
     basis.push(date.label + " " + (from ?? "start") + " through " + (to ?? "latest") + " (India)");
     if (!range.summary) data = data.filter(r => r[date.key] && (!from || String(r[date.key]) >= from) && (!to || String(r[date.key]) <= to));
   }
-  const input = remote ? [] : filtered(data, ds.columns, filters, basis);
+  const input = remote ? [] : filtered(data, ds.columns, filters, basis, ds.name.startsWith("live_"));
   const count = remote?.n ?? input.length;
   const active = ["students", "batches"].includes(ds.name) ? input.filter(r => r.status === "active").length : undefined;
   const output = grouped ? aggregate(input, ds.columns, q, basis) : { rows: input, columns: ds.columns };

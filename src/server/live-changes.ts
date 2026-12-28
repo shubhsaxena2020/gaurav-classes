@@ -32,6 +32,21 @@ export function joiningDetails(provider: "meet" | "zoom" | "youtube", link: stri
     meetingId: meeting?.meetingId ?? "", passcode: meeting?.passcode ?? "", managed: false, reusable: false };
 }
 
+export async function resendClassLink(tx: DB, s: Scope, room: Room) {
+  const current = await roomFor(tx, s, room.id, true);
+  if (!can(s.role, "live.host") || (s.role === "teacher" && current.hostId !== s.userId)) throw new AuthzError();
+  if (current.endedAt || current.link !== room.link || !!current.startedAt !== !!room.startedAt || current.batchId !== room.batchId)
+    throw new UserError("The class changed. Check the joining details again.");
+  const kind = current.startedAt ? "class_started" : "class_planned";
+  // As for moves, retain the inbox history and transfer the unique live link to the latest notice.
+  const previous = await tx.update(notificationEvents).set({ liveClassId: null })
+    .where(and(eq(notificationEvents.liveClassId, room.id), eq(notificationEvents.kind, kind))).returning({ id: notificationEvents.id });
+  if (previous.length) await tx.update(liveWa).set({ status: "skipped" }).where(and(
+    eq(liveWa.eventId, previous[0].id), inArray(liveWa.status, ["queued", "retry"])));
+  await classNotice(tx, s, current, kind);
+  await logRoom(tx, s, current, "resend");
+}
+
 type Edit = { op: "move"; at: Date } | { op: "cancel" | "remove_replay" } | { op: "link"; details: ReturnType<typeof joiningDetails> };
 export async function editLiveRoom(db: DB, s: Scope, id: string, edit: Edit) {
   if (!can(s.role, "live.host")) throw new AuthzError();
