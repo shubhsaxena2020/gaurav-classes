@@ -11,8 +11,8 @@ import type { ChatCard } from "@/server/ai/agent/loop";
 import type { Role } from "@/lib/permissions";
 import { Badge, Button, Card } from "@/components/ui";
 import { Dialog } from "@/components/ui/dialog";
-import { emptyReply, requestTurn, type Reply } from "./assistant-stream";
-import { Answer as Markdown, DataTable } from "./assistant-markdown";
+import { emptyReply, requestTurn, watchReply, type Reply } from "./assistant-stream";
+import { Answer as Markdown, answerText, DataTable } from "./assistant-markdown";
 import { allowedPage, nextButtons } from "./assistant-buttons";
 import { chatHome, openChat } from "@/actions/assistant-chats";
 import { Composer } from "./assistant-composer";
@@ -266,25 +266,16 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
   // A reload loses the response stream, but the server still owns the claimed turn.
   useEffect(() => {
     if (!waiting || thread === undefined) return;
-    let live = true;
-    let timer: ReturnType<typeof setTimeout>;
-    async function refresh(id: string) {
-      try {
-        const next = await openChat(id);
-        if (!live) return;
-        if (!next.at(-1)?.working) {
-          setMsgs(next);
-          setNotice(next.at(-1)?.role === "user" && !next.at(-1)?.stopped ? "The reply was interrupted. Edit your message to try again." : "");
-          return;
-        }
-      } catch {
-        if (!live) return;
-        setNotice("Reconnecting to this chat…");
-      }
-      timer = setTimeout(() => refresh(id), 2000);
-    }
-    timer = setTimeout(() => refresh(thread), 1000);
-    return () => { live = false; clearTimeout(timer); };
+    return watchReply(() => openChat(thread), next => {
+      const tail = next.at(-1);
+      if (tail?.working) { setNotice(""); return false; }
+      setMsgs(next);
+      setNotice(!tail ? "This chat is no longer available." : tail.role === "user" && !tail.stopped ? "The reply was interrupted. Edit your message to try again." : "");
+      return true;
+    }, expired => {
+      setNotice(expired ? "Couldn’t reconnect after a minute. Check your connection and reopen this chat to see if the reply was saved." : "Reconnecting to this chat…");
+      if (expired) setMsgs(prev => prev.map(m => m.id === waiting ? { ...m, working: false } : m));
+    });
   }, [waiting, thread]);
 
   const activeId = useRef("");
@@ -305,16 +296,16 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
       if (!response.ok || !(await response.json()).stopped) setNotice("Couldn’t confirm Stop. Check the chat before sending again.");
     } catch { setNotice("Couldn’t reach the server to stop this message."); }
   }
-  const retry = useRef<{ reply: Reply; id: string; message: string; files: File[]; attachments: string[] } | null>(null);
+  const retries = useRef(new Map<string, { reply: Reply; id: string; message: string; files: File[]; attachments: string[] }>());
   async function send(prompt?: string, retryLast = false) {
-    const previous = retry.current;
+    const previous = thread === undefined ? undefined : retries.current.get(thread);
     const message = (retryLast && previous ? previous.message : prompt ?? text).trim();
     if (!message || disabled || request.current) return;
     const attached = retryLast && previous ? previous.files : prompt ? [] : files;
     const resume = !prompt && previous?.message === message && previous.files.length === attached.length && attached.every((f, i) => f === previous.files[i]);
     const { id, attachments } = resume ? previous : { id: clientId(), attachments: [] as string[] };
-    retry.current = null;
     const conversation = thread ?? clientId();
+    retries.current.delete(conversation);
     setThread(conversation);
     setEditing(false);
     const controller = new AbortController();
@@ -341,9 +332,9 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
       const reply = await requestTurn(message, attached, signal, update, id, attachments, conversation, resume ? previous.reply : undefined);
       if (signal.aborted) return;
       update(reply);
-      if (controller !== request.current) return;
       if (reply.offline || reply.error) {
-        retry.current = { reply, id, message, files: attached, attachments };
+        retries.current.set(conversation, { reply, id, message, files: attached, attachments });
+        if (controller !== request.current) return;
         setText(current => current || message);
         if (attached.length) setFiles(attached);
       }
@@ -359,7 +350,7 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
 
   async function selectChat(id?: string, discard = false) {
     if (clearing) return;
-    if (!discard && thread !== undefined && msgs.length) cache.current.set(thread, msgs);
+    if (!discard && thread !== undefined && msgs.length && !notice && !waiting) cache.current.set(thread, msgs);
     setHistory(false);
     setClearing(true);
     try {
@@ -371,7 +362,6 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
       if (id !== undefined) cache.current.delete(id);
       setMsgs(next);
       setThread(id);
-      retry.current = null;
       setText("");
       setFiles([]);
       setEditing(false);
@@ -389,6 +379,7 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
       running.current.get(id)?.controller.abort();
       running.current.delete(id);
       cache.current.delete(id);
+      retries.current.delete(id);
       if (id === thread) void selectChat(undefined, true);
     }
   }
@@ -456,7 +447,7 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
                 : <RichResult key={i} card={c} role={role} />)}
               <div className="flex flex-wrap items-center gap-3">
               {(!pending || m !== last) && <WorkSteps steps={m.steps} seconds={m.seconds} pending={false} />}
-              {m.content && !m.offline && (!pending || index !== msgs.length - 1) && <CopyAnswer text={m.content} />}
+              {m.content && !!answerText(m.content).trim() && !m.offline && (!pending || index !== msgs.length - 1) && <CopyAnswer text={answerText(m.content)} />}
               {m === last && !pending && lastUser && !m.stopped && !m.cards.some(c => c.type === "preview" || c.type === "paper") &&
                 (!lastUser.files?.length || !!m.error || !!m.offline) && <Button variant="ghost" disabled={disabled} onClick={() => {
                   if (m.error || m.offline) void send(undefined, true);
