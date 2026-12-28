@@ -1,6 +1,6 @@
 import type { WorkResult, CellType } from "./work";
 
-export type Table = Pick<WorkResult, "columns" | "rows">;
+export type Table = Pick<WorkResult, "columns" | "rows"> & Partial<Pick<WorkResult, "source">>;
 type Field = { key: string; type: CellType; n: number };
 const money = /rupee|due|balance|paid|payment|cash|collection|fee|price|amount/i;
 const person = /^(?:student|teacher|parent|person|name|staff|learner)$/i;
@@ -64,7 +64,17 @@ export function recordNumbers(tables: Table[], sentence: string, type: CellType)
   const owed = type === "rupees" && /\b(?:owes?|dues?|outstanding|overdue|balance)\b/i.test(sentence);
   const named: number[] = [], overall: number[] = [], any: number[] = [];
   let hasName = false;
-  for (const { columns, rows } of tables) {
+  for (const { columns, rows, source } of tables) {
+    // Individual score tables are newest first. Compare named tests, or the
+    // latest pair when the report describes the trend without repeating titles.
+    if (source?.tool === "person_report" && type !== "rupees" && columns.some(c => c.key === "score")) {
+      const scores = rows.filter(r => typeof r.score === "number" && typeof r.maximum === "number" && r.maximum > 0);
+      const cited = scores.filter(r => r.test && lower.includes(String(r.test).toLowerCase()));
+      const pair = cited.length ? cited : scores.slice(0, 2);
+      const mark = (r: WorkResult["rows"][number]) => rate ? 100 * Number(r.score) / Number(r.maximum) : Number(r.score);
+      if (rate) overall.push(...(cited.length ? cited : scores).map(mark));
+      if (pair.length === 2) overall.push(Math.abs(mark(pair[0]) - mark(pair[1])));
+    }
     const labels = columns.filter(c => c.type === "text" && !c.key.endsWith("_id"));
     const numeric = columns.filter(c => ["rupees","percent","number"].includes(c.type));
     const counts = numeric.filter(c => /count|student|learner|people|enrolled|participants/i.test(c.key));
