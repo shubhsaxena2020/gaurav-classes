@@ -7,11 +7,41 @@ import { toolByName, type ToolCtx } from "@/server/ai/agent/tools";
 import { WorkResults } from "@/server/ai/agent/work";
 import { makeScope } from "@/server/scope";
 import { makePagedPdf } from "../../scripts/ai-eval/fixtures/pdf";
+import * as vision from "@/server/ai/agent/attachment-vision";
 
 vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "93.184.216.34", family: 4 }] }));
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("research", () => {
+  it("keeps an early scanned PDF and reads it once the other searches finish", async () => {
+    vi.stubEnv("AI_API_KEY","test").stubEnv("AI_MODEL","demo").stubEnv("AI_BASE_URL","http://127.0.0.1:20128/v1");
+    let searching = 0, requests = 0;
+    vi.stubGlobal("fetch",vi.fn(async () => {
+      searching++;
+      const first = ++requests === 1;
+      if (!first) await new Promise(resolve => setTimeout(resolve, 100));
+      searching--;
+      return Response.json({output:[{type:"web_search_call",action:{sources:[{url:"https://uppbpb.gov.in/test-scan.pdf"}]}}]});
+    }));
+    const scan = vi.spyOn(vision,"readPictures").mockImplementation(async (_ctx,_data,parts) => {
+      expect(searching).toBe(0);
+      parts[0].text = "Police recruitment has 240 vacancies.";
+    });
+    const pdf = makePagedPdf([[" "]]);
+    vi.spyOn(https,"get").mockImplementation(((url:URL,_:unknown,done:(r:Readable)=>void)=>{
+      const rules = url.pathname === "/robots.txt";
+      const stream = Readable.from([rules ? Buffer.from("User-agent: *") : pdf]);
+      done(Object.assign(stream,{statusCode:200,headers:{"content-type":rules?"text/plain":"application/pdf"}}));
+      return stream;
+    }) as never);
+    const db = {select:()=>({from:()=>({where:async()=>[]})})} as unknown as ToolCtx["db"];
+    const scope = makeScope({role:"super_admin",id:"owner",name:"Owner",branchIds:[]});
+    const tool = toolByName("research")!;
+    const args = {question:"Police vacancies "+"notice ".repeat(40),queries:["Police notice","Police vacancies"]};
+    const result = await tool.prepare({db,scope,ip:"localhost",now:new Date()},tool.schema.parse(args));
+    expect(scan).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({model:{facts:[{vacancies:240}]}});
+  });
   it("ranks requested quantities above repeated exam headings across a long notice", () => {
     const prefix = Array.from({length:2500},(_,i)=>"SSC CGL new notification page "+i+" application dates and instructions.").join("\n");
     const body = prefix+"\nTentative vacancies: There are approx.12,256 vacancies.\nApplication fee: Rs. 100\nAge limit: 18 to 27 years.";

@@ -8,7 +8,7 @@ import { search } from "./web-search";
 import { readPictures } from "./attachment-vision";
 
 type Page = Awaited<ReturnType<typeof researchPage>>;
-const input = z.strictObject({ question: z.string().trim().min(3).max(250),
+const input = z.strictObject({ question: z.string().trim().min(3).max(600),
   queries: z.array(z.string().trim().min(2).max(300)).max(5).optional(),
   depth: z.enum(["quick", "standard", "deep"]).optional() });
 const publishers = /(^|\.)(?:thehindu\.com|indianexpress\.com|hindustantimes\.com|business-standard\.com|reuters\.com|bbc\.com|testbook\.com|careerpower\.in|jagranjosh\.com|adda247\.com)$/;
@@ -129,7 +129,7 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
   plan.forEach(clean);
   const check = await guard(ctx, question, true);
   const stop = new AbortController();
-  const end = deadlines.get(ctx) ?? Date.now() + (depth === "deep" ? 25000 : depth === "quick" ? 9500 : 15500);
+  const end = deadlines.get(ctx) ?? Date.now() + (depth === "deep" ? 25000 : depth === "quick" ? 9500 : 19000);
   deadlines.set(ctx, end);
   const left = end - Date.now();
   if (left < 3500) throw new UserError("Research time is up. Use only the pages already read and say what is still missing. Do not search again.");
@@ -144,7 +144,10 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
     if (!officialSettled && [...leads.keys()].some(url => rank(url) === 2)) return;
     stop.abort();
   }
+  const searchesDone = Promise.withResolvers<void>();
   async function scan(bytes: Buffer, signal: AbortSignal) {
+    // A scan needs a model slot. Keep early PDFs until the concurrent searches release theirs.
+    if (searching) await bounded(searchesDone.promise, signal);
     if (scanned) return "";
     scanned = true;
     const parts = [1,2].map(i => ({ label: "Page " + i, text: "" }));
@@ -154,7 +157,7 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
   async function read(url: string, host?: string) {
     if (signal.aborted || tried.has(url) || tried.size >= limit) return;
     tried.add(url);
-    const page = await track(ctx, "Reading " + publicUrl(url).hostname + " …", () => researchPage(url, check, signal, host, searching ? undefined : scan), p => p.url)
+    const page = await track(ctx, "Reading " + publicUrl(url).hostname + " …", () => researchPage(url, check, signal, host, scan), p => p.url)
       .finally(() => { if (rank(url) === 2) officialSettled = true; });
     if (pages.has(page.url)) return;
     pages.set(page.url, page);
@@ -177,6 +180,7 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
     }));
   }
   searching = false;
+  searchesDone.resolve();
   enough();
   await Promise.allSettled(early);
   if (!connected) throw new UserError("Web search is unavailable. I couldn’t verify this. Please send a public notice or PDF.");
@@ -197,7 +201,7 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
 
 registerTool(defineTool({
   name: "research", kind: "read", perm: "assistant.use", untrustedText: true, schema: input,
-  description: "Use first for research, exam calendars, notifications, comparisons, current affairs and topic weightage (default SSC CGL to Tier 1, offer Tier 2). Give a question (3–250 characters) and optionally up to 5 queries (2–300 characters each). Include a broad query alongside official sites. Use one year per query. Cite URLs and dates. For a handout use make_file for a one-page PDF with plain formulas.",
+  description: "Use first for notifications, vacancies, cut-offs, calendars, comparisons, current affairs and topic weightage. New or last means the latest published cycle. Search before asking for a year. For IBPS PO show available stages and categories, year first. Default SSC CGL to Tier 1, offer Tier 2. Give a short question and up to 5 optional queries (2–300 characters each). Include broad and official queries. Cite URLs and dates. For a handout use make_file for a one-page PDF with plain formulas.",
   async prepare(ctx, args) {
     const timeout = AbortSignal.timeout(60000);
     const signal = ctx.signal ? AbortSignal.any([timeout, ctx.signal]) : timeout;
