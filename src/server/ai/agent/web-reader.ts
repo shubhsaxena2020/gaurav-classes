@@ -5,7 +5,7 @@ import { checkSite } from "./web-robots";
 import { day } from "./web-dates";
 
 export function official(host: string) {
-  return /(^|\.)(ssc\.gov\.in|ibps\.in|uppbpb\.gov\.in|rrb[a-z0-9-]*\.gov\.in|upsssc\.gov\.in|joinindianarmy\.nic\.in|afcat\.cdac\.in|afcat\.edcil\.co\.in|careerairforce\.gov\.in|upsc\.gov\.in|nda\.nic\.in)$/i.test(host.replace(/\.$/, ""));
+  return /(^|\.)(ssc\.gov\.in|ibps\.in|uppbpb\.gov\.in|rrb[a-z0-9-]*\.gov\.in|upsssc\.gov\.in|upessc\.up\.gov\.in|joinindianarmy\.nic\.in|afcat\.cdac\.in|afcat\.edcil\.co\.in|careerairforce\.gov\.in|upsc\.gov\.in|nda\.nic\.in)$/i.test(host.replace(/\.$/, ""));
 }
 
 // Avoid section numbers such as "3.3 Vacancies" in the notice.
@@ -13,10 +13,14 @@ export const vacancyCount = /(?<![\d.,])(\d[\d,]*)\s+(?:vacancies|posts|openings
 
 // A notice repeats its title on many pages. Prefer a measured value over title matches.
 export function fieldScore(part: string, focus: string) {
+  if (/\bfees?\b/i.test(focus) && !/\b(?:date|deadline|when)\b/i.test(focus) &&
+      /fee payable\s*:?\s*(?:₹|rs\.?|inr)\s*\d/i.test(part)) return 45;
+  if (/\b(?:apply|application|registration|submission)\b/i.test(focus) &&
+      /\b(?:dates?|when|deadline|last)\b/i.test(focus) && /(?:submission|receipt) of (?:online )?applications/i.test(part) && day(part)) return 45;
   if (/\b(?:window|dates?|comparison|compare|changes?)\b/i.test(focus) &&
     !/\b(?:vacancies|posts|openings)\b/i.test(part) &&
     /(?:submission|correction|receipt|last date|online fee payment)/i.test(part) && day(part)) return 23;
-  if (/\b(?:schedule|dates?|when)\b/i.test(focus) && !/\b(?:posts|vacancies|cut[ -]?offs?|fees?)\b/i.test(focus) &&
+  if (/\b(?:schedule|dates?|when|held|conducted)\b/i.test(focus) && !/\b(?:posts|vacancies|cut[ -]?offs?|fees?)\b/i.test(focus) &&
       /\b(?:conducted|held|scheduled|rescheduled)\b/i.test(part) && /\b\d{1,2}[./-]\d{1,2}[./-]20\d\d\b/.test(part))
     return /\b(?:was|were)\s+(?:conducted|held)\b/i.test(part) ? 40 : 25;
   if (/\b(?:schedule|dates?|when)\b/i.test(focus) && /commencement|time[- ]table|held|conducted|scheduled/i.test(part) && day(part)) return 24;
@@ -54,7 +58,7 @@ export function passages(text: string, focus: string) {
   return { quote, excerpts };
 }
 
-type Page = { title: string; url: string; body: string; date: string; links: { url: string; text: string }[]; checkedAt?: number };
+export type Page = { title: string; url: string; body: string; date: string; links: { url: string; text: string }[]; checkedAt?: number; storable?: boolean };
 type Scan = (bytes: Buffer, signal: AbortSignal) => Promise<string>;
 export const listingLifetime = 30 * 60 * 1000;
 const indiaTime = new Intl.DateTimeFormat("en-GB",{ timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit" });
@@ -78,7 +82,7 @@ export async function researchPage(raw: string, check: (address: string) => void
   const saved = !fresh && cachedPage(raw, check, host);
   if (saved) return saved;
   const path: string[] = [];
-  const signal = AbortSignal.any([parent, AbortSignal.timeout(12000)]);
+  const signal = AbortSignal.any([parent, AbortSignal.timeout(fresh?22000:12000)]);
   async function verify(address: string) {
     check(address);
     if (host && publicUrl(address).hostname !== host) throw Error("Link left the site");
@@ -87,12 +91,14 @@ export async function researchPage(raw: string, check: (address: string) => void
   }
   const page = await extract(raw, verify, signal, true, scan);
   if (!page.body.trim()) throw Error("No readable text");
-  if (fresh || !page.cacheable || page.body.length < 25 || path.some(a => publicUrl(a).search)) return page;
+  if (!page.cacheable || page.body.length < 25 || path.some(a => publicUrl(a).search)) return page;
+  const result = { ...page, storable:path.every(a=>official(publicUrl(a).hostname)) };
+  if (fresh) return result;
   if (cache.size >= 40) cache.delete(cache.keys().next().value!);
   // Even a dated HTML page can be a changing notice board.
   const lifetime = page.pdf ? 24 * 60 * 60 * 1000 : listingLifetime;
-  cache.set(key, { page, until: page.checkedAt + lifetime, path });
-  return page;
+  cache.set(key, { page:result, until: page.checkedAt + lifetime, path });
+  return result;
 }
 
 async function extract(raw: string, check: (address: string) => void | Promise<void>, signal: AbortSignal, research: boolean, scan?: Scan) {
@@ -164,7 +170,7 @@ async function extract(raw: string, check: (address: string) => void | Promise<v
 export async function readPage(raw: string, focus: string, check: (address: string) => void, parent?: AbortSignal) {
   const timeout = AbortSignal.timeout(12_000);
   const signal = parent ? AbortSignal.any([parent, timeout]) : timeout;
-  const page = await extract(raw, check, signal, false);
+  const page = cachedPage(raw,check) ?? await extract(raw, check, signal, false);
   const { title, body } = page;
   const url = publicUrl(page.url);
   const thin = body.length < 25;
