@@ -3,46 +3,44 @@ import { clientId } from "@/lib/client-id";
 
 import dynamic from "next/dynamic";
 import { memo, useEffect, useRef, useState } from "react";
-import { usePathname } from "next/navigation";
 import Link from "@/components/ui/link";
-import { Copy, Pencil, ArrowDown, ArrowUpRight, BookOpen, ChartColumn, Check, ClipboardCheck, ClipboardList, Clock3, GraduationCap, History, IndianRupee, MessageSquarePlus, NotebookText, Paperclip, Sparkles, Users, X, type LucideIcon } from "lucide-react";
-import { cancelAssistantAction, confirmAssistantAction } from "@/actions/assistant";
+import { Copy, Pencil, ArrowDown, ArrowUpRight, BookOpen, ChartColumn, ClipboardCheck, ClipboardList, Clock3, GraduationCap, History, IndianRupee, MessageSquarePlus, NotebookText, Paperclip, Sparkles, Users, type LucideIcon } from "lucide-react";
 import type { ChatCard } from "@/server/ai/agent/loop";
 import type { Role } from "@/lib/permissions";
-import { Badge, Button, Card } from "@/components/ui";
-import { Dialog } from "@/components/ui/dialog";
+import { Button, Card } from "@/components/ui";
 import { emptyReply, requestTurn, watchReply, type Reply } from "./assistant-stream";
-import { Answer as Markdown, answerText, DataTable } from "./assistant-markdown";
-import { allowedPage, nextButtons } from "./assistant-buttons";
+import { Answer as Markdown, answerText, DataTable, type AnswerContext } from "./assistant-markdown";
+import { nextButtons } from "./assistant-buttons";
 import { chatHome, openChat } from "@/actions/assistant-chats";
 import { Composer } from "./assistant-composer";
+import type { Settled } from "./assistant-preview";
 import { WorkSteps } from "./assistant-steps";
 
 const Answer = memo(Markdown);
 const RichResult = memo(dynamic(() => import("./assistant-cards").then(m => m.RichResult), { loading: () => <p role="status">Opening card…</p> }));
-const PastChats = dynamic(() => import("./assistant-history").then(m => m.PastChats));
+const PreviewCard = dynamic(() => import("./assistant-preview").then(m => m.PreviewCard), { loading: () => <p role="status">Opening preview…</p> });
+const PastChats = dynamic(() => import("./assistant-history").then(m => m.PastChats), { loading: () => <p role="status">Opening past chats…</p> });
 type Home = Awaited<ReturnType<typeof chatHome>>;
 type Viewer = { name: string; role: Role };
 type Msg = { id: string; working?: boolean; stopped?: boolean } & ({ role: "user"; content: string; files?: string[] } | ({ role: "assistant" } & Reply));
-type Settled = { ok: boolean; text: string; link?: { href: string; label: string } };
 
-function starters(role: Role, day: Home["day"]): [LucideIcon, string][] {
+function starters(role: Role, day: Home["day"]): [LucideIcon, string, string?][] {
   const batch = day.batch ? " for " + day.batch : "";
   const topic = day.subject ? " in " + day.subject : "";
   const schedule: [LucideIcon, string] = [Clock3, day.count ? "Show today’s class times" + batch : "When is the next class" + batch + "?"];
   if (role === "super_admin") return [
-    [ChartColumn, "Show today’s net fee collections"], [ClipboardList, "What needs my attention today?"],
-    [IndianRupee, "Which fees are overdue today?"], [Users, "Compare attendance across my batches this week"],
+    [ChartColumn, "Show today’s net fee collections", "Reading the fee records"], [ClipboardList, "What needs my attention today?"],
+    [IndianRupee, "Which fees are overdue today?", "Reading the fee records"], [Users, "Compare attendance across my batches this week"],
   ];
   if (role === "branch_admin") return [
-    [ClipboardList, "Which enquiries need a call today?"], [IndianRupee, "Show fees overdue" + batch], schedule, [Users, "List this week’s new admissions"],
+    [ClipboardList, "Which enquiries need a call today?"], [IndianRupee, "Show fees overdue" + batch, "Reading the fee records"], schedule, [Users, "List this week’s new admissions"],
   ];
-  if (role === "teacher") return [schedule, [ClipboardCheck, "Show today’s attendance" + batch],
+  if (role === "teacher") return [schedule, [ClipboardCheck, "Show today’s attendance" + batch, "Reading the attendance sheet"],
     [ChartColumn, "Which topics need revision" + batch + "?"], [NotebookText, "Show pending homework" + batch]];
   if (role === "student") return [schedule, [GraduationCap, "Help me practise my weak topics" + topic],
     [NotebookText, "What homework is due today?"], [ChartColumn, "Show my latest test scores"]];
-  return [schedule, [ClipboardCheck, "Show my child’s attendance this month"],
-    [IndianRupee, "What fees are due as of today?"], [ChartColumn, "Show my child’s latest results"]];
+  return [schedule, [ClipboardCheck, "Show my child’s attendance this month", "Reading the attendance sheet"],
+    [IndianRupee, "What fees are due as of today?", "Reading the fee records"], [ChartColumn, "Show my child’s latest results"]];
 }
 
 function ResultCard({ c }: { c: Extract<ChatCard, { type: "result" }> }) {
@@ -51,93 +49,6 @@ function ResultCard({ c }: { c: Extract<ChatCard, { type: "result" }> }) {
     {c.text && <Answer text={c.text} />}
     {!!c.rows?.length && <DataTable label={c.title} columns={c.columns} rows={c.rows} />}
   </Card>;
-}
-
-function PreviewCard({ c, settled, onSettled, role }: { role: Role; c: Extract<ChatCard, { type: "preview" }>; settled?: Settled; onSettled: (id: string, s: Settled) => void }) {
-  const [busy, setBusy] = useState<"confirm" | "cancel">();
-  const lock = useRef(false);
-  const [error, setError] = useState("");
-  const [token, setToken] = useState(c.actionId);
-  const [omit, setOmit] = useState<number[]>([]);
-  const [live, setLive] = useState(c.preview); // rebuilt from the live state when the server says what it showed has changed
-  const act = async (kind: "confirm" | "cancel") => {
-    if (lock.current) return;
-    lock.current = true;
-    setBusy(kind);
-    setError("");
-    try {
-      if (kind === "cancel") {
-        const result = await cancelAssistantAction(token);
-        if (!result.ok) return setError("Couldn’t cancel this preview. Check its status before trying again.");
-        onSettled(c.actionId, { ok: false, text: "Cancelled. Nothing was changed." });
-      } else {
-        const r = await confirmAssistantAction(token, omit);
-        if (r.refreshed) {
-          setToken(r.refreshed.actionId);
-          setOmit([]);
-          setLive(r.refreshed.preview);
-          setError("Details have changed. Check the updated preview before confirming.");
-          return;
-        }
-        onSettled(c.actionId, r.ok ? { ok: true, text: r.message ?? "Done.", link: r.link } : { ok: false, text: r.error ?? "That did not go through." });
-      }
-    } catch {
-      setError("Couldn’t check the result. Check your connection and try again.");
-    } finally {
-      lock.current = false;
-      setBusy(undefined);
-    }
-  };
-  return (
-    <Card className="mt-2 overflow-hidden border-brand" data-testid="assistant-preview" data-tool={c.tool}>
-      <div className="flex items-center gap-2 border-b border-line bg-brand-tint px-3 py-2">
-        <Badge tone="brand">Preview</Badge>
-        <span className="text-sm font-bold">{live.title}</span>
-      </div>
-      <dl className="grid grid-cols-[minmax(0,35%)_1fr] gap-x-4 gap-y-1 px-3 py-2 text-sm">
-        {live.lines.map((l, i) => (
-          <div key={i} className="contents">
-            <dt className="break-words text-muted">
-              {c.tool === "do_action" && live.lines.length > 1 && <label>
-                <input type="checkbox" aria-label={"Include line " + (i+1)} checked={!omit.includes(i)} disabled={!!busy || !!settled}
-                  onChange={e => setOmit(e.target.checked ? omit.filter(n => n !== i) : [...omit,i])} /> {i+1}. </label>}
-              {l.label}</dt>
-            <dd className={"whitespace-pre-wrap break-words font-medium" + (omit.includes(i) ? " line-through opacity-60" : "")}>{l.value.includes(" → ") ? <>
-                <span className="block text-muted"><span className="sr-only">Before </span>{l.value.split(" → ")[0]}</span>
-                <span className="block font-bold"><span aria-hidden>→ </span><span className="sr-only">After </span>{l.value.slice(l.value.indexOf(" → ") + 3)}</span>
-              </> : l.value}</dd>
-          </div>
-        ))}
-      </dl>
-      {live.warnings?.map((w, i) => (
-        <p key={i} className="mx-3 mb-2 rounded-lg bg-warn-tint px-3 py-1.5 text-xs font-medium text-warn">
-          {w}
-        </p>
-      ))}
-      {error && <p role="alert" className="px-3 py-2 text-sm text-warn">{error}</p>}
-      {settled ? (
-        <p role="status" data-testid="assistant-settled" className={`px-3 py-2 text-sm font-medium ${settled.ok ? "text-ok" : "text-muted"}`}>
-          {settled.ok && <Check className="mr-1 inline size-4" aria-hidden />}
-          {settled.text}{" "}
-          {settled.link && allowedPage(role, settled.link.href) && (
-            <Link href={settled.link.href} className="font-bold underline">
-              {settled.link.label}
-            </Link>
-          )}
-        </p>
-      ) : (
-        <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2">
-          <Button type="button" className="min-h-11 flex-1" loading={busy === "confirm"} disabled={!!busy || omit.length === live.lines.length} onClick={() => act("confirm")} data-testid="assistant-confirm">
-            <Check className="size-4" aria-hidden /> Confirm
-          </Button>
-          <Button variant="secondary" type="button" className="min-h-11 flex-1" loading={busy === "cancel"} disabled={!!busy} onClick={() => act("cancel")} data-testid="assistant-cancel">
-            <X className="size-4" aria-hidden /> Cancel
-          </Button>
-          {busy && <span role="status" className="w-full text-sm text-muted">{busy === "cancel" ? "Cancelling…" : "Saving your changes…"}</span>}
-        </div>
-      )}
-    </Card>
-  );
 }
 
 function ChoicesCard({ c, onPick, disabled }: { c: Extract<ChatCard, { type: "choices" }>; onPick: (text: string) => void; disabled: boolean }) {
@@ -157,8 +68,10 @@ function ChoicesCard({ c, onPick, disabled }: { c: Extract<ChatCard, { type: "ch
 
 const offlineMessage = "AI is offline right now. Your message will stay here.";
 
-function CopyAnswer({ text }: { text: string }) {
+const CopyAnswer = memo(function CopyAnswer({ content, ...context }: { content: string } & AnswerContext) {
   const [label, setLabel] = useState("Copy");
+  const text = answerText(content, context);
+  if (!text.trim()) return null;
   async function copy() {
     try {
       if (navigator.clipboard) await navigator.clipboard.writeText(text);
@@ -180,7 +93,7 @@ function CopyAnswer({ text }: { text: string }) {
   return <button type="button" className="inline-flex min-h-11 items-center gap-1.5 text-sm text-muted hover:text-foreground" onClick={copy}>
     <Copy size={15} aria-hidden /> {label}
   </button>;
-}
+});
 
 export function AssistantChat({ name, role, initial, compact = false }: Viewer & { initial?: Home; compact?: boolean }) {
   const [msgs, setMsgs] = useState<Msg[]>(initial?.messages ?? []);
@@ -294,10 +207,58 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
       const response = await fetch("/api/assistant/turn", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ cancel: id }), keepalive: true });
       if (!response.ok || !(await response.json()).stopped) setNotice("Couldn’t confirm Stop. Check the chat before sending again.");
+      else channel.current?.postMessage(thread);
     } catch { setNotice("Couldn’t reach the server to stop this message."); }
   }
   const retries = useRef(new Map<string, { reply: Reply; id: string; message: string; files: File[]; attachments: string[] }>());
-  async function send(prompt?: string, retryLast = false) {
+  // Other tabs announce only an invalidation. Fetch all content under the current session.
+  const channel = useRef<BroadcastChannel | null>(null);
+  useEffect(() => {
+    if (!("BroadcastChannel" in window)) return;
+    const updates = new BroadcastChannel("assistant-chats");
+    channel.current = updates;
+    updates.onmessage = async ({ data: id }) => {
+      if (typeof id !== "string" || running.current.has(id) || retries.current.has(id)) return;
+      cache.current.delete(id);
+      try {
+        const home = await chatHome();
+        if (updates !== channel.current || running.current.has(id) || retries.current.has(id)) return;
+        setChats(prev => [
+          ...prev.filter(c => (running.current.has(c.id) || retries.current.has(c.id)) && !home.chats.some(h => h.id === c.id)),
+          ...home.chats,
+        ]);
+        if (thread !== id || pending) return;
+        const next = home.chats[0]?.id === id ? home.messages : await openChat(id);
+        if (updates !== channel.current || request.current || retries.current.has(id)) return;
+        setMsgs(next);
+        if (!next.length) {
+          setThread(undefined);
+          setNotice("This chat was deleted in another tab.");
+        }
+      } catch { setNotice("Couldn’t refresh past chats. Reopen the chat to check for new messages."); }
+    };
+    return () => { channel.current = null; updates.close(); };
+  }, [thread, pending]);
+
+  const interrupted = tail?.role === "assistant" && tail.interrupted ? tail.id : undefined;
+  // A lost response can still have been saved. Read it without issuing a third POST.
+  useEffect(() => {
+    if (!interrupted || thread === undefined || pending || status !== null) return;
+    return watchReply(() => openChat(thread), next => {
+      const failed = retries.current.get(thread);
+      if (!failed || failed.id !== interrupted || request.current) return true;
+      const index = next.findIndex(m => m.id === interrupted && m.role === "user");
+      if (index < 0 || (!next[index].working && next[index + 1]?.role !== "assistant")) return true;
+      retries.current.delete(thread);
+      setMsgs(next);
+      setNotice("");
+      setText(value => value === failed.message ? "" : value);
+      setFiles(value => value === failed.files ? [] : value);
+      return true;
+    }, expired => { if (expired) setNotice("Couldn’t check for a saved reply. Reopen this chat to check again."); });
+  }, [interrupted, pending, status, thread]);
+
+  async function send(prompt?: string, retryLast = false, activity?: string) {
     const previous = thread === undefined ? undefined : retries.current.get(thread);
     const message = (retryLast && previous ? previous.message : prompt ?? text).trim();
     if (!message || disabled || request.current) return;
@@ -329,9 +290,10 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
     if (resume) setMsgs(prev => prev.map(m => m.id === id && m.role === "assistant" ? { ...m, error: undefined, offline: false } : m));
     else setMsgs(prev => [...prev, { id: id + "-user", role: "user", content: message, files: attached.map(f => f.name) }, { ...emptyReply, role: "assistant", id }]);
     try {
-      const reply = await requestTurn(message, attached, signal, update, id, attachments, conversation, resume ? previous.reply : undefined);
+      const reply = await requestTurn(message, attached, signal, update, id, attachments, conversation, resume ? previous.reply : undefined, activity);
       if (signal.aborted) return;
       update(reply);
+      if (!reply.offline && !reply.error) channel.current?.postMessage(conversation);
       if (reply.offline || reply.error) {
         retries.current.set(conversation, { reply, id, message, files: attached, attachments });
         if (controller !== request.current) return;
@@ -373,6 +335,7 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
     finally { setClearing(false); }
   }
   function changeChat(id: string, title: string | null) {
+    channel.current?.postMessage(id);
     if (title !== null) setChats(prev => prev.map(c => c.id === id ? { id, title } : c));
     else {
       setChats(prev => prev.filter(c => c.id !== id));
@@ -387,7 +350,10 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
   const active = msgs.length > 0;
   const lastUser = msgs.findLast(m => m.role === "user");
   const last = msgs.at(-1);
-  const onSettled = (id: string, s: Settled) => setSettled(o => ({ ...o, [id]: s }));
+  const onSettled = (id: string, s: Settled) => {
+    setSettled(o => ({ ...o, [id]: s }));
+    channel.current?.postMessage(thread);
+  };
   const tasks = day ? starters(role, day) : [];
   const first = name.trim().split(/\s+/)[0];
   return (
@@ -440,14 +406,14 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
             <div key={m.id} className="space-y-3" data-testid="assistant-reply" data-offline={m.offline || undefined}>
               {m.stopped && <p className="text-sm text-muted">Stopped.</p>}
               {pending && m === last && <WorkSteps steps={m.steps} pending />}
-              {m.content && <Answer text={m.content} />}
+              {m.content && <Answer text={m.content} cards={m.cards} role={role} question={msgs[index - 1]?.content} standalone={!m.cards.length && !m.error && !m.stopped && (!pending || m !== last)} />}
               {m.cards.map((c, i) => c.type === "result" ? <ResultCard key={i} c={c} />
                 : c.type === "preview" ? <PreviewCard role={role} key={c.actionId} c={c} settled={settled[c.actionId]} onSettled={onSettled} />
                 : c.type === "choices" ? m === last && !m.stopped && !pending && <ChoicesCard key={i} c={c} onPick={send} disabled={disabled} />
                 : <RichResult key={i} card={c} role={role} />)}
               <div className="flex flex-wrap items-center gap-3">
               {(!pending || m !== last) && <WorkSteps steps={m.steps} seconds={m.seconds} pending={false} />}
-              {m.content && !!answerText(m.content).trim() && !m.offline && (!pending || index !== msgs.length - 1) && <CopyAnswer text={answerText(m.content)} />}
+              {m.content && !m.offline && (!pending || index !== msgs.length - 1) && <CopyAnswer content={m.content} cards={m.cards} role={role} question={msgs[index - 1]?.content} />}
               {m === last && !pending && lastUser && !m.stopped && !m.cards.some(c => c.type === "preview" || c.type === "paper") &&
                 (!lastUser.files?.length || !!m.error || !!m.offline) && <Button variant="ghost" disabled={disabled} onClick={() => {
                   if (m.error || m.offline) void send(undefined, true);
@@ -458,7 +424,8 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
               {index === msgs.length - 1 && !pending && !m.error && !m.offline && !!m.suggestions.length &&
                 <div className="flex flex-wrap gap-2">{nextButtons(role, m.cards, m.suggestions).map(({ label, href }) =>
                   href ? <Link key={label} className="inline-flex items-center gap-1 rounded-xl border border-line bg-surface px-4 font-semibold" href={href}>{label}<ArrowUpRight size={16} /></Link> :
-                  <Button key={label} variant="secondary" className="h-auto min-h-11 whitespace-normal rounded-2xl py-2 text-left" disabled={disabled} onClick={() => send(label)}>{label}</Button>)}</div>}
+                  <Button key={label} variant="secondary" className="h-auto min-h-11 whitespace-normal rounded-2xl py-2 text-left" disabled={disabled} onClick={() => send(label, false,
+                    label === "Make an Excel file" ? "Making the Excel file" : label === "Make a PDF" ? "Making the PDF" : undefined)}>{label}</Button>)}</div>}
             </div>
           ))}
           {waiting && <WorkSteps steps={[{ id: "resume", label: "Still working", status: "running" }]} pending />}
@@ -475,7 +442,7 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
         {editing && <p className="mb-1 text-sm text-muted">Edit and resend as a follow-up. Your original stays in the chat.</p>}
         <Composer {...{ focus, text, setText, files, setFiles, disabled, pending, active }} send={() => send()} stop={stopTurn} />
         {loaded && !active && <div className="mx-auto mt-4 max-w-xl divide-y divide-line">
-          {tasks.map(([Icon, label]) => <button type="button" key={label} disabled={disabled} onClick={() => send(label)}
+          {tasks.map(([Icon, label, activity]) => <button type="button" key={label} disabled={disabled} onClick={() => send(label, false, activity)}
             className="group flex min-h-13 w-full items-center gap-3 rounded-lg px-2 py-3 text-left text-[15px] font-medium hover:bg-surface disabled:opacity-65">
             <Icon size={18} className="shrink-0 text-brand" aria-hidden />{label}
             <ArrowUpRight size={16} className="ml-auto shrink-0 text-muted group-hover:text-brand" aria-hidden />
@@ -486,32 +453,4 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
       <p className="mt-2 text-center text-xs text-muted [@media(max-height:550px)]:hidden">AI can make mistakes. Check details before you confirm.</p>
     </div>
   );
-}
-
-export function AssistantDock(viewer: Viewer) {
-  const [open, setOpen] = useState(false);
-  const path = usePathname();
-  useEffect(() => {
-    function toggle(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "j" && path !== "/assistant") {
-        e.preventDefault();
-        setOpen(o => !o);
-      }
-    }
-    window.addEventListener("keydown", toggle);
-    return () => window.removeEventListener("keydown", toggle);
-  }, [path]);
-
-  if (path === "/assistant") return null;
-  return <>
-    <button type="button" onClick={() => setOpen(true)} data-testid="assistant-open" title="Ask AI (Ctrl+J)" aria-keyshortcuts="Control+j"
-      className="no-print fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-20 inline-flex min-h-12 items-center gap-2 rounded-full border border-brand/20 bg-surface px-4 text-sm font-bold text-brand shadow-pop hover:bg-brand-tint lg:right-6 lg:bottom-6">
-      <Sparkles className="size-5" aria-hidden /> Ask AI
-    </button>
-    <Dialog open={open} onClose={() => setOpen(false)} title="Ask AI" side="right" className="w-full max-w-none rounded-none sm:w-[min(34rem,96vw)] sm:rounded-l-2xl">
-      <div onClick={e => { if ((e.target as Element).closest("a")) setOpen(false); }}>
-        <AssistantChat compact {...viewer} />
-      </div>
-    </Dialog>
-  </>;
 }
