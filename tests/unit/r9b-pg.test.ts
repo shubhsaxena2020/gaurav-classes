@@ -90,7 +90,7 @@ describe.skipIf(!url)("R9b on real Postgres", () => {
   });
 
   it("H5: eight simultaneous Confirms of one payment card record exactly one payment and every caller gets the same stored answer", async () => {
-    const card = cardOf(await runTurn({ db, scope: gn, ip: "", llm: stub(call("record_fee", { student: "Aarav", amountRupees: 100, mode: "cash" })), branchNames: "t" }, "fee"));
+    const card = cardOf(await runTurn({ db, scope: gn, ip: "", llm: stub(call("record_fee", { student: "Aarav", amountRupees: 100, mode: "cash" })), branchNames: "t" }, "record fee of 100 from Aarav"));
     const before = (await db.select({ n: sql<number>`count(*)::int` }).from(s.payments))[0].n;
     const outs = await Promise.all(Array.from({ length: 8 }, () => confirmPending(db, gn, card.actionId)));
     expect(outs.every((o) => o.ok)).toBe(true);
