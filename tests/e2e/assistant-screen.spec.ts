@@ -502,6 +502,20 @@ test("history, copy, edit, retry and stop", async ({ page }) => {
   await expect(page.getByTestId("assistant-user-msg")).toHaveCount(0);
 });
 
+test("a parent can attach a photo using the linked learner’s branch", async ({ browser, baseURL }) => {
+  const parent = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 } });
+  try {
+    await loginAs(parent, ACCOUNTS.parent);
+    await parent.goto("/assistant");
+    await parent.locator('input[type="file"]').first().setInputFiles("public/brand/thumbs/railway.webp");
+    const upload = parent.waitForResponse(r => r.url().endsWith("/api/assistant/files"));
+    await input(parent).fill("Help me review my attachment.");
+    await button(parent, "Send").click();
+    expect((await upload).status()).toBe(200);
+    await expect(button(reply(parent), "Copy")).toBeVisible();
+  } finally { await parent.close(); }
+});
+
 test("a dropped response restores one saved turn in both tabs and preserves a draft", async ({ page }) => {
   await ask(page, "Suggest a short revision routine.");
   await expect(button(reply(page), "Copy")).toBeVisible();

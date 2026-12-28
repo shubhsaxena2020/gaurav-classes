@@ -1,7 +1,6 @@
 import type { NextRequest } from "next/server";
-import { getDb } from "@/db";
 import { AuthzError, toActionError, UserError } from "@/lib/action";
-import { requirePerm, scopeOf } from "@/lib/auth";
+import { assistantContext } from "@/server/ai/agent/request";
 import { limitUser, RateLimitError } from "@/lib/rate-limit";
 import { sameOrigin } from "@/lib/same-origin";
 import { ATTACHMENT_BYTES, saveAttachment } from "@/server/ai/agent/files";
@@ -9,12 +8,12 @@ import { ATTACHMENT_BYTES, saveAttachment } from "@/server/ai/agent/files";
 export async function POST(req: NextRequest) {
   if (!sameOrigin(req)) return new Response(null, { status: 403 });
   try {
-    const user = await requirePerm("assistant.use");
-    limitUser("uploads", user.id, "uploads");
+    const { db, scope } = await assistantContext();
+    limitUser("uploads", scope.userId, "uploads");
     if (Number(req.headers.get("content-length")) > ATTACHMENT_BYTES + 65536) throw new UserError("Choose a file up to 5 MB.");
     const file = (await req.formData().catch(() => null))?.get("file");
     if (!(file instanceof File)) throw new UserError("Choose a document, spreadsheet, presentation or photo.");
-    return Response.json(await saveAttachment(await getDb(), scopeOf(user), file), { headers: { "Cache-Control": "private, no-store" } });
+    return Response.json(await saveAttachment(db, scope, file), { headers: { "Cache-Control": "private, no-store" } });
   } catch (e) {
     return Response.json({ error: toActionError(e).error }, { status: e instanceof RateLimitError ? 429 : e instanceof AuthzError ? 403 : 400 });
   }
