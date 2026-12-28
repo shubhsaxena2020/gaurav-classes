@@ -4,6 +4,7 @@ import { AuthzError, UserError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
 import { branchCond } from "@/server/scope";
 import type { ToolCtx } from "../tools";
+import { datasetsFor } from "../data";
 import { WorkResults } from "../work";
 import { replay } from "./replay";
 import { fileRequest, fileSpec, type Spec } from "./spec";
@@ -13,14 +14,32 @@ type Request = z.infer<typeof fileRequest>;
 
 export async function revise(ctx: ToolCtx, request: Request) {
   const { edit, formats, blocks, ...options } = request;
-  const saved = await replay(ctx, undefined, edit?.target);
+  const saved = await replay(ctx, undefined, edit?.target, edit?.month);
   const { results, spec } = saved;
   const change = edit ?? {};
   if (blocks?.length && !options.slide_limit) delete spec.slide_limit;
+  if (spec.blocks[0]?.type === "daily_receipts" && (change.add_columns || change.batch || change.sort_by))
+    spec.blocks[0] = { type: "table", ref: spec.blocks[0].ref, columns: ["date", "receipt", "student", "batch", "mode", "received", "refunded", "net"] };
   const table = spec.blocks.find(b => b.type === "table");
-  if (Object.keys(change).some(k => k !== "target")) {
+  if (Object.keys(change).some(k => k !== "target" && k !== "month")) {
     if (!table) throw new UserError("Choose a file with a records table to change its columns or order.");
     const source = results.get(table.ref)!;
+    if (change.batch) {
+      if (spec.blocks.length !== 1 || source.source.tool !== "query_data" || source.source.args.measures)
+        throw new UserError("Choose one ungrouped batch table for this edit.");
+      const batches = [...new Set(source.rows.map(row => String(row.batch ?? "")).filter(Boolean))];
+      const value = change.batch.trim().toLowerCase();
+      const exact = batches.find(b => b.toLowerCase() === value);
+      const choices = batches.filter(b => b.toLowerCase().includes(value));
+      if (!exact && choices.length !== 1) throw new UserError("Choose one batch from this file by its full name.");
+      const batch = exact ?? choices[0];
+      source.rows = source.rows.filter(row => row.batch === batch);
+      const args = source.source.args;
+      const filters = Array.isArray(args.filters) ? args.filters.filter(f => f.column !== "batch") : [];
+      args.filters = [...filters, { column: "batch", op: "is", value: batch }];
+      table.caption = batch;
+      spec.subtitle = undefined;
+    }
     const remove = new Set(change.remove_columns?.map(s => s.toLowerCase()));
     const keep = (k: string) => !remove.has(k.toLowerCase()) && !remove.has(source.columns.find(c => c.key === k)?.label.toLowerCase() ?? "");
     const columns = table.columns ?? source.columns.map(c => c.key);
@@ -44,7 +63,10 @@ export async function revise(ctx: ToolCtx, request: Request) {
     if (!mapped.has(ref)) mapped.set(ref, results.add(r).ref);
     return mapped.get(ref)!;
   };
-  for (const b of structuredClone(blocks ?? [])) {
+  // A month edit reuses its original projection and fresh read. A repeated
+  // table from the current turn can still refer to last month's records.
+  const repeated = change.month && table && blocks?.length === 1 && blocks[0].type === "table";
+  for (const b of structuredClone(repeated ? [] : blocks ?? [])) {
     if ("ref" in b) b.ref = append(b.ref);
     if (b.type === "stats") for (const item of b.items) item.ref = append(item.ref);
     spec.blocks.push(b);
@@ -56,7 +78,15 @@ export async function revise(ctx: ToolCtx, request: Request) {
 // Contact numbers are read for the export only. They never enter the model's result cache.
 export async function fileResults(ctx: ToolCtx, spec: Spec) {
   const results = new WorkResults();
-  for (const r of ctx.results?.all() ?? []) results.restore(r);
+  for (const r of ctx.results?.all() ?? []) {
+    // Dataset descriptions instruct the model. Keep the actual dates and filters in the file.
+    const instructions = r.source.tool === "query_data" &&
+      datasetsFor(ctx.scope.role).find(d => d.name === r.source.args.dataset)?.description;
+    const basis = instructions && r.basis.startsWith(instructions)
+      ? r.basis.slice(instructions.length).replace(/^\.\s*/, "").replace(/ and \w+_id\b/g, "") : r.basis;
+    const visible = basis.split(". ").filter(sentence => !/\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b/i.test(sentence));
+    results.restore({ ...r, basis: visible.join(". ").trim().replace(/\bgt 0\b/g, "above zero") });
+  }
   for (const b of spec.blocks) {
     if (b.type !== "table" || !b.columns?.some(k => k.toLowerCase() === "phone")) continue;
     if (!can(ctx.scope.role, "students.view")) throw new AuthzError();

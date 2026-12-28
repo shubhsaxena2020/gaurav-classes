@@ -18,6 +18,9 @@ export const formats = z.enum(["pdf", "xlsx", "docx", "pptx", "csv"]);
 export type Format = z.infer<typeof formats>;
 export const fileSpec = z.strictObject({
   format: formats, title: short, subtitle: z.string().max(400).optional(),
+  paper_size: z.enum(["A4", "legal"]).optional(), extra_margin_mm: z.number().min(0).max(20).optional(),
+  one_page: z.boolean().optional().describe("Require one printable page. Prefer PDF for a handout."),
+  heading_language: z.enum(["en", "hi"]).optional().describe("Language of column headings only"),
   example: z.strictObject({
     file: z.number().int().positive().optional(), sheet: z.number().int().positive().optional(),
     header: z.number().int().positive().optional(), headings: z.array(short).min(1).max(32).optional(),
@@ -58,6 +61,8 @@ export type Spec = z.infer<typeof fileSpec>;
 export const fileRequest = fileSpec.partial({ format: true, title: true, blocks: true }).extend({
   formats: z.array(formats).min(1).max(5).optional().describe("All downloads requested for the same content"),
   edit: z.strictObject({
+    batch: short.optional().describe("Keep only this batch in a records table"),
+    month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional().describe("Reread the requested month, YYYY-MM"),
     target: short.optional().describe("Named file title, kind or ID from this chat. Omit for the last file."),
     add_columns: labelsList.optional(), remove_columns: labelsList.optional(), unpaid_only: z.boolean().optional(),
     sort_by: short.optional(), descending: z.boolean().optional(),
@@ -72,7 +77,8 @@ export type Paper = { type: "paper"; title: string; minutes: number; marks: numb
 export type Grid = { type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds>; register?: boolean };
 export type Stat = { label: string; value: Cell; unit: CellType };
 export type Block = Exclude<Input, { ref: string } | { type: "stats" | "questions" | "parents_meeting" | "my_progress" | "fields" | "signatures" | "blank_table" }> | Grid | { type: "stats"; items: Stat[] } | Paper;
-export type DocumentSpec = { centre?: string; title: string; subtitle?: string; date: string; blocks: Block[]; landscape?: boolean; letters?: "full" | "half"; slideLimit?: number; print?: PrintLayout; fill?: () => Output };
+export type DocumentSpec = { paperSize?: "A4" | "legal"; marginMm?: number; onePage?: boolean;
+  logo?: string; address?: string; signature?: string; centre?: string; title: string; subtitle?: string; date: string; blocks: Block[]; landscape?: boolean; letters?: "full" | "half"; slideLimit?: number; print?: PrintLayout; fill?: () => Output };
 export type Output = { bytes: Buffer; parts?: number };
 const month = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 export function readableMonths(text: string) {
@@ -215,6 +221,8 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
         }
         const g = grid({ ...r, rows }, b.columns?.map(k => column(r, k)), b.caption);
         if (r.source.args.dataset === "teacher_work") {
+          g.columns = g.columns.map(c => c.key === "sum_taken" ? { ...c, label: "Classes taken" } :
+            c.key === "sum_covered" ? { ...c, label: "Classes covered" } : c);
           const taken = g.columns.findIndex(c => c.key === "taken" || c.key === "sum_taken");
           if (taken >= 0 && !g.rows.some(row => Number(row[taken]) > 0)) {
             g.columns[taken] = { key: "taken", label: "Classes taken", type: "text" };

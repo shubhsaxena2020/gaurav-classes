@@ -193,7 +193,20 @@ export async function reportDocument(ctx: ToolCtx, source: CardSource, full = fa
       }
       if (section.heading === "Latest test by topic") {
         delete section.columns;
-        if (topics?.rows.length) blocks.push(grid(topics, topics.columns, "Net scores by topic"));
+        if (topics?.rows.length) {
+          const sorted = topics.rows.filter(r => typeof r.percent === "number").sort((a, b) => Number(a.percent) - Number(b.percent));
+          const weak = sorted[0], strong = sorted.at(-1);
+          if (strong && weak && strong.percent !== weak.percent)
+            blocks.unshift({ type: "paragraph", text: strong.topic + " went well. Practise " + weak.topic + " next." });
+          const scores = grid(topics, topics.columns, "Net scores by topic");
+          const i = scores.columns.findIndex(c => c.key === "percent");
+          if (i >= 0 && scores.rows.some(r => Number(r[i]) < 0)) {
+            scores.columns[i] = { ...scores.columns[i], type: "text" };
+            for (const r of scores.rows) if (typeof r[i] === "number")
+              r[i] = Number(r[i]) < 0 ? "Wrong answer, marks deducted" : r[i] + "%";
+          }
+          blocks.push(scores);
+        }
       }
     }
   }
