@@ -1,14 +1,16 @@
-import { beforeAll, expect, it } from "vitest";
+import { beforeAll, expect, it, vi } from "vitest";
 import { Workbook } from "exceljs";
 import { eq, like } from "drizzle-orm";
 import { createTestDb, type DB } from "@/db";
 import { DEMO_IDS as ids } from "@/db/seed";
-import { students, enrolments, batches } from "@/db/schema";
+import { agentWork, students, enrolments, batches } from "@/db/schema";
 import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope, type Scope } from "@/server/scope";
 import { setSwitch } from "@/server/ai/service";
-import { saveAttachment } from "@/server/ai/agent/files";
-import { WorkResults } from "@/server/ai/agent/work";
+import { parseAttachment, saveAttachment } from "@/server/ai/agent/files";
+import { strToU8, zipSync } from "fflate";
+import type { AgentEvent } from "@/server/ai/agent/events";
+import { documents } from "../../scripts/ai-eval/fixtures/attachments";
 import { runTurn } from "@/server/ai/agent/loop";
 import { toolByName } from "@/server/ai/agent/tools";
 import { cancelPending, confirmPending } from "@/server/ai/agent/pending";
@@ -29,16 +31,17 @@ async function upload(rows:(string|number)[][]) {
   const bytes=await book.xlsx.writeBuffer();
   return (await saveAttachment(db,scope,new File([new Uint8Array(bytes)],"roll.xlsx"))).id;
 }
-async function turn(file?:string) {
+async function turn(file?:string,files:string[]=[]) {
   const sent:string[]=[];
   const llm:ChatLlm={name:"demo",model:"demo",async chat(messages) {
     sent.push(JSON.stringify(messages));
     if(sent.length>1) return {content:"Check the preview.",toolCalls:[]};
-    return {content:null,toolCalls:[{id:"a",type:"function",function:{name:"do_action",
-      arguments:JSON.stringify({action:file?"import_students":"undo",values:{}})}}]};
+    return {content:null,toolCalls:[{id:"a",type:"function",function:{name:file?"read_attachment":"do_action",
+      arguments:JSON.stringify(file?{purpose:"preview_students"}:{action:"undo",values:{}})}}]};
   }};
-  const r=await runTurn({db,scope,ip:"",now:new Date(),attachments:file?[file]:[],llm},file?"Import the attached Excel list.":"Undo the import.");
+  const r=await runTurn({db,scope,ip:"",now:new Date(),attachments:file?[file]:[],llm},file?"Import the attached student list.":"Undo the import.");
   expect(sent.join("")).not.toMatch(/Import Ishita|97123456|Sample Guardian/);
+  for(const card of r.cards) if(card.type==="file") files.push(card.href);
   const preview=r.cards.find(c=>c.type==="preview");
   if(!preview) throw Error(JSON.stringify([r.text,r.cards]));
   return preview;
@@ -61,30 +64,93 @@ it.each(inputs.map((rows,i)=>({i,rows})))("imports layout $i once and undoes eve
   const count=[2,1,1,60,2][i];
   expect(await pupils()).toHaveLength(count);
   expect(await members()).toHaveLength(i===3?0:count);
+  await undo();
+});
+it("offers partial import, produces the omitted rows as Excel and undoes only accepted rows",async()=>{
+  const file=await upload([["Name","Phone","Batch"],["Import One","","Missing"],["Import Two","9712345678","New group"],
+    ["Import Two","9712345678","New group"],["Import Three","9712345679 / 9712345680","New group"]]);
+  const files:string[]=[];
+  const card=await turn(file,files);
+  for(const issue of ["1 correct","leave out 3","Row 2","mobile","Unknown","Row 4","Same student","Two numbers","attach again"])
+    expect(JSON.stringify(card.preview)).toContain(issue);
+  expect(await pupils()).toHaveLength(0);
+  const grid=await correctionGrid(files), table=grid.slice(3);
+  expect(table.map(r=>r[0])).toEqual(["2","4","5"]);
+  expect(table[1].at(-1)).toContain("Same student");
+  expect(await confirmPending(db,scope,card.actionId)).toMatchObject({ok:true});
+  expect(await pupils()).toMatchObject([{name:"Import Two"}]);
+  expect(await members()).toHaveLength(1);
+  await undo();
+  // Keep the exported headings and reason column, repair the three source rows and attach again.
+  table[0][2]="9712345677";
+  table[0][3]="New group";
+  table[2][2]="9712345679";
+  const fixed=await turn(await upload(grid));
+  expect(JSON.stringify(fixed.preview)).toContain("3 correct students, leave out 0");
+  expect(await confirmPending(db,scope,fixed.actionId)).toMatchObject({ok:true});
+  expect(await members()).toHaveLength(3);
+  await undo();
+});
+async function correctionGrid(files:string[]) {
+  expect(files).toHaveLength(1);
+  const [row]=await db.select().from(agentWork).where(eq(agentWork.id,files[0].split("/").at(-1)!));
+  const bytes=Buffer.from((row.data as {base64:string}).base64,"base64");
+  const excel=await parseAttachment(new File([new Uint8Array(bytes)],"fix.xlsx"));
+  const grid=excel.parts![0].grid!;
+  expect(grid[2].at(-1)).toBe("Reason");
+  return grid;
+}
+async function undo(){
   const back=await turn();
   expect(await confirmPending(db,scope,back.actionId)).toMatchObject({ok:true});
   expect(await pupils()).toHaveLength(0);
   expect(await members()).toHaveLength(0);
-});
-it("lists row numbers for missing phones, duplicates and unknown batches without saving",async()=>{
-  const file=await upload([["Name","Phone","Batch"],["Import One","","Missing"],["Import Two","9712345678","New group"],["Import Two","9712345678","New group"]]);
-  const tool=toolByName("do_action")!,args={action:"import_students",values:{}};
-  const result=await tool.prepare({db,scope,ip:"",now:new Date(),attachments:[file]},args);
-  expect(result.kind).toBe("clarify");
-  for(const issue of ["Row 2","mobile","Unknown","Row 4","Same student"]) expect(JSON.stringify(result)).toContain(issue);
+}
+it("shows ten bad rows and exports all 200, without offering an empty import",async()=>{
+  const file=await upload([["Name","Mobile"],...Array.from({length:200},(_,i)=>["Import "+i,""])]);
+  const files:string[]=[];
+  const ctx={db,scope,now:new Date(),ip:"",attachments:[file],emit:(e:AgentEvent)=>{
+    if(e.type==="card") files.push((e.card as {href:string}).href);
+  }};
+  const r=await toolByName("read_attachment")!.prepare(ctx,{purpose:"preview_students"});
+  if(r.kind!=="clarify") throw Error("Expected corrections");
+  expect(r.question).toContain("200 ×");
+  expect(r.question.match(/Row \d+/g)).toHaveLength(10);
+  expect((await correctionGrid(files)).slice(3)).toHaveLength(200);
   const teacher=makeScope((await loadAuthedUser(db,ids.teacherMath))!);
-  await expect(tool.prepare({db,scope:teacher,ip:"",now:new Date(),attachments:[file]},args)).rejects.toThrow();
+  await expect(toolByName("read_attachment")!.prepare({...ctx,scope:teacher},{purpose:"preview_students"})).rejects.toThrow();
   expect(await pupils()).toHaveLength(0);
 });
-it("uses whole-sheet validation if a workbook was already read as a table",async()=>{
-  const file=await upload([["Name","Mobile","Batch"],["Import Tara","9712399999","New group"]]);
-  const cards:unknown[]=[];
-  const ctx={db,scope,ip:"",now:new Date(),attachments:[file],results:new WorkResults(),emit:(event:unknown)=>cards.push(event)};
-  await toolByName("read_attachment")!.prepare(ctx,{});
-  const result=await toolByName("preview_attached_students")!.prepare(ctx,{ref:ctx.results.all()[0].ref});
-  expect(result.kind).toBe("answer");
-  expect(JSON.stringify(cards)).toContain("Recognised");
-  expect(await pupils()).toHaveLength(0);
+it("proposes unique batch aliases once, checks spelling and preserves shared family numbers",async()=>{
+  const [group]=await db.insert(batches).values({name:"SSC Morning",branchId:ids.geeta,programmeId:ids.progBank,capacity:3}).returning();
+  const file=await upload([["Student","Mobile","Class"],["Rao, Import Meera","9.95631E+09","ssc morning 6-8"],
+    ["Import Meera Raa","9956310000","SSC (M)"],["Import Akash","+91 99563 10000","SSC (M)"],["Import Jaya","9712110000","SSC (M)"]]);
+  const card=await turn(file);
+  const preview=JSON.stringify(card.preview);
+  expect(preview.match(/SSC \(M\) → SSC Morning/g)).toHaveLength(1);
+  for(const s of ["3 correct","leave out 1","spelling","siblings","rounded","ssc morning 6-8"]) expect(preview).toContain(s);
+  expect(await confirmPending(db,scope,card.actionId)).toMatchObject({ok:true});
+  expect(await pupils()).toContainEqual(expect.objectContaining({name:"Import Meera Rao",phone:"9956310000"}));
+  expect(await db.select().from(enrolments).where(eq(enrolments.batchId,group.id))).toHaveLength(3);
+  await undo();
+});
+it("uses the same preview and Undo for CSV, Word tables and photographed lists",async()=>{
+  const xml="<w:document><w:tbl>"+[["Name","Phone"],["Import Dana","9712356000"]].map(row=>
+    "<w:tr>"+row.map(cell=>"<w:tc><w:p><w:r><w:t>"+cell+"</w:t></w:r></w:p></w:tc>").join("")+"</w:tr>").join("")+"</w:tbl></w:document>";
+  const inputs=[new File(["Name,Phone\nImport Dana,9712356000"],"list.csv"),
+    new File([new Uint8Array(zipSync({"word/document.xml":strToU8(xml)}))],"list.docx"),await documents.photo()];
+  vi.stubEnv("AI_BASE_URL","http://127.0.0.1:20128/v1").stubEnv("AI_API_KEY","test").stubEnv("AI_MODEL","demo");
+  vi.stubGlobal("fetch",vi.fn(async()=>Response.json({choices:[{message:{content:"| Name | Mobile |\n| --- | --- |\n| Import Dana | 9712356000 |"}}]})));
+  try {
+    for(const input of inputs) {
+      const file=await saveAttachment(db,scope,input);
+      const card=await turn(file.id);
+      if(file.kind==="image") expect(JSON.stringify(card.preview)).toContain("Compare each row");
+      expect(await confirmPending(db,scope,card.actionId)).toMatchObject({ok:true});
+      expect(await pupils()).toMatchObject([{name:"Import Dana"}]);
+      await undo();
+    }
+  } finally {vi.unstubAllEnvs(); vi.unstubAllGlobals();}
 });
 it("supports cancel, rejects replay from another upload and refuses undo after a later edit",async()=>{
   const file=await upload(inputs[0]);

@@ -9,7 +9,6 @@ import { AuthzError, UserError } from "@/lib/errors";
 import { saveStudentEdits, studentsById } from "../../../students";
 import { isUuid } from "../../../access";
 import { aiScope } from "../call";
-import { attachment } from "../files";
 import { defineTool, registerTool, type Prepared, type ToolCtx } from "../tools";
 import { Ask, type Plan, type Undo } from "./base";
 import { students, restoreStudent } from "./students";
@@ -23,11 +22,10 @@ import { family } from "./family";
 import { live } from "./live";
 import { pageFor } from "../operations";
 
-export const actions = [...students, ...academic, ...schedule, ...teaching, ...office, ...registers, ...family, ...live, importStudents];
+export const actions = [...students, ...academic, ...schedule, ...teaching, ...office, ...registers, ...family, ...live];
 // Frequent operations fit in one call. Keep their field names visible even before action_help.
 const commonFields: Record<string, string> = {
   add_student: "name,phone,batch?,branch?",
-  import_students: "branch? (all Excel student lists including over 50 rows. Use this directly instead of read_attachment or preview_attached_students. Never copy cells.)",
   edit_student: "student,changes:{phone?,school?,guardianPhone?}",
   change_class: "batch,date,start (original HH:MM),action (move/room/cancel),reason (other/exam/illness/weather/teacher_leave/room_unavailable/holiday),newStart?,newEnd?,newDate?,room?",
   decide_request: "request (student name plus leave, or request id),decision (approve/reject),reason?",
@@ -36,7 +34,7 @@ const commonFields: Record<string, string> = {
   add_expense: "purpose,amount (rupees),branch?,date?",
 };
 const entry = (ctx: ToolCtx, name: string) => {
-  const e = actions.find((a) => a.name === name);
+  const e = name === importStudents.name ? importStudents : actions.find((a) => a.name === name);
   if (!e?.allowed(ctx.scope.role)) throw new AuthzError();
   return e;
 };
@@ -85,6 +83,7 @@ registerTool(
     schema: z.strictObject({ action: z.string().optional() }),
     async prepare(ctx, { action }) {
       const list = actions.filter((a) => a.allowed(ctx.scope.role)).map((a) => [a.name, a.purpose]);
+      if (action === importStudents.name) return {kind:"error",message:"Use read_attachment with purpose preview_students."};
       if (action && Object.hasOwn(screens,action)) return onScreen(ctx,action);
       if (action && action !== "undo") {
         const e = entry(ctx, action);
@@ -156,15 +155,9 @@ async function build(c: ToolCtx, req: Request) {
   return { preview, plans, scope:ctx.scope };
 }
 // A single uploaded list is reconstructed from the stored table, never from model-supplied rows.
-export async function previewStudentImport(ctx: ToolCtx, rows: Record<string, string>[]) {
+export async function previewStudentImport(ctx: ToolCtx, file: string, part: number, branch?: string) {
   try {
-    // An already-read workbook must get the same validation and whole-file Undo.
-    const file = ctx.attachments?.length === 1 ? ctx.attachments[0] : undefined;
-    const tables = ctx.results?.all().filter(r => r.source.tool === "read_attachment");
-    if (file && tables?.length === 1 && tables[0].source.args.file === file &&
-        (await attachment(ctx.db, ctx.scope, file)).kind === "xlsx")
-      return (await build(ctx, { action: "import_students", values: { file } })).preview;
-    return (await build(ctx, schema.parse({ action: "add_student", values: rows }))).preview;
+    return (await build(ctx, { action: importStudents.name, values: { file, part, branch } })).preview;
   } catch (e) {
     if (e instanceof Ask) return { kind: "clarify" as const, question: e.message, options: e.options };
     throw e;
@@ -187,10 +180,7 @@ registerTool(
       try {
         const screen = Object.hasOwn(screens,req.action);
         if (!screen && req.action !== "undo") entry(ctx, req.action);
-        if (req.action === "import_students") {
-          if (ctx.attachments?.length !== 1 || Array.isArray(req.values)) throw new Ask("Attach one Excel workbook with a single student list.");
-          req = { ...req, values: { ...req.values, file: ctx.attachments[0] } };
-        }
+        if (req.action === importStudents.name) return {kind:"error",message:"Use read_attachment with purpose preview_students."};
         if (screen && req.action!=="refund") return onScreen(ctx,req.action);
         const values = Array.isArray(req.values) ? req.values : [req.values];
         if ((ctx.tainted || ctx.attachments?.length) && values.length > 1)
