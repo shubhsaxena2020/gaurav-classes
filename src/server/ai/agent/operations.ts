@@ -27,20 +27,22 @@ const time = (n: number) => String(Math.floor(n / 60)).padStart(2, "0") + ":" + 
 
 registerTool(defineTool({
   name: "timetable", kind: "read", perm: "timetable.view", untrustedText: true,
-  description: "Look up today's classes or a timetable for up to seven days. Optionally narrow to one batch.",
+  description: "Dated classes and schedule changes for up to seven days. For regular classes by weekday use query_data with dataset timetable.",
   schema: z.strictObject({ date: unused(day), days: unused(z.number().int().min(1).max(7)), batch: unused(label) }),
   async prepare(ctx, a) {
     const from = when(ctx, a.date);
     const b = a.batch ? await resolveBatch(ctx.db, ctx.scope, a.batch) : null;
     if (b && "clarify" in b) return { kind: "clarify", ...b };
     if (b && !b.ok) throw new UserError(b.error);
-    const rows = await calendarPreview(ctx.db, db => listOccurrences(db, ctx.scope, { from, to: addDays(from, (a.days ?? 1) - 1), batchId: b?.value.id }));
+    const visible = await calendarPreview(ctx.db, db => listOccurrences(db, ctx.scope, { from, to: addDays(from, (a.days ?? 1) - 1), batchId: b?.value.id }));
+    const rows=visible.filter(r=>ctx.scope.role!=="teacher" || r.teacherId===ctx.scope.userId);
     const card = { type: "result" as const, title: "Classes from " + from, columns: ["Date", "Time", "Batch", "Subject", "Room", "Status"],
       rows: rows.map(r => [r.date, formatHm(r.startMin) + " – " + formatHm(r.endMin), r.batchName, r.subject, r.room, r.status]) };
-    const assigned = ctx.scope.role === "teacher"
+    const assigned = ctx.scope.role === "teacher" && !a.date && !a.batch
       ? (await workableBatches(ctx.db, ctx.scope)).filter(b => b.active).map(b => b.name) : undefined;
-    return { kind: "answer", model: assigned
-      ? { ...card, scope: "Your classes", assigned_batches: assigned, batch_count: assigned.length } : card, card };
+    const scheduled=rows.filter(r=>r.status!=="cancelled" && r.status!=="rescheduled");
+    return { kind: "answer", model: { ...card, scheduled_lessons:scheduled.length,
+      regular_lessons:scheduled.filter(r=>r.slotId).length, assigned_batches:assigned, batch_count:assigned?.length }, card };
   },
 }));
 

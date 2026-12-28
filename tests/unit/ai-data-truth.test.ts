@@ -17,6 +17,7 @@ import { countStudents } from "@/server/stats";
 import { listApprovalQueue } from "@/server/requests";
 import { listRequests } from "@/server/admissions";
 import { feeView, homeFees } from "@/server/family";
+import { calendarPreview } from "@/server/ai/agent/calendar";
 import { viewer } from "@/server/ai/agent/datasets/family";
 import { examRows } from "@/server/ai/agent/datasets/scores";
 import { reportDocument } from "@/server/ai/agent/documents/report";
@@ -36,6 +37,22 @@ beforeAll(async () => {
   ctx = await as(owner.id);
 });
 
+it("withholds answer counts on a held paper, including grouped staff reads",async()=>{
+  const teacher=await as(teachers[0].id), student=await as(pilotAccounts[3].id);
+  const options=filter("test","Accuracy drill");
+  const held=await calendarPreview(db,async tx=>{
+    await tx.execute(sql`update tests set results_published_at=null where title like '%Accuracy drill%'`);
+    const marks=await read("test_results",options,{...teacher,db:tx});
+    const totals=await read("test_results",{...options,measures:[{fn:"sum",column:"wrong"}]},{...teacher,db:tx});
+    const released=await read("results",options,{...student,db:tx});
+    return {marks,totals,released};
+  });
+  expect(held.marks.rows.length).toBeGreaterThan(0);
+  for(const r of held.marks.rows) expect(r).toMatchObject({correct:null,wrong:null,skipped:null});
+  expect(held.totals.rows[0].sum_wrong).toBeNull();
+  expect(held.released.rows).toHaveLength(0);
+});
+
 it("keeps the latest receipt, discount and absence distinct from cumulative figures",async()=>{
   const desk=await as(pilotAccounts[1].id);
   const report=await call("person_report",{name:"Aditi Tiwari"},desk);
@@ -49,7 +66,12 @@ it("keeps the latest receipt, discount and absence distinct from cumulative figu
 it("uses the assigned weekly slots, unit counts, assignment dates and instructions",async()=>{
   const teacher=await as(teachers[0].id);
   expect((await read("timetable",filter("weekday","Tuesday"),teacher)).rows).toHaveLength(3);
+  const tuesday=addDays(today,(9-new Date(today).getUTCDay())%7);
+  const dated=await call("timetable",{date:tuesday,days:1},teacher);
+  expect(dated.model).toMatchObject({regular_lessons:3});
+  expect((dated.model as {batch_count?:number}).batch_count).toBeUndefined();
   const units=(await read("syllabus",filter("batch","Railway NTPC"),teacher)).rows;
+  expect((await read("syllabus",filter("subject","Railway NTPC","contains"),teacher)).rows).toEqual(units);
   expect(units.reduce((n,r)=>n+Number(r.covered)+Number(r.pending),0)).toBe(12);
   const tasks=(await read("homework",{filters:[...filter("batch","SSC Morning").filters,...filter("homework","Percentages revision").filters]},teacher)).rows;
   expect(tasks[0].date).toBeTruthy();
@@ -66,7 +88,7 @@ it("agrees on released response counts without sharing other pupils or held answ
     const expected=execRows(await db.execute(sql`select t.title test,a.correct,a.wrong,a.skipped from attempts a join tests t on t.id=a.test_id
       where a.student_id=${child.studentId} and a.submitted_at is not null and t.results_published_at is not null and t.ends_at<=${now.toISOString()}`));
     const fields=["test","correct","wrong","skipped"];
-    const results=await read("results",{columns:fields},actor);
+    const results=await read("results",{columns:fields,ref:"none"},actor);
     expect(results.rows).toHaveLength(2);
     expect(results.rows).toEqual(expect.arrayContaining(expected));
     for(const row of results.rows) expect(hits.rows).toContainEqual(expect.objectContaining(row));

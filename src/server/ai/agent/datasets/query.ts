@@ -23,7 +23,7 @@ export const sort = z.strictObject({ column: key, direction: choice(["asc", "des
 export const emptySort = (v: unknown) => !!v && typeof v==="object" && "column" in v && v.column==="";
 const scalar = z.preprocess(v=>typeof v==="boolean" ? String(v) : v,z.union([z.string(), z.number()]));
 export const querySchema = z.strictObject({
-  ref: unused(z.string().trim().regex(/^R\d+$/i)).describe("Earlier list to refine. Repeat its dataset and supply just the changes."),
+  ref: z.preprocess(v=>v==="none" || v==="auto" ? undefined : v,unused(z.string().trim().regex(/^R\d+$/i).toUpperCase())).optional().describe("Empty string for a new query. To refine an earlier list give its reference, e.g. R2, dataset and just the changes."),
   exclude: choice(["paid_today"]).describe("Exclude students with a fee receipt today in India."),
   dataset: key, columns: z.array(key).optional().describe("Choose just the fields needed for the answer. For grouped results omit this field or use group keys and fn_column only."),
   filters: z.array(z.strictObject({ column: key, op: z.enum(["is", "not", "contains", "gt", "gte", "lt", "lte", "between", "in"]),
@@ -368,6 +368,13 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
     const ids=new Set(paid.map(r=>r.id));
     data=data.filter(r=>!ids.has(String(r.student_id)));
     basis.push("Excludes students with a fee receipt on "+today+" in India");
+  }
+  // A course-style batch name can be mistaken for a subject. Only substitute an exact, visible batch.
+  if(ds.name==="syllabus" && !filters.some(f=>f.column==="batch")){
+    for(const f of filters) if(f.column==="subject" && ["is","contains"].includes(f.op) && typeof f.value==="string" &&
+      !data.some(r=>matchRank(String(f.value),String(r.subject))) && data.some(r=>matchRank(String(f.value),String(r.batch))===3)){
+      filters[filters.indexOf(f)]={...f,column:"batch",op:"is"};
+    }
   }
   const input = remote ? [] : filtered(data, ds.columns, filters, basis, ds.name);
   const count = remote?.n ?? input.length;
