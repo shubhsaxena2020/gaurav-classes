@@ -49,6 +49,26 @@ it("preserves a complete month of dates even with an incidental top limit", asyn
   expect(result).toMatchObject({ card: { kind: "line", labels: dates } });
 });
 
+it("separates assignment instructions, family feedback and personal uploads", async () => {
+  const student = await context(ids.student), parent = await context(ids.parent);
+  const child = await viewer(parent);
+  expect(child.studentId).toBe((await viewer(student)).studentId);
+  await db.execute(sql`insert into homework(branch_id,batch_id,title,details,due_on,created_by,created_at) values
+    (${child.branchId},${child.batchIds[0]},'Six sums','Solve at 4 pm',current_date,${ids.teacherMath},'2026-12-01 19:00Z'),
+    (${child.branchId},${child.batchIds[0]},'Blank task',' ',current_date,${ids.teacherMath},now())`);
+  await db.execute(sql`insert into teacher_remarks(branch_id,student_id,teacher_id,body)
+    select ${child.branchId},${child.studentId},${ids.teacherMath},'Feedback '||i from generate_series(1,55) i`);
+  for (const ctx of [student,parent]) {
+    const rows = (await read(ctx,"homework")).rows;
+    expect(rows).toContainEqual(expect.objectContaining({title:"Six sums",instructions:"Solve at 4 pm",assigned_at_ist:"2026-12-02 00:30"}));
+    expect(rows).toContainEqual(expect.objectContaining({title:"Blank task",instructions:"No instructions were written."}));
+    expect(JSON.stringify(rows)).not.toContain("Feedback ");
+  }
+  expect((await read(parent,"teacher_feedback")).rows.filter(r=>String(r.comment).startsWith("Feedback "))).toHaveLength(55);
+  expect(await run(student,"query_data",{dataset:"teacher_feedback"})).toMatchObject({kind:"error"});
+  expect(await run(parent,"query_data",{dataset:"private_notes"})).toMatchObject({kind:"error"});
+  expect(datasetsFor("student").map(d=>d.name)).toContain("private_notes");
+});
 it("keeps every small batch group visible even when the model supplied a top limit", async () => {
   const row = await read(owner, "payments", { group_by: ["batch"], measures: [{ column: "net", fn: "sum" }] });
   expect(row.rows.length).toBeLessThanOrEqual(8);
@@ -161,6 +181,24 @@ it("returns correction hints, handles dates and matches incomplete names", async
   expect(r.rows).toHaveLength(1);
   await expect(read(owner, "payments", { from: "2026-02-30" })).rejects.toThrow(/date/);
   expect((await refreshReport(owner, { tool: "collections", args: {} })).type).toBe("chart");
+});
+
+it("accepts a total under its own column name and keeps a requested list as a list", async () => {
+  const sum = (column: string) => [{ column, fn: "sum" }, { column: "student_id", fn: "count_distinct" }];
+  const owed = [{ column: "balance", op: "gt", value: 0 }];
+  const plain = await read(owner, "fees", { filters: owed, measures: sum("balance") });
+  const named = await read(owner, "fees", { filters: owed, measures: sum("balance"), columns: ["balance", "student_id"], sort: { column: "balance", direction: "desc" } });
+  expect(named.rows).toEqual(plain.rows);
+  expect(named.columns.map(c => c.key)).toEqual(["sum_balance", "count_distinct_student_id"]);
+  // Nothing to order in one total row.
+  expect((await read(owner, "payments", { measures: [{ column: "net", fn: "sum" }], sort: { column: "date" } })).rows).toHaveLength(1);
+  const list = await read(owner, "fees", { filters: owed, columns: ["student", "balance"], measures: sum("balance"), sort: { column: "sum_balance", direction: "desc" } });
+  expect(list.rows).toHaveLength(await number(sql`select count(*) n from enrolments where status='active'`) - (await read(owner, "fees", { filters: [{ column: "balance", op: "lte", value: 0 }] })).rows.length);
+  expect(list.rows.map(r => r.balance)).toEqual(list.rows.map(r => Number(r.balance)).sort((a, b) => b - a));
+  expect(list.rows.reduce((n, r) => n + Number(r.balance), 0)).toBeCloseTo(Number(plain.rows[0].sum_balance), 2);
+  const batches = await read(owner, "fees", { group_by: ["batch"], measures: [{ column: "balance", fn: "sum" }], columns: ["batch", "balance", "student"], sort: { column: "balance", direction: "desc" } });
+  expect(batches.columns.map(c => c.key)).toEqual(["batch", "sum_balance"]);
+  await expect(read(owner, "fees", { measures: sum("balance"), sort: { column: "bogus" } })).rejects.toThrow(/sum_balance/);
 });
 
 it("keeps student names behind the outbound model boundary", async () => {
