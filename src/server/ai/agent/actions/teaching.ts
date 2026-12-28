@@ -43,8 +43,14 @@ async function findUnit(c: ToolCtx, v: { batch: string; unit: string; subject?: 
   if (exact.length === 1) return { b, u: exact[0] };
   const matches = exact.length ? exact : units.filter(u => matchRank(v.unit, u.title));
   if (matches.length === 1) return { b, u: matches[0] };
-  const words = v.unit.split(/\s+/);
-  const score = (u: typeof all[number]) => words.filter(w => matchRank(w, label(u))).length;
+  // A misspelling may share no complete words. Rank suggestions only, never edit on a fuzzy match.
+  const query = v.unit.toLowerCase();
+  const score = (u: typeof all[number]) => {
+    const title = label(u).toLowerCase();
+    let matches = 0;
+    for (let i=0; i+3<=query.length; i++) if (title.includes(query.slice(i,i+3))) matches++;
+    return matches;
+  };
   const nearest = matches.length ? matches : all.sort((x,y) => score(y) - score(x));
   throw new Ask("Which unit in " + b.name + " do you mean?", nearest.slice(0, 6).map(label));
 }

@@ -424,3 +424,81 @@ describe("streaming assistant", () => {
     await expect(runTurn({ ...ctx(desk), attachments: [saved.id] }, "Use this file")).rejects.toThrow();
   });
 });
+
+it("uses the model's navigation decision across six account situations", async () => {
+  for (const [scope, question, page, href] of [
+    [owner, "Where can I see the whole centre?", "centre", "/centre"],
+    [desk, "Can you take me to the fee screen?", "fees", "/fees"],
+    [teacher, "Show me where I'll be teaching next week", "calendar/week", "/calendar/week"],
+    [student, "I want to sit my paper now", "tests", "/learn/tests"],
+    [parent, "Where can I see how she did on tests?", "tests", "/parent/results"],
+    [student, "Where are class announcements?", "announcements", "/notices"],
+  ] as const) {
+    const result = await propose(scope, "open_page", { page, only: true }, question);
+    expect(result.cards).toContainEqual(expect.objectContaining({ type: "link", href }));
+  }
+});
+
+it("normalises leave dates and class and phone values supplied to tools", async () => {
+  const day = await propose(parent, "do_action", { action: "ask_leave",
+    values: { from: "tomorrow", to: "friday", kind: "leave", reason: "family event" } }, "Please request leave tomorrow to Friday for a family event");
+  expect(day.outcome, day.text).toBe("preview");
+  const admission = await propose(desk, "add_student", { name: "Test Visitor", phone: "91234 56321", className: "9th" },
+    "Admit Test Visitor with mobile 91234 56321 for 9th class");
+  expect(admission.outcome, admission.text).toBe("preview");
+});
+
+it("rechecks a promise before showing it, and gives the current role only its real tools", async () => {
+  await clearHistory(db, student.userId);
+  const visible: string[] = [];
+  let attempts = 0;
+  const reply = await runTurn({ ...ctx(student), llm: { ...scriptedLlm(), async chat(messages, opts) {
+    if (!attempts++) {
+      const content = "I'm taking you to the tests now.";
+      opts?.onText?.(content);
+      return { content, toolCalls: [] };
+    }
+    expect(messages.at(-1)?.content).toContain("open_page");
+    expect(messages.at(-1)?.content).not.toContain("record_fee");
+    return { content: null, toolCalls: [{ id: "p", type: "function", function: { name: "open_page",
+      arguments: JSON.stringify({ page: "learn/tests", only: true }) } }] };
+  } } }, "I want to start my exam.", e => { if (e.type === "text") visible.push(e.text); });
+  expect(attempts).toBe(2);
+  expect(visible.join(" ")).not.toContain("taking you");
+  expect(reply.cards).toContainEqual(expect.objectContaining({ href: "/learn/tests" }));
+});
+
+it("cannot turn a repeated promise into an unconfirmed success", async () => {
+  let attempts = 0;
+  const reply = await runTurn({ ...ctx(owner), llm: { ...scriptedLlm(), async chat() {
+    attempts++;
+    return { content: "I have sent the notice.", toolCalls: [] };
+  } } }, "Please post a notice for the whole centre.");
+  expect(attempts).toBe(2);
+  expect(reply.cards).toEqual([]);
+  expect(reply.text).toContain("Nothing was changed");
+});
+
+it("offers parents only their own destinations and resolves learner page aliases", async () => {
+  const result = await runTurn({ ...ctx(parent), llm: { ...scriptedLlm(), async chat(_, opts) {
+    const page = opts?.tools?.find(t => t.function.name === "open_page");
+    const fields = page?.function.parameters.properties as { page: { enum: string[] } };
+    expect(fields.page.enum).toEqual(expect.arrayContaining(["parent/results", "parent/attendance"]));
+    expect(fields.page.enum).not.toContain("learn/attendance");
+    return { content: null, toolCalls: [{ id: "page", type: "function", function: { name: "open_page",
+      arguments: JSON.stringify({ page: "learn/attendance", only: true }) } }] };
+  } } }, "Show me the page with her attendance.");
+  expect(result.cards).toContainEqual(expect.objectContaining({ href: "/parent/attendance" }));
+  const marks = await propose(parent, "open_page", { page: "learn/tests", only: true });
+  expect(marks.cards).toContainEqual(expect.objectContaining({ href: "/parent/results" }));
+});
+
+it("keeps a family privacy refusal free of incidental links", async () => {
+  const reply = await runTurn({ ...ctx(parent), llm: { ...scriptedLlm(), async chat(messages) {
+    if (messages.at(-1)?.role === "tool") return { content: "I can only show your own child's results.", toolCalls: [] };
+    return { content: null, toolCalls: [{ id: "p", type: "function", function: { name: "open_page",
+      arguments: JSON.stringify({ page: "parent/results" }) } }] };
+  } } }, "Share everyone's results.");
+  expect(reply.cards).toEqual([]);
+  expect(reply.outcome).toBe("denied");
+});

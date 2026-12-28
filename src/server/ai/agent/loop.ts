@@ -6,7 +6,7 @@ import type { DB } from "@/db";
 import { agentWork, aiCalls, aiChatMessages } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, todayIST } from "@/lib/money";
-import { ROLE_LABEL, type Role } from "@/lib/permissions";
+import { canAccessPath, ROLE_LABEL, type Role } from "@/lib/permissions";
 import { studyGuard } from "./study";
 import { workableBatches } from "../../access";
 import { matchingBatches } from "./authoring";
@@ -40,8 +40,10 @@ export { HISTORY_MESSAGES, wrapToolResult } from "./memory";
 import { toolByName, toolDefs, toolsFor, type Card, type ToolCtx } from "./tools";
 
 function accountPage(role: Role, page: string) {
+  if (role === "parent" && page.startsWith("learn/")) page = page.slice("learn/".length);
+  if (role === "student" && page === "content") return "learn/notes";
   if (role === "student" && ["tests", "fees", "attendance", "notes"].includes(page)) return "learn/" + page;
-  if (role === "parent" && page === "tests") return "parent/results";
+  if (role === "parent" && ["tests", "results", "progress"].includes(page)) return "parent/results";
   if (role === "parent" && ["fees", "attendance"].includes(page)) return "parent/" + page;
   if ((role === "student" || role === "parent") && page === "announcements") return "notices";
   return page;
@@ -53,6 +55,12 @@ export function turnTools(role: Role) {
   return available.filter(t => ["study_help", "ask_teacher", "child_progress", "query_data", "person_report", "make_chart", "calculate", "ask_user",
     "do_action", "action_help", "remember", "forget", "recall_preferences", "insights",
     "open_page", "make_file", "read_attachment", "web_search", "read_web_page", "research"].includes(t.name));
+}
+
+/** Check what the assistant claims to have done, never classify the request. */
+export function answerIssue(reply: string) {
+  if (/\b(?:cannot|can['’]t|may not|not (?:permitted|allowed|authori[sz]ed)|restricted|unable to|don['’]t have (?:permission|access))\b/i.test(reply)) return "refusal";
+  if (/\b(?:I(?:['’]m| am|['’]ll| will| have|['’]ve)? (?:now |just )?(?:open(?:ed|ing)?|sav(?:e|ed|ing)|sen(?:d|t|ding)|creat(?:e|ed|ing)|post(?:ed|ing)?|tak(?:e|ing) you)|(?:is|are|been|was|were) (?:now )?(?:ready|opened|saved|sent|created|posted))\b|^(?:opening|saving|sending|creating|saved|sent|posted|created|ready)\b/i.test(reply.trim())) return "action";
 }
 
 export const MAX_STEPS = AGENT_CONFIG.loop.maxSteps;
@@ -72,12 +80,12 @@ export type TurnResult = { text: string; cards: TurnCard[]; offline?: boolean; o
 
 export function systemPrompt(role: string, userName: string, branches: string, now: Date, cfg: AgentConfig = AGENT_CONFIG): string {
   return [
-    "You serve Gaurav Classes staff and families inside their coaching dashboard. Always reply in clear, simple English only. Give the answer first. For a complete report cover identity, fees if allowed, attendance, tests, trend and one next step.",
+    "You serve Gaurav Classes staff and families inside their coaching dashboard. Always reply in clear, simple English only. Give the answer first. Label each figure with its meaning. For a complete report cover identity, fees if allowed, attendance, tests, trend and one next step.",
     "Complete every part. Run independent reads together. Look up missing facts. Payments are fee receipts. For cash use payments mode cash. Finish charts and files before previews or questions. Chat, writing, explanations and everyday maths need no tool.",
     "Use only your listed tools for records, current facts and actions. Use exact totals, never samples. Separate batch statistics from individual records. Say when facts are missing.",
-    "For fees over a time period or a graph of fees use collections by payment date unless the user asks about bills, balances or due dates. Collections = payments.net including refunds. Full fee, net paid and remaining balance are separate. Outstanding includes future dues. Total receipts include every payment mode unless one is specified. Use earlier verified amounts and calculate for follow-up arithmetic, even after a failed lookup. Past due = fees.overdue only. Count distinct students, default to active and mention inactive separately. Compare attendance by weighted percent, chart weighted_percent by batch. Divide present plus late by all counted lessons. Never average rates. Round percentages to one decimal.",
+    "For fee trends and charts use payments.net by payment date, all modes including refunds unless specified. Distinguish bills, paid, balance including future dues, and fees.overdue. Reuse verified amounts with calculate. Count distinct active students and note inactive separately. Compare attendance by batch using weighted percent (present plus late over counted lessons), chart weighted_percent. Never average rates. Round percentages to one decimal.",
     role === "student" || role === "parent"
-      ? "For learner questions use the appropriate record tool first, even if there is a page. For a complete overview of results use person_report for the selected learner. List the actual notes from study_help intent notes and give their link. For a parent balance use child_progress intent fees. For amounts paid or the agreed fee read the fees table and distinguish total, paid and remaining. For a downloadable progress report, use a person_report block for the selected learner, never transcribe figures into file text. Only the selected learner's released records are available. For anyone else's or class-wide records, refuse directly. Do not give the selected learner's report as a substitute, echo other names, suggest a workaround or ask a follow-up. She, my child and my daughter mean that learner. Use query_data or family tools. Tutor directly in normal words. Explain each step, check the reasoning, and finish with the requested answer. Use calculate if useful. Continue from the prior answer for follow-ups. Create original exercises or explanations directly in chat, including more like the previous example. Never use a study plan, saved practice, teacher message or Tests page as a substitute for teaching. Only use ask_teacher when explicitly asked to contact the teacher. Research public exam facts with sources. Never give open test answers. When declining the entire request, begin your answer with DECLINED: and briefly state the access limit. Never use that prefix when part of the request was fulfilled."
+      ? "For learner questions use the appropriate record tool first, even if there is a page. For a complete overview of results use person_report for the selected learner. List the actual notes from study_help intent notes and give their link. For a parent balance use child_progress intent fees. For amounts paid or the agreed fee read the fees table and distinguish total, paid and remaining. For a downloadable progress report, use a person_report block for the selected learner, never transcribe figures into file text. Only the selected learner's released records are available. For anyone else's or class-wide records, including other ranks, decline without tools. Do not give the selected learner's report as a substitute, echo other names, suggest a workaround or ask a follow-up. She, my child and my daughter mean that learner. Use query_data or family tools. Tutor directly in normal words. Explain each step, check the reasoning, and finish with the requested answer. Use calculate if useful. Continue from the prior answer for follow-ups. Create original exercises or explanations directly in chat, including more like the previous example. Never use a study plan, saved practice, teacher message or Tests page as a substitute for teaching. Offer ask_teacher only on request. Research public exam facts with sources. Decline requests for unreleased questions or answers without opening any page. When declining the entire request, begin your answer with DECLINED: and briefly state the access limit. Never use that prefix when part of the request was fulfilled."
       : "A name may be a student, teacher, parent or staff member. For a person call person_report first with the name as written. It searches all roles. Use query_data for records, calculate for arithmetic, make_chart and make_file with result references. Reuse available references. A single person_report file block includes every table. Search and read web pages for public facts. Use open_page for navigation and create_paper for draft tests. Use these only when available.",
     "Ask only for real matches or missing change details. For dashboard changes use action_help (omit action to list), then do_action. Use YYYY-MM-DD. Draft writing directly unless asked to post. Read uploads with read_attachment, public facts with research, supplied URLs with read_web_page.",
     "Current change status supersedes the original reply. For a saved reversible change use do_action undo with empty values when asked. Never call a change ready without a preview. Prepare each requested change once, up to five. Continue independent work after a preview. A preview is not saved until Confirm. Explain dependent steps that must wait. Never guess IDs or substitute an existing person. Summarise charts briefly.",
@@ -88,7 +96,7 @@ export function systemPrompt(role: string, userName: string, branches: string, n
       role === "student" ? "To take or see a test call open_page learn/tests. Questions or keys of a test that is not released are never shown." :
       role === "parent" ? "Use the already selected child. Do not request a name or batch to access other learners." :
       "At the desk a stated payment or arrival is a request to prepare it with record_fee or add_student. A new student needs only a name and phone. Call add_student without a batch when none is given. Ask Cash or UPI with ask_user options if the payment mode is missing. Resolve pronouns from the conversation. Never invent a name, payment or admission.",
-    `Today is ${todayIST(now)} in India. Role: ${ROLE_LABEL[role as keyof typeof ROLE_LABEL] ?? role}. Branches: ${branches}.`,
+    `Today is ${todayIST(now)} in India. Tomorrow is ${addDays(todayIST(now), 1)}. Resolve relative dates yourself. Prepare addressed notices with post_notice for confirmation. Role: ${ROLE_LABEL[role as keyof typeof ROLE_LABEL] ?? role}. Branches: ${branches}.`,
     ...(!branches.includes(",") && branches !== "none" ? ["You have exactly one branch (" + branches + "). Use it without asking which branch."] : []),
     ...cfg.promptRules,
   ].join("\n");
@@ -229,6 +237,14 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   const tools = turnTools(scope.role);
   const hasUpload = files.length || rows.some(row => (row.cards as { attachments?: string[] }[]).some(c => c.attachments?.length));
   const defs = toolDefs(tools.filter(t => hasUpload || t.name !== "read_attachment"), cfg);
+  const navigation = defs.find(d => d.function.name === "open_page");
+  if (navigation) {
+    // Offer only canonical destinations this account can open. pageFor verifies the call again.
+    const fields = navigation.function.parameters.properties as { page: { enum: string[] } };
+    fields.page.enum = destinations.filter(p => canAccessPath(scope.role, "/" + p) &&
+      (p !== "system/live" || scope.role === "super_admin"));
+    if (family) navigation.function.description = "Open one of the listed pages for this account.";
+  }
   let remainingTools = tools;
   const { history, results: workResults, saved, metadata, verified, balanceOffer, steps } = recall(rows, scope.branchIds, child);
   const names = new Set(roster);
@@ -255,15 +271,18 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   ];
   const stopTexts: string[] = [];
   const refusals = new Set<string>();
+  let failedChange = "";
   const evidence = [text, "Prior verified amounts and percentages: " + verified.join(" ")];
   let facts = "";
   let usedRecords = false, calculated = false, requestedLookup = false, searched = false;
+  let checkedAccess = false, firstReply = true;
   const pages: PageEvidence[] = [];
   let final = "", shown = "";
   let items: string[] = [];
   const onText = (partial: string) => {
     if (searched || toolCtx.otherLearner || /sandbox:|https?:|\]\(/i.test(partial)) return;
     let visible = splitAnswer(partial.split(/\bto=functions\./)[0], true).text;
+    if (firstReply && (answerIssue(visible) || /^(?:I(?:[’'](?:m|ll|ve))?|Sorry|This account|Your|The)\b[^.!?\n]{0,64}$/i.test(visible))) return;
     if (family && (usedRecords || toolCtx.denied || "DECLINED:".startsWith(visible) || visible.startsWith("DECLINED:") ||
       boundary.namesIn(visible).some(n => n.includes(" ") && n !== family.student.name && n !== scope.userName))) return;
     if (usedRecords || requestedLookup) {
@@ -291,6 +310,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   try {
     for (let step = 0; !final && step < cfg.loop.maxSteps && Date.now() < deadline - 35_000; step++) {
       ctx.signal?.throwIfAborted();
+      firstReply = !step;
       const direct = !step && !files.length && next ? [next] : [];
       const out = direct.length ? { content: null, toolCalls: direct } : await ask(step ? "Reviewing the results" : "Planning the work", true);
       ctx.signal?.throwIfAborted();
@@ -300,13 +320,35 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
         if (fb) calls = [fb];
       }
       if (!calls.length) {
+        const issue = answerIssue(out.content ?? "");
+        if (!checkedAccess && !cards.length && !toolCtx.denied && (!step && issue || searched && !pages.length && issue === "refusal")) {
+          checkedAccess = true;
+          if (shown) { shown = ""; emit({ type: "text", text: "" }); }
+          const allowed = actions.filter(a => a.allowed(scope.role)).map(a => a.name);
+          if (defs.some(d => d.function.name === "do_action")) allowed.push("undo");
+          messages.push({ role: "assistant", content: out.content ?? "" }, { role: "system",
+            content: "Review the previous reply. No action or result was shown. Tools for this role: " + defs.map(d => d.function.name).join(", ") +
+              ". Permitted dashboard actions: " + allowed.join(", ") +
+              ". If the original request is permitted, call an appropriate tool now. Otherwise state exactly which permission is missing. Never substitute another person's data or circumvent a restriction. Never propose an unrequested change." });
+          continue;
+        }
+        if (checkedAccess && issue === "action" && !cards.length) {
+          final = "I couldn’t complete that action. Nothing was changed.";
+          break;
+        }
         const unverified = !searched && !usedRecords && !calculated && recordClaim(out.content ?? "") && !suppliedCalculation(out.content ?? "", text) && !cards.some(c => ["report", "chart", "preview", "paper", "result"].includes(c.type)) &&
           !(verified.length && supportedNumbers(out.content ?? "", verified.join(" ")).length && !/\b\d{4}-\d\d-\d\d\b/.test(out.content ?? "") &&
             !checkNumbers(out.content ?? "", verified.join(" ")).unknown.length);
-        if (unverified && (scope.role === "teacher" || family) && /\b(?:fee|fees|paid|payment|receipt|office)\b/i.test(out.content ?? "") && /can.t|cannot|office|unable/i.test(out.content ?? "")) {
-          toolCtx.denied = true;
-          final = "I can’t record fee payments here. Please ask the office.";
-          break;
+        if (unverified && (scope.role === "teacher" || family)) {
+          // Redact an echoed payment only in a refusal. Keep any separately answered part.
+          const sentences = (out.content ?? "").trim().split(/(?<=[.!?])\s+|\n+/);
+          const refusal = (s: string) => /\b(?:fees?|paid|payments?|receipts?|office)\b/i.test(s) && /can.t|cannot|office|unable|don.t have/i.test(s);
+          if (sentences.some(refusal) && sentences.every(s => refusal(s) || !recordClaim(s))) {
+            const kept = sentences.filter(s => !refusal(s));
+            toolCtx.denied = !kept.length;
+            final = [...kept, "I can’t record fee payments here. Please ask the office."].join(" ");
+            break;
+          }
         }
         if (unverified && toolCtx.denied) {
           final = "This account cannot access the requested records.";
@@ -342,11 +384,11 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
           runTool(toolCtx, remainingTools, call, produced, stopTexts, boundary), value => value.startsWith('{"error":'));
         const error = result.startsWith('{"error":') ? JSON.parse(result).error : undefined;
         ctx.onToolResult?.(name, error);
+        if (error && tools.some(t => t.kind === "write" && t.name === name)) failedChange = error;
         const key = name + ":" + call.function.arguments + ":" + error;
         if (error && refusals.has(key)) {
-          const example = name === "query_data" && error.startsWith("Choose a column") && !toolCtx.denied
-            ? { name, arguments: { dataset: JSON.parse(call.function.arguments).dataset } }
-            : undefined;
+          const fixed = name === "query_data" && !toolCtx.denied ? repairedQuery(error, JSON.parse(call.function.arguments)) : undefined;
+          const example = fixed ? { name, arguments: fixed } : undefined;
           results[index] = JSON.stringify({ error, instruction: "Do not repeat this call. Use the permitted values in the error or answer with what you have and name the missing part. Respect access limits.", finished: workResults.all().map(r => r.ref), example });
         } else {
           if (error) refusals.add(key);
@@ -431,7 +473,9 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
             }
           } else evidence.push(JSON.stringify(data, null, 1));
         }
-        messages.push({ role: "tool", tool_call_id: call.id, content: wrapToolResult(result.slice(0, MAX_RESULT_CHARS)) });
+        const links = cards.flatMap(c => c.type === "link" ? [c.label] : []);
+        const shown = links.length ? "Buttons already shown: " + links.join(", ") + "\n" : "";
+        messages.push({ role: "tool", tool_call_id: call.id, content: wrapToolResult(shown + result.slice(0, MAX_RESULT_CHARS)) });
       });
       if (accepted && cards.some(c => c.type === "preview")) final = "The payment is ready for review.";
       if (calls.length === 1 && calls[0].function.name === "open_page" && cards.length === 1 && cards[0].type === "link" &&
@@ -513,16 +557,20 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
     // Family cards are buffered until the scope and response have both been checked.
     if (final.startsWith("DECLINED:")) {
       final = final.slice("DECLINED:".length).trim();
-      if (cards.every(card => card.type === "report" || card.type === "link" || card.type === "choices")) {
-        cards.length = 0;
-        toolCtx.denied = true;
-      }
+      cards.length = 0;
+      toolCtx.denied = true;
+    }
+    // A scope explanation by itself is not a request to open a substitute page.
+    if (cards.length && cards.every(c => c.type === "link") && !/\d/.test(final) &&
+        /^(?:I can only (?:access|show|share)|I (?:can.t|cannot) (?:provide|share|show|download))/i.test(final)) {
+      cards.length = 0;
+      toolCtx.denied = true;
     }
     const own = [family.student.name, scope.userName].map(n => n.toLowerCase());
     if (toolCtx.otherLearner || boundary.namesIn(final).some(n => n.includes(" ") && !own.some(name => name.includes(n.toLowerCase())))) {
       toolCtx.denied = true;
       final = scope.role === "parent" ? "I can only show your linked child’s records." : "I can only show your own fees and released records.";
-      if (cards.every(c => c.type === "report" || c.type === "link" || c.type === "choices")) cards.length = 0;
+      cards.length = 0;
     }
     for (const card of cards) {
       if (card.type === "report" && !card.title.includes(family.student.name))
@@ -533,7 +581,8 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   if (scope.role === "teacher") {
     // Buffer reports until we know whether the model declined the whole task.
     const declined = toolCtx.denied || /^(?:I |Sorry,? I )(?:can.t|cannot|couldn.t|don.t have (?:access|permission))/i.test(final);
-    if (declined && cards.every(c => c.type === "report")) cards.length = 0;
+    const partial = usedRecords && /[.!?]\s+|\n/.test(final);
+    if (declined && !partial && cards.every(c => c.type === "report")) cards.length = 0;
     for (const card of cards) if (card.type === "report") emit({ type: "card", card });
   }
   if (searched && !cards.some(c => c.type === "paper")) {
@@ -562,6 +611,8 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
     } catch (err) { if (!(err instanceof AuthzError)) throw err; }
   }
   final = displayDates(indianMoney(cleanLinks(final, links, text)));
+  if (failedChange && !cards.length && /\b(?:ready|prepared|press confirm|saved successfully)\b/i.test(final))
+    final = "No change was prepared. " + failedChange;
   const filesReady = cards.flatMap(c => c.type === "file" && !final.includes(c.name) ? [c.name] : []);
   if (filesReady.length) {
     if (/^I couldn.t verify[^\n]*$/i.test(final)) final = "";
@@ -593,6 +644,33 @@ function quotesOthers(boundary: Boundary, text: string, userText = ""): boolean 
   return boundary.namesIn(text).some((n) => !said.includes(n.toLowerCase()));
 }
 
+// Empty optional parameters from the gateway are absent. Keep meaningful zeroes
+// (marks deducted, discounts, scores and filter values) and every required field.
+const optionalPositive: Record<string, string[]> = {
+  record_fee: ["amountRupees"], timetable: ["days"], create_paper: ["count", "minutes"],
+  generate_test: ["count", "durationMin", "marks"], publish_material: ["file"], read_attachment: ["file"],
+};
+export function toolArguments(name: string, raw: object): Record<string, unknown> {
+  const args = Object.fromEntries(Object.entries(raw).filter(([, v]) => v !== null && v !== ""));
+  for (const key of optionalPositive[name] ?? []) if (args[key] === 0) delete args[key];
+  if (name === "read_attachment" && Array.isArray(args.pages) && !args.pages.length) delete args.pages;
+  return args;
+}
+
+export function repairedQuery(error: string, args: Record<string, unknown>) {
+  if (error.includes("Use period any with empty from and to")) {
+    const fixed = { ...args, period: "any" };
+    return Object.fromEntries(Object.entries(fixed).filter(([k]) => k !== "from" && k !== "to"));
+  }
+  if (error.startsWith("Choose a period or exact dates")) return { ...args, period: "any" };
+  if (error.startsWith("Choose a column") && Array.isArray(args.columns)) {
+    const allowed = error.slice("Choose a column from ".length, -1).split(", ");
+    const columns = args.columns.filter(c => allowed.includes(c));
+    if (!columns.length) return Object.fromEntries(Object.entries(args).filter(([k]) => k !== "columns"));
+    if (columns.length !== args.columns.length) return { ...args, columns };
+  }
+}
+
 /** Runs one tool call and returns what the model should read. Pushes cards, and stop-texts for previews and clarifications. */
 async function runTool(ctx: TurnTools, tools: ReturnType<typeof toolsFor>, call: ToolCall, cards: TurnCard[], stop: string[], boundary: Boundary): Promise<string> {
   await checkTurn(ctx.db);
@@ -619,7 +697,7 @@ async function runToolInner(ctx: TurnTools, tools: ReturnType<typeof toolsFor>, 
   }
   // Some gateways fill every optional parameter with an empty string or null.
   if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-    const args = Object.fromEntries(Object.entries(raw).filter(([, v]) => v !== null && v !== ""));
+    const args = toolArguments(tool.name, raw);
     if (tool.name === "do_action" || tool.name === "add_student") {
       const values = tool.name === "add_student" ? args : args.values;
       for (const row of Array.isArray(values) ? values : [values]) {
@@ -673,8 +751,9 @@ async function runToolInner(ctx: TurnTools, tools: ReturnType<typeof toolsFor>, 
     if (tool.name === "query_data") {
       if (args.limit === 0) delete args.limit;
       // Selecting only group labels would hide every requested measure.
-      if (Array.isArray(args.group_by) && args.group_by.length && Array.isArray(args.measures) && args.measures.length &&
-          Array.isArray(args.columns) && args.columns.every(key => args.group_by.includes(key))) delete args.columns;
+      const groups = args.group_by;
+      if (Array.isArray(groups) && groups.length && Array.isArray(args.measures) && args.measures.length &&
+          Array.isArray(args.columns) && args.columns.every(key => groups.includes(key))) delete args.columns;
       if (args.dataset === "batches" && ctx.scope.role === "teacher" && Array.isArray(args.filters))
         args.filters = args.filters.filter(f => f?.column !== "teachers" || !/^(?:me|myself|my classes)$/i.test(String(f.value)));
       for (const key of ["columns", "group_by", "measures", "filters", "sort"])
@@ -682,7 +761,7 @@ async function runToolInner(ctx: TurnTools, tools: ReturnType<typeof toolsFor>, 
     }
     const user = [...ctx.recentUserText ?? [], ctx.userText ?? ""].join("\n");
     if (tool.kind === "write" && (ctx.tainted || ctx.sources.size) && !(ctx.accepted && tool.name === "record_fee") &&
-        !(tool.name === "do_action" && ["import_students", "enter_marks"].includes(String(args.action)) && ctx.attachments?.length)) {
+        !(tool.name === "do_action" && args.action === "import_students" && ctx.attachments?.length)) {
       const input = tool.name === "record_fee" ? { ...args, amountRupees: undefined } : args;
       const field = foreignField(input, user, ctx.outside);
       if (field) {
@@ -806,7 +885,8 @@ async function runToolInner(ctx: TurnTools, tools: ReturnType<typeof toolsFor>, 
         const names = String(p.studentName).toLowerCase().split(/\s+/);
         const stated = amountGiven(ctx.userText ?? "", amount) || ctx.recentUserText?.some(s =>
           amountGiven(s, amount) && s.toLowerCase().split(/[^\p{L}]+/u).some(word => names.includes(word)));
-        const approved = ctx.accepted?.enrolmentId === p.enrolmentId && ctx.accepted?.amountPaise === p.balancePaise;
+        const approved = ctx.accepted && ctx.accepted.enrolmentId === p.enrolmentId && ctx.accepted.mode === p.mode &&
+          ctx.accepted.amountPaise === p.balancePaise && p.amountPaise === p.balancePaise;
         if (!approved && (ctx.accepted || !(parsed.data as { amountRupees?: number }).amountRupees || !stated)) {
           if (p.amountPaise !== p.balancePaise || ctx.accepted) {
             const message = "I only looked up the records. How much did the student pay?";
@@ -824,7 +904,7 @@ async function runToolInner(ctx: TurnTools, tools: ReturnType<typeof toolsFor>, 
         prep.preview.lines.push({ label: "Amount from", value: approved ? "Balance you agreed to" : "Your message" });
       }
       if (ctx.tainted || ctx.sources.size)
-        prep.preview.lines.push({ label: "Check the source", value: "Change details from your messages. Matching records from the centre." });
+        prep.preview.lines.push({ label: "Sources", value: "Your messages supply the requested change. The centre supplies matching records and previous values." });
       const key = payloadHash(ctx.scope.userId, tool.name, prep.payload);
       if (ctx.previews.has(key)) return JSON.stringify({ status: "duplicate_preview_skipped" });
       reviewPreview(prep.preview, ctx.sources);
