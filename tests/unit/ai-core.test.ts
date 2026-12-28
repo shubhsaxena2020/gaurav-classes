@@ -9,6 +9,8 @@ import { makeScope, type Scope } from "@/server/scope";
 import { setSwitch } from "@/server/ai/service";
 import { checkNumbers, followUps, splitAnswer } from "@/server/ai/agent/answer";
 import { runTurn, chatHistory, clearHistory, turnTools } from "@/server/ai/agent/loop";
+import { callModel } from "@/server/ai/agent/call";
+import { confirmPending, cancelPending } from "@/server/ai/agent/pending";
 import { cancelTurn } from "@/server/ai/agent/turn-state";
 import { chatThread } from "@/server/ai/agent/chat-thread";
 import { recall, recentMessages } from "@/server/ai/agent/memory";
@@ -383,4 +385,51 @@ it.each([
   }}), question, e => events.push(e));
   expect(events).toContainEqual({ type: "text", text: "1. Work it out" });
   expect(result.text).toBe(answer);
+});
+
+it("reloads waiting, cancelled, saved and undone states in a reopened chat", async () => {
+  const thread = crypto.randomUUID();
+  const post = (action: string, values: object) => chatThread.run(thread, () =>
+    runTurn(ctx(script({ content: null, toolCalls: [call("do_action", { action, values })] }, say("Review this."))), action));
+  const history = () => chatThread.run(thread, async () => recall(await recentMessages(db, scope.userId), scope.branchIds)
+    .history.map(m => m.content).join("\n"));
+  const edit = async () => {
+    const reply = await post("edit_student", { student: "Aarav", changes: { school: "New Academy" } });
+    return reply.cards.find(c => c.type === "preview")!.actionId;
+  };
+  const id = await edit();
+  expect(await history()).toContain("waiting for Confirm");
+  await cancelPending(db, scope, id);
+  expect(await history()).toContain("cancelled");
+  expect(await confirmPending(db, scope, await edit())).toMatchObject({ ok: true });
+  expect(await history()).toMatch(/saved at .*IST.*can undo.*New Academy/);
+  const undo = (await post("undo", {})).cards.find(c => c.type === "preview")!;
+  expect(await confirmPending(db, scope, undo.actionId)).toMatchObject({ ok: true });
+  expect(await history()).toContain("undone");
+});
+
+it("lets twelve users reach their providers before any provider returns", async () => {
+  const gate = Promise.withResolvers<void>();
+  let count = 0;
+  const llm: ChatLlm = { name: "local", model: "local", async chat() {
+    if (++count === 12) gate.resolve();
+    await gate.promise;
+    return say("OK");
+  }};
+  const requests = Array.from({ length: 12 }, () => callModel({ ...ctx(llm), scope: { ...scope, userId: crypto.randomUUID() },
+    branchId: DEMO_IDS.geeta, message: { reserved: false } }, "assistant", [{ role: "user", content: "Hello" }]));
+  await Promise.all(requests);
+  expect(count).toBe(12);
+}, 30000);
+
+it("warns staff before both daily ceilings and counts only messages", async () => {
+  vi.stubEnv("AI_USER_DAILY_LIMIT", "2");
+  vi.stubEnv("AI_BRANCH_DAILY_LIMIT", "3");
+  try {
+    const now = new Date("2035-08-10T08:00:00Z");
+    const send = () => runTurn({ ...ctx(script(say("Hello"))), now }, "Hi");
+    expect((await send()).text).toContain("You have 1 message");
+    expect((await send()).text).toContain("centre has 1 message");
+    await expect(send()).rejects.toThrow(/your daily/i);
+  } finally { vi.unstubAllEnvs(); }
 });

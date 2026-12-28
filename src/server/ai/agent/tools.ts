@@ -18,7 +18,7 @@ import type { ChatLlm, ToolDef } from "./llm";
 import { resolveBatch, resolveBranch, resolveRoster, resolveStudent, type Clarify } from "./resolve";
 
 export type Card = { type: "result"; title: string; text?: string; columns?: string[]; rows?: string[][] };
-export type PreviewLines = { title: string; lines: { label: string; value: string }[]; warnings?: string[] };
+export type PreviewLines = { historyDetails?: boolean; title: string; lines: { label: string; value: string }[]; warnings?: string[] };
 export type Prepared =
   | { kind: "answer"; model: unknown; summary?: string; card?: Card | import("./events").RichCard }
   | ({ kind: "clarify" } & Omit<Clarify, "clarify">)

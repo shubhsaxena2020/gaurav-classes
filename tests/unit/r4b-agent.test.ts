@@ -191,8 +191,7 @@ describe("arguments, clarification and bounded loop", () => {
     expect(ask.options.length).toBeGreaterThan(1);
     expect(r.text).toMatch(/Which student/);
     expect(await count(s.aiPendingActions)).toBe(before);
-    expect(m.seen).toHaveLength(2);
-    expect(m.seen[1].tools).toEqual([]);
+    expect(m.seen).toHaveLength(1); // The real choices need no model paraphrase.
   });
 
   it("a batch name that matches several batches is asked about, not guessed", async () => {

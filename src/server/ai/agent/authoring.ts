@@ -74,7 +74,10 @@ registerTool(defineTool({
     };
     try {
       ctx.signal?.throwIfAborted();
-      const result = await generateTest({ ...ctx, material, phase }, settings);
+      const result = await generateTest({ ...ctx, material, phase, onQuestion(n, body) {
+        ctx.emit?.({ type: "step", step: { id: crypto.randomUUID(), agent: "Paper setter",
+          label: "Question " + n + " of " + count, detail: body, status: "done" } });
+      } }, settings);
       const review = await getReviewTest(ctx.db, ctx.scope, result.testId);
       const card: PaperCard = {
         type: "paper", title: review.test.title, testId: result.testId, href: "/tests/generator/" + result.testId,
