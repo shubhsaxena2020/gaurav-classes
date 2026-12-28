@@ -15,13 +15,20 @@ export type Reply = {
   stopped?: boolean;
 };
 
-export function applyEvent(reply: Reply, event: TurnEvent): Reply {
+// These are progress events and hints from our own controls, never the user's text.
+export function applyEvent(reply: Reply, event: TurnEvent, activity?: string): Reply {
   switch (event.type) {
     case "step": {
       const steps = [...reply.steps];
       const index = steps.findIndex(s => s.id === event.step.id);
-      if (index < 0) steps.push(event.step);
-      else steps[index] = event.step;
+      const step = { ...event.step };
+      const internal = /\b[a-z]+(?:_[a-z]+)+\b/i;
+      if (activity && ["Checking records", "Creating the file", "Checking your child’s records"].includes(step.label)) step.label = activity;
+      if (internal.test(step.label)) step.label = "Preparing your answer";
+      if (step.agent && internal.test(step.agent)) delete step.agent;
+      if (step.detail && internal.test(step.detail)) delete step.detail;
+      if (index < 0) steps.push(step);
+      else steps[index] = step;
       return { ...reply, steps };
     }
     case "text": return { ...reply, content: event.text };
@@ -137,7 +144,7 @@ async function upload(file: File, signal: AbortSignal) {
 
 export const emptyReply: Reply = { content: "", cards: [], steps: [], suggestions: [] };
 
-export async function requestTurn(text: string, files: File[], signal: AbortSignal, render: (reply: Reply) => void, id = clientId(), attachments: string[] = [], thread?: string, previous?: Reply) {
+export async function requestTurn(text: string, files: File[], signal: AbortSignal, render: (reply: Reply) => void, id = clientId(), attachments: string[] = [], thread?: string, previous?: Reply, activity?: string) {
   const started = performance.now();
   let reply = previous ? { ...emptyReply, cards: previous.cards, content: previous.content } : emptyReply;
   const finished = new Map(reply.cards.map(card => [JSON.stringify(card), card]));
@@ -165,7 +172,7 @@ export async function requestTurn(text: string, files: File[], signal: AbortSign
       }
       clearTimeout(timer);
       await readTurn(response.body, event => {
-        reply = applyEvent(reply, event);
+        reply = applyEvent(reply, event, activity);
         // A retry may replay the same card events before its authoritative done event.
         if (event.type === "card") finished.set(JSON.stringify(event.card), event.card);
         if ((event.type !== "done" || reply.offline) && finished.size) reply = { ...reply, cards: [...finished.values()] };

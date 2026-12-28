@@ -102,7 +102,7 @@ function FileButtons({ report, file, label }: { report?: ReportCard; file?: File
   async function run(format?: ExportFormat) {
     setError("");
     setLast(format);
-    setBusy(format ? "Making " + formats[format] : expired ? "Making a new file" : "Downloading");
+    setBusy(format ? "Making the " + formats[format] + " file" : expired ? "Making a new file" : "Downloading");
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       let current = ready;

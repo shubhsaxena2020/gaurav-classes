@@ -24,23 +24,23 @@ type Home = Awaited<ReturnType<typeof chatHome>>;
 type Viewer = { name: string; role: Role };
 type Msg = { id: string; working?: boolean; stopped?: boolean } & ({ role: "user"; content: string; files?: string[] } | ({ role: "assistant" } & Reply));
 
-function starters(role: Role, day: Home["day"]): [LucideIcon, string][] {
+function starters(role: Role, day: Home["day"]): [LucideIcon, string, string?][] {
   const batch = day.batch ? " for " + day.batch : "";
   const topic = day.subject ? " in " + day.subject : "";
   const schedule: [LucideIcon, string] = [Clock3, day.count ? "Show today’s class times" + batch : "When is the next class" + batch + "?"];
   if (role === "super_admin") return [
-    [ChartColumn, "Show today’s net fee collections"], [ClipboardList, "What needs my attention today?"],
-    [IndianRupee, "Which fees are overdue today?"], [Users, "Compare attendance across my batches this week"],
+    [ChartColumn, "Show today’s net fee collections", "Reading the fee records"], [ClipboardList, "What needs my attention today?"],
+    [IndianRupee, "Which fees are overdue today?", "Reading the fee records"], [Users, "Compare attendance across my batches this week"],
   ];
   if (role === "branch_admin") return [
-    [ClipboardList, "Which enquiries need a call today?"], [IndianRupee, "Show fees overdue" + batch], schedule, [Users, "List this week’s new admissions"],
+    [ClipboardList, "Which enquiries need a call today?"], [IndianRupee, "Show fees overdue" + batch, "Reading the fee records"], schedule, [Users, "List this week’s new admissions"],
   ];
-  if (role === "teacher") return [schedule, [ClipboardCheck, "Show today’s attendance" + batch],
+  if (role === "teacher") return [schedule, [ClipboardCheck, "Show today’s attendance" + batch, "Reading the attendance sheet"],
     [ChartColumn, "Which topics need revision" + batch + "?"], [NotebookText, "Show pending homework" + batch]];
   if (role === "student") return [schedule, [GraduationCap, "Help me practise my weak topics" + topic],
     [NotebookText, "What homework is due today?"], [ChartColumn, "Show my latest test scores"]];
-  return [schedule, [ClipboardCheck, "Show my child’s attendance this month"],
-    [IndianRupee, "What fees are due as of today?"], [ChartColumn, "Show my child’s latest results"]];
+  return [schedule, [ClipboardCheck, "Show my child’s attendance this month", "Reading the attendance sheet"],
+    [IndianRupee, "What fees are due as of today?", "Reading the fee records"], [ChartColumn, "Show my child’s latest results"]];
 }
 
 function ResultCard({ c }: { c: Extract<ChatCard, { type: "result" }> }) {
@@ -258,7 +258,7 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
     }, expired => { if (expired) setNotice("Couldn’t check for a saved reply. Reopen this chat to check again."); });
   }, [interrupted, pending, status, thread]);
 
-  async function send(prompt?: string, retryLast = false) {
+  async function send(prompt?: string, retryLast = false, activity?: string) {
     const previous = thread === undefined ? undefined : retries.current.get(thread);
     const message = (retryLast && previous ? previous.message : prompt ?? text).trim();
     if (!message || disabled || request.current) return;
@@ -290,7 +290,7 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
     if (resume) setMsgs(prev => prev.map(m => m.id === id && m.role === "assistant" ? { ...m, error: undefined, offline: false } : m));
     else setMsgs(prev => [...prev, { id: id + "-user", role: "user", content: message, files: attached.map(f => f.name) }, { ...emptyReply, role: "assistant", id }]);
     try {
-      const reply = await requestTurn(message, attached, signal, update, id, attachments, conversation, resume ? previous.reply : undefined);
+      const reply = await requestTurn(message, attached, signal, update, id, attachments, conversation, resume ? previous.reply : undefined, activity);
       if (signal.aborted) return;
       update(reply);
       if (!reply.offline && !reply.error) channel.current?.postMessage(conversation);
@@ -424,7 +424,8 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
               {index === msgs.length - 1 && !pending && !m.error && !m.offline && !!m.suggestions.length &&
                 <div className="flex flex-wrap gap-2">{nextButtons(role, m.cards, m.suggestions).map(({ label, href }) =>
                   href ? <Link key={label} className="inline-flex items-center gap-1 rounded-xl border border-line bg-surface px-4 font-semibold" href={href}>{label}<ArrowUpRight size={16} /></Link> :
-                  <Button key={label} variant="secondary" className="h-auto min-h-11 whitespace-normal rounded-2xl py-2 text-left" disabled={disabled} onClick={() => send(label)}>{label}</Button>)}</div>}
+                  <Button key={label} variant="secondary" className="h-auto min-h-11 whitespace-normal rounded-2xl py-2 text-left" disabled={disabled} onClick={() => send(label, false,
+                    label === "Make an Excel file" ? "Making the Excel file" : label === "Make a PDF" ? "Making the PDF" : undefined)}>{label}</Button>)}</div>}
             </div>
           ))}
           {waiting && <WorkSteps steps={[{ id: "resume", label: "Still working", status: "running" }]} pending />}
@@ -441,7 +442,7 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
         {editing && <p className="mb-1 text-sm text-muted">Edit and resend as a follow-up. Your original stays in the chat.</p>}
         <Composer {...{ focus, text, setText, files, setFiles, disabled, pending, active }} send={() => send()} stop={stopTurn} />
         {loaded && !active && <div className="mx-auto mt-4 max-w-xl divide-y divide-line">
-          {tasks.map(([Icon, label]) => <button type="button" key={label} disabled={disabled} onClick={() => send(label)}
+          {tasks.map(([Icon, label, activity]) => <button type="button" key={label} disabled={disabled} onClick={() => send(label, false, activity)}
             className="group flex min-h-13 w-full items-center gap-3 rounded-lg px-2 py-3 text-left text-[15px] font-medium hover:bg-surface disabled:opacity-65">
             <Icon size={18} className="shrink-0 text-brand" aria-hidden />{label}
             <ArrowUpRight size={16} className="ml-auto shrink-0 text-muted group-hover:text-brand" aria-hidden />

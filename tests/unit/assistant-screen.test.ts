@@ -38,6 +38,17 @@ test("split UTF-8, multiple lines per chunk and no final newline preserve replac
   expect(reply.suggestions).toEqual(["What is due?"]);
 });
 
+test("activity describes the chosen control without displaying tool identifiers", () => {
+  const reply: Reply = { content: "", cards: [], steps: [], suggestions: [] };
+  const step = { id: "1", status: "running" as const, label: "Checking records", agent: "query_data", detail: "Called query_data" };
+  expect(applyEvent(reply, { type: "step", step }, "Reading the fee records").steps)
+    .toEqual([{ id: "1", status: "running", label: "Reading the fee records" }]);
+  expect(applyEvent(reply, { type: "step", step: { ...step, label: "Creating the file" } }, "Making the Excel file").steps[0].label)
+    .toBe("Making the Excel file");
+  expect(applyEvent(reply, { type: "step", step: { ...step, label: "run_custom_tool" } }).steps[0].label)
+    .toBe("Preparing your answer");
+});
+
 test("done replaces early source cards with the joined sources", () => {
   const reply: Reply = { content: "", cards: [{ type: "sources", items: [] }], steps: [], suggestions: [] };
   const items = [{ title: "First", url: "https://example.com" }, { title: "Second", url: "https://example.org" }];
