@@ -21,11 +21,11 @@ import { column, display, sum, type Dataset, type Range, type Row } from "./base
 const key = z.string().trim().min(1);
 export const sort = z.strictObject({ column: key, direction: choice(["asc", "desc"]) });
 export const emptySort = (v: unknown) => !!v && typeof v==="object" && "column" in v && v.column==="";
-const scalar = z.union([z.string(), z.number()]);
+const scalar = z.preprocess(v=>typeof v==="boolean" ? String(v) : v,z.union([z.string(), z.number()]));
 export const querySchema = z.strictObject({
   dataset: key, columns: z.array(key).optional().describe("Choose just the fields needed for the answer. For grouped results omit this field or use group keys and fn_column only."),
   filters: z.array(z.strictObject({ column: key, op: z.enum(["is", "not", "contains", "gt", "gte", "lt", "lte", "between", "in"]),
-    value: z.union([scalar, z.array(scalar).min(1)]) })).optional(),
+    value: z.union([scalar, z.array(scalar).min(1)]) })).optional().describe("For any payment, outstanding amount or count use gt 0. For exactly one use between [1,1]."),
   group_by: z.array(z.union([key, z.strictObject({ column: key, period: choice(["day", "week", "month"]) })])).max(2).optional(),
   measures: z.array(z.strictObject({ column: key.describe("Use * for row count"), fn: z.enum(["count", "count_distinct", "sum", "avg", "min", "max", "weighted"]).describe("Attendance percent uses weighted, based on lesson counts") })).optional(),
   sort: z.preprocess(v=>Array.isArray(v) ? v.filter(s=>!emptySort(s)) : emptySort(v) ? undefined : v,
@@ -187,6 +187,11 @@ export function plainNames(ds: Dataset, q: Query): Query {
     sort: sorts.flatMap(o => { const column = name(o.column); return column === null ? [] : [{ ...o, column }]; }) };
 }
 
+// Prices, scores, positions and units of measurement are literal, even when equal to one.
+const exactValues=new Set(["price","mrp","amount","base_fee","difference","expected","counted","year","rank","score",
+  "maximum","batch_average","rating","average_rating","instalment","capacity","bytes","storage_bytes","milliseconds",
+  "duration_minutes","seconds","minutes"]);
+
 export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   const today = todayIST(ctx.now);
   let from = q.from ? toDate(q.from,ctx.now) : undefined;
@@ -224,9 +229,16 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
     to = today;
     basis.push("Current month to date");
   }
-  // "Overdue is 1" or "is yes" asks whether something is overdue, not for an amount of exactly one rupee.
-  if (ds.name==="fees") q={...q,filters:q.filters?.map(f=>["balance","overdue"].includes(f.column) && f.op==="is" &&
-    /^(?:1|true|yes)$/i.test(String(f.value)) ? {...f,op:"gt" as const,value:0} : f)};
+  // Apply presence checks before choosing a SQL aggregate or an in-memory filter.
+  if (q.filters?.length) q={...q,filters:q.filters.map(f=>{
+    if (f.op!=="is") return f;
+    const c=ds.columns.find(c=>c.key===f.column);
+    if (!c || (c.type!=="number" && c.type!=="rupees") || exactValues.has(c.key)) return f;
+    const value=String(f.value).trim().toLowerCase();
+    if (["1","true","yes"].includes(value)) return {...f,op:"gt" as const,value:0};
+    if (["false","no"].includes(value)) return {...f,value:0};
+    return f;
+  })};
   const overdueFilter = ds.name==="fees" && q.filters?.some(f=>f.column==="overdue");
   if (overdueFilter && q.measures?.some(m=>["balance","overdue"].includes(m.column) && m.fn==="sum")) {
     basis.push("Overdue only is past due. Full unpaid balance also includes future instalments");
