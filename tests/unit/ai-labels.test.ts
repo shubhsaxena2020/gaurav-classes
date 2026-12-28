@@ -25,7 +25,7 @@ it("shares headings across the on-screen table, file grid and chart, and accepts
   const results=new WorkResults();
   const ctx={results,scope:{role:"super_admin"},now:new Date()} as ToolCtx;
   const ds=datasetsFor("super_admin").find(d=>d.name==="payments")!;
-  const q=querySchema.parse({dataset:"payments",group_by:["mode"],measures:[{fn:"sum",column:"net"}],sort:{column:"net",direction:"desc"}});
+  const q=querySchema.parse({dataset:"payments",filters:[{column:"mode",op:"in",value:["cash","upi"]}],group_by:["mode"],measures:[{fn:"sum",column:"net"}],sort:{column:"net",direction:"desc"}});
   await query(ctx,{...ds,load:async()=>[{mode:"cash",net:53000},{mode:"upi",net:7500}]},q);
   const r=results.all()[0], card=queryCard(r);
   expect(card.sections[0].columns).toEqual(["Payment mode","Fees collected"]);

@@ -212,7 +212,7 @@ describe("payments list and dues list", () => {
     expect(sum.overduePaise).toBe(everything.reduce((a, r) => a + r.overduePaise, 0));
     expect(sum.count).toBe(full.count);
     expect(sum.overdueCount).toBe(everything.filter((r) => r.overduePaise > 0).length);
-    expect(await totalDues(db, adminGeeta)).toEqual({ balancePaise: sum.balancePaise, overduePaise: sum.overduePaise, count: sum.count });
+    expect(await totalDues(db, adminGeeta)).toEqual({ balancePaise: sum.balancePaise, overduePaise: sum.overduePaise, count: sum.count, studentCount: sum.studentCount });
     // phase K: the dashboard reads the per-branch statement once and sums it; that sum is the same number as the separate total, for the owner and for a branch admin
     for (const sc of [owner, adminGeeta]) {
       const t = await totalDues(db, sc, {});

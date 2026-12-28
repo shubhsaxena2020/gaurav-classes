@@ -146,7 +146,7 @@ async function build(c: ToolCtx, req: Request) {
   const decisions = new Set(rows.map(row => row.decision));
   if (decisions.size > 1) throw new Ask("Prepare approvals and rejections separately.");
   const decision = rows[0].decision;
-  const title = decision === "approve" || decision === "reject"
+  const title = e.name==="move_batch" ? "Move "+lines.length+(lines.length===1 ? " student" : " students") : decision === "approve" || decision === "reject"
     ? (decision === "approve" ? "Approve " : "Reject ") + (req.action === "moderate_note" ? "note" : "request")
     : e.purpose;
   const digest = createHash("sha256")
@@ -161,7 +161,7 @@ async function build(c: ToolCtx, req: Request) {
   const preview: Preview = {
     kind: "preview",
     payload: { ...req, child: c.child, digest, undoOf: prior?.source },
-    preview: { historyDetails: !["import_students", "add_student", "enter_marks"].includes(e.name), title: (prior ? "Undo · " : "") + title + (lines.length > 1 ? " (" + lines.length + ")" : ""), lines },
+    preview: { historyDetails: !["import_students", "add_student", "enter_marks"].includes(e.name), title: (prior ? "Undo · " : "") + title + (lines.length > 1 && e.name!=="move_batch" ? " (" + lines.length + ")" : ""), lines },
   };
   if (atomic && lines.length>1) preview.preview.warnings = ["All listed changes must be confirmed together. For a different selection, request a new preview."];
   return { preview, plans, atomic, scope:ctx.scope };

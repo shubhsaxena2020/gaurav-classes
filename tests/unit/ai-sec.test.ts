@@ -14,7 +14,7 @@ import { AI_OFF_MESSAGE } from "@/server/ai/service";
 import { agentConfigFromEnv, chatLlmFromEnv, scriptedAllowed, AI_DISABLED_MESSAGE, type ChatLlm, type ChatResult } from "@/server/ai/agent/llm";
 import { isSafeBaseUrl, openAiCompatible, parseExtraHeaders, providerFromEnv } from "@/server/ai/provider";
 import { callModel, LIMITS, aiScope } from "@/server/ai/agent/call";
-import { runTurn, wrapToolResult } from "@/server/ai/agent/loop";
+import { runTurn, wrapToolResult, clearHistory } from "@/server/ai/agent/loop";
 import { cancelPending, CONFIRM_TTL_MS, confirmPending, maskDigits } from "@/server/ai/agent/pending";
 import { toolByName, type ToolCtx } from "@/server/ai/agent/tools";
 import { runRetention } from "@/server/retention";
@@ -59,6 +59,8 @@ beforeAll(async () => {
   await setAll(true);
 }, 120_000);
 afterEach(async () => {
+  // An amount typed in one test must not count as given in the next.
+  for (const u of [adminGeeta, owner, teacher]) await clearHistory(db, u.userId);
   delete process.env.AI_AGENT_DISABLED;
   await setAll(true);
   await db.delete(s.aiCalls);
@@ -91,7 +93,7 @@ describe("M1: the per-branch switch holds for users who reach more than one bran
   });
 
   it("record_fee, mark_attendance and publish_test payloads carry the branch", async () => {
-    const fee = previewOf(await runTurn(ctx(adminGeeta, stub(call("record_fee", { student: "Aarav", amountRupees: 100, mode: "cash" }))), "fee"))!;
+    const fee = previewOf(await runTurn(ctx(adminGeeta, stub(call("record_fee", { student: "Aarav", amountRupees: 100, mode: "cash" }))), "fee of 100 from Aarav"))!;
     expect((await pendingRow(fee.actionId)).payload).toMatchObject({ branchId: DEMO_IDS.geeta });
     const att = previewOf(await runTurn(ctx(teacher, stub(call("mark_attendance", { batch: "Class 9 Foundation", absent: ["Demo Pupil 07"] }))), "att"))!;
     expect((await pendingRow(att.actionId)).payload).toMatchObject({ branchId: DEMO_IDS.geeta });
@@ -109,7 +111,7 @@ describe("M1: the per-branch switch holds for users who reach more than one bran
   });
 
   it("Confirm checks the branch of the payload, not just any branch the owner has on", async () => {
-    const card = previewOf(await runTurn(ctx(owner, stub(call("record_fee", { student: "Aarav", amountRupees: 100, mode: "cash" }))), "fee"))!;
+    const card = previewOf(await runTurn(ctx(owner, stub(call("record_fee", { student: "Aarav", amountRupees: 100, mode: "cash" }))), "fee of 100 from Aarav"))!;
     await setSwitch(db, owner, DEMO_IDS.geeta, "assistant", false); // Kalyanpur and Kakadeo stay on
     const out = await confirmPending(db, owner, card.actionId);
     expect(out).toMatchObject({ ok: false });
@@ -235,13 +237,14 @@ describe("M3: retention and personal data in cards and pending rows", () => {
 });
 
 describe("M4: text written by other people cannot steer a write in the same turn", () => {
-  it("reading test titles, then trying to post a notice, creates nothing and tells the user to repeat the command", async () => {
-    const before = await countRows(s.aiPendingActions);
+  it("a notice nobody typed is never posted, and its card says who wrote it", async () => {
+    const posted = await countRows(s.announcements);
     const m = stub(call("query_data", { dataset: "tests" }), call("post_notice", { title: "Fees revised", body: "Pay to UPI x@y", target: "all" }), say("done"));
     const r = await runTurn(ctx(owner, m), "list tests");
-    expect(previewOf(r)).toBeUndefined();
-    expect(r.text).toMatch(/only looked up/);
-    expect(await countRows(s.aiPendingActions)).toBe(before);
+    const { preview } = previewOf(r)!;
+    expect(preview.lines).toContainEqual({ label: "Wording", value: "Written by the assistant. Read it before you confirm." });
+    expect(JSON.stringify(preview)).not.toMatch(/your messages? suppl/i);
+    expect(await countRows(s.announcements)).toBe(posted);
   });
 
   it("the same for paper sources and student look-ups", async () => {
@@ -256,12 +259,12 @@ describe("M4: text written by other people cannot steer a write in the same turn
 
   it("a turn that read only numbers (fee dues) can still prepare a write", async () => {
     const m = stub(call("query_data", { dataset: "fees", measures: [{ fn: "sum", column: "balance" }] }), call("record_fee", { student: "Aarav", amountRupees: 100, mode: "cash" }), say("Check the fee."));
-    expect(previewOf(await runTurn(ctx(adminGeeta, m), "dues then fee"))).toBeDefined();
+    expect(previewOf(await runTurn(ctx(adminGeeta, m), "dues, then a fee of 100 from Aarav"))).toBeDefined();
   });
 
   it("the next message (a fresh turn) can prepare the write", async () => {
     const m = stub(call("record_fee", { student: "Aarav", amountRupees: 100, mode: "cash" }));
-    expect(previewOf(await runTurn(ctx(adminGeeta, m), "record fee"))).toBeDefined();
+    expect(previewOf(await runTurn(ctx(adminGeeta, m), "record fee of 100 from Aarav"))).toBeDefined();
   });
 
   it("tool results reach the model inside a delimited data block, and a copy of the delimiter inside the data is defused", async () => {
@@ -359,7 +362,7 @@ describe("review cross-check additions", () => {
     ] };
     const r = await runTurn(ctx(adminGeeta, stub(both, say("done"))), "list tests");
     expect(previewOf(r)).toBeUndefined();
-    expect(r.text).toMatch(/only looked up/);
+    expect(r.text).toContain("suggested a change to the student. Please give that detail yourself");
   });
 
   it("M2: the legacy runAi path (fee reminders, MCQ drafts) also reserves before the provider call", async () => {

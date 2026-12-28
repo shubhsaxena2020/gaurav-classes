@@ -190,7 +190,7 @@ test("classroom layouts fit the laptop and phone", async ({ browser, page: teach
 test("live dashboard and wall mode", async ({ page }) => {
   await signInTo(page, ACCOUNTS.owner, "/live");
   await expect(page.getByRole("heading", { name: /Running now/ })).toBeVisible();
-  await expect(page.getByText(boardTitle)).toBeVisible();
+  await expect(page.getByRole("heading", { name: boardTitle })).toBeVisible();
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.waitForTimeout(800);
   await capture(page, "dashboard-laptop");

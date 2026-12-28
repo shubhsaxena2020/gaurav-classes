@@ -229,7 +229,9 @@ describe("RI-02 release gate", () => {
     expect(ledgerProblems(exp, [...rows, rows[rows.length - 1]])[0]).toMatch(/2 times/);
     expect(ledgerProblems(exp, [...rows, { hash: "z", created_at: exp[exp.length - 1].when + 5 }])[0]).toMatch(/newer than this release/);
     expect(exp[26].tag).toBe("0026_live");
-    expect(exp.map((e) => e.tag.slice(0, 4)).slice(22)).toEqual(exp.slice(22).map((_, i) => String(i + 22).padStart(4, "0")));
+    // 0034 was withdrawn before release. Numbers may be skipped, never repeated or reordered.
+    const numbers = exp.map((e) => Number(e.tag.slice(0, 4)));
+    expect(numbers.every((n, i) => !i || n > numbers[i - 1])).toBe(true);
   });
   it("checks the AI settings: allowlist, key, model, origin and the OpenCode header", () => {
     const good = { AI_BASE_URL: "https://opencode.ai/zen/go/v1", AI_API_KEY: "k", AI_MODEL: "m", AI_ALLOWED_ORIGINS: "https://opencode.ai", AI_EXTRA_HEADERS: '{"x-opencode-session":"gc-{feature}"}' } as unknown as NodeJS.ProcessEnv;

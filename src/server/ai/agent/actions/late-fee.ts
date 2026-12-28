@@ -1,6 +1,6 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { enrolments, feeInstalments } from "@/db/schema";
+import { auditLog, enrolments, feeInstalments } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { formatINR, todayIST } from "@/lib/money";
 import { allocateInstalments, enrolmentFees, overduePaiseFor } from "../../../fees";
@@ -27,6 +27,13 @@ export const lateFee=action("late_fee","Add one late fee per overdue account","f
   z.strictObject({amount:money.positive().max(1000000),batch:text.optional()}),async(c,v)=>{
     const rows=await accounts(c,v.batch ? (await batch(c,v.batch)).id : undefined);
     const amount=Math.round(v.amount*100), today=todayIST(c.now);
+    // An ordinary instalment due today is not a late charge. Undone charges have no surviving part.
+    const charges=await c.db.select({id:feeInstalments.enrolmentId,amount:feeInstalments.amountPaise})
+      .from(feeInstalments).innerJoin(auditLog,sql`${auditLog.details}->>'instalmentId'=${feeInstalments.id}::text`)
+      .where(and(eq(auditLog.action,"fee.late"),eq(feeInstalments.dueOn,today),
+        inArray(feeInstalments.enrolmentId,rows.map(r=>r.e.id))));
+    const previous=new Map<string,number>();
+    for(const charge of charges) previous.set(charge.id,(previous.get(charge.id)??0)+charge.amount);
     const plans=rows.flatMap(({e,fee,parts,label})=>{
       const overdue=overduePaiseFor(allocateInstalments(parts,fee.netPaidPaise,today));
       if(!overdue) return [];
@@ -37,7 +44,8 @@ export const lateFee=action("late_fee","Add one late fee per overdue account","f
       if(total>2147483647) throw new Ask("The fee for "+label+" exceeds the ledger limit.");
       const later=parts.filter(p=>p.dueOn>today);
       const seq=later[0]?.seq ?? (parts.at(-1)?.seq??0)+1;
-      return [change(label,formatINR(overdue)+" overdue, "+formatINR(fee.balancePaise)+" unpaid",
+      return [change(label,formatINR(overdue)+" overdue, "+formatINR(fee.balancePaise)+" unpaid"+
+        (previous.has(id) ? ". Already charged "+formatINR(previous.get(id)!)+" today" : ""),
         "Add "+formatINR(amount)+" due "+today+" including tax. New balance "+formatINR(fee.balancePaise+amount),
         [e,fee,parts],async db=>{
           // Keep sequence order chronological for the ledger's oldest-first allocation.
