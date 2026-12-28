@@ -25,7 +25,7 @@ export const fileSpec = z.strictObject({
     file: z.number().int().positive().optional(), sheet: z.number().int().positive().optional(),
     header: z.number().int().positive().optional(), headings: z.array(short).min(1).max(32).optional(),
     fill: z.boolean().optional(),
-  }).optional().describe("Match an attached example. Use read_attachment first. File, sheet and heading row start at 1. For a PDF or photo copy headings in order. For fill use xlsx and fill true. Use one ungrouped centre table with all needed columns."),
+  }).optional().describe("Match an attached example. Use read_attachment first. File, sheet and heading row start at 1. For a PDF or photo copy headings in order. For fill use the original xlsx or docx format and fill true. Use one ungrouped centre table with all needed columns."),
   landscape: z.boolean().optional(), half_page: z.boolean().optional().describe("Two fee reminders per A4 page"),
   address: z.boolean().optional().describe("Include the centre address from branch settings"),
   layout: z.enum(["certificate", "form", "notice", "letter", "receipt", "poster"]).optional(),
@@ -46,19 +46,22 @@ export const fileSpec = z.strictObject({
     z.strictObject({ type: z.literal("stats"), items: z.array(stat).min(1).max(24) }),
     z.strictObject({ type: z.literal("person_report"), ref, for_parents: z.boolean().optional().describe("Student progress to share with a family, without staff or finance details") }),
     z.strictObject({ type: z.enum(templates), ref }),
+    z.strictObject({ type: z.literal("centre_report"), date: z.string().refine(isRealDate).optional() }),
     z.strictObject({ type: z.literal("parents_meeting"), date: z.string().refine(isRealDate).optional().describe("Meeting date as YYYY-MM-DD when given") }),
     z.strictObject({ type: z.literal("my_progress") }).describe("Full report for the signed-in learner or linked child"),
     z.strictObject({ type: z.literal("questions"), test: short.optional().describe("Saved test title or ID"),
-      bank: section.partial().extend({ batch: short, pattern: z.literal("SSC CGL Tier 1").optional(),
+      bank: section.partial().extend({ batch: short, bilingual: z.boolean().optional().describe("Bank only, English and Hindi side by side"), pattern: z.literal("SSC CGL Tier 1").optional(),
         sections: z.array(section).min(1).max(12).optional(), minutes: z.number().int().min(1).max(600).optional() }).optional(),
       with_answers: z.boolean().optional().describe("Also deliver a separate answer key. Never puts answers in the paper."),
-      sets: z.array(z.enum(["A", "B", "C"])).min(1).max(3).optional(),
+      sets: z.array(z.enum(["A", "B", "C", "D"])).min(1).max(4).optional(), rough_work: z.boolean().optional(),
       answer_sheet: z.boolean().optional(), key_only: z.boolean().optional().describe("Make a separate staff answer key with solutions") }),
     z.strictObject({ type: z.literal("page_break") }),
   ])).min(1).max(80),
 });
 export type Spec = z.infer<typeof fileSpec>;
 export const fileRequest = fileSpec.partial({ format: true, title: true, blocks: true }).extend({
+  find_file: z.strictObject({ title: short, date: z.string().refine(isRealDate), refresh: z.boolean().optional() })
+    .optional().describe("Find my original download by title keywords and creation date in India. Set refresh to also remake it with current records."),
   preset: z.enum(["salary_sheet", "wall_ranks", "cash_day", "week_timetable", "monthly_register", "parents_meeting", "centre_report"]).optional()
     .describe("Ready-made reports. No title, format, blocks or prior query needed."),
   batch: short.optional(), test: short.optional(),
@@ -74,13 +77,13 @@ export const fileRequest = fileSpec.partial({ format: true, title: true, blocks:
 });
 type Input = Spec["blocks"][number];
 export type Questions = Extract<Input, { type: "questions" }>;
-export type Paper = { type: "paper"; title: string; minutes: number; marks: number; each?: number; sheet?: boolean; keyOnly?: boolean; penalty: string;
+export type Paper = { type: "paper"; title: string; minutes: number; marks: number; each?: number; sheet?: boolean; rough?: boolean; keyOnly?: boolean; penalty: string;
   warning?: string;
   origin?: { bank: number; written: number; review: number[]; repeated?: number; pattern?: string };
-  questions: { section: string; stem: string; options: string[]; answer?: string; solution?: string }[] };
+  questions: { section: string; stem: string; options: string[]; hindi?: { stem: string; options: string[] }; answer?: string; solution?: string }[] };
 export type Grid = { type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds>; register?: boolean; dayTotals?: boolean };
 export type Stat = { label: string; value: Cell; unit: CellType };
-export type Block = Exclude<Input, { ref: string } | { type: "stats" | "questions" | "parents_meeting" | "my_progress" | "fields" | "signatures" | "blank_table" }> | Grid | { type: "stats"; items: Stat[] } | Paper;
+export type Block = Exclude<Input, { ref: string } | { type: "stats" | "questions" | "centre_report" | "parents_meeting" | "my_progress" | "fields" | "signatures" | "blank_table" }> | Grid | { type: "stats"; items: Stat[] } | Paper;
 export type DocumentSpec = { paperSize?: "A4" | "legal"; marginMm?: number; onePage?: boolean;
   logo?: string; address?: string; signature?: string; centre?: string; title: string; subtitle?: string; date: string; blocks: Block[]; landscape?: boolean; letters?: "full" | "half"; slideLimit?: number; print?: PrintLayout; fill?: () => Output };
 export type Output = { bytes: Buffer; parts?: number };
@@ -182,6 +185,7 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
   for (const b of spec.blocks) {
     switch (b.type) {
       case "my_progress": throw new UserError("Use my_progress alone on a learner or parent account.");
+      case "centre_report": throw new UserError("Use centre_report on its own.");
       case "parents_meeting": throw new UserError("Choose PowerPoint for the parents' meeting.");
       case "attendance_register": case "daily_receipts": case "marksheet": case "fee_reminders":
         if (b.type === "fee_reminders" && spec.blocks.length !== 1) throw new UserError("Make family letters in their own file.");
@@ -287,7 +291,7 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
         if (spec.blocks.length !== 1) throw new UserError("Use one questions block per file. Make a separate answer key.");
         for (const set of new Set(b.sets ?? ["A"] as const)) {
           if (blocks.length) add({ type: "page_break" });
-          add(await paper({ ...b, sets: [set] }));
+          add(await paper(b.sets ? { ...b, sets: [set] } : b));
         }
         break;
       case "heading":

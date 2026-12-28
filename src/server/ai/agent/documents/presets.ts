@@ -63,7 +63,7 @@ export async function preset(ctx: ToolCtx, request: Request) {
       { type: "table", ref: detail, caption: "Completed classes", columns: ["teacher", "date", "batch", "subject", "start", "end"], sort_by: "teacher" },
     ]);
   }
-  if (preset === "centre_report") throw new UserError("Select the centre report separately.");
+  if (preset === "centre_report") return build("Centre report", [{ type: "centre_report", date: request.date }], "pdf");
   const cash = preset === "cash_day";
   const ref = await read("payments", cash ? { from: date, to: date, filters: [filter("mode", "cash")] } : { from, to });
   return build(cash ? "Cash desk · " + formatDate(date) : "Fee register", [{ type: "daily_receipts", ref }]);
