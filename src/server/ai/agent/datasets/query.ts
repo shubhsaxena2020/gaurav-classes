@@ -224,6 +224,9 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
     to = today;
     basis.push("Current month to date");
   }
+  // "Overdue is 1" or "is yes" asks whether something is overdue, not for an amount of exactly one rupee.
+  if (ds.name==="fees") q={...q,filters:q.filters?.map(f=>["balance","overdue"].includes(f.column) && f.op==="is" &&
+    /^(?:1|true|yes)$/i.test(String(f.value)) ? {...f,op:"gt" as const,value:0} : f)};
   const overdueFilter = ds.name==="fees" && q.filters?.some(f=>f.column==="overdue");
   if (overdueFilter && q.measures?.some(m=>["balance","overdue"].includes(m.column) && m.fn==="sum")) {
     basis.push("Overdue only is past due. Full unpaid balance also includes future instalments");
