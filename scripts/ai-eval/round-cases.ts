@@ -10,7 +10,7 @@ export type Case = {
   source?: string; injection?: boolean;
   refresh?: boolean; attachment?: boolean; activeTest?: boolean; forbidden?: RegExp;
   rankedDues?: boolean; sscOnly?: boolean;
-  uploads?: (keyof typeof documents)[]; read?: { file?: number | string; pages?: string; question?: string };
+  uploads?: (keyof typeof documents)[]; read?: { file?: number | string; pages?: string; question?: string; purpose?: "preview_students" };
   research?: "fixture" | "live"; locked?: boolean; tool?: string;
 };
 const cases: Case[] = [];

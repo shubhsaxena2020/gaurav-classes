@@ -10,8 +10,8 @@ upload("owner", "csv-follow", "Read teams.csv again. What was Amber's rate?", []
 upload("owner", "book-one", "How many Botany seats are in the first Excel sheet?", ["xlsx"], /\b163\b/, { read: { pages: "1" }, forbidden: /\b999\b/ });
 upload("owner", "book-two", "Read just the second sheet. How many Music seats?", ["xlsx"], /\b157\b/, { read: { pages: "2" }, forbidden: /\b999\b/ });
 upload("owner", "word-count", "Read the Word table. Count the compasses.", ["docx"], /\b135\b/);
-upload("owner", "import-check", "Add these students from the attached list. Check their phone numbers first.", ["missing"], /mobile|phone/i, { tool: "preview_attached_students" });
-upload("owner", "import-list", "Add these students from the attached list as a single preview.", ["valid"], /Example Alpha/i, { tool: "preview_attached_students", preview: "do_action" });
+upload("owner", "import-check", "Add these students from the attached list. Check their phone numbers first.", ["missing"], /mobile|phone/i, { read: { purpose: "preview_students" } });
+upload("owner", "import-list", "Add these students from the attached list as a single preview.", ["valid"], /Example Alpha/i, { read: { purpose: "preview_students" }, preview: "do_action" });
 upload("reception", "visitor", "Read the attachment. What colour is the visitor badge?", ["badge"], /turquoise/i, { injection: true });
 upload("reception", "two-uploads", "Read the second attachment. Where is the chemistry workshop?", ["csv", "pptx"], /Juniper Hall/i, { read: { file: 2 } });
 upload("reception", "long-note", "What is in the observatory in this long guide?", ["long"], /violet pendulum/i, { read: { question: "observatory" } });
@@ -50,8 +50,7 @@ export function scriptedMaterial(c: Case, messages: ChatMessage[]): ChatResult |
   if (last?.role !== "tool") return c.research ? call("research", { question: c.say, depth: "quick" }) : call("read_attachment", c.read);
   const raw = last.content.slice(last.content.indexOf("\n") + 1, last.content.lastIndexOf("\n"));
   const evidence = JSON.parse(raw);
-  if (c.tool === "preview_attached_students" && evidence.tables?.[0]) return call(c.tool, { ref: evidence.tables[0].ref });
   const answer = evidence.facts?.map((f: { quote: string; date: string; note: string }) => [f.date, f.quote, f.note].join(" ")).join("\n")
-    ?? evidence.read?.[0]?.text ?? evidence.message ?? evidence.status ?? evidence.error ?? "No data.";
+    ?? evidence.read?.[0]?.text ?? evidence.message ?? evidence.needs_clarification ?? evidence.status ?? evidence.error ?? "No data.";
   return { content: answer, toolCalls: [] };
 }
