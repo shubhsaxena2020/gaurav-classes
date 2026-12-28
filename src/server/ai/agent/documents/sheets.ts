@@ -1,3 +1,4 @@
+import { UserError } from "@/lib/errors";
 import { isRealDate } from "@/lib/money";
 import type { Cell, CellType } from "../work";
 import { empty, labels, lines, type DocumentSpec, type Grid, type Output } from "./spec";
@@ -52,13 +53,22 @@ export async function xlsx(doc: DocumentSpec): Promise<Output> {
   book.creator = centre;
   book.title = doc.title;
   book.calcProperties.fullCalcOnLoad = true;
-  for (const [index, data] of sheets(doc).entries()) {
+  const pages = sheets(doc);
+  if (doc.onePage && (pages.length !== 1 || pages[0].rows.length > 60 || pages[0].labels.length > 12 || pages[0].chart))
+    throw new UserError("Choose a single table with up to 60 rows and 12 columns for a legible one-page sheet.");
+  const m = (doc.marginMm ?? 0) / 25.4;
+  const logo = doc.logo && book.addImage({ base64: doc.logo, extension: "png" });
+  for (const [index, data] of pages.entries()) {
     const name = (index + 1 + " " + data.title).replace(/[:\\/?*[\]']/g, " ").slice(0, 31).trim();
     const ws = book.addWorksheet(name, { views: [{ state: "frozen", ySplit: 3, xSplit: data.register ? 1 : 0, showGridLines: false }],
-      pageSetup: { paperSize: 9, orientation: (doc.landscape ?? (data.chart || data.labels.length > 5)) ? "landscape" : "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: "1:3" } });
+      pageSetup: { paperSize: doc.paperSize === "legal" ? 5 : 9,
+        margins: { top: .65 + m, bottom: .7 + m, left: .5 + m, right: .5 + m, header: .3 + m, footer: .3 + m },
+        orientation: (doc.landscape ?? (data.chart || data.labels.length > 5)) ? "landscape" : "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: doc.onePage ? 1 : 0, printTitlesRow: "1:3" } });
     if (data.chart && data.rows.length) charts.push({ grid: data.chart, index: index + 1, sheet: name });
     const n = data.labels.length;
-    ws.headerFooter.oddFooter = "&L" + centre.replaceAll("&", "&&") + "&R&P / &N";
+    ws.headerFooter.oddFooter = "&L" + centre.replaceAll("&", "&&") +
+      (doc.signature ? "&C" + doc.signature.replaceAll("&", "&&") + " __________" : "") + "&R&P / &N";
+    if (typeof logo === "number") ws.addImage(logo, { tl: { col: 0, row: 0 }, ext: { width: 36, height: 36 } });
     ws.columns = data.labels.map((label, i) => {
       if (data.register && i) return { width: 5.5 };
       let width = Math.max(17, label.length + 5, 65 / n);
@@ -70,11 +80,11 @@ export async function xlsx(doc: DocumentSpec): Promise<Output> {
       const cell = ws.getCell(row, 1);
       cell.value = text;
       cell.font = { name: "Calibri", size, bold: row === 1, color: { argb: colour } };
-      cell.alignment = { vertical: "middle", wrapText: true, indent: 1 };
+      cell.alignment = { vertical: "middle", wrapText: true, indent: doc.logo && row === 1 ? 4 : 1 };
       ws.getRow(row).height = Math.min(400, (size + 6) * text.split("\n").reduce((sum, l) => sum + Math.max(1, Math.ceil(l.length / 55)), 0) + 8);
     }
     banner(1, data.title === doc.title ? doc.title : doc.title + "   /   " + data.title, 15, "FF173454");
-    banner(2, [doc.subtitle, data.note, doc.date].filter(Boolean).join("   •   "), 10, "FF416375");
+    banner(2, [centre, doc.address, doc.subtitle, data.note, doc.date].filter(Boolean).join("   •   "), 10, "FF416375");
     ws.addRow(data.labels);
     ws.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3 + data.rows.length, column: n } };
     for (const row of data.rows) {
@@ -97,12 +107,12 @@ export async function xlsx(doc: DocumentSpec): Promise<Output> {
     ws.eachRow((row, r) => {
       if (r < 3) return;
       const header = r === 3, bold = header || !!total && r === ws.rowCount;
-      row.height = header ? 26 : 21;
+      row.height = header ? 26 : doc.onePage ? 17 : 21;
       data.units.forEach((u, i) => {
         const cell = row.getCell(i + 1);
         const len = typeof cell.value === "string" ? cell.value.length : 0;
         row.height = Math.min(409, Math.max(row.height, Math.ceil(len / (ws.getColumn(i + 1).width! - 4)) * 17 + 5));
-        cell.font = { name: "Calibri", size: 11, bold, color: { argb: header ? "FFFFFFFF" : "FF173454" } };
+        cell.font = { name: header && /[\u0900-\u097f]/.test(String(cell.value)) ? "Nirmala UI" : "Calibri", size: doc.onePage ? 10 : 11, bold, color: { argb: header ? "FFFFFFFF" : "FF173454" } };
         cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: header ? "FF174660" : bold ? "FFD5F2EA" : r % 2 ? "FFEEF4F7" : "FFFFFFFF" } };
         cell.alignment = data.register && i ? { vertical: "middle", horizontal: "center", shrinkToFit: true } :
           { vertical: "middle", wrapText: true, indent: 1, horizontal: header || u === "text" ? "left" : "right" };

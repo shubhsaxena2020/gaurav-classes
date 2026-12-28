@@ -32,8 +32,9 @@ function chart(g: Grid, sheet: string, word: boolean) {
       ${donut ? "" : "<c:spPr>" + paint + "</c:spPr>"}<c:cat>${cache(0, false)}</c:cat><c:val>${cache(i + 1, true)}</c:val></c:ser>`;
   }).join("");
   const min = g.rows.every(row => row.slice(1).every(v => Number(v) >= 0)) ? '<c:min val="0"/>' : "";
+  const pct = unit === "percent" && min && g.rows.every(r => r.slice(1).every(v => Number(v) <= 100));
   const axes = `<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:tickLblPos val="nextTo"/><c:crossAx val="2"/></c:catAx>
-    <c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/>${min}</c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/><c:numFmt formatCode="${fmt}" sourceLinked="0"/><c:tickLblPos val="nextTo"/><c:crossAx val="1"/></c:valAx>`;
+    <c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/>${pct ? '<c:max val="1"/>' : ""}${min}</c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/><c:numFmt formatCode="${fmt}" sourceLinked="0"/><c:tickLblPos val="nextTo"/><c:crossAx val="1"/>${pct ? '<c:majorUnit val="0.25"/>' : ""}</c:valAx>`;
   return header + `<c:chartSpace xmlns:c="${drawing}/chart" xmlns:a="${drawing}/main" xmlns:r="${rel}">
     <c:chart><c:autoTitleDeleted val="1"/><c:plotArea><c:${style}>
     ${donut ? '<c:varyColors val="1"/>' : line ? '<c:grouping val="standard"/>' : '<c:barDir val="col"/><c:grouping val="' + (stacked ? "stacked" : "clustered") + '"/>'}
@@ -65,14 +66,19 @@ export function addCharts(bytes: Buffer, charts: OfficeChart[]) {
       write("word/document.xml", strFromU8(zip["word/document.xml"]).replace(`<w:t xml:space="preserve">${id}</w:t>`, inline));
     } else {
       const path = `xl/drawings/drawing${n}.xml`;
-      type(path, "drawing");
-      append(`xl/worksheets/sheet${n}.xml`, "worksheet", '<drawing r:id="rIdDrawing"/>');
-      write(`xl/worksheets/_rels/sheet${n}.xml.rels`, links(link("rIdDrawing", "drawing", `../drawings/drawing${n}.xml`)));
-      write(`xl/drawings/_rels/drawing${n}.xml.rels`, links(link("rId1", "chart", `../charts/chart${n}.xml`)));
-      write(path, header + `<xdr:wsDr xmlns:xdr="${drawing}/spreadsheetDrawing" xmlns:a="${drawing}/main"><xdr:oneCellAnchor>
+      const rels = `xl/drawings/_rels/drawing${n}.xml.rels`;
+      if (!zip[path]) {
+        type(path, "drawing");
+        append(`xl/worksheets/sheet${n}.xml`, "worksheet", '<drawing r:id="rIdDrawing"/>');
+        write(`xl/worksheets/_rels/sheet${n}.xml.rels`, links(link("rIdDrawing", "drawing", `../drawings/drawing${n}.xml`)));
+        write(path, header + `<xdr:wsDr xmlns:xdr="${drawing}/spreadsheetDrawing" xmlns:a="${drawing}/main"></xdr:wsDr>`);
+        write(rels, links(""));
+      }
+      append(rels, "Relationships", link("rIdChart", "chart", `../charts/chart${n}.xml`));
+      append(path, "xdr:wsDr", `<xdr:oneCellAnchor>
         <xdr:from><xdr:col>${grid.columns.length + 1}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>2</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>
         <xdr:ext cx="5600000" cy="3250000"/><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="2" name="Chart ${n}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>
-        <xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>${graphic("rId1")}</xdr:graphicFrame><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>`);
+        <xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>${graphic("rIdChart")}</xdr:graphicFrame><xdr:clientData/></xdr:oneCellAnchor>`);
     }
   }
   return Buffer.from(zipSync(zip, { level: 6 }));
