@@ -98,6 +98,11 @@ export async function word(doc: DocumentSpec): Promise<Output> {
       for (let i = 0; i < p.questions.length;) {
         const q = p.questions[i], next = p.questions[i + 1];
         if (section !== q.section) heading(section = q.section);
+        if (q.hindi) {
+          children.push(table([[q, q.hindi].map(a => [a.stem, ...a.options].join("\n"))], [], true));
+          i++;
+          continue;
+        }
         if (longQuestion(q)) {
           q.stem.split("\n").map(notation).forEach(paragraph);
           (q.options.length ? q.options : Array(3).fill("____________________________________________________________")).map(notation).forEach(paragraph);
@@ -108,6 +113,11 @@ export async function word(doc: DocumentSpec): Promise<Output> {
         const row = pair ? [q, next] : [q];
         children.push(table([row.map(a => [a.stem, ...a.options.length ? optionLines(a.options) : Array(3).fill("_______________________________")].join("\n"))], [], true));
         i += row.length;
+      }
+      if (p.rough) {
+        heading("Rough work", true);
+        note(p.title);
+        for (let i = 0; i < 18; i++) note("________________________________________________________________");
       }
       if (p.sheet) {
         heading("Answer sheet", true);

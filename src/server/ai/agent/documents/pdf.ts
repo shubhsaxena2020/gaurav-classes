@@ -241,6 +241,27 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
       for (let i = 0; i < p.questions.length;) {
         const q = p.questions[i];
         const pair = p.questions[i + 1];
+        if (q.hindi) {
+          const width = (w - 24) / 2;
+          const both = [q, q.hindi];
+          const choices = both.map(item => item.options.join("\n"));
+          const h = Math.max(...both.map((a, j) => height(a.stem, width, 10, true) + height(choices[j], width, 10))) + 12;
+          if (section !== q.section || y + h > bottom) {
+            section = q.section;
+            room(h + 38);
+            para(section, 12, true, teal);
+          }
+          room(h);
+          rect(margin + w / 2, y, .55, h - 5, "#BCD3D8");
+          both.forEach((a, j) => {
+            const x = margin + j * (width + 24);
+            text(a.stem, x, y, width, 10, true);
+            text(choices[j], x, y + height(a.stem, width, 10, true) + 2, width, 10);
+          });
+          y += h;
+          i++;
+          continue;
+        }
         if (longQuestion(q)) {
           room(90);
           if (section !== q.section) para(section = q.section, 12, true, teal);
@@ -280,6 +301,12 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
         y += h;
       }
       questionText = false;
+      if (p.rough) {
+        page(false);
+        para("Rough work", 18, true);
+        para(p.title, 11, true, teal);
+        for (let line = y + 24; line < bottom; line += 24) rect(margin, line, w, .45, "#ADBDC6");
+      }
       if (p.sheet) {
         for (let start = 0; start < p.questions.length; start += 100) {
           page(false);
