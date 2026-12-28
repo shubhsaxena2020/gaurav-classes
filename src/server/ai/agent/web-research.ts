@@ -121,11 +121,12 @@ const deadlines = new WeakMap<ToolCtx, number>();
 async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: AbortSignal) {
   const { question, depth = "standard" } = args;
   const [queries, limit] = depth === "deep" ? [5,10] : depth === "quick" ? [2,4] : [3,7];
-  const plan = args.queries?.length ? [...new Set(args.queries)] : searches(question, queries, ctx.now);
+  // Isolated exam years otherwise look like grouped phone digits. Validate the exact
+  // expanded text that will leave the server. Never split digits next to another group.
+  const years = (s:string) => s.replace(/(?<!\d[\s().+-]*)\b(20\d\d)[ -](20\d\d)\b(?![\s().+-]*\d)/g, "$1 to $2");
+  const plan = [...new Set((args.queries?.length ? args.queries : searches(question, queries, ctx.now)).map(years))];
   const clean = await guard(ctx, question);
-  // The local description can say "2023-2025", which looks like a grouped phone
-  // number. Only normalize isolated exam years here. Check every outbound query verbatim.
-  clean(question.replace(/(?<!\d[\s().+-]*)\b(20\d\d)-(20\d\d)\b(?![\s().+-]*\d)/g, "$1 to $2"));
+  clean(years(question));
   plan.forEach(clean);
   const check = await guard(ctx, question, true);
   const stop = new AbortController();

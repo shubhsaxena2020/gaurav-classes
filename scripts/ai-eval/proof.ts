@@ -20,11 +20,14 @@ const questions = [
 ];
 
 async function main() {
-  const dir = process.argv.includes("--fifth") ? "../gc-logs/web-round5/research/" : "../gc-logs/web-round4/";
+  const teacher = process.argv.includes("--teacher");
+  const dir = teacher ? "../gc-logs/web-round5/teacher/" :
+    process.argv.includes("--fifth") ? "../gc-logs/web-round5/research/" : "../gc-logs/web-round4/";
   mkdirSync(dir, { recursive: true });
   const model = openAiChat(agentConfigFromEnv()!);
-  const { db, scopes: { owner: scope } } = await sample();
-  const picks = process.argv.slice(2).filter(s => s !== "--fifth").map(Number);
+  const { db, scopes } = await sample();
+  const scope = teacher ? scopes.teacher : scopes.owner;
+  const picks = process.argv.slice(2).filter(s => !s.startsWith("--")).map(Number);
   for (const n of (picks.length ? picks : [1,2,3,4,5,6])) {
     const question = questions[n-1];
     await clearHistory(db, scope.userId);
