@@ -2,9 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import https from "node:https";
 import { Readable } from "node:stream";
 import { allowed, checkSite } from "@/server/ai/agent/web-robots";
-import { day, factsFrom, searches } from "@/server/ai/agent/web-research";
+import { day, factsFrom, searches, timeContext } from "@/server/ai/agent/web-research";
+import { boards, saveNotices, storedPages } from "@/server/ai/agent/web-notices";
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
 import { toolByName, type ToolCtx } from "@/server/ai/agent/tools";
 import { WorkResults } from "@/server/ai/agent/work";
+import { checkPages } from "@/server/ai/agent/evidence";
 import { makeScope } from "@/server/scope";
 import { makePagedPdf } from "../../scripts/ai-eval/fixtures/pdf";
 import * as vision from "@/server/ai/agent/attachment-vision";
@@ -14,6 +18,74 @@ vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "93.184.21
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("research", () => {
+  it("marks past windows, today's date and future events without changing the quote",()=>{
+    expect(timeContext("Planned for August–September 2026. Result 28.12.2026. Next 02.01.2027.","2026-12-28"))
+      .toEqual({today:"2026-12-28",dates:[{value:"2026-12-28",status:"current"},
+        {value:"2027-01-02",status:"future"},{value:"2026-09",status:"past"}]});
+  });
+  it("serves the requested line with a check time across connections and reuses it within the turn",async()=>{
+    const client=new PGlite();
+    const board=boards[0], url="https://ssc.gov.in/test-notice.pdf";
+    const notice={url,date:"",links:[],title:"CGL examination 2026",checkedAt:Date.now(),storable:true,
+      body:"Combined Graduate Level Examination, 2026. Dates for submission of online applications 01.03.2026 to 08.03.2026.\f10.1 Fee payable: ₹100/- (Rs one hundred only)."};
+    try{
+      const writer=drizzle(client) as unknown as ToolCtx["db"];
+      await saveNotices(writer,board,[notice,{...notice,url:url+"?token=x"},{...notice,url:"https://www.ibps.in/a.pdf"},
+        {...notice,url:"https://ssc.gov.in/private",storable:false}]);
+      await saveNotices(writer,board,[{...notice,checkedAt:notice.checkedAt-1,body:notice.body.replace("100","300")}]);
+      const db=drizzle(client) as unknown as ToolCtx["db"];
+      expect(await storedPages(db,board,()=>{})).toMatchObject([{body:notice.body,checkedAt:notice.checkedAt}]);
+      const network=vi.spyOn(https,"get").mockImplementation(()=>{throw Error("Unexpected network")});
+      const search=vi.fn().mockRejectedValue(Error("Unexpected search"));
+      vi.stubGlobal("fetch",search);
+      const scope=makeScope({role:"teacher",id:"demo",name:"Test",branchIds:[]});
+      const ctx={db:{execute:db.execute.bind(db),select:()=>({from:()=>({where:async()=>[]})})} as unknown as ToolCtx["db"],
+        scope,ip:"localhost",now:new Date()};
+      const answer=await toolByName("research")!.prepare(ctx,{question:"SSC CGL 2026 application fee",depth:"quick"});
+      expect(answer).toMatchObject({card:{items:[{title:expect.stringContaining("checked at"),quote:expect.stringContaining("₹100")}]},
+        model:{searched:0}});
+      expect(await toolByName("read_web_page")!.prepare(ctx,{url,focus:"application fee"}))
+        .toMatchObject({model:{excerpts:expect.stringContaining("₹100")}});
+      expect(network).not.toHaveBeenCalled();
+      expect(search).not.toHaveBeenCalled();
+      const clock=vi.spyOn(Date,"now").mockReturnValue(notice.checkedAt+31*60000);
+      const fallback=await toolByName("research")!.prepare({...ctx},{question:"SSC CGL 2026 application fee",depth:"quick"});
+      expect(network.mock.calls.some(([url])=>String(url).startsWith("https://ssc.gov.in/"))).toBe(true);
+      expect(fallback).toMatchObject({model:{savedCopy:expect.any(String),facts:[{quote:expect.stringContaining("₹100")}]}});
+      clock.mockRestore();
+    }finally{await client.close()}
+  },60000);
+  it("checks the next official notice when a tentative window has passed",async()=>{
+    vi.stubEnv("AI_API_KEY","test").stubEnv("AI_MODEL","demo").stubEnv("AI_BASE_URL","http://127.0.0.1:20128/v1");
+    const db={select:()=>({from:()=>({where:async()=>[]})})} as unknown as ToolCtx["db"];
+    const scope=makeScope({role:"teacher",id:"demo",name:"Test",branchIds:[]});
+    const queries:string[]=[];
+    vi.stubGlobal("fetch",vi.fn(async (_:string,o:RequestInit)=>{
+      queries.push(JSON.parse(String(o.body)).input.split("\n").at(-1));
+      return Response.json({output:[{type:"web_search_call",action:{sources:[
+        {url:"https://exam.gov.in/"+queries.length,title:"Recruitment examination"}
+      ]}}]});
+    }));
+    vi.spyOn(https,"get").mockImplementation(((url:URL,_:unknown,done:(r:Readable)=>void)=>{
+      const stream=Readable.from([Buffer.from(url.pathname==="/robots.txt"?"User-agent: *":
+        url.pathname==="/1"?"Recruitment examination was tentatively scheduled for August–September 2026.":
+        "Recruitment examination was conducted on 14.10.2026.")]);
+      done(Object.assign(stream,{statusCode:200,headers:{"content-type":"text/plain"}}));
+      return stream;
+    }) as never);
+    const result=await toolByName("research")!.prepare({db,scope,ip:"localhost",now:new Date("2026-12-28")},
+      {question:"Recruitment examination date",queries:["Recruitment notification"]});
+    expect(queries[1]).toContain("result admit card");
+    expect(JSON.stringify(result)).toContain("conducted on 14.10.2026");
+  });
+  it("keeps a single fact lookup out of quiz generation with all optional defaults filled",()=>{
+    const schema=toolByName("research")!.schema;
+    const question="When does the next examination start?";
+    expect(schema.parse({question,currentAffairs:"auto",quizSize:0,queries:[],depth:"standard"}))
+      .toEqual({question,queries:[],depth:"standard"});
+    expect(schema.parse({question,currentAffairs:"this_week",quizSize:10}))
+      .toMatchObject({currentAffairs:"this_week",quizSize:10});
+  });
   it("keeps a delivered quiz successful when the planner calls twice",async()=>{
     const db={select:()=>({from:()=>({where:async()=>[]})})} as unknown as ToolCtx["db"];
     const scope=makeScope({role:"teacher",id:"demo",name:"Test",branchIds:[]});
@@ -74,6 +146,17 @@ describe("research", () => {
     expect(first.quote).toContain("conducted by the Commission from 05.02.2026 to 14.02.2026");
     const table = {...page, url:"https://ibps.in/scores.pdf", body:"IBPS PO cut-offs for the main examination\n"+"Scoring methodology. ".repeat(90)+"\nGeneral (Gen) 71.23\nEWS 65.00"};
     expect(factsFrom([table],"Last IBPS PO cut-off")[0].quote).toContain("General (Gen) 71.23");
+    const longer={...page,body:"Graduate Examination, 2026\nLast date for receipt of online applications 01.02.2026 (23:00 hours)\fFee payable: ₹150/-."};
+    expect(factsFrom([longer,held],"Last date to apply for the examination")[0].quote).toContain("01.02.2026");
+    const fee=factsFrom([longer],"Application fee")[0];
+    expect(fee.quote).toBe("Fee payable: ₹150/-.");
+    expect(fee.passages[0]).toBe("[PDF p. 2] ssc.gov.in · Graduate Examination, 2026 · Fee payable: ₹150/-.");
+    const pages=[{url:fee.url,text:fee.passages.join("\n")}];
+    expect(checkPages("SSC 2026 की आवेदन फीस ₹150 थी।",pages).unknown).toEqual([]);
+    expect(checkPages("SSC 2026 की आवेदन फीस ₹250 थी।",pages).unknown).toContain("250");
+    const full={...table,body:"Overview of weighted scores. ".repeat(15)+"\nCategory Cut-offs on Total\nGeneral 78.00\n"+
+      "Reserved category 62.50\n".repeat(10)+"Final category 51.75"};
+    expect(factsFrom([full],"Category cut-offs")[0].quote).toContain("Final category 51.75");
   });
   it("keeps an early scanned PDF and reads it once the other searches finish", async () => {
     vi.stubEnv("AI_API_KEY","test").stubEnv("AI_MODEL","demo").stubEnv("AI_BASE_URL","http://127.0.0.1:20128/v1");
@@ -229,8 +312,10 @@ describe("research", () => {
     const scope = makeScope({ role: "teacher", id: "demo", name: "Test", branchIds: [] });
     const ctx: ToolCtx = { db, scope, userText: "Research SSC CGL", results: new WorkResults(), ip: "localhost", now: new Date(), emit: e => events.push(e) };
     const tool = toolByName("research")!;
-    const args = { question: "SSC CGL vacancies", depth: "quick" };
+    const args = tool.schema.parse({ question: "SSC CGL vacancies", depth: "quick", currentAffairs:"auto", quizSize:0 }) as { question:string; depth:string };
+    const news=vi.spyOn(daily,"dailyNews");
     const result = await tool.prepare(ctx, args);
+    expect(news).not.toHaveBeenCalled();
     expect(fake).toHaveBeenCalledTimes(2);
     expect(result).toMatchObject({ kind: "answer", card: { type: "sources" }, model: { ref: "R1", opened: 2 } });
     expect(ctx.results!.get("R1")?.rows).toHaveLength(2);

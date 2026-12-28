@@ -73,12 +73,13 @@ registerTool(defineTool({
 }));
 
 // The loop shares one context across parallel calls and subsequent steps of a turn.
-const sources = new WeakMap<ToolCtx, { card: SourcesCard; reads: Promise<unknown>[]; sent: boolean; leads:Set<string> }>();
+const sources = new WeakMap<ToolCtx, { card: SourcesCard; reads: Promise<unknown>[]; sent: boolean; leads:Set<string>;
+  evidence:Map<string,Awaited<ReturnType<typeof readPage>>> }>();
 
 export function sourceGroup(ctx: ToolCtx) {
   let turn = sources.get(ctx);
   if (!turn) {
-    turn = { card: { type: "sources", items: [] }, reads: [], sent: false, leads:new Set() };
+    turn = { card: { type: "sources", items: [] }, reads: [], sent: false, leads:new Set(), evidence:new Map() };
     sources.set(ctx, turn);
   }
   return turn;
@@ -99,7 +100,7 @@ registerTool(defineTool({
         if (ctx.tainted && !turn.leads.has(address) && !turn.card.items.some(i=>i.url===address) && !ctx.userText?.includes(address))
           throw new UserError("Please supply the public link yourself.");
         if (ctx.userText?.includes(address) || turn.leads.has(address)) manual = address;
-        const first = await readPage(url, topic, check, ctx.signal);
+        const first = turn.evidence.get(address) ?? await readPage(url, topic, check, ctx.signal);
         if (!first.thin || !topic || !official(publicUrl(url).hostname)) return first;
         // A script-only homepage may have nothing but a title. Never send raw chat text.
         const host = publicUrl(first.url).hostname;
