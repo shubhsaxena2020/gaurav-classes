@@ -47,7 +47,9 @@ registerTool(defineTool({
     if (cap === 1 && rows.length > 8) throw new UserError("Choose up to four measures for a comparison.");
     const limit = dates || rows.length <= 8 ? rows.length : Math.min(a.top ?? cap, kind !== "line" && rows.length > cap ? cap - 1 : cap);
     const additive = unit !== "percent" && !values.some(c => /^(avg_|min_|max_|rank$|batch_average$|rating$)/.test(c.key));
-    if (!additive && (rows.length > limit || kind === "donut" || kind === "stacked"))
+    const weights = data.lessonCounts && values.length===1 && ["percent","weighted_percent"].includes(values[0].key)
+      ? new Map(rows.map((r,i)=>[r,data.lessonCounts![i]])) : undefined;
+    if (!additive && ((!weights && rows.length > limit) || kind === "donut" || kind === "stacked"))
       throw new UserError("These figures cannot be added. Use a bar or line chart with a smaller range.");
     const key = a.sort ? findColumn(data.columns, a.sort.column).key : values[0].key;
     if (!dates && (a.sort || rows.length > limit)) rows.sort((aRow, bRow) => compare(aRow[key], bRow[key]) * (a.sort?.direction === "asc" ? 1 : -1));
@@ -57,7 +59,16 @@ registerTool(defineTool({
     if (rest.length) labels.push("Others");
     const series = values.map(c => {
       const points = kept.map(r => Number(r[c.key]));
-      if (rest.length) points.push(sum(rest.map(r => Number(r[c.key])), type));
+      if (rest.length && weights) {
+        let classes=0, absent=0;
+        for (const row of rest) {
+          const [n,a] = weights.get(row)!;
+          classes+=n;
+          absent+=a;
+        }
+        if (!(classes>0)) throw new UserError("No counted lessons for the remaining batches.");
+        points.push(Math.round(1000*(classes-absent)/classes)/10);
+      } else if (rest.length) points.push(sum(rest.map(r => Number(r[c.key])), type));
       return { name: c.label, values: points };
     });
     const total = series.map(s => {

@@ -258,6 +258,17 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
     basis.push("Period summary. Select a student or a shorter period for individual marks");
   }
   q = plainNames(ds, q);
+  // Keep the raw counts behind a percentage even when the table asks for rates alone.
+  const original = q;
+  const implicit = new Set<string>();
+  if (lessons && q.measures?.some(m=>m.fn==="weighted")) {
+    const measures = [...q.measures];
+    for (const column of ["classes","absent"]) if (!measures.some(m=>m.column===column && m.fn==="sum")) {
+      measures.push({column,fn:"sum"});
+      implicit.add("sum_"+column);
+    }
+    q = {...q,measures};
+  }
   const grouped = !!(q.group_by?.length || q.measures?.length);
   if (grouped) aggregate([], ds.columns, q, []);
   const summary = lessons && staff && long && range.studentIds?.length !== 1;
@@ -290,7 +301,7 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
     const k = findColumn(columns, s.column).key;
     rows.sort((a, b) => compare(a[k], b[k]) * (s.direction === "desc" ? -1 : 1));
   }
-  const selected = q.columns?.length ? q.columns.map(k => findColumn(columns, k)) : columns;
+  const selected = q.columns?.length ? q.columns.map(k => findColumn(columns, k)) : columns.filter(c=>!implicit.has(c.key));
   if (new Set(selected.map(c => c.key)).size !== selected.length) throw new UserError("Choose each column or measure once.");
   const result = (ctx.results ??= new WorkResults()).add({
     title: column(ds.name).label, basis: basis.join(". ").replaceAll("..", "."), asOf: ctx.now.toISOString(),
@@ -299,7 +310,9 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
       for (const c of selected) row[c.key] = r[c.key];
       return row;
     }),
-    source: { tool: "query_data", args: q },
+    lessonCounts: lessons && selected.some(c=>c.type==="percent") && rows.length>8
+      ? rows.map(r=>[Number(r.sum_classes ?? r.classes),Number(r.sum_absent ?? r.absent)] as [number,number]) : undefined,
+    source: { tool: "query_data", args: original },
   });
   const sample = result.rows.slice(0, Math.min(q.limit ?? 30, 30));
   const missing = selected.filter(c => rows.some(r => r[c.key] == null)).map(c => c.key);
