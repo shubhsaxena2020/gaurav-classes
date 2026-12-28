@@ -86,6 +86,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     if (y + h > bottom) throw new UserError("A row or question is too tall for a page. Use shorter text or fewer columns.");
   }
   function para(s: string, size = 11, strong = false, color = navy, gap = 6) {
+    if (doc.studentPages) { size *= .93; gap = Math.min(gap, 3); }
     if (doc.onePage) { size *= .9; gap = Math.min(gap, 3); }
     const h = height(s, w, size, strong);
     if (h > bottom - 60 && s.length > 1) {
@@ -100,8 +101,9 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     y += h + gap;
   }
   function table(headers: string[], rows: string[][], right: boolean[], title = "", basis = "", register = false) {
-    const font = doc.onePage ? 8 : register && wide ? headers.length > 20 ? 8 : 8.5 : headers.length > 6 ? 8 : 9.5;
+    const font = doc.studentPages ? 9 : doc.onePage ? 8 : register && wide ? headers.length > 20 ? 8 : 8.5 : headers.length > 6 ? 8 : 9.5;
     const weights = headers.map((s, i) => Math.min(2.4, Math.max(1, ...rows.slice(0, 40).map(row => Math.max(row[i].length, s.length) / 14))));
+    if (doc.studentPages) weights[0] = 2.5;
     if (headers[0] === "Time") weights[0] = 1.9;
     const widths = register ? weights.map((_, i) => i ? (w - 132) / (headers.length - 1) : 132) : weights.map(v => w * v / weights.reduce((a, b) => a + b));
     const pad = register ? 2 : 6;
@@ -109,14 +111,14 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     if (blank) basis = "";
     const rowHeight = (row: string[], head = false) => blank && !head ? 34 :
       Math.max(register ? Math.min(48, 330 / (rows.length + 1)) : 0,
-        Math.max(...row.map((v, i) => height(v, widths[i] - 2 * pad, font, head))) + (register || doc.onePage ? 1 : 6));
+        Math.max(...row.map((v, i) => height(v, widths[i] - 2 * pad, font, head))) + (register || doc.onePage ? 1 : doc.studentPages ? 2 : 6));
     function draw(row: string[], h: number, index: number) {
       rect(margin, y, w, h, index < 0 ? navy : index % 2 ? light : "#FFFFFF");
       if ((register || blank) && index >= 0) rect(margin, y + h - .5, w, .5, "#94A9B2");
       let x = margin;
       row.forEach((v, i) => {
         if ((register || blank) && i) rect(x, y, .5, h, "#94A9B2");
-        const offset = register ? (h - height(v, widths[i] - 2 * pad, font, index < 0)) / 2 : 3.5;
+        const offset = register || doc.studentPages ? (h - height(v, widths[i] - 2 * pad, font, index < 0)) / 2 : 3.5;
         if (v) text(v, x + pad, y + offset, widths[i] - 2 * pad, font, index < 0, index < 0 ? "#FFFFFF" : navy, right[i]);
         x += widths[i];
       });
@@ -427,6 +429,15 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     switch (b.type) {
       case "heading": {
         const name = doc.studentPages && (!i || doc.blocks[i - 1].type === "page_break");
+        if (doc.studentPages && b.text === "Teacher’s comments") {
+          const start = Math.max(y + 3, bottom - 119);
+          const line = (bottom - start - 36) / 4;
+          if (line < 10) throw new UserError("The comments area needs more space on this student report.");
+          text(b.text, margin, start, w, 13, true, teal);
+          for (let j = 1; j <= 4; j++) rect(margin, start + 16 + line * j, w, .6, "#94A9B2");
+          text("Teacher’s signature ___________________________      Date __________________", margin, bottom - 12, w, 10, false, navy);
+          break;
+        }
         room(45);
         para(b.text, name ? 22 : 14, true, name ? navy : teal);
         break;
@@ -445,13 +456,14 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
       case "stats":
         for (let k = 0; k < b.items.length; k += b.items.length === 5 ? 5 : 3) {
           const row = b.items.slice(k, k + (b.items.length === 5 ? 5 : 3)), width = w / row.length;
-          const h = Math.max(...row.map(s => height(s.label, width - 24, 10) + height(display(s.value, s.unit), width - 24, 17, true))) + 17;
+          const valueSize = doc.studentPages ? 14 : 17;
+          const h = Math.max(...row.map(s => height(s.label, width - 24, 10) + height(display(s.value, s.unit), width - 24, valueSize, true))) + (doc.studentPages ? 10 : 17);
           room(h);
           row.forEach((s, j) => {
             const x = margin + j * width;
             rect(x, y, width - 5, h, light);
             text(s.label, x + 9, y + 6, width - 24, 10, false, muted);
-            text(display(s.value, s.unit), x + 9, y + 8 + height(s.label, width - 24, 10), width - 24, 17, true, teal);
+            text(display(s.value, s.unit), x + 9, y + 8 + height(s.label, width - 24, 10), width - 24, valueSize, true, teal);
           });
           y += h + 8;
         }
