@@ -21,7 +21,8 @@ export async function movements({ db, scope }: ToolCtx, studentId?: string, rang
     student_id: payments.studentId, student: students.name, batch: batches.name, branch: branches.name, enrolment_id: payments.enrolmentId,
     issued: payments.issuedLabel, prefix: branches.receiptPrefix, no: payments.receiptNo,
   };
-  const permitted = and(branchCond(scope,payments.branchId), studentId ? eq(payments.studentId,studentId) : undefined);
+  const permitted = and(range.batchIds ? inArray(enrolments.batchId,range.batchIds) : undefined,
+    range.studentIds ? inArray(payments.studentId,range.studentIds) : undefined, branchCond(scope,payments.branchId), studentId ? eq(payments.studentId,studentId) : undefined);
   const history = db.select({ ...identity, date: payments.receivedOn, mode: payments.mode, amount: payments.amountPaise, cashier: payments.receivedByName })
     .from(payments).innerJoin(students,eq(students.id,payments.studentId)).innerJoin(branches,eq(branches.id,payments.branchId))
     .innerJoin(enrolments,eq(enrolments.id,payments.enrolmentId)).innerJoin(batches,eq(batches.id,enrolments.batchId))
@@ -55,9 +56,9 @@ export async function balances(ctx: ToolCtx, studentId?: string, transactions?: 
     for (const p of collected) paid.set(p.id,p.total);
     for (const r of returned) paid.set(r.id,(paid.get(r.id) ?? 0)-r.total);
   }
-  const schedule = await db.select({ i: feeInstalments }).from(feeInstalments).innerJoin(enrolments, eq(enrolments.id, feeInstalments.enrolmentId))
+  const schedule = await db.select({id:feeInstalments.id,enrolmentId:feeInstalments.enrolmentId,seq:feeInstalments.seq,dueOn:feeInstalments.dueOn,amountPaise:feeInstalments.amountPaise}).from(feeInstalments).innerJoin(enrolments, eq(enrolments.id, feeInstalments.enrolmentId))
     .where(and(branchCond(scope, enrolments.branchId), eq(enrolments.status, "active"), studentId ? eq(enrolments.studentId, studentId) : undefined));
-  const byId = Map.groupBy(schedule.map(r => r.i), i => i.enrolmentId);
+  const byId = Map.groupBy(schedule, i => i.enrolmentId);
   const today = todayIST(now);
   return all.map(e => {
     const net = paid.get(e.id) ?? 0;
@@ -129,9 +130,9 @@ export const records = [
       enrolment_id: e.id, course: e.programmeName, date: e.joinedOn, status: e.status,
     }))),
   dataset("fees", "Current active enrolments. Paid is net of refunds. Count distinct student_id for people. Owing or pending means balance, including future instalments. Late, overdue or crossed the date means overdue only. Dates filter next due.", "fees.view", feeColumns,
-    async ctx => (await balances(ctx)).map(r => r.fee)),
+    async (ctx,range) => (await balances(ctx,range.studentIds?.[0])).map(r => r.fee)),
   dataset("instalments", "Active fee instalments by due date. Overdue starts the next day.", "fees.view", instalmentColumns,
-    async ctx => (await balances(ctx)).flatMap(r => r.instalments)),
+    async (ctx,range) => (await balances(ctx,range.studentIds?.[0])).flatMap(r => r.instalments)),
   dataset("payments", "Fee receipts and fee refunds by transaction day. Sum net for fee collections after refunds. Filter kind payment for receipts.", "fees.view",
     { ...member, receipt: "text", date: "date", kind: "text", mode: "text", received: "rupees", refunded: "rupees", net: "rupees", cashier: "text" },
     (ctx,range) => movements(ctx,undefined,range)),

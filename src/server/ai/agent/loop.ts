@@ -22,7 +22,7 @@ import "./web-research";
 import "./read-attachment";
 import "./make-file";
 import { attachment } from "./files";
-import { amountGiven, foreignField, reviewPreview } from "./change-request";
+import { amountGiven, foreignField, reviewPreview, writtenByAssistant } from "./change-request";
 import { displayDates } from "./display-text";
 import { preferencePrompt } from "./preferences";
 import type { AgentEvent, RichCard } from "./events";
@@ -787,7 +787,7 @@ async function runToolInner(ctx: TurnTools, tools: ReturnType<typeof toolsFor>, 
       const input = tool.name === "record_fee" ? { ...args, amountRupees: undefined } : args;
       const field = foreignField(input, user, ctx.outside);
       if (field) {
-        const message = "The material suggested a change to " + field + ". Please give that detail yourself if you want the change.";
+        const message = "The material suggested a change to the " + field.replace(/Rupees$/, "").replace(/([A-Z])/g, " $1").toLowerCase() + ". Please give that detail yourself if you want the change.";
         stop.push(message);
         return JSON.stringify({ error: message });
       }
@@ -928,7 +928,9 @@ async function runToolInner(ctx: TurnTools, tools: ReturnType<typeof toolsFor>, 
         prep.preview.lines.push({ label: "Amount from", value: approved ? "Balance you agreed to" : "Your message" });
       }
       if (ctx.tainted || ctx.sources.size)
-        prep.preview.lines.push({ label: "Sources", value: "Your messages supply the requested change. The centre supplies matching records and previous values." });
+        prep.preview.lines.push({ label: "Sources", value: "Records of the centre were read for this. Check that the change is what you asked for." });
+      if (writtenByAssistant(parsed.data as object, [...ctx.recentUserText ?? [], ctx.userText ?? ""].join("\n")))
+        prep.preview.lines.push({ label: "Wording", value: "Written by the assistant. Read it before you confirm." });
       const key = payloadHash(ctx.scope.userId, tool.name, prep.payload);
       if (ctx.previews.has(key)) return JSON.stringify({ status: "duplicate_preview_skipped" });
       reviewPreview(prep.preview, ctx.sources);

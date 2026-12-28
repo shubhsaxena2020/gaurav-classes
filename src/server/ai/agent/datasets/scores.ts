@@ -78,7 +78,7 @@ export async function examRows({ db, scope, now }: ToolCtx, range: Range, child?
 
 // For staff summaries, aggregate the same submitted attempts as examRows. syncAttempt
 // stores only cleanResponse values. A missing answer is skipped, never a negative mark.
-export async function scoreFacts({db,scope,now}:ToolCtx,range:Range,topics:boolean) {
+export async function scoreFacts({db,scope,now}:ToolCtx,range:Range,topics:boolean,ranked=true) {
   const visible=(await listTests(db,scope,now)).filter(t=>
     (!range.batchIds || range.batchIds.includes(t.batchId)) &&
     (!range.from || todayIST(t.endsAt)>=range.from) && (!range.to || todayIST(t.endsAt)<=range.to));
@@ -89,6 +89,9 @@ export async function scoreFacts({db,scope,now}:ToolCtx,range:Range,topics:boole
     from attempts a join tests t on a.test_id=t.id and a.branch_id=t.branch_id
     join students s on s.id=a.student_id and s.branch_id=a.branch_id join batches b on b.id=t.batch_id
     where a.submitted_at is not null and t.id in (select jsonb_array_elements_text(${papers}::jsonb)::uuid)`;
+  if(!topics && !ranked) return sql`with maxima as (select test_id,sum(marks)/100.0 maximum from test_questions
+    where test_id in (select jsonb_array_elements_text(${papers}::jsonb)::uuid) group by test_id)
+    select a.*,points/100.0 score,coalesce(maximum,0) maximum from (${source}) a left join maxima using(test_id) where true ${selected}`;
   if(!topics) return sql`with submitted as (${source}), ranked as (
     select *,points/100.0 score,rank() over(partition by test_id order by points desc) rank,
       round(avg(points) over(partition by test_id))/100.0 batch_average,count(*) over(partition by test_id) participants

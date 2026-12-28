@@ -43,6 +43,8 @@ it("rolls back a full destination, then moves exactly twelve learners together a
     from enrolments where batch_id in (${from},${to}) and status='active' order by student_id`);
   const rows=await original(), student=rows.filter(r=>r.batch===from).slice(0,12).map(r=>r.student);
   const move=()=>preview(a,"move_batch",{student,from,to});
+  const all=await preview({...a,userText:"sabko shift karo"},"move_batch",{student:"ALL",from,to});
+  expect(all.preview.title).toBe("Move "+rows.filter(r=>r.batch===from).length+" students");
   const capacity=rows.filter(r=>r.batch===to).length;
   await db.execute(sql`update batches set capacity=${capacity+11} where id=${to}`);
   const before=await history();
@@ -66,10 +68,13 @@ it("charges only overdue accounts, rejects a competing fee preview and reverses 
   const other=await preview(b,"late_fee",{amount:500});
   await save(await preview(a,"late_fee",{amount:500}),n);
   expect(await confirmPending(db,b.scope,other.actionId)).toMatchObject({ok:false,error:expect.stringMatching(/changed/)});
+  const repeat=await preview(b,"late_fee",{amount:100});
+  for(const line of repeat.preview.lines) expect(line.value).toMatch(/already charged .*500.* today/i);
   const charged=await snapshot();
   for(const [i,row] of initial.entries()) expect(charged[i].total).toBe(row.total+(row.overdue?50000:0));
   await save(await preview(a,"undo",{}),n);
   expect(await snapshot()).toEqual(initial);
+  expect(JSON.stringify((await preview(a,"late_fee",{amount:100})).preview)).not.toMatch(/already charged/i);
 });
 it("cancels a Friday and issues cancellation and restoration notices per class",async()=>{
   const date=addDays(today,1+(11-new Date(today).getUTCDay())%7);

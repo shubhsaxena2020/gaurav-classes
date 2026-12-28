@@ -37,7 +37,7 @@ const ctx = (scope: Scope, llm: ChatLlm) => ({ db, scope, ip: "127.0.0.1", llm, 
 const cardOf = (r: Awaited<ReturnType<typeof runTurn>>) => r.cards.find((c) => c.type === "preview") as { actionId: string; preview: { lines: { label: string; value: string }[] } };
 const payCount = async () => (await db.select({ n: sql<number>`count(*)::int` }).from(s.payments))[0].n;
 const rowOf = async (id: string) => (await db.select().from(s.aiPendingActions).where(eq(s.aiPendingActions.id, id)))[0];
-const prepFee = async (rupees: number, scope = adminGeeta) => cardOf(await runTurn(ctx(scope, stub(call("record_fee", { student: "Aarav", amountRupees: rupees, mode: "cash" }))), "record fee"));
+const prepFee = async (rupees: number, scope = adminGeeta) => cardOf(await runTurn(ctx(scope, stub(call("record_fee", { student: "Aarav", amountRupees: rupees, mode: "cash" }))), "record fee of " + rupees + " from Aarav"));
 
 beforeAll(async () => {
   db = await createTestDb("multi");

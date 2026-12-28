@@ -1,5 +1,5 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { timetableOccurrences as occurrence, batches, enrolments, homework, homeworkDone, students, tests, users } from "@/db/schema";
+import { and, eq, gte, inArray, isNull, lte, notInArray, or, sql } from "drizzle-orm";
+import { timetableOccurrences as occurrence, closures, batches, enrolments, homework, homeworkDone, students, tests, users } from "@/db/schema";
 import { attendancePercent } from "@/lib/attendance-rules";
 import { addDays, todayIST } from "@/lib/money";
 import { workableBatches, type StudentContext } from "../../../access";
@@ -74,6 +74,34 @@ export async function classes(ctx: ToolCtx, range: Range, child?: StudentContext
 }
 
 // As in resolveTarget, a legacy sheet belongs to the first live class of its batch that day.
+const missingSheet = sql`not exists (select from attendance_sheets sh where sh.occurrence_id=${occurrence.id}
+        or (sh.occurrence_id is null and sh.batch_id=${occurrence.batchId} and sh.sheet_date=${occurrence.date}
+          and ${occurrence.id}=(select first_class.id from timetable_occurrences first_class
+            where first_class.batch_id=sh.batch_id and first_class.date=sh.sheet_date
+              and first_class.status not in ('cancelled','rescheduled')
+            order by first_class.start_min,first_class.id limit 1)))`;
+
+export async function registerNote(ctx:ToolCtx,range:Range,empty:boolean,staff:boolean) {
+  const {from,to}=range;
+  if(!from || !to) return;
+  const {db,scope}=ctx;
+  const ids=staff ? (await workableBatches(db,scope)).filter(b=>!range.batchIds || range.batchIds.includes(b.id)).map(b=>b.id) : [];
+  if(empty) {
+    const [holiday]=await db.select({id:closures.id}).from(closures).where(and(
+      eq(closures.status,"published"),eq(closures.kind,"holiday"),lte(closures.dateFrom,from),gte(closures.dateTo,to),
+      or(isNull(closures.branchId),ids.length ? inArray(closures.branchId,db.select({id:batches.branchId}).from(batches).where(inArray(batches.id,ids))) :
+        scope.all ? undefined : branchCond(scope,closures.branchId))
+    )).limit(1);
+    if(holiday) return "A recorded holiday covers this period. Check the next teaching day.";
+  }
+  if(!ids.length || range.studentIds || from>todayIST(ctx.now)) return;
+  const [r]=await db.select({total:sql<number>`count(*)::int`,missing:sql<number>`count(*) filter(where ${missingSheet})::int`})
+    .from(occurrence).where(and(inArray(occurrence.batchId,ids),gte(occurrence.date,from),lte(occurrence.date,to),
+      lte(occurrence.date,todayIST(ctx.now)),eq(occurrence.countsForAttendance,true),notInArray(occurrence.status,["cancelled","rescheduled"]),
+      scope.role==="teacher" ? eq(occurrence.teacherId,scope.userId) : undefined));
+  if(r.missing) return (r.total-r.missing)+" of "+r.total+" class registers marked. Rates use recorded lessons only. Mark the remaining classes.";
+}
+
 export async function classAlerts(ctx: ToolCtx, today: string, includeMarked = false): Promise<Row[]> {
   const ids = (await workableBatches(ctx.db, ctx.scope)).map(b => b.id);
   if (!ids.length) return [];
@@ -82,12 +110,7 @@ export async function classAlerts(ctx: ToolCtx, today: string, includeMarked = f
     const classes = await occurrencesForBatches(db, ids, yesterday, today);
     const missing = await db.select({ id: occurrence.id }).from(occurrence).where(and(
       inArray(occurrence.batchId, ids), eq(occurrence.date, yesterday), eq(occurrence.countsForAttendance, true),
-      sql`not exists (select from attendance_sheets sh where sh.occurrence_id=${occurrence.id}
-        or (sh.occurrence_id is null and sh.batch_id=${occurrence.batchId} and sh.sheet_date=${occurrence.date}
-          and ${occurrence.id}=(select first_class.id from timetable_occurrences first_class
-            where first_class.batch_id=sh.batch_id and first_class.date=sh.sheet_date
-              and first_class.status not in ('cancelled','rescheduled')
-            order by first_class.start_min,first_class.id limit 1)))`
+      missingSheet
     ));
     const unmarked = new Set(missing.map(r => r.id));
     return classes.filter(s => inScope(ctx.scope, s.branchId) && (includeMarked || s.date === today || unmarked.has(s.id)))
