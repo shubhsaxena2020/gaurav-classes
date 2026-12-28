@@ -368,7 +368,7 @@ async function learning(ctx: ToolCtx, today: string, students: boolean): Promise
           : "Not enough data. Each question needs at least three attempts.") +
         " Skips do not count as wrong.",
       chart: comparison(
-        asOf,
+        ctx.now.toISOString(),
         n(wrong.length) + " questions missed by a majority",
         ["Wrong answers"],
         wrong.map((q) => [q.batch + " · " + q.test + " Q" + q.question, q.wrong]),
