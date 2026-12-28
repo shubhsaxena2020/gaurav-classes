@@ -25,7 +25,7 @@ async function main() {
   for (const i of process.argv.slice(3,8).map(Number)) {
     const question = cases[i-1];
     const steps:string[] = [];
-    const args = {question, queries:i===9 ? [2026,2025].map(y=>"site:ssc.gov.in Combined Graduate Level examination "+y+" notice pdf") :
+    const args = {question,currentAffairs:i===10?"this_week":undefined, queries:i===9 ? [2026,2025].map(y=>"site:ssc.gov.in Combined Graduate Level examination "+y+" notice pdf") :
       i===10 ? undefined : [question+" site:"+(i===8?"ssc":"upsc")+".gov.in pdf"], depth:"standard"};
     const start = Date.now();
     const result = await tool.prepare({db,scope:scopes.teacher,ip:"127.0.0.1",now:new Date(),

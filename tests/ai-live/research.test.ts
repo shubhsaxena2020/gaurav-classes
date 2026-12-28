@@ -8,11 +8,27 @@ import { WorkResults } from "@/server/ai/agent/work";
 import { makeScope } from "@/server/scope";
 import { makePagedPdf } from "../../scripts/ai-eval/fixtures/pdf";
 import * as vision from "@/server/ai/agent/attachment-vision";
+import * as daily from "@/server/ai/agent/web-daily";
 
 vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "93.184.216.34", family: 4 }] }));
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("research", () => {
+  it("keeps a delivered quiz successful when the planner calls twice",async()=>{
+    const db={select:()=>({from:()=>({where:async()=>[]})})} as unknown as ToolCtx["db"];
+    const scope=makeScope({role:"teacher",id:"demo",name:"Test",branchIds:[]});
+    const ctx={db,scope,ip:"localhost",now:new Date()};
+    const release={title:"New route",url:"https://www.pib.gov.in/news",date:"2026-12-28",quote:"The new route serves Delhi."};
+    const news=vi.spyOn(daily,"dailyNews").mockResolvedValue([release]);
+    const item={...release,title:"Which city? — Delhi · 2026-12-28"};
+    const setter=vi.spyOn(daily,"makeQuiz").mockResolvedValue([item]);
+    const run=()=>toolByName("research")!.prepare(ctx,{question:"Daily news",currentAffairs:"today",quizSize:1});
+    expect(await run()).toMatchObject({card:{items:[item]},model:{status:"Quiz delivered",verified:1,
+      facts:[{quote:"Which city? — Delhi"}]}});
+    expect(await run()).toMatchObject({model:{status:"Quiz delivered",verified:1}});
+    expect(setter).toHaveBeenCalledOnce();
+    expect(news).toHaveBeenCalledOnce();
+  });
   it("retries exactly once with a first-result official title only for missing evidence", async () => {
     vi.stubEnv("AI_API_KEY","test").stubEnv("AI_MODEL","demo").stubEnv("AI_BASE_URL","http://127.0.0.1:20128/v1");
     const db = {select:()=>({from:()=>({where:async()=>[]})})} as unknown as ToolCtx["db"];
@@ -95,6 +111,8 @@ describe("research", () => {
     expect(factsFrom([page],"How many posts in the new SSC CGL notification?")[0].vacancies).toBe(12256);
     expect(factsFrom([page],"SSC CGL fee")[0].quote).toContain("Rs. 100");
     expect(factsFrom([page],"SSC CGL age")[0].quote).toContain("27 years");
+    const comparison={...page,body:"Dates for submission 21.05.2026 to 22.06.2026\fAll Other Posts: 8.4.1 Qualifications\fThere are approx.12,256 vacancies."};
+    expect(factsFrom([comparison],"Compare SSC CGL dates, vacancies and fee")[0].vacancies).toBe(12256);
   });
   it("orders recent cut-offs by supported year even when the older notice was official", () => {
     const page = {title:"IBPS PO 2023",date:"",url:"https://ibps.in/notice.pdf",body:"IBPS PO cut-off 47 marks",links:[]};

@@ -24,18 +24,23 @@ export async function guard(ctx: ToolCtx, topic: string, page = false) {
     phone: students.phone, guardianPhone: students.guardianPhone }).from(students)
     .where(and(isNull(students.deletedAt), branchCond(ctx.scope, students.branchId)));
   const boundary = new Boundary({ names: roster.flatMap(r => [r.name, r.guardian || ""]) });
+  const joinedNames = roster.flatMap(r=>[r.name,r.guardian || ""])
+    .map(name=>name.normalize("NFKC").toLowerCase().replace(/[^\p{L}\d]/gu,"")).filter(n=>n.length>=5);
   const phones = new Set(roster.flatMap(r => [r.phone, r.guardianPhone])
     .map(n => n.replace(/\D/g, "").slice(-10)).filter(n => n.length === 10));
   return (raw: string) => {
     let value = raw.normalize("NFKC");
     for (let i = 0; i < 3; i++) {
       const clean = value.replace(/\p{Cf}/gu, "");
+      const compact = clean.replace(/[^\p{L}\d]/gu,"").toLowerCase();
+      const joinedName = joinedNames.some(n=>compact.includes(n));
       const privateData = page
         ? boundary.namesIn(clean).length || /[\w.+-]+@[\w.-]+/.test(clean) ||
           /\?[^#]*(?<![\p{L}\d])[6-9]\d{9}(?![\p{L}\d])/u.test(clean) ||
           [...clean.replace(/[\s().+-]/g, "").matchAll(/(?=(\d{10}))/g)].some(m => phones.has(m[1]))
         : boundary.out(clean) !== clean || /(?:\d[\s().+-]*){10}/.test(clean);
-      if (privateData || (family && restricted.test(clean)) || /(?:stu|phone|email)_[a-z]+_\d+|\bR\d+\b/i.test(clean))
+      if (privateData || joinedName || (family && restricted.test(clean)) ||
+          /(?:stu|phone|email)_[a-z]+_\d+|\bR\d+\b|\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b/i.test(clean))
         throw new UserError("Please leave names, contact details and record references out of web requests.");
       if (!/%[0-9a-f]{2}/i.test(value)) return;
       value = decodeURIComponent(value).normalize("NFKC");
@@ -51,23 +56,29 @@ registerTool(defineTool({
   async prepare(ctx, { query }) {
     const check = await guard(ctx, query);
     check(query);
+    if (ctx.tainted && sourceGroup(ctx).card.items.length)
+      throw new UserError("Start a fresh request to search beyond the pages already read.");
     const hits = await search(query, ctx.signal);
     if (!hits?.length) {
       const summary = (hits ? "I found no matching public pages." : "Web search is not connected.") +
         " I can’t verify current information. Send a public page or PDF link and I can read it.";
       return { kind: "answer", summary, model: { unavailable: true, message: summary } };
     }
-    return { kind: "answer", model: { linksToRead: hits } };
+    const safe = await guard(ctx,query,true);
+    const linksToRead = hits.filter(hit=>{
+      try { safe(hit.url); sourceGroup(ctx).leads.add(hit.url); return true; } catch { return false; }
+    });
+    return { kind: "answer", model: { linksToRead } };
   },
 }));
 
 // The loop shares one context across parallel calls and subsequent steps of a turn.
-const sources = new WeakMap<ToolCtx, { card: SourcesCard; reads: Promise<unknown>[]; sent: boolean }>();
+const sources = new WeakMap<ToolCtx, { card: SourcesCard; reads: Promise<unknown>[]; sent: boolean; leads:Set<string> }>();
 
 export function sourceGroup(ctx: ToolCtx) {
   let turn = sources.get(ctx);
   if (!turn) {
-    turn = { card: { type: "sources", items: [] }, reads: [], sent: false };
+    turn = { card: { type: "sources", items: [] }, reads: [], sent: false, leads:new Set() };
     sources.set(ctx, turn);
   }
   return turn;
@@ -79,9 +90,15 @@ registerTool(defineTool({
   schema: z.strictObject({ url: z.string().trim().max(2048), focus: z.string().trim().max(300).optional() }),
   async prepare(ctx, { url, focus }) {
     const topic = focus || "";
+    let manual = "";
     try {
       const turn = sourceGroup(ctx);
       const read = guard(ctx, topic, true).then(async check => {
+        const address = publicUrl(url).href;
+        check(address);
+        if (ctx.tainted && !turn.leads.has(address) && !turn.card.items.some(i=>i.url===address) && !ctx.userText?.includes(address))
+          throw new UserError("Please supply the public link yourself.");
+        if (ctx.userText?.includes(address) || turn.leads.has(address)) manual = address;
         const first = await readPage(url, topic, check, ctx.signal);
         if (!first.thin || !topic || !official(publicUrl(url).hostname)) return first;
         // A script-only homepage may have nothing but a title. Never send raw chat text.
@@ -117,7 +134,10 @@ registerTool(defineTool({
     } catch (error) {
       ctx.signal?.throwIfAborted();
       if (error instanceof AuthzError || error instanceof UserError) throw error;
-      return { kind: "error", message: "I could not read that page. Try a public web page or a smaller PDF with selectable text. Do not guess exam facts." };
+      const message = "I could not read that page. Try uploading a PDF with selectable text.";
+      if (manual) return {kind:"answer",card:{type:"sources",items:[{title:"Open manually",url:manual,quote:message}]},
+        model:{unavailable:true,message,manual,instruction:"This page was not read. Give the manual link only. Never infer its contents."}};
+      return { kind: "error", message };
     }
   },
 }));
