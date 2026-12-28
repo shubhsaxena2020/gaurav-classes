@@ -15,7 +15,8 @@ async function main() {
   const data = { ...s, childOverdue:ledger.rows[0].due-s.paid, total:s.paid+s.balance, gap:Math.abs(s.ssc-s.bank), bigger:s.ssc>s.bank?"ssc":"bank",
     sscRate:rate("SSC CGL Morning"), bankRate:rate("Bank PO Morning"),
     better:rate("SSC CGL Morning")>rate("Bank PO Morning")?"ssc":"bank", sizes: rows, byBatch:facts.byBatch };
-  writeFileSync("../gc-logs/web-round4/facts.json",JSON.stringify(data,null,2));
+  const dir = process.argv.includes("fifth") ? "web-round5" : "web-round4";
+  writeFileSync("../gc-logs/"+dir+"/facts.json",JSON.stringify(data,null,2));
   console.log(s);
 }
 void main();
