@@ -41,7 +41,7 @@ export async function answerVisitor(db: DB, raw: string, llm?: ChatLlm): Promise
       clean, z.object({ topic }))).topic;
   } catch (e) {
     if (!(e instanceof UserError)) throw e;
-    return { text: facts.courses, offline: true };
+    return { text: facts.courses + " " + facts.phone, offline: true };
   }
   if (selected === "unknown") {
     const [row] = await db.insert(agentWork).values({ branchId, kind: "question", ref: crypto.randomUUID(), data: { question: clean } }).returning({ id: agentWork.id });

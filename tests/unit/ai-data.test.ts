@@ -39,6 +39,16 @@ async function read(ctx: ToolCtx, dataset: string, opts: object = {}) {
 async function number(q: SQL) {
   return Number(execRows<{ n: string }>(await db.execute(q))[0].n);
 }
+it("preserves a complete month of dates even with an incidental top limit", async () => {
+  const results = new WorkResults();
+  const dates = Array.from({ length: 31 }, (_, i) => "2026-03-" + String(i + 1).padStart(2, "0"));
+  const row = results.add({ title: "Daily", basis: "March", asOf: "", source: { tool: "query_data", args: {} },
+    columns: [{ key: "date", label: "Date", type: "date" }, { key: "net", label: "Net", type: "rupees" }],
+    rows: dates.map((date, i) => ({ date, net: i })).reverse() });
+  const result = await run({ ...owner, results }, "make_chart", { ref: row.ref, kind: "bar", label: "date", values: ["net"], top: 7 });
+  expect(result).toMatchObject({ card: { kind: "line", labels: dates } });
+});
+
 it("separates assignment instructions, family feedback and personal uploads", async () => {
   const student = await context(ids.student), parent = await context(ids.parent);
   const child = await viewer(parent);
@@ -149,7 +159,8 @@ it("computes from full references, orders dates, preserves paise and re-reads ch
   await expect(refreshReport(await context(ids.teacherMath), chart.card.source!)).rejects.toThrow();
   const top = await run(owner, "make_chart", { ...args, top: 2, kind: "bar" });
   if (top.kind !== "answer" || top.card?.type !== "chart") throw Error("Missing bar chart");
-  expect(top.card.labels.at(-1)).toBe("Others");
+  expect(top.card.kind).toBe("line");
+  expect(top.card.labels).toEqual(chart.card.labels);
   const total = await number(sql`select sum(amount_paise)/100.0 n from payments`);
   expect(top.card.series[0].values.reduce((n, v) => n + v, 0)).toBe(total);
   const operand = { ref, column: "sum_net" };
@@ -170,6 +181,24 @@ it("returns correction hints, handles dates and matches incomplete names", async
   expect(r.rows).toHaveLength(1);
   await expect(read(owner, "payments", { from: "2026-02-30" })).rejects.toThrow(/date/);
   expect((await refreshReport(owner, { tool: "collections", args: {} })).type).toBe("chart");
+});
+
+it("accepts a total under its own column name and keeps a requested list as a list", async () => {
+  const sum = (column: string) => [{ column, fn: "sum" }, { column: "student_id", fn: "count_distinct" }];
+  const owed = [{ column: "balance", op: "gt", value: 0 }];
+  const plain = await read(owner, "fees", { filters: owed, measures: sum("balance") });
+  const named = await read(owner, "fees", { filters: owed, measures: sum("balance"), columns: ["balance", "student_id"], sort: { column: "balance", direction: "desc" } });
+  expect(named.rows).toEqual(plain.rows);
+  expect(named.columns.map(c => c.key)).toEqual(["sum_balance", "count_distinct_student_id"]);
+  // Nothing to order in one total row.
+  expect((await read(owner, "payments", { measures: [{ column: "net", fn: "sum" }], sort: { column: "date" } })).rows).toHaveLength(1);
+  const list = await read(owner, "fees", { filters: owed, columns: ["student", "balance"], measures: sum("balance"), sort: { column: "sum_balance", direction: "desc" } });
+  expect(list.rows).toHaveLength(await number(sql`select count(*) n from enrolments where status='active'`) - (await read(owner, "fees", { filters: [{ column: "balance", op: "lte", value: 0 }] })).rows.length);
+  expect(list.rows.map(r => r.balance)).toEqual(list.rows.map(r => Number(r.balance)).sort((a, b) => b - a));
+  expect(list.rows.reduce((n, r) => n + Number(r.balance), 0)).toBeCloseTo(Number(plain.rows[0].sum_balance), 2);
+  const batches = await read(owner, "fees", { group_by: ["batch"], measures: [{ column: "balance", fn: "sum" }], columns: ["batch", "balance", "student"], sort: { column: "balance", direction: "desc" } });
+  expect(batches.columns.map(c => c.key)).toEqual(["batch", "sum_balance"]);
+  await expect(read(owner, "fees", { measures: sum("balance"), sort: { column: "bogus" } })).rejects.toThrow(/sum_balance/);
 });
 
 it("keeps student names behind the outbound model boundary", async () => {

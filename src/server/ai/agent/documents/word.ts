@@ -1,6 +1,7 @@
+import { notation } from "./notation";
 import { AlignmentType, BorderStyle, Document, Footer, Header, HeadingLevel, Packer, PageNumber, Paragraph,
   Table, TableCell, TableLayoutType, TableRow, TextRun, WidthType } from "docx";
-import { cells, centre, display, empty, labels, numeric, type DocumentSpec, type Output, type Paper } from "./spec";
+import { cells, display, empty, labels, numeric, type DocumentSpec, type Output, type Paper } from "./spec";
 import { fields, instructions, longQuestion, optionLines, sheetRows, signatures } from "./paper";
 import { addCharts, type OfficeChart } from "./office-charts";
 
@@ -26,7 +27,7 @@ function table(rows: string[][], align: boolean[] = [], questions = false, omr =
           shading: { fill: head ? navy : questions || i % 2 ? "FFFFFF" : "EDF4F6" },
           children: s.split("\n").map((line, n) => new Paragraph({
             alignment: align[j] ? AlignmentType.RIGHT : AlignmentType.LEFT, spacing: { after: 0, line: questions ? 244 : 270 },
-            children: [new TextRun({ text: line, font: omr ? "Segoe UI Symbol" : undefined, bold: head || questions && !omr && n === 0, size: register ? 14 : questions ? 21 : count > 6 ? 17 : 19, color: head ? "FFFFFF" : navy })],
+            children: [new TextRun({ text: notation(line), font: omr ? "Segoe UI Symbol" : undefined, bold: head || questions && !omr && n === 0, size: register ? 14 : questions ? 21 : count > 6 ? 17 : 19, color: head ? "FFFFFF" : navy })],
           })),
         });
         if (key) marks.set(key, cell);
@@ -37,6 +38,7 @@ function table(rows: string[][], align: boolean[] = [], questions = false, omr =
 }
 
 export async function word(doc: DocumentSpec): Promise<Output> {
+  const centre = doc.centre ?? "";
   if (doc.print) {
     const { pages, framed, landscape } = doc.print;
     const edge = { style: BorderStyle.SINGLE, size: 5, color: "A4BDC3" };
@@ -58,10 +60,13 @@ export async function word(doc: DocumentSpec): Promise<Output> {
               shading: head ? { fill: navy } : undefined,
               borders: style === "photo" && i ? { top: edge, bottom: edge, left: edge, right: edge } :
                 style === "field" ? { bottom: edge } : undefined,
-              children: [new Paragraph({ alignment: centred || style === "photo" && i ? AlignmentType.CENTER : AlignmentType.LEFT,
+              children: style === "photo" && !i ? value.split("\n").map((line, index) => new Paragraph({
+                alignment: AlignmentType.CENTER, spacing: { after: 0, before: 0 },
+                children: [new TextRun({ text: line, bold: !index, size: index ? 22 : size * 2, color: navy })],
+              })) : [new Paragraph({ alignment: centred || style === "photo" && i ? AlignmentType.CENTER : AlignmentType.LEFT,
                 spacing: { after: 0, before: 0, line: style === "space" ? 20 : 250 },
                 children: [...style === "signature" ? [new TextRun({ text: "________________________", size: 20, color: muted })] : [],
-                  new TextRun({ text: value, break: style === "signature" ? 1 : undefined,
+                  new TextRun({ text: notation(value), break: style === "signature" ? 1 : undefined,
                   font: "Calibri", size: size * 2, color: head ? "FFFFFF" : ["section", "centre", "name"].includes(style) ? teal : navy,
                   bold: ["centre", "title", "name", "head", "section"].includes(style) })] })],
             })) })],
@@ -73,9 +78,9 @@ export async function word(doc: DocumentSpec): Promise<Output> {
   let children: (Paragraph | Table)[] = [];
   const sections: { title?: string; children: typeof children }[] = [];
   const charts: OfficeChart[] = [];
-  const heading = (text: string, pageBreakBefore = false) => children.push(new Paragraph({ heading: HeadingLevel.HEADING_1, text, keepNext: true, pageBreakBefore }));
-  const note = (text: string) => children.push(new Paragraph({ children: [new TextRun({ text, color: muted, size: 20 })] }));
-  const paragraph = (text: string) => children.push(new Paragraph({ text }));
+  const heading = (text: string, pageBreakBefore = false) => children.push(new Paragraph({ heading: HeadingLevel.HEADING_1, text: notation(text), keepNext: true, pageBreakBefore }));
+  const note = (text: string) => children.push(new Paragraph({ children: [new TextRun({ text: notation(text), color: muted, size: 20 })] }));
+  const paragraph = (text: string) => children.push(new Paragraph({ text: notation(text) }));
   function paper(p: Paper) {
     if (!p.keyOnly) {
       if (p.title !== doc.title) heading(p.title);
@@ -108,18 +113,18 @@ export async function word(doc: DocumentSpec): Promise<Output> {
       note(p.title);
       for (const q of p.questions) {
         const [answer, ...steps] = q.solution!.split("\n");
-        children.push(new Paragraph({ children: [new TextRun({ text: answer, bold: true })], keepNext: true, spacing: { after: 30 } }));
+        children.push(new Paragraph({ children: [new TextRun({ text: notation(answer), bold: true })], keepNext: true, spacing: { after: 30 } }));
         steps.forEach(paragraph);
       }
     }
   }
   const exam = doc.blocks.some(b => b.type === "paper");
-  if (!doc.letters && !exam) children.push(new Paragraph({ text: doc.title, heading: HeadingLevel.TITLE }));
+  if (!doc.letters && !exam) children.push(new Paragraph({ text: notation(doc.title), heading: HeadingLevel.TITLE }));
   const half = doc.letters === "half";
   const letters: TableRow[] = [];
   function finishLetter() {
     letters.push(new TableRow({ cantSplit: true, height: { value: 7350, rule: "atLeast" }, children: [new TableCell({
-      children: [new Paragraph({ text: centre + "     /     " + doc.date }), ...children],
+      children: [new Paragraph({ text: [centre, doc.date].filter(Boolean).join("     /     ") }), ...children],
     })] }));
     children = [];
   }
@@ -128,7 +133,7 @@ export async function word(doc: DocumentSpec): Promise<Output> {
     switch (b.type) {
       case "heading": heading(b.text, doc.letters === "full" && children.length > 0); break;
       case "paragraph": b.text.split("\n").forEach(paragraph); break;
-      case "list": b.items.forEach(text => children.push(new Paragraph({ text, bullet: { level: 0 } }))); break;
+      case "list": b.items.forEach(text => children.push(new Paragraph({ text: notation(text), bullet: { level: 0 } }))); break;
       case "page_break":
         if (half) finishLetter();
         else if (!exam && !doc.letters) children.push(new Paragraph({ pageBreakBefore: true }));
@@ -154,6 +159,7 @@ export async function word(doc: DocumentSpec): Promise<Output> {
           const data = await xlsx({ ...doc, blocks: [{ ...b, type: "table", title: "Data" }] });
           charts.push({ grid: b, index: charts.length + 1, sheet: "1 Data", workbook: data.bytes });
           paragraph("rIdChart" + charts.length);
+          if (b.columns.length > 2 || b.kind === "donut") children.push(table([labels(b), ...b.rows.map(row => cells(b, row))], b.columns.map(c => numeric(c.type))));
         } else children.push(table([labels(b), ...b.rows.map(row => cells(b, row))], b.columns.map(c => numeric(c.type)), false, false, b.register, b.basis === "Blank fields to fill in"));
         break;
     }
@@ -168,16 +174,17 @@ export async function word(doc: DocumentSpec): Promise<Output> {
   if (children.at(-1) instanceof Table) children.push(new Paragraph({ spacing: { after: 0, line: 20, lineRule: "exact" } }));
   if (!exam) sections.push({ children });
   const landscape = !exam && !doc.letters && (doc.landscape ?? doc.blocks.some(b => b.type === "table" && b.columns.length > 6));
+  const study = /study plan/i.test(doc.title);
   const file = new Document({
     creator: centre, title: doc.title, styles: { default: {
-      document: { run: { font: "Calibri", size: 22, color: navy }, paragraph: { spacing: { after: 125, line: 280 } } },
+      document: { run: { font: "Calibri", size: study ? 21 : 22, color: navy }, paragraph: { spacing: { after: study ? 65 : 125, line: study ? 255 : 280 } } },
       title: { run: { size: 46, bold: true, color: navy }, paragraph: { spacing: { after: 140 } } },
-      heading1: { run: { size: 28, bold: true, color: teal }, paragraph: { spacing: { before: 230, after: 85 } } },
+      heading1: { run: { size: 28, bold: true, color: teal }, paragraph: { spacing: { before: study ? 130 : 230, after: 85 } } },
     } },
     sections: sections.map(({ children, title }) => ({
       properties: { page: { pageNumbers: { start: 1 }, size: { width: 11906, height: 16838, orientation: landscape ? "landscape" : "portrait" }, margin: { top: half ? 700 : 1200, bottom: half ? 700 : 1100, left: 1018, right: 1018, header: 520, footer: 480 } } },
       headers: half ? undefined : { default: new Header({ children: [new Paragraph({ children: [new TextRun({ text: centre, bold: true, color: teal }),
-        new TextRun({ text: "     /     " + doc.date, color: muted, size: 18 })], border: { bottom: { style: BorderStyle.SINGLE, color: "B2D3D6", size: 7, space: 5 } } })] }) },
+        new TextRun({ text: (centre ? "     /     " : "") + doc.date, color: muted, size: 18 })], border: { bottom: { style: BorderStyle.SINGLE, color: "B2D3D6", size: 7, space: 5 } } })] }) },
       footers: doc.letters ? undefined : { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.RIGHT,
         children: [new TextRun({ children: [title ? title + " · Page " : "Page ", PageNumber.CURRENT, " of ", PageNumber.TOTAL_PAGES_IN_SECTION], size: 18, color: muted })] })] }) },
       children,

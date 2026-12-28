@@ -11,6 +11,7 @@ import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, formatINR, todayIST } from "@/lib/money";
 import { viewerContext, type StudentContext } from "../../access";
 import { studentAttendanceTrend } from "../../dashboards";
+import { attendance as attendanceRows } from "./datasets/learning";
 import { feeView } from "../../family";
 import { familyHomework } from "../../homework";
 import { occurrencesForBatches } from "../../occurrences";
@@ -22,7 +23,6 @@ import { assertAiSwitches, type AgentCtx } from "./call";
 import { propose } from "./guided";
 import { createPending, type PendingCard } from "./pending";
 import { defineTool, registerTool, type PreviewLines, type ToolCtx } from "./tools";
-import { attachment } from "./files";
 import { calendarPreview } from "./calendar";
 
 const intent = z.enum(["fees", "results", "attendance", "homework", "classes", "progress", "plan", "practice", "solve", "notes", "practice_test", "other"]);
@@ -42,7 +42,7 @@ For a standalone maths or study doubt return {"intent":"solve","steps":[{"why":"
 Use two to five teacher-like steps in English. In why, use only numbers from the question or from results already computed; never state an answer that no calc has produced. For maths give calc using only numbers from the question, results of earlier steps, standard constants and + - * / ^ ( ), without units or % signs. When a question gives only percentages, take 100 as the starting value. The last calc must give the final answer. Omit calc for conceptual steps. No LaTeX.`;
 
 export type StudyReply = { rich?: RichCard[]; text: string; card?: PendingCard; warning?: string };
-const locked = "A test is in progress. Finish it before asking for study help.";
+const locked = "The assistant is paused while your test is running. It is back when you submit.";
 const help = "I can explain a study doubt or check your own released results, fees, attendance, homework and classes.";
 
 async function running(db: DB, ctx: StudentContext) {
@@ -59,6 +59,10 @@ async function protectedQuestion(db: DB, ctx: StudentContext, question: string) 
   if (!ids.length) return null;
   const rows = await db.select({ body: testQuestions.body }).from(testQuestions)
     .where(and(eq(testQuestions.branchId, ctx.branchId), inArray(testQuestions.testId, ids)));
+  return matchesTestQuestion(question, rows.map(r => r.body)) ? "This looks like a question from an open test. Ask again after the test closes." : null;
+}
+
+export function matchesTestQuestion(question: string, bodies: string[]) {
   const normal = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
   const input = normal(question);
   // A paraphrase needs matching language as well as operands. Equal numbers
@@ -67,13 +71,13 @@ async function protectedQuestion(db: DB, ctx: StudentContext, question: string) 
   const operands = (s: string) => (s.match(/\d+(?:\.\d+)?/g) ?? []).sort().join(",");
   const values = operands(question);
   const words = terms(question);
-  for (const row of rows) {
-    const body = normal(row.body);
-    const overlap = values.includes(",") && values === operands(row.body) &&
-      [...terms(row.body)].filter(word => words.has(word)).length >= 3;
-    if (overlap || (body && input.includes(body)) || (input.length >= 24 && body.includes(input))) return "This looks like a question from an open test. Ask again after the test closes.";
-  }
-  return null;
+  return bodies.some(raw => {
+    const body = normal(raw);
+    const source = terms(raw);
+    const overlap = values && values === operands(raw) && source.size > 0 &&
+      [...source].filter(word => words.has(word)).length >= 0.7 * source.size;
+    return Boolean(overlap || body && input.includes(body));
+  });
 }
 
 const numbersIn = (text: string) => (text.replaceAll(",", "").match(/\d*\.?\d+/g) ?? []).map(Number);
@@ -184,7 +188,7 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
       const f = await feeView(db, fresh, scope.userId, today);
       const date = (day: string) => new Date(day).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
       const next = f.nextDue;
-      return 'Balance remaining is ' + formatINR(f.balancePaise) + ' after payments of ' + formatINR(f.paidPaise) + '.' +
+      return 'Balance remaining is ' + formatINR(f.balancePaise) + ' after payments of ' + formatINR(f.paidPaise) + '. Full fee ' + formatINR(f.totalFeePaise) + '.' +
         (next?.overdue ? ' The total overdue is ' + formatINR(f.overduePaise) + ', overdue since ' + date(next.dueOn) + '.' :
           next ? ' The next instalment of ' + formatINR(next.amountPaise) + ' is due on ' + date(next.dueOn) + '.' : '');
     },
@@ -195,8 +199,17 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
       return rows.map(x => `${x.date} · ${formatHm(x.startMin)} · ${x.subject || x.batchName} · ${x.live ? x.room : x.status}`).join("\n") || "No classes scheduled this week.";
     },
     homework: async () => (await familyHomework(db, fresh)).filter(h => !h.done && !h.closed).map(h => `${h.title} · due ${h.dueOn}`).join("\n") || "No homework waiting.",
-    attendance: async () => (await studentAttendanceTrend(db, fresh, today, 2)).filter(m => m.percent !== null)
-      .map(m => `${m.month} attended ${m.classes - m.absent} of ${m.classes}, absent ${m.absent}, ${m.percent}% attendance`).join("\n") || "No attendance recorded yet.",
+    attendance: async () => {
+      const months = (await studentAttendanceTrend(db, fresh, today, 2)).filter(m => m.percent !== null);
+      if (!months.length) return "No attendance recorded yet.";
+      const rows = months.some(m => m.absent) ? await attendanceRows({ ...ctx, now: ctx.now ?? new Date() },
+        { from: months[0].month + "-01", to: today }, fresh) : [];
+      return months.map(m => {
+        const dates = [...new Set(rows.filter(r => r.absent && r.date.startsWith(m.month)).map(r => r.date))].sort();
+        return `${m.month} attended ${m.classes - m.absent} of ${m.classes}, absent ${m.absent}, ${m.percent}% attendance` +
+          (dates.length ? ". Absence dates " + dates.join(", ") : "");
+      }).join("\n");
+    },
   };
   const action = draft.intent;
   const answer = (text: string) => ({ text, warning });
@@ -262,21 +275,33 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
   return { ...reply, rich: [report] };
 }
 
+registerTool(defineTool({
+  name: "ask_teacher", perm: "study.save", kind: "write",
+  description: "Only when the learner asks to send their doubt to Gaurav Sir. Prepare the question and optional explanation for review.",
+  schema: z.strictObject({ question: z.string().trim().min(1).max(2000), explanation: z.string().trim().max(4000).optional() }),
+  async prepare(ctx, input) {
+    const { student, blocked } = await studyGuard(ctx, ctx.child, input.question, []);
+    if (ctx.scope.role !== "student") throw new AuthzError();
+    if (blocked) throw new UserError(blocked);
+    const text = input.explanation ?? "";
+    return { kind: "preview", payload: { branchId: student.branchId, studentId: student.studentId, question: input.question, text },
+      preview: { title: "Ask Gaurav Sir", lines: [{ label: "Doubt", value: input.question }, ...(text ? [{ label: "Explanation", value: text }] : [])] } };
+  },
+  execute: askTeacher,
+}));
+
 for (const parent of [false, true]) {
   registerTool(defineTool({
     name: parent ? "child_progress" : "study_help",
     perm: parent ? "parent.view" : "study.save", kind: "draft", untrustedText: true,
     description: parent ? "Read the linked child's released progress report, results, fees, attendance, homework or classes."
-      : "Read your own progress report or study records. Plan, practice and practice_test prepare previews. For every maths doubt use solve with 2–5 steps. Each why explains the method. Each calc uses only given numbers, standard constants, earlier results and + - * / ^ ( ). The server computes all answers.",
-    schema: parent ? proposal.extend({ intent: z.enum(["fees", "results", "attendance", "homework", "classes", "progress"]) }) : proposal,
+      : "Read your released results, attendance, fees, homework, notes or classes. Use plan, practice or practice_test only to prepare an explicitly requested saved activity. For explanations and exercises answer directly.",
+    schema: parent ? proposal.pick({ intent: true }).extend({ intent: z.enum(["fees", "results", "attendance", "homework", "classes", "progress"]) })
+      : proposal.omit({ steps: true }).extend({ intent: intent.exclude(["solve", "other"]) }),
     async prepare(ctx, input: z.infer<typeof proposal>) {
-      const material = input.intent === "solve" ? await Promise.all((ctx.attachments ?? []).map(async id => (await attachment(ctx.db, ctx.scope, id)).text)) : [];
-      // Only the immediately preceding, locally evaluated result is an operand. Never replay arbitrary prose.
-      if (input.intent === "solve" && ctx.previousCalculation != null)
-        material.push("Previous calculation result: " + ctx.previousCalculation);
-      const reply = await studyTurn(ctx, ctx.userText!, ctx.child, true, material.join("\n"), input);
+      const reply = await studyTurn(ctx, ctx.userText!, ctx.child, true, "", input);
       if (reply.card) ctx.emit?.({ type: "card", card: reply.card });
-      return { kind: "answer", card: reply.rich?.[0], model: { text: reply.text, preview: reply.card?.preview, checked: input.intent === "solve" } };
+      return { kind: "answer", card: reply.rich?.[0], model: { text: reply.text, preview: reply.card?.preview } };
     },
   }));
 }

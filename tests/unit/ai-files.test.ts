@@ -39,6 +39,36 @@ function checkParts(files: Record<string, Uint8Array>) {
 const resolve = (blocks: Spec["blocks"], n?: number) => resolveSpec({ format: "pdf", title: "Fee report", blocks }, records(n), new Date(), async () => { throw Error(); });
 
 describe("assistant documents", () => {
+  it("sets maths notation in print and leaves calendar dates intact", async () => {
+    const doc = { title: "Practice", date: "28 Dec 2026", blocks: [{ type: "paragraph" as const,
+      text: "a^2 + b^2 = c^2. Find x^12, sqrt(144) and 3/4 of ₹640.\nDue 26/01/2027." }] };
+    const print = (await extractPdfText((await pdf(doc)).bytes)).pages.join(" ");
+    expect(print).not.toMatch(/\^|sqrt|Gaurav Classes/);
+    expect(print).toContain("₹640");
+    expect(print).toContain("26/01/2027");
+    for (const [result, part] of [[await word(doc), "word/document.xml"], [await slides(doc), "ppt/slides/slide2.xml"]] as const) {
+      const text = strFromU8(unzipSync(result.bytes)[part]);
+      for (const expected of ["a²", "x¹²", "√144", "³⁄₄", "₹640", "26/01/2027"]) expect(text).toContain(expected);
+    }
+  });
+  it("repeats the roster for each half of a blank leap-month register", async () => {
+    const results = new WorkResults();
+    results.add({ title: "Roster", source: { tool: "query_data", args: { dataset: "students" } }, asOf: "2026-12-28", basis: "",
+      columns: [{ key: "student", type: "text", label: "Student" }], rows: [{ student: "Asha" }] });
+    const doc = await resolveSpec({ title: "February", format: "pdf", blocks: [{ ...table, register_month: "2028-02" },
+      { type: "signatures", labels: ["Teacher"] }] }, results, new Date(), async () => { throw Error(); });
+    expect(doc.landscape).toBe(true);
+    expect(doc.blocks.map(b => b.type)).toEqual(["table", "page_break", "table", "paragraph"]);
+    expect(doc.blocks[2]).toMatchObject({ register: true, rows: [["Asha", ...Array(13).fill("")]] });
+  });
+  it("keeps every tied winner and excludes the rest from a top-three file", async () => {
+    const results = new WorkResults();
+    results.add({ title: "Results", source: { tool: "query_data", args: {} }, asOf: "2026-12-28", basis: "",
+      columns: [{ key: "rank", type: "number", label: "Rank" }], rows: [1, 2, 3, 3, 5].map(rank => ({ rank })) });
+    const doc = await resolveSpec({ title: "Winners", format: "pdf", blocks: [{ ...table, max_rank: 3 }] },
+      results, new Date(), async () => { throw Error(); });
+    expect(doc.blocks[0]).toMatchObject({ rows: [[1], [2], [3], [3]] });
+  });
   it("prints one certificate per record, two receipt copies, and refuses an unrequested blank timetable", async () => {
     const results = records(2);
     const make = (title: string, blocks: Spec["blocks"]) => resolveSpec({ format: "docx", title, blocks }, results, new Date(), async () => { throw Error(); });
@@ -49,6 +79,9 @@ describe("assistant documents", () => {
     expect(xml).toContain("This is to certify that");
     expect(xml).toContain("Maths");
     const blank = { type: "blank_table" as const, caption: "Details", columns: ["Date", "Amount"], rows: 2 };
+    const form = await make("Admission form", [{ type: "fields", labels: ["Name"] },
+      { type: "signatures", labels: ["Student", "Guardian", "Authorised officer"] }]);
+    expect(form.print?.pages[0].at(-1)?.values).toEqual(["Student", "Guardian", "Authorised officer"]);
     const receipt = await make("Fee receipt", [blank]);
     const copies = strFromU8(unzipSync((await word(receipt)).bytes)["word/document.xml"]);
     expect(copies).toContain("Centre copy");

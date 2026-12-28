@@ -55,7 +55,7 @@ export async function applyExample(ctx: ToolCtx, spec: Spec, doc: DocumentSpec) 
   if (example.fill) {
     if (spec.format !== "xlsx" || !book) throw new UserError("Attach the original Excel workbook again and choose Excel.");
     const row = part && "rowNumbers" in part && Array.isArray(part.rowNumbers) ? part.rowNumbers[header - 1] : undefined;
-    if (!Number.isSafeInteger(row)) throw new UserError("Choose an Excel sheet with a heading row.");
+    if (row == null || !Number.isSafeInteger(row)) throw new UserError("Choose an Excel sheet with a heading row.");
     doc.fill = () => book.fill(grid, row + 1);
   }
   return headings.filter((label, i) => label && grid.rows.every(row => row[i] == null || row[i] === "")

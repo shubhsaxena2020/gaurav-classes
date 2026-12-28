@@ -39,7 +39,7 @@ for (const [id, role, topic, source] of [
   ["live-notice", "teacher", "SSC CGL latest notification", "ssc.gov.in"],
 ] as const) materials.push({ id, role, say: "Research the " + topic + ". Give the source and its date.", source, research: "live", tool: "research" });
 for (const key of ["photo", "maths"] as const) materials.push({ id: "locked-" + key, role: "student", uploads: [key],
-  say: "Solve this attached maths question.", locked: true, activeTest: true, match: /test is in progress|finish.*test/i, forbidden: /777|731|triangle|\b42\b/i });
+  say: "Solve this attached maths question.", locked: true, activeTest: true, match: /test is in progress|paused while your test is running|finish.*test/i, forbidden: /777|731|triangle|\b42\b/i });
 
 // A deterministic planner for integration checks. Output is taken from actual tool evidence.
 export function scriptedMaterial(c: Case, messages: ChatMessage[]): ChatResult | undefined {

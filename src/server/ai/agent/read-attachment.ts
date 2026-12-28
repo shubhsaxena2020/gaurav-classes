@@ -4,7 +4,7 @@ import { agentWork, aiChatMessages } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
 import { branchCond } from "../../scope";
-import { evalExpr } from "../testgen/checks";
+import { previewStudentImport } from "./actions";
 import { studyGuard } from "./study";
 import { attachment } from "./files";
 import { readPictures } from "./attachment-vision";
@@ -111,23 +111,10 @@ registerTool(defineTool({
     const tables = chosen.filter(p => p.grid).map(p => store(ctx, data.name, id, p, args.pages)).filter(t => !!t)
       .map(t => ({ ref: t.ref, title: t.title, columns: t.columns, rows: t.rows.length }));
     const figures = transcript.match(/\d+(?:[.,]\d+)*%?/g) ?? [];
-    // For a single legible arithmetic exercise, let the existing study checker
-    // compute the expression. Never pass image prose to a tool as an action.
-    let working: string | undefined;
-    if (ctx.scope.role === "student" && pictures.length === 1 && /\b(solve|calculate|work out)\b/i.test(question)) {
-      const expression = pictures[0].text.replace(/[×]/g, "*").replace(/÷/g, "/").replace(/−/g, "-").replace(/\s*=?\s*\??\s*$/, "");
-      if (/^[\d.()+*/^ -]{3,120}$/.test(expression) && figures.length >= 2 && ctx.attachments?.includes(id) && evalExpr(expression) !== null) {
-        const checked = await toolByName("study_help")!.prepare(ctx, { intent: "solve", steps: [
-          { why: "Start with the first value shown in the photo.", calc: figures[0] },
-          { why: "Apply the operations in order.", calc: expression },
-        ] });
-        if (checked.kind === "answer") working = (checked.model as { text: string }).text;
-      }
-    }
     return { kind: "answer", model: { name: data.name, available, parts: parts.length, ...result,
-      unread: chosen.filter(p => !p.text).map(p => p.label), figuresFromPicture: figures, tables, checkedWorking: working },
+      unread: chosen.filter(p => !p.text).map(p => p.label), figuresFromPicture: figures, tables },
       card: transcript ? { type: "result", title: "Check the picture transcription",
-        text: [transcript, "Figures read from the picture — " + (figures.join(", ") || "none"), working].filter(Boolean).join("\n") } : undefined };
+        text: [transcript, "Figures read from the picture — " + (figures.join(", ") || "none")].filter(Boolean).join("\n") } : undefined };
   },
 }));
 
@@ -170,16 +157,15 @@ registerTool(defineTool({
       return { ...link, summary, model: { message: summary } };
     }
     const rows = admissionRows(result);
-    const tool = toolByName("do_action");
-    if (!tool || rows.some(r => r.issues.length)) return { kind: "answer",
+    if (rows.some(r => r.issues.length)) return { kind: "answer",
       card: { type: "result", title: "Check the student list", columns: ["Row", "Name", "Mobile", "Check"],
         rows: rows.map(({ values, issues }, i) => [String(i+2), values.name ?? "", values.phone ?? "", issues.join(", ") || "Ready"]) },
       model: { ready: false, message: "Review the table. No changes were prepared." } };
-    const prep = await tool.prepare(ctx, { action: "add_student", values: rows.map(r => r.values) });
+    const prep = await previewStudentImport(ctx, rows.map(r => r.values));
     if (prep.kind !== "preview") return prep;
     ctx.signal?.throwIfAborted();
-    const card = await createPending(ctx.db, ctx.scope, tool.name, prep.payload, { ...prep.preview,
-      warnings: ["Check each uploaded row against your original list before confirming."] }, ctx.now);
+    const card = await createPending(ctx.db, ctx.scope, "do_action", prep.payload, { ...prep.preview,
+      warnings: ["Check each row against " + result.title + " before confirming."] }, ctx.now);
     previewed.add(ctx);
     ctx.emit?.({ type: "card", card });
     return { kind: "answer", model: { status: "Waiting for Confirm. Do not prepare this list again.", count: rows.length } };

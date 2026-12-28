@@ -28,7 +28,7 @@ describe("assistant provider", () => {
         return ok();
       }
       expect(headers.get("Authorization")).toBe("Bearer " + config.apiKey);
-      if (status === "network") throw new TypeError();
+      if (typeof status !== "number") throw new TypeError();
       return new Response(null, { status });
     });
     expect((await llm.chat([])).content).toBe("Hello");

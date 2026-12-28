@@ -1,7 +1,8 @@
+import { notation } from "./notation";
 import PptxGenJS from "pptxgenjs";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { UserError } from "@/lib/errors";
-import { cells, centre, display, empty, labels, lines, numeric, type DocumentSpec, type Grid, type Output } from "./spec";
+import { cells, display, empty, labels, lines, numeric, type DocumentSpec, type Grid, type Output } from "./spec";
 
 const navy = "153651", teal = "00796F", muted = "506D7F", white = "FFFFFF";
 const colors = [teal, "346298", "D57837", "765D96", "60802D", "AA4965"];
@@ -9,6 +10,7 @@ const font = "Calibri";
 const fit = { fontFace: font, fit: "shrink", margin: 0, valign: "middle" } as const;
 const width = 12.05;
 export async function slides(doc: DocumentSpec): Promise<Output> {
+  const centre = doc.centre ?? "";
   const deck = new PptxGenJS();
   deck.layout = "LAYOUT_WIDE";
   deck.title = doc.title;
@@ -19,11 +21,11 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
     if (++parts > 200) throw new UserError("Split this presentation into shorter reports.");
     const s = deck.addSlide();
     s.background = { color: cover ? navy : white };
-    s.addText(centre.toUpperCase(), { ...fit, x: .64, y: .29, w: 5, h: .31, fontSize: 13, bold: true, charSpacing: 2, color: cover ? "7EE4CB" : teal });
+    s.addText(centre.toUpperCase(), { ...fit, x: .64, y: .29, w: 8.5, h: .31, fontSize: 13, bold: true, charSpacing: 2, color: cover ? "7EE4CB" : teal });
     s.addText(doc.date, { ...fit, x: 9.5, y: .29, w: 3.2, h: .31, fontSize: 13, color: cover ? white : muted, align: "right" });
-    s.addText(title, { ...fit, x: .64, y: cover ? 1.65 : .76, w: width, h: cover ? 2.1 : .86,
+    s.addText(notation(title), { ...fit, x: .64, y: cover ? 1.65 : .76, w: width, h: cover ? 2.1 : .86,
       fontSize: cover ? 48 : title.length > 65 ? 21 : 29, color: cover ? white : navy, bold: true });
-    if (note) s.addText(note, { ...fit, x: .64, y: cover ? 4 : 1.65, w: width, h: cover ? 1.45 : .48,
+    if (note) s.addText(notation(note), { ...fit, x: .64, y: cover ? 4 : 1.65, w: width, h: cover ? 1.45 : .48,
       fontSize: cover ? 22 : 14, color: cover ? "BCE5E2" : muted });
     s.addShape(deck.ShapeType.line, { x: .64, y: 6.91, w: 11.34, h: 0, line: { color: cover ? "48CCB2" : "C6DADC", width: 1.2 } });
     s.addText(String(parts).padStart(2, "0"), { ...fit, x: 12.1, y: 6.71, w: .58, h: .38, align: "right", fontSize: 13, color: cover ? white : teal });
@@ -31,7 +33,7 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
   }
   function prose(title: string, value: string) {
     const chunks = value.match(/[\s\S]{1,380}(?:\s|$)|[\s\S]{1,380}/g) ?? [empty];
-    for (const chunk of chunks.slice(0, doc.slideLimit ? doc.slideLimit - parts : undefined)) slide(title).addText(chunk.trim(), { ...fit, x: .64, y: 2, w: width, h: 4.3,
+    for (const chunk of chunks.slice(0, doc.slideLimit ? doc.slideLimit - parts : undefined)) slide(title).addText(notation(chunk.trim()), { ...fit, x: .64, y: 2, w: width, h: 4.3,
       fontSize: chunk.length > 180 ? 21 : 27, color: navy, paraSpaceAfter: 12 });
   }
   function table(g: Grid) {
@@ -58,7 +60,7 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
       const s = slide(g.title, g.basis);
       const extra = Math.min(.45, (4.3 - used) / rowH.length);
       if (extra > 0) rowH.forEach((h, j) => rowH[j] = h + extra);
-      s.addTable(page.map((row, r) => row.map((value, c) => ({ text: value, options: {
+      s.addTable(page.map((row, r) => row.map((value, c) => ({ text: notation(value), options: {
         bold: r === 0, fill: { color: !r ? navy : r % 2 ? "EFF5F7" : white }, color: r ? navy : white,
         align: numeric(g.columns[c].type) ? "right" as const : "left" as const,
       } }))), { x: .64, y: 2.25, w: width, colW: Array(n).fill(colW), rowH, margin: [.04, .09, .04, .09],
@@ -100,7 +102,7 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
       s.addChart(donut ? deck.ChartType.doughnut : line ? deck.ChartType.line : deck.ChartType.bar, series, {
         x: .65, y: 2.22, w: 8.08, h: 4.38, chartColors: !donut && series.length === 1 ? [colors[0]] : colors,
         showLegend: donut || series.length > 1, legendPos: donut ? "r" : "b",
-        legendFontSize: 13, showPercent: donut, showValue: !donut && series.length === 1, dataLabelFormatCode: fmt, dataLabelPosition: line ? "t" : "outEnd",
+        legendFontSize: 13, showLabel: donut, showPercent: donut, showValue: !donut && series.length === 1, dataLabelFormatCode: fmt, dataLabelPosition: line ? "t" : "outEnd",
         valAxisLabelFormatCode: fmt, catAxisLabelFontSize: 12, valAxisLabelFontSize: 12, lineSize: 3,
         ...(Math.min(...series.flatMap(s => s.values)) >= 0 ? { valAxisMinVal: 0 } : {}),
         ...(unit === "percent" && Math.max(...series.flatMap(s => s.values)) <= 100 ? { valAxisMaxVal: 100 } : {}),
@@ -126,7 +128,7 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
       batch.forEach((value, j) => {
         const y = 1.92 + j * h;
         s.addText(String(k + j + 1).padStart(2, "0"), { ...fit, x: .64, y, w: 1.1, h, fontSize: 32, color: teal, bold: true });
-        s.addText(value, { ...fit, x: 1.95, y, w: 10.6, h, fontSize: 23, color: navy });
+        s.addText(notation(value), { ...fit, x: 1.95, y, w: 10.6, h, fontSize: 23, color: navy });
       });
     }
     if (b.type === "stats") {
@@ -145,7 +147,10 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
       const grid = heading ? { ...b, title: heading, basis: [b.title, b.basis].join("  /  ") } : b;
       if (!grid.rows.length) prose(grid.title, empty);
       else if (b.type === "table") table(grid);
-      else chart(grid);
+      else {
+        chart(grid);
+        if (grid.columns.length > 2) table(grid);
+      }
     }
     heading = "";
   }

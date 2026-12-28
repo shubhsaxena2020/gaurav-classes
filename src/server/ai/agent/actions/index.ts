@@ -154,6 +154,16 @@ async function build(c: ToolCtx, req: Request) {
   };
   return { preview, plans, scope:ctx.scope };
 }
+// A single uploaded list is reconstructed from the stored table, never from model-supplied rows.
+export async function previewStudentImport(ctx: ToolCtx, rows: Record<string, string>[]) {
+  try {
+    return (await build(ctx, schema.parse({ action: "add_student", values: rows }))).preview;
+  } catch (e) {
+    if (e instanceof Ask) return { kind: "clarify" as const, question: e.message, options: e.options };
+    throw e;
+  }
+}
+
 registerTool(
   defineTool({
     name: "do_action",

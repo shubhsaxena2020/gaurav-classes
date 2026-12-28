@@ -16,7 +16,7 @@ export type ChatResult = { content: string | null; toolCalls: ToolCall[] };
 export interface ChatLlm {
   name: string;
   model: string;
-  chat(messages: ChatMessage[], opts?: { onText?: (text: string) => void; signal?: AbortSignal; tools?: ToolDef[]; timeoutMs?: number; maxTokens?: number; json?: boolean; temperature?: number; feature?: string }): Promise<ChatResult>;
+  chat(messages: ChatMessage[], opts?: { onText?: (text: string) => void; signal?: AbortSignal; tools?: ToolDef[]; timeoutMs?: number; maxTokens?: number; json?: boolean; temperature?: number; feature?: string; branchId?: string; onAttempt?: (event: "start" | "complete" | "refused" | "throttled", competing: boolean) => void }): Promise<ChatResult>;
 }
 
 /** The endpoint cannot be reached at all (laptop off, tunnel down). The UI shows the "offline" message. */
@@ -140,6 +140,9 @@ async function completion(res: Response, onText: (text: string) => void, progres
   return { content: content || null, toolCalls };
 }
 
+// One racing turn per branch in this process, with at most two competitors.
+const racingBranches = new Set<string>();
+
 export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, secondary = false): ChatLlm {
   return {
     name: "openai-compatible",
@@ -160,20 +163,19 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
       const signal = AbortSignal.any([parent, primary.signal]);
       const stalled = Promise.withResolvers<ChatResult>();
       let timer: ReturnType<typeof setTimeout>, racing = false, visible = false;
-      let attempts = 0, competing = 0;
-      // One shared budget covers retries and hedges. Only a complete reply can
+      let attempts = 0;
+      const branch = opts.branchId ?? "default";
+      // One competing request per branch in this process. Only a complete reply can
       // replace an in-flight stream, and a failed competitor cannot cancel it.
       const watch = (ms = 8000) => {
         clearTimeout(timer);
-        if (secondary || signal.aborted || attempts >= 3) return;
+        if (secondary || racing || signal.aborted || attempts >= 3) return;
         timer = setTimeout(() => {
-          if (signal.aborted || attempts >= 3) return;
+          if (signal.aborted || racing || attempts >= 3 || racingBranches.has(branch)) return;
+          racingBranches.add(branch);
           racing = true;
-          attempts++;
-          competing++;
-          const model = attempts === 2 ? fallback || cfg.model : cfg.model;
+          const model = fallback || cfg.model;
           const other = openAiChat(cfg.backup ?? { ...cfg, model }, fetchImpl, true);
-          watch(5000);
           void other.chat(messages, { ...opts, signal: AbortSignal.any([parent, alternate.signal]), onText: undefined })
             .then(result => {
               if (signal.aborted) return;
@@ -181,7 +183,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
               if (result.content) opts.onText?.(result.content);
               stalled.resolve(result);
             }, error => {
-              if (!alternate.signal.aborted && --competing === 0 && attempts >= 3) stalled.reject(error);
+              if (!alternate.signal.aborted) stalled.reject(error);
             });
         }, ms);
       };
@@ -193,7 +195,13 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
           const url = connection.baseUrl.replace(/\/+$/, "") + "/chat/completions";
           const headers = { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(connection.extraHeaders, opts.feature ?? "assistant"), "Content-Type": "application/json", Authorization: "Bearer " + connection.apiKey };
           body.model = connection.model;
-          const post = () => fetchImpl(url, { method: "POST", headers, redirect: "manual", signal, body: JSON.stringify(body) });
+          const post = async () => {
+            opts.onAttempt?.("start", secondary);
+            const response = await fetchImpl(url, { method: "POST", headers, redirect: "manual", signal, body: JSON.stringify(body) });
+            if (response.status === 429) opts.onAttempt?.("throttled", secondary);
+            else if ([401, 402, 403].includes(response.status)) opts.onAttempt?.("refused", secondary);
+            return response;
+          };
           attempts++;
           watch(4000);
           let partial = false;
@@ -217,11 +225,13 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
               }
               throw new AiProviderError(isRedirect(res) ? "redirect refused" : "HTTP " + res.status);
             }
-            return await completion(res, text => {
+            const result = await completion(res, text => {
               if (signal.aborted) return;
               visible = partial = true;
               opts.onText?.(text);
             }, () => watch());
+            if (!signal.aborted) opts.onAttempt?.("complete", secondary);
+            return result;
           } catch (e) {
             if (signal.aborted) throw signal.reason instanceof AiProviderError ? signal.reason : new AiProviderError("timeout");
             if (partial) { visible = false; opts.onText?.(""); }
@@ -243,6 +253,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
         })]);
       } finally {
         clearTimeout(timer!);
+        if (racing) racingBranches.delete(branch);
         primary.abort();
         alternate.abort();
       }
