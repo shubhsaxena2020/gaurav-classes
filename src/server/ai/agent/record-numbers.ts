@@ -3,6 +3,7 @@ import type { WorkResult, CellType } from "./work";
 export type Table = Pick<WorkResult, "columns" | "rows">;
 type Field = { key: string; type: CellType; n: number };
 const money = /rupee|due|balance|paid|payment|cash|collection|fee|price|amount/i;
+const person = /^(?:student|teacher|parent|person|name|staff|learner)$/i;
 
 // Stored result cards also occur in history and exports, without a WorkResult.
 export function cardTables(evidence: string): Table[] {
@@ -58,7 +59,7 @@ function derive(fields: Field[], type: CellType, rate: boolean) {
 export function recordNumbers(tables: Table[], sentence: string, type: CellType) {
   const rate = type === "percent";
   const lower = sentence.toLowerCase();
-  const count = type === "number" && /\d[\d,]*\s+(?:students?|learners?|people|children|teachers?|staff)\b/i.test(sentence);
+  const count = type === "number" && /\d[\d,]*\s+(?:(?!(?:from|of|and|for|by|to|with)\b)[a-z-]+\s+)?(?:students?|learners?|people|children|teachers?|staff)\b/i.test(sentence);
   const total = /\b(?:total|altogether|combined|overall|in all)\b/i.test(sentence);
   const owed = type === "rupees" && /\b(?:owes?|dues?|outstanding|overdue|balance)\b/i.test(sentence);
   const named: number[] = [], overall: number[] = [], any: number[] = [];
@@ -74,7 +75,20 @@ export function recordNumbers(tables: Table[], sentence: string, type: CellType)
         for (const name of names) overall.push(name.split(/[,;\n·]/).filter(s => s.trim()).length);
       }
     }
+    // The sentence may name one person or a group of rows, such as a batch, "cash" or "active".
+    const mentioned = labels.flatMap(c => {
+      const groups = new Map<string, WorkResult["rows"]>();
+      for (const r of rows) {
+        const label = String(r[c.key] ?? "").toLowerCase().trim();
+        if (label.length > 2 && lower.includes(label)) groups.set(label, [...groups.get(label) ?? [], r]);
+      }
+      return [...groups.values()].map(group => ({ person: person.test(c.key), group }));
+    });
     if (count) {
+      for (const { group } of mentioned) {
+        overall.push(group.length);
+        if (columns.some(c => c.key === "student")) overall.push(new Set(group.map(r => r.student_id ?? r.student)).size);
+      }
       const identity = columns.find(c => c.key === "student_id") ?? columns.find(c => c.key === "student");
       const distinct = identity && new Set(rows.map(r => r[identity.key]).filter(Boolean)).size;
       if (distinct) overall.push(distinct);
@@ -95,11 +109,18 @@ export function recordNumbers(tables: Table[], sentence: string, type: CellType)
       }
     }
     overall.push(...derive(totals, type, rate));
+    // "Neel Singh paid in cash" is about Neel, not about everyone who paid in cash.
+    const people = mentioned.filter(m => m.person);
+    const about = people.length ? people : mentioned;
+    const matched = new Set(about.flatMap(m => m.group));
+    for (const { group } of about) {
+      if (type === "number") named.push(group.length);
+      if (group.length < 2 || rate) continue;
+      for (const c of numeric) if (c.type === type)
+        named.push(group.reduce((n, r) => n + (typeof r[c.key] === "number" ? Math.round(Number(r[c.key]) * 100) : 0), 0) / 100);
+    }
     for (const r of rows) {
-      const match = labels.some(c => {
-        const label = String(r[c.key] ?? "").toLowerCase().trim();
-        return label.length > 2 && lower.includes(label);
-      });
+      const match = matched.has(r);
       const fields = numeric.flatMap(c => typeof r[c.key] === "number" ? [{ key: c.key, type: c.type, n: Number(r[c.key]) }] : []);
       if (match) {
         hasName = true;
