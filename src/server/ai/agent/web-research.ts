@@ -4,6 +4,7 @@ import { day } from "./web-dates";
 export { day } from "./web-dates";
 import { UserError } from "@/lib/errors";
 import { defineTool, registerTool, type ToolCtx } from "./tools";
+import { choice, unused } from "./optional";
 import { guard, sourceGroup } from "./web";
 import { bounded, publicUrl } from "./web-fetch";
 import { cachedPage, fieldScore, listingLifetime, official, researchPage, sourceTitle, vacancyCount } from "./web-reader";
@@ -13,8 +14,8 @@ import { dailyNews, makeQuiz, releases } from "./web-daily";
 
 type Page = Awaited<ReturnType<typeof researchPage>>;
 const input = z.strictObject({ question: z.string().trim().min(3).max(600),
-  currentAffairs: z.enum(["today","this_week"]).optional(),
-  quizSize:z.number().int().min(1).max(10).optional(),
+  currentAffairs: choice(["today","this_week"]).describe("Only for a quiz made from the news. Use auto for every other question."),
+  quizSize: unused(z.number().int().min(1).max(10)).describe("Questions in a news quiz, zero when it is not a news quiz"),
   queries: z.array(z.string().trim().min(2).max(300)).max(5).optional(),
   depth: z.enum(["quick", "standard", "deep"]).optional() });
 const publishers = /(^|\.)(?:thehindu\.com|indianexpress\.com|hindustantimes\.com|business-standard\.com|reuters\.com|bbc\.com|testbook\.com|careerpower\.in|jagranjosh\.com|adda247\.com)$/;
@@ -272,7 +273,7 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
 
 registerTool(defineTool({
   name: "research", kind: "read", perm: "assistant.use", untrustedText: true, schema: input,
-  description: "Use first for notifications, vacancies, cut-offs, calendars, comparisons, current affairs and topic weightage. For current affairs quizzes set currentAffairs to today or this_week and quizSize up to 10. Status 'Quiz delivered' means the answer key, dates and links are shown in the Sources card. Present the question texts verbatim as a practice list without answers, then point to the answer key below. For other research cite URLs and dates. New or last means latest published cycle. Search before asking for a year. Show available stages and categories, year first. Give a short question and up to 5 optional queries (2–300 characters each). Include broad and official queries. For a handout use make_file for a one-page PDF with plain formulas.",
+  description: "Use first for notifications, vacancies, cut-offs, calendars, comparisons, current affairs and topic weightage. Leave currentAffairs on auto, also for questions about exams, dates and vacancies. Only for a quiz made from the news set it to today or this_week, with quizSize up to 10. Status 'Quiz delivered' means the answer key, dates and links are shown in the Sources card. Present the question texts verbatim as a practice list without answers, then point to the answer key below. For other research cite URLs and dates. New or last means latest published cycle. Search before asking for a year. Show available stages and categories, year first. Give a short question and up to 5 optional queries (2–300 characters each). Include broad and official queries. For a handout use make_file for a one-page PDF with plain formulas.",
   async prepare(ctx, args) {
     const timeout = AbortSignal.timeout(60000);
     const signal = ctx.signal ? AbortSignal.any([timeout, ctx.signal]) : timeout;
