@@ -45,6 +45,11 @@ export async function preset(ctx: ToolCtx, request: Request) {
     return build("Fee statement", [{ type: "table", ref, columns }], family ? "pdf" : "xlsx");
   }
   if (preset === "parents_meeting") return build("Parents’ meeting", [{ type: "parents_meeting", date: request.date }], "pptx");
+  if (preset === "wall_ranks" && (ctx.scope.role === "student" || ctx.scope.role === "parent")) {
+    const columns = ["test", "date", "score", "maximum", "rank"];
+    const ref = await read("results", { columns, filters: test ? [filter("test", test)] : [] });
+    return build("My released results", [{ type: "table", ref, columns }], "pdf");
+  }
   if (preset === "wall_ranks") {
     const tests = (await listTests(ctx.db, ctx.scope, ctx.now)).filter(t => t.resultsPublished && t.phase === "closed" &&
       (!batch || t.batchName.toLowerCase() === batch.toLowerCase()) &&
