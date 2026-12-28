@@ -502,3 +502,8 @@ it("keeps a family privacy refusal free of incidental links", async () => {
   expect(reply.cards).toEqual([]);
   expect(reply.outcome).toBe("denied");
 });
+
+it("links the study library when the planner used the notes dataset", async () => {
+  const result = await propose(student, "query_data", { dataset: "notes", show: true }, "What study materials are available?");
+  expect(result.cards.filter(c => c.type === "link")).toEqual([expect.objectContaining({ href: "/learn/notes" })]);
+});

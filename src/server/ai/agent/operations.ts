@@ -1,3 +1,4 @@
+import { choice, unused } from "./optional";
 import { workableBatches } from "../../access";
 import { z } from "zod";
 import { AuthzError, UserError } from "@/lib/errors";
@@ -27,7 +28,7 @@ const time = (n: number) => String(Math.floor(n / 60)).padStart(2, "0") + ":" + 
 registerTool(defineTool({
   name: "timetable", kind: "read", perm: "timetable.view", untrustedText: true,
   description: "Look up today's classes or a timetable for up to seven days. Optionally narrow to one batch.",
-  schema: z.strictObject({ date: day.optional(), days: z.number().int().min(1).max(7).optional(), batch: label.optional() }),
+  schema: z.strictObject({ date: unused(day), days: unused(z.number().int().min(1).max(7)), batch: unused(label) }),
   async prepare(ctx, a) {
     const from = when(ctx, a.date);
     const b = a.batch ? await resolveBatch(ctx.db, ctx.scope, a.batch) : null;
@@ -47,9 +48,9 @@ registerTool(defineTool({
   hidden: true, name: "change_class", kind: "write", perm: "timetable.change",
   description: "Cancel, move or change the room of one class. Use 24-hour HH:MM in India. Date and start identify the original class.",
   schema: z.strictObject({
-    batch: label, date: day, start: hm.optional(), action: z.enum(["cancel", "move", "room"]),
-    newDate: day.optional(), newStart: hm.optional(), newEnd: hm.optional(), room: label.optional(),
-    reason: z.enum(Object.keys(SCHEDULE_REASONS) as [keyof typeof SCHEDULE_REASONS, ...(keyof typeof SCHEDULE_REASONS)[]]).optional(),
+    batch: label, date: day, start: unused(hm), action: z.enum(["cancel", "move", "room"]),
+    newDate: unused(day), newStart: unused(hm), newEnd: unused(hm), room: unused(label),
+    reason: choice(Object.keys(SCHEDULE_REASONS) as [keyof typeof SCHEDULE_REASONS, ...(keyof typeof SCHEDULE_REASONS)[]]),
   }),
   async prepare(ctx, a) {
     const b = await resolveBatch(ctx.db, ctx.scope, a.batch, ctx.userText);

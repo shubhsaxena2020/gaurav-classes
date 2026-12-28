@@ -1,3 +1,4 @@
+import { choice, unused } from "./optional";
 import { advice, adviceTopics } from "./advice";
 import { review, reviews } from "./analysis";
 import { z } from "zod";
@@ -11,8 +12,8 @@ import type { Row } from "./datasets/base";
 import { defineTool, registerTool } from "./tools";
 
 const topics = ["dues", "attendance", "risk", "topics", "batches", "enquiries", "homework", "classes"] as const;
-const schema = z.strictObject({ topic: z.enum([...topics,...reviews,...adviceTopics]).optional(),
-  batches:z.array(z.string()).min(1).optional(), teachers:z.array(z.string()).min(1).optional(), period: z.enum(["today", "this_month", "month"]).optional() });
+const schema = z.strictObject({ topic: choice([...topics,...reviews,...adviceTopics]),
+  batches:unused(z.array(z.string()).min(1)), teachers:unused(z.array(z.string()).min(1)), period: choice(["today", "this_month", "month"]) });
 const total = (rows: Row[], key: string) => rows.reduce((sum, r) => sum + Number(r[key]), 0);
 const by = (rows: Row[], key: string) => Map.groupBy(rows, (r) => String(r[key] ?? "self"));
 const percent = (part: number, whole: number) => Math.round((part * 1000) / whole) / 10;

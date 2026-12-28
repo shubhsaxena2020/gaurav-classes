@@ -1,3 +1,4 @@
+import { unused } from "../optional";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { userBranches } from "@/db/schema";
@@ -38,12 +39,12 @@ export const academic = [
       branch: text.optional(),
       name: text.optional(),
       course: text.optional(),
-      capacity: z.number().int().min(1).max(500).describe("Student seats").optional(),
+      capacity: unused(z.number().int().min(1).max(500)).describe("Student seats"),
       timing: text.optional(),
       startDate: day.nullable().optional(),
       endDate: day.nullable().optional(),
       feePlan: text.nullable().optional(),
-      teachers: z.array(text).optional().describe("Complete new list of teachers"),
+      teachers: unused(z.array(text)).describe("Complete new list of teachers"),
     }),
     async (c, v) => {
       const old = v.batch ? need(await getBatch(c.db, c.scope, (await batch(c, v.batch)).id), "Which batch?") : null;
@@ -164,7 +165,7 @@ export const academic = [
       name: text.optional(),
       phone: text.optional(),
       email: z.email().optional(),
-      branches: z.array(text).min(1).optional(),
+      branches: unused(z.array(text).min(1)),
     }),
     async (c, v) => {
       const s = pick(await listStaff(c.db, c.scope), v.staff, (r) => r.name, "staff member");

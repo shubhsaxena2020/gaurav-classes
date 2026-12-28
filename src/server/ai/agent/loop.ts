@@ -60,7 +60,7 @@ export function turnTools(role: Role) {
 /** Check what the assistant claims to have done, never classify the request. */
 export function answerIssue(reply: string) {
   if (/\b(?:cannot|can['’]t|may not|not (?:permitted|allowed|authori[sz]ed)|restricted|unable to|don['’]t have (?:permission|access))\b/i.test(reply)) return "refusal";
-  if (/\b(?:I(?:['’]m| am|['’]ll| will| have|['’]ve)? (?:now |just )?(?:open(?:ed|ing)?|sav(?:e|ed|ing)|sen(?:d|t|ding)|creat(?:e|ed|ing)|post(?:ed|ing)?|tak(?:e|ing) you)|(?:is|are|been|was|were) (?:now )?(?:ready|opened|saved|sent|created|posted))\b|^(?:opening|saving|sending|creating|saved|sent|posted|created|ready)\b/i.test(reply.trim())) return "action";
+  if (/\b(?:I(?:['’]m| am|['’]ll| will| have|['’]ve)? (?:now |just )?(?:open(?:ed|ing)?|sav(?:e|ed|ing)|sen(?:d|t|ding)|creat(?:e|ed|ing)|post(?:ed|ing)?|tak(?:e|ing) you)|(?:is|are|been|was|were) (?:now )?(?:ready|opened|saved|sent|created|posted))\b|^(?:opening|saving|sending|creating|saved|sent|posted|created|ready (?:to|for))\b/i.test(reply.trim())) return "action";
 }
 
 export const MAX_STEPS = AGENT_CONFIG.loop.maxSteps;
@@ -255,7 +255,11 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   const cards: TurnCard[] = [];
   const prepared = new Set<string>();
   const stage: Emit = event => {
-    if (event.type === "card") cards.push(event.card as TurnCard);
+    if (event.type === "card") {
+      const card = event.card as TurnCard;
+      if (card.type === "link" && cards.some(c => c.type === "link" && c.href === card.href)) return;
+      cards.push(card);
+    }
     if (scope.role === "teacher" && event.type === "card" && (event.card as TurnCard).type === "report") return;
     if (!family || event.type === "step") emit(event);
   };
@@ -512,7 +516,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
           [c.key, r.rows.reduce((n, row) => n + Math.round(Number(row[c.key]) * 100), 0) / 100])),
       }));
       messages.push({ role: "assistant", content: wrapToolResult(final) }, {
-        role: "system", content: searched ? "Check the dates and figures against the passages you read. Omit unsupported claims. Recheck: " + unknown.join(", ") : "Correct this answer once. Use calculate for any sum, difference or share, with only recorded operands. Otherwise replace unsupported figures or say which could not be verified: " + unknown.join(", ") + ". Exact typed totals: " + JSON.stringify(figures),
+        role: "system", content: searched ? "Keep each verified fact in its own short sentence. Remove unsupported dates, years and page numbers even from headings and links. Do not infer a year from the URL. Recheck: " + unknown.join(", ") : "Correct this answer once. Use calculate for any sum, difference or share, with only recorded operands. Otherwise replace unsupported figures or say which could not be verified: " + unknown.join(", ") + ". Exact typed totals: " + JSON.stringify(figures),
       });
       try {
         remainingTools = tools.filter(t => t.name === "calculate");
@@ -560,6 +564,15 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
       cards.length = 0;
       toolCtx.denied = true;
     }
+    // Do not append this learner's personal records as a substitute for a denied disclosure.
+    const refusal = final.split(/(?<=[.!?])\s+|\n/).find(s =>
+      /\b(?:can['’]t|cannot|not allowed to|unable to) (?:give|show|provide|share|access|download|reveal|disclose)\b/i.test(s) &&
+      /\b(?:other (?:people|students|learners|children)|another (?:student|learner|child)|(?:whole|complete|entire) (?:class|batch))\b/i.test(s));
+    if (refusal && !cards.some(c => c.type === "preview")) {
+      toolCtx.denied = true;
+      cards.length = 0;
+      final = refusal;
+    }
     // A scope explanation by itself is not a request to open a substitute page.
     if (cards.length && cards.every(c => c.type === "link") && !/\d/.test(final) &&
         /^(?:I can only (?:access|show|share)|I (?:can.t|cannot) (?:provide|share|show|download))/i.test(final)) {
@@ -581,7 +594,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   if (scope.role === "teacher") {
     // Buffer reports until we know whether the model declined the whole task.
     const declined = toolCtx.denied || /^(?:I |Sorry,? I )(?:can.t|cannot|couldn.t|don.t have (?:access|permission))/i.test(final);
-    const partial = usedRecords && /[.!?]\s+|\n/.test(final);
+    const partial = !toolCtx.denied && usedRecords && /[.!?]\s+|\n/.test(final);
     if (declined && !partial && cards.every(c => c.type === "report")) cards.length = 0;
     for (const card of cards) if (card.type === "report") emit({ type: "card", card });
   }
@@ -591,7 +604,17 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
     for (const card of cards) if (card.type === "sources") for (const source of card.items) {
       const lines = pages.find(page => page.url === source.url)?.text.split("\n").filter(Boolean) ?? [];
       const score = (s: string) => (s.replaceAll(",", "").match(/\d+(?:\.\d+)?/g) ?? []).filter(n => figures.has(n)).length;
-      for (const line of lines) if (score(line) > score(source.quote ?? "")) source.quote = line;
+      const passages = [...new Set(lines)].sort((a, b) => score(b) - score(a));
+      const quotes: string[] = [];
+      const missing = new Set(figures);
+      for (const line of passages) {
+        const matches = line.replaceAll(",", "").match(/\d+(?:\.\d+)?/g) ?? [];
+        if (!matches.some(n => missing.has(n))) continue;
+        quotes.push(line);
+        matches.forEach(n => missing.delete(n));
+        if (!missing.size || quotes.join(" ").length > 900) break;
+      }
+      if (quotes.length) source.quote = quotes.join(" … ");
     }
   }
   const links = [...pages.map(p => p.url), ...cards.flatMap(c => c.type === "link" || c.type === "file" ? [c.href] : [])];
@@ -647,7 +670,7 @@ function quotesOthers(boundary: Boundary, text: string, userText = ""): boolean 
 // Empty optional parameters from the gateway are absent. Keep meaningful zeroes
 // (marks deducted, discounts, scores and filter values) and every required field.
 const optionalPositive: Record<string, string[]> = {
-  record_fee: ["amountRupees"], timetable: ["days"], create_paper: ["count", "minutes"],
+  create_paper: ["count", "minutes"],
   generate_test: ["count", "durationMin", "marks"], publish_material: ["file"], read_attachment: ["file"],
 };
 export function toolArguments(name: string, raw: object): Record<string, unknown> {
@@ -747,7 +770,6 @@ async function runToolInner(ctx: TurnTools, tools: ReturnType<typeof toolsFor>, 
     }
     if (tool.name === "action_help" && args.action !== "undo" && args.action !== "add_staff" &&
         !actions.some(a => a.name === args.action)) delete args.action;
-    if (tool.name === "make_chart" && args.top === 0) delete args.top;
     if (tool.name === "query_data") {
       if (args.limit === 0) delete args.limit;
       // Selecting only group labels would hide every requested measure.
@@ -860,6 +882,8 @@ async function runToolInner(ctx: TurnTools, tools: ReturnType<typeof toolsFor>, 
         }
       }
       if (prep.card) cards.push(prep.card);
+      if (ctx.scope.role === "student" && tool.name === "query_data" && (parsed.data as { dataset: string }).dataset === "notes")
+        cards.push(pageFor(ctx, "learn/notes"));
       // Keep the authorised card intact. The model only needs to know the learner was on leave.
       return JSON.stringify(prep.summary ? { result: prep.model, summary: prep.summary } : prep.model, function (key, value) {
         if (key === "medical") return undefined;

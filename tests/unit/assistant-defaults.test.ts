@@ -10,7 +10,7 @@ it.each([
   ["record_fee", { student: "Sam", mode: "cash" }, {}],
   ["mark_attendance", { batch: "Maths" }, { allPresentExcept: false, present: [], absent: [], leave: [], medical: [], late: [] }],
   ["add_student", { name: "Sam", phone: "9111122222" }, { allowDuplicatePhone: false }],
-  ["post_notice", { title: "Hall", body: "Closed", target: "all" }, { category: "general" }],
+  ["post_notice", { title: "Hall", body: "Closed", target: "all" }, { category: undefined }],
   ["open_page", { page: "fees" }, { only: false }],
   ["timetable", {}, {}],
   ["create_homework", { batch: "Class 8", title: "Read", subject: "English", dueOn: "2027-01-02" }, {}],
