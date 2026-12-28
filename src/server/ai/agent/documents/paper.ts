@@ -25,10 +25,21 @@ async function snapshot(ctx: ToolCtx, block: Questions, state: Selection) {
   if (block.bank && !block.test) return selectBank(ctx, block.bank, state);
   const name = block.test;
   if (!name || block.bank) throw new UserError("Choose either a saved test or a question bank request.");
-  const tests = (await listTests(ctx.db, ctx.scope, ctx.now)).filter(t =>
-    !block.batch || t.batchName.toLowerCase() === block.batch.trim().toLowerCase());
+  const available = await listTests(ctx.db, ctx.scope, ctx.now);
+  const batch = block.batch?.trim().toLowerCase();
+  const tests = available.filter(t => !batch || t.batchName.toLowerCase() === batch);
   const exact = tests.filter(t => t.id === name || t.title.toLowerCase() === name.toLowerCase());
   let matches = exact.length ? exact : tests.filter(t => matchesTest(t, name));
+  // A model can split a combined title inside the test name. Require the complete recorded batch prefix.
+  if (batch && !tests.length) matches = available.filter(t => {
+    const prefix = t.batchName.toLowerCase() + " ";
+    if (batch.startsWith(prefix)) return matchesTest(t, batch.slice(prefix.length) + " " + name);
+    // Sometimes the batch field repeats part of the combined name across the boundary.
+    const combined = name.toLowerCase();
+    const start = (" " + combined + " ").indexOf(" " + batch + " ");
+    return combined.startsWith(prefix) && start >= 0 && start < t.batchName.length &&
+      start + batch.length > prefix.length && matchesTest(t, name.slice(prefix.length));
+  });
   if (matches.length > 1) {
     // A preceding scoped lookup can have resolved a duplicate title to one ID.
     const last = ctx.results?.all().findLast(r => r.source.args.dataset === "tests");

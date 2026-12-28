@@ -9,7 +9,7 @@ import { pdf } from "@/server/ai/agent/documents/pdf";
 import { studentPage } from "@/server/ai/agent/documents/student-page";
 import { slides } from "@/server/ai/agent/documents/slides";
 import { word } from "@/server/ai/agent/documents/word";
-import { fillWord, workbook } from "@/server/ai/agent/documents/workbook";
+import { fillWord, slideTable, workbook } from "@/server/ai/agent/documents/workbook";
 import { arrange } from "@/server/ai/agent/documents/paper";
 import { WorkResults } from "@/server/ai/agent/work";
 import { fileRequest, fileSpec, resolveSpec, type Spec } from "@/server/ai/agent/documents/spec";
@@ -116,7 +116,7 @@ describe("assistant documents", () => {
   it("treats filled optional make_file fields as neutral without losing required values", async () => {
     const args = fileRequest.parse({ title: "Ledger", format: "pdf", formats: [], paper_size: "auto", heading_language: "auto",
       subtitle: "", extra_margin_mm: 0, one_page: false, landscape: false, half_page: false, address: false, blank: false,
-      example: { file: 0, sheet: 0, header: 0, headings: [], fill: false }, layout: "auto", slide_limit: 0,
+      example: { file: 0, sheet: 0, header: 0, headings: [], fill: false, replace: false }, layout: "auto", slide_limit: 0,
       preset: "auto", batch: "", test: "", date: "", find_file: { title: "", date: "", from: "", to: "", refresh: false },
       edit: { batch: "", month: "", target: "", add_columns: [], remove_columns: [], sort_by: "", unpaid_only: false, descending: false },
       blocks: [{ type: "chart", ref: "R1", kind: "bar", label: "name", values: ["fee"], sort: { column: "", direction: "asc" }, top: 0 },
@@ -187,6 +187,38 @@ describe("assistant documents", () => {
     expect(copy.worksheets[0].getCell("A3").value).toBe("Ram");
   });
 
+  it("removes unused Excel strings and surplus rows when replacing populated records", async () => {
+    const book = new Workbook(), sheet = book.addWorksheet("Class");
+    sheet.addRows([["Student", "Paid"], ["Former learner", 450], ["Other learner", 90]]);
+    sheet.getCell("A2").font = { bold: true };
+    const original = Buffer.from(await book.xlsx.writeBuffer()).toString("base64");
+    const grid = { type: "table" as const, title: "", basis: "", columns: [], rows: [["New learner", 0]] };
+    const output = workbook(original, "xl/worksheets/sheet1.xml").fill(grid, 2, true);
+    expect(strFromU8(unzipSync(output.bytes)["xl/sharedStrings.xml"])).not.toMatch(/Former learner|Other learner/);
+    const copy = new Workbook();
+    await copy.xlsx.load(new Uint8Array(output.bytes).buffer);
+    const page = copy.worksheets[0];
+    expect(page.rowCount).toBe(2);
+    expect(page.getCell("A1").value).toBe("Student");
+    expect(page.getCell("A2").font.bold).toBe(true);
+    expect(page.getCell("A2").value).toBe("New learner");
+    expect(page.getCell("B2").value).toBe(0);
+  });
+
+  it("keeps the slide frame and replaces split runs without leaving old names", () => {
+    const path = "ppt/slides/slide1.xml";
+    const original = '<a:tbl><a:tr><a:tc><a:t>Student</a:t></a:tc></a:tr>' +
+      '<a:tr h="712000"><a:tc><a:t>Previous</a:t><a:t> pupil</a:t></a:tc></a:tr></a:tbl>';
+    const slide = slideTable(Buffer.from(zipSync({ [path]: strToU8(original) })).toString("base64"));
+    expect(slide.headings).toEqual(["Student"]);
+    const grid = { type: "table" as const, title: "", basis: "", columns: [], rows: [["A & B"]] };
+    const xml = strFromU8(unzipSync(slide.fill(grid).bytes)[path]);
+    expect(xml).toContain('h="712000"');
+    expect(xml).toContain("A &amp; B");
+    expect(xml).not.toMatch(/Previous|pupil/);
+    expect(() => slide.fill({ ...grid, rows: [] })).toThrow(/each new record/);
+  });
+
   it("clones a styled blank Word row, escapes data and preserves surrounding text", () => {
     const template = (v: string) => Buffer.from(zipSync({ "word/document.xml": strToU8(
       '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Learner name</w:t></w:r></w:p></w:tc></w:tr>' +
@@ -197,6 +229,10 @@ describe("assistant documents", () => {
     expect(xml).toContain("A &amp; B");
     expect(xml).toContain("C &lt; D");
     expect(xml).toContain("Signature");
+    const replaced = fillWord(template("<w:r><w:t>Old</w:t><w:t>Name</w:t></w:r>"), 0, 1, grid, true);
+    const fresh = strFromU8(unzipSync(replaced.bytes)["word/document.xml"]);
+    expect(fresh).not.toMatch(/Old|Name/);
+    expect(fresh).toContain("C &lt; D");
     expect(() => fillWord(template("<w:r><w:t>Keep</w:t></w:r>"), 0, 1, grid)).toThrow(/contains text/);
   });
 
@@ -378,6 +414,36 @@ describe("assistant documents", () => {
     expect(strFromU8(deck["ppt/slides/slide2.xml"])).not.toContain("Mean of values");
     expect(strFromU8(deck[Object.keys(deck).find(k => /^ppt\/charts\/chart\d+\.xml$/.test(k))!])).toContain("c:barChart");
   });
+  it("keeps the final line of dense two-slide text at reading size", async () => {
+    const body = Array.from({ length: 11 }, (_, i) => "Line " + (i + 1) + " for parents").join("\n\n");
+    const deck = await slides({ title: "Reminder", date: "", slideLimit: 2, blocks: [{ type: "paragraph", text: body }] });
+    expect(deck.parts).toBe(2);
+    const xml = strFromU8(unzipSync(deck.bytes)["ppt/slides/slide2.xml"]);
+    expect(xml).toContain("Line 11 for parents");
+    expect(xml).not.toContain("<a:t></a:t>");
+    expect(xml).toContain('spcPts val="300"');
+  });
+
+  it("keeps all twelve long category names in PDF, Excel and a single chart slide", async () => {
+    const results = records(12);
+    const labels = results.get("R1")!.rows.map((row, i) => row.name = "Morning Foundation Class " + (101 + i));
+    const doc = await resolveSpec({ format: "pdf", title: "Classes", blocks: [
+      { type: "chart", ref: "R1", kind: "bar", label: "name", values: ["fee"], top: 12 },
+    ] }, results, new Date(), async () => { throw Error(); });
+    const printed = (await extractPdfText((await pdf(doc)).bytes)).pages.join(" ").replace(/\s/g, "");
+    const deck = await slides({ ...doc, slideLimit: 2 });
+    const files = unzipSync(deck.bytes);
+    const charts = Object.keys(files).filter(k => /^ppt\/charts\/chart\d+\.xml$/.test(k));
+    expect(charts).toHaveLength(1);
+    const chart = strFromU8(files[charts[0]]);
+    const excel = strFromU8(unzipSync((await xlsx(doc)).bytes)["xl/charts/chart1.xml"]);
+    for (const name of labels) {
+      expect(printed).toContain(name.replace(/\s/g, ""));
+      expect(chart).toContain(name);
+      expect(excel).toContain(name);
+    }
+  });
+
   it("requires enough figures for comparisons and preserves sources on both charts", async () => {
     const doc = await resolve([{ type: "chart", ref: "R1", kind: "bar", label: "name", values: ["fee"] }]);
     const files = unzipSync((await slides(doc)).bytes);

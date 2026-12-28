@@ -115,6 +115,26 @@ describe("private assistant downloads", () => {
       title: "List", format: "xlsx", blocks: [{ type: "table", ref: "R1" }],
     })).rejects.toThrow(/full batch name/);
   });
+  it("uses the uploaded headings and scoped rows even when the read selected fewer columns", async () => {
+    const book = new Workbook(), sheet = book.addWorksheet("Fees");
+    sheet.addRows([["Centre register"], ["Student", "Balance"], ["Former enrolment", 900]]);
+    const bytes = new Uint8Array(await book.xlsx.writeBuffer());
+    const upload = await saveAttachment(db, owner, new File([bytes], "fees.xlsx"));
+    const results = new WorkResults(), query = toolByName("query_data")!;
+    await query.prepare({ ...ctx(owner), results }, query.schema.parse({ dataset: "fees", columns: ["student"] }));
+    const card = await makeFile({ ...ctx(owner), results, attachments: [upload.id] }, fileSpec.parse({
+      title: "Fees", format: "xlsx", example: { replace: true, header: 1 }, blocks: [{ type: "table", ref: "R1", columns: ["student"] }],
+    }));
+    const response = await download(db, owner, card.href.split("/").pop()!, false);
+    const copy = new Workbook();
+    await copy.xlsx.load(await response!.arrayBuffer());
+    const out = copy.worksheets[0];
+    expect(out.getCell("A1").value).toBe("Centre register");
+    expect(out.getCell("A3").value).not.toBe("Former enrolment");
+    expect(out.getCell("B3").value).toBeTypeOf("number");
+    expect(out.rowCount).toBe(results.get("R1")!.rows.length + 2);
+  });
+
   it("fills only blank cells under the selected headings and leaves formulas, styles and other sheets intact", async () => {
     const book = new Workbook(), sheet = book.addWorksheet("Register", { pageSetup: { orientation: "landscape" } });
     sheet.getRow(3).values = ["Balance", "Student name", "Bus route", "Double"];
@@ -512,6 +532,14 @@ describe("private assistant downloads", () => {
     const t = tests.find(t => t.questions > 0)!;
     const p = await loadPaper(ctx(teacher), { type: "questions", test: t.title });
     expect(p.questions).toHaveLength(t.questions);
+    const [first, ...rest] = t.title.split(" ");
+    const split = await loadPaper(ctx(teacher), { type: "questions", batch: t.batchName + " " + first, test: rest.join(" ") || first });
+    expect(split.title).toBe(p.title);
+    const combined = t.batchName + " " + t.title;
+    const overlap = t.batchName.split(" ").at(-1) + " " + first;
+    expect((await loadPaper(ctx(teacher), { type: "questions", batch: overlap, test: combined })).title).toBe(p.title);
+    await expect(loadPaper(ctx(teacher), { type: "questions", batch: "Unknown batch", test: combined })).rejects.toThrow(/saved test/);
+    await expect(loadPaper(ctx(teacher), { type: "questions", batch: "Unknown batch", test: t.title })).rejects.toThrow(/saved test/);
     expect(p.questions.every(q => !q.solution)).toBe(true);
     const key = await loadPaper(ctx(teacher), { type: "questions", test: t.id, key_only: true });
     expect(key.questions.every(q => !!q.solution)).toBe(true);
