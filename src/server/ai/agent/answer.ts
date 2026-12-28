@@ -30,7 +30,7 @@ const days = String.raw`\d\d?(?:st|nd|rd|th)?(?:\s*(?:[-–—]|to|and)\s*\d\d?(
 // Dates are not quantities, also when written out ("28 December 2026", "December 1–28"). "In December 30 students" stays a count.
 const calendar = new RegExp(String.raw`\b(?:\d{4}[-/]\d\d?[-/]\d\d?|\d\d?[-/]\d\d?[-/]\d{4}|\d\d?:\d\d(?::\d\d)?)\b` +
   String.raw`|(?<![\d,.₹])(?<!₹\s)\b${days}\s+${month}\b(?:,?\s+\d{4}\b)?|\b${month}\s+${days}\b(?![,.]?\d)(?:,?\s+\d{4}\b)?(?!\s+(?:\w+\s+)?(?:students?|learners?|children|people|staff|teachers?|classes|batches|payments?|receipts?|absentees?)\b)`, "g");
-const quantity = /(?<![\w.])(?:(₹|rs\.?|inr|\$)\s*)?([-−+]?\d+(?:,\d{2,3})*(?:\.\d+)?)\s*(%|percent\b|per cent\b|rupees?\b|inr\b)?/gi;
+const quantity = /(?<![\w.])(?:(₹|rs\.?|inr|\$)\s*)?([-−+]?\d+(?:,\d{2,3})*(?:\.\d+)?)\s*(%|percentage points?\b|percent\b|per cent\b|rupees?\b|inr\b)?/gi;
 const value = (token: string) => Number(token.replaceAll(",", "").replace("−", "-"));
 
 export function checkedAnswer(answer: string, facts: string, tables?: Table[], supplied?: string) {

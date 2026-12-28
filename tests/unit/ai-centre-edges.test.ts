@@ -142,6 +142,7 @@ it("explains empty branches, empty batches, unmarked tests, a holiday and incomp
   expect((await answer("batches",filter("batch","Unfilled"))).basis).toMatch(/no students.*enrol/i);
   await db.insert(tests).values({branchId,batchId,title:"Untaken",startsAt:new Date("2024-02-27"),endsAt:new Date("2024-02-28"),durationMin:20});
   expect((await answer("tests",filter("test","Untaken"))).basis).toMatch(/no marks.*submission/i);
+  expect((await answer("test_results",filter("test","Untaken"))).basis).toMatch(/no matching marks.*submissions/i);
   await db.insert(closures).values({branchId,title:"Winter break",dateFrom:"2024-02-19",dateTo:"2024-02-25"});
   const holiday=await answer("attendance",{period:"last_week",...filter("batch","Morning renamed")});
   expect(holiday.basis).toMatch(/holiday.*next/i);

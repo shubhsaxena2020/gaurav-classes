@@ -273,7 +273,9 @@ describe("streaming assistant", () => {
         arguments: JSON.stringify({ dataset: "batches", filters: [{ column: "status", op: "is", value: "active" }],
           measures: [{ column: "*", fn: "count" }] }) } }] };
     } } }, "How many running batches are there?");
-    expect(result.text).toMatch(/count.*[1-9]/i);
+    const total = result.cards.find(c => c.type === "report")?.sections[0].rows?.[0][0];
+    expect(Number(total)).toBeGreaterThan(0);
+    expect(result.text).toContain("Batches — Records " + total);
     expect(result.text).toContain("took too long");
     expect(result.cards).toContainEqual(expect.objectContaining({ type: "report", sections: [expect.objectContaining({ rows: [expect.any(Array)] })] }));
     expect(result.offline).toBeFalsy();

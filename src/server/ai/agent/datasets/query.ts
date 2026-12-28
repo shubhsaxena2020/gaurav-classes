@@ -20,6 +20,7 @@ import { column, display, sum, type Dataset, type Range, type Row } from "./base
 
 const key = z.string().trim().min(1);
 export const sort = z.strictObject({ column: key, direction: choice(["asc", "desc"]) });
+export const emptySort = (v: unknown) => !!v && typeof v==="object" && "column" in v && v.column==="";
 const scalar = z.union([z.string(), z.number()]);
 export const querySchema = z.strictObject({
   dataset: key, columns: z.array(key).optional().describe("Choose just the fields needed for the answer. For grouped results omit this field or use group keys and fn_column only."),
@@ -27,7 +28,8 @@ export const querySchema = z.strictObject({
     value: z.union([scalar, z.array(scalar).min(1)]) })).optional(),
   group_by: z.array(z.union([key, z.strictObject({ column: key, period: choice(["day", "week", "month"]) })])).max(2).optional(),
   measures: z.array(z.strictObject({ column: key.describe("Use * for row count"), fn: z.enum(["count", "count_distinct", "sum", "avg", "min", "max", "weighted"]).describe("Attendance percent uses weighted, based on lesson counts") })).optional(),
-  sort: z.union([sort, z.array(sort)]).optional(), limit: unused(z.number().int().positive()).describe("Display only. The reference always includes every result."),
+  sort: z.preprocess(v=>Array.isArray(v) ? v.filter(s=>!emptySort(s)) : emptySort(v) ? undefined : v,
+    unused(z.union([sort,z.array(sort)]))).optional(), limit: unused(z.number().int().positive()).describe("Display only. The reference always includes every result."),
   period: unused(z.enum(["any","today","yesterday","this_week","last_week","since_monday","this_month","last_month","session","past_7_days","past_10_days","till_date","first_day","diwali_week"])).describe("India dates. Use any (no date limit) for head counts, lists, batches, money owed and whenever no time was asked for. Weeks start on Monday. First day means the 1st of this month only. Session starts 1 April. Past 10 days includes today. Omit from and to."),
   from: z.string().trim().optional(), to: z.string().trim().optional(), show: z.boolean().optional().describe("Show a table only for a requested list or table."),
 });
@@ -48,7 +50,7 @@ export function compare(a: Cell, b: Cell) {
   return typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), "en", { numeric: true, sensitivity: "base" });
 }
 
-function filtered(data: Row[], columns: Column[], filters: Query["filters"], basis: string[], live = false) {
+function filtered(data: Row[], columns: Column[], filters: Query["filters"], basis: string[], dataset = "") {
   let rows = data;
   for (const { column: k, op, value } of filters ?? []) {
     const c = findColumn(columns, k);
@@ -73,7 +75,8 @@ function filtered(data: Row[], columns: Column[], filters: Query["filters"], bas
     const choice = ["is", "in", "not", "contains"].includes(op);
     const valid = [...new Set(data.map(r => r[k]).filter(v => v != null))];
     // A live room can have no open doubts, no replay or nobody left to join.
-    const emptyAllowed = live && (k === "room" || k === "status");
+    const emptyAllowed = (dataset.startsWith("live_") && (k === "room" || k === "status")) ||
+      (["test_results","results"].includes(dataset) && (k==="test" || k==="test_id"));
     if (!emptyAllowed && choice && c.type === "text" && valid.length && values.some(v => !valid.some(x => matches(x, v))))
       throw new UserError("No such " + k + "." + (["status","mode","role","subject","batch","branch"].includes(k)
         ? " Recorded values include " + valid.slice(0, 30).join(", ") + "." : ""));
@@ -307,6 +310,7 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
     }
     q = {...q,measures};
   }
+  if(q.measures?.some(m=>m.column==="running_balance" && m.fn==="sum")) throw new UserError("Use the final running balance. Adding successive balances counts the same charges twice.");
   const grouped = !!(q.group_by?.length || q.measures?.length);
   if (grouped) aggregate([], ds.columns, q, []);
   const summary = lessons && staff && long && range.studentIds?.length !== 1;
@@ -319,19 +323,19 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
     ds = {...ds,columns:ds.columns.filter(c=>c.key!=="date" && c.key!=="status")};
   }
   if (remote) filtered([], ds.columns, filters, basis);
-  let data = remote ? [] : await ds.load(ctx, range);
+  let data = remote || range.studentIds?.length===0 ? [] : await ds.load(ctx, range);
   if ((from || to) && date) {
     basis.push(date.label + " " + (from ?? "start") + " through " + (to ?? "latest") + " (India)");
     if (!range.summary) data = data.filter(r => r[date.key] && (!from || String(r[date.key]) >= from) && (!to || String(r[date.key]) <= to));
   }
-  const input = remote ? [] : filtered(data, ds.columns, filters, basis, ds.name.startsWith("live_"));
+  const input = remote ? [] : filtered(data, ds.columns, filters, basis, ds.name);
   const count = remote?.n ?? input.length;
   if (!count) {
     const missing: Record<string,string> = {
       students: can(ctx.scope.role,"students.manage") && !q.filters?.length && !from && !to ? "No students yet. Add the first student in Students." : "No students found. Check the batch or name.",
       batches: "No matching batches. Check the branch or course.",
       tests: "No matching tests. Check the batch and test dates.",
-      test_results: "No marks here yet. Check test submissions.",
+      test_results: "No matching marks. Check the test name and submissions.",
       results: "No released marks here yet. Check again after results are published.",
     };
     basis.push(lessons ? "No matching attendance records. Check the register and dates." :
@@ -378,7 +382,7 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   const narrow = !grouped && !!q.columns?.length;
   const missing = fields.filter(c => rows.some(r => r[c.key] == null)).map(c => c.key);
   const totals = remote?.totals ?? Object.fromEntries(ds.columns.filter(c => numeric(c) && c.type !== "percent" &&
-    !/(^|_)(avg|average|rank|min|max|maximum|rating|price|mrp|instalment|participants)($|_)/.test(c.key)).map(c => {
+    c.key!=="running_balance" && !/(^|_)(avg|average|rank|min|max|maximum|rating|price|mrp|instalment|participants)($|_)/.test(c.key)).map(c => {
     const vs = input.map(r => r[c.key]).filter((v): v is number => typeof v === "number");
     return [c.key, input.length && !vs.length ? null : sum(vs, c.type)];
   }));
