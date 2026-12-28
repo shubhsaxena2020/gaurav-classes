@@ -450,3 +450,65 @@ it("warns staff before both daily ceilings and counts only messages", async () =
     await expect(send()).rejects.toThrow(/your daily/i);
   } finally { vi.unstubAllEnvs(); }
 });
+
+beforeAll(() => {
+  registerTool(defineTool({
+    name: "sample_balance", description: "balance", kind: "read", perm: "fees.view", schema: z.object({}),
+    async prepare(c) {
+      const rows = [{ batch: "Day class", balance: 7800 }];
+      c.results!.add({ title: "Balance", basis: "Today", asOf: "", source: { tool: "sample_balance", args: {} }, rows,
+        columns: [{ key: "batch", label: "Batch", type: "text" }, { key: "balance", label: "Balance", type: "rupees" }] });
+      return { kind: "answer", model: rows };
+    },
+  }));
+});
+
+it("checks a calculated instalment against the lookup and the user's stated divisor", async () => {
+  for (const [divisor, expected] of [[4, 1950], [5, 1560]] as const) {
+    await clearHistory(db, scope.userId);
+    const reply = "Day class payment per week is ₹" + expected + ".";
+    const model = script({ content: null, toolCalls: [call("sample_balance")] },
+      { content: null, toolCalls: [call("calculate", { operation: "divide", values: [7800, divisor] })] },
+      say(reply), say("Please check the divisor."));
+    const answer = await runTurn(ctx(model), "Split the outstanding fee into four weekly payments.");
+    if (divisor === 4) {
+      expect(answer.text).toContain("₹1,950");
+      expect(model.chat).toHaveBeenCalledTimes(3);
+    } else expect(answer.text).not.toMatch(/1,?560/);
+  }
+});
+
+it("checks projected attendance against the register and requested extra lessons", async () => {
+  const lookup = toolByName("query_data")!;
+  const mock = vi.spyOn(lookup, "prepare").mockResolvedValue({ kind: "answer", model: { facts: { counted_lessons: 18, absent_lessons: 4 } } });
+  try {
+    for (const total of [20, 21]) {
+      await clearHistory(db, scope.userId);
+      const rate = (1600 / total).toFixed(1) + "%";
+      const model = script({ content: null, toolCalls: [call("query_data", { dataset: "attendance" })] },
+        { content: null, toolCalls: [call("calculate", { operation: "divide", values: [16, total] })] },
+        say("Projected attendance is " + rate + "."), say("I need to recheck the register."));
+      const answer = await runTurn(ctx(model), "If I attend two more classes, what would my attendance be?");
+      if (total === 20) expect(answer.text).toContain(rate);
+      else expect(answer.text).not.toContain(rate);
+    }
+  } finally { mock.mockRestore(); }
+});
+
+it("keeps the checked shortfall and drops a conflicting opening verdict", async () => {
+  await clearHistory(db, scope.userId);
+  const model = script({ content: null, toolCalls: [call("sample_balance")] },
+    { content: null, toolCalls: [call("calculate", { operation: "difference", values: [7800, 7200] })] },
+    say("Yes. Three instalments total ₹7,200. Shortfall is ₹600."));
+  const answer = await runTurn(ctx(model), "Will three payments of 2400 be enough?");
+  expect(answer.text).toBe("Three instalments total ₹7,200. Shortfall is ₹600.");
+});
+
+it("retains the difference from a verified product and only the labelled balance", async () => {
+  await clearHistory(db, scope.userId);
+  const model = script({ content: null, toolCalls: [call("sample_balance")] },
+    { content: null, toolCalls: [call("calculate", { operation: "product", values: [2300, 3] })] },
+    say("No. Total is ₹6,900. Shortfall is ₹900."), say("I could not confirm the difference."));
+  const answer = await runTurn(ctx(model), "Will three payments of 2300 be enough?");
+  expect(answer.text).toBe("No. Total is ₹6,900. Shortfall is ₹900.");
+});

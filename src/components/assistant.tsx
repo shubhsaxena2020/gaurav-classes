@@ -18,7 +18,7 @@ import { WorkSteps } from "./assistant-steps";
 const Answer = memo(dynamic(() => import("./assistant-markdown").then(m => m.Answer), { loading: () => <p role="status">Opening answer…</p> }));
 const DataTable = dynamic(() => import("./assistant-markdown").then(m => m.DataTable));
 const CopyAnswer = memo(dynamic(() => import("./assistant-markdown").then(m => m.CopyAnswer)));
-const RichResult = memo(dynamic(() => import("./assistant-cards").then(m => m.RichResult), { loading: () => <p role="status">Opening card…</p> }));
+const RichResult = memo(dynamic(() => import("./assistant-cards").then(m => m.RichResult)));
 const PreviewCard = dynamic(() => import("./assistant-preview").then(m => m.PreviewCard), { loading: () => <p role="status">Opening preview…</p> });
 const PastChats = dynamic(() => import("./assistant-history").then(m => m.PastChats), { loading: () => <p role="status">Opening past chats…</p> });
 type Home = Awaited<ReturnType<typeof chatHome>>;

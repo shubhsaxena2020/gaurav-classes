@@ -297,3 +297,11 @@ test("report download contains chart numbers and quotes unsafe or multiline cell
       chart: { type: "chart", title: "Days", kind: "bar", unit: "rupees", asOf: "18:42", labels: ["Mon"], series: [{ name: "Paid", values: [150] }] } }] });
   for (const part of ['Due,"₹2,000"', "Mon,150", "'=1+1", '"A\nB"']) expect(csv).toContain(part);
 });
+
+test("modular arithmetic and compact fractions keep complete TeX commands distinct", () => {
+  const text = String.raw`$5+\operatorname{lcm}(8,12)k\equiv0\pmod{7}\Rightarrow n=\boxed{77}$ and $\frac12 \pm \frac1{x}$`;
+  const html = renderToStaticMarkup(createElement(Answer, { text }));
+  expect(html).toContain("5+lcm(8,12)k≡0 (mod 7)⇒ n=77");
+  expect(html).toContain("(1) / (2) ± (1) / (x)");
+  expect(html).not.toContain("±od");
+});
