@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
-import type { DB } from "@/db";
+import { isDemoMode, type DB } from "@/db";
 import { pushSubscriptions } from "@/db/schema";
 import { UserError } from "@/lib/errors";
 import { enqueue, registerJob } from "./jobs";
@@ -33,6 +33,7 @@ export type PushOutcome = { ok: true } | { ok: false; status: number; message: s
 export type PushTransport = (target: PushTarget, payload: string) => Promise<PushOutcome>;
 
 const webPushTransport: PushTransport = async (t, payload) => {
+  if (isDemoMode()) return { ok: false, status: 403, message: "Push delivery is disabled in demo mode." };
   // Checked again at send time (a stored row is not trusted): only the exact push services are ever contacted.
   if (!validEndpoint(t.endpoint)) return { ok: false, status: 0, message: "endpoint not allowed" };
   const mod = await import("web-push");

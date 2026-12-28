@@ -290,16 +290,20 @@ registerTool(defineTool({
   execute: askTeacher,
 }));
 
+const studyRequest = proposal.omit({ steps: true }).extend({
+  intent: z.enum([...intent.exclude(["solve", "other", "practice"]).options, "save_worksheet"] as const),
+});
 for (const parent of [false, true]) {
   registerTool(defineTool({
     name: parent ? "child_progress" : "study_help",
     perm: parent ? "parent.view" : "study.save", kind: "draft", untrustedText: true,
     description: parent ? "Read the linked child's released progress report, results, fees, attendance, homework or classes."
-      : "Read your released results, attendance, fees, homework, notes or classes. Use plan, practice or practice_test only to prepare an explicitly requested saved activity. For explanations and exercises answer directly.",
+      : "Read your released results, attendance, fees, homework, notes or classes. Use plan, save_worksheet or practice_test only to prepare an explicitly requested saved activity. For explanations and exercises answer directly.",
     schema: parent ? proposal.pick({ intent: true }).extend({ intent: z.enum(["fees", "results", "attendance", "homework", "classes", "progress"]) })
-      : proposal.omit({ steps: true }).extend({ intent: intent.exclude(["solve", "other"]) }),
-    async prepare(ctx, input: z.infer<typeof proposal>) {
-      const reply = await studyTurn(ctx, ctx.userText!, ctx.child, true, "", input);
+      : studyRequest,
+    async prepare(ctx, input: z.infer<typeof studyRequest>) {
+      const reply = await studyTurn(ctx, ctx.userText!, ctx.child, true, "", { ...input,
+        intent: input.intent === "save_worksheet" ? "practice" : input.intent });
       if (reply.card) ctx.emit?.({ type: "card", card: reply.card });
       return { kind: "answer", card: reply.rich?.[0], model: { text: reply.text, preview: reply.card?.preview } };
     },

@@ -1,3 +1,4 @@
+import { demoLive, liveFetch } from "./live-provider";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { DB } from "@/db";
@@ -11,6 +12,7 @@ const key = () => Buffer.from(process.env.GOOGLE_TOKEN_KEY ?? "", "base64");
 const access = new Map<string, { grant: string; token: string; until: number }>();
 
 export function missingGoogle() {
+  if (demoLive()) return ["Google is offline in demo mode"];
   return ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_TOKEN_KEY"].filter(name =>
     !process.env[name]?.trim() || (name === "GOOGLE_TOKEN_KEY" && key().length !== 32));
 }
@@ -54,7 +56,7 @@ export function beginGoogle(redirect: string, sessionId: string) {
 }
 
 async function tokenRequest(fields: Record<string, string>) {
-  const response = await fetch("https://oauth2.googleapis.com/token", {
+  const response = await liveFetch("https://oauth2.googleapis.com/token", {
     method: "POST", signal: AbortSignal.timeout(8000), cache: "no-store",
     body: new URLSearchParams({ ...fields, client_id: process.env.GOOGLE_CLIENT_ID!, client_secret: process.env.GOOGLE_CLIENT_SECRET! }),
   }).catch(() => null);
@@ -84,7 +86,7 @@ async function credentials(db: DB, id: string, service?: "youtube" | "meet") {
 
 export async function disconnectGoogle(db: DB, id: string) {
   const token = openToken(await credentials(db, id), id);
-  const response = await fetch("https://oauth2.googleapis.com/revoke", {
+  const response = await liveFetch("https://oauth2.googleapis.com/revoke", {
     method: "POST", body: new URLSearchParams({ token }), signal: AbortSignal.timeout(8000),
   }).catch(() => null);
   if (!response?.ok && !(response?.status === 400 && (await response.json().catch(() => null))?.error === "invalid_token")) {
@@ -105,7 +107,7 @@ export async function googleApi(db: DB, id: string, service: "youtube" | "meet",
   const access_token = cached.token;
   const base = service === "youtube" ? "https://www.googleapis.com/youtube/v3/" : "https://meet.googleapis.com/v2/";
   return async function request<T>(path: string, body?: object, method = body ? "POST" : "GET"): Promise<T> {
-    const response = await fetch(base + path, {
+    const response = await liveFetch(base + path, {
       method, headers: { Authorization: "Bearer " + access_token, "Content-Type": "application/json" },
       body: body ? JSON.stringify(body) : undefined, cache: "no-store", signal: AbortSignal.timeout(8000),
     }).catch(() => null);

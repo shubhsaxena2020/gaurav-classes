@@ -15,6 +15,7 @@ export type WorkResult = {
   columns: Column[];
   /** Every matching row, never a page of them. */
   rows: Record<string, Cell>[];
+  lessonCounts?: [classes: number, absent: number][];
   /** What was asked in plain words: the period, the filters, the batch. Printed under charts and in files. */
   basis: string;
   asOf: string;

@@ -16,6 +16,7 @@ import { academic } from "./academic";
 import { schedule } from "./schedule";
 import { teaching } from "./teaching";
 import { registers } from "./registers";
+import { importStudents, undoImport } from "./import-students";
 import { office } from "./office";
 import { family } from "./family";
 import { live } from "./live";
@@ -33,7 +34,7 @@ const commonFields: Record<string, string> = {
   add_expense: "purpose,amount (rupees),branch?,date?",
 };
 const entry = (ctx: ToolCtx, name: string) => {
-  const e = actions.find((a) => a.name === name);
+  const e = name === importStudents.name ? importStudents : actions.find((a) => a.name === name);
   if (!e?.allowed(ctx.scope.role)) throw new AuthzError();
   return e;
 };
@@ -82,6 +83,7 @@ registerTool(
     schema: z.strictObject({ action: z.string().optional() }),
     async prepare(ctx, { action }) {
       const list = actions.filter((a) => a.allowed(ctx.scope.role)).map((a) => [a.name, a.purpose]);
+      if (action === importStudents.name) return {kind:"error",message:"Use read_attachment with purpose preview_students."};
       if (action && Object.hasOwn(screens,action)) return onScreen(ctx,action);
       if (action && action !== "undo") {
         const e = entry(ctx, action);
@@ -123,7 +125,8 @@ async function build(c: ToolCtx, req: Request) {
   for (const item of items) {
     const index = plans.length;
     const action = entry(ctx, item.action);
-    const result = prior && item.values.version ? await restoreStudent(ctx,item) : await action.prepare({ ...ctx, actionId: ctx.actionId && ctx.actionId + "-" + index }, item.values);
+    const result = prior && action === importStudents ? await undoImport(ctx,item.values)
+      : prior && item.values.version ? await restoreStudent(ctx,item) : await action.prepare({ ...ctx, actionId: ctx.actionId && ctx.actionId + "-" + index }, item.values);
     plans.push(...(Array.isArray(result) ? result : [result]));
     if (plans.length > 50) throw new Ask("Choose up to 50 changes at a time.");
   }
@@ -152,9 +155,9 @@ async function build(c: ToolCtx, req: Request) {
   return { preview, plans, scope:ctx.scope };
 }
 // A single uploaded list is reconstructed from the stored table, never from model-supplied rows.
-export async function previewStudentImport(ctx: ToolCtx, rows: Record<string, string>[]) {
+export async function previewStudentImport(ctx: ToolCtx, file: string, part: number, branch?: string) {
   try {
-    return (await build(ctx, schema.parse({ action: "add_student", values: rows }))).preview;
+    return (await build(ctx, { action: importStudents.name, values: { file, part, branch } })).preview;
   } catch (e) {
     if (e instanceof Ask) return { kind: "clarify" as const, question: e.message, options: e.options };
     throw e;
@@ -177,6 +180,7 @@ registerTool(
       try {
         const screen = Object.hasOwn(screens,req.action);
         if (!screen && req.action !== "undo") entry(ctx, req.action);
+        if (req.action === importStudents.name) return {kind:"error",message:"Use read_attachment with purpose preview_students."};
         if (screen && req.action!=="refund") return onScreen(ctx,req.action);
         const values = Array.isArray(req.values) ? req.values : [req.values];
         if ((ctx.tainted || ctx.attachments?.length) && values.length > 1)

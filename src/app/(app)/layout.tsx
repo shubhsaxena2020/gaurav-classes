@@ -11,7 +11,7 @@ import { cookies } from "next/headers";
 import { AppShell, type NavItem } from "@/components/shell";
 import type { PaletteAction } from "@/components/shell/command-palette";
 import { MobileShell, type Tab } from "@/components/mobile-shell";
-import { AssistantDock } from "@/components/assistant";
+import { AssistantDock } from "@/components/assistant-dock";
 import "./signed-in.css";
 import { R3_FAMILY_LINKS, type RailItem } from "@/components/family-rail";
 
