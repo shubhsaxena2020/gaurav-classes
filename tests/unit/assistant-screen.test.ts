@@ -169,6 +169,10 @@ test("keeps all five instructions and links only checked, permitted or supplied 
   expect(html).toContain("[Example](https://example.test/dates)");
   expect(html).toContain("f(x) = [a](b)");
   expect(renderToStaticMarkup(createElement(Answer, { role: "student", text: "[Students](/students)" }))).not.toContain("href=");
+  const supplied = renderToStaticMarkup(createElement(Answer, {
+    question: "Read https://example.test", text: "[Details](https://example.test/)",
+  }));
+  expect(supplied).toContain('href="https://example.test/"');
 });
 
 test("a failing reconnect backs off, pauses when hidden and expires even when a request hangs", async () => {
