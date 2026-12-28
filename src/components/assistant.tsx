@@ -91,8 +91,8 @@ function PreviewCard({ c, settled, onSettled, role }: { role: Role; c: Extract<C
   return (
     <Card className="mt-2 overflow-hidden border-brand" data-testid="assistant-preview" data-tool={c.tool}>
       <div className="flex items-center gap-2 border-b border-line bg-brand-tint px-3 py-2">
-        <Badge tone="brand">Preview</Badge>
-        <span className="text-sm font-bold">{live.title}</span>
+        <span className="shrink-0"><Badge tone="brand">Preview</Badge></span>
+        <span className="min-w-0 break-words text-sm font-bold">{live.title}</span>
       </div>
       <dl className="grid grid-cols-[minmax(0,35%)_1fr] gap-x-4 gap-y-1 px-3 py-2 text-sm">
         {live.lines.map((l, i) => (
@@ -440,7 +440,7 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
             <div key={m.id} className="space-y-3" data-testid="assistant-reply" data-offline={m.offline || undefined}>
               {m.stopped && <p className="text-sm text-muted">Stopped.</p>}
               {pending && m === last && <WorkSteps steps={m.steps} pending />}
-              {m.content && <Answer text={m.content} />}
+              {m.content && <Answer text={m.content} standalone={!m.cards.length && !m.error && !m.stopped && (!pending || m !== last)} />}
               {m.cards.map((c, i) => c.type === "result" ? <ResultCard key={i} c={c} />
                 : c.type === "preview" ? <PreviewCard role={role} key={c.actionId} c={c} settled={settled[c.actionId]} onSettled={onSettled} />
                 : c.type === "choices" ? m === last && !m.stopped && !pending && <ChoicesCard key={i} c={c} onPick={send} disabled={disabled} />

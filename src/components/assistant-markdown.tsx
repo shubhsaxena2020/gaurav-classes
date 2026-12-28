@@ -51,8 +51,9 @@ export function answerText(text: string) {
     .replace(/^\s*\[([^\]\n]+)\]\s*$/gm, "$1")).join("");
 }
 
-export function Answer({ text }: { text: string }) {
+export function Answer({ text, standalone = false }: { text: string; standalone?: boolean }) {
   const clean = answerText(text);
+  if (!clean.trim()) return standalone ? <p>I couldn’t verify that link. Try asking for the details here.</p> : null;
   const lines = clean
     .replace(/\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$/g, block => block.replace(/\s+/g, " ")).split(/\r?\n/);
   const blocks: ReactNode[] = [];

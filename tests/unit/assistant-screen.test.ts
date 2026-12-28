@@ -101,6 +101,7 @@ test("person reports leave summary, alerts and two tables open and count the res
 test("untrusted prose cannot render pretend actions or download locations", () => {
   const html = renderToStaticMarkup(createElement(Answer, { text:
     "Open doubts: 3\nMorning has 21 students.\n**View the batch attendance graph**\n[Download](sandbox:/fake.pdf)\n[Check details](https://fake.test/page)\n[Open Fees]\n<button>Join now</button>" }));
+  expect(renderToStaticMarkup(createElement(Answer, { text: "[View graph](/unknown)", standalone: true }))).toContain("couldn’t verify");
   expect(html).toContain("Open doubts: 3");
   expect(html).toContain("Morning has 21 students.");
   expect(html).toContain("Check details");
