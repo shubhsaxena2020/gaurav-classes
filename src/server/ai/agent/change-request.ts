@@ -8,7 +8,7 @@ export function reviewPreview(preview: PreviewLines, sources: Set<string>) {
 }
 
 const words = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ");
-const factors: Record<string, number> = { hundred: 100, thousand: 1000, k: 1000, lakh: 100000, crore: 100000 };
+const factors: Record<string, number> = { hundred: 100, thousand: 1000, k: 1000, lakh: 100000, crore: 10000000 };
 
 /** Compare a proposed rupee value, including the scale, without interpreting the request. */
 export function amountGiven(text: string, amount: number) {

@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { amountGiven, foreignField } from "@/server/ai/agent/change-request";
 
-it.each([["5 hundred", 500], ["1.5k", 1500], ["₹ 2,000/-", 2000], ["two thousand", 2000], ["three lakh", 300000]] as const)("matches %s by value", (text, n) => {
+it.each([["5 hundred", 500], ["1.5k", 1500], ["₹ 2,000/-", 2000], ["two thousand", 2000], ["three lakh", 300000], ["2 crore", 20000000]] as const)("matches %s by value", (text, n) => {
   expect(amountGiven(text, n)).toBe(true);
   expect(amountGiven(text, n / 10)).toBe(false);
 });
