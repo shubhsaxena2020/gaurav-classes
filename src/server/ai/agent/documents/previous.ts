@@ -1,8 +1,8 @@
 import { UserError } from "@/lib/errors";
 import { recentMessages, restoreRefs, type MemoryCard } from "../memory";
 import { toolsFor, type ToolCtx } from "../tools";
-import { WorkResults } from "../work";
-import { fileSpec, internalId, type Spec } from "./spec";
+import { internalId, WorkResults } from "../work";
+import { fileSpec, type Spec } from "./spec";
 
 // Use the last answer's scoped read plans. Never print unchecked assistant prose.
 export async function previousAnswer(ctx: ToolCtx) {
