@@ -90,7 +90,7 @@ async function encode(doc: DocumentSpec, format: Format): Promise<Output> {
   }
 }
 
-export type Recipe = { spec: Spec; sources: { ref: string; source: CardSource }[]; userNumbers?: number[]; edition?: import("./bank").Edition };
+export type Recipe = { parentId?: string; spec: Spec; sources: { ref: string; source: CardSource }[]; userNumbers?: number[]; edition?: import("./bank").Edition };
 
 export async function createFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?: Recipe): Promise<FileCard> {
   checkSize(doc, format);
@@ -134,7 +134,7 @@ async function saveFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?
   const opts = recipe?.spec;
   const change = "revisionLabel" in ctx && typeof ctx.revisionLabel === "string" ? ctx.revisionLabel : "";
   const brand = branch ? await letterhead(db, branch.id) : {};
-  doc = { ...doc, ...brand, subtitle: [doc.subtitle, change].filter(Boolean).join(" · ") || undefined,
+  doc = { ...doc, ...brand, biggerHeadings: opts?.bigger_headings,
     address: opts?.address === false ? undefined : clean(branch?.address),
     paperSize: opts?.paper_size, marginMm: opts?.extra_margin_mm, onePage: opts?.one_page };
   if (opts?.heading_language === "hi") {
@@ -186,7 +186,7 @@ async function saveFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?
     }
     if (evict.size) await tx.delete(agentWork).where(inArray(agentWork.id, [...evict]));
     if (recipe) await tx.insert(agentWork).values({ branchId, userId: scope.userId, kind, ref: "remake:" + id,
-      data: { recipe, revision, student } });
+      data: { recipe, revision, student, name } });
     await tx.insert(agentWork).values({ id, branchId, userId: scope.userId, kind, ref: "export:" + id, data });
   });
   return { type: "file", format, name, title: doc.title, href, bytes: bytes.length, parts,

@@ -64,7 +64,7 @@ describe("assistant documents", () => {
     expect(JSON.stringify(blocks)).not.toMatch(/Homework|Fee account|instalment|Batch average|%/);
     expect((await pdf({ title: "Student report", date: "28 Dec 2026", studentPages: true, blocks })).parts).toBe(1);
     const test = studentPage({ ...person, tests: [{ test: "Quiz", score: 2, maximum: 8, batch_average: null }] });
-    expect(test.find(b => b.type === "table")?.rows[0]).toEqual(["Quiz", "2 / 8", 25, null]);
+    expect(test.find(b => b.type === "table")).toMatchObject({ rows: [["Quiz", "2 / 8", 25, null]] });
   });
 
   it("fits twelve released tests, recorded support and four comment lines on one student page", async () => {

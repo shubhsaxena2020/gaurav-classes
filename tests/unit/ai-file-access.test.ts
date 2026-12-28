@@ -224,6 +224,10 @@ describe("private assistant downloads", () => {
     expect(first.card.href).not.toBe(revised.card.href);
     expect(revised.card.title).toContain("Added phone");
     expect(revised.card.name).toContain("Sorted by amount");
+    const thread = { ...ctx(owner), fileIds: [revised.card.href.split("/").pop()!, first.card.href.split("/").pop()!] };
+    const undo = await file.prepare(thread, file.schema.parse({ edit: { undo: true } }));
+    expect(undo).toMatchObject({ kind: "answer", card: { href: first.card.href } });
+    expect((await replay(thread, undefined, "Fees.xlsx")).spec.format).toBe("xlsx");
     const restricted = { ...ctx(owner), fileIds: [first.card.href.split("/").pop()!] };
     expect((await replay(restricted, undefined, "Fees")).spec.format).toBe("xlsx");
     await expect(replay(restricted, undefined, "Attendance")).rejects.toThrow();

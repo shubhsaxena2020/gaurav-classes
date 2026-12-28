@@ -83,7 +83,7 @@ export async function xlsx(doc: DocumentSpec): Promise<Output> {
       cell.alignment = { vertical: "middle", wrapText: true, indent: doc.logo && row === 1 ? 4 : 1 };
       ws.getRow(row).height = Math.min(400, (size + 6) * text.split("\n").reduce((sum, l) => sum + Math.max(1, Math.ceil(l.length / 55)), 0) + 8);
     }
-    banner(1, data.title === doc.title ? doc.title : doc.title + "   /   " + data.title, 15, "FF173454");
+    banner(1, data.title === doc.title ? doc.title : doc.title + "   /   " + data.title, doc.biggerHeadings ? 19 : 15, "FF173454");
     banner(2, [centre, doc.address, doc.subtitle, data.note, doc.date].filter(Boolean).join("   •   "), 10, "FF416375");
     ws.addRow(data.labels);
     if (!data.dayTotals) ws.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3 + data.rows.length, column: n } };
@@ -120,12 +120,12 @@ export async function xlsx(doc: DocumentSpec): Promise<Output> {
     ws.eachRow((row, r) => {
       if (r < 3) return;
       const header = r === 3, bold = header || subtotals.has(r) || !!total && r === ws.rowCount;
-      row.height = header ? 26 : doc.onePage ? 17 : 20;
+      row.height = header ? doc.biggerHeadings ? 33 : 26 : doc.onePage ? 17 : 20;
       data.units.forEach((u, i) => {
         const cell = row.getCell(i + 1);
         const len = typeof cell.value === "string" ? cell.value.length : 0;
         row.height = Math.min(409, Math.max(row.height, Math.ceil(len / (ws.getColumn(i + 1).width! - 4)) * 16 + 4));
-        cell.font = { name: header && /[\u0900-\u097f]/.test(String(cell.value)) ? "Nirmala UI" : "Calibri", size: doc.onePage ? 10 : 11, bold, color: { argb: header ? "FFFFFFFF" : "FF173454" } };
+        cell.font = { name: header && /[\u0900-\u097f]/.test(String(cell.value)) ? "Nirmala UI" : "Calibri", size: header && doc.biggerHeadings ? 14 : doc.onePage ? 10 : 11, bold, color: { argb: header ? "FFFFFFFF" : "FF173454" } };
         cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: header ? "FF174660" : bold ? "FFD5F2EA" : r % 2 ? "FFEEF4F7" : "FFFFFFFF" } };
         cell.alignment = data.register && i ? { vertical: "middle", horizontal: "center", shrinkToFit: true } :
           { vertical: "middle", wrapText: true, indent: 1, horizontal: header || u === "text" ? "left" : "right" };

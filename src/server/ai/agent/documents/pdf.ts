@@ -102,6 +102,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
   }
   function table(headers: string[], rows: string[][], right: boolean[], title = "", basis = "", register = false) {
     const font = doc.studentPages || doc.onePage || register || headers.length > 6 ? 9 : 9.5;
+    const headFont = doc.biggerHeadings ? font + 2 : font;
     const weights = headers.map((s, i) => Math.min(2.4, Math.max(1, ...rows.slice(0, 40).map(row => Math.max(row[i].length, s.length) / 14))));
     if (doc.studentPages) weights[0] = 2.5;
     if (headers[0] === "Time") weights[0] = 1.9;
@@ -111,15 +112,15 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     if (blank) basis = "";
     const rowHeight = (row: string[], head = false) => blank && !head ? 34 :
       Math.max(register ? Math.min(48, 330 / (rows.length + 1)) : 0,
-        Math.max(...row.map((v, i) => height(v, widths[i] - 2 * pad, font, head))) + (register || doc.onePage ? 1 : doc.studentPages ? 2 : 6));
+        Math.max(...row.map((v, i) => height(v, widths[i] - 2 * pad, head ? headFont : font, head))) + (register || doc.onePage ? 1 : doc.studentPages ? 2 : 6));
     function draw(row: string[], h: number, index: number) {
       rect(margin, y, w, h, index < 0 ? navy : index % 2 ? light : "#FFFFFF");
       if ((register || blank) && index >= 0) rect(margin, y + h - .5, w, .5, "#94A9B2");
       let x = margin;
       row.forEach((v, i) => {
         if ((register || blank) && i) rect(x, y, .5, h, "#94A9B2");
-        const offset = register || doc.studentPages ? (h - height(v, widths[i] - 2 * pad, font, index < 0)) / 2 : 3.5;
-        if (v) text(v, x + pad, y + offset, widths[i] - 2 * pad, font, index < 0, index < 0 ? "#FFFFFF" : navy, right[i]);
+        const offset = register || doc.studentPages ? (h - height(v, widths[i] - 2 * pad, index < 0 ? headFont : font, index < 0)) / 2 : 3.5;
+        if (v) text(v, x + pad, y + offset, widths[i] - 2 * pad, index < 0 ? headFont : font, index < 0, index < 0 ? "#FFFFFF" : navy, right[i]);
         x += widths[i];
       });
       y += h;
@@ -450,7 +451,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     (doc.landscape ?? doc.blocks.some(b => b.type === "table" && b.columns.length > 6 || b.type === "chart" && b.rows.length > 9));
   page(landscape);
   const register = doc.blocks.some(b => b.type === "table" && b.register);
-  if (!doc.letters && !doc.studentPages) para(doc.title, register ? 15 : 23, true, navy, 3);
+  if (!doc.letters && !doc.studentPages) para(doc.title, doc.biggerHeadings ? 28 : register ? 15 : 23, true, navy, 3);
   if (doc.subtitle) para(doc.subtitle, 11, false, muted);
   if (!doc.letters && !register) y += 7;
   let letter = 0;
@@ -477,7 +478,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
           break;
         }
         room(45);
-        para(b.text, name ? 22 : 14, true, name ? navy : teal);
+        para(b.text, name ? 22 : doc.biggerHeadings ? 18 : 14, true, name ? navy : teal);
         break;
       }
       case "paragraph": case "list":

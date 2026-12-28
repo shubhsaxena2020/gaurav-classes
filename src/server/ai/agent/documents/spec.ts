@@ -38,7 +38,7 @@ export const fileSpec = z.strictObject({
     header: unused(z.number().int().positive()), headings: unused(z.array(short).min(1).max(32)),
     fill: z.boolean().optional(), replace: unused(z.boolean()),
   })).describe("Match an attached example. Use read_attachment first. File, sheet and heading row start at 1. For a PDF or photo copy headings in order. For a blank xlsx or docx use fill true. For existing rows use replace true in the original docx, xlsx or pptx format. Use one ungrouped centre table with all needed columns."),
-  landscape: z.boolean().optional(), half_page: z.boolean().optional().describe("Two fee reminders per A4 page"),
+  bigger_headings: unused(z.boolean()), landscape: z.boolean().optional(), half_page: z.boolean().optional().describe("Two fee reminders per A4 page"),
   address: z.boolean().optional().describe("Include the centre address from branch settings"),
   layout: choice(["certificate", "form", "notice", "letter", "receipt", "poster"]),
   blank: z.boolean().optional().describe("Only for an explicitly requested blank timetable"),
@@ -49,8 +49,9 @@ export const fileSpec = z.strictObject({
     z.strictObject({ type: z.literal("list"), items: z.array(z.string().max(800)).min(1).max(100) }),
     z.strictObject({ type: z.literal("table"), ref, columns: unused(z.array(short).min(1).max(32)), caption: unused(short),
       register_month: unused(z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)).describe("YYYY-MM for a blank daily attendance register with names"),
+      top: unused(z.number().int().positive()).describe("Keep only this many table rows after sorting. A query limit only limits the preview."),
       max_rank: unused(z.number().int().positive()).describe("Keep every student up to this rank, including ties"),
-      blank_columns: unused(labelsList), unpaid_only: z.boolean().optional(), sort_by: unused(short), descending: z.boolean().optional() }),
+      exclude_students: unused(labelsList), blank_columns: unused(labelsList), unpaid_only: z.boolean().optional(), sort_by: unused(short), descending: z.boolean().optional() }),
     z.strictObject({ type: z.literal("fields"), labels: labelsList, values: unused(z.array(z.string().trim().max(180)).max(24)) }),
     z.strictObject({ type: z.literal("signatures"), labels: labelsList }),
     z.strictObject({ type: z.literal("blank_table"), caption: short, columns: labelsList, rows: z.number().int().min(1).max(500) }),
@@ -86,6 +87,8 @@ export const fileRequest = fileSpec.partial({ format: true, title: true, blocks:
     batch: unused(short).describe("Keep only this batch in a records table"),
     month: unused(z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)).describe("Reread the requested month, YYYY-MM"),
     target: unused(short).describe("Named file title, kind or ID from this chat. Omit for the last file."),
+    undo: unused(z.boolean()).describe("Open the exact previous version of this download"),
+    chart_first: unused(z.boolean()), exclude_students: unused(labelsList).describe("Omit these students from this table only. Never delete centre records."),
     add_columns: unused(labelsList), remove_columns: unused(labelsList), unpaid_only: z.boolean().optional(),
     sort_by: unused(short), descending: z.boolean().optional(),
   }).optional()).optional().describe("Revise the last download. Use {} to change format, layout or address. Supplied blocks are appended."),
@@ -99,7 +102,7 @@ export type Paper = { type: "paper"; title: string; minutes: number; marks: numb
 export type Grid = { type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds>; register?: boolean; ordered?: boolean; dayTotals?: boolean };
 export type Stat = { label: string; value: Cell; unit: CellType };
 export type Block = Exclude<Input, { ref: string } | { type: "stats" | "questions" | "centre_report" | "parents_meeting" | "my_progress" | "fields" | "signatures" | "blank_table" }> | Grid | { type: "stats"; items: Stat[] } | Paper;
-export type DocumentSpec = { studentPages?: boolean; paperSize?: "A4" | "legal"; marginMm?: number; onePage?: boolean;
+export type DocumentSpec = { pageNumber?: number; pageCount?: number; biggerHeadings?: boolean; studentPages?: boolean; paperSize?: "A4" | "legal"; marginMm?: number; onePage?: boolean;
   logo?: string; address?: string; signature?: string; centre?: string; title: string; subtitle?: string; date: string; blocks: Block[]; landscape?: boolean; letters?: "full" | "half"; slideLimit?: number; print?: PrintLayout; fill?: () => Output };
 export type Output = { bytes: Buffer; parts?: number };
 const month = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
@@ -246,6 +249,19 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
           break;
         }
         let rows = r.rows;
+        if (b.exclude_students?.length) {
+          const ids = b.exclude_students.map(value => {
+            const v = value.toLowerCase();
+            const exact = rows.filter(row => row.student_id === value || row.student?.toString().toLowerCase() === v);
+            const matches = exact.length ? exact : rows.filter(row => row.student?.toString().toLowerCase().startsWith(v + " "));
+            const found = new Set(matches.map(row => row.student_id));
+            const [id] = found;
+            if (found.size !== 1 || typeof id !== "string") throw new UserError("Choose one student by full name from this table.");
+            return id;
+          });
+          b.exclude_students = ids;
+          rows = rows.filter(row => !ids.includes(String(row.student_id)));
+        }
         const limit = b.max_rank;
         if (limit) {
           const rank = column(r, "rank").key;
@@ -262,6 +278,7 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
             (typeof a[key] === "number" && typeof z[key] === "number" ? Number(a[key]) - Number(z[key]) :
               String(a[key] ?? "").localeCompare(String(z[key] ?? ""), "en-IN", { numeric: true })));
         }
+        if (b.top) rows = rows.slice(0, b.top);
         const g = grid({ ...r, rows }, spec.example?.replace ? undefined : b.columns?.map(k => column(r, k)), b.caption);
         if (r.source.args.dataset === "teacher_work") {
           g.columns = g.columns.map(c => c.key === "sum_taken" ? { ...c, label: "Classes taken" } :

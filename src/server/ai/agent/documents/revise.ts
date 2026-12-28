@@ -21,8 +21,13 @@ export async function revise(ctx: ToolCtx, request: Request) {
   if (blocks?.length && !options.slide_limit) delete spec.slide_limit;
   if (spec.blocks[0]?.type === "daily_receipts" && (change.add_columns || change.batch || change.sort_by))
     spec.blocks[0] = { type: "table", ref: spec.blocks[0].ref, columns: ["date", "receipt", "student", "batch", "mode", "received", "refunded", "net"] };
+  if (change.chart_first) {
+    const index = spec.blocks.findIndex(b => b.type === "chart");
+    if (index < 0) throw new UserError("Choose a file that already has a chart.");
+    spec.blocks.unshift(...spec.blocks.splice(index, 1));
+  }
   const table = spec.blocks.find(b => b.type === "table");
-  if (Object.keys(change).some(k => k !== "target" && k !== "month")) {
+  if (change.add_columns || change.remove_columns || change.batch || change.sort_by || change.unpaid_only || change.exclude_students) {
     if (!table) throw new UserError("Choose a file with a records table to change its columns or order.");
     const source = results.get(table.ref)!;
     if (change.batch) {
@@ -45,13 +50,14 @@ export async function revise(ctx: ToolCtx, request: Request) {
       table.caption = choices.join(", ");
       spec.subtitle = undefined;
     }
+    if (change.exclude_students) table.exclude_students = [...(table.exclude_students ?? []), ...change.exclude_students];
     const remove = new Set(change.remove_columns?.map(s => s.toLowerCase()));
     const keep = (k: string) => !remove.has(k.toLowerCase()) && !remove.has(source.columns.find(c => c.key === k)?.label.toLowerCase() ?? "");
     const columns = table.columns ?? source.columns.map(c => c.key);
     const signatures = change.add_columns?.filter(k => table.register_month && /signature$/i.test(k)) ?? [];
     if (signatures.length) spec.blocks.push({ type: "signatures", labels: signatures });
     const added = change.add_columns?.filter(k => !signatures.includes(k)) ?? [];
-    const writeIn = added.filter(k => /^(signature|remarks?|notes?|follow[ _-]?up[ _-]?date|book|received by|photo)$/i.test(k)
+    const writeIn = added.filter(k => /^(हस्ताक्षर|signature|remarks?|notes?|follow[ _-]?up[ _-]?date|book|received by|photo)$/i.test(k)
       && !source.columns.some(c => c.key === k));
     table.columns = [...new Set([...columns.filter(keep), ...added.filter(k => !writeIn.includes(k))])];
     const blanks = [...new Set([...(table.blank_columns ?? []).filter(keep), ...writeIn])];
@@ -76,8 +82,10 @@ export async function revise(ctx: ToolCtx, request: Request) {
     if (b.type === "stats") for (const item of b.items) item.ref = append(item.ref);
     spec.blocks.push(b);
   }
-  return { results, userNumbers: saved.userNumbers, edition: saved.edition,
-    spec: fileSpec.parse({ ...spec, ...options, format: formats?.[0] ?? options.format ?? spec.format }) };
+  // Empty optional arguments sent by the provider must not reset unrelated formatting.
+  const supplied = Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined && v !== 0 && v !== ""));
+  return { parentId: saved.fileId, results, userNumbers: saved.userNumbers, edition: saved.edition,
+    spec: fileSpec.parse({ ...spec, ...supplied, format: formats?.[0] ?? options.format ?? spec.format }) };
 }
 
 // Contact numbers are read for the export only. They never enter the model's result cache.
@@ -115,6 +123,20 @@ export async function fileResults(ctx: ToolCtx, spec: Spec) {
         const [from, to] = range.value;
         r = { ...await records(ctx, "classes", { ...args, period: undefined, from, to }), ref: r.ref };
       }
+    }
+    // A grouped name can represent several people. Join only when every row identifies one scoped student.
+    if (r.source.tool === "query_data" && Array.isArray(args.group_by) && args.group_by.includes("student") &&
+        !r.columns.some(c => c.key === "student_id") && uses.some(b => b.type === "table" &&
+          (b.exclude_students?.length || b.columns?.includes("phone")))) {
+      const detail = await records(ctx, String(args.dataset), { filters: args.filters, period: args.period, from: args.from, to: args.to });
+      const students = Map.groupBy(detail.rows, row => row.student);
+      const rows = r.rows.map(row => {
+        const ids = new Set(students.get(row.student)?.map(item => item.student_id));
+        const [id] = ids;
+        if (ids.size !== 1 || typeof id !== "string") throw new UserError("Use ungrouped student records to distinguish matching names.");
+        return { ...row, student_id: id };
+      });
+      r = { ...r, rows, columns: [...r.columns, { key: "student_id", label: "Student ID", type: "text" }] };
     }
     // Dataset descriptions instruct the model. Keep the actual dates and filters in the file.
     const instructions = r.source.tool === "query_data" &&
