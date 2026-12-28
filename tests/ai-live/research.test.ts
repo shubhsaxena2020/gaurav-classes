@@ -18,6 +18,21 @@ vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "93.184.21
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("research", () => {
+  it("retains the cycle on notices with ordinal eligibility dates and vacancy subtotals",()=>{
+    const notice={url:"https://upsc.gov.in/document.pdf",title:"Notice",date:"",links:[],
+      body:"Academy Examination- I, 2027\nApplications close on 10.02.2027.\fVacancies by Service Male Female Total\n"+
+        "Branch one 170 20 190\nBranch two 130 10 140\nTotal 300 30 330\fOnly candidates born not earlier than 01st July, 2008 and not later than 01st July, 2011 are eligible."};
+    const posts=factsFrom([notice],"Combined vacancy count for Academy 2027")[0];
+    expect(posts.year).toBe(2027);
+    expect(posts.quote).toContain("Male Female Total");
+    expect(posts.quote).toContain("Total 300 30 330");
+    const birth=factsFrom([notice],"Academy 2027 date of birth range")[0];
+    expect(birth.year).toBe(2027);
+    expect(day(birth.quote)).toBe("2008-07-01");
+    expect(day("2nd March, 2028")).toBe("2028-03-02");
+    const advert={...notice,body:"JOIN OUR TEAM: 1350 VACANCIES\f"+"Background. ".repeat(165)+"\n(ADVERTISEMENT NO: ABC/FE/2026-27/03)"};
+    expect(factsFrom([advert],"How many posts in the new notification?")[0]).toMatchObject({year:2026,vacancies:1350});
+  });
   it("marks past windows, today's date and future events without changing the quote",()=>{
     expect(timeContext("Planned for August–September 2026. Result 28.12.2026. Next 02.01.2027.","2026-12-28"))
       .toEqual({today:"2026-12-28",dates:[{value:"2026-12-28",status:"current"},

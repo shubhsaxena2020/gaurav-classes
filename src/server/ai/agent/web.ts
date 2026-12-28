@@ -10,6 +10,7 @@ import { defineTool, registerTool, type ToolCtx } from "./tools";
 import { publicUrl } from "./web-fetch";
 import { official, readPage, sourceTitle } from "./web-reader";
 import { search } from "./web-search";
+import { boards } from "./web-notices";
 
 const restricted = /\b(?:(?:phone|mobile|contact)[\s-]*(?:no|numbers?)|(?:his|her|their|\w+'s) (?:address|number)|contact details|home address|email address|passwords?|porn\w*|adult videos?|gambling|betting|movie times|how to (?:hack|harm|kill)|make (?:a )?bomb)\b/i;
 const evidence = "Use only facts supported by a page you read. Cite that source for exam dates, vacancies and cut-offs. If unsupported, say you could not verify them.";
@@ -40,7 +41,9 @@ export async function guard(ctx: ToolCtx, topic: string, page = false) {
           [...clean.replace(/[\s().+-]/g, "").matchAll(/(?=(\d{10}))/g)].some(m => phones.has(m[1]))
         : boundary.out(clean) !== clean || /(?:\d[\s().+-]*){10}/.test(clean);
       if (privateData || joinedName || (family && restricted.test(clean)) ||
-          /(?:stu|phone|email)_[a-z]+_\d+|\bR\d+\b|\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b/i.test(clean))
+          /(?:stu|phone|email)_[a-z]+_\d+|\bR\d+\b/i.test(clean) ||
+          (/\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b/i.test(clean) &&
+            !(page && boards.some(b=>b.seeds.includes(raw)))))
         throw new UserError("Please leave names, contact details and record references out of web requests.");
       if (!/%[0-9a-f]{2}/i.test(value)) return;
       value = decodeURIComponent(value).normalize("NFKC");
@@ -91,6 +94,8 @@ registerTool(defineTool({
   schema: z.strictObject({ url: z.string().trim().max(2048), focus: z.string().trim().max(300).optional() }),
   async prepare(ctx, { url, focus }) {
     const topic = focus || "";
+    const timeout=AbortSignal.timeout(15000);
+    const deadline=ctx.signal?AbortSignal.any([ctx.signal,timeout]):timeout;
     let manual = "";
     try {
       const turn = sourceGroup(ctx);
@@ -100,20 +105,20 @@ registerTool(defineTool({
         if (ctx.tainted && !turn.leads.has(address) && !turn.card.items.some(i=>i.url===address) && !ctx.userText?.includes(address))
           throw new UserError("Please supply the public link yourself.");
         if (ctx.userText?.includes(address) || turn.leads.has(address)) manual = address;
-        const first = turn.evidence.get(address) ?? await readPage(url, topic, check, ctx.signal);
+        const first = turn.evidence.get(address) ?? await readPage(url, topic, check, deadline);
         if (!first.thin || !topic || !official(publicUrl(url).hostname)) return first;
         // A script-only homepage may have nothing but a title. Never send raw chat text.
         const host = publicUrl(first.url).hostname;
         const query = "site:" + host + " " + topic;
         (await guard(ctx, topic))(query);
-        const results = await search(query, ctx.signal);
+        const results = await search(query, deadline);
         const other = results?.find(hit => publicUrl(hit.url).hostname === host && hit.url !== first.url);
         if (other) {
           try {
             const page = await readPage(other.url, topic, address => {
               check(address);
               if (publicUrl(address).hostname !== host) throw Error("Link left the site");
-            }, ctx.signal);
+            }, deadline);
             if (!page.thin) return page;
           } catch { ctx.signal?.throwIfAborted(); }
         }
@@ -135,7 +140,11 @@ registerTool(defineTool({
     } catch (error) {
       ctx.signal?.throwIfAborted();
       if (error instanceof AuthzError || error instanceof UserError) throw error;
-      const message = "I could not read that page. Try uploading a PDF with selectable text.";
+      const code=(error as NodeJS.ErrnoException)?.code??"";
+      const message = timeout.aborted || /TIMEOUT|ABORT_ERR|ETIMEDOUT/.test(code) || (error as Error)?.name==="TimeoutError"
+        ? "The site took too long to respond. Open the official link or try again later."
+        : /CERT|TLS|SSL/.test(code) ? "I could not verify the site's secure connection. Please check with the publisher."
+        : "I could not read that page. Try uploading a PDF with selectable text.";
       if (manual) return {kind:"answer",card:{type:"sources",items:[{title:"Open manually",url:manual,quote:message}]},
         model:{unavailable:true,message,manual,instruction:"This page was not read. Give the manual link only. Never infer its contents."}};
       return { kind: "error", message };

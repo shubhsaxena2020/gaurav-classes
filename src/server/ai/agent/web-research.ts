@@ -15,6 +15,13 @@ import { readPictures } from "./attachment-vision";
 import { dailyNews, makeQuiz, releases } from "./web-daily";
 
 type Page = Awaited<ReturnType<typeof researchPage>>;
+class MissingEvidence extends UserError {}
+function matchesExam(page: Page, plan: string) {
+  const role=/\b(?:PO|probationary officers?)\b/i;
+  const other=/\b(?:junior associates?|clerks?|specialist officers?)\b/i;
+  const heading=page.title+" "+page.body.slice(0,1800);
+  return !role.test(plan) || other.test(plan) || role.test(heading) || !other.test(heading);
+}
 const input = z.strictObject({ question: z.string().trim().min(3).max(600),
   currentAffairs: choice(["today","this_week"]).describe("Only for a quiz made from the news. Use auto for every other question."),
   quizSize: unused(z.number().int().min(1).max(10)).describe("Questions in a news quiz, zero when it is not a news quiz"),
@@ -53,6 +60,13 @@ function excerpts(body: string, terms: Set<string>, budget: number, question: st
   const parts = new Map<string,number>();
   let page = 1;
   let current = "";
+  // Keep a short vacancy table with its headers. Adjacent subtotals are not job titles.
+  if (/\b(?:vacanc(?:y|ies)|posts)\b/i.test(question)) {
+    for (const [i,sheet] of body.split("\f").entries()) {
+      const table=sheet.match(/\bvacancies\b[^.]{0,620}?\btotal(?:\s+\d[\d,]*){3,10}\b/i);
+      if(table)parts.set(table[0],i+1);
+    }
+  }
   // A short category table often ends with one or two rows beyond the usual passage limit.
   const width=/cut[ -]?offs?/i.test(question)?480:260;
   // PDF line wraps can split the subject, date range and verb into separate evidence rows.
@@ -64,7 +78,7 @@ function excerpts(body: string, terms: Set<string>, budget: number, question: st
       continue;
     }
     for (const piece of line.match(/.{1,260}(?:\s|$)|.{1,260}/gu) ?? []) {
-      if (current && (/^category\s+cut[ -]?offs?\b/i.test(piece) ||
+      if (current && (/^(?:category\s+cut[ -]?offs?|application fee|age limits?|fee\s*:)/i.test(piece) ||
           current.length > 60 && current.length + piece.length > width)) {
         if (!parts.has(current)) parts.set(current, page);
         current = "";
@@ -145,7 +159,7 @@ export function factsFrom(pages: Page[], question: string, total = 9000) {
     const amount = metric ? Number((metric[1] ?? metric[2]).replaceAll(",", "")) : null;
     const eventDate = day(quote);
     const subject = (quote.match(/\b(?:SSC\s+(?:CGL|CHSL)|UPSSSC\s+PET|IBPS\s+PO|Bank\s+PO|UPSC|RRB\s+NTPC)\b/i)?.[0] ?? "").toUpperCase();
-    const heading = page.body.slice(0,1400).match(/^[^\n\f]{0,110}\b(?:exam(?:ination)?|recruitment)[, –-]+(20\d\d)\b/im);
+    const heading = page.body.slice(0,3500).match(/^[^\n\f]{0,110}\b(?:(?:exam(?:ination)?|recruitment)(?:\s*[-–]\s*[IVX]+)?[, –-]+|advertisement no[^\n\f]{0,45}?\/)(20\d\d)\b[^\n\f]{0,18}/im);
     const noticeYear = heading?.[1];
     // Preserve the document heading with the excerpt when a later page only gives the field.
     if (heading && passages[0].startsWith("[PDF p.") && !passages[0].includes(heading[0]))
@@ -196,7 +210,9 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
   const budget = depth === "quick" ? 3000 : depth === "deep" ? 9000 : 7000;
   const board=boardFor(question);
   const year=sourceYear(question);
-  const copies=board ? await storedPages(ctx.db,board,check).catch(()=>[]) : [];
+  const records=board ? await storedPages(ctx.db,board,check).catch(()=>[]) : [];
+  // One recruitment portal may list several different jobs in the same month.
+  const copies=records.filter(p=>matchesExam(p,question));
   const matched=factsFrom(copies,question,budget).filter(f=>
     (!year||f.year===year||f.quote.includes(String(year))) && fieldScore(f.quote,question)>=20);
   const recent=matched.filter(f=>f.checkedAt && Date.now()-f.checkedAt<listingLifetime);
@@ -214,7 +230,7 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
       return { facts:factsFrom(hits,question,budget), opened:hits.length, searched:0 };
   }
   const stop = new AbortController();
-  const end = deadlines.get(ctx) ?? Date.now() + (depth === "deep" ? 25000 : depth === "quick" ? 9500 : 19000);
+  const end = deadlines.get(ctx) ?? Date.now() + (depth === "deep" ? 25000 : board ? 11500 : depth === "quick" ? 9500 : 19000);
   deadlines.set(ctx, end);
   const left = end - Date.now();
   if (left < 3500) throw new UserError("Research time is up. Use only the pages already read and say what is still missing. Do not search again.");
@@ -265,7 +281,8 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
     // A script-only listing may have no readable anchors on the first visit.
     if(!matched.length)for(const url of board.seeds.slice(0,2))early.push(read(url).catch(()=>{}));
   };
-  const slow=board ? setTimeout(fallback,3500) : undefined;
+  // Start the official reads on the next tick. A large PDF needs the full quick budget.
+  const slow=board ? setTimeout(fallback,0) : undefined;
   for (let i = 0; i < plan.length && !signal.aborted; i += 3) {
     await Promise.allSettled(plan.slice(i,i+3).map(async (q,j) => {
       const hits = await track(ctx, "Searching " + (i+j+1) + " of " + plan.length + " · " + q, () => search(q, signal));
@@ -284,7 +301,7 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
   searchesDone.resolve();
   enough();
   await Promise.allSettled(early);
-  if (!connected && !pages.size && !matched.length) throw new UserError("Web search is unavailable. I couldn’t verify this. Please send a public notice or PDF.");
+  if (!connected && !pages.size && !matched.length) throw new MissingEvidence("Web search is unavailable. I couldn’t verify this. Please send a public notice or PDF.");
   const main = [...leads.values()].filter(h => !tried.has(h.url)).sort(order);
   if (!pages.size) await Promise.allSettled(main.slice(0,2).map(hit => read(hit.url)));
   // Only the first set of pages can supply a link. Never recurse from a follow-up.
@@ -310,9 +327,10 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
     } catch { ctx.signal?.throwIfAborted(); } // Keep the first evidence if refinement fails.
   }
   ctx.signal?.throwIfAborted();
-  const facts = factsFrom([...pages.values()], question, budget);
+  const usable=[...pages.values()].filter(p=>matchesExam(p,question) && (!board || rank(p.url)===2));
+  const facts = factsFrom(usable, question, budget);
   if(board){
-    const confirmed=[...pages.values()].filter(p=>board.subject.test(p.title+" "+p.body.slice(0,2000)));
+    const confirmed=usable.filter(p=>board.subject.test(p.title+" "+p.body.slice(0,2000)));
     await saveNotices(ctx.db,board,confirmed).catch(()=>{});
   }
   if(matched.length && !facts.some(f=>fieldScore(f.quote,question)>=20))
@@ -360,9 +378,9 @@ registerTool(defineTool({
       const { facts: readings, opened, searched } = resultSet;
       const stored="stored" in resultSet && resultSet.stored;
       const facts = readings.map(({checkedAt,...fact})=>({...fact,
-        title:stored&&checkedAt?sourceTitle(fact.title+" · saved copy "+todayIST(new Date(checkedAt)),checkedAt):fact.title,
+        title:stored&&checkedAt?sourceTitle(fact.title+" · saved copy",checkedAt):fact.title,
         ...timeContext(fact.passages.join(" "),todayIST(ctx.now))}));
-      if (!facts.length) throw new UserError("I couldn’t verify this from the available public pages. Please share a source.");
+      if (!facts.length) throw new MissingEvidence("I couldn’t verify this from the available public pages. Please share a source.");
       const result = ctx.results?.add({ title: args.question, basis: "Public sources · official and newer evidence first", asOf: ctx.now.toISOString(),
         source: { tool: "research", args }, columns: [
           { key: "title", label: "Source", type: "text" }, { key: "date", label: "Published", type: "date" },
@@ -374,17 +392,23 @@ registerTool(defineTool({
       for (const { title, url, quote, checkedAt, official, passages } of readings) {
         group.evidence.set(url,{title,url,quote,official,excerpts:passages.join("\n"),thin:false});
         if (!group.card.items.some(i => i.url === url)) group.card.items.push({
-          title:sourceTitle(stored&&checkedAt?title+" · saved copy "+todayIST(new Date(checkedAt)):title,checkedAt), url, quote });
+          title:sourceTitle(stored&&checkedAt?title+" · saved copy":title,checkedAt), url, quote });
       }
       const card = group.sent ? undefined : group.card;
       group.sent = true;
       return { kind: "answer", card, model: { ref: result?.ref, searched, opened, facts,
         timing:"Past windows are over. Say was planned and the window is over. Prefer later result or admit-card notices with actual dates. Do not read the same URL twice.",
-        savedCopy:stored?"The Sources card already shows when this was checked. Quote the requested line verbatim with its field label. Keep times exactly as printed in 24-hour notation. For category totals copy every category including the final row, without section scores. No extra dates, page numbers or repeated citations. Do not claim a fresh search or that no update exists.":undefined,
+        savedCopy:stored?"The Sources card already shows when this was checked. Quote just the requested line verbatim with its field label. Keep times exactly as printed in 24-hour notation. For a total give only the total. Never assign column names from a flattened table. For a category list copy every category including the final row. No extra dates, page numbers or repeated citations. Do not claim a fresh search or that no update exists.":undefined,
         instruction: "Answer now from the passages. Link every fact. For comparisons give a short table with PDF page numbers and identify missing fields. For exam dates quote the conducted sentence with both complete dates exactly as printed. For a cut-off name the cycle on the score sheet and stage. Never label an older cycle latest if a newer cycle is mentioned. Prefer current official evidence and state disagreements. Count verified points and offer Find more if short. Never infer missing figures, dates or unclear scans." } };
     } catch (e) {
       ctx.signal?.throwIfAborted();
       const summary = e instanceof UserError ? e.message : "The search did not finish. I could not verify these facts.";
+      const board=boardFor(args.question);
+      if (board && e instanceof MissingEvidence && !args.currentAffairs) {
+        const message="I could not verify this in a public notice. Check the official "+board.name+" listing.";
+        return {kind:"answer",card:{type:"sources",items:[{title:"Open official listing",url:board.listing,quote:message}]},
+          model:{unavailable:true,message,manual:board.listing,instruction:"Give the official link for a manual check. Do not give any figure or claim to have read this listing."}};
+      }
       return { kind: "answer", summary, model: { unavailable: true, message: summary,
         instruction: "No supporting pages. Answer only that you could not verify it. Never fill gaps from memory. Offer Find more." } };
     }

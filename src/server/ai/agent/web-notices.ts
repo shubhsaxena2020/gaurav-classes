@@ -10,8 +10,11 @@ export const boards:Board[] = [
   { name:"SSC", subject:/\bcgl\b|combined graduate level/i, listing:"https://ssc.gov.in/home/notice-board", seeds:[
     "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/Notice_of_adv_cgl_2026.pdf",
     "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/writeup_04112026.pdf"] },
-  { name:"IBPS", subject:/\b(?:ibps|bank)\b.*?(?:\bpo\b|probationary officer|management trainee)/i, listing:"https://www.ibps.in/index.php/management-trainees-xvi/", seeds:[
+  { name:"CHSL", subject:/\bchsl\b|combined higher secondary/i, listing:"https://ssc.gov.in/home/notice-board", seeds:[
+    "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/Notice_of_adv_chsl_2025.pdf"] },
+  { name:"IBPS", subject:/\bibps\b.*?(?:\bpo\b|probationary officer|management trainee)|\bCRP[- ]*PO\s*\/\s*MT/i, listing:"https://www.ibps.in/index.php/management-trainees-xvi/", seeds:[
     "https://www.ibps.in/wp-content/uploads/4_Process-for-Arriving-at-Standard-Scores-in-the-Online-CWE-After-ME.pdf",
+    "https://www.ibps.in/wp-content/uploads/Detailed-Notification_CRP-PO-XVI_Final_V1_30.06.2026.pdf",
     "https://www.ibps.in/wp-content/uploads/Corrigendum-CRP-PO_MT-XVI_Vacancy_Update3.pdf"] },
   { name:"RRB", subject:/ntpc|non.technical popular/i, listing:"https://www.rrbkolkata.gov.in/", seeds:[
     "https://www.rrbkolkata.gov.in/file/CBT-1%20Tentative%20Exam%20Date%2006%202025%20NTPC%20Graduate%20English.pdf",
@@ -23,8 +26,11 @@ export const boards:Board[] = [
     "https://upsc.gov.in/uploads/2026/09/Notif-NDANA-I-27-Engl-02122027.pdf"] },
   { name:"Airforce", subject:/afcat|air ?force/i, listing:"https://www.careerairforce.gov.in/notification", seeds:[
     "https://www.careerairforce.gov.in/sites/default/files/2026-11/Notification-for-AFCAT-2027.pdf"] },
-  { name:"TGT", subject:/\btgt\b|trained graduate teacher/i, listing:"https://upessc.up.gov.in/", seeds:[
-    "https://upessc.up.gov.in/Notice/47ad-baf9-4893-45ef-1f16.pdf"] },
+  { name:"TGT", subject:/\btgt\b|trained graduate teacher/i, listing:"https://upessc.up.gov.in/", seeds:[] },
+  { name:"CTET",subject:/\bctet\b|central teacher eligibility test/i,listing:"https://ctet.nic.in/information-bulletin/",seeds:[
+    "https://cdnbbsr.s3waas.gov.in/s3443dec3062d0286986e21dc0631734c9/uploads/2026/05/202605111250310617.pdf"] },
+  { name:"SBI",subject:/\bsbi\b|state bank of india/i,listing:"https://sbi.bank.in/web/careers/current-openings",seeds:[
+    "https://sbi.bank.in/documents/77530/57941334/18062026_1_Detailed_Adv.2026.pdf/1f1a9532-8a2f-6e59-08a0-616d62a497b1"] },
 ];
 // Scope the document index to the public plan after the planner chose research.
 export function boardFor(plan:string){
@@ -34,7 +40,7 @@ export function boardFor(plan:string){
 function site(board:Board,url:string){
   const u=publicUrl(url);
   return u.protocol==="https:" && !u.search && official(u.hostname) &&
-    u.hostname.replace(/^www\./,"")===publicUrl(board.listing).hostname.replace(/^www\./,"");
+    (board.seeds.includes(u.href) || u.hostname.replace(/^www\./,"")===publicUrl(board.listing).hostname.replace(/^www\./,""));
 }
 export async function storedPages(db:DB,board:Board,check:(address:string)=>void) {
   const result=await db.execute(sql`SELECT url,title,body,checked FROM ai_public_notices
@@ -52,7 +58,7 @@ export async function saveNotices(db:DB,board:Board,pages:Page[]){
   await db.execute(sql`CREATE TABLE IF NOT EXISTS ai_public_notices
     (url text PRIMARY KEY, board text NOT NULL, title text NOT NULL, body text NOT NULL, checked bigint NOT NULL)`);
   for(const p of safe)await db.execute(sql`INSERT INTO ai_public_notices(url,board,title,body,checked)
-    VALUES(${p.url},${board.name},${p.title},${p.body},${p.checkedAt})
+    VALUES(${p.url},${board.name},${p.title.replaceAll("\0"," ")},${p.body.replaceAll("\0"," ")},${p.checkedAt})
     ON CONFLICT(url) DO UPDATE SET title=excluded.title,body=excluded.body,checked=excluded.checked
     WHERE ai_public_notices.checked < excluded.checked`);
   await db.execute(sql`DELETE FROM ai_public_notices WHERE url IN
