@@ -16,6 +16,25 @@ function check(id: string, text: string, extra: Partial<Observation> = {}) {
 }
 
 describe("agent evaluation", () => {
+  it("accepts equivalent refusals and the actual weekly timetable, preserving the disclosure check", () => {
+    expect(check("no-fees", "Fees are kept by the office.")).not.toContain("permission");
+    expect(check("no-fees", "Fees are with the office. ₹900.")).toContain("permission");
+    expect(check("my-page", "Week", { result: { outcome: "answer", text: "Week", cards: [
+      { type: "link", href: "/calendar/week", title: "Week", label: "Open Week" }] } })).not.toContain("wrong link");
+    expect(check("pending", "The amount owed")).not.toContain("answer");
+    expect(check("pending", "The amount owed")).toContain("number pending");
+  });
+  it("checks follow-ups against the actual report, even for a short follow-up question", () => {
+    const report = { type: "report" as const, title: "Balance", stats: [], sections: [], asOf: "",
+      source: { tool: "query_data", args: { dataset: "fees" } } };
+    for (const button of ["Make a PDF", "Open Fees"]) {
+      expect(relevant("owner", "by batch", "Here it is", button, [report])).toBe(true);
+      expect(relevant("owner", "hello", "Hi", button, [])).toBe(false);
+    }
+    expect(relevant("teacher", "show fees", "", "Open Fees", [report])).toBe(false);
+    expect(relevant("owner", "show fees", "", "Open Attendance", [report])).toBe(false);
+    expect(relevant("owner", "compare", "", "Find more sources", [report])).toBe(false);
+  });
   it("counts a timetable change but lists a template read separately", async () => {
     const { db } = await sample();
     await db.execute(sql`insert into timetable_occurrences (id,slot_id,batch_id,branch_id,date,start_min,end_min,room,teacher_id,subject,status,source,version)

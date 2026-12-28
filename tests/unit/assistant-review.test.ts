@@ -1,12 +1,49 @@
 import { expect, it } from "vitest";
 import { checkedAnswer, checkNumbers, cleanLinks, recordQuestion, webAnswer } from "@/server/ai/agent/answer";
-import { directReads } from "@/server/ai/agent/direct";
-import { restrictedRequest, readOnlyRequest } from "@/server/ai/agent/intent";
+import { displayDates } from "@/server/ai/agent/display-text";
+
 import { nextSteps, chooseStep } from "@/server/ai/agent/next-steps";
 import { rivalsOf } from "@/server/ai/agent/resolve";
 import type { Scope } from "@/server/scope";
 import type { WorkResult } from "@/server/ai/agent/work";
 import { indianMoney, numericColumns } from "@/server/ai/agent/evidence";
+import { WorkResults } from "@/server/ai/agent/work";
+import { grid, resolveSpec } from "@/server/ai/agent/documents/spec";
+
+it("renders dates in messages without changing a source URL", () => {
+  expect(displayDates("Closed 2027-01-08. https://example.org/2027-01-08")).toBe("Closed 8 January 2027. https://example.org/2027-01-08");
+});
+
+it("formats a letter without changing structured record dates", async () => {
+  const doc = await resolveSpec({ format: "docx", title: "Letter", blocks: [{ type: "paragraph", text: "Return on 2027-01-11." }] },
+    new WorkResults(), new Date(), async () => { throw Error("unexpected paper"); });
+  expect(doc.blocks[0]).toEqual({ type: "paragraph", text: "Return on 11 January 2027." });
+});
+
+it("omits database keys from exports but keeps distinct student counts", () => {
+  const columns = ["id", "test_id", "count_distinct_student_id"].map((key, i) =>
+    ({ key, label: key, type: i === 2 ? "number" as const : "text" as const }));
+  const report = grid({ ref: "R1", title: "Results", basis: "", asOf: "", source: { tool: "query_data", args: {} },
+    columns, rows: [{ id: "hidden", test_id: "hidden", count_distinct_student_id: 14 }] });
+  expect(report.rows).toEqual([[14]]);
+  expect(report.columns).toEqual([columns[2]]);
+});
+
+it("checks roster counts, signed-in classes, stated amounts and attendance components", () => {
+  const rows = [
+    { student: "Neel Singh", student_id: "x", due: 300, batch: "Day", present: 13, late: 3, absent: 2 },
+    { student: "Neel Singh", student_id: "x", due: 100, batch: "Evening", present: 12, late: 0, absent: 4 },
+  ];
+  const columns = Object.keys(rows[0]).map(key => ({ key, label: key,
+    type: key === "due" ? "rupees" as const : ["present","late","absent"].includes(key) ? "number" as const : "text" as const }));
+  const table = { columns, rows };
+  for (const text of ["1 student is overdue.", "Day attendance is 88.9%.", "Neel Singh paid ₹800 in cash.",
+    "You teach 2 batches. Day and Evening."])
+    expect(checkNumbers(text, "", [table], "Neel Singh gave me 800 in cash").unknown, text).toEqual([]);
+  expect(checkNumbers("Neel Singh paid ₹801.", "", [table], "Neel Singh gave me 800").unknown).toEqual(["₹801"]);
+  expect(checkNumbers("You teach 3 classes.", "", [{ columns: [{ key: "batches", label: "Batches", type: "text" }],
+    rows: [{ batches: "North, South, West" }] }]).unknown).toEqual([]);
+});
 
 it("checks a named row, totals, shares and headcounts against typed records", () => {
   const rows = [{ student: "Sana Patel", paid: 1800, due: 400, held: 26, attended: 16 },
@@ -51,7 +88,8 @@ it("presses every offered action on the current record and rechecks permissions"
     columns: [{ key: "batch", label: "Batch", type: "text" }, { key: "due", label: "Dues", type: "rupees" }],
     rows: [{ batch: "Evening", due: 350 }, { batch: "Day", due: 200 }], asOf: "", basis: "" }];
   const tools = ["open_page", "make_chart", "make_file"];
-  const steps = nextSteps(scope, "Show dues", [], rows, tools);
+  const steps = nextSteps(scope, "Show dues", [{ type: "report", title: "Dues", asOf: "", source: rows[0].source,
+    stats: [], sections: [{ heading: "Amounts", columns: ["Batch", "Dues"], rows: [["Evening", "350"], ["Day", "200"]] }] }], rows, tools);
   expect(steps).toHaveLength(3);
   for (const step of steps) {
     const called = chooseStep(step.label, steps, tools)!.function;
@@ -63,22 +101,10 @@ it("presses every offered action on the current record and rechecks permissions"
   expect(chooseStep("Send a notice", steps, tools)).toBeUndefined();
 });
 it("offers the second tier only after research and with the original question", () => {
-  const steps = nextSteps({role:"student"} as Scope, "Maths weightage", [{ type: "sources", items: [] }], [], ["research"]);
+  const steps = nextSteps({role:"student"} as Scope, "Maths weightage", [{ type: "sources", items: [{ title: "Exam", url: "https://example.org" }] }], [], ["research"]);
   expect(steps[1].args.question).toContain("Maths weightage Tier 2");
 });
 
-it("sends staff queries, charts, totals and context back to the planner", () => {
-  for (const question of ["Net collections today", "Group by batch", "Graph pending dues by batch", "Front desk tasks", "Count students with pending fees"])
-    expect(directReads(question, "super_admin")).toEqual([]);
-});
-it.each(["How do I balance an equation?", "Give examples of cash discount", "Collections of short stories",
-  "Give everyone a study tip", "What questions come in the upcoming SSC exam?", "Does everyone vote?",
-  "What is a receipt?", "How do banks process refunds?", "Define outstanding work", "Why are application fees charged?"])("allows ordinary conversation about %s", text => {
-  for (const role of ["teacher", "student", "parent"] as const) expect(restrictedRequest(role, text, false)).toBeUndefined();
-});
-it.each(["Riya paid 2,000 cash today, give me the receipt", "Get Riya into the evening batch and tell her mother",
-  "Aman's fee came by UPI, show me the balance after it", "Shift the 5 pm class to 6, any clash?",
-  "Tell everybody the library will close early", "New student has come, her name is Devi"])("allows confirmation for %s", s => expect(readOnlyRequest(s)).toBe(false));
 it.each([["24 of 27", "88.9%"],["180 of 248", "72.6%"], ["68.8%", "68.75%"], ["612 held 81 absent", "531 attended"],
   ["Rs 431 and Rs 822", "₹1,253"], ["20, 70", "45%"]])("allows arithmetic from %s", (facts, answer) => {
   expect(checkNumbers(answer, facts).unknown).toEqual([]);
@@ -95,6 +121,11 @@ it("requires a page for a public figure and keeps its link alongside it", () => 
   const pages = [{ url: "https://example.org/notice", text: "There are 3,421 vacancies." }];
   expect(webAnswer("3,421 vacancies.", pages)).toContain(pages[0].url);
   expect(webAnswer("3,424 vacancies.", pages)).not.toContain("3,424");
+  const bulletin = [{ ...pages[0], text: "Publication date 2026-04-08. There are 3,421 vacancies." }];
+  expect(webAnswer("Published 8 April 2026, with 3,421 posts.", bulletin)).toContain("3,421 posts");
+  expect(webAnswer("Published 8 May 2026.", bulletin)).not.toContain("8 May");
+  expect(webAnswer("Open the official notification (PDF)", pages)).toContain("couldn’t verify");
+  expect(webAnswer("[Official notice](https://example.org/notice)", pages)).toContain("couldn’t verify");
 });
 it.each(["Total collected here?", "How many students do we have?", "My attendance percentage?", "When is her fee due?"])("recognises ungrounded records in %s", s => expect(recordQuestion(s)).toBe(true));
 

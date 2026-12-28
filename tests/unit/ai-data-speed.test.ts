@@ -1,3 +1,4 @@
+import { measureGaps } from "./ai-measure";
 import { beforeAll, expect, it, afterAll } from "vitest";
 import { sql } from "drizzle-orm";
 import { DEMO_IDS as ids } from "@/db/seed";
@@ -12,6 +13,7 @@ import { WorkResults } from "@/server/ai/agent/work";
 import { scaleDatabase } from "./ai-scale";
 import { addDays, todayIST } from "@/lib/money";
 
+let gaps: ReturnType<typeof measureGaps>;
 let ctx: ToolCtx, queries = 0;
 const measurements: { task: string; ms: number; sql: number; target: number }[] = [];
 async function measure<T>(task:string, target:number, max:number, run:()=>Promise<T>) {
@@ -23,9 +25,10 @@ async function measure<T>(task:string, target:number, max:number, run:()=>Promis
   expect(queries,task).toBeLessThanOrEqual(max);
   return result;
 }
-afterAll(() => console.table(measurements));
+afterAll(() => { const timing = gaps?.stop(); console.table(measurements.map(m => ({ ...m, ...timing }))); });
 beforeAll(async () => {
   ctx = await scaleDatabase(()=>{ queries++; });
+  gaps = measureGaps();
 });
 
 const cases: [string, Record<string,unknown>, number][] = [

@@ -80,6 +80,7 @@ async function completion(res: Response, onText: (text: string) => void, progres
   const calls = new Map<number, ToolCall>();
   let content = "";
   function accept(chunk?: Chunk) {
+    if (chunk?.content?.trim() || chunk?.tool_calls?.some(c => c.function?.name || c.function?.arguments)) progress();
     if (typeof chunk?.content === "string") {
       content += chunk.content;
       if (!calls.size) onText?.(content);
@@ -100,7 +101,6 @@ async function completion(res: Response, onText: (text: string) => void, progres
     try {
       while (!finished) {
         const { done, value } = await reader.read();
-        if (value) progress();
         const lines = (buffer + (value ?? "")).split("\n");
         buffer = done ? "" : lines.pop()!;
         for (const line of lines) {
@@ -142,23 +142,27 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
       if (opts.tools?.length) Object.assign(body, { tools: opts.tools, tool_choice: "auto" });
       const fallback = process.env.AI_FALLBACK_MODEL;
       const models = secondary ? [cfg.model] : [cfg.model, cfg.model];
-      if (fallback && fallback !== cfg.model) models.push(fallback);
+      if (!secondary && fallback && fallback !== cfg.model) models.push(fallback);
       const budget = AbortSignal.timeout(opts.timeoutMs ?? 60_000);
       const parent = opts.signal ? AbortSignal.any([budget, opts.signal]) : budget;
       const primary = new AbortController(), alternate = new AbortController();
       const signal = AbortSignal.any([parent, primary.signal]);
       const stalled = Promise.withResolvers<ChatResult>();
       let timer: ReturnType<typeof setTimeout>, racing = false, visible = false;
+      let attempts = 0, competing = 0;
+      // One shared budget covers retries and hedges. Only a complete reply can
+      // replace an in-flight stream, and a failed competitor cannot cancel it.
       const watch = (ms = 8000) => {
         clearTimeout(timer);
+        if (secondary || signal.aborted || attempts >= 3) return;
         timer = setTimeout(() => {
-          if (signal.aborted || racing) return;
-          if (!fallback || fallback === cfg.model || body.model === fallback) {
-            primary.abort(new AiProviderError("timeout"));
-            return;
-          }
+          if (signal.aborted || attempts >= 3) return;
           racing = true;
-          const other = openAiChat({ ...cfg, model: fallback }, fetchImpl, true);
+          attempts++;
+          competing++;
+          const model = attempts === 2 ? fallback || cfg.model : cfg.model;
+          const other = openAiChat({ ...cfg, model }, fetchImpl, true);
+          watch(5000);
           void other.chat(messages, { ...opts, signal: AbortSignal.any([parent, alternate.signal]), onText: undefined })
             .then(result => {
               if (signal.aborted) return;
@@ -166,7 +170,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
               if (result.content) opts.onText?.(result.content);
               stalled.resolve(result);
             }, error => {
-              if (!alternate.signal.aborted) stalled.reject(error);
+              if (!alternate.signal.aborted && --competing === 0 && attempts >= 3) stalled.reject(error);
             });
         }, ms);
       };
@@ -177,7 +181,8 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
           if (unavailable && model === cfg.model) continue;
           if (racing) return stalled.promise;
           body.model = model;
-          watch(5000);
+          attempts++;
+          watch(4000);
           let partial = false;
           try {
             let res = await post();
@@ -203,7 +208,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
               if (signal.aborted) return;
               visible = partial = true;
               opts.onText?.(text);
-            }, watch);
+            }, () => watch());
           } catch (e) {
             if (signal.aborted) throw signal.reason instanceof AiProviderError ? signal.reason : new AiProviderError("timeout");
             if (partial) { visible = false; opts.onText?.(""); }

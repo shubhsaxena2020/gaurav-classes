@@ -22,6 +22,7 @@ const subscribe = () => () => {};
 
 type ComposerProps = {
   active: boolean;
+  focus?: number;
   pending: boolean;
   disabled: boolean;
   text: string;
@@ -32,10 +33,16 @@ type ComposerProps = {
   stop: () => void;
 };
 
-export function Composer({ active, pending, disabled, text, setText, files, setFiles, send, stop }: ComposerProps) {
+export function Composer({ active, focus, pending, disabled, text, setText, files, setFiles, send, stop }: ComposerProps) {
   const picker = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (focus) {
+      input.current?.focus({ preventScroll: true });
+      input.current?.setSelectionRange(input.current.value.length, input.current.value.length);
+    }
+  }, [focus]);
   const speech = useRef<Recognition | null>(null);
   const [listening, setListening] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -84,7 +91,7 @@ export function Composer({ active, pending, disabled, text, setText, files, setF
     onDragOver={e => { e.preventDefault(); setDragging(true); }}
     onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false); }}
     onDrop={e => { e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files); }}>
-    {files.length > 0 && <ul className="flex flex-wrap gap-1.5 px-2 pt-1">
+    {files.length > 0 && <ul className="flex max-h-24 flex-wrap gap-1.5 overflow-auto px-2 pt-1">
       {files.map((file, i) => <li key={i} className="flex max-w-full items-center gap-1 rounded-xl bg-surface-2 pl-3 text-sm">
         <span className="truncate">{file.name}</span>
         <IconButton type="button" disabled={pending} label={"Remove " + file.name} onClick={() => { setFiles(files.filter((_, j) => j !== i)); setError(""); }}><X size={16} aria-hidden /></IconButton>
@@ -94,7 +101,7 @@ export function Composer({ active, pending, disabled, text, setText, files, setF
       Photos and scanned pages go to the AI service for reading, including any visible names.
     </p>}
     <textarea ref={input} data-autofocus data-testid="assistant-input" aria-label="Message Ask AI"
-      className={"block max-h-[25dvh] w-full resize-none bg-transparent px-3 py-2 text-base leading-6 [field-sizing:content] placeholder:text-muted " + (active ? "min-h-10" : "min-h-14")}
+      className={"block max-h-[min(20dvh,9rem)] w-full resize-none bg-transparent px-3 py-2 text-base leading-6 [field-sizing:content] placeholder:text-muted " + (active ? "min-h-10" : "min-h-14")}
       rows={active ? 1 : 2} maxLength={12000} value={text} onChange={e => { setText(e.target.value); setError(""); }}
       onKeyDown={e => {
         if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {

@@ -1,3 +1,5 @@
+import { displayDates } from "../display-text";
+import { internalId } from "../work";
 import { z } from "zod";
 import { UserError } from "@/lib/errors";
 import { formatDate, formatINR, isRealDate, todayIST } from "@/lib/money";
@@ -74,7 +76,7 @@ export type DocumentSpec = { centre?: string; title: string; subtitle?: string; 
 export type Output = { bytes: Buffer; parts?: number };
 const month = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 export function readableMonths(text: string) {
-  return text.replace(/\b\d{4}-(?:0[1-9]|1[0-2])\b(?!-\d)/g, s => month.format(new Date(s + "-01T00:00:00Z")));
+  return displayDates(text).replace(/\b\d{4}-(?:0[1-9]|1[0-2])\b(?!-\d)/g, s => month.format(new Date(s + "-01T00:00:00Z")));
 }
 export function chartKind(kind: Grid["kind"], labels: Cell[], column?: Column) {
   if (kind !== "line" || column?.type === "date" || /^(month|year|week|weekday|hour|quarter|time)$/i.test(column?.key ?? "")) return kind;
@@ -123,6 +125,8 @@ function measure(r: WorkResult, { label, measure }: z.infer<typeof stat>): Stat 
 }
 
 export function grid(r: WorkResult, columns = r.columns, title = r.title, kind?: Grid["kind"]): Grid {
+  if (kind && internalId(columns[0])) throw new UserError("Choose a name or date for the chart labels.");
+  columns = columns.filter(c => !internalId(c));
   if (Array.isArray(r.source.args.measures) && r.source.args.measures.some(m => m.fn === "avg" &&
     (/(?:^|_)(avg|average|mean|percent|rate)(?:_|$)/i.test(m.column) || columns.some(c => c.key === "avg_" + m.column && c.type === "percent"))))
     throw new UserError("Use underlying counts instead of averaging group rates or averages.");
@@ -151,6 +155,8 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
   const blocks: Block[] = [];
   let budget = 4 * 1024 * 1024;
   const add = (b: Block) => {
+    if (b.type === "heading" || b.type === "paragraph") b = { ...b, text: displayDates(b.text) };
+    if (b.type === "list") b = { ...b, items: b.items.map(displayDates) };
     budget -= Buffer.byteLength(JSON.stringify(b));
     if (budget < 0 || blocks.length >= 5000) throw new UserError("Split this report into smaller files.");
     blocks.push(b);
@@ -199,9 +205,7 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
             (typeof a[key] === "number" && typeof z[key] === "number" ? Number(a[key]) - Number(z[key]) :
               String(a[key] ?? "").localeCompare(String(z[key] ?? ""), "en-IN", { numeric: true })));
         }
-        const visible = (b.columns?.map(k => column(r, k)) ?? r.columns).filter(c =>
-          !/^(?:id|.*_id)$/.test(c.key) || !rows.some(row => /^[\da-f]{8}-[\da-f-]{27}$/i.test(String(row[c.key]))));
-        const g = grid({ ...r, rows }, visible, b.caption);
+        const g = grid({ ...r, rows }, b.columns?.map(k => column(r, k)), b.caption);
         if (r.source.args.dataset === "teacher_work") {
           const taken = g.columns.findIndex(c => c.key === "taken" || c.key === "sum_taken");
           if (taken >= 0 && !g.rows.some(row => Number(row[taken]) > 0)) {
@@ -276,7 +280,7 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
   const letters = spec.blocks[0].type === "fee_reminders" && first?.type === "heading";
   const print = !letters && ["pdf", "docx"].includes(spec.format) ? printLayout(spec, blocks, formatDate(todayIST(now))) : undefined;
   return { print, title: first?.type === "paper" ? (first.keyOnly ? "Answer key and solutions" : "Question paper") : letters ? "Fee reminders" : readableMonths(spec.title),
-    subtitle: first?.type === "paper" || letters ? undefined : spec.subtitle, date: formatDate(todayIST(now)), blocks,
+    subtitle: first?.type === "paper" || letters || !spec.subtitle ? undefined : displayDates(spec.subtitle), date: formatDate(todayIST(now)), blocks,
     letters: letters ? spec.half_page ? "half" : "full" : undefined, landscape: spec.blocks.some(b => b.type === "table" && b.register_month) || spec.landscape };
 }
 

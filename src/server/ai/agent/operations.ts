@@ -92,7 +92,7 @@ registerTool(defineTool({
     const dueOn = when(ctx, a.dueOn);
     if (dueOn < todayIST(ctx.now)) throw new UserError("Please choose a due date from today onwards.");
     return { kind: "preview", payload: { branchId: b.value.branchId, batchId: b.value.id, title: a.title, subject: a.subject, details: a.details ?? "", dueOn },
-      preview: { title: "Assign homework", lines: [{ label: "Batch", value: b.value.name }, { label: "Subject", value: a.subject },
+      preview: { title: "Assign homework", lines: [{ label: "Status", value: "Not assigned → Assigned" }, { label: "Batch", value: b.value.name }, { label: "Subject", value: a.subject },
         { label: "Task", value: a.title }, { label: "Details", value: a.details ?? "—" }, { label: "Due", value: dueOn }] } };
   },
   async execute(ctx, p) {
@@ -194,7 +194,7 @@ export const destinations = ["assistant", "account", "staff", "staff/new", "fees
   "products", "programmes", "remarks", "requests", "shop/orders", "students/new", "syllabus", "system/live", "tests/ai",
   "tests/bank", "tests/new", "timetable/bulk", "timetable/closures", "wins", "plan"] as const;
 const onScreen: Record<string,string> = {
-  assistant: "New chat saves this conversation in Past chats. Use Clear history to erase all your chats.",
+  assistant: "Choose Past chats to find, rename or delete a conversation. New chat keeps earlier messages.",
   account: "Change your password on the Account page. Keep passwords out of chat.",
   staff: "Manage staff logins on the Staff page. Keep passwords out of chat.",
   "staff/new": "Set up the new login privately on the Staff page.",
@@ -218,6 +218,11 @@ registerTool(defineTool({
   schema: z.strictObject({ page: z.enum(destinations) }),
   async prepare(ctx, a) {
     const card = pageFor(ctx, a.page);
+    if (a.page === "learn/notes" && ctx.scope.role === "student") {
+      const { studyTurn } = await import("./study");
+      const notes = await studyTurn(ctx, ctx.userText || card.title, ctx.child, true, "", { intent: "notes" });
+      return { kind: "answer", model: { title: card.title, notes: notes.text }, card: { ...card, text: notes.text }, summary: notes.text };
+    }
     return { kind: "answer", model: { title: card.title }, card, summary: onScreen[a.page] };
   },
 }));

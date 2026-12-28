@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getDb } from "@/db";
 import { activePreferences, preferences } from "@/server/ai/agent/preferences";
+import { chatHome } from "@/actions/assistant-chats";
 import { forgetPreferenceAction } from "@/actions/assistant";
 import { ActionForm, Button } from "@/components/ui";
 import { requirePath } from "@/lib/auth";
@@ -12,7 +13,7 @@ export const maxDuration = 300;
 
 export default async function AssistantPage() {
   const user = await requirePath("/assistant");
-  const facts = await preferences(await getDb(), user.id);
+  const [facts, initial] = await Promise.all([preferences(await getDb(), user.id), chatHome().catch(() => undefined)]);
   const active = new Set(activePreferences(facts));
   return <>
     {facts.length > 0 && <details className="mx-auto mb-1 max-w-[50rem] text-sm">
@@ -28,6 +29,6 @@ export default async function AssistantPage() {
         </li>)}
       </ul>
     </details>}
-    <AssistantChat name={user.name} role={user.role} />
+    <AssistantChat key={initial?.child ?? user.id} initial={initial} name={user.name} role={user.role} />
   </>;
 }

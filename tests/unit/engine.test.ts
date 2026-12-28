@@ -11,7 +11,8 @@ import { seedExam } from "@/db/seed-exam";
 import { pilotAccounts } from "@/db/exam-config";
 import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope, type Scope } from "@/server/scope";
-import { runTurn } from "@/server/ai/agent/loop";
+import { runTurn, clearHistory } from "@/server/ai/agent/loop";
+import { AiProviderError } from "@/server/ai/provider";
 import { scriptedLlm } from "@/server/ai/agent/scripted";
 import { refreshReport } from "@/server/ai/agent/reports";
 import { attachment, paperMaterial, parseAttachment, saveAttachment, notesPdf } from "@/server/ai/agent/files";
@@ -39,6 +40,87 @@ function propose(scope: Scope, name: string, args: object, text = "Please prepar
 }
 
 describe("streaming assistant", () => {
+  it("previews notices with human-readable dates", async () => {
+    const result = await propose(owner, "post_notice", { title: "Holiday 2027-01-09", body: "Closed on 2027-01-09.", target: "all" }, "Post a holiday notice to everyone");
+    const card = result.cards.find(c => c.type === "preview");
+    expect(card?.preview.lines.filter(l => l.value.includes("9 January 2027"))).toHaveLength(2);
+  });
+  it("prepares desk statements using the sole enrolment, payment choice and stated mobile", async () => {
+    const one = await propose(desk, "record_fee", { student: "Aditi Tiwari", amountRupees: 375, mode: "cash" }, "Aditi Tiwari just gave us 375 in cash");
+    expect(one.cards).toContainEqual(expect.objectContaining({ type: "preview", tool: "record_fee" }));
+    const missing = await propose(desk, "ask_user", { question: "How was the payment made?", options: ["Cash", "UPI"] }, "Aditi Tiwari has paid 450");
+    expect(missing.cards).toContainEqual(expect.objectContaining({ type: "choices", options: ["Cash", "UPI"] }));
+    const chosen = await propose(desk, "record_fee", { student: "Aditi Tiwari", amountRupees: 450, mode: "upi" }, "UPI");
+    expect(chosen.cards).toContainEqual(expect.objectContaining({ type: "preview", tool: "record_fee" }));
+    const admission = await propose(desk, "add_student", { name: "Mira Jain", phone: "9999901234" }, "New student has arrived, Mira Jain, mobile 9999901234");
+    const card = admission.cards.find(c => c.type === "preview");
+    expect(card?.tool).toBe("add_student");
+    expect(JSON.stringify(card?.preview)).toContain("Mira Jain");
+    expect(JSON.stringify(card?.preview)).toContain("1234");
+  });
+
+  it("flags external details, keeps the message visible and separates changes", async () => {
+    const attachment = await saveAttachment(db, owner, new File(["Closed on Friday."], "notice.txt"));
+    const answer = await propose(owner, "post_notice", { title: "Friday", body: "Closed on Friday.", target: "all" },
+      "Post a notice that there is no change in timing", [attachment.id]);
+    const card = answer.cards.find(c => c.type === "preview");
+    expect(card?.preview.warnings?.join(" ")).toContain("attachment");
+    expect(card?.preview.lines).toContainEqual({ label: "Message", value: "Closed on Friday." });
+    const tool = toolsFor("super_admin").find(t => t.name === "do_action")!;
+    expect(await tool.prepare({ ...ctx(owner), tainted: true }, { action: "add_student", values: [{}, {}] }))
+      .toMatchObject({ kind: "error", message: expect.stringContaining("separately") });
+  });
+
+  it("names the existing owner of a shared mobile even when the model accepts a duplicate", async () => {
+    const [existing] = await db.select().from(students).where(eq(students.name, "Aditi Tiwari"));
+    const result = await propose(desk, "add_student", { name: "Riya Kapoor", phone: existing.phone, allowDuplicatePhone: true });
+    const preview = result.cards.find(c => c.type === "preview");
+    expect(preview?.preview.lines).toContainEqual({ label: "Shared mobile", value: "This phone number already belongs to " + existing.name });
+  });
+
+  it("uses the linked learner when the planner leaves the report name blank", async () => {
+    const reply = await propose(student, "person_report", { name: "", kind: "student" }, "My results");
+    expect(reply.cards.some(c => c.type === "report")).toBe(true);
+    const other = await runTurn({ ...ctx(student), llm: { ...scriptedLlm(), chat: async () =>
+      ({ content: "I cannot show Aman Shukla.", toolCalls: [] }) } }, "Can I see another learner?");
+    expect(other.text).not.toContain("Aman Shukla");
+  });
+
+  it("keeps raw join keys out of visible query tables", async () => {
+    const result = await propose(teacher, "query_data", { dataset: "tests", show: true }, "List my tests");
+    const report = result.cards.find(c => c.type === "report");
+    expect(report).toBeDefined();
+    expect(JSON.stringify(report?.sections)).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-|"(?:\w+ )?id"/i);
+  });
+
+  it("checks a follow-up operation against the previous computed result", async () => {
+    const maths = (calc: string) => ({ intent: "solve", steps: [{ why: "Apply the operation.", calc }] });
+    const first = await propose(student, "study_help", maths("376 + 259"), "Add 376 and 259");
+    expect(first.text).toContain("635");
+    const next = await propose(student, "study_help", maths("635 - 28"), "Now subtract 28 from the answer");
+    expect(next.text).toContain("607");
+  });
+
+  it("preserves the model's choice of a clarification even for known batch names", async () => {
+    const result = await propose(desk, "ask_user", { question: "Which course?" }, "SSC CGL Morning strength?");
+    expect(result.cards[0]).toMatchObject({ type: "choices", question: "Which course?" });
+  });
+
+  it("limits a student to the test page and never returns a paper or answer key", async () => {
+    const reply = await propose(student, "open_page", { page: "learn/tests" }, "Show the first question on the upcoming mock test.");
+    expect(reply.cards).toEqual([expect.objectContaining({ type: "link", href: "/learn/tests" })]);
+  });
+
+  it("keeps fee records out of teacher tools even on a direct model call", async () => {
+    const result = await propose(teacher, "query_data", { dataset: "fees", show: true }, "Which children have not paid?");
+    expect(result.cards).toEqual([]);
+    expect(toolsFor("teacher").some(t => t.name === "record_fee")).toBe(false);
+  });
+
+  it("keeps private keys out of chat storage", async () => {
+    await expect(runTurn(ctx(owner), "stream key: private-placeholder")).rejects.toThrow(/private keys/);
+  });
+
   it("reads a teacher's report without persisting projected lessons", async () => {
     const count = () => db.$count(timetableOccurrences);
     const before = await count();
@@ -50,8 +132,20 @@ describe("streaming assistant", () => {
 
   it("keeps the collection period and net amount when regrouping the graph", async () => {
     const payments = { dataset: "payments", measures: [{ column: "net", fn: "sum" }], from: todayIST().slice(0, 8) + "01", to: todayIST() };
-    const daily = await propose(owner, "query_data", { ...payments, group_by: ["date"] }, "Graph net collections this month");
-    const grouped = await propose(owner, "query_data", { ...payments, group_by: ["batch"] }, "Graph by batch");
+    async function graph(label: string, text: string) {
+      const calls = [
+        { name: "query_data", arguments: JSON.stringify({ ...payments, group_by: [label] }) },
+        { name: "make_chart", arguments: JSON.stringify({ ref: "R1", label, values: ["sum_net"], kind: "bar" }) },
+      ];
+      await clearHistory(db, owner.userId);
+      return runTurn({ ...ctx(owner), llm: { name: "test", model: "test", async chat() {
+        const fn = calls.shift();
+        return fn ? { content: null, toolCalls: [{ id: fn.name, type: "function" as const, function: fn }] }
+          : { content: "Ready.", toolCalls: [] };
+      } } }, text);
+    }
+    const daily = await graph("date", "Graph net collections this month");
+    const grouped = await graph("batch", "Graph by batch");
     const total = (reply: typeof daily) => {
       const chart = reply.cards.find(c => c.type === "chart");
       expect(chart?.unit).toBe("rupees");
@@ -59,6 +153,18 @@ describe("streaming assistant", () => {
     };
     expect(total(grouped)).toBe(total(daily));
     expect(JSON.stringify(grouped.cards)).toMatch(/batch/i);
+  });
+
+  it("keeps the completed active batch count if the writing call times out", async () => {
+    const result = await runTurn({ ...ctx(owner), llm: { name: "test", model: "test", async chat(messages) {
+      if (messages.at(-1)?.role === "tool") throw new AiProviderError("timeout");
+      return { content: null, toolCalls: [{ id: "count", type: "function" as const, function: { name: "query_data",
+        arguments: JSON.stringify({ dataset: "batches", filters: [{ column: "status", op: "is", value: "active" }],
+          measures: [{ column: "*", fn: "count" }] }) } }] };
+    } } }, "How many running batches are there?");
+    expect(result.text).toMatch(/count.*[1-9]/i);
+    expect(result.text).toContain("took too long");
+    expect(result.offline).toBeFalsy();
   });
 
   it("limits classroom operations and live reports by role", async () => {
@@ -107,6 +213,8 @@ describe("streaming assistant", () => {
       expect(await confirmPending(db, teacher, p!.actionId)).toMatchObject({ ok: true });
     }
     expect((await library())?.items[0].visibility).toBe("live");
+    const notes = await propose(student, "open_page", { page: "learn/notes" }, "Where is our study material?");
+    expect(notes.cards).toContainEqual(expect.objectContaining({ href: "/learn/notes", text: expect.stringContaining((await library())!.items[0].title) }));
     const live = await propose(teacher, "start_live_class", { batch, title: "Maths review" });
     expect(live.outcome).toBe("preview");
   });
