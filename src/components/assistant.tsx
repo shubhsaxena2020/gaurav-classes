@@ -152,7 +152,7 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
 
   // A reload loses the response stream, but the server still owns the claimed turn.
   useEffect(() => {
-    if (!waiting || thread === undefined) return;
+    if (!waiting || thread === undefined || status !== null) return;
     return watchReply(() => openChat(thread), next => {
       const tail = next.at(-1);
       if (tail?.working) { setNotice(""); return false; }
@@ -163,7 +163,7 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
       setNotice(expired ? "Couldn’t reconnect after a minute. Check your connection and reopen this chat to see if the reply was saved." : "Reconnecting to this chat…");
       if (expired) setMsgs(prev => prev.map(m => m.id === waiting ? { ...m, working: false } : m));
     });
-  }, [waiting, thread]);
+  }, [waiting, thread, status]);
 
   const activeId = useRef("");
   async function stopTurn() {
@@ -380,14 +380,14 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
             <div key={m.id} className="space-y-3" data-testid="assistant-reply" data-offline={m.offline || undefined}>
               {m.stopped && <p className="text-sm text-muted">Stopped.</p>}
               {pending && m === last && <WorkSteps steps={m.steps} pending />}
-              {m.content && <Answer text={m.content} cards={m.cards} role={role} question={msgs[index - 1]?.content} standalone={!m.cards.length && !m.error && !m.stopped && (!pending || m !== last)} />}
+              {m.content && <Answer text={m.content} cards={m.cards} role={role} question={msgs[index - 1]?.role === "user" ? msgs[index - 1].content : undefined} standalone={!m.cards.length && !m.error && !m.stopped && (!pending || m !== last)} />}
               {m.cards.map((c, i) => c.type === "result" ? <ResultCard key={i} c={c} />
                 : c.type === "preview" ? <PreviewCard role={role} key={c.actionId} c={c} settled={settled[c.actionId]} onSettled={onSettled} />
                 : c.type === "choices" ? m === last && !m.stopped && !pending && <ChoicesCard key={i} c={c} onPick={send} disabled={disabled} />
                 : <RichResult key={i} card={c} role={role} />)}
               <div className="flex flex-wrap items-center gap-3">
               {(!pending || m !== last) && <WorkSteps steps={m.steps} seconds={m.seconds} pending={false} />}
-              {m.content && !m.offline && (!pending || index !== msgs.length - 1) && <CopyAnswer content={m.content} cards={m.cards} role={role} question={msgs[index - 1]?.content} />}
+              {m.content && !m.offline && (!pending || index !== msgs.length - 1) && <CopyAnswer content={m.content} cards={m.cards} role={role} question={msgs[index - 1]?.role === "user" ? msgs[index - 1].content : undefined} />}
               {m === last && !pending && lastUser && !m.stopped && !m.cards.some(c => c.type === "preview" || c.type === "paper") &&
                 (!lastUser.files?.length || !!m.error || !!m.offline) && <Button variant="ghost" disabled={disabled} onClick={() => {
                   if (m.error || m.offline) void send(undefined, true);

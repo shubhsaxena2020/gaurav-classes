@@ -202,6 +202,31 @@ test("a failing reconnect backs off, pauses when hidden and expires even when a 
   }
 });
 
+test("a two-minute lock can resume a hung read without repainting its late result", async () => {
+  vi.useFakeTimers();
+  const doc = Object.assign(new EventTarget(), { hidden: false });
+  vi.stubGlobal("document", doc);
+  const stale = Promise.withResolvers<string>();
+  const read = vi.fn().mockReturnValueOnce(stale.promise).mockResolvedValue("saved");
+  const receive = vi.fn(() => true), failure = vi.fn();
+  try {
+    const stop = watchReply(read, receive, failure);
+    await vi.advanceTimersByTimeAsync(1100);
+    doc.hidden = true;
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(120000);
+    expect(read).toHaveBeenCalledOnce();
+    expect(failure).not.toHaveBeenCalled();
+    doc.hidden = false;
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(1100);
+    stale.resolve("working");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(receive).toHaveBeenCalledExactlyOnceWith("saved");
+    stop();
+  } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
+});
+
 test("plain HTTP still produces distinct v4 form IDs", () => {
   vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
   try {
