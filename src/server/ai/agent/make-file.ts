@@ -1,3 +1,4 @@
+import { listBranches } from "@/server/branches";
 import { fileResults, revise } from "./documents/revise";
 import type { FileCard } from "./events";
 import { defineTool, registerTool, type ToolCtx } from "./tools";
@@ -11,17 +12,16 @@ import { paperReader } from "./documents/paper";
 import { reportDocument } from "./documents/report";
 import { meeting } from "./documents/meeting";
 import { viewerContext } from "@/server/access";
-import { listBranches } from "@/server/branches";
 import { award } from "./documents/records";
 
-export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number[] = [], state: Selection = {}) {
+export async function makeFile(ctx: ToolCtx & { revisionLabel?: string }, args: Spec, previousNumbers: number[] = [], state: Selection = {}) {
   if ((ctx.scope.role === "parent" || ctx.scope.role === "student") &&
     args.blocks[0]?.type === "my_progress") {
     const learner = await viewerContext(ctx.db, { id: ctx.scope.userId, role: ctx.scope.role }, ctx.child);
     if (!learner) throw new UserError("Select the learner to make a progress report.");
     const doc = await reportDocument(ctx, { tool: "my_progress", args: { studentId: learner.studentId } });
     return createFile(ctx, { ...doc, landscape: args.landscape }, args.format, {
-      spec: { format: args.format, title: doc.title, landscape: args.landscape, blocks: [{ type: "my_progress" }] }, sources: [],
+      spec: { ...args, title: doc.title, blocks: [{ type: "my_progress" }] }, sources: [],
     });
   }
   const shared = args.blocks.length === 1 && args.blocks[0].type === "parents_meeting" ? args.blocks[0] : undefined;
@@ -101,13 +101,6 @@ export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number
   const output = person ?? doc;
   output.slideLimit = args.slide_limit;
   output.landscape = args.landscape ?? output.landscape;
-  if (args.address) {
-    const centres = await listBranches(ctx.db, ctx.scope);
-    const branches = new Set(records.flatMap(r => r.rows.map(row => row.branch).filter(Boolean)));
-    const addresses = centres.filter(c => c.address.trim() && !/^to be confirmed$/i.test(c.address.trim()) && (centres.length === 1 || branches.has(c.name) ||
-      (!branches.size && ctx.scope.role === "super_admin")));
-    if (addresses.length) output.subtitle = [output.subtitle, ...addresses.map(c => c.name + " · " + c.address)].filter(Boolean).join("   /   ");
-  }
   if (args.example && records.some(r => !["query_data", "person_report"].includes(r.source.tool)))
     throw new UserError("Use the example for headings and read the centre records for the rows.");
   const missing = args.example ? await (await import("./documents/example")).applyExample(ctx, args, output) : [];
@@ -123,7 +116,7 @@ export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number
 
 registerTool(defineTool({
   name: "make_file", perm: "assistant.use", kind: "read", schema: fileRequest,
-  description: "Make downloads with title, blocks and format or formats. To change the last file use edit ({} for layout, format or appending blocks). For a whole report use one person_report block referencing the first result, never a series of tables. Set for_parents true on this block for a student report to share with parents. Use query_data refs for lists. Never invent rows. For student phone numbers include student_id in the read and phone in the table columns. Phone is looked up privately at export. For a blank monthly attendance sheet use one students or enrolments table with register_month (YYYY-MM) and student, never a separate blank table. Use blank_columns for other write-in columns. To add a signature line pass edit:{} and blocks:[{type:signatures,labels:[Signature]}]. For forms use fields with labels and supplied values, signatures and blank_table. For top N certificates use a released test_results table with max_rank N. Certificate layout accepts a student and course table or Name and Course fields. Letter fields are Name, Position, Branch, Joining date and Reporting time. For timetable posters read the batch timetable first. Use parents_meeting alone for shared parent meeting slides, with date if known. For custom slides specify the requested blocks. Use half_page for two letters per page. Use my_progress alone for a family progress report. For fee_reminders, attendance_register, marksheet or daily_receipts use ungrouped fees, attendance (one batch and month), test_results (one test) or payments with all columns. Use questions alone with test ID (read from tests for the correct batch) for saved papers or bank for new papers. For a mock pass bank.sections with subject, chapter, count, marks and negative, or bank.pattern. Shortages are generated and independently checked automatically. Report the source counts and review numbers. Use sets [A,B,C] if requested, with_answers for a separate key or key_only for just the key.",
+  description: "Make downloads with title, blocks and format or formats. To change the last file use edit ({} for layout, format or appending blocks). edit.batch retains a named batch, edit.month YYYY-MM refreshes the month. Do not repeat the table block when editing. Set heading_language hi for Hindi columns and one_page true for one page. For monthly fee registers use a payments table with date, receipt, student, batch, mode, received, refunded and net. For cash desk day sheets use daily_receipts. For teacher salary sheets use teacher_work summed taken by teacher and blank Rate and Salary columns. For a whole report use one person_report block referencing the first result, never a series of tables. Set for_parents true on this block for a student report to share with parents. Use query_data refs for lists. Never invent rows. For student phone numbers include student_id in the read and phone in the table columns. Phone is looked up privately at export. For a blank monthly attendance sheet use one students or enrolments table with register_month (YYYY-MM) and student, never a separate blank table. Use blank_columns for other write-in columns. To add a signature line pass edit:{} and blocks:[{type:signatures,labels:[Signature]}]. For forms use fields with labels and supplied values, signatures and blank_table. For top N certificates use a released test_results table with max_rank N. Certificate layout accepts a student and course table or Name and Course fields. Letter fields are Name, Position, Branch, Joining date and Reporting time. For timetable posters read the batch timetable first. Use parents_meeting alone for shared centre-wide parent meeting slides (no batch needed), with date if known. For custom slides specify the requested blocks. Use half_page for two letters per page. Use my_progress alone for a family progress report. For fee_reminders, attendance_register, marksheet or daily_receipts use ungrouped fees, attendance (one batch and month), test_results (one test) or payments with all columns. Use questions alone with test ID (read from tests for the correct batch) for saved papers or bank for new papers. For a mock pass bank.sections with subject, chapter, count, marks and negative, or bank.pattern. Shortages are generated and independently checked automatically. Report the source counts and review numbers. Use sets [A,B,C] if requested, with_answers for a separate key or key_only for just the key.",
   async prepare(ctx, args) {
     const { edit, formats, ...input } = args;
     const previous = edit ? await revise(ctx, args) : undefined;
@@ -132,7 +125,19 @@ registerTool(defineTool({
     const state = { edition: previous?.edition };
     for (const format of new Set(formats ?? [base.format])) {
       try {
-        cards.push(await makeFile(previous ? { ...ctx, results: previous.results } : ctx, { ...base, format }, previous?.userNumbers, state));
+        const changes = edit ? [
+          edit.add_columns?.length && "Added " + edit.add_columns.join(", "),
+          edit.remove_columns?.length && "Removed " + edit.remove_columns.join(", "),
+          edit.batch && "Only " + edit.batch, edit.month && "Period " + edit.month,
+          edit.sort_by && "Sorted by " + edit.sort_by, args.one_page && "One page",
+          args.heading_language === "hi" && "Hindi headings", args.format && args.format.toUpperCase(),
+          args.paper_size, args.extra_margin_mm && "Extra margin " + args.extra_margin_mm + " mm",
+        ].filter(Boolean).join(" · ") || "Revised copy" : "";
+        const card = await makeFile(previous ? { ...ctx, results: previous.results, revisionLabel: changes } : ctx, { ...base, format }, previous?.userNumbers, state);
+        const language = base.heading_language === "hi" ?
+          "Only known column headings are translated. Check the Hindi wording and font on your device before printing." : "";
+        const note = [changes, "note" in card && card.note, language].filter(Boolean).join(". ");
+        cards.push({ ...card, title: [card.title, changes, language].filter(Boolean).join(" · "), note: note || undefined });
       } catch (error) {
         ctx.signal?.throwIfAborted();
         if (!formats || formats.length === 1) throw error;
