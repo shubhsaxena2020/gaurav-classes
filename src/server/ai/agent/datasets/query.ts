@@ -2,6 +2,7 @@ import { choice, unused } from "../optional";
 import { internalId } from "../work";
 import { z } from "zod";
 import { attendancePercent } from "@/lib/attendance-rules";
+import { can } from "@/lib/permissions";
 import { UserError } from "@/lib/errors";
 import { addDays, isRealDate, todayIST } from "@/lib/money";
 import { preferences, expandAlias } from "../preferences";
@@ -11,6 +12,7 @@ import { students as roster, batchTeachers, batches } from "@/db/schema";
 import { workableBatches } from "../../../access";
 import { branchCond } from "../../../scope";
 import { viewer } from "./family";
+import { registerNote } from "./learning";
 import { groupedRows } from "./grouped";
 import { toDate, type ToolCtx } from "../tools";
 import { WorkResults, type WorkResult, type Cell, type Column } from "../work";
@@ -26,7 +28,7 @@ export const querySchema = z.strictObject({
   group_by: z.array(z.union([key, z.strictObject({ column: key, period: choice(["day", "week", "month"]) })])).max(2).optional(),
   measures: z.array(z.strictObject({ column: key.describe("Use * for row count"), fn: z.enum(["count", "count_distinct", "sum", "avg", "min", "max", "weighted"]).describe("Attendance percent uses weighted, based on lesson counts") })).optional(),
   sort: z.union([sort, z.array(sort)]).optional(), limit: unused(z.number().int().positive()).describe("Display only. The reference always includes every result."),
-  period: unused(z.enum(["any","today","this_month","last_month","session","past_10_days"])).describe("India dates. Use any (no date limit) for head counts, lists, batches, money owed and whenever no time was asked for. This month includes since the 1st. Session starts 1 April. Past 10 days includes today. Omit from and to."),
+  period: unused(z.enum(["any","today","yesterday","this_week","last_week","since_monday","this_month","last_month","session","past_7_days","past_10_days","till_date","first_day","diwali_week"])).describe("India dates. Use any (no date limit) for head counts, lists, batches, money owed and whenever no time was asked for. Weeks start on Monday. First day means the 1st of this month only. Session starts 1 April. Past 10 days includes today. Omit from and to."),
   from: z.string().trim().optional(), to: z.string().trim().optional(), show: z.boolean().optional().describe("Show a table only for a requested list or table."),
 });
 export type Query = z.infer<typeof querySchema>;
@@ -186,17 +188,33 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   const today = todayIST(ctx.now);
   let from = q.from ? toDate(q.from,ctx.now) : undefined;
   let to = q.to ? toDate(q.to,ctx.now) : undefined;
+  const basis = [ds.description];
   if (q.period && q.period !== "any") {
     if (q.from || q.to) throw new UserError("Choose a period or exact dates, not both.");
     const month = today.slice(0,8)+"01";
     const previousEnd = addDays(month,-1);
     const session = Number(today.slice(0,4)) - Number(today.slice(5,7)<"04");
-    const start = { today, this_month:month, last_month:previousEnd.slice(0,8)+"01", session:session+"-04-01", past_10_days:addDays(today,-9) };
-    from = start[q.period];
-    to = q.period==="last_month" ? previousEnd : today;
+    const monday = String(bucket(today,"week"));
+    const yesterday = addDays(today,-1);
+    // India Post's 2026 holiday calendar lists Diwali on Sunday 8 November.
+    if(q.period==="diwali_week" && !today.startsWith("2026"))
+      throw new UserError("Please give the date of Diwali for this year so I can use the correct week.");
+    const periods: Record<typeof q.period,[string,string|undefined,string]> = {
+      today:["Today",today,today], yesterday:["Yesterday",yesterday,yesterday],
+      this_week:["This week to date",monday,today], since_monday:["Since Monday",monday,today],
+      last_week:["Last week",addDays(monday,-7),addDays(monday,-1)],
+      first_day:["The first of this month",month,month], this_month:["This month to date",month,today],
+      last_month:["Last month",previousEnd.slice(0,8)+"01",previousEnd],
+      session:["This session to date",session+"-04-01",today],
+      past_7_days:["Last 7 days",addDays(today,-6),today], past_10_days:["Last 10 days",addDays(today,-9),today],
+      till_date:["Till date",undefined,today], diwali_week:["Diwali week","2026-11-02","2026-11-08"],
+    };
+    const [name,start,end]=periods[q.period];
+    basis.push(name);
+    from=start;
+    to=end;
   }
   if ((from && !isRealDate(from)) || (to && !isRealDate(to)) || (from && to && from > to)) throw new UserError("Use valid dates in order, YYYY-MM-DD.");
-  const basis = [ds.description];
   const lessons = ds.name === "attendance" || ds.name === "batch_attendance";
   if (lessons && !from && !to && !q.filters?.some(f=>f.column==="date")) {
     from = today.slice(0,8)+"01";
@@ -308,6 +326,24 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   }
   const input = remote ? [] : filtered(data, ds.columns, filters, basis, ds.name.startsWith("live_"));
   const count = remote?.n ?? input.length;
+  if (!count) {
+    const missing: Record<string,string> = {
+      students: can(ctx.scope.role,"students.manage") && !q.filters?.length && !from && !to ? "No students yet. Add the first student in Students." : "No students found. Check the batch or name.",
+      batches: "No matching batches. Check the branch or course.",
+      tests: "No matching tests. Check the batch and test dates.",
+      test_results: "No marks here yet. Check test submissions.",
+      results: "No released marks here yet. Check again after results are published.",
+    };
+    basis.push(lessons ? "No matching attendance records. Check the register and dates." :
+      missing[ds.name] ?? "No matching records. Check the dates and filters.");
+  }
+  if (lessons && (!count || !long)) {
+    const note=await registerNote(ctx,range,!count,staff);
+    if(note) basis.push(note);
+  }
+  if (ds.name==="batches" && count && input.every(r=>r.enrolled===0))
+    basis.push(can(ctx.scope.role,"students.manage") ? "No students in these batches. Enrol students to start a register." : "No students yet. Ask the office to check enrolments.");
+  if (ds.name==="tests" && count && input.every(r=>r.submitted===0)) basis.push("No marks yet. Check for submissions.");
   const active = ["students", "batches"].includes(ds.name) ? input.filter(r => r.status === "active").length : undefined;
   const output = grouped ? aggregate(input, ds.columns, q, basis) : { rows: input, columns: ds.columns };
   const { columns } = output;
