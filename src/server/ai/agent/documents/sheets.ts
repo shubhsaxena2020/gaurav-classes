@@ -71,7 +71,7 @@ export async function xlsx(doc: DocumentSpec): Promise<Output> {
     if (typeof logo === "number") ws.addImage(logo, { tl: { col: 0, row: 0 }, ext: { width: 36, height: 36 } });
     ws.columns = data.labels.map((label, i) => {
       if (data.register && i) return { width: 5.5 };
-      let width = Math.max(17, label.length + 5, 65 / n);
+      let width = Math.max(17, label.length + 5, (data.chart ? 48 : 65) / n);
       for (const row of data.rows) width = Math.max(width, String(row[i] ?? "").length + 4);
       return { width: Math.min(n === 1 ? 95 : 48, width) };
     });

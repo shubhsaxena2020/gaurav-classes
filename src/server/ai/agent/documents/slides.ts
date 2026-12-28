@@ -36,8 +36,20 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
   }
   function prose(title: string, value: string) {
     const chunks = doc.slideLimit && value.length <= 650 ? [value] : value.match(/[\s\S]{1,380}(?:\s|$)|[\s\S]{1,380}/g) ?? [];
-    for (const chunk of chunks.slice(0, doc.slideLimit ? doc.slideLimit - parts : undefined)) slide(title).addText(chunk.trim(), { ...fit, x: .64, y: 2, w: width, h: 4.3,
-      fontSize: chunk.length > 180 ? 21 : 27, color: navy, paraSpaceAfter: 12 });
+    for (const chunk of chunks.slice(0, doc.slideLimit ? doc.slideLimit - parts : undefined)) {
+      const text = chunk.trim().replace(/\n{2,}/g, "\n");
+      const paragraphs = text.split("\n");
+      let size = text.length > 180 ? 21 : 27;
+      const gap = paragraphs.length > 5 ? 3 : 10;
+      // Office can let explicit paragraph breaks spill outside an auto-fit text box.
+      for (; size >= 14; size--) {
+        const capacity = Math.floor(width * 72 / (size * .58));
+        const rows = paragraphs.reduce((n, p) => n + Math.max(1, Math.ceil(p.length / capacity)), 0);
+        if (rows * size * 1.3 + paragraphs.length * gap <= 4.3 * 72) break;
+      }
+      if (size < 14) throw new UserError("Shorten the paragraphs or allow more slides to keep the text readable.");
+      slide(title).addText(text, { ...fit, x: .64, y: 2, w: width, h: 4.3, fontSize: size, color: navy, paraSpaceAfter: gap });
+    }
   }
   function table(g: Grid) {
     const n = g.columns.length;
@@ -75,7 +87,7 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
     const unit = g.columns[1].type;
     const fmt = unit === "rupees" ? '"₹"#,##0' : unit === "percent" ? '0.0"%"' : "#,##0";
     if (donut && g.rows.length > 12) throw new UserError("Use at most 12 categories for a doughnut.");
-    const chunk = donut ? 12 : 9;
+    const chunk = donut ? 12 : 15;
     const ordered = line || donut || g.ordered ? g.rows : [...g.rows].sort((a, b) => Number(b[1]) - Number(a[1]));
     for (let i = 0; i < g.rows.length; i += chunk) {
       if (doc.slideLimit && parts >= doc.slideLimit) break;
@@ -151,7 +163,7 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
     if (label < 0) continue;
     for (const [index, col] of g.columns.entries()) {
       if (!numeric(col.type) || !g.rows.every(r => typeof r[index] === "number")) continue;
-      const subset = g.rows.length > 9 ? [...g.rows].sort((a, b) => Number(b[index]) - Number(a[index])).slice(0, 6) : g.rows;
+      const subset = g.rows.length > 12 ? [...g.rows].sort((a, b) => Number(b[index]) - Number(a[index])).slice(0, 6) : g.rows;
       extra.push({ ...g, type: "chart", kind: "bar", columns: [g.columns[label], col],
         basis: [g.basis, subset !== g.rows && "Highest six by " + col.label].filter(Boolean).join(" · "),
         rows: subset.map(r => [r[label], r[index]]) });

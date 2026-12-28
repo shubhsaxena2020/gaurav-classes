@@ -165,7 +165,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     const min = Math.floor(low / step) * step, max = unit === "percent" && high <= 100 ? 100 : Math.ceil(high / step) * step;
     const donut = g.kind === "donut";
     if (donut && names.length > 12) throw new UserError("Choose at most 12 categories for a doughnut.");
-    const count = donut ? 12 : 10;
+    const count = 12;
     for (let offset = 0; offset < names.length; offset += count) {
       const subset = names.slice(offset, offset + count);
       const legend = donut ? subset.map((n, i) => n + "   " + display(values[i][0], unit)) : key.length > 1 ? key : [];
@@ -447,7 +447,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     return { bytes: await done, parts };
   }
   const landscape = !doc.letters && !doc.blocks.some(b => b.type === "paper") &&
-    (doc.landscape ?? doc.blocks.some(b => b.type === "table" && b.columns.length > 6));
+    (doc.landscape ?? doc.blocks.some(b => b.type === "table" && b.columns.length > 6 || b.type === "chart" && b.rows.length > 9));
   page(landscape);
   const register = doc.blocks.some(b => b.type === "table" && b.register);
   if (!doc.letters && !doc.studentPages) para(doc.title, register ? 15 : 23, true, navy, 3);
