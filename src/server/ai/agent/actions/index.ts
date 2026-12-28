@@ -151,8 +151,8 @@ async function build(c: ToolCtx, req: Request) {
     .digest("hex");
   const preview: Preview = {
     kind: "preview",
-    payload: { ...req, child: c.child, digest },
-    preview: { title: (prior ? "Undo · " : "") + title + (lines.length > 1 ? " (" + lines.length + ")" : ""), lines },
+    payload: { ...req, child: c.child, digest, undoOf: prior?.source },
+    preview: { historyDetails: !["import_students", "add_student", "enter_marks"].includes(e.name), title: (prior ? "Undo · " : "") + title + (lines.length > 1 ? " (" + lines.length + ")" : ""), lines },
   };
   return { preview, plans, scope:ctx.scope };
 }
@@ -229,6 +229,10 @@ registerTool(
         }
       }
       if (!successes) throw new UserError(messages.join(" "));
+      if (successes === plans.length && typeof preview.payload.undoOf === "string") {
+        await ctx.db.update(aiPendingActions).set({ result: sql`${aiPendingActions.result} || '{"undone":true}'::jsonb` })
+          .where(and(eq(aiPendingActions.userId, scope.userId), eq(aiPendingActions.id, preview.payload.undoOf)));
+      }
       return {
         message: plans.length === 1 ? preview.preview.title + " — saved." : messages.join(" "),
         link,

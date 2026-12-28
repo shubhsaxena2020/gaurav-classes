@@ -9,7 +9,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const query = new URL(request.url).searchParams;
   const view = query.get("view") === "1";
   if (u && (view || query.has("batch"))) {
-    const page = await reportsPage(await getDb(), scopeOf(u), id, query.get("batch"));
+    const page = await reportsPage(await getDb(), scopeOf(u), id, query.get("batch"), undefined, query.get("zip") === "1");
     if (page) return page;
   }
   const response = u && !query.has("batch") ? await download(await getDb(), scopeOf(u), id, view) : null;

@@ -1,14 +1,17 @@
 import { createFile } from "./store";
 import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, sql } from "drizzle-orm";
-import { strToU8, zipSync } from "fflate";
+import { zipSync } from "fflate";
 import { z } from "zod";
 import type { DB } from "@/db";
-import { agentWork as work, attendanceMonthly as attendance, attempts, batches, enrolments, students, tests } from "@/db/schema";
+import { agentWork as work, attendanceMonthly as attendance, attempts, batches, branches as centres, enrolments, students, tests } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
 import { formatDate, todayIST } from "@/lib/money";
 import { workableBatches } from "@/server/access";
-import { attendancePercent, LOW_ATTENDANCE_PERCENT } from "@/server/attendance";
+import { balances } from "../datasets/records";
+import { studentPage } from "./student-page";
+import { letterhead } from "./letterhead";
+import type { DocumentSpec } from "./spec";
 import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope, type Scope } from "@/server/scope";
 import { aiScope, assertAiSwitches } from "../call";
@@ -24,14 +27,17 @@ type Run = {
 const escape = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 const page = (title: string, body: string, refresh = false) => `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">${refresh ? '<meta http-equiv="refresh" content="5">' : ""}
-<title>${escape(title)}</title><style>body{font:17px/1.55 system-ui;color:#173349;max-width:42rem;margin:5% auto;padding:1rem}
-h1{font-size:1.8rem}h2{font-size:1.15rem;border-top:1px solid #abc;padding-top:1rem;margin-top:2rem}
-small,a{color:#096459}button{background:#125a52;color:white;font:inherit;padding:.5rem 1rem;border:0;border-radius:4px}
-li{padding:.25rem}progress{width:100%;accent-color:#096459}@page{size:A4;margin:15mm}</style>
+<title>${escape(title)}</title><style>:root{color-scheme:light dark;--ink:#1f2024;--brand:#c62828;--line:#e3e3e6;--paper:white;--base:#f4f4f5}
+@media(prefers-color-scheme:dark){:root{--ink:#fafafa;--brand:#ef6b6b;--line:#35353b;--paper:#17171a;--base:#0d0d0f}}
+html{background:var(--base)}body{background:var(--paper);border:1px solid var(--line);border-radius:16px;font:16px/1.5 system-ui;color:var(--ink);max-width:42rem;margin:4% auto;padding:1.5rem}
+h1{font-size:1.6rem;margin:.2rem 0}h2{font-size:1.1rem}small,a{color:var(--brand);font-weight:600}
+button{background:#c62828;color:white;font:inherit;padding:.6rem 1.3rem;border:0;border-radius:9px;cursor:pointer}
+ol{padding:0}li{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:.9rem 0;border-top:1px solid var(--line)}
+progress{width:100%;accent-color:var(--brand);margin-bottom:1rem}</style>
 <body><small>Student reports</small><h1>${escape(title)}</h1>${body}</body></html>`;
 
 function roster(db: DB, branches: string[]) {
-  return db.select({ id: batches.id, name: batches.name, student: sql<string>`${students.name}`.as("student_name"), studentId: enrolments.studentId })
+  return db.select({ id: batches.id, name: batches.name, student: sql<string>`${students.name}`.as("student_name"), studentId: enrolments.studentId, enrolment: sql<string>`${enrolments.id}`.as("enrolment") })
     .from(enrolments).innerJoin(batches, eq(enrolments.batchId, batches.id)).innerJoin(students, eq(students.id, enrolments.studentId))
     .where(and(inArray(batches.branchId, branches), inArray(students.branchId, branches), eq(enrolments.status, "active"),
       eq(batches.active, true), eq(students.active, true), isNull(batches.deletedAt), isNull(students.deletedAt)))
@@ -65,7 +71,7 @@ export async function startReports(ctx: ToolCtx, date?: string) {
     await tx.delete(work).where(and(eq(work.kind, kind), lt(work.createdAt, expiry())));
     await tx.insert(work).values({ kind, branchId, ref: id, userId: scope.userId, data });
   });
-  return { ...card, title: total + " student reports · Open for progress and ZIP downloads" };
+  return { ...card, title: total + " student reports · Open for progress, PDFs and ZIPs" };
 }
 
 async function lookup(db: DB, scope: Scope, id: string) {
@@ -80,36 +86,59 @@ async function lookup(db: DB, scope: Scope, id: string) {
   return { run, branchId: row.branchId };
 }
 
-async function buildBatch(db: DB, run: Run, now: Date) {
-  const batch = run.batches[run.next];
-  const r = roster(db, run.branches);
-  const rows = await db.select({ name: r.student, id: r.studentId, a: attendance }).from(r)
-    .leftJoin(attendance, and(eq(attendance.studentId, r.studentId), eq(attendance.batchId, r.id), eq(attendance.month, run.month)))
-    .where(eq(r.id, batch.id)).orderBy(asc(r.student), asc(r.studentId));
-  const from = new Date(run.month + "-01T00:00:00+05:30");
+async function studentDocument(ctx: ToolCtx, batch: { name: string; id: string }, month: string, studentId?: string) {
+  const { db, now, scope } = ctx;
+  const r = roster(db, scope.branchIds);
+  const rows = await db.select({ name: r.student, id: r.studentId, enrolment: r.enrolment, a: attendance }).from(r)
+    .leftJoin(attendance, and(eq(attendance.studentId, r.studentId), eq(attendance.batchId, r.id), eq(attendance.month, month)))
+    .where(and(eq(r.id, batch.id), studentId ? eq(r.studentId, studentId) : undefined)).orderBy(asc(r.student), asc(r.studentId));
+  const from = new Date(month + "-01T00:00:00+05:30");
   const until = new Date(from);
-  until.setUTCDate(until.getUTCDate() + new Date(Date.UTC(+run.month.slice(0, 4), +run.month.slice(5), 0)).getUTCDate());
+  until.setUTCDate(until.getUTCDate() + new Date(Date.UTC(+month.slice(0, 4), +month.slice(5), 0)).getUTCDate());
   const results = await db.select({ student: attempts.studentId, test: tests.title, score: attempts.scoreHundredths,
     max: sql<number>`(select sum(marks)::int from test_questions where test_id = ${tests.id})` })
     .from(attempts).innerJoin(tests, eq(tests.id, attempts.testId)).where(and(eq(tests.batchId, batch.id),
-      inArray(tests.branchId, run.branches), isNull(tests.deletedAt), eq(tests.status, "published"), gte(tests.endsAt, from),
+      inArray(tests.branchId, scope.branchIds), isNull(tests.deletedAt), eq(tests.status, "published"), gte(tests.endsAt, from),
       lt(tests.endsAt, until), lte(tests.endsAt, now), lte(tests.resultsPublishedAt, now), isNotNull(attempts.submittedAt),
       isNotNull(attempts.scoreHundredths))).orderBy(asc(tests.endsAt));
   const scores = Map.groupBy(results, t => t.student);
-  const files: Record<string, Uint8Array> = {};
-  for (const [i, { name, id, a }] of rows.entries()) {
-    const rate = a && attendancePercent(a.present, a.late, a.absent, a.leave, a.medical);
-    const marks = scores.get(id)?.map(t => `<li>${escape(t.test)} · ${t.score! / 100} out of ${t.max / 100}</li>`).join("");
-    const title = String(i + 1).padStart(4, "0") + " " + name.replace(/[^\p{L}\p{M}\p{N} -]/gu, "").slice(0, 54);
-    files[title + ".html"] = strToU8(page(name, `<p>${escape(batch.name)} · ${run.month}</p>
-      <h2>Attendance${rate == null ? "" : " · " + rate + "%"}</h2>
-      <p>${a ? `Present ${a.present} · Late ${a.late} · Absent ${a.absent} · Leave ${a.leave} · Medical ${a.medical}` : "No attendance recorded this month."}</p>
-      ${rate != null && rate < LOW_ATTENDANCE_PERCENT ? "<p>Please speak to your teacher about catching up on missed lessons.</p>" : ""}
-      <h2>Test results</h2>${marks ? "<ul>" + marks + "</ul>" : "<p>No results released this month.</p>"}
-      <h2>Teacher’s comments</h2><p>__________________________________________________</p>`));
-    if (i % 20 === 19) await new Promise(resolve => setTimeout(resolve, 0));
+  if (!rows.length) throw new UserError("This batch no longer has matching active students.");
+  const fees = new Map(can(scope.role, "fees.view") ? (await balances(ctx, studentId)).map(r => [r.fee.enrolment_id, r.fee]) : []);
+  const doc: DocumentSpec = { title: "Student reports · " + month, studentPages: true,
+    date: formatDate(todayIST(now)), blocks: [] };
+  for (const row of rows) {
+    if (doc.blocks.length) doc.blocks.push({ type: "page_break" });
+    doc.blocks.push(...studentPage({ name: row.name, batch: batch.name, month, attendance: row.a,
+      tests: scores.get(row.id) ?? [], fees: fees.get(row.enrolment) }));
   }
-  return { count: rows.length, zip: Buffer.from(zipSync(files, { level: 0 })).toString("base64") };
+  return { doc, names: rows.map(r => r.name) };
+}
+
+export async function singleStudent(ctx: ToolCtx, id: string) {
+  const scope = await aiScope(ctx.db, ctx.scope, "assistant");
+  const allowed = await workableBatches(ctx.db, scope);
+  const r = roster(ctx.db, scope.branchIds);
+  const rows = await ctx.db.select({ id: r.id, name: r.name }).from(r)
+    .where(and(eq(r.studentId, id), inArray(r.id, allowed.map(b => b.id))));
+  if (rows.length !== 1) throw new UserError("Choose a student with one active batch for this monthly page.");
+  return (await studentDocument({ ...ctx, scope }, rows[0], todayIST(ctx.now).slice(0, 7), id)).doc;
+}
+
+type Pack = { pdf: string; names: string[] };
+
+async function separate(bytes: Buffer, names: string[]) {
+  const { PDFDocument } = await import("pdf-lib");
+  const source = await PDFDocument.load(bytes);
+  const files: Record<string, Uint8Array> = {};
+  for (const [i, name] of names.entries()) {
+    const copy = await PDFDocument.create();
+    const [page] = await copy.copyPages(source, [i]);
+    copy.addPage(page);
+    const title = String(i + 1).padStart(4, "0") + " " + name.replace(/[^\p{L}\p{M}\p{N} -]/gu, "").slice(0, 54);
+    files[title + ".pdf"] = await copy.save();
+    if (i % 10 === 9) await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  return zipSync(files, { level: 0 });
 }
 
 // Commit one complete batch at a time. A stop or competing worker invalidates the in-flight version.
@@ -120,13 +149,22 @@ async function runBatch(db: DB, id: string, userId: string) {
   if (!state) return;
   const { run, branchId } = state;
   if (run.paused || run.next >= run.batches.length) return;
-  const { count, zip } = await buildBatch(db, run, new Date());
-  run.batches[run.next].count = count;
+  const batch = run.batches[run.next];
+  const scope = { ...makeScope(user), all: false, branchIds: run.branches };
+  const [allowed] = await workableBatches(db, scope, batch.id);
+  if (!allowed) return;
+  const { doc, names } = await studentDocument({ db, scope, now: new Date(), ip: "" }, batch, run.month);
+  const [branch] = await db.select().from(centres).where(eq(centres.id, allowed.branchId));
+  const brand = await letterhead(db, branch.id);
+  const { pdf } = await import("./pdf");
+  const { bytes, parts } = await pdf({ ...doc, ...brand, centre: [branch.name, branch.phone].filter(Boolean).join("  ·  "), address: branch.address });
+  if (parts !== names.length) throw new UserError("A student report exceeds one page. Check the letterhead and test titles.");
+  batch.count = names.length;
   const saved = await db.transaction(async tx => {
     const updated = await tx.update(work).set({ data: { ...run, updated: Date.now(), version: run.version + 1, next: run.next + 1 } })
       .where(version(id, run)).returning({ id: work.id });
     if (!updated.length) return false;
-    await tx.insert(work).values({ userId, branchId, kind, ref: id + ":" + run.next, data: { zip } });
+    await tx.insert(work).values({ userId, branchId, kind, ref: id + ":" + run.next, data: { pdf: bytes.toString("base64"), names } });
     return true;
   });
   return saved && run.next + 1 < run.batches.length;
@@ -147,7 +185,7 @@ export async function runReports(db: DB, id: string, userId: string) {
   }
 }
 
-export async function reportsPage(db: DB, scope: Scope, id: string, batch: string | null, action?: string) {
+export async function reportsPage(db: DB, scope: Scope, id: string, batch: string | null, action?: string, zip = false) {
   const state = await lookup(db, scope, id);
   if (!state) return null;
   const { run } = state;
@@ -157,8 +195,13 @@ export async function reportsPage(db: DB, scope: Scope, id: string, batch: strin
     const [row] = await db.select({ data: work.data }).from(work).where(and(eq(work.kind, kind),
       eq(work.ref, id + ":" + batch), eq(work.userId, scope.userId)));
     if (!row) return null;
-    return new Response(new Uint8Array(Buffer.from((row.data as { zip: string }).zip, "base64")), { headers: {
-      ...headers, "Content-Type": "application/zip", "Content-Disposition": 'attachment; filename="Reports-' + run.month + '-' + (+batch + 1) + '.zip"',
+    const pack = row.data as Pack;
+    if (!pack.pdf) return null;
+    const bytes = Buffer.from(pack.pdf, "base64");
+    const body = zip ? await separate(bytes, pack.names) : bytes;
+    return new Response(new Uint8Array(body), { headers: {
+      ...headers, "Content-Type": zip ? "application/zip" : "application/pdf",
+      "Content-Disposition": 'attachment; filename="Reports-' + run.month + '-' + (+batch + 1) + (zip ? '.zip"' : '.pdf"'),
     } });
   }
   const done = run.next === run.batches.length;
@@ -177,7 +220,7 @@ export async function reportsPage(db: DB, scope: Scope, id: string, batch: strin
   return new Response(page("Student reports · " + run.month, `<p>${sum(ready)} of ${sum(run.batches)} reports ready${run.paused ? " · Paused" : ""}</p>
     <progress value="${run.next}" max="${run.batches.length}"></progress>
     ${done ? "" : `<form method="post"><button name="action" value="${control}">${run.paused ? "Continue" : "Stop"}</button></form>`}
-    <h2>Batch downloads</h2><ol>${ready.map((b, i) => `<li><a href="?batch=${i}">${escape(b.name)} · ${b.count} reports (ZIP)</a></li>`).join("")}</ol>`,
+    <h2>Batch downloads</h2><ol>${ready.map((b, i) => `<li><a href="?batch=${i}">${escape(b.name)} · ${b.count} reports (PDF)</a> <a href="?batch=${i}&amp;zip=1">Separate files (ZIP)</a></li>`).join("")}</ol>`,
   !done && !run.paused), { headers: { ...headers, "Content-Type": "text/html; charset=utf-8",
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'self'" } });
 }

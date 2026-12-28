@@ -215,7 +215,7 @@ export function pageFor(ctx: Pick<ToolCtx, "scope">, page: string) {
 registerTool(defineTool({
   name: "open_page", kind: "read", perm: "assistant.use",
   description: "Open a permitted screen. Passwords use account or staff, new staff use staff/new, clearing history uses assistant, cash closing and reopening use fees/close, AI switches use ai, settings use system, imports use imports. Refunds use fees/payments, connecting Google uses classes, sign-in details use account. Never request passwords in chat.",
-  schema: z.strictObject({ page: z.enum(destinations) }),
+  schema: z.strictObject({ page: z.enum(destinations), only: z.boolean().optional().describe("True only if this link fully answers the request.") }),
   async prepare(ctx, a) {
     const card = pageFor(ctx, a.page);
     if (a.page === "learn/notes" && ctx.scope.role === "student") {

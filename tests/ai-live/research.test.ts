@@ -13,6 +13,44 @@ vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "93.184.21
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("research", () => {
+  it("retries exactly once with a first-result official title only for missing evidence", async () => {
+    vi.stubEnv("AI_API_KEY","test").stubEnv("AI_MODEL","demo").stubEnv("AI_BASE_URL","http://127.0.0.1:20128/v1");
+    const db = {select:()=>({from:()=>({where:async()=>[]})})} as unknown as ToolCtx["db"];
+    const scope = makeScope({role:"teacher",id:"demo",name:"Test",branchIds:[]});
+    vi.spyOn(https,"get").mockImplementation(((url:URL,_:unknown,done:(r:Readable)=>void)=>{
+      const stream=Readable.from([Buffer.from(url.pathname==="/robots.txt"?"User-agent: *":
+        url.pathname.startsWith("/result")?"General 71.23 OBC 63.40. Qualifying marks for the final stage.":"Engineering Services: results to follow.")]);
+      done(Object.assign(stream,{statusCode:200,headers:{"content-type":"text/plain"}}));
+      return stream;
+    }) as never);
+    const tool=toolByName("research")!;
+    for(const [i,initial,follow,count] of [[1,"notice","result",2],[2,"result","notice",1],[3,"notice","missing",2]] as const) {
+      const queries:string[]=[];
+      vi.stubGlobal("fetch",vi.fn(async (_:string,o:RequestInit)=>{
+        const path=queries.length?follow:initial;
+        queries.push(JSON.parse(String(o.body)).input.split("\n").at(-1));
+        return Response.json({output:[{type:"web_search_call",action:{sources:[
+          {url:"https://board.gov.in/"+path+i,title:"Engineering Services – Minimum Qualifying Standards"},
+        ]}}]});
+      }));
+      const args={question:"Engineering Services "+(2020+i)+" General cut-off",queries:["Engineering results"]};
+      const run=()=>tool.prepare({db,scope,ip:"localhost",now:new Date()},args);
+      const result=await run();
+      expect(queries).toHaveLength(count);
+      if(count===2) expect(queries[1]).toContain("site:board.gov.in engineering services minimum qualifying standards");
+      if(i!==3) {
+        expect(JSON.stringify(result)).toContain("71.23");
+        expect(await run()).toMatchObject({model:{searched:0}});
+        expect(queries).toHaveLength(count);
+      }
+    }
+  });
+  it("keeps page numbers through empty pages and puts integer scores ahead of a dated footnote",()=>{
+    const page={title:"Test",url:"https://upsc.gov.in/marks.pdf",date:"",links:[],
+      body:"Reserve list GENERAL EWS OBC dated 15.01.2018."+"\f".repeat(110)+"Gen. 16 16 188 487 658"};
+    const fact=factsFrom([page],"General final cut-off marks")[0];
+    expect(fact.passages[0]).toBe("[PDF p. 111] Gen. 16 16 188 487 658");
+  });
   it("keeps a conducted date range together ahead of application dates and preserves category rows", () => {
     const page = {title:"Exam", date:"", links:[], url:"https://ssc.gov.in/notices.pdf", body:"SSC CGL exam date 2026. Application dates 01.01.2026 to 10.01.2026."};
     const held = {...page, url:"https://ssc.gov.in/result.pdf", body:"Tier-I of Combined Graduate Level Examination, 2026 was conducted\nby the Commission from 05.02.2026 to 14.02.2026 at different centres."};

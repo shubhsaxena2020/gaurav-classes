@@ -2,6 +2,7 @@ import { parse } from "next/dist/compiled/node-html-parser";
 import { extractPdfText } from "../testgen/extract";
 import { bounded, fetchPage, publicUrl } from "./web-fetch";
 import { checkSite } from "./web-robots";
+import { day } from "./web-dates";
 
 export function official(host: string) {
   return /(^|\.)(ssc\.gov\.in|ibps\.in|uppbpb\.gov\.in|rrb[a-z0-9-]*\.gov\.in|upsssc\.gov\.in|joinindianarmy\.nic\.in|afcat\.cdac\.in|afcat\.edcil\.co\.in|careerairforce\.gov\.in|upsc\.gov\.in|nda\.nic\.in)$/i.test(host.replace(/\.$/, ""));
@@ -15,7 +16,10 @@ export function fieldScore(part: string, focus: string) {
   if (/\b(?:schedule|dates?|when)\b/i.test(focus) && !/\b(?:posts|vacancies|cut[ -]?offs?|fees?)\b/i.test(focus) &&
       /\b(?:conducted|held|scheduled|rescheduled)\b/i.test(part) && /\b\d{1,2}[./-]\d{1,2}[./-]20\d\d\b/.test(part))
     return /\b(?:was|were)\s+(?:conducted|held)\b/i.test(part) ? 40 : 25;
-  if (/cut[ -]?offs?/i.test(focus) && /\b(?:general|ews|obc|unreserved)\b/i.test(part) && /\d+\.\d{2}\b/.test(part)) return 35;
+  if (/\b(?:schedule|dates?|when)\b/i.test(focus) && /commencement|time[- ]table|held|conducted|scheduled/i.test(part) && day(part)) return 24;
+  if (/cut[ -]?offs?/i.test(focus) && /\b(?:gen|general|ews|obc|unreserved|ur|sc|st)\b/i.test(part) &&
+      /(?:\b(?:gen\.?|general|ews|obc|unreserved|ur|sc|st)\s*[|:(]?\s*(?:gen\)?\s*)?\d{1,3}(?:\.\d+)?(?![.\d])|final\)?\s+\d+)/i.test(part))
+    return /\b(?:gen|general)\b/i.test(part) && /\bgeneral\b/i.test(focus) ? 40 : 35;
   if (/\b(?:vacanc(?:y|ies)|posts|openings)\b/i.test(focus) &&
       /vacanc(?:y|ies)|posts|openings|पदों/i.test(part)) {
     if (vacancyCount.test(part.replace(/approx\.(?=\d)/gi, "approx. "))) return 30;
@@ -23,7 +27,8 @@ export function fieldScore(part: string, focus: string) {
   }
   if (/\bfees?\b/i.test(focus) && /fees?/i.test(part) && /(?:₹|rs\.?|inr)\s*\d/i.test(part)) return 20;
   if (/\bage\b/i.test(focus) && /age/i.test(part) && /\d+\s*years/i.test(part)) return 20;
-  if (/cut[ -]?off/i.test(focus) && /cut[ -]?off/i.test(part) && /\d/.test(part)) return 20;
+  if (/cut[ -]?off/i.test(focus) && /cut[ -]?off/i.test(part) && /\d/.test(part))
+    return /cut[ -]?offs?(?: marks)?\s*[:=-]?\s*\d{1,3}\b/i.test(part) ? 20 : 8;
   return 0;
 }
 
@@ -48,11 +53,23 @@ export function passages(text: string, focus: string) {
 
 type Page = { title: string; url: string; body: string; date: string; links: { url: string; text: string }[] };
 type Scan = (bytes: Buffer, signal: AbortSignal) => Promise<string>;
+export const publicLifetime = 24 * 60 * 60 * 1000;
 const cache = new Map<string, { page: Page; until: number; path: string[] }>();
+export function cachedPage(raw: string, check: (address: string) => void, host?: string) {
+  const saved = cache.get(publicUrl(raw).href);
+  if (!saved || saved.until <= Date.now()) return;
+  for (const address of saved.path) {
+    check(address);
+    if (host && publicUrl(address).hostname !== host) throw Error("Link left the site");
+  }
+  return saved.page;
+}
 
-export async function researchPage(raw: string, check: (address: string) => void, parent: AbortSignal, host?: string, scan?: Scan) {
+export async function researchPage(raw: string, check: (address: string) => void, parent: AbortSignal, host?: string, scan?: Scan, fresh = false) {
   const key = publicUrl(raw).href;
-  const saved = cache.get(key);
+  parent.throwIfAborted();
+  const saved = !fresh && cachedPage(raw, check, host);
+  if (saved) return saved;
   const path: string[] = [];
   const signal = AbortSignal.any([parent, AbortSignal.timeout(6000)]);
   async function verify(address: string) {
@@ -61,14 +78,11 @@ export async function researchPage(raw: string, check: (address: string) => void
     await checkSite(address, signal);
     path.push(address);
   }
-  if (saved && saved.until > Date.now()) {
-    for (const address of saved.path) await verify(address);
-    return saved.page;
-  }
   const page = await extract(raw, verify, signal, true, scan);
-  if (!page.body) throw Error("No readable text");
+  if (!page.body.trim()) throw Error("No readable text");
+  if (fresh || page.body.length < 25 || path.some(a => publicUrl(a).search)) return page;
   if (cache.size >= 40) cache.delete(cache.keys().next().value!);
-  cache.set(key, { page, until: Date.now() + 3600000, path });
+  cache.set(key, { page, until: Date.now() + publicLifetime, path });
   return page;
 }
 
@@ -80,11 +94,13 @@ async function extract(raw: string, check: (address: string) => void | Promise<v
   let text: string;
   if (type === "application/pdf") {
     const pdf = await bounded(extractPdfText(bytes, { hardMaxPages: 600, maxPages: 600, maxChars: 1_500_000, timeoutMs: 8000 }), signal);
-    text = pdf.pages.join("\n");
+    text = pdf.pages.join("\f");
+    if (pdf.truncated) title += " · partial, read through PDF page " + pdf.pages.length;
     if (!text.trim() && scan && official(url.hostname)) {
       text = await scan(bytes, signal);
       title += " · scanned notice, first two pages at most";
     }
+    if (!text.trim()) throw Error("No readable text");
   } else if (type === "text/plain") text = bytes.toString("utf8");
   else {
     // ASP.NET notice boards embed megabytes of view state in invisible form inputs.
@@ -123,7 +139,7 @@ async function extract(raw: string, check: (address: string) => void | Promise<v
     }
     text = main.structuredText;
   }
-  const body = (research ? text.replace(/[^\S\n]+/g, " ").replace(/ *\n[ \n]*/g, "\n") : text.replace(/\s+/g, " ")).trim().slice(0, type === "application/pdf" ? 1_500_000 : 250_000);
+  const body = (research ? text.replace(/[^\S\n\f]+/g, " ").replace(/ *\n[ \n]*/g, "\n").replace(/^[ \n]+|[ \n]+$/g,"") : text.replace(/\s+/g, " ").trim()).slice(0, type === "application/pdf" ? 1_500_000 : 250_000);
   if (research && /\b(?:access denied|verify you are human|enable cookies to continue|sign in to continue|automated access is prohibited)\b/i.test(body))
     throw Error("Restricted page");
   signal.throwIfAborted();
