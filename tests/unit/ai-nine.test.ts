@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { createTestDb } from "@/db";
 import { seedExam } from "@/db/seed-exam";
 import { groups, pilotAccounts } from "@/db/exam-config";
+import { canAccessPath } from "@/lib/permissions";
 import { addDays, todayIST } from "@/lib/money";
 import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope } from "@/server/scope";
@@ -120,3 +121,49 @@ it.each(["Abhishek Verma","Bank Evening"])("uses the same monthly numbers on scr
   const cells=book.worksheets.flatMap(s=>s.getSheetValues().flat());
   for(const r of rows.rows) expect(cells).toContain(Number(r.attendance)/100);
 },120000);
+
+it("models three scenarios without affecting fees, enrolments or receipts",async()=>{
+  async function state(){
+    return execRows(await owner.db.execute(sql`select
+      (select sum(total_fee_paise) from enrolments) agreed,(select sum(amount_paise) from payments) paid,
+      (select sum(amount_paise) from refunds) refunded,(select count(*) from enrolments) enrolled,
+      (select count(*) from students) learners,(select count(*) from ai_pending_actions) pending`));
+  }
+  const before=await state();
+  const [expected]=execRows<{total:number;saving:number}>(await owner.db.execute(sql`
+    select sum(balance)::float8/100 total,sum(round(balance*0.1))::float8/100 saving from (
+      select e.total_fee_paise-coalesce((select sum(amount_paise) from payments p where p.enrolment_id=e.id),0)
+        +coalesce((select sum(amount_paise) from refunds r where r.enrolment_id=e.id),0) balance
+      from enrolments e where e.status='active') f where balance>0`));
+  const cases=[
+    ["If I give 10% off to all who owe?",{topic:"discount",percent:10},{discount:expected.saving,outstanding:expected.total}],
+    ["If ten more join NDA?",{topic:"new_joiners",students:10,batches:["NDA"]},{additional_fees:150000}],
+    ["What if everybody pays by the 5th?",{topic:"settle"},{additional_cash:expected.total,remaining:0}]
+  ] as const;
+  for(const [question,args,figures] of cases){
+    expect(await run(owner,"insights",args,question)).toMatchObject({kind:"answer",model:{figures,assumptions:expect.any(String),record_changes:"None. Estimate only."}});
+    await expect(run(teacher,"insights",args)).rejects.toThrow();
+    expect(await state()).toEqual(before);
+  }
+  await expect(run(owner,"insights",{topic:"discount",percent:101})).rejects.toThrow();
+  await expect(run(owner,"insights",{topic:"settle",by_date:addDays(today,-1)})).rejects.toThrow();
+});
+
+it("opens only today's permitted tasks in at most six lines, and has a one-line empty state",async()=>{
+  for(const ctx of [owner,reception,teacher]){
+    const links:string[]=[];
+    const r=await run({...ctx,emit:e=>{if(e.type==="card") links.push((e.card as {href:string}).href);}},"insights",{topic:"morning"});
+    if(r.kind!=="answer") throw Error();
+    const {lines} = r.model as {lines:string[]};
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.length).toBeLessThanOrEqual(6);
+    expect(lines).toHaveLength(links.length);
+    expect(links.every(path=>canAccessPath(ctx.scope.role,path))).toBe(true);
+    expect(new Set(links).size).toBe(links.length);
+    if(ctx===teacher) expect(links).not.toContain("/fees/dues");
+    if(process.env.GC_REVIEW_DIR) writeFileSync(join(process.env.GC_REVIEW_DIR,"ai-data-morning-"+ctx.scope.role+"-9.md"),lines.map((s,i)=>"- ["+s+"]("+links[i]+")").join("\n"));
+  }
+  const quiet={...teacher,now:new Date("2040-01-01"),scope:{...teacher.scope,branchIds:[],all:false}};
+  expect(await run(quiet,"insights",{topic:"morning"})).toMatchObject({kind:"answer",model:{lines:["Nothing needs attention today."]}});
+  await expect(run(student,"insights",{topic:"morning"})).rejects.toThrow();
+});

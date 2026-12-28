@@ -74,7 +74,7 @@ export async function classes(ctx: ToolCtx, range: Range, child?: StudentContext
 }
 
 // As in resolveTarget, a legacy sheet belongs to the first live class of its batch that day.
-const missingSheet = sql`not exists (select from attendance_sheets sh where sh.occurrence_id=${occurrence.id}
+export const missingSheet = sql`not exists (select from attendance_sheets sh where sh.occurrence_id=${occurrence.id}
         or (sh.occurrence_id is null and sh.batch_id=${occurrence.batchId} and sh.sheet_date=${occurrence.date}
           and ${occurrence.id}=(select first_class.id from timetable_occurrences first_class
             where first_class.batch_id=sh.batch_id and first_class.date=sh.sheet_date
