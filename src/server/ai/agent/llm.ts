@@ -203,7 +203,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
             return response;
           };
           attempts++;
-          watch(4000);
+          watch(6000);
           let partial = false;
           try {
             let res = await post();
