@@ -56,35 +56,52 @@ export function cleanLinks(text: string, links: string[], supplied = "") {
 }
 
 export type PageEvidence = { url: string; text: string };
+const hindiMonths = "जनवरी फरवरी मार्च अप्रैल मई जून जुलाई अगस्त सितंबर अक्टूबर नवंबर दिसंबर".split(" ");
+const englishMonths = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+const categories = (s: string): string[] => s.toLowerCase().match(/\b(?:sc|st|obc|ews|pwbd|pwd|general|ur|others)\b/g) ?? [];
+
 export function checkPages(answer: string, pages: PageEvidence[]) {
   // Compare complete dates as one fact, regardless of how the page displayed them.
   const dates = new RegExp(datePattern.source, "gi");
-  const normalize = (s: string) => s.replace(dates, raw => {
-    const iso = day(raw);
-    return iso ? "date " + iso.replaceAll("-", "") : raw;
-  });
+  const normalize = (s: string) => s.replace(/[०-९]/g, d => String(d.charCodeAt(0) - 0x966))
+    .replace(/[\u0900-\u097f]+/g, w => englishMonths[hindiMonths.indexOf(w.replace("म्बर", "ंबर").replace("फ़", "फ"))] ?? w)
+    .replace(dates, raw => {
+      const iso = day(raw);
+      return iso ? "date " + iso.replaceAll("-", "") : raw;
+    });
   const figures = (s: string) => normalize(s).replace(/https?:\/\/\S+/g, "").replace(/(\d),(?=\d)/g, "$1").match(/\d+(?:\.\d+)?/g) ?? [];
-  const words = (s: string) => normalize(s).toLowerCase().replace(/\b(?:post|vacanc)(?:s|y|ies)?\b/g, "vacancy")
+  const words = (s: string) => normalize(s).toLowerCase().replace(/\b(fee|charge|cost|amount|date)s\b/g, "$1").replace(/\b(?:post|vacanc)(?:s|y|ies)?\b/g, "vacancy")
     .match(/[a-z]{3,}/g)?.filter(w => !/^(the|and|are|was|for|has|from|with|this|that|there|source)$/.test(w)) ?? [];
-  const rows = pages.flatMap(p => p.text.split(/\n|(?<=[.!?])\s+/).map(row =>
-    ({ url: p.url, numbers: new Set(figures(row)), terms: new Set(words(row)) })));
+  const rows = pages.flatMap(p => {
+    let fee = false;
+    return p.text.split(/\n|(?<!\bRs\.)(?<=[.!?])\s+|(?:[,;]|\band)\s+(?=(?:₹|Rs\.?|INR)\s*\d)/i).map(row => {
+      const terms = new Set(words(row));
+      // A fee heading can cover several consecutive prices. Categories stay local to each price.
+      fee = terms.has("fee") || fee && /^\s*[-–•]?\s*(?:Rs\.?|₹|INR)\s*\d/i.test(row);
+      if (fee) terms.add("fee");
+      const mixed = (row.match(/(?:₹|\bRs\.?|\bINR)\s*\d/gi)?.length ?? 0) > 1;
+      return { url: p.url, numbers: new Set(figures(row)), terms, groups: mixed ? [] : categories(row) };
+    });
+  });
   const unknown = new Set<string>();
   // Name a page where the figures change to it, not on every line. A link inside a table row would break the table.
   let last = "", table = new Set<string>();
   const links = (urls: Iterable<string>) => Array.from(urls, url => "[Source](" + url + ")");
-  const text = [...answer.split(/\n|(?<=[.!?])\s+(?=[A-Z*])/), ""].flatMap(line => {
+  const text = [...answer.split(/\n|(?<!^\s*\d+\.)(?<!\b[Rr][Ss]\.)(?<=[.!?])\s+(?=[A-Z*])/m), ""].flatMap(line => {
     const row = /^\s*\|/.test(line), ended = !row && table.size ? ["", ...links(table), ""] : [];
     if (!row) table = new Set();
     if (ended.length && !line.trim()) return ended;
-    const numbers = figures(line.replace(/^\s*\d+[.)]\s+/, ""));
+    const numbers = figures(line.replace(/^\s*\d+[.)]\s+/, "").replace(/^[\s#|>*-]*week\s+\d+\b/i, ""));
     if (!numbers.length) return [...ended, line];
     const terms = words(line);
+    const groups = categories(line);
     const focus = terms.filter(w => /^(date|deadline|last|closing|start|opening|vacancy|fees?|cost|charge|amount)$/.test(w));
     const cited = new Set<string>();
     for (const n of numbers) {
       const hit = rows.find(row => row.numbers.has(n) &&
+        groups.every(g => row.groups.includes(g)) &&
         (!focus.length || focus.some(t => row.terms.has(t))) &&
-        (!terms.length || terms.some(t => row.terms.has(t))));
+        (!terms.length || terms.some(t => row.terms.has(t)) || groups.length > 0));
       if (!hit) { unknown.add(n); return ended; }
       if (!line.includes(hit.url) && hit.url !== last) cited.add(hit.url);
       last = hit.url;

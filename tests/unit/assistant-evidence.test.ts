@@ -4,7 +4,7 @@ import { Boundary, outbound } from "@/server/ai/boundary";
 import { extractPdfText } from "@/server/ai/testgen/extract";
 import { pdf } from "@/server/ai/agent/documents/pdf";
 import { checkedAnswer, splitAnswer } from "@/server/ai/agent/answer";
-import { rowBars, webAnswer } from "@/server/ai/agent/evidence";
+import { checkPages, rowBars, webAnswer } from "@/server/ai/agent/evidence";
 import { queryCard } from "@/server/ai/agent/datasets/query";
 import { csv } from "@/server/ai/agent/documents/sheets";
 import { grid } from "@/server/ai/agent/documents/spec";
@@ -144,4 +144,27 @@ it("checks a proposed total in prose when an attempted data reference was unavai
   expect(check(answer)).toBe(answer);
   expect(check(answer.replace("5,000", "6,250"))).not.toContain("6,250");
   expect(check(answer.replace("380", "480"))).not.toContain("480");
+});
+
+it("checks fee labels and abbreviations without moving amounts between categories", () => {
+  const page = { url: "https://example.org/fees", text: "Application Fees: Rs. 150 for SC/ST/PwBD candidates. Rs. 790 for all others." };
+  const check = (s: string) => checkPages(s, [page]);
+  for (const s of ["Application fee: ₹150.", "Application fees: Rs. 790.", "ST fee ₹150.", "Rs. 790 for all others."])
+    expect(check(s).unknown, s).toEqual([]);
+  const compact = [{ ...page, text: "Application fees: ₹150 for SC/ST, ₹790 for all others." }];
+  expect(checkPages("ST fee ₹790.", compact).unknown).toEqual(["790"]);
+  expect(checkPages("Fee for all others ₹790.", compact).unknown).toEqual([]);
+  for (const s of ["Application fee for SC: ₹790.", "₹150 for all others.", "PwBD candidates pay ₹790.", "OBC fee ₹150."])
+    expect(check(s).unknown, s).not.toEqual([]);
+});
+
+it("keeps plan headings and cites the fact after a list number", () => {
+  const a = { url: "https://example.org/first", text: "One vacancy 1." };
+  const b = { url: "https://example.org/second", text: "Published 12 October 2025. Total vacancies 145." };
+  const plan = "### Week 2 — Revision\n1. **145 vacancies**";
+  expect(checkPages(plan, [a, b]).text).toBe(plan + " [Source](" + b.url + ")");
+  expect(checkPages("Week 1: 321 vacancies", [a, b]).unknown).toEqual(["321"]);
+  const hindi = "१२ अक्टूबर २०२५ को रीमा ने पद संभाला।";
+  expect(checkPages(hindi, [b]).text).toContain(hindi);
+  expect(checkPages("13 अक्टूबर 2025 को रीमा ने पद संभाला।", [b]).unknown).toHaveLength(1);
 });
