@@ -1,7 +1,7 @@
 import { can, type Role } from "@/lib/permissions";
 import { sharedPages, staffPages } from "./datasets/pages";
 import { records } from "./datasets/records";
-import { query, querySchema } from "./datasets/query";
+import { query, querySchema, refine } from "./datasets/query";
 import { defineTool, registerTool } from "./tools";
 import { centre } from "./datasets/centre";
 import { learning } from "./datasets/learning";
@@ -21,7 +21,7 @@ export function datasetsFor(role: Role) {
   return [...visible,...sharedPages].filter(d => can(role, d.perm) && (d.name!=="teacher_dashboard" || role==="teacher") && (d.name !== "teacher_feedback" || role === "parent"));
 }
 
-const description = "Read all matching records. Use students filtered to active for one item per learner. For sheet counts sum batches.enrolled and add spares with calculate. Select only the columns needed. Request school, phone status or parent names only if explicitly asked. Money in rupees. To count instalments with any payment, filter instalments.paid gt 0 and use row_count. Sum paid only for rupees. Grouped columns are fn_column or count for *. Use the returned ref for charts and files.";
+const description = "Read all matching records. To sort or narrow an earlier list, pass ref, the same dataset and only the changed settings. A filter replaces the earlier one on that column. Use exclude paid_today for students with no receipts today. Use students filtered to active for one item per learner. For sheet counts sum batches.enrolled and add spares with calculate. Select only the columns needed. Request school, phone status or parent names only if explicitly asked. Money in rupees. To count instalments with any payment, filter instalments.paid gt 0 and use row_count. Sum paid only for rupees. Grouped columns are fn_column or count for *. Use the returned ref for charts and files.";
 registerTool(defineTool({
   name: "query_data", kind: "read", perm: "assistant.use", untrustedText: true, description, schema: querySchema,
   forRole: role => [description, ...(role==="student" || role==="parent" ? ["Use identity for the learner name or batch, fees for billed, received and remaining, homework for instructions and times. Teacher feedback is for parents only."] : []), ...datasetsFor(role).map(d => d.name + "(" + d.columns.map(c => c.key).join(" ") + ")" +
@@ -32,6 +32,7 @@ registerTool(defineTool({
     if (!ds && ctx.scope.role === "teacher" && ["fees", "payments"].includes(q.dataset))
       return { kind: "error", message: "Fees are kept by the office. You have no fee records." };
     if (!ds) return { kind: "error", message: "Choose a dataset from " + visible.map(d => d.name).join(", ") + "." };
+    q=refine(ctx,q);
     return ds.name.startsWith("live_") ? liveQuery(ctx, ds, q) : query(ctx, ds, q);
   },
 }));

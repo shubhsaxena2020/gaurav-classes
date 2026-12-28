@@ -3,12 +3,12 @@ import { internalId } from "../work";
 import { z } from "zod";
 import { attendancePercent } from "@/lib/attendance-rules";
 import { can } from "@/lib/permissions";
-import { UserError } from "@/lib/errors";
+import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, isRealDate, todayIST } from "@/lib/money";
 import { preferences, expandAlias } from "../preferences";
 import { matchRank } from "../resolve";
 import { and, isNull, sql } from "drizzle-orm";
-import { students as roster, batchTeachers, batches } from "@/db/schema";
+import { students as roster, batchTeachers, batches, payments } from "@/db/schema";
 import { workableBatches } from "../../../access";
 import { branchCond } from "../../../scope";
 import { viewer } from "./family";
@@ -23,6 +23,8 @@ export const sort = z.strictObject({ column: key, direction: choice(["asc", "des
 export const emptySort = (v: unknown) => !!v && typeof v==="object" && "column" in v && v.column==="";
 const scalar = z.preprocess(v=>typeof v==="boolean" ? String(v) : v,z.union([z.string(), z.number()]));
 export const querySchema = z.strictObject({
+  ref: unused(z.string().trim().regex(/^R\d+$/i)).describe("Earlier list to refine. Repeat its dataset and supply just the changes."),
+  exclude: choice(["paid_today"]).describe("Exclude students with a fee receipt today in India."),
   dataset: key, columns: z.array(key).optional().describe("Choose just the fields needed for the answer. For grouped results omit this field or use group keys and fn_column only."),
   filters: z.array(z.strictObject({ column: key, op: z.enum(["is", "not", "contains", "gt", "gte", "lt", "lte", "between", "in"]),
     value: z.union([scalar, z.array(scalar).min(1)]) })).optional().describe("For any payment, outstanding amount or count use gt 0. For exactly one use between [1,1]."),
@@ -34,6 +36,21 @@ export const querySchema = z.strictObject({
   from: z.string().trim().optional(), to: z.string().trim().optional(), show: z.boolean().optional().describe("Show a table only for a requested list or table."),
 });
 export type Query = z.infer<typeof querySchema>;
+
+// Store the resulting read, never a link to an earlier, expiring conversation reference.
+export function refine(ctx:ToolCtx,q:Query):Query {
+  if(!q.ref) return q;
+  const prior=ctx.results?.get(q.ref)?.source;
+  if(prior?.tool!=="query_data" || prior.args.dataset!==q.dataset) throw new UserError("Use the earlier list reference with its original dataset.");
+  const original=querySchema.parse(prior.args);
+  const changed=new Set(q.filters?.map(f=>f.column));
+  const dates=!!(q.from||q.to||(q.period && q.period!=="any"));
+  return {dataset:q.dataset,columns:q.columns?.length?q.columns:original.columns,
+    filters:[...(original.filters??[]).filter(f=>!changed.has(f.column)),...q.filters??[]],
+    group_by:q.group_by?.length?q.group_by:original.group_by,measures:q.measures?.length?q.measures:original.measures,
+    sort:q.sort??original.sort,limit:q.limit??original.limit,exclude:q.exclude??original.exclude,show:q.show??original.show,
+    period:dates?q.period:original.period,from:dates?q.from:original.from,to:dates?q.to:original.to};
+}
 
 export function findColumn(columns: Column[], key: string) {
   const c = columns.find(c => c.key === key || (key === "avg_percent" && c.key === "weighted_percent"));
@@ -329,7 +346,9 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   const grouped = !!(q.group_by?.length || q.measures?.length);
   if (grouped) aggregate([], ds.columns, q, []);
   const summary = lessons && staff && long && range.studentIds?.length !== 1;
-  const remote = grouped && staff ? await groupedRows(ctx, ds, range, {...q,filters}) : undefined;
+  if(q.exclude && (!can(ctx.scope.role,"fees.view") || !ds.columns.some(c=>c.key==="student_id")))
+    throw new AuthzError("Excluding today's payers requires an office account and a student list.");
+  const remote = grouped && staff && !q.exclude ? await groupedRows(ctx, ds, range, {...q,filters}) : undefined;
   if (summary && !remote) {
     if (grouped || filters.some(f => f.column === "date" || f.column === "status"))
       throw new UserError("For daily details choose one student or up to 31 days. For longer periods group by month, batch or student.");
@@ -342,6 +361,13 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   if ((from || to) && date) {
     basis.push(date.label + " " + (from ?? "start") + " through " + (to ?? "latest") + " (India)");
     if (!range.summary) data = data.filter(r => r[date.key] && (!from || String(r[date.key]) >= from) && (!to || String(r[date.key]) <= to));
+  }
+  if(q.exclude==="paid_today"){
+    const paid=await ctx.db.selectDistinct({id:payments.studentId}).from(payments)
+      .where(and(branchCond(ctx.scope,payments.branchId),sql`${payments.receivedOn}=${today}`));
+    const ids=new Set(paid.map(r=>r.id));
+    data=data.filter(r=>!ids.has(String(r.student_id)));
+    basis.push("Excludes students with a fee receipt on "+today+" in India");
   }
   const input = remote ? [] : filtered(data, ds.columns, filters, basis, ds.name);
   const count = remote?.n ?? input.length;
@@ -385,6 +411,8 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
       for (const c of selected) row[c.key] = r[c.key];
       return row;
     }),
+    studentIds: !grouped && rows.length && rows.every(r=>typeof r.student_id==="string") &&
+      selected.some(c=>c.key==="student"||c.key==="student_id") ? [...new Set(rows.map(r=>String(r.student_id)))] : undefined,
     lessonCounts: lessons && selected.some(c=>c.type==="percent") && rows.length>8
       ? rows.map(r=>[Number(r.sum_classes ?? r.classes),Number(r.sum_absent ?? r.absent)] as [number,number]) : undefined,
     source: { tool: "query_data", args: original },

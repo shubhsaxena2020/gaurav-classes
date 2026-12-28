@@ -7,7 +7,7 @@ import "@/server/ai/agent/data";
 import "@/server/ai/agent/operations";
 
 const cases:[string,object,object][]=[
-  ["query_data",{dataset:"students"},{columns:[],filters:[],group_by:[],measures:[],sort:[],limit:0,from:"",to:"",period:"any",show:false}],
+  ["query_data",{dataset:"students"},{ref:"",exclude:"auto",columns:[],filters:[],group_by:[],measures:[],sort:[],limit:0,from:"",to:"",period:"any",show:false}],
   ["make_chart",{ref:"R1",kind:"bar",label:"student",values:["paid"]},{sort:[],top:0}],
   ["person_report",{name:"Aditi Tiwari"},{kind:"auto",by:"auto"}],
   ["insights",{},{topic:"auto",period:"auto",teachers:[],batches:[],percent:0,amount:0,students:0,by_date:"",weekday:"auto",split:"auto"}],
