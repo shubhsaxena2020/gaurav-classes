@@ -1,3 +1,4 @@
+import { choice } from "../optional";
 import { addDays, todayIST, formatDate } from "@/lib/money";
 import { and, eq } from "drizzle-orm";
 import { branchCond } from "../../../scope";
@@ -53,7 +54,7 @@ export async function restoreCancellation(c:ToolCtx, id:string, label:string) {
 }
 export const schedule = [
   action("cancel_classes","Cancel classes and notify each batch","timetable.change",
-    z.strictObject({date:day,batch:text.optional(),reason:reason.default("other")}),async(c,v)=>{
+    z.strictObject({date:day,batch:text.optional(),reason:choice(reason.options).default("other")}),async(c,v)=>{
       if (v.date<todayIST(c.now)) throw new Ask("Choose today or a future class date.");
       const batchId=v.batch ? (await batch(c,v.batch)).id : undefined;
       const week=await listOccurrences(c.db,c.scope,{batchId,from:v.date,to:addDays(v.date,6),fullWeek:true});

@@ -1,3 +1,4 @@
+import { unused } from "../optional";
 import { todayIST } from "@/lib/money";
 import { z } from "zod";
 import { and, eq, inArray, isNull } from "drizzle-orm";
@@ -168,7 +169,7 @@ export const teaching = [
       title: text.optional(),
       start: local.optional(),
       end: local.optional(),
-      minutes: z.number().int().positive().describe("Duration in minutes").optional(),
+      minutes: unused(z.number().int().positive()).describe("Duration in minutes"),
     }),
     async (c, v) => {
       const p = await paper(c, v.test),
