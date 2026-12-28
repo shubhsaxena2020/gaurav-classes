@@ -497,7 +497,7 @@ const publishTest = defineTool({
 /** The one way to ask the user something. A question asked this way is a structured clarification (never judged by its wording). */
 const askUser = defineTool({
   name: "ask_user",
-  description: "Ask the user ONE short question when a needed detail is missing or a name could mean more than one thing. Use this instead of guessing and instead of asking in plain text. Give the likely answers as options when there are a few.",
+  description: "Ask ONE short question only when two or more real records fit, or when a required value is missing that only the person knows. Look things up first. Never ask about something optional (a new student needs no batch), about preferences for a plan or draft, or which year or stage of an exam: take the newest or most likely one, do the work and say what you assumed. Give the real answers as options, worded as the person would say them.",
   perm: "assistant.use",
   kind: "read",
   schema: z.object({ question: z.string().min(2).max(300), options: z.array(z.string().max(120)).max(6).optional() }),

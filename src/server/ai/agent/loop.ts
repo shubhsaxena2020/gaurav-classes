@@ -88,6 +88,7 @@ export function systemPrompt(role: string, userName: string, branches: string, n
       role === "student" ? "Test access is limited to taking a test inside learn/tests. Never supply its contents, offer replacement practice or link to the test when asked for actual questions or keys. Open learn/tests only to take a test." :
       role === "parent" ? "Use the already selected child. Do not request a name or batch to access other learners." :
       "At the desk a stated payment or arrival is a request to prepare it with record_fee or add_student. A new student needs only a name and phone. Call add_student without a batch when none is given. Ask Cash or UPI with ask_user options if the payment mode is missing. Resolve pronouns from the conversation. Never invent a name, payment or admission.",
+    ...(!branches.includes(",") && branches !== "none" ? ["You have exactly one branch (" + branches + "). Use it without asking which branch."] : []),
     ...cfg.promptRules,
   ].join("\n");
 }
@@ -334,7 +335,8 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
       // Keep the provider's tool-result order even when reads finish out of order.
       const reads = calls.map(c => tools.some(t => t.name === c.function.name && t.kind === "read"));
       await Promise.all(calls.map((c, i) => reads[i] && run(c, i)));
-      const writes = [...calls.entries()].filter(([i]) => !reads[i]);
+      const unresolved = toolCtx.question || cards.some(card => card.type === "choices");
+      const writes = [...calls.entries()].filter(([i]) => !reads[i] && !unresolved);
       const admission = (c: ToolCall) => Number(c.function.name === "add_student" || c.function.name === "do_action" && /"action"\s*:\s*"add_student"/.test(c.function.arguments));
       for (const [i, call] of writes.sort((a, b) => admission(b[1]) - admission(a[1]))) {
         if (call.function.name === "create_paper" && cards.some(c => c.type === "paper")) continue;
@@ -558,9 +560,9 @@ async function runToolInner(ctx: TurnTools, tools: ReturnType<typeof toolsFor>, 
           return JSON.stringify({ needs_clarification: question, options });
         }
       }
-      // A model cannot invent a roster, an ID or an upload picker.
-      if (Array.isArray(args.options)) args.options = args.options.filter(o => typeof o === "string" &&
-        /^(?:cash|upi|bank|cheque|yes|no|all|everyone|students|parents)$/i.test(o));
+      // Pressing an option only sends its words. One option is no choice.
+      const options = Array.isArray(args.options) ? [...new Set(args.options.filter(o => typeof o === "string" && o.trim()))] : [];
+      args.options = options.length > 1 ? options.slice(0, 6) : [];
     }
     if (tool.name === "action_help" && args.action !== "undo" && args.action !== "add_staff" &&
         !actions.some(a => a.name === args.action)) delete args.action;
@@ -577,6 +579,12 @@ async function runToolInner(ctx: TurnTools, tools: ReturnType<typeof toolsFor>, 
       for (const row of Array.isArray(args.values) ? args.values : [args.values]) {
         if (typeof row?.name === "string") ctx.admissions.add(row.name.toLowerCase().trim());
       }
+    }
+    if (tool.name === "record_fee" && ctx.tainted && typeof args.amountRupees === "number" &&
+        !supportedNumbers(String(args.amountRupees), ctx.userText ?? "").length) {
+      const message = "I only looked up the records. Give the amount yourself to prepare a payment.";
+      stop.push(message);
+      return JSON.stringify({ error: message });
     }
     if (tool.name === "record_fee" && typeof args.student === "string") {
       const student = args.student.toLowerCase().trim();
