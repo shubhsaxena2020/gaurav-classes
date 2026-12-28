@@ -10,6 +10,8 @@ import { clearHistory } from "@/server/ai/agent/loop";
 import { attachment, saveAttachment } from "@/server/ai/agent/files";
 import { toolByName, toolDefs } from "@/server/ai/agent/tools";
 import { WorkResults } from "@/server/ai/agent/work";
+import { findFile } from "@/server/ai/agent/documents/history";
+import { startReports, reportsPage } from "@/server/ai/agent/documents/bulk";
 import { download } from "@/server/ai/agent/documents/download";
 import { letterhead, saveLetterhead } from "@/server/ai/agent/documents/letterhead";
 import { createFile } from "@/server/ai/agent/documents/store";
@@ -49,6 +51,35 @@ beforeAll(async () => {
 });
 
 describe("private assistant downloads", () => {
+  it("finds only the maker’s available downloads on the requested day in India", async () => {
+    const card = await createFile(ctx(owner), { ...file, title: "Fee list" }, "csv");
+    const id = card.href.split("/").pop()!;
+    const end = new Date();
+    end.setUTCHours(18, 29, 59, 0);
+    await db.update(agentWork).set({ createdAt: end }).where(eq(agentWork.id, id));
+    const day = end.toISOString().slice(0, 10);
+    expect((await findFile(ctx(owner), "fee list", day)).href).toBe(card.href);
+    await expect(findFile(ctx(teacher), "fee list", day)).rejects.toThrow(/No available/);
+    await db.update(agentWork).set({ createdAt: new Date(+end + 1000) }).where(eq(agentWork.id, id));
+    await expect(findFile(ctx(owner), "fee list", day)).rejects.toThrow(/No available/);
+  });
+
+  it("restores paused report progress for the owner alone", async () => {
+    await expect(startReports(ctx(teacher))).rejects.toThrow();
+    const link = await startReports(ctx(owner));
+    const id = link.href.split("/").pop()!;
+    vi.mocked(getUser).mockResolvedValue({ ...(await loadAuthedUser(db, owner.userId))!, sessionId: "demo" });
+    expect((await get(id)).headers.get("content-type")).toBe("application/pdf");
+    expect(await (await get(id, "?view=1")).text()).toContain("reports ready");
+    expect((await get(id, "?batch=0")).status).toBe(404);
+    expect(await reportsPage(db, teacher, id, null, "stop")).toBeNull();
+    expect(await reportsPage(db, owner, id, "0")).toBeNull();
+    expect((await reportsPage(db, owner, id, null, "stop"))?.status).toBe(303);
+    expect(await (await reportsPage(db, owner, id, null))?.text()).toContain("Paused");
+    await reportsPage(db, owner, id, null, "continue");
+    expect(await (await reportsPage(db, owner, id, null))?.text()).toContain(">Stop<");
+  });
+
   it("keeps letterhead scoped to the managed centre and can clear it", async () => {
     const form = new FormData();
     form.set("branch", DEMO_IDS.geeta);

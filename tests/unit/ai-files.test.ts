@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { posix } from "node:path";
 import { Workbook } from "exceljs";
-import { unzipSync, strFromU8 } from "fflate";
+import { zipSync, strToU8, unzipSync, strFromU8 } from "fflate";
 import { PDFDocument } from "pdf-lib";
 import { extractPdfText } from "@/server/ai/testgen/extract";
 import { render } from "@/server/ai/agent/documents/store";
 import { pdf } from "@/server/ai/agent/documents/pdf";
 import { slides } from "@/server/ai/agent/documents/slides";
 import { word } from "@/server/ai/agent/documents/word";
+import { fillWord, workbook } from "@/server/ai/agent/documents/workbook";
 import { arrange } from "@/server/ai/agent/documents/paper";
 import { WorkResults } from "@/server/ai/agent/work";
 import { fileSpec, resolveSpec, type Spec } from "@/server/ai/agent/documents/spec";
@@ -40,6 +41,59 @@ function checkParts(files: Record<string, Uint8Array>) {
 const resolve = (blocks: Spec["blocks"], n?: number) => resolveSpec({ format: "pdf", title: "Fee report", blocks }, records(n), new Date(), async () => { throw Error(); });
 
 describe("assistant documents", () => {
+  it("keeps each bilingual key aligned when both questions and options move", () => {
+    const bank = { batch: "Morning", subject: "Maths", count: 25, bilingual: true };
+    const items = Array.from({ length: bank.count }, (_, i) => ({
+      body: "Add " + i + " and 2\n" + i + " और 2 जोड़ें", subjectName: "Maths", type: "mcq_single" as const,
+      marks: 100, negative: 0, options: [i, i + 1, i + 2, i + 3].map(String), answer: { options: [2] }, explanation: "",
+    }));
+    const papers = (["A", "B", "C", "D"] as const).map(set =>
+      arrange({ title: "Addition", durationMin: 25 }, items, { type: "questions", bank, sets: [set], key_only: true }));
+    expect(new Set(papers.map(p => p.questions[0].stem)).size).toBe(4);
+    const answers = new Map<number, Set<string>>();
+    for (const paper of papers) {
+      const seen = new Set<number>();
+      for (const q of paper.questions) {
+        const term = Number(/Add (\d+)/.exec(q.stem)![1]);
+        seen.add(term);
+        expect(q.hindi?.stem).toContain(term + " और 2");
+        expect(q.hindi?.options).toEqual(q.options);
+        expect(q.options).toContain(q.answer + ". " + (term + 2));
+        if (!answers.has(term)) answers.set(term, new Set());
+        answers.get(term)!.add(q.answer!);
+      }
+      expect(seen.size).toBe(25);
+    }
+    expect([...answers.values()].every(a => a.size === 4)).toBe(true);
+  });
+
+  it("extends a blank Excel row without dropping its cell style or row height", async () => {
+    const book = new Workbook(), sheet = book.addWorksheet("Class");
+    sheet.getCell("A1").value = "Learner name";
+    sheet.getCell("A2").font = { bold: true };
+    sheet.getRow(2).height = 23;
+    const fill = workbook(Buffer.from(await book.xlsx.writeBuffer()).toString("base64"), "xl/worksheets/sheet1.xml");
+    const result = fill.fill({ type: "table", title: "", basis: "", columns: [], rows: [["Anu"], ["Ram"]] }, 2);
+    const copy = new Workbook();
+    await copy.xlsx.load(new Uint8Array(result.bytes).buffer);
+    expect(copy.worksheets[0].getRow(3).height).toBe(23);
+    expect(copy.worksheets[0].getCell("A3").font.bold).toBe(true);
+    expect(copy.worksheets[0].getCell("A3").value).toBe("Ram");
+  });
+
+  it("clones a styled blank Word row, escapes data and preserves surrounding text", () => {
+    const template = (v: string) => Buffer.from(zipSync({ "word/document.xml": strToU8(
+      '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Learner name</w:t></w:r></w:p></w:tc></w:tr>' +
+      '<w:tr><w:tc><w:tcPr><w:shd w:fill="DAEFE0"/></w:tcPr><w:p>' + v + '</w:p></w:tc></w:tr></w:tbl><w:p>Signature</w:p>') })).toString("base64");
+    const grid = { type: "table" as const, title: "", basis: "", columns: [], rows: [["A & B"], ["C < D"]] };
+    const xml = strFromU8(unzipSync(fillWord(template(""), 0, 1, grid).bytes)["word/document.xml"]);
+    expect(xml.match(/DAEFE0/g)).toHaveLength(2);
+    expect(xml).toContain("A &amp; B");
+    expect(xml).toContain("C &lt; D");
+    expect(xml).toContain("Signature");
+    expect(() => fillWord(template("<w:r><w:t>Keep</w:t></w:r>"), 0, 1, grid)).toThrow(/contains text/);
+  });
+
   it("measures one-page PDFs and refuses to shrink a long list to a single sheet", async () => {
     const doc = { ...await resolve([table]), onePage: true, paperSize: "legal" as const, marginMm: 5 };
     const file = await render(doc, "pdf");
