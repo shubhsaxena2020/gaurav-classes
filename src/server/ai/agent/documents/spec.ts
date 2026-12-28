@@ -62,7 +62,7 @@ export type Spec = z.infer<typeof fileSpec>;
 export const fileRequest = fileSpec.partial({ format: true, title: true, blocks: true }).extend({
   find_file: z.strictObject({ title: short, date: z.string().refine(isRealDate), refresh: z.boolean().optional() })
     .optional().describe("Find my original download by title keywords and creation date in India. Set refresh to also remake it with current records."),
-  preset: z.enum(["salary_sheet", "wall_ranks", "cash_day", "week_timetable", "monthly_register", "parents_meeting", "centre_report"]).optional()
+  preset: z.enum(["salary_sheet", "wall_ranks", "cash_day", "week_timetable", "monthly_register", "parents_meeting", "centre_report", "student_reports"]).optional()
     .describe("Ready-made reports. No title, format, blocks or prior query needed."),
   batch: short.optional(), test: short.optional(),
   date: z.string().refine(isRealDate).optional().describe("Day in the requested week or month, YYYY-MM-DD. Defaults to today."),
