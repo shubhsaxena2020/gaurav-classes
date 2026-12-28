@@ -362,7 +362,7 @@ export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Pr
         <div hidden={tab !== "Chat"}>
         <Panel title="Class chat" actions={staff ? <Button variant="ghost" size="sm" onClick={() => send({ type: "clear" })}>Clear chat</Button> :
           <Button variant="secondary" size="sm" disabled={muted} onClick={() => enqueue({ type: "chat", kind: "hand", text: "Raised a hand" })}><Hand className="size-4" />Raise hand</Button>}>
-          <div role="log" ref={chat} className="mb-3 max-h-32 space-y-2 overflow-y-auto lg:max-h-72 lg:min-h-32">
+          <div role="log" aria-label="Class messages" tabIndex={0} ref={chat} className="mb-3 max-h-32 space-y-2 overflow-y-auto lg:max-h-72 lg:min-h-32">
             {!state.messages.length && <p className="text-sm text-muted">No messages yet.</p>}
             {state.messages.map(m => <div key={m.id} className="rounded-xl bg-surface-2 p-2 text-sm wrap-anywhere lg:p-3">
               <strong>{m.name}</strong> {m.kind === "doubt" && <Badge tone="warn">Doubt</Badge>}
