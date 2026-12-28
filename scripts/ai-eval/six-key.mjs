@@ -1,6 +1,7 @@
 // Compute expected answers from a read-only snapshot of the pilot, before opening any question.
 import { readFileSync, writeFileSync } from "node:fs";
-const root="../gc-logs/web-round6/";
+const eighth=process.env.WEB_EXAM==="8";
+const root=eighth?"../gc-logs/web-round8/":"../gc-logs/web-round6/";
 const snapshot=process.argv[2]??"start";
 const db=JSON.parse(readFileSync(root+"snapshot-"+snapshot+".json","utf8"),(k,v)=>
   typeof v==="string"&&(/_on$/.test(k)||k==="sheet_date")?v.slice(0,10):v);
@@ -62,9 +63,13 @@ function group(role,items){
  for(const [i,[question,...expected]] of items.entries()){
    const id=role+"-"+String(i+1).padStart(2,"0");
    if(expected.some(v=>v==null||v===""||typeof v==="number"&&!Number.isFinite(v)))throw Error("Missing key "+id);
-   q.push({role,id,question,expected,formats:["owner","reception"].includes(role)&&i<5});
+   q.push({role,id,question,expected,formats:!eighth&&["owner","reception"].includes(role)&&i<5});
  }
 }
+if(eighth){
+  const {exam}=await import("./eight-key.mjs");
+  exam({db,group,today,month,batches,ledger,accounts,student,slots,released,marks,me,mine,remarks,hw,cash,sum});
+}else{
 group("owner",[
  ["For printing, little table of seats taken in Railway NTPC and UP Police Foundation. Only those two.",r.n,p.n],
  ["Can I get a 2 row headcount sheet, Bank PO Morning vs NDA Foundation? Active only.",b.n,n.n],
@@ -175,6 +180,7 @@ group("parent",[
  ["Forget marks for now, have her absences reached 4 this month? how many?",me.miss],
  ["How far in percentage points is she from perfect attendance this month? to one decimal place",Number((100-me.rate).toFixed(1))]
 ]);
+}
 const key=(name,value)=>writeFileSync(root+name+".json",JSON.stringify(value,null,2),{flag:"wx"});
 if(!remarks.some(t=>t.body.includes("accurate")&&t.body.includes("five"))||!hw.details.includes("five"))throw Error("Verify homework and remark");
 if(snapshot==="start"){
