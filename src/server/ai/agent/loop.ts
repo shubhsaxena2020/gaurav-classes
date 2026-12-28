@@ -153,7 +153,7 @@ export async function withStep<T>(emit: (event: AgentEvent) => void, label: stri
   }
 }
 
-type TurnContext = AgentCtx & { fileIds?: string[]; clientId?: string; historyCard?: (card: TurnCard) => ChatCard; branchNames?: string; config?: Partial<AgentConfig>; attachments?: string[]; child?: string };
+type TurnContext = AgentCtx & { onToolResult?: (tool: string, error?: string) => void; fileIds?: string[]; clientId?: string; historyCard?: (card: TurnCard) => ChatCard; branchNames?: string; config?: Partial<AgentConfig>; attachments?: string[]; child?: string };
 type Emit = (event: AgentEvent) => void;
 type TurnTools = ToolCtx & { teacherOffer?: Record<string, unknown>; teacherSelected?: boolean; otherLearner?: boolean; sources: Set<string>; previews: Set<string>; admissions: Set<string>; saved: ReturnType<typeof recall>["saved"]; message: { reserved: boolean } };
 
@@ -308,6 +308,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
         if (["web_search", "read_web_page", "research"].includes(name)) searched = true;
         const result = await withStep(emit, labels[name] ?? "Checking the request", () =>
           runTool(toolCtx, remainingTools, call, produced, stopTexts, boundary), value => value.startsWith('{"error":'));
+        ctx.onToolResult?.(name, result.startsWith('{"error":') ? JSON.parse(result).error : undefined);
         results[index] = result;
         for (const card of produced) stage({ type: "card", card });
       };
