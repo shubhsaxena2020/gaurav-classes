@@ -1,5 +1,6 @@
 import { addDays, todayIST, formatDate } from "@/lib/money";
 import { and, eq } from "drizzle-orm";
+import { branchCond } from "../../../scope";
 import { attendanceSheets, timetableOccurrences } from "@/db/schema";
 import { z } from "zod";
 import { SCHEDULE_REASONS } from "@/lib/schedule-reasons";
@@ -44,7 +45,27 @@ function weeklyImpact(today: string, weekday: number, marked = false) {
 }
 const reason = z.enum(Object.keys(SCHEDULE_REASONS) as [keyof typeof SCHEDULE_REASONS, ...(keyof typeof SCHEDULE_REASONS)[]]);
 const undoClass = (r: unknown) => ({ undo: { action: "undo_class", values: { change: (r as { exceptionId: string }).exceptionId } } });
+export async function restoreCancellation(c:ToolCtx, id:string, label:string) {
+  const [o]=await c.db.select().from(timetableOccurrences).where(and(
+    branchCond(c.scope,timetableOccurrences.branchId),eq(timetableOccurrences.exceptionId,id),eq(timetableOccurrences.status,"cancelled")));
+  if(!o) throw new Ask(label+" changed after cancellation. Check the timetable.");
+  return change(label,"Cancelled","Reinstate and notify class",o,db=>revertException(db,c.scope,id,c.ip));
+}
 export const schedule = [
+  action("cancel_classes","Cancel classes and notify each batch","timetable.change",
+    z.strictObject({date:day,batch:text.optional(),reason:reason.default("other")}),async(c,v)=>{
+      if (v.date<todayIST(c.now)) throw new Ask("Choose today or a future class date.");
+      const batchId=v.batch ? (await batch(c,v.batch)).id : undefined;
+      const week=await listOccurrences(c.db,c.scope,{batchId,from:v.date,to:addDays(v.date,6),fullWeek:true});
+      const rows=week.filter(o=>o.date===v.date && o.live && o.status!=="completed" && (c.scope.role!=="teacher" || o.teacherId===c.scope.userId));
+      if (!rows.length) throw new Ask("No scheduled classes remain on "+v.date+". Check the timetable.");
+      return rows.map(o=>{
+        const label=[o.batchName,o.date,hm(o.startMin),o.subject].join(" · ");
+        return change(label,"Scheduled","Cancel and notify class. "+SCHEDULE_REASONS[v.reason],o,
+          db=>cancelOccurrence(db,c.scope,{occurrenceId:o.id,reasonCode:v.reason},c.ip),
+          r=>({undo:{action:"cancel_classes",values:{id:(r as {exceptionId:string}).exceptionId,label}}}));
+      });
+    }),
   action("add_slot", "Add a weekly class", "timetable.manage", z.strictObject({ batch: text, ...slot }), async (c, v) => {
     const b = await batch(c, v.batch),
       t = await teacher(c, b.branchId, v.teacher);
