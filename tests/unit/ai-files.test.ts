@@ -126,7 +126,7 @@ describe("assistant documents", () => {
       { type: "chart", ref: "R1", kind: "bar", label: "name", values: ["fee"] }, table])).blocks);
     const question = fileRequest.parse({ blocks: [{ type: "questions", test: "Practice", batch: "", bank: {
       subject: "", batch: "", chapter: "", count: 0, negative: 0, marks: 0, minutes: 0, pattern: "auto", bilingual: false, sections: [] },
-      sets: [], rough_work: false, answer_sheet: false, key_only: false, with_answers: false }] }).blocks![0];
+      sets: [], rough_work: false, omr_only: false, answer_sheet: false, key_only: false, with_answers: false }] }).blocks![0];
     expect(question.type === "questions" && !question.bank && !question.batch).toBe(true);
     expect(fileRequest.parse({ edit: {}, format: "xlsx" }).edit).toEqual({});
   });
@@ -222,6 +222,19 @@ describe("assistant documents", () => {
     const xml = strFromU8(unzipSync((await word(paper)).bytes)["word/document.xml"]);
     for (const expected of ["a²", "x¹²", "√144", "³⁄₄", "₹640"]) expect(xml).toContain(expected);
   });
+  it("prints eight different ID cards per full sheet without losing the last student", async () => {
+    const results = new WorkResults();
+    results.add({ title: "Roster", source: { tool: "query_data", args: { dataset: "enrolments" } }, asOf: "", basis: "",
+      columns: ["student", "batch"].map(key => ({ key, type: "text", label: key })),
+      rows: Array.from({ length: 9 }, (_, i) => ({ student: "Learner " + (i + 1), batch: "Morning" })) });
+    const doc = await resolveSpec({ title: "Morning ID cards", format: "pdf", blocks: [{ type: "table", ref: "R1" }] },
+      results, new Date(), async () => { throw Error(); });
+    const { pages } = await extractPdfText((await pdf(doc)).bytes);
+    expect(pages).toHaveLength(2);
+    expect(pages[0].match(/Learner/g)).toHaveLength(8);
+    expect(pages[1]).toContain("Learner 9");
+  });
+
   it("repeats the roster for each half of a blank leap-month register", async () => {
     const results = new WorkResults();
     results.add({ title: "Roster", source: { tool: "query_data", args: { dataset: "students" } }, asOf: "2026-12-28", basis: "",
