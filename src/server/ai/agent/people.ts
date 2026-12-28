@@ -2,7 +2,7 @@ import { performance as teachingPerformance } from "./datasets/performance";
 import { choice } from "./optional";
 import { z } from "zod";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { batches, payments, refunds, serviceRequests, students } from "@/db/schema";
+import { payments, refunds, serviceRequests, students } from "@/db/schema";
 import { attendancePercent, LOW_ATTENDANCE_PERCENT } from "@/lib/attendance-rules";
 import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, formatDate, formatINR, todayIST } from "@/lib/money";
@@ -86,7 +86,8 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
   // A fragment inside a different first name is not evidence of identity.
   const self = linked && /^(?:(?:my|the|our|linked|selected)\s+)*(?:me|myself|child|daughter|son|learner|student|she|he|her|him)$/i.test(args.name.trim());
   const by=args.by ?? (/^\d{4}$/.test(args.name) ? "phone_suffix" : undefined);
-  let matches = self ? people : exactChoice.length ? exactChoice : eligible.filter(p => matchRank(args.name, p.name) &&
+  const exactName=sameName.filter(p=>ambiguous || !args.kind || p.kind===args.kind);
+  let matches = self ? people : exactChoice.length ? exactChoice : exactName.length ? exactName : eligible.filter(p => matchRank(args.name, p.name) &&
     args.name.toLowerCase().trim().split(/\s+/).every(word => p.name.toLowerCase().split(/\s+/).some(part => part.startsWith(word))));
   if(!exactChoice.length && (by==="guardian" || by==="phone_suffix")) {
     if(!can(scope.role,"students.view")) throw new AuthzError();
@@ -138,8 +139,8 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     const warnings: string[] = [];
     const finance = can(scope.role, "fees.view") || (!!linked && can(scope.role, "statement.view"));
     const [memberships, days, exams, transactions] = await Promise.all([
-      linked ? [] : mine("enrolments"), attendance(ctx, {}, linked ?? undefined, false, id),
-      examRows(ctx, { studentIds: [id] }, linked ?? undefined), finance ? movements(ctx, id) : [],
+      mine("enrolments"), attendance(ctx, {}, linked ?? undefined, false, id),
+      examRows(ctx, { studentIds: [id] }, linked ?? undefined), finance ? movements(ctx, id, {}, !!linked) : [],
     ]);
     const joined = memberships.map(m=>String(m.date)).sort()[0] ?? null;
     table("Profile", [{...profile,joined}],linked ? "student" : "student class school branch status joined:date");
@@ -148,18 +149,22 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
       mine(linked ? "homework" : "submissions"), finance ? balances(ctx, id, transactions) : [], mine("requests"), linked ? [] : read("tests"),
     ]);
     if (!linked) table("Batches", memberships.map(e => ({...e,since:e.date})), "batch course since:date status");
-    else table("Batches", await db.select({ batch: batches.name }).from(batches).where(and(eq(batches.branchId, linked.branchId), inArray(batches.id, linked.batchIds))), "batch");
+    else table("Batches", memberships.map(e=>({...e,since:e.date})), "batch since:date");
     if (finance) {
       const open = rows.flatMap(r => r.instalments).filter(i => i.balance > 0).sort((a, b) => a.date.localeCompare(b.date));
       const next = open.find(i=>i.status!=="overdue");
       highlights.next_due = next ? { date: next.date, amount_rupees: next.balance } : null;
       const fees = rows.map(r => r.fee);
       const overdue = sum(fees.map(r => r.overdue), "rupees");
+      const latest=transactions.find(r=>r.kind==="payment");
+      highlights.latest_receipt=latest ? {date:latest.date,amount_rupees:latest.received,mode:latest.mode} : null;
+      highlights.discount_rupees=fees.length ? sum(fees.map(r=>r.discount),"rupees") : null;
+      highlights.original_schedule=rows.flatMap(r=>r.instalments.map(({batch,date,amount})=>({batch,date,amount})));
       highlights.total_overdue_rupees = overdue;
       highlights.overdue = { amount_rupees: overdue, since: open.find(i=>i.status==="overdue")?.date ?? null };
       if (fees.length) stats("Balance", formatINR(Math.round(sum(fees.map(r => r.balance), "rupees") * 100)));
       if (overdue > 0) warnings.push(formatINR(Math.round(overdue * 100)) + " overdue" + (open[0] ? " since " + formatDate(open[0].date) : "") + ". Review the unpaid instalments.");
-      table("Active fees", fees, "batch total:rupees paid:rupees balance:rupees overdue:rupees overdue_since:date next_due:date");
+      table("Active fees", fees, "batch discount:rupees total:rupees paid:rupees balance:rupees overdue:rupees overdue_since:date next_due:date");
       table("Instalments", rows.flatMap(r => r.instalments), "batch date amount:rupees paid:rupees balance:rupees status");
       table("Receipts and refunds", transactions.sort(order), "date batch receipt kind mode net:rupees");
     }
@@ -174,10 +179,11 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     table("Monthly attendance", months, "month present:number late:number absent:number leave:number medical:number percent:percent", "Only absences lower the percentage.");
     table("Absences, latest first", days.filter(d => d.absent), "date batch");
     const scores = exams.marks.sort(order);
+    highlights.latest_absence=days.find(d=>d.absent)?.date ?? null;
     highlights.attendance = months.slice(0, 3);
-    highlights.tests = scores.slice(0, 3).map(({ date, test, score, maximum }) => ({ date, test, score, maximum }));
+    highlights.tests = scores.slice(0, 3).map(({ date, test, score, maximum, correct, wrong, skipped }) => ({ date, test, score, maximum, correct, wrong, skipped }));
     stats(linked ? "Released tests" : "Tests taken", scores.length);
-    table(linked ? "Released results" : "Test results", scores, "date batch test score:number maximum:number rank:number participants:number batch_average:number");
+    table(linked ? "Released results" : "Test results", scores, "date batch test score:number maximum:number rank:number participants:number batch_average:number correct:number wrong:number skipped:number");
     if (!linked) {
       const taken = new Set(scores.map(s => s.test_id));
       const other = papers.filter(t => t.status !== "draft" && !taken.has(t.test_id) &&

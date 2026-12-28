@@ -35,6 +35,56 @@ beforeAll(async () => {
   await seedExam(db);
   ctx = await as(owner.id);
 });
+
+it("keeps the latest receipt, discount and absence distinct from cumulative figures",async()=>{
+  const desk=await as(pilotAccounts[1].id);
+  const report=await call("person_report",{name:"Aditi Tiwari"},desk);
+  expect(report.model).toMatchObject({highlights:{latest_receipt:{amount_rupees:1000,mode:"upi"},discount_rupees:0}});
+  const teacher=await as(teachers[0].id);
+  const absence=await read("attendance",{...filter("student","Aditi Tiwari"),period:"this_month"},teacher);
+  expect((await call("person_report",{name:"Aditi Tiwari"},teacher)).model)
+    .toMatchObject({highlights:{latest_absence:absence.rows.filter(r=>r.absent).map(r=>r.date).sort().at(-1)}});
+});
+
+it("uses the assigned weekly slots, unit counts, assignment dates and instructions",async()=>{
+  const teacher=await as(teachers[0].id);
+  expect((await read("timetable",filter("weekday","Tuesday"),teacher)).rows).toHaveLength(3);
+  const units=(await read("syllabus",filter("batch","Railway NTPC"),teacher)).rows;
+  expect(units.reduce((n,r)=>n+Number(r.covered)+Number(r.pending),0)).toBe(12);
+  const tasks=(await read("homework",{filters:[...filter("batch","SSC Morning").filters,...filter("homework","Percentages revision").filters]},teacher)).rows;
+  expect(tasks[0].date).toBeTruthy();
+  expect((await read("homework",filter("homework","Ratios against"),teacher)).rows[0].instructions).toContain("lose time");
+});
+
+it("agrees on released response counts without sharing other pupils or held answers",async()=>{
+  const teacher=await as(teachers[0].id);
+  const hits=await read("test_results",filter("student","Aditi Tiwari"),teacher);
+  const group=await read("test_results",{...filter("student","Aditi Tiwari"),measures:[{fn:"sum",column:"correct"}]},teacher);
+  for(const a of pilotAccounts.slice(3)){
+    const actor=await as(a.id);
+    const child=await viewer(actor);
+    const expected=execRows(await db.execute(sql`select t.title test,a.correct,a.wrong,a.skipped from attempts a join tests t on t.id=a.test_id
+      where a.student_id=${child.studentId} and a.submitted_at is not null and t.results_published_at is not null and t.ends_at<=${now.toISOString()}`));
+    const fields=["test","correct","wrong","skipped"];
+    const results=await read("results",{columns:fields},actor);
+    expect(results.rows).toHaveLength(2);
+    expect(results.rows).toEqual(expect.arrayContaining(expected));
+    for(const row of results.rows) expect(hits.rows).toContainEqual(expect.objectContaining(row));
+    expect(group.rows[0].sum_correct).toBe(results.rows.reduce((n,r)=>n+Number(r.correct),0));
+    const plan=await read("timetable",filter("weekday","Friday"),actor);
+    expect(plan.rows[0].duration_minutes).toBeGreaterThan(0);
+    expect((await read("timetable",filter("weekday","Thursday"),actor)).rows[0].subject).toBeTruthy();
+    expect((await read("enrolments",{},actor)).rows[0].date).toBeTruthy();
+    if(a.role==="student") expect((await read("tests",filter("test","Timed practice"),actor)).rows[0].duration_minutes).toBeGreaterThan(0);
+    expect((await read("homework",filter("title","Ratios against"),actor)).rows[0].instructions).toContain("lose time");
+    const schedule=await read("instalments",{},actor);
+    const report=await call("person_report",{name:"Aditi Tiwari"},actor);
+    expect(report.model).toMatchObject({highlights:{original_schedule:schedule.rows.map(({date,amount})=>({date,amount}))}});
+    const money=await read("payments",{measures:[{fn:"sum",column:"net"}]},actor);
+    expect(money.title).toContain(a.role==="student"?"Your fee":"Your child's fee");
+    expect(money.columns[0].label).toBe("Paid after refunds");
+  }
+});
 async function call(name: string, args: object, actor = ctx) {
   const tool = toolsFor(actor.scope.role).find(t => t.name === name)!;
   const response = await tool.prepare(actor, tool.schema.parse(args));

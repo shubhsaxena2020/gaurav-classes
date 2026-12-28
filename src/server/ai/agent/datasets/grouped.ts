@@ -127,7 +127,8 @@ export async function groupedRows(ctx: ToolCtx, ds: Dataset, range: Range, q: Qu
     distinct = sql`(select count(distinct r.id)::int from (${roster}) r join
       (select batch_id,max(date)::date last_day from filtered group by 1) d on d.batch_id=r.batch_id and r.joined_on<=d.last_day)`;
   }
-  const totals = ds.columns.filter(c => (money ? c.type==="rupees" : c.type === "number") && (!exams || c.key==="score")).map(c => sql`coalesce(sum(${sql.identifier(c.key)}),0)::float8 as ${sql.identifier(c.key)}`);
+  const totals = ds.columns.filter(c => (money ? c.type==="rupees" : c.type === "number") && (!exams || ["score","correct","wrong","skipped"].includes(c.key)))
+    .map(c => exams && c.key!=="score" ? sql`sum(${sql.identifier(c.key)})::float8 as ${sql.identifier(c.key)}` : sql`coalesce(sum(${sql.identifier(c.key)}),0)::float8 as ${sql.identifier(c.key)}`);
   const data = execRows<{ rows: Row[]; totals: Record<string, number>; n: number; students: number }>(await ctx.db.execute(sql`
     with facts as (${source}), filtered as (select * from facts ${filters.length ? sql`where ${sql.join(filters,sql` and `)}` : sql``}),
     grouped as (select ${sql.join([...keys,...values],sql`,`)} from filtered

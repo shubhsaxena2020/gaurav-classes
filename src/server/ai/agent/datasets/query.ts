@@ -71,7 +71,7 @@ function filtered(data: Row[], columns: Column[], filters: Query["filters"], bas
   let rows = data;
   for (const { column: k, op, value } of filters ?? []) {
     const c = findColumn(columns, k);
-    const name = ["student", "name", "teacher", "parent", "staff", "batch", "batches", "branch", "course"].includes(k);
+    const name = ["student", "name", "teacher", "parent", "staff", "batch", "batches", "branch", "course", "homework", "test"].includes(k) || (dataset==="homework" && k==="title");
     const values = (Array.isArray(value) ? value : [value]).map(v => {
       if (numeric(c)) {
         if (String(v).trim() === "" || !Number.isFinite(Number(v))) throw new UserError("Use a number for " + k + ".");
@@ -207,7 +207,7 @@ export function plainNames(ds: Dataset, q: Query): Query {
 // Prices, scores, positions and units of measurement are literal, even when equal to one.
 const exactValues=new Set(["price","mrp","amount","base_fee","difference","expected","counted","year","rank","score",
   "maximum","batch_average","rating","average_rating","instalment","capacity","bytes","storage_bytes","milliseconds",
-  "duration_minutes","seconds","minutes"]);
+  "duration_minutes","seconds","minutes","correct","wrong","skipped"]);
 
 export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   const today = todayIST(ctx.now);
@@ -268,7 +268,7 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   if(ds.name==="payments" && q.measures?.some(m=>m.fn==="sum" && m.column==="net") ) {
     q={...q,filters:q.filters?.filter(f=>!(f.column==="kind" && ((["is","in"].includes(f.op) && String(f.value).toLowerCase()==="payment") ||
       (f.op==="not" && f.value==="refund"))))};
-    basis.push("Net collections deduct refunds on the refund date");
+    basis.push("Refunds are deducted on the refund date");
   }
   // Older charts requested avg_percent. Replay them using the register's denominator.
   if (lessons && q.measures?.some(m=>m.column==="percent" && ["avg","weighted"].includes(m.fn))) {
@@ -404,9 +404,11 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   }
   const selected = q.columns?.length ? q.columns.map(k => findColumn(columns, k)) : columns.filter(c=>!implicit.has(c.key));
   if (new Set(selected.map(c => c.key)).size !== selected.length) throw new UserError("Choose each column or measure once.");
+  const personalPayments=!staff && ds.name==="payments";
+  const title=personalPayments ? (ctx.scope.role==="student"?"Your fee receipts and refunds":"Your child's fee receipts and refunds") : column(ds.name).label;
   const result = (ctx.results ??= new WorkResults()).add({
-    title: column(ds.name).label, basis: basis.join(". ").replaceAll("..", "."), asOf: ctx.now.toISOString(),
-    columns: selected, rows: rows.map(r => {
+    title, basis: basis.join(". ").replaceAll("..", "."), asOf: ctx.now.toISOString(),
+    columns: personalPayments ? selected.map(c=>["net","sum_net"].includes(c.key)?{...c,label:"Paid after refunds"}:c) : selected, rows: rows.map(r => {
       const row: Row = {};
       for (const c of selected) row[c.key] = r[c.key];
       return row;
@@ -442,6 +444,7 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   const absentDates = !staff && lessons ? [...new Set(input.filter(r=>Number(r.absent)>0).map(r=>String(r.date)))].sort() : undefined;
   const facts = ds.name==="fees" ? {...counts,...(staff ? {} : {agreed_fee_rupees:totals.total,paid_so_far_rupees:totals.paid}),overdue_only_rupees:totals.overdue,full_balance_including_future_rupees:balance,
       ...(balance === totals.balance ? {} : {balance_of_these_students_rupees:totals.balance})}
+    : personalPayments ? {personal_paid_after_refunds_rupees:totals.net,personal_receipts_rupees:totals.received,personal_refunds_rupees:totals.refunded}
     : ds.name==="payments" ? {net_collections_rupees:totals.net,gross_receipts_rupees:totals.received,refunds_rupees:totals.refunded}
     : lessons ? {counted_lessons:totals.classes,absent_lessons:totals.absent,
       attendance_percent:attendancePercent(Number(totals.classes)-Number(totals.absent),0,Number(totals.absent)),
