@@ -11,6 +11,7 @@ import { attachment, saveAttachment } from "@/server/ai/agent/files";
 import { toolByName, toolDefs } from "@/server/ai/agent/tools";
 import { WorkResults } from "@/server/ai/agent/work";
 import { download } from "@/server/ai/agent/documents/download";
+import { letterhead, saveLetterhead } from "@/server/ai/agent/documents/letterhead";
 import { createFile } from "@/server/ai/agent/documents/store";
 import { loadPaper, paperReader } from "@/server/ai/agent/documents/paper";
 import * as generation from "@/server/ai/agent/documents/shortage";
@@ -48,6 +49,19 @@ beforeAll(async () => {
 });
 
 describe("private assistant downloads", () => {
+  it("keeps letterhead scoped to the managed centre and can clear it", async () => {
+    const form = new FormData();
+    form.set("branch", DEMO_IDS.geeta);
+    form.set("signature", "Principal");
+    await expect(saveLetterhead(db, teacher, form)).rejects.toThrow();
+    await saveLetterhead(db, owner, form);
+    expect(await letterhead(db, DEMO_IDS.geeta)).toEqual({ signature: "Principal" });
+    form.set("signature", "");
+    await saveLetterhead(db, owner, form);
+    expect(await letterhead(db, DEMO_IDS.geeta)).toEqual({});
+    form.set("branch", "other");
+    await expect(saveLetterhead(db, owner, form)).rejects.toThrow();
+  });
   it("does not mislabel a substring match as an exact batch", async () => {
     const results = new WorkResults();
     results.add({ title: "List", source: { tool: "query_data", args: { dataset: "students", filters: [{ column: "batch", op: "contains", value: "A" }] } }, asOf: "2026-12-28", basis: "",
@@ -143,6 +157,8 @@ describe("private assistant downloads", () => {
     expect(JSON.stringify(revised.model)).not.toMatch(/\d{10}|Demo Student/);
     expect((await getFile(first.card.href))?.status).toBe(200);
     expect(first.card.href).not.toBe(revised.card.href);
+    expect(revised.card.title).toContain("Added phone");
+    expect(revised.card.name).toContain("Sorted by amount");
     const restricted = { ...ctx(owner), fileIds: [first.card.href.split("/").pop()!] };
     expect((await replay(restricted, undefined, "Fees")).spec.format).toBe("xlsx");
     await expect(replay(restricted, undefined, "Attendance")).rejects.toThrow();
@@ -406,6 +422,8 @@ describe("private assistant downloads", () => {
   it("discards individual details and untrusted prose in a parents' meeting deck", async () => {
     const args = fileSpec.parse({ format: "pptx", title: "Private child", blocks: [{ type: "parents_meeting" }, { type: "paragraph", text: "PRIVATE MARKS" }] });
     const userText = "make a ppt for the parents meeting";
+    await expect(makeFile({ ...ctx(owner), userText }, args)).rejects.toThrow();
+    args.blocks = [{ type: "parents_meeting" }];
     const card = await makeFile({ ...ctx(owner), userText }, args);
     const response = await download(db, owner, card.href.split("/").pop()!, false);
     const deck = unzipSync(new Uint8Array(await response!.arrayBuffer()));

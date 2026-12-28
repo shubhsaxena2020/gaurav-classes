@@ -282,11 +282,36 @@ it("uses lesson counts for batch percentages, chart points and chart downloads",
     expect(grid(data).rows).toEqual(data.rows.map(r=>[r.batch,r.weighted_percent,r.sum_classes,r.sum_absent]));
     const c=await call("make_chart",{ref:data.ref,label:"batch",values:["avg_percent"],kind:"bar"});
     if(c.card?.type!=="chart") throw Error("missing chart");
-    expect(c.card.series[0].values).toEqual(data.rows.map(r=>r.weighted_percent));
+    const expected=data.rows.length>8 ? [...data.rows].sort((a,b)=>Number(b.weighted_percent)-Number(a.weighted_percent)).slice(0,7) : data.rows;
+    const rest=data.rows.filter(r=>!expected.includes(r));
+    const pairs=expected.map(r=>[r.batch,r.weighted_percent]);
+    if(rest.length) {
+      const lessons=rest.reduce((n,r)=>n+Number(r.sum_classes),0),absent=rest.reduce((n,r)=>n+Number(r.sum_absent),0);
+      pairs.push(["Others",Math.round(1000*(lessons-absent)/lessons)/10]);
+    }
+    const rates=await read("batch_attendance",{from:start,to:today,group_by:["batch"],measures:[{column:"percent",fn:"avg"}]});
+    const ratesChart=await call("make_chart",{ref:rates.ref,label:"batch",values:["weighted_percent"],kind:"bar"});
+    expect(ratesChart.card).toMatchObject({labels:c.card.labels,series:c.card.series});
+    expect(c.card.labels).toEqual(pairs.map(p=>p[0]));
+    expect(c.card.series[0].values).toEqual(pairs.map(p=>p[1]));
     expect(c.model).toMatchObject({labels:c.card.labels,series:c.card.series});
     const file=await reportDocument(ctx,c.card.source!);
-    expect(file.blocks[0]).toMatchObject({rows:expect.arrayContaining(data.rows.map(r=>[r.batch,r.weighted_percent]))});
+    expect(file.blocks[0]).toMatchObject({rows:expect.arrayContaining(pairs)});
   }
+});
+
+it("returns the actual teacher instructions, family quotation and two requested headcounts",async()=>{
+  const [hw]=execRows<{teacher:string;title:string;details:string}>(await db.execute(sql`select created_by teacher,title,details from homework
+    where batch_id=${groups[0].id} and title='Ratios against the clock' limit 1`));
+  const teacher=await as(hw.teacher);
+  expect((await read("homework",{},teacher)).rows).toContainEqual(expect.objectContaining({homework:hw.title,instructions:hw.details}));
+  const parent=await as(pilotAccounts.find(a=>a.role==="parent")!.id);
+  const child=await viewer(parent);
+  const [remark]=execRows<{body:string}>(await db.execute(sql`select body from teacher_remarks where student_id=${child.studentId}`));
+  expect((await read("teacher_feedback",{},parent)).rows).toContainEqual(expect.objectContaining({comment:remark.body}));
+  const headcount=await read("batches",{filters:[{column:"batch",op:"in",value:["NDA Foundation","Bank PO Morning"]},{column:"status",op:"is",value:"active"}]});
+  expect(headcount.rows).toHaveLength(2);
+  expect(headcount.rows.reduce((n,r)=>n+Number(r.enrolled),0)).toBe(39);
 });
 
 it("counts absent dates independently of grouped rows",async()=>{
@@ -296,7 +321,11 @@ it("counts absent dates independently of grouped rows",async()=>{
     from attendance_sheets s join attendance_exceptions x on x.sheet_id=s.id where s.counts and x.student_id=${child.studentId}
     and x.code='absent' and s.sheet_date between ${from} and ${today}`));
   const query=await call("query_data",{dataset:"attendance",from,to:today,group_by:["batch"],...money("absent")},actor);
-  expect(query.model).toMatchObject({facts:{absent_days:r.days,absent_lessons:r.absent}});
+  const dates=execRows<{d:string}>(await db.execute(sql`select distinct s.sheet_date::text d from attendance_sheets s join attendance_exceptions x on x.sheet_id=s.id
+    where s.counts and x.student_id=${child.studentId} and x.code='absent' and s.sheet_date between ${from} and ${today} order by d`)).map(x=>x.d);
+  expect(query.model).toMatchObject({facts:{absent_days:r.days,absent_lessons:r.absent,absent_dates:dates}});
+  const only=await call("query_data",{dataset:"attendance",period:"this_month",columns:["date"],...filter("absent",0,"gt")},actor);
+  expect(only.model).toMatchObject({facts:{absent_dates:dates}});
   const report=await call("person_report",{name:"Aditi Tiwari"},actor);
   const {facts}=query.model as {facts:{attendance_percent:number}};
   expect(report.model).toMatchObject({highlights:{attendance:expect.arrayContaining([expect.objectContaining({month,absent:r.absent,percent:facts.attendance_percent})])}});
@@ -307,7 +336,7 @@ it("compares grouped scores, topic marks and downloads with answer reviews and T
   const raw=await examRows(ctx,dates);
   const screen=await testsReport(db,ctx.scope,dates);
   for(const [ds,rows] of [["test_results",raw.marks],["topics",raw.parts]] as const) {
-    const data=await read(ds,{...dates,group_by:["test_id"],measures:[{column:"score",fn:"sum"},{column:"maximum",fn:"sum"},
+    const data=await read(ds,{...dates,group_by:["test_id","test"],measures:[{column:"score",fn:"sum"},{column:"maximum",fn:"sum"},
       {column:"score",fn:"avg"},{column:"score",fn:"max"},{column:"*",fn:"count"}]});
     expect(data.rows.length).toBeGreaterThan(0);
     for(const [id,marks] of Map.groupBy(rows,r=>r.test_id)) {
@@ -319,7 +348,8 @@ it("compares grouped scores, topic marks and downloads with answer reviews and T
         expect(row.avg_score).toBe(test.averageHundredths/100);
         expect(row.max_score).toBe(test.highestHundredths/100);
         expect(row.count).toBe(test.attempts);
-        expect(grid(data).rows).toContainEqual([id,row.sum_score,row.sum_maximum,row.avg_score,row.max_score,row.count]);
+        expect(grid(data).columns.map(c=>c.key)).not.toContain("test_id");
+        expect(grid(data).rows).toContainEqual([row.test,row.sum_score,row.sum_maximum,row.avg_score,row.max_score,row.count]);
       }
     }
   }

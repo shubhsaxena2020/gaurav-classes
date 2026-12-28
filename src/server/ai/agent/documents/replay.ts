@@ -6,12 +6,12 @@ import { authRevision } from "../lifecycle";
 import { WorkResults } from "../work";
 import { toolsFor, type ToolCtx } from "../tools";
 import { kind } from "./download";
-import { fileSpec } from "./spec";
+import { fileSpec, readableMonths } from "./spec";
 import type { Recipe } from "./store";
 
 type Plan = { recipe: Recipe; revision: string; student?: string };
 
-export async function replay(ctx: ToolCtx, id?: string, target?: string) {
+export async function replay(ctx: ToolCtx, id?: string, target?: string, month?: string) {
   const restored = new WorkResults();
   if (target && /^(?:the )?(?:last|latest|previous|current)(?: file| download)?$/i.test(target.trim())) target = undefined;
   const { db, scope } = ctx;
@@ -47,10 +47,25 @@ export async function replay(ctx: ToolCtx, id?: string, target?: string) {
   if (!plan) throw missing;
   const reads = toolsFor(scope.role);
   const spec = fileSpec.parse(plan.recipe.spec);
+  const register = spec.blocks.find(b => b.type === "table" && b.register_month);
+  if (month) {
+    if (spec.blocks.length !== 1 || plan.recipe.sources.length !== 1 || plan.recipe.sources[0].source.tool !== "query_data")
+      throw new UserError("Choose a single dated records table to change the month.");
+    if (register?.type === "table") register.register_month = month;
+    spec.subtitle = undefined;
+  }
   for (const { ref, source } of plan.recipe.sources) {
     const tool = reads.find(t => t.kind === "read" && t.name === source.tool);
     if (!tool || !["person_report", "query_data"].includes(source.tool)) throw missing;
     const { table, ...args } = source.args;
+    if (month && !register) {
+      if (!args.from && !args.to && !["payments", "attendance", "teacher_work", "classes", "test_results"].includes(String(args.dataset)))
+        throw new UserError("These records have no date range. Choose a dated register.");
+      const [year, m] = month.split("-").map(Number);
+      args.from = month + "-01";
+      args.to = new Date(Date.UTC(year, m, 0)).toISOString().slice(0, 10);
+      if (Array.isArray(args.filters)) args.filters = args.filters.filter(f => f.column !== "date");
+    }
     // Re-read the same scoped rows with the keys needed for joins, filters and edits.
     // Keep the original visible projection on all tables sharing this reference.
     if (source.tool === "query_data" && Array.isArray(args.columns) && !args.measures && !args.group_by) {
@@ -62,6 +77,10 @@ export async function replay(ctx: ToolCtx, id?: string, target?: string) {
     const response = await tool.prepare({ ...ctx, results }, tool.schema.parse(args));
     const fresh = results.all().find(r => r.source.args.table === table);
     if (response.kind !== "answer" || !fresh) throw missing;
+    if (month) {
+      spec.title = (register ? "Attendance register" : fresh.title) + " · " + readableMonths(month);
+      for (const block of spec.blocks) if (block.type === "table") delete block.caption;
+    }
     restored.restore({ ...fresh, ref });
   }
   return { spec, results: restored, userNumbers: plan.recipe.userNumbers, edition: plan.recipe.edition };

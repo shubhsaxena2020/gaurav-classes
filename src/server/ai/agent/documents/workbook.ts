@@ -3,7 +3,7 @@ import { UserError } from "@/lib/errors";
 import type { Grid } from "./spec";
 import { decode } from "../attachment-office";
 
-const invalid = () => new UserError("Use a plain Excel workbook without macros, external links or embedded objects.");
+const invalid = () => new UserError("Use a plain Office file without macros, external links or embedded objects.");
 
 // A viewer may show cached results without recalculating. Invalidate local references, including SUM ranges.
 function clearTotals(xml: string, changed: Set<string>) {
@@ -25,21 +25,26 @@ export function retainExample(kind: string, bytes: Buffer) {
   if (kind === "xlsx") return { workbook: bytes.toString("base64") };
   if (kind !== "docx") return {};
   const part = unzipSync(bytes, { filter: e => e.name === "word/document.xml" });
-  return { landscape: /<w:pgSz\b[^>]*w:orient=["']landscape/.test(decode(part["word/document.xml"])) };
+  return { wordTemplate: bytes.toString("base64"), landscape: /<w:pgSz\b[^>]*w:orient=["']landscape/.test(decode(part["word/document.xml"])) };
 }
 
-export function workbook(data: string, path: string) {
+function archive(data: string) {
   let left = 20_000_000;
   const files = unzipSync(Buffer.from(data, "base64"), { filter(e) {
     left -= e.originalSize;
     if (left < 0 || /(?:^\/|\.\.|\\|\.bin$|externalLinks|macrosheet|vbaProject|embeddings|activeX)/i.test(e.name)) throw invalid();
     return true;
   } });
-  if (!/^xl\/worksheets\/sheet\d+\.xml$/.test(path) || !files[path]) throw invalid();
   for (const [name, file] of Object.entries(files)) {
     if ((name.endsWith(".rels") || name === "[Content_Types].xml") &&
       /TargetMode\s*=\s*["']External|macroEnabled|macrosheet|vbaProject|oleObject|activeX/i.test(decode(file))) throw invalid();
   }
+  return files;
+}
+
+export function workbook(data: string, path: string) {
+  const files = archive(data);
+  if (!/^xl\/worksheets\/sheet\d+\.xml$/.test(path) || !files[path]) throw invalid();
   const xml = decode(files[path]);
   return { landscape: /<pageSetup\b[^>]*orientation=["']landscape/.test(xml),
     fill(grid: Grid, first: number) {
@@ -83,4 +88,40 @@ export function workbook(data: string, path: string) {
         : book.replace(/<(?:extLst\b|\/workbook>)/, '<calcPr fullCalcOnLoad="1"/>$&'));
       return { bytes: Buffer.from(zipSync(files, { level: 4 })), parts: Object.keys(files).filter(k => /^xl\/worksheets\/sheet\d+\.xml$/.test(k)).length };
     } };
+}
+
+export function fillWord(data: string, table: number, header: number, grid: Grid) {
+  const files = archive(data);
+  const path = "word/document.xml";
+  const xml = decode(files[path]);
+  const tables = [...xml.matchAll(/<w:tbl\b[^>]*>[\s\S]*?<\/w:tbl>/g)];
+  const target = tables[table]?.[0];
+  const invalidTable = new UserError("Choose a simple Word table with a heading row and a blank row underneath.");
+  if (!target || !grid.rows.length || /<w:(?:fldSimple|instrText|altChunk|object)\b/.test(xml)) throw invalidTable;
+  const rows = [...target.matchAll(/<w:tr\b[^>]*>[\s\S]*?<\/w:tr>/g)];
+  const sample = rows[header];
+  if (!sample || /<w:(?:gridSpan|vMerge|drawing|bookmarkStart|sdt)\b/.test(sample[0])) throw invalidTable;
+  const blank = (row: string) => !/<w:t\b[^>]*>\s*[^<\s]/.test(row);
+  if (!blank(sample[0])) throw new UserError("The row below the headings contains text. Leave one empty row for student records.");
+  let count = 1;
+  while (count < grid.rows.length && rows[header + count] && blank(rows[header + count][0])) count++;
+  if (grid.rows.length * sample[0].length > 12_000_000) throw new UserError("Choose a smaller batch for this template.");
+  const body = grid.rows.map((values, i) => {
+    const row = i < count ? rows[header + i][0] : sample[0].replace(/\s+w14:(?:paraId|textId)="[^"]*"/g, "");
+    let col = 0;
+    const filled = row.replace(/<w:tc\b[^>]*>[\s\S]*?<\/w:tc>/g, cell => {
+      const value = values[col++];
+      if (value == null || value === "") return cell;
+      const text = String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+      const run = '<w:r><w:t xml:space="preserve">' + text + "</w:t></w:r>";
+      if (!/<w:p\b/.test(cell)) throw invalidTable;
+      return cell.replace(/<w:p\b[^>]*?\/>|<\/w:p>/, p => (p.startsWith("<w:p") ? p.slice(0, -2) + ">" : "") + run + "</w:p>");
+    });
+    if (col !== values.length) throw invalidTable;
+    return filled;
+  }).join("");
+  const start = tables[table].index! + sample.index!;
+  const end = tables[table].index! + rows[header + count - 1].index! + rows[header + count - 1][0].length;
+  files[path] = strToU8(xml.slice(0, start) + body + xml.slice(end));
+  return { bytes: Buffer.from(zipSync(files, { level: 4 })) };
 }

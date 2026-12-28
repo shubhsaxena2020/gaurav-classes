@@ -4,6 +4,7 @@ import { Workbook } from "exceljs";
 import { unzipSync, strFromU8 } from "fflate";
 import { PDFDocument } from "pdf-lib";
 import { extractPdfText } from "@/server/ai/testgen/extract";
+import { render } from "@/server/ai/agent/documents/store";
 import { pdf } from "@/server/ai/agent/documents/pdf";
 import { slides } from "@/server/ai/agent/documents/slides";
 import { word } from "@/server/ai/agent/documents/word";
@@ -39,17 +40,27 @@ function checkParts(files: Record<string, Uint8Array>) {
 const resolve = (blocks: Spec["blocks"], n?: number) => resolveSpec({ format: "pdf", title: "Fee report", blocks }, records(n), new Date(), async () => { throw Error(); });
 
 describe("assistant documents", () => {
-  it("sets maths notation in print and leaves calendar dates intact", async () => {
-    const doc = { title: "Practice", date: "28 Dec 2026", blocks: [{ type: "paragraph" as const,
-      text: "a^2 + b^2 = c^2. Find x^12, sqrt(144) and 3/4 of ₹640.\nDue 26/01/2027." }] };
-    const print = (await extractPdfText((await pdf(doc)).bytes)).pages.join(" ");
-    expect(print).not.toMatch(/\^|sqrt|Gaurav Classes/);
-    expect(print).toContain("₹640");
-    expect(print).toContain("26/01/2027");
+  it("measures one-page PDFs and refuses to shrink a long list to a single sheet", async () => {
+    const doc = { ...await resolve([table]), onePage: true, paperSize: "legal" as const, marginMm: 5 };
+    const file = await render(doc, "pdf");
+    expect(file.parts).toBe(1);
+    expect((await PDFDocument.load(file.bytes)).getPage(0).getHeight()).toBe(1008);
+    const long = { ...await resolve([table], 200), onePage: true };
+    await expect(render(long, "pdf")).rejects.toThrow(/pages/);
+    await expect(render(long, "xlsx")).rejects.toThrow(/60 rows/);
+  });
+  it("typesets only exam questions and keeps ordinary fractions and dates literal", async () => {
+    const doc = { title: "Report", date: "28 Dec 2026", blocks: [{ type: "paragraph" as const, text: "7/22 on 26/01/2027" }] };
+    expect((await extractPdfText((await pdf(doc)).bytes)).pages.join(" ")).toContain("7/22 on 26/01/2027");
     for (const [result, part] of [[await word(doc), "word/document.xml"], [await slides(doc), "ppt/slides/slide2.xml"]] as const) {
-      const text = strFromU8(unzipSync(result.bytes)[part]);
-      for (const expected of ["a²", "x¹²", "√144", "³⁄₄", "₹640", "26/01/2027"]) expect(text).toContain(expected);
+      expect(strFromU8(unzipSync(result.bytes)[part])).toContain("7/22 on 26/01/2027");
     }
+    const paper = { ...doc, blocks: [{ type: "paper" as const, title: "Practice", minutes: 5, marks: 1, penalty: "No negative marking.",
+      questions: [{ section: "Maths", stem: "a^2 + b^2 = c^2. Find x^12, sqrt(144) and 3/4 of ₹640.", options: [] }] }] };
+    const print = (await extractPdfText((await pdf(paper)).bytes)).pages.join(" ");
+    expect(print).not.toMatch(/\^|sqrt|Gaurav Classes/);
+    const xml = strFromU8(unzipSync((await word(paper)).bytes)["word/document.xml"]);
+    for (const expected of ["a²", "x¹²", "√144", "³⁄₄", "₹640"]) expect(xml).toContain(expected);
   });
   it("repeats the roster for each half of a blank leap-month register", async () => {
     const results = new WorkResults();
@@ -111,11 +122,11 @@ describe("assistant documents", () => {
   it("combines a person's section references while keeping other people out", async () => {
     const results = new WorkResults();
     for (const [name, section] of [["one", "Profile"], ["two", "Profile"], ["one", "Batches"]]) {
-      results.add({ ...records().all()[0], title: section + " " + name, source: { tool: "person_report", args: { name, kind: "student", table: section } } });
+      results.add({ ...records().all()[0], rows: [{ name }], title: section + " " + name, source: { tool: "person_report", args: { name, kind: "student", table: section } } });
     }
     const doc = await resolveSpec({ format: "pdf", title: "Progress", blocks: [{ type: "person_report", ref: "R3" }] },
       results, new Date(), async () => { throw Error(); });
-    expect(doc.blocks).toMatchObject([{ title: "Profile one" }, { title: "Batches one" }]);
+    expect(doc.blocks).toMatchObject([{ title: "Profile", rows: [["one", null, null, null]] }, { title: "Batches", rows: [["one", null, null, null]] }]);
   });
   it("uses only registered rows, typed aggregates and selected columns", async () => {
     await expect(resolve([{ type: "stats", items: [{ label: "Rate", ref: "R1", measure: "avg:rate" }] }])).rejects.toThrow(/underlying counts/);
@@ -179,8 +190,11 @@ describe("assistant documents", () => {
     const deck = unzipSync((await slides(doc)).bytes);
     const pages = Object.keys(deck).filter(k => /^ppt\/slides\/slide\d+\.xml$/.test(k)).map(k => strFromU8(deck[k]));
     expect(pages.length).toBeGreaterThan(10);
-    expect(pages.filter(p => p.includes("<a:tbl>"))).toHaveLength(pages.length - 1);
-    expect(pages.join("").match(/₹\d+\.15/g)).toHaveLength(200);
+    const tables = pages.filter(p => p.includes("<a:tbl>"));
+    expect(tables).toHaveLength(pages.length - 3);
+    expect(pages.filter(p => p.includes("<c:chart"))).toHaveLength(2);
+    expect(Object.keys(deck).filter(k => /^ppt\/notesSlides\/notesSlide\d+\.xml$/.test(k)).every(k => strFromU8(deck[k]).includes("Source"))).toBe(true);
+    expect(tables.join("").match(/₹\d+\.15/g)).toHaveLength(200);
   });
   it("uses bars for comparisons, keeps lines for dates and never averages branch percentages", async () => {
     const line = { type: "chart" as const, kind: "line" as const, ref: "R1", label: "name", values: ["rate"] };
@@ -190,6 +204,15 @@ describe("assistant documents", () => {
     const deck = unzipSync((await slides(doc)).bytes);
     expect(strFromU8(deck["ppt/slides/slide2.xml"])).not.toContain("Mean of values");
     expect(strFromU8(deck[Object.keys(deck).find(k => /^ppt\/charts\/chart\d+\.xml$/.test(k))!])).toContain("c:barChart");
+  });
+  it("requires enough figures for comparisons and preserves sources on both charts", async () => {
+    const doc = await resolve([{ type: "chart", ref: "R1", kind: "bar", label: "name", values: ["fee"] }]);
+    const files = unzipSync((await slides(doc)).bytes);
+    for (const n of [2, 3]) {
+      expect(strFromU8(files["ppt/slides/slide" + n + ".xml"])).toContain("<c:chart");
+      expect(strFromU8(files["ppt/notesSlides/notesSlide" + n + ".xml"])).toContain("December");
+    }
+    await expect(slides({ ...doc, slideLimit: 2 })).rejects.toThrow(/three slides/);
   });
   it("embeds chart values with an editable workbook", async () => {
     const doc = await resolve([{ type: "chart", ref: "R1", kind: "bar", label: "name", values: ["fee"] }]);

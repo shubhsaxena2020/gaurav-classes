@@ -301,12 +301,12 @@ const addStudent = defineTool({
 
 const recordFee = defineTool({
   name: "record_fee",
-  description: "Prepare a receipt when a student pays or hands money to the desk. Omit batch unless supplied. Needs the student, the amount in rupees and how it was paid (cash, upi, bank or cheque; ask the user if they did not say).",
+  description: "Prepare a receipt when a student pays or hands money to the desk. Omit batch unless supplied. For the whole balance omit amountRupees. Needs the student and how it was paid (cash, upi, bank or cheque; ask the user if they did not say).",
   perm: "fees.collect",
   kind: "write",
   schema: z.object({
     student: z.string().min(1),
-    amountRupees: z.number().positive(),
+    amountRupees: z.number().positive().optional(),
     mode: z.enum(["cash", "upi", "bank", "cheque"]),
     batch: z.string().optional().describe("Batch, when the student is in more than one"),
     receivedOn: date.optional().describe("Date the money came; default today"),
@@ -314,8 +314,6 @@ const recordFee = defineTool({
     note: z.string().optional(),
   }),
   async prepare(ctx, a) {
-    const paise = Math.round(a.amountRupees * 100);
-    if (Math.abs(paise - a.amountRupees * 100) > 1e-6 || paise <= 0) return err("The amount must be a positive rupee value with at most 2 decimals.");
     const st = await resolveStudent(ctx.db, ctx.scope, a.student, { userText: ctx.userText });
     if ("clarify" in st) return { kind: "clarify", question: st.question, options: st.options };
     if (!st.ok) return err(st.error);
@@ -334,13 +332,16 @@ const recordFee = defineTool({
       else return { kind: "clarify", question: `${st.value.name} is in more than one batch. Which batch is this payment for?`, options: rows.map((r) => `${r.batchName} (balance ${rupees(r.balancePaise)})`) };
     }
     if (target.totalFeePaise <= 0) return err(`No fee is set for ${st.value.name} in ${target.batchName} yet. Assign a fee plan first.`);
+    const amount = a.amountRupees ?? target.balancePaise / 100;
+    const paise = Math.round(amount * 100);
+    if (Math.abs(paise - amount * 100) > 1e-6 || paise <= 0) return err("The amount must be a positive rupee value with at most 2 decimals.");
     if (paise > target.balancePaise) return err(target.balancePaise <= 0 ? `${st.value.name}'s fee for ${target.batchName} is already fully paid.` : `${rupees(paise)} is more than the balance due, ${rupees(target.balancePaise)}.`);
     const on = toDate(a.receivedOn, ctx.now);
     if (!isRealDate(on) || on > todayIST(ctx.now)) return err("The payment date must be a real date, not in the future.");
     await gate(ctx, st.value.branchId);
     return {
       kind: "preview",
-      payload: { branchId: st.value.branchId, enrolmentId: target.enrolmentId, studentName: st.value.name, batchName: target.batchName, amountPaise: paise, mode: a.mode, receivedOn: on, reference: a.reference ?? "", note: a.note ?? "" },
+      payload: { branchId: st.value.branchId, enrolmentId: target.enrolmentId, studentName: st.value.name, batchName: target.batchName, amountPaise: paise, balancePaise: target.balancePaise, mode: a.mode, receivedOn: on, reference: a.reference ?? "", note: a.note ?? "" },
       preview: { title: "Record fee payment", lines: [{ label: "Student", value: `${st.value.name}${st.value.className ? `, ${st.value.className}` : ""}` }, { label: "Batch", value: target.batchName }, { label: "Amount", value: rupees(paise) }, { label: "Paid by", value: a.mode }, { label: "Date", value: formatDate(on) }, { label: "Balance before", value: rupees(target.balancePaise) }, { label: "Balance after", value: rupees(target.balancePaise - paise) }, ...(clear(a.reference) ? [{ label: "Reference", value: clear(a.reference) }] : []), ...(clear(a.note) ? [{ label: "Note on receipt", value: clear(a.note) }] : [])] },
     };
   },
@@ -497,7 +498,7 @@ const publishTest = defineTool({
 /** The one way to ask the user something. A question asked this way is a structured clarification (never judged by its wording). */
 const askUser = defineTool({
   name: "ask_user",
-  description: "Ask the user ONE short question when a needed detail is missing or a name could mean more than one thing. Use this instead of guessing and instead of asking in plain text. Give the likely answers as options when there are a few.",
+  description: "Ask ONE short question only when two or more real records fit, or when a required value is missing that only the person knows. Look things up first. Never ask about something optional (a new student needs no batch), about preferences for a plan or draft, or which year or stage of an exam: take the newest or most likely one, do the work and say what you assumed. Give the real answers as options, worded as the person would say them.",
   perm: "assistant.use",
   kind: "read",
   schema: z.object({ question: z.string().min(2).max(300), options: z.array(z.string().max(120)).max(6).optional() }),

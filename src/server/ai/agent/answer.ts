@@ -25,16 +25,13 @@ export function splitAnswer(raw: string, streaming = false) {
   return { text: text.trim(), items };
 }
 
-const calendar = /\b(?:\d{4}[-/]\d\d?[-/]\d\d?|\d\d?[-/]\d\d?[-/]\d{4}|\d\d?:\d\d(?::\d\d)?)\b/g;
+const month = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|January|February|March|April|June|July|August|September|October|November|December)";
+const days = String.raw`\d\d?(?:st|nd|rd|th)?(?:\s*(?:[-–—]|to|and)\s*\d\d?(?:st|nd|rd|th)?)?`;
+// Dates are not quantities, also when written out ("28 December 2026", "December 1–28"). "In December 30 students" stays a count.
+const calendar = new RegExp(String.raw`\b(?:\d{4}[-/]\d\d?[-/]\d\d?|\d\d?[-/]\d\d?[-/]\d{4}|\d\d?:\d\d(?::\d\d)?)\b` +
+  String.raw`|(?<![\d,.₹])(?<!₹\s)\b${days}\s+${month}\b(?:,?\s+\d{4}\b)?|\b${month}\s+${days}\b(?![,.]?\d)(?:,?\s+\d{4}\b)?(?!\s+(?:\w+\s+)?(?:students?|learners?|children|people|staff|teachers?|classes|batches|payments?|receipts?|absentees?)\b)`, "g");
 const quantity = /(?<![\w.])(?:(₹|rs\.?|inr|\$)\s*)?([-−+]?\d+(?:,\d{2,3})*(?:\.\d+)?)\s*(%|percent\b|per cent\b|rupees?\b|inr\b)?/gi;
 const value = (token: string) => Number(token.replaceAll(",", "").replace("−", "-"));
-
-/** Prior records should not turn the rest of a conversation into a ledger check. */
-export function reusesRecords(request: string, answer: string, verified: number[]) {
-  if (!verified.length || /\b(?:example|explain|draft|imagine|suppose|illustrate|discount|off|revision|practice|exercises?|worksheet)\b|\d\s*[-+*/×x]\s*\d/i.test(request)) return false;
-  return /\b(?:that|those|these|them|he|she|his|her|their|same|above|earlier|previous|total|balance|paid|attendance|dues|collections|fees?|students?|batches|rank|marks?|scores?|classes|lessons?|absences?|last|again|remind|miss(?:ed)?)\b/i.test(request)
-    || supportedNumbers(answer, verified.join(" ")).some(n => Math.abs(n) >= 100);
-}
 
 export function checkedAnswer(answer: string, facts: string, tables?: Table[], supplied?: string) {
   const { text, unknown } = checkNumbers(answer, facts, tables, supplied);
@@ -47,6 +44,21 @@ export function supportedNumbers(answer: string, evidence: string) {
   const values = (text: string) => new Set(Array.from(text.replace(calendar, " ").matchAll(quantity), m => value(m[2])));
   const known = values(evidence);
   return [...values(answer)].filter(n => known.has(n));
+}
+
+/** A word problem can use the same units as a report. Check the actual arithmetic. */
+export function suppliedCalculation(answer: string, supplied: string) {
+  const numbers = (s: string) => Array.from(s.replace(calendar, " ").matchAll(quantity), m => value(m[2]));
+  const operands = numbers(supplied);
+  if (operands.length < 2 || operands.length > 3) return false;
+  const [a, b, years] = operands;
+  const interest = a * b * (years ?? 1) / 100;
+  const results = years === undefined
+    ? [a + b, a - b, b - a, a * b, a / b, b / a, interest, a - interest, b - interest, a + interest, 100 - b]
+    : [interest, a + interest, a * b / 100];
+  const stated = numbers(answer.replace(/^\s*\d+[.)]\s+/gm, ""));
+  const derived = (n: number) => results.some(v => Math.abs(v - n) < 1e-8);
+  return stated.some(derived) && stated.every(n => operands.includes(n) || n === 100 || derived(n));
 }
 
 /** Compare numeric values, allowing both Indian and international digit grouping. */
@@ -124,4 +136,4 @@ export function checkNumbers(answer: string, evidence: string, tables = cardTabl
   return { unknown: [...unknown], text };
 }
 
-export { cleanLinks, recordQuestion, webAnswer } from "./evidence";
+export { cleanLinks, recordClaim, webAnswer } from "./evidence";

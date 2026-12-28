@@ -4,16 +4,19 @@ import { join } from "node:path";
 import PDFDocument from "pdfkit";
 import { UserError } from "@/lib/errors";
 import { cells, display, empty, labels, lines, numeric, type DocumentSpec, type Grid, type Output, type Paper } from "./spec";
-import { fields, instructions, longQuestion, optionLines, signatures } from "./paper";
+import { fields, instructions, keyRows, longQuestion, optionLines, signatures } from "./paper";
 
 // Hind, SIL OFL 1.1 (google/fonts, ofl/hind). Literal paths also let Next trace the assets.
 let regular: Buffer, bold: Buffer;
 const navy = "#153651", teal = "#00796F", muted = "#486477", light = "#EFF5F7";
 const palette = [teal, "#3160A4", "#BF642C", "#7C5698", "#517229", "#A03755"];
-const margin = 38;
 
 export async function pdf(doc: DocumentSpec): Promise<Output> {
+  const extra = (doc.marginMm ?? 0) * 72 / 25.4, margin = 38 + extra;
+  const size = doc.paperSize === "legal" ? "LEGAL" : "A4";
   const centre = doc.centre ?? "";
+  const logo = doc.logo && Buffer.from(doc.logo.split(",")[1], "base64");
+  const signature = doc.signature ? doc.signature + " __________________" : "";
   const d = new PDFDocument({ autoFirstPage: false, bufferPages: true, margin: 0, info: { Title: doc.title, Author: centre } });
   regular ??= readFileSync(join(process.cwd(), "src/server/ai/agent/documents/Hind-Regular.ttf"));
   bold ??= readFileSync(join(process.cwd(), "src/server/ai/agent/documents/Hind-SemiBold.ttf"));
@@ -24,6 +27,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
   });
   let y = 0, w = 0, bottom = 0, wide = false;
   const face = (size: number, strong = false) => d.font(strong ? "b" : "r").fontSize(size);
+  let questionText = false;
   const measured = new Map<string, number>();
   function height(text: string, width: number, size: number, strong = false) {
     const key = [strong, size, width, text].join("/");
@@ -38,7 +42,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
       }
       return;
     }
-    const runs = mathRuns(s);
+    const runs = questionText ? mathRuns(s) : [{ value: s, high: false, low: false }];
     d.fillColor(color);
     runs.forEach(({ value, high, low }, i) => {
       face(high || low ? size * .68 : size, strong);
@@ -56,20 +60,33 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
   function page(landscape = wide) {
     if (d.bufferedPageRange().count >= 500) throw new UserError("Please split this file into shorter reports.");
     wide = landscape;
-    d.addPage({ size: "A4", layout: wide ? "landscape" : "portrait", margin: 0 });
+    d.addPage({ size, layout: wide ? "landscape" : "portrait", margin: 0 });
     w = d.page.width - margin * 2;
-    bottom = d.page.height - 55;
-    rect(margin, 23, 4, 15, teal);
-    text(centre, margin + 11, 21, w - 165, centre.length > 48 ? 9 : 12, true);
-    text(doc.date, margin + w - 150, 23, 150, 9, false, muted, true);
-    rect(margin, 45, w, 0.8, "#BCD3D8");
-    y = 58;
+    bottom = d.page.height - 55 - extra;
+    masthead(0);
+  }
+  function masthead(offset: number) {
+    const top = offset + extra + 19;
+    if (logo) d.image(logo, margin, top, { fit: [30, 30] });
+    else rect(margin, top + 4, 4, 15, teal);
+    const indent = logo ? 37 : 11, font = centre.length > 48 ? 9 : 12;
+    text(centre, margin + indent, top + 2, w - indent - 120, font, true);
+    text(doc.date, margin + w - 110, top + 4, 110, 9, false, muted, true);
+    y = top + Math.max(21, height(centre, w - indent - 120, font, true) + 2);
+    if (doc.address) {
+      text(doc.address, margin + indent, y, w - indent, 9, false, muted);
+      y += height(doc.address, w - indent, 9);
+    }
+    y = Math.max(y, top + (logo ? 30 : 21)) + 5;
+    rect(margin, y, w, 0.8, "#BCD3D8");
+    y += 13;
   }
   function room(h: number) {
     if (y + h > bottom) page();
     if (y + h > bottom) throw new UserError("A row or question is too tall for a page. Use shorter text or fewer columns.");
   }
   function para(s: string, size = 11, strong = false, color = navy, gap = 6) {
+    if (doc.onePage) { size *= .9; gap = Math.min(gap, 3); }
     const h = height(s, w, size, strong);
     if (h > bottom - 60 && s.length > 1) {
       const mid = Math.floor(s.length / 2);
@@ -83,7 +100,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     y += h + gap;
   }
   function table(headers: string[], rows: string[][], right: boolean[], title = "", basis = "", register = false) {
-    const font = register && wide ? headers.length > 20 ? 8 : 8.5 : headers.length > 6 ? 8 : 9.5;
+    const font = doc.onePage ? 8 : register && wide ? headers.length > 20 ? 8 : 8.5 : headers.length > 6 ? 8 : 9.5;
     const weights = headers.map((s, i) => Math.min(2.4, Math.max(1, ...rows.slice(0, 40).map(row => Math.max(row[i].length, s.length) / 14))));
     if (headers[0] === "Time") weights[0] = 1.9;
     const widths = register ? weights.map((_, i) => i ? (w - 132) / (headers.length - 1) : 132) : weights.map(v => w * v / weights.reduce((a, b) => a + b));
@@ -92,7 +109,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     if (blank) basis = "";
     const rowHeight = (row: string[], head = false) => blank && !head ? 34 :
       Math.max(register ? Math.min(48, 330 / (rows.length + 1)) : 0,
-        Math.max(...row.map((v, i) => height(v, widths[i] - 2 * pad, font, head))) + (register ? 1 : 6));
+        Math.max(...row.map((v, i) => height(v, widths[i] - 2 * pad, font, head))) + (register || doc.onePage ? 1 : 6));
     function draw(row: string[], h: number, index: number) {
       rect(margin, y, w, h, index < 0 ? navy : index % 2 ? light : "#FFFFFF");
       let x = margin;
@@ -137,8 +154,12 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     const values = g.rows.map(r => r.slice(1) as number[]);
     const names = g.rows.map(r => display(r[0], g.columns[0].type));
     const stacked = g.kind === "stacked";
-    const min = Math.min(0, ...values.map(row => stacked ? row.reduce((s, n) => s + Math.min(n, 0), 0) : Math.min(...row)));
-    const max = Math.max(0, ...values.map(row => stacked ? row.reduce((s, n) => s + Math.max(n, 0), 0) : Math.max(...row)));
+    const low = Math.min(0, ...values.map(row => stacked ? row.reduce((s, n) => s + Math.min(n, 0), 0) : Math.min(...row)));
+    const high = Math.max(0, ...values.map(row => stacked ? row.reduce((s, n) => s + Math.max(n, 0), 0) : Math.max(...row)));
+    const raw = Math.max(high, -low) / 4 || 1;
+    const base = 10 ** Math.floor(Math.log10(raw));
+    const step = unit === "percent" && raw <= 25 ? 25 : base * [1, 2, 2.5, 5, 10].find(n => n * base >= raw)!;
+    const min = Math.floor(low / step) * step, max = unit === "percent" && high <= 100 ? 100 : Math.ceil(high / step) * step;
     const donut = g.kind === "donut";
     if (donut && names.length > 12) throw new UserError("Choose at most 12 categories for a doughnut.");
     const count = donut ? 12 : 10;
@@ -181,8 +202,8 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
         top += Math.max(...heights) + 11;
         const scale = (v: number) => top + plot * (max - v) / (max - min || 1);
         const x0 = margin + 68;
-        for (let i = 0; i <= 4; i++) {
-          const v = min + (max - min) * i / 4;
+        for (let i = 0; i <= Math.round((max - min) / step); i++) {
+          const v = min + step * i;
           if (i && max === min) break;
           rect(x0, scale(v), w - 68, 0.45, "#C4D5DA");
           text(display(v, unit), margin, scale(v) - 6, 62, 8, false, muted, true);
@@ -215,10 +236,32 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     if (!p.keyOnly) {
       if (p.title !== doc.title) para(p.title, 15, true);
       instructions(p).forEach(s => para(s, 10));
+      questionText = true;
       let section = "";
       for (let i = 0; i < p.questions.length;) {
         const q = p.questions[i];
         const pair = p.questions[i + 1];
+        if (q.hindi) {
+          const width = (w - 24) / 2;
+          const both = [q, q.hindi];
+          const choices = both.map(item => item.options.join("\n"));
+          const h = Math.max(...both.map((a, j) => height(a.stem, width, 10, true) + height(choices[j], width, 10))) + 12;
+          if (section !== q.section || y + h > bottom) {
+            section = q.section;
+            room(h + 38);
+            para(section, 12, true, teal);
+          }
+          room(h);
+          rect(margin + w / 2, y, .55, h - 5, "#BCD3D8");
+          both.forEach((a, j) => {
+            const x = margin + j * (width + 24);
+            text(a.stem, x, y, width, 10, true);
+            text(choices[j], x, y + height(a.stem, width, 10, true) + 2, width, 10);
+          });
+          y += h;
+          i++;
+          continue;
+        }
         if (longQuestion(q)) {
           room(90);
           if (section !== q.section) para(section = q.section, 12, true, teal);
@@ -257,6 +300,13 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
         i += group.length;
         y += h;
       }
+      questionText = false;
+      if (p.rough) {
+        page(false);
+        para("Rough work", 18, true);
+        para(p.title, 11, true, teal);
+        for (let line = y + 24; line < bottom; line += 24) rect(margin, line, w, .45, "#ADBDC6");
+      }
       if (p.sheet) {
         for (let start = 0; start < p.questions.length; start += 100) {
           page(false);
@@ -285,11 +335,28 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     }
     if (p.keyOnly) {
       para(p.title, 11, true, teal);
-      for (const q of p.questions) {
-        const h = height(q.solution!, w, 10.5);
-        if (h <= bottom - 58) room(h);
-        para(q.solution!, 10.5);
+      para("Quick marking key", 14, true, teal);
+      for (const row of keyRows(p)) {
+        room(18);
+        row.forEach((answer, j) => text(answer, margin + j * w / row.length, y, w / row.length - 4, 10, true));
+        y += 18;
       }
+      page(false);
+      para(p.title + "  /  Solutions", 14, true, teal);
+      questionText = true;
+      const width = (w - 20) / 2;
+      for (let i = 0; i < p.questions.length; i += 2) {
+        const pair = p.questions.slice(i, i + 2);
+        const h = Math.max(...pair.map(q => height(q.solution!, width, 9.5))) + 9;
+        if (h > bottom - 60) {
+          pair.forEach(q => para(q.solution!, 10));
+          continue;
+        }
+        room(h);
+        pair.forEach((q, j) => text(q.solution!, margin + j * (width + 20), y, width, 9.5));
+        y += h;
+      }
+      questionText = false;
     }
     sets.push({ title: p.title, start: startPage, end: d.bufferedPageRange().count });
   }
@@ -297,33 +364,37 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
   if (doc.print) {
     const { pages, framed, landscape } = doc.print;
     const start = () => {
-      d.addPage({ size: "A4", layout: landscape ? "landscape" : "portrait", margin: 0 });
-      w = d.page.width - 88;
-      y = 44;
-      if (framed) for (const inset of [22, 26]) d.rect(inset, inset, d.page.width - inset * 2, d.page.height - inset * 2).lineWidth(1).stroke(teal);
+      d.addPage({ size, layout: landscape ? "landscape" : "portrait", margin: 0 });
+      w = d.page.width - 88 - extra * 2;
+      y = 44 + extra;
+      if (logo) d.image(logo, y, y - 6, { fit: [28, 28] });
+      if (doc.address) text(doc.address, y + (logo ? 33 : 0), y, w - 33, 9, false, muted);
+      if (logo || doc.address) y += Math.max(25, height(doc.address ?? "", w - 33, 9) + 3);
+      if (signature) text(signature, 44 + extra, d.page.height - 49 - extra, w, 9, true, navy, true);
+      if (framed) for (const inset of [22 + extra, 26 + extra]) d.rect(inset, inset, d.page.width - inset * 2, d.page.height - inset * 2).lineWidth(1).stroke(teal);
     };
     for (const rows of pages) {
       start();
       for (const row of rows) {
         const { style, values, centred } = row;
-        let size = row.size;
+        let size = doc.onePage ? Math.max(8, row.size * .87) : row.size;
         // A wrapped recipient name must leave room for the signature on the same certificate.
         if (style === "name") {
           while (size > 12 && height(values[0], w - 12, size, true) + 6 > row.height) size--;
         }
         const strong = ["centre", "title", "name", "head", "section"].includes(style);
-        const widths = values.map((_, i) => style === "photo" ? i ? w * .19 : w * .81 : w / values.length);
+        const widths = values.map((_, i) => style === "photo" || style === "caption" ? i ? w * .19 : w * .81 : w / values.length);
         const heights = values.map((v, i) => height(v, widths[i] - 12, size, strong));
-        const h = Math.max(row.height, ...heights.map(n => n + 6));
-        if (y + h > d.page.height - 34) start();
-        let x = 44;
+        const h = Math.max(doc.onePage ? row.height * .78 : row.height, ...heights.map(n => n + 6));
+        if (y + h > d.page.height - extra - (signature ? 59 : 34)) start();
+        let x = 44 + extra;
         values.forEach((value, i) => {
           const width = widths[i];
           if (style === "head") rect(x, y, width, h, navy);
           if (style === "cell" || style === "photo" && i) d.rect(x, y, width, h).lineWidth(.6).stroke("#A4BDC3");
           if (style === "field") rect(x + 5, y + h - 2, width - 10, .6, muted);
           if (style === "signature") rect(x + width * .19, y, width * .62, .7, muted);
-          if (style === "photo" && !i) {
+          if (style === "photo" && !i && value) {
             const [name, ...details] = value.split("\n");
             const info = details.join("\n");
             const nameHeight = height(name, width - 12, size, true);
@@ -366,8 +437,8 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
         if (b.columns.length > 2) table(labels(b), b.rows.map(row => cells(b, row)), b.columns.map(c => numeric(c.type)), b.title);
         break;
       case "stats":
-        for (let k = 0; k < b.items.length; k += 3) {
-          const row = b.items.slice(k, k + 3), width = w / row.length;
+        for (let k = 0; k < b.items.length; k += b.items.length === 5 ? 5 : 3) {
+          const row = b.items.slice(k, k + (b.items.length === 5 ? 5 : 3)), width = w / row.length;
           const h = Math.max(...row.map(s => height(s.label, width - 24, 10) + height(display(s.value, s.unit), width - 24, 17, true))) + 17;
           room(h);
           row.forEach((s, j) => {
@@ -384,24 +455,23 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
         if (doc.letters === "half" && ++letter % 2) {
           const mid = d.page.height / 2;
           if (y > mid - 8) throw new UserError("These letters need full pages.");
+          if (signature) text(signature, margin, mid - 23, w, 9, true, navy, true);
           rect(margin, mid, w, .5, "#BCD3D8");
-          text(centre, margin, mid + 21, w - 165, centre.length > 48 ? 9 : 12, true);
-          text(doc.date, margin + w - 150, mid + 23, 150, 9, false, muted, true);
-          y = mid + 58;
+          masthead(mid);
         } else if (i < doc.blocks.length - 1 && y > 58) page(landscape);
         break;
     }
   }
   const parts = d.bufferedPageRange().count;
   for (let i = 0; i < parts; i++) {
-    if (doc.letters) break;
+    if (doc.letters && !signature) break;
     d.switchToPage(i);
-    const foot = d.page.height - 40;
+    const foot = d.page.height - 40 - extra;
     rect(margin, foot, d.page.width - 2 * margin, 0.6, "#BCD3D8");
     const set = sets.find(s => i >= s.start && i < s.end);
     const pageLabel = set ? set.title + " · Page " + (i + 1 - set.start) + " of " + (set.end - set.start) : "Page " + (i + 1) + " of " + parts;
-    text(pageLabel, margin, foot + 6, d.page.width - margin * 2, 9, false, muted, true);
-    if (!set) text(centre, margin, foot + 6, d.page.width - 2 * margin - 120, 9, false, muted);
+    if (!doc.letters) text(pageLabel, margin, foot + 6, d.page.width - margin * 2, 9, false, muted, true);
+    if (signature || !set) text(signature || centre, margin, foot + 6, d.page.width - 2 * margin - 120, 9, false, muted);
   }
   d.end();
   return { bytes: await done, parts };

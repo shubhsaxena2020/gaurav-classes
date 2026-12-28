@@ -1,7 +1,7 @@
 import { UserError } from "@/lib/errors";
 import { cells, labels, type Block, type Spec } from "./spec";
 
-type Style = "centre" | "title" | "name" | "section" | "text" | "field" | "signature" | "head" | "cell" | "photo" | "space";
+type Style = "centre" | "title" | "name" | "section" | "text" | "field" | "signature" | "head" | "cell" | "photo" | "caption" | "space";
 export type PrintRow = { values: string[]; style: Style; height: number; size: number; centred: boolean };
 export type PrintLayout = { pages: PrintRow[][]; landscape: boolean; framed: boolean };
 
@@ -15,7 +15,7 @@ function infer(title: string) {
 }
 
 // A single set of printable rows drives both the editable Word document and its PDF counterpart.
-export function printLayout(spec: Spec, blocks: Block[], date: string, centre = ""): PrintLayout | undefined {
+export function printLayout(spec: Spec, blocks: Block[], date: string, centre = "", reserved = 0): PrintLayout | undefined {
   const layout = spec.layout === "poster" && /notice/i.test(spec.title) ? "notice" : spec.layout ?? infer(spec.title);
   const cards = /\b(?:id|identity)\s*cards?\b/i.test(spec.title);
   if (cards) {
@@ -41,7 +41,7 @@ export function printLayout(spec: Spec, blocks: Block[], date: string, centre = 
   const timetable = /time ?table/i.test(spec.title);
   const framed = certificate || notice;
   const landscape = spec.landscape ?? (certificate || timetable);
-  const room = landscape ? 490 : 732;
+  const room = (landscape ? 490 : 732) - reserved - (spec.extra_margin_mm ?? 0) * 144 / 25.4;
   const grids = blocks.flatMap(b => b.type === "table" ? [b] : []);
   if (timetable && !spec.blank && (!grids.length || grids.every(g => g.rows.every(r => r.every(v => !v)))))
     throw new UserError("Read timetable for the requested batch with query_data, then use a table with weekday, start, end, subject, teacher and room. Only use blank for an explicitly blank poster.");
@@ -54,7 +54,7 @@ export function printLayout(spec: Spec, blocks: Block[], date: string, centre = 
     const add = (style: Style, value: string | string[], height: number, size: number, centred = framed) =>
       rows.push({ style, values: Array.isArray(value) ? value : [value], height, size, centred });
     const gap = (h: number) => { if (h > 0) add("space", "", h, 1); };
-    const fill = (remaining: number) => gap(Math.max(24, remaining - rows.reduce((s, r) => s + r.height, 0)));
+    const fill = (remaining: number) => gap(Math.max(8, remaining - rows.reduce((s, r) => s + r.height, 0)));
     const get = (pattern: RegExp) => {
       const index = roster?.columns.findIndex(c => pattern.test(c.key) || pattern.test(c.label)) ?? -1;
       return String(row[index] || fields.find(f => pattern.test(f.label))?.value || "____________________________");
@@ -93,7 +93,8 @@ export function printLayout(spec: Spec, blocks: Block[], date: string, centre = 
           ". Your joining date is " + get(/^joining date$/i) + ". Please arrive by " + get(/^reporting time$/i) + ".", 68, 13);
       } else add("title", spec.title, notice ? 112 : receipt ? 28 : 58, notice ? 40 : receipt ? 17 : 26);
       const admission = layout === "form" && /admission/i.test(spec.title);
-      if (layout === "form") add("photo", ["Attach a recent passport-size photograph", "Photo"], 78, 11);
+      if (layout === "form") add("photo", ["", "Photo"], 60, 11);
+      if (layout === "form") add("caption", ["", "Attach a recent passport-size photograph"], 28, 8, true);
       if (admission && fields.every(f => !f.value)) {
         const labels = ["Student’s full name", "Date of birth", "Gender", "Category", "Father’s name", "Mother’s name",
           "Mobile", "WhatsApp number", "Home address", "Email", "Last school and marks", "Class", "Course", "Batch time",

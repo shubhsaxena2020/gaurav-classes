@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { checkedAnswer, checkNumbers, cleanLinks, recordQuestion, webAnswer } from "@/server/ai/agent/answer";
+import { checkedAnswer, checkNumbers, cleanLinks, recordClaim, webAnswer } from "@/server/ai/agent/answer";
 import { displayDates } from "@/server/ai/agent/display-text";
 
 import { nextSteps, chooseStep } from "@/server/ai/agent/next-steps";
@@ -127,8 +127,40 @@ it("requires a page for a public figure and keeps its link alongside it", () => 
   expect(webAnswer("Open the official notification (PDF)", pages)).toContain("couldn’t verify");
   expect(webAnswer("[Official notice](https://example.org/notice)", pages)).toContain("couldn’t verify");
 });
-it.each(["Total collected here?", "How many students do we have?", "My attendance percentage?", "When is her fee due?"])("recognises ungrounded records in %s", s => expect(recordQuestion(s)).toBe(true));
+it.each(["₹9,480", "We have 37 students.", "91.2%", "Fees are due 8 January 2027."])("checks the proposed claim %s", s => expect(recordClaim(s)).toBe(true));
+it("keeps supplied links and drops a stranded label with a fabricated address", () => {
+  const answer = "Official website: https://ssc.gov.in/\nDownload: https://unread.example/file";
+  expect(cleanLinks(answer, [], "Check https://ssc.gov.in please.")).toBe("Official website: https://ssc.gov.in/");
+  expect(cleanLinks("See https://unread.example/file", [], "https://unread.example/")).toBe("See");
+  expect(recordClaim("Add 3 to both sides to get 12.")).toBe(false);
+});
 
 it("groups rupees without changing paise or other numbers", () => {
   expect(indianMoney("₹997,700.25 and ₹-145000, receipt 123456")).toBe("₹9,97,700.25 and ₹-1,45,000, receipt 123456");
+});
+
+it("reads written dates as dates, beside counts and money", () => {
+  const facts = '{"totals":{"net":3000},"distinct_students":3}\n{"distinct_students":180}\n{"date":"2026-12-28"}';
+  for (const ok of [
+    "Today, 28 December 2026, we collected ₹3,000 in net fees from 3 students.",
+    "Fees collected today (28 December 2026): **₹3,000 net**, from **3 students**",
+    "From December 1–28, 2026, ₹3,000 came from 3 students.",
+    "Between 1st and 28th December, 3 students paid ₹3,000.",
+  ]) expect(checkNumbers(ok, facts), ok).toEqual({ unknown: [], text: ok });
+  for (const bad of ["In December 30 students paid.", "Today, 28 December 2026, 31 students paid.", "₹28 December fees from 3 students."])
+    expect(checkNumbers(bad, facts).unknown, bad).not.toEqual([]);
+});
+
+it("does not take a status word in a sentence for a person's name", () => {
+  const roster = { columns: [{ key: "student", label: "Student", type: "text" as const }, { key: "batch", label: "Batch", type: "text" as const },
+    { key: "status", label: "Status", type: "text" as const }],
+    rows: Array.from({ length: 180 }, (_, i) => ({ student: "Learner " + (1000 + i), batch: i < 24 ? "SSC CGL Morning" : "NDA Foundation", status: "active" })) };
+  const paid = { columns: [{ key: "student", label: "Student", type: "text" as const }, { key: "mode", label: "Mode", type: "text" as const },
+    { key: "net", label: "Net", type: "rupees" as const }],
+    rows: [{ student: "Neel Singh", mode: "cash", net: 1000 }, { student: "Sana Patel", mode: "cash", net: 1500 }, { student: "Sam Roy", mode: "upi", net: 500 }] };
+  for (const ok of ["Children studying here: 180 active students", "180 students are active.", "SSC CGL Morning has 24 students.",
+    "We took ₹2,500 in cash.", "Cash came to ₹2,500 from 2 students.", "Neel Singh paid ₹1,000 in cash."])
+    expect(checkNumbers(ok, "", [roster, paid]).unknown, ok).toEqual([]);
+  for (const bad of ["181 active students study here.", "SSC CGL Morning has 25 students.", "We took ₹2,600 in cash.", "Neel Singh paid ₹1,500 in cash."])
+    expect(checkNumbers(bad, "", [roster, paid]).unknown, bad).toHaveLength(1);
 });
