@@ -30,14 +30,20 @@ export const AI_DISABLED_MESSAGE = "The AI assistant has been switched off by th
 
 export const agentDisabled = (env: NodeJS.ProcessEnv = process.env) => env.AI_AGENT_DISABLED === "1" || env.AI_AGENT_DISABLED === "true";
 
-export type LlmConfig = { baseUrl: string; apiKey: string; model: string; extraHeaders?: Record<string, string> };
+type Connection = { baseUrl: string; apiKey: string; model: string; extraHeaders?: Record<string, string> };
+export type LlmConfig = Connection & { backup?: Connection };
 
 export function agentConfigFromEnv(env: NodeJS.ProcessEnv = process.env): LlmConfig | null {
   const baseUrl = env.AI_BASE_URL;
   const apiKey = env.AI_API_KEY;
   const model = env.AI_AGENT_MODEL || env.AI_MODEL;
   const extraHeaders = parseExtraHeaders(env.AI_EXTRA_HEADERS);
-  return baseUrl && apiKey && model && isSafeBaseUrl(baseUrl) && extraHeaders ? { baseUrl, apiKey, model, extraHeaders } : null;
+  if (!baseUrl || !apiKey || !model || !isSafeBaseUrl(baseUrl, env) || !extraHeaders) return null;
+  const config: LlmConfig = { baseUrl, apiKey, model, extraHeaders };
+  const spare = env.AI_BACKUP_BASE_URL;
+  if (spare && env.AI_BACKUP_API_KEY && env.AI_BACKUP_MODEL && isSafeBaseUrl(spare, env))
+    config.backup = { baseUrl: spare, apiKey: env.AI_BACKUP_API_KEY, model: env.AI_BACKUP_MODEL };
+  return config;
 }
 
 /** The scripted stand-in model: never in production, unless the E2E flag is explicitly set too. */
@@ -49,8 +55,8 @@ const probeCache = new Map<string, { ok: boolean; at: number; reason: string }>(
  * Check the gateway twice at most, allowing six seconds per attempt. Cached for 20 s when up and 5 s when down. Only a 2xx answer counts as up:
  * a 401/403 (bad key or missing header), a 404 or a 5xx means a completion would fail too. The feature name goes into the header the same way as on a real call.
  */
-export async function gatewayUp(baseUrl: string, apiKey: string, fetchImpl: typeof fetch = fetch, now = Date.now(), extraHeaders: Record<string, string> = {}, feature = "assistant"): Promise<boolean> {
-  const key = `${feature}|${baseUrl}`;
+export async function gatewayUp(baseUrl: string, apiKey: string, fetchImpl: typeof fetch = fetch, now = Date.now(), extraHeaders: Record<string, string> = {}, feature = "assistant", backup = false): Promise<boolean> {
+  const key = `${feature}|${baseUrl}|${backup}`;
   const hit = probeCache.get(key);
   if (hit && now - hit.at < (hit.ok ? 20_000 : 5_000)) return hit.ok;
   let ok = false;
@@ -69,6 +75,12 @@ export async function gatewayUp(baseUrl: string, apiKey: string, fetchImpl: type
   return ok;
 }
 export const resetGatewayProbe = () => probeCache.clear();
+
+export async function chatAvailable(config: LlmConfig, fetchImpl: typeof fetch = fetch) {
+  for (const route of [config, config.backup])
+    if (route && await gatewayUp(route.baseUrl, route.apiKey, fetchImpl, Date.now(), route.extraHeaders, "assistant", route === config.backup)) return true;
+  return false;
+}
 
 type Chunk = {
   content?: string;
@@ -129,20 +141,19 @@ async function completion(res: Response, onText: (text: string) => void, progres
 }
 
 export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, secondary = false): ChatLlm {
-  const url = cfg.baseUrl.replace(/\/+$/, "") + "/chat/completions";
   return {
     name: "openai-compatible",
     model: cfg.model,
     async chat(messages, opts = {}) {
-      const headers = { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(cfg.extraHeaders, opts.feature ?? "assistant"), "Content-Type": "application/json", Authorization: "Bearer " + cfg.apiKey };
       const body: Record<string, unknown> = {
         model: cfg.model, messages, stream: true, temperature: opts.temperature ?? 0,
         max_tokens: opts.maxTokens ?? 2000, reasoning_effort: process.env.AI_REASONING_EFFORT || "low",
       };
       if (opts.tools?.length) Object.assign(body, { tools: opts.tools, tool_choice: "auto" });
       const fallback = process.env.AI_FALLBACK_MODEL;
-      const models = secondary ? [cfg.model] : [cfg.model, cfg.model];
-      if (!secondary && fallback && fallback !== cfg.model) models.push(fallback);
+      const connections: Connection[] = secondary ? [cfg] : [cfg, cfg];
+      if (!secondary && cfg.backup) connections.push(cfg.backup);
+      else if (!secondary && fallback && fallback !== cfg.model) connections.push({ ...cfg, model: fallback });
       const budget = AbortSignal.timeout(opts.timeoutMs ?? 60_000);
       const parent = opts.signal ? AbortSignal.any([budget, opts.signal]) : budget;
       const primary = new AbortController(), alternate = new AbortController();
@@ -161,7 +172,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
           attempts++;
           competing++;
           const model = attempts === 2 ? fallback || cfg.model : cfg.model;
-          const other = openAiChat({ ...cfg, model }, fetchImpl, true);
+          const other = openAiChat(cfg.backup ?? { ...cfg, model }, fetchImpl, true);
           watch(5000);
           void other.chat(messages, { ...opts, signal: AbortSignal.any([parent, alternate.signal]), onText: undefined })
             .then(result => {
@@ -175,12 +186,14 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
         }, ms);
       };
       const run = async () => {
-        const post = () => fetchImpl(url, { method: "POST", headers, redirect: "manual", signal, body: JSON.stringify(body) });
         let unavailable = false;
-        for (const model of models) {
-          if (unavailable && model === cfg.model) continue;
+        for (const connection of connections) {
+          if (unavailable && connection === cfg) continue;
           if (racing) return stalled.promise;
-          body.model = model;
+          const url = connection.baseUrl.replace(/\/+$/, "") + "/chat/completions";
+          const headers = { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(connection.extraHeaders, opts.feature ?? "assistant"), "Content-Type": "application/json", Authorization: "Bearer " + connection.apiKey };
+          body.model = connection.model;
+          const post = () => fetchImpl(url, { method: "POST", headers, redirect: "manual", signal, body: JSON.stringify(body) });
           attempts++;
           watch(4000);
           let partial = false;
@@ -197,8 +210,8 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
             }
             if (!res.ok) {
               if (!res.bodyUsed) await res.body?.cancel();
-              if (res.status === 429 || res.status >= 500) continue;
-              if ([401, 403, 404].includes(res.status)) {
+              if (res.status >= 500 || res.status === 429 && !cfg.backup) continue;
+              if ([401, 402, 403, 404, 429].includes(res.status)) {
                 unavailable = true;
                 continue;
               }
