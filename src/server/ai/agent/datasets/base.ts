@@ -45,7 +45,9 @@ export function column(key: string, type: CellType = "text"): Column {
 }
 
 // Keep a named top group intact. Only automatic grouping reserves a slot for the remainder.
-export function categoryLimit(count: number, top?: number, combine=true) {
+export function categoryLimit(count: number, top?: number, combine=true, sorted=false) {
+  // The model sometimes fills in 1 without a ranking. Keep a small comparison intact.
+  if (count<=12 && top===1 && !sorted) return count;
   if (top) return Math.min(count,top,15);
   return count<=12 ? count : combine ? 11 : 12;
 }

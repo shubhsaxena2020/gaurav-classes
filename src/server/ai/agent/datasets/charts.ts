@@ -51,9 +51,9 @@ registerTool(defineTool({
       ? new Map(rows.map((r,i)=>[r,data.lessonCounts![i]])) : undefined;
     const kind = dates ? "line" : a.kind === "stacked" && additive && values.length > 1 ? "stacked" : "bar";
     const combine = additive || !!weights;
-    const limit = dates ? rows.length : categoryLimit(rows.length,a.top,combine);
+    const limit = dates ? rows.length : categoryLimit(rows.length,a.top,combine,!!a.sort);
     const key = a.sort ? findColumn(data.columns, a.sort.column).key : values[0].key;
-    if (!dates && (a.top || a.sort || rows.length > limit)) rows.sort((aRow, bRow) => compare(aRow[key], bRow[key]) * (a.sort?.direction === "asc" ? 1 : -1));
+    if (!dates && (a.sort || rows.length > limit)) rows.sort((aRow, bRow) => compare(aRow[key], bRow[key]) * (a.sort?.direction === "asc" ? 1 : -1));
     const kept = rows.slice(0, limit), rest = rows.slice(limit);
     if (dates) kept.sort((x, y) => compare(x[label.key], y[label.key]));
     const labels = kept.map(r => String(r[label.key]));

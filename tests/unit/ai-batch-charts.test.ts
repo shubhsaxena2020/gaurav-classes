@@ -16,7 +16,7 @@ import "@/server/ai/agent/data";
 const names=["SSC Combined Graduate Level","Railway Non Technical Popular Categories","Bank Probationary Officer",
   "Police Sub Inspector Foundation","National Defence Academy","Teacher Eligibility Test"];
 const now=new Date("2026-12-28");
-const cases:[number,number|undefined,number][]=[[10,10,10],[12,undefined,12],[13,undefined,11],[15,15,15],[18,14,14],[18,15,15]];
+const cases:[number,number|undefined,number][]=[[4,1,4],[10,10,10],[12,undefined,12],[13,undefined,11],[15,15,15],[18,14,14],[18,15,15]];
 it.each(cases)("keeps batch names and totals for %i rows with top %s",async (count,top,kept)=>{
   const results=new WorkResults();
   const rows=Array.from({length:count},(_,i)=>({batch:names[i%6]+" · "+["Morning","Evening","Weekend"][Math.floor(i/6)],sum_net:55000-i*1900}));

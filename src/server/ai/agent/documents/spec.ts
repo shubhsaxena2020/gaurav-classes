@@ -311,8 +311,8 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
         const labels=rows.map(row=>row[columns[0].key]);
         const isoDates=columns[0].type==="date" || labels.every(v=>/^\d{4}-\d{2}(-\d{2})?$/.test(String(v)));
         const dated=isoDates || chartKind(b.kind,labels,columns[0])==="line";
-        const limit=dated ? rows.length : categoryLimit(rows.length,b.top,additive || !!weighted);
-        const ordered = dated || !!(b.sort || b.top || rows.length>limit);
+        const limit=dated ? rows.length : categoryLimit(rows.length,b.top,additive || !!weighted,!!b.sort);
+        const ordered = dated || !!(b.sort || rows.length>limit);
         if (isoDates) {
           const key=columns[0].key;
           rows=[...rows].sort((a,z)=>compare(a[key],z[key]));
