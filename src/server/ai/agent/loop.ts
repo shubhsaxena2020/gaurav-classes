@@ -58,9 +58,16 @@ export function turnTools(role: Role) {
 }
 
 /** Check what the assistant claims to have done, never classify the request. */
-export function answerIssue(reply: string) {
-  if (/\b(?:cannot|can['’]t|may not|not (?:permitted|allowed|authori[sz]ed)|restricted|unable to|don['’]t have (?:permission|access))\b/i.test(reply)) return "refusal";
-  if (/\b(?:I(?:['’]m| am|['’]ll| will| have|['’]ve)? (?:now |just )?(?:open(?:ed|ing)?|sav(?:e|ed|ing)|sen(?:d|t|ding)|creat(?:e|ed|ing)|post(?:ed|ing)?|tak(?:e|ing) you)|(?:is|are|been|was|were) (?:now )?(?:ready|opened|saved|sent|created|posted))\b|^(?:opening|saving|sending|creating|saved|sent|posted|created|ready (?:to|for))\b/i.test(reply.trim())) return "action";
+export function answerIssue(reply: string, streaming = false) {
+  const first = reply.trimStart().split(/(?<=[.!?])(?:\s|$)|\n/, 1)[0].replace(/[*_`]/g, "").replace(/^sorry,?\s+/i, "");
+  // A short prefix may still become "I'm opening..." or "Your report is ready".
+  // Other openings can stream immediately. Later sentences cannot change the decision.
+  if (streaming && !/[.!?\n](?:\s|$)/.test(reply) &&
+      (/^(?:I|we|you|your|this|the|sorry)\b/i.test(first) || ["we", "your", "this", "the", "sorry"].some(word => word.startsWith(first.toLowerCase())))) return "pending";
+  if (/^(?:I|we|this account|your (?:role|account))\b(?:['’](?:m|re)| (?:am|is|are))? (?:cannot|can['’]t|may not|not (?:permitted|allowed|authori[sz]ed)|restricted|unable to|have no (?:access|permission)|don['’]t have (?:permission|access))\b/i.test(first) ||
+      /^you (?:don['’]t have|do not have|lack) (?:access|permission)\b/i.test(first)) return "refusal";
+  if (/^I(?:['’]m| am|['’]ll| will| have|['’]ve)? (?:now |just )?(?:open(?:ed|ing)?|sav(?:e|ed|ing)|sen(?:d|t|ding)|creat(?:e|ed|ing)|post(?:ed|ing)?|tak(?:e|ing) you)\b/i.test(first) ||
+      /^(?:(?:your (?:[\w-]+ ){0,4}|the )(?:file|report|chart|link|pdf|spreadsheet|draft|notice)|(?:your|the) (?:(?:confirmation|preview) )?card) (?:is|was|has been) (?:now )?(?:ready|opened|saved|sent|created|posted)\b/i.test(first)) return "action";
 }
 
 export const MAX_STEPS = AGENT_CONFIG.loop.maxSteps;
@@ -279,14 +286,14 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   const evidence = [text, "Prior verified amounts and percentages: " + verified.join(" ")];
   let facts = "";
   let usedRecords = false, calculated = false, requestedLookup = false, searched = false;
-  let checkedAccess = false, firstReply = true;
+  let checkedAccess = false, firstReply = true, toolSucceeded = false;
   const pages: PageEvidence[] = [];
   let final = "", shown = "";
   let items: string[] = [];
   const onText = (partial: string) => {
     if (searched || toolCtx.otherLearner || /sandbox:|https?:|\]\(/i.test(partial)) return;
     let visible = splitAnswer(partial.split(/\bto=functions\./)[0], true).text;
-    if (firstReply && (answerIssue(visible) || /^(?:I(?:[’'](?:m|ll|ve))?|Sorry|This account|Your|The)\b[^.!?\n]{0,64}$/i.test(visible))) return;
+    if (!toolSucceeded && (firstReply || checkedAccess) && !shown && answerIssue(visible, true)) return;
     if (family && (usedRecords || toolCtx.denied || "DECLINED:".startsWith(visible) || visible.startsWith("DECLINED:") ||
       boundary.namesIn(visible).some(n => n.includes(" ") && n !== family.student.name && n !== scope.userName))) return;
     if (usedRecords || requestedLookup) {
@@ -327,7 +334,6 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
         const issue = answerIssue(out.content ?? "");
         if (!checkedAccess && !cards.length && !toolCtx.denied && (!step && issue || searched && !pages.length && issue === "refusal")) {
           checkedAccess = true;
-          if (shown) { shown = ""; emit({ type: "text", text: "" }); }
           const allowed = actions.filter(a => a.allowed(scope.role)).map(a => a.name);
           if (defs.some(d => d.function.name === "do_action")) allowed.push("undo");
           messages.push({ role: "assistant", content: out.content ?? "" }, { role: "system",
@@ -336,7 +342,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
               ". If the original request is permitted, call an appropriate tool now. Otherwise state exactly which permission is missing. Never substitute another person's data or circumvent a restriction. Never propose an unrequested change." });
           continue;
         }
-        if (checkedAccess && issue === "action" && !cards.length) {
+        if (checkedAccess && !toolSucceeded && issue === "action" && !cards.length) {
           final = "I couldn’t complete that action. Nothing was changed.";
           break;
         }
@@ -461,6 +467,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
           if (reads[i] && !["ask_user", "action_help", "open_page", "calculate", "web_search", "read_web_page", "research", "read_attachment", "make_file"].includes(name)
               || name === "child_progress" || name === "study_help" && !["save_worksheet", "practice_test", "plan"].includes(JSON.parse(call.function.arguments).intent)) usedRecords = true;
           const data = JSON.parse(result);
+          if (!data.error && !data.needs_clarification) toolSucceeded = true;
           if (name === "calculate" && verified.length && typeof data.value === "number") {
             const { values } = JSON.parse(call.function.arguments) as { values: unknown[] };
             const known = [text, verified.join(" ")].join(" ");
@@ -574,10 +581,14 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
       final = refusal;
     }
     // A scope explanation by itself is not a request to open a substitute page.
-    if (cards.length && cards.every(c => c.type === "link") && !/\d/.test(final) &&
-        /^(?:I can only (?:access|show|share)|I (?:can.t|cannot) (?:provide|share|show|download))/i.test(final)) {
-      cards.length = 0;
-      toolCtx.denied = true;
+    if (cards.length && cards.every(c => c.type === "link") && !/\d/.test(final)) {
+      const limit = final.split(/(?<=[.!?])\s+|\n/).find(s =>
+        /^(?:I can only (?:access|show|share)|I (?:can.t|cannot) (?:provide|share|show|download))/i.test(s));
+      if (limit) {
+        cards.length = 0;
+        toolCtx.denied = true;
+        final = limit;
+      }
     }
     const own = [family.student.name, scope.userName].map(n => n.toLowerCase());
     if (toolCtx.otherLearner || boundary.namesIn(final).some(n => n.includes(" ") && !own.some(name => name.includes(n.toLowerCase())))) {

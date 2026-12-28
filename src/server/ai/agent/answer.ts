@@ -22,6 +22,9 @@ export function splitAnswer(raw: string, streaming = false) {
   const items = marker ? marker[1].split("|").map(s => s.trim()).filter(Boolean).slice(0, 3) : [];
   let text = marker ? raw.slice(0, marker.index) : raw;
   if (streaming) text = text.replace(/(?:^|\n)[ \t]*N(?:E(?:X(?:T)?)?)?$/i, "");
+  // The card is rendered separately. Keep Markdown links and bracketed facts.
+  text = text.replace(/^[ \t]*\[(?:(?:bar|line|pie|donut) )?(?:chart|graph|table|card|file)(?: (?:displayed|shown|attached|created|ready))?(?: (?:above|below|here))?\][ \t]*(?:\r?\n|$)/gim, "");
+  if (streaming) text = text.replace(/(?:^|\n)[ \t]*\[[^\]\n]*$/, "");
   return { text: text.trim(), items };
 }
 

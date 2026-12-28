@@ -1,6 +1,9 @@
 import { expect, it } from "vitest";
 import { WorkResults, type Column } from "@/server/ai/agent/work";
-import { checkedAnswer } from "@/server/ai/agent/answer";
+import { Boundary, outbound } from "@/server/ai/boundary";
+import { extractPdfText } from "@/server/ai/testgen/extract";
+import { pdf } from "@/server/ai/agent/documents/pdf";
+import { checkedAnswer, splitAnswer } from "@/server/ai/agent/answer";
 import { rowBars, webAnswer } from "@/server/ai/agent/evidence";
 import { queryCard } from "@/server/ai/agent/datasets/query";
 import { csv } from "@/server/ai/agent/documents/sheets";
@@ -68,4 +71,41 @@ it("grounds dated scores and changes in the same person's test results", () => {
   expect(check("Midterm to Winter final improved by 46.5 percentage points.")).not.toContain("46.5");
   expect(check("The latest two tests show a rise of 141 marks.")).not.toContain("141");
   expect(check("Total score was 762.")).not.toContain("762");
+});
+
+it("preserves crore-scale collections, batch shares and growth through the outbound check, chart and PDF", async () => {
+  const results = new WorkResults();
+  const ctx = { results } as ToolCtx;
+  const data = results.add({ title: "Annual collections", asOf: "2026-12-28", basis: "This year",
+    source: { tool: "query_data", args: { dataset: "payments" } },
+    columns: [{ key: "batch", label: "Batch", type: "text" }, { key: "net", label: "Net", type: "rupees" }],
+    rows: [{ batch: "Morning", net: 7200000 }, { batch: "Evening", net: 4800000 }] });
+  const calculate = toolByName("calculate")!;
+  const amount = { ref: data.ref, column: "net" };
+  async function compute(operation: string, ...values: (number | typeof amount)[]) {
+    const result = await calculate.prepare(ctx, calculate.schema.parse({ operation, values }));
+    if (result.kind !== "answer") throw new Error("Expected a calculation");
+    return (result.model as { value: number }).value;
+  }
+  const total = await compute("sum", amount);
+  const shares = await Promise.all(data.rows.map(row => compute("share", Number(row.net), amount)));
+  const growth = await compute("percentage_change", 10000000, amount);
+  const values = { rows: data.rows, total, shares, growth };
+  const [message] = outbound(new Boundary(), [{ role: "tool", tool_call_id: "fees", content: JSON.stringify(values) }]);
+  expect(JSON.parse(message.content!)).toEqual({ ...values, total: 12000000, shares: [60, 40], growth: 20 });
+  const line = "Total collected was ₹1,20,00,000.";
+  expect(checkedAnswer(line, message.content!, [data])).toBe(line);
+  const chart = await toolByName("make_chart")!.prepare(ctx, { ref: data.ref, kind: "bar", label: "batch", values: ["net"] });
+  expect(chart).toMatchObject({ card: { series: [{ values: [7200000, 4800000] }] } });
+  const table = grid({ ...data, rows: [...data.rows, { batch: "Total", net: total }] });
+  const file = await pdf({ title: data.title, date: data.asOf, blocks: [table] });
+  const text = (await extractPdfText(file.bytes)).pages.join(" ").replace(/[,\s]/g, "");
+  for (const n of ["7200000", "4800000", "12000000"]) expect(text).toContain(n);
+});
+
+it("removes bracketed display notices and preserves links, figures and ordinary brackets", () => {
+  const text = "Fees by batch\n[Bar chart displayed]\n[Table shown below]\n[Card displayed]\n[File attached]\n" +
+    "[Download file](/file)\n[Fees rose by 12%]\nSee [chart] above.";
+  for (const streaming of [true, false]) expect(splitAnswer(text, streaming).text)
+    .toBe("Fees by batch\n[Download file](/file)\n[Fees rose by 12%]\nSee [chart] above.");
 });
