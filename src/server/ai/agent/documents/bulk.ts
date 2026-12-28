@@ -10,7 +10,7 @@ import { formatDate, todayIST } from "@/lib/money";
 import { workableBatches } from "@/server/access";
 import { balances } from "../datasets/records";
 import { studentPage } from "./student-page";
-import { letterhead } from "./letterhead";
+import { cleanHeader, letterhead } from "./letterhead";
 import type { DocumentSpec } from "./spec";
 import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope, type Scope } from "@/server/scope";
@@ -157,7 +157,7 @@ async function runBatch(db: DB, id: string, userId: string) {
   const [branch] = await db.select().from(centres).where(eq(centres.id, allowed.branchId));
   const brand = await letterhead(db, branch.id);
   const { pdf } = await import("./pdf");
-  const { bytes, parts } = await pdf({ ...doc, ...brand, centre: [branch.name, branch.phone].filter(Boolean).join("  ·  "), address: branch.address });
+  const { bytes, parts } = await pdf({ ...doc, ...brand, centre: [branch.name, branch.phone].map(cleanHeader).filter(Boolean).join("  ·  "), address: cleanHeader(branch.address) });
   if (parts !== names.length) throw new UserError("A student report exceeds one page. Check the letterhead and test titles.");
   batch.count = names.length;
   const saved = await db.transaction(async tx => {
@@ -207,7 +207,7 @@ export async function reportsPage(db: DB, scope: Scope, id: string, batch: strin
   const done = run.next === run.batches.length;
   if (action && !done && ["stop", "continue"].includes(action) && run.paused !== (action === "stop")) {
     const paused = action === "stop";
-    // Update the live row so a Stop arriving while a ZIP is committed keeps that ZIP.
+    // Update the live row so a Stop arriving while a batch is committed keeps that PDF.
     await db.update(work).set({ data: sql`data || jsonb_build_object('paused', ${paused}::boolean,
       'version', (data->>'version')::int + 1, 'updated', ${Date.now()}::bigint)` })
       .where(and(eq(work.ref, id), eq(work.kind, kind), eq(work.userId, scope.userId)));
