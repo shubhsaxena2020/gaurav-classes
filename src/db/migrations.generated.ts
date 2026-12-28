@@ -710,5 +710,14 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "CREATE TABLE expenses (\n  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  branch_id uuid NOT NULL REFERENCES branches(id),\n  recorded_by uuid NOT NULL REFERENCES users(id),\n  spent_on date NOT NULL,\n  purpose text NOT NULL,\n  amount_paise integer NOT NULL CHECK (amount_paise > 0),\n  created_at timestamptz DEFAULT now() NOT NULL\n);",
       "CREATE TABLE offline_marks (\n  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  batch_id uuid NOT NULL REFERENCES batches(id),\n  student_id uuid NOT NULL REFERENCES students(id),\n  recorded_by uuid NOT NULL REFERENCES users(id),\n  taken_on date NOT NULL,\n  test text NOT NULL,\n  score integer NOT NULL,\n  maximum integer NOT NULL CHECK (maximum > 0 AND score BETWEEN 0 AND maximum),\n  created_at timestamptz DEFAULT now() NOT NULL,\n  UNIQUE(batch_id, student_id, taken_on, test)\n);"
     ]
+  },
+  {
+    "tag": "0038_analysis_lookups",
+    "statements": [
+      "CREATE INDEX payments_student_date_idx ON payments (student_id, received_on, receipt_no);",
+      "CREATE INDEX refunds_date_idx ON refunds (refunded_on);",
+      "CREATE INDEX occurrences_date_status_idx ON timetable_occurrences (date, status);",
+      "CREATE INDEX attendance_sheets_counted_date_idx ON attendance_sheets (sheet_date, batch_id) WHERE counts;"
+    ]
   }
 ];

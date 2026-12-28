@@ -349,6 +349,7 @@ export const payments = pgTable(
   (t) => [
     index("payments_issued_label_idx").on(t.issuedLabel).where(sql`${t.issuedLabel} <> ''`),
     uniqueIndex("payments_idempotency_uq").on(t.idempotencyKey).where(sql`${t.idempotencyKey} is not null`),
+    index("payments_student_date_idx").on(t.studentId, t.receivedOn, t.receiptNo),
     index("payments_date_receipt_idx").on(t.receivedOn, t.receiptNo, t.id),
     index("payments_branch_date_receipt_idx").on(t.branchId, t.receivedOn, t.receiptNo, t.id),
     uniqueIndex("payments_branch_receipt_uq").on(t.branchId, t.receiptNo),
@@ -374,7 +375,7 @@ export const refunds = pgTable(
     idempotencyKey: text("idempotency_key"),
     createdAt: ts(),
   },
-  (t) => [uniqueIndex("refunds_idempotency_uq").on(t.idempotencyKey).where(sql`${t.idempotencyKey} is not null`), index("refunds_payment_idx").on(t.paymentId), index("refunds_enrolment_idx").on(t.enrolmentId), index("refunds_branch_date_idx").on(t.branchId, t.refundedOn)],
+  (t) => [uniqueIndex("refunds_idempotency_uq").on(t.idempotencyKey).where(sql`${t.idempotencyKey} is not null`), index("refunds_payment_idx").on(t.paymentId), index("refunds_enrolment_idx").on(t.enrolmentId), index("refunds_date_idx").on(t.refundedOn), index("refunds_branch_date_idx").on(t.branchId, t.refundedOn)],
 );
 
 export const cashCloses = pgTable(
@@ -843,6 +844,7 @@ export const timetableOccurrences = pgTable(
   },
   (t) => [
     uniqueIndex("occurrences_slot_date_uq").on(t.slotId, t.date).where(sql`${t.slotId} is not null`),
+    index("occurrences_date_status_idx").on(t.date, t.status),
     index("occurrences_batch_date_idx").on(t.batchId, t.date),
     index("occurrences_teacher_date_idx").on(t.teacherId, t.date),
     index("occurrences_branch_date_idx").on(t.branchId, t.date),
@@ -973,6 +975,7 @@ export const attendanceSheets = pgTable(
   (t) => [
     uniqueIndex("attendance_sheets_occurrence_uq").on(t.occurrenceId).where(sql`${t.occurrenceId} is not null`),
     uniqueIndex("attendance_sheets_unscheduled_uq").on(t.batchId, t.sheetDate).where(sql`${t.occurrenceId} is null`),
+    index("attendance_sheets_counted_date_idx").on(t.sheetDate, t.batchId).where(sql`${t.counts}`),
     index("attendance_sheets_batch_date_idx").on(t.batchId, t.sheetDate),
     index("attendance_sheets_branch_date_idx").on(t.branchId, t.sheetDate),
     // Phase J: the 48-hour feedback window looks at a batch's recently saved sheets.
