@@ -75,13 +75,13 @@ describe("multiple changes per message, and structured outcomes", () => {
     const llm = stub(call("post_notice", { title: "Holiday", body: "No class today", target: "branch", branch: "Geeta Nagar" }));
     const r = await runTurn({ db, scope: owner, ip: "", llm }, "Post a notice in Geeta Nagar");
     const card = r.cards.find(c => c.type === "preview");
-    expect(card?.preview.lines[0].value).toMatch(/Geeta Nagar.*reception/);
+    expect(card?.preview.lines.find(line => line.label === "To")?.value).toMatch(/Geeta Nagar.*reception/);
   });
 
   it("rejects an oversized message before planning a truncated request", async () => {
     const calls = { n: 0 };
-    const r = await runTurn({ db, scope: adminGeeta, ip: "", calls, llm: stub({ content: "OK", toolCalls: [] }) }, "x".repeat(2001));
-    expect(r.text).toContain("2,000");
+    const r = await runTurn({ db, scope: adminGeeta, ip: "", calls, llm: stub({ content: "OK", toolCalls: [] }) }, "x".repeat(12001));
+    expect(r.text).toContain("12,000");
     expect(calls.n).toBe(0);
   });
 
@@ -126,7 +126,7 @@ describe("multiple changes per message, and structured outcomes", () => {
   });
 
   it("a plain read is an answer", async () => {
-    const r = await runTurn({ db, scope: adminGeeta, ip: "", llm: stub(call("list_batches", {}), { content: "Here they are.", toolCalls: [] }), branchNames: "Geeta Nagar" }, "my batches");
+    const r = await runTurn({ db, scope: adminGeeta, ip: "", llm: stub(call("query_data", { dataset: "batches", show: true }), { content: "Here they are.", toolCalls: [] }), branchNames: "Geeta Nagar" }, "my batches");
     expect(r.outcome).toBe("answer");
   });
 });
@@ -139,6 +139,10 @@ it("restricts a two-batch student's progress and refreshed attendance to the tea
   const batchId = DEMO_IDS.batchGnMaths10;
   const both = [DEMO_IDS.batchGnScience12, batchId].map(id => ({ branchId, studentId, batchId: id }));
   await db.insert(s.enrolments).values(both.map(row => ({ ...row, joinedOn: todayIST() })));
+  // The live report reads counted sheets, the saved progress card reads the monthly summary.
+  await db.insert(s.attendanceSheets).values(both.map(row => ({ branchId, batchId: row.batchId, sheetDate: todayIST(), rosterSize: 1 }))).onConflictDoNothing();
+  await db.execute(sql`insert into attendance_exceptions(sheet_id, student_id, code)
+    select id, ${studentId}, 'absent' from attendance_sheets where batch_id=${batchId} and sheet_date=${todayIST()} and counts`);
   await db.insert(s.attendanceMonthly).values(both.map((row, i) => ({ ...row, month: todayIST().slice(0, 7), classes: 1, absent: i, present: 1 - i })));
   const startsAt = new Date(Date.now() - 7200000), endsAt = new Date(Date.now() - 3600000);
   const [test] = await db.insert(s.tests).values({ batchId, branchId, title: "Maths only", status: "published", startsAt, endsAt, durationMin: 60, resultsPublishedAt: endsAt }).returning();
@@ -148,11 +152,15 @@ it("restricts a two-batch student's progress and refreshed attendance to the tea
   const report = (scope: Scope) => refreshReport({ db, scope, ip: "", now: new Date() }, source);
   const all = await report(adminGeeta);
   expect(all.type === "report" && all.sections[0].rows?.[0][0]).toBe("Maths only");
-  const card = (await runTurn({ db, scope, ip: "", llm: stub(call(source.tool, source.args), { content: "Here", toolCalls: [] }) }, "Show progress")).cards[0];
-  for (const result of [card, await report(scope)]) {
-    expect(result.type === "report" && result.sections[0].rows).toEqual([]);
-    expect(result.type === "report" && result.sections[2].chart?.series[0].values).toEqual([100]);
-  }
+  const card = (await runTurn({ db, scope, ip: "", llm: stub(call("person_report", { name: student.name, kind: "student" }), { content: "Here", toolCalls: [] }) }, "Show progress")).cards[0];
+  expect(card.type).toBe("report");
+  if (card.type !== "report") throw Error("Missing learner report");
+  expect(JSON.stringify(card)).not.toContain("Maths only");
+  expect(card.sections.find(section => section.heading === "Test results")?.rows).toEqual([]);
+  expect(card.stats).toContainEqual({ label: "Latest attendance", value: "100%" });
+  const result = await report(scope);
+  expect(result.type === "report" && result.sections[0].rows).toEqual([]);
+  expect(result.type === "report" && result.sections[2].chart?.series[0].values).toEqual([100]);
 });
 
 describe("the versioned prompt config", () => {

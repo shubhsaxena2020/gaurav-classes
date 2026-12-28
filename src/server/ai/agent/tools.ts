@@ -25,7 +25,7 @@ export type Prepared =
   | { kind: "error"; message: string }
   | { kind: "preview"; payload: Record<string, unknown>; preview: PreviewLines };
 export type ExecResult = { message: string; link?: { href: string; label: string }; kick?: boolean };
-export type ToolCtx = { previousCalculation?: number; fileIds?: string[]; recentUserText?: string[]; editRows?: Map<string, import("../../students").StudentRow>; omit?: number[]; /** rows read in this conversation, by reference (see work.ts) */ results?: import("./work").WorkResults; signal?: AbortSignal; child?: string; attachments?: string[]; emit?: (event: import("./events").AgentEvent) => void; /** set by the loop once a tool in this turn returned text written by other people (see ToolDefn.untrustedText) */ tainted?: boolean; /** the user's own message, used to catch a model completing a half-typed name */ userText?: string; /** set by the loop when the model reached for a tool or action this account does not hold */ denied?: boolean; db: DB; scope: Scope; ip: string; now: Date; /** the pending action id, used as an idempotency key */ actionId?: string; llm?: ChatLlm; calls?: { n: number } };
+export type ToolCtx = { fileIds?: string[]; recentUserText?: string[]; editRows?: Map<string, import("../../students").StudentRow>; omit?: number[]; /** rows read in this conversation, by reference (see work.ts) */ results?: import("./work").WorkResults; signal?: AbortSignal; child?: string; attachments?: string[]; emit?: (event: import("./events").AgentEvent) => void; /** set by the loop once a tool in this turn returned text written by other people (see ToolDefn.untrustedText) */ tainted?: boolean; /** the user's own message, used to catch a model completing a half-typed name */ userText?: string; /** set by the loop when the model reached for a tool or action this account does not hold */ denied?: boolean; db: DB; scope: Scope; ip: string; now: Date; /** the pending action id, used as an idempotency key */ actionId?: string; llm?: ChatLlm; calls?: { n: number } };
 
 export type ToolDefn<S extends z.ZodType = z.ZodType> = {
   name: string;
@@ -268,6 +268,7 @@ const addStudent = defineTool({
     if (feePlanId && !plan) return err("This fee plan is unavailable. Check the batch settings first.");
     const total = plan && computeFee(plan.totalPaise, 0, plan.gstPercent).totalPaise;
     const lines = [
+      { label: "Admission", value: "No entry → New student at " + branchName },
       { label: "Name", value: c.name },
       { label: "Mobile", value: c.phone },
       ...dups.map(d => ({ label: "Shared mobile", value: "This phone number already belongs to " + d.name })),
@@ -496,7 +497,7 @@ const publishTest = defineTool({
 /** The one way to ask the user something. A question asked this way is a structured clarification (never judged by its wording). */
 const askUser = defineTool({
   name: "ask_user",
-  description: "Ask the user ONE short question when a needed detail is missing or a name could mean more than one thing. Use this instead of guessing and instead of asking in plain text. Give the likely answers as options when there are a few.",
+  description: "Ask ONE short question only when two or more real records fit, or when a required value is missing that only the person knows. Look things up first. Never ask about something optional (a new student needs no batch), about preferences for a plan or draft, or which year or stage of an exam: take the newest or most likely one, do the work and say what you assumed. Give the real answers as options, worded as the person would say them.",
   perm: "assistant.use",
   kind: "read",
   schema: z.object({ question: z.string().min(2).max(300), options: z.array(z.string().max(120)).max(6).optional() }),

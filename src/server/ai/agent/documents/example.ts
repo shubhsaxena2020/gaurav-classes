@@ -3,18 +3,18 @@ import { attachment, type Attachment } from "../files";
 import { readPictures } from "../attachment-vision";
 import type { ToolCtx } from "../tools";
 import type { DocumentSpec, Spec } from "./spec";
-import { workbook } from "./workbook";
+import { fillWord, workbook } from "./workbook";
 
 const normal = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-const aliases = [["name", "student", "studentname", "nameofstudent"], ["balance", "outstanding", "balancefee"],
-  ["duedate", "nextdue"], ["batch", "batchname"], ["mobile", "phone", "mobilenumber"]];
+const aliases = [["name", "student", "studentname", "nameofstudent", "learnersname", "learnername", "pupilname", "studentfullname", "fullname"], ["balance", "outstanding", "balancefee"],
+  ["duedate", "nextdue"], ["batch", "batchname", "batches", "batchallotted", "classbatch"], ["mobile", "phone", "mobilenumber", "contactno", "mobileno", "contactnumber", "phonenumber"]];
 const key = (s: string) => aliases.find(a => a.includes(normal(s)))?.[0] ?? normal(s);
 
 export async function applyExample(ctx: ToolCtx, spec: Spec, doc: DocumentSpec) {
   const example = spec.example!;
   const id = ctx.attachments?.[(example.file ?? 1) - 1];
   if (!id) throw new UserError("Attach the example to this message.");
-  const source: Attachment & { workbook?: string; landscape?: boolean } = await attachment(ctx.db, ctx.scope, id);
+  const source: Attachment & { workbook?: string; wordTemplate?: string; landscape?: boolean } = await attachment(ctx.db, ctx.scope, id);
   const index = (example.sheet ?? 1) - 1;
   const part = source.parts?.filter(p => p.grid)[index];
   const book = source.workbook && part && "sheetPath" in part && typeof part.sheetPath === "string"
@@ -52,10 +52,13 @@ export async function applyExample(ctx: ToolCtx, spec: Spec, doc: DocumentSpec) 
   if (positions.every(i => i < 0)) throw new UserError("No headings match. Read the matching centre records first.");
   grid.columns = headings.map((label, i) => ({ ...(grid.columns[positions[i]] ?? { key: "blank_" + i, type: "text" as const }), label }));
   grid.rows = grid.rows.map(row => positions.map(i => row[i] ?? null));
-  if (example.fill) {
-    if (spec.format !== "xlsx" || !book) throw new UserError("Attach the original Excel workbook again and choose Excel.");
+  if (example.fill && spec.format === "docx" && source.wordTemplate) {
+    const bytes = source.wordTemplate;
+    doc.fill = () => fillWord(bytes, index, header, grid);
+  } else if (example.fill) {
+    if (spec.format !== "xlsx" || !book) throw new UserError("Attach the original Word or Excel template and choose its own format.");
     const row = part && "rowNumbers" in part && Array.isArray(part.rowNumbers) ? part.rowNumbers[header - 1] : undefined;
-    if (!Number.isSafeInteger(row)) throw new UserError("Choose an Excel sheet with a heading row.");
+    if (row == null || !Number.isSafeInteger(row)) throw new UserError("Choose an Excel sheet with a heading row.");
     doc.fill = () => book.fill(grid, row + 1);
   }
   return headings.filter((label, i) => label && grid.rows.every(row => row[i] == null || row[i] === "")

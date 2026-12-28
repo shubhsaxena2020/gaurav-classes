@@ -19,16 +19,29 @@ export function numericColumns(results: WorkResult[]) {
   return figures;
 }
 
-export function recordQuestion(request: string) {
-  return !/\b(?:explain|example|draft|imagine|suppose|practice|solve|discount|how (?:to|do I)|quiz|worksheet|exam dates?|notification|cut[ -]?offs?|vacancies)\b/i.test(request) &&
-    /\b(?:students?|children|staff|teachers?|enrolments?|admissions?|batches|batch|attendance|absen\w*|present|marks?|results?|rank|fees?|dues?|collected|collection[s]?|payments?|receipts?|balance|refunds?|paid|overdue|instalments?|cash|homework|timetable|classes|enquiries|headcount|revenue|enrolled)\b/i.test(request);
+/** Inspect the proposed assertion, never classify the person's question. */
+export function recordClaim(reply: string) {
+  const text = reply.replace(/https?:\/\/\S+|[*_]/gi, "").trim();
+  if (!/\d/.test(text)) return false;
+  return /\b(?:attendance|enrolled|overdue|fees?|instalments?|balance|headcount|collected|receipts?|absences?|due date|total paid)\b|\d\s+(?:active |new )?(?:students?|batches|teachers?|learners?|children|payments?|classes)\b/i.test(text)
+    || /^(?:on\s+)?(?:₹|rs\.?|inr)?\s*[\d,.\s%/-]+[.!]?$/i.test(text)
+    || (datePattern.test(text) && /\b(?:due|payable|scheduled|paid)\b/i.test(text));
 }
 
-export function cleanLinks(text: string, links: string[]) {
+export function cleanLinks(text: string, links: string[], supplied = "") {
   const safe = new Set(links);
-  const plain = text.replace(/!?\[([^\]\n]*)\]\(([^)\n]*)\)/g, (whole, label, url) => safe.has(url) ? whole : label);
-  return plain.replace(/(?:https?:\/\/|sandbox:|file:\/\/|www\.|\/mnt\/data\/|\/api\/assistant\/files\/)[^\s<>)\]]+/gi,
-    url => safe.has(url.replace(/[.,;!?]+$/, "")) ? url : "").trim();
+  for (const url of supplied.match(/https?:\/\/[^\s<>)\]]+/gi) ?? []) {
+    const address = url.replace(/[.,;!?]+$/, "");
+    if (!URL.canParse(address)) continue;
+    safe.add(address);
+    safe.add(new URL(address).href);
+  }
+  return text.split("\n").map(line => {
+    const plain = line.replace(/!?\[([^\]\n]*)\]\(([^)\n]*)\)/g, (whole, label, url) => safe.has(url) ? whole : label);
+    const cleaned = plain.replace(/(?:https?:\/\/|sandbox:|file:\/\/|www\.|\/mnt\/data\/|\/api\/assistant\/files\/)[^\s<>)\]]+/gi,
+      url => safe.has(url.replace(/[.,;!?]+$/, "")) ? url : "");
+    return cleaned !== line && /:\s*$/.test(cleaned) ? "" : cleaned.trimEnd();
+  }).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 export type PageEvidence = { url: string; text: string };

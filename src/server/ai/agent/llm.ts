@@ -163,23 +163,19 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
       const signal = AbortSignal.any([parent, primary.signal]);
       const stalled = Promise.withResolvers<ChatResult>();
       let timer: ReturnType<typeof setTimeout>, racing = false, visible = false;
-      let attempts = 0, competing = 0;
+      let attempts = 0;
       const branch = opts.branchId ?? "default";
-      // One shared budget covers retries and hedges. Only a complete reply can
+      // One competing request per branch in this process. Only a complete reply can
       // replace an in-flight stream, and a failed competitor cannot cancel it.
       const watch = (ms = 8000) => {
         clearTimeout(timer);
-        if (secondary || signal.aborted || attempts >= 3) return;
+        if (secondary || racing || signal.aborted || attempts >= 3) return;
         timer = setTimeout(() => {
-          if (signal.aborted || attempts >= 3) return;
-          if (!racing && racingBranches.has(branch)) return;
+          if (signal.aborted || racing || attempts >= 3 || racingBranches.has(branch)) return;
           racingBranches.add(branch);
           racing = true;
-          attempts++;
-          competing++;
-          const model = attempts === 2 ? fallback || cfg.model : cfg.model;
+          const model = fallback || cfg.model;
           const other = openAiChat(cfg.backup ?? { ...cfg, model }, fetchImpl, true);
-          watch(5000);
           void other.chat(messages, { ...opts, signal: AbortSignal.any([parent, alternate.signal]), onText: undefined })
             .then(result => {
               if (signal.aborted) return;
@@ -187,7 +183,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
               if (result.content) opts.onText?.(result.content);
               stalled.resolve(result);
             }, error => {
-              if (!alternate.signal.aborted && --competing === 0 && attempts >= 3) stalled.reject(error);
+              if (!alternate.signal.aborted) stalled.reject(error);
             });
         }, ms);
       };

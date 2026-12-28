@@ -11,6 +11,7 @@ import { attachment, saveAttachment } from "@/server/ai/agent/files";
 import { toolByName, toolDefs } from "@/server/ai/agent/tools";
 import { WorkResults } from "@/server/ai/agent/work";
 import { download } from "@/server/ai/agent/documents/download";
+import { letterhead, saveLetterhead } from "@/server/ai/agent/documents/letterhead";
 import { createFile } from "@/server/ai/agent/documents/store";
 import { loadPaper, paperReader } from "@/server/ai/agent/documents/paper";
 import * as generation from "@/server/ai/agent/documents/shortage";
@@ -48,6 +49,27 @@ beforeAll(async () => {
 });
 
 describe("private assistant downloads", () => {
+  it("keeps letterhead scoped to the managed centre and can clear it", async () => {
+    const form = new FormData();
+    form.set("branch", DEMO_IDS.geeta);
+    form.set("signature", "Principal");
+    await expect(saveLetterhead(db, teacher, form)).rejects.toThrow();
+    await saveLetterhead(db, owner, form);
+    expect(await letterhead(db, DEMO_IDS.geeta)).toEqual({ signature: "Principal" });
+    form.set("signature", "");
+    await saveLetterhead(db, owner, form);
+    expect(await letterhead(db, DEMO_IDS.geeta)).toEqual({});
+    form.set("branch", "other");
+    await expect(saveLetterhead(db, owner, form)).rejects.toThrow();
+  });
+  it("does not mislabel a substring match as an exact batch", async () => {
+    const results = new WorkResults();
+    results.add({ title: "List", source: { tool: "query_data", args: { dataset: "students", filters: [{ column: "batch", op: "contains", value: "A" }] } }, asOf: "2026-12-28", basis: "",
+      columns: [{ key: "batches", type: "text", label: "Batches" }], rows: [{ batches: "Airforce Science" }] });
+    await expect(makeFile({ ...ctx(owner), results, userText: "only batch A" }, {
+      title: "List", format: "xlsx", blocks: [{ type: "table", ref: "R1" }],
+    })).rejects.toThrow(/full batch name/);
+  });
   it("fills only blank cells under the selected headings and leaves formulas, styles and other sheets intact", async () => {
     const book = new Workbook(), sheet = book.addWorksheet("Register", { pageSetup: { orientation: "landscape" } });
     sheet.getRow(3).values = ["Balance", "Student name", "Bus route", "Double"];
@@ -135,6 +157,8 @@ describe("private assistant downloads", () => {
     expect(JSON.stringify(revised.model)).not.toMatch(/\d{10}|Demo Student/);
     expect((await getFile(first.card.href))?.status).toBe(200);
     expect(first.card.href).not.toBe(revised.card.href);
+    expect(revised.card.title).toContain("Added phone");
+    expect(revised.card.name).toContain("Sorted by amount");
     const restricted = { ...ctx(owner), fileIds: [first.card.href.split("/").pop()!] };
     expect((await replay(restricted, undefined, "Fees")).spec.format).toBe("xlsx");
     await expect(replay(restricted, undefined, "Attendance")).rejects.toThrow();
@@ -307,7 +331,7 @@ describe("private assistant downloads", () => {
   it("keeps summaries with their tables and charts only series with at least three points", async () => {
     for (const [kind, name] of Object.entries({ student: DEMO_IDS.stuDemo, teacher: DEMO_IDS.teacherMath, staff: DEMO_IDS.adminGeeta, parent: DEMO_IDS.parent })) {
       const doc = await reportDocument(ctx(owner), { tool: "person_report", args: { kind, name } });
-      expect(doc.blocks.slice(0, 3).map(b => b.type)).toEqual(["stats", "heading", "paragraph"]);
+      expect(doc.blocks[0].type).toBe("stats");
       expect(doc.blocks.some(b => b.type === "page_break" || b.type === "chart" && b.rows.length < 3)).toBe(false);
       expect(doc.blocks.some(b => b.type === "table")).toBe(true);
       if (kind === "student") {
@@ -315,7 +339,9 @@ describe("private assistant downloads", () => {
         expect(JSON.stringify(doc.blocks)).toContain("overdue since");
       }
       if (kind === "teacher") {
-        expect(doc.blocks[3].type).toBe("chart");
+        expect(doc.blocks[1].type).toBe("chart");
+        expect(JSON.stringify(doc.blocks)).not.toContain("Needs attention");
+        expect(doc.blocks.at(-1)).toMatchObject({ type: "paragraph", text: expect.stringContaining("No records yet for") });
         expect(JSON.stringify(doc.blocks)).not.toMatch(/Upcoming classes|Up to six recorded/);
         expect(JSON.stringify(doc.blocks[0])).not.toMatch(/Not recorded|Classes taken/);
         expect(JSON.stringify(doc.blocks)).toContain("10.7 of 20");
@@ -375,14 +401,17 @@ describe("private assistant downloads", () => {
     const spy = vi.spyOn(query, "prepare").mockImplementation(async (context, args) => {
       if ((args as { dataset: string }).dataset !== "test_results") return original(context, args);
       context.results!.add({ title: "Scores", basis: "", asOf: "", columns: [], source: { tool: "query_data", args: {} },
-        rows: Array.from({ length: 5 }, (_, i) => ({ test_id: test.id, student_id: "s" + i % count, date: "2026-12-01", score: 7, maximum: 10 })) });
+        rows: Array.from({ length: 5 }, (_, i) => ({ test_id: test.id, test: test.title, student_id: "s" + i % count, date: "2026-12-01", score: 7, maximum: 10 })) });
       return { kind: "answer" as const, model: {} };
     });
     const chart = async () => (await meeting(ctx(owner))).blocks.find(b => (b.type === "chart" || b.type === "table") && b.title === "Test results");
     try {
       expect(await chart()).toBeUndefined();
+      const sparse = await meeting(ctx(owner));
+      expect(sparse.note).toContain("Test results omitted");
+      expect(JSON.stringify(sparse.blocks)).not.toMatch(/five learners|at least five/);
       count = 5;
-      expect(await chart()).toMatchObject({ rows: [["Dec 2026", 70]] });
+      expect(await chart()).toMatchObject({ rows: [[test.title, 70]] });
       await db.update(exams).set({ resultsPublishedAt: null }).where(eq(exams.id, test.id));
       expect(await chart()).toBeUndefined();
     } finally {
@@ -391,14 +420,18 @@ describe("private assistant downloads", () => {
     }
   });
   it("discards individual details and untrusted prose in a parents' meeting deck", async () => {
-    const args = fileSpec.parse({ format: "pptx", title: "Private child", blocks: [{ type: "paragraph", text: "PRIVATE MARKS" }] });
+    const args = fileSpec.parse({ format: "pptx", title: "Private child", blocks: [{ type: "parents_meeting" }, { type: "paragraph", text: "PRIVATE MARKS" }] });
     const userText = "make a ppt for the parents meeting";
+    await expect(makeFile({ ...ctx(owner), userText }, args)).rejects.toThrow();
+    args.blocks = [{ type: "parents_meeting" }];
     const card = await makeFile({ ...ctx(owner), userText }, args);
     const response = await download(db, owner, card.href.split("/").pop()!, false);
     const deck = unzipSync(new Uint8Array(await response!.arrayBuffer()));
     const xml = Object.keys(deck).filter(k => k.endsWith(".xml")).map(k => strFromU8(deck[k])).join("");
-    expect(xml).not.toMatch(/Private child|PRIVATE MARKS|Demo Student|Aarav|Diya/);
-    for (const s of ["agenda", "Attendance", "Test results", "Dates to remember", "How families can help"]) expect(xml).toContain(s);
+    expect(xml).not.toMatch(/Private child|PRIVATE MARKS|Demo Student|Aarav|Diya|undefin/);
+    expect(xml).toContain("GEETA NAGAR");
+    expect(xml).toContain("9000000100");
+    for (const s of ["agenda", "How families can help"]) expect(xml).toContain(s);
     await expect(makeFile({ ...ctx(student), userText }, args)).rejects.toThrow();
   });
   it("reads staff test snapshots by title and ID and excludes answers unless requested", async () => {
@@ -410,7 +443,7 @@ describe("private assistant downloads", () => {
     const key = await loadPaper(ctx(teacher), { type: "questions", test: t.id, key_only: true });
     expect(key.questions.every(q => !!q.solution)).toBe(true);
     const pair = await makeFile({ ...ctx(teacher), userText: "paper with answer key" },
-      { format: "pdf", title: "Paper", blocks: [{ type: "questions", test: t.id }] });
+      { format: "pdf", title: "Paper", blocks: [{ type: "questions", test: t.id, with_answers: true }] });
     if (!("answerKey" in pair)) throw Error("Missing separate key");
     expect(pair.answerKey.href).not.toBe(pair.href);
     expect(pair.answerKey.name).toMatch(/Answer key/);

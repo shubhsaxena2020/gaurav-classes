@@ -2,7 +2,7 @@ import { z } from "zod";
 import { and, eq, inArray } from "drizzle-orm";
 import { batches, payments, refunds, serviceRequests } from "@/db/schema";
 import { attendancePercent, LOW_ATTENDANCE_PERCENT } from "@/lib/attendance-rules";
-import { UserError } from "@/lib/errors";
+import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, formatDate, formatINR, todayIST } from "@/lib/money";
 import { can } from "@/lib/permissions";
 import { listSlots, WEEKDAYS } from "../../timetable";
@@ -74,7 +74,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
   const self = linked && /^(?:(?:my|the|our|linked|selected)\s+)*(?:me|myself|child|daughter|son|learner|student|she|he|her|him)$/i.test(args.name.trim());
   const matches = self ? people : exactChoice.length ? exactChoice : eligible.filter(p => matchRank(args.name, p.name) &&
     args.name.toLowerCase().trim().split(/\s+/).every(word => p.name.toLowerCase().split(/\s+/).some(part => part.startsWith(word))));
-  if (linked && !matches.length) throw new UserError("Only the selected learner’s records are available. Do not repeat other names or request a different identity.");
+  if (linked && !matches.length) throw new AuthzError();
   if (!matches.length) throw new UserError("No matching person in your records.");
   if (!linked && matches.length === 1 && !exactChoice.length) {
     const rivals = rivalsOf(ctx.userText, matches[0].name, eligible.map(p => p.name));
@@ -118,7 +118,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     const joined = memberships.map(m=>String(m.date)).sort()[0] ?? null;
     table("Profile", [{...profile,joined}],linked ? "student" : "student class school branch status joined:date");
     days.sort(order);
-    const [tasks, rows, requests, papers] = await Promise.all([
+    const [assignments, rows, requests, papers] = await Promise.all([
       mine(linked ? "homework" : "submissions"), finance ? balances(ctx, id, transactions) : [], mine("requests"), linked ? [] : read("tests"),
     ]);
     if (!linked) table("Batches", memberships.map(e => ({...e,since:e.date})), "batch course since:date status");
@@ -181,11 +181,13 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     }
     highlights.weakest = areas.length >= 2 ? areas.slice(0, 3) : [];
     highlights.strongest = areas.length >= 2 ? areas.slice(-3).reverse() : [];
+    const tasks: Row[] = linked ? assignments.map(r => ({ ...r, homework: r.title, date: r.due_date })) : assignments;
     const late = tasks.filter(h => h.status === "overdue").length;
     if (late) warnings.push(late + " overdue homework items.");
     highlights.untrusted_homework = tasks.sort(order).slice(0,3).map(({homework,status,date})=>({homework,status,date}));
     highlights.untrusted_requests = requests.sort(order).slice(0,3).map(({kind,status,reason})=>({kind,status,reason}));
-    table("Homework", tasks.sort(order), "date batch subject homework status submitted:date");
+    table("Homework", tasks.sort(order), linked ? "due_date:date batch subject title instructions assigned_at_ist status submitted:date" : "date batch subject homework status submitted:date");
+    if (scope.role === "parent") table("Teacher feedback", await read("teacher_feedback"), "date teacher comment");
     if (!linked) {
       const [remarks, live, contacts] = await Promise.all([mine("remarks"), mine("live_joins"), mine("contacts")]);
       highlights.untrusted_remarks = remarks.sort(order).slice(0,3).map(({date,remark})=>({date,remark}));

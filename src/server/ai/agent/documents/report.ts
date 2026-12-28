@@ -1,3 +1,4 @@
+import { teacherSummary } from "./teacher";
 import { addDays, formatDate, isRealDate, todayIST } from "@/lib/money";
 import { and, asc, eq, gte, isNotNull, lte, or, sql } from "drizzle-orm";
 import { attempts, batches, tests, testQuestions, timetableOccurrences as occ, timetableSlots as slot, users } from "@/db/schema";
@@ -84,7 +85,7 @@ async function changes(ctx: ToolCtx, id: string): Promise<Block> {
 }
 
 /** Only the read descriptor comes from the browser. Never accept cached card content. */
-export async function reportDocument(ctx: ToolCtx, source: CardSource): Promise<DocumentSpec> {
+export async function reportDocument(ctx: ToolCtx, source: CardSource, full = false): Promise<DocumentSpec> {
   const results = new WorkResults();
   const card = await refreshReport({ ...ctx, results }, source);
   const blocks: Block[] = [];
@@ -93,10 +94,12 @@ export async function reportDocument(ctx: ToolCtx, source: CardSource): Promise<
   const tables = results.all();
   const topics = tables.find(t => t.source.args.table === "Weak and strong topics");
   const teacher = source.tool === "person_report" && source.args.kind === "teacher";
+  const overview = teacher ? await teacherSummary(ctx, tables, String(source.args.name), full) : undefined;
   const noClasses = teacher && !tables.find(t => t.source.args.table === "Classes and attendance")?.rows.length;
   const stats = card.stats.filter(s => (!/^(Lowest|Highest) topic$/.test(s.label) || (topics?.rows.length ?? 0) >= 2)
     && !(noClasses && ["Classes taken", "Cancelled", "Covered", "Covered for others"].includes(s.label)) && s.value !== "Not recorded");
-  if (stats.length) blocks.push({ type: "stats", items: stats.map(s => ({ label: s.label === "Covered" ? "Covered for others" : s.label,
+  if (overview) blocks.push(...overview.intro);
+  else if (stats.length) blocks.push({ type: "stats", items: stats.map(s => ({ label: s.label === "Covered" ? "Covered for others" : s.label,
     ...parse(s.value) })) });
   if (source.tool === "person_report") {
     const filled = tables.filter(t => t.rows.length);
@@ -110,13 +113,17 @@ export async function reportDocument(ctx: ToolCtx, source: CardSource): Promise<
       const since = new Set(overdue).size === 1 ? " since " : ", oldest instalment due on ";
       alerts = alerts.replace(" overdue.", " overdue" + since + formatDate(overdue[0]) + ". Please contact the accounts team.");
     }
-    blocks.push({ type: "heading", text: "Needs attention" },
-      { type: "paragraph", text: [readableMonths(alerts), missing.length ? "Not recorded — " + missing.join(", ") + "." : ""].filter(Boolean).join(" ") || "No alerts were recorded for this report." });
+    if (alerts) blocks.push({ type: "heading", text: "Needs attention" }, { type: "paragraph", text: readableMonths(alerts) });
     const summary = personSummary(tables);
-    if (summary && summary.rows.length >= 3) blocks.push(summary);
+    if (!overview && summary && summary.rows.length >= 3) blocks.push(summary);
     for (const t of filled) {
       const title = String(t.source.args.table);
+      if (overview && ["Classes and attendance", "Profile", "Batches"].includes(title)) continue;
       if (teacher && title === "Upcoming classes") continue;
+      if (teacher && title === "Next 14 days" && t.rows.length === 1 && t.columns.length === 1 && t.rows[0].schedule) {
+        blocks.push({ type: "paragraph", text: String(t.rows[0].schedule) });
+        continue;
+      }
       const g = grid({ ...t, basis: card.sections.find(s => s.heading === title)?.text ?? "" }, t.columns, title);
       if (teacher && title === "Weekly timetable" && g.columns[0].key === "weekday") weekly(g);
       if (title === "Tests made") {
@@ -165,12 +172,47 @@ export async function reportDocument(ctx: ToolCtx, source: CardSource): Promise<
     }
     if (teacher && tables.some(t => t.source.args.table === "Upcoming classes"))
       blocks.push(await changes(ctx, String(tables[0].source.args.name)));
-    return { title: card.title, subtitle: card.subtitle, date, blocks,
+    if (missing.length) blocks.push({ type: "paragraph", text: "No records yet for " + missing.join(", ") + "." });
+    if (overview) blocks.push(overview.detail);
+    return { title: card.title, subtitle: overview?.subtitle ?? card.subtitle, date, blocks,
       landscape: blocks.some(b => b.type === "table" && b.columns.length > 8) };
+  }
+  // The progress card rounds topic scores down to a floor of zero. Use the
+  // same released, scoped marks as the student's study-plan table instead.
+  if (source.tool === "my_progress" || source.tool === "student_progress") {
+    const details = new WorkResults();
+    await refreshReport({ ...ctx, results: details }, { tool: "person_report", args: { name: source.args.studentId ?? source.args.student, kind: "student" } });
+    const topics = details.all().find(t => t.source.args.table === "Weak and strong topics");
+    for (const section of card.sections) {
+      if (section.heading === "Results" && section.chart && section.rows) {
+        const averages = section.chart.series[1].values;
+        section.columns = ["Test", "Date", "Batch", "Score", "Batch average", "Rank"];
+        section.rows = section.rows.map(([test, date, batch, score, rank], i) =>
+          [test, date, batch, score, averages[i] + "%", rank.replace("/", " of ")]);
+        delete section.chart;
+      }
+      if (section.heading === "Latest test by topic") {
+        delete section.columns;
+        if (topics?.rows.length) {
+          const sorted = topics.rows.filter(r => typeof r.percent === "number").sort((a, b) => Number(a.percent) - Number(b.percent));
+          const weak = sorted[0], strong = sorted.at(-1);
+          if (strong && weak && strong.percent !== weak.percent)
+            blocks.unshift({ type: "paragraph", text: strong.topic + " went well. Practise " + weak.topic + " next." });
+          const scores = grid(topics, topics.columns, "Net scores by topic");
+          const i = scores.columns.findIndex(c => c.key === "percent");
+          if (i >= 0 && scores.rows.some(r => Number(r[i]) < 0)) {
+            scores.columns[i] = { ...scores.columns[i], type: "text" };
+            for (const r of scores.rows) if (typeof r[i] === "number")
+              r[i] = Number(r[i]) < 0 ? "Wrong answer, marks deducted" : r[i] + "%";
+          }
+          blocks.push(scores);
+        }
+      }
+    }
   }
   for (const section of card.sections) {
     if (section.text && (!tables.length || !section.columns)) blocks.push({ type: "heading", text: section.heading }, { type: "paragraph", text: section.text });
-    if (section.chart) blocks.push(chart(section.chart));
+    if (section.chart?.labels.length) blocks.push(chart(section.chart));
     if (tables.length || !section.columns?.length) continue;
     const data = (section.rows ?? []).map(row => row.map(parse));
     const columns = section.columns.map((label, i) => {

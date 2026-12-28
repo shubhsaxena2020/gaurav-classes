@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
-import { agentWork, aiChatMessages } from "@/db/schema";
+import { agentWork, aiChatMessages, branches as centres } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
 import { viewerContext } from "@/server/access";
@@ -11,6 +11,8 @@ import type { ToolCtx } from "../tools";
 import type { DocumentSpec, Format, Output, Spec } from "./spec";
 import type { CardSource } from "../events";
 import { expiry, kind } from "./download";
+import { letterhead } from "./letterhead";
+import { printLayout } from "./stationery";
 
 const MiB = 1024 * 1024;
 let rendering = 0;
@@ -61,10 +63,27 @@ function checkSize(doc: DocumentSpec, format: Format) {
     throw new UserError("This would take too long. Choose one batch or one month at a time.");
 }
 
+const hindi: Record<string, string> = {
+  student: "विद्यार्थी", name: "नाम", date: "दिनांक", receipt: "रसीद", batch: "बैच", branch: "शाखा",
+  phone: "फ़ोन", kind: "प्रकार", mode: "भुगतान का तरीका", received: "प्राप्त राशि", refunded: "वापसी",
+  net: "शुद्ध राशि", amount: "राशि", cashier: "कैशियर", fee: "शुल्क", paid: "भुगतान", balance: "शेष राशि",
+  overdue: "बकाया", overdue_since: "बकाया की तिथि", status: "स्थिति", teacher: "शिक्षक", subject: "विषय",
+  test: "परीक्षा", rank: "स्थान", score: "अंक", classes: "कक्षाएँ", taken: "ली गई कक्षाएँ",
+};
+
 export async function render(doc: DocumentSpec, format: Format): Promise<Output> {
+  if (doc.onePage && !["pdf", "xlsx"].includes(format))
+    throw new UserError("Choose PDF for a guaranteed one-page layout. Other editors can reflow the text.");
+  const output = await encode(doc, format);
+  if (doc.onePage && format === "pdf" && output.parts !== 1)
+    throw new UserError("This needs " + output.parts + " pages at a readable size. Shorten the text or choose fewer rows for one page.");
+  return output;
+}
+
+async function encode(doc: DocumentSpec, format: Format): Promise<Output> {
   switch (format) {
     case "pdf": return (await import("./pdf")).pdf(doc);
-    case "docx": return (await import("./word")).word(doc);
+    case "docx": return doc.fill ? doc.fill() : (await import("./word")).word(doc);
     case "pptx": return (await import("./slides")).slides(doc);
     case "xlsx": return doc.fill ? doc.fill() : (await import("./sheets")).xlsx(doc);
     case "csv": return (await import("./sheets")).csv(doc);
@@ -101,11 +120,39 @@ async function saveFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?
     student = child.studentId;
   }
   signal?.throwIfAborted();
-  const { bytes, parts } = await render(doc, format);
+  // Never choose one centre's phone arbitrarily for a multi-centre report.
+  const names = new Set(doc.blocks.flatMap(b => {
+    if (b.type !== "table") return [];
+    const i = b.columns.findIndex(c => c.key === "branch");
+    return i < 0 ? [] : b.rows.map(r => r[i]).filter(Boolean);
+  }));
+  const [branch] = branches.length === 1 || names.size === 1
+    ? await db.select({ id: centres.id, name: centres.name, phone: centres.phone, address: centres.address }).from(centres)
+      .where(and(inArray(centres.id, branches), branches.length === 1 ? undefined : eq(centres.name, String([...names][0]))))
+    : [];
+  const clean = (s?: string) => s?.trim().replace(/^to be confirmed$/i, "") || undefined;
+  const centre = [clean(branch?.name), clean(branch?.phone)].filter(Boolean).join("  ·  ");
+  const opts = recipe?.spec;
+  const change = "revisionLabel" in ctx && typeof ctx.revisionLabel === "string" ? ctx.revisionLabel : "";
+  const brand = branch ? await letterhead(db, branch.id) : {};
+  doc = { ...doc, ...brand, subtitle: [doc.subtitle, change].filter(Boolean).join(" · ") || undefined,
+    address: opts?.address === false ? undefined : clean(branch?.address),
+    paperSize: opts?.paper_size, marginMm: opts?.extra_margin_mm, onePage: opts?.one_page };
+  if (opts?.heading_language === "hi") {
+    doc.blocks = doc.blocks.map(b => b.type !== "table" && b.type !== "chart" ? b :
+      { ...b, columns: b.columns.map(c => ({ ...c, label: hindi[c.key] ?? hindi[c.label.toLowerCase()] ?? c.label })) });
+  }
+  if (doc.fill && doc.onePage) throw new UserError("An uploaded workbook controls its own print area. Choose a new sheet for one page.");
+  const print = doc.print && recipe
+    ? printLayout({ ...recipe.spec, subtitle: doc.subtitle }, doc.blocks, doc.date, centre,
+      (doc.logo || doc.address ? 50 : 0) + (doc.signature ? 24 : 0)) : doc.print;
+  const { bytes, parts } = await render({ ...doc, centre, print }, format);
+  if (recipe?.spec.blocks[0]?.type === "centre_report" && (parts ?? 0) > 8)
+    throw new UserError("The centre report needs more than eight pages. Reduce the extra margin or choose legal paper.");
   if (bytes.length > 3 * MiB) throw new UserError("This file exceeds 3 MB. Choose fewer records.");
   signal?.throwIfAborted();
   const id = randomUUID(), href = "/api/assistant/files/" + id;
-  const title = doc.title.replace(/[^\p{L}\p{M}\p{N} _()-]+/gu, " ").replace(/\s+/g, " ").trim();
+  const title = [change, doc.title].filter(Boolean).join(" - ").replace(/[^\p{L}\p{M}\p{N} _()-]+/gu, " ").replace(/\s+/g, " ").trim();
   const name = (Array.from(title).slice(0, 80).join("").trim() || "Report") + "." + format;
   const data = { name, format, size: bytes.length, base64: bytes.toString("base64"), revision, branches, student };
   await db.transaction(async tx => {

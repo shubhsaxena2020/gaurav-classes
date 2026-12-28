@@ -1,10 +1,10 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
-import { applyEvent, readTurn, requestTurn, type Reply, type TurnEvent } from "@/components/assistant-stream";
+import { watchReply, applyEvent, readTurn, requestTurn, type Reply, type TurnEvent } from "@/components/assistant-stream";
 import { clientId } from "@/lib/client-id";
 import { Answer } from "@/components/assistant-markdown";
-import { chartPalette } from "@/components/assistant-chart";
+import { Chart, chartPalette, darkChartPalette } from "@/components/assistant-chart";
 import { reportCsv, RichResult } from "@/components/assistant-cards";
 
 function stream(events: TurnEvent[]) {
@@ -87,14 +87,55 @@ test("reconnects once after a dropped stream, replacing the partial reply", asyn
 });
 
 test("person reports leave summary, alerts and two tables open and count the rest", () => {
-  const html = renderToStaticMarkup(createElement(RichResult, { card: {
+  const html = renderToStaticMarkup(createElement(RichResult, { role: "teacher", card: {
     type: "report", title: "Staff", stats: [], asOf: "2026-12-28", source: { tool: "person_report", args: {} },
     sections: [{ heading: "Summary", text: "Teacher" }, { heading: "Alerts", text: "Check classes" },
       ...["Batches", "Attendance", "Feedback"].map(heading => ({ heading, columns: ["Name"], rows: [["A"], ["B"]] }))],
   } }));
+  expect(html.match(/<details/g)).toHaveLength(2);
+  expect(html).toMatch(/<summary[^>]*>Export report<\/summary>/);
   expect(html.match(/<summary[^>]*>[^<]*\(\d+\)<\/summary>/g)).toHaveLength(1);
-  expect(html).toContain("Export report");
   expect(html.replace(/\s+/g, " ")).toMatch(/Summary.*Alerts.*Batches.*Attendance.*<details.*Feedback \(2\)/);
+});
+
+test("untrusted prose cannot render pretend actions or download locations", () => {
+  const html = renderToStaticMarkup(createElement(Answer, { text:
+    "Open doubts: 3\nMorning has 21 students.\n**View the batch attendance graph**\n[Download](sandbox:/fake.pdf)\n[Check details](https://fake.test/page)\n[Open Fees]\n<button>Join now</button>" }));
+  expect(html).toContain("Open doubts: 3");
+  expect(html).toContain("Morning has 21 students.");
+  expect(html).toContain("Check details");
+  expect(html).not.toMatch(/View the|Download|Open Fees|Join now|sandbox|fake\.test|<button|href/);
+});
+
+test("a failing reconnect backs off, pauses when hidden and expires even when a request hangs", async () => {
+  vi.useFakeTimers();
+  const doc = Object.assign(new EventTarget(), { hidden: false });
+  vi.stubGlobal("document", doc);
+  const failure = vi.fn(), read = vi.fn().mockRejectedValue(new Error("No session"));
+  try {
+    const stop = watchReply(read, () => false, failure);
+    await vi.advanceTimersByTimeAsync(6999);
+    expect(read).toHaveBeenCalledTimes(2);
+    doc.hidden = true;
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(12000);
+    expect(read).toHaveBeenCalledTimes(2);
+    doc.hidden = false;
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(43000);
+    expect(read).toHaveBeenCalledTimes(5);
+    expect(failure).toHaveBeenLastCalledWith(true);
+    await vi.advanceTimersByTimeAsync(120000);
+    expect(read).toHaveBeenCalledTimes(5);
+    stop();
+    failure.mockClear();
+    watchReply(() => new Promise(() => {}), () => false, failure);
+    await vi.advanceTimersByTimeAsync(62000);
+    expect(failure).toHaveBeenCalledWith(true);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
 });
 
 test("plain HTTP still produces distinct v4 form IDs", () => {
@@ -117,11 +158,21 @@ test("answers render maths, lists and tables without interpreting HTML or URLs",
   expect(html).not.toMatch(/<img|href=/);
 });
 
-test("every plot colour contrasts with the white chart surface", () => {
-  for (const colour of chartPalette) {
+test("count axes use whole ticks and distinguish students from percentages", () => {
+  const plot = (unit: "count" | "percent") => renderToStaticMarkup(createElement(Chart, { chart: {
+    type: "chart", title: "Class attendance", asOf: "18:00", kind: "bar", labels: ["Today"], series: [{ name: "Present", values: [21] }], unit,
+  } }));
+  expect(plot("count")).toContain("Students");
+  expect(plot("count")).not.toContain("10.5");
+  expect(plot("percent")).toContain("10.5%");
+});
+
+test("every plot colour contrasts with its chart surface", () => {
+  for (const colour of [...chartPalette, ...darkChartPalette]) {
     const [r, g, b] = colour.slice(1).match(/../g)!.map(s => parseInt(s, 16) / 255)
       .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-    expect(1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05)).toBeGreaterThanOrEqual(3);
+    const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
+    expect(chartPalette.includes(colour) ? 1.05 / luminance : luminance / 0.061).toBeGreaterThanOrEqual(3);
   }
 });
 
