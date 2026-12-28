@@ -10,7 +10,7 @@ import { loadAuthedUser } from "@/server/auth-core";
 import { setSwitch } from "@/server/ai/service";
 import { createLeaveRequest } from "@/server/requests";
 import { addExtraClass } from "@/server/occurrences";
-import { execRows, saveSheet } from "@/server/attendance";
+import { execRows, getSheet, saveSheet } from "@/server/attendance";
 import { runTurn } from "@/server/ai/agent/loop";
 import { chatLlmFromEnv, type ChatLlm } from "@/server/ai/agent/llm";
 import { cancelPending, confirmPending, createPending } from "@/server/ai/agent/pending";
@@ -77,12 +77,14 @@ const jobs:Job[]=[
   ["Lock homework Draw triangles for Class 10 Morning",action("lock_homework",{batch,homework:"Draw triangles",locked:true}),sql`homework where batch_id=${batchId} and title='Draw triangles' and locked_at is not null`,true],
   ["Enrol Aarav Demo Sharma in Class 12 Science Evening",action("enrol_student",{student,batch:"Class 12 Science Evening"}),sql`enrolments where student_id=${ids.stuAarav} and batch_id=${ids.batchGnScience12} and status='active'`,true],
   ["Deactivate student Diya Demo Verma",action("student_active",{student:"Diya Demo Verma",active:false}),sql`students where id=${ids.stuDiya} and not active`,true],
+  ["Admit walk-in Ishita Roy, phone 9123401235, into Class 10 Morning at Geeta Nagar.",
+    {name:"Ishita Roy",phone:"9123401235",batch,branch},sql`students s join enrolments e on e.student_id=s.id where s.phone='9123401235' and e.batch_id=${batchId}`,false,"add_student"],
 ];
 
 async function preview(scope:Scope,msg:string,llm:ChatLlm){
   const reply=await runTurn({db,scope,ip:"",now:new Date(),llm},msg);
   const cards=reply.cards.filter(c=>c.type==="preview");
-  if(cards.length!==1) throw Error(JSON.stringify([reply.outcome,reply.text,reply.cards.map(c=>c.type)]));
+  if(cards.length!==1) throw Error(JSON.stringify([reply.outcome,reply.text,reply.cards.map(c=>c.type==="choices"?c.question:c.type)]));
   return cards[0];
 }
 for (const [index,[msg,args,rows,undo,name="do_action"]] of jobs.entries()){
@@ -92,18 +94,24 @@ for (const [index,[msg,args,rows,undo,name="do_action"]] of jobs.entries()){
     try {
       expect(await count(rows)).toBe(0);
       const card=await preview(owner,msg,model ?? script(name,args));
-      expect(card.tool).toBe(name);
+      if(live && index===0) expect(["do_action","add_student"]).toContain(card.tool);
+      else expect(card.tool).toBe(name);
       expect(JSON.stringify(card.preview.lines)).toMatch(/→|Balance before| to absent/);
       const [pending]=await db.select().from(s.aiPendingActions).where(eq(s.aiPendingActions.id,card.actionId));
-      const clone=await createPending(db,owner,name,pending.payload as Record<string,unknown>,card.preview);
+      const clone=await createPending(db,owner,card.tool,pending.payload as Record<string,unknown>,card.preview);
       expect(await cancelPending(db,owner,clone.actionId)).toBe(true);
       expect(await confirmPending(db,owner,clone.actionId)).toMatchObject({ok:false,error:expect.stringMatching(/cancelled/i)});
       expect(await confirmPending(db,parent,card.actionId)).toMatchObject({ok:false,error:expect.any(String)});
-      if(name==="do_action") await expect(toolByName(name)!.prepare({db,scope:parent,ip:"",userText:msg,now:new Date()},args)).rejects.toThrow(/permission/);
-      else expect(toolsFor(parent.role).some(t=>t.name===name)).toBe(false);
+      if(card.tool==="do_action") await expect(toolByName(card.tool)!.prepare({db,scope:parent,ip:"",userText:msg,now:new Date()},args)).rejects.toThrow(/permission/);
+      else expect(toolsFor(parent.role).some(t=>t.name===card.tool)).toBe(false);
       expect(await count(rows)).toBe(0);
       expect(await confirmPending(db,owner,card.actionId)).toMatchObject({ok:true});
       expect(await count(rows)).toBe(1);
+      if(index===4 || index===8){
+        const tool=toolByName("query_data")!;
+        const data=await tool.prepare({db,scope:desk,ip:"",now:new Date()},tool.schema.parse({dataset:index===4?"offline_marks":"expenses"}));
+        expect(data).toMatchObject({kind:"answer",model:{sample:[expect.objectContaining(index===4?{score:17,maximum:20}:{amount:525})]}});
+      }
       expect(await confirmPending(db,owner,card.actionId)).toMatchObject({ok:true,replayed:true});
       expect(await count(rows)).toBe(1);
       expect(await count(sql`audit_log where user_id=${owner.userId} and action='ai.confirm' and entity_id=${card.actionId}`)).toBe(1);
@@ -111,12 +119,31 @@ for (const [index,[msg,args,rows,undo,name="do_action"]] of jobs.entries()){
         const back=await preview(owner,"Undo that",script("do_action",action("undo",{})));
         expect(await confirmPending(db,owner,back.actionId)).toMatchObject({ok:true});
         expect(await count(rows)).toBe(0);
+        if(index===2) expect(await count(sql`timetable_occurrences where batch_id=${batchId} and date=${day} and start_min=300 and end_min=330 and status in ('scheduled','extra')`)).toBe(1);
+        if(index===9) expect(await count(sql`students where id=${ids.stuAarav} and phone='9000001001'`)).toBe(1);
       }
     } finally { if(gaps) console.log(model?.model,index+1,gaps.stop()); }
   },120000);
 }
 
 if(!live) {
+  it("keeps leave and medical when marking everyone else present, unless individually named",async()=>{
+    const date=addDays(today,-2);
+    await saveSheet(db,desk,batchId,date,{absentIds:[],lateIds:[],leaveIds:[ids.stuDemo],medicalIds:[ids.stuAarav]});
+    const teacher=await account(ids.teacherMath);
+    const card=await preview(teacher,"Mark Class 10 Morning present except Diya Demo Verma on "+date,
+      script("mark_attendance",{batch,date,allPresentExcept:true,absent:["Diya Demo Verma"]}));
+    const kept=card.preview.lines.find(l=>l.label==="Kept on approved leave");
+    expect(kept?.value).toContain("Demo Student");
+    expect(kept?.value).toContain(student);
+    expect(await confirmPending(db,teacher,card.actionId)).toMatchObject({ok:true});
+    const status=async()=>Object.fromEntries((await getSheet(db,teacher,batchId,date)).rows.map(r=>[r.studentId,r.status]));
+    expect(await status()).toMatchObject({[ids.stuDemo]:"leave",[ids.stuAarav]:"medical",[ids.stuDiya]:"absent"});
+    const explicit=await preview(teacher,"Mark Aarav Demo Sharma present in Class 10 Morning on "+date,
+      script("mark_attendance",{batch,date,present:[student]}));
+    expect(await confirmPending(db,teacher,explicit.actionId)).toMatchObject({ok:true});
+    expect(await status()).toMatchObject({[ids.stuDemo]:"leave",[ids.stuAarav]:"present"});
+  });
   const edit=(scope:Scope,school:string)=>preview(scope,"Change Aarav Demo Sharma's school to "+school,script("do_action",action("edit_student",{student,changes:{school}})));
   it("rejects an expired card, a competing edit and deletion before Confirm",async()=>{
     const a=await edit(owner,"North"), b=await edit(desk,"South");
