@@ -66,8 +66,10 @@ it("ends three silent requests at the shared deadline", async () => {
 
 it("ignores keep-alives and reasoning and lets the third reply end both stalled requests", async () => {
   vi.useFakeTimers();
-  const signals: AbortSignal[] = [];
-  const llm = openAiChat({ baseUrl: "https://example.com", apiKey: "fixture", model: "main" }, async (_, init) => {
+  const signals: AbortSignal[] = [], urls: string[] = [];
+  const backup = { baseUrl: "https://spare.test/v1", apiKey: "second-fixture", model: "reserve" };
+  const llm = openAiChat({ baseUrl: "https://example.com", apiKey: "fixture", model: "main", backup }, async (url, init) => {
+    urls.push(String(url));
     signals.push(init!.signal!);
     if (signals.length === 3) return Response.json({ choices: [{ message: { content: "Ready" } }] });
     return new Response(new ReadableStream({
@@ -83,5 +85,6 @@ it("ignores keep-alives and reasoning and lets the third reply end both stalled 
   await vi.advanceTimersByTimeAsync(5000);
   expect((await reply).content).toBe("Ready");
   expect(signals).toHaveLength(3);
+  expect(urls.slice(1)).toEqual(Array(2).fill(backup.baseUrl + "/chat/completions"));
   expect(signals.every(s => s.aborted)).toBe(true);
 });

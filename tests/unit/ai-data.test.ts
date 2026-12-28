@@ -39,6 +39,14 @@ async function read(ctx: ToolCtx, dataset: string, opts: object = {}) {
 async function number(q: SQL) {
   return Number(execRows<{ n: string }>(await db.execute(q))[0].n);
 }
+it("keeps every small batch group visible even when the model supplied a top limit", async () => {
+  const row = await read(owner, "payments", { group_by: ["batch"], measures: [{ column: "net", fn: "sum" }] });
+  expect(row.rows.length).toBeLessThanOrEqual(8);
+  const result = await run(owner, "make_chart", { ref: row.ref, kind: "bar", label: "batch", values: ["sum_net"], top: 1 });
+  if (result.kind !== "answer" || result.card?.type !== "chart") throw Error("No chart");
+  expect(result.card.labels).toEqual(row.rows.map(r => r.batch));
+});
+
 it("retains all records, limits only the sample and refreshes with current access", async () => {
   const r = await run(owner, "query_data", { dataset: "fees", limit: 1 });
   expect(r).toMatchObject({ kind: "answer", model: { row_count: await number(sql`select count(*) n from enrolments where status='active'`), sample: [expect.anything()] } });
