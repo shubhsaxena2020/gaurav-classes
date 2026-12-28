@@ -120,7 +120,7 @@ export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
   return { type: "paper", title: test.title + " · Set " + set, each, minutes: test.durationMin, marks: questions.reduce((n, q) => n + q.marks, 0) / 100,
     warning: !block.bank && review.length ? "Check saved answers for questions " + review.join(", ") : undefined,
     origin: block.bank ? { bank: questions.length - review.length, written: review.length, review } : undefined,
-    rough: block.rough_work ?? block.bank?.bilingual, sheet: !block.key_only && block.answer_sheet, keyOnly: block.key_only, penalty, questions: out };
+    rough: block.rough_work ?? block.bank?.bilingual, sheetOnly: block.omr_only, sheet: !block.key_only && block.answer_sheet, keyOnly: block.key_only, penalty, questions: out };
 }
 
 export const fields = ["Name _____________________________________      Roll no. ____________________",
