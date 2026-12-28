@@ -1,4 +1,5 @@
 import { can, type Role } from "@/lib/permissions";
+import { sharedPages, staffPages } from "./datasets/pages";
 import { records } from "./datasets/records";
 import { query, querySchema } from "./datasets/query";
 import { defineTool, registerTool } from "./tools";
@@ -13,18 +14,18 @@ import "./insights";
 import "./datasets/charts";
 export { familyDatasets };
 
-const staffDatasets = [...records, ...centre, ...learning, ...liveTeaching(teaching)];
+const staffDatasets = [...staffPages, ...records, ...centre, ...learning, ...liveTeaching(teaching)];
 export function datasetsFor(role: Role) {
   const visible = role === "student" ? [...familyDatasets, ...liveDatasets.filter(d => d.name === "live_classes")] :
     role === "parent" ? [...familyDatasets, ...liveDatasets] : staffDatasets;
-  return visible.filter(d => can(role, d.perm) && (d.name !== "teacher_feedback" || role === "parent"));
+  return [...visible,...sharedPages].filter(d => can(role, d.perm) && (d.name!=="teacher_dashboard" || role==="teacher") && (d.name !== "teacher_feedback" || role === "parent"));
 }
 
 const description = "Read all matching records. Use students filtered to active for one item per learner. For sheet counts sum batches.enrolled and add spares with calculate. Select only the columns needed. Request school, phone status or parent names only if explicitly asked. Money in rupees. Grouped columns are fn_column or count for *. Use the returned ref for charts and files.";
 registerTool(defineTool({
   name: "query_data", kind: "read", perm: "assistant.use", untrustedText: true, description, schema: querySchema,
   forRole: role => [description, ...(role==="student" || role==="parent" ? ["Use identity for the learner name or batch, fees for billed, received and remaining, homework for instructions and times. Teacher feedback is for parents only."] : []), ...datasetsFor(role).map(d => d.name + "(" + d.columns.map(c => c.key).join(" ") + ")" +
-    (["fees", "payments", "attendance", "batch_attendance", "test_results", "batches", "homework", "teacher_feedback", "private_notes", "notes", "live_attendance", "live_doubts"].includes(d.name) ? " " + d.description : ""))].join("\n"),
+    (["imports","question_bank","feedback","audit","ai_calls","fees", "payments", "attendance", "batch_attendance", "test_results", "batches", "homework", "teacher_feedback", "private_notes", "notes", "live_attendance", "live_doubts"].includes(d.name) ? " " + d.description : ""))].join("\n"),
   async prepare(ctx, q) {
     const visible = datasetsFor(ctx.scope.role);
     const ds = visible.find(d => d.name === q.dataset);

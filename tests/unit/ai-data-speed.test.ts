@@ -70,6 +70,8 @@ for (const role of ["super_admin","student"] as const) {
     const result = await measure(role + " " + dataset,700,role === "student" ? 12 : dataset === "teacher_work" ? 15 : dataset === "orders" ? 12 : 6,
       () => t.prepare({...ctx,scope,results:new WorkResults()},t.schema.parse({dataset})));
     expect(result.kind).toBe("answer");
+    // Reading the transactions should not fetch the fee plan or each enrolment ledger.
+    if(role==="student" && dataset==="payments") expect(queries).toBeLessThanOrEqual(8);
   },60000);
 }
 it.each([1,50])("measures preview and confirm for %i edits",async n => {

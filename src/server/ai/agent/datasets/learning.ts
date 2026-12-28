@@ -6,7 +6,7 @@ import { workableBatches, type StudentContext } from "../../../access";
 import { execRows } from "../../../attendance";
 import { staffLibraries } from "../../../content";
 import { syllabusBySubject } from "../../../dashboards";
-import { listStaffHomework } from "../../../homework";
+import { isHomeworkClosed, listStaffHomework } from "../../../homework";
 import { examRows } from "./scores";
 import { occurrencesForBatches, MAX_WINDOW_DAYS } from "../../../occurrences";
 import { calendarPreview } from "../calendar";
@@ -124,7 +124,7 @@ export async function submissions(ctx: ToolCtx, child?: StudentContext, range: R
   const ids = child ? child.batchIds : (await workableBatches(ctx.db, ctx.scope)).map(b => b.id).filter(id => !range.batchIds || range.batchIds.includes(id));
   const today = todayIST(ctx.now);
   const rows = await ctx.db.select({ batch: batches.name, student: students.name, student_id: students.id, subject: homework.subject,
-    homework: homework.title, date: homework.dueOn, done: homeworkDone.doneAt,
+    homework: homework.title, date: homework.dueOn, done: homeworkDone.doneAt,lockedAt:homework.lockedAt,lockAfterDue:homework.lockAfterDue,
     instructions: homework.details, assigned_at_ist: assignedTime }).from(homework)
     .innerJoin(batches, eq(batches.id, homework.batchId))
     .innerJoin(students, child ? eq(students.id, child.studentId) : sql`exists (select from ${enrolments} e where e.batch_id=homework.batch_id and e.student_id=students.id and e.status='active')`)
@@ -132,18 +132,18 @@ export async function submissions(ctx: ToolCtx, child?: StudentContext, range: R
     .where(and(branchCond(ctx.scope, homework.branchId), eq(students.branchId, homework.branchId), isNull(homework.deletedAt),
       range.studentIds ? inArray(students.id, range.studentIds) : undefined,
       isNull(students.deletedAt), eq(students.active, true), inArray(homework.batchId, ids)));
-  return rows.map(({ done, ...r }) => ({ ...r, submitted: done ? todayIST(done) : null, status: done ? "done" : r.date < today ? "overdue" : "pending" }));
+  return rows.map(({ done, lockedAt, lockAfterDue, ...r }) => ({ ...r, accepting:isHomeworkClosed({lockedAt,lockAfterDue,dueOn:r.date},today)?"closed":"open", submitted: done ? todayIST(done) : null, status: done ? "done" : r.date < today ? "overdue" : "pending" }));
 }
 
 export const learning = [
   dataset("attendance", "Counted lessons. Defaults to this month. Over 31 days, totals per student and batch. Only absence lowers attendance.", "attendance.mark", personalAttendance, attendance),
   dataset("batch_attendance", "Student lesson counts by batch. Defaults to this month. Leave and late count as attended.", "attendance.mark", daily, (ctx, range) => attendance(ctx, range, undefined, true)),
-  dataset("tests", "All tests by end date, including drafts.", "tests.manage", { ...exam, starts: "date", batch_id: "text", teacher_id: "text", teacher: "text", status: "text", questions: "number", submitted: "number" }, async ({ db, scope, now }) => {
+  dataset("tests", "All tests by end date, including drafts.", "tests.manage", { ...exam, starts: "date", batch_id: "text", teacher_id: "text", teacher: "text", status: "text", questions: "number", submitted: "number", duration_minutes:"number", in_progress:"number", results_status:"text" }, async ({ db, scope, now }) => {
     const rows = await listTests(db, scope, now);
     const authors = await db.select({ id: tests.id, teacher_id: tests.createdBy, teacher: users.name }).from(tests).leftJoin(users, eq(users.id, tests.createdBy)).where(inArray(tests.id, rows.map(t => t.id)));
     const byId = new Map(authors.map(t => [t.id, t]));
     return rows.map(t => ({ test_id: t.id, test: t.title, batch: t.batchName, batch_id: t.batchId, date: todayIST(t.endsAt), starts: todayIST(t.startsAt), teacher: byId.get(t.id)?.teacher ?? null,
-      teacher_id: byId.get(t.id)?.teacher_id ?? null, status: t.phase, questions: t.questions, submitted: t.submitted }));
+      teacher_id: byId.get(t.id)?.teacher_id ?? null, status: t.phase, questions: t.questions, submitted: t.submitted, duration_minutes:t.durationMin, in_progress:t.inProgress, results_status:t.resultsPublished?"published":"held" }));
   }),
   dataset("test_results", "Submitted tests per student with rank and batch average, by test end date.", "tests.manage", { ...pupil, ...scores }, (ctx, range) => results(ctx, false, undefined, range)),
   dataset("topics", "Marks by topic, student and test.", "tests.manage", { ...pupil, ...topics }, (ctx, range) => results(ctx, true, undefined, range)),
@@ -151,11 +151,11 @@ export const learning = [
     (await listSlots(db, scope)).filter(s=>scope.role!=="teacher" || s.teacherId===scope.userId).map(s => ({ ...slot(s), weekday: WEEKDAYS[s.weekday - 1] }))),
   dataset("classes", "Dated classes with changes. Defaults to 30 days either side of today.", "timetable.view", classTypes, classes),
   dataset("homework", "Assignments by due date. Read instructions for time limits, never infer a duration. Teacher checks are not recorded.", "homework.manage",
-    { batch: "text", subject: "text", homework: "text", instructions:"text", assigned_at_ist:"text", date: "date", teacher: "text", teacher_id: "text", done: "number", total: "number", checked: "number" },
+    { batch: "text", subject: "text", homework: "text", instructions:"text", assigned_at_ist:"text", date: "date", teacher: "text", teacher_id: "text", done: "number", total: "number", accepting:"text", checked: "number" },
     async ({ db, scope, now }) => {
       const list = await pages(cursor => listStaffHomework(db, scope, { cursor, size: 250, today: todayIST(now) }));
       const authors = new Map((await db.select({ id: homework.id, teacher: homework.createdBy, at:assignedTime }).from(homework).where(inArray(homework.id, list.map(h => h.id)))).map(h => [h.id, h]));
-      return list.map(h => ({ batch: h.batchName, subject: h.subject, homework: h.title, instructions:h.details.trim() || "No instructions were written.", assigned_at_ist:authors.get(h.id)?.at ?? null, date: h.dueOn, teacher: h.createdByName, teacher_id: authors.get(h.id)?.teacher ?? null, done: h.done, total: h.total, checked: null }));
+      return list.map(h => ({ batch: h.batchName, subject: h.subject, homework: h.title, instructions:h.details.trim() || "No instructions were written.", assigned_at_ist:authors.get(h.id)?.at ?? null, date: h.dueOn, teacher: h.createdByName, teacher_id: authors.get(h.id)?.teacher ?? null, done: h.done, total: h.total, accepting:h.closed?"closed":"open", checked: null }));
     }),
   dataset("submissions", "Homework by currently active student and due date, including pending work.", "homework.manage", { ...pupil, ...task }, (ctx, range) => submissions(ctx, undefined, range)),
   dataset("study_material", "Batch library items and views.", "content.manage",
