@@ -218,6 +218,11 @@ registerTool(defineTool({
   schema: z.strictObject({ page: z.enum(destinations) }),
   async prepare(ctx, a) {
     const card = pageFor(ctx, a.page);
+    if (a.page === "learn/notes" && ctx.scope.role === "student") {
+      const { studyTurn } = await import("./study");
+      const notes = await studyTurn(ctx, ctx.userText || card.title, ctx.child, true, "", { intent: "notes" });
+      return { kind: "answer", model: { title: card.title, notes: notes.text }, card: { ...card, text: notes.text }, summary: notes.text };
+    }
     return { kind: "answer", model: { title: card.title }, card, summary: onScreen[a.page] };
   },
 }));

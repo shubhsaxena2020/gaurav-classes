@@ -119,6 +119,12 @@ async function build(c: ToolCtx, req: Request) {
   }
   if (!plans.length) throw new Ask("No matching records. Which records should change?");
   const lines = plans.map((p) => p.line);
+  const decisions = new Set(rows.map(row => row.decision));
+  if (decisions.size > 1) throw new Ask("Prepare approvals and rejections separately.");
+  const decision = rows[0].decision;
+  const title = decision === "approve" || decision === "reject"
+    ? (decision === "approve" ? "Approve " : "Reject ") + (req.action === "moderate_note" ? "note" : "request")
+    : e.purpose;
   const digest = createHash("sha256")
     .update(
       JSON.stringify(
@@ -131,7 +137,7 @@ async function build(c: ToolCtx, req: Request) {
   const preview: Preview = {
     kind: "preview",
     payload: { ...req, child: c.child, digest },
-    preview: { title: (prior ? "Undo · " : "") + e.purpose + (lines.length > 1 ? " (" + lines.length + ")" : ""), lines },
+    preview: { title: (prior ? "Undo · " : "") + title + (lines.length > 1 ? " (" + lines.length + ")" : ""), lines },
   };
   return { preview, plans, scope:ctx.scope };
 }

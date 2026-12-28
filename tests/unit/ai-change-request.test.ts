@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { reviewPreview } from "@/server/ai/agent/change-request";
 import type { PreviewLines } from "@/server/ai/agent/tools";
 
-it.each(["an attachment", "a web page", "saved records"])("preserves all values and discloses %s", source => {
+it.each(["attachment class.pdf", "exam.example", "free text from requests"])("preserves all values and discloses %s", source => {
   const preview: PreviewLines = { title: "Notice", lines: [{ label: "Message", value: "Do not enter" }], warnings: ["All branches"] };
   reviewPreview(preview, new Set([source]));
   expect(preview.lines).toEqual([{ label: "Message", value: "Do not enter" }]);
