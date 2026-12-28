@@ -1,7 +1,7 @@
 import { choice } from "./optional";
 import { z } from "zod";
-import { and, eq, inArray } from "drizzle-orm";
-import { batches, payments, refunds, serviceRequests } from "@/db/schema";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { batches, payments, refunds, serviceRequests, students } from "@/db/schema";
 import { attendancePercent, LOW_ATTENDANCE_PERCENT } from "@/lib/attendance-rules";
 import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, formatDate, formatINR, todayIST } from "@/lib/money";
@@ -30,6 +30,7 @@ const time = (s: {startMin:number;endMin:number}) => clock(s.startMin) + " – "
 
 const person = z.strictObject({
   name: z.string().trim().min(1).describe("As typed, without completing partial names. Use the selected option verbatim for a tie."),
+  by: choice(["guardian","phone_suffix","nickname"]).describe("Use the guardian name, last four phone digits or a shortened name to find a student."),
   kind: choice(["student", "teacher", "staff", "parent", "enquiry"]).describe("Only if explicitly specified"),
 });
 type Person = { name: string; id: string; kind: string; detail: string; profile: Row };
@@ -37,6 +38,16 @@ const order = (a: Row, b: Row) => String(b.date).localeCompare(String(a.date));
 const total = (rows: Row[], key: string) => rows.reduce((n, r) => n + Number(r[key]), 0);
 const groups = (rows: Row[], key: string) => Map.groupBy(rows, r => String(r[key]));
 const option = (p: Person) => [p.name, p.kind, p.detail].filter(Boolean).join(" · ");
+
+// Offer a correction for one missing, extra or substituted letter. Never open it automatically.
+function nearName(input:string, name:string) {
+  let a=input.trim().toLowerCase(), b=name.toLowerCase();
+  if(a.length>b.length) [a,b]=[b,a];
+  if(a.length<3 || b.length-a.length>1) return false;
+  let i=0;
+  while(i<a.length && a[i]===b[i]) i++;
+  return a.slice(i+Number(a.length===b.length))===b.slice(i+1);
+}
 
 export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
   const { db, scope, now } = ctx;
@@ -67,21 +78,36 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
       }
     }
   }
-  const eligible = people.filter(p => !args.kind || p.kind === args.kind);
+  const sameName = people.filter(p=>matchRank(args.name,p.name)===3);
+  const ambiguous = new Set(sameName.map(p=>p.kind)).size>1;
+  const eligible = people.filter(p => ambiguous || !args.kind || p.kind === args.kind);
   const exactChoice = eligible.filter(p => option(p) === args.name || option(p) + " · " + p.id.slice(-6) === args.name || p.id === args.name);
   // A fragment inside a different first name is not evidence of identity.
   const self = linked && /^(?:(?:my|the|our|linked|selected)\s+)*(?:me|myself|child|daughter|son|learner|student|she|he|her|him)$/i.test(args.name.trim());
-  const matches = self ? people : exactChoice.length ? exactChoice : eligible.filter(p => matchRank(args.name, p.name) &&
+  const by=args.by ?? (/^\d{4}$/.test(args.name) ? "phone_suffix" : undefined);
+  let matches = self ? people : exactChoice.length ? exactChoice : eligible.filter(p => matchRank(args.name, p.name) &&
     args.name.toLowerCase().trim().split(/\s+/).every(word => p.name.toLowerCase().split(/\s+/).some(part => part.startsWith(word))));
+  if(!exactChoice.length && (by==="guardian" || by==="phone_suffix")) {
+    if(!can(scope.role,"students.view")) throw new AuthzError();
+    if(by==="phone_suffix" && !/^\d{4}$/.test(args.name)) throw new UserError("Give just the last four digits.");
+    const found=await db.select({id:students.id}).from(students).where(and(
+      branchCond(scope,students.branchId),isNull(students.deletedAt),
+      by==="guardian" ? sql`lower(trim(${students.guardianName}))=lower(${args.name})` :
+        sql`(right(${students.phone},4)=${args.name} or right(${students.guardianPhone},4)=${args.name})`));
+    const allowed=new Set(found.map(p=>p.id));
+    matches=people.filter(p=>p.kind==="student" && allowed.has(p.id));
+  }
   if (linked && !matches.length) throw new AuthzError();
-  if (!matches.length) throw new UserError("No matching person in your records.");
-  if (!linked && matches.length === 1 && !exactChoice.length) {
+  const suggestion=!matches.length && !by;
+  if(suggestion) matches=eligible.filter(p=>nearName(args.name,p.name) || p.name.split(" ").some(part=>nearName(args.name,part)));
+  if (!matches.length) throw new UserError("No matching person in your records. I cannot identify someone by appearance. Please give their registered name.");
+  if (!linked && matches.length === 1 && !exactChoice.length && !by && !suggestion) {
     const rivals = rivalsOf(ctx.userText, matches[0].name, eligible.map(p => p.name));
     matches.push(...eligible.filter(p => rivals.includes(p.name)));
   }
-  if (matches.length > 1) {
+  if (matches.length > 1 || suggestion) {
     const choices = matches.map(option);
-    return { kind: "clarify" as const, question: "Which person do you mean?", options: choices.slice(0, 6).map((label, i) =>
+    return { kind: "clarify" as const, question: suggestion ? "Did you mean one of these names?" : "Which person do you mean?", options: choices.slice(0, 6).map((label, i) =>
       choices.indexOf(label) === choices.lastIndexOf(label) ? label : label + " · " + matches[i].id.slice(-6)) };
   }
   const { name, kind, id, profile } = matches[0];
@@ -267,6 +293,6 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
 
 registerTool(defineTool({
   name: "person_report", kind: "read", perm: "assistant.use", untrustedText: true,
-  description: "Full report on one person by name. Search all permitted kinds together. Pass exactly the words typed. Tables return references.",
+  description: "Full report on one person by name or, for office staff, guardian or phone ending. Search all permitted kinds together. Pass exactly the words typed. Tables return references.",
   schema: person, prepare: personReport,
 }));

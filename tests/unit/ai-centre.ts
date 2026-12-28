@@ -26,20 +26,20 @@ export async function realSizeCentre() {
     select ${branch},'Sample '||i,'8'||lpad(i::text,9,'0'),case when i=1 then ${ids.student}::uuid end from generate_series(1,1200) i`);
   await db.execute(sql`insert into parent_links(parent_user_id,student_id,branch_id) select ${ids.parent},id,branch_id from students where name='Sample 1'`);
   await db.execute(sql`insert into enrolments(student_id,batch_id,branch_id,joined_on,base_fee_paise,total_fee_paise)
-    select s.id,b.id,b.branch_id,${today}::date-730,800000,800000 from students s join batches b on b.name='Group '||((split_part(s.name,' ',2)::int-1)%25+1)`);
+    select s.id,b.id,b.branch_id,${today}::date-1095,1200000,1200000 from students s join batches b on b.name='Group '||((split_part(s.name,' ',2)::int-1)%25+1)`);
   await db.execute(sql`insert into fee_instalments(branch_id,enrolment_id,seq,due_on,amount_paise)
-    select branch_id,id,n,${today}::date-729+91*(n-1),100000 from enrolments cross join generate_series(1,8) n`);
+    select branch_id,id,n,${today}::date-1094+91*(n-1),100000 from enrolments cross join generate_series(1,12) n`);
   await db.execute(sql`insert into payments(branch_id,enrolment_id,student_id,amount_paise,mode,received_on,receipt_no)
-    select e.branch_id,e.id,e.student_id,case when f.seq=8 then 50000 else 100000 end,'cash',
-      case when f.seq=8 then ${today}::date else f.due_on end,row_number() over(order by f.seq,e.id)
+    select e.branch_id,e.id,e.student_id,case when f.seq=12 then 50000 else 100000 end,'cash',
+      case when f.seq=12 then ${today}::date else f.due_on end,row_number() over(order by f.seq,e.id)
     from enrolments e join fee_instalments f on f.enrolment_id=e.id`);
   await db.execute(sql`insert into attendance_sheets(branch_id,batch_id,sheet_date,roster_size)
-    select branch_id,id,${today}::date-i,48 from batches cross join generate_series(0,729) i`);
+    select branch_id,id,${today}::date-i,48 from batches cross join generate_series(0,1094) i`);
   await db.execute(sql`insert into attendance_exceptions(sheet_id,student_id,code)
     select s.id,e.student_id,'absent' from attendance_sheets s join (select batch_id,min(student_id::text)::uuid student_id from enrolments group by batch_id) e using(batch_id)`);
   await db.execute(sql`insert into tests(branch_id,batch_id,title,status,starts_at,ends_at,duration_min,created_by,results_published_at)
     select b.branch_id,b.id,'Monthly '||n,'published',now()-interval '1 day'*(n*30+1),now()-interval '1 day'*(n*30+1)+interval '1 hour',
-      60,bt.teacher_id,now()-interval '1 day'*(n*30) from batches b join batch_teachers bt on bt.batch_id=b.id cross join generate_series(0,23) n`);
+      60,bt.teacher_id,now()-interval '1 day'*(n*30) from batches b join batch_teachers bt on bt.batch_id=b.id cross join generate_series(0,35) n`);
   await db.execute(sql`insert into test_questions(test_id,branch_id,ord,type,body,answer,marks)
     select id,branch_id,1,'numeric','One plus one','{"value":2}',100 from tests`);
   await db.execute(sql`insert into attempts(test_id,student_id,batch_id,branch_id,started_at,deadline_at,submitted_at,score_hundredths)

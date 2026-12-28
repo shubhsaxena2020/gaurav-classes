@@ -9,7 +9,7 @@ import "@/server/ai/agent/operations";
 const cases:[string,object,object][]=[
   ["query_data",{dataset:"students"},{columns:[],filters:[],group_by:[],measures:[],sort:[],limit:0,from:"",to:"",period:"any",show:false}],
   ["make_chart",{ref:"R1",kind:"bar",label:"student",values:["paid"]},{sort:[],top:0}],
-  ["person_report",{name:"Aditi Tiwari"},{kind:"auto"}],
+  ["person_report",{name:"Aditi Tiwari"},{kind:"auto",by:"auto"}],
   ["insights",{},{topic:"auto",period:"auto",teachers:[],batches:[]}],
   ["collections",{},{group:"auto",from:"",to:""}],
   ["attendance_trend",{},{batch:""}],["test_results",{},{batch:"",test:""}],
