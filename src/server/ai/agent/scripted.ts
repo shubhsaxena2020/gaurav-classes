@@ -67,7 +67,7 @@ function chat(messages: ChatMessage[], tools: string[]): ChatResult {
     if (percent) return say(percent[1] + "/100 × " + percent[2] + " = " + Number(percent[1]) * Number(percent[2]) / 100);
     const intent = /practice test/i.test(text) ? "practice_test"
       : ["fees", "homework", "classes", "attendance", "notes", "practice", "plan"].find(t => text.toLowerCase().includes(t)) ?? "progress";
-    return call(has("study_help") ? "study_help" : "child_progress", { intent });
+    return call(has("study_help") ? "study_help" : "child_progress", { intent: intent === "practice" ? "save_worksheet" : intent });
   }
   if (/fees.*graph/i.test(text) && has("query_data")) return call("query_data", {
     dataset: "payments", group_by: ["date"], measures: [{ column: "net", fn: "sum" }],

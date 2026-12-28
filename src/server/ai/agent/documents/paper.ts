@@ -68,6 +68,7 @@ export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
       }
       if (block.key_only) {
         const answer = q.answer as { options: number[] } | { value: number };
+        entry.answer = "options" in answer ? answer.options.map(i => String.fromCharCode(65 + i)).join(", ") : String(answer.value);
         entry.solution = n + ".  " + ("options" in answer ? answer.options.map(choice).join(", ") : answer.value) +
           (q.written ? "  [New · Teacher review]" : "") + "\n" + (q.explanation || "No solution recorded.");
       }
@@ -108,4 +109,13 @@ export function sheetRows(p: Paper) {
     ? q.options.map((_, j) => String.fromCharCode(0x24b6 + j)).join("  ") : "____________"));
   const n = Math.ceil(answers.length / 4);
   return answers.slice(0, n).map((_, i) => Array.from({ length: 4 }, (_, j) => answers[i + n * j] ?? ""));
+}
+
+export function keyRows(p: Paper) {
+  const cols = p.questions.length > 100 ? 6 : 5;
+  const count = Math.ceil(p.questions.length / cols);
+  return Array.from({ length: count }, (_, i) => Array.from({ length: cols }, (_, j) => {
+    const n = j * count + i;
+    return p.questions[n] ? (n + 1) + ".   " + p.questions[n].answer : "";
+  }));
 }

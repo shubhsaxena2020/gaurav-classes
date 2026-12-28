@@ -49,12 +49,12 @@ export async function meeting(ctx: ToolCtx): Promise<DocumentSpec & { note?: str
       if (new Set(eligible.map(r => r.student_id)).size < 5) continue;
       const max = eligible.reduce((s, r) => s + Number(attendance ? r.classes : r.maximum), 0);
       const points = eligible.reduce((s, r) => s + (attendance ? Number(r.classes) - Number(r.absent) : Number(r.score)), 0);
-      if (Number.isFinite(points)) rows.unshift([attendance ? readableMonths(key) : [group[0].test, group[0].batch].filter(Boolean).join(" / "), Math.round(1000 * points / max) / 10]);
+      if (Number.isFinite(points)) rows.unshift([attendance ? readableMonths(key) : [group[0].batch, group[0].test].filter(Boolean).join(" · "), Math.round(1000 * points / max) / 10]);
       if (rows.length === 6) break;
     }
-    const chart: Grid = { type: "chart", kind: "bar", title, basis: attendance ? "Share of recorded lessons attended, including excused leave" : "Average percentage on recent released tests",
+    const chart: Grid = { type: "chart", kind: "bar", title, basis: attendance ? "Attendance register · Share of recorded lessons attended, including excused leave" : "Released test results · Average percentage per test",
       columns: [attendance ? { key: "month", label: "Month", type: "text" } : { key: "test", label: "Test", type: "text" },
-        { key: "percent", label: title, type: "percent" }], rows };
+        { key: "percent", label: attendance ? "Attendance" : "Test average", type: "percent" }], rows };
     if (rows.length) blocks.push(chart);
     else omitted.push(title + " omitted. No group of five learners had eligible " + (attendance ? "attendance records." : "released scores."));
   }

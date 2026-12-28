@@ -1,8 +1,7 @@
-import { notation } from "./notation";
 import PptxGenJS from "pptxgenjs";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { UserError } from "@/lib/errors";
-import { cells, display, empty, labels, lines, numeric, type DocumentSpec, type Grid, type Output } from "./spec";
+import { cells, display, labels, lines, numeric, type DocumentSpec, type Grid, type Output } from "./spec";
 
 const navy = "153651", teal = "00796F", muted = "506D7F", white = "FFFFFF";
 const colors = [teal, "346298", "D57837", "765D96", "60802D", "AA4965"];
@@ -20,20 +19,24 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
   function slide(title: string, note = "", cover = false) {
     if (++parts > 200) throw new UserError("Split this presentation into shorter reports.");
     const s = deck.addSlide();
+    s.addNotes(["Source", centre, note || doc.title, doc.date].filter(Boolean).join(" · "));
     s.background = { color: cover ? navy : white };
-    s.addText(centre.toUpperCase(), { ...fit, x: .64, y: .29, w: 8.5, h: .31, fontSize: 13, bold: true, charSpacing: 2, color: cover ? "7EE4CB" : teal });
+    if (doc.logo) s.addImage({ data: doc.logo, x: .64, y: .13, w: .52, h: .52 });
+    const footer = [doc.address, doc.signature && doc.signature + " __________"].filter(Boolean).join("       ");
+    if (footer) s.addText(footer, { ...fit, x: .64, y: 6.99, w: 11.34, h: .32, fontSize: 11, color: cover ? white : muted });
+    s.addText(centre.toUpperCase(), { ...fit, x: doc.logo ? 1.25 : .64, y: .29, w: 7.95, h: .31, fontSize: 13, bold: true, charSpacing: 2, color: cover ? "7EE4CB" : teal });
     s.addText(doc.date, { ...fit, x: 9.5, y: .29, w: 3.2, h: .31, fontSize: 13, color: cover ? white : muted, align: "right" });
-    s.addText(notation(title), { ...fit, x: .64, y: cover ? 1.65 : .76, w: width, h: cover ? 2.1 : .86,
+    s.addText(title, { ...fit, x: .64, y: cover ? 1.65 : .76, w: width, h: cover ? 2.1 : .86,
       fontSize: cover ? 48 : title.length > 65 ? 21 : 29, color: cover ? white : navy, bold: true });
-    if (note) s.addText(notation(note), { ...fit, x: .64, y: cover ? 4 : 1.65, w: width, h: cover ? 1.45 : .48,
+    if (note) s.addText(note, { ...fit, x: .64, y: cover ? 4 : 1.65, w: width, h: cover ? 1.45 : .48,
       fontSize: cover ? 22 : 14, color: cover ? "BCE5E2" : muted });
     s.addShape(deck.ShapeType.line, { x: .64, y: 6.91, w: 11.34, h: 0, line: { color: cover ? "48CCB2" : "C6DADC", width: 1.2 } });
     s.addText(String(parts).padStart(2, "0"), { ...fit, x: 12.1, y: 6.71, w: .58, h: .38, align: "right", fontSize: 13, color: cover ? white : teal });
     return s;
   }
   function prose(title: string, value: string) {
-    const chunks = value.match(/[\s\S]{1,380}(?:\s|$)|[\s\S]{1,380}/g) ?? [empty];
-    for (const chunk of chunks.slice(0, doc.slideLimit ? doc.slideLimit - parts : undefined)) slide(title).addText(notation(chunk.trim()), { ...fit, x: .64, y: 2, w: width, h: 4.3,
+    const chunks = value.match(/[\s\S]{1,380}(?:\s|$)|[\s\S]{1,380}/g) ?? [];
+    for (const chunk of chunks.slice(0, doc.slideLimit ? doc.slideLimit - parts : undefined)) slide(title).addText(chunk.trim(), { ...fit, x: .64, y: 2, w: width, h: 4.3,
       fontSize: chunk.length > 180 ? 21 : 27, color: navy, paraSpaceAfter: 12 });
   }
   function table(g: Grid) {
@@ -60,7 +63,7 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
       const s = slide(g.title, g.basis);
       const extra = Math.min(.45, (4.3 - used) / rowH.length);
       if (extra > 0) rowH.forEach((h, j) => rowH[j] = h + extra);
-      s.addTable(page.map((row, r) => row.map((value, c) => ({ text: notation(value), options: {
+      s.addTable(page.map((row, r) => row.map((value, c) => ({ text: value, options: {
         bold: r === 0, fill: { color: !r ? navy : r % 2 ? "EFF5F7" : white }, color: r ? navy : white,
         align: numeric(g.columns[c].type) ? "right" as const : "left" as const,
       } }))), { x: .64, y: 2.25, w: width, colW: Array(n).fill(colW), rowH, margin: [.04, .09, .04, .09],
@@ -73,9 +76,10 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
     const fmt = unit === "rupees" ? '"₹"#,##0' : unit === "percent" ? '0.0"%"' : "#,##0";
     if (donut && g.rows.length > 12) throw new UserError("Use at most 12 categories for a doughnut.");
     const chunk = donut ? 12 : 9;
+    const ordered = line || donut ? g.rows : [...g.rows].sort((a, b) => Number(b[1]) - Number(a[1]));
     for (let i = 0; i < g.rows.length; i += chunk) {
       if (doc.slideLimit && parts >= doc.slideLimit) break;
-      const rows = g.rows.slice(i, i + chunk);
+      const rows = ordered.slice(i, i + chunk);
       const labels = rows.map(r => display(r[0], g.columns[0].type));
       const series = g.columns.slice(1).map((c, j) => ({ name: c.label, labels, values: rows.map(r => r[j + 1] as number) }));
       const primary = series[0], values = primary.values;
@@ -83,12 +87,12 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
       const leader = labels[values.indexOf(high)];
       const best = display(high, unit);
       const tied = values.filter(v => v === high).length > 1;
-      const title = g.rows.length === 1 ? primary.name + " for " + leader + " was " + best :
-        g.rows.length > chunk ? leader + "   /   Highest " + primary.name.toLowerCase() + " shown at " + best :
-        tied ? primary.name + " peaks at " + best :
-        unit === "rupees" && /collect|net fees/i.test(primary.name) && rows.length > 1 && g.kind !== "stacked" && /branch|batch|centre/i.test(g.columns[0].label)
-          ? leader + " collected the most — " + best
-          : leader + "   /   Highest " + primary.name.toLowerCase() + " at " + best;
+      const subject = primary.name === "Test average" ? leader.split(" · ")[0] : leader;
+      const title = g.rows.length === 1 ? primary.name + " for " + subject + " was " + best :
+        tied ? primary.name + " peaked at " + best :
+        unit === "rupees" && /collect|net fees/i.test(primary.name) && g.kind !== "stacked" && /branch|batch|centre/i.test(g.columns[0].label)
+          ? subject + " collected the most, " + best
+          : subject + " had the highest " + primary.name.toLowerCase() + (g.rows.length > chunk ? " shown" : "") + ", " + best;
       const s = slide(title, [g.title, g.basis].filter(Boolean).join("   /   "));
       const figures = rows.length === 1 ? series.map(a => [a.name, display(a.values[0], unit)]) :
         [[tied ? "Joint highest" : leader, best], [labels[values.indexOf(low)], display(low, unit)]];
@@ -103,19 +107,61 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
         x: .65, y: 2.22, w: 8.08, h: 4.38, chartColors: !donut && series.length === 1 ? [colors[0]] : colors,
         showLegend: donut || series.length > 1, legendPos: donut ? "r" : "b",
         legendFontSize: 13, showLabel: donut, showPercent: donut, showValue: !donut && series.length === 1, dataLabelFormatCode: fmt, dataLabelPosition: line ? "t" : "outEnd",
-        valAxisLabelFormatCode: fmt, catAxisLabelFontSize: 12, valAxisLabelFontSize: 12, lineSize: 3,
+        valAxisHidden: series.length === 1, valGridLine: { style: "none" }, catGridLine: { style: "none" }, valAxisLabelFormatCode: fmt, catAxisLabelFontSize: 12, valAxisLabelFontSize: 12, lineSize: 3,
         ...(Math.min(...series.flatMap(s => s.values)) >= 0 ? { valAxisMinVal: 0 } : {}),
         ...(unit === "percent" && Math.max(...series.flatMap(s => s.values)) <= 100 ? { valAxisMaxVal: 100 } : {}),
         barDir: labels.some(l => l.length > 15) ? "bar" : "col", barGrouping: g.kind === "stacked" ? "stacked" : "clustered",
       });
     }
   }
+  const records = doc.blocks.filter((b): b is Grid => (b.type === "chart" || b.type === "table") && b.rows.length > 0);
+  const graphs = records.filter(g => g.type === "chart");
+  // Keep source tables intact. A numeric table can supply a chart when the
+  // model provided only a table or just one series for a presentation.
+  const extra: Grid[] = [];
+  for (const g of records) {
+    if (graphs.length + extra.length >= 2 || g.type !== "table" || g.columns.length < 2) continue;
+    const label = g.columns.findIndex(c => c.type === "text" || c.type === "date");
+    if (label < 0) continue;
+    for (const [index, col] of g.columns.entries()) {
+      if (!numeric(col.type) || !g.rows.every(r => typeof r[index] === "number")) continue;
+      const subset = g.rows.length > 9 ? [...g.rows].sort((a, b) => Number(b[index]) - Number(a[index])).slice(0, 6) : g.rows;
+      extra.push({ ...g, type: "chart", kind: "bar", columns: [g.columns[label], col],
+        basis: [g.basis, subset !== g.rows && "Highest six by " + col.label].filter(Boolean).join(" · "),
+        rows: subset.map(r => [r[label], r[index]]) });
+      if (graphs.length + extra.length >= 2) break;
+    }
+  }
+  for (const b of doc.blocks) {
+    if (b.type !== "stats" || graphs.length + extra.length >= 2) continue;
+    for (const [unit, items] of Map.groupBy(b.items, item => item.unit)) {
+      if (items.length < 2 || !numeric(unit) || !items.every(item => typeof item.value === "number") || graphs.length + extra.length >= 2) continue;
+      extra.push({ type: "chart", kind: "bar", title: doc.title, basis: "Summary figures",
+        columns: [{ key: "label", label: "Measure", type: "text" }, { key: "value", label: "Value", type: unit }],
+        rows: items.map(item => [item.label, item.value]) });
+    }
+  }
+  const single = [...graphs, ...extra];
+  if (single.length === 1 && single[0].rows.length > 1 && single[0].rows.length <= (single[0].kind === "donut" ? 12 : 9)) {
+    const g = single[0], unit = g.columns[1].type;
+    const high = Math.max(...g.rows.map(r => Number(r[1])));
+    extra.push({ ...g, kind: "bar", title: "Gap to the highest " + g.columns[1].label.toLowerCase(),
+      columns: [g.columns[0], { key: "gap", label: unit === "percent" ? "Gap in percentage points" : "Gap", type: unit === "percent" ? "number" : unit }],
+      rows: g.rows.map(r => [r[0], Math.round((high - Number(r[1])) * 1000) / 1000]) });
+  }
+  const figures = records.some(g => g.columns.some(c => numeric(c.type))) || doc.blocks.some(b => b.type === "stats");
+  if (figures && (!single.length || single.length === 1 && single[0].rows.length === 1))
+    throw new UserError("Choose at least two labelled figures from the records for a presentation with two charts.");
+  if ((graphs.length || extra.length) && doc.slideLimit && doc.slideLimit < 3)
+    throw new UserError("Use at least three slides for a title and two charts.");
   slide(doc.title, doc.subtitle, true);
+  const chartsFirst = !!doc.slideLimit;
+  if (chartsFirst) for (const g of [...graphs, ...extra]) chart(g);
+  else if (!graphs.length) for (const g of extra) chart(g);
   let heading = "";
   for (const b of doc.blocks) {
     if (doc.slideLimit && parts >= doc.slideLimit) break;
     if (b.type === "heading") {
-      if (heading) slide(heading);
       heading = b.text;
       continue;
     }
@@ -128,7 +174,7 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
       batch.forEach((value, j) => {
         const y = 1.92 + j * h;
         s.addText(String(k + j + 1).padStart(2, "0"), { ...fit, x: .64, y, w: 1.1, h, fontSize: 32, color: teal, bold: true });
-        s.addText(notation(value), { ...fit, x: 1.95, y, w: 10.6, h, fontSize: 23, color: navy });
+        s.addText(value, { ...fit, x: 1.95, y, w: 10.6, h, fontSize: 23, color: navy });
       });
     }
     if (b.type === "stats") {
@@ -145,16 +191,17 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
     }
     if (b.type === "table" || b.type === "chart") {
       const grid = heading ? { ...b, title: heading, basis: [b.title, b.basis].join("  /  ") } : b;
-      if (!grid.rows.length) prose(grid.title, empty);
+      if (!grid.rows.length) { heading = ""; continue; }
       else if (b.type === "table") table(grid);
       else {
-        chart(grid);
+        if (!chartsFirst) chart(grid);
         if (grid.columns.length > 2) table(grid);
       }
     }
     heading = "";
   }
-  if (heading && (!doc.slideLimit || parts < doc.slideLimit)) slide(heading);
+  if (graphs.length && !chartsFirst) for (const g of extra) chart(g);
+  if (parts === 1) throw new UserError("Choose records or text to include in the presentation.");
   // PptxGenJS declares a master per slide even when all slides share one master.
   const files = unzipSync(await deck.write({ outputType: "nodebuffer" }) as Uint8Array);
   const manifest = "[Content_Types].xml";

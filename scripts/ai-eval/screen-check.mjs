@@ -1,6 +1,9 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { screens } from "./screen-cases.mjs";
-const dir="../gc-logs/web-round4/";
+import { screens as fourth } from "./screen-cases.mjs";
+import { fifth } from "./screen-fifth.mjs";
+const round5=process.argv.includes("fifth");
+const screens=round5?fifth:fourth;
+const dir=round5?"../gc-logs/web-round5/"+(process.argv.includes("joined")?"joined/":process.argv.includes("repeat")?"repeat/":""):"../gc-logs/web-round4/";
 const read=file=>JSON.parse(readFileSync(dir+file,"utf8"));
 const db=read("facts.json");
 const result=[];
@@ -39,6 +42,8 @@ for(const name of readdirSync(dir+"screen").filter(n=>n.endsWith(".json")).sort(
   const unchecked = /couldn.t verify|can.t verify|could not verify|was unable to verify|couldn.t check the working/i;
   if(unchecked.test(r.text)&&/Rate|attendance|^\d|better/.test(rule))missing.push("unverified");
   if(rule.includes("accurate")&&/could not find|no (?:recorded|teacher)/i.test(r.text))missing.push("missing remark");
+  if(round5 && /(?:not (?:shown|recorded|available)|does not (?:record|specify)|could not find)/i.test(r.text.replaceAll("*",""))
+    && /accurate|aditi|clock|5\|five/.test(rule) && !missing.length) missing.push("answer contradicts card");
   if(["parent","student"].includes(role)&&db.childOverdue!==db.balance&&
       /all of it is (?:currently )?overdue|₹7,?000 is overdue|₹7,?000\s*\|\s*₹7,?000/i.test(r.text))missing.push("wrong overdue amount");
   const overdue = /(?:overdue\s*:?\s*₹([\d,]+)|₹([\d,]+) is overdue)/i.exec(r.text.replaceAll("*",""));
@@ -61,7 +66,7 @@ for(const name of readdirSync(dir+"screen").filter(n=>n.endsWith(".json")).sort(
   const buttons=cards.some(c=>c.type==="choices")?"unnecessary choice":missing.includes("invalid download link")?"invalid link":missing.some(f=>f.startsWith("@"))?"requested control missing":
     actions.some(a=>a.ok===false&&a.detail!=="no page"&&a.detail!=="no download")?"failed":
     actions.some(a=>!a.ok)||!actions.length?"unchecked":"passed";
-  result.push({id:r.id,role,rule,missing,buttons,actions,overflow:r.overflow,first:r.first,ms:r.ms});
+  result.push({id:r.id,role,rule,missing,buttons,actions,overflow:r.overflow,first:r.first,ms:r.ms,gapMs:r.gapMs,timingValid:r.timingValid});
 }
 writeFileSync(dir+"grades.json",JSON.stringify(result,null,2));
 writeFileSync(dir+"review.txt",result.map(g=>{

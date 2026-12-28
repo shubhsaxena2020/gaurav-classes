@@ -39,6 +39,26 @@ afterEach(() => {
 });
 
 describe("direct reader", () => {
+  it("keeps functional query parameters and removes tracking even from links in results", async () => {
+    page("<title>Staff Selection Commission</title><body>Loading...</body>");
+    const result = await readPage(url + "?utm_source=openai&id=73&UTM_campaign=x&fbclid=y", "SSC", noop);
+    expect(result).toMatchObject({ url: url+"?id=73", quote:"Staff Selection Commission", thin:true });
+  });
+  it("reads another page on the same official site when the home page is only a shell", async () => {
+    vi.stubEnv("AI_API_KEY","").stubEnv("FIRECRAWL_API_KEY","").stubEnv("JINA_API_KEY","");
+    const other = url + "/about";
+    vi.stubGlobal("fetch",vi.fn(async()=>Response.json({data:{web:[{url:"https://example.org/"},{url:other+"?utm_source=openai"}]}})));
+    lookup.mockResolvedValue(good);
+    vi.spyOn(https, "get").mockImplementation(((u:URL,_:unknown,done:(r:Readable)=>void)=>{
+      const stream = Readable.from([Buffer.from(u.href===other ? "<p>Staff Selection Commission (SSC) conducts exams.</p>" : "<title>SSC</title><body>Loading</body>")]);
+      done(Object.assign(stream,{statusCode:200,headers:{"content-type":"text/html"}}));
+      return stream;
+    }) as never);
+    const db = {select:()=>({from:()=>({where:async()=>[]})})} as unknown as ToolCtx["db"];
+    const scope = makeScope({ role: "super_admin", id: DEMO_IDS.owner, name: "Owner", branchIds: [] });
+    const result = await toolByName("read_web_page")!.prepare({db,scope,now:new Date(),ip:"localhost"},{url,focus:"SSC full form"});
+    expect(result).toMatchObject({model:{url:other,quote:expect.stringContaining("Staff Selection Commission")}});
+  });
   it("rejects local, encoded, privileged and non-web destinations", () => {
     for (const address of ["file:///a", "https://[::1]", "https://0177.0.0.1", "https://0x7f000001", "https://user:a@site.org", "https://server", "https://example.org:22", "https://a.local.", "https://a.internal"])
       expect(() => publicUrl(address)).toThrow();
@@ -155,9 +175,9 @@ describe("search and integration", () => {
     for (const topic of ["RBI governor", "budget 2026", "Olympics medals", "constitution articles",
       "who invented the phone", "A phone costs 5000 after 20% discount"])
       await expect(guard({ ...parent, userText: topic }, topic)).resolves.toBeTypeOf("function");
-    await expect(guard({ ...parent, userText: "find phone number of Anita" }, "SSC CGL")).rejects.toThrow("study");
+    await expect(guard(parent, "find phone number of Anita")).rejects.toThrow("study");
     expect((await read.prepare({ ...parent, userText: "Explain SSC exams" }, { url })).kind).toBe("answer");
-    await expect(read.prepare({ ...parent, userText: "Movie times" }, { url, focus: "maths" })).rejects.toThrow("study");
+    await expect(read.prepare({ ...parent }, { url, focus: "Movie times" })).rejects.toThrow("study");
     const streamed: unknown[] = [];
     const result = await runTurn({ ...ctx, llm: {
       model: "fixture", name: "fixture", async chat(messages) {
