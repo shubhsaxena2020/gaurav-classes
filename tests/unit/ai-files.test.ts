@@ -424,6 +424,29 @@ describe("assistant documents", () => {
     expect(strFromU8(deck["ppt/slides/slide2.xml"])).not.toContain("Mean of values");
     expect(strFromU8(deck[Object.keys(deck).find(k => /^ppt\/charts\/chart\d+\.xml$/.test(k))!])).toContain("c:barChart");
   });
+  it("limits a ranked export after sorting and treats an empty top as all rows", async () => {
+    const args = fileSpec.parse({ title: "Balances", format: "xlsx", blocks: [{ ...table, top: 0 }] });
+    const [top, all] = (await resolve([{ ...table, top: 2, sort_by: "fee", descending: true }, ...args.blocks])).blocks;
+    if (top.type !== "table" || all.type !== "table") throw Error();
+    expect(top.rows.map(row => row[1])).toEqual([3.15, 2.15]);
+    expect(all.rows).toHaveLength(4);
+  });
+
+  it("keeps an explicit title slide separate from both lesson topics", async () => {
+    const title = "The water cycle";
+    const doc = await resolveSpec({ title, subtitle: "Science", format: "pptx", blocks: [
+      { type: "heading", text: title }, { type: "paragraph", text: "Water moves through nature" },
+      { type: "heading", text: "Evaporation" }, { type: "paragraph", text: "Liquid water becomes vapour." },
+      { type: "heading", text: "Rainfall" }, { type: "paragraph", text: "Drops fall from clouds." },
+    ] }, records(), new Date(), async () => { throw Error(); });
+    const files = unzipSync((await slides({ ...doc, slideLimit: 3 })).bytes);
+    for (const [i, label] of ["Water moves through nature", "Evaporation", "Rainfall"].entries()) {
+      const xml = strFromU8(files["ppt/slides/slide" + (i + 1) + ".xml"]);
+      expect(xml).toContain(label);
+      expect(Math.min(...Array.from(xml.matchAll(/ sz="(\d+)"/g), m => +m[1]))).toBeGreaterThanOrEqual(1800);
+    }
+  });
+
   it("keeps the final line of dense two-slide text at reading size", async () => {
     const body = Array.from({ length: 11 }, (_, i) => "Line " + (i + 1) + " for parents").join("\n\n");
     const deck = await slides({ title: "Reminder", date: "", slideLimit: 2, blocks: [{ type: "paragraph", text: body }] });

@@ -21,17 +21,23 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
     const s = deck.addSlide();
     s.addNotes(["Source", centre, note || doc.title, doc.date].filter(Boolean).join(" · "));
     s.background = { color: cover ? navy : white };
+    if (cover) {
+      // Keep the largest type clear of the cover illustration.
+      for (const [i, h] of [1.45, 2.6, 3.95].entries())
+        s.addShape(deck.ShapeType.roundRect, { x: 10.18 + i * .78, y: 5.7 - h, w: .56, h,
+          rectRadius: .1, fill: { color: ["3C7382", "54B8AB", "89E3CB"][i] }, line: { transparency: 100 } });
+    }
     if (doc.logo) s.addImage({ data: doc.logo, x: .64, y: .13, w: .52, h: .52 });
     const footer = [doc.address, doc.signature && doc.signature + " __________"].filter(Boolean).join("       ");
-    if (footer) s.addText(footer, { ...fit, x: .64, y: 6.99, w: 11.34, h: .32, fontSize: 11, color: cover ? white : muted });
-    s.addText(centre.toUpperCase(), { ...fit, x: doc.logo ? 1.25 : .64, y: .29, w: 7.95, h: .31, fontSize: 13, bold: true, charSpacing: 2, color: cover ? "7EE4CB" : teal });
-    s.addText(doc.date, { ...fit, x: 9.5, y: .29, w: 3.2, h: .31, fontSize: 13, color: cover ? white : muted, align: "right" });
-    s.addText(title, { ...fit, x: .64, y: cover ? 1.65 : .76, w: width, h: cover ? 2.1 : .86,
-      fontSize: cover ? 48 : title.length > 65 ? 21 : 29, color: cover ? white : navy, bold: true });
-    if (note) s.addText(note, { ...fit, x: .64, y: cover ? 4 : 1.65, w: width, h: cover ? 1.45 : .48,
-      fontSize: cover ? 22 : 14, color: cover ? "BCE5E2" : muted });
+    if (footer) s.addText(footer, { ...fit, x: .64, y: 6.99, w: 11.34, h: .32, fontSize: 18, color: cover ? white : muted });
+    s.addText(centre.toUpperCase(), { ...fit, x: doc.logo ? 1.25 : .64, y: .29, w: 7.95, h: .31, fontSize: 18, bold: true, charSpacing: 2, color: cover ? "7EE4CB" : teal });
+    s.addText(doc.date, { ...fit, x: 9.5, y: .29, w: 3.2, h: .31, fontSize: 18, color: cover ? white : muted, align: "right" });
+    s.addText(title, { ...fit, x: .64, y: cover ? 1.65 : .76, w: cover ? 9.1 : width, h: cover ? 2.1 : .86,
+      fontSize: cover ? title.length > 43 ? 37 : 50 : title.length > 65 ? 24 : 34, color: cover ? white : navy, bold: true });
+    if (note) s.addText(note, { ...fit, x: .64, y: cover ? 4 : 1.65, w: cover ? 9.1 : width, h: cover ? 1.45 : .48,
+      fontSize: cover ? 22 : 18, color: cover ? "BCE5E2" : muted });
     s.addShape(deck.ShapeType.line, { x: .64, y: 6.91, w: 11.34, h: 0, line: { color: cover ? "48CCB2" : "C6DADC", width: 1.2 } });
-    s.addText(String(parts).padStart(2, "0"), { ...fit, x: 12.1, y: 6.71, w: .58, h: .38, align: "right", fontSize: 13, color: cover ? white : teal });
+    s.addText(String(parts).padStart(2, "0"), { ...fit, x: 12.1, y: 6.71, w: .58, h: .38, align: "right", fontSize: 18, color: cover ? white : teal });
     return s;
   }
   function prose(title: string, value: string) {
@@ -39,21 +45,28 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
     for (const chunk of chunks.slice(0, doc.slideLimit ? doc.slideLimit - parts : undefined)) {
       const text = chunk.trim().replace(/\n{2,}/g, "\n");
       const paragraphs = text.split("\n");
+      if (paragraphs.length === 2 && paragraphs[0].length <= 48 && paragraphs[1].length <= 160) {
+        const s = slide(title);
+        s.addShape(deck.ShapeType.rect, { x: .64, y: 2.1, w: 5.42, h: 3.95, fill: { color: "E1F4EF" }, line: { transparency: 100 } });
+        s.addText(paragraphs[0], { ...fit, x: .96, y: 2.4, w: 4.78, h: 3.35, fontSize: 35, bold: true, color: teal, align: "center" });
+        s.addText(paragraphs[1], { ...fit, x: 6.58, y: 2.18, w: 5.92, h: 3.8, fontSize: 25, color: navy });
+        continue;
+      }
       let size = text.length > 180 ? 21 : 27;
       const gap = paragraphs.length > 5 ? 3 : 10;
       // Office can let explicit paragraph breaks spill outside an auto-fit text box.
-      for (; size >= 14; size--) {
+      for (; size >= 18; size--) {
         const capacity = Math.floor(width * 72 / (size * .58));
         const rows = paragraphs.reduce((n, p) => n + Math.max(1, Math.ceil(p.length / capacity)), 0);
-        if (rows * size * 1.3 + paragraphs.length * gap <= 4.3 * 72) break;
+        if (rows * size * 1.26 + paragraphs.length * gap <= 4.3 * 72) break;
       }
-      if (size < 14) throw new UserError("Shorten the paragraphs or allow more slides to keep the text readable.");
+      if (size < 18) throw new UserError("Shorten the paragraphs or allow more slides to keep the text readable.");
       slide(title).addText(text, { ...fit, x: .64, y: 2, w: width, h: 4.3, fontSize: size, color: navy, paraSpaceAfter: gap });
     }
   }
   function table(g: Grid) {
     const n = g.columns.length;
-    const size = n > 6 ? 12 : 15;
+    const size = 18;
     const colW = width / n;
     const capacity = Math.max(5, Math.floor((colW - .22) * 72 / (size * .62)));
     const lineCount = (s: string) => s.split("\n").reduce((a, x) => a + Math.max(1, Math.ceil(x.length / capacity)), 0);
@@ -105,7 +118,8 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
         unit === "rupees" && /collect|net fees/i.test(primary.name) && g.kind !== "stacked" && /branch|batch|centre/i.test(g.columns[0].label)
           ? subject + " collected the most, " + best
           : subject + " had the highest " + primary.name.toLowerCase() + (g.rows.length > chunk ? " shown" : "") + ", " + best;
-      const s = slide(title, [g.title, g.basis].filter(Boolean).join("   /   "));
+      const s = g.ordered && g.title ? slide(g.title, [primary.name, g.basis].filter(Boolean).join("   /   "))
+        : slide(title, [g.title, g.basis].filter(Boolean).join("   /   "));
       const figures = rows.length === 1 ? series.map(a => [a.name, display(a.values[0], unit)]) :
         [[tied ? "Joint highest" : leader, best], [labels[values.indexOf(low)], display(low, unit)]];
       if (rows.length > 1 && unit === "rupees") figures.unshift(["Total shown", display(values.reduce((sum, n) => sum + Math.round(n * 100), 0) / 100, unit)]);
@@ -113,13 +127,13 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
       figures.slice(0, 3).forEach(([label, value], index) => {
         const y = 2.34 + (index + .5) * 4.2 / Math.min(3, figures.length) - .7;
         s.addText(value, { ...fit, x: 9.4, y, w: 3.3, h: .6, bold: true, fontSize: 26, color: teal });
-        s.addText(label, { ...fit, x: 9.4, y: y + .61, w: 3.25, h: .55, fontSize: 15, color: muted });
+        s.addText(label, { ...fit, x: 9.4, y: y + .61, w: 3.25, h: .55, fontSize: 18, color: muted });
       });
       s.addChart(donut ? deck.ChartType.doughnut : line ? deck.ChartType.line : deck.ChartType.bar, series, {
         x: .65, y: 2.22, w: 8.08, h: 4.38, chartColors: !donut && series.length === 1 ? [colors[0]] : colors,
         showLegend: donut || series.length > 1, legendPos: donut ? "r" : "b",
-        legendFontSize: 13, showLabel: donut, showPercent: donut, showValue: !donut && series.length === 1, dataLabelFormatCode: fmt, dataLabelPosition: line ? "t" : "outEnd",
-        valAxisHidden: series.length === 1, valGridLine: { style: "none" }, catGridLine: { style: "none" }, valAxisLabelFormatCode: fmt, catAxisLabelFontSize: 12, valAxisLabelFontSize: 12, lineSize: 3,
+        legendFontSize: 18, dataLabelFontSize: 18, showLabel: donut, showPercent: donut, showValue: !donut && series.length === 1, dataLabelFormatCode: fmt, dataLabelPosition: line ? "t" : "outEnd",
+        valAxisHidden: series.length === 1, valGridLine: { style: "none" }, catGridLine: { style: "none" }, valAxisLabelFormatCode: fmt, catAxisLabelFontSize: 18, valAxisLabelFontSize: 18, lineSize: 3,
         ...(Math.min(...series.flatMap(s => s.values)) >= 0 ? { valAxisMinVal: 0 } : {}),
         ...(unit === "percent" && Math.max(...series.flatMap(s => s.values)) <= 100 ? { valAxisMaxVal: 100 } : {}),
         barDir: labels.some(l => l.length > 15) ? "bar" : "col", barGrouping: g.kind === "stacked" ? "stacked" : "clustered",
