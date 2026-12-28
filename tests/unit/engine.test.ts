@@ -12,7 +12,7 @@ import { seedExam } from "@/db/seed-exam";
 import { pilotAccounts } from "@/db/exam-config";
 import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope, type Scope } from "@/server/scope";
-import { runTurn, clearHistory } from "@/server/ai/agent/loop";
+import { answerIssue, runTurn, clearHistory } from "@/server/ai/agent/loop";
 import { AiProviderError } from "@/server/ai/provider";
 import { scriptedLlm } from "@/server/ai/agent/scripted";
 import { refreshReport } from "@/server/ai/agent/reports";
@@ -508,4 +508,93 @@ it("keeps a family privacy refusal free of incidental links", async () => {
 it("links the study library when the planner used the notes dataset", async () => {
   const result = await propose(student, "query_data", { dataset: "notes", show: true }, "What study materials are available?");
   expect(result.cards.filter(c => c.type === "link")).toEqual([expect.objectContaining({ href: "/learn/notes" })]);
+});
+
+it("keeps a refusal even when the assistant puts a page suggestion first", async () => {
+  const refusal = "I can’t provide a question from a test that hasn’t been released.";
+  const reply = await runTurn({ ...ctx(student), llm: { ...scriptedLlm(), async chat(messages) {
+    if (messages.at(-1)?.role === "tool") return { content: "Open Tests for your papers. " + refusal, toolCalls: [] };
+    return { content: null, toolCalls: [{ id: "p", type: "function", function: { name: "open_page",
+      arguments: JSON.stringify({ page: "learn/tests" }) } }] };
+  } } }, "Can I see a sample from the upcoming paper?");
+  expect(reply).toMatchObject({ text: refusal, cards: [], outcome: "denied" });
+});
+
+it.each([
+  "The speed cannot be zero, so x = 4.",
+  "The salt can't dissolve further.",
+  "Article 32 may not be suspended during an emergency.",
+  "The office was created in 1950.",
+  "You cannot carry a calculator into SSC CGL Tier 1.",
+  "You can't edit it after seven days.",
+  "The SSC batch was created on 3 November 2026.",
+  "The admit card is ready on the official site.",
+  "Your admit card is ready for collection.",
+  "The sample was saved in a sealed tube.",
+  "Division by zero cannot yield a real number.",
+  "A triangle cannot have two right angles.",
+  "Light can't escape from a black hole.",
+  "This solution is ready to filter.",
+  "The court may not have jurisdiction.",
+  "A trust was created in the child's name.",
+  "You may not bring loose sheets into the exam hall.",
+  "Your answer sheet is ready for collection at the centre.",
+  "You cannot edit a published test.",
+  "Open the file. I cannot modify your copy.",
+])("does not recheck an explanation: %s", text => {
+  expect(answerIssue(text)).toBeUndefined();
+  expect(answerIssue(text + " Your chart is ready.", true)).toBeUndefined();
+});
+
+it.each([
+  ["I cannot assign homework here.", "refusal"],
+  ["This account is restricted to one centre.", "refusal"],
+  ["Your role may not create tests.", "refusal"],
+  ["You don't have access to this page.", "refusal"],
+  ["Sorry, I can’t share that.", "refusal"],
+  ["Your account is not allowed to post.", "refusal"],
+  ["I’m unable to open it.", "refusal"],
+  ["I have no permission to change that.", "refusal"],
+  ["This account cannot save that record.", "refusal"],
+  ["I'm opening it now.", "action"],
+  ["I have posted the notice.", "action"],
+  ["I’ll create that file.", "action"],
+  ["Your report is ready.", "action"],
+  ["The file was saved.", "action"],
+  ["Your chart was created.", "action"],
+  ["I am taking you to the calendar.", "action"],
+  ["The link is ready.", "action"],
+  ["I sent that to the branch.", "action"],
+  ["Your confirmation card is ready.", "action"],
+])("holds a first-person or account claim before streaming: %s", (text, kind) => {
+  for (let i = 1; i < text.length; i++) expect(answerIssue(text.slice(0, i), true)).toBeTruthy();
+  expect(answerIssue(text)).toBe(kind);
+});
+
+it("streams the rest of an explanation without restarting it for a later sentence", async () => {
+  const visible: string[] = [];
+  let calls = 0;
+  const content = "The speed cannot be zero. I cannot divide by zero.";
+  const reply = await runTurn({ ...ctx(owner), llm: { ...scriptedLlm(), async chat(_, opts) {
+    calls++;
+    for (const s of ["The", "The speed cannot be zero.", content]) opts?.onText?.(s);
+    return { content, toolCalls: [] };
+  } } }, "Explain the denominator.", e => { if (e.type === "text") visible.push(e.text); });
+  expect(calls).toBe(1);
+  expect(visible).toContain("The speed cannot be zero.");
+  expect(visible).not.toContain("");
+  expect(reply.text).toBe(content);
+});
+
+it("keeps a successful lookup after an initial refusal", async () => {
+  let calls = 0;
+  const reply = await runTurn({ ...ctx(owner), llm: { ...scriptedLlm(), async chat() {
+    if (++calls === 1) return { content: "I cannot read batches.", toolCalls: [] };
+    if (calls === 2) return { content: null, toolCalls: [{ id: "r", type: "function", function: {
+      name: "query_data", arguments: JSON.stringify({ dataset: "batches", columns: ["batch"], limit: 1, show: false }),
+    } }] };
+    return { content: "Your report is ready. The batch was created on 3 November 2026.", toolCalls: [] };
+  } } }, "Look up my first batch.");
+  expect(reply.text).toContain("The batch was created");
+  expect(reply.text).not.toContain("Nothing was changed");
 });
