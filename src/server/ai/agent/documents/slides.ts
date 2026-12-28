@@ -120,7 +120,7 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
   // model provided only a table or just one series for a presentation.
   const extra: Grid[] = [];
   for (const g of records) {
-    if (graphs.length + extra.length >= 2 || g.type !== "table" || g.columns.length < 2) continue;
+    if (graphs.length + extra.length >= 2 || g.type !== "table" || g.rows.length <= 3 || g.columns.length < 2) continue;
     const label = g.columns.findIndex(c => c.type === "text" || c.type === "date");
     if (label < 0) continue;
     for (const [index, col] of g.columns.entries()) {
@@ -149,14 +149,12 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
       columns: [g.columns[0], { key: "gap", label: unit === "percent" ? "Gap in percentage points" : "Gap", type: unit === "percent" ? "number" : unit }],
       rows: g.rows.map(r => [r[0], Math.round((high - Number(r[1])) * 1000) / 1000]) });
   }
-  const figures = records.some(g => g.columns.some(c => numeric(c.type))) || doc.blocks.some(b => b.type === "stats");
-  if (figures && (!single.length || single.length === 1 && single[0].rows.length === 1))
-    throw new UserError("Choose at least two labelled figures from the records for a presentation with two charts.");
-  if ((graphs.length || extra.length) && doc.slideLimit && doc.slideLimit < 3)
-    throw new UserError("Use at least three slides for a title and two charts.");
+  // Prefer the requested content over automatically derived comparisons.
+  if (doc.slideLimit) extra.length = Math.min(extra.length, Math.max(0, doc.slideLimit - 1 - graphs.length -
+    doc.blocks.filter(b => b.type !== "chart" && b.type !== "heading" && b.type !== "page_break").length));
   slide(doc.title, doc.subtitle, true);
   const chartsFirst = !!doc.slideLimit;
-  if (chartsFirst) for (const g of [...graphs, ...extra]) chart(g);
+  if (chartsFirst) for (const g of [...graphs, ...extra].slice(0, doc.slideLimit! - 1)) chart(g);
   else if (!graphs.length) for (const g of extra) chart(g);
   let heading = "";
   for (const b of doc.blocks) {

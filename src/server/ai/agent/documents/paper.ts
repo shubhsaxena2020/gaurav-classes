@@ -6,13 +6,28 @@ import { agrees, paired, selectBank, type Selection } from "./bank";
 import type { ToolCtx } from "../tools";
 import type { Paper, Questions } from "./spec";
 
+export function matchesTest(t: { id: string; title: string; batchName: string }, name: string) {
+  const words = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const parts = words(name), all = new Set(words(t.batchName + " " + t.title));
+  return t.id === name || parts.length > 0 && parts.every(part => all.has(part));
+}
+
+function canShuffle(options: string[]) {
+  // References, positional answers and ordered scales carry meaning in their original positions.
+  if (options.some(o => /\b(?:all|none|both|neither|either|only)\b|\b[A-D1-9]\s*(?:and|or|&|,)\s*[A-D1-9]\b|\boption\s+[A-D]\b|उपर्युक्त|उपरोक्त|इनमें|सभी|कोई नहीं|केवल|दोनों/i.test(o))) return false;
+  const numbers = options.map(o => Number(o.split("\n")[0].trim().replace(/[₹,%]/g, "")));
+  return !numbers.every((v, i) => Number.isFinite(v) && (!i || v >= numbers[i - 1])) &&
+    !numbers.every((v, i) => Number.isFinite(v) && (!i || v <= numbers[i - 1]));
+}
+
 async function snapshot(ctx: ToolCtx, block: Questions, state: Selection) {
   if (!can(ctx.scope.role, "tests.manage")) throw new AuthzError();
   if (block.bank && !block.test) return selectBank(ctx, block.bank, state);
   const name = block.test;
   if (!name || block.bank) throw new UserError("Choose either a saved test or a question bank request.");
-  const matches = (await listTests(ctx.db, ctx.scope, ctx.now)).filter(t =>
-    t.id === name || t.title.toLowerCase() === name.toLowerCase());
+  const tests = await listTests(ctx.db, ctx.scope, ctx.now);
+  const exact = tests.filter(t => t.id === name || t.title.toLowerCase() === name.toLowerCase());
+  const matches = exact.length ? exact : tests.filter(t => matchesTest(t, name));
   if (matches.length !== 1) throw new UserError(matches.length ? "Several tests have that title. Use the test ID." : "Choose a saved test from your classes.");
   const { test, questions } = await getTestForStaff(ctx.db, ctx.scope, matches[0].id, ctx.now);
   if (!questions.length) throw new UserError("Add questions to this test first.");
@@ -62,7 +77,7 @@ export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
       const q = group[index];
       const n = out.length + 1, options = q.type === "numeric" ? [] : q.options as string[];
       const permutation = options.map((_, i) => i);
-      if (options.length > 1 && (block.sets?.length || block.bank?.bilingual)) {
+      if (options.length > 1 && canShuffle(options) && (block.sets?.length || block.bank?.bilingual)) {
         // The same question has a different rotation in each set, independent of its position.
         const offset = (createHash("sha256").update(q.body).digest()[0] + "ABCD".indexOf(set)) % options.length;
         permutation.push(...permutation.splice(0, offset));
