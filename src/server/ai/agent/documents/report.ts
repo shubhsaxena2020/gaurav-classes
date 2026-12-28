@@ -110,13 +110,16 @@ export async function reportDocument(ctx: ToolCtx, source: CardSource): Promise<
       const since = new Set(overdue).size === 1 ? " since " : ", oldest instalment due on ";
       alerts = alerts.replace(" overdue.", " overdue" + since + formatDate(overdue[0]) + ". Please contact the accounts team.");
     }
-    blocks.push({ type: "heading", text: "Needs attention" },
-      { type: "paragraph", text: [readableMonths(alerts), missing.length ? "Not recorded — " + missing.join(", ") + "." : ""].filter(Boolean).join(" ") || "No alerts were recorded for this report." });
+    if (alerts) blocks.push({ type: "heading", text: "Needs attention" }, { type: "paragraph", text: readableMonths(alerts) });
     const summary = personSummary(tables);
     if (summary && summary.rows.length >= 3) blocks.push(summary);
     for (const t of filled) {
       const title = String(t.source.args.table);
       if (teacher && title === "Upcoming classes") continue;
+      if (teacher && title === "Next 14 days" && t.rows.length === 1 && t.columns.length === 1 && t.rows[0].schedule) {
+        blocks.push({ type: "paragraph", text: String(t.rows[0].schedule) });
+        continue;
+      }
       const g = grid({ ...t, basis: card.sections.find(s => s.heading === title)?.text ?? "" }, t.columns, title);
       if (teacher && title === "Weekly timetable" && g.columns[0].key === "weekday") weekly(g);
       if (title === "Tests made") {
@@ -165,6 +168,7 @@ export async function reportDocument(ctx: ToolCtx, source: CardSource): Promise<
     }
     if (teacher && tables.some(t => t.source.args.table === "Upcoming classes"))
       blocks.push(await changes(ctx, String(tables[0].source.args.name)));
+    if (missing.length) blocks.push({ type: "paragraph", text: "No records yet for " + missing.join(", ") + "." });
     return { title: card.title, subtitle: card.subtitle, date, blocks,
       landscape: blocks.some(b => b.type === "table" && b.columns.length > 8) };
   }

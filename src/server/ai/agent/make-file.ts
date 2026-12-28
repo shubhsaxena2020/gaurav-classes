@@ -3,22 +3,34 @@ import type { FileCard } from "./events";
 import { defineTool, registerTool, type ToolCtx } from "./tools";
 import { fileRequest, fileSpec, resolveSpec, type DocumentSpec, type Spec } from "./documents/spec";
 import { checkNumbers, supportedNumbers } from "./answer";
+import { formatDate } from "@/lib/money";
 import { UserError } from "@/lib/errors";
 import { createFile } from "./documents/store";
 import type { Selection } from "./documents/bank";
 import { paperReader } from "./documents/paper";
 import { reportDocument } from "./documents/report";
 import { meeting } from "./documents/meeting";
+import { viewerContext } from "@/server/access";
 import { listBranches } from "@/server/branches";
-import { printLayout } from "./documents/stationery";
 import { award } from "./documents/records";
 
 export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number[] = [], state: Selection = {}) {
-  if (args.format === "pptx" && (args.blocks.some(b => b.type === "parents_meeting") ||
-    /\bparents?['’]?\s*(?:teacher[s]?\s*)?meeting\b|\bptm\b/i.test([ctx.userText, args.title, args.subtitle].join(" ")))) {
+  if ((ctx.scope.role === "parent" || ctx.scope.role === "student") &&
+    args.blocks[0]?.type === "my_progress") {
+    const learner = await viewerContext(ctx.db, { id: ctx.scope.userId, role: ctx.scope.role }, ctx.child);
+    if (!learner) throw new UserError("Select the learner to make a progress report.");
+    const doc = await reportDocument(ctx, { tool: "my_progress", args: { studentId: learner.studentId } });
+    return createFile(ctx, { ...doc, landscape: args.landscape }, args.format, {
+      spec: { format: args.format, title: doc.title, landscape: args.landscape, blocks: [{ type: "my_progress" }] }, sources: [],
+    });
+  }
+  const shared = args.blocks.find(b => b.type === "parents_meeting");
+  if (args.format === "pptx" && shared) {
     const doc = await meeting(ctx);
-    if (args.slide_limit === 5) doc.blocks.splice(0, 2);
-    return createFile(ctx, { ...doc, slideLimit: args.slide_limit }, args.format, { spec: { format: "pptx", title: "Parents’ meeting", slide_limit: args.slide_limit, blocks: [{ type: "parents_meeting" }] }, sources: [] });
+    if (shared.date) doc.subtitle = formatDate(shared.date) + "  /  " + doc.subtitle;
+    if (args.slide_limit && args.slide_limit <= 5 && doc.blocks.some(b => b.type === "chart")) doc.blocks.splice(0, 2);
+    const card = await createFile(ctx, { ...doc, slideLimit: args.slide_limit }, args.format, { spec: { format: "pptx", title: "Parents’ meeting", slide_limit: args.slide_limit, blocks: [shared] }, sources: [] });
+    return { ...card, note: doc.note };
   }
   args = await award(ctx, args);
   // A generic table of debtors must never be printed as a letter to one household.
@@ -29,6 +41,11 @@ export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number
   const results = await fileResults(ctx, args);
   const refs = new Set(args.blocks.flatMap(b => "ref" in b ? [b.ref] : b.type === "stats" ? b.items.map(s => s.ref) : []).map(s => s.toUpperCase()));
   const records = results.all().filter(r => refs.has(r.ref));
+  for (const r of records) {
+    const filters = r.source.args.filters;
+    if (Array.isArray(filters) && filters.some(f => ["batch", "batches"].includes(f.column) && f.op === "contains" && String(f.value).trim().length === 1))
+      throw new UserError("Use the full batch name with an exact filter before exporting.");
+  }
   if (records.some(r => r.source.args.dataset === "classes") && /\b(?:classes? (?:taken|taught|completed)|teaching hours)\b/i.test(args.title))
     throw new UserError("Scheduled classes are not proof of classes taken. Use teacher_work with from and to, no date filter, and columns teacher and taken.");
   const prose = [args.title, args.subtitle, ...args.blocks.flatMap(b => "text" in b ? [b.text] :
@@ -63,8 +80,7 @@ export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number
   const warning = papers.flatMap(p => p.warning ? [p.title + " · " + p.warning] : []).join(". ");
   const preview = (card: FileCard) => origin ? { ...card, title: card.title + " · " + origin, origin }
     : warning ? { ...card, title: card.title + " · " + warning } : card;
-  if (question.type === "questions" && !question.key_only && (question.with_answers ||
-    /\b(?:with|and|plus|include)\s+(?:an?\s+|the\s+)?(?:answer\s*key|answers|solutions)\b/i.test(ctx.userText ?? ""))) {
+  if (question.type === "questions" && !question.key_only && question.with_answers) {
     const paper: Spec = { ...args, blocks: [{ ...question, with_answers: false }] };
     const key: Spec = { ...args, blocks: [{ ...question, key_only: true, with_answers: false }] };
     const answers = await resolveSpec(key, results, ctx.now, readPaper);
@@ -78,11 +94,9 @@ export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number
   if (args.address) {
     const centres = await listBranches(ctx.db, ctx.scope);
     const branches = new Set(records.flatMap(r => r.rows.map(row => row.branch).filter(Boolean)));
-    const addresses = centres.filter(c => c.address && (centres.length === 1 || branches.has(c.name) ||
+    const addresses = centres.filter(c => c.address.trim() && !/^to be confirmed$/i.test(c.address.trim()) && (centres.length === 1 || branches.has(c.name) ||
       (!branches.size && ctx.scope.role === "super_admin")));
-    if (!addresses.length) throw new UserError("Choose a branch with a saved address.");
-    output.subtitle = [output.subtitle, ...addresses.map(c => c.name + " · " + c.address)].filter(Boolean).join("   /   ");
-    if (output.print) output.print = printLayout({ ...args, subtitle: output.subtitle }, output.blocks, output.date);
+    if (addresses.length) output.subtitle = [output.subtitle, ...addresses.map(c => c.name + " · " + c.address)].filter(Boolean).join("   /   ");
   }
   if (args.example && records.some(r => !["query_data", "person_report"].includes(r.source.tool)))
     throw new UserError("Use the example for headings and read the centre records for the rows.");
@@ -99,13 +113,11 @@ export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number
 
 registerTool(defineTool({
   name: "make_file", perm: "assistant.use", kind: "read", schema: fileRequest,
-  description: "Make downloads with title, blocks and format or formats. To change the last file use edit ({} for layout, format or appending blocks). Use query_data or person_report refs for records. Never invent rows. Use blank_columns for write-in columns. For forms use fields with labels and supplied values, signatures and blank_table. Certificate layout accepts a student and course table or Name and Course fields. Letter fields are Name, Position, Branch, Joining date and Reporting time. For timetable posters read the batch timetable first. Use parents_meeting alone for shared slides. For fee_reminders, attendance_register, marksheet or daily_receipts use ungrouped fees, attendance (one batch and month), test_results (one test) or payments with all columns. Use questions alone with test for saved papers or bank for new papers. For a mock pass bank.sections with subject, chapter, count, marks and negative, or bank.pattern. Shortages are generated and independently checked automatically. Report the source counts and review numbers. Use sets [A,B,C] if requested, with_answers for a separate key or key_only for just the key.",
+  description: "Make downloads with title, blocks and format or formats. To change the last file use edit ({} for layout, format or appending blocks). Use query_data or person_report refs for records. Never invent rows. For student phone numbers include student_id in the read and phone in the table columns. Phone is looked up privately at export. For a blank monthly attendance sheet use one students or enrolments table with register_month (YYYY-MM) and student, never a separate blank table. Use blank_columns for other write-in columns. To add a signature line pass edit:{} and blocks:[{type:signatures,labels:[Signature]}]. For forms use fields with labels and supplied values, signatures and blank_table. For top N certificates use a released test_results table with max_rank N. Certificate layout accepts a student and course table or Name and Course fields. Letter fields are Name, Position, Branch, Joining date and Reporting time. For timetable posters read the batch timetable first. Use parents_meeting alone for shared parent meeting slides, with date if known. Use my_progress alone for a family progress report. For fee_reminders, attendance_register, marksheet or daily_receipts use ungrouped fees, attendance (one batch and month), test_results (one test) or payments with all columns. Use questions alone with test for saved papers or bank for new papers. For a mock pass bank.sections with subject, chapter, count, marks and negative, or bank.pattern. Shortages are generated and independently checked automatically. Report the source counts and review numbers. Use sets [A,B,C] if requested, with_answers for a separate key or key_only for just the key.",
   async prepare(ctx, args) {
     const { edit, formats, ...input } = args;
     const previous = edit ? await revise(ctx, args) : undefined;
     const base = previous?.spec ?? fileSpec.parse({ ...input, format: args.format ?? formats?.[0] });
-    if (base.blocks.some(b => b.type === "fee_reminders") && /\b(?:two|2)\s+(?:letters?\s+)?(?:per|on (?:one|a)|to (?:one|a))\s+(?:a4\s+)?page\b/i.test(ctx.userText ?? ""))
-      base.half_page = true;
     const cards: (FileCard & { origin?: string; note?: string })[] = [], failed: string[] = [];
     const state = { edition: previous?.edition };
     for (const format of new Set(formats ?? [base.format])) {
