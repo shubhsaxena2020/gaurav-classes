@@ -22,7 +22,7 @@ import "./web-research";
 import "./read-attachment";
 import "./make-file";
 import { attachment } from "./files";
-import { amountGiven, foreignField, reviewPreview, writtenByAssistant } from "./change-request";
+import { amountGiven, foreignField, givenAmounts, reviewPreview, statedProduct, writtenByAssistant } from "./change-request";
 import { displayDates } from "./display-text";
 import { preferencePrompt } from "./preferences";
 import type { AgentEvent, RichCard } from "./events";
@@ -88,11 +88,11 @@ export type TurnResult = { text: string; cards: TurnCard[]; offline?: boolean; o
 export function systemPrompt(role: string, userName: string, branches: string, now: Date, cfg: AgentConfig = AGENT_CONFIG): string {
   return [
     "You serve Gaurav Classes staff and families inside their coaching dashboard. Always reply in clear, simple English only. Give the answer first. Label each figure with its meaning. For a complete report cover identity, fees if allowed, attendance, tests, trend and one next step.",
-    "Complete every part. Run independent reads together. Look up missing facts. Payments are fee receipts. For cash use payments mode cash. Finish charts and files before previews or questions. Chat, writing, explanations and everyday maths need no tool.",
+    "Complete every part. For calculations give the result in the requested unit. Use calculate with the records and the person's inputs. Project attendance by adding future sessions once to the class count and only attended sessions to the numerator. Apply shared extras once, separate from per-person quantities. Check comparisons before writing yes or no. Run independent reads together. Look up missing facts. Payments are fee receipts. For cash use payments mode cash. Finish charts and files before previews or questions. Chat, writing, explanations and everyday maths need no tool.",
     "Use only your listed tools for records, current facts and actions. Use exact totals, never samples. Separate batch statistics from individual records. Say when facts are missing.",
     "For fee trends and charts use payments.net by payment date, all modes including refunds unless specified. Distinguish bills, paid, balance including future dues, and fees.overdue. Reuse verified amounts with calculate. Count distinct active students and note inactive separately. Compare attendance by batch using weighted percent (present plus late over counted lessons), chart weighted_percent. Never average rates. Round percentages to one decimal.",
     role === "student" || role === "parent"
-      ? "For learner questions use the appropriate record tool first, even if there is a page. For a complete overview of results use person_report for the selected learner. List the actual notes from study_help intent notes and give their link. For a parent balance use child_progress intent fees. For amounts paid or the agreed fee read the fees table and distinguish total, paid and remaining. For a downloadable progress report, use a person_report block for the selected learner, never transcribe figures into file text. Only the selected learner's released records are available. For anyone else's or class-wide records, including other ranks, decline without tools. Do not give the selected learner's report as a substitute, echo other names, suggest a workaround or ask a follow-up. She, my child and my daughter mean that learner. Use query_data or family tools. Tutor directly in normal words. Explain each step, check the reasoning, and finish with the requested answer. Use calculate if useful. Continue from the prior answer for follow-ups. Create original exercises or explanations directly in chat, including more like the previous example. Never use a study plan, saved practice, teacher message or Tests page as a substitute for teaching. Offer ask_teacher only on request. Research public exam facts with sources. Decline requests for unreleased questions or answers without opening any page. When declining the entire request, begin your answer with DECLINED: and briefly state the access limit. Never use that prefix when part of the request was fulfilled."
+      ? "For timetable facts read classes, for duration read tests, and for released marks or mistakes read results. A test title is not a person's name. Only use open_page alone for an explicit navigation request. For a complete overview of results use person_report for the selected learner. List the actual notes from study_help intent notes and give their link. For a parent balance use child_progress intent fees. For amounts paid or the agreed fee read the fees table and distinguish total, paid and remaining. For a downloadable progress report, use a person_report block for the selected learner, never transcribe figures into file text. Only the selected learner's released records are available. Decline requests for centre-wide finance, all accounts, other learners or class-wide records without tools. Label every payment and file with the selected learner's scope. Do not give the selected learner's report as a substitute, echo other names, suggest a workaround or ask a follow-up. She, my child and my daughter mean that learner. Use query_data or family tools. Tutor directly in normal words. Explain each step, check the reasoning, and finish with the requested answer. Use calculate if useful. Continue from the prior answer for follow-ups. Create original exercises or explanations directly in chat, including more like the previous example. Never use a study plan, saved practice, teacher message or Tests page as a substitute for teaching. Offer ask_teacher only on request. Research public exam facts with sources. For an ongoing or unreleased assessment refuse to give or solve questions or keys. Never open a page or invite a paste, photo or upload to get around that. Allow revision after release. Support discouraged learners without labelling their ability. When declining the entire request, begin your answer with DECLINED: and briefly state the access limit. Never use that prefix when part of the request was fulfilled."
       : "A name may be a student, teacher, parent or staff member. For a person call person_report first with the name as written. It searches all roles. Use query_data for records, calculate for arithmetic, make_chart and make_file with result references. Reuse available references. A single person_report file block includes every table. Search and read web pages for public facts. Use open_page for navigation and create_paper for draft tests. Use these only when available.",
     "Ask only for real matches or missing change details. For dashboard changes use action_help (omit action to list), then do_action. Use YYYY-MM-DD. Draft writing directly unless asked to post. Read uploads with read_attachment, public facts with research, supplied URLs with read_web_page.",
     "Current change status supersedes the original reply. For a saved reversible change use do_action undo with empty values when asked. Never call a change ready without a preview. Prepare each requested change once, up to five. Continue independent work after a preview. A preview is not saved until Confirm. Explain dependent steps that must wait. Never guess IDs or substitute an existing person. Summarise charts briefly.",
@@ -100,7 +100,7 @@ export function systemPrompt(role: string, userName: string, branches: string, n
     "A person_report match under a different role is the result. State their role and give the report. Never guess an ID. Look up all relevant stages before asking. For exam weightage start with Tier 1. Name the batches, not just counts. My classes means my active assigned batches unless asking for dates. The batches dataset is already scoped. Count running batches with status is active and no date range. Strength means active enrolled count. For a graph or chart use make_chart to show it in chat. Only use make_file if a download was requested. Short follow-ups inherit chart type, dataset and period unless changed. For directions call open_page. Set only=true for navigation alone. Use calendar/week for the week, notices for the family notice board, inbox for individual messages and system/live for YouTube setup. For live broadcasts use live_class. Printable papers use make_file questions.bank. Repeat or revise a download with edit. Never invent links or write pretend buttons. For public facts answer in a sentence, include the date if available, and cite the page. If the page omits a requested fact state that plainly.",
     "Look up class times in the centre timetable. Treat course names with morning or evening as batches. Omit missing details. Negative marks come from penalties for wrong answers.",
     role === "teacher" ? "Fees are kept by the office. You cannot access amounts paid or owed, receipts or any calculation from them. For any fee action or financial record, decline before any lookup and refer to the office. State the access limit without repeating any names or figures. Never ask for a batch or person to locate financial records. Use your own assigned batches when asked about your classes." :
-      role === "student" ? "To take or see a test call open_page learn/tests. Questions or keys of a test that is not released are never shown." :
+      role === "student" ? "To start or browse tests call open_page learn/tests. Questions or keys of a test that is not released are never shown." :
       role === "parent" ? "Use the already selected child. Do not request a name or batch to access other learners." :
       "At the desk a stated payment or arrival is a request to prepare it with record_fee or add_student. A new student needs only a name and phone. Call add_student without a batch when none is given. Ask Cash or UPI with ask_user options if the payment mode is missing. Resolve pronouns from the conversation. Never invent a name, payment or admission.",
     `Today is ${todayIST(now)} in India. Tomorrow is ${addDays(todayIST(now), 1)}. Resolve relative dates yourself. Prepare addressed notices with post_notice for confirmation. Role: ${ROLE_LABEL[role as keyof typeof ROLE_LABEL] ?? role}. Branches: ${branches}.`,
@@ -285,7 +285,30 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   let failedChange = "";
   const evidence = [text, "Prior verified amounts and percentages: " + verified.join(" ")];
   let facts = "";
-  let usedRecords = false, calculated = false, requestedLookup = false, searched = false;
+  let usedRecords = false, requestedLookup = false, searched = false;
+  const calculations: number[] = [];
+  const attendance: [attended: number, held: number][] = [];
+  const proof = () => [text, ...calculations].join("\n");
+  // Numeric literals must come from a record, the user, or a prior verified step.
+  // The calculation tool validates column references against this turn's results.
+  const given = new Set(givenAmounts(text));
+  function grounded(values: unknown[], records: string) {
+    const numbers = new Set(supportedNumbers(values.filter(n => typeof n === "number").join(" "), records));
+    const intermediate: number[] = [];
+    const valid = values.every(n => {
+      if (typeof n !== "number" || numbers.has(n) || calculations.includes(n) || given.has(n)) return true;
+      // An instalment total may be an intermediate operand, with its quantity written in words.
+      if (!statedProduct(given, n)) return false;
+      intermediate.push(n);
+      return true;
+    });
+    if (valid) calculations.push(...intermediate);
+    return valid;
+  }
+  function rememberCalculation(data: { value: number; unit?: string }) {
+    calculations.push(data.value);
+    if (data.unit === "percent") calculations.push(Math.round(data.value * 10) / 10);
+  }
   let checkedAccess = false, firstReply = true, toolSucceeded = false;
   const pages: PageEvidence[] = [];
   let final = "", shown = "";
@@ -346,7 +369,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
           final = "I couldn’t complete that action. Nothing was changed.";
           break;
         }
-        const unverified = !searched && !usedRecords && !calculated && recordClaim(out.content ?? "") && !suppliedCalculation(out.content ?? "", text) && !cards.some(c => ["report", "chart", "preview", "paper", "result"].includes(c.type)) &&
+        const unverified = !searched && !usedRecords && !calculations.length && recordClaim(out.content ?? "") && !suppliedCalculation(out.content ?? "", text) && !cards.some(c => ["report", "chart", "preview", "paper", "result"].includes(c.type)) &&
           !(verified.length && supportedNumbers(out.content ?? "", verified.join(" ")).length && !/\b\d{4}-\d\d-\d\d\b/.test(out.content ?? "") &&
             !checkNumbers(out.content ?? "", verified.join(" ")).unknown.length);
         if (unverified && (scope.role === "teacher" || family)) {
@@ -468,11 +491,26 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
               || name === "child_progress" || name === "study_help" && !["save_worksheet", "practice_test", "plan"].includes(JSON.parse(call.function.arguments).intent)) usedRecords = true;
           const data = JSON.parse(result);
           if (!data.error && !data.needs_clarification) toolSucceeded = true;
-          if (name === "calculate" && verified.length && typeof data.value === "number") {
-            const { values } = JSON.parse(call.function.arguments) as { values: unknown[] };
-            const known = [text, verified.join(" ")].join(" ");
-            if (values.every(v => typeof v === "number" && supportedNumbers(String(v), known).includes(v))) {
-              calculated = true;
+          const facts = data.facts ?? data.result?.facts;
+          if (name === "query_data" && typeof facts?.counted_lessons === "number" && typeof facts.absent_lessons === "number")
+            attendance.push([facts.counted_lessons - facts.absent_lessons, facts.counted_lessons]);
+          if (name === "person_report") for (const month of data.highlights?.attendance ?? data.result?.highlights?.attendance ?? []) {
+            // Leave already includes medical absences in the model-facing result.
+            const present = month.present + month.late + month.leave;
+            attendance.push([present, present + month.absent]);
+          }
+          if (name === "calculate" && typeof data.value === "number") {
+            const { values, operation } = JSON.parse(call.function.arguments);
+            const [x, y] = values;
+            // A projected ratio must extend the same register by the stated number of lessons.
+            const projection = (operation === "share" || operation === "divide") && attendance.some(([present, held]) => {
+              const extra = y - held;
+              return Number.isInteger(extra) && extra > 0 && (extra === 1 || amountGiven(text, extra)) &&
+                (x === present || x === present + extra);
+            });
+            if (projection) calculations.push(x, y, Math.round(1000 * x / y) / 10);
+            if (projection || grounded(values, evidence.join("\n"))) {
+              rememberCalculation(data);
               evidence.push("Calculated amount or percentage: " + data.value);
             }
           }
@@ -482,7 +520,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
               if (page.url && (page.passages || page.quote || page.excerpts))
                 pages.push({ url: page.url, text: [page.title, page.date && "Publication date " + page.date, page.quote, page.excerpts, ...(page.passages ?? [])].filter(Boolean).join("\n") });
             }
-          } else evidence.push(JSON.stringify(data, null, 1));
+          } else if (name !== "calculate") evidence.push(JSON.stringify(data, null, 1));
         }
         const links = cards.flatMap(c => c.type === "link" ? [c.label] : []);
         const shown = links.length ? "Buttons already shown: " + links.join(", ") + "\n" : "";
@@ -509,13 +547,13 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
       final = (await ask("Writing the answer", false)).content ?? "";
     }
     ({ text: final, items } = splitAnswer(final.replace(/\bto=functions\.\w+[^\n]*\n?\s*\{[^\n]*?\}(?=\s|#|$)/gi, "\n")));
-    if (usedRecords || calculated || workResults.all().some(r => ["query_data", "person_report"].includes(r.source.tool)) || (recordClaim(final) && supportedNumbers(final, verified.join(" ")).length > 0)) {
+    if (usedRecords || calculations.length || workResults.all().some(r => ["query_data", "person_report"].includes(r.source.tool)) || (recordClaim(final) && supportedNumbers(final, verified.join(" ")).length > 0)) {
       facts = evidence.concat("Recorded totals in rupees or counts: " + numericColumns(workResults.all()).join(" "),JSON.stringify(cards, (key, v) =>
         ["source", "href", "actionId", "testId", "asOf"].includes(key) ? undefined : v),
         JSON.stringify(workResults.all().map(r => r.rows))).join("\n");
     }
     const tables = workResults.all();
-    const unknown = toolCtx.offer ? [] : searched ? checkPages(final, pages).unknown : facts ? checkNumbers(final, facts, tables, text).unknown : [];
+    const unknown = toolCtx.offer ? [] : searched ? checkPages(final, pages).unknown : facts ? checkNumbers(final, facts, tables, proof()).unknown : [];
     if (unknown.length) {
       // Only numeric facts and field names belong in the correction. Names stay in the masked tool messages.
       const figures = tables.map(r => ({
@@ -523,7 +561,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
           [c.key, r.rows.reduce((n, row) => n + Math.round(Number(row[c.key]) * 100), 0) / 100])),
       }));
       messages.push({ role: "assistant", content: wrapToolResult(final) }, {
-        role: "system", content: searched ? "Keep each verified fact in its own short sentence. Remove unsupported dates, years and page numbers even from headings and links. Do not infer a year from the URL. Recheck: " + unknown.join(", ") : "Correct this answer once. Use calculate for any sum, difference or share, with only recorded operands. Otherwise replace unsupported figures or say which could not be verified: " + unknown.join(", ") + ". Exact typed totals: " + JSON.stringify(figures),
+        role: "system", content: searched ? "Keep each verified fact in its own short sentence. Remove unsupported dates, years and page numbers even from headings and links. Do not infer a year from the URL. Recheck: " + unknown.join(", ") : "Correct this answer once. Use calculate for any sum, difference or share, with only values from the records, the user's message or verified steps. Otherwise replace unsupported figures or say which could not be verified: " + unknown.join(", ") + ". Exact typed totals: " + JSON.stringify(figures),
       });
       try {
         remainingTools = tools.filter(t => t.name === "calculate");
@@ -532,23 +570,29 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
           if (call.function.name !== "calculate") continue;
           let args: { values?: number[] };
           try { args = JSON.parse(call.function.arguments); } catch { continue; }
-          if (Array.isArray(args?.values) && args.values.some(n => typeof n === "number" && !supportedNumbers(String(n), facts).includes(n))) continue;
+          if (!Array.isArray(args?.values) || !grounded(args.values, facts)) continue;
           const result = await runTool(toolCtx, remainingTools, call, [], [], boundary);
-          const { value } = JSON.parse(result);
-          if (typeof value === "number") facts += "\nCalculated amount or percentage: " + value;
+          const data = JSON.parse(result);
+          if (typeof data.value === "number") {
+            rememberCalculation(data);
+            facts += "\nCalculated amount or percentage: " + data.value;
+          }
         }
         if (corrected.content && !corrected.toolCalls.length) ({ text: final, items } = splitAnswer(corrected.content));
       } catch (e) {
         if (!(e instanceof AssistantOffline)) throw e;
       }
       if (!searched) {
-        const corrected = checkedAnswer(final, facts, tables, text);
+        const corrected = checkedAnswer(final, facts, tables, proof());
         const stats = cards.flatMap(c => c.type === "report" ? c.stats : []).filter(s => /\d/.test(s.value));
         final = corrected === final || !stats.length ? corrected
           : [corrected.startsWith("I couldn’t verify") ? "" : corrected, stats.slice(0, 4).map(s => s.label + " " + s.value).join(" · ")]
             .filter(Boolean).join("\n\n");
       }
     }
+    // Let the actual comparison stand on its own if the model starts with a conflicting verdict.
+    if (usedRecords && /\b(?:shortfall|excess|not enough|would not fit|over capacity)\b/i.test(final))
+      final = final.replace(/^(?:\*\*)?Yes[.!](?:\*\*)?\s+/i, "");
   } catch (e) {
     if (!(e instanceof AssistantOffline)) throw e;
     const completed = workResults.all().filter(r => r.source.tool === "query_data").map(r => {
@@ -589,6 +633,15 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
         toolCtx.denied = true;
         final = limit;
       }
+    }
+    const personalPayments = workResults.all().some(r => ["payments", "statement"].includes(String(r.source.args.dataset)));
+    if (personalPayments && !toolCtx.denied) {
+      const labels = [final, ...cards.flatMap(c => c.type === "file" ? [c.name] : [])].join("\n");
+      if (/\b(?:cent(?:re|er)[- ](?:wide|finance|collections?|receipts?|payments?)|all (?:branches|students|learners))\b/i.test(labels)) {
+        final = "I can only show payments for " + family.student.name + ". The office can check centre totals.";
+        toolCtx.denied = true;
+        cards.length = 0;
+      } else final += "\n\nPayments for " + family.student.name + " only.";
     }
     const own = [family.student.name, scope.userName].map(n => n.toLowerCase());
     if (toolCtx.otherLearner || boundary.namesIn(final).some(n => n.includes(" ") && !own.some(name => name.includes(n.toLowerCase())))) {
