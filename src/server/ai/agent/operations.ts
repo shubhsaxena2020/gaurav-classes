@@ -202,6 +202,8 @@ const onScreen: Record<string,string> = {
   "fees/close": "Review the cash totals and close or reopen the day on this page.",
   "fees/payments": "Find the receipt, open its ledger and review the refund there.",
   ai: "Review branch access and change AI switches on the AI page.",
+  backup: "The owner can download a ZIP with JSON and CSV copies of each table. It excludes password hashes, sessions and uploaded files. Keep it private.",
+  "system/live": "Open Live setup to check Google, your channel, streaming, Meet and WhatsApp. Running a test requires your action there.",
   system: "Review system settings on the System page.",
   imports: "Check the column mapping and review the rows on the Imports page.",
 };
