@@ -62,6 +62,21 @@ export function suppliedCalculation(answer: string, supplied: string) {
 }
 
 /** Compare numeric values, allowing both Indian and international digit grouping. */
+/** Removing a line can leave a heading, a "Label:" or a table header with nothing below it. */
+function withoutEmptyParts(text: string) {
+  const level = (line = "") => /^#{1,6}(?=\s)/.exec(line)?.[0].length ?? 0;
+  const separator = (line = "") => /^\|[- :|]+\|\s*$/.test(line);
+  const lines = text.split("\n"), kept: string[] = [];
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i], next = kept.find(l => l.trim());
+    if (separator(line) && !kept[0]?.startsWith("|")) { i--; continue; }
+    if (level(line) && (!next || level(next) && level(next) <= level(line))) continue;
+    if (!level(line) && /:\s*$/.test(line) && (!next || level(next) || !kept[0].trim() && !/^\s*(?:[-*|]|\d+[.)])/.test(next))) continue;
+    kept.unshift(line);
+  }
+  return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 export function checkNumbers(answer: string, evidence: string, tables = cardTables(evidence), supplied = "") {
   const known = new Set(Array.from(evidence.replace(calendar, " ").matchAll(quantity), m => value(m[2])));
   // Derive only within one row. A flattened list of unrelated figures has no units or relationships.
@@ -128,12 +143,8 @@ export function checkNumbers(answer: string, evidence: string, tables = cardTabl
     }
     return valid;
   });
-  let text = kept.join("").trim();
-  if (unknown.size) {
-    text = text.replace(/^\|[^\n]+\|\n\|[- :|]+\|[ \t]*(?:\n(?!\|)|$)/gm, "")
-      .replace(/^(?:#{1,6}\s+.*|[^\n]*:)\s*$(?=\n\n|$)/gm, "").trim();
-  }
-  return { unknown: [...unknown], text };
+  const text = kept.join("").trim();
+  return { unknown: [...unknown], text: unknown.size ? withoutEmptyParts(text) : text };
 }
 
 export { cleanLinks, recordClaim, webAnswer } from "./evidence";
