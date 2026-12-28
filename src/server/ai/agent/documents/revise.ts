@@ -6,6 +6,7 @@ import { branchCond } from "@/server/scope";
 import type { ToolCtx } from "../tools";
 import { datasetsFor } from "../data";
 import { WorkResults } from "../work";
+import { records } from "./presets";
 import { replay } from "./replay";
 import { fileRequest, fileSpec, type Spec } from "./spec";
 import type { z } from "zod";
@@ -30,14 +31,18 @@ export async function revise(ctx: ToolCtx, request: Request) {
       const batches = [...new Set(source.rows.map(row => String(row.batch ?? "")).filter(Boolean))];
       const value = change.batch.trim().toLowerCase();
       const exact = batches.find(b => b.toLowerCase() === value);
-      const choices = batches.filter(b => b.toLowerCase().includes(value));
-      if (!exact && choices.length !== 1) throw new UserError("Choose one batch from this file by its full name.");
-      const batch = exact ?? choices[0];
-      source.rows = source.rows.filter(row => row.batch === batch);
+      const choices = exact ? [exact] : batches.filter(b => b.toLowerCase().startsWith(value + " "));
+      if (!choices.length) {
+        const partial = batches.filter(b => b.toLowerCase().includes(value));
+        if (partial.length !== 1) throw new UserError("Choose one batch from this file by its full name.");
+        choices.push(partial[0]);
+      }
+      source.rows = source.rows.filter(row => choices.includes(String(row.batch)));
       const args = source.source.args;
       const filters = Array.isArray(args.filters) ? args.filters.filter(f => f.column !== "batch") : [];
-      args.filters = [...filters, { column: "batch", op: "is", value: batch }];
-      table.caption = batch;
+      args.filters = [...filters, choices.length === 1 ? { column: "batch", op: "is", value: choices[0] }
+        : { column: "batch", op: "in", value: choices }];
+      table.caption = choices.join(", ");
       spec.subtitle = undefined;
     }
     const remove = new Set(change.remove_columns?.map(s => s.toLowerCase()));
@@ -78,7 +83,36 @@ export async function revise(ctx: ToolCtx, request: Request) {
 // Contact numbers are read for the export only. They never enter the model's result cache.
 export async function fileResults(ctx: ToolCtx, spec: Spec) {
   const results = new WorkResults();
-  for (const r of ctx.results?.all() ?? []) {
+  for (let r of ctx.results?.all() ?? []) {
+    const args = r.source.args;
+    const uses = spec.blocks.filter(b => "ref" in b && b.ref.toUpperCase() === r.ref);
+    if (r.source.tool === "query_data" && uses.length === 1) {
+      const block = uses[0];
+      const filters = Array.isArray(args.filters) ? args.filters : [];
+      const range = filters.find(f => f.column === "date" && f.op === "between" && Array.isArray(f.value));
+      if (block.type === "daily_receipts" && args.dataset === "payments" && (args.measures || filters.some(f => f.column === "kind"))) {
+        // The closing register accounts for both directions, retaining all date, mode and person filters.
+        r = { ...await records(ctx, "payments", { from: args.from, to: args.to, period: args.period,
+          filters: filters.filter(f => f.column !== "kind") }), ref: r.ref };
+      } else if (block.type === "table" && args.dataset === "payments" && !args.measures &&
+          spec.format === "xlsx" && !("revisionLabel" in ctx) && block.columns &&
+          ["student", "mode", "received", "refunded", "net"].every(k => block.columns?.includes(k)) &&
+          !block.columns.includes("receipt")) {
+        // Each transaction on a closing sheet needs a reference for reconciliation.
+        if (!r.columns.some(c => c.key === "receipt"))
+          r = { ...await records(ctx, "payments", { ...args, columns: undefined }), ref: r.ref };
+        block.columns = ["receipt", ...block.columns];
+      } else if (block.type === "table" && block.register_month && args.dataset === "enrolments") {
+        // The month labels the blank columns. Joining dates don't define the class roll.
+        const roster = filters.filter(f => f.column !== "date");
+        if (!roster.some(f => f.column === "status")) roster.push({ column: "status", op: "is", value: "active" });
+        r = { ...await records(ctx, "enrolments", { columns: args.columns, filters: roster }), ref: r.ref };
+      } else if (args.dataset === "classes" && !args.measures && args.period && range && block.type === "table") {
+        // A session ending today would truncate an explicitly dated future timetable.
+        const [from, to] = range.value;
+        r = { ...await records(ctx, "classes", { ...args, period: undefined, from, to }), ref: r.ref };
+      }
+    }
     // Dataset descriptions instruct the model. Keep the actual dates and filters in the file.
     const instructions = r.source.tool === "query_data" &&
       datasetsFor(ctx.scope.role).find(d => d.name === r.source.args.dataset)?.description;

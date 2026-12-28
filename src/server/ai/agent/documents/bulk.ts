@@ -1,14 +1,16 @@
 import { createFile } from "./store";
-import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import { zipSync } from "fflate";
 import { z } from "zod";
 import type { DB } from "@/db";
-import { agentWork as work, attendanceMonthly as attendance, attempts, batches, branches as centres, enrolments, students, tests } from "@/db/schema";
+import { agentWork as work, attendanceMonthly as attendance, batches, branches as centres, enrolments, students } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
 import { formatDate, todayIST } from "@/lib/money";
 import { workableBatches } from "@/server/access";
 import { balances } from "../datasets/records";
+import { examRows } from "../datasets/scores";
+import { submissions } from "../datasets/learning";
 import { studentPage } from "./student-page";
 import { cleanHeader, letterhead } from "./letterhead";
 import type { DocumentSpec } from "./spec";
@@ -89,27 +91,28 @@ async function lookup(db: DB, scope: Scope, id: string) {
 async function studentDocument(ctx: ToolCtx, batch: { name: string; id: string }, month: string, studentId?: string) {
   const { db, now, scope } = ctx;
   const r = roster(db, scope.branchIds);
-  const rows = await db.select({ name: r.student, id: r.studentId, enrolment: r.enrolment, a: attendance }).from(r)
-    .leftJoin(attendance, and(eq(attendance.studentId, r.studentId), eq(attendance.batchId, r.id), eq(attendance.month, month)))
+  const rows = await db.select({ name: r.student, id: r.studentId, enrolment: r.enrolment }).from(r)
     .where(and(eq(r.id, batch.id), studentId ? eq(r.studentId, studentId) : undefined)).orderBy(asc(r.student), asc(r.studentId));
-  const from = new Date(month + "-01T00:00:00+05:30");
-  const until = new Date(from);
-  until.setUTCDate(until.getUTCDate() + new Date(Date.UTC(+month.slice(0, 4), +month.slice(5), 0)).getUTCDate());
-  const results = await db.select({ student: attempts.studentId, test: tests.title, score: attempts.scoreHundredths,
-    max: sql<number>`(select sum(marks)::int from test_questions where test_id = ${tests.id})` })
-    .from(attempts).innerJoin(tests, eq(tests.id, attempts.testId)).where(and(eq(tests.batchId, batch.id),
-      inArray(tests.branchId, scope.branchIds), isNull(tests.deletedAt), eq(tests.status, "published"), gte(tests.endsAt, from),
-      lt(tests.endsAt, until), lte(tests.endsAt, now), lte(tests.resultsPublishedAt, now), isNotNull(attempts.submittedAt),
-      isNotNull(attempts.scoreHundredths))).orderBy(asc(tests.endsAt));
-  const scores = Map.groupBy(results, t => t.student);
   if (!rows.length) throw new UserError("This batch no longer has matching active students.");
+  const first = new Date(month + "-01");
+  first.setUTCMonth(first.getUTCMonth() - 2);
+  const history = Map.groupBy(await db.select().from(attendance).where(and(eq(attendance.batchId, batch.id),
+    inArray(attendance.studentId, rows.map(r => r.id)), gte(attendance.month, first.toISOString().slice(0, 7)),
+    lte(attendance.month, month))).orderBy(asc(attendance.month)), a => a.studentId);
+  const range = { batchIds: [batch.id], studentIds: studentId ? [studentId] : undefined, from: month + "-01", to: todayIST(now) };
+  const { marks, parts } = await examRows(ctx, range, undefined, true, true);
+  const tests = Map.groupBy(marks.sort((a, b) => String(a.date).localeCompare(String(b.date))), t => t.student_id);
+  const topics = Map.groupBy(parts, t => t.student_id);
+  const homework = Map.groupBy(can(scope.role, "homework.manage") ? (await submissions(ctx, undefined, range))
+    .filter(r => r.date.startsWith(month)) : [], h => h.student_id);
   const fees = new Map(can(scope.role, "fees.view") ? (await balances(ctx, studentId)).map(r => [r.fee.enrolment_id, r.fee]) : []);
   const doc: DocumentSpec = { title: "Student reports · " + month, studentPages: true,
     date: formatDate(todayIST(now)), blocks: [] };
   for (const row of rows) {
     if (doc.blocks.length) doc.blocks.push({ type: "page_break" });
-    doc.blocks.push(...studentPage({ name: row.name, batch: batch.name, month, attendance: row.a,
-      tests: scores.get(row.id) ?? [], fees: fees.get(row.enrolment) }));
+    doc.blocks.push(...studentPage({ name: row.name, batch: batch.name, month, attendance: history.get(row.id) ?? [],
+      tests: tests.get(row.id) ?? [], topics: topics.get(row.id) ?? [], homework: homework.get(row.id) ?? [],
+      fees: fees.get(row.enrolment) }));
   }
   return { doc, names: rows.map(r => r.name) };
 }

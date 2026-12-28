@@ -47,6 +47,7 @@ export function printLayout(spec: Spec, blocks: Block[], date: string, centre = 
     throw new UserError("Read timetable for the requested batch with query_data, then use a table with weekday, start, end, subject, teacher and room. Only use blank for an explicitly blank poster.");
   const fields = spec.blocks.flatMap(b => b.type === "fields" ? b.labels.map((label, i) => ({ label, value: b.values?.[i] ?? "" })) : []);
   const signs = spec.blocks.flatMap(b => b.type === "signatures" ? b.labels : []);
+  if (layout === "form" && spec.blocks.some(b => b.type === "table" && !spec.blank)) return;
   const roster = certificate ? grids[0] : undefined;
   if (roster && (!roster.rows.length || roster.rows.length > 500)) throw new UserError("Choose between one and 500 certificate recipients.");
   const pages = (roster?.rows ?? [[]]).map(row => {
@@ -68,9 +69,11 @@ export function printLayout(spec: Spec, blocks: Block[], date: string, centre = 
       const recipient = get(/^(awarded to|name|student|student name|recipient)$/i);
       add("name", recipient, 60, Math.min(30, Math.max(12, Math.floor((landscape ? 2250 : 1500) / recipient.length))));
       const rank = roster?.columns.findIndex(c => c.key === "rank") ?? -1;
+      const reason = fields.find(f => /recognition|achievement|reason|contribution/i.test(f.label))?.value;
+      const subject = get(rank >= 0 ? /^test$/i : /^(course|programme|batch)$/i);
       add("text", rank >= 0 ? "secured rank " + row[rank] + " in" :
-        spec.blocks.find(b => b.type === "paragraph")?.text || "has successfully completed", 34, 15);
-      add("section", get(rank >= 0 ? /^test$/i : /^(course|programme|batch)$/i), 43, 21);
+        reason || spec.blocks.find(b => b.type === "paragraph")?.text || "has successfully completed", 44, 15);
+      if (!reason || !subject.startsWith("___")) add("section", subject, 43, 21);
       add("text", fields.find(f => /date/i.test(f.label))?.value || date, 34, 13);
       fill(room - 56);
       signature(["Course teacher", "Centre head"]);
