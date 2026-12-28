@@ -7,7 +7,7 @@ import { addDays, isRealDate, todayIST } from "@/lib/money";
 import { preferences, expandAlias } from "../preferences";
 import { matchRank } from "../resolve";
 import { and, isNull, sql } from "drizzle-orm";
-import { students as roster, batchTeachers } from "@/db/schema";
+import { students as roster, batchTeachers, batches } from "@/db/schema";
 import { workableBatches } from "../../../access";
 import { branchCond } from "../../../scope";
 import { viewer } from "./family";
@@ -141,6 +141,7 @@ function aggregate(input: Row[], columns: Column[], q: Query, basis: string[]) {
         value = attendancePercent(lessons-absent,0,absent);
       } else if (fn === "count") value = k === "*" ? members.length : vs.length;
       else if (fn === "count_distinct") value = new Set(vs).size;
+      else if (fn==="sum" && !members.length && q.dataset==="payments") value=0;
       else if (vs.length) {
         if (fn === "min" || fn === "max") value = vs.reduce((a, b) => (fn === "max" ? compare(a, b) > 0 : compare(a, b) < 0) ? a : b);
         else {
@@ -233,19 +234,24 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
     q = {...q,filters:q.filters.map(f=>f.column!=="batch" ? f : {...f,value:Array.isArray(f.value)?f.value.map(expand):expand(f.value)})};
   }
   const filters = [...(q.filters ?? [])];
-  if (["test_results", "topics", "attendance", "batch_attendance", "submissions"].includes(ds.name) &&
+  if (["test_results", "topics", "attendance", "batch_attendance", "submissions", "payments", "fees", "instalments"].includes(ds.name) &&
       ctx.scope.role !== "parent" && ctx.scope.role !== "student") {
     for (const f of [...filters]) {
       if (!["student", "student_id", "batch", "batch_id"].includes(f.column) || !["is", "in", "contains"].includes(f.op)) continue;
+      if (["fees","instalments"].includes(ds.name) && (!f.column.startsWith("student") || f.op!=="is")) continue;
       findColumn(ds.columns, f.column);
       const pupil = f.column.startsWith("student");
       const choices = pupil ? await ctx.db.select({ id: roster.id, name: roster.name }).from(roster).where(and(
         branchCond(ctx.scope, roster.branchId), isNull(roster.deletedAt), ctx.scope.role === "teacher" ?
           sql`exists(select from enrolments en join ${batchTeachers} bt on bt.batch_id=en.batch_id where en.status='active' and en.student_id=students.id and bt.teacher_id=${ctx.scope.userId})` : undefined))
+        : ds.name==="payments" ? await ctx.db.select({id:batches.id,name:batches.name}).from(batches).where(branchCond(ctx.scope,batches.branchId))
         : await workableBatches(ctx.db, ctx.scope);
       const options = choices.map(r => ({ id: r.id, [f.column]: f.column.endsWith("_id") ? r.id : r.name }));
-      const ids = filtered(options, ds.columns, [f], basis).map(r => String(r.id));
+      const labels: string[] = [];
+      const ids = filtered(options, ds.columns, [f], labels).map(r => String(r.id));
       const key = pupil ? "studentIds" : "batchIds";
+      if (["fees","instalments"].includes(ds.name) && ids.length!==1) continue;
+      basis.push(...labels);
       range[key] = range[key]?.filter(id => ids.includes(id)) ?? ids;
       filters.splice(filters.indexOf(f), 1);
     }
