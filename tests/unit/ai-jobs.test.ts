@@ -94,6 +94,7 @@ for (const [index,[msg,args,rows,undo,name="do_action"]] of jobs.entries()){
     try {
       expect(await count(rows)).toBe(0);
       const card=await preview(owner,msg,model ?? script(name,args));
+      if ((args as { action?: string }).action === "decide_request") expect(card.preview.title).toMatch(/^Approve request/);
       if(live && index===0) expect(["do_action","add_student"]).toContain(card.tool);
       else expect(card.tool).toBe(name);
       expect(JSON.stringify(card.preview.lines)).toMatch(/→|Balance before| to absent/);

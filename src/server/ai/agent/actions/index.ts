@@ -8,7 +8,6 @@ import { listPayments } from "../../../fees";
 import { AuthzError, UserError } from "@/lib/errors";
 import { saveStudentEdits, studentsById } from "../../../students";
 import { isUuid } from "../../../access";
-import { readOnlyRequest } from "../change-request";
 import { aiScope } from "../call";
 import { defineTool, registerTool, type Prepared, type ToolCtx } from "../tools";
 import { Ask, type Plan, type Undo } from "./base";
@@ -130,6 +129,12 @@ async function build(c: ToolCtx, req: Request) {
   }
   if (!plans.length) throw new Ask("No matching records. Which records should change?");
   const lines = plans.map((p) => p.line);
+  const decisions = new Set(rows.map(row => row.decision));
+  if (decisions.size > 1) throw new Ask("Prepare approvals and rejections separately.");
+  const decision = rows[0].decision;
+  const title = decision === "approve" || decision === "reject"
+    ? (decision === "approve" ? "Approve " : "Reject ") + (req.action === "moderate_note" ? "note" : "request")
+    : e.purpose;
   const digest = createHash("sha256")
     .update(
       JSON.stringify(
@@ -142,7 +147,7 @@ async function build(c: ToolCtx, req: Request) {
   const preview: Preview = {
     kind: "preview",
     payload: { ...req, child: c.child, digest },
-    preview: { title: (prior ? "Undo · " : "") + e.purpose + (lines.length > 1 ? " (" + lines.length + ")" : ""), lines },
+    preview: { title: (prior ? "Undo · " : "") + title + (lines.length > 1 ? " (" + lines.length + ")" : ""), lines },
   };
   return { preview, plans, scope:ctx.scope };
 }
@@ -164,8 +169,8 @@ registerTool(
         if (!screen && req.action !== "undo") entry(ctx, req.action);
         if (screen && req.action!=="refund") return onScreen(ctx,req.action);
         const values = Array.isArray(req.values) ? req.values : [req.values];
-        if (readOnlyRequest(ctx.userText ?? "", ctx.recentUserText, !!ctx.tainted || !!ctx.attachments?.length, req.action, values))
-          return { kind: "error", message: "Please ask for this change in your own message." };
+        if ((ctx.tainted || ctx.attachments?.length) && values.length > 1)
+          return { kind: "error", message: "Prepare one change per call so each can be checked and confirmed separately." };
         if (screen) return onScreen(ctx,req.action,values[0]?.receipt);
         return (await build(ctx, req)).preview;
       } catch (e) {

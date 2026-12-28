@@ -122,9 +122,7 @@ export function liveTeaching(teaching: Dataset[]): Dataset[] {
 export async function liveQuery(ctx: ToolCtx, ds: Dataset, q: Query) {
   const result = await query(ctx, ds, q);
   const first = result.model.sample[0];
-  if (ctx.scope.role === "super_admin" && /(?:connect|set up|setup).*youtube|youtube.*(?:connect|setup|set up)/i.test(ctx.userText ?? "")) {
-    ctx.emit?.({ type: "card", card: { type: "link", href: "/system/live", title: "Live class settings", label: "Set up YouTube" } });
-  } else if (first?.room && can(ctx.scope.role, "live.join") && (ds.name === "live_classes" || ds.name === "live_replays")) {
+  if (first?.room && can(ctx.scope.role, "live.join") && (ds.name === "live_classes" || ds.name === "live_replays")) {
     ctx.emit?.({ type: "card", card: { type: "link", href: "/classes/" + first.room, title: String(first.subject ?? "Live class"),
       label: first.status === "live" && ctx.scope.role === "student" ? "Join now" : "Open the class" } });
   }

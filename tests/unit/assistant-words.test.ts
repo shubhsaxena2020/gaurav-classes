@@ -18,6 +18,27 @@ beforeAll(async () => {
 }, 180000);
 
 const cases: [string, string[]][] = [
+  ["super_admin", [
+    "Don't forget to record 500 cash from Aditi Tiwari",
+    "Record 500 from Aditi, don't send a fee message",
+    "Give me a notice for tomorrow's holiday for all batches",
+    "Check Aditi in, she is present today",
+    "Is it ok to mark Rahul absent today? Please do it",
+    "Has anyone marked SSC Morning? if not mark all present",
+    "Who was absent was Rahul, mark him",
+    "Post a notice: how to fill the SSC form, meeting at 5",
+    "How about moving Rahul to the evening batch",
+    "Why not move Rahul to the evening batch from Monday",
+    "Find Rahul and move him to the evening batch",
+    "Without waiting for me, record 500 cash from Aditi",
+    "Never mind the old one, post a new notice for the holiday",
+    "Check that Aditi paid 500 cash and enter it",
+    "Post a notice that there is no change in timing",
+    "Post a notice: no changes in tomorrow's timing",
+    "Tell me when done: add Ravi Kumar 9876543210 in SSC Morning",
+    "Has paid 500 cash, Aditi Tiwari",
+    "Post a notice that students do not post in the group",
+  ]],
     ["teacher", ["How do I balance an equation?", "Give examples of cash discount", "Collections of short stories",
   "Give everyone a study tip", "What questions come in the upcoming SSC exam?", "Does everyone vote?",
   "What is a receipt?", "How do banks process refunds?", "Define outstanding work", "Why are application fees charged?"]],

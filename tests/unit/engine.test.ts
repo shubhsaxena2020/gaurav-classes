@@ -59,6 +59,33 @@ describe("streaming assistant", () => {
     expect(JSON.stringify(card?.preview)).toContain("1234");
   });
 
+  it("flags external details, keeps the message visible and separates changes", async () => {
+    const attachment = await saveAttachment(db, owner, new File(["Closed on Friday."], "notice.txt"));
+    const answer = await propose(owner, "post_notice", { title: "Friday", body: "Closed on Friday.", target: "all" },
+      "Post a notice that there is no change in timing", [attachment.id]);
+    const card = answer.cards.find(c => c.type === "preview");
+    expect(card?.preview.warnings?.join(" ")).toContain("attachment");
+    expect(card?.preview.lines).toContainEqual({ label: "Message", value: "Closed on Friday." });
+    const tool = toolsFor("super_admin").find(t => t.name === "do_action")!;
+    expect(await tool.prepare({ ...ctx(owner), tainted: true }, { action: "add_student", values: [{}, {}] }))
+      .toMatchObject({ kind: "error", message: expect.stringContaining("separately") });
+  });
+
+  it("names the existing owner of a shared mobile even when the model accepts a duplicate", async () => {
+    const [existing] = await db.select().from(students).where(eq(students.name, "Aditi Tiwari"));
+    const result = await propose(desk, "add_student", { name: "Riya Kapoor", phone: existing.phone, allowDuplicatePhone: true });
+    const preview = result.cards.find(c => c.type === "preview");
+    expect(preview?.preview.lines).toContainEqual({ label: "Shared mobile", value: "This phone number already belongs to " + existing.name });
+  });
+
+  it("uses the linked learner when the planner leaves the report name blank", async () => {
+    const reply = await propose(student, "person_report", { name: "", kind: "student" }, "My results");
+    expect(reply.cards.some(c => c.type === "report")).toBe(true);
+    const other = await runTurn({ ...ctx(student), llm: { ...scriptedLlm(), chat: async () =>
+      ({ content: "I cannot show Aman Shukla.", toolCalls: [] }) } }, "Can I see another learner?");
+    expect(other.text).not.toContain("Aman Shukla");
+  });
+
   it("keeps raw join keys out of visible query tables", async () => {
     const result = await propose(teacher, "query_data", { dataset: "tests", show: true }, "List my tests");
     const report = result.cards.find(c => c.type === "report");
@@ -186,6 +213,8 @@ describe("streaming assistant", () => {
       expect(await confirmPending(db, teacher, p!.actionId)).toMatchObject({ ok: true });
     }
     expect((await library())?.items[0].visibility).toBe("live");
+    const notes = await propose(student, "open_page", { page: "learn/notes" }, "Where is our study material?");
+    expect(notes.cards).toContainEqual(expect.objectContaining({ href: "/learn/notes", text: expect.stringContaining((await library())!.items[0].title) }));
     const live = await propose(teacher, "start_live_class", { batch, title: "Maths review" });
     expect(live.outcome).toBe("preview");
   });

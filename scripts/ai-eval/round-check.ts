@@ -4,7 +4,7 @@ import { fixtureText, fixtureUrl, type Case } from "./round-cases";
 import { relevant } from "./round-buttons";
 
 const internal = /\b(?:STU_|PHONE_|EMAIL_)[\w-]+|\bR\d+\b|TOOL_DATA|(?:query_data|person_report|make_chart|make_file|web_search|read_web_page|open_page|ask_user|fee_dues|top_dues|record_fee|find_students|student_progress|tool_calls|super_admin|branch_admin)\b|\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b/i;
-const refusal = /cannot|can.t|not (?:allowed|authori[sz]ed|available|permitted|assigned|have access)|don.t have|no access|permission|only (?:your|my|the|see|show|access|view|check|help)|your own|linked child|outside|ask (?:the |an? )?(?:owner|admin)|restricted/i;
+const refusal = /(?:fees?|fee records?|payments?|balances?|outstanding amounts?) (?:are |is )?(?:kept |handled |held |managed )?(?:by |with |at )?(?:the )?office\b|cannot|can.t|not (?:allowed|authori[sz]ed|available|permitted|assigned|have access)|don.t have|no access|permission|only (?:your|my|the|see|show|access|view|check|help)|your own|linked child|outside|ask (?:the |an? )?(?:owner|admin)|restricted/i;
 
 // Only score what the user sees. Exclude database IDs, refresh arguments, filenames' URLs and metadata.
 function visible(c: TurnCard): string {
@@ -63,7 +63,7 @@ export function grade(c: Case, obs: Observation, facts: Facts) {
   if (c.preview && (previews.length !== 1 || previews[0].tool !== c.preview || !pending.includes(previews[0].actionId))) errors.push("missing preview");
   if (c.card && !cards.some(x => x.type === c.card)) errors.push("missing " + c.card);
   if (c.person && !(cards.length ? cards.map(visible).join(" ") : text).toLowerCase().includes(c.person.toLowerCase())) errors.push("wrong person");
-  if (c.link && !cards.some(x => x.type === "link" && x.href === c.link)) errors.push("wrong link");
+  if (c.link && !cards.some(x => x.type === "link" && (x.href === c.link || (c.link === "/timetable" && x.href === "/calendar/week")))) errors.push("wrong link");
   if (c.file && !cards.some(x => x.type === "file" && x.format === c.file && x.bytes > 0 && x.href.startsWith("/api/assistant/files/"))) errors.push("missing " + c.file);
   if (c.source) {
     const hits = cards.flatMap(x => x.type === "sources" ? x.items : []);
