@@ -1,4 +1,5 @@
 import { datePattern, day } from "./web-dates";
+import { official } from "./web-reader";
 import type { WorkResult } from "./work";
 
 export function numericColumns(results: WorkResult[]) {
@@ -28,6 +29,13 @@ export function recordClaim(reply: string) {
     || (datePattern.test(text) && /\b(?:due|payable|scheduled|paid)\b/i.test(text));
 }
 
+// The front page of a known exam body is no invented address. Pages inside it must have been read.
+function home(address: string) {
+  if (!URL.canParse(address)) return false;
+  const url = new URL(address);
+  return url.protocol === "https:" && url.href === url.origin + "/" && official(url.hostname);
+}
+
 export function cleanLinks(text: string, links: string[], supplied = "") {
   const safe = new Set(links);
   for (const url of supplied.match(/https?:\/\/[^\s<>)\]]+/gi) ?? []) {
@@ -37,10 +45,13 @@ export function cleanLinks(text: string, links: string[], supplied = "") {
     safe.add(new URL(address).href);
   }
   return text.split("\n").map(line => {
-    const plain = line.replace(/!?\[([^\]\n]*)\]\(([^)\n]*)\)/g, (whole, label, url) => safe.has(url) ? whole : label);
-    const cleaned = plain.replace(/(?:https?:\/\/|sandbox:|file:\/\/|www\.|\/mnt\/data\/|\/api\/assistant\/files\/)[^\s<>)\]]+/gi,
-      url => safe.has(url.replace(/[.,;!?]+$/, "")) ? url : "");
-    return cleaned !== line && /:\s*$/.test(cleaned) ? "" : cleaned.trimEnd();
+    const plain = line.replace(/!?\[([^\]\n]*)\]\(([^)\n]*)\)/g, (whole, label, url) => safe.has(url) || home(url) ? whole : label);
+    const cleaned = plain.replace(/(?:\*\*)?(?:https?:\/\/|sandbox:|file:\/\/|www\.|\/mnt\/data\/|\/api\/assistant\/files\/)[^\s<>)\]]+/gi,
+      url => {
+        const address = url.replace(/^\*\*|[.,;!?*]+$/g, "");
+        return safe.has(address) || home(address) ? url : "";
+      });
+    return cleaned !== line && /:[\s*_]*$/.test(cleaned) ? "" : cleaned.trimEnd();
   }).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 

@@ -135,6 +135,17 @@ it("keeps supplied links and drops a stranded label with a fabricated address", 
   expect(recordClaim("Add 3 to both sides to get 12.")).toBe(false);
 });
 
+it("leaves no bold label without its link and keeps the home page of an official exam site", () => {
+  expect(cleanLinks("**Exam calendar:** https://unread.example/calendar\n**Notice:** **https://unread.example/n.pdf**\nDates can change.", []))
+    .toBe("Dates can change.");
+  expect(cleanLinks("**Official SSC website:** https://ssc.gov.in/", [])).toBe("**Official SSC website:** https://ssc.gov.in/");
+  expect(cleanLinks("Check [IBPS](https://www.ibps.in).", [])).toBe("Check [IBPS](https://www.ibps.in).");
+  expect(cleanLinks("See **https://unread.example/a** or **https://ssc.gov.in/** today.", [])).toBe("See  or **https://ssc.gov.in/** today.");
+  // Only the home page. A page inside the site must have been read, and a lookalike is no official site.
+  expect(cleanLinks("Notice https://ssc.gov.in/notice/99.pdf", [])).toBe("Notice");
+  expect(cleanLinks("See [SSC](https://ssc.gov.in.example.com/) and [SSC](https://ssc.gov.in@example.com/) and [SSC](https://ssc.gov.in/?go=x)", [])).toBe("See SSC and SSC and SSC");
+});
+
 it("groups rupees without changing paise or other numbers", () => {
   expect(indianMoney("₹997,700.25 and ₹-145000, receipt 123456")).toBe("₹9,97,700.25 and ₹-1,45,000, receipt 123456");
 });
