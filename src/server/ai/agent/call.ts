@@ -10,7 +10,7 @@ import { AI_FAILED_MESSAGE, AI_OFF_MESSAGE, isAiEnabled } from "../service";
 import { AI_DISABLED_MESSAGE, AI_OFFLINE_MESSAGE, agentDisabled, AiOfflineError, chatLlmFromEnv, type ChatLlm, type ChatMessage, type ChatResult, type ToolDef } from "./llm";
 import { Boundary, DataBoundaryError, loggedPrompt, outbound } from "../boundary";
 
-export type AgentCtx = { message?: { reserved: boolean }; signal?: AbortSignal; db: DB; scope: Scope; ip: string; now?: Date; llm?: ChatLlm; /** a turn-wide counter the loop and eval read */ calls?: { n: number }; /** the branch whose data this call uses: its switch must be on, and the call is booked to it */ branchId?: string; /** names that must not reach the model or the log (the rows the tools returned) */ names?: Set<string>; /** the run's data boundary (opaque references, local rehydration). Made from `names` when not given. */ boundary?: Boundary };
+export type AgentCtx = { message?: { reserved: boolean; warning?: string }; signal?: AbortSignal; db: DB; scope: Scope; ip: string; now?: Date; llm?: ChatLlm; /** a turn-wide counter the loop and eval read */ calls?: { n: number }; /** the branch whose data this call uses: its switch must be on, and the call is booked to it */ branchId?: string; /** names that must not reach the model or the log (the rows the tools returned) */ names?: Set<string>; /** the run's data boundary (opaque references, local rehydration). Made from `names` when not given. */ boundary?: Boundary };
 
 export class AssistantOffline extends UserError {}
 
@@ -63,9 +63,18 @@ export async function assertWithinCap(db: DB, userId: string, feature: keyof typ
   const configured = Number(process.env.AI_BRANCH_DAILY_LIMIT);
   const limit = Number.isSafeInteger(configured) && configured > 0 ? configured : 5000;
   const midnight = new Date(todayIST(now) + "T00:00:00+05:30");
-  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(aiCalls)
-    .where(and(eq(aiCalls.branchId, branchId), eq(aiCalls.feature, feature), gte(aiCalls.createdAt, midnight)));
+  const daily = Number(process.env.AI_USER_DAILY_LIMIT);
+  const personal = Number.isSafeInteger(daily) && daily > 0 ? daily : 300;
+  const [{ n, mine }] = await db.select({
+    n: sql<number>`count(*) filter (where ${aiCalls.branchId} = ${branchId})::int`,
+    mine: sql<number>`count(*) filter (where ${aiCalls.userId} = ${userId})::int`,
+  }).from(aiCalls).where(and(eq(aiCalls.feature, feature), gte(aiCalls.createdAt, midnight),
+    sql`${aiCalls.createdAt} < ${new Date(+midnight + 86400000).toISOString()}::timestamptz`));
+  if (mine >= personal) throw new UserError("You have reached your daily message limit. Try again at midnight IST.");
   if (n >= limit) throw new UserError("Your branch has reached its daily message limit. Try again at midnight IST.");
+  const remaining = (who: string, left: number, max: number) => left <= 0 || left > Math.max(1, Math.floor(max / 10)) ? "" :
+    who + " " + left + " message" + (left === 1 ? "" : "s") + " left until midnight IST.";
+  return [remaining("You have", personal - mine - 1, personal), remaining("The centre has", limit - n - 1, limit)].filter(Boolean).join(" ");
 }
 
 /** Kill switch and the branch's own switch only (no cost cap). What a stored preview needs at prepare time and at Confirm. */
@@ -89,14 +98,15 @@ export async function assertAiAllowed(db: DB, scope: Scope, feature: "assistant"
  * Checks the caps and books the call in one step. A per-user advisory lock serialises the check and the insert, so parallel requests
  * cannot all pass the check before any of them has a row; the row exists (status "pending") before the provider is called.
  */
-async function reserveCall(db: DB, userId: string, feature: "assistant" | "test_generator", row: typeof aiCalls.$inferInsert, now: Date, chat: boolean): Promise<string> {
+async function reserveCall(db: DB, userId: string, feature: "assistant" | "test_generator", row: typeof aiCalls.$inferInsert, now: Date, message?: AgentCtx["message"]): Promise<string> {
   return db.transaction(async (rawTx) => {
     const tx = rawTx as unknown as DB;
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`gc-ai-cap:${userId}:${feature}`}))`);
     if (feature === "assistant") await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"gc-ai-day:" + row.branchId}))`);
-    await assertWithinCap(tx, userId, feature, now, row.branchId, chat);
+    const warning = await assertWithinCap(tx, userId, feature, now, row.branchId, !!message);
+    if (message) message.warning = warning;
     const [r] = await tx.insert(aiCalls).values({ ...row, status: "pending" }).returning({ id: aiCalls.id });
-    if (chat) await trackTurn(tx, "calls", r.id);
+    if (message) await trackTurn(tx, "calls", r.id);
     return r.id;
   });
 }
@@ -134,7 +144,7 @@ export async function callModel(ctx: AgentCtx, feature: "assistant" | "test_gene
   const message = feature === "assistant" ? ctx.message : undefined;
   const callId = message?.reserved
     ? (await ctx.db.insert(aiCalls).values({ ...row, feature: "assistant_step" }).returning({ id: aiCalls.id }))[0].id
-    : await reserveCall(ctx.db, ctx.scope.userId, feature, row, now, !!message);
+    : await reserveCall(ctx.db, ctx.scope.userId, feature, row, now, message);
   if (message) message.reserved = true;
   if (ctx.calls) ctx.calls.n++;
   try {
@@ -152,7 +162,7 @@ export async function callModel(ctx: AgentCtx, feature: "assistant" | "test_gene
     await ctx.db.update(aiCalls).set({ status: "error", latencyMs: Date.now() - started, error: e instanceof AiProviderError ? e.message.slice(0, 120) : "unexpected error" }).where(eq(aiCalls.id, callId));
     ctx.signal?.throwIfAborted();
     if (e instanceof AiProviderError && /timeout|timed out/i.test(e.message))
-      throw new AssistantOffline("The answer took too long. Please retry or split the request into smaller parts.");
+      throw new AssistantOffline("The answer took too long. Please retry to continue.");
     if (offline || e instanceof AiProviderError) throw new AssistantOffline(AI_OFFLINE_MESSAGE);
     throw new AssistantOffline(AI_FAILED_MESSAGE);
   }

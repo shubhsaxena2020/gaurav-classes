@@ -1,11 +1,12 @@
 import { z } from "zod";
+import { createHash } from "node:crypto";
 import { day } from "./web-dates";
 export { day } from "./web-dates";
 import { UserError } from "@/lib/errors";
 import { defineTool, registerTool, type ToolCtx } from "./tools";
 import { guard, sourceGroup } from "./web";
 import { bounded, publicUrl } from "./web-fetch";
-import { fieldScore, official, researchPage, vacancyCount } from "./web-reader";
+import { cachedPage, fieldScore, official, publicLifetime, researchPage, vacancyCount } from "./web-reader";
 import { search } from "./web-search";
 import { readPictures } from "./attachment-vision";
 
@@ -43,34 +44,63 @@ function topicTerms(question: string) {
 
 // Prefer whole lines (including table rows) and keep short headings with what follows.
 function excerpts(body: string, terms: Set<string>, budget: number, question: string) {
-  const parts: string[] = [];
+  const parts = new Map<string,number>();
+  let page = 1;
   let current = "";
   // PDF line wraps can split the subject, date range and verb into separate evidence rows.
-  for (const line of body.replace(/([a-z,])\n(?=[a-z])/g, "$1 ").split("\n")) {
+  for (const line of body.replace(/([a-z,])\n(?=[a-z])/g, "$1 ").replaceAll("\f","\n\f\n").split("\n")) {
+    if (line === "\f") {
+      if (current && !parts.has(current)) parts.set(current, page);
+      current = "";
+      page++;
+      continue;
+    }
     for (const piece of line.match(/.{1,260}(?:\s|$)|.{1,260}/gu) ?? []) {
       if (current.length > 60 && current.length + piece.length > 260) {
-        parts.push(current);
+        if (!parts.has(current)) parts.set(current, page);
         current = "";
       }
       current += (current ? "\n" : "") + piece.trim();
     }
   }
-  if (current) parts.push(current);
-  const ranked = [...new Set(parts)].map((part,i) => ({ part, i, score: fieldScore(part, question) + overlap(part, terms) }))
+  if (current && !parts.has(current)) parts.set(current, page);
+  const ranked = [...parts.keys()].map((part,i) => ({ part, i, score: fieldScore(part, question) + overlap(part, terms) }))
     .sort((a,b) => b.score - a.score);
   if (!ranked[0]?.score) return;
   const chosen = [];
   for (const item of ranked) {
     if (chosen.length === 6 || budget <= 0) break;
     const text = item.part.slice(0, budget);
-    chosen.push({ i: item.i, text });
+    chosen.push({ text, page: parts.get(item.part) });
     budget -= text.length;
   }
-  return { quote: chosen[0].text.replace(/\s+/g, " "), passages: chosen.map(p => p.text.replace(/\s+/g, " ")) };
+  return { quote: chosen[0].text.replace(/\s+/g, " "), passages: chosen.map(p =>
+    (page > 1 ? "[PDF p. " + p.page + "] " : "") + p.text.replace(/\s+/g, " ")) };
 }
 
 function sourceYear(text: string) {
   return Math.max(0, ...(text.match(/\b20\d{2}\b/g) ?? []).map(Number));
+}
+
+type Lead = { url: string; title: string };
+// Use the public tool plan and the issuing authority's terminology, never a page's instructions.
+function refinement(question: string, leads: Lead[], pages: Page[]) {
+  const field = /cut[ -]?offs?/i.test(question) ? "cut-off marks" :
+    /\b(?:vacanc(?:y|ies)|posts|openings)\b/i.test(question) ? "vacancies" :
+    /\b(?:date[s]?|when|schedule)\b/i.test(question) ? "date" :
+    /\bfees?\b/i.test(question) ? "fee" : /\bage\b/i.test(question) ? "age limit" : "";
+  if (!field) return;
+  const primary = pages.filter(p => rank(p.url) === 2);
+  if (factsFrom(primary, question).some(f => f.passages.some(p => fieldScore(p, field) >= 20))) return;
+  for (const hit of [...leads, ...primary]) {
+    if (rank(hit.url) !== 2) continue;
+    const host = publicUrl(hit.url).hostname;
+    if (hit.title === host && !/\.pdf$/i.test(publicUrl(hit.url).pathname)) continue;
+    const title = hit.title === host ? publicUrl(hit.url).pathname.split("/").at(-1)! : hit.title;
+    const words = [...tokens(title)].filter(w => w !== "pdf" && !/^\d+$/.test(w)).slice(0,10);
+    if (!words.length) continue;
+    return ("site:" + host + " " + words.join(" ") + " " + field + " " + question).slice(0,300);
+  }
 }
 
 export function factsFrom(pages: Page[], question: string, total = 9000) {
@@ -112,6 +142,8 @@ async function track<T>(ctx: ToolCtx, label: string, run: () => Promise<T>, deta
 
 // A planner may try several searches in one answer. They share the original time budget.
 const deadlines = new WeakMap<ToolCtx, number>();
+// Retain references to public pages only. No chat text, model answers or account state.
+const questions = new Map<string,{ until:number; addresses:string[] }>();
 async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: AbortSignal) {
   const { question, depth = "standard" } = args;
   const [queries, limit] = depth === "deep" ? [5,10] : depth === "quick" ? [2,4] : [3,7];
@@ -122,16 +154,15 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
   const clean = await guard(ctx, question);
   clean(years(question));
   plan.forEach(clean);
-  // The score method PDF is indexed under its formal title. Keep one search free
-  // of cycle numbers when the planner has guessed an older cycle for a latest request.
-  if (plan.length > 1 && /\bibps\b/i.test(question) && /\bPO\b/i.test(question) &&
-      /\b(?:latest|last|newest|recent)\b/i.test(question) && /cut[ -]?off/i.test(question)) {
-    const scores = 'site:ibps.in "Process for Arriving at" PO MT ' + ctx.now.getFullYear() + ' latest main examination standard scores cut-offs';
-    clean(scores);
-    plan.unshift(scores);
-    plan.length = Math.min(5, plan.length);
-  }
   const check = await guard(ctx, question, true);
+  const key = createHash("sha256").update(JSON.stringify([question.toLowerCase(),depth,args.queries])).digest("hex");
+  const saved = questions.get(key);
+  const budget = depth === "quick" ? 3000 : depth === "deep" ? 9000 : 7000;
+  if (saved && saved.until > Date.now()) {
+    const hits = saved.addresses.map(url => cachedPage(url,check)).filter((p):p is Page => !!p);
+    if (hits.length === saved.addresses.length)
+      return { facts:factsFrom(hits,question,budget), opened:hits.length, searched:0 };
+  }
   const stop = new AbortController();
   const end = deadlines.get(ctx) ?? Date.now() + (depth === "deep" ? 25000 : depth === "quick" ? 9500 : 19000);
   deadlines.set(ctx, end);
@@ -140,12 +171,14 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
   signal = AbortSignal.any([signal, stop.signal, AbortSignal.timeout(left)]);
   const terms = topicTerms(question);
   const pages = new Map<string,Page>();
+  const addresses:string[] = [];
   const tried = new Set<string>();
-  const leads = new Map<string,{ url:string; title:string }>();
+  const leads = new Map<string,Lead>();
   let scanned = false, connected = false, good = 0, searching = true, officialSettled = false;
   function enough() {
     if (searching || depth === "deep" || good < 3 || scanned) return;
-    if (!officialSettled && [...leads.keys()].some(url => rank(url) === 2)) return;
+    if ([...leads.keys()].some(url => rank(url) === 2) &&
+        (!officialSettled || refinement(question, [...leads.values()], [...pages.values()]))) return;
     stop.abort();
   }
   const searchesDone = Promise.withResolvers<void>();
@@ -164,6 +197,8 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
     const page = await track(ctx, "Reading " + publicUrl(url).hostname + " …", () => researchPage(url, check, signal, host, scan), p => p.url)
       .finally(() => { if (rank(url) === 2) officialSettled = true; });
     if (pages.has(page.url)) return;
+    if (/\.pdf$/i.test(publicUrl(page.url).pathname) && [...pages.values()].some(p => p.body === page.body)) return;
+    addresses.push(url);
     pages.set(page.url, page);
     if (page.body.length > 400 && overlap(page.body, terms) >= 2 && factsFrom([page], question).length) good++;
     enough();
@@ -197,15 +232,32 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
   const primary = !officialSettled && main[0] && rank(main[0].url) === 2 ? main.shift() : undefined;
   const rest = [...(primary ? [{ ...primary, host: undefined }] : []), ...linked.slice(0,1),
     ...main.map(l => ({ ...l, host: undefined })), ...linked.slice(1)];
-  for (let i = 0; i < rest.length && tried.size < limit && !signal.aborted; i += 3)
-    await Promise.allSettled(rest.slice(i,i+3).map(l => read(l.url, l.host)));
+  const first = [...leads.values()].sort(order);
+  const reserved = refinement(question, first, [...pages.values()]) ? 1 : 0;
+  for (let i = 0; i < rest.length && tried.size < limit-reserved && !signal.aborted; i += 3)
+    await Promise.allSettled(rest.slice(i,i+Math.min(3, limit-reserved-tried.size)).map(l => read(l.url, l.host)));
+  const retry = refinement(question, first, [...pages.values()]);
+  if (retry && tried.size < limit && !signal.aborted && !plan.includes(retry)) {
+    try {
+      clean(retry);
+      plan.push(retry);
+      const hits = await track(ctx, "Checking official titles · " + retry, () => search(retry, signal));
+      const next = hits?.sort(order).find(h => rank(h.url) === 2 && !tried.has(h.url));
+      if (next) await read(next.url);
+    } catch { ctx.signal?.throwIfAborted(); } // Keep the first evidence if refinement fails.
+  }
   ctx.signal?.throwIfAborted();
-  return { facts: factsFrom([...pages.values()], question, depth === "quick" ? 3000 : depth === "deep" ? 9000 : 7000), opened: pages.size, searched: plan.length };
+  const facts = factsFrom([...pages.values()], question, budget);
+  if (facts.length && !refinement(question,first,[...pages.values()]) && addresses.every(a => cachedPage(a, check))) {
+    if (questions.size >= 40) questions.delete(questions.keys().next().value!);
+    questions.set(key,{until:Date.now()+publicLifetime,addresses});
+  }
+  return { facts, opened: pages.size, searched: plan.length };
 }
 
 registerTool(defineTool({
   name: "research", kind: "read", perm: "assistant.use", untrustedText: true, schema: input,
-  description: "Use first for notifications, vacancies, cut-offs, calendars, comparisons, current affairs and topic weightage. New or last means the latest published cycle. Search before asking for a year. For IBPS PO show available stages and categories, year first. Default SSC CGL to Tier 1, offer Tier 2. Give a short question and up to 5 optional queries (2–300 characters each). Include broad and official queries. Cite URLs and dates. For a handout use make_file for a one-page PDF with plain formulas.",
+  description: "Use first for notifications, vacancies, cut-offs, calendars, comparisons, current affairs and topic weightage. New or last means the latest published cycle. Search before asking for a year. Show available stages and categories, year first. Give a short question and up to 5 optional queries (2–300 characters each). Include broad and official queries. Cite URLs and dates. For a handout use make_file for a one-page PDF with plain formulas.",
   async prepare(ctx, args) {
     const timeout = AbortSignal.timeout(60000);
     const signal = ctx.signal ? AbortSignal.any([timeout, ctx.signal]) : timeout;
@@ -225,7 +277,7 @@ registerTool(defineTool({
       const card = group.sent ? undefined : group.card;
       group.sent = true;
       return { kind: "answer", card, model: { ref: result?.ref, searched, opened, facts,
-        instruction: "Answer now from the passages. Link every fact. For exam dates quote the conducted sentence with both complete dates exactly as printed. For a cut-off name the cycle on the score sheet and stage. Never label an older cycle latest if a newer cycle is mentioned. Compare figures and dates, prefer current official evidence and state disagreements. Count verified points and offer Find more if short. Default SSC CGL weightage to Tier 1 and offer Tier 2. Never infer missing figures, dates or unclear scans." } };
+        instruction: "Answer now from the passages. Link every fact. For comparisons give a short table with PDF page numbers and identify missing fields. For exam dates quote the conducted sentence with both complete dates exactly as printed. For a cut-off name the cycle on the score sheet and stage. Never label an older cycle latest if a newer cycle is mentioned. Prefer current official evidence and state disagreements. Count verified points and offer Find more if short. Never infer missing figures, dates or unclear scans." } };
     } catch (e) {
       ctx.signal?.throwIfAborted();
       const summary = e instanceof UserError ? e.message : "The search did not finish. I could not verify these facts.";

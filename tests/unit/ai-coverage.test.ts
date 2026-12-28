@@ -41,6 +41,7 @@ function screen(names:string,reason:string) {
 }
 screen("changePasswordAction","/account · private credentials");
 screen("saveCentreAction","/centre · verify legal and tax settings");
+screen("saveLetterheadAction","/centre · choose the logo picture and signature label");
 screen("toggleStaffAction resetPasswordAction","/staff · review login access privately");
 screen("issueStudentLoginAction resetStudentPasswordAction","/students · select learner and hand over credentials privately");
 screen("refundAction","/fees/payments → ledger · verify the receipt and refund");
@@ -124,10 +125,10 @@ function inventory() {
     if(!source.includes("use server")) continue;
     const ast=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true);
     const directive=(n:ts.Statement|undefined)=>!!n && ts.isExpressionStatement(n) && ts.isStringLiteral(n.expression) && n.expression.text==="use server";
-    const module=directive(ast.statements[0]);
+    const moduleWide=directive(ast.statements[0]);
     const add=(name:string,n:ts.Node)=>entries.push({file,name,body:n.getText(ast)});
     function visit(n:ts.Node) {
-      const exported=module && ts.canHaveModifiers(n) && ts.getModifiers(n)?.some(m=>m.kind===ts.SyntaxKind.ExportKeyword);
+      const exported=moduleWide && ts.canHaveModifiers(n) && ts.getModifiers(n)?.some(m=>m.kind===ts.SyntaxKind.ExportKeyword);
       if (exported && ts.isVariableStatement(n)) for(const d of n.declarationList.declarations) add(d.name.getText(ast),d);
       if (exported && ts.isExportDeclaration(n) && !n.isTypeOnly) {
         if(!n.exportClause || !ts.isNamedExports(n.exportClause)) throw Error("Review server exports in "+file);
@@ -135,7 +136,7 @@ function inventory() {
       }
       if(ts.isFunctionDeclaration(n)||ts.isFunctionExpression(n)||ts.isArrowFunction(n)||ts.isMethodDeclaration(n)) {
         const inline=n.body && ts.isBlock(n.body) && directive(n.body.statements[0]);
-        if((exported || inline) && !(module && ts.isVariableDeclaration(n.parent))) {
+        if((exported || inline) && !(moduleWide && ts.isVariableDeclaration(n.parent))) {
           const name=n.name?.getText(ast) ?? (ts.isVariableDeclaration(n.parent)?n.parent.name.getText(ast):"default");
           add(name,n);
         }

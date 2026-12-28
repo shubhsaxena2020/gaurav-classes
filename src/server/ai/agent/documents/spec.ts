@@ -60,9 +60,9 @@ export const fileSpec = z.strictObject({
 });
 export type Spec = z.infer<typeof fileSpec>;
 export const fileRequest = fileSpec.partial({ format: true, title: true, blocks: true }).extend({
-  find_file: z.strictObject({ title: short, date: z.string().refine(isRealDate), refresh: z.boolean().optional() })
-    .optional().describe("Find my original download by title keywords and creation date in India. Set refresh to also remake it with current records."),
-  preset: z.enum(["salary_sheet", "wall_ranks", "cash_day", "week_timetable", "monthly_register", "parents_meeting", "centre_report"]).optional()
+  find_file: z.strictObject({ title: short, date: z.string().refine(isRealDate).optional(), from: z.string().refine(isRealDate).optional(), to: z.string().refine(isRealDate).optional(), refresh: z.boolean().optional() })
+    .optional().describe("Find my original download by title keywords. Optional date or from/to in India. Set refresh to also remake it with current records."),
+  preset: z.enum(["salary_sheet", "wall_ranks", "cash_day", "week_timetable", "monthly_register", "parents_meeting", "centre_report", "student_reports", "fee_statement", "homework_list", "previous_answer"]).optional()
     .describe("Ready-made reports. No title, format, blocks or prior query needed."),
   batch: short.optional(), test: short.optional(),
   date: z.string().refine(isRealDate).optional().describe("Day in the requested week or month, YYYY-MM-DD. Defaults to today."),
@@ -84,7 +84,7 @@ export type Paper = { type: "paper"; title: string; minutes: number; marks: numb
 export type Grid = { type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds>; register?: boolean; dayTotals?: boolean };
 export type Stat = { label: string; value: Cell; unit: CellType };
 export type Block = Exclude<Input, { ref: string } | { type: "stats" | "questions" | "centre_report" | "parents_meeting" | "my_progress" | "fields" | "signatures" | "blank_table" }> | Grid | { type: "stats"; items: Stat[] } | Paper;
-export type DocumentSpec = { paperSize?: "A4" | "legal"; marginMm?: number; onePage?: boolean;
+export type DocumentSpec = { studentPages?: boolean; paperSize?: "A4" | "legal"; marginMm?: number; onePage?: boolean;
   logo?: string; address?: string; signature?: string; centre?: string; title: string; subtitle?: string; date: string; blocks: Block[]; landscape?: boolean; letters?: "full" | "half"; slideLimit?: number; print?: PrintLayout; fill?: () => Output };
 export type Output = { bytes: Buffer; parts?: number };
 const month = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
@@ -122,14 +122,25 @@ function column(r: WorkResult, key: string) {
 }
 
 function measure(r: WorkResult, { label, measure }: z.infer<typeof stat>): Stat {
-  if (measure === "count") return { label, value: r.rows.length, unit: "number" };
+  // Bind a named statistic to its own category before aggregating.
+  const normalize = (s: string) => " " + s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
+  const caption = normalize(label);
+  let rows = r.rows;
+  for (const c of r.columns.filter(c => c.type === "text" && !internalId(c))) {
+    const groups = new Set(r.rows.map(row => row[c.key]).filter((v): v is string => typeof v === "string" && !!v.trim()));
+    const matches = [...groups].filter(value => caption.includes(normalize(value)));
+    if (matches.length) rows = rows.filter(row => matches.includes(String(row[c.key])));
+  }
+  if (!rows.length && r.rows.length) throw new UserError("Check the group named by " + label + ".");
+  if (measure === "count") return { label, value: rows.length, unit: "number" };
   const match = /^(sum|avg|min|max)(?::|\s+|\()(.+?)\)?$/.exec(measure);
   const c = column(r, match?.[2] ?? measure);
   if (!numeric(c.type)) throw new UserError("Choose a numeric column for " + label + ".");
-  const values = r.rows.map(row => row[c.key]).filter((n): n is number => typeof n === "number");
+  const values = rows.map(row => row[c.key]).filter((n): n is number => typeof n === "number");
   const scale = c.type === "rupees" ? 100 : 1;
   const sum = values.reduce((s, n) => s + (scale === 100 ? Math.round(n * scale) : n), 0) / scale;
   const op = match?.[1] ?? "sum";
+  if (values.length === 1) return { label, value: values[0], unit: c.type };
   if ((op === "avg" || op === "sum") && (c.type === "percent" || /(?:^|_)(avg|average|mean)(?:_|$)/i.test(c.key)))
     throw new UserError("Use the underlying counts for a combined rate. Group averages and percentages cannot be added or averaged.");
   const value = op === "sum" ? sum : !values.length ? null : op === "avg" ? sum / values.length

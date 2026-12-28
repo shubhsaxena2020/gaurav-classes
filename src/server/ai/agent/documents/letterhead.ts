@@ -9,6 +9,8 @@ import type { Scope } from "@/server/scope";
 const key = { kind: "letterhead", ref: "settings" };
 type Letterhead = { logo?: string; signature?: string };
 
+export const cleanHeader = (s?: string) => s?.trim().replace(/^to be confirmed$/i, "") || undefined;
+
 export async function letterhead(db: DB, branchId: string): Promise<Letterhead> {
   const [row] = await db.select({ data: agentWork.data }).from(agentWork).where(and(
     eq(agentWork.branchId, branchId), eq(agentWork.kind, key.kind), eq(agentWork.ref, key.ref)));
