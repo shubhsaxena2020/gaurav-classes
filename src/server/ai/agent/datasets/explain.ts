@@ -6,7 +6,7 @@ import { WorkResults, type Column } from "../work";
 import { display, type Row } from "./base";
 import { batchFor, matchedMonths } from "./performance";
 import { movements } from "./records";
-import { attendance } from "./learning";
+import { weekdayCounts } from "./grouped";
 import { examRows } from "./scores";
 
 export const whyTopics=["why_collections","why_attendance","why_marks"] as const;
@@ -16,7 +16,7 @@ const rounded=(value:number)=>Math.round(value*100)/100;
 const money=(n:number)=>formatINR(Math.round(n*100));
 const rate=(absent:number,n:number)=>n ? (Math.round(1000*(n-absent)/n)/10)+"%" : "not recorded";
 
-export async function explain(ctx:ToolCtx, topic:typeof whyTopics[number], options:{batches?:string[];split?:string;weekday?:string}) {
+export async function explain(ctx:ToolCtx, topic:typeof whyTopics[number], options:{batches?:string[];split?:string;weekday?:typeof weekdays[number]}) {
   const cash=topic==="why_collections", marks=topic==="why_marks";
   if(!can(ctx.scope.role,cash?"fees.view":marks?"tests.manage":"attendance.mark")) throw new AuthzError();
   const group=await batchFor(ctx,options.batches);
@@ -70,9 +70,9 @@ export async function explain(ctx:ToolCtx, topic:typeof whyTopics[number], optio
     const weekday=options.weekday;
     if(!weekday) throw new UserError("Which weekday should I compare with the other days?");
     const from=addDays(today,-27);
-    const records=await attendance(ctx,{from,to:today,batchIds},undefined,split==="batch");
-    for(const r of records){
-      const p=part(r), focus=weekdays[(new Date(r.date).getUTCDay()+6)%7]===weekday;
+    const records=await weekdayCounts(ctx,from,today,weekdays.indexOf(weekday)+1,split==="batch",group?.id);
+    for(const {focus,...r} of records){
+      const p=part(r);
       p[focus?"current":"before"]+=r.absent;
       p[focus?"lessons":"other_lessons"]+=r.classes;
     }

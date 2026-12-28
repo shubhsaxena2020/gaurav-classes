@@ -221,12 +221,13 @@ registerTool(
     perm: "assistant.use",
     untrustedText: true,
     schema,
-    description: "For a morning summary use morning. For read-only what-if estimates use discount with percent, new_joiners with batches, students and optional per-student amount, or settle with by_date YYYY-MM-DD (default next 5th). Never make a change for a hypothetical. Use batch_report with one batch for how it is doing. For why questions use why_collections (split by batch, mode, day or person), why_attendance (weekday and split by batch or person) or why_marks (split by topic). Only on request, show what needs attention today or this month. Never run on a greeting. For owners use retention for possible departures, exam_support for revision, collections for month-to-date changes, staffing for a second teacher, viability for keeping batches, batch_comparison or teacher_comparison for fair turnout. Supply exact batches or teachers when named. Use money for monthly and batch dues vs collected, repeated late payments and next 30 days, teaching for weaker batches, topics, common mistakes and missing cover or registers, students for calls and improvement, growth for enquiry sources, joins and seats.",
+    description: "For a morning summary use morning. For read-only what-if estimates use discount with percent, new_joiners for extra admissions (batches, students and optional per-student amount, includes capacity and fee impact), or settle with by_date YYYY-MM-DD (default next 5th). Never make a change for a hypothetical. Use batch_report with one batch for how it is doing. For why questions use why_collections (split by batch, mode, day or person), why_attendance (weekday and split by batch or person) or why_marks (which topic costs a batch the most marks, split by topic). Only on request, show what needs attention today or this month. Never run on a greeting. For owners use retention for possible departures, exam_support for revision, collections for month-to-date changes, staffing for a second teacher, viability for keeping batches, batch_comparison or teacher_comparison for fair turnout. Supply exact batches or teachers when named. Use money for monthly and batch dues vs collected, repeated late payments and next 30 days, teaching for trends across batches, common mistakes and missing cover or registers, students for calls and improvement, growth for enquiry sources, joins and seats.",
     async prepare(ctx, q) {
       if(q.topic==="morning") return morning(ctx);
       const whatIf=scenarios.find(t=>t===q.topic);
       if(whatIf) return scenario(ctx,whatIf,q);
       if(q.topic==="batch_report") return batchReport(ctx,q.batches);
+      if(q.topic==="teaching" && q.split==="topic") return explain(ctx,"why_marks",q);
       const why=whyTopics.find(t=>t===q.topic);
       if(why) return explain(ctx,why,q);
       const decision = adviceTopics.find(t => t === q.topic);

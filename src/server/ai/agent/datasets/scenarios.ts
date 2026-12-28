@@ -11,7 +11,7 @@ export async function scenario(ctx:ToolCtx,topic:typeof scenarios[number],option
   if(!can(ctx.scope.role,"fees.view")) throw new AuthzError();
   const batch=await batchFor(ctx,options.batches);
   if(topic==="new_joiners" && !batch) throw new UserError("Which batch would the students join?");
-  const fees=(await balances(ctx)).filter(r=>!batch || r.batchId===batch.id).map(r=>r.fee);
+  const fees=(await balances(ctx,undefined,undefined,batch?.id)).map(r=>r.fee);
   const today=todayIST(ctx.now);
   const owing=fees.filter(f=>f.balance>0);
   const total=owing.reduce((n,r)=>n+Math.round(r.balance*100),0);

@@ -1,3 +1,8 @@
+import { sql } from "drizzle-orm";
+import { todayIST } from "@/lib/money";
+import { execRows } from "@/server/attendance";
+import { toolsFor } from "@/server/ai/agent/tools";
+import { WorkResults } from "@/server/ai/agent/work";
 import { measureGaps } from "./ai-measure";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import React from "react";
@@ -126,3 +131,52 @@ for(const role of Object.keys(routes) as Role[]){
   });
 }
 if (large) for (const row of lookups) it("lookup "+row[0],()=>lookup(centre,row),30000);
+
+if(large){
+  const reviews:[string,string,object][]=[
+    ["teacher report","person_report",{name:"Tutor 1",kind:"teacher"}],
+    ["batch report","insights",{topic:"batch_report",batches:["Group 1"]}],
+    ["collections change","insights",{topic:"why_collections",split:"batch"}],
+    ["Monday attendance","insights",{topic:"why_attendance",weekday:"Monday"}],
+    ["attendance by student","insights",{topic:"why_attendance",weekday:"Monday",split:"person"}],
+    ["topic loss","insights",{topic:"why_marks",batches:["Group 1"]}],
+    ["discount","insights",{topic:"discount",percent:10}],
+    ["extra admissions","insights",{topic:"new_joiners",batches:["Group 1"],students:10}],
+    ["settlement","insights",{topic:"settle"}],
+    ["morning summary","insights",{topic:"morning"}],
+    ["exclude payers","query_data",{dataset:"fees",exclude:"paid_today"}],
+  ];
+  for(const [name,tool,args] of reviews) it("lookup "+name,async()=>{
+    const t=toolsFor(centre.scope.role).find(t=>t.name===tool)!;
+    const start=performance.now();
+    const result=await t.prepare({...centre,results:new WorkResults()},t.schema.parse(args));
+    const ms=Math.round(performance.now()-start);
+    console.log("LOOKUP",JSON.stringify({name,ms}));
+    expect(result.kind).toBe("answer");
+  },30000);
+  it("inspects the selective reads on the three-year fixture",async()=>{
+    // These two tables start empty on the original timing fixture. Populate them after the timed comparisons.
+    await db.execute(sql`insert into timetable_occurrences(batch_id,branch_id,date,start_min,end_min)
+      select batch_id,branch_id,sheet_date,480,540 from attendance_sheets`);
+    await db.execute(sql`insert into refunds(branch_id,payment_id,enrolment_id,amount_paise,mode,reason,refunded_on)
+      select branch_id,id,enrolment_id,100,mode,'Sample adjustment',received_on+receipt_no::int%30 from payments`);
+    await db.execute(sql`analyze timetable_occurrences`);
+    await db.execute(sql`analyze refunds`);
+    const student=sql`(select id from students where deleted_at is null and name='Sample 1')`;
+    const [paper]=execRows<{id:string}>(await db.execute(sql`select id from tests limit 1`));
+    const probes=[
+      sql`select amount_paise from payments where student_id=${student} order by received_on desc`,
+      sql`select batch_id,roster_size from attendance_sheets where counts and sheet_date=${todayIST()}`,
+      sql`select id from timetable_occurrences where date=${todayIST()} and status in ('scheduled','extra')`,
+      sql`select count(*) from attempts where submitted_at is not null and test_id=${paper.id}`,
+      sql`select id from refunds where refunded_on=${todayIST()}`,
+    ];
+    for(const probe of probes){
+      const plan=execRows<Record<string,string>>(await db.execute(sql`explain ${probe}`));
+      const details=plan.map(p=>p["QUERY PLAN"].trim()).join(" ");
+      console.log("PLAN",details);
+      expect(details).toContain("Index");
+      expect(details).not.toContain("Seq Scan");
+    }
+  });
+}

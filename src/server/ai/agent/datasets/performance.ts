@@ -76,7 +76,7 @@ export async function batchReport(ctx:ToolCtx,names?:string[]) {
     {key:"marks",label:"Released test scores",type:"percent"},column("attempts","number")];
   if(can(ctx.scope.role,"fees.view")){
     columns.push(column("net","rupees"));
-    const fees=(await balances(ctx)).filter(r=>r.batchId===batch.id);
+    const fees=await balances(ctx,undefined,undefined,batch.id);
     for(const key of ["overdue","balance"] as const)
       stats.push({label:column(key).label,value:formatINR(Math.round(100*sum(fees.map(r=>r.fee[key]),"rupees")))});
   }
