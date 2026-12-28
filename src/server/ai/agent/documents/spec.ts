@@ -71,7 +71,7 @@ export const fileSpec = z.strictObject({
       sets: unused(z.array(z.enum(["A", "B", "C", "D"])).min(1).max(4)), rough_work: z.boolean().optional(),
       omr_only: unused(z.boolean()), answer_sheet: z.boolean().optional(), key_only: z.boolean().optional().describe("Make a separate staff answer key with solutions") }),
     z.strictObject({ type: z.literal("page_break") }),
-  ])).min(1).max(80),
+  ])).min(1).max(200),
 });
 export type Spec = z.infer<typeof fileSpec>;
 export const fileRequest = fileSpec.partial({ format: true, title: true, blocks: true }).extend({

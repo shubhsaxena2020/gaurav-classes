@@ -21,8 +21,9 @@ import { authRevision } from "../lifecycle";
 import type { ToolCtx } from "../tools";
 import { expiry } from "./download";
 
-const kind = "assistant_student_reports";
+export const kind = "assistant_student_reports";
 type Run = {
+  template?: DocumentSpec; print?: { title: string; count: number }; failed?: string;
   month: string; branches: string[]; revision: string; paused: boolean; version: number; next: number; updated: number;
   batches: { id: string; name: string; count: number }[];
 };
@@ -36,7 +37,7 @@ h1{font-size:1.6rem;margin:.2rem 0}h2{font-size:1.1rem}small,a{color:var(--brand
 button{background:#c62828;color:white;font:inherit;padding:.6rem 1.3rem;border:0;border-radius:9px;cursor:pointer}
 ol{padding:0}li{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:.9rem 0;border-top:1px solid var(--line)}
 progress{width:100%;accent-color:var(--brand);margin-bottom:1rem}</style>
-<body><small>Student reports</small><h1>${escape(title)}</h1>${body}</body></html>`;
+<body><small>Gaurav Classes</small><h1>${escape(title)}</h1>${body}</body></html>`;
 
 function roster(db: DB, branches: string[]) {
   return db.select({ id: batches.id, name: batches.name, student: sql<string>`${students.name}`.as("student_name"), studentId: enrolments.studentId, enrolment: sql<string>`${enrolments.id}`.as("enrolment") })
@@ -77,11 +78,13 @@ export async function startReports(ctx: ToolCtx, date?: string) {
 }
 
 async function lookup(db: DB, scope: Scope, id: string) {
-  if (scope.role !== "super_admin" || !can(scope.role, "reports.view") || !z.uuid().safeParse(id).success) return;
+  if (!can(scope.role, "assistant.use") || !z.uuid().safeParse(id).success) return;
   const [row] = await db.select().from(work).where(and(eq(work.kind, kind), eq(work.ref, id),
     eq(work.userId, scope.userId), gt(work.createdAt, expiry())));
   if (!row) return;
   const run = row.data as Run;
+  if (run.print ? !["super_admin", "branch_admin", "teacher"].includes(scope.role)
+    : scope.role !== "super_admin" || !can(scope.role, "reports.view")) return;
   if (run.revision !== await authRevision(db, scope.userId)) return;
   const current = await aiScope(db, scope, "assistant");
   if (!run.branches.every(b => current.branchIds.includes(b))) return;
@@ -144,6 +147,60 @@ async function separate(bytes: Buffer, names: string[]) {
   return zipSync(files, { level: 0 });
 }
 
+// Only explicit sheets are checkpointed. Normal flowing documents keep their automatic pagination.
+export function printSheets(doc: DocumentSpec) {
+  const ids = doc.print?.ids;
+  if (ids && ids.length >= 160) return Array.from({ length: Math.ceil(ids.length / 8) }, (_, i) =>
+    ({ blocks: [], print: { ...doc.print!, ids: ids.slice(i * 8, i * 8 + 8) } }));
+  if (doc.print || doc.onePage || doc.blocks.filter(b => b.type === "page_break").length < 19 ||
+    !doc.blocks.every(b => ["heading", "paragraph", "list", "page_break"].includes(b.type))) return;
+  const sheets: Pick<DocumentSpec, "blocks" | "print">[] = [{ blocks: [] }];
+  for (const b of doc.blocks) {
+    if (b.type === "page_break") sheets.push({ blocks: [] });
+    else sheets.at(-1)!.blocks.push(b);
+  }
+  if (sheets.some(sheet => !sheet.blocks.length)) throw new UserError("Add text between each page break.");
+  return sheets;
+}
+
+async function renderPage(db: DB, id: string, userId: string, run: Run, count: number) {
+  const ref = id + ":" + run.next;
+  const own = and(eq(work.kind, kind), eq(work.userId, userId));
+  const [sheet] = await db.select().from(work).where(and(own, eq(work.ref, ref)));
+  if (!sheet || !run.print || !run.template || "pdf" in (sheet.data as object)) return;
+  const { pdf } = await import("./pdf");
+  const result = await pdf({ ...run.template, ...sheet.data as DocumentSpec, pageNumber: run.next + 1, pageCount: count });
+  if (result.parts !== 1) throw new UserError("This sheet needs more space. Shorten the text or insert a page break.");
+  const next = run.next + 1;
+  const last = next === count;
+  let bytes = result.bytes;
+  const refs = Array.from({ length: count }, (_, i) => id + ":" + i);
+  if (last) {
+    const { PDFDocument } = await import("pdf-lib");
+    const final = await PDFDocument.create();
+    const rows = await db.select().from(work).where(and(own, inArray(work.ref, refs)));
+    const pages = new Map(rows.map(r => [r.ref, (r.data as Pack).pdf]));
+    for (const key of refs) {
+      const source = await PDFDocument.load(key === ref ? bytes : Buffer.from(pages.get(key)!, "base64"));
+      const [page] = await final.copyPages(source, [0]);
+      final.addPage(page);
+    }
+    bytes = Buffer.from(await final.save());
+    if (bytes.length > 3 * 1024 * 1024) throw new UserError("The file is larger than 3 MB. Split it into smaller files.");
+  }
+  return db.transaction(async tx => {
+    const updated = await tx.update(work).set({ data: { ...run, template: last ? undefined : run.template,
+      next, version: run.version + 1, updated: Date.now() } }).where(version(id, run)).returning({ id: work.id });
+    if (!updated.length) return false;
+    if (last) {
+      await tx.update(work).set({ data: sql`data || jsonb_build_object('base64', ${bytes.toString("base64")}::text, 'size', ${bytes.length}::int)` })
+        .where(and(eq(work.id, id), eq(work.userId, userId), eq(work.kind, "assistant_file")));
+      await tx.delete(work).where(and(own, inArray(work.ref, refs)));
+    } else await tx.update(work).set({ data: { pdf: bytes.toString("base64") } }).where(eq(work.id, sheet.id));
+    return !last;
+  });
+}
+
 // Commit one complete batch at a time. A stop or competing worker invalidates the in-flight version.
 const version = (id: string, run: Run) => and(eq(work.ref, id), eq(work.kind, kind), sql`(data->>'version')::int = ${run.version}`);
 async function runBatch(db: DB, id: string, userId: string) {
@@ -151,11 +208,22 @@ async function runBatch(db: DB, id: string, userId: string) {
   const state = user && await lookup(db, makeScope(user), id);
   if (!state) return;
   const { run, branchId } = state;
-  if (run.paused || run.next >= run.batches.length) return;
+  if (run.paused || run.next >= (run.print?.count ?? run.batches.length)) return;
+  try {
+    if (run.print) return await renderPage(db, id, userId, run, run.print.count);
+    return await renderBatch(db, id, userId, branchId, run, makeScope(user));
+  } catch (e) {
+    const reason = e instanceof UserError ? e.message : "Printing stopped. Continue to retry the unfinished part.";
+    await db.update(work).set({ data: { ...run, paused: true, failed: reason, version: run.version + 1 } }).where(version(id, run));
+    return false;
+  }
+}
+
+async function renderBatch(db: DB, id: string, userId: string, branchId: string, run: Run, current: Scope) {
   const batch = run.batches[run.next];
-  const scope = { ...makeScope(user), all: false, branchIds: run.branches };
+  const scope = { ...current, all: false, branchIds: run.branches };
   const [allowed] = await workableBatches(db, scope, batch.id);
-  if (!allowed) return;
+  if (!allowed) throw new UserError("The batch is no longer available. Ask for a new report.");
   const { doc, names } = await studentDocument({ db, scope, now: new Date(), ip: "" }, batch, run.month);
   const [branch] = await db.select().from(centres).where(eq(centres.id, allowed.branchId));
   const brand = await letterhead(db, branch.id);
@@ -181,10 +249,10 @@ export async function scheduleReports(db: DB, id: string, userId: string) {
 }
 
 export async function runReports(db: DB, id: string, userId: string) {
-  const deadline = Date.now() + 45_000;
+  const deadline = Date.now() + 35_000;
   while (Date.now() < deadline && await runBatch(db, id, userId)) {
     // Leave the connection and event loop free for interactive requests between batches.
-    await new Promise(resolve => setTimeout(resolve, 250));
+    await new Promise(resolve => setTimeout(resolve, 25));
   }
 }
 
@@ -193,6 +261,11 @@ export async function reportsPage(db: DB, scope: Scope, id: string, batch: strin
   if (!state) return null;
   const { run } = state;
   const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
+  const done = run.next === (run.print?.count ?? run.batches.length);
+  if (run.print && batch !== null) {
+    if (batch !== "all" || !done || zip) return null;
+    return (await import("./download")).download(db, scope, id, false);
+  }
   if (batch !== null) {
     if (!/^\d+$/.test(batch) || +batch >= run.next) return null;
     const [row] = await db.select({ data: work.data }).from(work).where(and(eq(work.kind, kind),
@@ -207,11 +280,10 @@ export async function reportsPage(db: DB, scope: Scope, id: string, batch: strin
       "Content-Disposition": 'attachment; filename="Reports-' + run.month + '-' + (+batch + 1) + (zip ? '.zip"' : '.pdf"'),
     } });
   }
-  const done = run.next === run.batches.length;
   if (action && !done && ["stop", "continue"].includes(action) && run.paused !== (action === "stop")) {
     const paused = action === "stop";
     // Update the live row so a Stop arriving while a batch is committed keeps that PDF.
-    await db.update(work).set({ data: sql`data || jsonb_build_object('paused', ${paused}::boolean,
+    await db.update(work).set({ data: sql`data || jsonb_build_object('paused', ${paused}::boolean, 'failed', null,
       'version', (data->>'version')::int + 1, 'updated', ${Date.now()}::bigint)` })
       .where(and(eq(work.ref, id), eq(work.kind, kind), eq(work.userId, scope.userId)));
     return new Response(null, { status: 303, headers: { ...headers, Location: "/api/assistant/files/" + id + "?view=1" } });
@@ -220,10 +292,13 @@ export async function reportsPage(db: DB, scope: Scope, id: string, batch: strin
   const ready = run.batches.slice(0, run.next);
   const sum = (groups: Run["batches"]) => groups.reduce((n, b) => n + b.count, 0);
   const control = run.paused ? "continue" : "stop";
-  return new Response(page("Student reports · " + run.month, `<p>${sum(ready)} of ${sum(run.batches)} reports ready${run.paused ? " · Paused" : ""}</p>
-    <progress value="${run.next}" max="${run.batches.length}"></progress>
+  const progress = run.print ? `${run.next} of ${run.print.count} pages ready` : `${sum(ready)} of ${sum(run.batches)} reports ready`;
+  const links = run.print ? done ? '<a href="?batch=all">Download PDF</a>' : "" : `<h2>Batch downloads</h2><ol>${ready.map((b, i) => `<li><a href="?batch=${i}">${escape(b.name)} · ${b.count} reports (PDF)</a> <a href="?batch=${i}&amp;zip=1">Separate files (ZIP)</a></li>`).join("")}</ol>`;
+  return new Response(page(run.print?.title ?? "Student reports · " + run.month, `<p>${progress}${run.paused ? " · Paused" : ""}</p>
+    ${run.failed ? "<p>" + escape(run.failed) + " Completed pages are saved.</p>" : ""}
+    <progress value="${run.next}" max="${run.print?.count ?? run.batches.length}"></progress>
     ${done ? "" : `<form method="post"><button name="action" value="${control}">${run.paused ? "Continue" : "Stop"}</button></form>`}
-    <h2>Batch downloads</h2><ol>${ready.map((b, i) => `<li><a href="?batch=${i}">${escape(b.name)} · ${b.count} reports (PDF)</a> <a href="?batch=${i}&amp;zip=1">Separate files (ZIP)</a></li>`).join("")}</ol>`,
+    ${links}`,
   !done && !run.paused), { headers: { ...headers, "Content-Type": "text/html; charset=utf-8",
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'self'" } });
 }

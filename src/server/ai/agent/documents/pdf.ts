@@ -531,7 +531,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     const foot = d.page.height - 50 - extra;
     rect(margin, foot, d.page.width - 2 * margin, 0.6, "#BCD3D8");
     const set = sets.find(s => i >= s.start && i < s.end);
-    const pageLabel = doc.studentPages ? "Student progress" : set ? set.title + " · Page " + (i + 1 - set.start) + " of " + (set.end - set.start) : "Page " + (i + 1) + " of " + parts;
+    const pageLabel = doc.studentPages ? "Student progress" : set ? set.title + " · Page " + (i + 1 - set.start) + " of " + (set.end - set.start) : "Page " + (doc.pageNumber ?? i + 1) + " of " + (doc.pageCount ?? parts);
     if (!doc.letters) text(pageLabel, margin, foot + 6, d.page.width - margin * 2, 9, false, muted, true);
     if (signature || !set) text(signature || centre, margin, foot + 6, d.page.width - 2 * margin - 120, 9, false, muted);
   }

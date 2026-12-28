@@ -3,6 +3,8 @@ import { getUser, scopeOf } from "@/lib/auth";
 import { reportsPage, scheduleReports } from "@/server/ai/agent/documents/bulk";
 import { download } from "@/server/ai/agent/documents/download";
 
+export const maxDuration = 60;
+
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const u = await getUser();
   const { id } = await params;

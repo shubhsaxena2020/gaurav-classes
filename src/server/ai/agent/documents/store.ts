@@ -145,7 +145,11 @@ async function saveFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?
   const print = doc.print && recipe
     ? printLayout({ ...recipe.spec, subtitle: doc.subtitle }, doc.blocks, doc.date, centre,
       (doc.logo || doc.address ? 50 : 0) + (doc.signature ? 24 : 0)) : doc.print;
-  let { bytes, parts } = await render({ ...doc, centre, print }, format);
+  const bulk = format === "pdf" && !student && !doc.fill ? await import("./bulk") : undefined;
+  const sheets = bulk?.printSheets({ ...doc, print });
+  const progress = sheets && sheets.length + " pages · Open to check progress, stop or continue";
+  let { bytes, parts } = await render(progress ? { title: doc.title, date: doc.date, centre,
+    blocks: [{ type: "paragraph", text: progress }] } : { ...doc, centre, print }, format);
   if (recipe?.spec.blocks[0]?.type === "centre_report") {
     for (const limit of [5, 3, 1]) {
       if ((parts ?? 0) <= 8) break;
@@ -188,7 +192,15 @@ async function saveFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?
     if (recipe) await tx.insert(agentWork).values({ branchId, userId: scope.userId, kind, ref: "remake:" + id,
       data: { recipe, revision, student, name } });
     await tx.insert(agentWork).values({ id, branchId, userId: scope.userId, kind, ref: "export:" + id, data });
+    if (sheets && bulk) {
+      const job = { branchId, userId: scope.userId, kind: bulk.kind };
+      await tx.insert(agentWork).values({ ...job, ref: id, data: { branches, revision, paused: false, updated: Date.now(),
+        next: 0, version: 0, batches: [], print: { title: doc.title, count: sheets.length },
+        template: { ...doc, centre, blocks: [], print: undefined } } });
+      await tx.insert(agentWork).values(sheets.map((sheet, i) => ({ ...job, ref: id + ":" + i, data: sheet })));
+    }
   });
-  return { type: "file", format, name, title: doc.title, href, bytes: bytes.length, parts,
+  if (sheets && bulk) await bulk.scheduleReports(db, id, scope.userId);
+  return { type: "file", format, name, title: progress ? doc.title + " · " + progress : doc.title, href, bytes: bytes.length, parts: sheets?.length ?? parts,
     ...(format === "pdf" ? { previewHref: href + "?view=1" } : {}) };
 }

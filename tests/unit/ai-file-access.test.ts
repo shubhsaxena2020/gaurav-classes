@@ -12,6 +12,7 @@ import { attachment, saveAttachment } from "@/server/ai/agent/files";
 import { toolByName, toolDefs } from "@/server/ai/agent/tools";
 import { WorkResults } from "@/server/ai/agent/work";
 import { findFiles } from "@/server/ai/agent/documents/history";
+import * as printer from "@/server/ai/agent/documents/pdf";
 import { startReports, reportsPage, runReports } from "@/server/ai/agent/documents/bulk";
 import { download } from "@/server/ai/agent/documents/download";
 import { letterhead, saveLetterhead } from "@/server/ai/agent/documents/letterhead";
@@ -34,6 +35,7 @@ import { replay } from "@/server/ai/agent/documents/replay";
 import { Workbook } from "exceljs";
 import { retainExample } from "@/server/ai/agent/documents/workbook";
 
+vi.mock("next/server", async importOriginal => ({ ...await importOriginal<typeof import("next/server")>(), after: vi.fn() }));
 vi.mock("@/lib/auth", async importOriginal => ({ ...await importOriginal<typeof import("@/lib/auth")>(), getUser: vi.fn() }));
 vi.mock("@/db", async importOriginal => ({ ...await importOriginal<typeof import("@/db")>(), getDb: vi.fn() }));
 vi.mock("@/server/ai/agent/request", () => ({ assistantContext: vi.fn() }));
@@ -66,6 +68,57 @@ describe("private assistant downloads", () => {
     await expect(findFiles(ctx(owner), "fee list", day, day)).rejects.toThrow(/No available/);
   });
 
+  it("reopens 200 cards and resumes a 60-page handout after a page 40 failure without reprinting earlier sheets", async () => {
+    const pages = Array.from({ length: 60 }, (_, i) => {
+      const a = i % 8 + 2, b = Math.floor(i / 8) + 2, x = i + 3, c = a * x + b;
+      return [{ type: "heading" as const, text: "Practice " + (i + 1) + " · Solve " + a + "x + " + b + " = " + c },
+        { type: "paragraph" as const, text: "Subtract " + b + " from both sides. That leaves " + a + "x = " + (c - b) + ". Divide both sides by " + a + " to get x = " + x + "." },
+        { type: "paragraph" as const, text: "Check by substitution. " + a + " × " + x + " + " + b + " = " + c + "." },
+        { type: "paragraph" as const, text: "Try it yourself. What happens to x if you add " + a + " to the right side?" },
+        { type: "list" as const, items: Array(8).fill("______________________________________________________________") }];
+    });
+    const docs = [
+      { title: "Linear equations", date: "28 Dec 2026", blocks: pages.flatMap((p, i) => i ? [{ type: "page_break" as const }, ...p] : p) },
+      { title: "Student ID cards", date: "28 Dec 2026", blocks: [], print: { pages: [], landscape: false, framed: false,
+        ids: Array.from({ length: 200 }, (_, i) => ["Sample student " + (i + 1), "Maths", "Roll " + (i + 1)]) } },
+    ];
+    const render = printer.pdf;
+    const printed: number[] = [];
+    let fail = true;
+    const spy = vi.spyOn(printer, "pdf").mockImplementation(async doc => {
+      if (doc.pageNumber === 40 && fail) { fail = false; throw Error("interrupted"); }
+      if (doc.pageNumber) printed.push(doc.pageNumber);
+      return render(doc);
+    });
+    try {
+      for (const [i, doc] of docs.entries()) {
+        printed.length = 0;
+        const card = await createFile(ctx(owner), doc, "pdf");
+        const id = card.href.split("/").pop()!, count = i ? 25 : 60;
+        const status = async () => (await reportsPage(db, owner, id, null))!.text();
+        expect(await status()).toContain("0 of " + count);
+        expect(await reportsPage(db, teacher, id, null)).toBeNull();
+        expect((await reportsPage(db, owner, id, null, "stop"))?.status).toBe(303);
+        await runReports(db, id, owner.userId);
+        expect(await status()).toContain("Paused");
+        await reportsPage(db, owner, id, null, "continue");
+        await runReports(db, id, owner.userId);
+        if (!i) {
+          expect(await status()).toContain("39 of 60 pages ready · Paused");
+          expect(await reportsPage(db, owner, id, "all")).toBeNull();
+          await reportsPage(db, owner, id, null, "continue");
+          await runReports(db, id, owner.userId);
+        }
+        expect(await status()).toContain("Download PDF");
+        expect(printed).toEqual(Array.from({ length: count }, (_, j) => j + 1));
+        const pdf = await (await reportsPage(db, owner, id, "all"))!.arrayBuffer();
+        expect((await (await import("pdf-lib")).PDFDocument.load(pdf)).getPageCount()).toBe(count);
+        expect(await (await download(db, owner, id, false))!.arrayBuffer()).toEqual(pdf);
+      }
+    } finally {
+      spy.mockRestore();
+    }
+  }, 90000);
   it("restores paused report progress for the owner alone", async () => {
     await expect(startReports(ctx(teacher))).rejects.toThrow();
     const link = await startReports(ctx(owner));
