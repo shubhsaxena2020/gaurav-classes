@@ -1,4 +1,8 @@
 import type { ReactNode } from "react";
+import type { Role } from "@/lib/permissions";
+import type { TurnCard } from "@/server/ai/agent/loop";
+import Link from "@/components/ui/link";
+import { allowedPage } from "./assistant-buttons";
 
 function formula(value: string) {
   const symbols: Record<string, string> = { times: "×", div: "÷", cdot: "·", pm: "±", pi: "π", leq: "≤", geq: "≥", approx: "≈", "%": "%" };
@@ -16,24 +20,25 @@ function formula(value: string) {
 }
 
 // Keep input as React text. No HTML parser, external images or model-supplied links.
-function inline(line: string): ReactNode {
-  return line.split(/(\*\*[^*]+\*\*|\$\$[^$]+\$\$|\$[^$]+\$|\\\(.+?\\\)|\\\[.+?\\\]|[a-zA-Z0-9]+\^\d+)/g).map((part, i) => {
+function inline(line: string, links?: ReactNode[]): ReactNode {
+  return line.split(/(\0\d+\0|\*\*[^*]+\*\*|\$\$[^$]+\$\$|\$[^$]+\$|\\\(.+?\\\)|\\\[.+?\\\]|[a-zA-Z0-9]+\^\d+)/g).map((part, i) => {
     if (!(i % 2)) return part;
-    if (part.startsWith("**")) return <strong key={i}>{inline(part.slice(2, -2))}</strong>;
+    if (part.startsWith("\0")) return links?.[Number(part.slice(1, -1))];
+    if (part.startsWith("**")) return <strong key={i}>{inline(part.slice(2, -2), links)}</strong>;
     const n = part.startsWith("$$") || part.startsWith("\\") ? 2 : part.startsWith("$") ? 1 : 0;
     return <span key={i} className="font-serif text-[1.08em]">{formula(n ? part.slice(n, -n) : part)}</span>;
   });
 }
 
-export function DataTable({ columns, rows, label, limit }: { limit?: number; columns?: string[]; rows: string[][]; label: string }) {
+export function DataTable({ columns, rows, label, limit, links }: { links?: ReactNode[]; limit?: number; columns?: string[]; rows: string[][]; label: string }) {
   return <div className="@container max-h-[60vh] overflow-auto rounded-xl border border-line print:max-h-none print:overflow-visible">
     {(columns?.length ?? 0) >= 5 && <p className="no-print sticky left-0 hidden px-3 py-1.5 text-xs text-muted @max-[25rem]:block">Swipe left for more columns</p>}
     <table aria-label={label} className="tabular w-full text-left text-sm [overflow-wrap:normal] print:[overflow-wrap:anywhere]">
       {columns?.length ? <thead className="sticky top-0 bg-surface-2 text-muted"><tr>
-        {columns.map((cell, i) => <th className="min-w-20 px-3 py-2 font-semibold print:min-w-0" scope="col" key={i}>{inline(cell)}</th>)}
+        {columns.map((cell, i) => <th className="min-w-20 px-3 py-2 font-semibold print:min-w-0" scope="col" key={i}>{inline(cell, links)}</th>)}
       </tr></thead> : null}
       <tbody className="divide-y divide-line">
-        {rows.map((row, i) => <tr key={i} className={limit && i >= limit ? "hidden print:table-row" : undefined}>{row.map((cell, j) => <td className="px-3 py-2 align-top" key={j}>{inline(String(cell))}</td>)}</tr>)}
+        {rows.map((row, i) => <tr key={i} className={limit && i >= limit ? "hidden print:table-row" : undefined}>{row.map((cell, j) => <td className="px-3 py-2 align-top" key={j}>{inline(String(cell), links)}</td>)}</tr>)}
       </tbody>
     </table>
   </div>;
@@ -42,17 +47,46 @@ export function DataTable({ columns, rows, label, limit }: { limit?: number; col
 const cells = (line: string) => line.trim().replace(/^\||\|$/g, "").split("|").map(s => s.trim());
 const list = /^\s*([-*+]|\d+[.)])\s+(.+)/;
 
-// Navigation comes from checked cards. Keep factual captions, never model-written targets.
-export function answerText(text: string) {
-  return text.split(/(\x60\x60\x60[\s\S]*?(?:\x60\x60\x60|$))/g).map((block, i) => i % 2 ? block : block
-    .replace(/!?\[([^\]\n]*)\]\s*(?:\((?:[^()\n]|\([^()\n]*\))*\)|\[[^\]\n]*\])/g, "$1")
-    .replace(/<\/?(?:a|button)\b[^>]*>|(?:https?:\/\/|www\.|sandbox:\/|\/api\/assistant\/files\/)[^\s<>]+/gi, "")
-    .replace(/^\s*(?:[-*+>]\s+)?(?:#{1,4}\s*)?[*_\x60\[]*(?:click|tap|open|view|download|join|press)\b[^:\n.!?]{0,140}[.!]?$/gim, "")
-    .replace(/^\s*\[([^\]\n]+)\]\s*$/gm, "$1")).join("");
+export type AnswerContext = { role?: Role; cards?: TurnCard[]; question?: string };
+const web = /https?:\/\/[^\s<>)\]]+/gi;
+const trimAddress = (url: string) => url.replace(/[.,;!?]+$/, "");
+
+// Only link destinations we can account for. A caption is useful even without a link.
+export function answerText(text: string, { role, cards, question }: AnswerContext = {}, links?: ReactNode[]) {
+  const sources = new Set(question?.match(web)?.map(trimAddress));
+  const files = new Set<string>();
+  for (const card of cards ?? []) {
+    if (card.type === "sources") for (const item of card.items) sources.add(item.url);
+    if (card.type === "file") files.add(card.href);
+  }
+  function link(url: string, caption = "") {
+    const external = /^https?:\/\//i.test(url) && sources.has(url) && URL.canParse(url);
+    const file = /^\/api\/assistant\/files\/[\w-]+$/.test(url) && files.has(url);
+    if (!external && !file && !(role && allowedPage(role, url))) return caption;
+    const label = !caption || caption === url ? url : external ? caption + " · " + url : caption;
+    if (!links) return label;
+    const key = links.length;
+    links.push(external ? <a key={key} className="font-semibold text-brand underline" href={url} target="_blank" rel="noopener noreferrer">{label}</a>
+      : <Link key={key} className="font-semibold text-brand underline" href={url}>{label}</Link>);
+    return "\0" + key + "\0";
+  }
+  // Leave examples and mathematical brackets alone. Mark links before splitting lines and cells.
+  return text.replaceAll("\0", "").split(/(\x60\x60\x60[\s\S]*?(?:\x60\x60\x60|$)|\x60[^\x60\n]+\x60|\\\[[\s\S]*?\\\]|\\\(.+?\\\)|\$\$[\s\S]*?\$\$|\$[^$\n]+\$)/g)
+    .map((block, i) => i % 2 ? block : block
+      .replace(/<\/?(?:a|button)\b[^>]*>/gi, "")
+      .replace(/!?\[([^\]\n]*)\]\(((?:[^()\n]|\([^()\n]*\))*)\)|(?:https?:\/\/|www\.|sandbox:\/|\/api\/assistant\/files\/|(?<!\S)\/(?=[a-z]))[^\s<>)\]]+/gi,
+        (match, caption, target) => {
+          if (target !== undefined) return link(target, caption);
+          const url = trimAddress(match);
+          const value = link(url);
+          return value ? value + match.slice(url.length) : match.startsWith("/") && !match.startsWith("/api/") ? match : "";
+        })
+      .replace(/^\s*\[([^\]\n]+)\]\s*$/gm, "$1")).join("");
 }
 
-export function Answer({ text, standalone = false }: { text: string; standalone?: boolean }) {
-  const clean = answerText(text);
+export function Answer({ text, standalone = false, ...context }: { text: string; standalone?: boolean } & AnswerContext) {
+  const links: ReactNode[] = [];
+  const clean = answerText(text, context, links);
   if (!clean.trim()) return standalone ? <p>I couldn’t verify that link. Try asking for the details here.</p> : null;
   const lines = clean.split(/(\x60\x60\x60[\s\S]*?(?:\x60\x60\x60|$))/g).map((part, i) => i % 2 ? part : part
     .replace(/\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$/g, block => block.slice(2, -2)
@@ -74,7 +108,7 @@ export function Answer({ text, standalone = false }: { text: string; standalone?
       const rows = [];
       i++;
       while (lines[i + 1]?.includes("|")) rows.push(cells(lines[++i]));
-      blocks.push(<DataTable key={i} label="Answer" columns={cells(line)} rows={rows} />);
+      blocks.push(<DataTable key={i} label="Answer" links={links} columns={cells(line)} rows={rows} />);
     } else if (item) {
       const ordered = /^\d/.test(item[1]);
       const items = [item[2]];
@@ -85,12 +119,12 @@ export function Answer({ text, standalone = false }: { text: string; standalone?
       }
       const List = ordered ? "ol" : "ul";
       blocks.push(<List key={i} start={ordered ? parseInt(item[1]) : undefined} className={ordered ? "list-decimal pl-6" : "list-disc pl-6"}>
-        {items.map((s, j) => <li key={j}>{inline(s)}</li>)}
+        {items.map((s, j) => <li key={j}>{inline(s, links)}</li>)}
       </List>);
     } else if (/^#{1,4} /.test(line)) {
-      blocks.push(<h3 className="text-lg font-bold" key={i}>{inline(line.replace(/^#+ /, ""))}</h3>);
+      blocks.push(<h3 className="text-lg font-bold" key={i}>{inline(line.replace(/^#+ /, ""), links)}</h3>);
     } else {
-      blocks.push(<p key={i}>{inline(line)}</p>);
+      blocks.push(<p key={i}>{inline(line, links)}</p>);
     }
   }
   return <div className="min-w-0 space-y-2 leading-relaxed [overflow-wrap:anywhere]">{blocks}</div>;

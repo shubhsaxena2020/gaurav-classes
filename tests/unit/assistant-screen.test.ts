@@ -123,14 +123,41 @@ test("person reports leave summary, alerts and two tables open and count the res
   expect(html.replace(/\s+/g, " ")).toMatch(/Summary.*Alerts.*Batches.*Attendance.*<details.*Feedback \(2\)/);
 });
 
-test("untrusted prose cannot render pretend actions or download locations", () => {
+test("unverified captions stay plain without inventing controls or destinations", () => {
   const html = renderToStaticMarkup(createElement(Answer, { text:
     "Open doubts: 3\nMorning has 21 students.\n**View the batch attendance graph**\n[Download](sandbox:/fake.pdf)\n[Check details](https://fake.test/page)\n[Open Fees]\n<button>Join now</button>" }));
-  expect(renderToStaticMarkup(createElement(Answer, { text: "[View graph](/unknown)", standalone: true }))).toContain("couldn’t verify");
+  expect(renderToStaticMarkup(createElement(Answer, { text: "[View graph](/unknown)", standalone: true }))).toContain("View graph");
   expect(html).toContain("Open doubts: 3");
   expect(html).toContain("Morning has 21 students.");
   expect(html).toContain("Check details");
-  expect(html).not.toMatch(/View the|Download|Open Fees|Join now|sandbox|fake\.test|<button|href/);
+  expect(html).not.toMatch(/sandbox|fake\.test|<button|href/);
+});
+
+test("keeps all five instructions and links only checked, permitted or supplied destinations", () => {
+  const html = renderToStaticMarkup(createElement(Answer, { role: "super_admin",
+    question: "Compare https://user.test/guide.",
+    cards: [{ type: "sources", items: [
+      { title: "Dates", url: "https://example.test/dates" }, { title: "Notice", url: "https://example.test/notice" },
+    ] }],
+    text: "Open Students.\n- Press Add student.\n- Tap Batch.\n- Click Save.\n- View the record.\n" +
+      "[Students](/students) [Dates](https://example.test/dates) https://example.test/notice.\n" +
+      "[Mine](https://user.test/guide) [Invented](/api/assistant/files/fake) [Other](https://user.test/guide2)\n" +
+      "\x60\x60\x60\n[Example](https://example.test/dates)\n\x60\x60\x60\n\\[f(x) = [a](b)\\]",
+  }));
+  for (const step of ["Open Students.", "Press Add student.", "Tap Batch.", "Click Save.", "View the record."])
+    expect(html).toContain(step);
+  expect(html.match(/target="_blank"/g)).toHaveLength(3);
+  for (const url of ["https://example.test/dates", "https://example.test/notice", "https://user.test/guide"]) {
+    expect(html).toContain('href="' + url + '"');
+    expect(html).toContain(url + "</a>");
+  }
+  expect(html).toContain('href="/students"');
+  expect(html).toContain("Invented");
+  expect(html).toContain("Other");
+  expect(html).not.toMatch(/guide2|\/api\/assistant\/files/);
+  expect(html).toContain("[Example](https://example.test/dates)");
+  expect(html).toContain("f(x) = [a](b)");
+  expect(renderToStaticMarkup(createElement(Answer, { role: "student", text: "[Students](/students)" }))).not.toContain("href=");
 });
 
 test("a failing reconnect backs off, pauses when hidden and expires even when a request hangs", async () => {

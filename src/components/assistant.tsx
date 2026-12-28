@@ -9,7 +9,7 @@ import type { ChatCard } from "@/server/ai/agent/loop";
 import type { Role } from "@/lib/permissions";
 import { Button, Card } from "@/components/ui";
 import { emptyReply, requestTurn, watchReply, type Reply } from "./assistant-stream";
-import { Answer as Markdown, answerText, DataTable } from "./assistant-markdown";
+import { Answer as Markdown, answerText, DataTable, type AnswerContext } from "./assistant-markdown";
 import { nextButtons } from "./assistant-buttons";
 import { chatHome, openChat } from "@/actions/assistant-chats";
 import { Composer } from "./assistant-composer";
@@ -68,9 +68,9 @@ function ChoicesCard({ c, onPick, disabled }: { c: Extract<ChatCard, { type: "ch
 
 const offlineMessage = "AI is offline right now. Your message will stay here.";
 
-const CopyAnswer = memo(function CopyAnswer({ content }: { content: string }) {
+const CopyAnswer = memo(function CopyAnswer({ content, ...context }: { content: string } & AnswerContext) {
   const [label, setLabel] = useState("Copy");
-  const text = answerText(content);
+  const text = answerText(content, context);
   if (!text.trim()) return null;
   async function copy() {
     try {
@@ -406,14 +406,14 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
             <div key={m.id} className="space-y-3" data-testid="assistant-reply" data-offline={m.offline || undefined}>
               {m.stopped && <p className="text-sm text-muted">Stopped.</p>}
               {pending && m === last && <WorkSteps steps={m.steps} pending />}
-              {m.content && <Answer text={m.content} standalone={!m.cards.length && !m.error && !m.stopped && (!pending || m !== last)} />}
+              {m.content && <Answer text={m.content} cards={m.cards} role={role} question={msgs[index - 1]?.content} standalone={!m.cards.length && !m.error && !m.stopped && (!pending || m !== last)} />}
               {m.cards.map((c, i) => c.type === "result" ? <ResultCard key={i} c={c} />
                 : c.type === "preview" ? <PreviewCard role={role} key={c.actionId} c={c} settled={settled[c.actionId]} onSettled={onSettled} />
                 : c.type === "choices" ? m === last && !m.stopped && !pending && <ChoicesCard key={i} c={c} onPick={send} disabled={disabled} />
                 : <RichResult key={i} card={c} role={role} />)}
               <div className="flex flex-wrap items-center gap-3">
               {(!pending || m !== last) && <WorkSteps steps={m.steps} seconds={m.seconds} pending={false} />}
-              {m.content && !m.offline && (!pending || index !== msgs.length - 1) && <CopyAnswer content={m.content} />}
+              {m.content && !m.offline && (!pending || index !== msgs.length - 1) && <CopyAnswer content={m.content} cards={m.cards} role={role} question={msgs[index - 1]?.content} />}
               {m === last && !pending && lastUser && !m.stopped && !m.cards.some(c => c.type === "preview" || c.type === "paper") &&
                 (!lastUser.files?.length || !!m.error || !!m.offline) && <Button variant="ghost" disabled={disabled} onClick={() => {
                   if (m.error || m.offline) void send(undefined, true);
