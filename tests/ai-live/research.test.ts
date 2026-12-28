@@ -7,11 +7,53 @@ import { toolByName, type ToolCtx } from "@/server/ai/agent/tools";
 import { WorkResults } from "@/server/ai/agent/work";
 import { makeScope } from "@/server/scope";
 import { makePagedPdf } from "../../scripts/ai-eval/fixtures/pdf";
+import * as vision from "@/server/ai/agent/attachment-vision";
 
 vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "93.184.216.34", family: 4 }] }));
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("research", () => {
+  it("keeps an early scanned PDF and reads it once the other searches finish", async () => {
+    vi.stubEnv("AI_API_KEY","test").stubEnv("AI_MODEL","demo").stubEnv("AI_BASE_URL","http://127.0.0.1:20128/v1");
+    let searching = 0, requests = 0;
+    vi.stubGlobal("fetch",vi.fn(async () => {
+      searching++;
+      const first = ++requests === 1;
+      if (!first) await new Promise(resolve => setTimeout(resolve, 100));
+      searching--;
+      return Response.json({output:[{type:"web_search_call",action:{sources:[{url:"https://uppbpb.gov.in/test-scan.pdf"}]}}]});
+    }));
+    const scan = vi.spyOn(vision,"readPictures").mockImplementation(async (_ctx,_data,parts) => {
+      expect(searching).toBe(0);
+      parts[0].text = "Police recruitment has 240 vacancies.";
+    });
+    const pdf = makePagedPdf([[" "]]);
+    vi.spyOn(https,"get").mockImplementation(((url:URL,_:unknown,done:(r:Readable)=>void)=>{
+      const rules = url.pathname === "/robots.txt";
+      const stream = Readable.from([rules ? Buffer.from("User-agent: *") : pdf]);
+      done(Object.assign(stream,{statusCode:200,headers:{"content-type":rules?"text/plain":"application/pdf"}}));
+      return stream;
+    }) as never);
+    const db = {select:()=>({from:()=>({where:async()=>[]})})} as unknown as ToolCtx["db"];
+    const scope = makeScope({role:"super_admin",id:"owner",name:"Owner",branchIds:[]});
+    const tool = toolByName("research")!;
+    const args = {question:"Police vacancies "+"notice ".repeat(40),queries:["Police notice","Police vacancies"]};
+    const result = await tool.prepare({db,scope,ip:"localhost",now:new Date()},tool.schema.parse(args));
+    expect(scan).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({model:{facts:[{vacancies:240}]}});
+  });
+  it("ranks requested quantities above repeated exam headings across a long notice", () => {
+    const prefix = Array.from({length:2500},(_,i)=>"SSC CGL new notification page "+i+" application dates and instructions.").join("\n");
+    const body = prefix+"\nTentative vacancies: There are approx.12,256 vacancies.\nApplication fee: Rs. 100\nAge limit: 18 to 27 years.";
+    const page = {title:"SSC CGL 2026",date:"",url:"https://ssc.gov.in/notice.pdf",body,links:[]};
+    expect(factsFrom([page],"How many posts in the new SSC CGL notification?")[0].vacancies).toBe(12256);
+    expect(factsFrom([page],"SSC CGL fee")[0].quote).toContain("Rs. 100");
+    expect(factsFrom([page],"SSC CGL age")[0].quote).toContain("27 years");
+  });
+  it("orders recent cut-offs by supported year even when the older notice was official", () => {
+    const page = {title:"IBPS PO 2023",date:"",url:"https://ibps.in/notice.pdf",body:"IBPS PO cut-off 47 marks",links:[]};
+    expect(factsFrom([page,{...page,title:"IBPS PO 2025",url:"https://example.org/po"}],"Last IBPS PO cut-off")[0].year).toBe(2025);
+  });
   it("accepts missing rules and HTML, but never treats an access refusal or server error as permission", async () => {
     vi.spyOn(https, "get").mockImplementation(((url: URL, _: unknown, done: (r: Readable) => void) => {
       const statusCode = Number(url.hostname.split(".")[0]);
@@ -73,13 +115,18 @@ describe("research", () => {
     });
     expect(result).toMatchObject({model:{opened:4}});
     expect(JSON.stringify(result)).toContain("https://finance.gov.in/news");
-    for (const value of ["98 2025-2026", "2025-2026 99"]) {
+    for (const value of ["98 2025-2026", "2025-2026 99", "98 2025 2026", "2025 2026 99"]) {
       const denied = await toolByName("research")!.prepare({db,scope,ip:"localhost",now:new Date()}, {
         question:"Budget "+value, queries:["budget finance.gov.in"],
       });
       expect(denied).toMatchObject({model:{unavailable:true}});
     }
     expect(fetch).toHaveBeenCalledTimes(4);
+    await toolByName("research")!.prepare({db,scope,ip:"localhost",now:new Date()}, {
+      question:"Last IBPS PO cut-off", queries:["IBPS PO cut off latest cycle 2025 2026 finance.gov.in"],
+    });
+    expect(fetch).toHaveBeenCalledTimes(5);
+    expect(JSON.stringify(vi.mocked(fetch).mock.calls.at(-1))).toContain("2025 to 2026");
   });
   it("reports disagreement with the official date and no made-up publication date", () => {
     const p = { title: "Update", date: "", links: [] };
@@ -130,13 +177,14 @@ describe("research", () => {
     await tool.prepare({ ...ctx }, args);
     expect(fetched.filter(p => p === "/main" || p === "/notice.pdf")).toHaveLength(2);
     const calls = fake.mock.calls.length;
-    const delegated = await toolByName("web_search")!.prepare({ ...ctx }, { query: args.question });
-    expect(delegated).toMatchObject({ model: { searched: 3, opened: 2 } });
-    expect(fake.mock.calls.length - calls).toBe(3);
+    const links = await toolByName("web_search")!.prepare({ ...ctx }, { query: args.question });
+    // The chosen tool owns the call even when the message includes "research".
+    expect(links).toMatchObject({ model: { linksToRead: expect.any(Array) } });
+    expect(fake.mock.calls.length - calls).toBe(1);
     await tool.prepare(ctx, { ...args, queries: ["specific marks by topic"] });
-    expect(fake.mock.calls.length - calls).toBe(4);
+    expect(fake.mock.calls.length - calls).toBe(2);
     expect(JSON.stringify(fake.mock.calls.at(-1))).toContain("specific marks by topic");
     await tool.prepare(ctx, { ...args, queries: ["valid words", "9876543210"] });
-    expect(fake.mock.calls.length - calls).toBe(4);
+    expect(fake.mock.calls.length - calls).toBe(2);
   });
 });

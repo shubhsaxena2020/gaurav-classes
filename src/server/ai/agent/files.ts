@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, gt, lt, sql } from "drizzle-orm";
 import { csv, decode, office, type Part } from "./attachment-office";
-import { photo, readPictures } from "./attachment-vision";
+import { photo } from "./attachment-vision";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import type { DB } from "@/db";
 import { agentWork } from "@/db/schema";
@@ -99,14 +99,8 @@ export async function paperMaterial(ctx: ToolCtx, batchId: string, title?: strin
   const parts: string[] = [];
   for (const id of ctx.attachments ?? []) {
     const file = await attachment(ctx.db, ctx.scope, id);
-    if (file.parts && (file.pdf || file.image) && file.parts.some(p => !p.text)) {
-      await readPictures(ctx, file, file.parts);
-      const read = file.parts.filter(p => p.picture);
-      if (read.length) ctx.emit?.({ type: "card", card: { type: "result", title: "Check the text read from " + file.name,
-        text: read.map(p => p.label + "\n" + p.text).join("\n") } });
-      file.text = file.parts.map(p => p.text).join("\n");
-      if (!file.text.trim()) throw new UserError("I couldn’t read the scan. Attach a clear photo of one page.");
-    }
+    if (file.image || file.pdf && file.parts?.some(p => p.picture || !p.text.trim()))
+      throw new UserError("Use read_attachment to preview a photographed test first. Do not save or generate a replacement paper.");
     parts.push(file.text);
   }
   if (title) {

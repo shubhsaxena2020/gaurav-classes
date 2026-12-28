@@ -2,7 +2,8 @@
 import { chromium } from "playwright";
 import sharp from "sharp";
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
-import { screens } from "./screen-cases.mjs";
+import { screens as fourth } from "./screen-cases.mjs";
+import { fifth } from "./screen-fifth.mjs";
 import { buttons } from "./screen-buttons.mjs";
 import { measureGaps, prioritizeRunner } from "./timing.mjs";
 
@@ -11,7 +12,9 @@ const timing = measureGaps();
 process.once("exit", timing);
 
 const repeatFiles = process.argv[2]==="files";
-const dir = "../gc-logs/web-round4/"+(repeatFiles?"file-retests/":"screen/");
+const round5 = ["fifth","formulas"].includes(process.argv[2]);
+const screens = round5 ? fifth : fourth;
+const dir = "../gc-logs/web-round"+(round5?"5":"4")+"/"+(repeatFiles?"file-retests/":"screen/");
 mkdirSync(dir,{recursive:true});
 const base = "http://127.0.0.1:" + JSON.parse(readFileSync(dir+"../server.json","utf8")).port;
 const accounts = { owner:"super_admin", reception:"branch_admin", teacher:"teacher", student:"student", parent:"parent" };
@@ -39,8 +42,8 @@ async function login(role) {
       return r;
     };
   });
-  p.setDefaultTimeout(45000);
-  await p.goto(base+"/demo");
+  p.setDefaultTimeout(120000);
+  await p.goto(base+"/demo",{waitUntil:"domcontentloaded"});
   await p.locator("[name=code]").fill("local-sample-only");
   await p.locator("[name=code]").press("Enter");
   const button = p.locator("button[value="+accounts[role]+"]");
@@ -48,7 +51,7 @@ async function login(role) {
   const done = p.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/demo"));
   await button.click();
   await (await done).finished();
-  await p.goto(base+"/assistant");
+  await p.goto(base+"/assistant",{waitUntil:"domcontentloaded"});
   await p.getByTestId("assistant-input").waitFor();
   await p.getByText("Opening chat…",{exact:true}).waitFor({state:"hidden"});
   return p;
@@ -84,11 +87,13 @@ async function turn(p, id, say, rule, click) {
     });
     window.watcher.observe(root,{childList:true,subtree:true,characterData:true});
   },before);
+  const finish = measureGaps();
   await (click ?? p.getByTestId("assistant-send")).click();
   const res=await response;
   await p.getByTestId("assistant-send").waitFor({timeout:65000});
   const raw=res.ok?await p.evaluate(()=>window.answerBody):"";
   const times = await p.evaluate(()=>{window.watcher.disconnect();return {...window.times,ms:Math.round(performance.now()-window.times.start)}});
+  const measured = finish();
   const events=(raw??"").trim().split("\n").flatMap(line=>{try{return [JSON.parse(line)]}catch{return []}});
   const reply=p.getByTestId("assistant-reply").last();
   const text=events.filter(e=>e.type==="text").at(-1)?.text ?? events.find(e=>e.message||e.error)?.message ?? await reply.locator(":scope > .leading-relaxed").first().innerText({timeout:700}).catch(()=>"");
@@ -98,7 +103,7 @@ async function turn(p, id, say, rule, click) {
   const visible=await reply.innerText();
   const overflow=await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);
   await p.screenshot({path:dir+id+".png",timeout:15000});
-  const row={id,say,rule,width:p.viewportSize().width,first:times.first??null,ms:times.ms,steps:times.steps,status:res.status(),text,visible,overflow,cards,suggestions,controls,presses:[]};
+  const row={id,say,rule,width:p.viewportSize().width,first:times.first??null,ms:times.ms,...measured,steps:times.steps,status:res.status(),text,visible,overflow,cards,suggestions,controls,presses:[]};
   const save=()=>writeFileSync(dir+id+".json",JSON.stringify(row,null,2));
   save();
   for(const [j,c] of controls.entries()){
@@ -144,6 +149,43 @@ async function turn(p, id, say, rule, click) {
 async function run(role) {
   const p=await login(role);
   try{
+    if(process.argv[2]==="formulas"){
+      const text=String.raw`**Speed and distance**
+
+\[
+v = \frac{\frac{3}{4}}{\frac{1}{2}} = \frac{3}{2}\ \text{m/s}
+\]
+
+**A right triangle**
+
+\[
+c = \sqrt{3^2 + 4^2}
+= \sqrt{25} = 5\ \text{cm}
+\]
+
+Area: \(A = 5^2 = 25\ \text{cm}^2\)
+
+Change: \(\frac{\text{Change}}{\text{Original}} \times 100\%\)`;
+      for(const theme of ["light","dark"]){
+        await p.context().addCookies([{url:base,name:"gc_theme",value:theme}]);
+        await p.reload({waitUntil:"domcontentloaded"});
+        await p.locator("html[data-theme="+theme+"]").waitFor();
+        await p.getByText("Opening chat…",{exact:true}).waitFor({state:"hidden"});
+        await p.route("**/api/assistant/turn",r=>r.fulfill({contentType:"application/x-ndjson",
+          body:[{type:"text",text},{type:"done",outcome:"answer",cards:[]}].map(x=>JSON.stringify(x)).join("\n")+"\n"}),{times:1});
+        await p.getByTestId("assistant-input").pressSequentially("Show the maths steps", {delay:40});
+        if (!await p.getByTestId("assistant-send").isEnabled()) await p.getByTestId("assistant-input").fill("Show the maths steps again");
+        await p.getByTestId("assistant-send").click();
+        const reply=p.getByTestId("assistant-reply").last();
+        await reply.getByText("A right triangle",{exact:true}).waitFor();
+        await p.evaluate(()=>document.fonts.ready.then(()=>true));
+        const over=await reply.evaluate(el=>[el,...el.querySelectorAll("*")].filter(e=>e.clientWidth&&e.scrollWidth>e.clientWidth+1).length);
+        console.log(theme,p.viewportSize().width,over);
+        await reply.screenshot({path:dir+"../formula-"+theme+".png"});
+        await p.screenshot({path:dir+"../viewport-"+theme+".png"});
+      }
+      return;
+    }
     if(process.argv[2]==="buttons")return await buttons(p,role,dir,base);
     if(repeatFiles && role==="owner"){
       const handout=JSON.parse(readFileSync(dir+"../initial/5.json","utf8")).answer;
@@ -168,7 +210,7 @@ async function run(role) {
         console.log(row.id,row.first,row.ms,row.status,row.text.slice(0,48));
         if(repeatFiles && row.cards.some(c=>c.type==="file"))break;
         if(row.status===429||/hourly limit/i.test(row.visible))return;
-        if(j===chat.length-1 && row.suggestions.length){
+        if(!round5 && j===chat.length-1 && row.suggestions.length){
           const label=row.suggestions[0];
           const btn=p.getByTestId("assistant-reply").last().getByRole("button",{name:label,exact:true});
           if(await btn.count()) await turn(p,key+"-4",label,"follow-up",btn);
@@ -182,7 +224,7 @@ async function run(role) {
 }
 const queue=process.argv.length>3?process.argv.slice(3):["owner","teacher","student","parent","reception"];
 try{
-  await Promise.allSettled(Array.from({length:Math.min(3,queue.length)},async()=>{
+  await Promise.allSettled(Array.from({length:Math.min(round5?2:3,queue.length)},async()=>{
     for(let i=0;i<5&&queue.length;i++){
       const role=queue.shift();
       try{await run(role)}catch(e){console.log(role,e.message.split("\n")[0])}
