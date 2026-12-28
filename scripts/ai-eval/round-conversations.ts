@@ -14,7 +14,7 @@ const report = { person: aditi, card: "report", values: ["released"] } satisfies
 const score = { match: /score|marks|accuracy drill|out of|\//i, values: ["score"] };
 const attendance = { match: /attendance|present/i, values: ["attendance"] };
 const paid = { match: /paid|received|payment/i, values: ["paid"] };
-const balance = { match: /balance|due|pending|outstanding|left/i, values: ["balance"] };
+const balance = { match: /balance|due|pending|outstanding|left|\bowe[ds]?\b/i, values: ["balance"] };
 const missing = { match: /absen|missed/i, values: ["absences"] };
 
 chat("owner", "learner",

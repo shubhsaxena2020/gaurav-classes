@@ -92,6 +92,7 @@ for (const [index,[msg,args,rows,undo,name="do_action"]] of jobs.entries()){
     try {
       expect(await count(rows)).toBe(0);
       const card=await preview(owner,msg,model ?? script(name,args));
+      if ((args as { action?: string }).action === "decide_request") expect(card.preview.title).toMatch(/^Approve request/);
       expect(card.tool).toBe(name);
       expect(JSON.stringify(card.preview.lines)).toMatch(/→|Balance before| to absent/);
       const [pending]=await db.select().from(s.aiPendingActions).where(eq(s.aiPendingActions.id,card.actionId));

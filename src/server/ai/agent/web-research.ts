@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { day } from "./web-dates";
+export { day } from "./web-dates";
 import { UserError } from "@/lib/errors";
 import { defineTool, registerTool, type ToolCtx } from "./tools";
 import { guard, sourceGroup } from "./web";
@@ -26,17 +28,6 @@ export function searches(question: string, n: number, now: Date) {
   return [...new Set([...(pair.length === 2 ? pair.map(p => p + " official " + topic) : []),
     q + " official " + topic, q + " pdf", q + " updates corrections", q + " analysis", q + " primary sources"])]
     .slice(0, n).map(s => s.slice(0,300));
-}
-const datePattern = /\b(?:20\d\d[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]20\d\d|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*,?\s+20\d\d|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+20\d\d)\b/i;
-export function day(text: string) {
-  const raw = text.replace(/T\d\d:.*/, "").match(datePattern)?.[0];
-  if (!raw) return null;
-  const month = raw.match(/[a-z]{3}/i)?.[0].toLowerCase();
-  const numbers = raw.match(/\d+/g)!.map(Number);
-  const [y,m,d] = month ? [numbers[1], "jan feb mar apr may jun jul aug sep oct nov dec".split(" ").indexOf(month) + 1, numbers[0]]
-    : numbers[0] > 31 ? numbers : numbers.reverse();
-  const date = new Date(Date.UTC(y, m - 1, d));
-  return date.getUTCDate() === d && date.getUTCMonth() === m - 1 ? date.toISOString().slice(0,10) : null;
 }
 const tokens = (s: string) => new Set((s.toLowerCase().match(/[\p{L}\p{M}\d]{3,}/gu) ?? [])
   .filter(t => !/^(the|and|for|are|make|report|this|from|what|compare|find|with|latest|official|please|research|about|that|give|page)$/.test(t)));

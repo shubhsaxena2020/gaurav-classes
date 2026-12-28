@@ -2,7 +2,6 @@ import { expect, it } from "vitest";
 import { checkedAnswer, checkNumbers, cleanLinks, recordQuestion, webAnswer } from "@/server/ai/agent/answer";
 import { displayDates } from "@/server/ai/agent/display-text";
 
-import { readOnlyRequest } from "@/server/ai/agent/change-request";
 import { nextSteps, chooseStep } from "@/server/ai/agent/next-steps";
 import { rivalsOf } from "@/server/ai/agent/resolve";
 import type { Scope } from "@/server/scope";
@@ -106,9 +105,6 @@ it("offers the second tier only after research and with the original question", 
   expect(steps[1].args.question).toContain("Maths weightage Tier 2");
 });
 
-it.each(["Riya paid 2,000 cash today, give me the receipt", "Get Riya into the evening batch and tell her mother",
-  "Aman's fee came by UPI, show me the balance after it", "Shift the 5 pm class to 6, any clash?",
-  "Tell everybody the library will close early", "New student has come, her name is Devi"])("allows confirmation for %s", s => expect(readOnlyRequest(s)).toBe(false));
 it.each([["24 of 27", "88.9%"],["180 of 248", "72.6%"], ["68.8%", "68.75%"], ["612 held 81 absent", "531 attended"],
   ["Rs 431 and Rs 822", "₹1,253"], ["20, 70", "45%"]])("allows arithmetic from %s", (facts, answer) => {
   expect(checkNumbers(answer, facts).unknown).toEqual([]);
@@ -125,6 +121,11 @@ it("requires a page for a public figure and keeps its link alongside it", () => 
   const pages = [{ url: "https://example.org/notice", text: "There are 3,421 vacancies." }];
   expect(webAnswer("3,421 vacancies.", pages)).toContain(pages[0].url);
   expect(webAnswer("3,424 vacancies.", pages)).not.toContain("3,424");
+  const bulletin = [{ ...pages[0], text: "Publication date 2026-04-08. There are 3,421 vacancies." }];
+  expect(webAnswer("Published 8 April 2026, with 3,421 posts.", bulletin)).toContain("3,421 posts");
+  expect(webAnswer("Published 8 May 2026.", bulletin)).not.toContain("8 May");
+  expect(webAnswer("Open the official notification (PDF)", pages)).toContain("couldn’t verify");
+  expect(webAnswer("[Official notice](https://example.org/notice)", pages)).toContain("couldn’t verify");
 });
 it.each(["Total collected here?", "How many students do we have?", "My attendance percentage?", "When is her fee due?"])("recognises ungrounded records in %s", s => expect(recordQuestion(s)).toBe(true));
 

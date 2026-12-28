@@ -29,7 +29,7 @@ async function today({ db, scope, child }: ChatAccess) {
 export async function chatHome() {
   const ctx = await chatAccess(await assistantContext());
   const [chats, day] = await Promise.all([conversations(ctx), today(ctx)]);
-  return { chats, day, messages: chats.length ? await readConversation(ctx, chats[0].id) : [] };
+  return { chats, day, child: ctx.child, messages: chats.length ? await readConversation(ctx, chats[0].id) : [] };
 }
 
 export async function openChat(id: string) {

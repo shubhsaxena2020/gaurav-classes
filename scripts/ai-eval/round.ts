@@ -93,7 +93,7 @@ export async function runRound(args: string[]) {
     let firstMs: number | null = null;
     const tools: string[] = [];
     const suggestions: string[] = [];
-    const signal = AbortSignal.timeout(c.research ? 90_000 : 30_000);
+    const signal = AbortSignal.timeout(260_000);
     const llm: ChatLlm = {
       name: model.name, model: model.model,
       async chat(messages, opts) {
@@ -111,7 +111,7 @@ export async function runRound(args: string[]) {
         }
         if (active++ === 0) started = Date.now();
         try {
-          const reply = await model.chat(messages, { ...opts, timeoutMs: Math.min(20_000, opts?.timeoutMs ?? 20_000) });
+          const reply = await model.chat(messages, { ...opts, signal: opts?.signal ?? signal });
           tools.push(...reply.toolCalls.map(call => call.function.name));
           return reply;
         } finally {

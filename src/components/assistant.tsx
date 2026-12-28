@@ -2,7 +2,7 @@
 import { clientId } from "@/lib/client-id";
 
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import Link from "@/components/ui/link";
 import { Copy, Pencil, ArrowDown, ArrowUpRight, BookOpen, ChartColumn, Check, ClipboardCheck, ClipboardList, Clock3, GraduationCap, History, IndianRupee, MessageSquarePlus, NotebookText, Paperclip, Sparkles, Users, X, type LucideIcon } from "lucide-react";
@@ -10,19 +10,20 @@ import { cancelAssistantAction, confirmAssistantAction } from "@/actions/assista
 import type { ChatCard } from "@/server/ai/agent/loop";
 import type { Role } from "@/lib/permissions";
 import { Badge, Button, Card } from "@/components/ui";
-import { ConfirmDialog, Dialog } from "@/components/ui/dialog";
+import { Dialog } from "@/components/ui/dialog";
 import { emptyReply, requestTurn, type Reply } from "./assistant-stream";
-import { Answer, DataTable } from "./assistant-markdown";
+import { Answer as Markdown, DataTable } from "./assistant-markdown";
 import { allowedPage, nextButtons } from "./assistant-buttons";
 import { chatHome, openChat } from "@/actions/assistant-chats";
 import { Composer } from "./assistant-composer";
 import { WorkSteps } from "./assistant-steps";
 
-const RichResult = dynamic(() => import("./assistant-cards").then(m => m.RichResult), { loading: () => <p role="status">Opening card…</p> });
+const Answer = memo(Markdown);
+const RichResult = memo(dynamic(() => import("./assistant-cards").then(m => m.RichResult), { loading: () => <p role="status">Opening card…</p> }));
 const PastChats = dynamic(() => import("./assistant-history").then(m => m.PastChats));
 type Home = Awaited<ReturnType<typeof chatHome>>;
 type Viewer = { name: string; role: Role };
-type Msg = { id: string; stopped?: boolean } & ({ role: "user"; content: string; files?: string[] } | ({ role: "assistant" } & Reply));
+type Msg = { id: string; working?: boolean; stopped?: boolean } & ({ role: "user"; content: string; files?: string[] } | ({ role: "assistant" } & Reply));
 type Settled = { ok: boolean; text: string; link?: { href: string; label: string } };
 
 function starters(role: Role, day: Home["day"]): [LucideIcon, string][] {
@@ -195,9 +196,12 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [loaded, setLoaded] = useState(!!initial);
-  const [pending, setPending] = useState(false);
+  const [streaming, setStreaming] = useState(false);
+  const tail = msgs.at(-1);
+  const waiting = tail?.working ? tail.id : undefined;
+  const pending = streaming || !!waiting;
+  const running = useRef(new Map<string, { id: string; controller: AbortController }>());
   const [status, setStatus] = useState<string | null>();
-  const [reset, setReset] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [notice, setNotice] = useState("");
   const [away, setAway] = useState(false);
@@ -206,9 +210,11 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
   const request = useRef<AbortController | null>(null);
   const disabled = !loaded || status === undefined || pending || clearing || !!status;
 
+  const hydrated = !!initial;
   useEffect(() => {
     let live = true;
-    if (!initial) chatHome().then(data => {
+    const streams = running.current;
+    if (!hydrated) chatHome().then(data => {
       if (!live) return;
       setChats(data.chats);
       setThread(data.chats[0]?.id);
@@ -225,11 +231,11 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
     window.addEventListener("online", check);
     return () => {
       live = false;
-      request.current?.abort();
+      for (const run of streams.values()) run.controller.abort();
       window.removeEventListener("offline", offline);
       window.removeEventListener("online", check);
     };
-  }, [initial]);
+  }, [hydrated]);
 
   useEffect(() => {
     const box = root.current, viewport = window.visualViewport;
@@ -257,15 +263,41 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
     } else thread.scrollTop = thread.scrollHeight;
   }, [msgs, pending]);
 
+  // A reload loses the response stream, but the server still owns the claimed turn.
+  useEffect(() => {
+    if (!waiting || thread === undefined) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh(id: string) {
+      try {
+        const next = await openChat(id);
+        if (!live) return;
+        if (!next.at(-1)?.working) {
+          setMsgs(next);
+          setNotice(next.at(-1)?.role === "user" && !next.at(-1)?.stopped ? "The reply was interrupted. Edit your message to try again." : "");
+          return;
+        }
+      } catch {
+        if (!live) return;
+        setNotice("Reconnecting to this chat…");
+      }
+      timer = setTimeout(() => refresh(id), 2000);
+    }
+    timer = setTimeout(() => refresh(thread), 1000);
+    return () => { live = false; clearTimeout(timer); };
+  }, [waiting, thread]);
+
   const activeId = useRef("");
   async function stopTurn() {
-    const id = activeId.current;
+    const id = waiting ?? activeId.current;
     if (!id) return;
     request.current?.abort();
+    if (thread !== undefined) running.current.delete(thread);
     request.current = null;
     activeId.current = "";
-    setPending(false);
-    setMsgs(prev => prev.map(m => m.id === id && m.role === "assistant" ? { ...m, steps: [], suggestions: [], stopped: true } : m));
+    setStreaming(false);
+    setMsgs(prev => prev.map(m => m.id !== id ? m : m.role === "user" ? { ...m, stopped: true, working: false } :
+      { ...m, cards: m.cards.filter(c => c.type !== "preview" && c.type !== "paper"), steps: [], suggestions: [], stopped: true }));
     setFocus(n => n + 1);
     try {
       const response = await fetch("/api/assistant/turn", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -286,16 +318,21 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
     setThread(conversation);
     setEditing(false);
     const controller = new AbortController();
+    running.current.set(conversation, { id, controller });
+    setChats(prev => [prev.find(c => c.id === conversation) ?? { id: conversation, title: message.slice(0, 72) }, ...prev.filter(c => c.id !== conversation)]);
     request.current = controller;
     activeId.current = id;
     const { signal } = controller;
     const update = (next: Reply) => {
-      if (signal.aborted || controller !== request.current) return;
-      setMsgs(prev => prev.map(m => m.id === id ? { ...next, id, role: "assistant" } : m));
+      if (signal.aborted) return;
+      const replace = (prev: Msg[]) => prev.map((m): Msg => m.id === id ? { ...next, id, role: "assistant" } : m);
+      if (controller === request.current) setMsgs(replace);
+      const saved = cache.current.get(conversation);
+      if (saved) cache.current.set(conversation, replace(saved));
     };
     follow.current = true;
     setAway(false);
-    setPending(true);
+    setStreaming(true);
     setNotice("");
     if (!prompt && (!retryLast || text.trim() === message)) { setText(""); setFiles([]); }
     if (resume) setMsgs(prev => prev.map(m => m.id === id && m.role === "assistant" ? { ...m, error: undefined, offline: false } : m));
@@ -304,28 +341,34 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
       const reply = await requestTurn(message, attached, signal, update, id, attachments, conversation, resume ? previous.reply : undefined);
       if (signal.aborted) return;
       update(reply);
-      if (!reply.error && !reply.offline) setChats(prev => [prev.find(c => c.id === conversation) ?? { id: conversation, title: message.slice(0, 72) }, ...prev.filter(c => c.id !== conversation)]);
+      if (controller !== request.current) return;
       if (reply.offline || reply.error) {
         retry.current = { reply, id, message, files: attached, attachments };
         setText(current => current || message);
         if (attached.length) setFiles(attached);
       }
     } finally {
+      if (running.current.get(conversation)?.controller === controller) running.current.delete(conversation);
       if (controller === request.current) {
         activeId.current = "";
         request.current = null;
-        setPending(false);
+        setStreaming(false);
       }
     }
   }
 
   async function selectChat(id?: string, discard = false) {
-    if (pending || clearing) return;
+    if (clearing) return;
     if (!discard && thread !== undefined && msgs.length) cache.current.set(thread, msgs);
     setHistory(false);
     setClearing(true);
     try {
       const next = id === undefined ? [] : cache.current.get(id) ?? await openChat(id);
+      const existing = id === undefined ? undefined : running.current.get(id);
+      request.current = existing?.controller ?? null;
+      activeId.current = existing?.id ?? "";
+      setStreaming(!!existing);
+      if (id !== undefined) cache.current.delete(id);
       setMsgs(next);
       setThread(id);
       retry.current = null;
@@ -343,6 +386,8 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
     if (title !== null) setChats(prev => prev.map(c => c.id === id ? { id, title } : c));
     else {
       setChats(prev => prev.filter(c => c.id !== id));
+      running.current.get(id)?.controller.abort();
+      running.current.delete(id);
       cache.current.delete(id);
       if (id === thread) void selectChat(undefined, true);
     }
@@ -365,16 +410,15 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
         </span>
         <div className="ml-auto" />
         {compact && <Link className="grid size-10 place-items-center rounded-xl text-muted hover:bg-surface-2" href="/assistant" aria-label="Open full chat" title="Open full chat"><ArrowUpRight size={19} aria-hidden /></Link>}
-        <Button variant="ghost" className="px-2" disabled={pending || clearing || !loaded} onClick={() => setHistory(true)}>
+        <Button variant="ghost" className="px-2" disabled={clearing || !loaded} onClick={() => setHistory(true)}>
           <History size={17} aria-hidden /> Past chats
         </Button>
-        <Button type="button" variant="ghost" className="px-2" onClick={() => setReset(true)} disabled={pending || !active || clearing}>
+        <Button type="button" variant="ghost" className="px-2" onClick={() => selectChat()} disabled={!active || clearing}>
           <MessageSquarePlus size={17} aria-hidden /> New chat
         </Button>
       </div>
-      <ConfirmDialog open={reset} onClose={() => setReset(false)} onConfirm={() => selectChat()} title="Start a new chat?" body="You can reopen this conversation from Past chats." confirmLabel="Start new chat" />
       {history && <PastChats open chats={chats} pick={selectChat} change={changeChat} close={() => setHistory(false)} />}
-      <span className="sr-only" aria-live="polite" aria-atomic="true">{pending ? last?.role === "assistant" && last.steps.findLast(s => s.status === "running")?.label || "Reading your request" :
+      <span className="sr-only" aria-live="polite" aria-atomic="true">{waiting ? "Still working" : pending ? last?.role === "assistant" && last.steps.findLast(s => s.status === "running")?.label || "Reading your request" :
         last?.role === "assistant" ? last.stopped ? "Stopped" : last.error ? "Reply interrupted" : "Reply ready" : ""}</span>
       {clearing && <p role="status" className="py-2 text-sm">Opening chat…</p>}
       {notice && <p role="alert" className="mb-2 text-sm text-warn">{notice}</p>}
@@ -426,12 +470,13 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
                   <Button key={label} variant="secondary" className="h-auto min-h-11 whitespace-normal rounded-2xl py-2 text-left" disabled={disabled} onClick={() => send(label)}>{label}</Button>)}</div>}
             </div>
           ))}
+          {waiting && <WorkSteps steps={[{ id: "resume", label: "Still working", status: "running" }]} pending />}
         </div>
-        {away && <button aria-label="Latest message" className="absolute bottom-1 left-1/2 inline-flex -translate-x-1/2 items-center gap-2 rounded-full border border-line bg-surface px-4 text-sm font-bold shadow-pop" onClick={() => {
+        {away && <button aria-label="Latest message" title="New messages" className="absolute bottom-1 right-2 grid size-11 place-items-center rounded-full border border-line bg-surface text-brand shadow-pop" onClick={() => {
           follow.current = true;
           setAway(false);
           if (log.current) log.current.scrollTop = log.current.scrollHeight;
-        }}><ArrowDown size={16} aria-hidden /> New messages</button>}
+        }}><ArrowDown size={19} aria-hidden /></button>}
       </div>}
       <div className={active ? "shrink-0 pt-3" : "my-auto overflow-y-auto px-1 py-4"}>
         {loaded && !active && day && <p className="mb-2 text-center text-sm font-semibold text-brand">{new Date(day.date + "T12:00:00+05:30").toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Kolkata" })} · {day.count} {day.count === 1 ? "class" : "classes"} today</p>}

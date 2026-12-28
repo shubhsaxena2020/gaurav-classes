@@ -270,6 +270,7 @@ const addStudent = defineTool({
     const lines = [
       { label: "Name", value: c.name },
       { label: "Mobile", value: c.phone },
+      ...dups.map(d => ({ label: "Shared mobile", value: "This phone number already belongs to " + d.name })),
       ...(c.className ? [{ label: "Exam or level", value: c.className }] : []),
       ...(c.school ? [{ label: "Institution", value: c.school }] : []),
       ...(c.guardianName || c.guardianPhone ? [{ label: "Guardian", value: `${c.guardianName}${c.guardianPhone ? ` ${c.guardianPhone}` : ""}`.trim() }] : []),
@@ -280,7 +281,7 @@ const addStudent = defineTool({
         { label: "Payment", value: "No fee will be collected by this admission." },
       ] : []),
     ];
-    return { kind: "preview", payload: { ...c, branchId, batchId: batchId ?? null, feePlanId, planVersion: plan?.updatedAt.toISOString(), confirmDuplicate: dups.length > 0 }, preview: { title: "Add student", lines, warnings: dups.length ? ["This phone number is already used by another student."] : [] } };
+    return { kind: "preview", payload: { ...c, branchId, batchId: batchId ?? null, feePlanId, planVersion: plan?.updatedAt.toISOString(), confirmDuplicate: dups.length > 0 }, preview: { title: "Add student", lines } };
   },
   async execute(ctx, p) {
     // The student and the enrolment commit together or not at all (a nested transaction inside enrolStudent is a savepoint).
