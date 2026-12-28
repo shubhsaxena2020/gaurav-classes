@@ -11,7 +11,7 @@ import type { ToolCtx } from "../tools";
 import type { DocumentSpec, Format, Output, Spec } from "./spec";
 import type { CardSource } from "../events";
 import { expiry, kind } from "./download";
-import { letterhead } from "./letterhead";
+import { cleanHeader as clean, letterhead } from "./letterhead";
 import { printLayout } from "./stationery";
 
 const MiB = 1024 * 1024;
@@ -130,7 +130,6 @@ async function saveFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?
     ? await db.select({ id: centres.id, name: centres.name, phone: centres.phone, address: centres.address }).from(centres)
       .where(and(inArray(centres.id, branches), branches.length === 1 ? undefined : eq(centres.name, String([...names][0]))))
     : [];
-  const clean = (s?: string) => s?.trim().replace(/^to be confirmed$/i, "") || undefined;
   const centre = [clean(branch?.name), clean(branch?.phone)].filter(Boolean).join("  ·  ");
   const opts = recipe?.spec;
   const change = "revisionLabel" in ctx && typeof ctx.revisionLabel === "string" ? ctx.revisionLabel : "";

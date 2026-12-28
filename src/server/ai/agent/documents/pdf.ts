@@ -15,7 +15,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
   const extra = (doc.marginMm ?? 0) * 72 / 25.4, margin = 38 + extra;
   const size = doc.paperSize === "legal" ? "LEGAL" : "A4";
   const centre = doc.centre ?? "";
-  const logo = doc.logo && Buffer.from(doc.logo.split(",")[1], "base64");
+  const logo = doc.logo; // PDFKit reuses the same image resource for a data URL.
   const signature = doc.signature ? doc.signature + " __________________" : "";
   const d = new PDFDocument({ autoFirstPage: false, bufferPages: true, margin: 0, info: { Title: doc.title, Author: centre } });
   regular ??= readFileSync(join(process.cwd(), "src/server/ai/agent/documents/Hind-Regular.ttf"));
@@ -112,9 +112,10 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
         Math.max(...row.map((v, i) => height(v, widths[i] - 2 * pad, font, head))) + (register || doc.onePage ? 1 : 6));
     function draw(row: string[], h: number, index: number) {
       rect(margin, y, w, h, index < 0 ? navy : index % 2 ? light : "#FFFFFF");
+      if ((register || blank) && index >= 0) rect(margin, y + h - .5, w, .5, "#94A9B2");
       let x = margin;
       row.forEach((v, i) => {
-        if ((register || blank) && i) rect(x, y, .35, h, "#BDD2DB");
+        if ((register || blank) && i) rect(x, y, .5, h, "#94A9B2");
         const offset = register ? (h - height(v, widths[i] - 2 * pad, font, index < 0)) / 2 : 3.5;
         if (v) text(v, x + pad, y + offset, widths[i] - 2 * pad, font, index < 0, index < 0 ? "#FFFFFF" : navy, right[i]);
         x += widths[i];
