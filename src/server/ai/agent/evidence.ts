@@ -69,9 +69,15 @@ export function checkPages(answer: string, pages: PageEvidence[]) {
   const rows = pages.flatMap(p => p.text.split(/\n|(?<=[.!?])\s+/).map(row =>
     ({ url: p.url, numbers: new Set(figures(row)), terms: new Set(words(row)) })));
   const unknown = new Set<string>();
-  const text = answer.split(/\n|(?<=[.!?])\s+(?=[A-Z*])/).flatMap(line => {
+  // Name a page where the figures change to it, not on every line. A link inside a table row would break the table.
+  let last = "", table = new Set<string>();
+  const links = (urls: Iterable<string>) => Array.from(urls, url => "[Source](" + url + ")");
+  const text = [...answer.split(/\n|(?<=[.!?])\s+(?=[A-Z*])/), ""].flatMap(line => {
+    const row = /^\s*\|/.test(line), ended = !row && table.size ? ["", ...links(table), ""] : [];
+    if (!row) table = new Set();
+    if (ended.length && !line.trim()) return ended;
     const numbers = figures(line.replace(/^\s*\d+[.)]\s+/, ""));
-    if (!numbers.length) return [line];
+    if (!numbers.length) return [...ended, line];
     const terms = words(line);
     const focus = terms.filter(w => /^(date|deadline|last|closing|start|opening|vacancy|fees?|cost|charge|amount)$/.test(w));
     const cited = new Set<string>();
@@ -79,10 +85,12 @@ export function checkPages(answer: string, pages: PageEvidence[]) {
       const hit = rows.find(row => row.numbers.has(n) &&
         (!focus.length || focus.some(t => row.terms.has(t))) &&
         (!terms.length || terms.some(t => row.terms.has(t))));
-      if (!hit) { unknown.add(n); return []; }
-      if (!line.includes(hit.url)) cited.add(hit.url);
+      if (!hit) { unknown.add(n); return ended; }
+      if (!line.includes(hit.url) && hit.url !== last) cited.add(hit.url);
+      last = hit.url;
     }
-    return [[line, ...Array.from(cited, url => "[Source](" + url + ")")].join(" ")];
+    if (row) { for (const url of cited) table.add(url); return [line]; }
+    return [...ended, [line, ...links(cited)].join(" ")];
   }).join("\n").trim();
   return { text, unknown: [...unknown] };
 }
