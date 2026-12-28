@@ -59,6 +59,10 @@ export const fileSpec = z.strictObject({
 });
 export type Spec = z.infer<typeof fileSpec>;
 export const fileRequest = fileSpec.partial({ format: true, title: true, blocks: true }).extend({
+  preset: z.enum(["salary_sheet", "wall_ranks", "cash_day", "week_timetable", "monthly_register", "parents_meeting", "centre_report"]).optional()
+    .describe("Ready-made reports. No title, format, blocks or prior query needed."),
+  batch: short.optional(), test: short.optional(),
+  date: z.string().refine(isRealDate).optional().describe("Day in the requested week or month, YYYY-MM-DD. Defaults to today."),
   formats: z.array(formats).min(1).max(5).optional().describe("All downloads requested for the same content"),
   edit: z.strictObject({
     batch: short.optional().describe("Keep only this batch in a records table"),
@@ -74,7 +78,7 @@ export type Paper = { type: "paper"; title: string; minutes: number; marks: numb
   warning?: string;
   origin?: { bank: number; written: number; review: number[]; repeated?: number; pattern?: string };
   questions: { section: string; stem: string; options: string[]; answer?: string; solution?: string }[] };
-export type Grid = { type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds>; register?: boolean };
+export type Grid = { type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds>; register?: boolean; dayTotals?: boolean };
 export type Stat = { label: string; value: Cell; unit: CellType };
 export type Block = Exclude<Input, { ref: string } | { type: "stats" | "questions" | "parents_meeting" | "my_progress" | "fields" | "signatures" | "blank_table" }> | Grid | { type: "stats"; items: Stat[] } | Paper;
 export type DocumentSpec = { paperSize?: "A4" | "legal"; marginMm?: number; onePage?: boolean;

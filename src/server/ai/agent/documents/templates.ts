@@ -70,6 +70,11 @@ export function officeBlocks(template: Template, r: WorkResult, format: Format, 
       requireColumns("date", "receipt", "student", "mode", "received", "refunded", "net");
       const out: Grid[] = [];
       const days = Map.groupBy(r.rows, row => String(row.date));
+      if (format === "xlsx" && days.size > 1) {
+        const pick = ["date", "receipt", "student", "mode", "received", "refunded", "net"].map(k => r.columns.find(c => c.key === k)!);
+        return [{ type: "table", dayTotals: true, title: "Daily collections", basis: "", columns: pick,
+          rows: [...days.keys()].sort().flatMap(day => days.get(day)!.map(row => pick.map(c => row[c.key]))) }];
+      }
       for (const day of [...days.keys()].sort()) {
         const rows = days.get(day)!;
         const pick = ["receipt", "student", "mode", "received", "refunded", "net"].map(k => r.columns.find(c => c.key === k)!);

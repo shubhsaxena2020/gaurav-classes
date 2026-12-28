@@ -1,0 +1,70 @@
+import { z } from "zod";
+import { addDays, formatDate, todayIST } from "@/lib/money";
+import { UserError } from "@/lib/errors";
+import { listTests } from "@/server/tests";
+import { toolsFor, type ToolCtx } from "../tools";
+import { WorkResults } from "../work";
+import { fileSpec, type fileRequest } from "./spec";
+
+type Request = z.infer<typeof fileRequest>;
+
+export async function records(ctx: ToolCtx, dataset: string, params: Record<string, unknown>) {
+  const tool = toolsFor(ctx.scope.role).find(t => t.name === "query_data");
+  if (!tool) throw new UserError("You do not have access to these records.");
+  const results = new WorkResults();
+  const answer = await tool.prepare({ ...ctx, results }, tool.schema.parse({ dataset, ...params }));
+  const result = results.all()[0];
+  if (answer.kind !== "answer" || !result) throw new UserError("Could not read " + dataset + " for this report.");
+  return result;
+}
+
+export async function preset(ctx: ToolCtx, request: Request) {
+  const { preset, batch, test } = request;
+  const date = request.date ?? todayIST(ctx.now);
+  const results = new WorkResults();
+  const build = (title: string, blocks: unknown[], format = "xlsx", options = {}) => ({
+    results, spec: fileSpec.parse({ format: request.format ?? format, title, blocks, ...options }),
+  });
+  const filter = (column: string, value: string) => ({ column, op: "is", value });
+  const read = async (dataset: string, options: Record<string, unknown>) => {
+    const r = await records(ctx, dataset, options);
+    if (!r.rows.length) throw new UserError("No matching " + dataset.replaceAll("_", " ") + " records for this period.");
+    return results.add(r).ref;
+  };
+  if (preset === "parents_meeting") return build("Parents’ meeting", [{ type: "parents_meeting", date: request.date }], "pptx");
+  if (preset === "wall_ranks") {
+    const words = (value: string) => value.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const tests = (await listTests(ctx.db, ctx.scope, ctx.now)).filter(t => t.resultsPublished && t.phase === "closed" &&
+      (!batch || t.batchName.toLowerCase() === batch.toLowerCase()) &&
+      (!test || t.id === test || words(test).length > 0 && words(test).every(word => words(t.batchName + " " + t.title).includes(word))));
+    if (tests.length !== 1) throw new UserError("Choose one released test by batch and title or test ID.");
+    const t = tests[0];
+    const columns = ["rank", "student", "score", "maximum"];
+    const ref = await read("test_results", { columns, filters: [filter("test_id", t.id)], from: todayIST(t.endsAt), to: todayIST(t.endsAt) });
+    return build(t.batchName + " · " + t.title, [{ type: "table", ref, columns, sort_by: "rank", caption: "Rank list" }], "pdf", { one_page: true });
+  }
+  if (preset === "week_timetable") {
+    if (!batch) throw new UserError("Choose the batch for the timetable.");
+    const from = addDays(date, -((new Date(date).getUTCDay() + 6) % 7));
+    const ref = await read("classes", { from, to: addDays(from, 6), filters: [filter("batch", batch)] });
+    return build(batch + " timetable", [{ type: "table", ref, sort_by: "date",
+      columns: ["date", "start", "end", "subject", "teacher", "room", "status"] }], "pdf", { landscape: true });
+  }
+  const from = date.slice(0, 8) + "01";
+  const last = new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)), 0)).toISOString().slice(0, 10);
+  const today = todayIST(ctx.now);
+  const to = last < today ? last : today;
+  if (preset === "salary_sheet") {
+    if (ctx.scope.role !== "super_admin" && ctx.scope.role !== "branch_admin") throw new UserError("Only centre managers can make salary sheets.");
+    const ref = await read("teacher_work", { from, to, columns: ["teacher", "taken", "covered"] });
+    const detail = await read("classes", { from, to, filters: [filter("status", "completed")] });
+    return build("Teacher salary sheet", [
+      { type: "table", ref, caption: "Classes taken", columns: ["teacher", "taken", "covered"], blank_columns: ["Rate per class", "Pay", "Signature"] },
+      { type: "table", ref: detail, caption: "Completed classes", columns: ["teacher", "date", "batch", "subject", "start", "end"], sort_by: "teacher" },
+    ]);
+  }
+  if (preset === "centre_report") throw new UserError("Select the centre report separately.");
+  const cash = preset === "cash_day";
+  const ref = await read("payments", cash ? { from: date, to: date, filters: [filter("mode", "cash")] } : { from, to });
+  return build(cash ? "Cash desk · " + formatDate(date) : "Fee register", [{ type: "daily_receipts", ref }]);
+}
