@@ -83,7 +83,7 @@ export async function render(doc: DocumentSpec, format: Format): Promise<Output>
 async function encode(doc: DocumentSpec, format: Format): Promise<Output> {
   switch (format) {
     case "pdf": return (await import("./pdf")).pdf(doc);
-    case "docx": return (await import("./word")).word(doc);
+    case "docx": return doc.fill ? doc.fill() : (await import("./word")).word(doc);
     case "pptx": return (await import("./slides")).slides(doc);
     case "xlsx": return doc.fill ? doc.fill() : (await import("./sheets")).xlsx(doc);
     case "csv": return (await import("./sheets")).csv(doc);
@@ -147,6 +147,8 @@ async function saveFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?
     ? printLayout({ ...recipe.spec, subtitle: doc.subtitle }, doc.blocks, doc.date, centre,
       (doc.logo || doc.address ? 50 : 0) + (doc.signature ? 24 : 0)) : doc.print;
   const { bytes, parts } = await render({ ...doc, centre, print }, format);
+  if (recipe?.spec.blocks[0]?.type === "centre_report" && (parts ?? 0) > 8)
+    throw new UserError("The centre report needs more than eight pages. Reduce the extra margin or choose legal paper.");
   if (bytes.length > 3 * MiB) throw new UserError("This file exceeds 3 MB. Choose fewer records.");
   signal?.throwIfAborted();
   const id = randomUUID(), href = "/api/assistant/files/" + id;

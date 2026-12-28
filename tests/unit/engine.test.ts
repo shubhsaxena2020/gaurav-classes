@@ -194,7 +194,7 @@ describe("streaming assistant", () => {
     });
 
   it("resolves page arguments to the equivalent screen for this account", async () => {
-    for (const [scope, page, href] of [[student, "tests", "/learn/tests"], [parent, "fees", "/parent/fees"],
+    for (const [scope, page, href] of [[student, "tests", "/learn/tests"], [parent, "fees", "/parent/fees"], [parent, "tests", "/parent/results"],
       [student, "announcements", "/notices"]] as const) {
       const reply = await propose(scope, "open_page", { page });
       expect(reply.cards).toEqual([expect.objectContaining({ type: "link", href })]);

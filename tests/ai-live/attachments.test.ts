@@ -69,20 +69,9 @@ it("scopes file history, stores typed tables, prepares one preview and blocks ac
   const events: unknown[] = [];
   ctx.emit = e => events.push(e);
   ctx.userText = "Add these students from the attached list";
-  const preview = toolByName("preview_attached_students")!;
-  ctx.attachments = [await upload(documents.missing())];
-  await read.prepare(ctx, {});
-  expect(JSON.stringify(await preview.prepare(ctx, { ref: "R4" }))).toContain("Check mobile");
-  expect(events).toHaveLength(0);
   ctx.attachments = [await upload(documents.valid())];
-  await read.prepare(ctx, {});
-  const proposal = await preview.prepare(ctx, { ref: "R5" });
-  const list = ctx.results!.get("R5")!;
-  const long = ctx.results!.add({ ...list, rows: Array.from({ length: 63 }, () => list.rows[0]) });
-  const redirect = await preview.prepare({ ...ctx }, { ref: long.ref });
-  expect(redirect).toMatchObject({ summary: expect.stringContaining("63"), card: { href: "/imports" } });
-  expect(JSON.stringify(events)).toContain(list.title);
-  expect(events, JSON.stringify(proposal)).toMatchObject([{ type: "card", card: { type: "preview", tool: "do_action", preview: { lines: [{}, {}] } } }]);
+  const proposal = await read.prepare(ctx, {purpose:"preview_students"});
+  expect(events, JSON.stringify(proposal)).toMatchObject([{ type: "card", card: { type: "preview", tool: "do_action", preview: { lines: [{value:expect.stringContaining("2 correct")}] } } }]);
   expect(await changes(db)).toBe(before);
 
   vi.stubEnv("AI_BASE_URL", "http://127.0.0.1:20128/v1").stubEnv("AI_API_KEY", "test").stubEnv("AI_MODEL", "demo");

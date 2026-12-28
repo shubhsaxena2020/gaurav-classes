@@ -38,6 +38,17 @@ test("split UTF-8, multiple lines per chunk and no final newline preserve replac
   expect(reply.suggestions).toEqual(["What is due?"]);
 });
 
+test("activity describes the chosen control without displaying tool identifiers", () => {
+  const reply: Reply = { content: "", cards: [], steps: [], suggestions: [] };
+  const step = { id: "1", status: "running" as const, label: "Checking records", agent: "query_data", detail: "Called query_data" };
+  expect(applyEvent(reply, { type: "step", step }, "Reading the fee records").steps)
+    .toEqual([{ id: "1", status: "running", label: "Reading the fee records" }]);
+  expect(applyEvent(reply, { type: "step", step: { ...step, label: "Creating the file" } }, "Making the Excel file").steps[0].label)
+    .toBe("Making the Excel file");
+  expect(applyEvent(reply, { type: "step", step: { ...step, label: "run_custom_tool" } }).steps[0].label)
+    .toBe("Preparing your answer");
+});
+
 test("done replaces early source cards with the joined sources", () => {
   const reply: Reply = { content: "", cards: [{ type: "sources", items: [] }], steps: [], suggestions: [] };
   const items = [{ title: "First", url: "https://example.com" }, { title: "Second", url: "https://example.org" }];
@@ -86,6 +97,31 @@ test("reconnects once after a dropped stream, replacing the partial reply", asyn
   } finally { vi.unstubAllGlobals(); }
 });
 
+test("coalesces bursts of text without delaying corrections or painting after done", async () => {
+  const events: TurnEvent[] = Array.from({ length: 100 }, (_, i) => ({ type: "text", text: "A".repeat(i + 1) }));
+  events.push({ type: "text", text: "" }, { type: "text", text: "Correct" }, { type: "done", outcome: "answer" });
+  vi.stubGlobal("fetch", async () => new Response(stream(events)));
+  const frames: string[] = [];
+  try {
+    await requestTurn("hello", [], new AbortController().signal, reply => frames.push(reply.content));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(frames).toEqual(["", "Correct"]);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test("only interrupted transports need a saved-turn check, never a provider refusal", async () => {
+  const fetcher = vi.fn().mockRejectedValue(new TypeError("Disconnected"));
+  vi.stubGlobal("fetch", fetcher);
+  const send = () => requestTurn("hello", [], new AbortController().signal, () => {});
+  try {
+    expect((await send()).interrupted).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    fetcher.mockResolvedValueOnce(new Response("{}", { status: 403 }));
+    expect((await send()).interrupted).toBeUndefined();
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  } finally { vi.unstubAllGlobals(); }
+});
+
 test("person reports leave summary, alerts and two tables open and count the rest", () => {
   const html = renderToStaticMarkup(createElement(RichResult, { role: "teacher", card: {
     type: "report", title: "Staff", stats: [], asOf: "2026-12-28", source: { tool: "person_report", args: {} },
@@ -98,13 +134,41 @@ test("person reports leave summary, alerts and two tables open and count the res
   expect(html.replace(/\s+/g, " ")).toMatch(/Summary.*Alerts.*Batches.*Attendance.*<details.*Feedback \(2\)/);
 });
 
-test("untrusted prose cannot render pretend actions or download locations", () => {
+test("unverified captions stay plain without inventing controls or destinations", () => {
   const html = renderToStaticMarkup(createElement(Answer, { text:
     "Open doubts: 3\nMorning has 21 students.\n**View the batch attendance graph**\n[Download](sandbox:/fake.pdf)\n[Check details](https://fake.test/page)\n[Open Fees]\n<button>Join now</button>" }));
+  expect(renderToStaticMarkup(createElement(Answer, { text: "[View graph](/unknown)", standalone: true }))).toContain("View graph");
   expect(html).toContain("Open doubts: 3");
   expect(html).toContain("Morning has 21 students.");
   expect(html).toContain("Check details");
-  expect(html).not.toMatch(/View the|Download|Open Fees|Join now|sandbox|fake\.test|<button|href/);
+  expect(html).not.toMatch(/sandbox|fake\.test|<button|href/);
+});
+
+test("keeps all five instructions and links only checked, permitted or supplied destinations", () => {
+  const html = renderToStaticMarkup(createElement(Answer, { role: "super_admin",
+    question: "Compare https://user.test/guide.",
+    cards: [{ type: "sources", items: [
+      { title: "Dates", url: "https://example.test/dates" }, { title: "Notice", url: "https://example.test/notice" },
+    ] }],
+    text: "Open Students.\n- Press Add student.\n- Tap Batch.\n- Click Save.\n- View the record.\n" +
+      "[Students](/students) [Dates](https://example.test/dates) https://example.test/notice.\n" +
+      "[Mine](https://user.test/guide) [Invented](/api/assistant/files/fake) [Other](https://user.test/guide2)\n" +
+      "\x60\x60\x60\n[Example](https://example.test/dates)\n\x60\x60\x60\n\\[f(x) = [a](b)\\]",
+  }));
+  for (const step of ["Open Students.", "Press Add student.", "Tap Batch.", "Click Save.", "View the record."])
+    expect(html).toContain(step);
+  expect(html.match(/target="_blank"/g)).toHaveLength(3);
+  for (const url of ["https://example.test/dates", "https://example.test/notice", "https://user.test/guide"]) {
+    expect(html).toContain('href="' + url + '"');
+    expect(html).toContain(url + "</a>");
+  }
+  expect(html).toContain('href="/students"');
+  expect(html).toContain("Invented");
+  expect(html).toContain("Other");
+  expect(html).not.toMatch(/guide2|\/api\/assistant\/files/);
+  expect(html).toContain("[Example](https://example.test/dates)");
+  expect(html).toContain("f(x) = [a](b)");
+  expect(renderToStaticMarkup(createElement(Answer, { role: "student", text: "[Students](/students)" }))).not.toContain("href=");
 });
 
 test("a failing reconnect backs off, pauses when hidden and expires even when a request hangs", async () => {
@@ -149,6 +213,25 @@ test("plain HTTP still produces distinct v4 form IDs", () => {
 test("code fences preserve whitespace and escape markup", () => {
   const html = renderToStaticMarkup(createElement(Answer, { text: "```ts\n  <script>\n  2. code\n```" }));
   expect(html).toContain("<code>  &lt;script&gt;\n  2. code</code>");
+});
+
+test("display maths keeps each step and typesets units without TeX spacing commands", () => {
+  const text = String.raw`Speed
+\[
+\begin{aligned}
+v &= \frac{3}{2}\ \text{m/s} \\
+s &= 5\,\mathrm{cm}
+A &= 25\;\text{cm}^2
+\end{aligned}
+\]
+$$a=1\\b=2$$`;
+  const html = renderToStaticMarkup(createElement(Answer, { text }));
+  expect(html).not.toMatch(/\\|&amp;=/);
+  expect(html).toContain("(3) / (2) m/s");
+  expect(html).toContain("5 cm");
+  expect(html).toContain("25 cm<sup>2</sup>");
+  expect(html).toMatch(/m\/s<\/span><\/p><p><span[^>]+>s/);
+  expect(html).toMatch(/a=1<\/span><\/p><p><span[^>]+>b=2/);
 });
 
 test("answers render maths, lists and tables without interpreting HTML or URLs", () => {

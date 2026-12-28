@@ -3,14 +3,14 @@ import { Ask, action, batch, change, day, need, pick, text } from "./base";
 import { parseIstLocal, todayIST } from "@/lib/money";
 import { indiaTime } from "@/lib/live";
 import { createRoom, listRooms, roomFor } from "@/server/live-classes";
-import { editLiveRoom, ownsBroadcast, joiningDetails, noticeAudience } from "@/server/live-changes";
+import { editLiveRoom, resendClassLink, ownsBroadcast, joiningDetails, noticeAudience } from "@/server/live-changes";
 import { liveOrigin } from "@/server/live-origin";
 import { roomCommand } from "@/server/live-room";
 import { whatsappEnabled } from "@/server/live-whatsapp";
 import { parseYoutubeId } from "@/server/content";
 
 const fields = z.strictObject({
-  operation: z.enum(["plan", "move", "cancel", "link", "open", "end", "publish_replay", "remove_replay"]),
+  operation: z.enum(["plan", "move", "cancel", "link", "open", "resend", "end", "publish_replay", "remove_replay"]).describe("Use resend for a fresh batch notice with the classroom link. End also saves a YouTube replay."),
   batch: text.optional(), subject: text.max(100).optional(), room: text.optional().describe("Live class ID or exact title"),
   date: day.optional().describe("India date to plan or move to. Use on for the original class."),
   time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional().describe("24-hour India time"),
@@ -27,7 +27,7 @@ export const live = [action("live_class", "Manage a live class or replay", "live
     const rows = planning ? [] : (await listRooms(ctx.db, ctx.scope, false, true)).filter(r =>
       (!b || r.batchId === b.id) && (ctx.scope.role !== "teacher" || r.hostId === ctx.scope.userId) &&
       (!v.on || todayIST(r.plannedAt) === v.on) && (op === "end" ? r.startedAt && !r.endedAt :
-        op.endsWith("replay") ? r.startedAt && r.endedAt : !r.startedAt && !r.endedAt));
+        op === "resend" ? !r.endedAt : op.endsWith("replay") ? r.startedAt && r.endedAt : !r.startedAt && !r.endedAt));
     const label = (r: typeof rows[number]) => r.title + " · " + r.batch + " · " + todayIST(r.plannedAt) + " " + indiaTime(r.plannedAt);
     const key = v.room || v.subject;
     if (op === "open" && b && !v.room && !v.on && !rows.length) planning = true;
@@ -37,7 +37,7 @@ export const live = [action("live_class", "Manage a live class or replay", "live
     const room = target && await roomFor(ctx.db, ctx.scope, target.id);
     const batchId = need(b?.id ?? room?.batchId, "Which batch should get the live class?");
     const name = b?.name ?? target!.batch;
-    const title = room?.title ?? need(v.subject ?? (now ? name + " live class" : undefined), "What is the subject?");
+    const title = room?.title ?? v.subject ?? name + " live class";
     const provider = v.provider ?? (v.link?.includes("meet.google.com/") ? "meet" : v.link?.includes("zoom.") ? "zoom" : now && !v.link ? "board" : "youtube");
     const when = (v.date ?? todayIST(room?.plannedAt ?? ctx.now)) + "T" + (v.time ?? "");
     const at = parseIstLocal(when);
@@ -51,16 +51,17 @@ export const live = [action("live_class", "Manage a live class or replay", "live
     if (op === "publish_replay" && (!recording || (!parseYoutubeId(recording) && !/^https:\/\/[^\s]+$/i.test(recording)))) throw new Ask("Paste the recording link.");
     if (op === "publish_replay" && room?.recording) throw new Ask("The replay is already in Study material.");
     if (op === "remove_replay" && !room?.recording) throw new Ask("There is no replay to remove.");
-    const notify = ["plan", "move", "cancel", "open"].includes(op);
+    if (op === "resend" && room?.source !== "board" && !room?.link) throw new Ask("Add a joining link before sending it again.");
+    const notify = ["plan", "move", "cancel", "open", "resend"].includes(op);
     const audience = notify ? await noticeAudience(ctx.db, ctx.scope, batchId) : null;
     const delivery = audience ? audience.count + " students of " + name + " see a notice. " +
-      (op === "open" || now ? "" : "Linked parents also get a notice. ") +
+      (op === "open" || now || room?.startedAt ? "" : "Linked parents also get a notice. ") +
       (whatsappEnabled() ? "WhatsApp: " + audience.phones + " numbers with consent." : "WhatsApp is not set up.") : "No new notice or WhatsApp message.";
     const service = provider === "board" ? "In-app board" : provider === "meet" ? "Google Meet" : provider === "zoom" ? "Zoom" : "YouTube";
     const actionText = now ? "Open now for " + name + " · " + service : {
       plan: "Plan " + service + " for " + when.replace("T", " ") + " IST" + (provider === "board" ? "" : joining ? " with your link" : provider === "youtube" ? " and create an unlisted stream" : " and create a link"),
       move: "Move to " + when.replace("T", " ") + " IST", cancel: "Cancel this live class",
-      link: "Use your " + service + " link", open: "Open now", end: "End now" + (room?.source === "youtube" ? " and publish the replay" : ""),
+      link: "Use your " + service + " link", open: "Open now", resend: "Send the classroom link again", end: "End now" + (room?.source === "youtube" ? " and publish the replay" : ""),
       publish_replay: "Publish replay in Study material", remove_replay: "Remove replay from Study material",
     }[op];
     const owned = room?.managed && (op === "move" || op === "cancel") && await ownsBroadcast(ctx.db, room);
@@ -73,6 +74,7 @@ export const live = [action("live_class", "Manage a live class or replay", "live
       if (!room) return createRoom(db, ctx.scope, { batchId, title, time: now ? "" : when, link: v.link,
         source: provider === "meet" || provider === "zoom" ? "meeting" : provider, provider: provider === "meet" || provider === "zoom" ? provider : undefined },
         await liveOrigin().catch(() => ""), !joining && provider !== "board");
+      if (op === "resend") await resendClassLink(db, ctx.scope, room);
       if (op === "move") await editLiveRoom(db, ctx.scope, room.id, { op, at: at! });
       if (op === "cancel" || op === "remove_replay") await editLiveRoom(db, ctx.scope, room.id, { op });
       if (op === "link") await editLiveRoom(db, ctx.scope, room.id, { op, details: joining! });

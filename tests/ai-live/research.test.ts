@@ -13,6 +13,14 @@ vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "93.184.21
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("research", () => {
+  it("keeps a conducted date range together ahead of application dates and preserves category rows", () => {
+    const page = {title:"Exam", date:"", links:[], url:"https://ssc.gov.in/notices.pdf", body:"SSC CGL exam date 2026. Application dates 01.01.2026 to 10.01.2026."};
+    const held = {...page, url:"https://ssc.gov.in/result.pdf", body:"Tier-I of Combined Graduate Level Examination, 2026 was conducted\nby the Commission from 05.02.2026 to 14.02.2026 at different centres."};
+    const [first] = factsFrom([page,held],"SSC CGL exam date 2026");
+    expect(first.quote).toContain("conducted by the Commission from 05.02.2026 to 14.02.2026");
+    const table = {...page, url:"https://ibps.in/scores.pdf", body:"IBPS PO cut-offs for the main examination\n"+"Scoring methodology. ".repeat(90)+"\nGeneral (Gen) 71.23\nEWS 65.00"};
+    expect(factsFrom([table],"Last IBPS PO cut-off")[0].quote).toContain("General (Gen) 71.23");
+  });
   it("keeps an early scanned PDF and reads it once the other searches finish", async () => {
     vi.stubEnv("AI_API_KEY","test").stubEnv("AI_MODEL","demo").stubEnv("AI_BASE_URL","http://127.0.0.1:20128/v1");
     let searching = 0, requests = 0;
@@ -170,6 +178,7 @@ describe("research", () => {
     expect(result).toMatchObject({ kind: "answer", card: { type: "sources" }, model: { ref: "R1", opened: 2 } });
     expect(ctx.results!.get("R1")?.rows).toHaveLength(2);
     expect(ctx.results!.get("R1")?.rows[0].vacancies).toBe(402);
+    expect(ctx.results!.get("R1")?.rows[0].cycle).toBeNull();
     expect(fetched).not.toContain("/private");
     expect(fetched).not.toContain("/private/redirect");
     expect(fetched).toContain("/notice.pdf");

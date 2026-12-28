@@ -1,9 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { ACCOUNTS, finishDemoBoard, loginAs } from "./helpers";
 
 // In an empty demo environment set LIVE_E2E=1 and NODE_OPTIONS=--require=./tests/e2e/live-provider.cjs
 // for next dev -p 3397 -H localhost. Run this spec with LIVE_E2E=1, E2E_BASE_URL=http://localhost:3397.
+// Set LIVE_CHAT_E2E=1 and LIVE_EVENING=1 in both processes for the complete 390 px assistant journey.
+// Use a fresh demo database and one worker. The preload handles Google, Meta and model calls locally.
 const state = (value: string) => writeFileSync(".private/yt-state", value);
 const meet = "https://meet.google.com/abc-defg-hij";
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -15,6 +17,36 @@ async function finish(page: Page) {
   await button(page, "Finish class").click();
   await expect(page.getByText("Class ended", { exact: true })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: /^Demo Student / })).toBeVisible();
+}
+
+async function eveningSetup(owner: Page, baseURL: string) {
+  writeFileSync(".private/yt-deliveries", "");
+  await owner.goto("/system/live");
+  const connect = owner.getByRole("link", { name: /Connect Google|Reconnect Google/ });
+  const auth = await owner.request.get((await connect.getAttribute("href"))!, { maxRedirects: 0 });
+  const request = new URL(auth.headers().location);
+  const callback = new URL(request.searchParams.get("redirect_uri")!);
+  expect(callback.origin).toBe(baseURL);
+  callback.searchParams.set("code", "local");
+  callback.searchParams.set("state", request.searchParams.get("state")!);
+  await owner.goto(callback.href);
+  await expect(owner).toHaveURL(/system\/live/);
+  for (const [mode, action, expected] of [
+    ["expired", "Check Google access", "Connect again"],
+    ["ready", "Check Google access", "Google granted access"],
+    ["quota", "Check channel access", "quota resets"],
+    ["ready", "Check channel access", "Long videos are enabled"],
+    ["ready", "Check live streaming", "YouTube lets this channel"],
+    ["ready", "Create and remove test", "YouTube created and removed"],
+    ["ready", "Create test Meet link", "Nobody was invited"],
+    ["ready", "Check number", "WhatsApp confirmed"],
+    ["ready", "Check approval", "Meta approved"],
+    ["ready", "Send test to me", "Meta accepted the test"],
+  ]) {
+    state(mode);
+    await button(owner, action).click();
+    await expect(owner.getByText(expected, { exact: false }).first()).toBeVisible();
+  }
 }
 
 for (const viewport of [{ width: 390, height: 844 }, { width: 1366, height: 768 }]) {
@@ -42,6 +74,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1366, height: 768 
 
     test("assistant plans, confirms, notifies, ends and reports missed attendance", async ({ page, browser, baseURL }, info) => {
       test.skip(process.env.LIVE_CHAT_E2E !== "1", "Enable the local chat provider on both processes");
+      const evening = process.env.LIVE_EVENING === "1";
       const owner = await browser.newPage({ baseURL, viewport });
       const student = await browser.newPage({ baseURL, viewport });
       const title = "Percentage " + Math.random().toString(36).slice(2, 10).replace(/\d/g, "x");
@@ -51,6 +84,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1366, height: 768 
       };
       try {
         await loginAs(owner, ACCOUNTS.owner);
+        if (!baseURL) throw new Error("Local demo URL required");
+        if (evening) await eveningSetup(owner, baseURL);
         await owner.goto("/ai");
         const enable = owner.getByRole("button", { name: "Switch on AI assistant (chat)" });
         for (let i = await enable.count(); i > 0; i--) {
@@ -64,12 +99,30 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1366, height: 768 
         await ask("Plan a YouTube live class for Class 10 Morning in ten minutes on " + title);
         const preview = page.getByTestId("assistant-preview").last();
         await expect(preview).toContainText(title);
-        await expect(preview).toContainText("WhatsApp is not set up");
+        await expect(preview).toContainText(evening ? "numbers with consent" : "WhatsApp is not set up");
         await preview.screenshot({ path: info.outputPath("preview.png") });
         await preview.getByTestId("assistant-confirm").click();
         const settled = page.getByTestId("assistant-settled").last();
         await expect(settled).toContainText("Class planned");
         const href = await settled.getByRole("link", { name: "Open the class" }).getAttribute("href");
+        if (!href) throw new Error("Class confirmation has no link");
+        if (evening) {
+          const other = await browser.newPage({ baseURL, viewport });
+          await loginAs(other, "9000000022");
+          await other.goto("/inbox");
+          await expect(other.getByText(title, { exact: false })).toHaveCount(0);
+          await other.goto(href);
+          await expect(other.getByText(/class is not available/i)).toBeVisible();
+          await other.close();
+          const host = await page.context().newPage();
+          await host.goto(href);
+          await expect(button(host, "I am live, open the class")).toBeVisible();
+          await host.getByRole("link", { name: "WhatsApp families" }).click();
+          const family = host.getByTestId("family-row").filter({ hasText: "Demo Student" });
+          await family.getByRole("button", { name: "Confirm family agreed" }).click();
+          await expect(family).toContainText("Withdraw consent");
+          await host.close();
+        }
         await loginAs(student, ACCOUNTS.student);
         await student.goto("/inbox");
         await expect(student.getByText("Scheduled · " + title).first()).toBeVisible();
@@ -82,6 +135,34 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1366, height: 768 
         await expect(button(student, "Raise hand")).toBeVisible();
         await student.screenshot({ path: info.outputPath("student.png") });
         expect(await student.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+        if (evening) {
+          const host = await page.context().newPage();
+          await host.goto(href);
+          state("undeliverable");
+          const jobs = await host.request.get("/api/cron/jobs", { headers: { Authorization: "Bearer local-scheduler" } });
+          expect(jobs.ok()).toBe(true);
+          const sent = readFileSync(".private/yt-deliveries", "utf8").trim().split("\n").map(row => JSON.parse(row));
+          expect(sent).toHaveLength(2);
+          expect(sent[0].fields[0]).toBe("Setup test");
+          expect(sent[1].fields[2]).toBe(baseURL + href);
+          expect(sent[1].to).toBe("919000000031");
+          state("live");
+          await button(host, "Poll").click();
+          await host.getByLabel("Poll question").fill("What is 25% of 80?");
+          for (const [i, v] of ["A", "B", "C", "D"].entries()) await host.getByLabel("Option " + v).fill(String((i + 1) * 10));
+          await host.getByLabel("Correct answer").selectOption("B");
+          await button(host, "Ask poll").click();
+          await button(student, "Poll").click();
+          await student.getByRole("button", { name: /Vote B/ }).click();
+          await expect(host.getByRole("button", { name: /Vote B/ })).toContainText("100%");
+          await button(student, "Chat").click();
+          await student.getByLabel("Message type").selectOption("doubt");
+          await student.getByLabel("Message", { exact: true }).fill("Can we divide by zero?");
+          await button(student, "Send").click();
+          await button(host, "Chat").click();
+          await expect(host.getByText("Can we divide by zero?", { exact: true })).toBeVisible();
+          await host.close();
+        }
         await ask("End the live class " + title);
         await expect(preview).toContainText("End now");
         await preview.getByTestId("assistant-confirm").click();

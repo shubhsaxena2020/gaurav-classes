@@ -17,11 +17,12 @@ const questions = [
   "How many posts are there in the new SSC CGL notification?",
   "What was the last IBPS PO cut-off?",
   "What is the full form of SSC? Check on https://ssc.gov.in/ and give the link.",
+  "When is the SSC CGL 2026 Tier I exam? Please check the official date notice.",
 ];
 
 async function main() {
   const teacher = process.argv.includes("--teacher");
-  const dir = teacher ? "../gc-logs/web-round5/teacher/" :
+  const dir = process.argv.includes("--sixth") ? "../gc-logs/web-round6/web11/" : teacher ? "../gc-logs/web-round5/teacher/" :
     process.argv.includes("--fifth") ? "../gc-logs/web-round5/research/" : "../gc-logs/web-round4/";
   mkdirSync(dir, { recursive: true });
   const model = openAiChat(agentConfigFromEnv()!);

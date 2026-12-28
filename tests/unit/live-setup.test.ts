@@ -32,12 +32,21 @@ beforeAll(async () => {
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
+it("keeps every provider offline in demo even with credentials", async () => {
+  local();
+  const network = vi.fn();
+  vi.stubGlobal("fetch", network);
+  for (const step of steps) expect(await checkSetup(db, owner, phone, step, origin)).toMatchObject({ ok: false, detail: expect.stringContaining("Demo mode") });
+  expect(network).not.toHaveBeenCalled();
+});
+
 it("checks each owner step, removes only the test item and sends to the owner only", async () => {
   local();
   let approved = true;
   const fake = vi.fn(async (url: string, init: RequestInit) => {
     const u = new URL(url);
     if (u.pathname.endsWith("/token")) return Response.json({ access_token: "fake" });
+    if (u.pathname.endsWith("/spaces")) return Response.json({ meetingUri: "https://meet.google.com/abc-defg-hij" });
     if (u.pathname.endsWith("/channels")) return Response.json({ items: [{ id: "local", status: { longUploadsStatus: "allowed" } }] });
     if (u.pathname.endsWith("/liveBroadcasts")) {
       if (init.method === "DELETE") return new Response(null, { status: 204 });
@@ -48,7 +57,7 @@ it("checks each owner step, removes only the test item and sends to the owner on
     if (u.pathname.endsWith("/messages")) return Response.json({ messages: [{ id: "local" }] });
     return Response.json({ id: "local", code_verification_status: "VERIFIED", status: "CONNECTED" });
   });
-  vi.stubGlobal("fetch", fake);
+  vi.stubGlobal("liveProviderFixture", fake);
   await expect(checkSetup(db, teacher, phone, "message", origin)).rejects.toThrow();
   expect(fake).not.toHaveBeenCalled();
   for (const step of steps) expect(await checkSetup(db, owner, phone, step, origin)).toMatchObject({ ok: true });
@@ -70,7 +79,7 @@ it("recovers an interrupted link, moves the owned broadcast and warns before cla
     if (u.pathname.endsWith("/liveBroadcasts") && init.method === "POST") return Response.json({ id: "abcdefghijk", status: { privacyStatus: "unlisted" }, contentDetails: { enableEmbed: true } });
     return Response.json({ id: "local" });
   });
-  vi.stubGlobal("fetch", fake);
+  vi.stubGlobal("liveProviderFixture", fake);
   const id = await createRoom(db, teacher, plan, origin, true);
   const room = await roomFor(db, teacher, id);
   await expect(connectRoom(db, owner, room)).rejects.toThrow();
