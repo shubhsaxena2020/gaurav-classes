@@ -522,9 +522,9 @@ async function runToolInner(ctx: TurnTools, tools: ReturnType<typeof toolsFor>, 
         return JSON.stringify({ instruction: "The selected child is already known. Read that learner's records now." });
       if (ctx.scope.role === "teacher" && /\b(teacher|instructor|your name)\b/i.test(question))
         return JSON.stringify({ teacher: ctx.scope.userName, instruction: "Use the signed-in teacher's assigned batches and students." });
-      // A model cannot invent a roster, an ID or an upload picker.
-      if (Array.isArray(args.options)) args.options = args.options.filter(o => typeof o === "string" &&
-        /^(?:cash|upi|bank|cheque|yes|no|all|everyone|students|parents)$/i.test(o));
+      // Pressing an option only sends its words. One option is no choice.
+      const options = Array.isArray(args.options) ? [...new Set(args.options.filter(o => typeof o === "string" && o.trim()))] : [];
+      args.options = options.length > 1 ? options.slice(0, 6) : [];
     }
     if (tool.name === "action_help" && args.action !== "undo" && args.action !== "add_staff" &&
         !actions.some(a => a.name === args.action)) delete args.action;
