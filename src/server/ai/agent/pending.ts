@@ -109,7 +109,7 @@ export async function confirmPending(db: DB, scope: Scope, id: string, opts: Opt
   if (row.status !== "pending") return { ok: false, error: statusMessage(row.status) };
   if (row.expiresAt.getTime() <= now.getTime()) {
     await cancelRow(db, scope.userId, id);
-    return { ok: false, error: "This confirmation expired (10 minutes). Ask the assistant again." };
+    return { ok: false, error: "This confirmation expired after 10 minutes. Nothing was saved. Request a fresh preview." };
   }
   if (row.payloadHash !== payloadHash(row.userId, row.tool, row.payload)) return { ok: false, error: "This confirmation does not match what was shown, so nothing was done." };
   // Guided previews cannot be requested by the general staff model.
@@ -169,7 +169,7 @@ async function confirmAtomic(db: DB, scope: Scope, row: Row, tool: Tool, now: Da
       const cur = locked.r;
       if (cur.status === "confirmed") return { ok: true, result: storedResult(cur.result), replayed: true };
       if (cur.status !== "pending") return { ok: false, error: statusMessage(cur.status) };
-      if (!locked.live) return { ok: false, error: "This confirmation expired (10 minutes). Ask the assistant again." };
+      if (!locked.live) return { ok: false, error: "This confirmation expired after 10 minutes. Nothing was saved. Request a fresh preview." };
       if (cur.payloadHash !== payloadHash(cur.userId, cur.tool, cur.payload)) return { ok: false, error: "This confirmation does not match what was shown, so nothing was done." };
       const payload = cur.payload as Record<string, unknown>;
       // Lock the live objects the preview showed and compare. A change refreshes the card (committed) and does not run.
@@ -190,7 +190,11 @@ async function confirmAtomic(db: DB, scope: Scope, row: Row, tool: Tool, now: Da
         if (!(e instanceof Changed)) throw e;
         await cancelRow(tx, scope.userId, id);
         const card = await createPending(tx, scope, cur.tool, e.fresh.payload, e.fresh.preview, now);
-        return { ok: false, error: e.message, refreshed: card };
+        const old = (cur.preview as PreviewLines).lines, fresh = e.fresh.preview.lines;
+        const changed = fresh.find((line,i) => line.label !== old[i]?.label || line.value !== old[i]?.value);
+        const detail = changed ? changed.label + " now shows " + changed.value + "." :
+          old.length > fresh.length ? old.length - fresh.length + " records no longer match." : "The underlying record was edited.";
+        return { ok: false, error: "The records changed. " + detail + " Nothing was saved. Review the new preview.", refreshed: card };
       }
       // Only the latest confirmation can be reversed. Discard superseded private snapshots.
       await tx.update(aiPendingActions).set({ result: sql`${aiPendingActions.result} - 'undo'` })
@@ -243,7 +247,7 @@ async function confirmOutside(db: DB, scope: Scope, row: Row, tool: Tool, now: D
   if (!claimed.length) {
     const [cur] = await db.select().from(aiPendingActions).where(eq(aiPendingActions.id, id));
     if (cur?.status === "confirmed") return { ok: true, result: storedResult(cur.result), replayed: true };
-    return { ok: false, error: cur?.status === "pending" ? "This confirmation expired (10 minutes). Ask the assistant again." : statusMessage(cur?.status ?? "failed") };
+    return { ok: false, error: cur?.status === "pending" ? "This confirmation expired after 10 minutes. Nothing was saved. Request a fresh preview." : statusMessage(cur?.status ?? "failed") };
   }
   const ctx: ToolCtx = { db, scope, ip: opts.ip ?? "", now, actionId: id, llm: opts.llm };
   let result: ExecResult;
