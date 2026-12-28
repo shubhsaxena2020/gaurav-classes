@@ -35,7 +35,11 @@ async function main() {
     const scope = id==="blurred" ? scopes.student : scopes.teacher;
     await clearHistory(db,scope.userId);
     const attachments=[(await saveAttachment(db,scope,input(id))).id];
-    const counts=async()=>(await db.execute(sql`select (select count(*)::int from tests) tests, (select count(*)::int from test_questions) questions, (select count(*)::int from attempts) attempts, (select count(*)::int from offline_marks) marks`)).rows[0];
+    const counts = async () => (await db.execute(sql`select
+      (select count(*)::int from tests) tests, (select count(*)::int from test_questions) questions,
+      (select count(*)::int from attempts) attempts, (select count(*)::int from offline_marks) marks`) as unknown as {
+        rows: Record<string, number>[];
+      }).rows[0];
     const before=await counts(), initial=await changes(db);
     const finish=measureGaps();
     const steps:string[]=[];
