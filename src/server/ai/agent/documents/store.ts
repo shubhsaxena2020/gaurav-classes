@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
-import { agentWork, aiChatMessages } from "@/db/schema";
+import { agentWork, aiChatMessages, branches as centres } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
 import { viewerContext } from "@/server/access";
@@ -11,6 +11,7 @@ import type { ToolCtx } from "../tools";
 import type { DocumentSpec, Format, Output, Spec } from "./spec";
 import type { CardSource } from "../events";
 import { expiry, kind } from "./download";
+import { printLayout } from "./stationery";
 
 const MiB = 1024 * 1024;
 let rendering = 0;
@@ -101,7 +102,20 @@ async function saveFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?
     student = child.studentId;
   }
   signal?.throwIfAborted();
-  const { bytes, parts } = await render(doc, format);
+  // Never choose one centre's phone arbitrarily for a multi-centre report.
+  const names = new Set(doc.blocks.flatMap(b => {
+    if (b.type !== "table") return [];
+    const i = b.columns.findIndex(c => c.key === "branch");
+    return i < 0 ? [] : b.rows.map(r => r[i]).filter(Boolean);
+  }));
+  const [branch] = branches.length === 1 || names.size === 1
+    ? await db.select({ name: centres.name, phone: centres.phone }).from(centres)
+      .where(and(inArray(centres.id, branches), branches.length === 1 ? undefined : eq(centres.name, String([...names][0]))))
+    : [];
+  const centre = [branch?.name.trim(), branch?.phone.trim()].filter(Boolean).join("  ·  ");
+  const print = doc.print && recipe
+    ? printLayout({ ...recipe.spec, subtitle: doc.subtitle }, doc.blocks, doc.date, centre) : doc.print;
+  const { bytes, parts } = await render({ ...doc, centre, print }, format);
   if (bytes.length > 3 * MiB) throw new UserError("This file exceeds 3 MB. Choose fewer records.");
   signal?.throwIfAborted();
   const id = randomUUID(), href = "/api/assistant/files/" + id;

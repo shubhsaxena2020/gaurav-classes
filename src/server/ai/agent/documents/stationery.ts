@@ -1,5 +1,5 @@
 import { UserError } from "@/lib/errors";
-import { cells, centre, labels, type Block, type Spec } from "./spec";
+import { cells, labels, type Block, type Spec } from "./spec";
 
 type Style = "centre" | "title" | "name" | "section" | "text" | "field" | "signature" | "head" | "cell" | "photo" | "space";
 export type PrintRow = { values: string[]; style: Style; height: number; size: number; centred: boolean };
@@ -15,7 +15,7 @@ function infer(title: string) {
 }
 
 // A single set of printable rows drives both the editable Word document and its PDF counterpart.
-export function printLayout(spec: Spec, blocks: Block[], date: string): PrintLayout | undefined {
+export function printLayout(spec: Spec, blocks: Block[], date: string, centre = ""): PrintLayout | undefined {
   const layout = spec.layout === "poster" && /notice/i.test(spec.title) ? "notice" : spec.layout ?? infer(spec.title);
   const cards = /\b(?:id|identity)\s*cards?\b/i.test(spec.title);
   if (cards) {
@@ -23,12 +23,13 @@ export function printLayout(spec: Spec, blocks: Block[], date: string): PrintLay
     const name = list?.columns.findIndex(c => /^(student|name)$/.test(c.key)) ?? -1;
     const batch = list?.columns.findIndex(c => c.key === "batch") ?? -1;
     if (!list?.rows.length || name < 0 || batch < 0) throw new UserError("Use a student roster with student and batch for ID cards.");
+    const roll = list.columns.findIndex(c => /^(roll|admission)(_?(no|number))?$/i.test(c.key));
     const pages: PrintRow[][] = [];
     for (const [i, row] of list.rows.entries()) {
       if (i % 4 === 0) pages.push([]);
       pages.at(-1)!.push(
-        { style: "head", values: [centre + "     /     Student ID"], height: 32, size: 14, centred: true },
-        { style: "photo", values: [String(row[name]) + "\n" + row[batch], "Photo"], height: 90, size: 15, centred: true },
+        { style: "head", values: [[centre, "Student ID"].filter(Boolean).join("     /     ")], height: 32, size: 14, centred: true },
+        { style: "photo", values: [[row[name], row[batch], roll >= 0 && row[roll] ? list.columns[roll].label + " " + row[roll] : ""].filter(Boolean).join("\n"), "Photo"], height: 90, size: 15, centred: true },
         { style: "cell", values: ["Student signature ____________________", "Centre seal"], height: 32, size: 10, centred: true },
         { style: "space", values: [""], height: 20, size: 1, centred: false });
     }
@@ -61,7 +62,7 @@ export function printLayout(spec: Spec, blocks: Block[], date: string): PrintLay
     const signature = (defaults: string[]) => add("signature", signs.length ? signs : defaults, receipt ? 31 : 44, receipt ? 10 : 12, true);
     if (certificate) {
       gap(16);
-      add("centre", centre, 48, 26);
+      if (centre) add("centre", centre, 48, centre.length > 40 ? 16 : 22);
       add("title", spec.title, 68, 34);
       add("text", "This is to certify that", 36, 16);
       const recipient = get(/^(awarded to|name|student|student name|recipient)$/i);
@@ -77,8 +78,8 @@ export function printLayout(spec: Spec, blocks: Block[], date: string): PrintLay
     }
     for (const copy of receipt ? ["Centre copy", "Student copy"] : [""]) {
       const start = rows.reduce((s, r) => s + r.height, 0);
-      add("centre", [centre, copy || date].join("     /     "), notice ? 58 : receipt ? 21 : 30, notice ? 18 : receipt ? 10 : 12);
-      if (spec.subtitle && spec.subtitle !== centre && !timetable) add("text", spec.subtitle, 28, 12);
+      add("centre", [centre, copy || date].filter(Boolean).join("     /     "), notice ? 58 : receipt ? 21 : 30, notice ? 18 : receipt ? 10 : 12);
+      if (spec.subtitle && spec.subtitle !== centre.split("  ·  ")[0] && !timetable) add("text", spec.subtitle, 28, 12);
       const joining = layout === "letter" && /joining|appointment/i.test(spec.title);
       if (joining) {
         gap(32);
@@ -88,7 +89,7 @@ export function printLayout(spec: Spec, blocks: Block[], date: string): PrintLay
         gap(32);
         add("section", "Subject  ·  " + spec.title, 44, 16);
         add("text", "Dear " + get(/^(name|to|recipient)$/i) + ",", 46, 13);
-        add("text", "We are pleased to welcome you to " + centre + " as " + get(/^(position|role)$/i) +
+        add("text", "We are pleased to welcome you as " + get(/^(position|role)$/i) +
           ". Your joining date is " + get(/^joining date$/i) + ". Please arrive by " + get(/^reporting time$/i) + ".", 68, 13);
       } else add("title", spec.title, notice ? 112 : receipt ? 28 : 58, notice ? 40 : receipt ? 17 : 26);
       const admission = layout === "form" && /admission/i.test(spec.title);
@@ -103,7 +104,7 @@ export function printLayout(spec: Spec, blocks: Block[], date: string): PrintLay
         add("text", "I confirm that the details given above are correct to the best of my knowledge.", 34, 12);
         add("cell", ["Office use     /     Admission no. __________________     Verified by __________________"], 42, 11);
         fill(room - 65);
-        add("signature", ["Student or guardian", "Admissions officer"], 44, 12, true);
+        signature(["Student or guardian", "Admissions officer"]);
         return rows;
       }
       let grid = 0;

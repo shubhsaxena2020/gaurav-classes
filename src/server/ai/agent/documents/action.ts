@@ -29,7 +29,7 @@ export async function exportReportAction(source: CardSource, format: "pdf" | "xl
   try {
     const kind = z.enum(["pdf", "xlsx", "docx", "pptx"]).parse(format);
     const fresh = await context();
-    const doc = await reportDocument(fresh, source);
+    const doc = await reportDocument(fresh, source, kind === "xlsx");
     const recipe = source.tool === "person_report" ? {
       spec: { format: kind, title: doc.title, blocks: [{ type: "person_report" as const, ref: "R1" }] },
       sources: [{ ref: "R1", source: { tool: source.tool, args: { name: source.args.name, kind: source.args.kind, table: "Profile" } } }],

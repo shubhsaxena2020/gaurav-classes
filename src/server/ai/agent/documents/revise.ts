@@ -24,7 +24,9 @@ export async function revise(ctx: ToolCtx, request: Request) {
     const remove = new Set(change.remove_columns?.map(s => s.toLowerCase()));
     const keep = (k: string) => !remove.has(k.toLowerCase()) && !remove.has(source.columns.find(c => c.key === k)?.label.toLowerCase() ?? "");
     const columns = table.columns ?? source.columns.map(c => c.key);
-    const added = change.add_columns ?? [];
+    const signatures = change.add_columns?.filter(k => table.register_month && /signature$/i.test(k)) ?? [];
+    if (signatures.length) spec.blocks.push({ type: "signatures", labels: signatures });
+    const added = change.add_columns?.filter(k => !signatures.includes(k)) ?? [];
     const writeIn = added.filter(k => /^(signature|remarks?|notes?|follow[ _-]?up[ _-]?date|book|received by|photo)$/i.test(k)
       && !source.columns.some(c => c.key === k));
     table.columns = [...new Set([...columns.filter(keep), ...added.filter(k => !writeIn.includes(k))])];
