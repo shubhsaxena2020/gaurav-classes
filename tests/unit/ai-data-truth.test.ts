@@ -342,7 +342,7 @@ it("scopes the payment history and statement to the linked child, with each rece
   }
 });
 it("uses exact batch matches before naming any looser matches",async()=>{
-  const one=await read("batches",filter("batch","Bank PO Morning"));
+  const one=await read("batches",{...filter("batch","Bank PO Morning"),period:"any",from:"",to:""});
   expect(one.rows.map(r=>r.batch)).toEqual(["Bank PO Morning"]);
   const loose=await read("batches",filter("batch","Bank PO"));
   expect(loose.basis).toContain("matched Bank PO Morning");
@@ -354,6 +354,7 @@ it("finds a qualified syllabus unit and offers relevant alternatives across the 
   const miss=await preview("Time and wrk");
   expect(miss).toMatchObject({kind:"clarify"});
   expect(JSON.stringify(miss)).toContain("Time and work");
+  expect(JSON.stringify(await preview("Dirctions"))).toContain("Directions");
 });
 it("previews the desk school edit, one-day leave and offline marks using the documented fields",async()=>{
   const student="Aditi Tiwari";
