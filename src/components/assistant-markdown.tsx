@@ -8,12 +8,18 @@ import Link from "@/components/ui/link";
 import { allowedPage } from "./assistant-buttons";
 
 function formula(value: string) {
-  const symbols: Record<string, string> = { times: "×", div: "÷", cdot: "·", pm: "±", pi: "π", leq: "≤", geq: "≥", approx: "≈", "%": "%" };
-  let plain = value.replace(/\\(?:[ ,;:]|qquad\b|quad\b)/g, " ").replace(/\\!/g, "").replace(/\\(?:text|mathrm|mathbf)\{([^{}]*)\}/g, "$1");
-  for (let depth = 0; depth < 8 && /\\(?:[dt]?frac|sqrt)/.test(plain); depth++) {
-    plain = plain.replace(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, "($1) / ($2)").replace(/\\sqrt\{([^{}]+)\}/g, "√($1)");
+  const symbols: Record<string, string> = { times: "×", div: "÷", cdot: "·", pm: "±", pi: "π", leq: "≤", geq: "≥", approx: "≈",
+    equiv: "≡", Rightarrow: "⇒", circ: "°", Omega: "Ω", lambda: "λ", left: "", right: "", "%": "%" };
+  let plain = value.replace(/\\(?:[ ,;:]|qquad\b|quad\b)/g, " ").replace(/\\!/g, "");
+  for (let depth = 0; depth < 8; depth++) {
+    const prior = plain;
+    plain = plain.replace(/\\(?:text|mathrm|mathbf|operatorname|boxed)\{([^{}]*)\}/g, "$1")
+      .replace(/\\[dt]?frac\s*(?:\{([^{}]*)\}|([\da-zA-Z]))\s*(?:\{([^{}]*)\}|([\da-zA-Z]))/g, "($1$2) / ($3$4)")
+      .replace(/\\sqrt\{([^{}]+)\}/g, "√($1)")
+      .replace(/\\pmod\s*(?:\{([^{}]+)\}|(\d+))/g, " (mod $1$2)");
+    if (plain === prior) break;
   }
-  return plain.replace(/\\(times|div|cdot|pm|pi|leq|geq|approx|%)/g, (_, key) => symbols[key])
+  return plain.replace(/\\([a-zA-Z]+|%)/g, (command, key) => Object.hasOwn(symbols, key) ? symbols[key] : command)
     .split(/(\^(?:\{[^{}]+\}|\d+)|_(?:\{[^{}]+\}|\d+))/g)
     .map((part, i) => {
       if (!(i % 2)) return part;

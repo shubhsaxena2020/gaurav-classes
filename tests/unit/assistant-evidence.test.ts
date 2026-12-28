@@ -109,3 +109,39 @@ it("removes bracketed display notices and preserves links, figures and ordinary 
   for (const streaming of [true, false]) expect(splitAnswer(text, streaming).text)
     .toBe("Fees by batch\n[Download file](/file)\n[Fees rose by 12%]\nSee [chart] above.");
 });
+
+it("checks weekly minutes from recurring slots across noon and excludes empty cells", () => {
+  const results = new WorkResults();
+  const weekly = results.add({ title: "Staff", basis: "Normal week", asOf: "2026-12-28",
+    source: { tool: "person_report", args: { table: "Weekly timetable" } },
+    columns: ["time", "mon", "tue"].map(key => ({ key, label: key, type: "text" })),
+    rows: [{ time: "11:30 am – 1 pm", mon: "Class A", tue: "Class B" }, { time: "3–4:15 pm", mon: "Class B", tue: "–" }] });
+  const reply = "Regular teaching time is 255 minutes.";
+  expect(checkedAnswer(reply, "Timetable", [weekly])).toBe(reply);
+  expect(checkedAnswer("Regular teaching time is 330 minutes.", "Timetable", [weekly])).not.toContain("330");
+});
+
+it("keeps a verified instalment product and shortfall, never a fabricated divisor or extra amount", () => {
+  const text = "Three payments of ₹1,600";
+  const reply = "3 × ₹1,600 = ₹4,800. Shortfall is ₹900.";
+  const check = (s: string) => checkedAnswer(s, "Outstanding balance ₹5,700", [], text);
+  expect(check(reply)).toBe(reply);
+  expect(check(reply + " Remaining ₹940.")).not.toContain("940");
+  expect(check("4 × ₹1,600 = ₹6,400.")).not.toContain("6,400");
+});
+
+it("does not count a previous payment as the balance or a percentage multiplier as money", () => {
+  const facts = "Balance remaining is ₹7,600 after payments of ₹6,400.";
+  const reply = "3 × ₹1,800 = ₹5,400. Shortfall is ₹2,200.";
+  expect(checkedAnswer(reply + " Shortfall is ₹1,000.", facts, [], "three payments of 1800")).toBe(reply);
+  expect(checkedAnswer("25 ÷ 50 × 100 = 50% and ₹100.", "25 of 50")).not.toContain("₹100");
+});
+
+it("checks a proposed total in prose when an attempted data reference was unavailable", () => {
+  const answer = "Four payments of **₹1,250 each** total **₹5,000**.\nShortfall is ₹380.";
+  const facts = "Balance remaining is ₹5,380 after payments of ₹2,400.";
+  const check = (s: string) => checkedAnswer(s, facts, [], "Can I pay four instalments of 1250?");
+  expect(check(answer)).toBe(answer);
+  expect(check(answer.replace("5,000", "6,250"))).not.toContain("6,250");
+  expect(check(answer.replace("380", "480"))).not.toContain("480");
+});

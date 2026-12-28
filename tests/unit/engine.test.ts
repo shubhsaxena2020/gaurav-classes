@@ -598,3 +598,23 @@ it("keeps a successful lookup after an initial refusal", async () => {
   expect(reply.text).toContain("The batch was created");
   expect(reply.text).not.toContain("Nothing was changed");
 });
+
+it("distinguishes grammar examples from claims that work is ready", () => {
+  expect(answerIssue("Neither the invigilator nor the candidates were ready.")).toBeUndefined();
+});
+
+it("keeps family payment totals personal even after a bad summary", async () => {
+  for (const scope of [student, parent]) {
+    for (const summary of ["Here are your payments.", "These are centre-wide receipts."]) {
+      await clearHistory(db, scope.userId);
+      const result = await runTurn({ ...ctx(scope), llm: { ...scriptedLlm(), async chat(messages) {
+        if (messages.at(-1)?.role === "tool") return { content: summary, toolCalls: [] };
+        return { content: null, toolCalls: [{ id: "p", type: "function", function: { name: "query_data",
+          arguments: JSON.stringify({ dataset: "payments", show: true }) } }] };
+      } } }, "Check the latest payments.");
+      expect(result.text).toContain("Aditi Tiwari");
+      if (summary.startsWith("These")) expect(result).toMatchObject({ outcome: "denied", cards: [] });
+      else expect(result.text).toContain("your payments.");
+    }
+  }
+});
