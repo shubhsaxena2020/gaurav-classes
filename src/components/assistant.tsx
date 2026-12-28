@@ -4,19 +4,20 @@ import { clientId } from "@/lib/client-id";
 import dynamic from "next/dynamic";
 import { memo, useEffect, useRef, useState } from "react";
 import Link from "@/components/ui/link";
-import { Copy, Pencil, ArrowDown, ArrowUpRight, BookOpen, ChartColumn, ClipboardCheck, ClipboardList, Clock3, GraduationCap, History, IndianRupee, MessageSquarePlus, NotebookText, Paperclip, Sparkles, Users, type LucideIcon } from "lucide-react";
+import { Pencil, ArrowDown, ArrowUpRight, BookOpen, ChartColumn, ClipboardCheck, ClipboardList, Clock3, GraduationCap, History, IndianRupee, MessageSquarePlus, NotebookText, Paperclip, Sparkles, Users, type LucideIcon } from "lucide-react";
 import type { ChatCard } from "@/server/ai/agent/loop";
 import type { Role } from "@/lib/permissions";
 import { Button, Card } from "@/components/ui";
 import { emptyReply, requestTurn, watchReply, type Reply } from "./assistant-stream";
-import { Answer as Markdown, answerText, DataTable, type AnswerContext } from "./assistant-markdown";
 import { nextButtons } from "./assistant-buttons";
 import { chatHome, openChat } from "@/actions/assistant-chats";
 import { Composer } from "./assistant-composer";
 import type { Settled } from "./assistant-preview";
 import { WorkSteps } from "./assistant-steps";
 
-const Answer = memo(Markdown);
+const Answer = memo(dynamic(() => import("./assistant-markdown").then(m => m.Answer), { loading: () => <p role="status">Opening answer…</p> }));
+const DataTable = dynamic(() => import("./assistant-markdown").then(m => m.DataTable));
+const CopyAnswer = memo(dynamic(() => import("./assistant-markdown").then(m => m.CopyAnswer)));
 const RichResult = memo(dynamic(() => import("./assistant-cards").then(m => m.RichResult), { loading: () => <p role="status">Opening card…</p> }));
 const PreviewCard = dynamic(() => import("./assistant-preview").then(m => m.PreviewCard), { loading: () => <p role="status">Opening preview…</p> });
 const PastChats = dynamic(() => import("./assistant-history").then(m => m.PastChats), { loading: () => <p role="status">Opening past chats…</p> });
@@ -67,33 +68,6 @@ function ChoicesCard({ c, onPick, disabled }: { c: Extract<ChatCard, { type: "ch
 }
 
 const offlineMessage = "AI is offline right now. Your message will stay here.";
-
-const CopyAnswer = memo(function CopyAnswer({ content, ...context }: { content: string } & AnswerContext) {
-  const [label, setLabel] = useState("Copy");
-  const text = answerText(content, context);
-  if (!text.trim()) return null;
-  async function copy() {
-    try {
-      if (navigator.clipboard) await navigator.clipboard.writeText(text);
-      else {
-        const input = document.createElement("textarea");
-        input.value = text;
-        input.style.position = "fixed";
-        input.style.opacity = "0";
-        document.body.append(input);
-        try {
-          input.select();
-          if (!document.execCommand("copy")) throw new Error();
-        } finally { input.remove(); }
-      }
-      setLabel("Copied");
-    } catch { setLabel("Select the text to copy"); }
-    setTimeout(() => setLabel("Copy"), 2000);
-  }
-  return <button type="button" className="inline-flex min-h-11 items-center gap-1.5 text-sm text-muted hover:text-foreground" onClick={copy}>
-    <Copy size={15} aria-hidden /> {label}
-  </button>;
-});
 
 export function AssistantChat({ name, role, initial, compact = false }: Viewer & { initial?: Home; compact?: boolean }) {
   const [msgs, setMsgs] = useState<Msg[]>(initial?.messages ?? []);
@@ -359,7 +333,7 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
   return (
     <div ref={root} data-testid="assistant-chat" className={"mx-auto flex min-h-0 w-full max-w-[50rem] flex-col [&_button]:min-h-[44px] [&_a]:min-h-[44px] [overflow-wrap:anywhere] " +
       (compact ? "h-[calc(100dvh-5.5rem-env(safe-area-inset-bottom))]" : "h-[calc(100dvh-10.5rem-env(safe-area-inset-bottom))] lg:h-[calc(100dvh-8.5rem)]")}>
-      <div className="flex shrink-0 items-center gap-2 border-b border-line pb-1">
+      <div className="@container flex shrink-0 flex-wrap items-center gap-2 border-b border-line pb-1">
         {!compact && <h1 className="flex shrink-0 items-center gap-1 text-base font-bold"><Sparkles className="size-5 text-brand" aria-hidden /> Ask AI</h1>}
         <span className="hidden items-center gap-1.5 text-xs font-medium text-muted sm:inline-flex" role="status">
           <span className={"size-2 rounded-full " + (status === undefined ? "bg-muted" : status ? "bg-warn" : "bg-ok")} />
@@ -367,11 +341,11 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
         </span>
         <div className="ml-auto" />
         {compact && <Link className="grid size-10 place-items-center rounded-xl text-muted hover:bg-surface-2" href="/assistant" aria-label="Open full chat" title="Open full chat"><ArrowUpRight size={19} aria-hidden /></Link>}
-        <Button variant="ghost" className="px-2" disabled={clearing || !loaded} onClick={() => setHistory(true)}>
-          <History size={17} aria-hidden /> Past chats
+        <Button variant="ghost" className="min-w-11 px-2" title="Past chats" disabled={clearing || !loaded} onClick={() => setHistory(true)}>
+          <History size={17} aria-hidden /> <span className="@max-[21rem]:sr-only">Past chats</span>
         </Button>
-        <Button type="button" variant="ghost" className="px-2" onClick={() => selectChat()} disabled={!active || clearing}>
-          <MessageSquarePlus size={17} aria-hidden /> New chat
+        <Button type="button" variant="ghost" className="min-w-11 px-2" title="New chat" onClick={() => selectChat()} disabled={!active || clearing}>
+          <MessageSquarePlus size={17} aria-hidden /> <span className="@max-[21rem]:sr-only">New chat</span>
         </Button>
       </div>
       {history && <PastChats open chats={chats} pick={selectChat} change={changeChat} close={() => setHistory(false)} />}
@@ -436,14 +410,14 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
           if (log.current) log.current.scrollTop = log.current.scrollHeight;
         }}><ArrowDown size={19} aria-hidden /></button>}
       </div>}
-      <div className={active ? "shrink-0 pt-3" : "my-auto overflow-y-auto px-1 py-4"}>
+      <div className={active ? "max-h-[65%] shrink-0 overflow-y-auto px-1 pt-3" : "my-auto overflow-y-auto px-1 py-4"}>
         {loaded && !active && day && <p className="mb-2 text-center text-sm font-semibold text-brand">{new Date(day.date + "T12:00:00+05:30").toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Kolkata" })} · {day.count} {day.count === 1 ? "class" : "classes"} today</p>}
         {loaded && !active && <h2 className={(compact ? "text-2xl" : "text-3xl sm:text-4xl") + " mb-6 text-center font-bold"}>Hello, {first}</h2>}
         {editing && <p className="mb-1 text-sm text-muted">Edit and resend as a follow-up. Your original stays in the chat.</p>}
         <Composer {...{ focus, text, setText, files, setFiles, disabled, pending, active }} send={() => send()} stop={stopTurn} />
         {loaded && !active && <div className="mx-auto mt-4 max-w-xl divide-y divide-line">
           {tasks.map(([Icon, label, activity]) => <button type="button" key={label} disabled={disabled} onClick={() => send(label, false, activity)}
-            className="group flex min-h-13 w-full items-center gap-3 rounded-lg px-2 py-3 text-left text-[15px] font-medium hover:bg-surface disabled:opacity-65">
+            className="group flex min-h-13 w-full items-center gap-3 rounded-lg px-2 py-3 text-left text-[1.03rem] font-medium hover:bg-surface disabled:opacity-65">
             <Icon size={18} className="shrink-0 text-brand" aria-hidden />{label}
             <ArrowUpRight size={16} className="ml-auto shrink-0 text-muted group-hover:text-brand" aria-hidden />
           </button>)}

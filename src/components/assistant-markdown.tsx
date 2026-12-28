@@ -1,4 +1,7 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { Copy } from "lucide-react";
 import type { Role } from "@/lib/permissions";
 import type { TurnCard } from "@/server/ai/agent/loop";
 import Link from "@/components/ui/link";
@@ -31,7 +34,7 @@ function inline(line: string, links?: ReactNode[]): ReactNode {
 }
 
 export function DataTable({ columns, rows, label, limit, links }: { links?: ReactNode[]; limit?: number; columns?: string[]; rows: string[][]; label: string }) {
-  return <div className="@container max-h-[60vh] overflow-auto rounded-xl border border-line print:max-h-none print:overflow-visible">
+  return <div role="region" tabIndex={0} aria-label={label + " table"} className="@container max-h-[60vh] overflow-auto rounded-xl border border-line print:max-h-none print:overflow-visible">
     {(columns?.length ?? 0) >= 5 && <p className="no-print sticky left-0 hidden px-3 py-1.5 text-xs text-muted @max-[25rem]:block">Swipe left for more columns</p>}
     <table aria-label={label} className="tabular w-full text-left text-sm [overflow-wrap:normal] print:[overflow-wrap:anywhere]">
       {columns?.length ? <thead className="sticky top-0 bg-surface-2 text-muted"><tr>
@@ -47,12 +50,12 @@ export function DataTable({ columns, rows, label, limit, links }: { links?: Reac
 const cells = (line: string) => line.trim().replace(/^\||\|$/g, "").split("|").map(s => s.trim());
 const list = /^\s*([-*+]|\d+[.)])\s+(.+)/;
 
-export type AnswerContext = { role?: Role; cards?: TurnCard[]; question?: string };
+type AnswerContext = { role?: Role; cards?: TurnCard[]; question?: string };
 const web = /https?:\/\/[^\s<>)\]]+/gi;
 const trimAddress = (url: string) => url.replace(/[.,;!?]+$/, "");
 
 // Only link destinations we can account for. A caption is useful even without a link.
-export function answerText(text: string, { role, cards, question }: AnswerContext = {}, links?: ReactNode[]) {
+function answerText(text: string, { role, cards, question }: AnswerContext = {}, links?: ReactNode[]) {
   const sources = new Set(question?.match(web)?.map(trimAddress));
   const files = new Set<string>();
   for (const card of cards ?? []) {
@@ -100,7 +103,7 @@ export function Answer({ text, standalone = false, ...context }: { text: string;
     if (/^\s*```/.test(line)) {
       const code = [];
       while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
-      blocks.push(<pre key={i} className="max-h-[60vh] overflow-auto rounded-xl bg-surface-2 p-4 text-sm leading-6"><code>{code.join("\n")}</code></pre>);
+      blocks.push(<pre key={i} tabIndex={0} aria-label="Code" className="max-h-[60vh] overflow-auto rounded-xl bg-surface-2 p-4 text-sm leading-6"><code>{code.join("\n")}</code></pre>);
       continue;
     }
     const item = line.match(list);
@@ -128,4 +131,31 @@ export function Answer({ text, standalone = false, ...context }: { text: string;
     }
   }
   return <div className="min-w-0 space-y-2 leading-relaxed [overflow-wrap:anywhere]">{blocks}</div>;
+}
+
+export function CopyAnswer({ content, ...context }: { content: string } & AnswerContext) {
+  const [label, setLabel] = useState("Copy");
+  const text = answerText(content, context);
+  if (!text.trim()) return null;
+  async function copy() {
+    try {
+      if (navigator.clipboard) await navigator.clipboard.writeText(text);
+      else {
+        const input = document.createElement("textarea");
+        input.value = text;
+        input.style.position = "fixed";
+        input.style.opacity = "0";
+        document.body.append(input);
+        try {
+          input.select();
+          if (!document.execCommand("copy")) throw new Error();
+        } finally { input.remove(); }
+      }
+      setLabel("Copied");
+    } catch { setLabel("Select the text to copy"); }
+    setTimeout(() => setLabel("Copy"), 2000);
+  }
+  return <button type="button" className="inline-flex min-h-11 items-center gap-1.5 text-sm text-muted hover:text-foreground" onClick={copy}>
+    <Copy size={15} aria-hidden /> {label}
+  </button>;
 }

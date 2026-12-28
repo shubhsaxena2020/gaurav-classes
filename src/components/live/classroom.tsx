@@ -6,7 +6,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Hand, Radio } from "lucide-react";
 import { Badge, Button, Card, Field, FormMessage, Input, LinkButton, PageHeader, Panel, Select, buttonClass } from "@/components/ui";
-import { VideoPlayer } from "@/components/player";
 import { appendMarks, choices, indiaTime, queueCommand, replaySize, type BoardMark, type Command, type PendingCommand, type Snapshot, type Stroke } from "@/lib/live";
 import { keepDraft, readDraft } from "@/lib/device-drafts";
 import { formatDate, todayIST } from "@/lib/money";
@@ -14,6 +13,9 @@ import type { Room, rollCall } from "@/server/live-classes";
 import { JoinMeeting } from "./join";
 import { meetingNames, parseMeeting } from "@/lib/meeting";
 
+const VideoPlayer = dynamic(() => import("@/components/player").then(m => m.VideoPlayer), {
+  loading: () => <p role="status" className="grid aspect-video place-items-center">Opening video…</p>,
+});
 const Board = dynamic(() => import("./board").then(m => m.Board));
 const Camera = dynamic(() => import("./camera").then(m => m.Camera));
 const StreamSetup = dynamic(() => import("./stream-setup").then(m => m.StreamSetup));

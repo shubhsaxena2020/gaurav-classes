@@ -212,6 +212,7 @@ test("plain HTTP still produces distinct v4 form IDs", () => {
 
 test("code fences preserve whitespace and escape markup", () => {
   const html = renderToStaticMarkup(createElement(Answer, { text: "```ts\n  <script>\n  2. code\n```" }));
+  expect(html).toContain('tabindex="0"');
   expect(html).toContain("<code>  &lt;script&gt;\n  2. code</code>");
 });
 
@@ -239,6 +240,8 @@ test("answers render maths, lists and tables without interpreting HTML or URLs",
   const html = renderToStaticMarkup(createElement(Answer, { text }));
   for (const part of ["<strong>Check</strong>", "<ol", "<sup>2</sup>", "(1) / (3)", "<table", "&lt;img"]) expect(html).toContain(part);
   expect(html).not.toMatch(/<img|href=/);
+  expect(html).toContain('aria-label="Answer table"');
+  expect(html).toContain('tabindex="0"');
 });
 
 test("count axes use whole ticks and distinguish students from percentages", () => {

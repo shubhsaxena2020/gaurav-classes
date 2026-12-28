@@ -114,11 +114,11 @@ export function Composer({ active, focus, pending, disabled, text, setText, file
       }}
       placeholder={dragging ? "Drop files here" : listening ? "Listening…" : pending ? "Write a follow-up" : "What would you like to do?"} />
     {error && <p className="px-3 py-1 text-sm text-bad" role="alert">{error}</p>}
-    <div className="flex items-center gap-1">
+    <div className="@container flex items-center gap-1">
       <input ref={picker} hidden type="file" multiple accept=".pdf,.docx,.txt,.xlsx,.csv,.pptx,image/jpeg,image/png,image/webp" onChange={e => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }} />
       <input ref={camera} hidden type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={e => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }} />
-      <button type="button" disabled={pending} onClick={() => picker.current?.click()} className="inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-sm font-semibold text-muted hover:bg-surface-2 disabled:opacity-50">
-        <Paperclip size={18} aria-hidden /> Attach
+      <button type="button" disabled={pending} onClick={() => picker.current?.click()} title="Attach" className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-full px-3 text-sm font-semibold text-muted hover:bg-surface-2 disabled:opacity-50">
+        <Paperclip size={18} aria-hidden /> <span className="@max-[17rem]:sr-only">Attach</span>
       </button>
       <IconButton label="Take a photo" type="button" className="size-11 rounded-full sm:hidden" disabled={pending} onClick={() => camera.current?.click()}><Camera size={19} aria-hidden /></IconButton>
       <div className="ml-auto" />
