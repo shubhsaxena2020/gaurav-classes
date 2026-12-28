@@ -61,7 +61,7 @@ it("keeps text untrusted, avoids incidental tables and never sums percentages", 
   if (result.kind !== "answer") throw Error();
   expect(result.card).toBeUndefined();
   expect((result.model as { totals: object }).totals).not.toHaveProperty("percent");
-  expect(await run({ ...owner, userText: "List attendance" }, "query_data", args)).toMatchObject({ card: { type: "report" } });
+  expect(await run({ ...owner, userText: "List attendance" }, "query_data", args)).not.toHaveProperty("card.type");
   expect(await run(owner, "query_data", { ...args, show: true })).toMatchObject({ card: { type: "report" } });
 });
 it("returns person highlights for each role, keeping fees out of teacher reports", async () => {
