@@ -60,6 +60,13 @@ export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number
       JSON.stringify(evidence)].join("\n"), results.all());
     if (unknown.length) throw new UserError("Unverified number in the file: " + unknown.join(", ") + ". Check the records or use a stats block.");
   }
+  const first = records[0];
+  if (first?.source.tool === "person_report" && records.length > 1 &&
+      args.blocks.every(b => b.type === "heading" || b.type === "table" && !b.columns && !b.blank_columns && !b.sort_by) &&
+      records.every(r => r.source.args.name === first.source.args.name && r.source.tool === "person_report") &&
+      records.length === results.all().filter(r => r.source.args.name === first.source.args.name).length) {
+    args = { ...args, blocks: [{ type: "person_report", ref: first.ref }] };
+  }
   const only = args.blocks.length === 1 && args.blocks[0].type === "person_report";
   const phones = args.blocks.some(b => b.type === "fee_reminders")
     ? new Map((await listBranches(ctx.db, ctx.scope)).map(b => [b.name, b.phone])) : undefined;
@@ -67,7 +74,10 @@ export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number
   const readPaper = paperReader(ctx, state);
   const doc = await resolveSpec(args, results, ctx.now, readPaper, async r => {
     const { name, kind } = r.source.args;
-    const report = await reportDocument(ctx, { tool: "person_report", args: { name, kind } });
+    const share = args.blocks.some(b => b.type === "person_report" && b.for_parents && b.ref.toUpperCase() === r.ref);
+    if (share && kind !== "student") throw new UserError("Choose a student for a parent report.");
+    const report = await reportDocument(ctx, share ? { tool: "student_progress", args: { student: name } }
+      : { tool: "person_report", args: { name, kind } }, args.format === "xlsx");
     if (only) person = report;
     return report.blocks;
   }, phones);
@@ -113,7 +123,7 @@ export async function makeFile(ctx: ToolCtx, args: Spec, previousNumbers: number
 
 registerTool(defineTool({
   name: "make_file", perm: "assistant.use", kind: "read", schema: fileRequest,
-  description: "Make downloads with title, blocks and format or formats. To change the last file use edit ({} for layout, format or appending blocks). Use query_data or person_report refs for records. Never invent rows. For student phone numbers include student_id in the read and phone in the table columns. Phone is looked up privately at export. For a blank monthly attendance sheet use one students or enrolments table with register_month (YYYY-MM) and student, never a separate blank table. Use blank_columns for other write-in columns. To add a signature line pass edit:{} and blocks:[{type:signatures,labels:[Signature]}]. For forms use fields with labels and supplied values, signatures and blank_table. For top N certificates use a released test_results table with max_rank N. Certificate layout accepts a student and course table or Name and Course fields. Letter fields are Name, Position, Branch, Joining date and Reporting time. For timetable posters read the batch timetable first. Use parents_meeting alone for shared parent meeting slides, with date if known. For custom slides specify the requested blocks. Use half_page for two letters per page. Use my_progress alone for a family progress report. For fee_reminders, attendance_register, marksheet or daily_receipts use ungrouped fees, attendance (one batch and month), test_results (one test) or payments with all columns. Use questions alone with test for saved papers or bank for new papers. For a mock pass bank.sections with subject, chapter, count, marks and negative, or bank.pattern. Shortages are generated and independently checked automatically. Report the source counts and review numbers. Use sets [A,B,C] if requested, with_answers for a separate key or key_only for just the key.",
+  description: "Make downloads with title, blocks and format or formats. To change the last file use edit ({} for layout, format or appending blocks). For a whole report use one person_report block referencing the first result, never a series of tables. Set for_parents true on this block for a student report to share with parents. Use query_data refs for lists. Never invent rows. For student phone numbers include student_id in the read and phone in the table columns. Phone is looked up privately at export. For a blank monthly attendance sheet use one students or enrolments table with register_month (YYYY-MM) and student, never a separate blank table. Use blank_columns for other write-in columns. To add a signature line pass edit:{} and blocks:[{type:signatures,labels:[Signature]}]. For forms use fields with labels and supplied values, signatures and blank_table. For top N certificates use a released test_results table with max_rank N. Certificate layout accepts a student and course table or Name and Course fields. Letter fields are Name, Position, Branch, Joining date and Reporting time. For timetable posters read the batch timetable first. Use parents_meeting alone for shared parent meeting slides, with date if known. For custom slides specify the requested blocks. Use half_page for two letters per page. Use my_progress alone for a family progress report. For fee_reminders, attendance_register, marksheet or daily_receipts use ungrouped fees, attendance (one batch and month), test_results (one test) or payments with all columns. Use questions alone with test ID (read from tests for the correct batch) for saved papers or bank for new papers. For a mock pass bank.sections with subject, chapter, count, marks and negative, or bank.pattern. Shortages are generated and independently checked automatically. Report the source counts and review numbers. Use sets [A,B,C] if requested, with_answers for a separate key or key_only for just the key.",
   async prepare(ctx, args) {
     const { edit, formats, ...input } = args;
     const previous = edit ? await revise(ctx, args) : undefined;

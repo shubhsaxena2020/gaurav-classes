@@ -41,7 +41,7 @@ export const fileSpec = z.strictObject({
     z.strictObject({ type: z.literal("blank_table"), caption: short, columns: labelsList, rows: z.number().int().min(1).max(500) }),
     z.strictObject({ type: z.literal("chart"), ref, kind: kinds, label: short, values: z.array(short).min(1).max(6) }),
     z.strictObject({ type: z.literal("stats"), items: z.array(stat).min(1).max(24) }),
-    z.strictObject({ type: z.literal("person_report"), ref }),
+    z.strictObject({ type: z.literal("person_report"), ref, for_parents: z.boolean().optional().describe("Student progress to share with a family, without staff or finance details") }),
     z.strictObject({ type: z.enum(templates), ref }),
     z.strictObject({ type: z.literal("parents_meeting"), date: z.string().refine(isRealDate).optional().describe("Meeting date as YYYY-MM-DD when given") }),
     z.strictObject({ type: z.literal("my_progress") }).describe("Full report for the signed-in learner or linked child"),
@@ -68,7 +68,7 @@ export type Questions = Extract<Input, { type: "questions" }>;
 export type Paper = { type: "paper"; title: string; minutes: number; marks: number; each?: number; sheet?: boolean; keyOnly?: boolean; penalty: string;
   warning?: string;
   origin?: { bank: number; written: number; review: number[]; repeated?: number; pattern?: string };
-  questions: { section: string; stem: string; options: string[]; solution?: string }[] };
+  questions: { section: string; stem: string; options: string[]; answer?: string; solution?: string }[] };
 export type Grid = { type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds>; register?: boolean };
 export type Stat = { label: string; value: Cell; unit: CellType };
 export type Block = Exclude<Input, { ref: string } | { type: "stats" | "questions" | "parents_meeting" | "my_progress" | "fields" | "signatures" | "blank_table" }> | Grid | { type: "stats"; items: Stat[] } | Paper;
@@ -141,6 +141,14 @@ export function grid(r: WorkResult, columns = r.columns, title = r.title, kind?:
   const rows = r.rows.map(row => columns.map(c => cellValue(row[c.key] ?? null, c)));
   if (kind && rows.some(row => row.slice(1).some(v => typeof v !== "number" || (kind === "donut" && v < 0))))
     throw new UserError("Exclude missing values and use non-negative amounts for a doughnut.");
+  if (r.source.tool === "person_report" && title === r.title) {
+    title = String(r.source.args.table);
+    r = { ...r, basis: "" };
+  }
+  if (r.source.args.table === "Weak and strong topics") {
+    columns = columns.map(c => c.key === "percent" ? { ...c, label: "Net score" } : c);
+    r = { ...r, basis: "Net score is marks earned after negative marking as a percentage of available marks." };
+  }
   return { type: kind && rows.length >= 3 ? "chart" : "table", title: readableMonths(title), basis: readableMonths(r.basis), columns, rows,
     kind: kind && chartKind(kind, rows.map(r => r[0]), columns[0]) };
 }
@@ -233,7 +241,7 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
           if (g.columns.length + blanks.length > 32) throw new UserError("Choose at most 32 columns.");
           g.columns = [...g.columns, ...blanks.map((label, i) => ({ label, type: "text" as const, key: "blank_" + i }))];
           g.rows = g.rows.map(row => [...row, ...blanks.map(() => "")]);
-          if (visible.length === 1 && blanks.length >= 7 && blanks.every(v => /^\d{1,2}(?: [a-z]+)?$/i.test(v))) {
+          if (g.columns.length - blanks.length === 1 && blanks.length >= 7 && blanks.every(v => /^\d{1,2}(?: [a-z]+)?$/i.test(v))) {
             g.register = true;
             g.basis = "";
           } else g.basis = [g.basis, "Blank fields to fill in — " + blanks.join(", ")].filter(Boolean).join(". ");
