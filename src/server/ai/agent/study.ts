@@ -233,10 +233,20 @@ export async function studyTurn(ctx: AgentCtx, raw: string, child?: string, chat
       { title: "Ask Gaurav Sir", lines: [{ label: "Doubt", value: question }, { label: "Send to", value: "Gaurav Sir" }] });
     return { text, card };
   }
+  // Use the topic chosen by the model. Assignment text comes only from the learner's batches.
+  const topic = draft.topic;
+  let assigned = "";
+  if (!parent && topic && (action === "notes" || action === "homework")) {
+    assigned = (await familyHomework(db, fresh, today))
+      .filter(h => [h.subject, h.title, h.details].some(field => field.toLowerCase().split(/[^a-z]+/).some(word => word.startsWith(topic))))
+      .map(h => "Homework · " + h.title + " · due " + h.dueOn + (h.details ? " — " + h.details : "")).join("\n");
+    if (action === "homework") return answer(assigned || "No matching homework found.");
+  }
   if (action === "notes") {
     const [own, libraries] = await Promise.all([myNotes(db, fresh), Promise.all(fresh.batchIds.map(id => studentLibrary(db, scope.userId, id)))]);
     const titles = [...own.map(n => n.title), ...libraries.flatMap(l => l?.chapters.flatMap(c => c.items.filter(i => i.type === "notes").map(i => i.title)) ?? [])];
-    return { ...answer(titles.slice(0, 20).join("\n") || "No notes found yet."), rich: [{ type: "link", title: "Study material", href: "/learn/notes", label: "Open my notes" }] };
+    const notes = titles.slice(0, 20).join("\n") || "No notes found yet.";
+    return { ...answer([notes, assigned].filter(Boolean).join("\n\n")), rich: [{ type: "link", title: "Study material", href: "/learn/notes", label: "Open my notes" }] };
   }
   if (action === "fees" || action === "classes" || action === "homework" || action === "attendance") return answer(await facts[action]());
   const homework = (await familyHomework(db, fresh)).filter(h => !h.done && !h.closed);

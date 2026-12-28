@@ -4,6 +4,7 @@ import { getLibrary } from "@/server/content";
 import { todayIST, addDays } from "@/lib/money";
 import { listOccurrences } from "@/server/occurrences";
 import { matchingBatches } from "@/server/ai/agent/authoring";
+import { studyTurn } from "@/server/ai/agent/study";
 import { toolsFor } from "@/server/ai/agent/tools";
 import { beforeAll, describe, expect, it } from "vitest";
 import { strToU8, zipSync } from "fflate";
@@ -616,5 +617,20 @@ it("keeps family payment totals personal even after a bad summary", async () => 
       if (summary.startsWith("These")) expect(result).toMatchObject({ outcome: "denied", cards: [] });
       else expect(result.text).toContain("your payments.");
     }
+  }
+});
+
+it("reads matching assignment instructions alongside study titles without sharing parent remarks", async () => {
+  for (const intent of ["notes", "homework"] as const) {
+    const result = await studyTurn(ctx(student), "What does the exercise ask us to record?", undefined, true, "", { intent, topic: "ratio" });
+    expect(result.text).toContain("Ratios against the clock");
+    expect(result.text).toContain("Note where you lose time.");
+    expect(result.text).not.toContain("Your ratio work is accurate");
+    expect(result.text).not.toContain("Split a deposit");
+    if (intent === "notes") expect(result.text).toContain("Ratio shortcuts");
+  }
+  for (const topic of ["speed", undefined] as const) {
+    const other = await studyTurn(ctx(student), "Show me the study material.", undefined, true, "", { intent: "notes", topic });
+    expect(other.text).not.toContain("Note where you lose time.");
   }
 });
