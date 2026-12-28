@@ -26,7 +26,8 @@ export type InboundMode = "restore" | "neutral";
 
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/g;
 /** 7+ digits in a row, or phone-style groups (98765 43210, 987-654-3210). Not an ISO date (2026-12-20), not an amount with commas. */
-const PHONE_LIKE = /(?<!\d)(?:\+\d{1,3}[\s-]?)?(?:\d{7,}|\d{3,5}[\s-]\d{3,5}(?:[\s-]\d{2,5})?)(?!\d)/g;
+// A bare JSON number of 7 to 9 digits is a total of a table (10 lakh rupees and more). Contacts are stored as text and mobiles have 10 digits.
+const PHONE_LIKE = /(?<!\d)(?!(?<=\\?":(?:\[(?:(?:-?\d+(?:\.\d+)?|null),)*)?-?)\d{7,9}(?:\.\d+)?[,}\]])(?:\+\d{1,3}[\s-]?)?(?:\d{7,}|\d{3,5}[\s-]\d{3,5}(?:[\s-]\d{2,5})?)(?!\d)/g;
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const REF = /\[?\b(STU|PHONE|EMAIL)_([a-z]{5})_(\d+)\]?/g;
 const NEUTRAL: Record<string, string> = { STU: "the student", PHONE: "the number", EMAIL: "the address" };
