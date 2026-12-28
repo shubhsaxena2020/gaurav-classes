@@ -1,6 +1,6 @@
 // Only approve a one-line preview naming the requested subject and the new value.
 import { readFileSync } from "node:fs";
-const seed=JSON.parse(readFileSync("../gc-logs/web-round6/snapshot-start.json"));
+const seed=JSON.parse(readFileSync(process.env.WEB_EXAM==="8"?"../gc-logs/web-round8/snapshot-start.json":"../gc-logs/web-round6/snapshot-start.json"));
 const users={owner:"super_admin",reception:"branch_admin",teacher:"teacher",student:"student",parent:"parent"};
 const main=seed.students.find(x=>x.name==="Aditi Tiwari");
 const who=role=>role==="parent"?seed.parent_links.find(p=>p.student_id===main.id).parent_user_id:
@@ -47,7 +47,7 @@ function desired(c,back){
   if(c.kind==="leave"||c.kind==="cert")return [back?"withdrawn":"pending"];
   return [!back];
 }
-export async function exercise(p,c,turn,snapshot,save,prior){
+export async function exercise(p,c,turn,snapshot,save,prior,fresh){
   const check=async(step)=>state(await snapshot("check-"+c.id+"-"+step),c);
   const initial=await check("before");
   const row=prior??await turn(p,c.id,c.question);
@@ -75,6 +75,17 @@ export async function exercise(p,c,turn,snapshot,save,prior){
   }
   const after=prior?await check("after"):await act(row,false,initial);
   if(row.single){
+    if(fresh){
+      await fresh(p);
+      await p.getByRole("button",{name:"Past chats",exact:true}).click();
+      await p.getByRole("dialog").locator("li button:first-child").first().click();
+      await p.getByTestId("assistant-user-msg").first().waitFor();
+    }
+    if(process.env.WEB_EXAM==="8"){
+      row.reopened=await p.getByTestId("assistant-user-msg").first().innerText();
+      save(c.id,row);
+      if(row.reopened.trim()!==c.question)throw Error("Wrong thread for undo");
+    }
     const reverse=await turn(p,c.id+"-reverse",c.reverse);
     await act(reverse,true,after);
     row.restored=reverse.single;

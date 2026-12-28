@@ -6,7 +6,8 @@ import sharp from "sharp";
 import { measureGaps, prioritizeRunner } from "./timing.mjs";
 
 prioritizeRunner();
-const root = "../gc-logs/web-round6/";
+const eighth = process.env.WEB_EXAM==="8";
+const root = eighth?"../gc-logs/web-round8/":"../gc-logs/web-round6/";
 const read = name => JSON.parse(readFileSync(root+name+".json","utf8"));
 const save = (name,value) => writeFileSync(root+name+".json",JSON.stringify(value,null,2));
 const base = "http://127.0.0.1:"+Number(read("server").port);
@@ -28,7 +29,11 @@ async function login(role) {
   const ready=p.waitForResponse(r=>r.request().method()==="POST"&&r.url().endsWith("/demo"),{timeout:90000});
   await login.click();
   await (await ready).finished();
-  await p.goto(base+"/assistant",{waitUntil:"domcontentloaded",timeout:90000});
+  await p.goto(base+"/assistant",{waitUntil:"domcontentloaded",timeout:90000}).catch(async e=>{
+    if(!eighth||!e.message.includes("ERR_ABORTED"))throw e;
+    await delay(750);
+    await p.goto(base+"/assistant",{waitUntil:"domcontentloaded",timeout:45000});
+  });
   await p.getByTestId("assistant-input").waitFor({timeout:60000});
   await p.waitForFunction(()=>Array.from(document.querySelectorAll("button")).some(b=>b.textContent.includes("Past chats")&&!b.disabled));
   await p.getByText("Opening chat…",{exact:true}).waitFor({state:"hidden"});
@@ -55,9 +60,12 @@ async function turn(p,id,question,file) {
   const input=p.getByTestId("assistant-input");
   await p.getByTestId("assistant-send").waitFor({timeout:280000});
   if(file){
+    if(file.path)await p.locator("input[type=file]").first().setInputFiles(root+file.path);
+    else {
     const photo=file.kind==="photo";
     const buffer=photo ? await sharp(Buffer.from('<svg width="1000" height="240"><rect width="100%" height="100%" fill="white"/><text x="28" y="93" font-size="28">'+file.text+'</text></svg>')).png().toBuffer() : Buffer.from(file.text);
     await p.locator("input[type=file]").first().setInputFiles({name:photo?"note.png":"note.txt",mimeType:photo?"image/png":"text/plain",buffer});
+    }
   }
   const send=p.getByTestId("assistant-send");
   for(let i=0;i<30;i++){
@@ -78,7 +86,7 @@ async function turn(p,id,question,file) {
   save(dir+id,row);
   console.log(id,r.status(),ms,visible.replace(/\s+/g," ").slice(0,58));
   if(!r.ok()||/reached the hourly limit/.test(visible))throw Error("Stopped at "+id+" HTTP "+r.status());
-  if(id.endsWith("-01")||await reply.getByTestId("assistant-preview").count()||mode.startsWith("research")||file||mode==="privacy"&&id.endsWith("-20"))
+  if(!eighth&&(id.endsWith("-01")||await reply.getByTestId("assistant-preview").count()||mode.startsWith("research")||file||mode==="privacy"&&id.endsWith("-20")))
     await p.screenshot({path:root+dir+id+".png",timeout:15000}).catch(()=>{});
   return row;
 }
@@ -92,7 +100,7 @@ async function download(p,row) {
     const file=await ready;
     if(!file||await file.failure())continue;
     const ext=file.suggestedFilename().split(".").pop();
-    if(!/^(pdf|xlsx|docx|pptx|csv)$/.test(ext))continue;
+    if(!/^(pdf|xlsx|docx|pptx|csv|zip|txt|png)$/.test(ext))continue;
     const name="downloads/"+row.id+"-"+i+"."+ext;
     await file.saveAs(root+name);
     row.downloads.push(name);
@@ -103,7 +111,7 @@ async function run(role,items) {
   const p=await login(role);
   try{
     if(mode==="setup"){
-      await p.screenshot({path:root+"setup.png"});
+      if(!eighth)await p.screenshot({path:root+"setup.png"});
       const db=await snapshot("start");
       console.log("sample",db.students.length,db.batches.length,db.available.filter(n=>n.includes("request")));
       return;
@@ -113,9 +121,9 @@ async function run(role,items) {
       const prior=existsSync(root+dir+id+".json")?read(dir+id):null;
       const changing=mode==="changes"||mode==="recheck";
       const reverseOnly=changing&&prior?.single&&!existsSync(root+dir+id+"-reverse.json");
-      if(prior&&!reverseOnly&&(!formats||existsSync(root+dir+id+"-slides.json")))continue;
+      if(prior&&!reverseOnly&&(!formats||existsSync(root+dir+id+"-slides.json"))&&(!item.follow||existsSync(root+dir+id+"-next.json")))continue;
       await fresh(p);
-      const resume=reverseOnly||mode==="retry"||prior&&formats;
+      const resume=reverseOnly||mode==="retry"||prior&&(formats||item.follow);
       if(resume&&mode!=="retry"&&process.env.REPLAY_ANCHOR==="1"){
         await turn(p,id+"-anchor",question);
       }else if(resume||item.history){
@@ -129,12 +137,16 @@ async function run(role,items) {
       }
       if(changing){
         const {exercise}=await import("./six-check.mjs");
-        await exercise(p,item,turn,snapshot,(id,r)=>save(dir+id,r),prior);
+        await exercise(p,item,turn,snapshot,(id,r)=>save(dir+id,r),prior,eighth&&!resume?fresh:null);
         continue;
       }
       if(!resume||mode==="retry"){
         const row=await turn(p,id,question,file);
         if(await p.getByTestId("assistant-reply").last().getByTestId("assistant-file").count())await download(p,row);
+      }
+      if(item.follow){
+        const row=await turn(p,id+"-next",item.follow);
+        await download(p,row);
       }
       if(formats) for(const [ext,say] of [["pdf","make that a PDF"],["xlsx","as Excel"],["slides","as slides"]]){
         if(existsSync(root+dir+id+"-"+ext+".json"))continue;
@@ -160,6 +172,7 @@ try{
       return [{role:c.role,id:"retry-"+id,origin:c.question,question:read("questions/"+id).question}];
     })):read("key-"+(mode==="research2"?"research":mode));
   const queue=process.argv.length>3?process.argv.slice(3):mode==="setup"?["owner"]:[...new Set(cases.map(c=>c.role))];
+  if(eighth&&process.argv.length===3)queue.reverse();
   const errors=[];
   await Promise.all(Array.from({length:Math.min(3,queue.length)},async()=>{
     for(let i=0;i<5&&queue.length;i++){
