@@ -161,6 +161,13 @@ it("does not take a status word in a sentence for a person's name", () => {
   for (const ok of ["Children studying here: 180 active students", "180 students are active.", "SSC CGL Morning has 24 students.",
     "We took ₹2,500 in cash.", "Cash came to ₹2,500 from 2 students.", "Neel Singh paid ₹1,000 in cash."])
     expect(checkNumbers(ok, "", [roster, paid]).unknown, ok).toEqual([]);
+  const classes = { columns: [{ key: "batch", label: "Batch", type: "text" as const }, { key: "status", label: "Status", type: "text" as const },
+    { key: "enrolled", label: "Enrolled", type: "number" as const }],
+    rows: [["SSC CGL Morning", 24], ["NDA Foundation", 18], ["TGT English", 15]].map(([batch, enrolled]) => ({ batch, status: "active", enrolled })) };
+  for (const ok of ["Current strength: 57 active students across 3 batches.", "We have 57 students.", "SSC CGL Morning has 24 active students."])
+    expect(checkNumbers(ok, "", [classes]).unknown, ok).toEqual([]);
+  for (const bad of ["We have 158 active students.", "SSC CGL Morning has 25 students."])
+    expect(checkNumbers(bad, "", [classes]).unknown, bad).toHaveLength(1);
   for (const bad of ["181 active students study here.", "SSC CGL Morning has 25 students.", "We took ₹2,600 in cash.", "Neel Singh paid ₹1,500 in cash."])
     expect(checkNumbers(bad, "", [roster, paid]).unknown, bad).toHaveLength(1);
 });
