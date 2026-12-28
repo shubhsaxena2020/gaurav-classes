@@ -73,6 +73,7 @@ export async function balances(ctx: ToolCtx, studentId?: string, transactions?: 
 
 async function allStudents({db,scope}: ToolCtx) {
   return db.select({id:students.id,name:students.name,className:students.className,school:students.school,active:students.active,
+    phoneStatus:sql<string>`case when coalesce(btrim(${students.phone}),'')='' then 'missing' when count(*) over(partition by ${students.phone})>1 then 'shared' else 'recorded' end`,
     createdAt:students.createdAt,branchName:branches.name}).from(students).innerJoin(branches,eq(branches.id,students.branchId))
     .where(and(branchCond(scope,students.branchId),isNull(students.deletedAt))).orderBy(students.name,students.id);
 }
@@ -110,15 +111,15 @@ export const records = [
     async ({db,scope})=>(await pages(cursor=>listInbox(db,scope.userId,{cursor,size:100}))).map(n=>({
       title:n.title,kind:n.kind,date:todayIST(n.createdAt),status:n.read?"read":"unread"}))),
   dataset("students", "One student, including inactive. Filter status for active only. Date added in India.", "progress.view",
-    { student_id: "text", student: "text", branch: "text", class: "text", school: "text", status: "text", date: "date", batches: "text", enrolled: "number" }, async ctx => {
+    { student_id: "text", student: "text", branch: "text", class: "text", school: "text", phone_status: "text", status: "text", date: "date", batches: "text", enrolled: "number" }, async ctx => {
       const { db, scope } = ctx;
       const membership = Map.groupBy((await roster(ctx)).filter(e => e.status === "active"), e => e.studentId);
       const rows = scope.role === "teacher"
         ? await db.select({ id: students.id, name: students.name, className: students.className, active: students.active, createdAt: students.createdAt })
           .from(students).where(and(branchCond(scope, students.branchId), isNull(students.deletedAt), inArray(students.id, [...membership.keys()])))
-          .then(rs => rs.map(r => ({ ...r, school: "", branchName: membership.get(r.id)![0].branchName })))
+          .then(rs => rs.map(r => ({ ...r, school: "", phoneStatus: null, branchName: membership.get(r.id)![0].branchName })))
         : await allStudents(ctx);
-      return rows.map(s => ({ student_id: s.id, student: s.name, branch: s.branchName, class: s.className || null, school: s.school || null,
+      return rows.map(s => ({ student_id: s.id, student: s.name, branch: s.branchName, class: s.className || null, school: s.school || null, phone_status: s.phoneStatus,
         status: status(s.active), date: todayIST(s.createdAt), batches: membership.get(s.id)?.map(e => e.batchName).join(", ") || null, enrolled: membership.get(s.id)?.length ?? 0 }));
     }),
   dataset("enrolments", "One student per batch, by joining date. Teachers see active memberships only.", "attendance.mark",

@@ -58,7 +58,8 @@ it("asks between names, normalises variants and never identifies a family by a s
   const shared=await read("students",filter("student","Arun Sen"));
   expect(shared).toHaveLength(1);
   expect(shared[0].student_id).not.toBe(studentId);
-  expect(await read("students",filter("student","Nila Bose"))).toHaveLength(1);
+  expect(shared[0].phone_status).toBe("shared");
+  expect(await read("students",filter("student","Nila Bose"))).toMatchObject([{phone_status:"missing"}]);
   expect(await resolveStudent(db,ctx.scope,studentId,{batchId:ids.batchGnScience12})).toMatchObject({ok:false});
 });
 it("uses current names, the returning enrolment, the revised price and inactive teacher status",async()=>{
