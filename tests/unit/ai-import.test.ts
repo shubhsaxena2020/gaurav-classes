@@ -8,6 +8,7 @@ import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope, type Scope } from "@/server/scope";
 import { setSwitch } from "@/server/ai/service";
 import { saveAttachment } from "@/server/ai/agent/files";
+import { WorkResults } from "@/server/ai/agent/work";
 import { runTurn } from "@/server/ai/agent/loop";
 import { toolByName } from "@/server/ai/agent/tools";
 import { cancelPending, confirmPending } from "@/server/ai/agent/pending";
@@ -73,6 +74,16 @@ it("lists row numbers for missing phones, duplicates and unknown batches without
   for(const issue of ["Row 2","mobile","Unknown","Row 4","Same student"]) expect(JSON.stringify(result)).toContain(issue);
   const teacher=makeScope((await loadAuthedUser(db,ids.teacherMath))!);
   await expect(tool.prepare({db,scope:teacher,ip:"",now:new Date(),attachments:[file]},args)).rejects.toThrow();
+  expect(await pupils()).toHaveLength(0);
+});
+it("uses whole-sheet validation if a workbook was already read as a table",async()=>{
+  const file=await upload([["Name","Mobile","Batch"],["Import Tara","9712399999","New group"]]);
+  const cards:unknown[]=[];
+  const ctx={db,scope,ip:"",now:new Date(),attachments:[file],results:new WorkResults(),emit:(event:unknown)=>cards.push(event)};
+  await toolByName("read_attachment")!.prepare(ctx,{});
+  const result=await toolByName("preview_attached_students")!.prepare(ctx,{ref:ctx.results.all()[0].ref});
+  expect(result.kind).toBe("answer");
+  expect(JSON.stringify(cards)).toContain("Recognised");
   expect(await pupils()).toHaveLength(0);
 });
 it("supports cancel, rejects replay from another upload and refuses undo after a later edit",async()=>{
