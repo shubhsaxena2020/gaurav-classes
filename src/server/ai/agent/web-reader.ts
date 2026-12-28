@@ -12,6 +12,10 @@ export const vacancyCount = /(?<![\d.,])(\d[\d,]*)\s+(?:vacancies|posts|openings
 
 // A notice repeats its title on many pages. Prefer a measured value over title matches.
 export function fieldScore(part: string, focus: string) {
+  if (/\b(?:schedule|dates?|when)\b/i.test(focus) && !/\b(?:posts|vacancies|cut[ -]?offs?|fees?)\b/i.test(focus) &&
+      /\b(?:conducted|held|scheduled|rescheduled)\b/i.test(part) && /\b\d{1,2}[./-]\d{1,2}[./-]20\d\d\b/.test(part))
+    return /\b(?:was|were)\s+(?:conducted|held)\b/i.test(part) ? 40 : 25;
+  if (/cut[ -]?offs?/i.test(focus) && /\b(?:general|ews|obc|unreserved)\b/i.test(part) && /\d+\.\d{2}\b/.test(part)) return 35;
   if (/\b(?:vacanc(?:y|ies)|posts|openings)\b/i.test(focus) &&
       /vacanc(?:y|ies)|posts|openings|पदों/i.test(part)) {
     if (vacancyCount.test(part.replace(/approx\.(?=\d)/gi, "approx. "))) return 30;

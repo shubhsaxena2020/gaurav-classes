@@ -45,7 +45,8 @@ function topicTerms(question: string) {
 function excerpts(body: string, terms: Set<string>, budget: number, question: string) {
   const parts: string[] = [];
   let current = "";
-  for (const line of body.split("\n")) {
+  // PDF line wraps can split the subject, date range and verb into separate evidence rows.
+  for (const line of body.replace(/([a-z,])\n(?=[a-z])/g, "$1 ").split("\n")) {
     for (const piece of line.match(/.{1,260}(?:\s|$)|.{1,260}/gu) ?? []) {
       if (current.length > 60 && current.length + piece.length > 260) {
         parts.push(current);
@@ -65,7 +66,7 @@ function excerpts(body: string, terms: Set<string>, budget: number, question: st
     chosen.push({ i: item.i, text });
     budget -= text.length;
   }
-  return { quote: chosen[0].text, passages: chosen.sort((a,b) => a.i - b.i).map(p => p.text) };
+  return { quote: chosen[0].text.replace(/\s+/g, " "), passages: chosen.map(p => p.text.replace(/\s+/g, " ")) };
 }
 
 function sourceYear(text: string) {
@@ -88,8 +89,10 @@ export function factsFrom(pages: Page[], question: string, total = 9000) {
     const eventDate = day(quote);
     const subject = (quote.match(/\b(?:SSC\s+(?:CGL|CHSL)|UPSSSC\s+PET|IBPS\s+PO|Bank\s+PO|UPSC|RRB\s+NTPC)\b/i)?.[0] ?? "").toUpperCase();
     const year = sourceYear(page.title) || sourceYear(date ?? "") || sourceYear(quote) || null;
-    return [{ title: page.title, url: page.url, official: rank(page.url) === 2, date, year, quote, passages, eventDate, vacancies: amount, subject }];
-  }).sort((a,b) => (latest ? (b.year ?? 0) - (a.year ?? 0) : 0) ||
+    const cycle = page.body.match(/CRP[\s-]*PO\s*\/\s*MT[\s-]+[IVX]+\b/i)?.[0];
+    return [{ title: page.title, url: page.url, official: rank(page.url) === 2, date, year, cycle, quote, passages, eventDate, vacancies: amount, subject }];
+  }).sort((a,b) => (a.official && b.official ? fieldScore(b.quote,question) - fieldScore(a.quote,question) : 0) ||
+    (latest ? (b.year ?? 0) - (a.year ?? 0) : 0) ||
     Number(b.official) - Number(a.official) || (b.date ?? "").localeCompare(a.date ?? ""));
   return facts.map((f, i) => {
     const conflict = facts.slice(0, i).find(g => f.subject && g.subject === f.subject &&
@@ -119,6 +122,15 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
   const clean = await guard(ctx, question);
   clean(years(question));
   plan.forEach(clean);
+  // The score method PDF is indexed under its formal title. Keep one search free
+  // of cycle numbers when the planner has guessed an older cycle for a latest request.
+  if (plan.length > 1 && /\bibps\b/i.test(question) && /\bPO\b/i.test(question) &&
+      /\b(?:latest|last|newest|recent)\b/i.test(question) && /cut[ -]?off/i.test(question)) {
+    const scores = 'site:ibps.in "Process for Arriving at" PO MT ' + ctx.now.getFullYear() + ' latest main examination standard scores cut-offs';
+    clean(scores);
+    plan.unshift(scores);
+    plan.length = Math.min(5, plan.length);
+  }
   const check = await guard(ctx, question, true);
   const stop = new AbortController();
   const end = deadlines.get(ctx) ?? Date.now() + (depth === "deep" ? 25000 : depth === "quick" ? 9500 : 19000);
@@ -206,14 +218,14 @@ registerTool(defineTool({
           { key: "subject", label: "Exam", type: "text" }, { key: "vacancies", label: "Vacancies", type: "number" },
           { key: "eventDate", label: "Date in quote", type: "date" }, { key: "quote", label: "Evidence", type: "text" },
           { key: "url", label: "Link", type: "text" }, { key: "note", label: "Check", type: "text" }],
-        rows: facts.map(({ passages: _passages, ...f }) => ({ ...f, official: f.official ? "Yes" : "No" })) });
+        rows: facts.map(({ passages: _passages, ...f }) => ({ ...f, cycle: f.cycle ?? null, official: f.official ? "Yes" : "No" })) });
       const group = sourceGroup(ctx);
       for (const { title, url, quote } of facts)
         if (!group.card.items.some(i => i.url === url)) group.card.items.push({ title, url, quote });
       const card = group.sent ? undefined : group.card;
       group.sent = true;
       return { kind: "answer", card, model: { ref: result?.ref, searched, opened, facts,
-        instruction: "Answer now from the passages. Link every fact. For a cut-off lead with the newest supported exam year and stage. If a notice lacks a vacancy total, say what it actually states. Compare figures and dates, prefer current official evidence and state disagreements. Count verified points and offer Find more if short. Default SSC CGL weightage to Tier 1 and offer Tier 2. Never infer dates or unclear scans." } };
+        instruction: "Answer now from the passages. Link every fact. For exam dates quote the conducted sentence with both complete dates exactly as printed. For a cut-off name the cycle on the score sheet and stage. Never label an older cycle latest if a newer cycle is mentioned. Compare figures and dates, prefer current official evidence and state disagreements. Count verified points and offer Find more if short. Default SSC CGL weightage to Tier 1 and offer Tier 2. Never infer missing figures, dates or unclear scans." } };
     } catch (e) {
       ctx.signal?.throwIfAborted();
       const summary = e instanceof UserError ? e.message : "The search did not finish. I could not verify these facts.";
