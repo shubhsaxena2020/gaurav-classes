@@ -125,4 +125,4 @@ for(const role of Object.keys(routes) as Role[]){
     expect(queries.length).toBeLessThan(100);
   });
 }
-if (large) it.each(lookups.map(row=>[row[0],row] as const))("lookup %s",async (_,row)=>lookup(centre,row));
+if (large) for (const row of lookups) it("lookup "+row[0],()=>lookup(centre,row));

@@ -181,7 +181,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     }
     highlights.weakest = areas.length >= 2 ? areas.slice(0, 3) : [];
     highlights.strongest = areas.length >= 2 ? areas.slice(-3).reverse() : [];
-    const tasks = linked ? assignments.map(r => ({ ...r, homework: r.title, date: r.due_date })) : assignments;
+    const tasks: Row[] = linked ? assignments.map(r => ({ ...r, homework: r.title, date: r.due_date })) : assignments;
     const late = tasks.filter(h => h.status === "overdue").length;
     if (late) warnings.push(late + " overdue homework items.");
     highlights.untrusted_homework = tasks.sort(order).slice(0,3).map(({homework,status,date})=>({homework,status,date}));

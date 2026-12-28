@@ -88,8 +88,9 @@ export type StudentLite = { id: string; name: string; branchId: string; branchNa
 
 /** Students of the caller's branches whose name matches. More than one match is a question, not a guess. */
 export async function resolveStudent(db: DB, scope: Scope, text: string, opts: { batchId?: string; branchId?: string; userText?: string; includeInactive?: boolean } = {}): Promise<Found<StudentLite>> {
-  if (isUuid(text)) {
-    const s = await getStudent(db, scope, text);
+  const studentId = text.trim();
+  if (isUuid(studentId)) {
+    const s = await getStudent(db, scope, studentId);
     if (s && opts.batchId && !(await listEnrolments(db,scope,{studentId:s.id,batchId:opts.batchId,status:"active"})).length)
       return { ok:false,error:"Choose a student in this batch." };
     return s && (s.active || opts.includeInactive) && (!opts.branchId || opts.branchId === s.branchId)

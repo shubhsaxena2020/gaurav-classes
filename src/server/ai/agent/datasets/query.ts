@@ -57,7 +57,7 @@ function filtered(data: Row[], columns: Column[], filters: Query["filters"], bas
       throw new UserError("Use two ordered values for between, a list for in and one value otherwise.");
     // Exact names win for equality. "Group 1" must never include "Group 10".
     const exact = name && op !== "contains" ? new Set(values.filter(v => data.some(r => r[k] != null && matchRank(String(v),String(r[k])) === 3))) : null;
-    const matches = (x: Cell, v: Cell) => {
+    const matches = (x: Cell, v: string | number) => {
       if (x == null) return false;
       if (name) return matchRank(String(v), String(x)) >= (exact?.has(v) ? 3 : 1);
       return op === "contains" ? String(x).toLowerCase().includes(String(v).toLowerCase()) : String(x).toLowerCase() === String(v).toLowerCase();
