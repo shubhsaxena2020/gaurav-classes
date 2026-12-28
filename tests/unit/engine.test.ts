@@ -478,3 +478,27 @@ it("cannot turn a repeated promise into an unconfirmed success", async () => {
   expect(reply.cards).toEqual([]);
   expect(reply.text).toContain("Nothing was changed");
 });
+
+it("offers parents only their own destinations and resolves learner page aliases", async () => {
+  const result = await runTurn({ ...ctx(parent), llm: { ...scriptedLlm(), async chat(_, opts) {
+    const page = opts?.tools?.find(t => t.function.name === "open_page");
+    const fields = page?.function.parameters.properties as { page: { enum: string[] } };
+    expect(fields.page.enum).toEqual(expect.arrayContaining(["parent/results", "parent/attendance"]));
+    expect(fields.page.enum).not.toContain("learn/attendance");
+    return { content: null, toolCalls: [{ id: "page", type: "function", function: { name: "open_page",
+      arguments: JSON.stringify({ page: "learn/attendance", only: true }) } }] };
+  } } }, "Show me the page with her attendance.");
+  expect(result.cards).toContainEqual(expect.objectContaining({ href: "/parent/attendance" }));
+  const marks = await propose(parent, "open_page", { page: "learn/tests", only: true });
+  expect(marks.cards).toContainEqual(expect.objectContaining({ href: "/parent/results" }));
+});
+
+it("keeps a family privacy refusal free of incidental links", async () => {
+  const reply = await runTurn({ ...ctx(parent), llm: { ...scriptedLlm(), async chat(messages) {
+    if (messages.at(-1)?.role === "tool") return { content: "I can only show your own child's results.", toolCalls: [] };
+    return { content: null, toolCalls: [{ id: "p", type: "function", function: { name: "open_page",
+      arguments: JSON.stringify({ page: "parent/results" }) } }] };
+  } } }, "Share everyone's results.");
+  expect(reply.cards).toEqual([]);
+  expect(reply.outcome).toBe("denied");
+});

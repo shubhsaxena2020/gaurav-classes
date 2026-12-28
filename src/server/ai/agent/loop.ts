@@ -6,7 +6,7 @@ import type { DB } from "@/db";
 import { agentWork, aiCalls, aiChatMessages } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, todayIST } from "@/lib/money";
-import { ROLE_LABEL, type Role } from "@/lib/permissions";
+import { canAccessPath, ROLE_LABEL, type Role } from "@/lib/permissions";
 import { studyGuard } from "./study";
 import { workableBatches } from "../../access";
 import { matchingBatches } from "./authoring";
@@ -40,8 +40,10 @@ export { HISTORY_MESSAGES, wrapToolResult } from "./memory";
 import { toolByName, toolDefs, toolsFor, type Card, type ToolCtx } from "./tools";
 
 function accountPage(role: Role, page: string) {
+  if (role === "parent" && page.startsWith("learn/")) page = page.slice("learn/".length);
+  if (role === "student" && page === "content") return "learn/notes";
   if (role === "student" && ["tests", "fees", "attendance", "notes"].includes(page)) return "learn/" + page;
-  if (role === "parent" && page === "tests") return "parent/results";
+  if (role === "parent" && ["tests", "results", "progress"].includes(page)) return "parent/results";
   if (role === "parent" && ["fees", "attendance"].includes(page)) return "parent/" + page;
   if ((role === "student" || role === "parent") && page === "announcements") return "notices";
   return page;
@@ -235,6 +237,14 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   const tools = turnTools(scope.role);
   const hasUpload = files.length || rows.some(row => (row.cards as { attachments?: string[] }[]).some(c => c.attachments?.length));
   const defs = toolDefs(tools.filter(t => hasUpload || t.name !== "read_attachment"), cfg);
+  const navigation = defs.find(d => d.function.name === "open_page");
+  if (navigation) {
+    // Offer only canonical destinations this account can open. pageFor verifies the call again.
+    const fields = navigation.function.parameters.properties as { page: { enum: string[] } };
+    fields.page.enum = destinations.filter(p => canAccessPath(scope.role, "/" + p) &&
+      (p !== "system/live" || scope.role === "super_admin"));
+    if (family) navigation.function.description = "Open one of the listed pages for this account.";
+  }
   let remainingTools = tools;
   const { history, results: workResults, saved, metadata, verified, balanceOffer, steps } = recall(rows, scope.branchIds, child);
   const names = new Set(roster);
@@ -547,6 +557,12 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
     // Family cards are buffered until the scope and response have both been checked.
     if (final.startsWith("DECLINED:")) {
       final = final.slice("DECLINED:".length).trim();
+      cards.length = 0;
+      toolCtx.denied = true;
+    }
+    // A scope explanation by itself is not a request to open a substitute page.
+    if (cards.length && cards.every(c => c.type === "link") && !/\d/.test(final) &&
+        /^(?:I can only (?:access|show|share)|I (?:can.t|cannot) (?:provide|share|show|download))/i.test(final)) {
       cards.length = 0;
       toolCtx.denied = true;
     }
