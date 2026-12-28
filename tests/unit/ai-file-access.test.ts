@@ -13,7 +13,7 @@ import { toolByName, toolDefs } from "@/server/ai/agent/tools";
 import { WorkResults } from "@/server/ai/agent/work";
 import { findFiles } from "@/server/ai/agent/documents/history";
 import * as printer from "@/server/ai/agent/documents/pdf";
-import { startReports, reportsPage, runReports } from "@/server/ai/agent/documents/bulk";
+import { startReports, reportsPage, runReports, singleStudent } from "@/server/ai/agent/documents/bulk";
 import { download } from "@/server/ai/agent/documents/download";
 import { letterhead, saveLetterhead } from "@/server/ai/agent/documents/letterhead";
 import { createFile } from "@/server/ai/agent/documents/store";
@@ -119,6 +119,22 @@ describe("private assistant downloads", () => {
       spy.mockRestore();
     }
   }, 90000);
+  it("omits the fee section for an enrolment with no agreement, even with database zero defaults", async () => {
+    const branchId = DEMO_IDS.geeta;
+    const [student] = await db.insert(students).values({ branchId, name: "Practice learner", phone: "9000008899" }).returning();
+    const [row] = await db.insert(enrolments).values({ branchId, studentId: student.id,
+      batchId: DEMO_IDS.batchGnMaths10, joinedOn: "2026-12-01" }).returning();
+    try {
+      const page = () => singleStudent(ctx(owner), student.id).then(doc => JSON.stringify(doc.blocks));
+      expect(await page()).not.toContain("Fee account");
+      await db.update(enrolments).set({ baseFeePaise: 100000, discountPaise: 100000 }).where(eq(enrolments.id, row.id));
+      expect(await page()).toContain("Fee account");
+    } finally {
+      await db.delete(enrolments).where(eq(enrolments.id, row.id));
+      await db.delete(students).where(eq(students.id, student.id));
+    }
+  });
+
   it("restores paused report progress for the owner alone", async () => {
     await expect(startReports(ctx(teacher))).rejects.toThrow();
     const link = await startReports(ctx(owner));

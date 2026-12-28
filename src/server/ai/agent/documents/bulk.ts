@@ -40,7 +40,7 @@ progress{width:100%;accent-color:var(--brand);margin-bottom:1rem}</style>
 <body><small>Gaurav Classes</small><h1>${escape(title)}</h1>${body}</body></html>`;
 
 function roster(db: DB, branches: string[]) {
-  return db.select({ id: batches.id, name: batches.name, student: sql<string>`${students.name}`.as("student_name"), studentId: enrolments.studentId, enrolment: sql<string>`${enrolments.id}`.as("enrolment") })
+  return db.select({ id: batches.id, name: batches.name, student: sql<string>`${students.name}`.as("student_name"), studentId: enrolments.studentId, plan: enrolments.feePlanId, enrolment: sql<string>`${enrolments.id}`.as("enrolment") })
     .from(enrolments).innerJoin(batches, eq(enrolments.batchId, batches.id)).innerJoin(students, eq(students.id, enrolments.studentId))
     .where(and(inArray(batches.branchId, branches), inArray(students.branchId, branches), eq(enrolments.status, "active"),
       eq(batches.active, true), eq(students.active, true), isNull(batches.deletedAt), isNull(students.deletedAt)))
@@ -94,7 +94,7 @@ async function lookup(db: DB, scope: Scope, id: string) {
 async function studentDocument(ctx: ToolCtx, batch: { name: string; id: string }, month: string, studentId?: string) {
   const { db, now, scope } = ctx;
   const r = roster(db, scope.branchIds);
-  const rows = await db.select({ name: r.student, id: r.studentId, enrolment: r.enrolment }).from(r)
+  const rows = await db.select({ name: r.student, id: r.studentId, enrolment: r.enrolment, plan: r.plan }).from(r)
     .where(and(eq(r.id, batch.id), studentId ? eq(r.studentId, studentId) : undefined)).orderBy(asc(r.student), asc(r.studentId));
   if (!rows.length) throw new UserError("This batch no longer has matching active students.");
   const first = new Date(month + "-01");
@@ -108,14 +108,18 @@ async function studentDocument(ctx: ToolCtx, batch: { name: string; id: string }
   const topics = Map.groupBy(parts, t => t.student_id);
   const homework = Map.groupBy(can(scope.role, "homework.manage") ? (await submissions(ctx, undefined, range))
     .filter(r => r.date.startsWith(month)) : [], h => h.student_id);
-  const fees = new Map(can(scope.role, "fees.view") ? (await balances(ctx, studentId)).map(r => [r.fee.enrolment_id, r.fee]) : []);
+  const fees = new Map(can(scope.role, "fees.view") ? (await balances(ctx, studentId)).map(r => [r.fee.enrolment_id, r]) : []);
   const doc: DocumentSpec = { title: "Student reports · " + month, studentPages: true,
     date: formatDate(todayIST(now)), blocks: [] };
   for (const row of rows) {
     if (doc.blocks.length) doc.blocks.push({ type: "page_break" });
+    // Unpriced enrolments have zero-valued database defaults, not a recorded fee agreement.
+    const account = fees.get(row.enrolment);
+    const fee = account?.fee;
+    const priced = row.plan || fee?.base_fee || fee?.total || fee?.paid || account?.instalments.length;
     doc.blocks.push(...studentPage({ name: row.name, batch: batch.name, month, attendance: history.get(row.id) ?? [],
       tests: tests.get(row.id) ?? [], topics: topics.get(row.id) ?? [], homework: homework.get(row.id) ?? [],
-      fees: fees.get(row.enrolment) }));
+      fees: priced ? fee : undefined }));
   }
   return { doc, names: rows.map(r => r.name) };
 }
