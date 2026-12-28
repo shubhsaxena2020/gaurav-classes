@@ -81,7 +81,9 @@ it("ignores keep-alives and reasoning and lets the spare replace a stalled reque
   });
   const winners: boolean[] = [];
   const reply = llm.chat([], { onAttempt(event, extra) { if (event === "complete") winners.push(extra); } });
-  await vi.advanceTimersByTimeAsync(4050);
+  await vi.advanceTimersByTimeAsync(5999);
+  expect(signals).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(51);
   expect(signals).toHaveLength(2);
   await vi.advanceTimersByTimeAsync(5000);
   expect((await reply).content).toBe("Ready");

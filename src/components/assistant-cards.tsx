@@ -102,7 +102,7 @@ function FileButtons({ report, file, label }: { report?: ReportCard; file?: File
   async function run(format?: ExportFormat) {
     setError("");
     setLast(format);
-    setBusy(format ? "Making " + formats[format] : expired ? "Making a new file" : "Downloading");
+    setBusy(format ? "Making the " + formats[format] + " file" : expired ? "Making a new file" : "Downloading");
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       let current = ready;
@@ -240,7 +240,7 @@ export function RichResult({ card, role }: { card: RichCard; role: Role }) {
     download={file => <FileButtons key={file.href} file={file} />} />;
   if (card.type === "sources") return <Card className="space-y-2 p-4">
     <h3 className="font-bold">Sources</h3>
-    <ol className="list-decimal space-y-1 pl-5 text-sm">{card.items.filter(s => /^https?:\/\//i.test(s.url)).map(s => <li key={s.url}><a className="inline-flex min-h-11 items-center font-semibold underline" href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a></li>)}</ol>
+    <ol className="list-decimal space-y-1 pl-5 text-sm">{card.items.filter(s => /^https?:\/\//i.test(s.url)).map(s => <li key={s.url}><a className="block min-h-11 py-2 font-semibold underline [overflow-wrap:anywhere]" href={s.url} target="_blank" rel="noopener noreferrer">{s.title}<span className="block text-xs font-normal">{s.url}</span></a></li>)}</ol>
   </Card>;
   return <LiveCard initial={card} />;
 }

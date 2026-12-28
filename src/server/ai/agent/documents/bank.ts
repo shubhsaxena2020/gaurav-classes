@@ -18,6 +18,13 @@ const aliases = [["maths", "math", "mathematics", "quantitative aptitude", "quan
   ["general intelligence and reasoning", "reasoning"], ["english", "english comprehension"]];
 const canonical = (s: string) => aliases.find(a => a.includes(normal(s)))?.[0] ?? normal(s);
 
+// Paired bank entries store the English line first, followed by the Hindi line.
+export function paired(text: string) {
+  const split = /\n(?=[^\n]*[\u0900-\u097f])/.exec(text);
+  if (split && /[A-Za-z]/.test(text.slice(0, split.index)))
+    return [text.slice(0, split.index).trim(), text.slice(split.index).trim()];
+}
+
 export function agrees(q: ReviewContent) {
   const final = /(?:\banswer(?: is)?|\bresult is|\btherefore|(?:^|[.,\n]\s*|\bso\s+)[a-z]\s*=)\s*:?\s*(-?\d+(?:\.\d+)?)\s*[.!]?$/i.exec(q.explanation);
   if (!final) return true;
@@ -59,6 +66,7 @@ export async function selectBank(ctx: ToolCtx, input: NonNullable<Questions["ban
   const locked = new Set(protectedRows.map(r => r.id));
   const stems = new Set(protectedRows.map(r => normal(r.body)));
   const pool = candidates.filter(({ q, meta }) => !locked.has(q.id) && !stems.has(normal(q.body))
+    && (!input.bilingual || paired(q.body) && (q.options as string[]).every(o => !/[A-Za-z\u0900-\u097f]/.test(o) || paired(o)))
     && (!meta?.flagged || meta.reviewedDigest === reviewDigest(q)) && agrees(q)
     && (!pattern || q.type === "mcq_single")).map(x => x.q);
   const saved = state.edition;
@@ -101,6 +109,10 @@ export async function selectBank(ctx: ToolCtx, input: NonNullable<Questions["ban
   const title = [input.pattern ?? plan.map(s => s.subject).join(" / "), batch.name].join(" · ");
   const missing = plan.map((s, i) => ({ subject: s.subject, chapter: s.chapter, count: s.count - groups[i].length, avoid: groups.flat().map(q => q.body) }));
   if (!saved && missing.some(s => s.count)) {
+    if (input.bilingual) {
+      const short = missing.reduce((sum, s) => sum + s.count, 0);
+      throw new UserError("The bank has " + (total - short) + " eligible Hindi and English questions for this paper. " + short + " more needed.");
+    }
     const { writeShortages } = await import("./shortage");
     const fresh = await writeShortages(ctx, batch.branchId, input.pattern ?? batch.programmeName, missing);
     fresh.forEach((items, i) => { edition.sections[i].fresh = items; });

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { AuthzError, UserError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
 import { getTestForStaff, listTests } from "@/server/tests";
-import { agrees, selectBank, type Selection } from "./bank";
+import { agrees, paired, selectBank, type Selection } from "./bank";
 import type { ToolCtx } from "../tools";
 import type { Paper, Questions } from "./spec";
 
@@ -55,21 +55,36 @@ export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
       const ranked = order.map(i => ({ i, key: createHash("sha256").update(seed + set + i).digest("hex") }))
         .sort((a, b) => a.key.localeCompare(b.key)).map(x => x.i);
       // Distinct first questions guarantee distinct permutations even for a three-question section.
-      const first = set === "B" ? 1 : 2 % group.length;
+      const first = "ABCD".indexOf(set) % group.length;
       order.splice(0, order.length, first, ...ranked.filter(i => i !== first));
     }
     for (const index of order) {
       const q = group[index];
       const n = out.length + 1, options = q.type === "numeric" ? [] : q.options as string[];
-      const choice = (i: number) => String.fromCharCode(i + 65) + ". " + options[i];
-      const entry: Paper["questions"][number] = { section, stem: n + ".  " + q.body + (each == null ? "   [" + q.marks / 100 + "]" : ""), options: options.map((_, i) => choice(i)) };
+      const permutation = options.map((_, i) => i);
+      if (options.length > 1 && (block.sets?.length || block.bank?.bilingual)) {
+        // The same question has a different rotation in each set, independent of its position.
+        const offset = (createHash("sha256").update(q.body).digest()[0] + "ABCD".indexOf(set)) % options.length;
+        permutation.push(...permutation.splice(0, offset));
+      }
+      const bilingual = block.bank?.bilingual;
+      const prompt = bilingual ? paired(q.body)! : [q.body];
+      const column = (side: number) => ({
+        stem: n + ".  " + prompt[side] + (each == null ? "   [" + q.marks / 100 + "]" : ""),
+        options: permutation.map((original, i) => {
+          const option = options[original];
+          return String.fromCharCode(65 + i) + ". " + (bilingual ? paired(option)?.[side] ?? option : option);
+        }),
+      });
+      const entry: Paper["questions"][number] = { section, ...column(0), hindi: bilingual ? column(1) : undefined };
       if (q.written || (!block.bank && !agrees(q))) {
         review.push(n);
       }
       if (block.key_only) {
         const answer = q.answer as { options: number[] } | { value: number };
-        entry.answer = "options" in answer ? answer.options.map(i => String.fromCharCode(65 + i)).join(", ") : String(answer.value);
-        entry.solution = n + ".  " + ("options" in answer ? answer.options.map(choice).join(", ") : answer.value) +
+        const correct = "options" in answer ? answer.options.map(i => permutation.indexOf(i)).sort((a, b) => a - b) : [];
+        entry.answer = "options" in answer ? correct.map(i => String.fromCharCode(65 + i)).join(", ") : String(answer.value);
+        entry.solution = n + ".  " + ("options" in answer ? correct.map(i => entry.options[i]).join(", ") : answer.value) +
           (q.written ? "  [New · Teacher review]" : "") + "\n" + (q.explanation || "No solution recorded.");
       }
       if (!penalties.has(q.negative)) penalties.set(q.negative, []);
@@ -83,7 +98,7 @@ export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
   return { type: "paper", title: test.title + " · Set " + set, each, minutes: test.durationMin, marks: questions.reduce((n, q) => n + q.marks, 0) / 100,
     warning: !block.bank && review.length ? "Check saved answers for questions " + review.join(", ") : undefined,
     origin: block.bank ? { bank: questions.length - review.length, written: review.length, review } : undefined,
-    sheet: !block.key_only && block.answer_sheet, keyOnly: block.key_only, penalty, questions: out };
+    rough: block.rough_work ?? block.bank?.bilingual, sheet: !block.key_only && block.answer_sheet, keyOnly: block.key_only, penalty, questions: out };
 }
 
 export const fields = ["Name _____________________________________      Roll no. ____________________",
