@@ -1,3 +1,5 @@
+import { and, eq, inArray } from "drizzle-orm";
+import { batches } from "@/db/schema";
 import { AuthzError } from "@/lib/errors";
 import { todayIST } from "@/lib/money";
 import { isUuid, viewerContext } from "../../../access";
@@ -25,12 +27,18 @@ export async function viewer(ctx: ToolCtx) {
 }
 
 export const familyDatasets = [
+  dataset("identity","Name and current batches of the selected learner only.","progress.view",{student:"text",batches:"text"},async ctx=>{
+    const child=await viewer(ctx);
+    const rows=await ctx.db.select({name:batches.name}).from(batches)
+      .where(and(eq(batches.branchId,child.branchId),inArray(batches.id,child.batchIds))).orderBy(batches.name);
+    return [{student:child.name,batches:rows.map(r=>r.name).join(", ") || null}];
+  }),
   dataset("attendance", "Your counted lessons by date. For days missed filter absent > 0 and select date. Use absent_dates for distinct dates.", "progress.view",
     { batch: "text", date: "date", status: "text", classes: "number", present: "number", late: "number", absent: "number", leave: "number", medical: "number", percent: "percent" },
     async (ctx, range) => attendance(ctx, range, await viewer(ctx))),
   dataset("results", "Your released results and ranks by test end date.", "progress.view", scores, async (ctx, range) => results(ctx, false, await viewer(ctx), range)),
   dataset("topics", "Your released topic marks.", "progress.view", topics, async (ctx, range) => results(ctx, true, await viewer(ctx), range)),
-  dataset("fees", "Your active fees. Late means overdue. Dates filter the next upcoming instalment.", "statement.view",
+  dataset("fees", "Total is the course fee before payments. Paid is received less refunds. Balance is still unpaid, including future dues. Late means overdue. Dates filter the next upcoming instalment.", "statement.view",
     { batch: "text", total: "rupees", paid: "rupees", balance: "rupees", overdue: "rupees", next_due: "date", overdue_since: "date" }, async ctx => {
       const view = await feeView(ctx.db, await viewer(ctx), ctx.scope.userId, todayIST(ctx.now));
       return view.ledgers.map(l => ({ batch: l.batchName, total: l.totalFeePaise / 100, paid: l.netPaidPaise / 100, balance: l.balancePaise / 100,

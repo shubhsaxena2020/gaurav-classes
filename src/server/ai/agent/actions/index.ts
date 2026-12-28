@@ -26,10 +26,12 @@ export const actions = [...students, ...academic, ...schedule, ...teaching, ...o
 // Frequent operations fit in one call. Keep their field names visible even before action_help.
 const commonFields: Record<string, string> = {
   add_student: "name,phone,batch?,branch?",
-  edit_student: "student,changes:{phone?,school?,guardianPhone?}",
+  edit_student: 'student,changes:{phone?,school?,guardianPhone?} e.g. {"student":"[STU_1]","changes":{"school":"New school"}}',
+  cover_unit: "batch,unit (title only),subject?,covered (true or false)",
+  ask_leave: "from,to (repeat the same YYYY-MM-DD for one day),kind (leave or medical),reason",
   change_class: "batch,date,start (original HH:MM),action (move/room/cancel),reason (other/exam/illness/weather/teacher_leave/room_unavailable/holiday),newStart?,newEnd?,newDate?,room?",
   decide_request: "request (student name plus leave, or request id),decision (approve/reject),reason?",
-  enter_marks: "student,batch,test,score,maximum,date?",
+  enter_marks: "student,batch,test,score,maximum (13/20 means score 13 and maximum 20),date? (omit for today, same fields for corrections)",
   make_test: "batch,title,date,start,end (HH:MM),durationMin,count,chapter? (omit for any bank questions),publish (boolean)",
   add_expense: "purpose,amount (rupees),branch?,date?",
 };

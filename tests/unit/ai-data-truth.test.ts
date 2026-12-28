@@ -300,6 +300,21 @@ it("uses lesson counts for batch percentages, chart points and chart downloads",
   }
 });
 
+it("uses the linked identity, full fee, unique diary count, combined quiz roster and the teacher’s own subjects",async()=>{
+  const parent=await as(pilotAccounts.find(a=>a.role==="parent")!.id);
+  expect((await read("identity",{},parent)).rows).toEqual([{student:"Aditi Tiwari",batches:"SSC CGL Morning"}]);
+  const fees=await read("fees",{},parent);
+  expect(fees.rows).toMatchObject([{total:12000,paid:5000,balance:7000}]);
+  expect((await call("calculate",{operation:"divide",values:[{ref:fees.ref,column:"balance"},2]},parent)).model).toMatchObject({value:3500});
+  const roster=await call("query_data",{dataset:"students",...filter("status","active"),measures:[{fn:"count_distinct",column:"student_id"}]});
+  expect(roster.model).toMatchObject({distinct_students:180});
+  const teacher=await as(teachers[0].id);
+  const weekly=await read("timetable",{},teacher);
+  expect(weekly.rows.length).toBeGreaterThan(0);
+  expect(new Set(weekly.rows.map(r=>r.teacher_id))).toEqual(new Set([teacher.scope.userId]));
+  const selected=await read("batches",{filters:[{column:"batch",op:"in",value:groups.slice(0,2).map(g=>g.name)}]},teacher);
+  expect((await call("calculate",{operation:"sum",values:[{ref:selected.ref,column:"enrolled"},2]},teacher)).model).toMatchObject({value:47});
+});
 it("returns the actual teacher instructions, family quotation and two requested headcounts",async()=>{
   const [hw]=execRows<{teacher:string;title:string;details:string}>(await db.execute(sql`select created_by teacher,title,details from homework
     where batch_id=${groups[0].id} and title='Ratios against the clock' limit 1`));

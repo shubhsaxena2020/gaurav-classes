@@ -31,14 +31,14 @@ async function paper(c: ToolCtx, name: string) {
   const t = pick(await listTests(c.db, c.scope, c.now), name, (r) => r.title, "test");
   return getTestForStaff(c.db, c.scope, t.id, c.now);
 }
-const unit = { batch: text, unit: text };
-async function findUnit(c: ToolCtx, v: { batch: string; unit: string }) {
+const unit = { batch: text, unit: text, subject:text.optional() };
+async function findUnit(c: ToolCtx, v: { batch: string; unit: string; subject?: string }) {
   const b = await batch(c, v.batch);
   const plan = need(await getPlan(c.db, c.scope, b.id, c.now), "Which batch?");
   return {
     b,
     u: pick(
-      plan.subjects.flatMap((s) => s.units),
+      plan.subjects.filter(s=>!v.subject || s.subject.toLowerCase()===v.subject.toLowerCase()).flatMap((s) => s.units),
       v.unit,
       (r) => r.title,
       "unit",
