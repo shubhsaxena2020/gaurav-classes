@@ -86,6 +86,31 @@ test("reconnects once after a dropped stream, replacing the partial reply", asyn
   } finally { vi.unstubAllGlobals(); }
 });
 
+test("coalesces bursts of text without delaying corrections or painting after done", async () => {
+  const events: TurnEvent[] = Array.from({ length: 100 }, (_, i) => ({ type: "text", text: "A".repeat(i + 1) }));
+  events.push({ type: "text", text: "" }, { type: "text", text: "Correct" }, { type: "done", outcome: "answer" });
+  vi.stubGlobal("fetch", async () => new Response(stream(events)));
+  const frames: string[] = [];
+  try {
+    await requestTurn("hello", [], new AbortController().signal, reply => frames.push(reply.content));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(frames).toEqual(["", "Correct"]);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test("only interrupted transports need a saved-turn check, never a provider refusal", async () => {
+  const fetcher = vi.fn().mockRejectedValue(new TypeError("Disconnected"));
+  vi.stubGlobal("fetch", fetcher);
+  const send = () => requestTurn("hello", [], new AbortController().signal, () => {});
+  try {
+    expect((await send()).interrupted).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    fetcher.mockResolvedValueOnce(new Response("{}", { status: 403 }));
+    expect((await send()).interrupted).toBeUndefined();
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  } finally { vi.unstubAllGlobals(); }
+});
+
 test("person reports leave summary, alerts and two tables open and count the rest", () => {
   const html = renderToStaticMarkup(createElement(RichResult, { role: "teacher", card: {
     type: "report", title: "Staff", stats: [], asOf: "2026-12-28", source: { tool: "person_report", args: {} },

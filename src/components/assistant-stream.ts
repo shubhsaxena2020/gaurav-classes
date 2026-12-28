@@ -9,6 +9,7 @@ export type Reply = {
   steps: AgentStep[];
   suggestions: string[];
   offline?: boolean;
+  interrupted?: boolean;
   error?: string;
   seconds?: number;
   stopped?: boolean;
@@ -145,6 +146,7 @@ export async function requestTurn(text: string, files: File[], signal: AbortSign
     const stop = () => controller.abort();
     signal.addEventListener("abort", stop, { once: true });
     const timer = setTimeout(stop, 45_000);
+    let paint: ReturnType<typeof setTimeout> | undefined;
     try {
       signal.throwIfAborted();
       for (const file of files.slice(attachments.length)) {
@@ -167,7 +169,15 @@ export async function requestTurn(text: string, files: File[], signal: AbortSign
         // A retry may replay the same card events before its authoritative done event.
         if (event.type === "card") finished.set(JSON.stringify(event.card), event.card);
         if ((event.type !== "done" || reply.offline) && finished.size) reply = { ...reply, cards: [...finished.values()] };
-        render(reply);
+        // Text events are cumulative. Paint at most once per frame-sized interval,
+        // but never delay a correction, card, progress change or final result.
+        if (event.type === "text" && event.text) {
+          paint ??= setTimeout(() => { paint = undefined; render(reply); }, 32);
+        } else {
+          clearTimeout(paint);
+          paint = undefined;
+          render(reply);
+        }
       });
       break;
     } catch (error) {
@@ -178,9 +188,10 @@ export async function requestTurn(text: string, files: File[], signal: AbortSign
         render(reply);
         continue;
       }
-      reply = { ...reply, error: "The connection was interrupted. Your message is still here." };
+      reply = { ...reply, interrupted: attachments.length === files.length, error: "The connection was interrupted. Your message is still here." };
     } finally {
       clearTimeout(timer);
+      clearTimeout(paint);
       signal.removeEventListener("abort", stop);
       controller.abort();
     }

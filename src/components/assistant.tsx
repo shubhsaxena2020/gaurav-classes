@@ -207,9 +207,57 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
       const response = await fetch("/api/assistant/turn", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ cancel: id }), keepalive: true });
       if (!response.ok || !(await response.json()).stopped) setNotice("Couldn’t confirm Stop. Check the chat before sending again.");
+      else channel.current?.postMessage(thread);
     } catch { setNotice("Couldn’t reach the server to stop this message."); }
   }
   const retries = useRef(new Map<string, { reply: Reply; id: string; message: string; files: File[]; attachments: string[] }>());
+  // Other tabs announce only an invalidation. Fetch all content under the current session.
+  const channel = useRef<BroadcastChannel | null>(null);
+  useEffect(() => {
+    if (!("BroadcastChannel" in window)) return;
+    const updates = new BroadcastChannel("assistant-chats");
+    channel.current = updates;
+    updates.onmessage = async ({ data: id }) => {
+      if (typeof id !== "string" || running.current.has(id) || retries.current.has(id)) return;
+      cache.current.delete(id);
+      try {
+        const home = await chatHome();
+        if (updates !== channel.current || running.current.has(id) || retries.current.has(id)) return;
+        setChats(prev => [
+          ...prev.filter(c => (running.current.has(c.id) || retries.current.has(c.id)) && !home.chats.some(h => h.id === c.id)),
+          ...home.chats,
+        ]);
+        if (thread !== id || pending) return;
+        const next = home.chats[0]?.id === id ? home.messages : await openChat(id);
+        if (updates !== channel.current || request.current || retries.current.has(id)) return;
+        setMsgs(next);
+        if (!next.length) {
+          setThread(undefined);
+          setNotice("This chat was deleted in another tab.");
+        }
+      } catch { setNotice("Couldn’t refresh past chats. Reopen the chat to check for new messages."); }
+    };
+    return () => { channel.current = null; updates.close(); };
+  }, [thread, pending]);
+
+  const interrupted = tail?.role === "assistant" && tail.interrupted ? tail.id : undefined;
+  // A lost response can still have been saved. Read it without issuing a third POST.
+  useEffect(() => {
+    if (!interrupted || thread === undefined || pending || status !== null) return;
+    return watchReply(() => openChat(thread), next => {
+      const failed = retries.current.get(thread);
+      if (!failed || failed.id !== interrupted || request.current) return true;
+      const index = next.findIndex(m => m.id === interrupted && m.role === "user");
+      if (index < 0 || (!next[index].working && next[index + 1]?.role !== "assistant")) return true;
+      retries.current.delete(thread);
+      setMsgs(next);
+      setNotice("");
+      setText(value => value === failed.message ? "" : value);
+      setFiles(value => value === failed.files ? [] : value);
+      return true;
+    }, expired => { if (expired) setNotice("Couldn’t check for a saved reply. Reopen this chat to check again."); });
+  }, [interrupted, pending, status, thread]);
+
   async function send(prompt?: string, retryLast = false) {
     const previous = thread === undefined ? undefined : retries.current.get(thread);
     const message = (retryLast && previous ? previous.message : prompt ?? text).trim();
@@ -245,6 +293,7 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
       const reply = await requestTurn(message, attached, signal, update, id, attachments, conversation, resume ? previous.reply : undefined);
       if (signal.aborted) return;
       update(reply);
+      if (!reply.offline && !reply.error) channel.current?.postMessage(conversation);
       if (reply.offline || reply.error) {
         retries.current.set(conversation, { reply, id, message, files: attached, attachments });
         if (controller !== request.current) return;
@@ -286,6 +335,7 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
     finally { setClearing(false); }
   }
   function changeChat(id: string, title: string | null) {
+    channel.current?.postMessage(id);
     if (title !== null) setChats(prev => prev.map(c => c.id === id ? { id, title } : c));
     else {
       setChats(prev => prev.filter(c => c.id !== id));
@@ -300,7 +350,10 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
   const active = msgs.length > 0;
   const lastUser = msgs.findLast(m => m.role === "user");
   const last = msgs.at(-1);
-  const onSettled = (id: string, s: Settled) => setSettled(o => ({ ...o, [id]: s }));
+  const onSettled = (id: string, s: Settled) => {
+    setSettled(o => ({ ...o, [id]: s }));
+    channel.current?.postMessage(thread);
+  };
   const tasks = day ? starters(role, day) : [];
   const first = name.trim().split(/\s+/)[0];
   return (
