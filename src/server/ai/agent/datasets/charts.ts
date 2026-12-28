@@ -44,8 +44,8 @@ registerTool(defineTool({
     const dates = label.type === "date" || rows.every(r => /^\d{4}-\d{2}(-\d{2})?$/.test(String(r[label.key])));
     const kind = dates && !a.top ? "line" : a.kind === "line" && !dates ? "bar" : a.kind;
     const cap = kind === "donut" ? 6 : kind === "line" ? 62 : kind === "stacked" ? 8 : Math.floor(8 / values.length);
-    if (cap === 1 && rows.length > 1) throw new UserError("Choose up to four measures for a comparison.");
-    const limit = Math.min(a.top ?? cap, kind !== "line" && rows.length > cap ? cap - 1 : cap);
+    if (cap === 1 && rows.length > 8) throw new UserError("Choose up to four measures for a comparison.");
+    const limit = !dates && rows.length <= 8 ? rows.length : Math.min(a.top ?? cap, kind !== "line" && rows.length > cap ? cap - 1 : cap);
     const additive = unit !== "percent" && !values.some(c => /^(avg_|min_|max_|rank$|batch_average$|rating$)/.test(c.key));
     if (!additive && (rows.length > limit || a.kind === "donut" || a.kind === "stacked"))
       throw new UserError("These figures cannot be added. Use a bar or line chart with a smaller range.");
