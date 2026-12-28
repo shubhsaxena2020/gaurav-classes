@@ -3,24 +3,36 @@ import { formatDate, formatINR, isRealDate } from "@/lib/money";
 import type { WorkResult, Cell, Column } from "../work";
 import type { Block, Grid, Format } from "./spec";
 
-export const templates = ["fee_reminders", "attendance_register", "marksheet", "daily_receipts"] as const;
+export const templates = ["dues_by_batch", "balance_reminders", "fee_reminders", "attendance_register", "marksheet", "daily_receipts"] as const;
 type Template = typeof templates[number];
 const para = (text: string): Block => ({ type: "paragraph", text });
 const col = (key: string, label: string, type: Column["type"] = "text"): Column => ({ key, label, type });
 const total = (rows: WorkResult["rows"], key: string) => rows.reduce((s, r) => s + Math.round(Number(r[key]) * 100), 0);
 
 export function officeBlocks(template: Template, r: WorkResult, format: Format, phones?: Map<string, string>, half = false): Block[] {
-  const dataset = { fee_reminders: "fees", attendance_register: "attendance", marksheet: "test_results", daily_receipts: "payments" }[template];
+  const dataset = { dues_by_batch: "fees", balance_reminders: "fees", fee_reminders: "fees", attendance_register: "attendance", marksheet: "test_results", daily_receipts: "payments" }[template];
   const requireColumns = (...keys: string[]) => {
     if (r.source.args.dataset !== dataset || keys.some(key => !r.columns.some(c => c.key === key)))
       throw new UserError("Read " + dataset + " with all columns and no grouping first.");
   };
   if (!r.rows.length) return [para("No matching records.")];
   switch (template) {
+    case "dues_by_batch": {
+      const keys = ["student", "total", "paid", "balance"];
+      requireColumns("batch", ...keys);
+      const columns = keys.map(key => r.columns.find(c => c.key === key)!);
+      const groups = Map.groupBy(r.rows.filter(row => Number(row.balance) > 0), row => String(row.batch));
+      if (!groups.size) return [para("There are no outstanding balances.")];
+      return [...groups].map(([title, rows]) => ({ type: "table", title, columns,
+        basis: "Outstanding balance " + formatINR(total(rows, "balance")), rows: rows.map(row => keys.map(key => row[key])) }));
+    }
+    case "balance_reminders":
     case "fee_reminders": {
-      requireColumns("student_id", "student", "batch", "overdue", "next_due");
+      const all = template === "balance_reminders";
+      const amount = all ? "balance" : "overdue";
+      requireColumns("student_id", "student", "batch", amount, "next_due");
       if (format !== "pdf" && format !== "docx") throw new UserError("Choose PDF or Word for family letters.");
-      const records = r.rows.filter(row => Number(row.overdue) > 0);
+      const records = r.rows.filter(row => Number(row[amount]) > 0);
       const letters: Block[] = [];
       for (const rows of Map.groupBy(records, row => row.student_id).values()) {
         if (letters.length) letters.push({ type: "page_break" });
@@ -28,14 +40,14 @@ export function officeBlocks(template: Template, r: WorkResult, format: Format, 
         const phone = phones?.get(String(rows[0].branch));
         if (half && rows.length > 3) throw new UserError("Use full pages for families with more than three overdue enrolments.");
         letters.push({ type: "heading", text: "Fee reminder for " + name }, para("Dear parent or guardian,"),
-          para("Our records show an overdue amount of " + formatINR(total(rows, "overdue")) + " for " + name + ". The details are below."),
-          { type: "table", title: "Overdue fees", basis: "", columns: [col("batch", "Batch"), col("next_due", "First unpaid instalment", "date"), col("overdue", "Overdue", "rupees")],
-            rows: rows.map(row => [row.batch, row.next_due, row.overdue]) },
-          para("Please pay the overdue amount at the centre. If you have already paid, please share the receipt with the office so we can update our records."),
+          para("Our records show an " + (all ? "outstanding balance" : "overdue amount") + " of " + formatINR(total(rows, amount)) + " for " + name + ". The details are below."),
+          { type: "table", title: all ? "Outstanding fees" : "Overdue fees", basis: "", columns: [col("batch", "Batch"), col("next_due", "First unpaid instalment", "date"), col(amount, all ? "Balance" : "Overdue", "rupees")],
+            rows: rows.map(row => [row.batch, row.overdue_since ?? row.next_due, row[amount]]) },
+          para((all ? "Please follow your instalment schedule." : "Please pay the overdue amount at the centre.") + " If you have already paid, please share the receipt with the office so we can update our records."),
           ...half ? [] : [para("If you have a question about the amount or need to discuss the payment schedule, please speak to the accounts team."), para("Thank you,")],
           para("Accounts team, Gaurav Classes" + (phone ? "   ·   " + phone : "")));
       }
-      return letters.length ? letters : [para("No overdue fees were recorded.")];
+      return letters.length ? letters : [para(all ? "There are no outstanding balances." : "No overdue fees were recorded.")];
     }
     case "attendance_register": {
       requireColumns("student", "student_id", "batch", "batch_id", "date", "status");

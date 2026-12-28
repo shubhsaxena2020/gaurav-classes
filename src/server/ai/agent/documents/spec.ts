@@ -67,7 +67,7 @@ export const fileSpec = z.strictObject({
         sections: unused(z.array(section).min(1).max(12)), minutes: unused(z.number().int().min(1).max(600)) })),
       with_answers: z.boolean().optional().describe("Also deliver a separate answer key. Never puts answers in the paper."),
       sets: unused(z.array(z.enum(["A", "B", "C", "D"])).min(1).max(4)), rough_work: z.boolean().optional(),
-      answer_sheet: z.boolean().optional(), key_only: z.boolean().optional().describe("Make a separate staff answer key with solutions") }),
+      omr_only: z.boolean().optional(), answer_sheet: z.boolean().optional(), key_only: z.boolean().optional().describe("Make a separate staff answer key with solutions") }),
     z.strictObject({ type: z.literal("page_break") }),
   ])).min(1).max(80),
 });
@@ -76,7 +76,7 @@ export const fileRequest = fileSpec.partial({ format: true, title: true, blocks:
   title: unused(short), format: choice(formats.options), blocks: unused(fileSpec.shape.blocks),
   find_file: group(z.strictObject({ title: short, date: unused(z.string().refine(isRealDate)), from: unused(z.string().refine(isRealDate)), to: unused(z.string().refine(isRealDate)), refresh: z.boolean().optional() }))
     .describe("Find my original download by title keywords. Optional date or from/to in India. Set refresh to also remake it with current records."),
-  preset: choice(["salary_sheet", "wall_ranks", "cash_day", "week_timetable", "monthly_register", "parents_meeting", "centre_report", "student_reports", "fee_statement", "homework_list", "previous_answer"])
+  preset: choice(["salary_sheet", "wall_ranks", "winner_certificates", "cash_day", "week_timetable", "monthly_register", "id_cards", "dues_by_batch", "balance_letters", "parents_meeting", "centre_report", "student_reports", "fee_statement", "homework_list", "previous_answer"])
     .describe("Ready-made reports. No title, format, blocks or prior query needed."),
   batch: unused(short), test: unused(short),
   date: unused(z.string().refine(isRealDate)).describe("Day in the requested week or month, YYYY-MM-DD. Defaults to today."),
@@ -92,7 +92,7 @@ export const fileRequest = fileSpec.partial({ format: true, title: true, blocks:
 });
 type Input = Spec["blocks"][number];
 export type Questions = Extract<Input, { type: "questions" }>;
-export type Paper = { type: "paper"; title: string; minutes: number; marks: number; each?: number; sheet?: boolean; rough?: boolean; keyOnly?: boolean; penalty: string;
+export type Paper = { type: "paper"; title: string; minutes: number; marks: number; each?: number; sheetOnly?: boolean; sheet?: boolean; rough?: boolean; keyOnly?: boolean; penalty: string;
   warning?: string;
   origin?: { bank: number; written: number; review: number[]; repeated?: number; pattern?: string };
   questions: { section: string; stem: string; options: string[]; hindi?: { stem: string; options: string[] }; answer?: string; solution?: string }[] };
@@ -222,8 +222,8 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
       case "my_progress": throw new UserError("Use my_progress alone on a learner or parent account.");
       case "centre_report": throw new UserError("Use centre_report on its own.");
       case "parents_meeting": throw new UserError("Choose PowerPoint for the parents' meeting.");
-      case "attendance_register": case "daily_receipts": case "marksheet": case "fee_reminders":
-        if (b.type === "fee_reminders" && spec.blocks.length !== 1) throw new UserError("Make family letters in their own file.");
+      case "attendance_register": case "daily_receipts": case "marksheet": case "fee_reminders": case "balance_reminders": case "dues_by_batch":
+        if ((b.type === "fee_reminders" || b.type === "balance_reminders") && spec.blocks.length !== 1) throw new UserError("Make family letters in their own file.");
         for (const block of officeBlocks(b.type, get(b.ref), spec.format, phones, spec.half_page)) {
           if (block.type === "table") {
             block.title = readableMonths(block.title);
@@ -341,6 +341,7 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
         break;
       }
       case "questions":
+        if (b.omr_only && (spec.format !== "pdf" || b.key_only || b.with_answers)) throw new UserError("Use omr_only by itself for a PDF response sheet.");
         if (!["docx", "pdf"].includes(spec.format)) throw new UserError("Choose PDF or Word for a test paper.");
         if (spec.blocks.length !== 1) throw new UserError("Use one questions block per file. Make a separate answer key.");
         for (const set of new Set(b.sets ?? ["A"] as const)) {
@@ -355,11 +356,11 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
     }
   }
   const first = blocks[0];
-  const letters = spec.blocks[0].type === "fee_reminders" && first?.type === "heading";
+  const letters = ["fee_reminders", "balance_reminders"].includes(spec.blocks[0].type) && first?.type === "heading";
   const print = !letters && ["pdf", "docx"].includes(spec.format) ? printLayout(spec, blocks, formatDate(todayIST(now))) : undefined;
-  return { print, title: first?.type === "paper" ? (first.keyOnly ? "Answer key and solutions" : "Question paper") : letters ? "Fee reminders" : readableMonths(spec.title),
+  return { print, title: first?.type === "paper" ? (first.keyOnly ? "Answer key and solutions" : first.sheetOnly ? "OMR answer sheet" : "Question paper") : letters ? "Fee reminders" : readableMonths(spec.title),
     subtitle: first?.type === "paper" || letters || !spec.subtitle ? undefined : displayDates(spec.subtitle), date: formatDate(todayIST(now)), blocks,
-    letters: letters ? spec.half_page ? "half" : "full" : undefined, landscape: spec.blocks.some(b => b.type === "table" && b.register_month) || spec.landscape };
+    letters: letters ? spec.half_page ? "half" : "full" : undefined, landscape: spec.blocks.some(b => b.type === "attendance_register" || b.type === "table" && b.register_month) || spec.landscape };
 }
 
 export function lines(b: Extract<Block, { type: "heading" | "paragraph" | "list" }>) {

@@ -3,7 +3,7 @@ import { cells, labels, type Block, type Spec } from "./spec";
 
 type Style = "centre" | "title" | "name" | "section" | "text" | "field" | "signature" | "head" | "cell" | "photo" | "caption" | "space";
 export type PrintRow = { values: string[]; style: Style; height: number; size: number; centred: boolean };
-export type PrintLayout = { pages: PrintRow[][]; landscape: boolean; framed: boolean };
+export type PrintLayout = { pages: PrintRow[][]; ids?: string[][]; landscape: boolean; framed: boolean };
 
 function infer(title: string) {
   if (/certificate/i.test(title)) return "certificate";
@@ -24,6 +24,10 @@ export function printLayout(spec: Spec, blocks: Block[], date: string, centre = 
     const batch = list?.columns.findIndex(c => c.key === "batch") ?? -1;
     if (!list?.rows.length || name < 0 || batch < 0) throw new UserError("Use a student roster with student and batch for ID cards.");
     const roll = list.columns.findIndex(c => /^(roll|admission)(_?(no|number))?$/i.test(c.key));
+    if (spec.format === "pdf") return {
+      pages: [], landscape: false, framed: false,
+      ids: list.rows.map(row => [String(row[name]), String(row[batch]), roll >= 0 && row[roll] ? list.columns[roll].label + " " + row[roll] : ""]),
+    };
     const pages: PrintRow[][] = [];
     for (const [i, row] of list.rows.entries()) {
       if (i % 4 === 0) pages.push([]);
