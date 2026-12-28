@@ -291,6 +291,7 @@ registerTool(defineTool({
 }));
 
 const studyRequest = proposal.omit({ steps: true }).extend({
+  topic: z.enum(["auto", "ratio", "speed", "work", "percent"]).optional(),
   intent: z.enum([...intent.exclude(["solve", "other", "practice"]).options, "save_worksheet"] as const),
 });
 for (const parent of [false, true]) {
@@ -303,6 +304,7 @@ for (const parent of [false, true]) {
       : studyRequest,
     async prepare(ctx, input: z.infer<typeof studyRequest>) {
       const reply = await studyTurn(ctx, ctx.userText!, ctx.child, true, "", { ...input,
+        topic: input.topic === "auto" ? undefined : input.topic,
         intent: input.intent === "save_worksheet" ? "practice" : input.intent });
       if (reply.card) ctx.emit?.({ type: "card", card: reply.card });
       return { kind: "answer", card: reply.rich?.[0], model: { text: reply.text, preview: reply.card?.preview } };

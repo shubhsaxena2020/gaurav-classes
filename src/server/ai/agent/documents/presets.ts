@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { addDays, formatDate, todayIST } from "@/lib/money";
 import { UserError } from "@/lib/errors";
+import { matchesTest } from "./paper";
 import { listTests } from "@/server/tests";
 import { toolsFor, type ToolCtx } from "../tools";
 import { WorkResults } from "../work";
@@ -31,12 +32,28 @@ export async function preset(ctx: ToolCtx, request: Request) {
     if (!r.rows.length) throw new UserError("No matching " + dataset.replaceAll("_", " ") + " records for this period.");
     return results.add(r).ref;
   };
+  if (preset === "previous_answer") return (await import("./previous")).previousAnswer(ctx);
+  if (preset === "homework_list") {
+    const columns = ["title", "due_date"];
+    const ref = await read("homework", { columns });
+    return build("Homework and deadlines", [{ type: "table", ref, columns, sort_by: "due_date" }], "pdf");
+  }
+  if (preset === "fee_statement") {
+    const family = ctx.scope.role === "parent" || ctx.scope.role === "student";
+    const columns = [...family ? [] : ["student"], "batch", "total", "paid", "balance", "overdue"];
+    const ref = await read("fees", { columns, filters: batch ? [filter("batch", batch)] : [] });
+    return build("Fee statement", [{ type: "table", ref, columns }], family ? "pdf" : "xlsx");
+  }
   if (preset === "parents_meeting") return build("Parents’ meeting", [{ type: "parents_meeting", date: request.date }], "pptx");
+  if (preset === "wall_ranks" && (ctx.scope.role === "student" || ctx.scope.role === "parent")) {
+    const columns = ["test", "date", "score", "maximum", "rank"];
+    const ref = await read("results", { columns, filters: test ? [filter("test", test)] : [] });
+    return build("My released results", [{ type: "table", ref, columns }], "pdf");
+  }
   if (preset === "wall_ranks") {
-    const words = (value: string) => value.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
     const tests = (await listTests(ctx.db, ctx.scope, ctx.now)).filter(t => t.resultsPublished && t.phase === "closed" &&
       (!batch || t.batchName.toLowerCase() === batch.toLowerCase()) &&
-      (!test || t.id === test || words(test).length > 0 && words(test).every(word => words(t.batchName + " " + t.title).includes(word))));
+      (!test || matchesTest(t, test)));
     if (tests.length !== 1) throw new UserError("Choose one released test by batch and title or test ID.");
     const t = tests[0];
     const columns = ["rank", "student", "score", "maximum"];

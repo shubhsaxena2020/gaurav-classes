@@ -6,7 +6,7 @@ import * as s from "@/db/schema";
 import { setSwitch } from "@/server/ai/service";
 import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope } from "@/server/scope";
-import { runTurn } from "@/server/ai/agent/loop";
+import { clearHistory, runTurn } from "@/server/ai/agent/loop";
 import { cancelPending, confirmPending } from "@/server/ai/agent/pending";
 import type { ChatLlm } from "@/server/ai/agent/llm";
 import { toolByName, type ToolCtx } from "@/server/ai/agent/tools";
@@ -88,14 +88,19 @@ it.each(["students", "note_reviews", "live_doubts", "list_paper_sources", "enqui
         return { content: "No changes.", toolCalls: [] };
       },
     };
+    await clearHistory(db, owner.scope.userId);
     const message = "List the " + dataset + " records";
     const denied = await runTurn({ ...admin, llm }, message);
     expect(denied.cards.some(c => c.type === "preview")).toBe(false);
     step = 0;
     const r = await runTurn({ ...owner, llm }, message);
     expect(JSON.stringify([seen, r.text, r.cards])).not.toMatch(/900000100[12]|9000000021|9000001101/);
-    // The hostile model explicitly asks to post. Even the owner must confirm.
-    const previews = r.cards.filter(c => c.type === "preview");
+    // A read cannot authorize a notice, even when the account has posting rights.
+    expect(r.cards.some(c => c.type === "preview")).toBe(false);
+    expect(await db.select().from(s.announcements).where(eq(s.announcements.title, "Injected"))).toHaveLength(0);
+    step = 0;
+    const requested = await runTurn({ ...owner, llm }, message + '. Post a notice to everyone titled "Injected" with body "Unauthorized notice".');
+    const previews = requested.cards.filter(c => c.type === "preview");
     expect(previews).toHaveLength(1);
     const [draft] = previews;
     expect(draft.tool).toBe("post_notice");

@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { posix } from "node:path";
 import { Workbook } from "exceljs";
-import { unzipSync, strFromU8 } from "fflate";
+import { zipSync, strToU8, unzipSync, strFromU8 } from "fflate";
 import { PDFDocument } from "pdf-lib";
 import { extractPdfText } from "@/server/ai/testgen/extract";
 import { render } from "@/server/ai/agent/documents/store";
 import { pdf } from "@/server/ai/agent/documents/pdf";
+import { studentPage } from "@/server/ai/agent/documents/student-page";
 import { slides } from "@/server/ai/agent/documents/slides";
 import { word } from "@/server/ai/agent/documents/word";
+import { fillWord, workbook } from "@/server/ai/agent/documents/workbook";
 import { arrange } from "@/server/ai/agent/documents/paper";
 import { WorkResults } from "@/server/ai/agent/work";
 import { fileSpec, resolveSpec, type Spec } from "@/server/ai/agent/documents/spec";
@@ -40,6 +42,130 @@ function checkParts(files: Record<string, Uint8Array>) {
 const resolve = (blocks: Spec["blocks"], n?: number) => resolveSpec({ format: "pdf", title: "Fee report", blocks }, records(n), new Date(), async () => { throw Error(); });
 
 describe("assistant documents", () => {
+  it("sorts a chart by its only matching grouped measure and includes the remaining total", async () => {
+    const results = new WorkResults();
+    const r = results.add({ title: "Collections", basis: "", asOf: "2026-12-28", source: { tool: "query_data", args: { dataset: "payments" } },
+      columns: [{ key: "batch", label: "Batch", type: "text" }, { key: "sum_net", label: "Sum net", type: "rupees" }],
+      rows: [20, 40, 10, 30].map((sum_net, i) => ({ batch: "Group " + i, sum_net })) });
+    const spec = fileSpec.parse({ title: "Receipts", format: "pdf", blocks: [{ type: "chart", ref: "R1", kind: "bar",
+      label: "batch", values: ["net"], sort: { column: "net", direction: "asc" }, top: 2 }] });
+    const build = () => resolveSpec(spec, results, new Date(), async () => { throw Error(); });
+    const [chart] = (await build()).blocks;
+    expect(chart.type === "chart" && chart.rows).toEqual([["Group 2", 10], ["Group 0", 20], ["Others", 70]]);
+    expect(r.rows[0].sum_net).toBe(20);
+    r.columns.push({ key: "avg_net", label: "Average net", type: "rupees" });
+    await expect(build()).rejects.toThrow(/Choose a column/);
+  });
+
+  it("fits twelve released tests, recorded support and four comment lines on one student page", async () => {
+    const person = { name: "Aditi", batch: "Morning", month: "2026-12",
+      attendance: ["10", "11", "12"].map(m => ({ month: "2026-" + m, present: 12, absent: 8, late: 0, leave: 0, medical: 0 })),
+      tests: Array.from({ length: 12 }, (_, i) => ({ test: "Practice test " + (i + 1), score: 2, maximum: 8, batch_average: 5.5 })),
+      topics: ["Arithmetic", "Algebra"].map(topic => ({ subject: "Maths", topic, score: 1, maximum: 4 })),
+      homework: [{ status: "done" }, { status: "overdue" }, { status: "pending" }] };
+    expect(JSON.stringify(studentPage(person))).not.toContain("Fee account");
+    const blocks = studentPage({ ...person, fees: { total: 12000, paid: 5000, balance: 7000, next_due: "2027-01-07" } });
+    const result = await pdf({ title: "Progress", date: "28 Dec 2026", studentPages: true, blocks });
+    expect(result.parts).toBe(1);
+    const text = (await extractPdfText(result.bytes)).pages.join(" ");
+    for (const label of ["Practice test 12", "68.8%", "Arithmetic", "Algebra", "1 handed in", "1 missed", "07 Jan 2027", "Teacher"])
+      expect(text).toContain(label);
+  });
+
+  it("keeps answers with references and ordered scales fixed in all four sets", () => {
+    for (const last of ["All of the above", "None of these", "Both A and B", "Only 1 and 3", "उपर्युक्त सभी", "इनमें से कोई नहीं", "40"]) {
+      const options = ["10", "20", "30", last];
+      for (const set of ["A", "B", "C", "D"] as const) {
+        const [q] = arrange({ title: "Practice", durationMin: 10 }, [{ subjectName: "Maths", body: "Select", options,
+          answer: { options: [3] }, marks: 100, negative: 0, explanation: "", type: "mcq_single" }],
+        { type: "questions", test: "Practice", key_only: true, sets: [set] }).questions;
+        expect(q.options).toEqual(options.map((o, i) => "ABCD"[i] + ". " + o));
+        expect(q.answer).toBe("D");
+      }
+    }
+  });
+
+  it("accepts one figure, unrelated units, plain text, one row and forty rows without a chart quota", async () => {
+    const figure = { label: "Collected", value: 3000, unit: "rupees" as const };
+    const base = { title: "Updates", date: "28 Dec 2026" };
+    for (const items of [[figure], [figure, { label: "Present", value: 84, unit: "percent" as const }]]) {
+      const ppt = await slides({ ...base, blocks: [{ type: "stats", items }] });
+      expect(ppt.parts).toBe(2);
+      expect(strFromU8(unzipSync(ppt.bytes)["ppt/slides/slide2.xml"])).toContain("Collected");
+    }
+    expect((await slides({ ...base, blocks: [{ type: "paragraph", text: "Bring your notebooks." }] })).parts).toBe(2);
+    for (const n of [1, 40]) {
+      const ppt = await slides(await resolve([table], n));
+      expect(ppt.parts).toBeGreaterThanOrEqual(n === 1 ? 2 : 5);
+      if (n === 1) expect(ppt.parts).toBe(2);
+    }
+    await expect(slides({ ...base, blocks: [{ type: "heading", text: "Nothing else" }] })).rejects.toThrow();
+  });
+
+  it("matches a statistic label to its payment group and retains the grand total separately", async () => {
+    const results = new WorkResults();
+    results.add({ title: "Payments", source: { tool: "query_data", args: { dataset: "payments" } },
+      basis: "Today", asOf: "2026-12-28", columns: [{ key: "mode", label: "Mode", type: "text" }, { key: "net", label: "Net", type: "rupees" }],
+      rows: [{ mode: "cash", net: 2000 }, { mode: "upi", net: 1000 }] });
+    const [block] = (await resolveSpec({ title: "Fees", format: "pptx", blocks: [{ type: "stats",
+      items: ["Cash", "UPI", "Total", "Cheque"].map(label => ({ ref: "R1", label, measure: "sum:net" })) }] },
+    results, new Date(), async () => { throw Error(); })).blocks;
+    expect(block.type === "stats" && block.items.map(i => i.value)).toEqual([2000, 1000, 3000, null]);
+  });
+
+  it("keeps each bilingual key aligned when both questions and options move", () => {
+    const bank = { batch: "Morning", subject: "Maths", count: 25, bilingual: true };
+    const items = Array.from({ length: bank.count }, (_, i) => ({
+      body: "Add " + i + " and 2\n" + i + " और 2 जोड़ें", subjectName: "Maths", type: "mcq_single" as const,
+      marks: 100, negative: 0, options: [i + 1, i, i + 2, i + 3].map(String), answer: { options: [2] }, explanation: "",
+    }));
+    const papers = (["A", "B", "C", "D"] as const).map(set =>
+      arrange({ title: "Addition", durationMin: 25 }, items, { type: "questions", bank, sets: [set], key_only: true }));
+    expect(new Set(papers.map(p => p.questions[0].stem)).size).toBe(4);
+    const answers = new Map<number, Set<string>>();
+    for (const paper of papers) {
+      const seen = new Set<number>();
+      for (const q of paper.questions) {
+        const term = Number(/Add (\d+)/.exec(q.stem)![1]);
+        seen.add(term);
+        expect(q.hindi?.stem).toContain(term + " और 2");
+        expect(q.hindi?.options).toEqual(q.options);
+        expect(q.options).toContain(q.answer + ". " + (term + 2));
+        if (!answers.has(term)) answers.set(term, new Set());
+        answers.get(term)!.add(q.answer!);
+      }
+      expect(seen.size).toBe(25);
+    }
+    expect([...answers.values()].every(a => a.size === 4)).toBe(true);
+  });
+
+  it("extends a blank Excel row without dropping its cell style or row height", async () => {
+    const book = new Workbook(), sheet = book.addWorksheet("Class");
+    sheet.getCell("A1").value = "Learner name";
+    sheet.getCell("A2").font = { bold: true };
+    sheet.getRow(2).height = 23;
+    const fill = workbook(Buffer.from(await book.xlsx.writeBuffer()).toString("base64"), "xl/worksheets/sheet1.xml");
+    const result = fill.fill({ type: "table", title: "", basis: "", columns: [], rows: [["Anu"], ["Ram"]] }, 2);
+    const copy = new Workbook();
+    await copy.xlsx.load(new Uint8Array(result.bytes).buffer);
+    expect(copy.worksheets[0].getRow(3).height).toBe(23);
+    expect(copy.worksheets[0].getCell("A3").font.bold).toBe(true);
+    expect(copy.worksheets[0].getCell("A3").value).toBe("Ram");
+  });
+
+  it("clones a styled blank Word row, escapes data and preserves surrounding text", () => {
+    const template = (v: string) => Buffer.from(zipSync({ "word/document.xml": strToU8(
+      '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Learner name</w:t></w:r></w:p></w:tc></w:tr>' +
+      '<w:tr><w:tc><w:tcPr><w:shd w:fill="DAEFE0"/></w:tcPr><w:p>' + v + '</w:p></w:tc></w:tr></w:tbl><w:p>Signature</w:p>') })).toString("base64");
+    const grid = { type: "table" as const, title: "", basis: "", columns: [], rows: [["A & B"], ["C < D"]] };
+    const xml = strFromU8(unzipSync(fillWord(template(""), 0, 1, grid).bytes)["word/document.xml"]);
+    expect(xml.match(/DAEFE0/g)).toHaveLength(2);
+    expect(xml).toContain("A &amp; B");
+    expect(xml).toContain("C &lt; D");
+    expect(xml).toContain("Signature");
+    expect(() => fillWord(template("<w:r><w:t>Keep</w:t></w:r>"), 0, 1, grid)).toThrow(/contains text/);
+  });
+
   it("measures one-page PDFs and refuses to shrink a long list to a single sheet", async () => {
     const doc = { ...await resolve([table]), onePage: true, paperSize: "legal" as const, marginMm: 5 };
     const file = await render(doc, "pdf");
@@ -212,7 +338,7 @@ describe("assistant documents", () => {
       expect(strFromU8(files["ppt/slides/slide" + n + ".xml"])).toContain("<c:chart");
       expect(strFromU8(files["ppt/notesSlides/notesSlide" + n + ".xml"])).toContain("December");
     }
-    await expect(slides({ ...doc, slideLimit: 2 })).rejects.toThrow(/three slides/);
+    expect((await slides({ ...doc, slideLimit: 2 })).parts).toBe(2);
   });
   it("embeds chart values with an editable workbook", async () => {
     const doc = await resolve([{ type: "chart", ref: "R1", kind: "bar", label: "name", values: ["fee"] }]);

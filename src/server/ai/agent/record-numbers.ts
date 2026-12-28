@@ -93,7 +93,12 @@ export function recordNumbers(tables: Table[], sentence: string, type: CellType)
       const distinct = identity && new Set(rows.map(r => r[identity.key]).filter(Boolean)).size;
       if (distinct) overall.push(distinct);
       overall.push(rows.length);
-      for (const c of counts) for (const r of rows) if (typeof r[c.key] === "number") overall.push(Number(r[c.key]));
+      // A row can hold a head count itself: each batch, a named group of them, or all together.
+      for (const c of counts) {
+        const add = (group: WorkResult["rows"]) => group.reduce((n, r) => n + (typeof r[c.key] === "number" ? Number(r[c.key]) : 0), 0);
+        for (const r of rows) if (typeof r[c.key] === "number") overall.push(Number(r[c.key]));
+        overall.push(add(rows), ...mentioned.map(m => add(m.group)));
+      }
       continue;
     }
     const totals: Field[] = [];

@@ -1,3 +1,4 @@
+import { choice } from "../optional";
 import { z } from "zod";
 import { Ask, action, batch, change, day, need, pick, text } from "./base";
 import { parseIstLocal, todayIST } from "@/lib/money";
@@ -14,7 +15,7 @@ const fields = z.strictObject({
   batch: text.optional(), subject: text.max(100).optional(), room: text.optional().describe("Live class ID or exact title"),
   date: day.optional().describe("India date to plan or move to. Use on for the original class."),
   time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional().describe("24-hour India time"),
-  on: day.optional(), provider: z.enum(["youtube", "meet", "zoom", "board"]).optional(),
+  on: day.optional(), provider: choice(["youtube", "meet", "zoom", "board"]),
   link: text.optional().describe("Only a joining or recording URL pasted by the user. Never request a stream key or token."),
 });
 export const live = [action("live_class", "Manage a live class or replay", "live.host", fields, async (ctx, v) => {

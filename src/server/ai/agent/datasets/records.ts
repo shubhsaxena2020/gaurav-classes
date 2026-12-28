@@ -65,6 +65,7 @@ export async function balances(ctx: ToolCtx, studentId?: string, transactions?: 
     const overdue = overduePaiseFor(items);
     const person = { student_id: e.studentId, student: e.studentName, batch: e.batchName, branch: e.branchName, enrolment_id: e.id };
     return {
+      batchId: e.batchId,
       fee: { ...person, total: e.totalFeePaise / 100, paid: net / 100, balance: (e.totalFeePaise - net) / 100, overdue: overdue / 100, overdue_since: items.find(i=>i.status==="overdue")?.dueOn ?? null, next_due: items.find(i => i.status !== "paid" && i.status !== "overdue")?.dueOn ?? null },
       instalments: items.map(i => ({ ...person, date: i.dueOn, instalment: i.seq, amount: i.amountPaise / 100, paid: i.paidPaise / 100, balance: (i.amountPaise - i.paidPaise) / 100, status: i.status })),
     };

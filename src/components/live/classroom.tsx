@@ -6,7 +6,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Hand, Radio } from "lucide-react";
 import { Badge, Button, Card, Field, FormMessage, Input, LinkButton, PageHeader, Panel, Select, buttonClass } from "@/components/ui";
-import { VideoPlayer } from "@/components/player";
 import { appendMarks, choices, indiaTime, queueCommand, replaySize, type BoardMark, type Command, type PendingCommand, type Snapshot, type Stroke } from "@/lib/live";
 import { keepDraft, readDraft } from "@/lib/device-drafts";
 import { formatDate, todayIST } from "@/lib/money";
@@ -14,6 +13,9 @@ import type { Room, rollCall } from "@/server/live-classes";
 import { JoinMeeting } from "./join";
 import { meetingNames, parseMeeting } from "@/lib/meeting";
 
+const VideoPlayer = dynamic(() => import("@/components/player").then(m => m.VideoPlayer), {
+  loading: () => <p role="status" className="grid aspect-video place-items-center">Opening video…</p>,
+});
 const Board = dynamic(() => import("./board").then(m => m.Board));
 const Camera = dynamic(() => import("./camera").then(m => m.Camera));
 const StreamSetup = dynamic(() => import("./stream-setup").then(m => m.StreamSetup));
@@ -360,7 +362,7 @@ export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Pr
         <div hidden={tab !== "Chat"}>
         <Panel title="Class chat" actions={staff ? <Button variant="ghost" size="sm" onClick={() => send({ type: "clear" })}>Clear chat</Button> :
           <Button variant="secondary" size="sm" disabled={muted} onClick={() => enqueue({ type: "chat", kind: "hand", text: "Raised a hand" })}><Hand className="size-4" />Raise hand</Button>}>
-          <div role="log" ref={chat} className="mb-3 max-h-32 space-y-2 overflow-y-auto lg:max-h-72 lg:min-h-32">
+          <div role="log" aria-label="Class messages" tabIndex={0} ref={chat} className="mb-3 max-h-32 space-y-2 overflow-y-auto lg:max-h-72 lg:min-h-32">
             {!state.messages.length && <p className="text-sm text-muted">No messages yet.</p>}
             {state.messages.map(m => <div key={m.id} className="rounded-xl bg-surface-2 p-2 text-sm wrap-anywhere lg:p-3">
               <strong>{m.name}</strong> {m.kind === "doubt" && <Badge tone="warn">Doubt</Badge>}

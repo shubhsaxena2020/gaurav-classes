@@ -68,7 +68,7 @@ export async function classes(ctx: ToolCtx, range: Range, child?: StudentContext
   for (let day = from; day <= to; day = addDays(day, MAX_WINDOW_DAYS + 1)) {
     const end = addDays(day, MAX_WINDOW_DAYS);
     const list = await calendarPreview(ctx.db, db => occurrencesForBatches(db, ids, day, end > to ? to : end));
-    for (const s of list) if (inScope(ctx.scope, s.branchId)) rows.push({ ...slot(s), date: s.date, status: s.status, cover: s.badges.some(b => b.kind === "substitute") ? "yes" : "no" });
+    for (const s of list) if (inScope(ctx.scope, s.branchId) && (ctx.scope.role!=="teacher" || s.teacherId===ctx.scope.userId)) rows.push({ ...slot(s), date: s.date, status: s.status, cover: s.badges.some(b => b.kind === "substitute") ? "yes" : "no" });
   }
   return rows;
 }
@@ -125,7 +125,7 @@ export const learning = [
   dataset("test_results", "Submitted tests per student with rank and batch average, by test end date.", "tests.manage", { ...pupil, ...scores }, (ctx, range) => results(ctx, false, undefined, range)),
   dataset("topics", "Marks by topic, student and test.", "tests.manage", { ...pupil, ...topics }, (ctx, range) => results(ctx, true, undefined, range)),
   dataset("timetable", "Recurring weekly slots.", "timetable.view", { ...lesson, weekday: "text" }, async ({ db, scope }) =>
-    (await listSlots(db, scope)).map(s => ({ ...slot(s), weekday: WEEKDAYS[s.weekday - 1] }))),
+    (await listSlots(db, scope)).filter(s=>scope.role!=="teacher" || s.teacherId===scope.userId).map(s => ({ ...slot(s), weekday: WEEKDAYS[s.weekday - 1] }))),
   dataset("classes", "Dated classes with changes. Defaults to 30 days either side of today.", "timetable.view", classTypes, classes),
   dataset("homework", "Assignments by due date. Read instructions for time limits, never infer a duration. Teacher checks are not recorded.", "homework.manage",
     { batch: "text", subject: "text", homework: "text", instructions:"text", assigned_at_ist:"text", date: "date", teacher: "text", teacher_id: "text", done: "number", total: "number", checked: "number" },

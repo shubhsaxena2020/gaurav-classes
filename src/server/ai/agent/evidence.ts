@@ -58,7 +58,7 @@ export function checkPages(answer: string, pages: PageEvidence[]) {
   const rows = pages.flatMap(p => p.text.split(/\n|(?<=[.!?])\s+/).map(row =>
     ({ url: p.url, numbers: new Set(figures(row)), terms: new Set(words(row)) })));
   const unknown = new Set<string>();
-  const text = answer.split("\n").flatMap(line => {
+  const text = answer.split(/\n|(?<=[.!?])\s+(?=[A-Z*])/).flatMap(line => {
     const numbers = figures(line.replace(/^\s*\d+[.)]\s+/, ""));
     if (!numbers.length) return [line];
     const terms = words(line);
@@ -90,4 +90,19 @@ export function indianMoney(text: string) {
     const amount = Number(digits.replaceAll(",", ""));
     return Number.isSafeInteger(amount) ? currency + amount.toLocaleString("en-IN") : all;
   });
+}
+
+/** A refused aggregation may still have individual rows that can be compared honestly. */
+export function rowBars(data: WorkResult, label: string, values: string[]): import("./events").ChartCard | undefined {
+  const axis = data.columns.find(c => c.key === label && (c.type === "text" || c.type === "date"));
+  const column = data.columns.find(c => c.key === values[0] && ["rupees", "percent", "number"].includes(c.type));
+  if (!axis || /(^|_)id$/i.test(axis.key) || !column || values.length !== 1) return;
+  const key = column.key;
+  const rows = data.rows.filter(r => r[label] && typeof r[key] === "number");
+  if (!rows.length || new Set(rows.map(r => r[label])).size !== rows.length) return;
+  const top = rows.sort((a,b) => Number(b[key]) - Number(a[key])).slice(0, 10);
+  return { type: "chart", kind: "bar", title: column.label + " · " + top.length + " of " + data.rows.length + " shown",
+    unit: column.type === "number" ? "count" : column.type === "rupees" ? "rupees" : "percent",
+    labels: top.map(r => String(r[label])), series: [{ name: column.label, values: top.map(r => Number(r[key])) }],
+    note: data.basis, asOf: data.asOf };
 }

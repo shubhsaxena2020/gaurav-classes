@@ -1,3 +1,4 @@
+import { choice, unused } from "../optional";
 import { internalId } from "../work";
 import { z } from "zod";
 import { attendancePercent } from "@/lib/attendance-rules";
@@ -9,28 +10,33 @@ import { and, isNull, sql } from "drizzle-orm";
 import { students as roster, batchTeachers } from "@/db/schema";
 import { workableBatches } from "../../../access";
 import { branchCond } from "../../../scope";
+import { viewer } from "./family";
 import { groupedRows } from "./grouped";
 import { toDate, type ToolCtx } from "../tools";
 import { WorkResults, type WorkResult, type Cell, type Column } from "../work";
 import { column, display, sum, type Dataset, type Range, type Row } from "./base";
 
 const key = z.string().trim().min(1);
-export const sort = z.strictObject({ column: key, direction: z.enum(["asc", "desc"]).optional() });
+export const sort = z.strictObject({ column: key, direction: choice(["asc", "desc"]) });
 const scalar = z.union([z.string(), z.number()]);
 export const querySchema = z.strictObject({
   dataset: key, columns: z.array(key).optional().describe("Choose just the fields needed for the answer. For grouped results omit this field or use group keys and fn_column only."),
   filters: z.array(z.strictObject({ column: key, op: z.enum(["is", "not", "contains", "gt", "gte", "lt", "lte", "between", "in"]),
     value: z.union([scalar, z.array(scalar).min(1)]) })).optional(),
-  group_by: z.array(z.union([key, z.strictObject({ column: key, period: z.enum(["day", "week", "month"]).optional() })])).max(2).optional(),
+  group_by: z.array(z.union([key, z.strictObject({ column: key, period: choice(["day", "week", "month"]) })])).max(2).optional(),
   measures: z.array(z.strictObject({ column: key.describe("Use * for row count"), fn: z.enum(["count", "count_distinct", "sum", "avg", "min", "max", "weighted"]).describe("Attendance percent uses weighted, based on lesson counts") })).optional(),
-  sort: z.union([sort, z.array(sort)]).optional(), limit: z.number().int().positive().optional().describe("Display only. The reference always includes every result."),
-  period: z.enum(["today","this_month","last_month","session","past_10_days"]).optional().describe("India dates. This month includes since the 1st. Session starts 1 April. Past 10 days includes today. Omit from and to."),
+  sort: z.union([sort, z.array(sort)]).optional(), limit: unused(z.number().int().positive()).describe("Display only. The reference always includes every result."),
+  period: unused(z.enum(["any","today","this_month","last_month","session","past_10_days"])).describe("India dates. Use any (no date limit) for head counts, lists, batches, money owed and whenever no time was asked for. This month includes since the 1st. Session starts 1 April. Past 10 days includes today. Omit from and to."),
   from: z.string().trim().optional(), to: z.string().trim().optional(), show: z.boolean().optional().describe("Show a table only for a requested list or table."),
 });
 export type Query = z.infer<typeof querySchema>;
 
 export function findColumn(columns: Column[], key: string) {
   const c = columns.find(c => c.key === key || (key === "avg_percent" && c.key === "weighted_percent"));
+  if (!c) {
+    const matches = columns.filter(col => col.key.replace(/^(count_distinct|count|sum|avg|min|max|weighted)_/, "") === key);
+    if (matches.length === 1) return matches[0];
+  }
   if (!c) throw new UserError("Choose a column from " + columns.map(c => c.key).join(", ") + ".");
   return c;
 }
@@ -99,7 +105,7 @@ function aggregate(input: Row[], columns: Column[], q: Query, basis: string[]) {
     if (g.period && c.type !== "date") throw new UserError("Choose a date column for a period.");
     return c;
   });
-  if (groups.length) basis.push("By " + groups.map(g => g.column + (g.period ? " (" + g.period + ")" : "")).join(" and "));
+  if (groups.length) basis.push("By " + groups.map((g,i) => keys[i].label + (g.period ? " (" + g.period + ")" : "")).join(" and "));
   const measures = q.measures?.length ? q.measures : [{ column: "*", fn: "count" } as const];
   const outputs = measures.map(({ fn, column: k }) => {
     if (fn === "count" && k === "*") return column("count", "number");
@@ -111,7 +117,9 @@ function aggregate(input: Row[], columns: Column[], q: Query, basis: string[]) {
         throw new UserError("Use weighted only for attendance percent.");
       return { ...column("weighted_percent", "percent"), label: "Attendance" };
     }
-    return column(fn + "_" + k, fn.startsWith("count") ? "number" : c.type);
+    const out=column(fn + "_" + k, fn.startsWith("count") ? "number" : c.type);
+    if (fn==="sum" && k==="total") out.label=c.label;
+    return out;
   });
   const grouped = new Map<string, Row[]>();
   if (!keys.length) grouped.set("[]", input);
@@ -156,7 +164,9 @@ export function plainNames(ds: Dataset, q: Query): Query {
   // null marks a real column of the dataset that this grouped result cannot show.
   const name = (k: string) => {
     if (groups.includes(k) || measures.some(m => output(m) === k)) return k;
-    const measure = measures.find(m => m.column === k);
+    const choices = measures.filter(m => m.column === k);
+    if (choices.length > 1) throw new UserError("Choose which measure of " + k + " to use.");
+    const measure = choices[0];
     return measure ? output(measure) : own(k) ? null : k;
   };
   const sorts = q.sort ? [q.sort].flat() : [];
@@ -175,7 +185,7 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   const today = todayIST(ctx.now);
   let from = q.from ? toDate(q.from,ctx.now) : undefined;
   let to = q.to ? toDate(q.to,ctx.now) : undefined;
-  if (q.period) {
+  if (q.period && q.period !== "any") {
     if (q.from || q.to) throw new UserError("Choose a period or exact dates, not both.");
     const month = today.slice(0,8)+"01";
     const previousEnd = addDays(month,-1);
@@ -213,7 +223,7 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   }
   const date = ds.columns.find(c => c.type === "date");
   if ((from || to) && !date) {
-    if (ds.name !== "teacher_work") throw new UserError("This dataset has no date. Choose a dated dataset.");
+    if (ds.name !== "teacher_work") throw new UserError("This dataset has no date. Use period any with empty from and to.");
     basis.push((from ?? "Start") + " through " + (to ?? "latest") + " (India)");
   }
   const range: Range = { from, to };
@@ -253,6 +263,7 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
     }
   }
   const staff = !["parent","student"].includes(ctx.scope.role);
+  if (!staff) basis.unshift(ctx.scope.role === "student" ? "Yours only" : "For " + (await viewer(ctx)).name + " only");
   const long = !from || addDays(from,30) < (to ?? today);
   if (staff && long && !range.studentIds && !filters.length && !q.group_by?.length && !q.measures?.length &&
       !q.columns?.length && !q.sort && (ds.name==="test_results" || ds.name==="topics")) {
@@ -340,7 +351,7 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
     balance = sum(cohort.map(r=>Number(r.balance)), "rupees");
   }
   const absentDates = !staff && lessons ? [...new Set(input.filter(r=>Number(r.absent)>0).map(r=>String(r.date)))].sort() : undefined;
-  const facts = ds.name==="fees" ? {...counts,overdue_only_rupees:totals.overdue,full_balance_including_future_rupees:balance,
+  const facts = ds.name==="fees" ? {...counts,...(staff ? {} : {agreed_fee_rupees:totals.total,paid_so_far_rupees:totals.paid}),overdue_only_rupees:totals.overdue,full_balance_including_future_rupees:balance,
       ...(balance === totals.balance ? {} : {balance_of_these_students_rupees:totals.balance})}
     : ds.name==="payments" ? {net_collections_rupees:totals.net,gross_receipts_rupees:totals.received,refunds_rupees:totals.refunded}
     : lessons ? {counted_lessons:totals.classes,absent_lessons:totals.absent,

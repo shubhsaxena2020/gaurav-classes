@@ -169,6 +169,10 @@ test("keeps all five instructions and links only checked, permitted or supplied 
   expect(html).toContain("[Example](https://example.test/dates)");
   expect(html).toContain("f(x) = [a](b)");
   expect(renderToStaticMarkup(createElement(Answer, { role: "student", text: "[Students](/students)" }))).not.toContain("href=");
+  const supplied = renderToStaticMarkup(createElement(Answer, {
+    question: "Read https://example.test", text: "[Details](https://example.test/)",
+  }));
+  expect(supplied).toContain('href="https://example.test/"');
 });
 
 test("a failing reconnect backs off, pauses when hidden and expires even when a request hangs", async () => {
@@ -202,6 +206,31 @@ test("a failing reconnect backs off, pauses when hidden and expires even when a 
   }
 });
 
+test("a two-minute lock can resume a hung read without repainting its late result", async () => {
+  vi.useFakeTimers();
+  const doc = Object.assign(new EventTarget(), { hidden: false });
+  vi.stubGlobal("document", doc);
+  const stale = Promise.withResolvers<string>();
+  const read = vi.fn().mockReturnValueOnce(stale.promise).mockResolvedValue("saved");
+  const receive = vi.fn(() => true), failure = vi.fn();
+  try {
+    const stop = watchReply(read, receive, failure);
+    await vi.advanceTimersByTimeAsync(1100);
+    doc.hidden = true;
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(120000);
+    expect(read).toHaveBeenCalledOnce();
+    expect(failure).not.toHaveBeenCalled();
+    doc.hidden = false;
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(1100);
+    stale.resolve("working");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(receive).toHaveBeenCalledExactlyOnceWith("saved");
+    stop();
+  } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
+});
+
 test("plain HTTP still produces distinct v4 form IDs", () => {
   vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
   try {
@@ -212,6 +241,7 @@ test("plain HTTP still produces distinct v4 form IDs", () => {
 
 test("code fences preserve whitespace and escape markup", () => {
   const html = renderToStaticMarkup(createElement(Answer, { text: "```ts\n  <script>\n  2. code\n```" }));
+  expect(html).toContain('tabindex="0"');
   expect(html).toContain("<code>  &lt;script&gt;\n  2. code</code>");
 });
 
@@ -239,6 +269,8 @@ test("answers render maths, lists and tables without interpreting HTML or URLs",
   const html = renderToStaticMarkup(createElement(Answer, { text }));
   for (const part of ["<strong>Check</strong>", "<ol", "<sup>2</sup>", "(1) / (3)", "<table", "&lt;img"]) expect(html).toContain(part);
   expect(html).not.toMatch(/<img|href=/);
+  expect(html).toContain('aria-label="Answer table"');
+  expect(html).toContain('tabindex="0"');
 });
 
 test("count axes use whole ticks and distinguish students from percentages", () => {

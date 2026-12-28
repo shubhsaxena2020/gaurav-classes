@@ -1,9 +1,10 @@
 import { chatThread, inThread } from "./chat-thread";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { DB } from "@/db";
-import { aiChatMessages } from "@/db/schema";
+import { aiChatMessages, aiPendingActions as pending, auditLog } from "@/db/schema";
 import { UserError } from "@/lib/errors";
 import type { ChatMessage } from "./llm";
+import type { PendingCard } from "./pending";
 import type { ToolCtx, ToolDefn } from "./tools";
 import { WorkResults, type WorkResult } from "./work";
 import { ensureAssistantRev } from "./lifecycle";
@@ -20,8 +21,38 @@ export const wrapToolResult = (result: string) => [
 
 export async function recentMessages(db: DB, userId: string) {
   await ensureAssistantRev(db, userId);
-  return db.select().from(aiChatMessages).where(and(eq(aiChatMessages.userId, userId), inThread()))
+  const rows = await db.select().from(aiChatMessages).where(and(eq(aiChatMessages.userId, userId), inThread()))
     .orderBy(desc(aiChatMessages.createdAt)).limit(HISTORY_MESSAGES);
+  const previews = (cards: unknown) => (cards as PendingCard[]).filter(c => c.type === "preview");
+  const ids = rows.flatMap(r => previews(r.cards).map(c => c.actionId));
+  if (!ids.length) return rows;
+  // Only the user's own review details enter history. Undo snapshots stay private.
+  const states = await db.select({ id: pending.id, status: pending.status, expires: pending.expiresAt,
+    at: auditLog.createdAt, preview: pending.preview, undone: sql<boolean>`${pending.result} ? 'undone'`,
+    reversible: sql<boolean>`${pending.result} ? 'undo'` })
+    .from(pending).leftJoin(auditLog, and(eq(auditLog.userId, userId), eq(auditLog.action, "ai.confirm"),
+      sql`${auditLog.entityId} = ${pending.id}::text`))
+    .where(and(eq(pending.userId, userId), inArray(pending.id, ids)));
+  for (const row of rows) {
+    if (row.role !== "assistant") continue;
+    const changes = previews(row.cards).map(card => {
+      const s = states.find(r => r.id === card.actionId);
+      if (!s) return "Change status unavailable.";
+      const time = s.at?.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
+      const state = s.undone ? "undone" : s.status === "confirmed" ? "saved" + (time ? " at " + time + " IST" : "") +
+        (s.reversible ? " (can undo)" : "") : s.status === "pending" ? +s.expires > Date.now() ? "waiting for Confirm" : "expired" : s.status;
+      const preview = s.preview as PendingCard["preview"];
+      // The proposal payload has already been scrubbed after confirmation.
+      const privateRows = card.tool === "add_student" || card.tool === "do_action" && !preview.historyDetails;
+      return state + " — " + preview.title + (privateRows ? "" :
+        " — " + preview.lines.map(l => l.label + " " + l.value).join(", ").slice(0, 1000));
+    });
+    if (changes.length) {
+      row.content = "Current change status:\n" + changes.join("\n") + "\nOriginal reply before review:\n" + row.content;
+      row.tainted = true;
+    }
+  }
+  return rows;
 }
 
 export function recall(rows: Awaited<ReturnType<typeof recentMessages>>, branches: string[], child?: string) {

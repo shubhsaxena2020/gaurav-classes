@@ -11,7 +11,7 @@ import type { ToolCtx } from "../tools";
 import type { DocumentSpec, Format, Output, Spec } from "./spec";
 import type { CardSource } from "../events";
 import { expiry, kind } from "./download";
-import { letterhead } from "./letterhead";
+import { cleanHeader as clean, letterhead } from "./letterhead";
 import { printLayout } from "./stationery";
 
 const MiB = 1024 * 1024;
@@ -130,7 +130,6 @@ async function saveFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?
     ? await db.select({ id: centres.id, name: centres.name, phone: centres.phone, address: centres.address }).from(centres)
       .where(and(inArray(centres.id, branches), branches.length === 1 ? undefined : eq(centres.name, String([...names][0]))))
     : [];
-  const clean = (s?: string) => s?.trim().replace(/^to be confirmed$/i, "") || undefined;
   const centre = [clean(branch?.name), clean(branch?.phone)].filter(Boolean).join("  ·  ");
   const opts = recipe?.spec;
   const change = "revisionLabel" in ctx && typeof ctx.revisionLabel === "string" ? ctx.revisionLabel : "";
@@ -142,13 +141,22 @@ async function saveFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?
     doc.blocks = doc.blocks.map(b => b.type !== "table" && b.type !== "chart" ? b :
       { ...b, columns: b.columns.map(c => ({ ...c, label: hindi[c.key] ?? hindi[c.label.toLowerCase()] ?? c.label })) });
   }
-  if (doc.fill && doc.onePage) throw new UserError("An uploaded workbook controls its own print area. Choose a new sheet for one page.");
+  if (doc.fill && doc.onePage) throw new UserError("An uploaded template controls its own page layout. Choose a new file for one page.");
   const print = doc.print && recipe
     ? printLayout({ ...recipe.spec, subtitle: doc.subtitle }, doc.blocks, doc.date, centre,
       (doc.logo || doc.address ? 50 : 0) + (doc.signature ? 24 : 0)) : doc.print;
-  const { bytes, parts } = await render({ ...doc, centre, print }, format);
-  if (recipe?.spec.blocks[0]?.type === "centre_report" && (parts ?? 0) > 8)
-    throw new UserError("The centre report needs more than eight pages. Reduce the extra margin or choose legal paper.");
+  let { bytes, parts } = await render({ ...doc, centre, print }, format);
+  if (recipe?.spec.blocks[0]?.type === "centre_report") {
+    for (const limit of [5, 3, 1]) {
+      if ((parts ?? 0) <= 8) break;
+      const blocks = doc.blocks.map((b, index) => {
+        if (!index || b.type !== "table" || b.rows.length <= limit) return b;
+        const total = /first \d+ of (\d+)/.exec(b.basis)?.[1] ?? b.rows.length;
+        return { ...b, rows: b.rows.slice(0, limit), basis: "Showing the first " + limit + " of " + total + " rows." };
+      });
+      ({ bytes, parts } = await render({ ...doc, blocks, centre, print }, format));
+    }
+  }
   if (bytes.length > 3 * MiB) throw new UserError("This file exceeds 3 MB. Choose fewer records.");
   signal?.throwIfAborted();
   const id = randomUUID(), href = "/api/assistant/files/" + id;
@@ -158,6 +166,7 @@ async function saveFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?
   await db.transaction(async tx => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('gc-assistant-exports'))`);
     const exports = and(eq(agentWork.kind, kind), sql`ref like 'export:%'`);
+    await tx.delete(agentWork).where(and(eq(agentWork.kind, "assistant_student_reports"), lt(agentWork.createdAt, expiry())));
     // Bytes expire after 30 days. Keep the read plan while its download button is still in chat.
     await tx.delete(agentWork).where(and(eq(agentWork.kind, kind), lt(agentWork.createdAt, expiry()),
       sql`(ref like 'export:%' or (ref like 'remake:%' and not exists (

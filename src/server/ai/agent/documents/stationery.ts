@@ -47,6 +47,7 @@ export function printLayout(spec: Spec, blocks: Block[], date: string, centre = 
     throw new UserError("Read timetable for the requested batch with query_data, then use a table with weekday, start, end, subject, teacher and room. Only use blank for an explicitly blank poster.");
   const fields = spec.blocks.flatMap(b => b.type === "fields" ? b.labels.map((label, i) => ({ label, value: b.values?.[i] ?? "" })) : []);
   const signs = spec.blocks.flatMap(b => b.type === "signatures" ? b.labels : []);
+  if (layout === "form" && spec.blocks.some(b => b.type === "table" && !spec.blank)) return;
   const roster = certificate ? grids[0] : undefined;
   if (roster && (!roster.rows.length || roster.rows.length > 500)) throw new UserError("Choose between one and 500 certificate recipients.");
   const pages = (roster?.rows ?? [[]]).map(row => {
@@ -68,9 +69,11 @@ export function printLayout(spec: Spec, blocks: Block[], date: string, centre = 
       const recipient = get(/^(awarded to|name|student|student name|recipient)$/i);
       add("name", recipient, 60, Math.min(30, Math.max(12, Math.floor((landscape ? 2250 : 1500) / recipient.length))));
       const rank = roster?.columns.findIndex(c => c.key === "rank") ?? -1;
+      const reason = fields.find(f => /recognition|achievement|reason|contribution/i.test(f.label))?.value;
+      const subject = get(rank >= 0 ? /^test$/i : /^(course|programme|batch)$/i);
       add("text", rank >= 0 ? "secured rank " + row[rank] + " in" :
-        spec.blocks.find(b => b.type === "paragraph")?.text || "has successfully completed", 34, 15);
-      add("section", get(rank >= 0 ? /^test$/i : /^(course|programme|batch)$/i), 43, 21);
+        reason || spec.blocks.find(b => b.type === "paragraph")?.text || "has successfully completed", 44, 15);
+      if (!reason || !subject.startsWith("___")) add("section", subject, 43, 21);
       add("text", fields.find(f => /date/i.test(f.label))?.value || date, 34, 13);
       fill(room - 56);
       signature(["Course teacher", "Centre head"]);
@@ -93,10 +96,10 @@ export function printLayout(spec: Spec, blocks: Block[], date: string, centre = 
           ". Your joining date is " + get(/^joining date$/i) + ". Please arrive by " + get(/^reporting time$/i) + ".", 68, 13);
       } else add("title", spec.title, notice ? 112 : receipt ? 28 : 58, notice ? 40 : receipt ? 17 : 26);
       const admission = layout === "form" && /admission/i.test(spec.title);
-      if (layout === "form") add("photo", ["", "Photo"], 60, 11);
-      if (layout === "form") add("caption", ["", "Attach a recent passport-size photograph"], 28, 8, true);
-      if (admission && fields.every(f => !f.value)) {
-        const labels = ["Student’s full name", "Date of birth", "Gender", "Category", "Father’s name", "Mother’s name",
+      if (admission) add("photo", ["", "Photo"], 60, 11);
+      if (admission) add("caption", ["", "Attach a recent passport-size photograph"], 28, 8, true);
+      if (admission && !grids.length && fields.every(f => !f.value)) {
+        const labels = fields.length > 1 ? fields.map(f => f.label) : ["Student’s full name", "Date of birth", "Gender", "Category", "Father’s name", "Mother’s name",
           "Mobile", "WhatsApp number", "Home address", "Email", "Last school and marks", "Class", "Course", "Batch time",
           "ID type", "Fee agreed", "Admission date", "How did you hear about us?", "Emergency contact", "Relationship"];
         for (let i = 0; i < labels.length; i += 2) add("field", labels.slice(i, i + 2), 29, 11);
@@ -135,19 +138,9 @@ export function printLayout(spec: Spec, blocks: Block[], date: string, centre = 
         }
       }
       if (joining) add("text", "Yours sincerely,", 52, 13);
-      if (layout === "form") {
-        const extra = ["Date of birth", "Gender", "Category", "Mobile", "WhatsApp number", "Father’s name",
-          "Mother’s name", "Last school and marks", "ID type", "Batch time", "Fee agreed", "How did you hear about us?"]
-          .filter(label => !fields.some(f => f.label.toLowerCase() === label.toLowerCase()));
-        for (let i = 0; i < extra.length; i += 2) add("field", extra.slice(i, i + 2), 29, 11);
-        gap(10);
-        add("cell", ["Office use     /     Admission no. __________________     Verified by __________________"], 38, 11);
-        add("section", "Declaration", 28, 15);
-        add("text", "I confirm that the details given above are correct to the best of my knowledge.", 36, 12);
-      }
-      if (receipt || signs.length || layout === "form" || layout === "letter") {
+      if (receipt || signs.length || layout === "letter") {
         fill(start + (receipt ? 306 : room - 65));
-        signature(layout === "form" ? ["Parent or guardian", "Admissions officer"] : ["Authorised signature"]);
+        signature(["Authorised signature"]);
       }
       if (copy === "Centre copy") gap(28);
     }
