@@ -3,7 +3,7 @@ import { displayDates } from "../display-text";
 import { internalId } from "../work";
 import { choice, unused } from "../optional";
 import { compare, findColumn, sort } from "../datasets/query";
-import { sum } from "../datasets/base";
+import { categoryLimit, sum } from "../datasets/base";
 import { z } from "zod";
 import { UserError } from "@/lib/errors";
 import { formatDate, formatINR, isRealDate, todayIST } from "@/lib/money";
@@ -304,20 +304,39 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
         const r = get(b.ref);
         const columns = [b.label, ...b.values].map(k => column(r, k));
         let rows = r.rows;
-        const ordered = !!(b.sort || b.top);
-        if (ordered) {
+        const series=columns.slice(1);
+        const additive=series.every(c=>c.type!=="percent" && !/^(avg_|min_|max_|rank$|batch_average$|rating$|running_balance$)/.test(c.key));
+        const weighted=r.lessonCounts && series.length===1 && ["percent","weighted_percent"].includes(series[0].key)
+          ? new Map(rows.map((row,i)=>[row,r.lessonCounts![i]])) : undefined;
+        const labels=rows.map(row=>row[columns[0].key]);
+        const isoDates=columns[0].type==="date" || labels.every(v=>/^\d{4}-\d{2}(-\d{2})?$/.test(String(v)));
+        const dated=isoDates || chartKind(b.kind,labels,columns[0])==="line";
+        const limit=dated ? rows.length : categoryLimit(rows.length,b.top,additive || !!weighted);
+        const ordered = dated || !!(b.sort || b.top || rows.length>limit);
+        if (isoDates) {
+          const key=columns[0].key;
+          rows=[...rows].sort((a,z)=>compare(a[key],z[key]));
+        } else if (!dated && ordered) {
           const key = b.sort ? column(r, b.sort.column).key : columns[1].key;
           const direction = b.sort?.direction === "asc" ? 1 : -1;
           rows = [...rows].sort((a, z) => compare(a[key], z[key]) * direction);
         }
-        if (b.top && rows.length > b.top) {
-          const rest = rows.slice(b.top);
-          rows = rows.slice(0, b.top);
-          const values = columns.slice(1);
-          if (values.every(c => c.type !== "percent" && !/^(avg_|min_|max_|rank$|batch_average$|rating$)/.test(c.key) &&
-              rest.every(row => typeof row[c.key] === "number"))) {
-            const others: Record<string, Cell> = { [columns[0].key]: "Others" };
-            for (const c of values) others[c.key] = sum(rest.map(row => Number(row[c.key])), c.type);
+        if (rows.length>limit) {
+          const rest=rows.slice(limit);
+          rows=rows.slice(0,limit);
+          const others: Record<string, Cell> = { [columns[0].key]: "Others" };
+          if(weighted){
+            let classes=0,absent=0;
+            for(const row of rest){
+              const [n,a]=weighted.get(row)!;
+              classes+=n;
+              absent+=a;
+            }
+            if(!classes) throw new UserError("No counted lessons for the remaining batches.");
+            others[series[0].key]=Math.round(1000*(classes-absent)/classes)/10;
+            rows.push(others);
+          }else if(additive && series.every(c=>rest.every(row=>typeof row[c.key]==="number"))){
+            for(const c of series) others[c.key]=sum(rest.map(row=>Number(row[c.key])),c.type);
             rows.push(others);
           }
         }

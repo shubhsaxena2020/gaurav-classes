@@ -44,6 +44,12 @@ export function column(key: string, type: CellType = "text"): Column {
   return {key,type,label};
 }
 
+// Keep a named top group intact. Only automatic grouping reserves a slot for the remainder.
+export function categoryLimit(count: number, top?: number, combine=true) {
+  if (top) return Math.min(count,top,15);
+  return count<=12 ? count : combine ? 11 : 12;
+}
+
 export function dataset(name: string, description: string, perm: Permission, types: Record<string, CellType>, load: Dataset["load"]): Dataset {
   return { name, description, perm, columns: Object.entries(types).map(([k, t]) => {
     const c=column(k,t);

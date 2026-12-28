@@ -137,6 +137,8 @@ it("agrees with Dashboard, Fees and Reports queries", async () => {
   expect(kpi.students).toBe(active);
   expect(kpi.todayFees.collectedPaise).toBe(dashboard.collectedTodayPaise);
   expect(kpi.monthFees.collectedPaise).toBe(dashboard.collectedMonthPaise);
+  expect((await read("dashboard")).rows).toEqual([{students:kpi.students,admissions:kpi.admissions,requests:kpi.requests,
+    receipts_today:kpi.todayFees.paymentCount,collected_today:dashboard.collectedTodayPaise/100,collected_this_month:dashboard.collectedMonthPaise/100}]);
   const header=await dashboardDues({scope,today,nowMin:0},db);
   const ledger=await duesSummary(db,scope,{today});
   expect(header.overdueCount).toBe(ledger.overdueCount);
@@ -227,6 +229,9 @@ it("combines every unpaid overdue instalment for both family roles and the perso
   for(const account of pilotAccounts.filter(a=>a.role==="parent" || a.role==="student")) {
     const actor=await as(account.id);
     const view=await feeView(db,await viewer(actor),account.id,today);
+    const schedule=await read("instalments",{},actor);
+    expect(schedule.rows.map(r=>[r.batch,r.date,r.amount,r.paid,r.balance,r.status]).sort()).toEqual(
+      view.ledgers.flatMap(l=>l.instalments.map(i=>[l.batchName,i.dueOn,i.amountPaise/100,i.paidPaise/100,(i.amountPaise-i.paidPaise)/100,i.status])).sort());
     const arrears=view.ledgers.flatMap(l=>l.instalments).filter(i=>i.dueOn<today).reduce((n,i)=>n+i.amountPaise-i.paidPaise,0);
     expect(arrears).toBeGreaterThan(0);
     expect(await homeFees(db,await viewer(actor),account.id,today)).toEqual({
@@ -283,7 +288,7 @@ it("uses lesson counts for batch percentages, chart points and chart downloads",
     expect(grid(data).rows).toEqual(data.rows.map(r=>[r.batch,r.weighted_percent,r.sum_classes,r.sum_absent]));
     const c=await call("make_chart",{ref:data.ref,label:"batch",values:["avg_percent"],kind:"bar"});
     if(c.card?.type!=="chart") throw Error("missing chart");
-    const expected=data.rows.length>8 ? [...data.rows].sort((a,b)=>Number(b.weighted_percent)-Number(a.weighted_percent)).slice(0,7) : data.rows;
+    const expected=data.rows.length>12 ? [...data.rows].sort((a,b)=>Number(b.weighted_percent)-Number(a.weighted_percent)).slice(0,11) : data.rows;
     const rest=data.rows.filter(r=>!expected.includes(r));
     const pairs=expected.map(r=>[r.batch,r.weighted_percent]);
     if(rest.length) {

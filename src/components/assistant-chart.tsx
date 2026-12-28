@@ -71,6 +71,32 @@ function Donut({ chart }: { chart: ChartCard }) {
   </>;
 }
 
+function HorizontalBars({chart}:{chart:ChartCard}) {
+  const {labels,series}=chart;
+  const points=series.flatMap(s=>s.values);
+  const min=Math.min(0,...points), max=Math.max(0,...points);
+  const position=(n:number)=>100*(n-min)/(max-min||1);
+  return <div role="group" aria-label={chart.title} className="space-y-3 rounded-xl bg-surface p-3 text-sm">
+    {labels.map((label,i)=><div key={i} className="min-w-0">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <strong className="min-w-0 break-words">{label}</strong>
+        {series.length===1 && <span className="tabular">{value(chart,points[i])}</span>}
+      </div>
+      {series.map((s,j)=>{
+        const n=s.values[i];
+        return <div key={j}>
+          {series.length>1 && <div className="tabular flex justify-between gap-2 text-xs">{s.name}<span>{value(chart,n)}</span></div>}
+          <div aria-hidden className="relative mt-1 h-2 rounded-sm bg-black/5 dark:bg-white/10">
+            <div className="absolute h-full rounded-sm" style={{left:position(Math.min(n,0))+"%",
+              width:Math.abs(position(n)-position(0))+"%",background:colour(j)}}/>
+            {min<0 && <div className="absolute h-full border-l" style={{left:position(0)+"%"}}/>}
+          </div>
+        </div>;
+      })}
+    </div>)}
+  </div>;
+}
+
 function Plot({ chart }: { chart: ChartCard }) {
   const { labels, series, kind } = chart;
   const [selection, select] = useState<number | null>(null);
@@ -153,6 +179,7 @@ function Plot({ chart }: { chart: ChartCard }) {
 
 export function Chart({ chart }: { chart: ChartCard }) {
   const [table, setTable] = useState(false);
+  const horizontal=chart.kind==="bar" && (chart.labels.length>5 || chart.labels.some(l=>l.length>10));
   const unit = chart.unit === "rupees" ? "₹" : chart.unit === "percent" ? "%" : "Count";
   return <figure data-testid="assistant-chart" className="min-w-0 space-y-2">
     <div className="flex items-center justify-between gap-2">
@@ -163,7 +190,7 @@ export function Chart({ chart }: { chart: ChartCard }) {
     </div>
     {!chart.labels.length || !chart.series.length ? <p className="text-sm text-muted">No figures for this period.</p>
       : table ? <DataTable label={chart.title} columns={["Period or group", ...chart.series.map(s => s.name)]} rows={chartRows(chart).map(([label, ...row]) => [String(label), ...row.map(n => value(chart, Number(n)))])} />
-      : chart.kind === "donut" ? <Donut chart={chart} /> : <Plot chart={chart} />}
+      : horizontal ? <HorizontalBars chart={chart}/> : chart.kind === "donut" ? <Donut chart={chart} /> : <Plot chart={chart} />}
     {chart.note && <p className="text-sm text-muted">{chart.note}</p>}
   </figure>;
 }
