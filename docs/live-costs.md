@@ -20,6 +20,27 @@ Each YouTube class lasts 90 minutes. Classes run on 26 days of a 30-day month. S
 | 8 | 100 | 2,027,520 | 30,507 | 1248 | 5.6 | 22.01 | 78.00 / 180 | requests, memory, origin, CPU | 2 GB · $12 |
 | 8 | 200 | 3,580,448 | 61,013 | 2496 | 9.9 | 31.46 | 78.00 / 180 | requests, memory, origin, CPU | 4 GB · $24 |
 
+## Measured hour with 100 students
+
+On 28 December 2026 the local classroom ran for 3,601.6 seconds. One teacher and 100 students used loopback HTTP, the classroom handlers and an in-memory PGlite database. The class had 20 questions, one poll with 100 votes and a two-minute outage for all students. All 100 returned and each accumulated over 30 minutes of attendance. There were no server errors or transport retries.
+
+| One 60-minute class | Simulation | Measured |
+| --- | ---: | ---: |
+| Student waits started | 5,493 | 4,574 |
+| Initial, reconnect and follow-up reads | 440 | 440 |
+| Student writes | 120 | 120 |
+| Teacher requests including notifications | 1,384 | 1,313 |
+| Total requests | 7,437 | 6,447 |
+| Student wait hours | 96.67 | 92.05 |
+
+The comparison uses the clock model in `tests/unit/live-load.test.ts` with 100 arrivals 300 ms apart, one question every three seconds from minute 10, the poll open from minute 20 to 21, and the outage from minute 30 to 32. The 58-minute connected window is an upper bound on time held. Arrivals, processing and gaps between reads reduce it. Multiple changes can reach a student in one response. The measured total was 13.3% below the simulated request count. Keep the longer 90-minute budget above for busier lessons.
+
+At peak, 100 student requests were open together. The 310 waits cancelled by clients during writes, the outage and shutdown are already included. The responses carried 34.65 MB of uncompressed JSON, including 18.05 MB for the teacher. The whole local process used 485 MiB at the start, 433 MiB on average and 557 MiB at its sampled peak. Its 140.25 CPU seconds include the clients, database and test runner. These figures exclude video, sign-in, page assets and hosting overhead.
+
+For one such hour on each of 26 days, budget **210,822 requests** including 43,200 timer calls, **2,393 student wait hours** and **0.90 GB** of classroom JSON. The sharing assumption below gives 104 allocated GB-hours. Teacher reads kept the database active throughout the outage. At 0.25 CU, that is 6.50 CU-hours of teaching, or about 7.04 with five idle minutes after each session. A continuous minute timer still implies 180 CU-hours. These are projections, not a hosted usage meter.
+
+To reproduce in PowerShell with no database URL configured, set `$env:LIVE_HOUR="1"` and run `npx vitest run tests/unit/live-hour.test.ts --maxWorkers=1 --reporter=verbose`. The last `LIVE_HOUR_RESULT` line contains timings, request counts, response bytes and memory samples.
+
 ## How to check the estimate
 
 - **Requests.** The local 200-student simulation counted 13,812 long waits, 400 initial and reconnect reads, 240 writes, 480 follow-up reads and 2,074 teacher requests. That gives 17,006 requests per lesson. For smaller rooms use 2,074 plus 74.66 per student. Add 43,200 calls to the jobs endpoint per month. A busy discussion, retries, logins, page assets, uploads and other school activity need extra headroom.
