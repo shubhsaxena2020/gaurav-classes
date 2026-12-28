@@ -84,7 +84,7 @@ export async function exercise(p,c,turn,snapshot,save,prior,fresh){
     if(process.env.WEB_EXAM==="8"){
       row.reopened=await p.getByTestId("assistant-user-msg").first().innerText();
       save(c.id,row);
-      if(row.reopened.trim()!==c.question)throw Error("Wrong thread for undo");
+      if(row.reopened.replace(/\s+Edit\s*$/,"").trim()!==c.question)throw Error("Wrong thread for undo");
     }
     const reverse=await turn(p,c.id+"-reverse",c.reverse);
     await act(reverse,true,after);
