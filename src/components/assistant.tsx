@@ -78,6 +78,7 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
   const [focus, setFocus] = useState(0);
   const [editing, setEditing] = useState(false);
   const cache = useRef(new Map<string, Msg[]>());
+  const channel = useRef<BroadcastChannel | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const [settled, setSettled] = useState<Record<string, Settled>>({});
   const [text, setText] = useState("");
@@ -157,6 +158,7 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
       const tail = next.at(-1);
       if (tail?.working) { setNotice(""); return false; }
       setMsgs(next);
+      if (tail?.role === "assistant") channel.current?.postMessage(thread);
       setNotice(!tail ? "This chat is no longer available." : tail.role === "user" && !tail.stopped ? "The reply was interrupted. Edit your message to try again." : "");
       return true;
     }, expired => {
@@ -186,7 +188,6 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
   }
   const retries = useRef(new Map<string, { reply: Reply; id: string; message: string; files: File[]; attachments: string[] }>());
   // Other tabs announce only an invalidation. Fetch all content under the current session.
-  const channel = useRef<BroadcastChannel | null>(null);
   useEffect(() => {
     if (!("BroadcastChannel" in window)) return;
     const updates = new BroadcastChannel("assistant-chats");
@@ -225,6 +226,7 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
       if (index < 0 || (!next[index].working && next[index + 1]?.role !== "assistant")) return true;
       retries.current.delete(thread);
       setMsgs(next);
+      if (!next[index].working) channel.current?.postMessage(thread);
       setNotice("");
       setText(value => value === failed.message ? "" : value);
       setFiles(value => value === failed.files ? [] : value);

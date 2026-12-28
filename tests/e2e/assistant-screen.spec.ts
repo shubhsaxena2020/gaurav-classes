@@ -501,3 +501,36 @@ test("history, copy, edit, retry and stop", async ({ page }) => {
   await button(page, "Delete chat").click();
   await expect(page.getByTestId("assistant-user-msg")).toHaveCount(0);
 });
+
+test("a dropped response restores one saved turn in both tabs and preserves a draft", async ({ page }) => {
+  await ask(page, "Suggest a short revision routine.");
+  await expect(button(reply(page), "Copy")).toBeVisible();
+  const other = await page.context().newPage();
+  try {
+    await other.goto("/assistant");
+    await expect(button(reply(other), "Copy")).toBeVisible();
+    await input(other).fill("A different follow-up");
+    await page.bringToFront();
+    const attempts: string[] = [];
+    await page.route("**/api/assistant/turn", async route => {
+      attempts.push(route.request().postDataJSON().clientId);
+      // The first request runs to completion on the server. Lose both responses.
+      if (attempts.length === 1) expect((await route.fetch()).ok()).toBe(true);
+      await route.abort("connectionreset");
+    });
+    await input(page).fill("How can I check my work?");
+    await button(page, "Send").click();
+    for (const tab of [page, other]) {
+      await expect(tab.getByTestId("assistant-user-msg")).toHaveCount(2);
+      await expect(tab.getByTestId("assistant-reply")).toHaveCount(2);
+      await expect(button(reply(tab), "Copy")).toBeVisible({ timeout: 15000 });
+    }
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0]).toBeTruthy();
+    expect(attempts[1]).toBe(attempts[0]);
+    await expect(input(other)).toHaveValue("A different follow-up");
+    await expect(input(page)).toHaveValue("");
+    await page.reload();
+    await expect(page.getByTestId("assistant-reply")).toHaveCount(2);
+  } finally { await other.close(); }
+});
