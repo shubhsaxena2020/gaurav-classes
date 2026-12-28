@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { checkedAnswer, checkNumbers, cleanLinks, recordQuestion, webAnswer } from "@/server/ai/agent/answer";
+import { checkedAnswer, checkNumbers, cleanLinks, recordClaim, webAnswer } from "@/server/ai/agent/answer";
 import { displayDates } from "@/server/ai/agent/display-text";
 
 import { nextSteps, chooseStep } from "@/server/ai/agent/next-steps";
@@ -127,7 +127,13 @@ it("requires a page for a public figure and keeps its link alongside it", () => 
   expect(webAnswer("Open the official notification (PDF)", pages)).toContain("couldn’t verify");
   expect(webAnswer("[Official notice](https://example.org/notice)", pages)).toContain("couldn’t verify");
 });
-it.each(["Total collected here?", "How many students do we have?", "My attendance percentage?", "When is her fee due?"])("recognises ungrounded records in %s", s => expect(recordQuestion(s)).toBe(true));
+it.each(["₹9,480", "We have 37 students.", "91.2%", "Fees are due 8 January 2027."])("checks the proposed claim %s", s => expect(recordClaim(s)).toBe(true));
+it("keeps supplied links and drops a stranded label with a fabricated address", () => {
+  const answer = "Official website: https://ssc.gov.in/\nDownload: https://unread.example/file";
+  expect(cleanLinks(answer, [], "Check https://ssc.gov.in please.")).toBe("Official website: https://ssc.gov.in/");
+  expect(cleanLinks("See https://unread.example/file", [], "https://unread.example/")).toBe("See");
+  expect(recordClaim("Add 3 to both sides to get 12.")).toBe(false);
+});
 
 it("groups rupees without changing paise or other numbers", () => {
   expect(indianMoney("₹997,700.25 and ₹-145000, receipt 123456")).toBe("₹9,97,700.25 and ₹-1,45,000, receipt 123456");

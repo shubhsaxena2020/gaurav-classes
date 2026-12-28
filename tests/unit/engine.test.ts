@@ -184,7 +184,8 @@ describe("streaming assistant", () => {
     expect(evidence).toMatch(/unfiltered_totals.*"overdue":[1-9]/);
   });
 
-  it.each([["Go to **Notices** to read the updates.", "/notices"], ["Open your **Timetable** for this week.", "/timetable"]])(
+  it.each([["Go to **Notices** to read the updates.", "/notices"], ["Open your **Timetable** for this week.", "/timetable"],
+    ["Your centre messages are on the **Inbox**.", "/inbox"], ["**Notices**", "/notices"]])(
     "attaches the permitted page for directions in a formatted reply", async (content, href) => {
       const reply = await runTurn({ ...ctx(student), llm: { name: "test", model: "test", async chat() {
         return { content, toolCalls: [] };
@@ -248,6 +249,21 @@ describe("streaming assistant", () => {
     };
     expect(total(grouped)).toBe(total(daily));
     expect(JSON.stringify(grouped.cards)).toMatch(/batch/i);
+  });
+
+  it("shows a graph beside a single-chart PDF using the same result", async () => {
+    await clearHistory(db, owner.userId);
+    const calls = [
+      { name: "query_data", arguments: JSON.stringify({ dataset: "fees", group_by: ["batch"], measures: [{ column: "balance", fn: "sum" }] }) },
+      { name: "make_file", arguments: JSON.stringify({ title: "Balances", format: "pdf",
+        blocks: [{ type: "chart", ref: "R1", label: "batch", kind: "bar", values: ["sum_balance"] }] }) },
+    ];
+    const result = await runTurn({ ...ctx(owner), llm: { name: "test", model: "test", async chat() {
+      const fn = calls.shift();
+      return fn ? { content: null, toolCalls: [{ id: fn.name, type: "function" as const, function: fn }] }
+        : { content: "Here is the graph.", toolCalls: [] };
+    } } }, "Chart balances by batch");
+    expect(result.cards.map(c => c.type)).toEqual(expect.arrayContaining(["file", "chart"]));
   });
 
   it("keeps the completed active batch count if the writing call times out", async () => {
