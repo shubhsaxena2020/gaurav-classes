@@ -106,6 +106,19 @@ async function undo(){
   expect(await pupils()).toHaveLength(0);
   expect(await members()).toHaveLength(0);
 }
+it("confirms exactly the 47 valid students once through the single attachment preview",async()=>{
+  expect(toolByName("preview_attached_students")).toBeUndefined();
+  const file=await upload([["Name","Mobile","Group"],...Array.from({length:47},(_,i)=>["Import A"+i,9780000000+i,"New group"]),
+    ["Import Missing","","New group"],["Import A0",9780000000,"New group"],["Import Wrong",9760000000,"Unknown group"]]);
+  const files:string[]=[];
+  const preview=await turn(file,files);
+  expect(JSON.stringify(preview.preview)).toContain("47 correct students, leave out 3");
+  expect((await correctionGrid(files)).slice(3).map(row=>row[0])).toEqual(["49","50","51"]);
+  expect(await members()).toHaveLength(0);
+  expect(await confirmPending(db,scope,preview.actionId)).toMatchObject({ok:true});
+  expect(await members()).toHaveLength(47);
+  await undo();
+});
 it("shows ten bad rows and exports all 200, without offering an empty import",async()=>{
   const file=await upload([["Name","Mobile"],...Array.from({length:200},(_,i)=>["Import "+i,""])]);
   const files:string[]=[];
