@@ -269,6 +269,7 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
       const reply = await requestTurn(message, attached, signal, update, id, attachments, conversation, resume ? previous.reply : undefined, activity);
       if (signal.aborted) return;
       update(reply);
+      if (!reply.error && !reply.offline) void import("./assistant-history").catch(() => {});
       if (!reply.offline && !reply.error) channel.current?.postMessage(conversation);
       if (reply.offline || reply.error) {
         retries.current.set(conversation, { reply, id, message, files: attached, attachments });
@@ -342,6 +343,14 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
           {status === undefined ? "Checking…" : status ? "Offline" : "Connected"}
         </span>
         <div className="ml-auto" />
+        {away && <button aria-label="Latest message" title="Latest message" className="grid min-w-11 place-items-center rounded-full text-brand hover:bg-brand-tint" onClick={() => {
+          follow.current = true;
+          setAway(false);
+          if (log.current) {
+            log.current.scrollTop = log.current.scrollHeight;
+            log.current.focus({ preventScroll: true });
+          }
+        }}><ArrowDown size={19} aria-hidden /></button>}
         {compact && <Link className="grid size-10 place-items-center rounded-xl text-muted hover:bg-surface-2" href="/assistant" aria-label="Open full chat" title="Open full chat"><ArrowUpRight size={19} aria-hidden /></Link>}
         <Button variant="ghost" className="min-w-11 px-2" title="Past chats" disabled={clearing || !loaded} onClick={() => setHistory(true)}>
           <History size={17} aria-hidden /> <span className="@max-[21rem]:sr-only">Past chats</span>
@@ -352,7 +361,7 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
       </div>
       {history && <PastChats open chats={chats} pick={selectChat} change={changeChat} close={() => setHistory(false)} />}
       <span className="sr-only" aria-live="polite" aria-atomic="true">{waiting ? "Still working" : pending ? last?.role === "assistant" && last.steps.findLast(s => s.status === "running")?.label || "Reading your request" :
-        last?.role === "assistant" ? last.stopped ? "Stopped" : last.error ? "Reply interrupted" : "Reply ready" : ""}</span>
+        last?.role === "assistant" ? last.stopped ? "Stopped" : last.offline ? "Assistant offline" : last.error ? "Reply interrupted" : "Reply ready" : ""}</span>
       {clearing && <p role="status" className="py-2 text-sm">Opening chat…</p>}
       {notice && <p role="alert" className="mb-2 text-sm text-warn">{notice}</p>}
       {status && <div role="alert" className="mb-3 flex items-center justify-between gap-2 rounded-xl bg-warn-tint px-3 py-2 text-sm text-warn">
@@ -406,11 +415,6 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
           ))}
           {waiting && <WorkSteps steps={[{ id: "resume", label: "Still working", status: "running" }]} pending />}
         </div>
-        {away && <button aria-label="Latest message" title="New messages" className="absolute bottom-1 right-2 grid size-11 place-items-center rounded-full border border-line bg-surface text-brand shadow-pop" onClick={() => {
-          follow.current = true;
-          setAway(false);
-          if (log.current) log.current.scrollTop = log.current.scrollHeight;
-        }}><ArrowDown size={19} aria-hidden /></button>}
       </div>}
       <div className={active ? "max-h-[65%] shrink-0 overflow-y-auto px-1 pt-3" : "my-auto overflow-y-auto px-1 py-4"}>
         {loaded && !active && day && <p className="mb-2 text-center text-sm font-semibold text-brand">{new Date(day.date + "T12:00:00+05:30").toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Kolkata" })} · {day.count} {day.count === 1 ? "class" : "classes"} today</p>}

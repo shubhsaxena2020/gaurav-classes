@@ -57,9 +57,11 @@ const trimAddress = (url: string) => url.replace(/[.,;!?]+$/, "");
 // Only link destinations we can account for. A caption is useful even without a link.
 function answerText(text: string, { role, cards, question }: AnswerContext = {}, links?: ReactNode[]) {
   const sources = new Set(question?.match(web)?.map(trimAddress));
+  for (const url of sources) if (URL.canParse(url)) sources.add(new URL(url).href);
   const files = new Set<string>();
   for (const card of cards ?? []) {
     if (card.type === "sources") for (const item of card.items) sources.add(item.url);
+    if (card.type === "link") sources.add(card.href);
     if (card.type === "file") files.add(card.href);
   }
   function link(url: string, caption = "") {
