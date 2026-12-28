@@ -1,3 +1,4 @@
+import { performance as teachingPerformance } from "./datasets/performance";
 import { choice } from "./optional";
 import { z } from "zod";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -239,6 +240,12 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     table("Weekly timetable", [...grid.values()], "time " + days.join(" "));
     const [lessons, tests, assignments] = await Promise.all([classHistory(ctx, id), mine("tests", "teacher_id"), mine("homework", "teacher_id")]);
     const history = lessons.filter(r => r.date <= today && (r.status === "completed" || r.status === "cancelled" || r.students != null)).sort(order);
+    const review=await teachingPerformance(ctx,name,{teacherId:id,history});
+    highlights.monthly={rows:review.rows,change:review.change,next:review.next,basis:review.note};
+    table("Monthly comparison",review.rows,"period attendance:percent absent:number counted:number marks:percent attempts:number",review.note);
+    const comparison=card.sections.pop()!;
+    comparison.chart=review.chart;
+    card.sections.unshift({heading:"Needs attention",text:review.change+" "+review.next},comparison);
     const completed = history.filter(h => h.status === "completed");
     const recorded = completed.length || history.some(h => h.students != null);
     stats("Classes taken", recorded ? completed.length : "Not recorded");

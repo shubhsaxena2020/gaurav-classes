@@ -1,3 +1,5 @@
+import { batchReport } from "./datasets/performance";
+import { explain, weekdays, whyTopics } from "./datasets/explain";
 import { choice, unused } from "./optional";
 import { advice, adviceTopics } from "./advice";
 import { review, reviews } from "./analysis";
@@ -12,7 +14,8 @@ import type { Row } from "./datasets/base";
 import { defineTool, registerTool } from "./tools";
 
 const topics = ["dues", "attendance", "risk", "topics", "batches", "enquiries", "homework", "classes"] as const;
-const schema = z.strictObject({ topic: choice([...topics,...reviews,...adviceTopics]),
+const schema = z.strictObject({ topic: choice([...topics,...reviews,...adviceTopics,"batch_report",...whyTopics]),
+  split:choice(["batch","person","day","mode","topic"]), weekday:choice(weekdays),
   batches:unused(z.array(z.string()).min(1)), teachers:unused(z.array(z.string()).min(1)), period: choice(["today", "this_month", "month"]) });
 const total = (rows: Row[], key: string) => rows.reduce((sum, r) => sum + Number(r[key]), 0);
 const by = (rows: Row[], key: string) => Map.groupBy(rows, (r) => String(r[key] ?? "self"));
@@ -214,8 +217,11 @@ registerTool(
     perm: "assistant.use",
     untrustedText: true,
     schema,
-    description: "Only on request, show what needs attention today or this month. Never run on a greeting. For owners use retention for possible departures, exam_support for revision, collections for month-to-date changes, staffing for a second teacher, viability for keeping batches, batch_comparison or teacher_comparison for fair turnout. Supply exact batches or teachers when named. Use money for monthly and batch dues vs collected, repeated late payments and next 30 days, teaching for weaker batches, topics, common mistakes and missing cover or registers, students for calls and improvement, growth for enquiry sources, joins and seats.",
+    description: "Use batch_report with one batch for how it is doing. For why questions use why_collections (split by batch, mode, day or person), why_attendance (weekday and split by batch or person) or why_marks (split by topic). Only on request, show what needs attention today or this month. Never run on a greeting. For owners use retention for possible departures, exam_support for revision, collections for month-to-date changes, staffing for a second teacher, viability for keeping batches, batch_comparison or teacher_comparison for fair turnout. Supply exact batches or teachers when named. Use money for monthly and batch dues vs collected, repeated late payments and next 30 days, teaching for weaker batches, topics, common mistakes and missing cover or registers, students for calls and improvement, growth for enquiry sources, joins and seats.",
     async prepare(ctx, q) {
+      if(q.topic==="batch_report") return batchReport(ctx,q.batches);
+      const why=whyTopics.find(t=>t===q.topic);
+      if(why) return explain(ctx,why,q);
       const decision = adviceTopics.find(t => t === q.topic);
       if (decision) return advice(ctx,decision,q.batches,q.teachers);
       const reviewTopic = reviews.find(t => t === q.topic);
