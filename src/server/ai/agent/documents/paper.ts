@@ -66,7 +66,7 @@ export const loadPaper = (ctx: ToolCtx, block: Questions) => paperReader(ctx)(bl
 
 type Snapshot = Awaited<ReturnType<typeof getTestForStaff>>;
 export type Item = Pick<Snapshot["questions"][number], "type" | "subjectName" | "marks" | "negative" | "options" | "answer" | "body" | "explanation"> & {
-  written?: boolean; questionId?: string | null; newInput?: Pick<import("@/server/tests").QuestionInput, "branchId" | "subjectId" | "chapter" | "difficulty">;
+  section?: string; written?: boolean; questionId?: string | null; newInput?: Pick<import("@/server/tests").QuestionInput, "branchId" | "subjectId" | "chapter" | "difficulty">;
 };
 export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
   questions: Item[],
@@ -76,7 +76,7 @@ export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
   const out: Paper["questions"] = [];
   const review: number[] = [];
   const penalties = new Map<number, number[]>();
-  const sections = Map.groupBy(questions, q => [q.subjectName,
+  const sections = Map.groupBy(questions, q => [q.section ?? q.subjectName,
     { mcq_single: "Choose one", mcq_multi: "Choose all that apply", numeric: "Numerical answers" }[q.type]].filter(Boolean).join("  ·  "));
   for (const [label, group] of sections) {
     const marks = group.reduce((s, q) => s + q.marks, 0) / 100;
@@ -131,7 +131,7 @@ export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
   return { type: "paper", title: test.title + " · Set " + set, each, minutes: test.durationMin, marks: questions.reduce((n, q) => n + q.marks, 0) / 100,
     warning: !block.bank && review.length ? "Check saved answers for questions " + review.join(", ") : undefined,
     origin: block.bank ? { bank: questions.length - review.length, written: review.length, review } : undefined,
-    rough: block.rough_work ?? block.bank?.bilingual, sheetOnly: block.omr_only, sheet: !block.key_only && block.answer_sheet, keyOnly: block.key_only, penalty, questions: out };
+    rough: block.rough_work ?? block.bank?.bilingual, sheetOnly: block.omr_only, sheet: !block.key_only && block.answer_sheet, keyOnly: block.key_only, solutions: block.solutions, penalty, questions: out };
 }
 
 export const fields = ["Name _____________________________________      Roll no. ____________________",

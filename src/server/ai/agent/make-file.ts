@@ -103,12 +103,19 @@ export async function makeFile(ctx: ToolCtx & { revisionLabel?: string; parentId
     : warning ? { ...card, title: card.title + " · " + warning } : card;
   if (question.type === "questions" && !question.key_only && question.with_answers) {
     const separate = args.format === "pdf" && question.answer_sheet && ctx.emit;
-    const paper: Spec = { ...args, blocks: [{ ...question, with_answers: false, answer_sheet: separate ? false : question.answer_sheet }] };
+    const paper: Spec = { ...args, blocks: [{ ...question, with_answers: false, solutions: undefined, answer_sheet: separate ? false : question.answer_sheet }] };
     const key: Spec = { ...args, blocks: [{ ...question, key_only: true, with_answers: false }] };
+    if (question.solutions === "separate" && !ctx.emit) throw new UserError("Request the separate solutions from chat.");
     const answers = await resolveSpec(key, results, ctx.now, readPaper);
     const answerKey = await createFile(ctx, answers, args.format, { spec: key, sources: [], edition: state.edition });
+    if (question.solutions === "separate") {
+      const worked: Spec = { ...args, blocks: [{ ...question, solutions: "only", key_only: true, with_answers: false }] };
+      const solutions = await resolveSpec(worked, results, ctx.now, readPaper);
+      const card = await createFile(ctx, solutions, args.format, { spec: worked, sources: [], edition: state.edition });
+      ctx.emit?.({ type: "card", card });
+    }
     if (separate) {
-      const sheet: Spec = { ...args, blocks: [{ ...question, with_answers: false, omr_only: true }] };
+      const sheet: Spec = { ...args, blocks: [{ ...question, with_answers: false, solutions: undefined, omr_only: true }] };
       const omr = await resolveSpec(sheet, results, ctx.now, readPaper);
       const card = await createFile(ctx, omr, args.format, { spec: sheet, sources: [], edition: state.edition });
       separate({ type: "card", card });

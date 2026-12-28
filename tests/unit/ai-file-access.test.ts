@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb, type DB } from "@/db";
-import { agentWork, aiChatMessages, enrolments, students, testQuestions, tests as exams } from "@/db/schema";
+import { createPending, confirmPending } from "@/server/ai/agent/pending";
+import { questions, subjects, agentWork, aiChatMessages, enrolments, students, testQuestions, tests as exams } from "@/db/schema";
 import { DEMO_IDS } from "@/db/seed";
 import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope, type Scope } from "@/server/scope";
@@ -250,6 +251,50 @@ describe("private assistant downloads", () => {
         { type: "blank_table", caption: "Payment", columns: ["Date", "Mode"], rows: 2 }, { type: "signatures", labels: ["Received by"] }] });
     expect(draft.title).toContain("Please check the wording");
     expect(await file.prepare(ctx(owner), file.schema.parse({ edit: {}, format: "pdf" }))).toMatchObject({ card: { format: "pdf" } });
+  });
+  it("keeps both 100-question sets, marking keys, solutions and confirmed online picks together", async () => {
+    vi.mocked(assistantContext).mockResolvedValue({ db, scope: owner, child: undefined, ip: "" });
+    const [maths] = (await db.select().from(subjects).where(eq(subjects.programmeId, DEMO_IDS.progJunior))).filter(s => s.name === "Maths");
+    const chapters = ["Linear equations with constants", "Linear equations with brackets"];
+    const bank = Array.from({ length: 100 }, (_, i) => {
+      const a = i % 8 + 2, b = Math.floor(i / 8) + 2, x = (i * 7) % 29 + 2;
+      const rhs = i < 50 ? a * x + b : a * (x + b);
+      const body = "Solve " + (i < 50 ? a + "x + " + b : a + "(x + " + b + ")") + " = " + rhs + ".";
+      const options = [x + 1, x - 1, x, x + 2].map(v => "x = " + v);
+      const explanation = i < 50 ? "Subtract " + b + " to get " + a + "x = " + (rhs - b) + ". Divide by " + a + "."
+        : "Divide by " + a + " to get x + " + b + " = " + (rhs / a) + ". Subtract " + b + ".";
+      return { branchId: DEMO_IDS.geeta, subjectId: maths.id, type: "mcq_single" as const, chapter: chapters[Number(i >= 50)],
+        body, options, answer: { options: [2] }, explanation: explanation + " So x = " + x + "." };
+    });
+    await db.insert(questions).values(bank);
+    const context = { ...ctx(owner), results: new WorkResults() };
+    const extras: unknown[] = [];
+    const card = await makeFile({ ...context, emit: e => { if (e.type === "card") extras.push(e.card); } },
+      { title: "Linear equations", format: "pdf", blocks: [{ type: "questions", sets: ["A", "B"], with_answers: true,
+        solutions: "separate", bank: { batch: DEMO_IDS.batchGnMaths10, minutes: 90,
+          sections: chapters.map(chapter => ({ subject: "Maths", chapter, count: 50, marks: 2, negative: .5 })) } }] });
+    if (!("answerKey" in card)) throw Error("No key");
+    expect(extras).toMatchObject([{ type: "file", title: "Worked solutions" }]);
+    expect(card.answerKey.title).toBe("Answer key");
+    const id = card.href.split("/").pop()!;
+    const draft = await onlineDraftAction(id, new Date(Date.now() + 86400000).toISOString(), new Date(Date.now() + 172800000).toISOString());
+    if (!("testId" in draft)) throw Error(draft.error);
+    const [test] = await db.select().from(exams).where(eq(exams.id, draft.testId));
+    expect(test.status).toBe("draft");
+    const picks = await db.select().from(testQuestions).where(eq(testQuestions.testId, test.id)).orderBy(testQuestions.ord);
+    expect(picks).toHaveLength(100);
+    expect(picks.every(q => q.marks === 200 && q.negative === 50)).toBe(true);
+    expect(picks.map(q => q.body).sort()).toEqual(bank.map(q => q.body).sort());
+    const preview = await toolByName("publish_test")!.prepare(context, { test: test.title });
+    if (preview.kind !== "preview") throw Error(JSON.stringify(preview));
+    const pending = await createPending(db, owner, "publish_test", preview.payload, preview.preview);
+    expect((await db.select().from(exams).where(eq(exams.id, test.id)))[0].status).toBe("draft");
+    const confirmed = await confirmPending(db, owner, pending.actionId);
+    expect(confirmed).toMatchObject({ ok: true });
+    expect((await db.select().from(exams).where(eq(exams.id, test.id)))[0].status).toBe("published");
+    await db.delete(exams).where(eq(exams.id, draft.testId));
+    await db.delete(questions).where(eq(questions.chapter, chapters[0]));
+    await db.delete(questions).where(eq(questions.chapter, chapters[1]));
   });
   it("reuses the exact bank selection, supports another set and saves a hidden online draft", async () => {
     const context = { ...ctx(owner), results: new WorkResults() };

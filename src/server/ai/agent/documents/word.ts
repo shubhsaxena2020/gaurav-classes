@@ -128,11 +128,13 @@ export async function word(doc: DocumentSpec): Promise<Output> {
         note(signatures);
       }
     }
-    if (p.keyOnly) {
+    if (p.keyOnly && p.solutions !== "only") {
       note(p.title);
       heading("Quick marking key");
       children.push(table(keyRows(p), [], true));
-      heading(p.title + " · Solutions", true);
+    }
+    if (p.keyOnly && p.solutions !== "separate") {
+      heading(p.title + " · Solutions", p.solutions !== "only");
       for (let i = 0; i < p.questions.length; i += 2) {
         const row = p.questions.slice(i, i + 2).map(q => q.solution!);
         if (row.some(s => s.length > 700)) row.forEach(s => paragraph(notation(s)));

@@ -66,6 +66,7 @@ export const fileSpec = z.strictObject({
     z.strictObject({ type: z.literal("questions"), batch: unused(short), test: unused(short).describe("Saved test title or ID"),
       bank: group(section.partial().extend({ subject: unused(short), count: unused(section.shape.count), batch: short, bilingual: z.boolean().optional().describe("Bank only, English and Hindi side by side"), pattern: choice(["SSC CGL Tier 1"]),
         sections: unused(z.array(section).min(1).max(12)), minutes: unused(z.number().int().min(1).max(600)) })),
+      solutions: choice(["separate", "only"]).describe("Use separate with with_answers for three files, or only for worked solutions alone."),
       with_answers: z.boolean().optional().describe("Also deliver a separate answer key. Never puts answers in the paper."),
       sets: unused(z.array(z.enum(["A", "B", "C", "D"])).min(1).max(4)), rough_work: z.boolean().optional(),
       omr_only: unused(z.boolean()), answer_sheet: z.boolean().optional(), key_only: z.boolean().optional().describe("Make a separate staff answer key with solutions") }),
@@ -95,7 +96,7 @@ export const fileRequest = fileSpec.partial({ format: true, title: true, blocks:
 });
 type Input = Spec["blocks"][number];
 export type Questions = Extract<Input, { type: "questions" }>;
-export type Paper = { type: "paper"; title: string; minutes: number; marks: number; each?: number; sheetOnly?: boolean; sheet?: boolean; rough?: boolean; keyOnly?: boolean; penalty: string;
+export type Paper = { type: "paper"; title: string; minutes: number; marks: number; each?: number; sheetOnly?: boolean; sheet?: boolean; rough?: boolean; keyOnly?: boolean; solutions?: "separate" | "only"; penalty: string;
   warning?: string;
   origin?: { bank: number; written: number; review: number[]; repeated?: number; pattern?: string };
   questions: { section: string; stem: string; options: string[]; hindi?: { stem: string; options: string[] }; answer?: string; solution?: string }[] };
@@ -358,6 +359,8 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
         break;
       }
       case "questions":
+        if (b.solutions === "only") b.key_only = true;
+        if (b.solutions === "separate" && !b.with_answers && !b.key_only) throw new UserError("Choose with_answers to make a separate key and solutions.");
         if (b.omr_only && (spec.format !== "pdf" || b.key_only || b.with_answers)) throw new UserError("Use omr_only by itself for a PDF response sheet.");
         if (!["docx", "pdf"].includes(spec.format)) throw new UserError("Choose PDF or Word for a test paper.");
         if (spec.blocks.length !== 1) throw new UserError("Use one questions block per file. Make a separate answer key.");
@@ -372,11 +375,19 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
       default: add(b);
     }
   }
+  // When the supplied first heading already names the deck, its short introduction belongs on the cover.
+  const opening = spec.blocks[0];
+  let subtitle = spec.subtitle;
+  if (spec.format === "pptx" && opening.type === "heading" && opening.text === spec.title &&
+      blocks[0]?.type === "paragraph" && blocks[0].text.length <= 150 && blocks[1]?.type === "heading") {
+    subtitle = [...new Set([subtitle, blocks[0].text].filter(Boolean))].join("\n");
+    blocks.shift();
+  }
   const first = blocks[0];
   const letters = ["fee_reminders", "balance_reminders"].includes(spec.blocks[0].type) && first?.type === "heading";
   const print = !letters && ["pdf", "docx"].includes(spec.format) ? printLayout(spec, blocks, formatDate(todayIST(now))) : undefined;
-  return { print, title: first?.type === "paper" ? (first.keyOnly ? "Answer key and solutions" : first.sheetOnly ? "OMR answer sheet" : "Question paper") : letters ? "Fee reminders" : readableMonths(spec.title),
-    subtitle: first?.type === "paper" || letters || !spec.subtitle ? undefined : displayDates(spec.subtitle), date: formatDate(todayIST(now)), blocks,
+  return { print, title: first?.type === "paper" ? (first.keyOnly ? first.solutions === "only" ? "Worked solutions" : first.solutions ? "Answer key" : "Answer key and solutions" : first.sheetOnly ? "OMR answer sheet" : "Question paper") : letters ? "Fee reminders" : readableMonths(spec.title),
+    subtitle: first?.type === "paper" || letters || !subtitle ? undefined : displayDates(subtitle), date: formatDate(todayIST(now)), blocks,
     letters: letters ? spec.half_page ? "half" : "full" : undefined, landscape: spec.blocks.some(b => b.type === "attendance_register" || b.type === "table" && b.register_month) || spec.landscape };
 }
 

@@ -339,7 +339,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
         para(signatures, 10);
       }
     }
-    if (p.keyOnly) {
+    if (p.keyOnly && p.solutions !== "only") {
       para(p.title, 11, true, teal);
       para("Quick marking key", 14, true, teal);
       for (const row of keyRows(p)) {
@@ -347,14 +347,16 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
         row.forEach((answer, j) => text(answer, margin + j * w / row.length, y, w / row.length - 4, 10, true));
         y += 18;
       }
-      if (p.questions.length > 10) page(false);
+    }
+    if (p.keyOnly && p.solutions !== "separate") {
+      if (p.solutions !== "only" && p.questions.length > 10) page(false);
       else y += 10;
       para(p.title + "  /  Solutions", 14, true, teal);
       questionText = true;
       const width = (w - 20) / 2;
       for (let i = 0; i < p.questions.length; i += 2) {
         const pair = p.questions.slice(i, i + 2);
-        const h = Math.max(...pair.map(q => height(q.solution!, width, 9.5))) + 9;
+        const h = Math.max(...pair.map(q => height(q.solution!, width, 9.5))) + 7;
         if (h > bottom - 60) {
           pair.forEach(q => para(q.solution!, 10));
           continue;
