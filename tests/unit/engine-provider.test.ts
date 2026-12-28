@@ -1,10 +1,49 @@
 import { describe, expect, it, vi } from "vitest";
-import { gatewayUp, openAiChat, resetGatewayProbe } from "@/server/ai/agent/llm";
+import { agentConfigFromEnv, chatAvailable, gatewayUp, openAiChat, resetGatewayProbe } from "@/server/ai/agent/llm";
 
 const ok = () => Response.json({ choices: [{ message: { content: "Hello" } }] });
 const config = { baseUrl: "https://model.test/v1", apiKey: "test", model: "primary" };
 
 describe("assistant provider", () => {
+  const backup = { baseUrl: "https://spare.test/v1", apiKey: "spare-fixture", model: "reserve" };
+
+  it("requires a complete spare on a listed origin", () => {
+    const env = { NODE_ENV: "production" as const, AI_BASE_URL: config.baseUrl, AI_API_KEY: config.apiKey, AI_MODEL: config.model,
+      AI_ALLOWED_ORIGINS: "https://model.test", AI_BACKUP_BASE_URL: backup.baseUrl, AI_BACKUP_API_KEY: backup.apiKey, AI_BACKUP_MODEL: backup.model };
+    expect(agentConfigFromEnv(env)?.backup).toBeUndefined();
+    env.AI_ALLOWED_ORIGINS += ",https://spare.test";
+    expect(agentConfigFromEnv(env)?.backup).toEqual(backup);
+    expect(agentConfigFromEnv({ ...env, AI_BACKUP_MODEL: "" })?.backup).toBeUndefined();
+  });
+
+  it.each([401, 402, 403, 429, 503, "network"])("switches connections after %s without sharing credentials or headers", async status => {
+    const calls: string[] = [];
+    const llm = openAiChat({ ...config, extraHeaders: { "X-Session": "primary" }, backup }, async (url, init) => {
+      const headers = new Headers(init?.headers);
+      calls.push(String(url));
+      if (url === backup.baseUrl + "/chat/completions") {
+        expect(headers.get("Authorization")).toBe("Bearer " + backup.apiKey);
+        expect(headers.has("X-Session")).toBe(false);
+        expect(JSON.parse(String(init?.body)).model).toBe(backup.model);
+        return ok();
+      }
+      expect(headers.get("Authorization")).toBe("Bearer " + config.apiKey);
+      if (typeof status !== "number") throw new TypeError();
+      return new Response(null, { status });
+    });
+    expect((await llm.chat([])).content).toBe("Hello");
+    expect(calls).toHaveLength(status === 503 || status === "network" ? 3 : 2);
+  });
+
+  it("stays available when only the second account on the same gateway works", async () => {
+    resetGatewayProbe();
+    const route = { ...backup, baseUrl: config.baseUrl };
+    const fetcher: typeof fetch = async (_, init) => new Response(null, {
+      status: new Headers(init?.headers).get("Authorization") === "Bearer " + backup.apiKey ? 200 : 401,
+    });
+    expect(await chatAvailable({ ...config, backup: route }, fetcher)).toBe(true);
+  });
+
   it("retries a failed probe once", async () => {
     resetGatewayProbe();
     const fetcher = vi.fn().mockRejectedValueOnce(new Error()).mockResolvedValueOnce(new Response());

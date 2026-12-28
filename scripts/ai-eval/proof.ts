@@ -14,14 +14,21 @@ const questions = [
   "UP Police SI 2026 vacancies and last date",
   "make a one page handout on percentage tricks with 10 practice questions",
   "which NDA exam dates are announced for 2027",
+  "How many posts are there in the new SSC CGL notification?",
+  "What was the last IBPS PO cut-off?",
+  "What is the full form of SSC? Check on https://ssc.gov.in/ and give the link.",
 ];
 
 async function main() {
-  const dir = "../gc-logs/web-round4/";
+  const teacher = process.argv.includes("--teacher");
+  const dir = teacher ? "../gc-logs/web-round5/teacher/" :
+    process.argv.includes("--fifth") ? "../gc-logs/web-round5/research/" : "../gc-logs/web-round4/";
   mkdirSync(dir, { recursive: true });
   const model = openAiChat(agentConfigFromEnv()!);
-  const { db, scopes: { owner: scope } } = await sample();
-  for (const n of (process.argv.length > 2 ? process.argv.slice(2).map(Number) : [1,2,3,4,5,6])) {
+  const { db, scopes } = await sample();
+  const scope = teacher ? scopes.teacher : scopes.owner;
+  const picks = process.argv.slice(2).filter(s => !s.startsWith("--")).map(Number);
+  for (const n of (picks.length ? picks : [1,2,3,4,5,6])) {
     const question = questions[n-1];
     await clearHistory(db, scope.userId);
     const evidence = new Set<string>();

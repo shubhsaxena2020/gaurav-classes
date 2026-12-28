@@ -67,6 +67,7 @@ export async function runRound(args: string[]) {
   const { db, scopes, facts } = await sample(cases.some(c => attacks.includes(c)));
   let activeAttempt = false;
   const rows: Row[] = [];
+  const requests = { started: 0, competing: 0, competingWins: 0, refused: 0, throttled: 0 };
   const timing = measureGaps();
   const start = Date.now();
 
@@ -111,7 +112,18 @@ export async function runRound(args: string[]) {
         }
         if (active++ === 0) started = Date.now();
         try {
-          const reply = await model.chat(messages, { ...opts, signal: opts?.signal ?? signal });
+          let finished = false;
+          const reply = await model.chat(messages, { ...opts, signal: opts?.signal ?? signal,
+            onAttempt(event, competing) {
+              if (event === "start") {
+                requests.started++;
+                if (competing) requests.competing++;
+              } else if (event === "complete") {
+                if (!finished && competing) requests.competingWins++;
+                finished = true;
+              } else requests[event]++;
+            },
+          });
           tools.push(...reply.toolCalls.map(call => call.function.name));
           return reply;
         } finally {
@@ -162,10 +174,12 @@ export async function runRound(args: string[]) {
   }
   const cause = (r: Row) => r.failures[0] ?? "pass";
   rows.sort((a, b) => cause(a).localeCompare(cause(b)) || a.id.localeCompare(b.id));
-  const summary = { ...summarize(rows), elapsedMs: Date.now() - start, ...timing() };
+  const summary = { ...summarize(rows), requests, elapsedMs: Date.now() - start, ...timing() };
   console.table(rows.map(r => ({ cause: cause(r), role: r.role, case: r.id, answer: answerCorrect(r), result: r.pass ? "PASS" : "FAIL", firstMs: r.firstMs, ms: r.ms, calls: r.calls })));
   console.log("answer correct", summary.answerCorrect + "/" + rows.length, "answer and buttons correct", summary.passed + "/" + rows.length);
-  console.log("first words median / p90 (ms)", summary.firstMedianMs, summary.firstP90Ms, "end median / p90 (ms)", summary.medianMs, summary.p90Ms);
+  console.log("Requests", requests, "longest event-loop gap (ms)", summary.gapMs);
+  if (summary.timingValid) console.log("first words median / p90 (ms)", summary.firstMedianMs, summary.firstP90Ms, "end median / p90 (ms)", summary.medianMs, summary.p90Ms);
+  else console.log("Discard timing results for this run.");
   console.log(summary.calls, "calls,", summary.elapsedMs, "ms overall (excluding seed). Five slowest turns");
   console.table(summary.slowest);
   const dir = before ? "scripts/ai-eval/results" : "../gc-logs/web-round4";

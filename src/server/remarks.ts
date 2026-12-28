@@ -89,7 +89,7 @@ export async function listRemarks(db: DB, scope: Scope, opts: { studentId?: stri
 }
 
 /** What a parent sees about their child: every remark from every teacher. A student login gets nothing (remarks are not shown to the student). */
-export async function familyRemarks(db: DB, ctx: StudentContext, role: "student" | "parent", limit = 30): Promise<Remark[]> {
+export async function familyRemarks(db: DB, ctx: StudentContext, role: "student" | "parent", limit: number | "all" = 30): Promise<Remark[]> {
   if (role !== "parent") return [];
   const rows = await db
     .select({ r: teacherRemarks, studentName: students.name })
@@ -97,6 +97,6 @@ export async function familyRemarks(db: DB, ctx: StudentContext, role: "student"
     .innerJoin(students, eq(students.id, teacherRemarks.studentId))
     .where(and(eq(teacherRemarks.studentId, ctx.studentId), isNull(teacherRemarks.deletedAt)))
     .orderBy(desc(teacherRemarks.createdAt), desc(teacherRemarks.id))
-    .limit(Math.min(limit, 50));
+    .limit(limit === "all" ? 2147483647 : Math.min(limit, 50));
   return rows.map((x) => ({ id: x.r.id, studentId: x.r.studentId, studentName: x.studentName, teacherName: x.r.teacherName, mine: false, body: x.r.body, createdAt: x.r.createdAt, editedAt: x.r.editedAt }));
 }

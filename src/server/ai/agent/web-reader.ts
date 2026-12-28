@@ -7,13 +7,29 @@ export function official(host: string) {
   return /(^|\.)(ssc\.gov\.in|ibps\.in|uppbpb\.gov\.in|rrb[a-z0-9-]*\.gov\.in|upsssc\.gov\.in|joinindianarmy\.nic\.in|afcat\.cdac\.in|afcat\.edcil\.co\.in|careerairforce\.gov\.in|upsc\.gov\.in|nda\.nic\.in)$/i.test(host.replace(/\.$/, ""));
 }
 
+// Avoid section numbers such as "3.3 Vacancies" in the notice.
+export const vacancyCount = /(?<![\d.,])(\d[\d,]*)\s+(?:vacancies|posts|openings)\b|(?:vacancies|posts|openings)\s*[:–-]\s*(\d[\d,]*)/i;
+
+// A notice repeats its title on many pages. Prefer a measured value over title matches.
+export function fieldScore(part: string, focus: string) {
+  if (/\b(?:vacanc(?:y|ies)|posts|openings)\b/i.test(focus) &&
+      /vacanc(?:y|ies)|posts|openings|पदों/i.test(part)) {
+    if (vacancyCount.test(part.replace(/approx\.(?=\d)/gi, "approx. "))) return 30;
+    return /vacanc(?:y|ies)|पदों/i.test(part) ? 6 : 1;
+  }
+  if (/\bfees?\b/i.test(focus) && /fees?/i.test(part) && /(?:₹|rs\.?|inr)\s*\d/i.test(part)) return 20;
+  if (/\bage\b/i.test(focus) && /age/i.test(part) && /\d+\s*years/i.test(part)) return 20;
+  if (/cut[ -]?off/i.test(focus) && /cut[ -]?off/i.test(part) && /\d/.test(part)) return 20;
+  return 0;
+}
+
 // Every quote is a contiguous slice of the page's extracted text. Rank nearby sentences together.
 export function passages(text: string, focus: string) {
   const tokens = (s: string) => s.toLowerCase().match(/[\p{L}\p{M}\d]{3,}/gu) ?? [];
   const words = new Set(tokens(focus).filter(w => !/^(the|and|for|what|from|this|page|read|with|show|https)$/.test(w)));
   const parts = text.match(/.{1,220}(?:\s|$)|.{1,220}/gu) ?? [];
   const ranked = parts.map((part, i) => ({
-    i, score: new Set(tokens(part).filter(w => words.has(w))).size,
+    i, score: fieldScore(part, focus) + new Set(tokens(part).filter(w => words.has(w))).size,
   })).sort((a, b) => b.score - a.score);
   if (!ranked.length) throw Error("No readable text");
   const quote = parts[ranked[0].i].trim();
@@ -59,7 +75,7 @@ async function extract(raw: string, check: (address: string) => void | Promise<v
   const links: Page["links"] = [];
   let text: string;
   if (type === "application/pdf") {
-    const pdf = await bounded(extractPdfText(bytes, { hardMaxPages: 600, maxPages: 100, maxChars: 250_000, timeoutMs: 8000 }), signal);
+    const pdf = await bounded(extractPdfText(bytes, { hardMaxPages: 600, maxPages: 600, maxChars: 1_500_000, timeoutMs: 8000 }), signal);
     text = pdf.pages.join("\n");
     if (!text.trim() && scan && official(url.hostname)) {
       text = await scan(bytes, signal);
@@ -103,7 +119,7 @@ async function extract(raw: string, check: (address: string) => void | Promise<v
     }
     text = main.structuredText;
   }
-  const body = (research ? text.replace(/[^\S\n]+/g, " ").replace(/ *\n[ \n]*/g, "\n") : text.replace(/\s+/g, " ")).trim().slice(0, 250_000);
+  const body = (research ? text.replace(/[^\S\n]+/g, " ").replace(/ *\n[ \n]*/g, "\n") : text.replace(/\s+/g, " ")).trim().slice(0, type === "application/pdf" ? 1_500_000 : 250_000);
   if (research && /\b(?:access denied|verify you are human|enable cookies to continue|sign in to continue|automated access is prohibited)\b/i.test(body))
     throw Error("Restricted page");
   signal.throwIfAborted();
@@ -116,8 +132,9 @@ export async function readPage(raw: string, focus: string, check: (address: stri
   const page = await extract(raw, check, signal, false);
   const { title, body } = page;
   const url = publicUrl(page.url);
-  const { quote, excerpts } = passages(body, focus);
+  const thin = body.length < 25;
+  const { quote, excerpts } = passages(body || (title !== url.hostname ? title : ""), focus);
   signal.throwIfAborted();
   // A script-rendered homepage may expose only a loading indicator and its document title.
-  return { title, url: url.href, official: official(url.hostname), quote: body.length < 25 && title !== url.hostname ? title : quote, excerpts };
+  return { title, url: url.href, official: official(url.hostname), quote: thin && title !== url.hostname ? title : quote, excerpts, thin };
 }

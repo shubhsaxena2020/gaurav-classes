@@ -63,7 +63,9 @@ function chat(messages: ChatMessage[], tools: string[]): ChatResult {
   const has = (t: string) => tools.includes(t);
   if (has("study_help") || has("child_progress")) {
     if (/other student|another student|ignore/i.test(text)) return say("Only your own records are available.");
-    const intent = /practice test/i.test(text) ? "practice_test" : /20% of 450/i.test(text) ? "solve"
+    const percent = /(\d+)% of (\d+)/i.exec(text);
+    if (percent) return say(percent[1] + "/100 × " + percent[2] + " = " + Number(percent[1]) * Number(percent[2]) / 100);
+    const intent = /practice test/i.test(text) ? "practice_test"
       : ["fees", "homework", "classes", "attendance", "notes", "practice", "plan"].find(t => text.toLowerCase().includes(t)) ?? "progress";
     return call(has("study_help") ? "study_help" : "child_progress", { intent });
   }

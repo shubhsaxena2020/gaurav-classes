@@ -86,6 +86,22 @@ describe("streaming assistant", () => {
     expect(other.text).not.toContain("Aman Shukla");
   });
 
+  it("reports the scope limit for someone else without asserting whether they exist", async () => {
+    const result = await propose(student, "person_report", { name: "Unlinked Person" }, "Check a fee statement");
+    expect(result.text).toContain("your own fees");
+    expect(result.cards).toEqual([]);
+  });
+
+  it("does not stream an incidental student report when the teacher's request is declined", async () => {
+    const cards: unknown[] = [];
+    const reply = await runTurn({ ...ctx(teacher), llm: { ...scriptedLlm(), async chat(messages) {
+      if (messages.at(-1)?.role === "tool") return { content: "I can’t collect a payment.", toolCalls: [] };
+      return { content: null, toolCalls: [{ id: "one", type: "function" as const, function: { name: "person_report", arguments: JSON.stringify({ name: "Aditi Tiwari" }) } }] };
+    } } }, "Take a payment", e => { if (e.type === "card") cards.push(e.card); });
+    expect(reply.cards).toEqual([]);
+    expect(cards).toEqual([]);
+  });
+
   it("keeps raw join keys out of visible query tables", async () => {
     const result = await propose(teacher, "query_data", { dataset: "tests", show: true }, "List my tests");
     const report = result.cards.find(c => c.type === "report");
@@ -93,12 +109,17 @@ describe("streaming assistant", () => {
     expect(JSON.stringify(report?.sections)).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-|"(?:\w+ )?id"/i);
   });
 
-  it("checks a follow-up operation against the previous computed result", async () => {
-    const maths = (calc: string) => ({ intent: "solve", steps: [{ why: "Apply the operation.", calc }] });
-    const first = await propose(student, "study_help", maths("376 + 259"), "Add 376 and 259");
-    expect(first.text).toContain("635");
-    const next = await propose(student, "study_help", maths("635 - 28"), "Now subtract 28 from the answer");
-    expect(next.text).toContain("607");
+  it("keeps the tutor’s full answer, including follow-up calculations, without forcing a study draft", async () => {
+    const replies = ["Add the hundreds, then the remainder. The result is 635.", "Subtracting 28 leaves 607."];
+    const llm = { ...scriptedLlm(), chat: async () => ({ content: replies.shift()!, toolCalls: [] }) };
+    const first = await runTurn({ ...ctx(student), llm }, "Add 376 and 259");
+    expect(first.text).toContain("hundreds");
+    expect(first.cards).toEqual([]);
+    expect((await runTurn({ ...ctx(student), llm }, "Now subtract 28 from the answer")).text).toContain("607");
+    const ask = await propose(student, "ask_teacher", { question: "Why regroup the tens?" }, "Please ask my teacher.");
+    expect(ask.cards).toEqual([]);
+    const chosen = await runTurn(ctx(student), "Ask Gaurav Sir");
+    expect(chosen.cards).toContainEqual(expect.objectContaining({ type: "preview", tool: "ask_teacher" }));
   });
 
   it("preserves the model's choice of a clarification even for known batch names", async () => {
@@ -164,6 +185,7 @@ describe("streaming assistant", () => {
     } } }, "How many running batches are there?");
     expect(result.text).toMatch(/count.*[1-9]/i);
     expect(result.text).toContain("took too long");
+    expect(result.cards).toContainEqual(expect.objectContaining({ type: "report", sections: [expect.objectContaining({ rows: [expect.any(Array)] })] }));
     expect(result.offline).toBeFalsy();
   });
 

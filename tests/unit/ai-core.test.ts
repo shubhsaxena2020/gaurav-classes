@@ -223,6 +223,10 @@ it("accepts a previously verified amount in a pronoun follow-up without another 
   const r = await runTurn(ctx(model), "How much did he pay?");
   expect(r.text).toBe("He paid ₹500.");
   expect(model.chat).toHaveBeenCalledTimes(3);
+  const arithmetic = script({ content: null, toolCalls: [call("query_data", { dataset: "missing" })] },
+    { content: null, toolCalls: [call("calculate", { operation: "divide", values: [500, 2] })] }, say("Average per batch is ₹250."));
+  const derived = await runTurn(ctx(arithmetic), "Average across 2 batches?");
+  expect(derived.text).toContain("₹250");
 });
 
 it("passes the proposed role to the resolver and restores its matching report tables only once", async ({ onTestFinished }) => {
@@ -348,4 +352,18 @@ it("accepts 12,000 characters and enforces the branch ceiling across users until
     expect((await runTurn({ ...ctx(model), now: new Date(+now + 60000) }, "hi")).text).toBe("Ready");
     expect((await runTurn(ctx(model), "a".repeat(12001))).text).toContain("12,000");
   } finally { vi.unstubAllEnvs(); }
+});
+
+it("names the delivered file when the accompanying figure was not supported", async () => {
+  registerTool(defineTool({
+    name: "delivered_file", description: "export", kind: "read", perm: "students.view", schema: z.object({}),
+    async prepare() {
+      return { kind: "answer", model: { status: "created" }, card: { type: "file", title: "Attendance", format: "pdf",
+        name: "Attendance.pdf", href: "/api/assistant/files/example", bytes: 201, parts: 1 } };
+    },
+  }));
+  const model = script({ content: null, toolCalls: [call("delivered_file")] }, say("It lists 850 students."), say("It lists 850 students."));
+  const result = await runTurn(ctx(model), "Make the file");
+  expect(result.text).toContain("Attendance.pdf");
+  expect(result.text).not.toMatch(/850|couldn.t verify/);
 });
