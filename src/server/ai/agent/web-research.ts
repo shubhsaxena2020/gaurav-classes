@@ -1,0 +1,224 @@
+import { z } from "zod";
+import { day } from "./web-dates";
+export { day } from "./web-dates";
+import { UserError } from "@/lib/errors";
+import { defineTool, registerTool, type ToolCtx } from "./tools";
+import { guard, sourceGroup } from "./web";
+import { bounded, publicUrl } from "./web-fetch";
+import { fieldScore, official, researchPage, vacancyCount } from "./web-reader";
+import { search } from "./web-search";
+import { readPictures } from "./attachment-vision";
+
+type Page = Awaited<ReturnType<typeof researchPage>>;
+const input = z.strictObject({ question: z.string().trim().min(3).max(600),
+  queries: z.array(z.string().trim().min(2).max(300)).max(5).optional(),
+  depth: z.enum(["quick", "standard", "deep"]).optional() });
+const publishers = /(^|\.)(?:thehindu\.com|indianexpress\.com|hindustantimes\.com|business-standard\.com|reuters\.com|bbc\.com|testbook\.com|careerpower\.in|jagranjosh\.com|adda247\.com)$/;
+function rank(url: string) {
+  const host = publicUrl(url).hostname;
+  return official(host) || /\.(?:gov|nic)\.in$/.test(host) || /(?:^|\.)rbi\.org\.in$/.test(host) ? 2 : publishers.test(host) ? 1 : 0;
+}
+
+export function searches(question: string, n: number, now: Date) {
+  const q = question.replace(/\b(?:find|please|make a report|compare|research)\b/gi, "").trim();
+  const pair = q.split(/\s+(?:and|versus|vs\.?)\s+/i);
+  const topic = /syllabus|subjects/i.test(q) ? "syllabus exam pattern" :
+    /weight|previous year/i.test(q) ? "previous year topic wise weightage" :
+    /current affairs|this week/i.test(q) ? "weekly updates " + now.toISOString().slice(0,10) : "latest notification";
+  return [...new Set([...(pair.length === 2 ? pair.map(p => p + " official " + topic) : []),
+    q + " official " + topic, q + " pdf", q + " updates corrections", q + " analysis", q + " primary sources"])]
+    .slice(0, n).map(s => s.slice(0,300));
+}
+const tokens = (s: string) => new Set((s.toLowerCase().match(/[\p{L}\p{M}\d]{3,}/gu) ?? [])
+  .filter(t => !/^(the|and|for|are|make|report|this|from|what|compare|find|with|latest|official|please|research|about|that|give|page)$/.test(t)));
+const overlap = (s: string, terms: Set<string>) => [...tokens(s)].filter(t => terms.has(t)).length;
+function topicTerms(question: string) {
+  const terms = tokens(question);
+  if (/\bpolice\b/i.test(question)) terms.add("पुलिस");
+  if (/\b(?:SI|sub.inspector)\b/i.test(question)) terms.add("उपनिरीक्षक");
+  if (/\b(?:vacancies|posts)\b/i.test(question)) terms.add("पदों");
+  if (/\bCGL\b/i.test(question)) for (const t of ["combined","graduate","level"]) terms.add(t);
+  return terms;
+}
+
+// Prefer whole lines (including table rows) and keep short headings with what follows.
+function excerpts(body: string, terms: Set<string>, budget: number, question: string) {
+  const parts: string[] = [];
+  let current = "";
+  for (const line of body.split("\n")) {
+    for (const piece of line.match(/.{1,260}(?:\s|$)|.{1,260}/gu) ?? []) {
+      if (current.length > 60 && current.length + piece.length > 260) {
+        parts.push(current);
+        current = "";
+      }
+      current += (current ? "\n" : "") + piece.trim();
+    }
+  }
+  if (current) parts.push(current);
+  const ranked = [...new Set(parts)].map((part,i) => ({ part, i, score: fieldScore(part, question) + overlap(part, terms) }))
+    .sort((a,b) => b.score - a.score);
+  if (!ranked[0]?.score) return;
+  const chosen = [];
+  for (const item of ranked) {
+    if (chosen.length === 6 || budget <= 0) break;
+    const text = item.part.slice(0, budget);
+    chosen.push({ i: item.i, text });
+    budget -= text.length;
+  }
+  return { quote: chosen[0].text, passages: chosen.sort((a,b) => a.i - b.i).map(p => p.text) };
+}
+
+function sourceYear(text: string) {
+  return Math.max(0, ...(text.match(/\b20\d{2}\b/g) ?? []).map(Number));
+}
+
+export function factsFrom(pages: Page[], question: string, total = 9000) {
+  const terms = topicTerms(question);
+  const latest = /\b(?:latest|last|newest|current|recent)\b/i.test(question);
+  const facts = pages.flatMap(page => {
+    const sought = question.match(/\b(?:SSC\s+(?:CGL|CHSL)|UPSSSC\s+PET|IBPS\s+PO|Bank\s+PO|UPSC|RRB\s+NTPC)\b/gi);
+    if (sought && !sought.some(exam => (page.title + " " + page.body + " " + page.url).toLowerCase().includes(exam.toLowerCase())) &&
+        !official(publicUrl(page.url).hostname)) return [];
+    const evidence = excerpts(page.body, terms, Math.min(1200, Math.floor(total / pages.length)), question);
+    if (!evidence) return [];
+    const { quote, passages } = evidence;
+    const date = day(page.date) ?? day(page.body.match(/(?:issued|published|updated|dated|posted|notice date)\s*(?:on)?\s*[:.-]?\s*.{0,25}/i)?.[0] ?? "");
+    const metric = vacancyCount.exec(quote.replace(/approx\.(?=\d)/gi, "approx. "));
+    const amount = metric ? Number((metric[1] ?? metric[2]).replaceAll(",", "")) : null;
+    const eventDate = day(quote);
+    const subject = (quote.match(/\b(?:SSC\s+(?:CGL|CHSL)|UPSSSC\s+PET|IBPS\s+PO|Bank\s+PO|UPSC|RRB\s+NTPC)\b/i)?.[0] ?? "").toUpperCase();
+    const year = sourceYear(page.title) || sourceYear(date ?? "") || sourceYear(quote) || null;
+    return [{ title: page.title, url: page.url, official: rank(page.url) === 2, date, year, quote, passages, eventDate, vacancies: amount, subject }];
+  }).sort((a,b) => (latest ? (b.year ?? 0) - (a.year ?? 0) : 0) ||
+    Number(b.official) - Number(a.official) || (b.date ?? "").localeCompare(a.date ?? ""));
+  return facts.map((f, i) => {
+    const conflict = facts.slice(0, i).find(g => f.subject && g.subject === f.subject &&
+      (f.vacancies !== null && g.vacancies !== null && f.vacancies !== g.vacancies ||
+       f.eventDate && g.eventDate && f.eventDate !== g.eventDate && /deadline|last date/i.test(f.quote) && /deadline|last date/i.test(g.quote)));
+    return { ...f, note: conflict ? "Sources disagree. Check the official or newer notice first at " + conflict.url : "" };
+  });
+}
+
+async function track<T>(ctx: ToolCtx, label: string, run: () => Promise<T>, detail?: (value:T) => string) {
+  const id = crypto.randomUUID();
+  const step = (status: "running" | "done" | "failed", detail?: string) => ctx.emit?.({ type: "step", step: { id, label, status, detail } });
+  step("running");
+  try { const result = await run(); step("done", detail?.(result)); return result; }
+  catch (e) { step("failed"); throw e; }
+}
+
+// A planner may try several searches in one answer. They share the original time budget.
+const deadlines = new WeakMap<ToolCtx, number>();
+async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: AbortSignal) {
+  const { question, depth = "standard" } = args;
+  const [queries, limit] = depth === "deep" ? [5,10] : depth === "quick" ? [2,4] : [3,7];
+  // Isolated exam years otherwise look like grouped phone digits. Validate the exact
+  // expanded text that will leave the server. Never split digits next to another group.
+  const years = (s:string) => s.replace(/(?<!\d[\s().+-]*)\b(20\d\d)[ -](20\d\d)\b(?![\s().+-]*\d)/g, "$1 to $2");
+  const plan = [...new Set((args.queries?.length ? args.queries : searches(question, queries, ctx.now)).map(years))];
+  const clean = await guard(ctx, question);
+  clean(years(question));
+  plan.forEach(clean);
+  const check = await guard(ctx, question, true);
+  const stop = new AbortController();
+  const end = deadlines.get(ctx) ?? Date.now() + (depth === "deep" ? 25000 : depth === "quick" ? 9500 : 19000);
+  deadlines.set(ctx, end);
+  const left = end - Date.now();
+  if (left < 3500) throw new UserError("Research time is up. Use only the pages already read and say what is still missing. Do not search again.");
+  signal = AbortSignal.any([signal, stop.signal, AbortSignal.timeout(left)]);
+  const terms = topicTerms(question);
+  const pages = new Map<string,Page>();
+  const tried = new Set<string>();
+  const leads = new Map<string,{ url:string; title:string }>();
+  let scanned = false, connected = false, good = 0, searching = true, officialSettled = false;
+  function enough() {
+    if (searching || depth === "deep" || good < 3 || scanned) return;
+    if (!officialSettled && [...leads.keys()].some(url => rank(url) === 2)) return;
+    stop.abort();
+  }
+  const searchesDone = Promise.withResolvers<void>();
+  async function scan(bytes: Buffer, signal: AbortSignal) {
+    // A scan needs a model slot. Keep early PDFs until the concurrent searches release theirs.
+    if (searching) await bounded(searchesDone.promise, signal);
+    if (scanned) return "";
+    scanned = true;
+    const parts = [1,2].map(i => ({ label: "Page " + i, text: "" }));
+    await readPictures({ ...ctx, signal }, { pdf: bytes.toString("base64") }, parts, true);
+    return parts.map(p => p.text).join("\n");
+  }
+  async function read(url: string, host?: string) {
+    if (signal.aborted || tried.has(url) || tried.size >= limit) return;
+    tried.add(url);
+    const page = await track(ctx, "Reading " + publicUrl(url).hostname + " …", () => researchPage(url, check, signal, host, scan), p => p.url)
+      .finally(() => { if (rank(url) === 2) officialSettled = true; });
+    if (pages.has(page.url)) return;
+    pages.set(page.url, page);
+    if (page.body.length > 400 && overlap(page.body, terms) >= 2 && factsFrom([page], question).length) good++;
+    enough();
+  }
+  const order = (a: {url:string; title:string}, b: {url:string; title:string}) =>
+    (/\b(?:latest|last|newest|current|recent)\b/i.test(question) ? sourceYear(b.title) - sourceYear(a.title) : 0) ||
+    rank(b.url) - rank(a.url) || overlap(b.title, terms) - overlap(a.title, terms);
+  // Start a read for each completed query while other searches are still in flight.
+  const early: Promise<unknown>[] = [];
+  for (let i = 0; i < plan.length && !signal.aborted; i += 3) {
+    await Promise.allSettled(plan.slice(i,i+3).map(async (q,j) => {
+      const hits = await track(ctx, "Searching " + (i+j+1) + " of " + plan.length + " · " + q, () => search(q, signal));
+      if (!hits) return;
+      connected = true;
+      for (const h of hits) leads.set(h.url, h);
+      const first = hits.sort(order).find(h => !tried.has(h.url));
+      if (first && tried.size < limit-1) early.push(read(first.url).catch(() => {}));
+    }));
+  }
+  searching = false;
+  searchesDone.resolve();
+  enough();
+  await Promise.allSettled(early);
+  if (!connected) throw new UserError("Web search is unavailable. I couldn’t verify this. Please send a public notice or PDF.");
+  const main = [...leads.values()].filter(h => !tried.has(h.url)).sort(order);
+  if (!pages.size) await Promise.allSettled(main.slice(0,2).map(hit => read(hit.url)));
+  // Only the first set of pages can supply a link. Never recurse from a follow-up.
+  const linked = [...pages.values()].flatMap(p => p.links.map(l => ({ ...l, host: publicUrl(p.url).hostname,
+    score: overlap(l.text + " " + l.url, terms) + Number(/\.pdf\b/i.test(l.url)) })))
+    .filter(l => l.score && !tried.has(l.url)).sort((a,b) => rank(b.url) - rank(a.url) || b.score - a.score);
+  const primary = !officialSettled && main[0] && rank(main[0].url) === 2 ? main.shift() : undefined;
+  const rest = [...(primary ? [{ ...primary, host: undefined }] : []), ...linked.slice(0,1),
+    ...main.map(l => ({ ...l, host: undefined })), ...linked.slice(1)];
+  for (let i = 0; i < rest.length && tried.size < limit && !signal.aborted; i += 3)
+    await Promise.allSettled(rest.slice(i,i+3).map(l => read(l.url, l.host)));
+  ctx.signal?.throwIfAborted();
+  return { facts: factsFrom([...pages.values()], question, depth === "quick" ? 3000 : depth === "deep" ? 9000 : 7000), opened: pages.size, searched: plan.length };
+}
+
+registerTool(defineTool({
+  name: "research", kind: "read", perm: "assistant.use", untrustedText: true, schema: input,
+  description: "Use first for notifications, vacancies, cut-offs, calendars, comparisons, current affairs and topic weightage. New or last means the latest published cycle. Search before asking for a year. For IBPS PO show available stages and categories, year first. Default SSC CGL to Tier 1, offer Tier 2. Give a short question and up to 5 optional queries (2–300 characters each). Include broad and official queries. Cite URLs and dates. For a handout use make_file for a one-page PDF with plain formulas.",
+  async prepare(ctx, args) {
+    const timeout = AbortSignal.timeout(60000);
+    const signal = ctx.signal ? AbortSignal.any([timeout, ctx.signal]) : timeout;
+    try {
+      const { facts, opened, searched } = await bounded(investigate(ctx, args, signal), signal);
+      if (!facts.length) throw new UserError("I couldn’t verify this from the available public pages. Please share a source.");
+      const result = ctx.results?.add({ title: args.question, basis: "Public sources · official and newer evidence first", asOf: ctx.now.toISOString(),
+        source: { tool: "research", args }, columns: [
+          { key: "title", label: "Source", type: "text" }, { key: "date", label: "Published", type: "date" },
+          { key: "subject", label: "Exam", type: "text" }, { key: "vacancies", label: "Vacancies", type: "number" },
+          { key: "eventDate", label: "Date in quote", type: "date" }, { key: "quote", label: "Evidence", type: "text" },
+          { key: "url", label: "Link", type: "text" }, { key: "note", label: "Check", type: "text" }],
+        rows: facts.map(({ passages: _passages, ...f }) => ({ ...f, official: f.official ? "Yes" : "No" })) });
+      const group = sourceGroup(ctx);
+      for (const { title, url, quote } of facts)
+        if (!group.card.items.some(i => i.url === url)) group.card.items.push({ title, url, quote });
+      const card = group.sent ? undefined : group.card;
+      group.sent = true;
+      return { kind: "answer", card, model: { ref: result?.ref, searched, opened, facts,
+        instruction: "Answer now from the passages. Link every fact. For a cut-off lead with the newest supported exam year and stage. If a notice lacks a vacancy total, say what it actually states. Compare figures and dates, prefer current official evidence and state disagreements. Count verified points and offer Find more if short. Default SSC CGL weightage to Tier 1 and offer Tier 2. Never infer dates or unclear scans." } };
+    } catch (e) {
+      ctx.signal?.throwIfAborted();
+      const summary = e instanceof UserError ? e.message : "The search did not finish. I could not verify these facts.";
+      return { kind: "answer", summary, model: { unavailable: true, message: summary,
+        instruction: "No supporting pages. Answer only that you could not verify it. Never fill gaps from memory. Offer Find more." } };
+    }
+  },
+}));

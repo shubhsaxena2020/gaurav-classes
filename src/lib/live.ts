@@ -40,8 +40,9 @@ export const choices = ["A", "B", "C", "D"] as const;
 const id = z.string().uuid();
 const line = z.string().trim().min(1).max(360);
 export const command = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("sync"), after: z.int().nonnegative(), heartbeat: z.boolean() }),
-  z.object({ type: z.literal("start") }),
+  z.object({ type: z.literal("sync"), after: z.int().nonnegative(), heartbeat: z.boolean(), version: z.string().max(160).optional() }),
+  z.object({ type: z.literal("recreate") }),
+  z.object({ type: z.literal("start"), confirmed: z.boolean().optional() }),
   z.object({ type: z.literal("end"), recording: z.string().trim().max(1500) }),
   z.object({ type: z.literal("recording"), recording: z.string().trim().min(1).max(1500) }),
   z.object({ type: z.literal("confirm"), present: z.array(id).max(5000) }),
@@ -49,7 +50,7 @@ export const command = z.discriminatedUnion("type", [
   z.object({ type: z.literal("answer"), id: z.int().positive() }),
   z.object({ type: z.literal("mute"), userId: id, muted: z.boolean() }),
   z.object({ type: z.literal("clear") }),
-  z.object({ type: z.literal("poll"), question: line, options: z.array(z.string().trim().min(1).max(100)).length(4), correct: z.enum(choices) }),
+  z.object({ type: z.literal("poll"), clientId: id.optional(), previous: id.nullable().optional(), question: line, options: z.array(z.string().trim().min(1).max(100)).length(4), correct: z.enum(choices) }),
   z.object({ type: z.literal("closePoll"), pollId: id }),
   z.object({ type: z.literal("vote"), pollId: id, vote: z.enum(choices) }),
   z.object({ type: z.literal("stroke"), stroke, clientId: id.optional() }),
@@ -58,7 +59,7 @@ export const command = z.discriminatedUnion("type", [
   z.object({ type: z.literal("signal"), to: id, camera: id, peer: id, sdp: z.string().max(24000) }),
 ]);
 export type Command = z.infer<typeof command>;
-export type PendingCommand = Extract<Command, { type: "chat" | "vote" | "stroke" }>;
+export type PendingCommand = Extract<Command, { type: "chat" | "vote" | "stroke" | "poll" | "closePoll" }>;
 
 /** A replacement vote supersedes a queued vote for the same poll, never a later poll. */
 export function queueCommand(queue: PendingCommand[], cmd: PendingCommand) {
@@ -74,3 +75,6 @@ export type Snapshot = {
   updates: { id: number; kind: string; userId: string; body: Stroke | Signal }[];
 };
 export const indiaTime = (d: Date) => d.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
+
+export const watchUntil = (room: { plannedAt: Date; duration: number }) =>
+  +room.plannedAt + (room.duration + 240) * 60000;

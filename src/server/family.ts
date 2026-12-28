@@ -1,9 +1,9 @@
 import { and, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { DB } from "@/db";
-import { batches, branches, chapters, contentItems } from "@/db/schema";
+import { batches, branches, chapters, contentItems, feeInstalments } from "@/db/schema";
 import { addDays, todayIST } from "@/lib/money";
 import type { StudentContext } from "./access";
-import { getLedger, listStudentFees, type Ledger } from "./fees";
+import { allocateInstalments, getLedger, listStudentFees, overduePaiseFor, type Ledger } from "./fees";
 import { occurrencesForBatches, type OccurrenceRow } from "./occurrences";
 import { makeScope, type Scope } from "./scope";
 
@@ -57,9 +57,25 @@ export async function newContent(db: DB, ctx: StudentContext, now = new Date(), 
   return rows.map((r) => ({ id: r.i.id, type: r.i.type, title: r.i.title, chapter: r.chapter, batchName: r.batchName, at: r.i.publishAt ?? r.i.createdAt }));
 }
 
-export type FeeView = { ledgers: Ledger[]; totalFeePaise: number; paidPaise: number; balancePaise: number; nextDue: { dueOn: string; amountPaise: number; overdue: boolean } | null; upi: { vpa: string; name: string } | null };
+export type FeeView = { overduePaise: number; ledgers: Ledger[]; totalFeePaise: number; paidPaise: number; balancePaise: number; nextDue: { dueOn: string; amountPaise: number; overdue: boolean } | null; upi: { vpa: string; name: string } | null };
 
-/** Fees for one student: every active enrolment's ledger, the overall balance and the next instalment due. */
+function dueDetails(ledgers: Pick<Ledger, "instalments">[]) {
+  const open = ledgers.flatMap(l => l.instalments).filter(i => i.status !== "paid").sort((a,b) => a.dueOn.localeCompare(b.dueOn));
+  const next = open[0];
+  const overduePaise = overduePaiseFor(open);
+  return { overduePaise, nextDue: next ? { dueOn: next.dueOn, amountPaise: overduePaise || next.amountPaise - next.paidPaise, overdue: next.status === "overdue" } : null };
+}
+
+// Home needs balances and dates only. Fetch every active account's schedule together.
+export async function homeFees(db: DB, ctx: StudentContext, userId: string, today = todayIST()) {
+  const rows = (await listStudentFees(db, familyScope(ctx,userId), ctx.studentId)).filter(r => r.status === "active");
+  const plans = rows.length ? await db.select().from(feeInstalments).where(inArray(feeInstalments.enrolmentId, rows.map(r=>r.enrolmentId))) : [];
+  const byAccount = Map.groupBy(plans,p=>p.enrolmentId);
+  const ledgers = rows.map(r=>({ instalments: allocateInstalments(byAccount.get(r.enrolmentId) ?? [],r.netPaidPaise,today) }));
+  return { balancePaise: rows.reduce((n,r)=>n+r.balancePaise,0), ...dueDetails(ledgers) };
+}
+
+/** Fees for one student: every active enrolment's ledger, the overall balance and all arrears with their oldest due date, or the next instalment when current. */
 export async function feeView(db: DB, ctx: StudentContext, userId: string, today = todayIST()): Promise<FeeView> {
   const scope = familyScope(ctx, userId);
   const rows = (await listStudentFees(db, scope, ctx.studentId)).filter((r) => r.status === "active");
@@ -68,15 +84,12 @@ export async function feeView(db: DB, ctx: StudentContext, userId: string, today
     const l = await getLedger(db, scope, r.enrolmentId, today);
     if (l && l.studentId === ctx.studentId) ledgers.push(l);
   }
-  const open = ledgers.flatMap((l) => l.instalments).filter((i) => i.status !== "paid").sort((a, b) => a.dueOn.localeCompare(b.dueOn));
-  const next = open[0];
   const [b] = await db.select({ vpa: branches.upiVpa, name: branches.upiName }).from(branches).where(eq(branches.id, ctx.branchId));
   return {
-    ledgers,
+    ledgers, ...dueDetails(ledgers),
     totalFeePaise: ledgers.reduce((s, l) => s + l.totalFeePaise, 0),
     paidPaise: ledgers.reduce((s, l) => s + l.netPaidPaise, 0),
     balancePaise: ledgers.reduce((s, l) => s + l.balancePaise, 0),
-    nextDue: next ? { dueOn: next.dueOn, amountPaise: next.amountPaise - next.paidPaise, overdue: next.status === "overdue" } : null,
     upi: b?.vpa ? { vpa: b.vpa, name: b.name } : null,
   };
 }

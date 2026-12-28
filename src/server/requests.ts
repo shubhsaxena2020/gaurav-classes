@@ -1,3 +1,4 @@
+import { savedMember, sheetMembers } from "./live-members";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { attendanceExceptions, attendanceSheets, batches, batchTeachers, branches, enrolments, serviceRequests, students } from "@/db/schema";
@@ -169,9 +170,10 @@ export async function correctableClasses(db: DB, ctx: StudentContext, today = to
     })
     .from(attendanceSheets)
     .innerJoin(batches, eq(batches.id, attendanceSheets.batchId))
-    .innerJoin(enrolments, and(eq(enrolments.batchId, attendanceSheets.batchId), eq(enrolments.studentId, ctx.studentId), eq(enrolments.status, "active"), sql`${enrolments.joinedOn} <= ${attendanceSheets.sheetDate}`))
     .leftJoin(attendanceExceptions, and(eq(attendanceExceptions.sheetId, attendanceSheets.id), eq(attendanceExceptions.studentId, ctx.studentId)))
-    .where(and(eq(attendanceSheets.counts, true), sql`${attendanceSheets.sheetDate} between ${addDays(today, -REQUEST_BACK_DAYS)}::date and ${today}::date`))
+    .where(and(eq(attendanceSheets.counts, true), eq(attendanceSheets.branchId,ctx.branchId),
+      savedMember(ctx.studentId),
+      sql`${attendanceSheets.sheetDate} between ${addDays(today, -REQUEST_BACK_DAYS)}::date and ${today}::date`))
     .orderBy(desc(attendanceSheets.sheetDate), desc(attendanceSheets.createdAt))
     .limit(60);
   return rows.map((r) => ({ ...r, current: (r.code ?? "present") as string }));
@@ -416,7 +418,9 @@ async function applyLeave(tx: DB, scope: Scope, r: Req, today: string): Promise<
     .from(enrolments)
     .innerJoin(batches, eq(batches.id, enrolments.batchId))
     .where(and(eq(enrolments.studentId, r.studentId), eq(enrolments.status, "active"), isNull(batches.deletedAt)));
-  const batchIds = mine.map((m) => m.batchId);
+  const previous = rowsOf<{id:string}>(await tx.execute(sql`select distinct batch_id id from attendance_sheets
+    where branch_id=${r.branchId} and sheet_date between ${from}::date and ${to}::date and transfer_roster->>${r.studentId}::text='true'`));
+  const batchIds = [...new Set([...mine.map(m=>m.batchId), ...previous.map(m=>m.id)])];
   const out: LeaveResult = { changed: 0, keptPresent: 0, keptOther: 0, notHeld: 0, days: days.length };
   if (batchIds.length) {
     await lockClasses(tx, batchIds.flatMap((b) => days.map((d) => ({ batchId: b, date: d }))));
@@ -425,7 +429,7 @@ async function applyLeave(tx: DB, scope: Scope, r: Req, today: string): Promise<
       await tx.execute(sql`
         select sh.id, sh.batch_id, sh.sheet_date::text as sheet_date, x.code::text as code
         from attendance_sheets sh
-        join enrolments e on e.batch_id = sh.batch_id and e.student_id = ${r.studentId}::uuid and e.status = 'active' and e.joined_on <= sh.sheet_date
+        join lateral ${sheetMembers(sql`sh.batch_id`,sql`sh.sheet_date`,sql`sh.occurrence_id`)} e on e.student_id=${r.studentId}::uuid and e.branch_id=sh.branch_id
         left join attendance_exceptions x on x.sheet_id = sh.id and x.student_id = ${r.studentId}::uuid
         where sh.batch_id in (${ids}) and sh.sheet_date between ${from}::date and ${to}::date`),
     );
@@ -461,10 +465,9 @@ async function applyCorrection(tx: DB, scope: Scope, r: Req, today: string): Pro
   if (!sheet) throw new UserError("The class sheet for this request no longer exists.");
   assertTeacherMayEdit(scope, [sheet.sheetDate], today);
   await lockClasses(tx, [{ batchId: sheet.batchId, date: sheet.sheetDate }]);
-  const [on] = await tx
-    .select({ id: enrolments.id })
-    .from(enrolments)
-    .where(and(eq(enrolments.studentId, r.studentId), eq(enrolments.batchId, sheet.batchId), eq(enrolments.status, "active"), sql`${enrolments.joinedOn} <= ${sheet.sheetDate}`));
+  const [on] = rowsOf<{student_id:string}>(await tx.execute(sql`select student_id from
+    ${sheetMembers(sql`${sheet.batchId}::uuid`,sql`${sheet.sheetDate}::date`,sql`${sheet.occurrenceId}::uuid`)} roster
+    where student_id=${r.studentId} and branch_id=${sheet.branchId}`));
   if (!on) throw new UserError("The student was not on this class's list, so the mark cannot be changed.");
   const [now] = await tx.select({ code: attendanceExceptions.code }).from(attendanceExceptions).where(and(eq(attendanceExceptions.sheetId, sheet.id), eq(attendanceExceptions.studentId, r.studentId)));
   const to = r.subtype;

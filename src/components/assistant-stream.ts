@@ -1,5 +1,6 @@
 import type { AgentEvent, AgentStep } from "@/server/ai/agent/events";
 import type { TurnCard } from "@/server/ai/agent/loop";
+import { clientId } from "@/lib/client-id";
 
 export type TurnEvent = AgentEvent<TurnCard>;
 export type Reply = {
@@ -10,6 +11,7 @@ export type Reply = {
   offline?: boolean;
   error?: string;
   seconds?: number;
+  stopped?: boolean;
 };
 
 export function applyEvent(reply: Reply, event: TurnEvent): Reply {
@@ -26,7 +28,7 @@ export function applyEvent(reply: Reply, event: TurnEvent): Reply {
     case "suggestions": return { ...reply, suggestions: event.items.filter(item =>
       !reply.cards.some(c => c.type === "choices" && c.options.includes(item))) };
     case "error": return { ...reply, error: event.message };
-    case "done": return { ...reply, offline: event.offline || event.outcome === "offline" };
+    case "done": return { ...reply, cards: event.cards ?? reply.cards, offline: event.offline || event.outcome === "offline" };
     default: return reply;
   }
 }
@@ -35,9 +37,9 @@ export function applyEvent(reply: Reply, event: TurnEvent): Reply {
 export async function readTurn(body: ReadableStream<Uint8Array>, receive: (event: TurnEvent) => void) {
   const reader = body.getReader();
   const decoder = new TextDecoder();
-  // Match the turn route's five-minute limit even if the connection never closes.
   const cancel = () => { void reader.cancel().catch(() => {}); };
-  const timeout = setTimeout(cancel, 300_000);
+  let timeout = setTimeout(cancel, 45_000);
+  const deadline = setTimeout(cancel, 270_000);
   let buffer = "";
   try {
     for (;;) {
@@ -47,13 +49,141 @@ export async function readTurn(body: ReadableStream<Uint8Array>, receive: (event
       for (const line of lines) {
         if (!line.trim()) continue;
         const event: TurnEvent = JSON.parse(line);
-        receive(event);
+        clearTimeout(timeout);
+        timeout = setTimeout(cancel, 45_000);
+        if (event.type !== "ping") receive(event);
         if (event.type === "done" || event.type === "error") return;
       }
       if (done) throw new Error("Incomplete answer");
     }
   } finally {
     clearTimeout(timeout);
+    clearTimeout(deadline);
     cancel();
   }
+}
+
+// Only one read at a time. A healthy heartbeat resets the failure budget.
+export function watchReply<T>(read: () => Promise<T>, receive: (next: T) => boolean, problem: (expired: boolean) => void) {
+  let active = true, busy = false, delay = 1000;
+  let timer: ReturnType<typeof setTimeout>;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => {
+    active = false;
+    clearTimeout(timer);
+    clearTimeout(deadline);
+    document.removeEventListener("visibilitychange", schedule);
+  };
+  function schedule() {
+    clearTimeout(timer);
+    if (active && !busy && !document.hidden) timer = setTimeout(check, delay);
+  }
+  async function check() {
+    if (document.hidden || !active) return;
+    busy = true;
+    deadline ??= setTimeout(() => { stop(); problem(true); }, 60_000);
+    try {
+      const next = await read();
+      if (!active) return;
+      clearTimeout(deadline);
+      deadline = undefined;
+      if (receive(next)) return stop();
+      delay = 2000;
+    } catch {
+      if (!active) return;
+      problem(false);
+      delay = Math.min(16000, delay * 2);
+    }
+    busy = false;
+    schedule();
+  }
+  document.addEventListener("visibilitychange", schedule);
+  schedule();
+  return stop;
+}
+
+class AttachmentError extends Error {}
+
+async function shrink(file: File) {
+  if (file.size <= 4 * 1024 * 1024 || !/\.(jpe?g|png|webp)$/i.test(file.name)) return file;
+  const image = await createImageBitmap(file).catch(() => null);
+  if (!image) throw new AttachmentError("I couldn’t open " + file.name + ". Choose a JPG, PNG or WebP photo.");
+  try {
+    const scale = Math.min(1, 2200 / Math.max(image.width, image.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const jpg = await new Promise<Blob | null>(done => canvas.toBlob(done, "image/jpeg", 0.86));
+    if (!jpg || jpg.size > 5 * 1024 * 1024) throw new AttachmentError("Please crop " + file.name + " to just the page.");
+    return new File([jpg], file.name.replace(/\.[^.]+$/, ".jpg"), { type: "image/jpeg" });
+  } finally {
+    image.close();
+  }
+}
+
+async function upload(file: File, signal: AbortSignal) {
+  const data = new FormData();
+  data.set("file", await shrink(file));
+  const response = await fetch("/api/assistant/files", { method: "POST", body: data, signal });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result?.id) throw new AttachmentError(result?.error || "Couldn’t attach " + file.name + ". Try a different file.");
+  return result.id as string;
+}
+
+export const emptyReply: Reply = { content: "", cards: [], steps: [], suggestions: [] };
+
+export async function requestTurn(text: string, files: File[], signal: AbortSignal, render: (reply: Reply) => void, id = clientId(), attachments: string[] = [], thread?: string, previous?: Reply) {
+  const started = performance.now();
+  let reply = previous ? { ...emptyReply, cards: previous.cards, content: previous.content } : emptyReply;
+  const finished = new Map(reply.cards.map(card => [JSON.stringify(card), card]));
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = new AbortController();
+    const stop = () => controller.abort();
+    signal.addEventListener("abort", stop, { once: true });
+    const timer = setTimeout(stop, 45_000);
+    try {
+      signal.throwIfAborted();
+      for (const file of files.slice(attachments.length)) {
+        const label = "Uploading " + (attachments.length + 1) + " of " + files.length + " · " + file.name;
+        render({ ...reply, steps: [{ id: "upload", label, status: "running" }] });
+        attachments.push(await upload(file, controller.signal));
+      }
+      const response = await fetch("/api/assistant/turn", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, attachments, clientId: id, thread: thread || undefined }), signal: controller.signal,
+      });
+      if (!response.ok || !response.body) {
+        const result = await response.json().catch(() => null);
+        reply = { ...reply, error: result?.error || "Couldn’t send this message. Please try again." };
+        break;
+      }
+      clearTimeout(timer);
+      await readTurn(response.body, event => {
+        reply = applyEvent(reply, event);
+        // A retry may replay the same card events before its authoritative done event.
+        if (event.type === "card") finished.set(JSON.stringify(event.card), event.card);
+        if ((event.type !== "done" || reply.offline) && finished.size) reply = { ...reply, cards: [...finished.values()] };
+        render(reply);
+      });
+      break;
+    } catch (error) {
+      if (signal.aborted) { reply = { ...reply, error: "Stopped." }; break; }
+      if (error instanceof AttachmentError) { reply = { ...reply, error: error.message }; break; }
+      if (!attempt) {
+        reply = { ...reply, steps: [{ id: "retry", status: "running", label: "Reconnecting" }] };
+        render(reply);
+        continue;
+      }
+      reply = { ...reply, error: "The connection was interrupted. Your message is still here." };
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", stop);
+      controller.abort();
+    }
+  }
+  return { ...reply, seconds: Math.round((performance.now() - started) / 1000) };
 }

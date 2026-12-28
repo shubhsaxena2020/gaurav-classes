@@ -233,6 +233,7 @@ export const registrationRequests = pgTable(
     className: text("class_name").notNull().default(""),
     school: text("school").notNull().default(""),
     message: text("message").notNull().default(""),
+    source: text("source"),
     status: requestStatusEnum("status").notNull().default("pending"),
     reviewedBy: uuid("reviewed_by"),
     reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
@@ -247,6 +248,28 @@ export const registrationRequests = pgTable(
 // Phase 3: fees, payments, receipts, refunds, daily cash close. Amounts are integer paise.
 // ---------------------------------------------------------------------------------------------
 export const paymentModeEnum = pgEnum("payment_mode", ["cash", "upi", "bank", "cheque"]);
+
+export const expenses = pgTable("expenses", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  branchId: uuid("branch_id").notNull().references(() => branches.id),
+  recordedBy: uuid("recorded_by").notNull().references(() => users.id),
+  spentOn: date("spent_on").notNull(),
+  purpose: text("purpose").notNull(),
+  amountPaise: integer("amount_paise").notNull(),
+  createdAt: ts(),
+});
+
+export const offlineMarks = pgTable("offline_marks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  batchId: uuid("batch_id").notNull().references(() => batches.id),
+  studentId: uuid("student_id").notNull().references(() => students.id),
+  recordedBy: uuid("recorded_by").notNull().references(() => users.id),
+  takenOn: date("taken_on").notNull(),
+  test: text("test").notNull(),
+  score: integer("score").notNull(),
+  maximum: integer("maximum").notNull(),
+  createdAt: ts(),
+}, t => [unique().on(t.batchId, t.studentId, t.takenOn, t.test)]);
 
 export const feePlans = pgTable(
   "fee_plans",
@@ -413,6 +436,7 @@ export const timetableSlots = pgTable(
     branchId: uuid("branch_id").notNull().references(() => branches.id),
     batchId: uuid("batch_id").notNull().references(() => batches.id),
     weekday: integer("weekday").notNull(),
+    effectiveFrom: date("effective_from", { mode: "string" }),
     startMin: integer("start_min").notNull(),
     endMin: integer("end_min").notNull(),
     room: text("room").notNull().default(""),
@@ -939,6 +963,7 @@ export const attendanceSheets = pgTable(
     counts: boolean("counts").notNull().default(true),
     /** How many students were on the roster when the sheet was saved (the absentees are the only per-student rows). */
     purchaseIds: jsonb("purchase_ids").$type<string[]>().notNull().default([]),
+    transferRoster: jsonb("transfer_roster").$type<Record<string,boolean>>().notNull().default({}),
     rosterSize: integer("roster_size").notNull().default(0),
     markedBy: uuid("marked_by"),
     markedByName: text("marked_by_name").notNull().default(""),
@@ -989,7 +1014,7 @@ export const attendanceMonthly = pgTable(
 // Phase E: notification centre. One event per published change (or announcement); one recipient row per student, linked parent and teacher,
 // inserted set-based in the same transaction as the change. In-app inbox, unread counts and the staff WhatsApp "not yet informed" list read these.
 // ---------------------------------------------------------------------------------------------
-export const notificationKindEnum = pgEnum("notification_kind", ["class_cancelled", "class_moved", "class_extra", "class_substitute", "class_room", "class_restored", "announcement", "request_new", "request_decided", "homework_reminder", "class_started"]);
+export const notificationKindEnum = pgEnum("notification_kind", ["class_cancelled", "class_moved", "class_extra", "class_substitute", "class_room", "class_restored", "announcement", "request_new", "request_decided", "homework_reminder", "class_started", "class_planned"]);
 export const notificationRoleEnum = pgEnum("notification_role", ["student", "parent", "teacher", "admin"]);
 
 export const notificationEvents = pgTable(
@@ -997,6 +1022,7 @@ export const notificationEvents = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     kind: notificationKindEnum("kind").notNull(),
+    liveClassId: uuid("live_class_id"),
     /** Null only for an announcement to every branch. */
     branchId: uuid("branch_id").references(() => branches.id),
     batchId: uuid("batch_id").references(() => batches.id),
@@ -1018,7 +1044,7 @@ export const notificationEvents = pgTable(
     closureId: uuid("closure_id"),
     bulkId: uuid("bulk_id"),
   },
-  (t) => [index("notification_events_branch_created_idx").on(t.branchId, t.createdAt, t.id), index("notification_events_batch_idx").on(t.batchId), index("notification_events_announcement_idx").on(t.announcementId).where(sql`${t.announcementId} is not null`)],
+  (t) => [uniqueIndex("live_notice_once").on(t.liveClassId, t.kind), index("notification_events_branch_created_idx").on(t.branchId, t.createdAt, t.id), index("notification_events_batch_idx").on(t.batchId), index("notification_events_announcement_idx").on(t.announcementId).where(sql`${t.announcementId} is not null`)],
 );
 
 /**
@@ -1654,6 +1680,11 @@ export const aiUserState = pgTable("ai_user_state", {
   updatedAt: updated(),
 });
 
+export const assistantPreferences = pgTable("assistant_preferences", {
+  userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  facts: jsonb("facts").$type<string[]>().notNull().default([]),
+});
+
 /** Durable failed-sign-in counters per normalised account and per IP. */
 export const authThrottle = pgTable("auth_throttle", {
   key: text("key").primaryKey(),
@@ -1671,7 +1702,32 @@ export const liveEvents = pgTable("live_events", {
   createdAt: ts(),
 }, (t) => [index("live_events_branch_idx").on(t.branchId, t.id), index("live_events_age_idx").on(t.createdAt)]);
 
+export const liveGoogle = pgTable("live_google", {
+  userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  token: text("token").notNull(),
+  youtube: boolean("youtube").notNull(),
+  meet: boolean("meet").notNull(),
+});
+
+export const liveWaConsent = pgTable("live_wa_consent", {
+  studentId: uuid("student_id").primaryKey().references(() => students.id, { onDelete: "cascade" }),
+  phone: text("phone").notNull(),
+  recordedBy: uuid("recorded_by").notNull().references(() => users.id),
+  createdAt: ts(),
+});
+
+export const liveWa = pgTable("live_wa", {
+  eventId: uuid("event_id").notNull().references(() => notificationEvents.id, { onDelete: "cascade" }),
+  phone: text("phone").notNull(),
+  status: text("status").notNull().default("queued"),
+  attempts: integer("attempts").notNull().default(0),
+}, t => [primaryKey({ columns: [t.eventId, t.phone] })]);
+
 export const liveClasses = pgTable("live_classes", {
+  origin: text("origin").notNull().default(""),
+  requestId: uuid("request_id").unique(),
+  managed: boolean("managed").notNull().default(false),
+  checkAfter: timestamp("check_after", { withTimezone: true }),
   meetingId: text("meeting_id").notNull().default(""),
   passcode: text("passcode").notNull().default(""),
   reusable: boolean("reusable").notNull().default(false),

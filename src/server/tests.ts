@@ -351,14 +351,18 @@ export async function listTests(db: DB, scope: Scope, now = new Date()): Promise
   const list = await workableBatches(db, scope);
   if (!list.length) return [];
   const bmap = new Map(list.map((b) => [b.id, b]));
+  const counts = db.select({testId:attempts.testId,
+    submitted:sql<number>`count(*) filter(where ${attempts.submittedAt} is not null)::int`.as("submitted"),
+    running:sql<number>`count(*) filter(where ${attempts.submittedAt} is null)::int`.as("running"),
+  }).from(attempts).where(inArray(attempts.batchId,[...bmap.keys()])).groupBy(attempts.testId).as("counts");
   const rows = await db
     .select({
       t: tests,
       questions: sql<number>`(select count(*)::int from ${testQuestions} q where q.test_id = tests.id)`,
-      submitted: sql<number>`(select count(*)::int from ${attempts} a where a.test_id = tests.id and a.submitted_at is not null)`,
-      inProgress: sql<number>`(select count(*)::int from ${attempts} a where a.test_id = tests.id and a.submitted_at is null)`,
+      submitted: sql<number>`coalesce(${counts.submitted},0)`,
+      inProgress: sql<number>`coalesce(${counts.running},0)`,
     })
-    .from(tests)
+    .from(tests).leftJoin(counts,eq(counts.testId,tests.id))
     .where(and(isNull(tests.deletedAt), inArray(tests.batchId, [...bmap.keys()])))
     .orderBy(desc(tests.startsAt));
   return rows.map((r) => ({

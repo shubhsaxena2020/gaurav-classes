@@ -1,3 +1,4 @@
+import { workableBatches } from "../../access";
 import { z } from "zod";
 import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, formatINR, todayIST } from "@/lib/money";
@@ -14,6 +15,7 @@ import { orderPage } from "../../store-orders";
 import { staffStudent } from "../../student-access";
 import { formatHm } from "../../timetable";
 import { resolveBatch, resolveStudent } from "./resolve";
+import { calendarPreview } from "./calendar";
 import { defineTool, registerTool, toDate, type ToolCtx } from "./tools";
 
 const label = z.string().trim().min(2).max(120);
@@ -31,15 +33,18 @@ registerTool(defineTool({
     const b = a.batch ? await resolveBatch(ctx.db, ctx.scope, a.batch) : null;
     if (b && "clarify" in b) return { kind: "clarify", ...b };
     if (b && !b.ok) throw new UserError(b.error);
-    const rows = await listOccurrences(ctx.db, ctx.scope, { from, to: addDays(from, (a.days ?? 1) - 1), batchId: b?.value.id });
+    const rows = await calendarPreview(ctx.db, db => listOccurrences(db, ctx.scope, { from, to: addDays(from, (a.days ?? 1) - 1), batchId: b?.value.id }));
     const card = { type: "result" as const, title: "Classes from " + from, columns: ["Date", "Time", "Batch", "Subject", "Room", "Status"],
       rows: rows.map(r => [r.date, formatHm(r.startMin) + " – " + formatHm(r.endMin), r.batchName, r.subject, r.room, r.status]) };
-    return { kind: "answer", model: card, card };
+    const assigned = ctx.scope.role === "teacher"
+      ? (await workableBatches(ctx.db, ctx.scope)).filter(b => b.active).map(b => b.name) : undefined;
+    return { kind: "answer", model: assigned
+      ? { ...card, scope: "Your classes", assigned_batches: assigned, batch_count: assigned.length } : card, card };
   },
 }));
 
 registerTool(defineTool({
-  name: "change_class", kind: "write", perm: "timetable.change",
+  hidden: true, name: "change_class", kind: "write", perm: "timetable.change",
   description: "Cancel, move or change the room of one class. Use 24-hour HH:MM in India. Date and start identify the original class.",
   schema: z.strictObject({
     batch: label, date: day, start: hm.optional(), action: z.enum(["cancel", "move", "room"]),
@@ -68,10 +73,11 @@ registerTool(defineTool({
   },
   async execute(ctx, p) {
     const input = { occurrenceId: String(p.occurrenceId), reasonCode: String(p.reasonCode) };
-    if (p.action === "cancel") await cancelOccurrence(ctx.db, ctx.scope, input, ctx.ip);
-    else if (p.action === "room") await changeRoom(ctx.db, ctx.scope, { ...input, room: String(p.room) }, ctx.ip);
-    else await rescheduleOccurrence(ctx.db, ctx.scope, { ...input, date: String(p.date), start: String(p.start), end: String(p.end), room: String(p.room) }, ctx.ip);
-    return { message: "The timetable has been updated.", link: { href: "/timetable", label: "Open timetable" }, kick: true };
+    const result = p.action === "cancel" ? await cancelOccurrence(ctx.db, ctx.scope, input, ctx.ip)
+      : p.action === "room" ? await changeRoom(ctx.db, ctx.scope, { ...input, room: String(p.room) }, ctx.ip)
+      : await rescheduleOccurrence(ctx.db, ctx.scope, { ...input, date: String(p.date), start: String(p.start), end: String(p.end), room: String(p.room) }, ctx.ip);
+    return { message: "The timetable has been updated.", link: { href: "/timetable", label: "Open timetable" }, kick: true,
+      undo: [{ action: "undo_class", values: { change: result.exceptionId } }] };
   },
 }));
 
@@ -86,7 +92,7 @@ registerTool(defineTool({
     const dueOn = when(ctx, a.dueOn);
     if (dueOn < todayIST(ctx.now)) throw new UserError("Please choose a due date from today onwards.");
     return { kind: "preview", payload: { branchId: b.value.branchId, batchId: b.value.id, title: a.title, subject: a.subject, details: a.details ?? "", dueOn },
-      preview: { title: "Assign homework", lines: [{ label: "Batch", value: b.value.name }, { label: "Subject", value: a.subject },
+      preview: { title: "Assign homework", lines: [{ label: "Status", value: "Not assigned → Assigned" }, { label: "Batch", value: b.value.name }, { label: "Subject", value: a.subject },
         { label: "Task", value: a.title }, { label: "Details", value: a.details ?? "—" }, { label: "Due", value: dueOn }] } };
   },
   async execute(ctx, p) {
@@ -114,7 +120,7 @@ registerTool(defineTool({
 
 registerTool(defineTool({
   name: "work_list", kind: "read", perm: "admissions.manage", untrustedText: true,
-  description: "Today's front desk work list, including pending enquiries, overdue fees, orders and attendance.",
+  description: "Today's pending admissions, overdue fees, orders and attendance. No collections or cash. Use payments for those.",
   schema: z.strictObject({}),
   async prepare(ctx) {
     const today = todayIST(ctx.now);
@@ -181,20 +187,42 @@ registerTool(defineTool({
   },
 }));
 
-const destinations = ["students", "admissions", "fees", "fees/dues", "fees/reminders", "fees/collect", "attendance", "timetable", "classes", "content", "homework", "tests", "tests/generator", "announcements", "reports", "orders", "dashboard", "batches", "calendar", "inbox", "study", "progress", "learn", "learn/tests", "learn/notes", "learn/attendance", "learn/fees", "statement", "notices", "shop"] as const;
+export const destinations = ["assistant", "account", "staff", "staff/new", "fees/close", "ai", "system", "imports", "backup", "centre", "students", "admissions", "fees", "fees/dues", "fees/reminders", "fees/collect", "attendance", "timetable", "classes", "content", "homework", "tests", "tests/generator", "announcements", "reports", "orders", "dashboard", "batches", "calendar", "inbox", "study", "progress", "learn", "learn/tests", "learn/notes", "learn/attendance", "learn/fees", "statement", "notices", "shop",
+  "announcements/whatsapp", "approvals", "audit", "batches/new", "bills", "bills/history", "brief", "calendar/week",
+  "contacts", "documents", "feedback", "fees/payments", "fees/plans", "fees/plans/new", "inbox/alerts", "live", "notes",
+  "notifications", "orders/reports", "orders/slips", "parent/attendance", "parent/fees", "parent/results", "portal",
+  "products", "programmes", "remarks", "requests", "shop/orders", "students/new", "syllabus", "system/live", "tests/ai",
+  "tests/bank", "tests/new", "timetable/bulk", "timetable/closures", "wins", "plan"] as const;
+const onScreen: Record<string,string> = {
+  assistant: "Choose Past chats to find, rename or delete a conversation. New chat keeps earlier messages.",
+  account: "Change your password on the Account page. Keep passwords out of chat.",
+  staff: "Manage staff logins on the Staff page. Keep passwords out of chat.",
+  "staff/new": "Set up the new login privately on the Staff page.",
+  "fees/close": "Review the cash totals and close or reopen the day on this page.",
+  "fees/payments": "Find the receipt, open its ledger and review the refund there.",
+  ai: "Review branch access and change AI switches on the AI page.",
+  system: "Review system settings on the System page.",
+  imports: "Check the column mapping and review the rows on the Imports page.",
+};
 export function pageFor(ctx: Pick<ToolCtx, "scope">, page: string) {
   const href = "/" + page;
+  if (page === "system/live" && ctx.scope.role !== "super_admin") throw new AuthzError();
   if (!destinations.some(p => p === page) || !canAccessPath(ctx.scope.role, href)) throw new AuthzError();
-  const title = page.split("/").pop()!.replace(/^./, c => c.toUpperCase());
+  const title = page === "staff/new" ? "New staff member" : page === "fees/close" ? "Cash closing" : page.split("/").pop()!.replace(/^./, c => c.toUpperCase());
   return { type: "link" as const, title, href, label: "Open " + title };
 }
 
 registerTool(defineTool({
   name: "open_page", kind: "read", perm: "assistant.use",
-  description: "Give a link to an authorised screen when someone asks where or how to do something.",
+  description: "Open a permitted screen. Passwords use account or staff, new staff use staff/new, clearing history uses assistant, cash closing and reopening use fees/close, AI switches use ai, settings use system, imports use imports. Refunds use fees/payments, connecting Google uses classes, sign-in details use account. Never request passwords in chat.",
   schema: z.strictObject({ page: z.enum(destinations) }),
   async prepare(ctx, a) {
     const card = pageFor(ctx, a.page);
-    return { kind: "answer", model: { title: card.title }, card };
+    if (a.page === "learn/notes" && ctx.scope.role === "student") {
+      const { studyTurn } = await import("./study");
+      const notes = await studyTurn(ctx, ctx.userText || card.title, ctx.child, true, "", { intent: "notes" });
+      return { kind: "answer", model: { title: card.title, notes: notes.text }, card: { ...card, text: notes.text }, summary: notes.text };
+    }
+    return { kind: "answer", model: { title: card.title }, card, summary: onScreen[a.page] };
   },
 }));

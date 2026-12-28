@@ -1,0 +1,248 @@
+import { createHash } from "node:crypto";
+import { and, desc, eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { aiPendingActions, auditLog } from "@/db/schema";
+import type { DB } from "@/db";
+import { can, type Permission } from "@/lib/permissions";
+import { listPayments } from "../../../fees";
+import { AuthzError, UserError } from "@/lib/errors";
+import { saveStudentEdits, studentsById } from "../../../students";
+import { isUuid } from "../../../access";
+import { aiScope } from "../call";
+import { attachment } from "../files";
+import { defineTool, registerTool, type Prepared, type ToolCtx } from "../tools";
+import { Ask, type Plan, type Undo } from "./base";
+import { students, restoreStudent } from "./students";
+import { academic } from "./academic";
+import { schedule } from "./schedule";
+import { teaching } from "./teaching";
+import { registers } from "./registers";
+import { importStudents, undoImport } from "./import-students";
+import { office } from "./office";
+import { family } from "./family";
+import { live } from "./live";
+import { pageFor } from "../operations";
+
+export const actions = [...students, ...academic, ...schedule, ...teaching, ...office, ...registers, ...family, ...live, importStudents];
+// Frequent operations fit in one call. Keep their field names visible even before action_help.
+const commonFields: Record<string, string> = {
+  add_student: "name,phone,batch?,branch?",
+  import_students: "branch? (all Excel student lists including over 50 rows. Use this directly instead of read_attachment or preview_attached_students. Never copy cells.)",
+  edit_student: "student,changes:{phone?,school?,guardianPhone?}",
+  change_class: "batch,date,start (original HH:MM),action (move/room/cancel),reason (other/exam/illness/weather/teacher_leave/room_unavailable/holiday),newStart?,newEnd?,newDate?,room?",
+  decide_request: "request (student name plus leave, or request id),decision (approve/reject),reason?",
+  enter_marks: "student,batch,test,score,maximum,date?",
+  make_test: "batch,title,date,start,end (HH:MM),durationMin,count,chapter? (omit for any bank questions),publish (boolean)",
+  add_expense: "purpose,amount (rupees),branch?,date?",
+};
+const entry = (ctx: ToolCtx, name: string) => {
+  const e = actions.find((a) => a.name === name);
+  if (!e?.allowed(ctx.scope.role)) throw new AuthzError();
+  return e;
+};
+const values = z.record(z.string(), z.unknown());
+const schema = z.strictObject({ action: z.string(), values: z.union([values, z.array(values).min(1).max(50)]) });
+type Request = z.infer<typeof schema>;
+type Preview = Extract<Prepared, { kind: "preview" }>;
+export class Changed extends Error {
+  constructor(public fresh: Preview) {
+    super("These records changed. Check the new preview before confirming.");
+  }
+}
+const screens: Record<string, [Permission, string, string]> = {
+  add_staff: ["staff.manage","staff/new","Create the login on the Staff page. Keep passwords out of chat."],
+  change_password: ["account.manage","account","Change your password on the Account page. Keep passwords out of chat."],
+  reset_password: ["staff.manage","staff","Select the staff member and reset their password privately."],
+  student_login: ["students.manage","students","Select the student to issue a login or reset a password privately."],
+  sign_in: ["account.manage","account","You are signed in. Check your account here. To switch accounts, sign out first."],
+  connect_account: ["live.host","classes","Connect Google Meet or YouTube on the Classes page and approve access with Google."],
+  delete_branch: ["branches.manage","centre","Branch deletion is unavailable. You can review centre details here."],
+  refund: ["fees.refund","fees/payments","Find the receipt and open its ledger to review and issue the refund."],
+};
+async function onScreen(ctx: ToolCtx, action: string, receipt?: unknown) {
+  const [perm,page,message] = screens[action];
+  if (!can(ctx.scope.role,perm)) throw new AuthzError();
+  const card = pageFor(ctx,page);
+  let summary = message;
+  if (action==="refund" && typeof receipt==="string" && receipt.trim()) {
+    const payments = await listPayments(ctx.db,await aiScope(ctx.db,ctx.scope,"assistant"),{receipt:receipt.trim()});
+    if (payments.length===1) {
+      card.href = "/fees/ledger/"+payments[0].enrolmentId;
+      card.title = "Fee ledger";
+      card.label = "Review refund";
+      summary = "Check the receipt and issue the refund on the fee ledger.";
+    }
+  }
+  return {kind:"answer" as const,model:{page:card.href.slice(1),message:summary},card,summary};
+}
+
+registerTool(
+  defineTool({
+    name: "action_help",
+    kind: "read",
+    perm: "assistant.use",
+    description: "List permitted dashboard actions, or give the fields and units of one action.",
+    schema: z.strictObject({ action: z.string().optional() }),
+    async prepare(ctx, { action }) {
+      const list = actions.filter((a) => a.allowed(ctx.scope.role)).map((a) => [a.name, a.purpose]);
+      if (action && Object.hasOwn(screens,action)) return onScreen(ctx,action);
+      if (action && action !== "undo") {
+        const e = entry(ctx, action);
+        return { kind: "answer", model: { action, purpose: e.purpose, fields: z.toJSONSchema(e.schema) } };
+      }
+      for (const [name,[perm,,message]] of Object.entries(screens)) if (can(ctx.scope.role,perm)) list.push([name,message]);
+      return { kind: "answer", model: Object.fromEntries([...list, ["undo", "Undo the last supported change. Pass empty values."]]) };
+    },
+  }),
+);
+
+async function last(ctx: ToolCtx) {
+  const [r] = await ctx.db
+    .select({ id: aiPendingActions.id, result: aiPendingActions.result })
+    .from(auditLog)
+    .innerJoin(aiPendingActions, sql`${aiPendingActions.id}::text=${auditLog.entityId}`)
+    .where(and(eq(auditLog.action, "ai.confirm"), eq(auditLog.userId, ctx.scope.userId), eq(aiPendingActions.userId, ctx.scope.userId)))
+    .orderBy(desc(auditLog.createdAt))
+    .limit(1);
+  return { source: r?.id, items: (r?.result as { undo?: Undo[] } | undefined)?.undo };
+}
+async function build(c: ToolCtx, req: Request) {
+  const ctx = { ...c, scope: await aiScope(c.db, c.scope, "assistant") };
+  if (!ctx.scope.branchIds.length) throw new AuthzError();
+  const rows = Array.isArray(req.values) ? req.values : [req.values];
+  const prior = req.action === "undo" ? await last(ctx) : null;
+  const items = prior ? prior.items : rows.map((values) => ({ action: req.action, values }));
+  if (!items?.length)
+    throw new Ask(
+      "This change has no automatic undo. Open the affected record and edit it there. For a payment, use its receipt to request a refund.",
+    );
+  const plans: Plan[] = [];
+  const e = entry(ctx, items[0].action);
+  if (req.action === "edit_student" || req.action === "student_active") {
+    const ids = rows.map(r=>r.student).filter((id): id is string => typeof id === "string" && isUuid(id));
+    if (new Set(ids).size !== ids.length) throw new Ask("Combine changes for the same student on one line.");
+    if (ids.length) ctx.editRows = new Map((await studentsById(ctx.db,ctx.scope,ids)).map(s=>[s.id,s]));
+  }
+  for (const item of items) {
+    const index = plans.length;
+    const action = entry(ctx, item.action);
+    const result = prior && action === importStudents ? await undoImport(ctx,item.values)
+      : prior && item.values.version ? await restoreStudent(ctx,item) : await action.prepare({ ...ctx, actionId: ctx.actionId && ctx.actionId + "-" + index }, item.values);
+    plans.push(...(Array.isArray(result) ? result : [result]));
+    if (plans.length > 50) throw new Ask("Choose up to 50 changes at a time.");
+  }
+  if (!plans.length) throw new Ask("No matching records. Which records should change?");
+  const lines = plans.map((p) => p.line);
+  const decisions = new Set(rows.map(row => row.decision));
+  if (decisions.size > 1) throw new Ask("Prepare approvals and rejections separately.");
+  const decision = rows[0].decision;
+  const title = decision === "approve" || decision === "reject"
+    ? (decision === "approve" ? "Approve " : "Reject ") + (req.action === "moderate_note" ? "note" : "request")
+    : e.purpose;
+  const digest = createHash("sha256")
+    .update(
+      JSON.stringify(
+        [prior?.source, plans.map((p) => [p.state, p.line])],
+        (_, v) =>
+          v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v,
+      ),
+    )
+    .digest("hex");
+  const preview: Preview = {
+    kind: "preview",
+    payload: { ...req, child: c.child, digest },
+    preview: { title: (prior ? "Undo · " : "") + title + (lines.length > 1 ? " (" + lines.length + ")" : ""), lines },
+  };
+  return { preview, plans, scope:ctx.scope };
+}
+// A single uploaded list is reconstructed from the stored table, never from model-supplied rows.
+export async function previewStudentImport(ctx: ToolCtx, rows: Record<string, string>[]) {
+  try {
+    // An already-read workbook must get the same validation and whole-file Undo.
+    const file = ctx.attachments?.length === 1 ? ctx.attachments[0] : undefined;
+    const tables = ctx.results?.all().filter(r => r.source.tool === "read_attachment");
+    if (file && tables?.length === 1 && tables[0].source.args.file === file &&
+        (await attachment(ctx.db, ctx.scope, file)).kind === "xlsx")
+      return (await build(ctx, { action: "import_students", values: { file } })).preview;
+    return (await build(ctx, schema.parse({ action: "add_student", values: rows }))).preview;
+  } catch (e) {
+    if (e instanceof Ask) return { kind: "clarify" as const, question: e.message, options: e.options };
+    throw e;
+  }
+}
+
+registerTool(
+  defineTool({
+    name: "do_action",
+    perm: "assistant.use",
+    kind: "write",
+    schema,
+    description:
+      "Preview one dashboard action, or up to 50 of the same action as a values array. Check action_help first. Only for an explicit request in the user's own message. Use undo for Undo that.",
+    forRole: role => [
+      "Preview only explicit user changes. Pass action and a values object with these exact keys. Use action_help for other actions or details. Copy masked references including PHONE verbatim into fields, the server resolves them. Never request unmasking. Use action undo with empty values.",
+      ...actions.filter(a => a.allowed(role) && commonFields[a.name]).map(a => a.name + "(" + commonFields[a.name] + ")"),
+    ].join("\n"),
+    async prepare(ctx, req) {
+      try {
+        const screen = Object.hasOwn(screens,req.action);
+        if (!screen && req.action !== "undo") entry(ctx, req.action);
+        if (req.action === "import_students") {
+          if (ctx.attachments?.length !== 1 || Array.isArray(req.values)) throw new Ask("Attach one Excel workbook with a single student list.");
+          req = { ...req, values: { ...req.values, file: ctx.attachments[0] } };
+        }
+        if (screen && req.action!=="refund") return onScreen(ctx,req.action);
+        const values = Array.isArray(req.values) ? req.values : [req.values];
+        if ((ctx.tainted || ctx.attachments?.length) && values.length > 1)
+          return { kind: "error", message: "Prepare one change per call so each can be checked and confirmed separately." };
+        if (screen) return onScreen(ctx,req.action,values[0]?.receipt);
+        return (await build(ctx, req)).preview;
+      } catch (e) {
+        if (e instanceof Ask) return { kind: "clarify", question: e.message, options: e.options };
+        throw e;
+      }
+    },
+    async execute(ctx, p) {
+      if (!ctx.actionId) throw new AuthzError();
+      const { plans, preview, scope } = await build(
+        { ...ctx, child: typeof p.child === "string" ? p.child : undefined },
+        schema.parse({ action: p.action, values: p.values }),
+      );
+      if (preview.payload.digest !== p.digest) throw new Changed(preview);
+      const omit = z
+        .array(z.number().int().nonnegative().lt(plans.length))
+        .max(50)
+        .parse(ctx.omit ?? []);
+      if (new Set(omit).size === plans.length) throw new UserError("Select at least one change.");
+      const messages: string[] = [],
+        undo: Undo[] = [];
+      let link,
+        successes = 0;
+      const edits = plans.flatMap((plan,i)=>plan.edit && !omit.includes(i) ? [plan.edit] : []);
+      if(new Set(edits.map(e=>e.student.id)).size !== edits.length) throw new UserError("Combine changes for the same student on one line.");
+      const saved = edits.length > 1 ? await saveStudentEdits(ctx.db,scope,edits,ctx.ip) : undefined;
+      for (const [i, plan] of plans.entries()) {
+        if (omit.includes(i)) continue;
+        const label = "Line " + (i + 1);
+        try {
+          const result = saved && plan.edit ? plan.reverse!(saved.get(plan.edit.student.id))
+            : await ctx.db.transaction((tx) => plan.run(tx as unknown as DB));
+          if (result?.undo) undo.push(result.undo);
+          if (result?.link) link = result.link;
+          successes++;
+          messages.push(label + " saved.");
+        } catch (e) {
+          if (!(e instanceof UserError || e instanceof AuthzError) || plans.length === 1) throw e;
+          messages.push(label + " failed. " + e.message);
+        }
+      }
+      if (!successes) throw new UserError(messages.join(" "));
+      return {
+        message: plans.length === 1 ? preview.preview.title + " — saved." : messages.join(" "),
+        link,
+        kick: true,
+        undo: p.action !== "undo" && successes === undo.length ? undo : undefined,
+      };
+    },
+  }),
+);

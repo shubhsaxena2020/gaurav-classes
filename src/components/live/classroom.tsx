@@ -1,5 +1,6 @@
 "use client";
-import { ClassDraft } from "@/components/class-draft";
+import { clientId } from "@/lib/client-id";
+import dynamic from "next/dynamic";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -10,25 +11,46 @@ import { appendMarks, choices, indiaTime, queueCommand, replaySize, type BoardMa
 import { keepDraft, readDraft } from "@/lib/device-drafts";
 import { formatDate, todayIST } from "@/lib/money";
 import type { Room, rollCall } from "@/server/live-classes";
-import { Board } from "./board";
-import { Camera } from "./camera";
 import { JoinMeeting } from "./join";
 import { meetingNames, parseMeeting } from "@/lib/meeting";
 
+const Board = dynamic(() => import("./board").then(m => m.Board));
+const Camera = dynamic(() => import("./camera").then(m => m.Camera));
+const StreamSetup = dynamic(() => import("./stream-setup").then(m => m.StreamSetup));
+const ClassDraft = dynamic(() => import("@/components/class-draft").then(m => m.ClassDraft));
+
 class Refused extends Error { constructor(message: string, readonly roomId?: string) { super(message); } }
-async function post(id: string, cmd: Command) {
-  const res = await fetch("/api/live/" + id, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cmd), signal: AbortSignal.timeout(cmd.type === "sync" ? 12000 : 30000) });
+async function post(id: string, cmd: Command, cancel?: AbortSignal) {
+  const timeout = AbortSignal.timeout(cmd.type === "sync" ? cmd.version ? 145000 : 35000 : 55000);
+  const res = await fetch("/api/live/" + id, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cmd), signal: cancel ? AbortSignal.any([timeout, cancel]) : timeout });
   if (res.status === 409) {
     const { error, roomId } = await res.json();
     throw new Refused(error, roomId);
   }
   if (res.status === 400 || res.status === 403) throw new Refused((await res.json().catch(() => null))?.error ?? "This action is no longer available.");
   if (!res.ok) throw Error((await res.json().catch(() => null))?.error ?? "Cannot reach the room. Sign in again or check your connection.");
-  return await res.json() as Snapshot;
+  return await res.json() as Snapshot & { warning?: string; version?: string; bell?: unknown };
 }
 
-type Props = { room: Room; staff: boolean; roster: Awaited<ReturnType<typeof rollCall>>; userId: string; watermark: string };
-export function Classroom({ room, staff, roster, userId, watermark }: Props) {
+function Countdown({ start }: { start: Date }) {
+  const [seconds, setSeconds] = useState<number>();
+  useEffect(() => {
+    const tick = () => setSeconds(Math.max(0, Math.ceil((start.getTime() - Date.now()) / 1000)));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [start]);
+  return <Card className="space-y-2 p-6 text-center">
+    {!!seconds && <p className="text-sm font-semibold text-muted">Starts in</p>}
+    {!!seconds && <p role="timer" className="text-4xl font-bold tabular-nums">
+      {[Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(n => String(n).padStart(2, "0")).join(":")}
+    </p>}
+    <p>Waiting for the teacher to start this class. This page updates automatically.</p>
+  </Card>;
+}
+
+type Props = { room: Room; staff: boolean; canEnd: boolean; roster: Awaited<ReturnType<typeof rollCall>>; userId: string; watermark: string };
+export function Classroom({ room, staff, canEnd, roster, userId, watermark }: Props) {
   const router = useRouter();
   const [state, setState] = useState<Snapshot>({ status: "live", camera: null, people: [], poll: null, messages: [], updates: [] });
   const [strokes, setStrokes] = useState<BoardMark[]>([]);
@@ -40,6 +62,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
     return () => clearTimeout(timer);
   }, [laser]);
   const [error, setError] = useState("");
+  const [warning, setWarning] = useState("");
   const [running, setRunning] = useState("");
   const meeting = room.source === "meeting" ? parseMeeting(room.link) : null;
   const noteKey = "gc.notes." + userId + "." + room.id;
@@ -68,7 +91,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
     setOutbox(next);
   }, [draftKey]);
   const enqueue = (cmd: PendingCommand) => {
-    const next = cmd.type === "vote" ? cmd : { ...cmd, clientId: crypto.randomUUID() };
+    const next = cmd.type === "vote" || cmd.type === "closePoll" ? cmd : { ...cmd, clientId: clientId() };
     saveQueue(queueCommand(queue.current, next));
     setSent(false);
     setError("");
@@ -86,7 +109,9 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
     }
     queue.current = readDraft<PendingCommand[]>(draftKey) ?? [];
     let after = 0, lastBeat = 0, timer = 0, failures = 0, busy = false, stopped = false, requested = false;
-    const board = room.source !== "youtube" && status === "live";
+    const waiting = !staff && room.source !== "board" && status === "live";
+    const board = room.source !== "youtube" && !waiting && status === "live";
+    let version = "", pending: AbortController | undefined;
     async function read() {
       if (document.hidden || stopped) return;
       if (!navigator.onLine) { setOffline(true); return; }
@@ -96,13 +121,20 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
       const started = Date.now();
       const heartbeat = !board || requested || queue.current.length > 0 || started - lastBeat >= 2700;
       let more = false;
+      const cursor = waiting ? requested || queue.current.length ? "" : version : undefined;
       requested = false;
       try {
-        const data = await post(room.id, { type: "sync", after, heartbeat });
+        pending = new AbortController();
+        const data = await post(room.id, { type: "sync", after, heartbeat, version: cursor }, pending.signal);
+        pending = undefined;
+        version = data.version ?? "";
+        if (!stopped && data.bell) window.dispatchEvent(new CustomEvent("live-bell", { detail: data.bell }));
         if (stopped) return;
         failures = 0;
+        if (data.warning) setWarning(data.warning);
         setOffline(false);
         if (data.status !== status) {
+          if (finishing.current) return;
           if (data.status === "ended" && queue.current.length) {
             saveQueue([]);
             setError("Class ended before your pending work could be sent.");
@@ -115,6 +147,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
         if (data.updates.length) {
           after = data.updates.at(-1)!.id;
           more = data.updates.length === replaySize;
+          if (more) version = "";
           const added = data.updates.filter(u => u.kind === "stroke").map(u => ({ ...u.body as Stroke, author: u.userId }));
           const point = data.updates.findLast(u => u.kind === "laser" && u.userId !== userId);
           if (point) setLaser(point.body as Stroke);
@@ -125,7 +158,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
         for (const item of heartbeat ? queue.current.slice(0, 20) : []) {
           if (stopped || !queue.current.includes(item)) continue;
           try {
-            if (item.type === "vote" && (!data.poll || data.poll.id !== item.pollId || data.poll.closed)) {
+            if (item.type === "vote" && "poll" in data && (!data.poll || data.poll.id !== item.pollId || data.poll.closed)) {
               throw new Refused("The poll closed or changed before your answer arrived.");
             }
             await post(room.id, item);
@@ -139,34 +172,36 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
           requested = true;
         }
       } catch {
+        if (pending?.signal.aborted) return;
         if (!stopped) setOffline(true);
         failures++;
       } finally {
         busy = false;
-        if (!stopped && !document.hidden) timer = window.setTimeout(read, failures ? Math.min(30000, 2000 * 2 ** failures) : requested || more ? 0 : board ? 1000 : 3000);
+        if (!stopped && !document.hidden) timer = window.setTimeout(read, failures ? Math.min(30000, 2000 * 2 ** failures) + Math.random() * 1200 : requested || more ? 0 : waiting ? 300 + Math.random() * 1200 : board ? 1000 : 3000);
       }
     }
-    refresh.current = () => { requested = true; void read(); };
-    const resume = () => { clearTimeout(timer); refresh.current(); };
-    const pause = () => { clearTimeout(timer); setOffline(true); };
+    refresh.current = () => { requested = true; pending?.abort(); void read(); };
+    const resume = () => { clearTimeout(timer); pending?.abort(); if (!document.hidden) timer = window.setTimeout(refresh.current, Math.random() * 1800); };
+    const pause = () => { pending?.abort(); clearTimeout(timer); setOffline(true); };
     window.addEventListener("online", resume);
     window.addEventListener("offline", pause);
     document.addEventListener("visibilitychange", resume);
     timer = window.setTimeout(() => { setOutbox(queue.current); void read(); }, 0);
     return () => {
       stopped = true;
+      pending?.abort();
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("online", resume);
       window.removeEventListener("offline", pause);
     };
-  }, [room.id, room.source, status, refreshStatus, userId, draftKey, saveQueue]);
+  }, [room.id, room.source, status, refreshStatus, userId, draftKey, saveQueue, staff]);
   const send = useCallback(async (cmd: Command) => {
     try {
       await post(room.id, cmd);
       setError("");
       if (cmd.type === "start" || cmd.type === "end") refreshStatus();
-      else if (cmd.type === "confirm" || cmd.type === "recording") router.refresh();
+      else if (cmd.type === "confirm" || cmd.type === "recording" || cmd.type === "recreate") router.refresh();
       else if (cmd.type !== "signal" && cmd.type !== "stroke") refresh.current();
       return true;
     } catch (e) {
@@ -183,28 +218,39 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
   const pendingVote = outbox.find(c => c.type === "vote" && c.pollId === poll?.id);
   const count = poll?.counts.reduce((a, b) => a + b, 0) ?? 0;
   const muted = state.people.find(p => p.id === userId)?.muted;
+  const here = 1 + state.people.filter(p => p.here && p.id !== userId).length;
   return <>
-    {status === "live" ? <header className="mb-3 sm:flex sm:items-center sm:justify-between sm:gap-4">
+    {status === "live" ? <header data-live-wait={!staff && room.source !== "board" || undefined} className="mb-3 sm:flex sm:items-center sm:justify-between sm:gap-4">
       <h1 className="t-page wrap-anywhere">{room.title}</h1>
       <div className="mt-1 flex shrink-0 flex-wrap items-center gap-2 text-sm">
         <span className="mr-auto flex items-center gap-1.5 font-semibold text-brand"><Radio className="size-4" /> Live now · {indiaTime(room.startedAt!)} IST</span>
         <LinkButton size="sm" variant="secondary" href="/classes">Live classes</LinkButton>
-        {staff && <Button size="sm" disabled={saving} onClick={() => setEnding(!ending)}>{ending ? "Keep teaching" : "End class"}</Button>}
+        {canEnd && <Button size="sm" disabled={saving} onClick={() => setEnding(!ending)}>{ending ? "Keep teaching" : "End class"}</Button>}
       </div>
     </header> : <PageHeader title={room.title} subtitle={status === "ended" ? "Class ended" : formatDate(todayIST(room.plannedAt)) + " · " + indiaTime(room.plannedAt) + " IST"}
       actions={<div className="flex flex-wrap gap-2">
         <LinkButton size="sm" variant="secondary" href="/classes">Live classes</LinkButton>
-        {staff && status === "planned" && <Button onClick={() => send({ type: "start" })}>Start class</Button>}
+        {staff && !room.managed && status === "planned" && (room.source === "board" || room.link) && <Button onClick={() => send({ type: "start" })}>Start class</Button>}
       </div>} />}
     {status === "live" && (offline || outbox.length > 0 || sent) && <p role="status" data-testid="room-sync"
       className={"mb-3 rounded-xl p-3 text-sm font-semibold " + (offline || outbox.length ? "bg-warn-tint text-warn" : "bg-ok-tint text-ok")}>
       {offline && "Connection lost. Reconnecting… "}
       {outbox.length ? <>{outbox.length} pending · {stored ? "Saved on this device" : "Kept in memory only"}. Keep this tab open. Poll answers must arrive before the poll closes.</> :
-        offline ? "Your last board is still here." : "Sent to class"}
+        offline ? "Keep this tab open while you reconnect." : "Sent to class"}
     </p>}
     <FormMessage state={{ error }} />
+    {warning && <FormMessage state={{ error: warning }} />}
+    {room.managed && staff && userId === room.hostId && status === "planned" && <StreamSetup id={room.id} />}
+    {staff && status === "planned" && !room.link && room.source !== "board" &&
+      <div className="mb-4 space-y-2 rounded-xl bg-warn-tint p-4">
+        <p>No joining link yet. You can also paste your link in Ask AI.</p>
+        {userId === room.hostId && <Button disabled={saving} onClick={async () => {
+          setSaving(true);
+          try { await send({ type: "recreate" }); } finally { setSaving(false); }
+        }}>Create the {room.source === "youtube" ? "YouTube" : "Meet"} link again</Button>}
+      </div>}
     {running && <LinkButton href={"/classes/" + running}>Open running class</LinkButton>}
-    {status === "planned" && <Card className="p-5">Waiting for the teacher to start this class.</Card>}
+    {status === "planned" && <Countdown start={room.plannedAt} />}
     {staff && (ending || (status === "ended" && !room.recording)) &&
       <form className="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-line bg-surface p-4" action={async fd => {
         const recording = String(fd.get("recording") ?? "");
@@ -218,7 +264,7 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
           await new Promise(done => setTimeout(done, 400));
         }
         if (queue.current.length) {
-          setError("Some board marks are still being sent. Check the connection, then press Finish class again.");
+          setError("Some changes are still being sent. Check the connection, then press Finish class again.");
         } else if (missedMark.current) {
           missedMark.current = false;
           setError("Some board marks did not save. Check the board and add them again before finishing.");
@@ -233,10 +279,11 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
       </form>}
     {status === "ended" && <div className="space-y-4">
       {staff && <ClassDraft id={room.id}/>}
+      {room.source === "youtube" && room.recording === room.link && <VideoPlayer itemId={room.id} videoId={room.link} start={0} track={false} watermark={watermark} />}
       {room.recording && <LinkButton href={staff ? "/content/" + room.batchId : "/learn/" + room.batchId}>View recording in study material</LinkButton>}
       {staff && (room.confirmedAt ? <p className="font-bold text-ok">Attendance confirmed</p> :
         <Panel title="Review attendance">
-          <p className="mb-3 text-sm text-muted">{meeting ? "Checked students tapped Join. Check the meeting roster before confirming." : "Checked students attended at least half the class. Adjust the marks before saving."} Approved leave is respected.</p>
+          <p className="mb-3 text-sm text-muted">{meeting ? "Attendance is an estimate from Join taps. Check the meeting roster before confirming." : "Checked students attended at least half the class. Adjust the marks before saving."} Approved leave is respected.</p>
           <form action={async fd => { await send({ type: "confirm", present: fd.getAll("present").map(String) }); }}>
             {roster.map(p => <label key={p.id} className="flex items-center gap-3 border-t border-line py-3">
               <input className="size-5 accent-brand" type="checkbox" name="present" value={p.id} defaultChecked={p.present} />
@@ -254,12 +301,13 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
             {staff ? <a href={meeting.url} className={buttonClass("primary", "lg")} target="_blank" rel="noopener noreferrer">
               Join on {meetingNames[meeting.provider]}</a> : <JoinMeeting id={room.id} provider={meeting.provider} />}
           </div>
+          {!staff && <p className="font-semibold">{state.people.some(p => p.id === room.hostId && p.here) ? "Teacher present in the companion" : "Teacher not visible in the companion"}</p>}
           {(room.meetingId || room.passcode) && <p className="flex flex-wrap gap-x-5 text-sm wrap-anywhere">
             {room.meetingId && <span>Meeting ID <strong>{room.meetingId}</strong></span>}
             {room.passcode && <span>Passcode <strong>{room.passcode}</strong></span>}
           </p>}
           <p className="text-sm text-muted">{staff ? `${state.people.filter(p => p.student && p.joined).length} joined · ${state.people.filter(p => p.student && p.here).length} in the companion now. See People for names.` :
-            "Join records your attendance and opens the meeting in another tab or app. Come back here for the board, chat, polls and doubts."}</p>
+            "Join opens the meeting in another tab or app. We record the tap, not how long you attend. Return here for doubts, polls and notes."}</p>
         </Card>}
         {room.source !== "youtube" ? <Card className="overflow-hidden">
           <Board staff={staff && !saving} strokes={strokes} laser={laser} userId={userId} cameraOff={room.source === "board" && !staff && !state.camera} send={stroke => {
@@ -268,18 +316,18 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
             enqueue({ type: "stroke", stroke });
           }} />
           {room.source === "board" && (staff || state.camera) && <Camera host={userId === room.hostId} student={!staff} userId={userId} state={state} send={send} />}
-        </Card> : <VideoPlayer itemId={room.id} videoId={room.link} start={0} track={false} watermark={watermark} />}
+        </Card> : <VideoPlayer live itemId={room.id} videoId={room.link} start={0} track={false} watermark={watermark} />}
       </div>
       <div className="min-w-0 space-y-3">
         <nav className="flex gap-1 rounded-xl border border-line bg-surface p-1" aria-label="Classroom">
           {["Chat", "Poll", "People"].map(label => <button key={label} onClick={() => setTab(label)} aria-pressed={tab === label}
             className="min-h-10 flex-1 rounded-lg font-bold text-muted aria-pressed:bg-brand-tint aria-pressed:text-brand">
-            {label}{label === "People" && " " + state.people.length}
+            {label}{label === "People" && " " + here}
             {label === "Poll" && poll && !poll.closed && <span className="ml-2 inline-block size-2 rounded-full bg-brand" />}
           </button>)}
         </nav>
         <div hidden={tab !== "Poll"}>
-          <Panel title="Quick poll" actions={poll && <Badge tone={poll.closed ? "ok" : "brand"}>{poll.closed ? "Closed · " : ""}{count} {count === 1 ? "vote" : "votes"}</Badge>}>
+          <Panel title="Quick poll" actions={poll && (staff || poll.closed) && <Badge tone={poll.closed ? "ok" : "brand"}>{poll.closed ? "Closed · " : ""}{count} {count === 1 ? "vote" : "votes"}</Badge>}>
             {poll ? <>
               <h3 className="mb-3 text-lg font-semibold wrap-anywhere">{poll.question}</h3>
               <div className="grid grid-cols-2 gap-2 lg:grid-cols-1">
@@ -289,15 +337,15 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
                   return <button key={v} disabled={staff || poll.closed}
                     aria-pressed={(pendingVote?.type === "vote" ? pendingVote.vote : poll.vote) === v} onClick={() => enqueue({ type: "vote", pollId: poll.id, vote: v })}
                     className={"relative overflow-hidden rounded-xl border p-3 text-left " + (right ? "border-ok bg-ok/10 text-ok" : "border-line enabled:hover:border-brand aria-pressed:border-brand aria-pressed:bg-brand-tint")}>
-                    <span className="sr-only">Vote </span><span className="flex items-start gap-2"><strong>{v}</strong><span className="min-w-0 flex-1 wrap-anywhere">{poll.options[i]}{right && " ✓ Correct"}</span><strong>{pct}%</strong></span>
+                    <span className="sr-only">Vote </span><span className="flex items-start gap-2"><strong>{v}</strong><span className="min-w-0 flex-1 wrap-anywhere">{poll.options[i]}{right && " ✓ Correct"}</span>{(staff || poll.closed) && <strong>{pct}%</strong>}</span>
                     <span className={"absolute bottom-0 left-0 h-1 transition-[width] " + (right ? "bg-ok" : "bg-brand")} style={{ width: pct + "%" }} />
                   </button>;
                 })}
               </div>
-              {staff && !poll.closed && <Button className="mt-3 w-full" variant="secondary" onClick={() => send({ type: "closePoll", pollId: poll.id })}>Close poll</Button>}
+              {staff && !poll.closed && <Button className="mt-3 w-full" variant="secondary" disabled={outbox.some(c => c.type === "closePoll")} onClick={() => enqueue({ type: "closePoll", pollId: poll.id })}>Close poll</Button>}
             </> : !staff && <p className="text-sm text-muted">Your teacher’s next question will appear here.</p>}
             {staff && (!poll || poll.closed) && <form className="mt-3 space-y-2" action={async fd => {
-              await send({ type: "poll", question: String(fd.get("question")), options: choices.map(v => String(fd.get(v))), correct: fd.get("correct") as typeof choices[number] });
+              enqueue({ type: "poll", previous: poll?.id ?? null, question: String(fd.get("question")), options: choices.map(v => String(fd.get(v))), correct: fd.get("correct") as typeof choices[number] });
             }}>
               <Input required name="question" aria-label="Poll question" maxLength={360} placeholder="Ask a question" />
               {choices.map(v => <label key={v} className="flex items-center gap-3 font-semibold">{v}
@@ -305,13 +353,13 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
               <label className="flex items-center gap-2 text-sm"><span className="shrink-0">Correct answer</span>
                 <Select name="correct" required>{choices.map(v => <option key={v}>{v}</option>)}</Select>
               </label>
-              <Button className="w-full" type="submit">Ask poll</Button>
+              <Button className="w-full" type="submit" disabled={outbox.some(c => c.type === "poll")}>Ask poll</Button>
             </form>}
           </Panel>
         </div>
         <div hidden={tab !== "Chat"}>
         <Panel title="Class chat" actions={staff ? <Button variant="ghost" size="sm" onClick={() => send({ type: "clear" })}>Clear chat</Button> :
-          <Button variant="secondary" size="sm" disabled={muted} onClick={() => send({ type: "chat", kind: "hand", text: "Raised a hand" })}><Hand className="size-4" />Raise hand</Button>}>
+          <Button variant="secondary" size="sm" disabled={muted} onClick={() => enqueue({ type: "chat", kind: "hand", text: "Raised a hand" })}><Hand className="size-4" />Raise hand</Button>}>
           <div role="log" ref={chat} className="mb-3 max-h-32 space-y-2 overflow-y-auto lg:max-h-72 lg:min-h-32">
             {!state.messages.length && <p className="text-sm text-muted">No messages yet.</p>}
             {state.messages.map(m => <div key={m.id} className="rounded-xl bg-surface-2 p-2 text-sm wrap-anywhere lg:p-3">
@@ -332,9 +380,10 @@ export function Classroom({ room, staff, roster, userId, watermark }: Props) {
         </Panel>
         </div>
         <div hidden={tab !== "People"}>
-        <Panel title={(meeting ? "Participants · " : "Here now · ") + state.people.length} actions={<Radio aria-hidden className="size-5 text-ok" />}>
+        <Panel title={"Here now · " + here} actions={<Radio aria-hidden className="size-5 text-ok" />}>
+          {!state.people.some(p => p.id === userId) && <p className="py-2 text-sm">You</p>}
           {state.people.map(p => <div key={p.id} className="flex items-center justify-between gap-2 border-t border-line py-2 text-sm">
-            <span>{p.name} {!p.student && <Badge>Staff</Badge>} {meeting && p.joined && <Badge tone="ok">Joined</Badge>}</span>
+            <span>{p.name} {!p.student && <Badge>Staff</Badge>} {meeting && p.joined && <Badge tone="ok">{p.here ? "Joined" : "Joined earlier"}</Badge>}</span>
             {staff && p.student && <Button variant="ghost" size="sm" onClick={() => send({ type: "mute", userId: p.id, muted: !p.muted })}>{p.muted ? "Unmute" : "Mute"}</Button>}
           </div>)}
         </Panel>

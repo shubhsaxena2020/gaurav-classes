@@ -1,9 +1,8 @@
-import { postCompletion, AiProviderError, expandHeaders, isRedirect, isSafeBaseUrl, parseExtraHeaders } from "../provider";
+import { AiProviderError, expandHeaders, isRedirect, isSafeBaseUrl, parseExtraHeaders } from "../provider";
 
 /**
  * The chat-with-tools seam for the assistant and the test generator. OpenAI-compatible (9Router in production):
- * AI_BASE_URL + AI_API_KEY + (AI_AGENT_MODEL or AI_MODEL). Every body sends "stream": false (9Router returns an empty
- * or SSE body otherwise). AI_TEST_PROVIDER=scripted selects the deterministic scripted model used by CI; in a production build it is
+ * AI_BASE_URL + AI_API_KEY + (AI_AGENT_MODEL or AI_MODEL). AI_TEST_PROVIDER=scripted selects the deterministic scripted model used by CI; in a production build it is
  * ignored unless AI_E2E_SCRIPTED=1 is also set (the Playwright run starts `next start`, which is a production build).
  */
 export type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
@@ -17,7 +16,7 @@ export type ChatResult = { content: string | null; toolCalls: ToolCall[] };
 export interface ChatLlm {
   name: string;
   model: string;
-  chat(messages: ChatMessage[], opts?: { tools?: ToolDef[]; timeoutMs?: number; maxTokens?: number; json?: boolean; temperature?: number; feature?: string }): Promise<ChatResult>;
+  chat(messages: ChatMessage[], opts?: { onText?: (text: string) => void; signal?: AbortSignal; tools?: ToolDef[]; timeoutMs?: number; maxTokens?: number; json?: boolean; temperature?: number; feature?: string; branchId?: string; onAttempt?: (event: "start" | "complete" | "refused" | "throttled", competing: boolean) => void }): Promise<ChatResult>;
 }
 
 /** The endpoint cannot be reached at all (laptop off, tunnel down). The UI shows the "offline" message. */
@@ -26,19 +25,25 @@ export class AiOfflineError extends AiProviderError {
     super(reason);
   }
 }
-export const AI_OFFLINE_MESSAGE = "AI assistant is offline right now. Nothing was changed. You can do this from the normal screens, or try again in a few minutes.";
+export const AI_OFFLINE_MESSAGE = "The assistant is offline, please press Retry.";
 export const AI_DISABLED_MESSAGE = "The AI assistant has been switched off by the administrator.";
 
 export const agentDisabled = (env: NodeJS.ProcessEnv = process.env) => env.AI_AGENT_DISABLED === "1" || env.AI_AGENT_DISABLED === "true";
 
-export type LlmConfig = { baseUrl: string; apiKey: string; model: string; extraHeaders?: Record<string, string> };
+type Connection = { baseUrl: string; apiKey: string; model: string; extraHeaders?: Record<string, string> };
+export type LlmConfig = Connection & { backup?: Connection };
 
 export function agentConfigFromEnv(env: NodeJS.ProcessEnv = process.env): LlmConfig | null {
   const baseUrl = env.AI_BASE_URL;
   const apiKey = env.AI_API_KEY;
   const model = env.AI_AGENT_MODEL || env.AI_MODEL;
   const extraHeaders = parseExtraHeaders(env.AI_EXTRA_HEADERS);
-  return baseUrl && apiKey && model && isSafeBaseUrl(baseUrl) && extraHeaders ? { baseUrl, apiKey, model, extraHeaders } : null;
+  if (!baseUrl || !apiKey || !model || !isSafeBaseUrl(baseUrl, env) || !extraHeaders) return null;
+  const config: LlmConfig = { baseUrl, apiKey, model, extraHeaders };
+  const spare = env.AI_BACKUP_BASE_URL;
+  if (spare && env.AI_BACKUP_API_KEY && env.AI_BACKUP_MODEL && isSafeBaseUrl(spare, env))
+    config.backup = { baseUrl: spare, apiKey: env.AI_BACKUP_API_KEY, model: env.AI_BACKUP_MODEL };
+  return config;
 }
 
 /** The scripted stand-in model: never in production, unless the E2E flag is explicitly set too. */
@@ -50,8 +55,8 @@ const probeCache = new Map<string, { ok: boolean; at: number; reason: string }>(
  * Check the gateway twice at most, allowing six seconds per attempt. Cached for 20 s when up and 5 s when down. Only a 2xx answer counts as up:
  * a 401/403 (bad key or missing header), a 404 or a 5xx means a completion would fail too. The feature name goes into the header the same way as on a real call.
  */
-export async function gatewayUp(baseUrl: string, apiKey: string, fetchImpl: typeof fetch = fetch, now = Date.now(), extraHeaders: Record<string, string> = {}, feature = "assistant"): Promise<boolean> {
-  const key = `${feature}|${baseUrl}`;
+export async function gatewayUp(baseUrl: string, apiKey: string, fetchImpl: typeof fetch = fetch, now = Date.now(), extraHeaders: Record<string, string> = {}, feature = "assistant", backup = false): Promise<boolean> {
+  const key = `${feature}|${baseUrl}|${backup}`;
   const hit = probeCache.get(key);
   if (hit && now - hit.at < (hit.ok ? 20_000 : 5_000)) return hit.ok;
   let ok = false;
@@ -71,44 +76,186 @@ export async function gatewayUp(baseUrl: string, apiKey: string, fetchImpl: type
 }
 export const resetGatewayProbe = () => probeCache.clear();
 
-export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch): ChatLlm {
-  const base = cfg.baseUrl.replace(/\/+$/, "");
+export async function chatAvailable(config: LlmConfig, fetchImpl: typeof fetch = fetch) {
+  for (const route of [config, config.backup])
+    if (route && await gatewayUp(route.baseUrl, route.apiKey, fetchImpl, Date.now(), route.extraHeaders, "assistant", route === config.backup)) return true;
+  return false;
+}
+
+type Chunk = {
+  content?: string;
+  tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: unknown } }[];
+};
+
+/** OpenAI streams interleave fragments of several tool calls. Never expose reasoning deltas. */
+async function completion(res: Response, onText: (text: string) => void, progress: () => void): Promise<ChatResult> {
+  const calls = new Map<number, ToolCall>();
+  let content = "";
+  function accept(chunk?: Chunk) {
+    if (chunk?.content?.trim() || chunk?.tool_calls?.some(c => c.function?.name || c.function?.arguments)) progress();
+    if (typeof chunk?.content === "string") {
+      content += chunk.content;
+      if (!calls.size) onText?.(content);
+    }
+    for (const [i, delta] of (chunk?.tool_calls ?? []).entries()) {
+      const index = delta.index ?? i;
+      const call = calls.get(index) ?? { id: "", type: "function", function: { name: "", arguments: "" } };
+      if (delta.id) call.id = delta.id;
+      call.function.name += delta.function?.name ?? "";
+      const args = delta.function?.arguments;
+      if (args != null) call.function.arguments += typeof args === "string" ? args : JSON.stringify(args);
+      calls.set(index, call);
+    }
+  }
+  if (res.body && res.headers.get("content-type")?.includes("text/event-stream")) {
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "", finished = false;
+    try {
+      while (!finished) {
+        const { done, value } = await reader.read();
+        const lines = (buffer + (value ?? "")).split("\n");
+        buffer = done ? "" : lines.pop()!;
+        for (const line of lines) {
+          if (!line.startsWith("data:")) continue;
+          const data = line.slice(5).trim();
+          if (data === "[DONE]") { finished = true; break; }
+          if (!data) continue;
+          const event = JSON.parse(data);
+          if (event.error) throw new AiOfflineError();
+          const choice = event.choices?.[0];
+          accept(choice?.delta ?? choice?.message);
+          if (choice?.finish_reason) finished = true;
+        }
+        if (done && !finished) throw new AiOfflineError("interrupted");
+      }
+    } finally {
+      void reader.cancel().catch(() => {});
+    }
+  } else {
+    accept((await res.json()).choices?.[0]?.message);
+  }
+  const toolCalls = [...calls.entries()].sort(([a], [b]) => a - b).flatMap(([i, call]) =>
+    call.function.name ? [{ ...call, id: call.id || "call_" + i }] : []);
+  if (!content.trim() && !toolCalls.length) throw new AiOfflineError("empty answer");
+  return { content: content || null, toolCalls };
+}
+
+// One racing turn per branch in this process, with at most two competitors.
+const racingBranches = new Set<string>();
+
+export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, secondary = false): ChatLlm {
   return {
     name: "openai-compatible",
     model: cfg.model,
     async chat(messages, opts = {}) {
-      const feature = opts.feature ?? "assistant";
-      if (!(await gatewayUp(base, cfg.apiKey, fetchImpl, Date.now(), cfg.extraHeaders, feature))) throw new AiOfflineError(probeCache.get(`${feature}|${base}`)?.reason);
-      const ctl = new AbortController();
-      const timer = setTimeout(() => ctl.abort(), opts.timeoutMs ?? 60_000);
-      try {
-        const body: Record<string, unknown> = { model: cfg.model, stream: false, temperature: opts.temperature ?? 0, max_tokens: opts.maxTokens ?? 2000, messages };
-        if (opts.tools?.length) {
-          body.tools = opts.tools;
-          body.tool_choice = "auto";
-        }
-        const res = await postCompletion(fetchImpl, `${base}/chat/completions`, { headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(cfg.extraHeaders, feature), "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` }, signal: ctl.signal }, body);
-        if (isRedirect(res)) {
-          probeCache.delete(`${feature}|${base}`);
-          throw new AiProviderError("redirect refused");
-        }
-        if (!res.ok) {
-          probeCache.delete(`${feature}|${base}`);
-          throw new AiProviderError(`HTTP ${res.status}`);
-        }
-        const data = (await res.json()) as { choices?: { message?: { content?: unknown; tool_calls?: unknown } }[] };
-        const msg = data.choices?.[0]?.message;
-        const toolCalls = (Array.isArray(msg?.tool_calls) ? msg.tool_calls : []).filter((t): t is ToolCall => !!t && typeof t === "object" && typeof (t as ToolCall).function?.name === "string");
-        const content = typeof msg?.content === "string" && msg.content.trim() ? msg.content : null;
-        if (!content && !toolCalls.length) throw new AiProviderError("empty answer");
-        return { content, toolCalls: toolCalls.map((t, i) => ({ id: t.id || `call_${i}`, type: "function" as const, function: { name: t.function.name, arguments: typeof t.function.arguments === "string" ? t.function.arguments : JSON.stringify(t.function.arguments ?? {}) } })) };
-      } catch (e) {
-        if (e instanceof AiProviderError) throw e;
-        if ((e as Error)?.name === "AbortError") throw new AiProviderError("timeout");
-        probeCache.delete(`${feature}|${base}`);
-        throw new AiOfflineError();
-      } finally {
+      const body: Record<string, unknown> = {
+        model: cfg.model, messages, stream: true, temperature: opts.temperature ?? 0,
+        max_tokens: opts.maxTokens ?? 2000, reasoning_effort: process.env.AI_REASONING_EFFORT || "low",
+      };
+      if (opts.tools?.length) Object.assign(body, { tools: opts.tools, tool_choice: "auto" });
+      const fallback = process.env.AI_FALLBACK_MODEL;
+      const connections: Connection[] = secondary ? [cfg] : [cfg, cfg];
+      if (!secondary && cfg.backup) connections.push(cfg.backup);
+      else if (!secondary && fallback && fallback !== cfg.model) connections.push({ ...cfg, model: fallback });
+      const budget = AbortSignal.timeout(opts.timeoutMs ?? 60_000);
+      const parent = opts.signal ? AbortSignal.any([budget, opts.signal]) : budget;
+      const primary = new AbortController(), alternate = new AbortController();
+      const signal = AbortSignal.any([parent, primary.signal]);
+      const stalled = Promise.withResolvers<ChatResult>();
+      let timer: ReturnType<typeof setTimeout>, racing = false, visible = false;
+      let attempts = 0;
+      const branch = opts.branchId ?? "default";
+      // One competing request per branch in this process. Only a complete reply can
+      // replace an in-flight stream, and a failed competitor cannot cancel it.
+      const watch = (ms = 8000) => {
         clearTimeout(timer);
+        if (secondary || racing || signal.aborted || attempts >= 3) return;
+        timer = setTimeout(() => {
+          if (signal.aborted || racing || attempts >= 3 || racingBranches.has(branch)) return;
+          racingBranches.add(branch);
+          racing = true;
+          const model = fallback || cfg.model;
+          const other = openAiChat(cfg.backup ?? { ...cfg, model }, fetchImpl, true);
+          void other.chat(messages, { ...opts, signal: AbortSignal.any([parent, alternate.signal]), onText: undefined })
+            .then(result => {
+              if (signal.aborted) return;
+              if (visible) opts.onText?.("");
+              if (result.content) opts.onText?.(result.content);
+              stalled.resolve(result);
+            }, error => {
+              if (!alternate.signal.aborted) stalled.reject(error);
+            });
+        }, ms);
+      };
+      const run = async () => {
+        let unavailable = false;
+        for (const connection of connections) {
+          if (unavailable && connection === cfg) continue;
+          if (racing) return stalled.promise;
+          const url = connection.baseUrl.replace(/\/+$/, "") + "/chat/completions";
+          const headers = { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(connection.extraHeaders, opts.feature ?? "assistant"), "Content-Type": "application/json", Authorization: "Bearer " + connection.apiKey };
+          body.model = connection.model;
+          const post = async () => {
+            opts.onAttempt?.("start", secondary);
+            const response = await fetchImpl(url, { method: "POST", headers, redirect: "manual", signal, body: JSON.stringify(body) });
+            if (response.status === 429) opts.onAttempt?.("throttled", secondary);
+            else if ([401, 402, 403].includes(response.status)) opts.onAttempt?.("refused", secondary);
+            return response;
+          };
+          attempts++;
+          watch(4000);
+          let partial = false;
+          try {
+            let res = await post();
+            if (res.status === 400 || res.status === 422) {
+              const reason = (await res.text()).slice(0, 4096);
+              const fields = ["temperature", "max_tokens"].filter(k => k in body && reason.includes(k));
+              if (res.status === 400 && "reasoning_effort" in body) fields.push("reasoning_effort");
+              if (fields.length) {
+                for (const key of fields) delete body[key];
+                res = await post();
+              }
+            }
+            if (!res.ok) {
+              if (!res.bodyUsed) await res.body?.cancel();
+              if (res.status >= 500 || res.status === 429 && !cfg.backup) continue;
+              if ([401, 402, 403, 404, 429].includes(res.status)) {
+                unavailable = true;
+                continue;
+              }
+              throw new AiProviderError(isRedirect(res) ? "redirect refused" : "HTTP " + res.status);
+            }
+            const result = await completion(res, text => {
+              if (signal.aborted) return;
+              visible = partial = true;
+              opts.onText?.(text);
+            }, () => watch());
+            if (!signal.aborted) opts.onAttempt?.("complete", secondary);
+            return result;
+          } catch (e) {
+            if (signal.aborted) throw signal.reason instanceof AiProviderError ? signal.reason : new AiProviderError("timeout");
+            if (partial) { visible = false; opts.onText?.(""); }
+            opts.signal?.throwIfAborted();
+            if (budget.aborted) throw new AiProviderError("timeout");
+            if (e instanceof AiProviderError && !(e instanceof AiOfflineError)) throw e;
+          }
+        }
+        if (racing) return stalled.promise;
+        throw new AiOfflineError();
+      };
+      try {
+        return await Promise.race([run(), stalled.promise.catch(() => {
+          // A failed hedge leaves the original stream a chance to finish.
+          return new Promise<ChatResult>((_, reject) => {
+            if (parent.aborted) reject(new AiProviderError("timeout"));
+            else parent.addEventListener("abort", () => reject(new AiProviderError("timeout")), { once: true });
+          });
+        })]);
+      } finally {
+        clearTimeout(timer!);
+        if (racing) racingBranches.delete(branch);
+        primary.abort();
+        alternate.abort();
       }
     },
   };

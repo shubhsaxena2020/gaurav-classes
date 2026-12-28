@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { requirePath, scopeOf } from "@/lib/auth";
+import { HostClasses } from "@/components/live/host-classes";
 import { FeedRefresh } from "@/components/live/feed";
 import { liveFeed } from "@/server/live-events";
 import { getDb } from "@/db";
@@ -41,6 +42,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   return (
     <>
       <FeedRefresh cursor={(await liveFeed(await getDb(), ctx.scope))[0]?.id ?? 0} />
+      <Suspense><HostClasses scope={ctx.scope} /></Suspense>
       <ActionBar secondary={secondary} primary={primary} />
       <div className="space-y-4" data-testid={owner ? "dash-owner" : "dash-branch"}>
         <Suspense fallback={<TilesSkeleton n={4} />}>{owner ? <OwnerKpis ctx={ctx} /> : <BranchKpis ctx={ctx} />}</Suspense>
@@ -49,7 +51,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         </Suspense>
         <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <Suspense fallback={<CardSkeleton rows={4} label="Loading collections chart" />}>
-            <AnalyticsMain scope={ctx.scope} range={range} />
+            <AnalyticsMain ctx={ctx} range={range} />
           </Suspense>
           <Suspense fallback={<CardSkeleton rows={3} label="Loading what needs attention" />}>
             <NeedsAttentionList ctx={ctx} />
@@ -59,7 +61,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         <div className="space-y-2">
           <Collapsible summary="More charts" count="attendance, dues ageing, admissions, batch fill, scores" testId="more-charts">
             <Suspense fallback={<CardSkeleton rows={3} label="Loading charts" />}>
-              <AnalyticsRest scope={ctx.scope} range={range} />
+              <AnalyticsRest ctx={ctx} range={range} />
             </Suspense>
           </Collapsible>
           <>

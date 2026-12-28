@@ -1,0 +1,35 @@
+import { can, type Role } from "@/lib/permissions";
+import { records } from "./datasets/records";
+import { query, querySchema } from "./datasets/query";
+import { defineTool, registerTool } from "./tools";
+import { centre } from "./datasets/centre";
+import { learning } from "./datasets/learning";
+import { teaching } from "./datasets/teaching";
+import { familyDatasets } from "./datasets/family";
+import { liveDatasets, liveQuery, liveTeaching } from "./datasets/live";
+import "./people";
+import "./preference-tools";
+import "./insights";
+import "./datasets/charts";
+export { familyDatasets };
+
+const staffDatasets = [...records, ...centre, ...learning, ...liveTeaching(teaching)];
+export function datasetsFor(role: Role) {
+  return (role === "student" || role === "parent" ? [...familyDatasets, ...liveDatasets] : staffDatasets)
+    .filter(d => can(role, d.perm) && (d.name !== "teacher_feedback" || role === "parent"));
+}
+
+const description = "Read all matching records. Select only the columns needed. Request school, phone status or parent names only if explicitly asked. Money in rupees. Grouped columns are fn_column or count for *. Use the returned ref for charts and files.";
+registerTool(defineTool({
+  name: "query_data", kind: "read", perm: "assistant.use", untrustedText: true, description, schema: querySchema,
+  forRole: role => [description, ...(role==="student" || role==="parent" ? ["Use homework for assignment instructions and times. Teacher feedback is for parents only."] : []), ...datasetsFor(role).map(d => d.name + "(" + d.columns.map(c => c.key).join(" ") + ")" +
+    (["fees", "payments", "attendance", "batch_attendance", "test_results", "batches", "homework", "teacher_feedback", "private_notes", "notes"].includes(d.name) ? " " + d.description : ""))].join("\n"),
+  async prepare(ctx, q) {
+    const visible = datasetsFor(ctx.scope.role);
+    const ds = visible.find(d => d.name === q.dataset);
+    if (!ds && ctx.scope.role === "teacher" && ["fees", "payments"].includes(q.dataset))
+      return { kind: "error", message: "Fees are kept by the office. You have no fee records." };
+    if (!ds) return { kind: "error", message: "Choose a dataset from " + visible.map(d => d.name).join(", ") + "." };
+    return ds.name.startsWith("live_") ? liveQuery(ctx, ds, q) : query(ctx, ds, q);
+  },
+}));

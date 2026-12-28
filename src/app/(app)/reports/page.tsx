@@ -4,7 +4,7 @@ import { Download } from "lucide-react";
 import { getDb } from "@/db";
 import { requirePath, scopeOf } from "@/lib/auth";
 import { addDays, formatDate, formatINR, todayIST, isRealDate } from "@/lib/money";
-import { duesSummary, pageDues } from "@/server/fees";
+import { duesLabel, duesSummary, pageDues } from "@/server/fees";
 import { attendanceReport, collectionsReport, testsReport } from "@/server/reports";
 import { listMyExports, EXPORT_KEEP_DAYS, type ExportRow } from "@/server/report-export";
 import { fmtMarks } from "@/server/tests-core";
@@ -167,8 +167,8 @@ async function Dues({ db, scope, today, after, sort }: Ctx & { today: string; af
   return (
     <>
       <section aria-label="Totals" className="mb-5 grid gap-3 sm:grid-cols-3">
-        <Stat label="Outstanding" value={formatINR(total)} hint={`${sum.count} students`} id="rep-dues-total" />
-        <Stat label="Overdue" value={formatINR(over)} hint={`${sum.overdueCount} students`} />
+        <Stat label="Outstanding" value={formatINR(total)} hint={duesLabel(sum.studentCount, sum.count)} id="rep-dues-total" />
+        <Stat label="Overdue" value={formatINR(over)} hint={duesLabel(sum.overdueStudentCount, sum.overdueCount)} />
         <Stat label="Fees billed" value={formatINR(sum.billedPaise)} hint="For these students" />
       </section>
       <p className="mb-3 flex items-center gap-2 text-sm text-muted" data-testid="dues-sort">

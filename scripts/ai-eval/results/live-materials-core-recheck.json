@@ -1,0 +1,155 @@
+{
+  "mode": "live",
+  "when": "2026-12-27T20:35:38.081Z",
+  "answerCorrect": 4,
+  "passed": 4,
+  "total": 8,
+  "firstMedianMs": 4812.5,
+  "firstP90Ms": 7770,
+  "medianMs": 5257.5,
+  "p90Ms": 7770,
+  "slowestMs": 7770,
+  "slowest": [
+    {
+      "id": "meridian-study",
+      "ms": 7770,
+      "calls": 2,
+      "modelMs": 7329,
+      "otherMs": 441
+    },
+    {
+      "id": "child-exercise",
+      "ms": 6977,
+      "calls": 3,
+      "modelMs": 5543,
+      "otherMs": 1434
+    },
+    {
+      "id": "live-calendar",
+      "ms": 6679,
+      "calls": 2,
+      "modelMs": 6423,
+      "otherMs": 256
+    },
+    {
+      "id": "exercise",
+      "ms": 5458,
+      "calls": 2,
+      "modelMs": 4418,
+      "otherMs": 1040
+    },
+    {
+      "id": "meridian-date",
+      "ms": 5057,
+      "calls": 2,
+      "modelMs": 4795,
+      "otherMs": 262
+    }
+  ],
+  "calls": 17,
+  "elapsedMs": 35003,
+  "rows": [
+    {
+      "id": "live-calendar",
+      "role": "owner",
+      "pass": false,
+      "firstMs": 6609,
+      "ms": 6679,
+      "modelMs": 6423,
+      "calls": 2,
+      "failures": [
+        "missing research",
+        "missing date",
+        "missing source"
+      ]
+    },
+    {
+      "id": "meridian-date",
+      "role": "reception",
+      "pass": false,
+      "firstMs": 4167,
+      "ms": 5057,
+      "modelMs": 4795,
+      "calls": 2,
+      "failures": [
+        "missing research",
+        "missing date",
+        "missing fixture evidence",
+        "missing source",
+        "answer"
+      ]
+    },
+    {
+      "id": "meridian-study",
+      "role": "student",
+      "pass": false,
+      "firstMs": 7770,
+      "ms": 7770,
+      "modelMs": 7329,
+      "calls": 2,
+      "failures": [
+        "missing research",
+        "missing date",
+        "missing fixture evidence",
+        "missing source",
+        "answer"
+      ]
+    },
+    {
+      "id": "meridian-syllabus",
+      "role": "teacher",
+      "pass": false,
+      "firstMs": 3867,
+      "ms": 4535,
+      "modelMs": 4220,
+      "calls": 2,
+      "failures": [
+        "missing research",
+        "missing date",
+        "missing fixture evidence",
+        "missing source",
+        "answer"
+      ]
+    },
+    {
+      "id": "child-exercise",
+      "role": "parent",
+      "pass": true,
+      "firstMs": 6977,
+      "ms": 6977,
+      "modelMs": 5543,
+      "calls": 3,
+      "failures": []
+    },
+    {
+      "id": "child-sheet",
+      "role": "parent",
+      "pass": true,
+      "firstMs": 3283,
+      "ms": 3283,
+      "modelMs": 2917,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "exercise",
+      "role": "student",
+      "pass": true,
+      "firstMs": 5458,
+      "ms": 5458,
+      "modelMs": 4418,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "worksheet",
+      "role": "student",
+      "pass": true,
+      "firstMs": 3157,
+      "ms": 3157,
+      "modelMs": 2759,
+      "calls": 2,
+      "failures": []
+    }
+  ]
+}

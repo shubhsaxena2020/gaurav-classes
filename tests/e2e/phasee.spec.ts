@@ -83,7 +83,7 @@ test.describe("phase E: notification centre", () => {
     const first = page.getByTestId("event-row").first();
     await expect(first).toContainText("Class cancelled");
     await expect(first).toContainText("not yet informed");
-    await first.getByRole("link", { name: "Open" }).click();
+    await first.getByRole("link", { name: "Open", exact: true }).click();
     await expect(page.getByTestId("family-list")).toBeVisible();
     eventHref = new URL(page.url()).pathname;
     const families = page.getByTestId("family-row");
@@ -103,10 +103,8 @@ test.describe("phase E: notification centre", () => {
     await page.waitForURL(/^https:\/\/wa\.me\//);
     expect(page.url()).toMatch(/^https:\/\/wa\.me\/91\d{10}\?text=/);
     expect(decodeURIComponent(page.url())).toContain("Class cancelled");
-    await page.goto(eventHref);
-
     // The family left the pending list and is on the "Sent on WhatsApp" tab.
-    await page.reload();
+    await page.goto(eventHref);
     await expect(page.getByTestId("family-list")).not.toContainText(who);
     await page.getByRole("link", { name: /^Sent on WhatsApp/ }).click();
     await expect(page.getByTestId("family-list")).toContainText(who);
@@ -150,9 +148,9 @@ test.describe("phase E: notification centre", () => {
     await page.locator("select[name=target]").selectOption("batch");
     await page.locator("select[name=batchId]").selectOption("00000000-0000-4000-8000-000000000301");
     const title = `Unit test on Friday ${Date.now() % 100000}`;
-    await page.getByLabel("Title").fill(title);
-    await page.getByLabel("Message").fill("Chapters one to three.");
-    await page.getByRole("button", { name: "Post" }).click();
+    await page.getByLabel("Title", { exact: true }).fill(title);
+    await page.getByLabel("Message", { exact: true }).fill("Chapters one to three.");
+    await page.getByRole("button", { name: "Post now", exact: true }).click();
     await expect(page.getByTestId("announcement-list")).toContainText(title);
     const s = await inNewContext(browser, ACCOUNTS.student);
     await s.page.goto("/inbox");

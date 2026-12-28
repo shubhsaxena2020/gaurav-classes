@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { DB } from "@/db";
 import { attendanceExceptions, attendanceMonthly, attendancePremarks, attendanceSheets, students, timetableOccurrences } from "@/db/schema";
-import { sheetMembers } from "./live-members";
+import { savedMember, sheetMembers } from "./live-members";
 import { audit } from "@/lib/audit";
 import { ATTENDANCE_CODES, LOW_ATTENDANCE_PERCENT, attendancePercent, type AttendanceCode } from "@/lib/attendance-rules";
 import { AuthzError, UserError } from "@/lib/errors";
@@ -139,7 +139,7 @@ export async function getSheet(db: DB, scope: Scope, batchId: string, date: stri
 }
 
 /** `patch` changes only the named students on the sheet as it is when the class lock is held (the assistant uses it); the four id lists are then empty. */
-export type SaveInput = { absentIds: string[]; lateIds: string[]; leaveIds?: string[]; medicalIds?: string[]; occurrenceId?: string | null; patch?: { studentId: string; to: AttendanceCode }[]; createOnly?: boolean };
+export type SaveInput = { absentIds: string[]; lateIds: string[]; leaveIds?: string[]; medicalIds?: string[]; occurrenceId?: string | null; patch?: { studentId: string; from?: string; to: AttendanceCode }[]; createOnly?: boolean };
 
 /**
  * Saves a sheet in one transaction: the sheet row, one exception row per student who was not present, and the monthly summary for that batch and month.
@@ -187,6 +187,7 @@ export async function saveSheet(db: DB, scope: Scope, batchId: string, date: str
       else for (const [sid, code] of await premarksFor(tx, date, people.map((p) => p.studentId))) codeOf.set(sid, code as Exclude<AttendanceCode, "present">); // an unsaved sheet starts from the approved leaves, as the screen shows it
       for (const c of input.patch) {
         if (!ids.has(c.studentId)) throw new UserError("A student you named is no longer in this batch on that date, so nothing was saved. Ask the assistant again.");
+        if (c.from && c.from !== (codeOf.get(c.studentId) ?? "present")) throw new UserError("Attendance has changed. Check the sheet and ask again. Nothing was saved.");
         if (c.to === "present") codeOf.delete(c.studentId);
         else codeOf.set(c.studentId, c.to);
       }
@@ -337,8 +338,7 @@ export async function recentMarks(db: DB, studentId: string, limit = 14) {
     .select({ date: attendanceSheets.sheetDate, batchId: attendanceSheets.batchId, code: attendanceExceptions.code })
     .from(attendanceSheets)
     .leftJoin(attendanceExceptions, and(eq(attendanceExceptions.sheetId, attendanceSheets.id), eq(attendanceExceptions.studentId, studentId)))
-    .where(and(eq(attendanceSheets.counts, true), sql`(${studentId}::uuid, ${attendanceSheets.branchId}) in
-      ${sheetMembers(sql`${attendanceSheets.batchId}`, sql`${attendanceSheets.sheetDate}`, sql`${attendanceSheets.occurrenceId}`)}`))
+    .where(and(eq(attendanceSheets.counts, true), savedMember(studentId)))
     .orderBy(desc(attendanceSheets.sheetDate), desc(attendanceSheets.createdAt))
     .limit(limit);
   return rows.map((r) => ({ date: r.date, batchId: r.batchId, status: (r.code ?? "present") as AttendanceCode }));

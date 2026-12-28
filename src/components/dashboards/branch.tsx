@@ -5,14 +5,12 @@ import { StatTile } from "@/components/ui/stat-tile";
 import { Table, Td, Th } from "@/components/ui/table";
 import { addDays, formatDate, formatINR } from "@/lib/money";
 import { waLink } from "@/lib/whatsapp";
-import { countPendingRequests } from "@/server/admissions";
-import { classesOn, dayOps, unmarkedClasses, upcomingClosures, collectionsTrend } from "@/server/dashboards";
-import { duesPage, feeSummary, totalDues } from "@/server/fees";
-import { pendingRequestCount } from "@/server/requests";
+import { classesOn, dayOps, unmarkedClasses, upcomingClosures } from "@/server/dashboards";
+import { duesPage } from "@/server/fees";
 import { formatHm } from "@/server/timetable";
 import { TrendChart } from "./charts";
 import { ClassItem, DashCard, SoftEmpty, inrCompact } from "./parts";
-import { getDb, prepareToday, type DashCtx } from "./context";
+import { headline, dashboardDues, getDb, prepareToday, type DashCtx } from "./context";
 
 function Tile({ href, ...p }: { href: string } & React.ComponentProps<typeof StatTile>) {
   return (
@@ -27,13 +25,8 @@ export async function BranchKpis({ ctx }: { ctx: DashCtx }) {
   const db = await getDb();
   const { scope, today } = ctx;
   await prepareToday(ctx);
-  const [ops, todayFees, monthFees, dues, admissions, requests] = await Promise.all([
-    dayOps(db, scope, today),
-    feeSummary(db, scope, { from: today, to: today }),
-    feeSummary(db, scope, { from: `${today.slice(0, 7)}-01`, to: today }),
-    totalDues(db, scope),
-    countPendingRequests(db, scope),
-    pendingRequestCount(db, scope),
+  const [ops, {todayFees, monthFees, admissions, requests}, dues] = await Promise.all([
+    dayOps(db, scope, today), headline(ctx,db), dashboardDues(ctx,db),
   ]);
   return (
     <section aria-label="Key numbers" className="stagger grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -144,9 +137,8 @@ export async function BranchQueue({ ctx }: { ctx: DashCtx }) {
   const db = await getDb();
   const { scope, today, nowMin } = ctx;
   await prepareToday(ctx);
-  const [admissions, requests, unmarked, closures] = await Promise.all([
-    countPendingRequests(db, scope),
-    pendingRequestCount(db, scope),
+  const [{admissions, requests}, unmarked, closures] = await Promise.all([
+    headline(ctx,db),
     unmarkedClasses(db, scope, { from: addDays(today, -3), to: today, today, nowMin, limit: 4 }),
     upcomingClosures(db, scope, today, 30, 4),
   ]);
@@ -215,7 +207,7 @@ export async function BranchQueue({ ctx }: { ctx: DashCtx }) {
 /** A 14-day collections line for the centre. */
 export async function BranchCollections({ ctx }: { ctx: DashCtx }) {
   const db = await getDb();
-  const pts = await collectionsTrend(db, ctx.scope, ctx.today, 14);
+  const pts = (await headline(ctx,db)).daily.slice(-14);
   const total = pts.reduce((a, p) => a + p.value, 0);
   return (
     <DashCard title="Collections, last 14 days" href="/reports" linkLabel="Reports" testId="branch-collections">

@@ -8,8 +8,22 @@ import { getReviewTest } from "../testgen/review";
 import { callModel } from "./call";
 import type { AgentStep, PaperCard } from "./events";
 import { attachment, notesPdf, paperMaterial } from "./files";
-import { resolveBatch } from "./resolve";
+import { matchRank, resolveBatch } from "./resolve";
 import { defineTool, registerTool, type ToolCtx } from "./tools";
+
+/** A batch name can include a time after the exam name. Keep tied matches for clarification. */
+export function matchingBatches<T extends { name: string; programmeName: string }>(available: T[], subject: string) {
+  const ranked = available.map(batch => {
+    const words = batch.name.split(/\s+/);
+    while (words.length >= 2) {
+      if (matchRank(words.join(" "), subject) >= 2) return { batch, score: words.length };
+      words.pop();
+    }
+    return { batch, score: matchRank(batch.programmeName, subject) >= 2 || matchRank(batch.name, subject) >= 2 ? 1 : 0 };
+  });
+  const best = Math.max(1, ...ranked.map(r => r.score));
+  return ranked.filter(r => r.score === best).map(r => r.batch);
+}
 
 const label = z.string().trim().min(2).max(120);
 const paper = z.strictObject({
@@ -26,27 +40,20 @@ registerTool(defineTool({
   description: "Create and independently check a hidden draft paper now. Use for making a test, quiz or paper, including from a file. Pass the exam without asking for a batch. Publication requires separate confirmation.",
   schema: paper,
   async prepare(ctx, a) {
-    if (!/\b(test|tests|paper|papers|quiz|mock|questions?|mcqs?|worksheet|exam)\b/i.test(ctx.userText ?? "")) {
-      return { kind: "clarify", question: "Which test should I draft?", options: [] };
-    }
-    if (/^(?:list|show|find|review|analyse|analyze|which|how many)\b/i.test(ctx.userText ?? "") && !/\b(?:build|write|make|prepare|generate|create|draft a)\b/i.test(ctx.userText ?? "")) {
-      return { kind: "error", message: "Use list_tests for an existing paper." };
-    }
     const target = a.batch || a.exam;
     const available = (await workableBatches(ctx.db, ctx.scope)).filter(b => b.active);
     if (!target && available.length !== 1) return { kind: "clarify", question: "Which batch is the paper for?", options: available.slice(0, 6).map(b => b.name) };
-    const b = await resolveBatch(ctx.db, ctx.scope, target || available[0].id, ctx.userText);
+    let b = await resolveBatch(ctx.db, ctx.scope, target || available[0].id, ctx.userText);
+    if ("ok" in b && !b.ok && !a.batch && a.exam) {
+      const matches = matchingBatches(available, a.exam);
+      if (matches.length === 1) b = { ok: true, value: matches[0] };
+      else if (matches.length) return { kind: "clarify", question: "Which batch is the paper for?", options: matches.slice(0, 6).map(m => m.name) };
+    }
     if ("clarify" in b) return { kind: "clarify", ...b };
     if (!b.ok) throw new UserError(b.error);
     const count = a.count ?? 10;
     const focus = a.topics?.join(", ") || a.subject || a.exam || b.value.programmeName;
-    const useSaved = /\b(saved|library|notes|chapter|material|document|pdf|sheet|handout|dpp)\b/i.test(ctx.userText ?? "");
-    const savedTitle = useSaved && !ctx.attachments?.length ? a.material : undefined;
-    if (useSaved && !ctx.attachments?.length && !savedTitle) {
-      const { chapters } = await getLibrary(ctx.db, ctx.scope, b.value.id);
-      const options = chapters.flatMap(c => c.items.filter(i => i.type === "notes" || i.type === "dpp").map(i => i.title));
-      return { kind: "clarify", question: "Which saved material should I use? You can also attach a file.", options: options.slice(0, 6).map(title => "Make the test from saved notes: " + title) };
-    }
+    const savedTitle = ctx.attachments?.length ? undefined : a.material;
     const material = await paperMaterial(ctx, b.value.id, savedTitle);
     if (a.mix && !(a.mix.easy + a.mix.medium + a.mix.hard)) a.mix = undefined;
     const settings = GenerateParams.parse({

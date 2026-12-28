@@ -1,0 +1,121 @@
+import { createHash } from "node:crypto";
+import { AuthzError, UserError } from "@/lib/errors";
+import { can } from "@/lib/permissions";
+import { getTestForStaff, listTests } from "@/server/tests";
+import { agrees, selectBank, type Selection } from "./bank";
+import type { ToolCtx } from "../tools";
+import type { Paper, Questions } from "./spec";
+
+async function snapshot(ctx: ToolCtx, block: Questions, state: Selection) {
+  if (!can(ctx.scope.role, "tests.manage")) throw new AuthzError();
+  if (block.bank && !block.test) return selectBank(ctx, block.bank, state);
+  const name = block.test;
+  if (!name || block.bank) throw new UserError("Choose either a saved test or a question bank request.");
+  const matches = (await listTests(ctx.db, ctx.scope, ctx.now)).filter(t =>
+    t.id === name || t.title.toLowerCase() === name.toLowerCase());
+  if (matches.length !== 1) throw new UserError(matches.length ? "Several tests have that title. Use the test ID." : "Choose a saved test from your classes.");
+  const { test, questions } = await getTestForStaff(ctx.db, ctx.scope, matches[0].id, ctx.now);
+  if (!questions.length) throw new UserError("Add questions to this test first.");
+  return { test, questions, repeated: 0, pattern: undefined };
+}
+
+// One snapshot for every set and its separate key, even if the bank changes mid-render.
+export function paperReader(ctx: ToolCtx, state: Selection = {}) {
+  let saved: Awaited<ReturnType<typeof snapshot>> | undefined;
+  return async (block: Questions) => {
+    saved ??= await snapshot(ctx, block, state);
+    const paper = arrange(saved.test, saved.questions, block);
+    if (paper.origin) Object.assign(paper.origin, { repeated: saved.repeated, pattern: saved.pattern });
+    return paper;
+  };
+}
+export const loadPaper = (ctx: ToolCtx, block: Questions) => paperReader(ctx)(block);
+
+type Snapshot = Awaited<ReturnType<typeof getTestForStaff>>;
+export type Item = Pick<Snapshot["questions"][number], "type" | "subjectName" | "marks" | "negative" | "options" | "answer" | "body" | "explanation"> & {
+  written?: boolean; questionId?: string | null; newInput?: Pick<import("@/server/tests").QuestionInput, "branchId" | "subjectId" | "chapter" | "difficulty">;
+};
+export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
+  questions: Item[],
+  block: Questions): Paper {
+  const set = block.sets?.[0] ?? "A";
+  const each = questions.length && questions.every(q => q.marks === questions[0].marks) ? questions[0].marks / 100 : undefined;
+  const out: Paper["questions"] = [];
+  const review: number[] = [];
+  const penalties = new Map<number, number[]>();
+  const sections = Map.groupBy(questions, q => [q.subjectName,
+    { mcq_single: "Choose one", mcq_multi: "Choose all that apply", numeric: "Numerical answers" }[q.type]].filter(Boolean).join("  ·  "));
+  for (const [label, group] of sections) {
+    const marks = group.reduce((s, q) => s + q.marks, 0) / 100;
+    const section = label + "    /    " + marks + (marks === 1 ? " mark" : " marks");
+    // Permute within each section only. The paper and key share the same immutable test snapshot and ordering.
+    const order = group.map((_, i) => i);
+    if (set !== "A" && group.length > 1) {
+      const seed = JSON.stringify([test.title, label, group.map(q => q.body)]);
+      const ranked = order.map(i => ({ i, key: createHash("sha256").update(seed + set + i).digest("hex") }))
+        .sort((a, b) => a.key.localeCompare(b.key)).map(x => x.i);
+      // Distinct first questions guarantee distinct permutations even for a three-question section.
+      const first = set === "B" ? 1 : 2 % group.length;
+      order.splice(0, order.length, first, ...ranked.filter(i => i !== first));
+    }
+    for (const index of order) {
+      const q = group[index];
+      const n = out.length + 1, options = q.type === "numeric" ? [] : q.options as string[];
+      const choice = (i: number) => String.fromCharCode(i + 65) + ". " + options[i];
+      const entry: Paper["questions"][number] = { section, stem: n + ".  " + q.body + (each == null ? "   [" + q.marks / 100 + "]" : ""), options: options.map((_, i) => choice(i)) };
+      if (q.written || (!block.bank && !agrees(q))) {
+        review.push(n);
+      }
+      if (block.key_only) {
+        const answer = q.answer as { options: number[] } | { value: number };
+        entry.answer = "options" in answer ? answer.options.map(i => String.fromCharCode(65 + i)).join(", ") : String(answer.value);
+        entry.solution = n + ".  " + ("options" in answer ? answer.options.map(choice).join(", ") : answer.value) +
+          (q.written ? "  [New · Teacher review]" : "") + "\n" + (q.explanation || "No solution recorded.");
+      }
+      if (!penalties.has(q.negative)) penalties.set(q.negative, []);
+      penalties.get(q.negative)!.push(n);
+      out.push(entry);
+    }
+  }
+  const penalty = penalties.size === 1 && penalties.has(0) ? "No negative marking." :
+    "Deduction for a wrong answer: " + [...penalties].map(([p, nums]) => p / 100 + (p === 100 ? " mark" : " marks") +
+      (penalties.size > 1 ? " on questions " + nums.join(", ") : "")).join(". ") + ".";
+  return { type: "paper", title: test.title + " · Set " + set, each, minutes: test.durationMin, marks: questions.reduce((n, q) => n + q.marks, 0) / 100,
+    warning: !block.bank && review.length ? "Check saved answers for questions " + review.join(", ") : undefined,
+    origin: block.bank ? { bank: questions.length - review.length, written: review.length, review } : undefined,
+    sheet: !block.key_only && block.answer_sheet, keyOnly: block.key_only, penalty, questions: out };
+}
+
+export const fields = ["Name _____________________________________      Roll no. ____________________",
+  "Batch _____________________________________      Date _______________________"];
+export function longQuestion(q: Paper["questions"][number]) {
+  const text = [q.stem, ...q.options].join("\n");
+  return text.length > 480 || text.split("\n").length > 15;
+}
+export const signatures = "Student signature ______________________      Invigilator _____________________";
+export const instructions = (p: Paper) => [
+  p.minutes + " minutes     /     " + p.marks + " marks     /     " + p.questions.length + " questions",
+  fields[0], (p.each == null ? "Marks are shown in brackets." : "Each question " + p.each + (p.each === 1 ? " mark." : " marks.")) + " " + p.penalty,
+];
+export function optionLines(options: string[]) {
+  const row = options.join("     ");
+  if (row.length <= 40) return [row];
+  if (options.length === 4 && options.every(o => o.length <= 17))
+    return [options.slice(0, 2).join("     "), options.slice(2).join("     ")];
+  return options;
+}
+export function sheetRows(p: Paper) {
+  const answers = p.questions.map((q, i) => (i + 1) + ".  " + (q.options.length
+    ? q.options.map((_, j) => String.fromCharCode(0x24b6 + j)).join("  ") : "____________"));
+  const n = Math.ceil(answers.length / 4);
+  return answers.slice(0, n).map((_, i) => Array.from({ length: 4 }, (_, j) => answers[i + n * j] ?? ""));
+}
+
+export function keyRows(p: Paper) {
+  const cols = p.questions.length > 100 ? 6 : 5;
+  const count = Math.ceil(p.questions.length / cols);
+  return Array.from({ length: count }, (_, i) => Array.from({ length: cols }, (_, j) => {
+    const n = j * count + i;
+    return p.questions[n] ? (n + 1) + ".   " + p.questions[n].answer : "";
+  }));
+}

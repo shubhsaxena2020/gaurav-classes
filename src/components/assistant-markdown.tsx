@@ -2,9 +2,11 @@ import type { ReactNode } from "react";
 
 function formula(value: string) {
   const symbols: Record<string, string> = { times: "×", div: "÷", cdot: "·", pm: "±", pi: "π", leq: "≤", geq: "≥", approx: "≈", "%": "%" };
-  return value.replace(/\\(times|div|cdot|pm|pi|leq|geq|approx|%)/g, (_, key) => symbols[key])
-    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "($1) / ($2)")
-    .replace(/\\sqrt\{([^{}]+)\}/g, "√($1)")
+  let plain = value.replace(/\\(?:text|mathrm|mathbf)\{([^{}]*)\}/g, "$1");
+  for (let depth = 0; depth < 8 && /\\(?:[dt]?frac|sqrt)/.test(plain); depth++) {
+    plain = plain.replace(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, "($1) / ($2)").replace(/\\sqrt\{([^{}]+)\}/g, "√($1)");
+  }
+  return plain.replace(/\\(times|div|cdot|pm|pi|leq|geq|approx|%)/g, (_, key) => symbols[key])
     .split(/(\^(?:\{[^{}]+\}|\d+)|_(?:\{[^{}]+\}|\d+))/g)
     .map((part, i) => {
       if (!(i % 2)) return part;
@@ -23,15 +25,15 @@ function inline(line: string): ReactNode {
   });
 }
 
-export function DataTable({ columns, rows, label }: { columns?: string[]; rows: string[][]; label: string }) {
-  return <div className="@container overflow-x-auto rounded-xl border border-line print:overflow-visible">
+export function DataTable({ columns, rows, label, limit }: { limit?: number; columns?: string[]; rows: string[][]; label: string }) {
+  return <div className="@container max-h-[60vh] overflow-auto rounded-xl border border-line print:max-h-none print:overflow-visible">
     {(columns?.length ?? 0) >= 5 && <p className="no-print sticky left-0 hidden px-3 py-1.5 text-xs text-muted @max-[25rem]:block">Swipe left for more columns</p>}
     <table aria-label={label} className="tabular w-full text-left text-sm [overflow-wrap:normal] print:[overflow-wrap:anywhere]">
-      {columns?.length ? <thead className="bg-surface-2 text-muted"><tr>
+      {columns?.length ? <thead className="sticky top-0 bg-surface-2 text-muted"><tr>
         {columns.map((cell, i) => <th className="min-w-20 px-3 py-2 font-semibold print:min-w-0" scope="col" key={i}>{inline(cell)}</th>)}
       </tr></thead> : null}
       <tbody className="divide-y divide-line">
-        {rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td className="px-3 py-2 align-top" key={j}>{inline(String(cell))}</td>)}</tr>)}
+        {rows.map((row, i) => <tr key={i} className={limit && i >= limit ? "hidden print:table-row" : undefined}>{row.map((cell, j) => <td className="px-3 py-2 align-top" key={j}>{inline(String(cell))}</td>)}</tr>)}
       </tbody>
     </table>
   </div>;
@@ -40,12 +42,29 @@ export function DataTable({ columns, rows, label }: { columns?: string[]; rows: 
 const cells = (line: string) => line.trim().replace(/^\||\|$/g, "").split("|").map(s => s.trim());
 const list = /^\s*([-*+]|\d+[.)])\s+(.+)/;
 
+// Navigation comes from checked cards. Keep factual captions, never model-written targets.
+export function answerText(text: string) {
+  return text.split(/(\x60\x60\x60[\s\S]*?(?:\x60\x60\x60|$))/g).map((block, i) => i % 2 ? block : block
+    .replace(/!?\[([^\]\n]*)\]\s*(?:\((?:[^()\n]|\([^()\n]*\))*\)|\[[^\]\n]*\])/g, "$1")
+    .replace(/<\/?(?:a|button)\b[^>]*>|(?:https?:\/\/|www\.|sandbox:\/|\/api\/assistant\/files\/)[^\s<>]+/gi, "")
+    .replace(/^\s*(?:[-*+>]\s+)?(?:#{1,4}\s*)?[*_\x60\[]*(?:click|tap|open|view|download|join|press)\b[^:\n.!?]{0,140}[.!]?$/gim, "")
+    .replace(/^\s*\[([^\]\n]+)\]\s*$/gm, "$1")).join("");
+}
+
 export function Answer({ text }: { text: string }) {
-  const lines = text.split(/\r?\n/);
+  const clean = answerText(text);
+  const lines = clean
+    .replace(/\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$/g, block => block.replace(/\s+/g, " ")).split(/\r?\n/);
   const blocks: ReactNode[] = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (!line.trim()) continue;
+    if (/^\s*```/.test(line)) {
+      const code = [];
+      while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
+      blocks.push(<pre key={i} className="max-h-[60vh] overflow-auto rounded-xl bg-surface-2 p-4 text-sm leading-6"><code>{code.join("\n")}</code></pre>);
+      continue;
+    }
     const item = line.match(list);
     if (line.includes("|") && lines[i + 1]?.includes("|") && cells(lines[i + 1]).every(c => /^:?-{3,}:?$/.test(c))) {
       const rows = [];

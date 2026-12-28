@@ -1,0 +1,135 @@
+import { cardTables, recordNumbers, type Table } from "./record-numbers";
+/** A follow-up can only transform the result on screen. No free-form names or new targets. */
+export function followUps(items: string[], question: string, answer: string, tools: string[], hasRecords: boolean) {
+  if (!hasRecords || !answer || /\b(?:couldn’t|cannot|unable|no matching|not found|no records)\b/i.test(answer)) return [];
+  const seen = new Set<string>();
+  return items.filter(item => {
+    const action = /^(?:(?:graph|chart|plot) (?:it|this|these results)|(?:make|draw|show) a (?:bar |line )?(?:graph|chart))$/i.test(item) ? "chart"
+      : /^(?:export|make|create|download) (?:(?:it|this|this report) (?:as|to) )?(?:a |an )?(?:pdf|excel|xlsx|csv|word|docx|powerpoint|pptx)(?: file| of (?:it|this))?$/i.test(item) ? "file"
+      : /^summari[sz]e (?:it|this|this report|these results)$/i.test(item) ? "summary" : "";
+    if (!action || seen.has(action)) return false;
+    if (action === "chart" && (!tools.includes("make_chart") || !/\d/.test(answer) || /\b(graph|chart|plot)\b/i.test(question))) return false;
+    if (action === "file" && (!tools.includes("make_file") || /\b(pdf|excel|xlsx|csv|word|docx|powerpoint|pptx|export|download|file)\b/i.test(question))) return false;
+    if (action === "summary" && (answer.length < 400 || /\b(summary|summari[sz]e|brief)\b/i.test(question))) return false;
+    seen.add(action);
+    return true;
+  });
+}
+
+/** Keep even a partially streamed NEXT marker off screen. */
+export function splitAnswer(raw: string, streaming = false) {
+  const marker = /^[ \t]*NEXT:[ \t]*(.*)$/im.exec(raw);
+  const items = marker ? marker[1].split("|").map(s => s.trim()).filter(Boolean).slice(0, 3) : [];
+  let text = marker ? raw.slice(0, marker.index) : raw;
+  if (streaming) text = text.replace(/(?:^|\n)[ \t]*N(?:E(?:X(?:T)?)?)?$/i, "");
+  return { text: text.trim(), items };
+}
+
+const month = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|January|February|March|April|June|July|August|September|October|November|December)";
+const days = String.raw`\d\d?(?:st|nd|rd|th)?(?:\s*(?:[-–—]|to|and)\s*\d\d?(?:st|nd|rd|th)?)?`;
+// Dates are not quantities, also when written out ("28 December 2026", "December 1–28"). "In December 30 students" stays a count.
+const calendar = new RegExp(String.raw`\b(?:\d{4}[-/]\d\d?[-/]\d\d?|\d\d?[-/]\d\d?[-/]\d{4}|\d\d?:\d\d(?::\d\d)?)\b` +
+  String.raw`|(?<![\d,.₹])(?<!₹\s)\b${days}\s+${month}\b(?:,?\s+\d{4}\b)?|\b${month}\s+${days}\b(?![,.]?\d)(?:,?\s+\d{4}\b)?(?!\s+(?:\w+\s+)?(?:students?|learners?|children|people|staff|teachers?|classes|batches|payments?|receipts?|absentees?)\b)`, "g");
+const quantity = /(?<![\w.])(?:(₹|rs\.?|inr|\$)\s*)?([-−+]?\d+(?:,\d{2,3})*(?:\.\d+)?)\s*(%|percent\b|per cent\b|rupees?\b|inr\b)?/gi;
+const value = (token: string) => Number(token.replaceAll(",", "").replace("−", "-"));
+
+export function checkedAnswer(answer: string, facts: string, tables?: Table[], supplied?: string) {
+  const { text, unknown } = checkNumbers(answer, facts, tables, supplied);
+  if (!unknown.length) return text;
+  return text || "I couldn’t verify the requested figure from the records. Please try a narrower date range.";
+}
+
+/** Carry forward only values actually shown and grounded in records or user input, never the rows. */
+export function supportedNumbers(answer: string, evidence: string) {
+  const values = (text: string) => new Set(Array.from(text.replace(calendar, " ").matchAll(quantity), m => value(m[2])));
+  const known = values(evidence);
+  return [...values(answer)].filter(n => known.has(n));
+}
+
+/** Verify a standalone arithmetic result against two supplied operands, without routing the question. */
+export function suppliedCalculation(answer: string, supplied: string) {
+  if (!/^(?:₹|Rs\.?|INR)?\s*[\d,.]+%?[.!]?$/i.test(answer.trim())) return false;
+  const operands = Array.from(supplied.replace(calendar, " ").matchAll(quantity), m => value(m[2]));
+  if (operands.length !== 2) return false;
+  const [a, b] = operands;
+  const n = value(answer.replace(/[^0-9.,]/g, ""));
+  return [a + b, a - b, b - a, a * b, a / b, b / a, a * b / 100, a - a * b / 100, b - a * b / 100]
+    .some(v => Math.abs(v - n) < 1e-8);
+}
+
+/** Compare numeric values, allowing both Indian and international digit grouping. */
+export function checkNumbers(answer: string, evidence: string, tables = cardTables(evidence), supplied = "") {
+  const known = new Set(Array.from(evidence.replace(calendar, " ").matchAll(quantity), m => value(m[2])));
+  // Derive only within one row. A flattened list of unrelated figures has no units or relationships.
+  const derived = new Set<number>(), rates = new Set<number>();
+  const pair = (a: number, b: number) => {
+    derived.add(a + b);
+    derived.add(a - b);
+    derived.add(b - a);
+    rates.add((a + b) / 2);
+    if (b) rates.add(100 * a / b);
+  };
+  const numbers = (line: string) => Array.from(line.replace(calendar, " ").matchAll(quantity), m => value(m[2]));
+  for (const row of evidence.split(/[;\n{}\[\]]/)) {
+    const ns = numbers(row);
+    if (ns.length === 2 && /,|\b(?:of|held|and|out|paid|present)\b|\/|\|/i.test(row)) pair(ns[0], ns[1]);
+  }
+  const stated = new Set(numbers(supplied));
+  const lines = answer.split("\n");
+  const listed = lines.filter(line => /^\s*(?:[-*•]|\d+[.)])\s+\S/.test(line)).length;
+  const nearby = lines.map(line => numbers(line).filter(n => known.has(n)));
+  // An unlabelled scalar can be a calculation result. Mixed records need evidence of the unit.
+  const scalar = /^[\d ,.\-+]+$/.test(evidence.trim());
+  const typed = (unit: RegExp) => new Set(evidence.split(/[;\n]/).flatMap(row =>
+    scalar || unit.test(row) ? numbers(row) : []));
+  const currency = typed(/₹|\brs\.?|\binr\b|rupee|paid|net|due|receiv|amount|balance|total|fee|cash|payment|refund|collection|price/i);
+  const percentages = typed(/%|percent|rate|score|attendance|marks?|accuracy/i);
+  function matches(n: number, digits: string, percentage: boolean, money: boolean, line: number, sentence: string) {
+    const places = digits.split(".")[1]?.length ?? 0;
+    const near = (x: number) => Math.abs(x - n) <= 0.5 * 10 ** -places + 1e-9;
+    if (stated.has(n)) return true;
+    if (!money && !percentage && n > 0 && n === listed && /\b(?:classes|batches|students|teachers|items)\b/i.test(sentence)) return true;
+    if (tables.length) {
+      const result = recordNumbers(tables, sentence, percentage ? "percent" : money ? "rupees" : "number");
+      if (result.values.some(v => percentage ? near(v) : Math.abs(v - n) < 1e-8)) return true;
+      if (result.strict) {
+        if (!percentage && /\b(?:gap|difference|more|less|fewer)\b/i.test(sentence)) {
+          const operands = numbers(sentence).filter(x => result.values.includes(x));
+          return operands.some((a, i) => operands.some((b, j) => i !== j && a - b === n));
+        }
+        return false;
+      }
+    }
+    if (money ? currency.has(n) : percentage ? percentages.has(n) : known.has(n)) return true;
+    if (percentage && [...percentages].some(x => near(x) || !Number.isInteger(x) && Math.abs(x - n) <= 0.05 + 1e-9)) return true;
+    const local = [...new Set(nearby.slice(Math.max(0, line - 1), line + 2).flat())].slice(0, 24);
+    if (percentage ? [...rates].some(near) : derived.has(n)) return true;
+    return local.some(a => local.some(b => a !== b && (percentage
+      ? b !== 0 && near(100 * a / b) || near((a + b) / 2)
+      : a + b === n || a - b === n)));
+  }
+  let line = 0;
+  const unknown = new Set<string>();
+  const kept = answer.split(/(?<!\bRs\.)(?<=[.!?])(?=\s)|(?=\n)/i).filter(sentence => {
+    line += sentence.split("\n").length - 1;
+    let valid = true;
+    for (const [token, money, digits, unit] of sentence.replace(calendar, " ").matchAll(quantity)) {
+      const n = value(digits);
+      if (!money && !unit && (/^(19|20)\d\d$/.test(digits) || Math.abs(n) < 100 &&
+          !/\d\s*(?:students?|learners?|children|people|staff|teachers?|classes|batches|payments?|receipts?|absentees?)\b/i.test(sentence))) continue;
+      if (!matches(n, digits, !!unit && /%|per/i.test(unit), !!money || /rupee|inr/i.test(unit ?? ""), line, sentence)) {
+        unknown.add(token.trim());
+        valid = false;
+      }
+    }
+    return valid;
+  });
+  let text = kept.join("").trim();
+  if (unknown.size) {
+    text = text.replace(/^\|[^\n]+\|\n\|[- :|]+\|[ \t]*(?:\n(?!\|)|$)/gm, "")
+      .replace(/^(?:#{1,6}\s+.*|[^\n]*:)\s*$(?=\n\n|$)/gm, "").trim();
+  }
+  return { unknown: [...unknown], text };
+}
+
+export { cleanLinks, recordClaim, webAnswer } from "./evidence";

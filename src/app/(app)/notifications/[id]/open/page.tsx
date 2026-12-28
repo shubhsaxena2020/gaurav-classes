@@ -6,6 +6,7 @@ import { getDb } from "@/db";
 import { requirePath, scopeOf } from "@/lib/auth";
 import { isUuid } from "@/server/access";
 import { sentWhatsappLink } from "@/server/notifications";
+import { liveOrigin } from "@/server/live-origin";
 import { PageHeader } from "@/components/ui";
 
 export const metadata: Metadata = { title: "Opening WhatsApp" };
@@ -22,7 +23,7 @@ export default async function OpenWhatsappPage({ params, searchParams }: { param
   const back = `/notifications/${id}`;
   if (!isUuid(id) || !student || !isUuid(student)) redirect("/notifications");
   const db = await getDb();
-  const found = await sentWhatsappLink(db, scopeOf(user), id, student);
+  const found = await sentWhatsappLink(db, scopeOf(user), id, student, await liveOrigin());
   if (!found) redirect(back);
   return (
     <>

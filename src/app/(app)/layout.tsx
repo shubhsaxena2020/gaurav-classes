@@ -1,5 +1,6 @@
 import { getDb, isDemoMode } from "@/db";
 import { requirePage, scopeOf } from "@/lib/auth";
+import { kickLiveChecks } from "@/server/kick";
 import { can, ROLE_LABEL } from "@/lib/permissions";
 import { getT } from "@/lib/locale";
 import { countPendingRequests } from "@/server/admissions";
@@ -19,6 +20,7 @@ export const maxDuration = 300;
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requirePage();
+  kickLiveChecks(scopeOf(user));
   const { t } = await getT();
   const sample = user.email?.endsWith("@demo.gauravclasses.test") ?? false;
 

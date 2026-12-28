@@ -1,3 +1,4 @@
+import { AuthzError } from "@/lib/errors";
 import { cache } from "react";
 import { sql, type SQL } from "drizzle-orm";
 import type { DB } from "@/db";
@@ -130,6 +131,28 @@ export async function branchComparison(db: DB, scope: Scope, today = todayIST())
 }
 
 export type DayPoint = { day: string; value: number };
+
+// The headline tiles and both collection charts use one branch-scoped daily series.
+// Counts here are exact, including when the navigation badge stops at 99+.
+export async function adminSummary(db: DB, scope: Scope, today: string) {
+  if (scope.role !== "super_admin" && scope.role !== "branch_admin") throw new AuthzError();
+  const branch = inBranches(scope, "branch_id");
+  const [r] = rowsOf<{students:number; admissions:number; requests:number; receipts:number; daily:Record<string,number> | null}>(
+    await db.execute(sql`
+      with days as (
+        select day, sum(received_paise-refunded_paise) net, sum(receipts) receipts from collections_daily
+        where ${branch} and day between ${addDays(today,-30)}::date and ${today}::date group by day
+      )
+      select (select count(*)::int from students where active and deleted_at is null and ${branch}) students,
+        (select count(*)::int from registration_requests where status='pending' and ${branch}) admissions,
+        (select count(*)::int from service_requests where status='pending' and ${branch}) requests,
+        coalesce(sum(receipts) filter(where day=${today}),0)::int receipts, json_object_agg(day,net) daily from days`));
+  const daily = fillDays(today,31,new Map(Object.entries(r.daily ?? {})));
+  const month = daily.filter(d=>d.day.slice(0,7)===today.slice(0,7));
+  return { students:r.students, admissions:r.admissions, requests:r.requests, daily,
+    todayFees:{collectedPaise:daily.at(-1)!.value,paymentCount:r.receipts},
+    monthFees:{collectedPaise:month.reduce((n,d)=>n+d.value,0)} };
+}
 
 /** Net collections (received minus refunded, in paise) for each of the last `days` days, ending today. Reads the daily summary. */
 export async function collectionsTrend(db: DB, scope: Scope, today = todayIST(), days = 30): Promise<DayPoint[]> {
@@ -287,6 +310,28 @@ export type LatestResult = { testId: string; title: string; batchName: string; e
 /** The student's newest published results (at most `limit`): only those few results are opened, not every test they ever took. */
 export async function latestResults(db: DB, ctx: StudentContext, now = new Date(), limit = 3, preloaded?: Promise<Awaited<ReturnType<typeof studentTests>>>): Promise<LatestResult[]> {
   const done = (await (preloaded ?? studentTests(db, ctx, now))).filter((t) => t.state === "results").sort((a, b) => b.endsAt.getTime() - a.endsAt.getTime()).slice(0, limit);
-  const out = await Promise.all(done.map(async (t) => ({ t, r: await studentResult(db, ctx, t.id, now) })));
+  const batches = [...ctx.batchIds,...(ctx.testBatchIds ?? [])];
+  if (!done.length || !batches.length) return [];
+  // Home shows the released score and rank. Leave answer review to the result page.
+  const rows = rowsOf<{id:string; score:number; max:number; rank:number; participants:number; expired:boolean}>(
+    await db.execute(sql`
+      with visible as (
+        select id from tests where id in (${uuids(done.map(t=>t.id))}) and batch_id in (${uuids(batches)})
+          and deleted_at is null and status='published' and results_published_at<=${now.toISOString()} and ends_at<=${now.toISOString()}
+      ), ranked as (
+        select test_id, student_id, coalesce(score_hundredths,0) score,
+          rank() over (partition by test_id order by coalesce(score_hundredths,0) desc)::int rank,
+          count(*) over (partition by test_id)::int participants
+        from attempts where test_id in (select id from visible) and submitted_at is not null
+      )
+      select v.id,r.score,r.rank,r.participants,
+        (select coalesce(sum(marks),0)::int from test_questions where test_id=v.id) max,
+        exists(select from attempts where test_id=v.id and submitted_at is null and deadline_at<=${now.toISOString()}) expired
+      from visible v left join ranked r on r.test_id=v.id and r.student_id=${ctx.studentId}::uuid`));
+  const out = await Promise.all(done.map(async t => {
+    const row = rows.find(r=>r.id===t.id);
+    // Preserve the result page's automatic submission of expired attempts.
+    return {t,r:row?.expired ? await studentResult(db,ctx,t.id,now) : row?.rank ? row : null};
+  }));
   return out.flatMap(({ t, r }) => (r ? [{ testId: t.id, title: t.title, batchName: t.batchName, endsAt: t.endsAt, score: r.score, max: r.max, rank: r.rank, participants: r.participants }] : []));
 }

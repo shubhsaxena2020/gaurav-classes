@@ -679,5 +679,36 @@ export const migrations: { tag: string; statements: string[] }[] = [
     "statements": [
       "ALTER TABLE \"notification_recipients\" ADD COLUMN \"dismissed_at\" timestamp with time zone;"
     ]
+  },
+  {
+    "tag": "0035_live_connections",
+    "statements": [
+      "ALTER TYPE notification_kind ADD VALUE IF NOT EXISTS 'class_planned';",
+      "ALTER TABLE live_classes\n  ADD COLUMN origin text NOT NULL DEFAULT '',\n  ADD COLUMN request_id uuid UNIQUE,\n  ADD COLUMN managed boolean NOT NULL DEFAULT false,\n  ADD COLUMN check_after timestamptz;",
+      "ALTER TABLE notification_events ADD COLUMN live_class_id uuid;",
+      "CREATE UNIQUE INDEX live_notice_once ON notification_events(live_class_id, kind);",
+      "CREATE TABLE live_google (\n  user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,\n  token text NOT NULL,\n  youtube boolean NOT NULL,\n  meet boolean NOT NULL\n);",
+      "CREATE TABLE live_wa_consent (\n  student_id uuid PRIMARY KEY REFERENCES students(id) ON DELETE CASCADE,\n  phone text NOT NULL,\n  recorded_by uuid NOT NULL REFERENCES users(id),\n  created_at timestamptz NOT NULL DEFAULT now()\n);",
+      "CREATE TABLE live_wa (\n  event_id uuid NOT NULL REFERENCES notification_events(id) ON DELETE CASCADE,\n  phone text NOT NULL,\n  status text NOT NULL DEFAULT 'queued',\n  attempts integer NOT NULL DEFAULT 0,\n  PRIMARY KEY (event_id, phone)\n);",
+      "DO $$\nDECLARE t text;\nBEGIN\n  FOREACH t IN ARRAY ARRAY['live_google','live_wa_consent','live_wa'] LOOP\n    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);\n    IF EXISTS (SELECT FROM pg_roles WHERE rolname='anon') THEN\n      EXECUTE format('REVOKE ALL ON TABLE public.%I FROM anon', t);\n    END IF;\n    IF EXISTS (SELECT FROM pg_roles WHERE rolname='authenticated') THEN\n      EXECUTE format('REVOKE ALL ON TABLE public.%I FROM authenticated', t);\n    END IF;\n  END LOOP;\nEND $$;"
+    ]
+  },
+  {
+    "tag": "0036_attendance_and_preferences",
+    "statements": [
+      "-- A transfer affects only future rosters. Keep the student's membership on already saved sheets.\nALTER TABLE attendance_sheets ADD COLUMN transfer_roster jsonb NOT NULL DEFAULT '{}';",
+      "ALTER TABLE timetable_slots ADD COLUMN effective_from date;",
+      "CREATE TABLE assistant_preferences (\n  user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,\n  facts jsonb NOT NULL DEFAULT '[]',\n  CONSTRAINT assistant_preferences_limit CHECK (jsonb_typeof(facts) = 'array' AND jsonb_array_length(facts) <= 50)\n);",
+      "CREATE FUNCTION remove_assistant_preferences() RETURNS trigger LANGUAGE plpgsql AS $$\nBEGIN\n  DELETE FROM assistant_preferences WHERE user_id = NEW.id;\n  RETURN NEW;\nEND $$;",
+      "CREATE TRIGGER remove_assistant_preferences AFTER UPDATE OF deleted_at ON users\n  FOR EACH ROW WHEN (NEW.deleted_at IS NOT NULL) EXECUTE FUNCTION remove_assistant_preferences();"
+    ]
+  },
+  {
+    "tag": "0037_office_records",
+    "statements": [
+      "ALTER TABLE registration_requests ADD COLUMN source text;",
+      "CREATE TABLE expenses (\n  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  branch_id uuid NOT NULL REFERENCES branches(id),\n  recorded_by uuid NOT NULL REFERENCES users(id),\n  spent_on date NOT NULL,\n  purpose text NOT NULL,\n  amount_paise integer NOT NULL CHECK (amount_paise > 0),\n  created_at timestamptz DEFAULT now() NOT NULL\n);",
+      "CREATE TABLE offline_marks (\n  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  batch_id uuid NOT NULL REFERENCES batches(id),\n  student_id uuid NOT NULL REFERENCES students(id),\n  recorded_by uuid NOT NULL REFERENCES users(id),\n  taken_on date NOT NULL,\n  test text NOT NULL,\n  score integer NOT NULL,\n  maximum integer NOT NULL CHECK (maximum > 0 AND score BETWEEN 0 AND maximum),\n  created_at timestamptz DEFAULT now() NOT NULL,\n  UNIQUE(batch_id, student_id, taken_on, test)\n);"
+    ]
   }
 ];

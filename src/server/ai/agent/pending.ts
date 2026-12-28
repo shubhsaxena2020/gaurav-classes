@@ -1,3 +1,4 @@
+import { currentTurn, trackTurn } from "./turn-state";
 import { createHash } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { DB } from "@/db";
@@ -11,6 +12,7 @@ import type { Scope } from "../../scope";
 import "../testgen/tool";
 import "./authoring";
 import "./operations";
+import { Changed } from "./actions";
 import { assertAiSwitches } from "./call";
 import { authRevision, maskPreview, scrubPending } from "./lifecycle";
 import { bindingFor } from "./bindings";
@@ -69,7 +71,12 @@ export async function createPending(db: DB, scope: Pick<Scope, "userId">, tool: 
   if (typeof payload.branchId === "string" && payload.branchId && !(await isAiEnabled(db, payload.branchId, "assistant"))) throw new UserError(AI_OFF_MESSAGE);
   if (FINANCIAL_TOOLS.includes(tool) && (await reconcileUnknown(db, scope.userId, now))) throw new UserError("An earlier payment from the assistant has not finished yet. Check the receipts list, then try again in a few minutes.");
   const [authRev, bound] = await Promise.all([tool === "public_request" ? "visitor" : authRevision(db, scope.userId), bindingFor(db, tool, payload, { lock: false })]);
-  const [row] = await db.insert(aiPendingActions).values({ userId: scope.userId, tool, payload, payloadHash: payloadHash(scope.userId, tool, payload), preview, expiresAt, authRev, binding: bound.key }).returning({ id: aiPendingActions.id });
+  const store = async (tx: DB) => {
+    const [row] = await tx.insert(aiPendingActions).values({ userId: scope.userId, tool, payload, payloadHash: payloadHash(scope.userId, tool, payload), preview, expiresAt, authRev, binding: bound.key }).returning({ id: aiPendingActions.id });
+    await trackTurn(tx, "previews", row.id);
+    return row;
+  };
+  const row = currentTurn.getStore()?.replyId ? await db.transaction(tx => store(tx as unknown as DB)) : await store(db);
   return { type: "preview", actionId: row.id, tool, preview, expiresAt: expiresAt.toISOString() };
 }
 
@@ -93,7 +100,7 @@ const storedResult = (r: unknown): ExecResult => {
  * Tools that run for minutes against outside services (OUTSIDE_TOOLS) cannot share a transaction: they are claimed as "running" first, and an interrupted
  * run stays "running" until reconciled.
  */
-export async function confirmPending(db: DB, scope: Scope, id: string, opts: { ip?: string; now?: Date; llm?: ToolCtx["llm"] } = {}): Promise<ConfirmOutcome> {
+export async function confirmPending(db: DB, scope: Scope, id: string, opts: Opts & { now?: Date } = {}): Promise<ConfirmOutcome> {
   const now = opts.now ?? new Date();
   if (!isUuid(id)) return { ok: false, error: NOT_VALID };
   const [row] = await db.select().from(aiPendingActions).where(and(eq(aiPendingActions.id, id), eq(aiPendingActions.userId, scope.userId)));
@@ -133,7 +140,7 @@ export async function confirmPending(db: DB, scope: Scope, id: string, opts: { i
 
 type Row = typeof aiPendingActions.$inferSelect;
 type Tool = Pick<NonNullable<ReturnType<typeof toolByName>>, "kind" | "perm" | "execute">;
-type Opts = { ip?: string; llm?: ToolCtx["llm"] };
+type Opts = { ip?: string; llm?: ToolCtx["llm"]; omit?: number[] };
 
 const statusMessage = (s: string) => (s === "cancelled" ? "This was cancelled." : s === "running" || s === "unknown" ? "This is still being processed or could not be confirmed. Check before trying again." : "This could not be completed earlier. Ask the assistant again.");
 
@@ -149,12 +156,13 @@ class Stop extends Error {
   }
 }
 
-async function confirmAtomic(db: DB, scope: Scope, row: Row, tool: Tool, now: Date, opts: Opts): Promise<ConfirmOutcome> {
+async function confirmAtomic(db: DB, scope: Scope, row: Row, tool: Tool, now: Date, opts: Opts, retry = true): Promise<ConfirmOutcome> {
   const id = row.id;
   let refreshed: ConfirmOutcome | null = null;
   try {
     const out = await db.transaction(async (rawTx): Promise<ConfirmOutcome> => {
       const tx = rawTx as unknown as DB;
+      if (row.tool === "do_action") await tx.execute(sql`set transaction isolation level serializable`);
       // The claim: lock the card row. The expiry is judged by the database clock, in the same statement that reads the status.
       const [locked] = await tx.select({ r: aiPendingActions, live: sql<boolean>`${aiPendingActions.expiresAt} > now()` }).from(aiPendingActions).where(and(eq(aiPendingActions.id, id), eq(aiPendingActions.userId, scope.userId))).for("update");
       if (!locked) return { ok: false, error: NOT_VALID };
@@ -174,17 +182,33 @@ async function confirmAtomic(db: DB, scope: Scope, row: Row, tool: Tool, now: Da
         refreshed = { ok: false, error: "What this showed has changed since the preview, so nothing was done. The card now shows the current details: check them and confirm again.", refreshed: card };
         return refreshed;
       }
-      const ctx: ToolCtx = { db: tx, scope, ip: opts.ip ?? "", now, actionId: id, llm: opts.llm };
-      const result = await runVia("ai_assistant", () => tool.execute!(ctx, payload));
+      const ctx: ToolCtx = { db: tx, scope, ip: opts.ip ?? "", now, actionId: id, llm: opts.llm, omit: opts.omit };
+      let result: ExecResult;
+      try {
+        result = await runVia("ai_assistant", () => tool.execute!(ctx, payload));
+      } catch (e) {
+        if (!(e instanceof Changed)) throw e;
+        await cancelRow(tx, scope.userId, id);
+        const card = await createPending(tx, scope, cur.tool, e.fresh.payload, e.fresh.preview, now);
+        return { ok: false, error: e.message, refreshed: card };
+      }
+      // Only the latest confirmation can be reversed. Discard superseded private snapshots.
+      await tx.update(aiPendingActions).set({ result: sql`${aiPendingActions.result} - 'undo'` })
+        .where(and(eq(aiPendingActions.userId,scope.userId),sql`${aiPendingActions.result}::jsonb ? 'undo'`));
       await tx.update(aiPendingActions).set({ status: "confirmed", result }).where(eq(aiPendingActions.id, id));
       await audit(tx, { userId: scope.userId, userName: scope.userName, action: "ai.confirm", entity: "ai_pending_action", entityId: id, details: { tool: cur.tool, via: "ai_assistant" }, ip: opts.ip });
       await scrubPending(tx, scope.userId, id);
-      return { ok: true, result };
+      return { ok: true, result: { message: result.message, link: result.link, kick: result.kick } };
     });
     if (!out.ok && !out.refreshed && /expired/.test(out.error)) await cancelRow(db, scope.userId, id);
     return out;
   } catch (e) {
     if (e instanceof Stop) return e.outcome;
+    const cause = e as { code?: string; cause?: { code?: string } };
+    if (cause?.code === "40001" || cause?.cause?.code === "40001") {
+      if (retry) return confirmAtomic(db, scope, row, tool, now, opts, false);
+      return { ok: false, error: "Someone else changed this. Please confirm again." };
+    }
     // The transaction rolled back, or (connection lost at commit) its outcome is unknown. The card row decides: it is only "confirmed" if the commit happened.
     if (e instanceof UserError || e instanceof AuthzError) {
       await markFailed(db, scope.userId, id, e.message);

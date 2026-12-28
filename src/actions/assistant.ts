@@ -3,15 +3,18 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { updatePreference } from "@/server/ai/agent/preferences";
 import { getDb } from "@/db";
 import { clientIp, requirePerm, scopeOf } from "@/lib/auth";
 import { toActionError, type ActionState } from "@/lib/action";
 import { UserError } from "@/lib/errors";
 import { limitUser } from "@/lib/rate-limit";
+import { studyGuard } from "@/server/ai/agent/study";
 import { assistantContext } from "@/server/ai/agent/request";
 import { chatHistory, clearHistory, runTurn, type ChatCard, type TurnCard } from "@/server/ai/agent/loop";
 import { cancelPending, confirmPending, type PendingCard } from "@/server/ai/agent/pending";
 import { kickDrain } from "@/server/kick";
+import { finishLiveAction } from "@/server/live-changes";
 import { addSourceDocument, removeSourceDoc } from "@/server/ai/testgen/bank";
 import { generateTest, GenerateParams } from "@/server/ai/testgen/generate";
 import { editQuestion, markReviewed } from "@/server/ai/testgen/review";
@@ -42,15 +45,18 @@ export async function sendAssistantMessage(text: string): Promise<AssistantReply
 }
 
 /** The person pressed Confirm on a preview card. */
-export async function confirmAssistantAction(id: string): Promise<ConfirmReply> {
+export async function confirmAssistantAction(id: string, omit?: number[]): Promise<ConfirmReply> {
   try {
     const u = await requirePerm("assistant.use");
-    const out = await confirmPending(await getDb(), scopeOf(u), String(id), { ip: await clientIp() });
+    const out = await confirmPending(await getDb(), scopeOf(u), String(id), { ip: await clientIp(), omit });
     if (!out.ok) return { ok: false, error: out.error, refreshed: out.refreshed };
+    if (!out.replayed && out.result.link?.href.startsWith("/classes/")) await finishLiveAction(await getDb(), scopeOf(u), out.result, String(id));
     for (const p of ["/students", "/batches", "/attendance", "/announcements", "/tests", "/dashboard", "/admissions", "/homework", "/timetable", "/classes", "/inbox", "/study"]) revalidatePath(p);
+    revalidatePath("/assistant");
     revalidatePath("/fees", "layout");
     revalidatePath("/content", "layout");
     revalidatePath("/learn", "layout");
+    for (const path of ["/staff", "/programmes", "/approvals", "/requests", "/remarks", "/syllabus", "/orders", "/store", "/contacts", "/calendar", "/progress"]) revalidatePath(path, "layout");
     if (out.result.kick) {
       try {
         kickDrain();
@@ -64,6 +70,17 @@ export async function confirmAssistantAction(id: string): Promise<ConfirmReply> 
   }
 }
 
+export async function forgetPreferenceAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("assistant.use");
+    await updatePreference(await getDb(),scopeOf(u),z.string().min(1).max(300).parse(fd.get("fact")),true);
+    revalidatePath("/assistant");
+    return { ok: true };
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
 export async function cancelAssistantAction(id: string): Promise<{ ok: boolean }> {
   try {
     const u = await requirePerm("assistant.use");
@@ -73,14 +90,18 @@ export async function cancelAssistantAction(id: string): Promise<{ ok: boolean }
   }
 }
 
+async function historyContext() {
+  const ctx = await assistantContext();
+  const family = ctx.scope.role === "student" || ctx.scope.role === "parent";
+  const view = family ? await studyGuard(ctx, ctx.child, "", []) : undefined;
+  if (view?.blocked) throw new UserError(view.blocked);
+  return { db: ctx.db, userId: ctx.scope.userId, child: view?.student.studentId };
+}
+
 export async function assistantHistoryAction() {
-  try {
-    const u = await requirePerm("assistant.use");
-    if (u.role === "student" || u.role === "parent") return [];
-    return (await chatHistory(await getDb(), u.id)).map((m) => ({ id: m.id, role: m.role, content: m.content, cards: m.cards }));
-  } catch {
-    return [];
-  }
+  const { db, userId, child } = await historyContext();
+  const rows = await chatHistory(db, userId, 96, child);
+  return rows.map(({ id, role, content, cards, suggestions }) => ({ id, role, content, cards, suggestions }));
 }
 
 export async function clearAssistantHistoryAction(): Promise<{ ok: boolean }> {

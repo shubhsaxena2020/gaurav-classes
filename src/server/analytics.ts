@@ -24,8 +24,14 @@ const inBranches = (s: Scope, col: string, only?: string): SQL => {
 
 export type Point = { key: string; label: string; value: number | null };
 
-const monthLabel = (ym: string) => new Intl.DateTimeFormat("en-IN", { month: "short", year: "2-digit", timeZone: "UTC" }).format(new Date(`${ym}-01T00:00:00Z`));
-const dayLabel = (iso: string) => new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
+const monthFormat = new Intl.DateTimeFormat("en-IN", { month:"short", year:"2-digit", timeZone:"UTC" });
+const dayFormat = new Intl.DateTimeFormat("en-IN", { day:"numeric", month:"short", timeZone:"UTC" });
+const monthLabel = (ym:string) => monthFormat.format(new Date(ym+"-01T00:00:00Z"));
+const dayLabel = (iso:string) => dayFormat.format(new Date(iso+"T00:00:00Z"));
+
+export function dailySeries(days:{day:string;value:number}[]) {
+  return {granularity:"day" as const,points:days.map(p=>({key:p.day,label:dayLabel(p.day),value:p.value/100}))};
+}
 
 /** Net collections in rupees: one point per day for 7/30/90 days, one per month (12 months) for 365. */
 export async function collectionsSeries(db: DB, scope: Scope, o: { range: Range; branchId?: string; today?: string }): Promise<{ granularity: "day" | "month"; points: Point[] }> {
@@ -42,8 +48,7 @@ export async function collectionsSeries(db: DB, scope: Scope, o: { range: Range;
   const rows = rowsOf<{ d: string; net: string }>(
     await db.execute(sql`select day::text as d, sum(received_paise - refunded_paise)::text as net from collections_daily where day between ${addDays(today, 1 - o.range)}::date and ${today}::date and ${inBranches(scope, "branch_id", o.branchId)} group by day`),
   );
-  const by = new Map(rows.map((r) => [r.d, Number(r.net) / 100]));
-  return { granularity: "day", points: fillDays(today, o.range, new Map()).map((p) => ({ key: p.day, label: dayLabel(p.day), value: by.get(p.day) ?? 0 })) };
+  return dailySeries(fillDays(today,o.range,new Map(rows.map(r=>[r.d, Number(r.net)]))));
 }
 
 export type AgeingBucket = { key: string; label: string; paise: number; students: number };
@@ -66,7 +71,14 @@ export async function duesAgeing(db: DB, scope: Scope, o: { branchId?: string; t
     await db.execute(sql`
       with pa as (select enrolment_id, sum(amount_paise) as paid from payments where ${inBranches(scope, "branch_id", o.branchId)} group by enrolment_id),
            rf as (select enrolment_id, sum(amount_paise) as refunded from refunds where ${inBranches(scope, "branch_id", o.branchId)} group by enrolment_id),
-           da as (select enrolment_id, sum(amount_paise) as due_amt, min(due_on) as oldest from fee_instalments where ${inBranches(scope, "branch_id", o.branchId)} and due_on < ${today}::date group by enrolment_id),
+           schedule as (
+             select enrolment_id, due_on, sum(amount_paise) over(partition by enrolment_id order by seq) as running_due
+             from fee_instalments where ${inBranches(scope, "branch_id", o.branchId)} and due_on < ${today}::date
+           ), da as (
+             select i.enrolment_id, max(running_due) due_amt,
+                    min(due_on) filter(where running_due > coalesce(pa.paid,0)-coalesce(rf.refunded,0)) oldest
+             from schedule i left join pa using(enrolment_id) left join rf using(enrolment_id) group by i.enrolment_id
+           ),
            x as (
              select e.total_fee_paise - (coalesce(pa.paid, 0) - coalesce(rf.refunded, 0)) as balance,
                     greatest(0, coalesce(da.due_amt, 0) - greatest(coalesce(pa.paid, 0) - coalesce(rf.refunded, 0), 0)) as overdue,
@@ -117,13 +129,15 @@ export async function admissionsByMonth(db: DB, scope: Scope, o: { branchId?: st
   if (!allowed(scope)) return [];
   const months = lastMonths(today, 12);
   const from = `${months[0]}-01`;
-  const [st, en] = await Promise.all([
-    db.execute(sql`select to_char(created_at at time zone 'Asia/Kolkata', 'YYYY-MM') as m, count(*)::int as n from students where deleted_at is null and created_at >= ${from}::date and ${inBranches(scope, "branch_id", o.branchId)} group by 1`),
-    db.execute(sql`select to_char(joined_on, 'YYYY-MM') as m, count(*)::int as n from enrolments where joined_on >= ${from}::date and ${inBranches(scope, "branch_id", o.branchId)} group by 1`),
-  ]);
-  const s = new Map(rowsOf<{ m: string; n: number }>(st).map((r) => [r.m, r.n]));
-  const e = new Map(rowsOf<{ m: string; n: number }>(en).map((r) => [r.m, r.n]));
-  return months.map((m) => ({ key: m, label: monthLabel(m), students: s.get(m) ?? 0, enrolments: e.get(m) ?? 0 }));
+  const branch = inBranches(scope,"branch_id",o.branchId);
+  const rows = rowsOf<{m:string; students:number; enrolments:number}>(await db.execute(sql`
+    select m, count(*) filter(where student)::int students, count(*) filter(where not student)::int enrolments from (
+      select to_char(created_at at time zone 'Asia/Kolkata','YYYY-MM') m, true student from students
+        where deleted_at is null and created_at >= (${from}::date::timestamp at time zone 'Asia/Kolkata') and ${branch}
+      union all select to_char(joined_on,'YYYY-MM'),false from enrolments where joined_on>=${from}::date and ${branch}
+    ) a group by m`));
+  const by = new Map(rows.map(r=>[r.m,r]));
+  return months.map(m=>({key:m,label:monthLabel(m),students:by.get(m)?.students ?? 0,enrolments:by.get(m)?.enrolments ?? 0}));
 }
 
 export type FillRow = { batchId: string; name: string; branchName: string; enrolled: number; capacity: number; percent: number };
@@ -150,10 +164,10 @@ export async function scoreDistribution(db: DB, scope: Scope, o: { range: Range;
   if (!allowed(scope)) return bands;
   const rows = rowsOf<{ b: number; n: number }>(
     await db.execute(sql`
-      select least(9, floor(a.score_hundredths * 10.0 / ts.max_marks))::int as b, count(*)::int as n
+      select greatest(0,least(9, floor(a.score_hundredths * 10.0 / ts.max_marks)))::int as b, count(*)::int as n
       from attempts a join tests t on t.id = a.test_id join test_stats ts on ts.test_id = t.id
       where a.submitted_at is not null and a.score_hundredths is not null and ts.max_marks > 0 and t.deleted_at is null
-        and t.ends_at >= ${addDays(today, 1 - o.range)}::date and t.ends_at < (${today}::date + 1) and ${inBranches(scope, "a.branch_id", o.branchId)}
+        and t.ends_at >= (${addDays(today, 1 - o.range)}::date::timestamp at time zone 'Asia/Kolkata') and t.ends_at < ((${today}::date + 1)::timestamp at time zone 'Asia/Kolkata') and ${inBranches(scope, "a.branch_id", o.branchId)}
       group by 1`),
   );
   for (const r of rows) if (r.b >= 0 && r.b <= 9) bands[r.b].students = r.n;

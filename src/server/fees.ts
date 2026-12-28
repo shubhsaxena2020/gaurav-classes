@@ -147,6 +147,23 @@ export async function applyFeePlanTx(tx: Tx, scope: Scope, enrolmentId: string, 
   return { totalPaise, gstPaise };
 }
 
+export type FeeSnapshot = Pick<typeof enrolments.$inferSelect, "feePlanId" | "baseFeePaise" | "discountPaise" | "discountReason" | "gstPercent" | "gstPaise" | "totalFeePaise">;
+
+// Only called with a server-saved snapshot in the confirmation transaction. A plan may have changed since assignment.
+export async function restoreFeeTx(tx: DB, scope: Scope, id: string, snapshot: FeeSnapshot, schedule: (typeof feeInstalments.$inferSelect)[]) {
+  const [e] = await tx.select().from(enrolments).where(and(eq(enrolments.id,id),branchCond(scope,enrolments.branchId))).for("update");
+  if (!e || e.status !== "active") throw new UserError("Check this enrolment first.");
+  await checkOpenBill(tx,e.branchId,id);
+  const [paid] = await tx.select({id:payments.id}).from(payments).where(eq(payments.enrolmentId,id)).limit(1);
+  if (paid) throw new UserError("This fee has payments and cannot be undone.");
+  await checkFeeGst(tx,e.branchId,snapshot.gstPercent);
+  await tx.update(enrolments).set({...snapshot,updatedAt:new Date()}).where(eq(enrolments.id,id));
+  await tx.delete(feeInstalments).where(eq(feeInstalments.enrolmentId,id));
+  if (schedule.length) await tx.insert(feeInstalments).values(schedule);
+  await audit(tx,{userId:scope.userId,userName:scope.userName,branchId:e.branchId,action:"enrolment.fee",entity:"enrolment",entityId:id,
+    details:{feePlanId:snapshot.feePlanId,totalPaise:snapshot.totalFeePaise,undo:true}});
+}
+
 /** Changes the fee of an existing enrolment (only before any payment). */
 export async function setEnrolmentFee(db: DB, scope: Scope, enrolmentId: string, fee: FeeAssignment) {
   return db.transaction((tx) => applyFeePlanTx(tx as unknown as Tx, scope, enrolmentId, fee));
@@ -158,6 +175,11 @@ export async function setEnrolmentFee(db: DB, scope: Scope, enrolmentId: string,
 export type InstalmentView = { id: string; seq: number; dueOn: string; amountPaise: number; paidPaise: number; status: "paid" | "partial" | "due" | "overdue" };
 
 /** Money received is applied to instalments oldest-first, so the schedule always agrees with the payments. */
+/** Sum every past-due remainder in paise. One partially paid instalment is only part of the arrears. */
+export function overduePaiseFor(items: InstalmentView[]) {
+  return items.reduce((n,i)=>n+(i.status==="overdue" ? i.amountPaise-i.paidPaise : 0),0);
+}
+
 export function allocateInstalments(list: { id: string; seq: number; dueOn: string; amountPaise: number }[], netPaidPaise: number, today: string): InstalmentView[] {
   let left = Math.max(0, netPaidPaise);
   return [...list]
@@ -193,6 +215,10 @@ export type EnrolmentFeeRow = {
   balancePaise: number;
   feePlanId: string | null;
 };
+
+export function enrolmentFees(db: DB, scope: Scope, ids: string[]) {
+  return feeRows(db, scope, [inArray(enrolments.id, ids)]);
+}
 
 /** Fee rows in (student name, enrolment id) order. `limit`/`cursor` make it one keyset page; without them every match is read (small, bounded callers only). */
 async function feeRows(db: DB, scope: Scope, where: (SQL | undefined)[], opts: { limit?: number; cursor?: CursorValue[] | null } = {}): Promise<EnrolmentFeeRow[]> {
@@ -308,7 +334,7 @@ async function toDueRows(db: DB, rows: EnrolmentFeeRow[], today: string): Promis
   return open.map((r) => {
     const view = allocateInstalments(inst.filter((i) => i.enrolmentId === r.enrolmentId), r.netPaidPaise, today);
     const overdue = view.filter((v) => v.status === "overdue");
-    const overduePaise = overdue.reduce((a, v) => a + (v.amountPaise - v.paidPaise), 0);
+    const overduePaise = overduePaiseFor(view);
     const firstOpen = view.find((v) => v.status !== "paid");
     const oldest = overdue[0]?.dueOn;
     return {
@@ -440,6 +466,8 @@ export async function duesSummary(db: DB, scope: Scope, opts: DuesOpts = {}) {
       balance: sql<string>`coalesce(sum(${parts.balance}), 0)::text`,
       overdue: sql<string>`coalesce(sum(${parts.overdue}), 0)::text`,
       billed: sql<string>`coalesce(sum(${enrolments.totalFeePaise}), 0)::text`,
+      students: sql<number>`count(distinct ${enrolments.studentId})::int`,
+      overdueStudents: sql<number>`(count(distinct ${enrolments.studentId}) filter (where ${parts.overdue} > 0))::int`,
       n: sql<number>`count(*)::int`,
       nOverdue: sql<number>`(count(*) filter (where ${parts.overdue} > 0))::int`,
     })
@@ -449,7 +477,12 @@ export async function duesSummary(db: DB, scope: Scope, opts: DuesOpts = {}) {
     .leftJoin(parts.rf, eq(parts.rf.enrolmentId, enrolments.id))
     .leftJoin(parts.da, eq(parts.da.enrolmentId, enrolments.id))
     .where(and(branchCond(scope, enrolments.branchId), ...joinedDuesConds(parts, opts)));
-  return { balancePaise: Number(r.balance), overduePaise: Number(r.overdue), billedPaise: Number(r.billed), count: r.n, overdueCount: r.nOverdue };
+  return { balancePaise: Number(r.balance), overduePaise: Number(r.overdue), billedPaise: Number(r.billed),
+    count: r.n, overdueCount: r.nOverdue, studentCount: r.students, overdueStudentCount: r.overdueStudents };
+}
+
+export function duesLabel(people: number, accounts: number) {
+  return people + (people === 1 ? " student" : " students") + (accounts === people ? "" : " across " + accounts + " fee accounts");
 }
 
 /** Outstanding and overdue totals per branch in one grouped statement (the owner dashboard's branch comparison), inside the caller's scope. */
@@ -936,7 +969,7 @@ export async function feeSummary(db: DB, scope: Scope, opts: { branchId?: string
 /** Total outstanding fees across active enrolments in scope: sum of (fee - net paid) where positive. One aggregate query, no rows loaded. */
 export async function totalDues(db: DB, scope: Scope, opts: { branchId?: string } = {}) {
   const s = await duesSummary(db, scope, { branchId: opts.branchId });
-  return { balancePaise: s.balancePaise, overduePaise: s.overduePaise, count: s.count };
+  return { balancePaise: s.balancePaise, overduePaise: s.overduePaise, count: s.count, studentCount: s.studentCount };
 }
 
 /**

@@ -73,6 +73,7 @@ export async function ensureOccurrences(db: DB, o: { from: string; to: string; b
       ) c on true
       where s.deleted_at is null and b.deleted_at is null and b.active
         and extract(isodow from g.d) = s.weekday
+        and (s.effective_from is null or g.d::date >= s.effective_from)
         and (b.start_date is null or g.d::date >= b.start_date)
         and (b.end_date is null or g.d::date <= b.end_date)
         ${o.batchIds ? sql`and s.batch_id in (${uuids(o.batchIds)})` : sql``}
