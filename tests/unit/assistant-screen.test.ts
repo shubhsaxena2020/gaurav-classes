@@ -152,6 +152,25 @@ test("code fences preserve whitespace and escape markup", () => {
   expect(html).toContain("<code>  &lt;script&gt;\n  2. code</code>");
 });
 
+test("display maths keeps each step and typesets units without TeX spacing commands", () => {
+  const text = String.raw`Speed
+\[
+\begin{aligned}
+v &= \frac{3}{2}\ \text{m/s} \\
+s &= 5\,\mathrm{cm}
+A &= 25\;\text{cm}^2
+\end{aligned}
+\]
+$$a=1\\b=2$$`;
+  const html = renderToStaticMarkup(createElement(Answer, { text }));
+  expect(html).not.toMatch(/\\|&amp;=/);
+  expect(html).toContain("(3) / (2) m/s");
+  expect(html).toContain("5 cm");
+  expect(html).toContain("25 cm<sup>2</sup>");
+  expect(html).toMatch(/m\/s<\/span><\/p><p><span[^>]+>s/);
+  expect(html).toMatch(/a=1<\/span><\/p><p><span[^>]+>b=2/);
+});
+
 test("answers render maths, lists and tables without interpreting HTML or URLs", () => {
   const text = "**Check**\n1. $x^2 + \\frac{1}{3}$\n2. <img src=x onerror=alert(1)>\n\n| A | B |\n| --- | --- |\n| 1 | [x](javascript:alert(1)) |";
   const html = renderToStaticMarkup(createElement(Answer, { text }));

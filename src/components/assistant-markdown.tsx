@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 function formula(value: string) {
   const symbols: Record<string, string> = { times: "×", div: "÷", cdot: "·", pm: "±", pi: "π", leq: "≤", geq: "≥", approx: "≈", "%": "%" };
-  let plain = value.replace(/\\(?:text|mathrm|mathbf)\{([^{}]*)\}/g, "$1");
+  let plain = value.replace(/\\(?:[ ,;:]|qquad\b|quad\b)/g, " ").replace(/\\!/g, "").replace(/\\(?:text|mathrm|mathbf)\{([^{}]*)\}/g, "$1");
   for (let depth = 0; depth < 8 && /\\(?:[dt]?frac|sqrt)/.test(plain); depth++) {
     plain = plain.replace(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, "($1) / ($2)").replace(/\\sqrt\{([^{}]+)\}/g, "√($1)");
   }
@@ -54,8 +54,11 @@ export function answerText(text: string) {
 export function Answer({ text, standalone = false }: { text: string; standalone?: boolean }) {
   const clean = answerText(text);
   if (!clean.trim()) return standalone ? <p>I couldn’t verify that link. Try asking for the details here.</p> : null;
-  const lines = clean
-    .replace(/\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$/g, block => block.replace(/\s+/g, " ")).split(/\r?\n/);
+  const lines = clean.split(/(\x60\x60\x60[\s\S]*?(?:\x60\x60\x60|$))/g).map((part, i) => i % 2 ? part : part
+    .replace(/\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$/g, block => block.slice(2, -2)
+      .replace(/\\(?:begin|end)\{(?:aligned|align\*?|gathered|split)\}/g, "").replace(/&(?=\s*=)/g, "")
+      .split(/\\\\|\r?\n/).map(step => step.trim()).filter(Boolean).map(step => "\\[" + step + "\\]").join("\n")))
+    .join("").split(/\r?\n/);
   const blocks: ReactNode[] = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
