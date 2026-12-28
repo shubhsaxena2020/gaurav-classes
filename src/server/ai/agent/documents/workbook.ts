@@ -55,9 +55,13 @@ export function workbook(data: string, path: string) {
       const changed = new Set<string>();
       for (const [row, n] of body.matchAll(/<row\b[^>]*\br=["'](\d+)["'][^>]*?(?:\/>|>[\s\S]*?<\/row>)/g)) rows.set(+n, row);
       if (!rows.has(first - 1)) throw new UserError("Check the heading row in your sheet.");
+      // A single formatted blank row is often the only style guide in an empty register.
+      const sample = rows.get(first);
+      const blank = sample && !/<(?:f|v|is|t)\b/.test(sample) ? sample : undefined;
       for (const [i, values] of grid.rows.entries()) {
         const n = first + i;
-        const row = (rows.get(n) ?? '<row r="' + n + '"></row>').replace(/\/>$/, "></row>");
+        const template = blank?.replace(/\br=(["'])([A-Z]*)\d+\1/g, (_, quote, col) => "r=" + quote + col + n + quote);
+        const row = (rows.get(n) ?? template ?? '<row r="' + n + '"></row>').replace(/\/>$/, "></row>");
         if (/<c\b/.test(row) && /<c\b(?![^>]*\br=["'][A-Z]+\d+["'])/.test(row))
           throw new UserError("Save the workbook with cell addresses before filling it.");
         const existing = new Map<string, string>();
@@ -100,11 +104,12 @@ export function fillWord(data: string, table: number, header: number, grid: Grid
   if (!target || !grid.rows.length || /<w:(?:fldSimple|instrText|altChunk|object)\b/.test(xml)) throw invalidTable;
   const rows = [...target.matchAll(/<w:tr\b[^>]*>[\s\S]*?<\/w:tr>/g)];
   const sample = rows[header];
-  if (!sample || /<w:(?:gridSpan|vMerge|drawing|bookmarkStart|sdt)\b/.test(sample[0])) throw invalidTable;
+  const complex = /<w:(?:gridSpan|vMerge|drawing|bookmarkStart|sdt|pict|tbl)\b/;
+  if (!sample || complex.test(sample[0])) throw invalidTable;
   const blank = (row: string) => !/<w:t\b[^>]*>\s*[^<\s]/.test(row);
   if (!blank(sample[0])) throw new UserError("The row below the headings contains text. Leave one empty row for student records.");
   let count = 1;
-  while (count < grid.rows.length && rows[header + count] && blank(rows[header + count][0])) count++;
+  while (count < grid.rows.length && rows[header + count] && !complex.test(rows[header + count][0]) && blank(rows[header + count][0])) count++;
   if (grid.rows.length * sample[0].length > 12_000_000) throw new UserError("Choose a smaller batch for this template.");
   const body = grid.rows.map((values, i) => {
     const row = i < count ? rows[header + i][0] : sample[0].replace(/\s+w14:(?:paraId|textId)="[^"]*"/g, "");

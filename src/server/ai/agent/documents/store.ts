@@ -142,7 +142,7 @@ async function saveFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?
     doc.blocks = doc.blocks.map(b => b.type !== "table" && b.type !== "chart" ? b :
       { ...b, columns: b.columns.map(c => ({ ...c, label: hindi[c.key] ?? hindi[c.label.toLowerCase()] ?? c.label })) });
   }
-  if (doc.fill && doc.onePage) throw new UserError("An uploaded workbook controls its own print area. Choose a new sheet for one page.");
+  if (doc.fill && doc.onePage) throw new UserError("An uploaded template controls its own page layout. Choose a new file for one page.");
   const print = doc.print && recipe
     ? printLayout({ ...recipe.spec, subtitle: doc.subtitle }, doc.blocks, doc.date, centre,
       (doc.logo || doc.address ? 50 : 0) + (doc.signature ? 24 : 0)) : doc.print;
