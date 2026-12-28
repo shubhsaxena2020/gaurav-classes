@@ -58,7 +58,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     d.rect(x, top, width, h).fill(color);
   }
   function page(landscape = wide) {
-    if (d.bufferedPageRange().count >= 500) throw new UserError("Please split this file into shorter reports.");
+    if (!doc.studentPages && d.bufferedPageRange().count >= 500) throw new UserError("Please split this file into shorter reports.");
     wide = landscape;
     d.addPage({ size, layout: wide ? "landscape" : "portrait", margin: 0 });
     w = d.page.width - margin * 2;
@@ -418,13 +418,18 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
   const landscape = !doc.letters && !doc.blocks.some(b => b.type === "paper") &&
     (doc.landscape ?? doc.blocks.some(b => b.type === "table" && b.columns.length > 6));
   page(landscape);
-  if (!doc.letters) para(doc.title, 23, true, navy, 3);
+  if (!doc.letters && !doc.studentPages) para(doc.title, 23, true, navy, 3);
   if (doc.subtitle) para(doc.subtitle, 11, false, muted);
   if (!doc.letters) y += 7;
   let letter = 0;
   for (const [i, b] of doc.blocks.entries()) {
     switch (b.type) {
-      case "heading": room(45); para(b.text, 14, true, teal); break;
+      case "heading": {
+        const name = doc.studentPages && (!i || doc.blocks[i - 1].type === "page_break");
+        room(45);
+        para(b.text, name ? 22 : 14, true, name ? navy : teal);
+        break;
+      }
       case "paragraph": case "list":
         for (const line of lines(b)) {
           if (/study plan/i.test(doc.title)) para(line, 10.5, false, navy, 3);
@@ -458,7 +463,10 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
           if (signature) text(signature, margin, mid - 23, w, 9, true, navy, true);
           rect(margin, mid, w, .5, "#BCD3D8");
           masthead(mid);
-        } else if (i < doc.blocks.length - 1 && y > 58) page(landscape);
+        } else if (i < doc.blocks.length - 1 && y > 58) {
+          page(landscape);
+          if (doc.studentPages && d.bufferedPageRange().count % 8 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+        }
         break;
     }
   }
@@ -469,7 +477,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     const foot = d.page.height - 40 - extra;
     rect(margin, foot, d.page.width - 2 * margin, 0.6, "#BCD3D8");
     const set = sets.find(s => i >= s.start && i < s.end);
-    const pageLabel = set ? set.title + " · Page " + (i + 1 - set.start) + " of " + (set.end - set.start) : "Page " + (i + 1) + " of " + parts;
+    const pageLabel = doc.studentPages ? "Student progress" : set ? set.title + " · Page " + (i + 1 - set.start) + " of " + (set.end - set.start) : "Page " + (i + 1) + " of " + parts;
     if (!doc.letters) text(pageLabel, margin, foot + 6, d.page.width - margin * 2, 9, false, muted, true);
     if (signature || !set) text(signature || centre, margin, foot + 6, d.page.width - 2 * margin - 120, 9, false, muted);
   }

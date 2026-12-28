@@ -146,9 +146,18 @@ async function saveFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?
   const print = doc.print && recipe
     ? printLayout({ ...recipe.spec, subtitle: doc.subtitle }, doc.blocks, doc.date, centre,
       (doc.logo || doc.address ? 50 : 0) + (doc.signature ? 24 : 0)) : doc.print;
-  const { bytes, parts } = await render({ ...doc, centre, print }, format);
-  if (recipe?.spec.blocks[0]?.type === "centre_report" && (parts ?? 0) > 8)
-    throw new UserError("The centre report needs more than eight pages. Reduce the extra margin or choose legal paper.");
+  let { bytes, parts } = await render({ ...doc, centre, print }, format);
+  if (recipe?.spec.blocks[0]?.type === "centre_report") {
+    for (const limit of [5, 3, 1]) {
+      if ((parts ?? 0) <= 8) break;
+      const blocks = doc.blocks.map((b, index) => {
+        if (!index || b.type !== "table" || b.rows.length <= limit) return b;
+        const total = /first \d+ of (\d+)/.exec(b.basis)?.[1] ?? b.rows.length;
+        return { ...b, rows: b.rows.slice(0, limit), basis: "Showing the first " + limit + " of " + total + " rows." };
+      });
+      ({ bytes, parts } = await render({ ...doc, blocks, centre, print }, format));
+    }
+  }
   if (bytes.length > 3 * MiB) throw new UserError("This file exceeds 3 MB. Choose fewer records.");
   signal?.throwIfAborted();
   const id = randomUUID(), href = "/api/assistant/files/" + id;
@@ -158,6 +167,7 @@ async function saveFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?
   await db.transaction(async tx => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('gc-assistant-exports'))`);
     const exports = and(eq(agentWork.kind, kind), sql`ref like 'export:%'`);
+    await tx.delete(agentWork).where(and(eq(agentWork.kind, "assistant_student_reports"), lt(agentWork.createdAt, expiry())));
     // Bytes expire after 30 days. Keep the read plan while its download button is still in chat.
     await tx.delete(agentWork).where(and(eq(agentWork.kind, kind), lt(agentWork.createdAt, expiry()),
       sql`(ref like 'export:%' or (ref like 'remake:%' and not exists (
