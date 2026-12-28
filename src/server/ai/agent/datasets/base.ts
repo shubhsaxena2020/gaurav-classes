@@ -16,6 +16,8 @@ const captions: Record<string,string> = {
   gst:"GST", mrp:"MRP", whatsapp:"WhatsApp", score:"Marks", maximum:"Maximum marks", batch_average:"Batch average",
   taken:"Classes taken", assigned_at_ist:"Assigned at (India)", counted:"Counted", percent:"Percentage",
   weighted_percent:"Attendance", enrolled:"Students enrolled", count:"Records", class:"School class",
+  ai_calls:"AI requests", ai_settings:"AI settings", accepting:"Submissions", receipts_today:"Receipts today",
+  still_to_mark:"Classes still to mark", registers:"Attendance registers", shop_sales:"Shop sales", duration_minutes:"Duration in minutes",
   fee_plans:"Fee plans", teacher_work:"Teacher activity", identity:"Student and batches", unseen:"Unread notices",
   kind:"Type", basis:"Based on", cover:"Substitute", phone_status:"Phone on file", due_date:"Due date",
 };
