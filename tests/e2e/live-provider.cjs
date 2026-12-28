@@ -10,6 +10,9 @@ process.env.GOOGLE_TOKEN_KEY = process.env.LIVE_TEST_KEY ||= randomBytes(32).toS
 process.env.LIVE_ORIGIN = "http://localhost:3397";
 fs.mkdirSync(".private", { recursive: true });
 process.env.WHATSAPP_TOKEN = "";
+if (process.env.LIVE_EVENING === "1") Object.assign(process.env, {
+  WHATSAPP_TOKEN: "local", WHATSAPP_PHONE_ID: "local", WHATSAPP_BUSINESS_ID: "local", WHATSAPP_TEMPLATE: "local", CRON_SECRET: "local-scheduler",
+});
 process.env.VAPID_PRIVATE_KEY = "";
 const original = globalThis.fetch;
 // Stand in only for model decisions. The real catalogue, confirmation transaction and queries still run.
@@ -38,14 +41,31 @@ globalThis.fetch = async (input, init) => {
     if (/private-stream-marker|private-grant-marker|private-access-marker/.test(JSON.stringify(messages))) throw Error("Provider detail leaked");
     return Response.json({ choices: [{ message: localTurn(messages) }] });
   }
+  if (!["oauth2.googleapis.com", "meet.googleapis.com", "graph.facebook.com", "www.googleapis.com"].includes(url.hostname)) return original(input, init);
+  const state = fs.readFileSync(".private/yt-state", "utf8").trim();
+  if (state === "expired" && url.hostname === "oauth2.googleapis.com")
+    return Response.json({ error: "invalid_grant" }, { status: 400 });
+  if (state === "quota" && url.hostname === "www.googleapis.com")
+    return Response.json({ error: { errors: [{ reason: "quotaExceeded" }] } }, { status: 403 });
   if (url.hostname === "oauth2.googleapis.com") return Response.json({
     access_token: "private-access-marker", refresh_token: "private-grant-marker",
     scope: "https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/meetings.space.created",
   });
   if (url.hostname === "meet.googleapis.com") return Response.json({ meetingUri: "https://meet.google.com/abc-defg-hij" });
-  if (url.hostname === "graph.facebook.com") throw Error("Messaging disabled");
-  if (url.hostname !== "www.googleapis.com") return original(input, init);
-  const state = fs.readFileSync(".private/yt-state", "utf8").trim();
+  if (url.hostname === "graph.facebook.com") {
+    if (process.env.LIVE_EVENING !== "1") throw Error("Messaging disabled");
+    if (url.pathname.endsWith("/message_templates")) return Response.json({ data: [{ name: "local", language: "en",
+      status: "APPROVED", components: [{ type: "BODY", text: "Class {{1}} at {{2}} open {{3}}" }] }] });
+    if (url.pathname.endsWith("/messages")) {
+      const { to, template } = JSON.parse(init.body);
+      const fields = template.components[0].parameters.map(p => p.text);
+      fs.appendFileSync(".private/yt-deliveries", JSON.stringify({ to, fields }) + "\n");
+      if (state === "undeliverable") return Response.json({ error: { code: 131026, message: "Message undeliverable" } }, { status: 400 });
+      return Response.json({ messaging_product: "whatsapp", messages: [{ id: "wamid.local" }] });
+    }
+    return Response.json({ id: "local", code_verification_status: "VERIFIED", status: "CONNECTED" });
+  }
+  if (init?.method === "DELETE") return new Response(null, { status: 204 });
   if (state === "offline") return new Response(null, { status: 503 });
   const broadcast = {
     id: "abc123def45", status: { privacyStatus: "unlisted", lifeCycleStatus: state },
@@ -57,3 +77,4 @@ globalThis.fetch = async (input, init) => {
   if (url.pathname.endsWith("/liveBroadcasts")) return Response.json(init?.method === "POST" ? broadcast : { items: [broadcast] });
   return Response.json({});
 };
+globalThis.liveProviderFixture = globalThis.fetch;

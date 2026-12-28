@@ -31,6 +31,7 @@ it("uses state and PKCE, checks privacy, binds a stream, watches real status, en
   vi.stubEnv("GOOGLE_CLIENT_ID", "local");
   vi.stubEnv("GOOGLE_CLIENT_SECRET", "local");
   vi.stubEnv("GOOGLE_TOKEN_KEY", randomBytes(32).toString("base64"));
+  vi.stubGlobal("liveProviderFixture", vi.fn());
   const flow = beginGoogle(redirect, user.sessionId);
   const query = new URL(flow.url).searchParams;
   const b = { id: "abcdefghijk", status: { privacyStatus: "private", lifeCycleStatus: "ready" },
@@ -63,7 +64,7 @@ it("uses state and PKCE, checks privacy, binds a stream, watches real status, en
     if (u.pathname.endsWith("/transition")) b.status.lifeCycleStatus = u.searchParams.get("broadcastStatus")!;
     return Response.json({});
   });
-  vi.stubGlobal("fetch", fake);
+  vi.stubGlobal("liveProviderFixture", fake);
   const params = new URLSearchParams({ code: "code", state: "wrong" });
   await expect(finishGoogle(db, user, redirect, flow.cookie, params)).rejects.toThrow();
   expect(fake).not.toHaveBeenCalled();

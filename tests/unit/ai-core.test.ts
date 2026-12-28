@@ -367,3 +367,20 @@ it("names the delivered file when the accompanying figure was not supported", as
   expect(result.text).toContain("Attendance.pdf");
   expect(result.text).not.toMatch(/850|couldn.t verify/);
 });
+
+it.each([
+  ["Of 40 students 60% are girls. How many boys?", "16 students."],
+  ["Rita got 71 marks then 13 extra. Find the total.", "84 marks."],
+  ["A fee of 600 earns 7% simple interest for 2 years.", "Interest on the fee is ₹84."],
+  ["5 days with 3 classes each", "15 classes."],
+  ["Split 900 into 6 payments", "Each payment is ₹150."],
+])("streams the arithmetic answer to %s", async (question, answer) => {
+  const events: AgentEvent[] = [];
+  const result = await runTurn(ctx({ name: "math", model: "test", async chat(_, opts) {
+    opts?.onText?.("1. Work it out");
+    opts?.onText?.(answer);
+    return say(answer);
+  }}), question, e => events.push(e));
+  expect(events).toContainEqual({ type: "text", text: "1. Work it out" });
+  expect(result.text).toBe(answer);
+});
