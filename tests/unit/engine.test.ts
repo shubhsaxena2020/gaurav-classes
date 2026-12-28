@@ -3,6 +3,7 @@ import { batches, feePlans, students, timetableOccurrences } from "@/db/schema";
 import { getLibrary } from "@/server/content";
 import { todayIST, addDays } from "@/lib/money";
 import { listOccurrences } from "@/server/occurrences";
+import { matchingBatches } from "@/server/ai/agent/authoring";
 import { toolsFor } from "@/server/ai/agent/tools";
 import { beforeAll, describe, expect, it } from "vitest";
 import { strToU8, zipSync } from "fflate";
@@ -122,9 +123,82 @@ describe("streaming assistant", () => {
     expect(chosen.cards).toContainEqual(expect.objectContaining({ type: "preview", tool: "ask_teacher" }));
   });
 
-  it("preserves the model's choice of a clarification even for known batch names", async () => {
-    const result = await propose(desk, "ask_user", { question: "Which course?" }, "SSC CGL Morning strength?");
-    expect(result.cards[0]).toMatchObject({ type: "choices", question: "Which course?" });
+  it("distinguishes a request to save a worksheet from practising an exercise in chat", () => {
+    const schema = toolsFor("student").find(t => t.name === "study_help")!.schema;
+    expect(schema.safeParse({ intent: "practice" }).success).toBe(false);
+    expect(schema.safeParse({ intent: "save_worksheet", topic: "ratio" }).success).toBe(true);
+  });
+
+  it("asks a free text question without drawing an empty choice card", async () => {
+    const result = await propose(desk, "ask_user", { question: "What is the contact number?" });
+    expect(result.cards).toEqual([]);
+    expect(result.text).toContain("What is the contact number?");
+    expect(result.outcome).toBe("clarification");
+  });
+
+  it("keeps ties and recognises the exam name with an extra stage", () => {
+    const batches = ["Science A Morning", "Science B Evening"].map(name => ({ name, programmeName: "Science" }));
+    expect(matchingBatches(batches, "Science")).toEqual(batches);
+    expect(matchingBatches(batches, "Science B level 2")).toEqual([batches[1]]);
+    expect(matchingBatches(batches, "Commerce")).toEqual([]);
+  });
+
+  it("returns the teacher's one matching batch to the planner", async () => {
+    let result = "";
+    const reply = await runTurn({ ...ctx(teacher), llm: { name: "test", model: "test", async chat(messages) {
+      const last = messages.at(-1);
+      if (last?.role === "tool") {
+        result = last.content;
+        return { content: "I’ll use the matching batch.", toolCalls: [] };
+      }
+      return { content: null, toolCalls: [{ type: "function" as const, id: "choose", function: {
+        name: "ask_user", arguments: JSON.stringify({ question: "Which batch?", options: ["Invented class"] }) } }] };
+    } } }, "For SSC CGL, show my class details");
+    expect(result).toContain("only_match");
+    expect(result).toContain("SSC CGL Morning");
+    expect(reply.cards).toEqual([]);
+  });
+
+  it("provides a corrected lookup after a repeated refusal", async () => {
+    let attempt = 0, feedback = "";
+    await runTurn({ ...ctx(owner), llm: { name: "test", model: "test", async chat(messages) {
+      if (attempt++ < 2) return { content: null, toolCalls: [{ id: String(attempt), type: "function" as const,
+        function: { name: "query_data", arguments: JSON.stringify({ dataset: "batches", columns: ["missing_column"] }) } }] };
+      feedback = messages.at(-1)?.content ?? "";
+      return { content: "The column is unavailable.", toolCalls: [] };
+    } } }, "Show my batches");
+    expect(feedback).toContain('"example":{"name":"query_data","arguments":{"dataset":"batches"}}');
+  });
+
+  it("checks an empty amount filter against the centre totals and accepts a zero display limit", async () => {
+    let evidence = "";
+    await runTurn({ ...ctx(owner), llm: { name: "test", model: "test", async chat(messages) {
+      const last = messages.at(-1);
+      if (last?.role === "tool") {
+        evidence = last.content;
+        return { content: "Checked both totals.", toolCalls: [] };
+      }
+      return { content: null, toolCalls: [{ type: "function" as const, id: "fees", function: {
+        name: "query_data", arguments: JSON.stringify({ dataset: "fees", limit: 0, filters: [{ column: "overdue", op: "gt", value: 10000000 }] }) } }] };
+    } } }, "Check the full overdue amount");
+    expect(evidence).toMatch(/unfiltered_totals.*"overdue":[1-9]/);
+  });
+
+  it.each([["Go to **Notices** to read the updates.", "/notices"], ["Open your **Timetable** for this week.", "/timetable"]])(
+    "attaches the permitted page for directions in a formatted reply", async (content, href) => {
+      const reply = await runTurn({ ...ctx(student), llm: { name: "test", model: "test", async chat() {
+        return { content, toolCalls: [] };
+      } } }, "Where can I see that?");
+      expect(reply.cards).toContainEqual(expect.objectContaining({ type: "link", href }));
+    });
+
+  it("resolves page arguments to the equivalent screen for this account", async () => {
+    for (const [scope, page, href] of [[student, "tests", "/learn/tests"], [parent, "fees", "/parent/fees"],
+      [student, "announcements", "/notices"]] as const) {
+      const reply = await propose(scope, "open_page", { page });
+      expect(reply.cards).toEqual([expect.objectContaining({ type: "link", href })]);
+    }
+    expect((await propose(student, "open_page", { page: "tests/bank" })).cards).toEqual([]);
   });
 
   it("limits a student to the test page and never returns a paper or answer key", async () => {
@@ -156,7 +230,7 @@ describe("streaming assistant", () => {
     async function graph(label: string, text: string) {
       const calls = [
         { name: "query_data", arguments: JSON.stringify({ ...payments, group_by: [label] }) },
-        { name: "make_chart", arguments: JSON.stringify({ ref: "R1", label, values: ["sum_net"], kind: "bar" }) },
+        { name: "make_chart", arguments: JSON.stringify({ ref: "R1", label, values: ["sum_net"], kind: "bar", top: 0 }) },
       ];
       await clearHistory(db, owner.userId);
       return runTurn({ ...ctx(owner), llm: { name: "test", model: "test", async chat() {

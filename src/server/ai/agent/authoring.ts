@@ -8,8 +8,22 @@ import { getReviewTest } from "../testgen/review";
 import { callModel } from "./call";
 import type { AgentStep, PaperCard } from "./events";
 import { attachment, notesPdf, paperMaterial } from "./files";
-import { resolveBatch } from "./resolve";
+import { matchRank, resolveBatch } from "./resolve";
 import { defineTool, registerTool, type ToolCtx } from "./tools";
+
+/** A batch name can include a time after the exam name. Keep tied matches for clarification. */
+export function matchingBatches<T extends { name: string; programmeName: string }>(available: T[], subject: string) {
+  const ranked = available.map(batch => {
+    const words = batch.name.split(/\s+/);
+    while (words.length >= 2) {
+      if (matchRank(words.join(" "), subject) >= 2) return { batch, score: words.length };
+      words.pop();
+    }
+    return { batch, score: matchRank(batch.programmeName, subject) >= 2 || matchRank(batch.name, subject) >= 2 ? 1 : 0 };
+  });
+  const best = Math.max(1, ...ranked.map(r => r.score));
+  return ranked.filter(r => r.score === best).map(r => r.batch);
+}
 
 const label = z.string().trim().min(2).max(120);
 const paper = z.strictObject({
@@ -29,7 +43,12 @@ registerTool(defineTool({
     const target = a.batch || a.exam;
     const available = (await workableBatches(ctx.db, ctx.scope)).filter(b => b.active);
     if (!target && available.length !== 1) return { kind: "clarify", question: "Which batch is the paper for?", options: available.slice(0, 6).map(b => b.name) };
-    const b = await resolveBatch(ctx.db, ctx.scope, target || available[0].id, ctx.userText);
+    let b = await resolveBatch(ctx.db, ctx.scope, target || available[0].id, ctx.userText);
+    if ("ok" in b && !b.ok && !a.batch && a.exam) {
+      const matches = matchingBatches(available, a.exam);
+      if (matches.length === 1) b = { ok: true, value: matches[0] };
+      else if (matches.length) return { kind: "clarify", question: "Which batch is the paper for?", options: matches.slice(0, 6).map(m => m.name) };
+    }
     if ("clarify" in b) return { kind: "clarify", ...b };
     if (!b.ok) throw new UserError(b.error);
     const count = a.count ?? 10;
