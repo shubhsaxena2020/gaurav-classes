@@ -173,7 +173,7 @@ export async function withStep<T>(emit: (event: AgentEvent) => void, label: stri
 
 type TurnContext = AgentCtx & { onToolResult?: (tool: string, error?: string) => void; fileIds?: string[]; clientId?: string; historyCard?: (card: TurnCard) => ChatCard; branchNames?: string; config?: Partial<AgentConfig>; attachments?: string[]; child?: string };
 type Emit = (event: AgentEvent) => void;
-type TurnTools = ToolCtx & { outside: string[]; accepted?: BalanceOffer; offer?: BalanceOffer; question?: string; batchInUse?: boolean; teacherOffer?: Record<string, unknown>; teacherSelected?: boolean; otherLearner?: boolean; sources: Set<string>; previews: Set<string>; admissions: Set<string>; saved: ReturnType<typeof recall>["saved"]; message: { reserved: boolean } };
+type TurnTools = ToolCtx & { paymentMessages: string[]; outside: string[]; accepted?: BalanceOffer; offer?: BalanceOffer; question?: string; batchInUse?: boolean; teacherOffer?: Record<string, unknown>; teacherSelected?: boolean; otherLearner?: boolean; sources: Set<string>; previews: Set<string>; admissions: Set<string>; saved: ReturnType<typeof recall>["saved"]; message: { reserved: boolean } };
 
 type Reply = TurnResult & { items?: string[] };
 export async function runTurn(ctx: TurnContext, userText: string, emit: Emit = () => {}): Promise<TurnResult> {
@@ -246,7 +246,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
     if (family) navigation.function.description = "Open one of the listed pages for this account.";
   }
   let remainingTools = tools;
-  const { history, results: workResults, saved, metadata, verified, balanceOffer, steps } = recall(rows, scope.branchIds, child);
+  const { history, results: workResults, saved, metadata, verified, paymentMessages, balanceOffer, steps } = recall(rows, scope.branchIds, child);
   const names = new Set(roster);
   if (family) names.add(family.student.name).add(scope.userName);
   const boundary = ctx.boundary ?? new Boundary({ names });
@@ -263,7 +263,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
     if (scope.role === "teacher" && event.type === "card" && (event.card as TurnCard).type === "report") return;
     if (!family || event.type === "step") emit(event);
   };
-  const toolCtx: TurnTools = { ...ctx, outside: [], sources: new Set(uploads.map(file => "attachment " + file.name)), message, scope, child, now, emit: stage, saved, results: workResults, previews: new Set(),
+  const toolCtx: TurnTools = { ...ctx, paymentMessages, outside: [], sources: new Set(uploads.map(file => "attachment " + file.name)), message, scope, child, now, emit: stage, saved, results: workResults, previews: new Set(),
     admissions: new Set(), userText: text, recentUserText: history.flatMap(m => m.role === "user" ? [m.content] : []) };
   const branchNames = ctx.branchNames ?? (branches.map(b => b.name).join(", ") || "none");
   // Fixed system instructions bypass name masking, so only include the opaque reference.
@@ -907,7 +907,7 @@ async function runToolInner(ctx: TurnTools, tools: ReturnType<typeof toolsFor>, 
         const amount = Number(p.amountPaise) / 100;
         // An amount for a different student earlier in the chat is not evidence for this payment.
         const names = String(p.studentName).toLowerCase().split(/\s+/);
-        const stated = amountGiven(ctx.userText ?? "", amount) || ctx.recentUserText?.some(s =>
+        const stated = amountGiven(ctx.userText ?? "", amount) || ctx.paymentMessages.some(s =>
           amountGiven(s, amount) && s.toLowerCase().split(/[^\p{L}]+/u).some(word => names.includes(word)));
         const approved = ctx.accepted && ctx.accepted.enrolmentId === p.enrolmentId && ctx.accepted.mode === p.mode &&
           ctx.accepted.amountPaise === p.balancePaise && p.amountPaise === p.balancePaise;
