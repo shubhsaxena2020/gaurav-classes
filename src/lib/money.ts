@@ -24,7 +24,8 @@ export function formatINR(paise: number, opts: { symbol?: boolean } = {}): strin
 export const paiseToInput = (paise: number) => (paise % 100 === 0 ? String(paise / 100) : (paise / 100).toFixed(2));
 
 /** Today's date (YYYY-MM-DD) in India, independent of the server time zone. */
-export const todayIST = (now = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(now);
+const indiaDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" });
+export const todayIST = (now = new Date()) => indiaDay.format(now);
 
 export function addDays(isoDate: string, days: number): string {
   const d = new Date(`${isoDate}T00:00:00Z`);

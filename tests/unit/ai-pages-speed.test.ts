@@ -10,6 +10,10 @@ import { canAccessPath, type Role } from "@/lib/permissions";
 import { loadAuthedUser, type AuthedUser } from "@/server/auth-core";
 import { makeScope } from "@/server/scope";
 import { scaleDatabase } from "./ai-scale";
+import { realSizeCentre } from "./ai-centre";
+import { lookup, lookups } from "./ai-lookups";
+const large = process.env.GC_REAL_SIZE === "1";
+let centre: Awaited<ReturnType<typeof realSizeCentre>>;
 
 let gaps: ReturnType<typeof measureGaps>;
 let db: DB, user: AuthedUser;
@@ -26,9 +30,14 @@ vi.mock("@/server/session-user",async original=>({...await original<typeof impor
 vi.mock("next/headers",()=>({cookies:async()=>({get:()=>undefined}),headers:async()=>new Headers()}));
 beforeAll(async()=>{
   vi.stubGlobal("React",React);
+  if (large) {
+    centre = await realSizeCentre();
+    db=centre.db;
+    return;
+  }
   db=(await scaleDatabase(q=>queries.push(q.replace(/\s+/g," ")))).db;
   gaps = measureGaps();
-},120000);
+},240000);
 afterAll(()=>{
   vi.unstubAllGlobals();
   const timing = gaps?.stop();
@@ -89,7 +98,7 @@ const routes:Record<Role,string>={
 };
 const accounts={super_admin:ids.owner,branch_admin:ids.adminGeeta,teacher:ids.teacherMath,student:ids.student,parent:ids.parent};
 for(const role of Object.keys(routes) as Role[]){
-  it.each(routes[role].split(" "))(role+" /%s",async page=>{
+  it.each(large ? [role==="parent" || role==="student" ? "home" : routes[role].split(" ")[0]] : routes[role].split(" "))(role+" /%s",async page=>{
     user=(await loadAuthedUser(db,accounts[role]))!;
     const Page=(await pages[page]()).default as (args:unknown)=>Promise<unknown>;
     // Pages Router imports its server modules inside getServerSideProps.
@@ -100,6 +109,14 @@ for(const role of Object.keys(routes) as Role[]){
       await visit(await Page({searchParams:Promise.resolve({}),params:Promise.resolve({})}));
       return Math.round(performance.now()-start);
     };
+    if (large) {
+      const timer=measureGaps();
+      try {
+        const ms=await measure();
+        console.log("PAGE",JSON.stringify({role,page,ms,...timer.tick()}));
+      } finally { timer.stop(); }
+      return;
+    }
     const ms=await measure(), sql=[...queries], warm:number[]=[];
     if(process.env.GC_PAGE_TIMINGS && ["dashboard","portal","home"].includes(page))
       for(let i=0;i<3;i++) warm.push(await measure());
@@ -108,3 +125,4 @@ for(const role of Object.keys(routes) as Role[]){
     expect(queries.length).toBeLessThan(100);
   });
 }
+if (large) it.each(lookups.map(row=>[row[0],row] as const))("lookup %s",async (_,row)=>lookup(centre,row));
