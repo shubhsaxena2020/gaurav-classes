@@ -119,7 +119,7 @@ async function money(ctx: ToolCtx, today: string, asOf: string): Promise<Section
       rows: batches.map(([b, d, p, c]) => [b, n(c), cash(d), cash(p)]),
     },
     {
-      heading: n(late.length) + " students paid late on at least two dates",
+      heading: new Set(due.map(i => i.date)).size < 2 ? "Not enough data for repeat late payments" : n(late.length) + " students paid late on at least two dates",
       text:
         from +
         " to " +
@@ -250,7 +250,7 @@ async function learning(ctx: ToolCtx, today: string, students: boolean): Promise
           ? "Batches down at least 5 points"
           : "Topics down at least 5 points";
     return {
-      heading: label + " · " + n(changes.length),
+      heading: label + " · " + (comparable ? n(changes.length) : "Not enough data"),
       text:
         from +
         " to " +
@@ -312,7 +312,7 @@ async function learning(ctx: ToolCtx, today: string, students: boolean): Promise
     }
     return [
       {
-        heading: "Call today · " + n(calls.length) + " students",
+        heading: checked ? "Call today · " + n(calls.length) + " students" : "Not enough data for calls today",
         text:
           split +
           " to " +
@@ -353,7 +353,7 @@ async function learning(ctx: ToolCtx, today: string, students: boolean): Promise
     changes("batch"),
     changes("topic"),
     {
-      heading: n(wrong.length) + " questions answered incorrectly by most students",
+      heading: eligible.length ? n(wrong.length) + " questions answered incorrectly by most students" : "Not enough data on question errors",
       text:
         from +
         " to " +
@@ -368,7 +368,7 @@ async function learning(ctx: ToolCtx, today: string, students: boolean): Promise
           : "Not enough data. Each question needs at least three attempts.") +
         " Skips do not count as wrong.",
       chart: comparison(
-        asOf,
+        ctx.now.toISOString(),
         n(wrong.length) + " questions missed by a majority",
         ["Wrong answers"],
         wrong.map((q) => [q.batch + " · " + q.test + " Q" + q.question, q.wrong]),
@@ -377,7 +377,7 @@ async function learning(ctx: ToolCtx, today: string, students: boolean): Promise
       rows: wrong.map((q) => [q.batch, q.test, n(q.question), n(q.wrong), n(q.attempts), rate(q.wrong, q.attempts) + "%"]),
     },
     {
-      heading: n(gaps.length) + " classes to check",
+      heading: lessons.length ? n(gaps.length) + " classes to check" : "Not enough data on classes",
       text:
         addDays(today, -1) +
         " to " +

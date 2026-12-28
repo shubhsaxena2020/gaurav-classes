@@ -268,6 +268,7 @@ const addStudent = defineTool({
     if (feePlanId && !plan) return err("This fee plan is unavailable. Check the batch settings first.");
     const total = plan && computeFee(plan.totalPaise, 0, plan.gstPercent).totalPaise;
     const lines = [
+      { label: "Admission", value: "No entry → New student at " + branchName },
       { label: "Name", value: c.name },
       { label: "Mobile", value: c.phone },
       ...dups.map(d => ({ label: "Shared mobile", value: "This phone number already belongs to " + d.name })),

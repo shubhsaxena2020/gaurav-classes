@@ -79,7 +79,7 @@ it("keeps text untrusted, avoids incidental tables and never sums percentages", 
   if (result.kind !== "answer") throw Error();
   expect(result.card).toBeUndefined();
   expect((result.model as { totals: object }).totals).not.toHaveProperty("percent");
-  expect((await run({ ...owner, userText: "List attendance" }, "query_data", args))).not.toHaveProperty("card.type");
+  expect(await run({ ...owner, userText: "List attendance" }, "query_data", args)).not.toHaveProperty("card.type");
   expect(await run(owner, "query_data", { ...args, show: true })).toMatchObject({ card: { type: "report" } });
 });
 it("returns person highlights for each role, keeping fees out of teacher reports", async () => {
@@ -275,12 +275,12 @@ it("expands a saved alias with blank optional fields and ignores a class with a 
   expect(records.rows.length).toBeGreaterThan(0);
   expect(new Set(records.rows.map(r=>r.batch))).toEqual(new Set(["Class 10 Morning"]));
   await db.insert(timetableOccurrences).values([ids.batchGnMaths10,ids.batchGnScience12].map(batchId=>({
-    batchId,branchId:ids.geeta,date:yesterday,subject:"Sheet check",startMin:600,endMin:660,status:"scheduled" as const,
+    batchId,branchId:ids.geeta,date:yesterday,subject:batchId===ids.batchGnMaths10?"Sheet check Maths":"Sheet check Science",startMin:300,endMin:350,status:"scheduled" as const,
   })));
   const report=await run(ctx,"insights",{topic:"classes"});
   if(report.kind!=="answer"||report.card?.type!=="report") throw Error();
   const rows=report.card.sections.find(s=>s.heading==="Missing attendance")?.rows??[];
-  expect(rows.filter(r=>String(r[0]).includes("Sheet check"))).toHaveLength(1);
+  expect(rows.filter(r=>String(r[0]).includes("Sheet check")).map(r=>r[0])).toEqual([expect.stringContaining("Sheet check Science")]);
 });
 
 it("defaults to the India month and returns only per-person totals for a year unless one learner is selected",async()=>{

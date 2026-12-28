@@ -47,6 +47,7 @@ screen("refundAction","/fees/payments → ledger · verify the receipt and refun
 screen("savePlanAction togglePlanAction","/fees/plans · review tax and instalment schedule");
 screen("closeCashAction reopenCashAction","/fees/close · count cash and reconcile at the desk");
 screen("sendAssistantMessage assistantStatus assistantHistoryAction","/assistant · conversation transport and history");
+screen("previewDocument","/assistant · inspect a generated document from your own chat");
 screen("chatHome openChat manageChat","/assistant · choose your own conversation in Past chats");
 screen("confirmAssistantAction cancelAssistantAction clearAssistantHistoryAction","/assistant · personal confirmation or cancellation");
 screen("addSourceAction removeSourceAction markReviewedAction editGeneratedQuestionAction","/tests/generator · inspect original files and generated questions");
