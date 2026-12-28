@@ -1,3 +1,4 @@
+import { choice } from "./optional";
 import { z } from "zod";
 import { and, eq, inArray } from "drizzle-orm";
 import { batches, payments, refunds, serviceRequests } from "@/db/schema";
@@ -29,7 +30,7 @@ const time = (s: {startMin:number;endMin:number}) => clock(s.startMin) + " – "
 
 const person = z.strictObject({
   name: z.string().trim().min(1).describe("As typed, without completing partial names. Use the selected option verbatim for a tie."),
-  kind: z.enum(["student", "teacher", "staff", "parent", "enquiry"]).optional().describe("Only if explicitly specified"),
+  kind: choice(["student", "teacher", "staff", "parent", "enquiry"]).describe("Only if explicitly specified"),
 });
 type Person = { name: string; id: string; kind: string; detail: string; profile: Row };
 const order = (a: Row, b: Row) => String(b.date).localeCompare(String(a.date));
@@ -66,9 +67,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
       }
     }
   }
-  const specified = !ctx.userText || (args.kind === "staff" ? /staff|reception|desk/i : args.kind === "enquiry" ? /enquir|inquir|applicant/i :
-    args.kind && ctx.userText.toLowerCase().includes(args.kind));
-  const eligible = people.filter(p => !args.kind || !specified || p.kind === args.kind);
+  const eligible = people.filter(p => !args.kind || p.kind === args.kind);
   const exactChoice = eligible.filter(p => option(p) === args.name || option(p) + " · " + p.id.slice(-6) === args.name || p.id === args.name);
   // A fragment inside a different first name is not evidence of identity.
   const self = linked && /^(?:(?:my|the|our|linked|selected)\s+)*(?:me|myself|child|daughter|son|learner|student|she|he|her|him)$/i.test(args.name.trim());

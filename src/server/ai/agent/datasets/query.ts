@@ -1,3 +1,4 @@
+import { choice, unused } from "../optional";
 import { internalId } from "../work";
 import { z } from "zod";
 import { attendancePercent } from "@/lib/attendance-rules";
@@ -16,16 +17,16 @@ import { WorkResults, type WorkResult, type Cell, type Column } from "../work";
 import { column, display, sum, type Dataset, type Range, type Row } from "./base";
 
 const key = z.string().trim().min(1);
-export const sort = z.strictObject({ column: key, direction: z.enum(["asc", "desc"]).optional() });
+export const sort = z.strictObject({ column: key, direction: choice(["asc", "desc"]) });
 const scalar = z.union([z.string(), z.number()]);
 export const querySchema = z.strictObject({
   dataset: key, columns: z.array(key).optional().describe("Choose just the fields needed for the answer. For grouped results omit this field or use group keys and fn_column only."),
   filters: z.array(z.strictObject({ column: key, op: z.enum(["is", "not", "contains", "gt", "gte", "lt", "lte", "between", "in"]),
     value: z.union([scalar, z.array(scalar).min(1)]) })).optional(),
-  group_by: z.array(z.union([key, z.strictObject({ column: key, period: z.enum(["day", "week", "month"]).optional() })])).max(2).optional(),
+  group_by: z.array(z.union([key, z.strictObject({ column: key, period: choice(["day", "week", "month"]) })])).max(2).optional(),
   measures: z.array(z.strictObject({ column: key.describe("Use * for row count"), fn: z.enum(["count", "count_distinct", "sum", "avg", "min", "max", "weighted"]).describe("Attendance percent uses weighted, based on lesson counts") })).optional(),
-  sort: z.union([sort, z.array(sort)]).optional(), limit: z.number().int().positive().optional().describe("Display only. The reference always includes every result."),
-  period: z.enum(["any","today","this_month","last_month","session","past_10_days"]).optional().describe("India dates. Use any (no date limit) for head counts, lists, batches, money owed and whenever no time was asked for. This month includes since the 1st. Session starts 1 April. Past 10 days includes today. Omit from and to."),
+  sort: z.union([sort, z.array(sort)]).optional(), limit: unused(z.number().int().positive()).describe("Display only. The reference always includes every result."),
+  period: unused(z.enum(["any","today","this_month","last_month","session","past_10_days"])).describe("India dates. Use any (no date limit) for head counts, lists, batches, money owed and whenever no time was asked for. This month includes since the 1st. Session starts 1 April. Past 10 days includes today. Omit from and to."),
   from: z.string().trim().optional(), to: z.string().trim().optional(), show: z.boolean().optional().describe("Show a table only for a requested list or table."),
 });
 export type Query = z.infer<typeof querySchema>;

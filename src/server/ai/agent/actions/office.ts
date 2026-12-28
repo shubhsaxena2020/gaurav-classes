@@ -1,3 +1,4 @@
+import { choice, unused } from "../optional";
 import { z } from "zod";
 import { and, eq, isNull } from "drizzle-orm";
 import { parentLinks, storeProducts, storeOrders, users } from "@/db/schema";
@@ -25,18 +26,19 @@ export const office = [
     "store.manage",
     z.strictObject({
       product: text,
-      price: money.optional(),
-      mrp: money.optional(),
-      stock: z.number().int().nonnegative().describe("New stock in units").optional(),
+      price: unused(money),
+      mrp: unused(money),
+      stock: unused(z.number().int().nonnegative()).describe("New stock in units, zero means keep existing. Use soldOut to clear stock."),
+      soldOut: z.boolean().optional(),
     }),
     async (c, v) => {
       const b = await centre(c.db, c.scope);
       const p = pick(await c.db.select().from(storeProducts).where(eq(storeProducts.branchId, b.id)), v.product, (r) => r.name, "product");
-      if (digital(p.kind) && v.stock !== undefined) throw new Ask("Digital items have no stock count.");
+      if (digital(p.kind) && (v.stock !== undefined || v.soldOut)) throw new Ask("Digital items have no stock count.");
       const next = {
         ...p,
         originalStock: p.stock,
-        stock: v.stock ?? p.stock,
+        stock: v.soldOut ? 0 : v.stock ?? p.stock,
         price: v.price === undefined ? p.price : Math.round(v.price * 100),
         mrp: v.mrp === undefined ? p.mrp : Math.round(v.mrp * 100),
       };
@@ -52,7 +54,7 @@ export const office = [
     z.strictObject({
       order: text,
       status: z.enum(["Paid", "Ready", "Handed over", "Cancelled"]),
-      mode: modeSchema.optional(),
+      mode: choice(modeSchema.options),
       reason: text.min(3).optional(),
       credit: z.boolean().optional(),
     }),

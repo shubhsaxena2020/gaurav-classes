@@ -1,3 +1,4 @@
+import { unused } from "../optional";
 import { internalId } from "../work";
 import { z } from "zod";
 import { UserError } from "@/lib/errors";
@@ -21,7 +22,7 @@ function valueColumn(columns: Column[], name: string) {
 
 const chart = z.strictObject({
   ref: z.string(), kind: z.enum(["bar", "line", "donut", "stacked"]), label: z.string(),
-  values: z.array(z.string()).min(1).max(6), sort: sort.optional(), top: z.number().int().positive().optional(),
+  values: z.array(z.string()).min(1).max(6), sort: unused(sort), top: unused(z.number().int().positive()),
 });
 registerTool(defineTool({
   name: "make_chart", perm: "assistant.use", kind: "read", untrustedText: true, schema: chart,
