@@ -249,7 +249,7 @@ describe("arguments, clarification and bounded loop", () => {
       const m = stub(call("query_data", { ...request, limit }), say("done"));
       const r = await runTurn(ctx(adminGeeta, m), "Who has dues? Top " + limit);
       const section = r.cards.find(c => c.type === "report")?.sections[0];
-      expect(section?.columns).toEqual(["Student", "Batch", "Balance", "Overdue", "Next due"]);
+      expect(section?.columns).toEqual(["Student", "Batch", "Unpaid balance", "Overdue", "Next due date"]);
       expect(section!.rows!.length).toBeGreaterThan(0);
       expect(section!.rows!.length).toBeLessThanOrEqual(limit);
       expect(JSON.stringify(section)).not.toMatch(/Rohan|\d{10}/);
@@ -517,6 +517,18 @@ describe("desk payment provenance", () => {
     expect(first.outcome).toBe("clarification");
     const answer = await runTurn(ctx(adminGeeta, stub(...lookup ? [read] : [], payment(500), say("Review it."))), "cash");
     expect(await pendingOf(answer)).toBeDefined();
+  });
+  it.each(["confirmed", "cancelled", "replaced"])("cannot reuse an amount after a %s payment preview", async state => {
+    await clearHistory(db, adminGeeta.userId);
+    const first = await runTurn(ctx(adminGeeta, stub(payment(100))), "Aarav paid 100 cash");
+    const card = (await pendingOf(first))!;
+    if (state === "confirmed") expect(await confirmPending(db, adminGeeta, card.actionId)).toMatchObject({ ok: true });
+    else if (state === "cancelled") expect(await cancelPending(db, adminGeeta, card.actionId)).toBe(true);
+    else expect(await pendingOf(await runTurn(ctx(adminGeeta, stub(payment(125))), "Aarav actually paid 125 cash"))).toBeDefined();
+    const before = await count(s.aiPendingActions);
+    const answer = await runTurn(ctx(adminGeeta, stub(read, payment(100), say("Done."))), "Find Aarav");
+    expect(await pendingOf(answer)).toBeUndefined();
+    expect(await count(s.aiPendingActions)).toBe(before);
   });
   it("binds a full payment to one enrolment and one reply, then still needs Confirm", async () => {
     await clearHistory(db, adminGeeta.userId);

@@ -135,6 +135,26 @@ it("keeps supplied links and drops a stranded label with a fabricated address", 
   expect(recordClaim("Add 3 to both sides to get 12.")).toBe(false);
 });
 
+it("leaves no bold label without its link and keeps the home page of an official exam site", () => {
+  expect(cleanLinks("**Exam calendar:** https://unread.example/calendar\n**Notice:** **https://unread.example/n.pdf**\nDates can change.", []))
+    .toBe("Dates can change.");
+  expect(cleanLinks("**Official SSC website:** https://ssc.gov.in/", [])).toBe("**Official SSC website:** https://ssc.gov.in/");
+  expect(cleanLinks("Check [IBPS](https://www.ibps.in).", [])).toBe("Check [IBPS](https://www.ibps.in).");
+  expect(cleanLinks("See **https://unread.example/a** or **https://ssc.gov.in/** today.", [])).toBe("See  or **https://ssc.gov.in/** today.");
+  // Only the home page. A page inside the site must have been read, and a lookalike is no official site.
+  expect(cleanLinks("Notice https://ssc.gov.in/notice/99.pdf", [])).toBe("Notice");
+  expect(cleanLinks("See [SSC](https://ssc.gov.in.example.com/) and [SSC](https://ssc.gov.in@example.com/) and [SSC](https://ssc.gov.in/?go=x)", [])).toBe("See SSC and SSC and SSC");
+});
+
+it("cites a page once for figures that follow each other and never inside a table", () => {
+  const a = { url: "https://example.org/a", text: "General 75.16\nSC 62.98\nST 44.36" }, b = { url: "https://example.org/b", text: "Tier 1 has 100 questions." };
+  expect(webAnswer("- General 75.16\n- SC 62.98\n- Tier 1 has 100 questions.\n- ST 44.36", [a, b])).toBe(
+    "- General 75.16 [Source](https://example.org/a)\n- SC 62.98\n- Tier 1 has 100 questions. [Source](https://example.org/b)\n- ST 44.36 [Source](https://example.org/a)");
+  expect(webAnswer("| Category | Marks |\n|---|---:|\n| SC | 62.98 |\n| ST | 44.36 |\n\nThis is the mains stage.", [a])).toBe(
+    "| Category | Marks |\n|---|---:|\n| SC | 62.98 |\n| ST | 44.36 |\n\n[Source](https://example.org/a)\n\nThis is the mains stage.");
+  expect(webAnswer("| Category | Marks |\n|---|---:|\n| SC | 62.98 |", [a])).toBe("| Category | Marks |\n|---|---:|\n| SC | 62.98 |\n\n[Source](https://example.org/a)");
+});
+
 it("groups rupees without changing paise or other numbers", () => {
   expect(indianMoney("₹997,700.25 and ₹-145000, receipt 123456")).toBe("₹9,97,700.25 and ₹-1,45,000, receipt 123456");
 });

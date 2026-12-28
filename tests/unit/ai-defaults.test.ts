@@ -40,6 +40,11 @@ describe("model fills unused fields",()=>{
       filters:[{column:"balance",op:"is",value:0}],sort:{column:"batch",direction:"auto"}});
     expect(q).toMatchObject({filters:[{value:0}],group_by:[{column:"batch",period:undefined}],sort:{direction:undefined}});
   });
+  it("ignores a blank sort column in a chart or a list",()=>{
+    const sort={column:"",direction:"asc"};
+    expect(toolByName("query_data")!.schema.parse({dataset:"students",sort})).toMatchObject({sort:undefined});
+    expect(toolByName("make_chart")!.schema.parse({ref:"R1",values:["paid"],label:"batch",kind:"bar",sort})).toMatchObject({sort:undefined});
+  });
   for(const [name,values,fill] of [
     ["save_batch",{batch:"X"},{capacity:0,teachers:[]}],["edit_staff",{staff:"X"},{branches:[]}],
     ["edit_test",{test:"X"},{minutes:0}],["live_class",{operation:"open"},{provider:"auto"}],

@@ -7,7 +7,7 @@ import type { ChartCard } from "../events";
 import { defineTool, registerTool, type ToolCtx } from "../tools";
 import type { Column } from "../work";
 import { sum } from "./base";
-import { compare, findColumn, numeric, sort } from "./query";
+import { compare, emptySort, findColumn, numeric, sort } from "./query";
 
 function result(ctx: ToolCtx, ref: string) {
   const data = ctx.results?.get(ref);
@@ -22,7 +22,7 @@ function valueColumn(columns: Column[], name: string) {
 
 const chart = z.strictObject({
   ref: z.string(), kind: z.enum(["bar", "line", "donut", "stacked"]), label: z.string(),
-  values: z.array(z.string()).min(1).max(6), sort: unused(sort), top: unused(z.number().int().positive()),
+  values: z.array(z.string()).min(1).max(6), sort: z.preprocess(v=>emptySort(v) ? undefined : v,unused(sort)).optional(), top: unused(z.number().int().positive()),
 });
 registerTool(defineTool({
   name: "make_chart", perm: "assistant.use", kind: "read", untrustedText: true, schema: chart,
@@ -46,7 +46,7 @@ registerTool(defineTool({
       throw new UserError("Some labels or values are not recorded. Filter to recorded figures first.");
     if (new Set(rows.map(r => r[label.key])).size !== rows.length) throw new UserError("Labels repeat. Group by " + label.key + " before charting.");
     const dates = label.type === "date" || rows.every(r => /^\d{4}-\d{2}(-\d{2})?$/.test(String(r[label.key])));
-    const additive = unit !== "percent" && !values.some(c => /^(avg_|min_|max_|rank$|batch_average$|rating$)/.test(c.key));
+    const additive = unit !== "percent" && !values.some(c=>c.key==="running_balance") && !values.some(c => /^(avg_|min_|max_|rank$|batch_average$|rating$)/.test(c.key));
     const weights = data.lessonCounts && values.length===1 && ["percent","weighted_percent"].includes(values[0].key)
       ? new Map(rows.map((r,i)=>[r,data.lessonCounts![i]])) : undefined;
     const kind = dates ? "line" : a.kind === "stacked" && additive && values.length > 1 ? "stacked" : "bar";

@@ -47,3 +47,25 @@ it("keeps the confirmed sentence when an adjacent date is unsupported", () => {
   expect(answer).toContain("The fee is 430.");
   expect(answer).not.toContain("9 May");
 });
+
+it("grounds dated scores and changes in the same person's test results", () => {
+  const results = new WorkResults();
+  results.add({ title: "Progress", basis: "Individual results", asOf: "2026-12-28",
+    source: { tool: "person_report", args: { table: "Test results" } },
+    columns: (["date", "test", "score", "maximum"] as const).map(key => ({
+      key, label: key, type: key === "date" ? "date" : key === "test" ? "text" : "number",
+    })),
+    rows: [
+      { date: "2026-12-24", test: "Winter final", score: 370, maximum: 400 },
+      { date: "2026-12-18", test: "Midterm", score: 230, maximum: 400 },
+      { date: "2026-11-04", test: "First paper", score: 161, maximum: 350 },
+    ] });
+  const line = "Midterm on 18 Dec was 57.5%. Winter final on 24 December 2026 was 92.5%. " +
+    "The latest two tests show a rise of 140 marks or 35 percentage points. " +
+    "First paper to Winter final improved by 46.5 percentage points. Total score was 761.";
+  const check = (s: string) => checkedAnswer(s, "Test results", results.all());
+  expect(check(line)).toBe(line);
+  expect(check("Midterm to Winter final improved by 46.5 percentage points.")).not.toContain("46.5");
+  expect(check("The latest two tests show a rise of 141 marks.")).not.toContain("141");
+  expect(check("Total score was 762.")).not.toContain("762");
+});
