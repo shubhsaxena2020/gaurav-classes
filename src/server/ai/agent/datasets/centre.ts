@@ -51,10 +51,10 @@ export async function contacts({ db, scope }: ToolCtx, range: Range) {
 const productFields = { product: "text", branch: "text", kind: "text", price: "rupees", mrp: "rupees", stock: "number", status: "text" } as const;
 async function products({ db, scope }: ToolCtx) {
   const p = storeProducts;
-  const ids = scope.role === "teacher" ? (await workableBatches(db, scope)).map(b => b.id) : null;
+  // The read-only catalogue shows every active product at the centre. It grants no access to the linked batch.
   const list = await db.select({ product: p.name, branch: branches.name, kind: p.kind, price: p.price, mrp: p.mrp, stock: p.stock, active: p.active })
     .from(p).innerJoin(branches, eq(branches.id, p.branchId)).where(and(branchCond(scope, p.branchId), isNull(branches.deletedAt), eq(branches.active, true),
-      ids ? and(eq(p.active, true), or(isNull(p.batchId), inArray(p.batchId, ids))) : undefined));
+      scope.role==="teacher" ? eq(p.active,true) : undefined));
   return list.map(({ active, ...p }) => ({ ...p, price: p.price / 100, mrp: p.mrp / 100, status: status(active) }));
 }
 
