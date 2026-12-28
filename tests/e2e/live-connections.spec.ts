@@ -13,7 +13,7 @@ test("a class link survives sign-in, refuses another batch and opens the player 
     await finishDemoBoard(page);
     await page.getByRole("button", { name: "Plan a class" }).click();
     await page.getByRole("button", { name: "YouTube Live" }).click();
-    await expect(page.getByText("What to set up")).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Live classes setup" })).toHaveCount(0);
     await expect(page.locator("main")).not.toContainText("GOOGLE_CLIENT_ID");
     await page.getByRole("combobox", { name: "Batch" }).selectOption({ label: "Class 10 Morning" });
     await page.getByLabel("Class title").fill("Revision · Linear equations");
@@ -73,9 +73,10 @@ test("only the owner sees the live setup checks", async ({ page, baseURL }, info
   test.skip(!baseURL || !/^http:\/\/(localhost|127\.0\.0\.1):/.test(baseURL), "Local demo only");
   await loginAs(page, ACCOUNTS.owner);
   await page.goto("/classes");
-  await page.getByRole("link", { name: "What to set up" }).click();
+  await page.getByRole("link", { name: "Live classes setup" }).click();
   await expect(page).toHaveURL(/\/system\/live$/);
-  for (const name of ["YouTube connected", "Channel can stream", "Embedding allowed", "WhatsApp set up", "Alerts set up"]) {
+  for (const name of ["Connect Google", "Verify your channel", "Switch on live streaming", "Try a broadcast", "Try a Meet link",
+    "Connect WhatsApp", "Get the wording approved", "Test your own number"]) {
     await expect(page.getByRole("heading", { name })).toBeVisible();
   }
   await page.screenshot({ path: info.outputPath("owner-settings.png") });

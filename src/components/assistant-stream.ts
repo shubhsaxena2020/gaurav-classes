@@ -73,7 +73,7 @@ export async function readTurn(body: ReadableStream<Uint8Array>, receive: (event
 
 // Only one read at a time. A healthy heartbeat resets the failure budget.
 export function watchReply<T>(read: () => Promise<T>, receive: (next: T) => boolean, problem: (expired: boolean) => void) {
-  let active = true, busy = false, delay = 1000;
+  let active = true, busy = false, delay = 1000, generation = 0;
   let timer: ReturnType<typeof setTimeout>;
   let deadline: ReturnType<typeof setTimeout> | undefined;
   const stop = () => {
@@ -89,16 +89,25 @@ export function watchReply<T>(read: () => Promise<T>, receive: (next: T) => bool
   async function check() {
     if (document.hidden || !active) return;
     busy = true;
-    deadline ??= setTimeout(() => { stop(); problem(true); }, 60_000);
+    const current = generation;
+    deadline ??= setTimeout(() => {
+      if (document.hidden) {
+        // A suspended tab may never receive its pending read. Recheck once visible.
+        generation++;
+        busy = false;
+        deadline = undefined;
+        delay = 1000;
+      } else { stop(); problem(true); }
+    }, 60_000);
     try {
       const next = await read();
-      if (!active) return;
+      if (!active || generation !== current) return;
       clearTimeout(deadline);
       deadline = undefined;
       if (receive(next)) return stop();
       delay = 2000;
     } catch {
-      if (!active) return;
+      if (!active || generation !== current) return;
       problem(false);
       delay = Math.min(16000, delay * 2);
     }

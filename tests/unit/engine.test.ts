@@ -194,7 +194,7 @@ describe("streaming assistant", () => {
     });
 
   it("resolves page arguments to the equivalent screen for this account", async () => {
-    for (const [scope, page, href] of [[student, "tests", "/learn/tests"], [parent, "fees", "/parent/fees"],
+    for (const [scope, page, href] of [[student, "tests", "/learn/tests"], [parent, "fees", "/parent/fees"], [parent, "tests", "/parent/results"],
       [student, "announcements", "/notices"]] as const) {
       const reply = await propose(scope, "open_page", { page });
       expect(reply.cards).toEqual([expect.objectContaining({ type: "link", href })]);
@@ -365,6 +365,8 @@ describe("streaming assistant", () => {
     const paper = r.cards.find(c => c.type === "paper");
     expect(paper?.minutes, r.text).toBe(15);
     expect(paper?.questions).toHaveLength(10);
+    expect(events.flatMap(e => e.type === "step" && e.step.label.startsWith("Question ") ? [e.step.detail] : []))
+      .toEqual(paper?.questions.map(q => q.body));
     expect(paper?.questions.some(q => q.flagged)).toBe(true);
     expect((await listTests(db, teacher)).find(t => t.id === paper?.testId)?.phase).toBe("draft");
     expect(events.flatMap(e => e.type === "step" ? [e.step.agent] : [])).toEqual(expect.arrayContaining(["Paper setter", "Checker"]));

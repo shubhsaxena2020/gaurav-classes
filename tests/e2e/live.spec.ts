@@ -20,12 +20,48 @@ async function capture(page: Page, name: string) {
   }
 }
 
+let boardPath = "/classes/00000000-0000-4000-8000-000000026001";
+let boardTitle = "Speed maths · Squaring numbers";
+
+// Earlier files can finish the demo lesson to free its batch. In that case create
+// a real replacement board with the same six marks and poll, never reopen a finished lesson.
+test.beforeAll(async ({ browser, baseURL }) => {
+  if (!baseURL || !/^http:\/\/(localhost|127\.0\.0\.1):/.test(baseURL)) return;
+  const teacher = await browser.newPage({ baseURL });
+  try {
+    await signInTo(teacher, ACCOUNTS.teacher, boardPath);
+    await expect(teacher.getByRole("heading", { name: boardTitle, exact: true })).toBeVisible();
+    if (!await teacher.getByText("Class ended", { exact: true }).count()) return;
+    boardTitle = "Speed maths · Practice board";
+    await teacher.goto("/classes");
+    const existing = teacher.getByRole("heading", { name: boardTitle }).locator("../..").getByRole("link", { name: "Join class" });
+    if (await existing.count()) {
+      boardPath = (await existing.getAttribute("href"))!;
+      return;
+    }
+    await teacher.getByRole("button", { name: "In-app board", exact: true }).click();
+    await teacher.getByRole("combobox", { name: "Batch" }).selectOption({ label: "Class 10 Morning" });
+    await teacher.getByLabel("Class title").fill(boardTitle);
+    await teacher.getByRole("button", { name: "Start live class" }).click();
+    await expect(teacher.getByRole("heading", { name: boardTitle })).toBeVisible();
+    const { pathname, origin } = new URL(teacher.url());
+    boardPath = pathname;
+    const post = async (data: object) => {
+      const response = await teacher.request.post("/api/live/" + boardPath.split("/").at(-1), { data, headers: { Origin: origin } });
+      expect(response.ok()).toBe(true);
+    };
+    for (const [i, text] of ["Square a number ending in 5", "35²", "= 3 × 4 × 100 + 25", "= 1200 + 25", "= 1225", "Your turn: 65²"].entries())
+      await post({ type: "stroke", stroke: { tool: "text", page: 1, points: [80, 80 + i * 95], ink: "#1a1a1d", text } });
+    await post({ type: "poll", question: "What is 65²?", options: ["4025", "4225", "4325", "4425"], correct: "B" });
+  } finally { await teacher.close(); }
+});
+
 async function shareClass({ browser, page: teacher }: { browser: Browser; page: Page }) {
   const second = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   try {
     const student = await second.newPage();
     await signInTo(teacher, ACCOUNTS.teacher, "/classes");
-    await finishDemoBoard(teacher);
+    await finishDemoBoard(teacher, boardPath);
     await teacher.getByRole("button", { name: "In-app board", exact: true }).click();
     await signInTo(student, ACCOUNTS.student, "/home");
     const title = "Percentages · Practice " + Date.now().toString().slice(-4);
@@ -74,9 +110,12 @@ async function shareClass({ browser, page: teacher }: { browser: Browser; page: 
     await teacher.getByRole("button", { name: "Ask poll" }).click();
     await student.getByRole("button", { name: "Vote B" }).click();
     await expect(teacher.getByRole("button", { name: "Vote B" })).toContainText("100%");
-    await expect(student.getByRole("button", { name: "Vote B" })).toContainText("100%");
+    const vote = student.getByRole("button", { name: "Vote B" });
+    await expect(vote).toHaveAttribute("aria-pressed", "true");
+    await expect(vote).not.toContainText("%");
     await teacher.getByRole("button", { name: "Close poll" }).click();
-    await expect(student.getByRole("button", { name: "Vote B" })).toContainText("20 ✓ Correct");
+    await expect(vote).toContainText("20 ✓ Correct");
+    await expect(vote).toContainText("100%");
     await expect(student.getByRole("button", { name: "Vote A" })).toBeDisabled();
     await student.evaluate(() => window.scrollTo(0, 0));
     await teacher.getByRole("button", { name: "End class", exact: true }).click();
@@ -95,7 +134,7 @@ async function shareClass({ browser, page: teacher }: { browser: Browser; page: 
 }
 
 test("finish waits until every queued mark has arrived", async ({ page }) => {
-  await signInTo(page, ACCOUNTS.teacher, "/classes/00000000-0000-4000-8000-000000026001");
+  await signInTo(page, ACCOUNTS.teacher, boardPath);
   await expect(page.getByLabel("Live whiteboard")).toHaveAttribute("data-strokes", "6", { timeout: 60000 });
   let strokes = 0, arrived = 0, atEnd = -1;
   await page.route("**/api/live/*", async route => {
@@ -127,7 +166,7 @@ test("finish waits until every queued mark has arrived", async ({ page }) => {
 test("classroom layouts fit the laptop and phone", async ({ browser, page: teacher }) => {
   const student = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   try {
-    const path = "/classes/00000000-0000-4000-8000-000000026001";
+    const path = boardPath;
     await teacher.setViewportSize({ width: 1366, height: 768 });
     await signInTo(teacher, ACCOUNTS.teacher, path);
     await expect(teacher.getByLabel("Live whiteboard")).toHaveAttribute("data-strokes", "6");
@@ -137,6 +176,9 @@ test("classroom layouts fit the laptop and phone", async ({ browser, page: teach
     await expect(student.getByLabel("Live whiteboard")).toHaveAttribute("data-strokes", "6");
     await expect(student.getByRole("button", { name: "Raise hand" })).toBeInViewport({ ratio: 1 });
     await capture(student, "board-phone");
+    const messages = student.getByRole("log", { name: "Class messages" });
+    await messages.focus();
+    await expect(messages).toBeFocused();
     await student.getByRole("button", { name: "Poll", exact: true }).click();
     await expect(student.getByRole("button", { name: "Vote D" })).toBeInViewport({ ratio: 1 });
     await capture(student, "student-phone");
@@ -148,7 +190,7 @@ test("classroom layouts fit the laptop and phone", async ({ browser, page: teach
 test("live dashboard and wall mode", async ({ page }) => {
   await signInTo(page, ACCOUNTS.owner, "/live");
   await expect(page.getByRole("heading", { name: /Running now/ })).toBeVisible();
-  await expect(page.getByText("Speed maths · Squaring numbers")).toBeVisible();
+  await expect(page.getByText(boardTitle)).toBeVisible();
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.waitForTimeout(800);
   await capture(page, "dashboard-laptop");
@@ -242,7 +284,7 @@ test("a saved payment reaches the owner in four seconds", async ({ page, baseURL
 });
 
 test("drains a full board replay page before the next one-second poll", async ({ page }) => {
-  const path = "/classes/00000000-0000-4000-8000-000000026001";
+  const path = boardPath;
   await signInTo(page, ACCOUNTS.student, path);
   await expect(page.getByLabel("Live whiteboard")).toHaveAttribute("data-strokes", "6");
   await page.clock.install();
@@ -266,7 +308,7 @@ test("drains a full board replay page before the next one-second poll", async ({
 test("places board text by keyboard and exposes the current text to students", async ({ browser, page: teacher }) => {
   const student = await browser.newPage();
   try {
-    const path = "/classes/00000000-0000-4000-8000-000000026001";
+    const path = boardPath;
     await signInTo(teacher, ACCOUNTS.teacher, path);
     await signInTo(student, ACCOUNTS.student, path);
     await teacher.getByRole("button", { name: "Text", exact: true }).press("Enter");
@@ -288,7 +330,7 @@ test("local demo direct video", async ({ browser, page: teacher }) => {
   test.skip(!process.env.PW_GPU || !process.env.LIVE_MEDIA, "Explicit local run with simulated camera and microphone");
   const student = await browser.newPage();
   try {
-    const path = "/classes/00000000-0000-4000-8000-000000026001";
+    const path = boardPath;
     await signInTo(teacher, ACCOUNTS.teacher, path);
     // Supply a deterministic moving video and silent audio without accessing physical devices.
     await teacher.evaluate(() => {
@@ -335,5 +377,5 @@ test("local demo direct video", async ({ browser, page: teacher }) => {
   }
 });
 
-// The other tests need the seeded board to stay live until this point.
+// The other tests need the practice board to stay live until this point.
 test("teacher and student share a class, board, doubt, poll and attendance", shareClass);

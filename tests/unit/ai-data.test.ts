@@ -64,10 +64,23 @@ it("separates assignment instructions, family feedback and personal uploads", as
     expect(rows).toContainEqual(expect.objectContaining({title:"Blank task",instructions:"No instructions were written."}));
     expect(JSON.stringify(rows)).not.toContain("Feedback ");
   }
+  const teacher=await context(ids.teacherMath);
+  for(const dataset of ["homework","submissions"]) {
+    const rows=(await read(teacher,dataset)).rows;
+    expect(rows).toContainEqual(expect.objectContaining({homework:"Six sums",instructions:"Solve at 4 pm",assigned_at_ist:"2026-12-02 00:30"}));
+  }
   expect((await read(parent,"teacher_feedback")).rows.filter(r=>String(r.comment).startsWith("Feedback "))).toHaveLength(55);
   expect(await run(student,"query_data",{dataset:"teacher_feedback"})).toMatchObject({kind:"error"});
   expect(await run(parent,"query_data",{dataset:"private_notes"})).toMatchObject({kind:"error"});
   expect(datasetsFor("student").map(d=>d.name)).toContain("private_notes");
+});
+it("keeps an exact two-batch comparison from widening to another Foundation course",async()=>{
+  const {query}=await import("@/server/ai/agent/datasets/query");
+  const ds=datasetsFor("super_admin").find(d=>d.name==="batches")!;
+  const batches=["Bank PO Morning","NDA Foundation","UP Police Foundation"].map((batch,i)=>({batch,enrolled:i?18:21,status:"active"}));
+  const result=await query(owner,{...ds,load:async()=>batches},{dataset:"batches",filters:[
+    {column:"status",op:"is",value:"active"},{column:"batch",op:"in",value:["Bank PO Morning","NDA Foundation"]}]});
+  expect(result.model).toMatchObject({row_count:2,totals:{enrolled:39}});
 });
 it("keeps every small batch group visible even when the model supplied a top limit", async () => {
   const row = await read(owner, "payments", { group_by: ["batch"], measures: [{ column: "net", fn: "sum" }] });

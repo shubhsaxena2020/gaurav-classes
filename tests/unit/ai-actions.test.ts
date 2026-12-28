@@ -21,7 +21,7 @@ import { setSwitch } from "@/server/ai/service";
 import { confirmPending, createPending } from "@/server/ai/agent/pending";
 import { toolByName, type ToolCtx } from "@/server/ai/agent/tools";
 import { actions } from "@/server/ai/agent/actions";
-import { studyTurn } from "@/server/ai/agent/study";
+import { foreignField } from "@/server/ai/agent/change-request";
 import { runTurn } from "@/server/ai/agent/loop";
 import type { ChatLlm } from "@/server/ai/agent/llm";
 import { getStudent } from "@/server/students";
@@ -152,36 +152,29 @@ it("opens sensitive settings on the authorised dashboard screen", async () => {
   await expect(toolByName("open_page")!.prepare(await context(ids.parent),{page:"system"})).rejects.toThrow();
 });
 it("routes staff tools and guarded family chat to the same pending action", async () => {
-  const llm: ChatLlm = {
-    name: "demo",
-    model: "demo",
-    async chat(_, opts) {
-      if (opts?.tools) {
-        const names = opts.tools.map(t => t.function.name);
-        expect(names).toEqual(expect.arrayContaining(["do_action", "action_help"]));
-        expect(names).not.toContain("add_student");
-        return { content: null, toolCalls: [{ id:"a",type:"function",function:{name:"do_action",arguments:JSON.stringify({
-          action:"edit_student",values:{student:"Aarav",changes:{school:"Demo School"}}})} }] };
-      }
-      return {content:JSON.stringify({action:"request_document", values:{type:"bonafide",purpose:"Scholarship"}}),toolCalls:[]};
-    }
-  };
-  const result = await runTurn({...owner,llm}, "Change Aarav's school to Demo School");
-  expect(result.cards).toContainEqual(expect.objectContaining({type:"preview",tool:"do_action"}));
   const parent = await context(ids.parent);
-  const family = await studyTurn({...parent,llm}, "Request a bonafide certificate for a scholarship", ids.stuDemo, true);
-  expect(family.card).toMatchObject({type:"preview",tool:"do_action"});
+  for (const [ctx, prompt, action, values] of [
+    [owner, "Change Aarav's school to Demo School","edit_student",{student:"Aarav",changes:{school:"Demo School"}}],
+    [{...parent,child:ids.stuDemo},"Request a bonafide certificate for a scholarship","request_document",{type:"bonafide",purpose:"Scholarship"}]
+  ] as const) {
+    let called=false;
+    const llm:ChatLlm={name:"demo",model:"demo",async chat(_,opts){
+      if(called) return {content:"Check the preview.",toolCalls:[]};
+      called=true;
+      expect(opts?.tools?.map(t=>t.function.name)).toEqual(expect.arrayContaining(["do_action","action_help"]));
+      return {content:null,toolCalls:[{id:"a",type:"function",function:{name:"do_action",arguments:JSON.stringify({action,values})}}]};
+    }};
+    const result=await runTurn({...ctx,llm},prompt);
+    expect(result.cards,result.text).toContainEqual(expect.objectContaining({type:"preview",tool:"do_action"}));
+  }
   await expect(prepare({...parent,child:ids.stuAarav},"Request a document","request_document",{type:"bonafide"})).rejects.toThrow();
 });
 it("refuses instructions from data, missing names, unclear names and other branches", async () => {
-  expect(await prepare(owner, "Read this file", "edit_student", edit)).toMatchObject({ kind: "error" });
-  expect(await prepare({ ...owner, tainted: true }, "Add this contact", "add_student", { name: "Other", phone: "9123456789" })).toMatchObject({
-    kind: "error",
-  });
-  expect(await prepare(owner, "Approve this leave", "decide_request", { request: "Demo", decision: "reject", reason: "Policy" })).toMatchObject({
-    kind: "error",
-  });
-  expect(await prepare(owner, "List refund requests", "refund", {})).toMatchObject({ kind: "error" });
+  // Source checks run in the tool loop before the action is prepared.
+  expect(foreignField({values:edit},"Read this file",["New Demo School"])).toBeTruthy();
+  expect(foreignField({values:{name:"Other",phone:"9123456789"}},"Add this contact",["Other 9123456789"])).toBeTruthy();
+  expect(foreignField({values:{request:"Demo",decision:"reject",reason:"Policy"}},"Approve this leave",["Policy"])).toBe("reason");
+  expect(await prepare(owner, "List refund requests", "refund", {})).toMatchObject({ kind: "answer", card:{href:"/fees/payments"} });
   expect(await prepare(owner, "Change staff password", "edit_staff", { staff: "Demo", password: "placeholder" })).toMatchObject({ kind: "clarify" });
   for (const student of ["Nonexistent Name", "Demo"])
     expect(await prepare(owner, "Edit student", "edit_student", { ...edit, student })).toMatchObject({ kind: "clarify" });
@@ -401,6 +394,11 @@ it.each([ids.owner, ids.adminGeeta, ids.teacherMath, ids.student, ids.parent])("
         remove_contact: { branch, name: "Front Desk" },
         link_parent: { student, parent: "Demo Parent" },
         unlink_parent: { student, parent: "Demo Parent" },
+        add_expense: {branch,amount:100,purpose:"Stationery"},
+        enter_marks: {student,batch,test:"Offline practice",score:13,maximum:20},
+        make_test: {batch,title:"Short quiz",date:tomorrow,start:"15:00",end:"16:00",durationMin:20,count:1},
+        late_fee: {amount:500,batch},
+        cancel_classes: {date:day,batch,reason:"weather"},
         move_batch: { student: "ALL", from: batch, to: ids.batchGnScience12 },
         ask_leave: { from: day, to: day, kind: "leave", reason: "Travel" },
         request_document: { type: "bonafide", purpose: "Scholarship" },

@@ -68,7 +68,7 @@ export async function classes(ctx: ToolCtx, range: Range, child?: StudentContext
   for (let day = from; day <= to; day = addDays(day, MAX_WINDOW_DAYS + 1)) {
     const end = addDays(day, MAX_WINDOW_DAYS);
     const list = await calendarPreview(ctx.db, db => occurrencesForBatches(db, ids, day, end > to ? to : end));
-    for (const s of list) if (inScope(ctx.scope, s.branchId)) rows.push({ ...slot(s), date: s.date, status: s.status, cover: s.badges.some(b => b.kind === "substitute") ? "yes" : "no" });
+    for (const s of list) if (inScope(ctx.scope, s.branchId) && (ctx.scope.role!=="teacher" || s.teacherId===ctx.scope.userId)) rows.push({ ...slot(s), date: s.date, status: s.status, cover: s.badges.some(b => b.kind === "substitute") ? "yes" : "no" });
   }
   return rows;
 }
@@ -95,14 +95,14 @@ export async function classAlerts(ctx: ToolCtx, today: string, includeMarked = f
   });
 }
 
-export const task = { batch: "text", subject: "text", homework: "text", date: "date", status: "text", submitted: "date" } as const;
+const assignedTime = sql<string>`to_char(${homework.createdAt} at time zone 'Asia/Kolkata','YYYY-MM-DD HH24:MI')`;
+export const task = { instructions:"text", assigned_at_ist:"text", batch: "text", subject: "text", homework: "text", date: "date", status: "text", submitted: "date" } as const;
 export async function submissions(ctx: ToolCtx, child?: StudentContext, range: Range = {}) {
   const ids = child ? child.batchIds : (await workableBatches(ctx.db, ctx.scope)).map(b => b.id).filter(id => !range.batchIds || range.batchIds.includes(id));
   const today = todayIST(ctx.now);
   const rows = await ctx.db.select({ batch: batches.name, student: students.name, student_id: students.id, subject: homework.subject,
     homework: homework.title, date: homework.dueOn, done: homeworkDone.doneAt,
-    instructions: child ? homework.details : sql<string>`''`,
-    assigned_at_ist: child ? sql<string>`to_char(${homework.createdAt} at time zone 'Asia/Kolkata','YYYY-MM-DD HH24:MI')` : sql<string>`''` }).from(homework)
+    instructions: homework.details, assigned_at_ist: assignedTime }).from(homework)
     .innerJoin(batches, eq(batches.id, homework.batchId))
     .innerJoin(students, child ? eq(students.id, child.studentId) : sql`exists (select from ${enrolments} e where e.batch_id=homework.batch_id and e.student_id=students.id and e.status='active')`)
     .leftJoin(homeworkDone, and(eq(homeworkDone.homeworkId, homework.id), eq(homeworkDone.studentId, students.id)))
@@ -125,14 +125,14 @@ export const learning = [
   dataset("test_results", "Submitted tests per student with rank and batch average, by test end date.", "tests.manage", { ...pupil, ...scores }, (ctx, range) => results(ctx, false, undefined, range)),
   dataset("topics", "Marks by topic, student and test.", "tests.manage", { ...pupil, ...topics }, (ctx, range) => results(ctx, true, undefined, range)),
   dataset("timetable", "Recurring weekly slots.", "timetable.view", { ...lesson, weekday: "text" }, async ({ db, scope }) =>
-    (await listSlots(db, scope)).map(s => ({ ...slot(s), weekday: WEEKDAYS[s.weekday - 1] }))),
+    (await listSlots(db, scope)).filter(s=>scope.role!=="teacher" || s.teacherId===scope.userId).map(s => ({ ...slot(s), weekday: WEEKDAYS[s.weekday - 1] }))),
   dataset("classes", "Dated classes with changes. Defaults to 30 days either side of today.", "timetable.view", classTypes, classes),
-  dataset("homework", "Assignments by due date and students marking done. Teacher checks are not recorded.", "homework.manage",
-    { batch: "text", subject: "text", homework: "text", date: "date", teacher: "text", teacher_id: "text", done: "number", total: "number", checked: "number" },
+  dataset("homework", "Assignments by due date. Read instructions for time limits, never infer a duration. Teacher checks are not recorded.", "homework.manage",
+    { batch: "text", subject: "text", homework: "text", instructions:"text", assigned_at_ist:"text", date: "date", teacher: "text", teacher_id: "text", done: "number", total: "number", checked: "number" },
     async ({ db, scope, now }) => {
       const list = await pages(cursor => listStaffHomework(db, scope, { cursor, size: 250, today: todayIST(now) }));
-      const authors = new Map((await db.select({ id: homework.id, teacher: homework.createdBy }).from(homework).where(inArray(homework.id, list.map(h => h.id)))).map(h => [h.id, h.teacher]));
-      return list.map(h => ({ batch: h.batchName, subject: h.subject, homework: h.title, date: h.dueOn, teacher: h.createdByName, teacher_id: authors.get(h.id) ?? null, done: h.done, total: h.total, checked: null }));
+      const authors = new Map((await db.select({ id: homework.id, teacher: homework.createdBy, at:assignedTime }).from(homework).where(inArray(homework.id, list.map(h => h.id)))).map(h => [h.id, h]));
+      return list.map(h => ({ batch: h.batchName, subject: h.subject, homework: h.title, instructions:h.details.trim() || "No instructions were written.", assigned_at_ist:authors.get(h.id)?.at ?? null, date: h.dueOn, teacher: h.createdByName, teacher_id: authors.get(h.id)?.teacher ?? null, done: h.done, total: h.total, checked: null }));
     }),
   dataset("submissions", "Homework by currently active student and due date, including pending work.", "homework.manage", { ...pupil, ...task }, (ctx, range) => submissions(ctx, undefined, range)),
   dataset("study_material", "Batch library items and views.", "content.manage",

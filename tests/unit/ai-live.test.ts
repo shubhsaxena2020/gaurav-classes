@@ -199,8 +199,8 @@ it("uses real confirmed changes, scoped reads, links, doubts, vote totals, atten
   await roomCommand(db, student.scope, id, sync);
   for (const actor of [owner, teacher]) {
     const roster = await rows(actor, "live_attendance", id);
-    expect(roster).toContainEqual(expect.objectContaining({ student_id: ids.stuDemo, status: "joined" }));
-    expect(roster).toContainEqual(expect.objectContaining({ student_id: ids.stuAarav, status: "not joined" }));
+    expect(roster).toContainEqual(expect.objectContaining({ student: "Riya Demo", status: "joined" }));
+    expect(roster).toContainEqual(expect.objectContaining({ student: "Aarav Demo Sharma", status: "not joined" }));
   }
   await roomCommand(db, student.scope, id, { type: "chat", kind: "doubt", text: "Why divide?" });
   await roomCommand(db, teacher.scope, id, { type: "poll", question: "Ten plus ten?", options: ["10","20","30","40"], correct: "B" });
@@ -252,7 +252,7 @@ it("uses real confirmed changes, scoped reads, links, doubts, vote totals, atten
   const savedRoster = await db.update(attendanceSheets).set({ transferRoster: { [ids.stuDemo]: false, [ids.stuAarav]: true } }).where(eq(attendanceSheets.occurrenceId, occurrence)).returning();
   expect(savedRoster).toHaveLength(1);
   expect(await rows(parent, "live_attendance", id)).toHaveLength(0);
-  expect((await rows(teacher, "live_attendance", id)).map(r => r.student_id)).toContain(ids.stuAarav);
+  expect((await rows(teacher, "live_attendance", id)).map(r => r.student)).toContain("Aarav Demo Sharma");
   await expect(rows({ ...parent, child: ids.stuAarav }, "live_attendance", id)).rejects.toThrow();
   await db.update(batches).set({ name: plan.batch }).where(eq(batches.id, ids.batchGnMaths10));
 });

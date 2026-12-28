@@ -1,3 +1,4 @@
+import "@/server/ai/agent/actions";
 import { beforeAll, expect, it } from "vitest";
 import { sql, type SQL } from "drizzle-orm";
 import { createTestDb, type DB } from "@/db";
@@ -300,6 +301,72 @@ it("uses lesson counts for batch percentages, chart points and chart downloads",
   }
 });
 
+it("uses the linked identity, full fee, unique diary count, combined quiz roster and the teacher’s own subjects",async()=>{
+  const parent=await as(pilotAccounts.find(a=>a.role==="parent")!.id);
+  expect((await read("identity",{},parent)).rows).toEqual([{student:"Aditi Tiwari",batches:"SSC CGL Morning"}]);
+  const fees=await read("fees",{},parent);
+  expect(fees.rows).toMatchObject([{total:12000,paid:5000,balance:7000}]);
+  expect((await call("calculate",{operation:"divide",values:[{ref:fees.ref,column:"balance"},2]},parent)).model).toMatchObject({value:3500});
+  const roster=await call("query_data",{dataset:"students",...filter("status","active"),measures:[{fn:"count_distinct",column:"student_id"}]});
+  expect(roster.model).toMatchObject({distinct_students:180});
+  const teacher=await as(teachers[0].id);
+  const weekly=await read("timetable",{},teacher);
+  expect(weekly.rows.length).toBeGreaterThan(0);
+  expect(new Set(weekly.rows.map(r=>r.teacher_id))).toEqual(new Set([teacher.scope.userId]));
+  const selected=await read("batches",{filters:[{column:"batch",op:"in",value:groups.slice(0,2).map(g=>g.name)}]},teacher);
+  expect((await call("calculate",{operation:"sum",values:[{ref:selected.ref,column:"enrolled"},2]},teacher)).model).toMatchObject({value:47});
+});
+it("returns the actual teacher instructions, family quotation and two requested headcounts",async()=>{
+  const [hw]=execRows<{teacher:string;title:string;details:string}>(await db.execute(sql`select created_by teacher,title,details from homework
+    where batch_id=${groups[0].id} and title='Ratios against the clock' limit 1`));
+  const teacher=await as(hw.teacher);
+  expect((await read("homework",{},teacher)).rows).toContainEqual(expect.objectContaining({homework:hw.title,instructions:hw.details}));
+  const parent=await as(pilotAccounts.find(a=>a.role==="parent")!.id);
+  const child=await viewer(parent);
+  const [remark]=execRows<{body:string}>(await db.execute(sql`select body from teacher_remarks where student_id=${child.studentId}`));
+  expect((await read("teacher_feedback",{},parent)).rows).toContainEqual(expect.objectContaining({comment:remark.body}));
+  const headcount=await read("batches",{filters:[{column:"batch",op:"in",value:["NDA Foundation","Bank PO Morning"]},{column:"status",op:"is",value:"active"}]});
+  expect(headcount.rows).toHaveLength(2);
+  expect(headcount.rows.reduce((n,r)=>n+Number(r.enrolled),0)).toBe(39);
+});
+
+it("scopes the payment history and statement to the linked child, with each receipt date and mode",async()=>{
+  for(const user of pilotAccounts.filter(a=>["student","parent"].includes(a.role))){
+    const actor=await as(user.id), child=await viewer(actor);
+    const paid=execRows(await db.execute(sql`select received_on::text date,mode,amount_paise/100.0::float received from payments
+      where student_id=${child.studentId} order by received_on desc,receipt_no desc`));
+    const history=await read("payments",{columns:["date","mode","received"],...filter("kind","payment")},actor);
+    expect(history.rows).toEqual(paid);
+    expect(history.basis).toContain(user.role==="student"?"Yours":child.name);
+    expect((await call("query_data",{dataset:"fees"},actor)).model).toMatchObject({facts:{agreed_fee_rupees:12000,paid_so_far_rupees:5000,full_balance_including_future_rupees:7000}});
+  }
+});
+it("uses exact batch matches before naming any looser matches",async()=>{
+  const one=await read("batches",filter("batch","Bank PO Morning"));
+  expect(one.rows.map(r=>r.batch)).toEqual(["Bank PO Morning"]);
+  const loose=await read("batches",filter("batch","Bank PO"));
+  expect(loose.basis).toContain("matched Bank PO Morning");
+});
+it("finds a qualified syllabus unit and offers relevant alternatives across the whole batch",async()=>{
+  const tool=toolsFor(ctx.scope.role).find(t=>t.name==="do_action")!;
+  const preview=(unit:string)=>tool.prepare(ctx,{action:"cover_unit",values:{batch:"UP Police Foundation",unit,covered:true}});
+  expect(await preview("Maths Time and work")).toMatchObject({kind:"preview"});
+  const miss=await preview("Time and wrk");
+  expect(miss).toMatchObject({kind:"clarify"});
+  expect(JSON.stringify(miss)).toContain("Time and work");
+});
+it("previews the desk school edit, one-day leave and offline marks using the documented fields",async()=>{
+  const student="Aditi Tiwari";
+  for(const [actor,action,values] of [
+    [await as(pilotAccounts[1].id),"edit_student",{student,changes:{school:"Model School"}}],
+    [await as(pilotAccounts[3].id),"ask_leave",{from:today,to:today,kind:"leave",reason:"Travel"}],
+    ...[13,15].map(score=>[ctx,"enter_marks",{student,batch:"SSC CGL Morning",test:"Practice",score,maximum:20}] as const)
+  ] as const){
+    const tool=toolsFor(actor.scope.role).find(t=>t.name==="do_action")!;
+    expect(await tool.prepare(actor,{action,values})).toMatchObject({kind:"preview"});
+  }
+});
+
 it("counts absent dates independently of grouped rows",async()=>{
   const actor=await as(pilotAccounts.find(a=>a.role==="parent")!.id);
   const child=await viewer(actor);
@@ -307,7 +374,11 @@ it("counts absent dates independently of grouped rows",async()=>{
     from attendance_sheets s join attendance_exceptions x on x.sheet_id=s.id where s.counts and x.student_id=${child.studentId}
     and x.code='absent' and s.sheet_date between ${from} and ${today}`));
   const query=await call("query_data",{dataset:"attendance",from,to:today,group_by:["batch"],...money("absent")},actor);
-  expect(query.model).toMatchObject({facts:{absent_days:r.days,absent_lessons:r.absent}});
+  const dates=execRows<{d:string}>(await db.execute(sql`select distinct s.sheet_date::text d from attendance_sheets s join attendance_exceptions x on x.sheet_id=s.id
+    where s.counts and x.student_id=${child.studentId} and x.code='absent' and s.sheet_date between ${from} and ${today} order by d`)).map(x=>x.d);
+  expect(query.model).toMatchObject({facts:{absent_days:r.days,absent_lessons:r.absent,absent_dates:dates}});
+  const only=await call("query_data",{dataset:"attendance",period:"this_month",columns:["date"],...filter("absent",0,"gt")},actor);
+  expect(only.model).toMatchObject({facts:{absent_dates:dates}});
   const report=await call("person_report",{name:"Aditi Tiwari"},actor);
   const {facts}=query.model as {facts:{attendance_percent:number}};
   expect(report.model).toMatchObject({highlights:{attendance:expect.arrayContaining([expect.objectContaining({month,absent:r.absent,percent:facts.attendance_percent})])}});

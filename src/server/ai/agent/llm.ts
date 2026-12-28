@@ -124,6 +124,7 @@ async function completion(res: Response, onText: (text: string) => void, progres
           if (event.error) throw new AiOfflineError();
           const choice = event.choices?.[0];
           accept(choice?.delta ?? choice?.message);
+          if (choice?.finish_reason === "length") throw new AiOfflineError("interrupted");
           if (choice?.finish_reason) finished = true;
         }
         if (done && !finished) throw new AiOfflineError("interrupted");
@@ -132,7 +133,9 @@ async function completion(res: Response, onText: (text: string) => void, progres
       void reader.cancel().catch(() => {});
     }
   } else {
-    accept((await res.json()).choices?.[0]?.message);
+    const choice = (await res.json()).choices?.[0];
+    if (choice?.finish_reason === "length") throw new AiOfflineError("interrupted");
+    accept(choice?.message);
   }
   const toolCalls = [...calls.entries()].sort(([a], [b]) => a - b).flatMap(([i, call]) =>
     call.function.name ? [{ ...call, id: call.id || "call_" + i }] : []);
@@ -158,7 +161,10 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
       if (!secondary && cfg.backup) connections.push(cfg.backup);
       else if (!secondary && fallback && fallback !== cfg.model) connections.push({ ...cfg, model: fallback });
       const budget = AbortSignal.timeout(opts.timeoutMs ?? 60_000);
-      const parent = opts.signal ? AbortSignal.any([budget, opts.signal]) : budget;
+      const silence = new AbortController();
+      const firstPiece = !secondary && opts.feature === "assistant"
+        ? setTimeout(() => silence.abort(new AiProviderError("timeout")), 20_000) : undefined;
+      const parent = AbortSignal.any([budget, silence.signal, ...(opts.signal ? [opts.signal] : [])]);
       const primary = new AbortController(), alternate = new AbortController();
       const signal = AbortSignal.any([parent, primary.signal]);
       const stalled = Promise.withResolvers<ChatResult>();
@@ -203,7 +209,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
             return response;
           };
           attempts++;
-          watch(4000);
+          watch(6000);
           let partial = false;
           try {
             let res = await post();
@@ -229,7 +235,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
               if (signal.aborted) return;
               visible = partial = true;
               opts.onText?.(text);
-            }, () => watch());
+            }, () => { clearTimeout(firstPiece); watch(); });
             if (!signal.aborted) opts.onAttempt?.("complete", secondary);
             return result;
           } catch (e) {
@@ -252,6 +258,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
           });
         })]);
       } finally {
+        clearTimeout(firstPiece);
         clearTimeout(timer!);
         if (racing) racingBranches.delete(branch);
         primary.abort();
