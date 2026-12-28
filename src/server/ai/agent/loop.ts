@@ -540,7 +540,8 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   if (scope.role === "teacher") {
     // Buffer reports until we know whether the model declined the whole task.
     const declined = toolCtx.denied || /^(?:I |Sorry,? I )(?:can.t|cannot|couldn.t|don.t have (?:access|permission))/i.test(final);
-    if (declined && !usedRecords && cards.every(c => c.type === "report")) cards.length = 0;
+    const partial = usedRecords && /[.!?]\s+|\n/.test(final);
+    if (declined && !partial && cards.every(c => c.type === "report")) cards.length = 0;
     for (const card of cards) if (card.type === "report") emit({ type: "card", card });
   }
   if (searched && !cards.some(c => c.type === "paper")) {
@@ -624,6 +625,7 @@ export function repairedQuery(error: string, args: Record<string, unknown>) {
   if (error.startsWith("Choose a column") && Array.isArray(args.columns)) {
     const allowed = error.slice("Choose a column from ".length, -1).split(", ");
     const columns = args.columns.filter(c => allowed.includes(c));
+    if (!columns.length) return Object.fromEntries(Object.entries(args).filter(([k]) => k !== "columns"));
     if (columns.length !== args.columns.length) return { ...args, columns };
   }
 }
