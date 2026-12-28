@@ -12,7 +12,7 @@ import { word } from "@/server/ai/agent/documents/word";
 import { fillWord, workbook } from "@/server/ai/agent/documents/workbook";
 import { arrange } from "@/server/ai/agent/documents/paper";
 import { WorkResults } from "@/server/ai/agent/work";
-import { fileSpec, resolveSpec, type Spec } from "@/server/ai/agent/documents/spec";
+import { fileRequest, fileSpec, resolveSpec, type Spec } from "@/server/ai/agent/documents/spec";
 import { csv, xlsx } from "@/server/ai/agent/documents/sheets";
 
 const names = ["प्रियंका शर्मा", "A very long student name ".repeat(6), " \u200B=1+1", "@SUM(1,1)"];
@@ -110,8 +110,42 @@ describe("assistant documents", () => {
     const [block] = (await resolveSpec({ title: "Fees", format: "pptx", blocks: [{ type: "stats",
       items: ["Cash", "UPI", "Total", "Cheque"].map(label => ({ ref: "R1", label, measure: "sum:net" })) }] },
     results, new Date(), async () => { throw Error(); })).blocks;
-    expect(block.type === "stats" && block.items.map(i => i.value)).toEqual([2000, 1000, 3000, null]);
+    expect(block.type === "stats" && block.items.map(i => i.value)).toEqual([2000, 1000, 3000, 0]);
   });
+
+  it("treats filled optional make_file fields as neutral without losing required values", async () => {
+    const args = fileRequest.parse({ title: "Ledger", format: "pdf", formats: [], paper_size: "auto", heading_language: "auto",
+      subtitle: "", extra_margin_mm: 0, one_page: false, landscape: false, half_page: false, address: false, blank: false,
+      example: { file: 0, sheet: 0, header: 0, headings: [], fill: false }, layout: "auto", slide_limit: 0,
+      preset: "auto", batch: "", test: "", date: "", find_file: { title: "", date: "", from: "", to: "", refresh: false },
+      edit: { batch: "", month: "", target: "", add_columns: [], remove_columns: [], sort_by: "", unpaid_only: false, descending: false },
+      blocks: [{ type: "chart", ref: "R1", kind: "bar", label: "name", values: ["fee"], sort: { column: "", direction: "asc" }, top: 0 },
+        { ...table, columns: [], caption: "", register_month: "", max_rank: 0, blank_columns: [], unpaid_only: false, sort_by: "", descending: false }] });
+    expect([args.preset, args.batch, args.edit, args.find_file, args.example, args.slide_limit, args.layout].every(x => x === undefined)).toBe(true);
+    expect((await resolve(args.blocks!)).blocks).toEqual((await resolve([
+      { type: "chart", ref: "R1", kind: "bar", label: "name", values: ["fee"] }, table])).blocks);
+    const question = fileRequest.parse({ blocks: [{ type: "questions", test: "Practice", batch: "", bank: {
+      subject: "", batch: "", chapter: "", count: 0, negative: 0, marks: 0, minutes: 0, pattern: "auto", bilingual: false, sections: [] },
+      sets: [], rough_work: false, answer_sheet: false, key_only: false, with_answers: false }] }).blocks![0];
+    expect(question.type === "questions" && !question.bank && !question.batch).toBe(true);
+    expect(fileRequest.parse({ edit: {}, format: "xlsx" }).edit).toEqual({});
+  });
+
+  it.each([["pdf", false, "sum:sum_net"], ["xlsx", true, "sum:sum_net"], ["pdf", true, "sum:net"]] as const)(
+    "keeps payment figures correct for %s, extra section %s, %s", async (format, extra, measure) => {
+      const results = new WorkResults();
+      results.add({ title: "Ledger", basis: "", asOf: "2026-12-28", source: { tool: "query_data", args: { dataset: "payments" } },
+        columns: [{ key: "kind", label: "Kind", type: "text" }, { key: "mode", label: "Mode", type: "text" },
+          { key: "sum_net", label: "Net", type: "rupees" }], rows: [
+          { kind: "payment", mode: "cash", sum_net: 3000 }, { kind: "refund", mode: "cash", sum_net: -200 }] });
+      const items: { label: string; ref: string; measure: string }[] = ["Gross receipts", "Refunds", "Net total", "Cheque"].map(label => ({ label, ref: "R1", measure }));
+      for (const m of ["count", "avg:net", "min:net", "max:net"]) items.push({ label: "Cheque", ref: "R1", measure: m });
+      const spec = fileSpec.parse({ title: "Ledger", format, blocks: [table, ...extra ? [{ type: "paragraph", text: "Daily sums" }] : [], { type: "stats", items }] });
+      const doc = await resolveSpec(spec, results, new Date(), async () => { throw Error(); });
+      const stats = doc.blocks.at(-1);
+      expect(stats?.type === "stats" && stats.items.map(i => i.value)).toEqual([3000, 200, 2800, 0, 0, null, null, null]);
+      expect((await render(doc, format)).bytes.length).toBeGreaterThan(100);
+    });
 
   it("keeps each bilingual key aligned when both questions and options move", () => {
     const bank = { batch: "Morning", subject: "Maths", count: 25, bilingual: true };
@@ -259,7 +293,7 @@ describe("assistant documents", () => {
     expect((await resolve([{ type: "chart", ref: "R1", label: "name", values: ["fee"], kind: "bar" }], 2)).blocks[0].type).toBe("table");
     expect(fileSpec.safeParse({ title: "T", format: "pdf", blocks: [{ ...table, rows: [[999]] }] }).success).toBe(false);
     await expect(resolve([{ ...table, ref: "R3" }])).rejects.toThrow(/again/);
-    await expect(resolve([{ ...table, columns: ["wrong"] }])).rejects.toThrow(/Available/);
+    await expect(resolve([{ ...table, columns: ["wrong"] }])).rejects.toThrow(/Choose a column from/);
     await expect(resolve([{ type: "chart", ref: "R1", label: "name", values: ["fee", "rate"], kind: "bar" }])).rejects.toThrow(/one unit/);
     const doc = await resolve([{ type: "stats", items: [{ label: "Due", ref: "R1", measure: "sum:fee" }] }, { ...table, columns: ["fee"] }]);
     expect(doc.blocks[0]).toMatchObject({ items: [{ value: 6.6, unit: "rupees" }] });
