@@ -109,6 +109,16 @@ it.each(["Abhishek Verma","Bank Evening"])("uses the same monthly numbers on scr
   expect(person?model.highlights!.monthly.rows:model.rows).toEqual(rows.rows);
   const chart=card.sections.find(s=>s.chart)?.chart!;
   expect(chart.series[0].values).toEqual(rows.rows.map(r=>r.attendance));
+  if(person){
+    const [counts]=execRows<{attempts:number;marks:number|null}>(await ctx.db.execute(sql`
+      select count(*)::int attempts,round(100.0*sum(a.score_hundredths)/nullif(sum(m.maximum),0),1)::float8 marks
+      from attempts a join tests t on t.id=a.test_id
+      join (select test_id,sum(marks) maximum from test_questions group by test_id) m on m.test_id=t.id
+      where a.submitted_at is not null and t.created_by=${pilotAccounts[2].id} and t.deleted_at is null
+      and t.results_published_at is not null and t.ends_at<=${now.toISOString()}
+      and (t.ends_at at time zone 'Asia/Kolkata')::date between ${start} and ${addDays(start,days-1)}`));
+    expect(rows.rows[1]).toMatchObject(counts);
+  }
   expect(card.sections.find(s=>s.heading==="Needs attention"||s.heading==="Next step")?.text).toMatch(/\d|No counted/);
   const doc=await reportDocument(ctx,card.source!,true);
   const table=doc.blocks.find(b=>b.type==="table" && b.columns[0].key==="period");

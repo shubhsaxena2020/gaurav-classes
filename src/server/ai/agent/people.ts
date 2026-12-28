@@ -159,6 +159,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
       const latest=transactions.find(r=>r.kind==="payment");
       highlights.latest_receipt=latest ? {date:latest.date,amount_rupees:latest.received,mode:latest.mode} : null;
       highlights.discount_rupees=fees.length ? sum(fees.map(r=>r.discount),"rupees") : null;
+      if(fees.length) highlights.discount_applied=fees.some(r=>r.discount>0);
       highlights.original_schedule=rows.flatMap(r=>r.instalments.map(({batch,date,amount})=>({batch,date,amount})));
       highlights.total_overdue_rupees = overdue;
       highlights.overdue = { amount_rupees: overdue, since: open.find(i=>i.status==="overdue")?.date ?? null };
@@ -216,7 +217,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     const tasks: Row[] = linked ? assignments.map(r => ({ ...r, homework: r.title, date: r.due_date })) : assignments;
     const late = tasks.filter(h => h.status === "overdue").length;
     if (late) warnings.push(late + " overdue homework items.");
-    highlights.untrusted_homework = tasks.sort(order).slice(0,3).map(({homework,status,date})=>({homework,status,date}));
+    highlights.untrusted_homework = tasks.sort(order).slice(0,3).map(({homework,status,date,instructions})=>({homework,status,date,instructions}));
     highlights.untrusted_requests = requests.sort(order).slice(0,3).map(({kind,status,reason})=>({kind,status,reason}));
     table("Homework", tasks.sort(order), linked ? "due_date:date batch subject title instructions assigned_at_ist status submitted:date" : "date batch subject homework status submitted:date");
     if (scope.role === "parent") table("Teacher feedback", await read("teacher_feedback"), "date teacher comment");
@@ -246,12 +247,16 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     table("Weekly timetable", [...grid.values()], "time " + days.join(" "));
     const [lessons, tests, assignments] = await Promise.all([classHistory(ctx, id), mine("tests", "teacher_id"), mine("homework", "teacher_id")]);
     const history = lessons.filter(r => r.date <= today && (r.status === "completed" || r.status === "cancelled" || r.students != null)).sort(order);
-    const review=await teachingPerformance(ctx,name,{teacherId:id,history});
+    const review=await teachingPerformance(ctx,name,{teacherId:id,history,tests});
     highlights.monthly={rows:review.rows,change:review.change,next:review.next,basis:review.note};
     table("Monthly comparison",review.rows,"period attendance:percent absent:number counted:number marks:percent attempts:number",review.note);
     const comparison=card.sections.pop()!;
     comparison.chart=review.chart;
-    card.sections.unshift({heading:"Needs attention",text:review.change+" "+review.next},comparison);
+    if(history.length) card.sections.unshift({heading:"Needs attention",text:review.change+" "+review.next},comparison);
+    else {
+      comparison.text=review.note+" "+review.change+" "+review.next;
+      card.sections.unshift(comparison);
+    }
     const completed = history.filter(h => h.status === "completed");
     const recorded = completed.length || history.some(h => h.students != null);
     stats("Classes taken", recorded ? completed.length : "Not recorded");

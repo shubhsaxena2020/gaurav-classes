@@ -7,12 +7,31 @@ import { listTests, reviewAnswers, studentTests } from "../../../tests";
 import type { ToolCtx } from "../tools";
 import type { Range, Row } from "./base";
 
+function paperMaxima(db:ToolCtx["db"], ids:string[]) {
+  const q=testQuestions;
+  return db.select({ id: q.testId, marks: sql<number>`sum(${q.marks})`.as("marks") })
+    .from(q).where(inArray(q.testId, ids)).groupBy(q.testId).as("maxima");
+}
+
+// Use the report's authorised test list. A full ranking and a second paper lookup are unnecessary here.
+export async function releasedScores({db,scope}:ToolCtx, tests:Row[], range:Range) {
+  const papers=tests.filter(t=>t.status==="closed" && t.results_status==="published" &&
+    (!range.from || String(t.date)>=range.from) && (!range.to || String(t.date)<=range.to));
+  const dates=new Map(papers.map(t=>[String(t.test_id),t.date]));
+  if(!dates.size) return [];
+  const a=attempts, ids=[...dates.keys()], maxima=paperMaxima(db,ids);
+  const rows=await db.select({id:a.testId, attempts:sql<number>`count(*)::int`,
+    score:sql<number>`sum(coalesce(${a.scoreHundredths},0))::float8/100`,
+    maximum:sql<number>`coalesce(sum(${maxima.marks}),0)::float8/100`})
+    .from(a).leftJoin(maxima,eq(maxima.id,a.testId))
+    .where(and(branchCond(scope,a.branchId),inArray(a.testId,ids),isNotNull(a.submittedAt))).groupBy(a.testId);
+  return rows.map(({id,...r})=>({...r,date:dates.get(id)!}));
+}
+
 // Reuse the visible papers already selected for this teacher. No student rows cross the driver.
 export async function teacherScores({ db, scope }: ToolCtx, papers: Row[]) {
   const ids = papers.map(p => String(p.test_id));
-  const a = attempts, q = testQuestions;
-  const maxima = db.select({ id: q.testId, marks: sql<number>`sum(${q.marks})`.as("marks") })
-    .from(q).where(inArray(q.testId, ids)).groupBy(q.testId).as("maxima");
+  const a = attempts, maxima=paperMaxima(db,ids);
   const rows = await db.select({ id: a.batchId, attempts: sql<number>`count(*)::int`,
     average: sql<number>`round(avg(coalesce(${a.scoreHundredths},0))/100,1)::float8`,
     maximum: sql<number>`round(avg(${maxima.marks})/100,1)::float8`,

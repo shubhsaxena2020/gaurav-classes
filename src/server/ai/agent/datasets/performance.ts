@@ -7,7 +7,7 @@ import { WorkResults, type Column } from "../work";
 import { resolveBatch } from "../resolve";
 import { column, display, sum, type Row } from "./base";
 import { attendance } from "./learning";
-import { examRows } from "./scores";
+import { examRows, releasedScores } from "./scores";
 import { records, balances, movements } from "./records";
 
 export function matchedMonths(today:string) {
@@ -26,21 +26,21 @@ export async function batchFor(ctx:ToolCtx,names?:string[]) {
 const total=(rows:Row[],key:string)=>rows.reduce((n,r)=>n+Number(r[key]),0);
 const pct=(n:number,d:number)=>d ? Math.round(1000*n/d)/10 : null;
 
-export async function performance(ctx:ToolCtx, name:string, scope:{teacherId:string;history:Row[]}|{batchId:string}) {
+export async function performance(ctx:ToolCtx, name:string, scope:{teacherId:string;history:Row[];tests:Row[]}|{batchId:string}) {
   const periods=matchedMonths(todayIST(ctx.now)), teacher="teacherId" in scope;
   const range={from:periods[0].from,to:periods[1].to,...(teacher?{teacherId:scope.teacherId}:{batchIds:[scope.batchId]})};
   const finance=!teacher && can(ctx.scope.role,"fees.view");
   const [lessons,exams,cash]=await Promise.all([
     teacher?scope.history:attendance(ctx,range,undefined,true),
-    examRows(ctx,range,undefined,false,true),
+    teacher?releasedScores(ctx,scope.tests,range):examRows(ctx,range,undefined,false,true).then(r=>r.marks),
     finance?movements(ctx,undefined,range):[],
   ]);
   const rows=periods.map(({from,to})=>{
     const within=(r:Row)=>String(r.date)>=from && String(r.date)<=to;
-    const d=lessons.filter(within), papers=exams.marks.filter(within);
+    const d=lessons.filter(within), papers=exams.filter(within);
     const counted=total(d,teacher?"students":"classes"),absent=total(d,"absent");
     return {period:formatDate(from)+" to "+formatDate(to),attendance:pct(counted-absent,counted),absent,counted,
-      marks:pct(total(papers,"score"),total(papers,"maximum")),attempts:papers.length,
+      marks:pct(total(papers,"score"),total(papers,"maximum")),attempts:teacher?total(papers,"attempts"):papers.length,
       ...(finance?{net:sum(cash.filter(within).map(p=>p.net),"rupees")}:{})};
   });
   const [before,current]=rows;
