@@ -43,7 +43,7 @@ const ctx = (scope: Scope, llm: ChatLlm, now?: Date) => ({ db, scope, ip: "127.0
 type PreviewCard = { type: "preview"; actionId: string; tool: string; preview: { lines: { label: string; value: string }[] } };
 const previewOf = (r: Awaited<ReturnType<typeof runTurn>>) => r.cards.find((c) => c.type === "preview") as PreviewCard | undefined;
 const pendingRow = async (id: string) => (await db.select().from(s.aiPendingActions).where(eq(s.aiPendingActions.id, id)))[0];
-const countRows = async (t: typeof s.aiCalls | typeof s.aiPendingActions | typeof s.aiChatMessages) => (await db.select({ n: sql<number>`count(*)::int` }).from(t))[0].n;
+const countRows = async (t: typeof s.aiCalls | typeof s.aiPendingActions | typeof s.aiChatMessages | typeof s.announcements) => (await db.select({ n: sql<number>`count(*)::int` }).from(t))[0].n;
 const toolCtx = (scope: Scope): ToolCtx => ({ db, scope, ip: "", now: new Date() });
 const ago = (ms: number) => new Date(Date.now() - ms);
 
