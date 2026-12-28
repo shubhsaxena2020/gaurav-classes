@@ -91,9 +91,9 @@ function Plot({ chart }: { chart: ChartCard }) {
     return () => observer.disconnect();
   }, []);
   const middle = (high + low) / 2;
-  const ticks = [...new Set([high, chart.unit === "count" ? Math.round(middle) : middle, low])];
+  const ticks = [...new Set([high, low < 0 && high > 0 ? 0 : chart.unit === "count" ? Math.round(middle) : middle, low])];
   const gutter = Math.max(...ticks.map(t => value(chart, t, true).length)) * 7 + 10;
-  const spacing = chart.unit === "rupees" ? 74 : 62;
+  const spacing = chart.unit === "rupees" && (line || Math.max(high, -low) >= 10000) ? 74 : 62;
   const width = Math.max(available, line ? spacing + labels.length * 9 : labels.length * (stacked ? spacing : Math.max(spacing, series.length * 22)));
   const margin = line && width / labels.length < spacing ? spacing / 2 : 0;
   const step = (width - margin * 2) / labels.length;
@@ -153,8 +153,7 @@ function Plot({ chart }: { chart: ChartCard }) {
 
 export function Chart({ chart }: { chart: ChartCard }) {
   const [table, setTable] = useState(false);
-  const students = /\b(students?|attendance|enrolments?)\b/i.test(chart.title);
-  const unit = chart.unit === "rupees" ? "₹" : chart.unit === "percent" ? "%" : students ? "Students" : "Count";
+  const unit = chart.unit === "rupees" ? "₹" : chart.unit === "percent" ? "%" : "Count";
   return <figure data-testid="assistant-chart" className="min-w-0 space-y-2">
     <div className="flex items-center justify-between gap-2">
       <figcaption className="font-bold">{chart.title} <span className="text-sm font-normal text-muted">· {unit}</span></figcaption>

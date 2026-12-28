@@ -8,6 +8,7 @@ import { execRows } from "@/server/attendance";
 import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope } from "@/server/scope";
 import { toolByName, type ToolCtx } from "@/server/ai/agent/tools";
+import { refreshReport } from "@/server/ai/agent/reports";
 import { WorkResults, type Cell } from "@/server/ai/agent/work";
 import "@/server/ai/agent/data";
 
@@ -97,11 +98,15 @@ for(const [i,[question,topic,ids]] of cases.entries()) it(question,async()=>{
   if(response.kind!=="answer" || response.card?.type!=="report") throw Error("No advice");
   const result=results.all()[0];
   expect(response.model).toMatchObject({rule:expect.any(String),confidence:expect.any(String),next_step:expect.any(String),records:expect.any(String)});
-  console.log("ADVICE",JSON.stringify([question,key[i].length,key[i][0],response.card.title]));
+  if (i===12) {
+    const chart=await toolByName("make_chart")!.prepare({...ctx,results},{ref:result.ref,kind:"bar",label:"batch",values:["attendance"]});
+    if(chart.kind!=="answer" || chart.card?.type!=="chart") throw Error("Missing attendance comparison");
+    expect(await refreshReport(ctx,chart.card.source!)).toMatchObject({series:chart.card.series});
+  }
   expect(result.rows).toHaveLength(key[i].length);
   for(const r of key[i]) expect(result.rows).toContainEqual(expect.objectContaining(r));
   for(const r of result.rows) {
-    if("lessons" in r) expect(r.attendance).toBe(r.lessons?Math.round(1000*(1-Number(r.absent)/Number(r.lessons)))/10:null);
+    if("lessons" in r) expect(r.attendance).toBe(r.lessons?Math.round(1000*(Number(r.lessons)-Number(r.absent))/Number(r.lessons))/10:null);
     if(topic==="collections") expect(r.net).toBe(Number(r.received)-Number(r.refunded));
   }
 });
