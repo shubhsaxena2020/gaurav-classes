@@ -12,6 +12,7 @@ import { familyRemarks } from "../../../remarks";
 import { assertBranch } from "../../../scope";
 import { studentTests } from "../../../tests";
 import type { ToolCtx } from "../tools";
+import { movements } from "./records";
 import { dataset, pages } from "./base";
 import { requestFields, requests } from "./centre";
 import { attendance, classes, classTypes, results, scores, submissions, topics } from "./learning";
@@ -44,6 +45,14 @@ export const familyDatasets = [
       return view.ledgers.map(l => ({ batch: l.batchName, total: l.totalFeePaise / 100, paid: l.netPaidPaise / 100, balance: l.balancePaise / 100,
         overdue: overduePaiseFor(l.instalments) / 100, overdue_since:l.instalments.find(i=>i.status==="overdue")?.dueOn ?? null,
         next_due: l.instalments.find(i => i.status !== "paid" && i.status !== "overdue")?.dueOn ?? null }));
+    }),
+  dataset("payments", "Each payment and refund on the linked learner's active fee accounts, by date and mode. Use fees for the remaining balance.", "statement.view",
+    { batch:"text", date:"date", mode:"text", kind:"text", received:"rupees", refunded:"rupees", net:"rupees" }, async (ctx, range) => {
+      const child = await viewer(ctx);
+      const view = await feeView(ctx.db, child, ctx.scope.userId, todayIST(ctx.now));
+      const accounts = new Set(view.ledgers.map(l => l.enrolmentId));
+      return (await movements(ctx, child.studentId, range)).filter(r => accounts.has(r.enrolment_id))
+        .map(({batch,date,mode,kind,received,refunded,net}) => ({batch,date,mode,kind,received,refunded,net}));
     }),
   dataset("homework", "Assignments only. Read instructions verbatim for details and times. Assigned time is not a deadline. Only report missing instructions when the field says so.", "homework.view",
     { title: "text", instructions: "text", assigned_at_ist: "text", due_date: "date", status: "text", batch: "text", subject: "text", submitted: "date" },

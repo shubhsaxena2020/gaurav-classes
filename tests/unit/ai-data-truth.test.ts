@@ -1,3 +1,4 @@
+import "@/server/ai/agent/actions";
 import { beforeAll, expect, it } from "vitest";
 import { sql, type SQL } from "drizzle-orm";
 import { createTestDb, type DB } from "@/db";
@@ -327,6 +328,43 @@ it("returns the actual teacher instructions, family quotation and two requested 
   const headcount=await read("batches",{filters:[{column:"batch",op:"in",value:["NDA Foundation","Bank PO Morning"]},{column:"status",op:"is",value:"active"}]});
   expect(headcount.rows).toHaveLength(2);
   expect(headcount.rows.reduce((n,r)=>n+Number(r.enrolled),0)).toBe(39);
+});
+
+it("scopes the payment history and statement to the linked child, with each receipt date and mode",async()=>{
+  for(const user of pilotAccounts.filter(a=>["student","parent"].includes(a.role))){
+    const actor=await as(user.id), child=await viewer(actor);
+    const paid=execRows(await db.execute(sql`select received_on::text date,mode,amount_paise/100.0::float received from payments
+      where student_id=${child.studentId} order by received_on desc,receipt_no desc`));
+    const history=await read("payments",{columns:["date","mode","received"],...filter("kind","payment")},actor);
+    expect(history.rows).toEqual(paid);
+    expect(history.basis).toContain(user.role==="student"?"Yours":child.name);
+    expect((await call("query_data",{dataset:"fees"},actor)).model).toMatchObject({facts:{agreed_fee_rupees:12000,paid_so_far_rupees:5000,full_balance_including_future_rupees:7000}});
+  }
+});
+it("uses exact batch matches before naming any looser matches",async()=>{
+  const one=await read("batches",filter("batch","Bank PO Morning"));
+  expect(one.rows.map(r=>r.batch)).toEqual(["Bank PO Morning"]);
+  const loose=await read("batches",filter("batch","Bank PO"));
+  expect(loose.basis).toContain("matched Bank PO Morning");
+});
+it("finds a qualified syllabus unit and offers relevant alternatives across the whole batch",async()=>{
+  const tool=toolsFor(ctx.scope.role).find(t=>t.name==="do_action")!;
+  const preview=(unit:string)=>tool.prepare(ctx,{action:"cover_unit",values:{batch:"UP Police Foundation",unit,covered:true}});
+  expect(await preview("Maths Time and work")).toMatchObject({kind:"preview"});
+  const miss=await preview("Time and wrk");
+  expect(miss).toMatchObject({kind:"clarify"});
+  expect(JSON.stringify(miss)).toContain("Time and work");
+});
+it("previews the desk school edit, one-day leave and offline marks using the documented fields",async()=>{
+  const student="Aditi Tiwari";
+  for(const [actor,action,values] of [
+    [await as(pilotAccounts[1].id),"edit_student",{student,changes:{school:"Model School"}}],
+    [await as(pilotAccounts[3].id),"ask_leave",{from:today,to:today,kind:"leave",reason:"Travel"}],
+    ...[13,15].map(score=>[ctx,"enter_marks",{student,batch:"SSC CGL Morning",test:"Practice",score,maximum:20}] as const)
+  ] as const){
+    const tool=toolsFor(actor.scope.role).find(t=>t.name==="do_action")!;
+    expect(await tool.prepare(actor,{action,values})).toMatchObject({kind:"preview"});
+  }
 });
 
 it("counts absent dates independently of grouped rows",async()=>{
