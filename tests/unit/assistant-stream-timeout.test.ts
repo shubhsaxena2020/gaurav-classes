@@ -66,8 +66,10 @@ it("ends three silent requests at the shared deadline", async () => {
 
 it("ignores keep-alives and reasoning and lets the third reply end both stalled requests", async () => {
   vi.useFakeTimers();
-  const signals: AbortSignal[] = [];
-  const llm = openAiChat({ baseUrl: "https://example.com", apiKey: "fixture", model: "main" }, async (_, init) => {
+  const signals: AbortSignal[] = [], urls: string[] = [];
+  const backup = { baseUrl: "https://spare.test/v1", apiKey: "second-fixture", model: "reserve" };
+  const llm = openAiChat({ baseUrl: "https://example.com", apiKey: "fixture", model: "main", backup }, async (url, init) => {
+    urls.push(String(url));
     signals.push(init!.signal!);
     if (signals.length === 3) return Response.json({ choices: [{ message: { content: "Ready" } }] });
     return new Response(new ReadableStream({
@@ -83,5 +85,22 @@ it("ignores keep-alives and reasoning and lets the third reply end both stalled 
   await vi.advanceTimersByTimeAsync(5000);
   expect((await reply).content).toBe("Ready");
   expect(signals).toHaveLength(3);
+  expect(urls.slice(1)).toEqual(Array(2).fill(backup.baseUrl + "/chat/completions"));
   expect(signals.every(s => s.aborted)).toBe(true);
+});
+
+it("shares the competing request limit across users of a branch", async () => {
+  vi.useFakeTimers();
+  const starts: boolean[] = [];
+  const stop = new AbortController();
+  const client = openAiChat({ baseUrl: "https://example.com", apiKey: "fixture", model: "main" }, async (_, init) =>
+    new Promise((_, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason))));
+  const requests = Array.from({ length: 4 }, () => client.chat([], { branchId: "same", signal: stop.signal,
+    onAttempt: (event, extra) => { if (event === "start") starts.push(extra); } }));
+  const end = Promise.allSettled(requests);
+  await vi.advanceTimersByTimeAsync(9100);
+  expect(starts.filter(Boolean)).toHaveLength(2);
+  expect(starts).toHaveLength(6);
+  stop.abort();
+  await end;
 });
