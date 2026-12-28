@@ -145,13 +145,19 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
 
   useEffect(() => {
     const thread = log.current;
-    if (!thread || !follow.current) return;
-    // Keep the start of a long paper or report in view as it arrives.
-    const last = thread.lastElementChild;
-    if (last && last.clientHeight > thread.clientHeight) {
-      thread.scrollTop += last.getBoundingClientRect().top - thread.getBoundingClientRect().top;
-    } else thread.scrollTop = thread.scrollHeight;
-  }, [msgs, pending]);
+    const last = thread?.lastElementChild;
+    if (!thread || !last) return;
+    // A file card can grow after the stream ends. Leave readers who scrolled up alone.
+    const resize = new ResizeObserver(() => {
+      if (!follow.current) return;
+      if (last.clientHeight > thread.clientHeight) {
+        thread.scrollTop += last.getBoundingClientRect().top - thread.getBoundingClientRect().top;
+      } else thread.scrollTop = thread.scrollHeight;
+    });
+    resize.observe(last);
+    resize.observe(thread);
+    return () => resize.disconnect();
+  }, [tail?.id, pending]);
 
   // A reload loses the response stream, but the server still owns the claimed turn.
   useEffect(() => {
