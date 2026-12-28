@@ -6,7 +6,7 @@ import { UserError } from "@/lib/errors";
 import { defineTool, registerTool, type ToolCtx } from "./tools";
 import { guard, sourceGroup } from "./web";
 import { bounded, publicUrl } from "./web-fetch";
-import { cachedPage, fieldScore, official, publicLifetime, researchPage, vacancyCount } from "./web-reader";
+import { cachedPage, fieldScore, listingLifetime, official, researchPage, sourceTitle, vacancyCount } from "./web-reader";
 import { search } from "./web-search";
 import { readPictures } from "./attachment-vision";
 import { dailyNews, makeQuiz, releases } from "./web-daily";
@@ -129,7 +129,7 @@ export function factsFrom(pages: Page[], question: string, total = 9000) {
     const noticeYear = page.body.slice(0,1400).match(/(?:exam(?:ination)?|recruitment)[, –-]+(20\d\d)\b/i)?.[1];
     const year = Number(noticeYear) || sourceYear(page.title) || sourceYear(date ?? "") || sourceYear(quote) || null;
     const cycle = page.body.match(/CRP[\s-]*PO\s*\/\s*MT[\s-]+[IVX]+\b/i)?.[0];
-    return [{ title: page.title, url: page.url, official: rank(page.url) === 2, date, year, cycle, quote, passages, eventDate, vacancies: amount, subject }];
+    return [{ title: page.title, checkedAt: page.checkedAt, url: page.url, official: rank(page.url) === 2, date, year, cycle, quote, passages, eventDate, vacancies: amount, subject }];
   }).sort((a,b) => (a.official && b.official ? fieldScore(b.quote,question) - fieldScore(a.quote,question) : 0) ||
     (latest ? (b.year ?? 0) - (a.year ?? 0) : 0) ||
     Number(b.official) - Number(a.official) || (b.date ?? "").localeCompare(a.date ?? ""));
@@ -265,7 +265,7 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
   const facts = factsFrom([...pages.values()], question, budget);
   if (facts.length && !refinement(question,first,[...pages.values()]) && addresses.every(a => cachedPage(a, check))) {
     if (questions.size >= 40) questions.delete(questions.keys().next().value!);
-    questions.set(key,{until:Date.now()+publicLifetime,addresses});
+    questions.set(key,{until:Date.now()+listingLifetime,addresses});
   }
   return { facts, opened: pages.size, searched: plan.length };
 }
@@ -289,7 +289,7 @@ registerTool(defineTool({
         const size=args.quizSize??10;
         const facts=await track(ctx,"Checking the answer key",()=>makeQuiz({...ctx,signal},pages,size));
         if (!facts.length) throw new UserError("I could not verify releases in that period. Check the daily bulletin at " + releases);
-        group.card.items.push(...facts);
+        group.card.items.push(...facts.map(({title,url,quote,checkedAt})=>({title:sourceTitle(title,checkedAt),url,quote})));
         group.sent = true;
         // A repeated request in the same turn is a successful read of the displayed quiz.
         // Keep the key on the dated card. The practice list in chat must use the same questions.
@@ -302,7 +302,8 @@ registerTool(defineTool({
         quizzes.set(ctx,model);
         return {kind:"answer",card:group.card,model};
       }
-      const { facts, opened, searched } = await bounded(investigate(ctx, args, signal), signal);
+      const { facts: readings, opened, searched } = await bounded(investigate(ctx, args, signal), signal);
+      const facts = readings.map(({checkedAt: _checkedAt,...fact})=>fact);
       if (!facts.length) throw new UserError("I couldn’t verify this from the available public pages. Please share a source.");
       const result = ctx.results?.add({ title: args.question, basis: "Public sources · official and newer evidence first", asOf: ctx.now.toISOString(),
         source: { tool: "research", args }, columns: [
@@ -312,8 +313,8 @@ registerTool(defineTool({
           { key: "url", label: "Link", type: "text" }, { key: "note", label: "Check", type: "text" }],
         rows: facts.map(({ passages: _passages, ...f }) => ({ ...f, cycle: f.cycle ?? null, official: f.official ? "Yes" : "No" })) });
       const group = sourceGroup(ctx);
-      for (const { title, url, quote } of facts)
-        if (!group.card.items.some(i => i.url === url)) group.card.items.push({ title, url, quote });
+      for (const { title, url, quote, checkedAt } of readings)
+        if (!group.card.items.some(i => i.url === url)) group.card.items.push({ title:sourceTitle(title,checkedAt), url, quote });
       const card = group.sent ? undefined : group.card;
       group.sent = true;
       return { kind: "answer", card, model: { ref: result?.ref, searched, opened, facts,

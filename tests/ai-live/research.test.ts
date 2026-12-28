@@ -23,7 +23,7 @@ describe("research", () => {
     const item={...release,title:"Which city? — Delhi · 2026-12-28"};
     const setter=vi.spyOn(daily,"makeQuiz").mockResolvedValue([item]);
     const run=()=>toolByName("research")!.prepare(ctx,{question:"Daily news",currentAffairs:"today",quizSize:1});
-    expect(await run()).toMatchObject({card:{items:[item]},model:{status:"Quiz delivered",verified:1,
+    expect(await run()).toMatchObject({card:{items:[{url:item.url,quote:item.quote,title:expect.stringContaining(item.title+" · checked at ")}]},model:{status:"Quiz delivered",verified:1,
       facts:[{quote:"Which city? — Delhi"}]}});
     expect(await run()).toMatchObject({model:{status:"Quiz delivered",verified:1}});
     expect(setter).toHaveBeenCalledOnce();
@@ -207,6 +207,7 @@ describe("research", () => {
     expect(facts[2].note).toContain("disagree");
   });
   it("runs parallel searches, respects robots and redirects, follows a PDF once and caches reads", async () => {
+    const clock = vi.spyOn(Date,"now").mockReturnValue(Date.parse("2026-12-28T08:35:00Z"));
     const pdf = makePagedPdf([["SSC CGL notice. There are 402 vacancies. This is a test source."]]);
     vi.stubEnv("AI_API_KEY","test").stubEnv("AI_MODEL","demo").stubEnv("AI_BASE_URL","http://127.0.0.1:20128/v1");
     const origin = "https://ssc.gov.in";
@@ -251,5 +252,20 @@ describe("research", () => {
     expect(JSON.stringify(fake.mock.calls.at(-1))).toContain("specific marks by topic");
     await tool.prepare(ctx, { ...args, queries: ["valid words", "9876543210"] });
     expect(fake.mock.calls.length - calls).toBe(2);
+    // Each later turn has its own deadline, while sharing the same public cache.
+    clock.mockReturnValue(Date.parse("2026-12-28T09:04:59Z"));
+    expect(await tool.prepare({ ...ctx }, args)).toMatchObject({model:{searched:0},
+      card:{items:expect.arrayContaining([expect.objectContaining({title:expect.stringContaining("checked at 14:05 IST")})])}});
+    clock.mockReturnValue(Date.parse("2026-12-28T09:05:00Z"));
+    const refreshed=await tool.prepare({...ctx},args);
+    expect(refreshed).toMatchObject({model:{searched:2},card:{items:expect.arrayContaining([
+      expect.objectContaining({title:expect.stringContaining("checked at 14:35 IST")}),
+      expect.objectContaining({title:expect.stringContaining("checked at 14:05 IST")}),
+    ])}});
+    expect(fetched.filter(p=>p==="/main")).toHaveLength(2);
+    expect(fetched.filter(p=>p==="/notice.pdf")).toHaveLength(1);
+    clock.mockReturnValue(Date.parse("2026-12-29T08:35:00Z"));
+    await tool.prepare({...ctx},args);
+    expect(fetched.filter(p=>p==="/notice.pdf")).toHaveLength(2);
   });
 });

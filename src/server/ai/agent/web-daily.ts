@@ -23,7 +23,7 @@ export function datedRelease(body:string, now:Date, period:"today"|"this_week") 
 }
 
 // Read the daily public index afresh. Only a numeric release ID may cross into a second request.
-export async function dailyNews(now:Date, period:"today"|"this_week", check:(address:string)=>void, parent:AbortSignal) {
+export async function dailyNews(now:Date, period:"today"|"this_week", check:(address:string)=>void, parent:AbortSignal):Promise<Release[]> {
   const signal = AbortSignal.any([parent,AbortSignal.timeout(19000)]);
   const read = (url:string)=>researchPage(url,check,signal,host,undefined,true);
   const index = await read(releases);
@@ -40,7 +40,7 @@ export async function dailyNews(now:Date, period:"today"|"this_week", check:(add
     const batch = await Promise.allSettled(links.slice(i,i+3).map(async ({title,url})=>{
       const page = await read(url);
       const item = datedRelease(page.body,now,period);
-      if (item) return {title,url:page.url,...item};
+      if (item) return {title,url:page.url,...item,checkedAt:page.checkedAt};
     }));
     for (const r of batch) if (r.status==="fulfilled" && r.value) facts.push(r.value);
   }
@@ -48,7 +48,7 @@ export async function dailyNews(now:Date, period:"today"|"this_week", check:(add
   return facts;
 }
 
-type Release = Awaited<ReturnType<typeof dailyNews>>[number];
+type Release = {title:string;url:string;date:string;quote:string;checkedAt?:number};
 
 // Keep each key and its exact source together. URLs never go through the model's phone-number mask.
 export function checkedQuiz(rows:unknown[], facts:Release[], size:number) {

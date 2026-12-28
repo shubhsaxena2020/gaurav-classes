@@ -259,7 +259,9 @@ describe("search and integration", () => {
       },
     } }, "Read the two SSC notices", e => { if (e.type === "card") streamed.push(structuredClone(e.card)); });
     expect(result.text).toBe("Two papers.");
-    expect(result.cards).toMatchObject([{ type: "sources", items: expect.arrayContaining([{ title: "ssc.gov.in", url: url + "1", quote: expect.any(String) }, { title: "ssc.gov.in", url: url + "2", quote: expect.any(String) }]) }]);
+    expect(result.cards).toMatchObject([{ type: "sources", items: expect.arrayContaining([1,2].map(i=>({
+      title: expect.stringMatching(/^ssc\.gov\.in · checked at \d\d:\d\d IST$/), url: url + i, quote: expect.any(String)
+    }))) }]);
     expect(result.cards[0].type === "sources" && result.cards[0].items).toHaveLength(2);
     expect(streamed).toEqual(result.cards);
     expect((await db.select().from(aiChatMessages)).find(m => m.role === "assistant")?.tainted).toBe(true);

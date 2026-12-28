@@ -54,9 +54,13 @@ export function passages(text: string, focus: string) {
   return { quote, excerpts };
 }
 
-type Page = { title: string; url: string; body: string; date: string; links: { url: string; text: string }[] };
+type Page = { title: string; url: string; body: string; date: string; links: { url: string; text: string }[]; checkedAt?: number };
 type Scan = (bytes: Buffer, signal: AbortSignal) => Promise<string>;
-export const publicLifetime = 24 * 60 * 60 * 1000;
+export const listingLifetime = 30 * 60 * 1000;
+const indiaTime = new Intl.DateTimeFormat("en-GB",{ timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit" });
+export function sourceTitle(title:string, checkedAt = Date.now()) {
+  return title + " · checked at " + indiaTime.format(checkedAt) + " IST";
+}
 const cache = new Map<string, { page: Page; until: number; path: string[] }>();
 export function cachedPage(raw: string, check: (address: string) => void, host?: string) {
   const saved = cache.get(publicUrl(raw).href);
@@ -68,7 +72,7 @@ export function cachedPage(raw: string, check: (address: string) => void, host?:
   return saved.page;
 }
 
-export async function researchPage(raw: string, check: (address: string) => void, parent: AbortSignal, host?: string, scan?: Scan, fresh = false) {
+export async function researchPage(raw: string, check: (address: string) => void, parent: AbortSignal, host?: string, scan?: Scan, fresh = false): Promise<Page> {
   const key = publicUrl(raw).href;
   parent.throwIfAborted();
   const saved = !fresh && cachedPage(raw, check, host);
@@ -85,11 +89,13 @@ export async function researchPage(raw: string, check: (address: string) => void
   if (!page.body.trim()) throw Error("No readable text");
   if (fresh || !page.cacheable || page.body.length < 25 || path.some(a => publicUrl(a).search)) return page;
   if (cache.size >= 40) cache.delete(cache.keys().next().value!);
-  cache.set(key, { page, until: Date.now() + publicLifetime, path });
+  // Even a dated HTML page can be a changing notice board.
+  const lifetime = page.pdf ? 24 * 60 * 60 * 1000 : listingLifetime;
+  cache.set(key, { page, until: page.checkedAt + lifetime, path });
   return page;
 }
 
-async function extract(raw: string, check: (address: string) => void | Promise<void>, signal: AbortSignal, research: boolean, scan?: Scan): Promise<Page & {cacheable:boolean}> {
+async function extract(raw: string, check: (address: string) => void | Promise<void>, signal: AbortSignal, research: boolean, scan?: Scan) {
   const { bytes, type, url, cacheable } = await fetchPage(raw, signal, check);
   let title = url.hostname;
   let date = "";
@@ -152,7 +158,7 @@ async function extract(raw: string, check: (address: string) => void | Promise<v
   if (/\b(?:access denied|verify you are human|enable cookies to continue|sign in to continue|automated access is prohibited)\b/i.test(body))
     throw Error("Restricted page");
   signal.throwIfAborted();
-  return { title, url: url.href, body, date, links, cacheable };
+  return { title, url: url.href, body, date, links, cacheable, pdf:type==="application/pdf", checkedAt:Date.now() };
 }
 
 export async function readPage(raw: string, focus: string, check: (address: string) => void, parent?: AbortSignal) {

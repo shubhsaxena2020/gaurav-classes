@@ -8,7 +8,7 @@ import { Boundary } from "../boundary";
 import type { SourcesCard } from "./events";
 import { defineTool, registerTool, type ToolCtx } from "./tools";
 import { publicUrl } from "./web-fetch";
-import { official, readPage } from "./web-reader";
+import { official, readPage, sourceTitle } from "./web-reader";
 import { search } from "./web-search";
 
 const restricted = /\b(?:(?:phone|mobile|contact)[\s-]*(?:no|numbers?)|(?:his|her|their|\w+'s) (?:address|number)|contact details|home address|email address|passwords?|porn\w*|adult videos?|gambling|betting|movie times|how to (?:hack|harm|kill)|make (?:a )?bomb)\b/i;
@@ -121,7 +121,7 @@ registerTool(defineTool({
       turn.reads.push(read);
       const { title, url: address, quote, official: primary, excerpts, thin } = await read;
       const item = { title, url: address, quote };
-      if (!turn.card.items.some(i => i.url === address)) turn.card.items.push(item);
+      if (!turn.card.items.some(i => i.url === address)) turn.card.items.push({...item,title:sourceTitle(title)});
       const card = turn.sent ? undefined : turn.card;
       turn.sent = true;
       if (card) await Promise.allSettled(turn.reads);
