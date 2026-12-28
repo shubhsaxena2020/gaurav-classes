@@ -172,6 +172,24 @@ it("returns correction hints, handles dates and matches incomplete names", async
   expect((await refreshReport(owner, { tool: "collections", args: {} })).type).toBe("chart");
 });
 
+it("accepts a total under its own column name and keeps a requested list as a list", async () => {
+  const sum = (column: string) => [{ column, fn: "sum" }, { column: "student_id", fn: "count_distinct" }];
+  const owed = [{ column: "balance", op: "gt", value: 0 }];
+  const plain = await read(owner, "fees", { filters: owed, measures: sum("balance") });
+  const named = await read(owner, "fees", { filters: owed, measures: sum("balance"), columns: ["balance", "student_id"], sort: { column: "balance", direction: "desc" } });
+  expect(named.rows).toEqual(plain.rows);
+  expect(named.columns.map(c => c.key)).toEqual(["sum_balance", "count_distinct_student_id"]);
+  // Nothing to order in one total row.
+  expect((await read(owner, "payments", { measures: [{ column: "net", fn: "sum" }], sort: { column: "date" } })).rows).toHaveLength(1);
+  const list = await read(owner, "fees", { filters: owed, columns: ["student", "balance"], measures: sum("balance"), sort: { column: "sum_balance", direction: "desc" } });
+  expect(list.rows).toHaveLength(await number(sql`select count(*) n from enrolments where status='active'`) - (await read(owner, "fees", { filters: [{ column: "balance", op: "lte", value: 0 }] })).rows.length);
+  expect(list.rows.map(r => r.balance)).toEqual(list.rows.map(r => Number(r.balance)).sort((a, b) => b - a));
+  expect(list.rows.reduce((n, r) => n + Number(r.balance), 0)).toBeCloseTo(Number(plain.rows[0].sum_balance), 2);
+  const batches = await read(owner, "fees", { group_by: ["batch"], measures: [{ column: "balance", fn: "sum" }], columns: ["batch", "balance", "student"], sort: { column: "balance", direction: "desc" } });
+  expect(batches.columns.map(c => c.key)).toEqual(["batch", "sum_balance"]);
+  await expect(read(owner, "fees", { measures: sum("balance"), sort: { column: "bogus" } })).rejects.toThrow(/sum_balance/);
+});
+
 it("keeps student names behind the outbound model boundary", async () => {
   const result = await run(owner, "query_data", { dataset: "students", filters: [{ column: "student", op: "is", value: "Aarav" }] });
   if (result.kind !== "answer") throw Error("Missing student");

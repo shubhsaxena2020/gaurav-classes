@@ -212,7 +212,8 @@ it("keeps overdue instalments distinct from the full balances on those accounts"
   const r = await call("query_data",args);
   expect(d.balancePaise).toBeGreaterThan(d.overduePaise);
   expect(r.model).toMatchObject({row_count:d.overdueCount, distinct_students:d.overdueStudentCount,
-    facts:{overdue_only_rupees:d.overduePaise/100,full_balance_including_future_rupees:d.balancePaise/100,
+    facts:{overdue_only_rupees:d.overduePaise/100,full_balance_including_future_rupees:all.balancePaise/100,
+      balance_of_these_students_rupees:d.balancePaise/100,
       overdue_students_before_amount_filters:d.overdueStudentCount,balance_students_before_amount_filters:all.studentCount}});
   const file = await reportDocument(ctx,{tool:"query_data",args});
   expect(file.blocks).toContainEqual(expect.objectContaining({type:"table",rows:[[d.overduePaise/100,d.balancePaise/100]]}));
