@@ -1,3 +1,4 @@
+import { unused } from "../optional";
 import { internalId } from "../work";
 import { z } from "zod";
 import { UserError } from "@/lib/errors";
@@ -6,7 +7,7 @@ import type { ChartCard } from "../events";
 import { defineTool, registerTool, type ToolCtx } from "../tools";
 import type { Column } from "../work";
 import { sum } from "./base";
-import { compare, findColumn, numeric, sort } from "./query";
+import { compare, emptySort, findColumn, numeric, sort } from "./query";
 
 function result(ctx: ToolCtx, ref: string) {
   const data = ctx.results?.get(ref);
@@ -21,11 +22,11 @@ function valueColumn(columns: Column[], name: string) {
 
 const chart = z.strictObject({
   ref: z.string(), kind: z.enum(["bar", "line", "donut", "stacked"]), label: z.string(),
-  values: z.array(z.string()).min(1).max(6), sort: sort.optional(), top: z.number().int().positive().optional(),
+  values: z.array(z.string()).min(1).max(6), sort: z.preprocess(v=>emptySort(v) ? undefined : v,unused(sort)).optional(), top: unused(z.number().int().positive()),
 });
 registerTool(defineTool({
   name: "make_chart", perm: "assistant.use", kind: "read", untrustedText: true, schema: chart,
-  description: "Chart an existing result ref. Choose label and values from its columns. Group repeated labels with query_data first. Top keeps the largest values and combines the rest as Others.",
+  description: "Chart an existing result ref. Choose label and values from its columns. Group repeated labels with query_data first. Dates use lines, groups use bars. Only combine the rest when totals or weighted rates are available.",
   async prepare(ctx, a) {
     const data = result(ctx, a.ref);
     const label = findColumn(data.columns, a.label);
@@ -35,28 +36,28 @@ registerTool(defineTool({
     if (values.some(c => c.type !== type)) throw new UserError("Use one unit per chart.");
     const unit = type === "rupees" || type === "percent" ? type : "count";
     const rows = [...data.rows];
-    if (!rows.length) throw new UserError("No recorded figures to chart.");
+    const source = { tool: "make_chart", args: { ...a, input: data.source } };
+    if (!rows.length) {
+      const title = "No recorded figures for " + data.title;
+      const card: ChartCard = { type: "chart", title, unit, kind: "bar", labels: [], series: [], note: data.basis, asOf: data.asOf, source };
+      return { kind: "answer", card, model: { ref: data.ref, title, count: 0 } };
+    }
     if (rows.some(r => r[label.key] == null || values.some(c => typeof r[c.key] !== "number")))
       throw new UserError("Some labels or values are not recorded. Filter to recorded figures first.");
     if (new Set(rows.map(r => r[label.key])).size !== rows.length) throw new UserError("Labels repeat. Group by " + label.key + " before charting.");
-    if (a.kind === "donut" && values.some(c => rows.some(r => Number(r[c.key]) < 0) || !rows.some(r => Number(r[c.key]) > 0)))
-      throw new UserError("A donut needs non-negative values and a positive total.");
     const dates = label.type === "date" || rows.every(r => /^\d{4}-\d{2}(-\d{2})?$/.test(String(r[label.key])));
-    const kind = dates ? "line" : a.kind === "line" && !dates ? "bar" : a.kind;
-    const cap = kind === "donut" ? 6 : kind === "line" ? 62 : kind === "stacked" ? 8 : Math.floor(8 / values.length);
-    if (cap === 1 && rows.length > 8) throw new UserError("Choose up to four measures for a comparison.");
-    const limit = dates || rows.length <= 8 ? rows.length : Math.min(a.top ?? cap, kind !== "line" && rows.length > cap ? cap - 1 : cap);
-    const additive = unit !== "percent" && !values.some(c => /^(avg_|min_|max_|rank$|batch_average$|rating$)/.test(c.key));
+    const additive = unit !== "percent" && !values.some(c=>c.key==="running_balance") && !values.some(c => /^(avg_|min_|max_|rank$|batch_average$|rating$)/.test(c.key));
     const weights = data.lessonCounts && values.length===1 && ["percent","weighted_percent"].includes(values[0].key)
       ? new Map(rows.map((r,i)=>[r,data.lessonCounts![i]])) : undefined;
-    if (!additive && ((!weights && rows.length > limit) || kind === "donut" || kind === "stacked"))
-      throw new UserError("These figures cannot be added. Use a bar or line chart with a smaller range.");
+    const kind = dates ? "line" : a.kind === "stacked" && additive && values.length > 1 ? "stacked" : "bar";
+    const combine = additive || !!weights;
+    const limit = dates || rows.length <= 8 ? rows.length : Math.min(a.top ?? 8, combine ? 7 : 8);
     const key = a.sort ? findColumn(data.columns, a.sort.column).key : values[0].key;
     if (!dates && (a.sort || rows.length > limit)) rows.sort((aRow, bRow) => compare(aRow[key], bRow[key]) * (a.sort?.direction === "asc" ? 1 : -1));
     const kept = rows.slice(0, limit), rest = rows.slice(limit);
     if (dates) kept.sort((x, y) => compare(x[label.key], y[label.key]));
     const labels = kept.map(r => String(r[label.key]));
-    if (rest.length) labels.push("Others");
+    if (rest.length && combine) labels.push("Others");
     const series = values.map(c => {
       const points = kept.map(r => Number(r[c.key]));
       if (rest.length && weights) {
@@ -68,20 +69,21 @@ registerTool(defineTool({
         }
         if (!(classes>0)) throw new UserError("No counted lessons for the remaining batches.");
         points.push(Math.round(1000*(classes-absent)/classes)/10);
-      } else if (rest.length) points.push(sum(rest.map(r => Number(r[c.key])), type));
+      } else if (rest.length && additive) points.push(sum(rest.map(r => Number(r[c.key])), type));
       return { name: c.label, values: points };
     });
     const total = series.map(s => {
       const n = sum(s.values, type);
       return s.name + " " + (type === "rupees" ? formatINR(Math.round(n * 100)) : n.toLocaleString("en-IN", { maximumFractionDigits: 6 }));
     });
-    const note = rows.length.toLocaleString("en-IN") + " records. " + (additive ? "Total " + total.join(", ") : rows.length + " recorded values per series") + ". " + data.basis;
+    const note = (rest.length && !combine ? limit + " of " + rows.length + " shown. " : "") + rows.length.toLocaleString("en-IN") + " records. " + (additive ? "Total " + total.join(", ") : rows.length + " recorded values per series") + ". " + data.basis;
     const first = values[0], peak = rows.reduce((best,r) => Number(r[first.key]) > Number(best[first.key]) ? r : best);
     const high = Number(peak[first.key]);
     const amount = type === "rupees" ? formatINR(Math.round(high*100)) : high.toLocaleString("en-IN",{maximumFractionDigits:2}) + (type === "percent" ? "%" : "");
-    const title = first.label + " reached " + amount + " · " + peak[label.key];
+    const title = rows.every(r => r[first.key] === high) ? first.label + " · " + amount + (rows.length === 1 ? " in " + peak[label.key] : " in every group")
+      : first.label + " peaked at " + amount + " · " + peak[label.key];
     const card: ChartCard = { type: "chart", title, unit, kind,
-      labels, series, note, asOf: data.asOf, source: { tool: "make_chart", args: { ...a, input: data.source } } };
+      labels, series, note, asOf: data.asOf, source };
     return { kind: "answer", card, model: { ref: data.ref, title: card.title, unit, note, labels, series } };
   },
 }));

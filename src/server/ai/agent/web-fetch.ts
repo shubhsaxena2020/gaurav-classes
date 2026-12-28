@@ -43,7 +43,7 @@ export function bounded<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 export const MAX_BYTES = 4_000_000;
-type Response = { location: string } | { type: string; bytes: Buffer };
+type Response = { location: string } | { type: string; bytes: Buffer; cacheable: boolean };
 function request(url: URL, address: string, signal: AbortSignal): Promise<Response> {
   return new Promise((resolve, reject) => {
     const client = url.protocol === "https:" ? https : http;
@@ -60,7 +60,7 @@ function request(url: URL, address: string, signal: AbortSignal): Promise<Respon
         return resolve({ location: res.headers.location });
       }
       // Multi-page recruitment notices regularly exceed the HTML budget.
-      const limit = type === "application/pdf" ? 10_000_000 : MAX_BYTES;
+      const limit = type === "application/pdf" ? 15_000_000 : MAX_BYTES;
       if (status !== 200 || Number(res.headers["content-length"]) > limit ||
         !["text/html", "application/xhtml+xml", "text/plain", "application/pdf"].includes(type)) {
         res.destroy();
@@ -74,7 +74,8 @@ function request(url: URL, address: string, signal: AbortSignal): Promise<Respon
         if (size > limit) return res.destroy(Error("Page too large"));
         chunks.push(chunk);
       });
-      res.on("end", () => resolve({ type, bytes: Buffer.concat(chunks) }));
+      const cacheable = !/\b(?:private|no-store|no-cache)\b/i.test(res.headers["cache-control"] ?? "");
+      res.on("end", () => resolve({ type, bytes: Buffer.concat(chunks), cacheable }));
     }).on("error", reject);
   });
 }

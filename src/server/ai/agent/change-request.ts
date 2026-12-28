@@ -8,7 +8,7 @@ export function reviewPreview(preview: PreviewLines, sources: Set<string>) {
 }
 
 const words = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ");
-const factors: Record<string, number> = { hundred: 100, thousand: 1000, k: 1000, lakh: 100000, crore: 100000 };
+const factors: Record<string, number> = { hundred: 100, thousand: 1000, k: 1000, lakh: 100000, crore: 10000000 };
 
 /** Compare a proposed rupee value, including the scale, without interpreting the request. */
 export function amountGiven(text: string, amount: number) {
@@ -22,6 +22,12 @@ export function amountGiven(text: string, amount: number) {
 
 const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const contains = (text: string, value: string) => (" " + plain(text) + " ").includes(" " + plain(value) + " ");
+
+/** Text other people will read, which the person did not type themselves. */
+export function writtenByAssistant(args: object, user: string): boolean {
+  return Object.entries(args).some(([key, value]) => value && typeof value === "object" ? writtenByAssistant(value, user) :
+    /^(?:body|message|text)$/.test(key) && typeof value === "string" && !!value.trim() && !contains(user, value));
+}
 
 /** Only arguments supplied by the model are checked, never server-resolved ids or defaults. */
 export function foreignField(args: object, user: string, sources: string[]): string | undefined {

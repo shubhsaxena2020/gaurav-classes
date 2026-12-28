@@ -107,3 +107,29 @@ it("shares the competing request limit across users of a branch", async () => {
   stop.abort();
   await end;
 });
+
+it("stops a completely silent assistant after twenty seconds, even when both routes stall", async () => {
+  vi.useFakeTimers();
+  const signals: AbortSignal[] = [];
+  const client = openAiChat({ baseUrl: "https://main.test", apiKey: "fixture", model: "main" }, async (_, init) => {
+    const signal = init!.signal!;
+    signals.push(signal);
+    return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+  });
+  const result = expect(client.chat([], { feature: "assistant" })).rejects.toThrow(/timeout/i);
+  await vi.advanceTimersByTimeAsync(19999);
+  expect(signals).toHaveLength(2);
+  expect(signals.every(s => !s.aborted)).toBe(true);
+  await vi.advanceTimersByTimeAsync(1);
+  await result;
+  expect(signals.every(s => s.aborted)).toBe(true);
+});
+
+it("discards a truncated answer and returns the complete backup", async () => {
+  vi.stubEnv("AI_FALLBACK_MODEL", "backup");
+  const client = openAiChat({ baseUrl: "https://main.test", apiKey: "fixture", model: "main" }, async (_, init) => {
+    const main = JSON.parse(String(init?.body)).model === "main";
+    return Response.json({ choices: [{ finish_reason: main ? "length" : "stop", message: { content: main ? "Half" : "Complete" } }] });
+  });
+  expect((await client.chat([])).content).toBe("Complete");
+});

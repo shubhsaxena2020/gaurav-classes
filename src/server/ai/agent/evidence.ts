@@ -1,4 +1,5 @@
 import { datePattern, day } from "./web-dates";
+import { official } from "./web-reader";
 import type { WorkResult } from "./work";
 
 export function numericColumns(results: WorkResult[]) {
@@ -28,6 +29,13 @@ export function recordClaim(reply: string) {
     || (datePattern.test(text) && /\b(?:due|payable|scheduled|paid)\b/i.test(text));
 }
 
+// The front page of a known exam body is no invented address. Pages inside it must have been read.
+function home(address: string) {
+  if (!URL.canParse(address)) return false;
+  const url = new URL(address);
+  return url.protocol === "https:" && url.href === url.origin + "/" && official(url.hostname);
+}
+
 export function cleanLinks(text: string, links: string[], supplied = "") {
   const safe = new Set(links);
   for (const url of supplied.match(/https?:\/\/[^\s<>)\]]+/gi) ?? []) {
@@ -37,10 +45,13 @@ export function cleanLinks(text: string, links: string[], supplied = "") {
     safe.add(new URL(address).href);
   }
   return text.split("\n").map(line => {
-    const plain = line.replace(/!?\[([^\]\n]*)\]\(([^)\n]*)\)/g, (whole, label, url) => safe.has(url) ? whole : label);
-    const cleaned = plain.replace(/(?:https?:\/\/|sandbox:|file:\/\/|www\.|\/mnt\/data\/|\/api\/assistant\/files\/)[^\s<>)\]]+/gi,
-      url => safe.has(url.replace(/[.,;!?]+$/, "")) ? url : "");
-    return cleaned !== line && /:\s*$/.test(cleaned) ? "" : cleaned.trimEnd();
+    const plain = line.replace(/!?\[([^\]\n]*)\]\(([^)\n]*)\)/g, (whole, label, url) => safe.has(url) || home(url) ? whole : label);
+    const cleaned = plain.replace(/(?:\*\*)?(?:https?:\/\/|sandbox:|file:\/\/|www\.|\/mnt\/data\/|\/api\/assistant\/files\/)[^\s<>)\]]+/gi,
+      url => {
+        const address = url.replace(/^\*\*|[.,;!?*]+$/g, "");
+        return safe.has(address) || home(address) ? url : "";
+      });
+    return cleaned !== line && /:[\s*_]*$/.test(cleaned) ? "" : cleaned.trimEnd();
   }).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
@@ -58,9 +69,15 @@ export function checkPages(answer: string, pages: PageEvidence[]) {
   const rows = pages.flatMap(p => p.text.split(/\n|(?<=[.!?])\s+/).map(row =>
     ({ url: p.url, numbers: new Set(figures(row)), terms: new Set(words(row)) })));
   const unknown = new Set<string>();
-  const text = answer.split("\n").flatMap(line => {
+  // Name a page where the figures change to it, not on every line. A link inside a table row would break the table.
+  let last = "", table = new Set<string>();
+  const links = (urls: Iterable<string>) => Array.from(urls, url => "[Source](" + url + ")");
+  const text = [...answer.split(/\n|(?<=[.!?])\s+(?=[A-Z*])/), ""].flatMap(line => {
+    const row = /^\s*\|/.test(line), ended = !row && table.size ? ["", ...links(table), ""] : [];
+    if (!row) table = new Set();
+    if (ended.length && !line.trim()) return ended;
     const numbers = figures(line.replace(/^\s*\d+[.)]\s+/, ""));
-    if (!numbers.length) return [line];
+    if (!numbers.length) return [...ended, line];
     const terms = words(line);
     const focus = terms.filter(w => /^(date|deadline|last|closing|start|opening|vacancy|fees?|cost|charge|amount)$/.test(w));
     const cited = new Set<string>();
@@ -68,10 +85,12 @@ export function checkPages(answer: string, pages: PageEvidence[]) {
       const hit = rows.find(row => row.numbers.has(n) &&
         (!focus.length || focus.some(t => row.terms.has(t))) &&
         (!terms.length || terms.some(t => row.terms.has(t))));
-      if (!hit) { unknown.add(n); return []; }
-      if (!line.includes(hit.url)) cited.add(hit.url);
+      if (!hit) { unknown.add(n); return ended; }
+      if (!line.includes(hit.url) && hit.url !== last) cited.add(hit.url);
+      last = hit.url;
     }
-    return [[line, ...Array.from(cited, url => "[Source](" + url + ")")].join(" ")];
+    if (row) { for (const url of cited) table.add(url); return [line]; }
+    return [...ended, [line, ...links(cited)].join(" ")];
   }).join("\n").trim();
   return { text, unknown: [...unknown] };
 }
@@ -90,4 +109,19 @@ export function indianMoney(text: string) {
     const amount = Number(digits.replaceAll(",", ""));
     return Number.isSafeInteger(amount) ? currency + amount.toLocaleString("en-IN") : all;
   });
+}
+
+/** A refused aggregation may still have individual rows that can be compared honestly. */
+export function rowBars(data: WorkResult, label: string, values: string[]): import("./events").ChartCard | undefined {
+  const axis = data.columns.find(c => c.key === label && (c.type === "text" || c.type === "date"));
+  const column = data.columns.find(c => c.key === values[0] && ["rupees", "percent", "number"].includes(c.type));
+  if (!axis || /(^|_)id$/i.test(axis.key) || !column || values.length !== 1) return;
+  const key = column.key;
+  const rows = data.rows.filter(r => r[label] && typeof r[key] === "number");
+  if (!rows.length || new Set(rows.map(r => r[label])).size !== rows.length) return;
+  const top = rows.sort((a,b) => Number(b[key]) - Number(a[key])).slice(0, 10);
+  return { type: "chart", kind: "bar", title: column.label + " · " + top.length + " of " + data.rows.length + " shown",
+    unit: column.type === "number" ? "count" : column.type === "rupees" ? "rupees" : "percent",
+    labels: top.map(r => String(r[label])), series: [{ name: column.label, values: top.map(r => Number(r[key])) }],
+    note: data.basis, asOf: data.asOf };
 }

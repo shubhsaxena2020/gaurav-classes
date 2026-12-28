@@ -178,7 +178,7 @@ describe("H1: the assistant sends no student name, phone or e-mail (exact outbou
 
   it("a model reply that echoes a reference is shown to the user with the real name", async () => {
     const llm = spy(
-      call("find_students", { query: "Aarav" }),
+      call("person_report", { name: "Aarav", kind: "student" }),
       (m) => {
         const tool = [...m].reverse().find((x) => x.role === "tool");
         const ref = /\[STU_[a-z]{5}_\d+\]/.exec(tool && "content" in tool ? String(tool.content) : "")?.[0] ?? "?";
@@ -250,18 +250,18 @@ describe("H1: MCQ drafts and fee reminders", () => {
 
 describe("M1: text other people wrote is marked, kept out of write planning and out of later turns", () => {
   it("attendance and batch lookups allow a requested change with a review warning", async () => {
-    for (const read of [call("attendance_status", { batch: "Class 10 Morning" }), call("list_batches", {})]) {
+    for (const read of [call("query_data", { dataset: "attendance" }), call("query_data", { dataset: "batches" })]) {
       const llm = spy(read, call("mark_attendance", { batch: "Class 10 Morning", absent: ["Aarav"] }), say("done"));
       const r = await runTurn(ctx(adminGeeta, llm), "who is absent in Class 10 Morning and mark Aarav absent");
-      expect(r.cards.find(c => c.type === "preview")?.preview.warnings).toContain("Check these details against your request before confirming.");
+      expect(r.cards.find(c => c.type === "preview")?.preview.lines).toContainEqual(expect.objectContaining({ label: "Sources" }));
     }
   });
 
   it("a result, error or question that quotes a student name taints the turn whatever the tool author flagged", async () => {
-    // fee_dues for one student is not flagged untrustedText, but its answer carries the stored name.
-    const llm = spy(call("fee_dues", { student: "Aarav" }), call("post_notice", { title: "Hello all", body: "Hello everyone here", target: "batch", batch: "Class 10 Morning" }), say("done"));
+    // A person report is not flagged as other people's text, but its answer carries the stored name.
+    const llm = spy(call("person_report", { name: "Aarav", kind: "student" }), call("post_notice", { title: "Hello all", body: "Hello everyone here", target: "batch", batch: "Class 10 Morning" }), say("done"));
     const r = await runTurn(ctx(adminGeeta, llm), "fees of the first student then post a notice to Class 10 Morning");
-    expect(r.cards.find(c => c.type === "preview")?.preview.warnings).toBeDefined();
+    expect(r.cards.find(c => c.type === "preview")?.preview.lines).toContainEqual(expect.objectContaining({ label: "Wording" }));
   });
 
   it("a name the user typed themselves does not taint (a normal write still works)", async () => {
@@ -272,8 +272,8 @@ describe("M1: text other people wrote is marked, kept out of write planning and 
 
   it("an answer from a tainted turn returns as delimited data on the next turn", async () => {
     await clearHistory(db, adminGeeta.userId);
-    const first = spy(call("attendance_status", { batch: "Class 10 Morning" }), say("SECRET-FROM-TAINTED-TURN absent: someone"));
-    await runTurn(ctx(adminGeeta, first), "attendance of Class 10 Morning");
+    const first = spy(call("person_report", { name: "Aarav", kind: "student" }), say("SECRET-FROM-TAINTED-TURN absent: someone"));
+    await runTurn(ctx(adminGeeta, first), "how is Aarav doing");
     const shown = await chatHistory(db, adminGeeta.userId);
     expect(shown.at(-1)?.content).toContain("SECRET-FROM-TAINTED-TURN");
     expect((await db.select().from(s.aiChatMessages).where(and(eq(s.aiChatMessages.userId, adminGeeta.userId), eq(s.aiChatMessages.role, "assistant"))))[0].tainted).toBe(true);
@@ -338,7 +338,9 @@ describe("English only", () => {
     expect(p).toMatch(/Always reply in clear, simple English/);
     expect(p).not.toMatch(/Never switch to Hinglish|language of the user|'aaj'|'kal'|Devanagari/);
     const defs = JSON.stringify(toolDefs(allTools()));
-    expect(defs).not.toMatch(/hinglish|"hi"|language/i);
+    // The one language choice is for the column headings of a file, when the person asks for it.
+    expect(defs).not.toMatch(/hinglish/i);
+    expect(defs.replace(/"heading_language":\{[^}]*\}/g, "")).not.toMatch(/"hi"/);
   });
 
   it("the generator accepts English only", async () => {

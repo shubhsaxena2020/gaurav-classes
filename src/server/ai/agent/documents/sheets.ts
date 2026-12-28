@@ -62,12 +62,12 @@ export async function xlsx(doc: DocumentSpec): Promise<Output> {
     const name = (index + 1 + " " + data.title).replace(/[:\\/?*[\]']/g, " ").slice(0, 31).trim();
     const ws = book.addWorksheet(name, { views: [{ state: "frozen", ySplit: 3, xSplit: data.register ? 1 : 0, showGridLines: false }],
       pageSetup: { paperSize: doc.paperSize === "legal" ? 5 : 9,
-        margins: { top: .65 + m, bottom: .7 + m, left: .5 + m, right: .5 + m, header: .3 + m, footer: .3 + m },
+        margins: { top: .65 + m, bottom: .7 + m, left: .5 + m, right: .5 + m, header: .43 + m, footer: .43 + m },
         orientation: (doc.landscape ?? (data.chart || data.labels.length > 5)) ? "landscape" : "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: doc.onePage ? 1 : 0, printTitlesRow: "1:3" } });
     if (data.chart && data.rows.length) charts.push({ grid: data.chart, index: index + 1, sheet: name });
     const n = data.labels.length;
     ws.headerFooter.oddFooter = "&L" + centre.replaceAll("&", "&&") +
-      (doc.signature ? "&C" + doc.signature.replaceAll("&", "&&") + " __________" : "") + "&R&P / &N";
+      (doc.signature ? "&C" + doc.signature.replaceAll("&", "&&") + " __________" : "") + "&RPage &P of &N";
     if (typeof logo === "number") ws.addImage(logo, { tl: { col: 0, row: 0 }, ext: { width: 36, height: 36 } });
     ws.columns = data.labels.map((label, i) => {
       if (data.register && i) return { width: 5.5 };
@@ -120,11 +120,11 @@ export async function xlsx(doc: DocumentSpec): Promise<Output> {
     ws.eachRow((row, r) => {
       if (r < 3) return;
       const header = r === 3, bold = header || subtotals.has(r) || !!total && r === ws.rowCount;
-      row.height = header ? 26 : doc.onePage ? 17 : 21;
+      row.height = header ? 26 : doc.onePage ? 17 : 20;
       data.units.forEach((u, i) => {
         const cell = row.getCell(i + 1);
         const len = typeof cell.value === "string" ? cell.value.length : 0;
-        row.height = Math.min(409, Math.max(row.height, Math.ceil(len / (ws.getColumn(i + 1).width! - 4)) * 17 + 5));
+        row.height = Math.min(409, Math.max(row.height, Math.ceil(len / (ws.getColumn(i + 1).width! - 4)) * 16 + 4));
         cell.font = { name: header && /[\u0900-\u097f]/.test(String(cell.value)) ? "Nirmala UI" : "Calibri", size: doc.onePage ? 10 : 11, bold, color: { argb: header ? "FFFFFFFF" : "FF173454" } };
         cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: header ? "FF174660" : bold ? "FFD5F2EA" : r % 2 ? "FFEEF4F7" : "FFFFFFFF" } };
         cell.alignment = data.register && i ? { vertical: "middle", horizontal: "center", shrinkToFit: true } :

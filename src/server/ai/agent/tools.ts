@@ -1,3 +1,4 @@
+import { choice, unused } from "./optional";
 import { displayDates } from "./display-text";
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
@@ -18,7 +19,7 @@ import type { ChatLlm, ToolDef } from "./llm";
 import { resolveBatch, resolveBranch, resolveRoster, resolveStudent, type Clarify } from "./resolve";
 
 export type Card = { type: "result"; title: string; text?: string; columns?: string[]; rows?: string[][] };
-export type PreviewLines = { title: string; lines: { label: string; value: string }[]; warnings?: string[] };
+export type PreviewLines = { historyDetails?: boolean; title: string; lines: { label: string; value: string }[]; warnings?: string[] };
 export type Prepared =
   | { kind: "answer"; model: unknown; summary?: string; card?: Card | import("./events").RichCard }
   | ({ kind: "clarify" } & Omit<Clarify, "clarify">)
@@ -132,7 +133,7 @@ const topDues = defineTool({
   kind: "read",
   // Student names are untrusted. No phone numbers are returned.
   untrustedText: true,
-  schema: z.object({ top: z.number().int().min(1).max(20).optional().describe("How many students to list (default 5)"), branch: z.string().optional().describe("Branch name; leave out for every branch the user can see") }),
+  schema: z.object({ top: unused(z.number().int().min(1).max(20)).describe("How many students to list (default 5)"), branch: z.string().optional().describe("Branch name; leave out for every branch the user can see") }),
   async prepare(ctx, a) {
     let branchId: string | undefined;
     let label = "all your branches";
@@ -306,7 +307,7 @@ const recordFee = defineTool({
   kind: "write",
   schema: z.object({
     student: z.string().min(1),
-    amountRupees: z.number().positive().optional(),
+    amountRupees: unused(z.number().positive()),
     mode: z.enum(["cash", "upi", "bank", "cheque"]),
     batch: z.string().optional().describe("Batch, when the student is in more than one"),
     receivedOn: date.optional().describe("Date the money came; default today"),
@@ -435,7 +436,7 @@ const postNotice = defineTool({
     target: z.enum(["all", "branch", "batch"]),
     branch: z.string().optional(),
     batch: z.string().optional(),
-    category: z.enum(ANNOUNCEMENT_CATEGORIES).optional(),
+    category: choice(ANNOUNCEMENT_CATEGORIES),
   }),
   async prepare(ctx, a) {
     let branchId = "";

@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb, type DB } from "@/db";
-import { agentWork, aiChatMessages, testQuestions, tests as exams } from "@/db/schema";
+import { agentWork, aiChatMessages, enrolments, students, testQuestions, tests as exams } from "@/db/schema";
 import { DEMO_IDS } from "@/db/seed";
 import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope, type Scope } from "@/server/scope";
@@ -10,6 +10,8 @@ import { clearHistory } from "@/server/ai/agent/loop";
 import { attachment, saveAttachment } from "@/server/ai/agent/files";
 import { toolByName, toolDefs } from "@/server/ai/agent/tools";
 import { WorkResults } from "@/server/ai/agent/work";
+import { findFiles } from "@/server/ai/agent/documents/history";
+import { startReports, reportsPage, runReports } from "@/server/ai/agent/documents/bulk";
 import { download } from "@/server/ai/agent/documents/download";
 import { letterhead, saveLetterhead } from "@/server/ai/agent/documents/letterhead";
 import { createFile } from "@/server/ai/agent/documents/store";
@@ -49,6 +51,49 @@ beforeAll(async () => {
 });
 
 describe("private assistant downloads", () => {
+  it("finds only the maker’s available downloads on the requested day in India", async () => {
+    const card = await createFile(ctx(owner), { ...file, title: "Fee list" }, "csv");
+    const id = card.href.split("/").pop()!;
+    const end = new Date();
+    end.setUTCHours(18, 29, 59, 0);
+    await db.update(agentWork).set({ createdAt: end }).where(eq(agentWork.id, id));
+    const day = end.toISOString().slice(0, 10);
+    expect((await findFiles(ctx(owner), "fee list", day, day))[0].href).toBe(card.href);
+    expect((await findFiles(ctx(owner), "fee list"))[0].href).toBe(card.href);
+    await expect(findFiles(ctx(teacher), "fee list", day, day)).rejects.toThrow(/No available/);
+    await db.update(agentWork).set({ createdAt: new Date(+end + 1000) }).where(eq(agentWork.id, id));
+    await expect(findFiles(ctx(owner), "fee list", day, day)).rejects.toThrow(/No available/);
+  });
+
+  it("restores paused report progress for the owner alone", async () => {
+    await expect(startReports(ctx(teacher))).rejects.toThrow();
+    const link = await startReports(ctx(owner));
+    const id = link.href.split("/").pop()!;
+    vi.mocked(getUser).mockResolvedValue({ ...(await loadAuthedUser(db, owner.userId))!, sessionId: "demo" });
+    expect((await get(id)).headers.get("content-type")).toBe("application/pdf");
+    expect(await (await get(id, "?view=1")).text()).toContain("reports ready");
+    expect((await get(id, "?batch=0")).status).toBe(404);
+    expect(await reportsPage(db, teacher, id, null, "stop")).toBeNull();
+    expect(await reportsPage(db, owner, id, "0")).toBeNull();
+    expect((await reportsPage(db, owner, id, null, "stop"))?.status).toBe(303);
+    expect(await (await reportsPage(db, owner, id, null))?.text()).toContain("Paused");
+    await reportsPage(db, owner, id, null, "continue");
+    expect(await (await reportsPage(db, owner, id, null))?.text()).toContain(">Stop<");
+    await runReports(db, id, owner.userId);
+    const batch = await get(id, "?batch=0");
+    expect(batch.headers.get("content-type")).toBe("application/pdf");
+    expect(Buffer.from(await batch.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
+    const zip = await get(id, "?batch=0&zip=1");
+    expect(zip.headers.get("content-type")).toBe("application/zip");
+    const pages = Object.entries(unzipSync(new Uint8Array(await zip.arrayBuffer())));
+    expect(pages.length).toBeGreaterThan(0);
+    for (const [name, bytes] of pages) {
+      expect(name).toMatch(/\.pdf$/);
+      expect(strFromU8(bytes.slice(0, 5))).toBe("%PDF-");
+    }
+    expect(await reportsPage(db, teacher, id, "0", undefined, true)).toBeNull();
+  });
+
   it("keeps letterhead scoped to the managed centre and can clear it", async () => {
     const form = new FormData();
     form.set("branch", DEMO_IDS.geeta);
@@ -273,6 +318,34 @@ describe("private assistant downloads", () => {
     expect((await get(id)).status).toBe(404);
     expect(await db.select().from(agentWork).where(eq(agentWork.id, id))).toHaveLength(0);
   });
+  it("keeps the original PDF after a week, a rename and departure, then blocks a revoked maker", async () => {
+    const id = DEMO_IDS.stuAarav;
+    const [person] = await db.select().from(students).where(eq(students.id, id));
+    const [membership] = await db.select().from(enrolments).where(eq(enrolments.studentId, id));
+    const card = await createFile(ctx(teacher), { ...file, title: person.name, blocks: [{ type: "paragraph", text: membership.status }] }, "pdf");
+    const key = card.href.split("/").pop()!;
+    const load = async () => Buffer.from(await (await download(db, teacher, key, false))!.arrayBuffer());
+    const initial = await load();
+    expect(initial.subarray(0, 5).toString()).toBe("%PDF-");
+    try {
+      await db.update(agentWork).set({ createdAt: new Date(Date.now() - 7 * 86400000) }).where(eq(agentWork.id, key));
+      expect((await load()).equals(initial)).toBe(true);
+      await db.update(students).set({ name: "Updated sample" }).where(eq(students.id, id));
+      expect((await load()).equals(initial)).toBe(true);
+      await db.update(enrolments).set({ status: "dropped" }).where(eq(enrolments.id, membership.id));
+      expect((await load()).equals(initial)).toBe(true);
+      vi.mocked(getUser).mockResolvedValue({ ...(await loadAuthedUser(db, teacher.userId))!, sessionId: "demo" });
+      await setSwitch(db, owner, DEMO_IDS.geeta, "assistant", false);
+      const denied = await get(key);
+      expect(denied.status).toBe(404);
+      expect(await denied.text()).toContain("no longer have access");
+    } finally {
+      vi.mocked(getUser).mockResolvedValue(null);
+      await setSwitch(db, owner, DEMO_IDS.geeta, "assistant", true);
+      await db.update(enrolments).set({ status: membership.status }).where(eq(enrolments.id, membership.id));
+      await db.update(students).set({ name: person.name }).where(eq(students.id, id));
+    }
+  });
   it("enforces expiry on read, cleans up on the next write and excludes revoked access", async () => {
     const id = (await createFile(ctx(teacher), file, "csv")).href.split("/").pop()!;
     expect((await download(db, teacher, id, true))?.headers.get("Content-Disposition")).toContain("attachment;");
@@ -442,8 +515,10 @@ describe("private assistant downloads", () => {
     expect(p.questions.every(q => !q.solution)).toBe(true);
     const key = await loadPaper(ctx(teacher), { type: "questions", test: t.id, key_only: true });
     expect(key.questions.every(q => !!q.solution)).toBe(true);
-    const pair = await makeFile({ ...ctx(teacher), userText: "paper with answer key" },
-      { format: "pdf", title: "Paper", blocks: [{ type: "questions", test: t.id, with_answers: true }] });
+    const emit = vi.fn();
+    const pair = await makeFile({ ...ctx(teacher), emit, userText: "paper with answer key and OMR" },
+      { format: "pdf", title: "Paper", blocks: [{ type: "questions", test: t.id, with_answers: true, answer_sheet: true }] });
+    expect(emit).toHaveBeenCalledWith({ type: "card", card: expect.objectContaining({ title: "OMR answer sheet", parts: 1 }) });
     if (!("answerKey" in pair)) throw Error("Missing separate key");
     expect(pair.answerKey.href).not.toBe(pair.href);
     expect(pair.answerKey.name).toMatch(/Answer key/);

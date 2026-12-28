@@ -1,5 +1,9 @@
+import { paymentModeEnum } from "@/db/schema";
 import { displayDates } from "../display-text";
 import { internalId } from "../work";
+import { choice, unused } from "../optional";
+import { compare, findColumn, sort } from "../datasets/query";
+import { sum } from "../datasets/base";
 import { z } from "zod";
 import { UserError } from "@/lib/errors";
 import { formatDate, formatINR, isRealDate, todayIST } from "@/lib/money";
@@ -7,84 +11,95 @@ import type { Cell, CellType, Column, WorkResult, WorkResults } from "../work";
 import { templates, officeBlocks } from "./templates";
 import { printLayout, type PrintLayout } from "./stationery";
 
+// Ignore an unselected optional group, but preserve explicit edit: {} (change format only).
+function emptyGroup(value: unknown): boolean {
+  if (Array.isArray(value)) return !value.length;
+  if (value && typeof value === "object") return Object.values(value).every(emptyGroup);
+  return value == null || value === "" || value === "auto" || value === false || value === 0;
+}
+const group = <T extends z.ZodType>(field: T) => z.preprocess(value => emptyGroup(value) ? undefined : value, field.optional()).optional();
+
 const short = z.string().trim().min(1).max(180);
 const labelsList = z.array(short).min(1).max(24);
 const ref = z.string().trim().regex(/^R\d+$/i);
 const kinds = z.enum(["bar", "line", "donut", "stacked"]);
-const section = z.strictObject({ subject: short, chapter: short.optional(), count: z.number().int().min(1).max(100),
-  marks: z.number().positive().max(100).optional(), negative: z.number().min(0).max(100).optional() });
+const section = z.strictObject({ subject: short, chapter: unused(short), count: z.number().int().min(1).max(100),
+  marks: unused(z.number().positive().max(100)), negative: z.number().min(0).max(100).optional() });
 const stat = z.strictObject({ label: short, ref, measure: short.describe("count, sum:column, avg:column, min:column or max:column") });
 export const formats = z.enum(["pdf", "xlsx", "docx", "pptx", "csv"]);
 export type Format = z.infer<typeof formats>;
 export const fileSpec = z.strictObject({
   format: formats, title: short, subtitle: z.string().max(400).optional(),
-  paper_size: z.enum(["A4", "legal"]).optional(), extra_margin_mm: z.number().min(0).max(20).optional(),
+  paper_size: choice(["A4", "legal"]), extra_margin_mm: z.number().min(0).max(20).optional(),
   one_page: z.boolean().optional().describe("Require one printable page. Prefer PDF for a handout."),
-  heading_language: z.enum(["en", "hi"]).optional().describe("Language of column headings only"),
-  example: z.strictObject({
-    file: z.number().int().positive().optional(), sheet: z.number().int().positive().optional(),
-    header: z.number().int().positive().optional(), headings: z.array(short).min(1).max(32).optional(),
+  heading_language: choice(["en", "hi"]).describe("Language of column headings only"),
+  example: group(z.strictObject({
+    file: unused(z.number().int().positive()), sheet: unused(z.number().int().positive()),
+    header: unused(z.number().int().positive()), headings: unused(z.array(short).min(1).max(32)),
     fill: z.boolean().optional(),
-  }).optional().describe("Match an attached example. Use read_attachment first. File, sheet and heading row start at 1. For a PDF or photo copy headings in order. For fill use the original xlsx or docx format and fill true. Use one ungrouped centre table with all needed columns."),
+  })).describe("Match an attached example. Use read_attachment first. File, sheet and heading row start at 1. For a PDF or photo copy headings in order. For fill use the original xlsx or docx format and fill true. Use one ungrouped centre table with all needed columns."),
   landscape: z.boolean().optional(), half_page: z.boolean().optional().describe("Two fee reminders per A4 page"),
   address: z.boolean().optional().describe("Include the centre address from branch settings"),
-  layout: z.enum(["certificate", "form", "notice", "letter", "receipt", "poster"]).optional(),
+  layout: choice(["certificate", "form", "notice", "letter", "receipt", "poster"]),
   blank: z.boolean().optional().describe("Only for an explicitly requested blank timetable"),
-  slide_limit: z.number().int().min(2).max(200).optional(),
+  slide_limit: unused(z.number().int().min(2).max(200)),
   blocks: z.array(z.discriminatedUnion("type", [
     z.strictObject({ type: z.literal("heading"), text: short }),
     z.strictObject({ type: z.literal("paragraph"), text: z.string().max(8000) }),
     z.strictObject({ type: z.literal("list"), items: z.array(z.string().max(800)).min(1).max(100) }),
-    z.strictObject({ type: z.literal("table"), ref, columns: z.array(short).min(1).max(32).optional(), caption: short.optional(),
-      register_month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional().describe("YYYY-MM for a blank daily attendance register with names"),
-      max_rank: z.number().int().positive().optional().describe("Keep every student up to this rank, including ties"),
-      blank_columns: labelsList.optional(), unpaid_only: z.boolean().optional(), sort_by: short.optional(), descending: z.boolean().optional() }),
-    z.strictObject({ type: z.literal("fields"), labels: labelsList, values: z.array(z.string().trim().max(180)).max(24).optional() }),
+    z.strictObject({ type: z.literal("table"), ref, columns: unused(z.array(short).min(1).max(32)), caption: unused(short),
+      register_month: unused(z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)).describe("YYYY-MM for a blank daily attendance register with names"),
+      max_rank: unused(z.number().int().positive()).describe("Keep every student up to this rank, including ties"),
+      blank_columns: unused(labelsList), unpaid_only: z.boolean().optional(), sort_by: unused(short), descending: z.boolean().optional() }),
+    z.strictObject({ type: z.literal("fields"), labels: labelsList, values: unused(z.array(z.string().trim().max(180)).max(24)) }),
     z.strictObject({ type: z.literal("signatures"), labels: labelsList }),
     z.strictObject({ type: z.literal("blank_table"), caption: short, columns: labelsList, rows: z.number().int().min(1).max(500) }),
-    z.strictObject({ type: z.literal("chart"), ref, kind: kinds, label: short, values: z.array(short).min(1).max(6) }),
+    z.strictObject({ type: z.literal("chart"), ref, kind: kinds, label: short, values: z.array(short).min(1).max(6),
+      sort: z.preprocess(v => v && typeof v === "object" && "column" in v && !v.column ? undefined : v, unused(sort)).optional(), top: unused(z.number().int().positive()) }),
     z.strictObject({ type: z.literal("stats"), items: z.array(stat).min(1).max(24) }),
     z.strictObject({ type: z.literal("person_report"), ref, for_parents: z.boolean().optional().describe("Student progress to share with a family, without staff or finance details") }),
     z.strictObject({ type: z.enum(templates), ref }),
-    z.strictObject({ type: z.literal("centre_report"), date: z.string().refine(isRealDate).optional() }),
-    z.strictObject({ type: z.literal("parents_meeting"), date: z.string().refine(isRealDate).optional().describe("Meeting date as YYYY-MM-DD when given") }),
+    z.strictObject({ type: z.literal("centre_report"), date: unused(z.string().refine(isRealDate)) }),
+    z.strictObject({ type: z.literal("parents_meeting"), date: unused(z.string().refine(isRealDate)).describe("Meeting date as YYYY-MM-DD when given") }),
     z.strictObject({ type: z.literal("my_progress") }).describe("Full report for the signed-in learner or linked child"),
-    z.strictObject({ type: z.literal("questions"), test: short.optional().describe("Saved test title or ID"),
-      bank: section.partial().extend({ batch: short, bilingual: z.boolean().optional().describe("Bank only, English and Hindi side by side"), pattern: z.literal("SSC CGL Tier 1").optional(),
-        sections: z.array(section).min(1).max(12).optional(), minutes: z.number().int().min(1).max(600).optional() }).optional(),
+    z.strictObject({ type: z.literal("questions"), batch: unused(short), test: unused(short).describe("Saved test title or ID"),
+      bank: group(section.partial().extend({ subject: unused(short), count: unused(section.shape.count), batch: short, bilingual: z.boolean().optional().describe("Bank only, English and Hindi side by side"), pattern: choice(["SSC CGL Tier 1"]),
+        sections: unused(z.array(section).min(1).max(12)), minutes: unused(z.number().int().min(1).max(600)) })),
       with_answers: z.boolean().optional().describe("Also deliver a separate answer key. Never puts answers in the paper."),
-      sets: z.array(z.enum(["A", "B", "C", "D"])).min(1).max(4).optional(), rough_work: z.boolean().optional(),
-      answer_sheet: z.boolean().optional(), key_only: z.boolean().optional().describe("Make a separate staff answer key with solutions") }),
+      sets: unused(z.array(z.enum(["A", "B", "C", "D"])).min(1).max(4)), rough_work: z.boolean().optional(),
+      omr_only: z.boolean().optional(), answer_sheet: z.boolean().optional(), key_only: z.boolean().optional().describe("Make a separate staff answer key with solutions") }),
     z.strictObject({ type: z.literal("page_break") }),
   ])).min(1).max(80),
 });
 export type Spec = z.infer<typeof fileSpec>;
 export const fileRequest = fileSpec.partial({ format: true, title: true, blocks: true }).extend({
-  find_file: z.strictObject({ title: short, date: z.string().refine(isRealDate), refresh: z.boolean().optional() })
-    .optional().describe("Find my original download by title keywords and creation date in India. Set refresh to also remake it with current records."),
-  preset: z.enum(["salary_sheet", "wall_ranks", "cash_day", "week_timetable", "monthly_register", "parents_meeting", "centre_report"]).optional()
+  title: unused(short), format: choice(formats.options), blocks: unused(fileSpec.shape.blocks),
+  find_file: group(z.strictObject({ title: short, date: unused(z.string().refine(isRealDate)), from: unused(z.string().refine(isRealDate)), to: unused(z.string().refine(isRealDate)), refresh: z.boolean().optional() }))
+    .describe("Find my original download by title keywords. Optional date or from/to in India. Set refresh to also remake it with current records."),
+  preset: choice(["salary_sheet", "wall_ranks", "winner_certificates", "cash_day", "week_timetable", "monthly_register", "id_cards", "dues_by_batch", "balance_letters", "parents_meeting", "centre_report", "student_reports", "fee_statement", "homework_list", "previous_answer"])
     .describe("Ready-made reports. No title, format, blocks or prior query needed."),
-  batch: short.optional(), test: short.optional(),
-  date: z.string().refine(isRealDate).optional().describe("Day in the requested week or month, YYYY-MM-DD. Defaults to today."),
-  formats: z.array(formats).min(1).max(5).optional().describe("All downloads requested for the same content"),
-  edit: z.strictObject({
-    batch: short.optional().describe("Keep only this batch in a records table"),
-    month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional().describe("Reread the requested month, YYYY-MM"),
-    target: short.optional().describe("Named file title, kind or ID from this chat. Omit for the last file."),
-    add_columns: labelsList.optional(), remove_columns: labelsList.optional(), unpaid_only: z.boolean().optional(),
-    sort_by: short.optional(), descending: z.boolean().optional(),
-  }).optional().describe("Revise the last download. Use {} to change format, layout or address. Supplied blocks are appended."),
+  batch: unused(short), test: unused(short),
+  date: unused(z.string().refine(isRealDate)).describe("Day in the requested week or month, YYYY-MM-DD. Defaults to today."),
+  formats: unused(z.array(formats).min(1).max(5)).describe("All downloads requested for the same content"),
+  edit: z.preprocess(v => v && typeof v === "object" && !Array.isArray(v) && !Object.keys(v).length ? v :
+    emptyGroup(v) ? undefined : v, z.strictObject({
+    batch: unused(short).describe("Keep only this batch in a records table"),
+    month: unused(z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)).describe("Reread the requested month, YYYY-MM"),
+    target: unused(short).describe("Named file title, kind or ID from this chat. Omit for the last file."),
+    add_columns: unused(labelsList), remove_columns: unused(labelsList), unpaid_only: z.boolean().optional(),
+    sort_by: unused(short), descending: z.boolean().optional(),
+  }).optional()).optional().describe("Revise the last download. Use {} to change format, layout or address. Supplied blocks are appended."),
 });
 type Input = Spec["blocks"][number];
 export type Questions = Extract<Input, { type: "questions" }>;
-export type Paper = { type: "paper"; title: string; minutes: number; marks: number; each?: number; sheet?: boolean; rough?: boolean; keyOnly?: boolean; penalty: string;
+export type Paper = { type: "paper"; title: string; minutes: number; marks: number; each?: number; sheetOnly?: boolean; sheet?: boolean; rough?: boolean; keyOnly?: boolean; penalty: string;
   warning?: string;
   origin?: { bank: number; written: number; review: number[]; repeated?: number; pattern?: string };
   questions: { section: string; stem: string; options: string[]; hindi?: { stem: string; options: string[] }; answer?: string; solution?: string }[] };
-export type Grid = { type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds>; register?: boolean; dayTotals?: boolean };
+export type Grid = { type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds>; register?: boolean; ordered?: boolean; dayTotals?: boolean };
 export type Stat = { label: string; value: Cell; unit: CellType };
 export type Block = Exclude<Input, { ref: string } | { type: "stats" | "questions" | "centre_report" | "parents_meeting" | "my_progress" | "fields" | "signatures" | "blank_table" }> | Grid | { type: "stats"; items: Stat[] } | Paper;
-export type DocumentSpec = { paperSize?: "A4" | "legal"; marginMm?: number; onePage?: boolean;
+export type DocumentSpec = { studentPages?: boolean; paperSize?: "A4" | "legal"; marginMm?: number; onePage?: boolean;
   logo?: string; address?: string; signature?: string; centre?: string; title: string; subtitle?: string; date: string; blocks: Block[]; landscape?: boolean; letters?: "full" | "half"; slideLimit?: number; print?: PrintLayout; fill?: () => Output };
 export type Output = { bytes: Buffer; parts?: number };
 const month = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
@@ -116,23 +131,43 @@ export function display(v: Cell, type: CellType) {
 }
 
 function column(r: WorkResult, key: string) {
-  const c = r.columns.find(c => c.key === key) ?? r.columns.find(c => c.label.toLowerCase() === key.toLowerCase());
-  if (!c) throw new UserError("Choose a column from " + r.ref + ". Available columns are " + r.columns.map(c => c.key).join(", ") + ".");
-  return c;
+  return r.columns.find(c => c.key === key) ?? r.columns.find(c => c.label.toLowerCase() === key.toLowerCase())
+    ?? findColumn(r.columns, key);
 }
 
 function measure(r: WorkResult, { label, measure }: z.infer<typeof stat>): Stat {
-  if (measure === "count") return { label, value: r.rows.length, unit: "number" };
+  // Bind a named statistic to its own category before aggregating.
+  const normalize = (s: string) => " " + s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
+  const caption = normalize(label);
+  let rows = r.rows;
+  for (const c of r.columns.filter(c => c.type === "text" && !internalId(c))) {
+    const groups = new Set(r.rows.map(row => row[c.key]).filter((v): v is string => typeof v === "string" && !!v.trim()));
+    if (c.key === "mode" && r.source.args.dataset === "payments")
+      for (const mode of paymentModeEnum.enumValues) groups.add(mode);
+    const matches = [...groups].filter(value => caption.includes(normalize(value)));
+    if (matches.length) rows = rows.filter(row => matches.includes(String(row[c.key])));
+  }
+  if (measure === "count") return { label, value: rows.length, unit: "number" };
   const match = /^(sum|avg|min|max)(?::|\s+|\()(.+?)\)?$/.exec(measure);
   const c = column(r, match?.[2] ?? measure);
   if (!numeric(c.type)) throw new UserError("Choose a numeric column for " + label + ".");
-  const values = r.rows.map(row => row[c.key]).filter((n): n is number => typeof n === "number");
-  const scale = c.type === "rupees" ? 100 : 1;
-  const sum = values.reduce((s, n) => s + (scale === 100 ? Math.round(n * scale) : n), 0) / scale;
+  // Net amounts are signed. Grouped refunds need their own positive gross amount.
+  if (r.source.args.dataset === "payments" && ["net", "sum_net"].includes(c.key) && match?.[1] === "sum" &&
+      r.columns.some(col => col.key === "kind")) {
+    const refund = /\brefunds?\b/.test(caption), receipt = /\b(receipts?|payments?)\b/.test(caption);
+    if (refund !== receipt && !caption.includes(" net ")) {
+      const kind = refund ? "refund" : "payment";
+      const amount = rows.filter(row => row.kind === kind).map(row => Number(row[c.key]));
+      return { label, value: Math.abs(sum(amount, c.type)), unit: c.type };
+    }
+  }
+  const values = rows.map(row => row[c.key]).filter((n): n is number => typeof n === "number");
+  const total = sum(values, c.type);
   const op = match?.[1] ?? "sum";
+  if (values.length === 1) return { label, value: values[0], unit: c.type };
   if ((op === "avg" || op === "sum") && (c.type === "percent" || /(?:^|_)(avg|average|mean)(?:_|$)/i.test(c.key)))
     throw new UserError("Use the underlying counts for a combined rate. Group averages and percentages cannot be added or averaged.");
-  const value = op === "sum" ? sum : !values.length ? null : op === "avg" ? sum / values.length
+  const value = op === "sum" ? total : !values.length ? null : op === "avg" ? total / values.length
     : values.reduce((a, b) => op === "max" ? Math.max(a, b) : Math.min(a, b));
   return { label, unit: c.type, value };
 }
@@ -187,8 +222,8 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
       case "my_progress": throw new UserError("Use my_progress alone on a learner or parent account.");
       case "centre_report": throw new UserError("Use centre_report on its own.");
       case "parents_meeting": throw new UserError("Choose PowerPoint for the parents' meeting.");
-      case "attendance_register": case "daily_receipts": case "marksheet": case "fee_reminders":
-        if (b.type === "fee_reminders" && spec.blocks.length !== 1) throw new UserError("Make family letters in their own file.");
+      case "attendance_register": case "daily_receipts": case "marksheet": case "fee_reminders": case "balance_reminders": case "dues_by_batch":
+        if ((b.type === "fee_reminders" || b.type === "balance_reminders") && spec.blocks.length !== 1) throw new UserError("Make family letters in their own file.");
         for (const block of officeBlocks(b.type, get(b.ref), spec.format, phones, spec.half_page)) {
           if (block.type === "table") {
             block.title = readableMonths(block.title);
@@ -267,7 +302,26 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
       }
       case "chart": {
         const r = get(b.ref);
-        add(grid(r, [b.label, ...b.values].map(k => column(r, k)), r.title, b.kind));
+        const columns = [b.label, ...b.values].map(k => column(r, k));
+        let rows = r.rows;
+        const ordered = !!(b.sort || b.top);
+        if (ordered) {
+          const key = b.sort ? column(r, b.sort.column).key : columns[1].key;
+          const direction = b.sort?.direction === "asc" ? 1 : -1;
+          rows = [...rows].sort((a, z) => compare(a[key], z[key]) * direction);
+        }
+        if (b.top && rows.length > b.top) {
+          const rest = rows.slice(b.top);
+          rows = rows.slice(0, b.top);
+          const values = columns.slice(1);
+          if (values.every(c => c.type !== "percent" && !/^(avg_|min_|max_|rank$|batch_average$|rating$)/.test(c.key) &&
+              rest.every(row => typeof row[c.key] === "number"))) {
+            const others: Record<string, Cell> = { [columns[0].key]: "Others" };
+            for (const c of values) others[c.key] = sum(rest.map(row => Number(row[c.key])), c.type);
+            rows.push(others);
+          }
+        }
+        add({ ...grid({ ...r, rows }, columns, r.title, b.kind), ordered });
         break;
       }
       case "stats": add({ type: "stats", items: b.items.map(s => measure(get(s.ref), s)) }); break;
@@ -287,6 +341,7 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
         break;
       }
       case "questions":
+        if (b.omr_only && (spec.format !== "pdf" || b.key_only || b.with_answers)) throw new UserError("Use omr_only by itself for a PDF response sheet.");
         if (!["docx", "pdf"].includes(spec.format)) throw new UserError("Choose PDF or Word for a test paper.");
         if (spec.blocks.length !== 1) throw new UserError("Use one questions block per file. Make a separate answer key.");
         for (const set of new Set(b.sets ?? ["A"] as const)) {
@@ -301,11 +356,11 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
     }
   }
   const first = blocks[0];
-  const letters = spec.blocks[0].type === "fee_reminders" && first?.type === "heading";
+  const letters = ["fee_reminders", "balance_reminders"].includes(spec.blocks[0].type) && first?.type === "heading";
   const print = !letters && ["pdf", "docx"].includes(spec.format) ? printLayout(spec, blocks, formatDate(todayIST(now))) : undefined;
-  return { print, title: first?.type === "paper" ? (first.keyOnly ? "Answer key and solutions" : "Question paper") : letters ? "Fee reminders" : readableMonths(spec.title),
+  return { print, title: first?.type === "paper" ? (first.keyOnly ? "Answer key and solutions" : first.sheetOnly ? "OMR answer sheet" : "Question paper") : letters ? "Fee reminders" : readableMonths(spec.title),
     subtitle: first?.type === "paper" || letters || !spec.subtitle ? undefined : displayDates(spec.subtitle), date: formatDate(todayIST(now)), blocks,
-    letters: letters ? spec.half_page ? "half" : "full" : undefined, landscape: spec.blocks.some(b => b.type === "table" && b.register_month) || spec.landscape };
+    letters: letters ? spec.half_page ? "half" : "full" : undefined, landscape: spec.blocks.some(b => b.type === "attendance_register" || b.type === "table" && b.register_month) || spec.landscape };
 }
 
 export function lines(b: Extract<Block, { type: "heading" | "paragraph" | "list" }>) {

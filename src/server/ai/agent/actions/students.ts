@@ -146,16 +146,18 @@ export const students = [
     "move_batch",
     "Move a student or an entire active roster",
     "students.manage",
-    z.strictObject({ student: text.describe("Name or exactly ALL if explicitly requested"), from: text, to: text }),
+    z.strictObject({ student: z.union([text, z.array(text).min(1)]).describe("One name, the exact list of names or IDs, or ALL only when explicitly requested"), from: text, to: text }),
     async (c, v) => {
       const from = await batch(c, v.from),
         to = await batch(c, v.to);
       if (from.id === to.id || from.branchId !== to.branchId) throw new Ask("Choose two different batches of the same branch.");
-      if (v.student === "ALL" && !c.actionId && !/\b(all|every|entire|whole)\b/i.test([...(c.recentUserText ?? []), c.userText].join(" "))) throw new Ask("Which students should move?");
-      const rows =
-        v.student === "ALL"
-          ? await listEnrolments(c.db, c.scope, { batchId: from.id, status: "active" })
-          : [await enrolment(c, { student: v.student, batch: v.from })];
+      const rows = v.student === "ALL" ? await listEnrolments(c.db, c.scope, { batchId: from.id, status: "active" }) : [];
+      if (v.student !== "ALL") {
+        for (const name of Array.isArray(v.student) ? v.student : [v.student])
+          rows.push(await enrolment(c, { student:name, batch:v.from }));
+      }
+      if (!rows.length) throw new Ask("No active enrolments remain in "+from.name+". Check the current roster.");
+      if (new Set(rows.map(r=>r.id)).size !== rows.length) throw new Ask("List each student only once.");
       const existing = await listEnrolments(c.db, c.scope, { batchId: to.id });
       const fees = await enrolmentFees(c.db, c.scope, rows.map(e => e.id));
       const target = need(await getBatch(c.db,c.scope,to.id),"Which target batch?");
@@ -168,7 +170,7 @@ export const students = [
             formatINR(computeFee(plan.totalPaise,0,plan.gstPercent).totalPaise) + "." : "";
         return change(e.studentName, from.name + ", " + formatINR(fee.netPaidPaise) + " paid", to.name + " from " + todayIST(c.now) +
           ". " + formatINR(fee.balancePaise) + " unpaid moves with the student. Instalments stay the same." + difference,
-          [e, fee, to, plan, existing.find(r => r.studentId === e.studentId)],
+          [e, fee, to, target.capacity, target.enrolled, plan, existing.find(r => r.studentId === e.studentId)],
           db => moveEnrolment(db, c.scope, { id: e.id, from: from.id, to: to.id }, c.ip),
           reverse("move_batch",{batchId:from.id,batchName:from.name,joinedOn:e.joinedOn}));
       });

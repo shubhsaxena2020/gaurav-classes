@@ -13,7 +13,8 @@ import { defineTool, registerTool, type Prepared, type ToolCtx } from "../tools"
 import { Ask, type Plan, type Undo } from "./base";
 import { students, restoreStudent } from "./students";
 import { academic } from "./academic";
-import { schedule } from "./schedule";
+import { lateFee, undoLateFees } from "./late-fee";
+import { schedule, restoreCancellation } from "./schedule";
 import { teaching } from "./teaching";
 import { registers } from "./registers";
 import { importStudents, undoImport } from "./import-students";
@@ -22,14 +23,19 @@ import { family } from "./family";
 import { live } from "./live";
 import { pageFor } from "../operations";
 
-export const actions = [...students, ...academic, ...schedule, ...teaching, ...office, ...registers, ...family, ...live];
+export const actions = [...students, lateFee, ...academic, ...schedule, ...teaching, ...office, ...registers, ...family, ...live];
 // Frequent operations fit in one call. Keep their field names visible even before action_help.
 const commonFields: Record<string, string> = {
+  late_fee: "amount (rupees including tax, once per overdue active account),batch? (omit for all overdue)",
+  move_batch: "student (one name, list of names or IDs, or ALL),from,to",
+  cancel_classes: "date,batch? (omit for all classes on that day),reason? (notifies each class)",
   add_student: "name,phone,batch?,branch?",
-  edit_student: "student,changes:{phone?,school?,guardianPhone?}",
+  edit_student: 'student,changes:{phone?,school?,guardianPhone?} e.g. {"student":"[STU_1]","changes":{"school":"New school"}}',
+  cover_unit: "batch,unit (title only),subject?,covered (true or false)",
+  ask_leave: "from,to (repeat the same YYYY-MM-DD for one day),kind (leave or medical),reason",
   change_class: "batch,date,start (original HH:MM),action (move/room/cancel),reason (other/exam/illness/weather/teacher_leave/room_unavailable/holiday),newStart?,newEnd?,newDate?,room?",
   decide_request: "request (student name plus leave, or request id),decision (approve/reject),reason?",
-  enter_marks: "student,batch,test,score,maximum,date?",
+  enter_marks: "student,batch,test,score,maximum (13/20 means score 13 and maximum 20),date? (omit for today, same fields for corrections)",
   make_test: "batch,title,date,start,end (HH:MM),durationMin,count,chapter? (omit for any bank questions),publish (boolean)",
   add_expense: "purpose,amount (rupees),branch?,date?",
 };
@@ -117,25 +123,30 @@ async function build(c: ToolCtx, req: Request) {
     );
   const plans: Plan[] = [];
   const e = entry(ctx, items[0].action);
+  const atomic = ["late_fee","cancel_classes","move_batch"].includes(e.name);
+  if (!prior && rows.length>1 && (e===lateFee || e.name==="cancel_classes"))
+    throw new Ask("Choose one batch or the whole centre for this change.");
   if (req.action === "edit_student" || req.action === "student_active") {
     const ids = rows.map(r=>r.student).filter((id): id is string => typeof id === "string" && isUuid(id));
     if (new Set(ids).size !== ids.length) throw new Ask("Combine changes for the same student on one line.");
     if (ids.length) ctx.editRows = new Map((await studentsById(ctx.db,ctx.scope,ids)).map(s=>[s.id,s]));
   }
-  for (const item of items) {
+  if (prior && e===lateFee) plans.push(...await undoLateFees(ctx,items));
+  else for (const item of items) {
     const index = plans.length;
     const action = entry(ctx, item.action);
-    const result = prior && action === importStudents ? await undoImport(ctx,item.values)
+    const result = prior && action.name==="cancel_classes" ? await restoreCancellation(ctx,String(item.values.id),String(item.values.label))
+      : prior && action === importStudents ? await undoImport(ctx,item.values)
       : prior && item.values.version ? await restoreStudent(ctx,item) : await action.prepare({ ...ctx, actionId: ctx.actionId && ctx.actionId + "-" + index }, item.values);
     plans.push(...(Array.isArray(result) ? result : [result]));
-    if (plans.length > 50) throw new Ask("Choose up to 50 changes at a time.");
+    if (!atomic && plans.length > 50) throw new Ask("Choose up to 50 changes at a time.");
   }
   if (!plans.length) throw new Ask("No matching records. Which records should change?");
   const lines = plans.map((p) => p.line);
   const decisions = new Set(rows.map(row => row.decision));
   if (decisions.size > 1) throw new Ask("Prepare approvals and rejections separately.");
   const decision = rows[0].decision;
-  const title = decision === "approve" || decision === "reject"
+  const title = e.name==="move_batch" ? "Move "+lines.length+(lines.length===1 ? " student" : " students") : decision === "approve" || decision === "reject"
     ? (decision === "approve" ? "Approve " : "Reject ") + (req.action === "moderate_note" ? "note" : "request")
     : e.purpose;
   const digest = createHash("sha256")
@@ -149,10 +160,11 @@ async function build(c: ToolCtx, req: Request) {
     .digest("hex");
   const preview: Preview = {
     kind: "preview",
-    payload: { ...req, child: c.child, digest },
-    preview: { title: (prior ? "Undo · " : "") + title + (lines.length > 1 ? " (" + lines.length + ")" : ""), lines },
+    payload: { ...req, child: c.child, digest, undoOf: prior?.source },
+    preview: { historyDetails: !["import_students", "add_student", "enter_marks"].includes(e.name), title: (prior ? "Undo · " : "") + title + (lines.length > 1 && e.name!=="move_batch" ? " (" + lines.length + ")" : ""), lines },
   };
-  return { preview, plans, scope:ctx.scope };
+  if (atomic && lines.length>1) preview.preview.warnings = ["All listed changes must be confirmed together. For a different selection, request a new preview."];
+  return { preview, plans, atomic, scope:ctx.scope };
 }
 // A single uploaded list is reconstructed from the stored table, never from model-supplied rows.
 export async function previewStudentImport(ctx: ToolCtx, file: string, part: number, branch?: string) {
@@ -194,7 +206,7 @@ registerTool(
     },
     async execute(ctx, p) {
       if (!ctx.actionId) throw new AuthzError();
-      const { plans, preview, scope } = await build(
+      const { plans, preview, atomic, scope } = await build(
         { ...ctx, child: typeof p.child === "string" ? p.child : undefined },
         schema.parse({ action: p.action, values: p.values }),
       );
@@ -203,6 +215,7 @@ registerTool(
         .array(z.number().int().nonnegative().lt(plans.length))
         .max(50)
         .parse(ctx.omit ?? []);
+      if (atomic && omit.length) throw new UserError("This change must be saved together. Request a new preview for a different selection.");
       if (new Set(omit).size === plans.length) throw new UserError("Select at least one change.");
       const messages: string[] = [],
         undo: Undo[] = [];
@@ -222,13 +235,17 @@ registerTool(
           successes++;
           messages.push(label + " saved.");
         } catch (e) {
-          if (!(e instanceof UserError || e instanceof AuthzError) || plans.length === 1) throw e;
+          if (atomic || !(e instanceof UserError || e instanceof AuthzError) || plans.length === 1) throw e;
           messages.push(label + " failed. " + e.message);
         }
       }
       if (!successes) throw new UserError(messages.join(" "));
+      if (successes === plans.length && typeof preview.payload.undoOf === "string") {
+        await ctx.db.update(aiPendingActions).set({ result: sql`${aiPendingActions.result} || '{"undone":true}'::jsonb` })
+          .where(and(eq(aiPendingActions.userId, scope.userId), eq(aiPendingActions.id, preview.payload.undoOf)));
+      }
       return {
-        message: plans.length === 1 ? preview.preview.title + " — saved." : messages.join(" "),
+        message: atomic || plans.length === 1 ? preview.preview.title + " — saved." : messages.join(" "),
         link,
         kick: true,
         undo: p.action !== "undo" && successes === undo.length ? undo : undefined,

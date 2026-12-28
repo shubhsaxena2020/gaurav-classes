@@ -1,8 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { ACCOUNTS, loginAs } from "./helpers";
 
 // Start local Next with ASSISTANT_UI_E2E=1, NODE_OPTIONS=--require=./tests/e2e/assistant-provider.cjs and no DB URL.
-const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const button = (page: Page | Locator, name: string) => page.getByRole("button", { name, exact: true });
 const input = (page: Page) => page.getByTestId("assistant-input");
 const reply = (page: Page) => page.getByTestId("assistant-reply").last();
 const snap = async (page: Page, name: string) => {

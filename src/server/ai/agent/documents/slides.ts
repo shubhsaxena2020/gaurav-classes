@@ -35,7 +35,7 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
     return s;
   }
   function prose(title: string, value: string) {
-    const chunks = value.match(/[\s\S]{1,380}(?:\s|$)|[\s\S]{1,380}/g) ?? [];
+    const chunks = doc.slideLimit && value.length <= 650 ? [value] : value.match(/[\s\S]{1,380}(?:\s|$)|[\s\S]{1,380}/g) ?? [];
     for (const chunk of chunks.slice(0, doc.slideLimit ? doc.slideLimit - parts : undefined)) slide(title).addText(chunk.trim(), { ...fit, x: .64, y: 2, w: width, h: 4.3,
       fontSize: chunk.length > 180 ? 21 : 27, color: navy, paraSpaceAfter: 12 });
   }
@@ -76,7 +76,7 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
     const fmt = unit === "rupees" ? '"₹"#,##0' : unit === "percent" ? '0.0"%"' : "#,##0";
     if (donut && g.rows.length > 12) throw new UserError("Use at most 12 categories for a doughnut.");
     const chunk = donut ? 12 : 9;
-    const ordered = line || donut ? g.rows : [...g.rows].sort((a, b) => Number(b[1]) - Number(a[1]));
+    const ordered = line || donut || g.ordered ? g.rows : [...g.rows].sort((a, b) => Number(b[1]) - Number(a[1]));
     for (let i = 0; i < g.rows.length; i += chunk) {
       if (doc.slideLimit && parts >= doc.slideLimit) break;
       const rows = ordered.slice(i, i + chunk);
@@ -114,13 +114,39 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
       });
     }
   }
+  // Keep short explanations and examples with their heading when a slide budget is supplied.
+  if (doc.slideLimit && doc.blocks.every(b => ["heading", "list", "paragraph", "page_break"].includes(b.type))) {
+    const groups: { title: string; body: string[] }[] = [];
+    for (const block of doc.blocks) {
+      if (block.type === "heading") groups.push({ title: block.text, body: [] });
+      if (block.type !== "list" && block.type !== "paragraph") continue;
+      if (!groups.length) groups.push({ title: doc.title, body: [] });
+      groups.at(-1)!.body.push(...lines(block));
+    }
+    const sections = groups.filter(g => g.body.length);
+    while (sections.length >= doc.slideLimit) {
+      const last = sections.pop()!;
+      sections.at(-1)!.body.push(last.title, ...last.body);
+    }
+    if (sections.some(g => g.body.join(" ").length > 650))
+      throw new UserError("The text needs more slides at reading size. Shorten it or raise the slide limit.");
+    doc = { ...doc, blocks: sections.flatMap(g => [
+      { type: "heading" as const, text: g.title }, { type: "paragraph" as const, text: g.body.join("\n") },
+    ]) };
+  }
+  // When narrative would consume the budget, give the requested tables and
+  // figures the same priority as charts, including one-row chart fallbacks.
+  if (doc.slideLimit && doc.blocks.filter(b => b.type !== "heading" && b.type !== "page_break").length >= doc.slideLimit) {
+    const priority = (b: typeof doc.blocks[number]) => b.type === "table" || b.type === "stats";
+    doc = { ...doc, blocks: [...doc.blocks.filter(priority), ...doc.blocks.filter(b => !priority(b))] };
+  }
   const records = doc.blocks.filter((b): b is Grid => (b.type === "chart" || b.type === "table") && b.rows.length > 0);
   const graphs = records.filter(g => g.type === "chart");
   // Keep source tables intact. A numeric table can supply a chart when the
   // model provided only a table or just one series for a presentation.
   const extra: Grid[] = [];
   for (const g of records) {
-    if (graphs.length + extra.length >= 2 || g.type !== "table" || g.columns.length < 2) continue;
+    if (graphs.length + extra.length >= 2 || g.type !== "table" || g.rows.length <= 3 || g.columns.length < 2) continue;
     const label = g.columns.findIndex(c => c.type === "text" || c.type === "date");
     if (label < 0) continue;
     for (const [index, col] of g.columns.entries()) {
@@ -149,14 +175,12 @@ export async function slides(doc: DocumentSpec): Promise<Output> {
       columns: [g.columns[0], { key: "gap", label: unit === "percent" ? "Gap in percentage points" : "Gap", type: unit === "percent" ? "number" : unit }],
       rows: g.rows.map(r => [r[0], Math.round((high - Number(r[1])) * 1000) / 1000]) });
   }
-  const figures = records.some(g => g.columns.some(c => numeric(c.type))) || doc.blocks.some(b => b.type === "stats");
-  if (figures && (!single.length || single.length === 1 && single[0].rows.length === 1))
-    throw new UserError("Choose at least two labelled figures from the records for a presentation with two charts.");
-  if ((graphs.length || extra.length) && doc.slideLimit && doc.slideLimit < 3)
-    throw new UserError("Use at least three slides for a title and two charts.");
+  // Prefer the requested content over automatically derived comparisons.
+  if (doc.slideLimit) extra.length = Math.min(extra.length, Math.max(0, doc.slideLimit - 1 - graphs.length -
+    doc.blocks.filter(b => b.type !== "chart" && b.type !== "heading" && b.type !== "page_break").length));
   slide(doc.title, doc.subtitle, true);
   const chartsFirst = !!doc.slideLimit;
-  if (chartsFirst) for (const g of [...graphs, ...extra]) chart(g);
+  if (chartsFirst) for (const g of [...graphs, ...extra].slice(0, doc.slideLimit! - 1)) chart(g);
   else if (!graphs.length) for (const g of extra) chart(g);
   let heading = "";
   for (const b of doc.blocks) {

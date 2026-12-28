@@ -1,3 +1,4 @@
+import { choice, unused } from "./optional";
 import { z } from "zod";
 import { lastMonths } from "@/lib/dashboard-math";
 import { AuthzError, UserError } from "@/lib/errors";
@@ -31,7 +32,7 @@ function answer(tool: string, args: Record<string, unknown>, card: LiveCard) {
 registerTool(defineTool({
   hidden: true, name: "collections", perm: "fees.view", kind: "read",
   description: "Live chart of net fees collected by day (this month by default) or month (last 12 months). For who to call also use top_dues.",
-  schema: z.strictObject({ group: z.enum(["day", "month"]).optional(), from: z.iso.date().optional(), to: z.iso.date().optional() }),
+  schema: z.strictObject({ group: choice(["day", "month"]), from: unused(z.iso.date()), to: unused(z.iso.date()) }),
   async prepare(ctx, a) {
     const monthly = a.group === "month";
     const to = a.to ?? todayIST(ctx.now);
@@ -71,7 +72,7 @@ registerTool(defineTool({
 registerTool(defineTool({
   hidden: true, name: "attendance_trend", perm: "attendance.mark", kind: "read", untrustedText: true,
   description: "Attendance chart for one batch over six months, or all your classes over 30 days.",
-  schema: z.strictObject({ batch: name.optional() }),
+  schema: z.strictObject({ batch: unused(name) }),
   async prepare(ctx, a) {
     const today = todayIST(ctx.now);
     if (!a.batch) {
@@ -94,7 +95,7 @@ registerTool(defineTool({
 registerTool(defineTool({
   hidden: true, name: "test_results", perm: "tests.manage", kind: "read", untrustedText: true,
   description: "Test results by batch and weak topics. Analyses up to six recent closed tests with submissions. Optionally filter by batch or test title.",
-  schema: z.strictObject({ batch: name.optional(), test: name.optional() }),
+  schema: z.strictObject({ batch: unused(name), test: unused(name) }),
   async prepare(ctx, a) {
     let batchId: string | undefined;
     if (a.batch) {
@@ -204,7 +205,7 @@ export async function refreshReport(ctx: ToolCtx, source: CardSource): Promise<L
   if (tool === "make_chart") {
     // Never accept rows, a caller-supplied reference, or nested chart sources from the browser.
     const { input, ...chart } = args;
-    const base = refreshSource.extend({ tool: z.enum(["query_data", "person_report"]) }).parse(input);
+    const base = refreshSource.extend({ tool: z.enum(["query_data", "person_report", "insights"]) }).parse(input);
     const { table, ...params } = base.args;
     ctx = { ...ctx, results: new WorkResults() };
     await refreshReport(ctx, { tool: base.tool, args: params });

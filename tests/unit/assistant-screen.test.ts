@@ -277,7 +277,7 @@ test("count axes use whole ticks and distinguish students from percentages", () 
   const plot = (unit: "count" | "percent") => renderToStaticMarkup(createElement(Chart, { chart: {
     type: "chart", title: "Class attendance", asOf: "18:00", kind: "bar", labels: ["Today"], series: [{ name: "Present", values: [21] }], unit,
   } }));
-  expect(plot("count")).toContain("Students");
+  expect(plot("count")).toContain("Count");
   expect(plot("count")).not.toContain("10.5");
   expect(plot("percent")).toContain("10.5%");
 });

@@ -30,7 +30,7 @@ const paper = z.strictObject({
   exam: label.optional(), batch: label.optional().describe("Only if the user specified a batch. Otherwise omit it and use the exam."),
   subject: label.max(80).optional(), topics: z.array(label).max(10).optional(),
   count: z.number().int().min(1).max(60).optional(), minutes: z.number().int().min(1).max(300).optional(),
-  difficulty: z.enum(["easy", "medium", "hard", "mixed"]).optional(),
+  difficulty: z.enum(["mixed", "easy", "medium", "hard"]).optional(),
   mix: GenerateParams.shape.mix, material: label.optional().describe("Title of saved study material. Attached files are read automatically."),
   instructions: z.string().max(700).optional(),
 });
@@ -74,7 +74,10 @@ registerTool(defineTool({
     };
     try {
       ctx.signal?.throwIfAborted();
-      const result = await generateTest({ ...ctx, material, phase }, settings);
+      const result = await generateTest({ ...ctx, material, phase, onQuestion(n, body) {
+        ctx.emit?.({ type: "step", step: { id: crypto.randomUUID(), agent: "Paper setter",
+          label: "Question " + n + " of " + count, detail: body, status: "done" } });
+      } }, settings);
       const review = await getReviewTest(ctx.db, ctx.scope, result.testId);
       const card: PaperCard = {
         type: "paper", title: review.test.title, testId: result.testId, href: "/tests/generator/" + result.testId,

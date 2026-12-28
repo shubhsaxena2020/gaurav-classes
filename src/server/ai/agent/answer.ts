@@ -30,7 +30,7 @@ const days = String.raw`\d\d?(?:st|nd|rd|th)?(?:\s*(?:[-–—]|to|and)\s*\d\d?(
 // Dates are not quantities, also when written out ("28 December 2026", "December 1–28"). "In December 30 students" stays a count.
 const calendar = new RegExp(String.raw`\b(?:\d{4}[-/]\d\d?[-/]\d\d?|\d\d?[-/]\d\d?[-/]\d{4}|\d\d?:\d\d(?::\d\d)?)\b` +
   String.raw`|(?<![\d,.₹])(?<!₹\s)\b${days}\s+${month}\b(?:,?\s+\d{4}\b)?|\b${month}\s+${days}\b(?![,.]?\d)(?:,?\s+\d{4}\b)?(?!\s+(?:\w+\s+)?(?:students?|learners?|children|people|staff|teachers?|classes|batches|payments?|receipts?|absentees?)\b)`, "g");
-const quantity = /(?<![\w.])(?:(₹|rs\.?|inr|\$)\s*)?([-−+]?\d+(?:,\d{2,3})*(?:\.\d+)?)\s*(%|percent\b|per cent\b|rupees?\b|inr\b)?/gi;
+const quantity = /(?<![\w.])(?:(₹|rs\.?|inr|\$)\s*)?([-−+]?\d+(?:,\d{2,3})*(?:\.\d+)?)\s*(%|percentage points?\b|percent\b|per cent\b|rupees?\b|inr\b)?/gi;
 const value = (token: string) => Number(token.replaceAll(",", "").replace("−", "-"));
 
 export function checkedAnswer(answer: string, facts: string, tables?: Table[], supplied?: string) {
@@ -62,6 +62,21 @@ export function suppliedCalculation(answer: string, supplied: string) {
 }
 
 /** Compare numeric values, allowing both Indian and international digit grouping. */
+/** Removing a line can leave a heading, a "Label:" or a table header with nothing below it. */
+function withoutEmptyParts(text: string) {
+  const level = (line = "") => /^#{1,6}(?=\s)/.exec(line)?.[0].length ?? 0;
+  const separator = (line = "") => /^\|[- :|]+\|\s*$/.test(line);
+  const lines = text.split("\n"), kept: string[] = [];
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i], next = kept.find(l => l.trim());
+    if (separator(line) && !kept[0]?.startsWith("|")) { i--; continue; }
+    if (level(line) && (!next || level(next) && level(next) <= level(line))) continue;
+    if (!level(line) && /:\s*$/.test(line) && (!next || level(next) || !kept[0].trim() && !/^\s*(?:[-*|]|\d+[.)])/.test(next))) continue;
+    kept.unshift(line);
+  }
+  return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 export function checkNumbers(answer: string, evidence: string, tables = cardTables(evidence), supplied = "") {
   const known = new Set(Array.from(evidence.replace(calendar, " ").matchAll(quantity), m => value(m[2])));
   // Derive only within one row. A flattened list of unrelated figures has no units or relationships.
@@ -128,12 +143,8 @@ export function checkNumbers(answer: string, evidence: string, tables = cardTabl
     }
     return valid;
   });
-  let text = kept.join("").trim();
-  if (unknown.size) {
-    text = text.replace(/^\|[^\n]+\|\n\|[- :|]+\|[ \t]*(?:\n(?!\|)|$)/gm, "")
-      .replace(/^(?:#{1,6}\s+.*|[^\n]*:)\s*$(?=\n\n|$)/gm, "").trim();
-  }
-  return { unknown: [...unknown], text };
+  const text = kept.join("").trim();
+  return { unknown: [...unknown], text: unknown.size ? withoutEmptyParts(text) : text };
 }
 
 export { cleanLinks, recordClaim, webAnswer } from "./evidence";
