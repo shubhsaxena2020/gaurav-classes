@@ -81,6 +81,7 @@ it("scopes file history, stores typed tables, prepares one preview and blocks ac
   const long = ctx.results!.add({ ...list, rows: Array.from({ length: 63 }, () => list.rows[0]) });
   const redirect = await preview.prepare({ ...ctx }, { ref: long.ref });
   expect(redirect).toMatchObject({ summary: expect.stringContaining("63"), card: { href: "/imports" } });
+  expect(JSON.stringify(events)).toContain(list.title);
   expect(events, JSON.stringify(proposal)).toMatchObject([{ type: "card", card: { type: "preview", tool: "do_action", preview: { lines: [{}, {}] } } }]);
   expect(await changes(db)).toBe(before);
 
@@ -94,7 +95,8 @@ it("scopes file history, stores typed tables, prepares one preview and blocks ac
   const studentPhoto = (await saveAttachment(db, scope, await documents.photo())).id;
   fetcher.mockImplementationOnce(async () => Response.json({ choices: [{ message: { content: "731 + 46 = ?" } }] }));
   const worked = await read.prepare({ ...ctx, scope, attachments: [studentPhoto], userText: "Solve the maths problem in this photo" }, {});
-  expect(JSON.stringify(worked)).toContain("731 + 46 = 777");
+  expect(JSON.stringify(worked)).toContain("731 + 46");
+  expect(JSON.stringify(worked)).not.toContain("checkedWorking");
   expect(events).toHaveLength(1);
   const student = await viewerContext(db, { id: scope.userId, role: scope.role });
   await startAttempt(db, student!, paperId(0,2));
@@ -103,8 +105,8 @@ it("scopes file history, stores typed tables, prepares one preview and blocks ac
     const attachments = [(await saveAttachment(db, scope, f)).id];
     const question = "Solve this study question";
     const blocked = await runTurn({ ...ctx, scope, attachments, llm: { name: "test", model: "test", chat } }, question, () => {});
-    expect(blocked.text).toMatch(/test is in progress/i);
-    await expect(read.prepare({ ...ctx, scope, attachments, userText: question }, {})).rejects.toThrow(/test is in progress/i);
+    expect(blocked.text).toMatch(/paused while your test is running/i);
+    await expect(read.prepare({ ...ctx, scope, attachments, userText: question }, {})).rejects.toThrow(/paused while your test is running/i);
   }
   expect(chat).not.toHaveBeenCalled();
   expect(fetcher).toHaveBeenCalledTimes(2);
