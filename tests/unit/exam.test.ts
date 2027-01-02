@@ -171,12 +171,14 @@ describe("exam centre", () => {
     expect(pilotOwner({ ...user, email: null })).toBe(false);
     for (let i = 0; i < 20; i++) await expect(pilotLogin(db, "arbitrary", "limited", token)).rejects.toThrow(/permission/);
     await expect(pilotLogin(db, "super_admin", "limited", token)).rejects.toThrow(/Too many/);
-    const before = await reconcileSummaries(db);
     const run = crypto.randomUUID();
     await expect(pilotStep(db, user, -1, run, "local")).rejects.toThrow();
     await expect(pilotStep(db, admin, -1, run, "local", token)).rejects.toThrow();
     await db.update(s.liveClasses).set({ endedAt: new Date() }).where(eq(s.liveClasses.id, examId(9000)));
-    for (const step of [-1, 0, 0, 1, 2, 3, 4, 5]) await pilotStep(db, user, step, run, "local", token);
+    // The refresh may add instalments that came due since the sample was loaded, so the count starts after it.
+    await pilotStep(db, user, -1, run, "local", token);
+    const before = await reconcileSummaries(db);
+    for (const step of [0, 0, 1, 2, 3, 4, 5]) await pilotStep(db, user, step, run, "local", token);
     const [room] = await db.select().from(s.liveClasses).where(eq(s.liveClasses.id, examId(9000)));
     expect(room.endedAt).toBeNull();
     expect(await db.$count(s.liveEvents, eq(s.liveEvents.kind, "class_started"))).toBe(4);
