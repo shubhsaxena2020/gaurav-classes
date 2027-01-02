@@ -58,15 +58,15 @@ export async function readBack(bytes: Uint8Array, format: Format): Promise<Held>
   const title = [...read("xl/workbook.xml").matchAll(/<sheet [^>]*name="([^"]*)"/g)].map(m => m[1]);
   const sheets = numbered(names, /^xl\/worksheets\/sheet\d+\.xml$/);
   return { unit: "sheets", count: sheets.length, sections: sheets.map((n, i) => ({ heading: title[i] ?? "Sheet " + (i + 1),
-    text: read(n).split("</row>").map(row => [...row.matchAll(/<c [^>]*?(?:t="(\w+)")?[^>]*?(?:\/>|>([\s\S]*?)<\/c>)/g)]
-      .map(([, type, inner = ""]) => type === "s" ? shared[Number(plain(inner, "v"))] ?? "" : plain(inner, "t") || plain(inner, "v")).filter(Boolean).join(" | ")).filter(Boolean).join("\n") })) };
+    text: read(n).split("</row>").map(row => [...row.matchAll(/<c ([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)]
+      .map(([, attributes, inner = ""]) => /\bt="s"/.test(attributes) ? shared[Number(plain(inner, "v"))] ?? "" : plain(inner, "t") || plain(inner, "v")).filter(Boolean).join(" | ")).filter(Boolean).join("\n") })) };
 }
 
 /** A short account for the model: what is there and how much text sits under each heading. */
-export function outline(held: Held, room = 5000) {
+export function outline(held: Held, room = 14_000) {
   const each = Math.max(60, Math.floor(room / Math.max(1, held.sections.length)) - 40);
   return [held.count + " " + held.unit + (held.questions ? ", " + held.questions + " numbered questions" : "") + (held.notes === undefined ? "" : ", speaker notes on " + held.notes + " slides"),
-    ...held.sections.map(s => s.heading + " (" + s.text.length + " characters): " + s.text.replace(/\s+/g, " ").slice(0, each))].join("\n").slice(0, room + 2000);
+    ...held.sections.map(s => s.heading + " (" + s.text.length + " characters): " + s.text.replace(/\s+/g, " ").slice(0, each) + (s.text.length > each ? " [shortened here; the file holds the rest]" : ""))].join("\n").slice(0, room + 2000);
 }
 
 const verdict = z.object({
@@ -86,7 +86,7 @@ export function problems(reply: string, held: Held) {
   const out: string[] = [];
   for (const c of found.counts) {
     const unit = c.unit.toLowerCase().replace(/s?$/, "s");
-    const have = unit === held.unit && unit !== "lines" ? held.count : c.found;
+    const have = unit === held.unit && unit !== "lines" ? held.count : unit === "questions" && held.questions ? held.questions : c.found;
     if (have != null && have < c.asked) out.push(c.asked + " " + unit + " were asked for and the file has " + have);
   }
   out.push(...found.missing.map(m => "missing: " + m));

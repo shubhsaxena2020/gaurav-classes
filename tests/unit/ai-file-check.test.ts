@@ -59,3 +59,12 @@ it("writes speaker notes and reads them back from the file", async () => {
   const out = await slides(doc);
   expect(await readBack(new Uint8Array(out.bytes), "pptx")).toMatchObject({ unit: "slides", count: 2, notes: 1 });
 });
+
+it("reads the words of a workbook, not only their numbers", async () => {
+  const { default: ExcelJS } = await import("exceljs");
+  const { readBack, outline } = await import("@/server/ai/agent/documents/verify");
+  const book = new ExcelJS.Workbook();
+  book.addWorksheet("Risk list").addRows([["Risk", "Owner"], ["Rain on the day", "Office"]]);
+  const held = await readBack(new Uint8Array(await book.xlsx.writeBuffer()), "xlsx");
+  expect(outline(held)).toContain("Rain on the day | Office");
+});
