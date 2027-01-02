@@ -728,5 +728,16 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "CREATE INDEX IF NOT EXISTS occurrences_date_status_idx ON timetable_occurrences (date, status);",
       "CREATE INDEX IF NOT EXISTS attendance_sheets_counted_date_idx ON attendance_sheets (sheet_date, batch_id) WHERE counts;"
     ]
+  },
+  {
+    "tag": "0040_book_projects",
+    "statements": [
+      "CREATE TABLE book_projects (\n  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  user_id uuid NOT NULL REFERENCES users(id),\n  branch_id uuid NOT NULL REFERENCES branches(id),\n  thread text NOT NULL,\n  version integer NOT NULL DEFAULT 1,\n  status text NOT NULL DEFAULT 'running',\n  data jsonb NOT NULL,\n  files jsonb,\n  lease uuid,\n  expires timestamptz,\n  created_at timestamptz NOT NULL DEFAULT now()\n);",
+      "CREATE UNIQUE INDEX book_projects_running ON book_projects(user_id) WHERE status = 'running';",
+      "CREATE INDEX book_projects_owner ON book_projects(user_id, created_at);",
+      "ALTER TABLE book_projects ENABLE ROW LEVEL SECURITY;",
+      "REVOKE ALL ON book_projects FROM PUBLIC;",
+      "DO $$\nBEGIN\n  IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'anon') THEN\n    REVOKE ALL ON book_projects FROM anon;\n  END IF;\n  IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'authenticated') THEN\n    REVOKE ALL ON book_projects FROM authenticated;\n  END IF;\nEND $$;"
+    ]
   }
 ];

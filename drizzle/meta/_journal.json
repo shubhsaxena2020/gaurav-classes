@@ -274,6 +274,13 @@
       "when": 1796600002100,
       "tag": "0039_analysis_lookups",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796600002200,
+      "tag": "0040_book_projects",
+      "breakpoints": true
     }
   ]
 }
