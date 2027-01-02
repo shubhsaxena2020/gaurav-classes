@@ -33,7 +33,7 @@ import { AGENT_CONFIG, applyOverrides, type AgentConfig } from "./config";
 import { createPending, payloadHash, type PendingCard } from "./pending";
 import { cancelAllPending, ensureAssistantRev } from "./lifecycle";
 import "../testgen/tool";
-import { splitAnswer, checkNumbers, checkedAnswer, suppliedCalculation, supportedNumbers } from "./answer";
+import { splitAnswer, checkNumbers, checkedAnswer, groundedOperands, suppliedCalculation, supportedNumbers } from "./answer";
 import { inThread } from "./chat-thread";
 import { recall, recentMessages, restoreRefs, wrapToolResult, type MemoryCard, type BalanceOffer } from "./memory";
 export { HISTORY_MESSAGES, wrapToolResult } from "./memory";
@@ -278,6 +278,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   let failedChange = "";
   const evidence = [text, "Prior verified amounts and percentages: " + verified.join(" ")];
   let facts = "";
+  const computed: number[] = [];
   let usedRecords = false, calculated = false, requestedLookup = false, searched = false;
   let checkedAccess = false, firstReply = true;
   const pages: PageEvidence[] = [];
@@ -461,6 +462,8 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
           if (reads[i] && !["ask_user", "action_help", "open_page", "calculate", "web_search", "read_web_page", "research", "read_attachment", "make_file"].includes(name)
               || name === "child_progress" || name === "study_help" && !["save_worksheet", "practice_test", "plan"].includes(JSON.parse(call.function.arguments).intent)) usedRecords = true;
           const data = JSON.parse(result);
+          if (name === "calculate" && typeof data.value === "number" &&
+              groundedOperands(JSON.parse(call.function.arguments).values, evidence.join("\n"), computed)) computed.push(data.value);
           if (name === "calculate" && verified.length && typeof data.value === "number") {
             const { values } = JSON.parse(call.function.arguments) as { values: unknown[] };
             const known = [text, verified.join(" ")].join(" ");
@@ -508,7 +511,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
         JSON.stringify(workResults.all().map(r => r.rows))).join("\n");
     }
     const tables = workResults.all();
-    const unknown = toolCtx.offer ? [] : searched ? checkPages(final, pages).unknown : facts ? checkNumbers(final, facts, tables, text).unknown : [];
+    const unknown = toolCtx.offer ? [] : searched ? checkPages(final, pages).unknown : facts ? checkNumbers(final, facts, tables, text, computed).unknown : [];
     if (unknown.length) {
       // Only numeric facts and field names belong in the correction. Names stay in the masked tool messages.
       const figures = tables.map(r => ({
@@ -516,7 +519,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
           [c.key, r.rows.reduce((n, row) => n + Math.round(Number(row[c.key]) * 100), 0) / 100])),
       }));
       messages.push({ role: "assistant", content: wrapToolResult(final) }, {
-        role: "system", content: searched ? "Keep each verified fact in its own short sentence. Remove unsupported dates, years and page numbers even from headings and links. Do not infer a year from the URL. Recheck: " + unknown.join(", ") : "Correct this answer once. Use calculate for any sum, difference or share, with only recorded operands. Otherwise replace unsupported figures or say which could not be verified: " + unknown.join(", ") + ". Exact typed totals: " + JSON.stringify(figures),
+        role: "system", content: searched ? "Keep each verified fact in its own short sentence. Remove unsupported dates, years and page numbers even from headings and links. Do not infer a year from the URL. Recheck: " + unknown.join(", ") : "Correct this answer once. Use calculate for every figure worked out from others, one call for each step in order, starting from recorded figures or the person's own. Otherwise replace unsupported figures or say which could not be verified: " + unknown.join(", ") + ". Exact typed totals: " + JSON.stringify(figures),
       });
       try {
         remainingTools = tools.filter(t => t.name === "calculate");
@@ -525,17 +528,20 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
           if (call.function.name !== "calculate") continue;
           let args: { values?: number[] };
           try { args = JSON.parse(call.function.arguments); } catch { continue; }
-          if (Array.isArray(args?.values) && args.values.some(n => typeof n === "number" && !supportedNumbers(String(n), facts).includes(n))) continue;
+          if (Array.isArray(args?.values) && !groundedOperands(args.values, facts, computed)) continue;
           const result = await runTool(toolCtx, remainingTools, call, [], [], boundary);
           const { value } = JSON.parse(result);
-          if (typeof value === "number") facts += "\nCalculated amount or percentage: " + value;
+          if (typeof value === "number") {
+            computed.push(value);
+            facts += "\nCalculated amount or percentage: " + value;
+          }
         }
         if (corrected.content && !corrected.toolCalls.length) ({ text: final, items } = splitAnswer(corrected.content));
       } catch (e) {
         if (!(e instanceof AssistantOffline)) throw e;
       }
       if (!searched) {
-        const corrected = checkedAnswer(final, facts, tables, text);
+        const corrected = checkedAnswer(final, facts, tables, text, computed);
         const stats = cards.flatMap(c => c.type === "report" ? c.stats : []).filter(s => /\d/.test(s.value));
         final = corrected === final || !stats.length ? corrected
           : [corrected.startsWith("I couldn’t verify") ? "" : corrected, stats.slice(0, 4).map(s => s.label + " " + s.value).join(" · ")]
