@@ -75,6 +75,7 @@ export const fileSpec = z.strictObject({
 });
 export type Spec = z.infer<typeof fileSpec>;
 export const fileRequest = fileSpec.partial({ format: true, title: true, blocks: true }).extend({
+  complete: z.boolean().optional().describe("True when these files finish the request. No further answer or tools needed."),
   title: unused(short), format: choice(formats.options), blocks: unused(fileSpec.shape.blocks),
   find_file: group(z.strictObject({ title: short, date: unused(z.string().refine(isRealDate)), from: unused(z.string().refine(isRealDate)), to: unused(z.string().refine(isRealDate)), refresh: z.boolean().optional() }))
     .describe("Find my original download by title keywords. Optional date or from/to in India. Set refresh to also remake it with current records."),

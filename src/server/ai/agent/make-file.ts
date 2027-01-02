@@ -171,7 +171,7 @@ registerTool(defineTool({
       return { kind: "answer", card: copy, summary: "Current copy", model: { found: true, date, refreshed: true } };
     }
     if (!args.edit && !args.blocks && !args.preset && (args.bigger_headings || args.landscape || args.heading_language)) args.edit = {};
-    const { edit, formats, preset: choice, batch, test, date, ...input } = args;
+    const { edit, formats, preset: choice, batch, test, date, complete, ...input } = args;
     if (batch && input.blocks?.[0]?.type === "questions" && input.blocks[0].test)
       input.blocks = [{ ...input.blocks[0], batch }, ...input.blocks.slice(1)];
     const ready = choice ? await preset(ctx, args) : undefined;
@@ -196,6 +196,7 @@ registerTool(defineTool({
           "Only known column headings are translated. Check the Hindi wording and font on your device before printing." : "";
         const note = [changes, "note" in card && card.note, language].filter(Boolean).join(". ");
         cards.push({ ...card, title: [card.title, changes, language].filter(Boolean).join(" · "), note: note || undefined });
+        if (formats && formats.length > 1 && ctx.emit) ctx.emit({ type: "card", card: cards.at(-1)! });
       } catch (error) {
         ctx.signal?.throwIfAborted();
         if (!formats || formats.length === 1) throw error;
@@ -204,8 +205,7 @@ registerTool(defineTool({
     }
     if (!cards.length) throw new UserError(failed.join(" "));
     const card = cards[0];
-    for (const other of cards.slice(1)) ctx.emit?.({ type: "card", card: other });
-    return { kind: "answer", card, summary: card.note ?? card.origin, model: { ready: true, note: card.note, origin: card.origin, format: card.format, bytes: card.bytes, parts: card.parts,
+    return { kind: "answer", card, summary: card.note ?? card.origin, model: { ready: true, complete: complete && !failed.length, note: card.note, origin: card.origin, format: card.format, bytes: card.bytes, parts: card.parts,
       separateKey: "answerKey" in card, separateOMR: "answerKey" in card && card.format === "pdf" && base.blocks.some(b => b.type === "questions" && b.answer_sheet), files: cards.map(c => c.format), failed } };
   },
 }));
