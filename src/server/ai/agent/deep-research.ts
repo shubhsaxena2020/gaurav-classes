@@ -107,7 +107,9 @@ const shown = (date?: string) => {
   return iso && isRealDate(iso) ? formatDate(iso) : date || "not printed";
 };
 
-const papers = /(?:^|\.)(?:thehindu\.com|indianexpress\.com|hindustantimes\.com|livehindustan\.com|timesofindia\.(?:com|indiatimes\.com)|indiatimes\.com|amarujala\.com|jagran\.com|ndtv\.com|business-standard\.com)$/;
+/** A passage as a person reads it: a search copy carries table and bold marks. */
+const plainQuote = (quote: string) => quote.replace(/\*\*|(?:\s*\|)+/g, m => m === "**" ? "" : " |").replace(/\s+/g, " ").replace(/^[\s|]+|[\s|]+$/g, "");
+const papers = /(?:^|\.)(?:thehindu\.com|indianexpress\.com|hindustantimes\.com|livehindustan\.com|timesofindia\.(?:com|indiatimes\.com)|educationtimes\.com|indiatimes\.com|amarujala\.com|jagran\.com|ndtv\.com|business-standard\.com)$/;
 /** What sort of place a figure came from, said beside every figure. */
 export const sourceKind = (claim: { url: string; official: boolean; copy?: boolean }) =>
   (claim.official ? "official" : papers.test(new URL(claim.url).hostname) ? "newspaper" : "coaching or other website") +
@@ -158,7 +160,7 @@ export function reportParts(report: Report, today: string) {
     ...(sources.length ? [{ type: "heading" as const, text: "Sources and passages" },
       ...sources.flatMap(s => [
         { type: "paragraph" as const, text: s.id + ". " + s.title + "\n" + "Source: " + s.kind + ", dated " + s.date + "\n" + s.url },
-        list(report.claims.filter(c => c.url === s.url).map(c => (c.page && /\.pdf$/i.test(new URL(c.url).pathname) ? "Page " + c.page + ": " : "") + "“" + c.quote.replace(/\s+/g, " ") + "”")),
+        list(report.claims.filter(c => c.url === s.url).map(c => (c.page && /\.pdf$/i.test(new URL(c.url).pathname) ? "Page " + c.page + ": " : "") + "“" + plainQuote(c.quote) + "”")),
       ])] : []),
   ];
   const document: DocumentSpec = { title, subtitle: "Read on " + formatDate(today), date: today, blocks };
@@ -181,7 +183,7 @@ registerTool(defineTool({
     for (const s of out.sources) {
       if (!group.card.items.some(i => i.url === s.url))
         group.card.items.push({ url: s.url, title: s.id + " · " + s.title.slice(0, 150) + " · " + s.kind + " · " + s.date,
-          quote: report.claims.find(c => c.url === s.url)!.quote.replace(/\s+/g, " ").slice(0, 400) });
+          quote: plainQuote(report.claims.find(c => c.url === s.url)!.quote).slice(0, 400) });
     }
     if (out.rows.length) {
       const card: ReportCard = { type: "report", title: out.title, asOf: ctx.now.toISOString(),
