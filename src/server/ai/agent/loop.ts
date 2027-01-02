@@ -1,4 +1,7 @@
 import { nextSteps, chooseStep } from "./next-steps";
+import { vercelBox, type Box } from "./harness/box";
+import { centreModel } from "./harness/go";
+import { runHarness } from "./harness/run";
 import { acquire, checkTurn, currentTurn, releaseFailed, trackTurn, type Ticket } from "./turn-state";
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 import type { z } from "zod";
@@ -178,7 +181,7 @@ export async function withStep<T>(emit: (event: AgentEvent) => void, label: stri
   }
 }
 
-type TurnContext = AgentCtx & { onToolResult?: (tool: string, error?: string) => void; fileIds?: string[]; clientId?: string; historyCard?: (card: TurnCard) => ChatCard; branchNames?: string; config?: Partial<AgentConfig>; attachments?: string[]; child?: string };
+type TurnContext = AgentCtx & { harness?: Box; onToolResult?: (tool: string, error?: string) => void; fileIds?: string[]; clientId?: string; historyCard?: (card: TurnCard) => ChatCard; branchNames?: string; config?: Partial<AgentConfig>; attachments?: string[]; child?: string };
 type Emit = (event: AgentEvent) => void;
 type TurnTools = ToolCtx & { paymentMessages: string[]; outside: string[]; accepted?: BalanceOffer; offer?: BalanceOffer; question?: string; batchInUse?: boolean; teacherOffer?: Record<string, unknown>; teacherSelected?: boolean; otherLearner?: boolean; sources: Set<string>; previews: Set<string>; admissions: Set<string>; saved: ReturnType<typeof recall>["saved"]; message: { reserved: boolean } };
 
@@ -272,6 +275,24 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   };
   const toolCtx: TurnTools = { ...ctx, paymentMessages, outside: [], sources: new Set(uploads.map(file => "attachment " + file.name)), message, scope, child, now, emit: stage, saved, results: workResults, previews: new Set(),
     admissions: new Set(), userText: text, recentUserText: history.flatMap(m => m.role === "user" ? [m.content] : []) };
+  const box = ctx.harness ?? (process.env.AI_HARNESS === "opencode" ? vercelBox : undefined);
+  if (box) {
+    toolCtx.llm = ctx.llm ?? await centreModel(scope.userId);
+    const invoke = (name: string, args: object) => runTool(toolCtx, tools, {
+      id: crypto.randomUUID(), type: "function", function: { name, arguments: JSON.stringify(args) },
+    }, cards, [], boundary);
+    const final = await withStep(emit, "Working in a private sandbox", () =>
+      runHarness(box, { ...toolCtx, boundary, branchId: mctx.branchId }, history, tools, invoke, cards));
+    const outcome = cards.some(c => c.type === "preview") ? "preview" : toolCtx.denied ? "denied" : "answer";
+    await ctx.db.transaction(async raw => {
+      const tx = raw as unknown as DB;
+      await trackTurn(tx, "done");
+      await persist(tx, scope.userId, text, final, ctx.historyCard ? cards.map(ctx.historyCard) : cards, now,
+        true, { ...metadata(), outcome }, ticket.replyId);
+    });
+    ticket.replyId = undefined;
+    return { text: final, cards, outcome };
+  }
   const branchNames = ctx.branchNames ?? (branches.map(b => b.name).join(", ") || "none");
   // Fixed system instructions bypass name masking, so only include the opaque reference.
   const learner = family && boundary.out(family.student.name).match(/^\[STU_[a-z]{5}_\d+\]$/)?.[0];

@@ -106,7 +106,11 @@ export async function createFile(ctx: ToolCtx, doc: DocumentSpec, format: Format
   }
 }
 
-async function saveFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?: Recipe): Promise<FileCard> {
+export async function saveInspectedFile(ctx: ToolCtx, title: string, format: Format, output: Output) {
+  return saveFile(ctx, { title, date: "", blocks: [] }, format, undefined, output);
+}
+
+async function saveFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?: Recipe, inspected?: Output): Promise<FileCard> {
   const { db, scope, signal } = ctx;
   if (!can(scope.role, "assistant.use")) throw new AuthzError();
   signal?.throwIfAborted();
@@ -145,7 +149,7 @@ async function saveFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?
   const print = doc.print && recipe
     ? printLayout({ ...recipe.spec, subtitle: doc.subtitle }, doc.blocks, doc.date, centre,
       (doc.logo || doc.address ? 50 : 0) + (doc.signature ? 24 : 0)) : doc.print;
-  let { bytes, parts } = await render({ ...doc, centre, print }, format);
+  let { bytes, parts } = inspected ?? await render({ ...doc, centre, print }, format);
   if (recipe?.spec.blocks[0]?.type === "centre_report") {
     for (const limit of [5, 3, 1]) {
       if ((parts ?? 0) <= 8) break;
