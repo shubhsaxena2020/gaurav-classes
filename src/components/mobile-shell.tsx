@@ -1,5 +1,6 @@
 "use client";
 
+import { PendingPage } from "@/components/ui/nav-pending";
 import Link from "@/components/ui/link";
 import { usePathname } from "next/navigation";
 import { BarChart3, CalendarDays, ClipboardCheck, GraduationCap, Home, IndianRupee, PlayCircle, type LucideIcon } from "lucide-react";
@@ -43,7 +44,7 @@ export function MobileShell({ initial, tabs, rail, labels, user, children }: { i
       <div className="lg:grid lg:grid-cols-[14.5rem_minmax(0,1fr)] print:block">
         <FamilyRail items={rail.map((r) => ({ ...r, active: r.href === railActive }))} label={labels.menu} />
         <main id="main" className={cn("mx-auto w-full min-w-0 max-w-2xl px-4 pb-28 pt-5 lg:px-8 lg:pb-12 lg:pt-8", pathname.startsWith("/classes/") || pathname === "/timetable" || pathname === "/calendar/week" ? "lg:max-w-[88rem]" : "lg:max-w-5xl")}>
-          {children}
+          <PendingPage>{children}</PendingPage>
         </main>
       </div>
       <nav aria-label={labels.menu} className="no-print fixed inset-x-0 bottom-0 z-30 lg:hidden border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
