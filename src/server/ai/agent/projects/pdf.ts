@@ -93,19 +93,41 @@ export async function printBook(
       sheet.items.push({ x, y: startY, piece: { h: 0, gap: 0, draw: (px, py) => ink.line(px, py + 6, px, to, "#C4CCD8", 0.7) } });
     };
     /** A block that moved over leaves room: it goes between the blocks that stayed, not to the foot. */
+    const spread = (columns: Placed[][]) => {
+      const measured = columns.map((column) => {
+        let foot = column.length ? column[0].y + column[0].piece.h : 0;
+        const breaks: { y: number; most: number; easy: number }[] = [];
+        for (const p of column.slice(1)) {
+          // Paragraphs look loose when pulled apart; boxes and questions take more.
+          if (p.y > foot + 0.5) breaks.push({ y: p.y, most: pt * (p.piece.text ? 0.8 : cols > 1 ? 2 : 2.6), easy: pt * (p.piece.text ? 0.8 : 1.6) });
+          foot = Math.max(foot, p.y + p.piece.h);
+        }
+        return { column, foot, breaks };
+      });
+      // Two columns are opened out no further than they need to end level with one another.
+      const level = Math.max(
+        ...measured.map(({ foot, breaks }) => foot + breaks.reduce((a, b) => a + Math.min((bottom - foot) / breaks.length, b.easy), 0)),
+      );
+      const target = cols > 1 ? level : bottom;
+      for (const { column, foot, breaks } of measured) {
+        const share = (target - foot) / breaks.length;
+        if (!breaks.length || share <= 0) continue;
+        const added = (above: number) => breaks.reduce((a, b) => a + (b.y <= above ? Math.min(share, b.most) : 0), 0);
+        for (const p of column) p.y += added(p.y);
+        low = Math.max(low, foot + added(Infinity));
+      }
+    };
+    /** The columns of this page that wait for the last one before they are opened out. */
+    let waiting: Placed[][] = [];
     const stretch = () => {
       const column = sheet.items.slice(from).filter((p) => p.piece.h > 0).sort((a, b) => a.y - b.y);
-      let foot = column.length ? column[0].y + column[0].piece.h : 0;
-      const breaks: number[] = [];
-      for (const p of column.slice(1)) {
-        if (p.y > foot + 0.5) breaks.push(p.y);
-        foot = Math.max(foot, p.y + p.piece.h);
-      }
-      const extra = Math.min((bottom - foot) / breaks.length, pt * 2.6);
       from = sheet.items.length;
-      if (!breaks.length || extra <= 0) return;
-      for (const p of column) p.y += extra * breaks.filter((y) => y <= p.y).length;
-      low = Math.max(low, foot + extra * breaks.length);
+      if (col + 1 < cols) {
+        waiting.push(column);
+        return;
+      }
+      spread([...waiting, column]);
+      waiting = [];
     };
     const advance = () => {
       // Nothing of this section went on the page it was offered: that page ends the one before.
@@ -161,6 +183,8 @@ export async function printBook(
       y = startY = low = low + (cols > 1 && low > top ? 8 : 0);
       col = 0;
       if (cols > 1) from = sheet.items.length;
+      waiting = [];
+      let evened = false;
       const width = (room - gutter * (cols - 1)) / cols;
       const pieces = group.blocks.flatMap((b) => compile(style, b, width));
       const tall = (list: Piece[]) => list.reduce((a, p, j) => a + p.h + (j ? p.gap : 0), 0);
@@ -198,6 +222,9 @@ export async function printBook(
           advance();
         }
         for (const [at, list] of pair.entries()) {
+          // Two boxes side by side end level: the shorter one's foot is drawn down to the other's.
+          const foot = list.at(-1)!;
+          if (foot.grows) list[list.length - 1] = { ...foot, h: foot.h + high - tall(list) };
           let py = y;
           for (const [i, piece] of list.entries()) {
             if (i) py += piece.gap;
@@ -292,6 +319,7 @@ export async function printBook(
         }
         if (limit >= bottom) sheet.items.push(...moved);
         else {
+          evened = true;
           col = 0;
           y = startY;
           low = startY;
@@ -310,6 +338,8 @@ export async function printBook(
           }
         }
       }
+      // The last page of the run, where the columns were not set again.
+      if (!evened) spread(waiting);
       divide();
     }
     sheet.low = low;

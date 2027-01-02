@@ -23,6 +23,10 @@ export type Piece = {
   carry?: () => { foot: Piece; head: Piece };
   /** set on the strips after that break */
   second?: object;
+  /** the foot of a box, which can be drawn taller to end level with the box beside it */
+  grows?: boolean;
+  /** running text: spare room put above it reads as a loose paragraph */
+  text?: boolean;
   draw: (x: number, y: number) => void;
 };
 export type Style = { ink: Ink; t: Theme; pt: number; hindi?: boolean };
@@ -118,9 +122,10 @@ function boxed(
   const foot: Piece = {
     h: 7,
     gap: 0,
+    grows: true,
     draw(x, y) {
-      strip(x, y, 7);
-      if (classic) ink.line(x, y + 7, x + w, y + 7, look.rail, 1);
+      strip(x, y, this.h);
+      if (classic) ink.line(x, y + this.h, x + w, y + this.h, look.rail, 1);
     },
   };
   if (strips.length) strips[strips.length - 1].keep = true;
@@ -194,7 +199,7 @@ function build(s: Style, block: Block, w: number): Piece[] {
       return pieces;
     }
     case "p":
-      return lines(s, wrap(ink, block.text, w, pt), pt, t.body, false, 0, 6);
+      return lines(s, wrap(ink, block.text, w, pt), pt, t.body, false, 0, 6).map((p) => ({ ...p, text: true }));
     case "head": {
       const list = wrap(ink, block.text, w, pt + 2, true),
         h = textHeight(list, pt + 2) + 5;
@@ -248,7 +253,7 @@ function build(s: Style, block: Block, w: number): Piece[] {
     case "list": {
       return block.items.flatMap((item, i) => {
         const list = wrap(ink, item, w - 18, pt);
-        return lines(s, list, pt, t.body, false, 18, 4).map((p, j): Piece => {
+        return lines(s, list, pt, t.body, false, 18, 4).map((p) => ({ ...p, text: true })).map((p, j): Piece => {
           if (j) return p;
           return {
             ...p,

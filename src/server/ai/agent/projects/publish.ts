@@ -460,6 +460,14 @@ const ROOMY: Fit[] = [
 ];
 const PAPER: Fit[] = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12].map((space) => ({ space }));
 
+/** "1 page" and "1 question", with the verb that goes with one. */
+const singular = (s: string) =>
+  s
+    .replace(/(?<![\d,])\b1 (question|page)s\b/g, "1 $1")
+    .replace(/(?<![\d,])1 (प्रश्न|पृष्ठ)ों/g, "1 $1")
+    .replace(/^1 question on these topics do not (fit|fill)(.*?): they (need|come)/, "1 question on these topics does not $1$2: it $3s")
+    .replace(/^1 प्रश्न (.*?) नहीं आ सकते/, "1 प्रश्न $1 नहीं आ सकता");
+
 /** The nearest two orders that do fit, said from the pages that were measured. */
 export class CannotFit extends Error {
   constructor(
@@ -470,18 +478,28 @@ export class CannotFit extends Error {
     readonly other?: { questions: number; pages: number },
   ) {
     const hi = spec.hindi,
-      short = pages > spec.pages;
-    super(
+      short = pages > spec.pages,
+      // No book may be ordered longer than this, so a longer one is never suggested.
+      tooLong = pages > 120;
+    super(singular(
       short
         ? hi
           ? `${spec.questions} प्रश्न ${spec.pages} पृष्ठों में नहीं आ सकते: कम से कम ${pages} पृष्ठ लगते हैं।` +
-              (questions === null
+              (tooLong
+                ? questions === null
+                  ? ` विषय घटाएँ।`
+                  : ` ${spec.pages} पृष्ठों में ${questions} प्रश्न माँगें।`
+                : questions === null
                 ? other
                   ? ` ${spec.questions} प्रश्नों के साथ ${pages} पृष्ठ, या ${other.pages} पृष्ठों में ${other.questions} प्रश्न माँगें।`
                   : ` ${pages} पृष्ठ माँगें, या विषय घटाएँ।`
                 : ` ${spec.questions} प्रश्नों के साथ ${pages} पृष्ठ, या ${spec.pages} पृष्ठों में ${questions} प्रश्न माँगें।`)
           : `${spec.questions} questions on these topics do not fit in ${spec.pages} pages: they need at least ${pages}. ` +
-              (questions === null
+              (tooLong
+                ? questions === null
+                  ? `Order fewer topics.`
+                  : `Order ${questions} questions in ${spec.pages} pages.`
+                : questions === null
                 ? other
                   ? `Order ${spec.questions} questions in ${pages} pages, or ${other.questions} question${other.questions === 1 ? "" : "s"} in ${other.pages} pages.`
                   : `Order ${pages} pages, or fewer topics.`
@@ -499,7 +517,7 @@ export class CannotFit extends Error {
                 : other.pages === spec.pages
                   ? `Order ${pages} pages, or ${other.questions} questions in ${spec.pages} pages.`
                   : `Order ${pages} pages; even ${other.questions} questions (the most) make only ${other.pages} pages.`),
-    );
+    ));
   }
 }
 

@@ -79,9 +79,11 @@ const ENGLISH = {
   ],
   honest: (proved: number, all: number) =>
     (proved === all
-      ? "All " + all + " questions were written by a computer program, which worked out each answer itself. No person has checked them."
+      ? all === 1
+        ? "The question was written by a computer program, which worked out the answer itself. No person has checked it."
+        : "All " + all + " questions were written by a computer program, which worked out each answer itself. No person has checked them."
       : proved
-        ? proved + " of " + all + " questions were written and answered by a program; the other " + (all - proved) + " were written with AI help and solved again by a second AI, not proved."
+        ? proved + " of " + all + (proved === 1 ? " questions was" : " questions were") + " written and answered by a program; the other " + (all - proved === 1 ? "one was" : all - proved + " were") + " written with AI help and solved again by a second AI, not proved."
         : "Written with AI help. Answers were solved again by a second AI and sums were recalculated where possible; no program can prove them all.") +
     " If you find a mistake, please tell us.",
 };
@@ -125,7 +127,9 @@ const HINDI: typeof ENGLISH = {
     "अलग दी गई हल पुस्तिका से जाँचें और दोहराने वाले विषय लिखें।",
   ],
   honest: (proved: number, all: number) =>
-    (proved === all
+    (proved === all && all === 1
+      ? "यह प्रश्न एक कंप्यूटर प्रोग्राम ने लिखा है और उत्तर खुद निकाला है। किसी व्यक्ति ने इसे नहीं जाँचा है।"
+      : proved === all
       ? "सभी " + all + " प्रश्न एक कंप्यूटर प्रोग्राम ने लिखे हैं और हर उत्तर खुद निकाला है। किसी व्यक्ति ने इन्हें नहीं जाँचा है।"
       : proved
         ? all + " में से " + proved + " प्रश्न प्रोग्राम ने बनाए और सिद्ध किए हैं; बाकी एआई की सहायता से लिखे गए और दूसरे एआई ने दोबारा हल किए, सिद्ध नहीं किए।"
@@ -348,7 +352,7 @@ export function checkingReport(book: Book, printed?: { pages: number }): Section
   const items = [
     proved
       ? say(
-          proved + " of " + all.length + (spec.kind === "mock" ? " questions" : " questions and worked examples") + " were written by the program, which also worked out each answer from the numbers or clues it had chosen.",
+          proved + " of " + all.length + (spec.kind === "mock" ? " question" : " question" + (all.length === 1 ? "" : "s") + " and worked example") + (all.length === 1 ? "" : "s") + (proved === 1 ? " was" : " were") + " written by the program, which also worked out each answer from the numbers or clues it had chosen.",
           all.length + " में से " + proved + (spec.kind === "mock" ? " प्रश्न" : " प्रश्न और हल किए उदाहरण") + " प्रोग्राम ने लिखे और अपनी चुनी संख्याओं से उनके उत्तर खुद निकाले।",
         )
       : "",
@@ -360,14 +364,18 @@ export function checkingReport(book: Book, printed?: { pages: number }): Section
       : "",
     ai
       ? say(
-          ai + " were written by AI and solved again by a second AI call that saw no key. Each of those is listed below for you to read.",
-          ai + " प्रश्न एआई ने लिखे और दूसरे एआई ने बिना उत्तर देखे दोबारा हल किए। उनकी सूची नीचे है; कृपया पढ़ लें।",
+          ai === 1
+            ? "1 was written by AI and solved again by a second AI call that saw no key. It is listed below for you to read."
+            : ai + " were written by AI and solved again by a second AI call that saw no key. Each of those is listed below for you to read.",
+          ai === 1
+            ? "1 प्रश्न एआई ने लिखा और दूसरे एआई ने बिना उत्तर देखे दोबारा हल किया। वह नीचे दिया है; कृपया पढ़ लें।"
+            : ai + " प्रश्न एआई ने लिखे और दूसरे एआई ने बिना उत्तर देखे दोबारा हल किए। उनकी सूची नीचे है; कृपया पढ़ लें।",
         )
       : "",
     !lessons.length
       ? say("This paper has no lessons.", "इस प्रश्न-पत्र में पाठ नहीं हैं।")
       : say(
-          ours + " of " + lessons.length + " lessons (rules, shortcuts, traps) come from the fixed reference list kept with the program; " + (lessons.length - ours) + " are AI writing.",
+          ours + " of " + lessons.length + " lesson" + (lessons.length === 1 ? "" : "s") + " (rules, shortcuts, traps) " + (ours === 1 ? "comes" : "come") + " from the fixed reference list kept with the program; " + (lessons.length - ours) + (lessons.length - ours === 1 ? " is" : " are") + " AI writing.",
           lessons.length + " में से " + ours + " पाठ (नियम, तरीके, सावधानियाँ) प्रोग्राम के साथ रखी तय सूची से हैं; " + (lessons.length - ours) + " एआई के लिखे हैं।",
         ),
     say(
@@ -376,8 +384,8 @@ export function checkingReport(book: Book, printed?: { pages: number }): Section
     ),
     printed && printed.pages !== spec.pages
       ? say(
-          "You ordered " + spec.pages + " pages; the book has " + printed.pages + ".",
-          "आपने " + spec.pages + " पृष्ठ माँगे थे; पुस्तक में " + printed.pages + " हैं।",
+          "You ordered " + spec.pages + (spec.pages === 1 ? " page" : " pages") + "; the book has " + printed.pages + ".",
+          "आपने " + spec.pages + (spec.pages === 1 ? " पृष्ठ माँगा था" : " पृष्ठ माँगे थे") + "; पुस्तक में " + printed.pages + " हैं।",
         )
       : "",
     say("No person has checked this book.", "किसी व्यक्ति ने इस पुस्तक को नहीं जाँचा है।"),
