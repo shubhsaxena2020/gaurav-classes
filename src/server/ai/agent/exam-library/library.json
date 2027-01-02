@@ -1,5 +1,11 @@
 {
  "documents": {
+  "cds-n271": {
+   "url": "https://www.upsc.gov.in/uploads/2026/09/Notif-CDSE-I-27-Engl-02122027.pdf",
+   "title": "Examination Notice No. 4/2027 CDS-I",
+   "date": "2026-12-02",
+   "read": "2027-01-02"
+  },
   "cgl-ak26": {
    "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/writeup_04112026.pdf",
    "title": "CGL 2026 Tier-I: tentative answer keys write-up",
@@ -84,10 +90,100 @@
    "date": "2026-06-18",
    "read": "2027-01-02"
   },
+  "cpo-n26": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/Notice_of_adv_capf_2026.pdf",
+   "title": "Notice of Sub-Inspector in Delhi Police and CAPFs Examination, 2026",
+   "date": "2026-09-10",
+   "read": "2027-01-02"
+  },
+  "gd-n26": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/Notice_of_CTGD_2026.pdf",
+   "title": "Notice of Constable (GD) Examination, 2026",
+   "date": "2025-12-01",
+   "read": "2027-01-02"
+  },
+  "gd-sch26": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/notice_ctgd_22052026.pdf",
+   "title": "Important Notice: revised CBE date, Constable (GD) 2026",
+   "date": "2026-05-22",
+   "read": "2027-01-02"
+  },
+  "ibps-cal26": {
+   "url": "https://www.ibps.in/wp-content/uploads/IBPS_CALENDAR_2026-27_final.pdf",
+   "title": "Tentative calendar of online CRP for public sector banks and RRBs 2026-27",
+   "date": "2026-01-16",
+   "read": "2027-01-02"
+  },
+  "ibps-po16": {
+   "url": "https://www.ibps.in/wp-content/uploads/Detailed-Notification_CRP-PO-XVI_Final_V1_30.06.2026.pdf",
+   "title": "Detailed notification CRP PO/MT-XVI (vacancies of 2027-28)",
+   "date": "2026-06-30",
+   "read": "2027-01-02"
+  },
+  "je-n26": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/Notice_of_adv_je_2026.pdf",
+   "title": "Notice of Junior Engineer Examination, 2026",
+   "date": "2026-09-02",
+   "read": "2027-01-02"
+  },
+  "je-v26": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/JE_Tentative_Vacancy_08102026.pdf",
+   "title": "Tentative vacancies of Junior Engineer Examination, 2026",
+   "date": "2026-10-08",
+   "read": "2027-01-02"
+  },
+  "mts-n25": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/Notice_of_adv_mts_2025.pdf",
+   "title": "Notice of Multi-Tasking (Non-Technical) Staff and Havaldar Examination, 2025",
+   "date": "2025-06-26",
+   "read": "2027-01-02"
+  },
+  "mts-v25": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/MTS_2026_updated%20final%20vacancy%20as%20on%2014.12.2026.pdf",
+   "title": "Updated final vacancy for MTS and Havaldar 2025 (as on 14.12.2026)",
+   "date": "2026-12-14",
+   "read": "2027-01-02"
+  },
+  "nda-n271": {
+   "url": "https://www.upsc.gov.in/uploads/2026/09/Notif-NDANA-I-27-Engl-02122027.pdf",
+   "title": "Examination Notice No. 3/2027 NDA-I",
+   "date": "2026-12-02",
+   "read": "2027-01-02"
+  },
+  "pgt-n26": {
+   "url": "https://www.upessc.up.gov.in/Advertisment/e4f57906-8200-4cf5-96fb-305ee54989b5.pdf",
+   "title": "Detailed advertisement 06/2026: PGT (lecturer)",
+   "date": "2026-09-15",
+   "read": "2027-01-02"
+  },
+  "sbi-ja26": {
+   "url": "https://sbi.bank.in/webfiles/uploads/files_2627/08/JA_2026_Detailed_Advt_Eng.pdf",
+   "title": "Detailed advertisement, Junior Associates, CRPD/CR/2026-27/17",
+   "date": "",
+   "read": "2027-01-02"
+  },
+  "sbi-po26": {
+   "url": "https://sbi.bank.in/documents/77530/57941334/23062026_SBI+_+Detailed+Advt.+PO+26-27_09+-+Hindi.pdf/0f0ff4e1-2ef6-1e3f-719f-bb95ec1a2e13?t=1782216346313",
+   "title": "Detailed advertisement, Probationary Officers (Hindi), CRPD/PO/2026-27/09",
+   "date": "",
+   "read": "2027-01-02"
+  },
+  "ssc-revised": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/Important%20notice_revised_dated_26_10_2026.pdf",
+   "title": "Corrigendum: revised dates of JE 2026 and CPO 2026",
+   "date": "2026-10-26",
+   "read": "2027-01-02"
+  },
   "ssc-sch-1001": {
    "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/Notice_01102026.pdf",
    "title": "Important Notice: schedule of examinations",
    "date": "2026-10-01",
+   "read": "2027-01-02"
+  },
+  "tgt-n26": {
+   "url": "https://www.upessc.up.gov.in/Advertisment/a56996c0-b1df-4680-b481-d0ece973d5a0.pdf",
+   "title": "Detailed advertisement 07/2026: TGT",
+   "date": "2026-10-23",
    "read": "2027-01-02"
   },
   "upc-c25": {
@@ -114,6 +210,12 @@
    "date": "2026-10-14",
    "read": "2027-01-02"
   },
+  "upess-prt": {
+   "url": "https://www.upessc.up.gov.in/Notice/4f85-4bbd-4ae9-d8e5-869d.pdf",
+   "title": "Detailed advertisement 05/2026: Assistant Teacher Primary (urban) and attached primary, selection exam 2026",
+   "date": "2026-09-15",
+   "read": "2027-01-02"
+  },
   "upsi-n26": {
    "url": "https://www.uppbpb.gov.in/FilesUploaded/Notice/1-%20Application%20Form%20Vigyapti%20Dated-04.12.20261e36f29e-6d40-44e1-afef-f0d3ddc6d69f.pdf",
    "title": "Sub Inspector Civil Police and equivalent posts, direct recruitment 2026 notice",
@@ -124,6 +226,12 @@
    "url": "https://www.uppbpb.gov.in/FilesUploaded/Notice/14-07-2026%20UPSI2025%20VIGYPTI944a5675-a3d4-4ac6-a52f-f476f72e81c1.pdf",
    "title": "Sub Inspector 2025 final selection result and cut-offs",
    "date": "2026-07-14",
+   "read": "2027-01-02"
+  },
+  "uptet-n26b": {
+   "url": "https://www.upessc.up.gov.in/Advertisment/52a659bd-63ae-4890-a78e-4f1378a21f3a.pdf",
+   "title": "Detailed advertisement 10/2026: Uttar Pradesh Teacher Eligibility Test (UP-TET) 2026",
+   "date": "2026-11-24",
    "read": "2027-01-02"
   },
   "usc-lek-final": {
@@ -140,6 +248,365 @@
   }
  },
  "exams": [
+  {
+   "id": "ibps-po",
+   "name": "IBPS PO / Management Trainee (CRP PO/MT-XVI)",
+   "body": "IBPS",
+   "list": "https://www.ibps.in/index.php/crp-updates/",
+   "values": [
+    {
+     "field": "notice_number",
+     "year": "2026",
+     "label": "Recruitment process",
+     "value": "CRP PO/MT -XVI",
+     "doc": "ibps-po16",
+     "page": 1,
+     "quote": "CRP PO/MT -XVI"
+    },
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Online registration and fee payment",
+     "value": "01-07-2026 to 21-07-2026",
+     "doc": "ibps-po16",
+     "page": 1,
+     "quote": "01-07-2026 to 21-07-2026"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Preliminary exam (month as printed, tentative)",
+     "value": "August, 2026",
+     "doc": "ibps-po16",
+     "page": 1,
+     "quote": "August, 2026"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Preliminary exam days in the tentative calendar",
+     "value": "22nd and 23rd August",
+     "doc": "ibps-cal26",
+     "page": 1,
+     "quote": "22nd and 23rd August"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Main exam (month as printed, tentative)",
+     "value": "October, 2026",
+     "doc": "ibps-po16",
+     "page": 1,
+     "quote": "October, 2026"
+    },
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Vacancies reported so far (some banks had not reported, so this is not the final number)",
+     "value": "6715",
+     "doc": "ibps-po16",
+     "page": 36,
+     "quote": "6715"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Age limit in years as on 01.07.2026",
+     "value": "Minimum: 20 years Maximum: 30 years",
+     "doc": "ibps-po16",
+     "page": 6,
+     "quote": "Minimum: 20 years Maximum: 30 years"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Born not earlier than / not later than",
+     "value": "02.07.1996 and not later than 01.07.2006",
+     "doc": "ibps-po16",
+     "page": 6,
+     "quote": "02.07.1996 and not later than 01.07.2006"
+    },
+    {
+     "field": "education",
+     "year": "2026",
+     "label": "Qualification, as on 21.07.2026",
+     "value": "A Degree (Graduation) in any discipline",
+     "doc": "ibps-po16",
+     "page": 13,
+     "quote": "A Degree (Graduation) in any discipline"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Preliminary: questions and marks, 60 minutes",
+     "value": "100",
+     "doc": "ibps-po16",
+     "page": 15,
+     "quote": "100"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Main objective test: questions, marks and time",
+     "value": "TOTAL 170 200 160 minutes",
+     "doc": "ibps-po16",
+     "page": 15,
+     "quote": "TOTAL 170 200 160 minutes"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Negative marking for a wrong answer",
+     "value": "one fourth or 0.25",
+     "doc": "ibps-po16",
+     "page": 17,
+     "quote": "one fourth or 0.25"
+    }
+   ],
+   "missing": [
+    {
+     "field": "cutoff",
+     "year": "2026",
+     "label": "Cut-off",
+     "looked": "not searched beyond the detailed notification, which gives none"
+    }
+   ]
+  },
+  {
+   "id": "ibps-clerk",
+   "name": "IBPS Clerk / Customer Service Associate (CRP CSA-XVI)",
+   "body": "IBPS",
+   "list": "https://www.ibps.in/index.php/crp-updates/",
+   "values": [
+    {
+     "field": "notice_number",
+     "year": "2026",
+     "label": "Recruitment process",
+     "value": "CRP CSA -XVI",
+     "doc": "ibps-cal26",
+     "page": 1,
+     "quote": "CRP CSA -XVI"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Preliminary exam days in the tentative calendar (October 2026)",
+     "value": "10th and 11th",
+     "doc": "ibps-cal26",
+     "page": 1,
+     "quote": "10th and 11th"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Main exam day in the tentative calendar (2026)",
+     "value": "27th December",
+     "doc": "ibps-cal26",
+     "page": 1,
+     "quote": "27th December"
+    }
+   ],
+   "missing": [
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Application dates",
+     "looked": "www.ibps.in CRP updates and home pages; the CSA-XVI detailed notification was not linked there and the clerical page did not open (SSL error)"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Age limit",
+     "looked": "same; CSA-XVI detailed notification not obtained"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Exam pattern",
+     "looked": "same; CSA-XVI detailed notification not obtained"
+    }
+   ]
+  },
+  {
+   "id": "sbi-po",
+   "name": "SBI Probationary Officer (PO)",
+   "body": "State Bank of India",
+   "list": "https://sbi.bank.in/web/careers/current-openings",
+   "values": [
+    {
+     "field": "notice_number",
+     "year": "2026",
+     "label": "Advertisement number",
+     "value": "CRPD/PO/2026-27/09",
+     "doc": "sbi-po26",
+     "page": 2,
+     "quote": "CRPD/PO/2026-27/09"
+    },
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Online registration and fee",
+     "value": "18.06.2026",
+     "doc": "sbi-po26",
+     "page": 2,
+     "quote": "18.06.2026"
+    },
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Last date of online registration and fee",
+     "value": "08.07.2026",
+     "doc": "sbi-po26",
+     "page": 2,
+     "quote": "08.07.2026"
+    },
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Total vacancies (regular and backlog)",
+     "value": "1500",
+     "doc": "sbi-po26",
+     "page": 2,
+     "quote": "1500"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Age 21-30 as on 01.04.2026: born not before",
+     "value": "02.04.1996",
+     "doc": "sbi-po26",
+     "page": 3,
+     "quote": "02.04.1996"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Age 21-30 as on 01.04.2026: born not after",
+     "value": "01.04.2005",
+     "doc": "sbi-po26",
+     "page": 3,
+     "quote": "01.04.2005"
+    },
+    {
+     "field": "education",
+     "year": "2026",
+     "label": "Graduation (any discipline) to be passed by",
+     "value": "30.09.2026",
+     "doc": "sbi-po26",
+     "page": 3,
+     "quote": "30.09.2026"
+    }
+   ],
+   "missing": []
+  },
+  {
+   "id": "sbi-clerk",
+   "name": "SBI Clerk (Junior Associate, Customer Support and Sales)",
+   "body": "State Bank of India",
+   "list": "https://sbi.bank.in/web/careers/current-openings",
+   "values": [
+    {
+     "field": "notice_number",
+     "year": "2026",
+     "label": "Advertisement number",
+     "value": "CRPD/CR/2026-27/17",
+     "doc": "sbi-ja26",
+     "page": 2,
+     "quote": "CRPD/CR/2026-27/17"
+    },
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Online registration and fee",
+     "value": "11.08.2026 TO 31.08.2026",
+     "doc": "sbi-ja26",
+     "page": 2,
+     "quote": "11.08.2026 TO 31.08.2026"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Preliminary exam, tentative",
+     "value": "September 2026",
+     "doc": "sbi-ja26",
+     "page": 2,
+     "quote": "September 2026"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Main exam, tentative",
+     "value": "November 2026",
+     "doc": "sbi-ja26",
+     "page": 2,
+     "quote": "November 2026"
+    },
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Total regular vacancies",
+     "value": "7680",
+     "doc": "sbi-ja26",
+     "page": 2,
+     "quote": "Total 1114 837 1716 760 3253 7680"
+    },
+    {
+     "field": "posts_up",
+     "year": "2026",
+     "label": "Regular vacancies in Uttar Pradesh (Lucknow circle)",
+     "value": "250",
+     "doc": "sbi-ja26",
+     "page": 2,
+     "quote": "Lucknow 52 2 67 25 104 250"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Age 20-28 as on 01.04.2026: born",
+     "value": "not earlier than 02.04.1998 and not later than 01.04.2006",
+     "doc": "sbi-ja26",
+     "page": 3,
+     "quote": "not earlier than 02.04.1998 and not later than 01.04.2006"
+    },
+    {
+     "field": "education",
+     "year": "2026",
+     "label": "Qualification",
+     "value": "Graduation in any discipline from a recognised University",
+     "doc": "sbi-ja26",
+     "page": 3,
+     "quote": "Graduation in any discipline from a recognised University"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Prelims English: questions, marks, time",
+     "value": "30 30 20 min.",
+     "doc": "sbi-ja26",
+     "page": 5,
+     "quote": "English language English 30 30 20 min."
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Prelims total",
+     "value": "100 100 1 Hour",
+     "doc": "sbi-ja26",
+     "page": 5,
+     "quote": "100 100 1 Hour"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Negative marking, objective tests",
+     "value": "1/4th of mark",
+     "doc": "sbi-ja26",
+     "page": 5,
+     "quote": "1/4th of mark"
+    }
+   ],
+   "missing": []
+  },
   {
    "id": "ssc-cgl",
    "name": "SSC CGL (Combined Graduate Level Examination)",
@@ -914,6 +1381,762 @@
    ]
   },
   {
+   "id": "ssc-cpo",
+   "name": "SSC CPO (Sub-Inspector in Delhi Police and CAPFs)",
+   "body": "SSC",
+   "list": "https://ssc.gov.in/home/notice-board",
+   "values": [
+    {
+     "field": "notice_number",
+     "year": "2026",
+     "label": "Notice file number",
+     "value": "E/37/2026-C-2",
+     "doc": "cpo-n26",
+     "page": 1,
+     "quote": "E/37/2026-C-2"
+    },
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Online applications",
+     "value": "10.09.2026 to 30.09.2026",
+     "doc": "cpo-n26",
+     "page": 1,
+     "quote": "10.09.2026 to 30.09.2026"
+    },
+    {
+     "field": "correction_dates",
+     "year": "2026",
+     "label": "Application correction window",
+     "value": "08.10.2026 to 10.10.2026",
+     "doc": "cpo-n26",
+     "page": 1,
+     "quote": "08.10.2026 to 10.10.2026"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Computer based exam (Paper-I) dates",
+     "value": "20th to 28th",
+     "doc": "ssc-sch-1001",
+     "page": 1,
+     "quote": "20th to 28th",
+     "replacedBy": "ssc-revised"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Computer based exam (Paper-I) dates",
+     "value": "23rd to 28th November, 2026",
+     "doc": "ssc-revised",
+     "page": 1,
+     "quote": "23rd to 28th November, 2026"
+    },
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Delhi Police SI (Executive) male, vacancies",
+     "value": "205",
+     "doc": "cpo-n26",
+     "page": 2,
+     "quote": "TOTAL VACANCIES 87 54 30 14 20 205"
+    },
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Delhi Police SI (Executive) female, vacancies",
+     "value": "112",
+     "doc": "cpo-n26",
+     "page": 2,
+     "quote": "TOTAL VACANCIES 47 30 16 08 11 112"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "All posts except SI (Fire) in CISF, age 20-25: born",
+     "value": "not earlier than 02.08.2001 and not later than 01.08.2006",
+     "doc": "cpo-n26",
+     "page": 4,
+     "quote": "not earlier than 02.08.2001 and not later than 01.08.2006"
+    },
+    {
+     "field": "education",
+     "year": "2026",
+     "label": "Qualification for SI in CAPFs",
+     "value": "Bachelor’s degree from a recognized university or equivalent",
+     "doc": "cpo-n26",
+     "page": 8,
+     "quote": "Bachelor’s degree from a recognized university or equivalent"
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Male height (cm)",
+     "value": "170",
+     "doc": "cpo-n26",
+     "page": 18,
+     "quote": "170 80 85"
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Female height (cm)",
+     "value": "157",
+     "doc": "cpo-n26",
+     "page": 19,
+     "quote": "157"
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Male 100 metre race (seconds)",
+     "value": "16",
+     "doc": "cpo-n26",
+     "page": 20,
+     "quote": "100 metre race in 16 seconds"
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Male 1.6 km race (minutes)",
+     "value": "6.5",
+     "doc": "cpo-n26",
+     "page": 20,
+     "quote": "1.6 Kms race in 6.5 minutes"
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Female 100 metre race (seconds)",
+     "value": "18",
+     "doc": "cpo-n26",
+     "page": 20,
+     "quote": "100 metre race in 18 seconds"
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Female 800 metre race (minutes)",
+     "value": "4",
+     "doc": "cpo-n26",
+     "page": 20,
+     "quote": "800 metre race in 4 minutes"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Paper-I: four parts, questions and marks of each",
+     "value": "General Intelligence 25 25",
+     "doc": "cpo-n26",
+     "page": 16,
+     "quote": "General Intelligence 25 25"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Negative marking",
+     "value": "negative marking of 0.25 marks for each wrong answer in Paper-I and 0.50 marks for each wrong answer in Paper-II",
+     "doc": "cpo-n26",
+     "page": 16,
+     "quote": "negative marking of 0.25 marks for each wrong answer in Paper-I and 0.50 marks for each wrong answer in Paper-II"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Stages",
+     "value": "Paper-I, Physical Standard Test (PST)/Physical Endurance Test (PET), Paper-II and Detailed Medical Examination (DME)",
+     "doc": "cpo-n26",
+     "page": 15,
+     "quote": "Paper-I, Physical Standard Test (PST)/Physical Endurance Test (PET), Paper-II and Detailed Medical Examination (DME)"
+    },
+    {
+     "field": "syllabus",
+     "year": "2026",
+     "label": "Paper-I Part IV and Paper-II",
+     "value": "English Comprehension",
+     "doc": "cpo-n26",
+     "page": 18,
+     "quote": "English Comprehension"
+    },
+    {
+     "field": "syllabus",
+     "year": "2026",
+     "label": "Paper-I Part III",
+     "value": "Quantitative Aptitude",
+     "doc": "cpo-n26",
+     "page": 18,
+     "quote": "Quantitative Aptitude"
+    }
+   ],
+   "missing": []
+  },
+  {
+   "id": "ssc-je",
+   "name": "SSC JE (Junior Engineer)",
+   "body": "SSC",
+   "list": "https://ssc.gov.in/home/notice-board",
+   "values": [
+    {
+     "field": "notice_number",
+     "year": "2026",
+     "label": "Notice file number",
+     "value": "HQ-C-3019/1/2026-C-3",
+     "doc": "je-n26",
+     "page": 1,
+     "quote": "HQ-C-3019/1/2026-C-3"
+    },
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Online applications",
+     "value": "02.09.2026 to 22.09.2026",
+     "doc": "je-n26",
+     "page": 1,
+     "quote": "02.09.2026 to 22.09.2026"
+    },
+    {
+     "field": "correction_dates",
+     "year": "2026",
+     "label": "Application correction window",
+     "value": "28.09.2026 to 30.09.2026",
+     "doc": "je-n26",
+     "page": 1,
+     "quote": "28.09.2026 to 30.09.2026"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Paper-I dates (revised)",
+     "value": "02nd to 06th November, 2026",
+     "doc": "ssc-revised",
+     "page": 1,
+     "quote": "02nd to 06th November, 2026"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Paper-I additional dates (revised)",
+     "value": "30th November to 01st December, 2026",
+     "doc": "ssc-revised",
+     "page": 1,
+     "quote": "30th November to 01st December, 2026"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Paper-II tentative schedule",
+     "value": "December, 2026",
+     "doc": "je-n26",
+     "page": 1,
+     "quote": "December, 2026"
+    },
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Total vacancies (tentative)",
+     "value": "1748",
+     "doc": "je-n26",
+     "page": 5,
+     "quote": "Tentative Vacancies: 1748",
+     "replacedBy": "je-v26"
+    },
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Total vacancies (tentative)",
+     "value": "1699",
+     "doc": "je-v26",
+     "page": 1,
+     "quote": "1699"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Posts with upper limit 30: born",
+     "value": "02.08.1996 and not later than 01.08.2008",
+     "doc": "je-n26",
+     "page": 8,
+     "quote": "02.08.1996 and not later than 01.08.2008"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Posts with upper limit 32: born",
+     "value": "02.08.1994 and not later than 01.08.2008",
+     "doc": "je-n26",
+     "page": 8,
+     "quote": "02.08.1994 and not later than 01.08.2008"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Paper-I General Intelligence and Reasoning, questions/ marks",
+     "value": "50/ 50",
+     "doc": "je-n26",
+     "page": 20,
+     "quote": "50/ 50"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Paper-I General Engineering, questions/ marks",
+     "value": "100/ 100",
+     "doc": "je-n26",
+     "page": 20,
+     "quote": "100/ 100"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Paper-I and Paper-II time, each",
+     "value": "2 Hours",
+     "doc": "je-n26",
+     "page": 20,
+     "quote": "2 Hours"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Negative marking",
+     "value": "negative marking of 0.25 marks for each wrong answer in Paper-I and one (01) mark for each wrong answer in Paper-II",
+     "doc": "je-n26",
+     "page": 22,
+     "quote": "negative marking of 0.25 marks for each wrong answer in Paper-I and one (01) mark for each wrong answer in Paper-II"
+    },
+    {
+     "field": "syllabus",
+     "year": "2026",
+     "label": "Paper-I subjects",
+     "value": "General Awareness",
+     "doc": "je-n26",
+     "page": 20,
+     "quote": "General Awareness"
+    }
+   ],
+   "missing": []
+  },
+  {
+   "id": "ssc-gd",
+   "name": "SSC GD Constable (CAPFs, SSF, Rifleman GD in Assam Rifles)",
+   "body": "SSC",
+   "list": "https://ssc.gov.in/home/notice-board",
+   "values": [
+    {
+     "field": "notice_number",
+     "year": "2026",
+     "label": "Notice file number",
+     "value": "HQ-C-3007/10/2025-C-3",
+     "doc": "gd-n26",
+     "page": 1,
+     "quote": "HQ-C-3007/10/2025-C-3"
+    },
+    {
+     "field": "notice_date",
+     "year": "2026",
+     "label": "Notice published on",
+     "value": "01.12.2025",
+     "doc": "gd-n26",
+     "page": 1,
+     "quote": "on 01.12.2025]"
+    },
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Online applications",
+     "value": "01.12.2025 to 31.12.2025",
+     "doc": "gd-n26",
+     "page": 1,
+     "quote": "01.12.2025 to 31.12.2025"
+    },
+    {
+     "field": "correction_dates",
+     "year": "2026",
+     "label": "Application correction window",
+     "value": "08.01.2026 to 10.01.2026",
+     "doc": "gd-n26",
+     "page": 1,
+     "quote": "08.01.2026 to 10.01.2026"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Computer based exam: tentative schedule in the notice",
+     "value": "Feb- April, 2026",
+     "doc": "gd-n26",
+     "page": 1,
+     "quote": "Feb- April, 2026"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Revised date for the paper that was set for 28 May 2026",
+     "value": "27th May, 2026",
+     "doc": "gd-sch26",
+     "page": 1,
+     "quote": "will now be conducted on 27th May, 2026"
+    },
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Total vacancies, all forces, male and female (tentative)",
+     "value": "25487",
+     "doc": "gd-n26",
+     "page": 3,
+     "quote": "2020 25487"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Age limit 18-23 years: born",
+     "value": "not before 02-01-2003 and not later than 01-01-2008",
+     "doc": "gd-n26",
+     "page": 3,
+     "quote": "born not before 02-01-2003 and not later than 01-01-2008"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Upper age relaxation SC/ST",
+     "value": "5 years",
+     "doc": "gd-n26",
+     "page": 3,
+     "quote": "SC/ ST 5 years"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Upper age relaxation OBC",
+     "value": "3 years",
+     "doc": "gd-n26",
+     "page": 3,
+     "quote": "OBC 3 years"
+    },
+    {
+     "field": "education",
+     "year": "2026",
+     "label": "Qualification",
+     "value": "passed the Matriculation or 10th Class Examination",
+     "doc": "gd-n26",
+     "page": 7,
+     "quote": "passed the Matriculation or 10th Class Examination"
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Male height (cm)",
+     "value": "170 cms",
+     "doc": "gd-n26",
+     "page": 18,
+     "quote": "Male: 170 cms"
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Female height (cm)",
+     "value": "157 cms",
+     "doc": "gd-n26",
+     "page": 18,
+     "quote": "Female: 157 cms"
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Male chest, unexpanded (cm); minimum expansion 5 cm",
+     "value": "80 cms",
+     "doc": "gd-n26",
+     "page": 19,
+     "quote": "Un-expanded: 80 cms"
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Male race: 5 km within (minutes); female 1.6 km within 8 and a half minutes",
+     "value": "5 Kms in 24",
+     "doc": "gd-n26",
+     "page": 17,
+     "quote": "5 Kms in 24"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Computer based exam: one paper, questions of 2 marks each",
+     "value": "80 questions carrying 2 marks each",
+     "doc": "gd-n26",
+     "page": 15,
+     "quote": "80 questions carrying 2 marks each"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Computer based exam: time",
+     "value": "60 minutes",
+     "doc": "gd-n26",
+     "page": 15,
+     "quote": "60 minutes"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Negative marking",
+     "value": "negative marking of 0.25 marks for each wrong answer",
+     "doc": "gd-n26",
+     "page": 16,
+     "quote": "negative marking of 0.25 marks for each wrong answer"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Stages after the computer based exam",
+     "value": "Physical Standard Test (PST), Physical Efficiency Test (PET), Medical Examination and Document Verification",
+     "doc": "gd-n26",
+     "page": 1,
+     "quote": "Physical Standard Test (PST), Physical Efficiency Test (PET), Medical Examination and Document Verification"
+    },
+    {
+     "field": "syllabus",
+     "year": "2026",
+     "label": "Part A",
+     "value": "General Intelligence and Reasoning",
+     "doc": "gd-n26",
+     "page": 16,
+     "quote": "General Intelligence and Reasoning"
+    },
+    {
+     "field": "syllabus",
+     "year": "2026",
+     "label": "Part B",
+     "value": "General Knowledge and General Awareness",
+     "doc": "gd-n26",
+     "page": 17,
+     "quote": "General Knowledge and General Awareness"
+    },
+    {
+     "field": "syllabus",
+     "year": "2026",
+     "label": "Part C",
+     "value": "Elementary Mathematics",
+     "doc": "gd-n26",
+     "page": 17,
+     "quote": "Elementary Mathematics"
+    },
+    {
+     "field": "syllabus",
+     "year": "2026",
+     "label": "Part D",
+     "value": "English/ Hindi",
+     "doc": "gd-n26",
+     "page": 17,
+     "quote": "English/ Hindi"
+    }
+   ],
+   "missing": [
+    {
+     "field": "posts_up",
+     "year": "2026",
+     "label": "Posts in Uttar Pradesh",
+     "looked": "the notice gives force-wise totals; state-wise figures are published separately on ssc.gov.in and were not collected"
+    }
+   ]
+  },
+  {
+   "id": "ssc-mts",
+   "name": "SSC MTS (Multi Tasking Staff) and Havaldar (CBIC and CBN)",
+   "body": "SSC",
+   "list": "https://ssc.gov.in/home/notice-board",
+   "values": [
+    {
+     "field": "notice_number",
+     "year": "2025",
+     "label": "Notice file number",
+     "value": "E/15/2025-C-2",
+     "doc": "mts-n25",
+     "page": 1,
+     "quote": "E/15/2025-C-2"
+    },
+    {
+     "field": "application_dates",
+     "year": "2025",
+     "label": "Online applications",
+     "value": "26-06-2025 to 24-07-2025",
+     "doc": "mts-n25",
+     "page": 1,
+     "quote": "26-06-2025 to 24-07-2025"
+    },
+    {
+     "field": "correction_dates",
+     "year": "2025",
+     "label": "Application correction window",
+     "value": "29-07-2025 to 31-07-2025",
+     "doc": "mts-n25",
+     "page": 1,
+     "quote": "29-07-2025 to 31-07-2025"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2025",
+     "label": "Computer based exam: schedule in the notice",
+     "value": "20 Sep – 24 Oct 2025",
+     "doc": "mts-n25",
+     "page": 1,
+     "quote": "20 Sep – 24 Oct 2025"
+    },
+    {
+     "field": "posts_total",
+     "year": "2025",
+     "label": "Total vacancies, MTS and Havaldar (final, as on 14.12.2026)",
+     "value": "8583",
+     "doc": "mts-v25",
+     "page": 3,
+     "quote": "8583"
+    },
+    {
+     "field": "posts_total",
+     "year": "2025",
+     "label": "Vacancies: MTS, age 18-25",
+     "value": "6588",
+     "doc": "mts-v25",
+     "page": 3,
+     "quote": "6588"
+    },
+    {
+     "field": "posts_total",
+     "year": "2025",
+     "label": "Vacancies: Havaldar",
+     "value": "1018",
+     "doc": "mts-v25",
+     "page": 3,
+     "quote": "1018"
+    },
+    {
+     "field": "posts_up",
+     "year": "2025",
+     "label": "MTS (age 18-25) posts in Uttar Pradesh",
+     "value": "370",
+     "doc": "mts-v25",
+     "page": 1,
+     "quote": "Uttar Pradesh 39 34 199 60 38 370"
+    },
+    {
+     "field": "age",
+     "year": "2025",
+     "label": "Posts of the 18-25 group: born not before",
+     "value": "02.08.2000",
+     "doc": "mts-n25",
+     "page": 4,
+     "quote": "02.08.2000"
+    },
+    {
+     "field": "age",
+     "year": "2025",
+     "label": "Posts of the 18-27 group: born not before",
+     "value": "02.08.1998",
+     "doc": "mts-n25",
+     "page": 4,
+     "quote": "02.08.1998"
+    },
+    {
+     "field": "education",
+     "year": "2025",
+     "label": "Qualification (as on 01-08-2025)",
+     "value": "passed Matriculation Examination or equivalent",
+     "doc": "mts-n25",
+     "page": 11,
+     "quote": "passed Matriculation Examination or equivalent"
+    },
+    {
+     "field": "physical",
+     "year": "2025",
+     "label": "Havaldar, male walking test: 1600 metres within (minutes); female 1 km within 20 minutes",
+     "value": "1600 meters in 15",
+     "doc": "mts-n25",
+     "page": 21,
+     "quote": "1600 meters in 15"
+    },
+    {
+     "field": "physical",
+     "year": "2025",
+     "label": "Havaldar, male height (cm)",
+     "value": "157.5 cms",
+     "doc": "mts-n25",
+     "page": 22,
+     "quote": "157.5 cms"
+    },
+    {
+     "field": "physical",
+     "year": "2025",
+     "label": "Havaldar, female height (cm)",
+     "value": "152 cms",
+     "doc": "mts-n25",
+     "page": 22,
+     "quote": "152 cms"
+    },
+    {
+     "field": "pattern",
+     "year": "2025",
+     "label": "Session I: Numerical Ability and Reasoning, questions/ marks each",
+     "value": "20/60",
+     "doc": "mts-n25",
+     "page": 19,
+     "quote": "20/60"
+    },
+    {
+     "field": "pattern",
+     "year": "2025",
+     "label": "Session II: General Awareness and English, questions/ marks each",
+     "value": "25/75",
+     "doc": "mts-n25",
+     "page": 19,
+     "quote": "25/75"
+    },
+    {
+     "field": "pattern",
+     "year": "2025",
+     "label": "Time for each of the two sessions",
+     "value": "45 Minutes",
+     "doc": "mts-n25",
+     "page": 19,
+     "quote": "45 Minutes"
+    },
+    {
+     "field": "pattern",
+     "year": "2025",
+     "label": "Negative marking, Session I",
+     "value": "There will be no negative marking in Session-I",
+     "doc": "mts-n25",
+     "page": 20,
+     "quote": "There will be no negative marking in Session-I"
+    },
+    {
+     "field": "pattern",
+     "year": "2025",
+     "label": "Negative marking, Session II",
+     "value": "negative marking of one mark for each wrong answer",
+     "doc": "mts-n25",
+     "page": 20,
+     "quote": "negative marking of one mark for each wrong answer"
+    },
+    {
+     "field": "syllabus",
+     "year": "2025",
+     "label": "Session I",
+     "value": "Reasoning Ability and Problem Solving",
+     "doc": "mts-n25",
+     "page": 21,
+     "quote": "Reasoning Ability and Problem Solving"
+    },
+    {
+     "field": "syllabus",
+     "year": "2025",
+     "label": "Session II",
+     "value": "English Language and Comprehension",
+     "doc": "mts-n25",
+     "page": 21,
+     "quote": "English Language and Comprehension"
+    }
+   ],
+   "missing": []
+  },
+  {
    "id": "up-police-constable",
    "name": "UP Police Constable (Civil Police and equivalent), UPPBPB",
    "body": "UPPBPB",
@@ -1500,6 +2723,914 @@
      "looked": "uppbpb.gov.in notice list; the linked result file returned HTTP 404 on 2 Jan 2027"
     }
    ]
+  },
+  {
+   "id": "super-tet",
+   "name": "UP Assistant Teacher (Primary) selection exam, often called Super TET",
+   "body": "UPESSC",
+   "list": "https://www.upessc.up.gov.in/",
+   "values": [
+    {
+     "field": "notice_number",
+     "year": "2026",
+     "label": "Advertisement number",
+     "value": "05/2026",
+     "doc": "upess-prt",
+     "page": 3,
+     "quote": "05/2026",
+     "scanned": true
+    },
+    {
+     "field": "notice_date",
+     "year": "2026",
+     "label": "Advertisement published on",
+     "value": "15.09.2026",
+     "doc": "upess-prt",
+     "page": 3,
+     "quote": "15.09.2026",
+     "scanned": true
+    },
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Online registration and application opened",
+     "value": "16.09.2026",
+     "doc": "upess-prt",
+     "page": 3,
+     "quote": "16.09.2026",
+     "scanned": true
+    },
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Last date for paying the application fee",
+     "value": "15.10.2026",
+     "doc": "upess-prt",
+     "page": 3,
+     "quote": "15.10.2026",
+     "scanned": true
+    },
+    {
+     "field": "correction_dates",
+     "year": "2026",
+     "label": "Last date for correcting the online application",
+     "value": "19.10.2026",
+     "doc": "upess-prt",
+     "page": 3,
+     "quote": "19.10.2026",
+     "scanned": true
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Exam date as printed in the advertisement",
+     "value": "03 व 04 दिसम्बर, 2026",
+     "doc": "upess-prt",
+     "page": 3,
+     "quote": "03 व 04 दिसम्बर, 2026",
+     "scanned": true
+    },
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Posts: Assistant Teacher, primary schools in urban areas",
+     "value": "11508",
+     "doc": "upess-prt",
+     "page": 3,
+     "quote": "11508"
+    },
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Posts: Assistant Teacher attached primary (aided schools)",
+     "value": "897",
+     "doc": "upess-prt",
+     "page": 3,
+     "quote": "897"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Maximum age for the urban post (minimum 21), as on 01 July 2026",
+     "value": "40 वर्ष",
+     "doc": "upess-prt",
+     "page": 6,
+     "quote": "40 वर्ष",
+     "scanned": true
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Written exam: marks",
+     "value": "360",
+     "doc": "upess-prt",
+     "page": 8,
+     "quote": "360"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Written exam: number of objective questions",
+     "value": "120",
+     "doc": "upess-prt",
+     "page": 8,
+     "quote": "120"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Written exam: time (hours)",
+     "value": "02:00",
+     "doc": "upess-prt",
+     "page": 8,
+     "quote": "02:00",
+     "scanned": true
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Marks for a right answer",
+     "value": "03",
+     "doc": "upess-prt",
+     "page": 8,
+     "quote": "03"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Marks taken away for a wrong or double answer (minus marking)",
+     "value": "01",
+     "doc": "upess-prt",
+     "page": 8,
+     "quote": "01"
+    }
+   ],
+   "missing": [
+    {
+     "field": "syllabus",
+     "year": "2026",
+     "label": "Syllabus",
+     "looked": "the advertisement says it is on upessc.up.gov.in separately; not obtained"
+    }
+   ]
+  },
+  {
+   "id": "uptet",
+   "name": "UP Teacher Eligibility Test (UPTET)",
+   "body": "UPESSC",
+   "list": "https://www.upessc.up.gov.in/",
+   "values": [
+    {
+     "field": "notice_number",
+     "year": "2026",
+     "label": "Advertisement number",
+     "value": "10/2026",
+     "doc": "uptet-n26b",
+     "page": 3,
+     "quote": "10/2026",
+     "scanned": true
+    },
+    {
+     "field": "notice_date",
+     "year": "2026",
+     "label": "Advertisement published on",
+     "value": "24.11.2026",
+     "doc": "uptet-n26b",
+     "page": 3,
+     "quote": "24.11.2026",
+     "scanned": true
+    },
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Online registration and application opened",
+     "value": "24.11.2026",
+     "doc": "uptet-n26b",
+     "page": 3,
+     "quote": "24.11.2026",
+     "scanned": true
+    },
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Last date for paying the application fee",
+     "value": "23.12.2026",
+     "doc": "uptet-n26b",
+     "page": 3,
+     "quote": "23.12.2026",
+     "scanned": true
+    },
+    {
+     "field": "correction_dates",
+     "year": "2026",
+     "label": "Last date for correcting the online application",
+     "value": "27.12.2026",
+     "doc": "uptet-n26b",
+     "page": 3,
+     "quote": "27.12.2026",
+     "scanned": true
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Exam dates as printed in the advertisement",
+     "value": "26 व 27 फरवरी, 2027",
+     "doc": "uptet-n26b",
+     "page": 3,
+     "quote": "26 व 27 फरवरी, 2027",
+     "scanned": true
+    },
+    {
+     "field": "education",
+     "year": "2026",
+     "label": "Classes 1 to 5: one of the listed routes is graduation with a two-year D.El.Ed. (BTC), passed or being studied",
+     "value": "डी०एल०एड०",
+     "doc": "uptet-n26b",
+     "page": 6,
+     "quote": "डी०एल०एड०",
+     "scanned": true
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Time (hours)",
+     "value": "2:30",
+     "doc": "uptet-n26b",
+     "page": 9,
+     "quote": "2:30",
+     "scanned": true
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Number of objective questions, one mark each",
+     "value": "150",
+     "doc": "uptet-n26b",
+     "page": 9,
+     "quote": "150"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Negative marking: the advertisement says there is none (Negative Marking ... नहीं होगा)",
+     "value": "Negative Marking",
+     "doc": "uptet-n26b",
+     "page": 9,
+     "quote": "Negative Marking"
+    },
+    {
+     "field": "syllabus",
+     "year": "2026",
+     "label": "Classes 1 to 5 subjects include child development and teaching, two languages, mathematics and environmental studies (30 questions each)",
+     "value": "पर्यावरणीय अध्ययन",
+     "doc": "uptet-n26b",
+     "page": 9,
+     "quote": "पर्यावरणीय अध्ययन",
+     "scanned": true
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Qualifying marks, general category, out of 150",
+     "value": "90",
+     "doc": "uptet-n26b",
+     "page": 10,
+     "quote": "90"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Qualifying marks, SC, ST, OBC, EWS and other listed categories, out of 150",
+     "value": "82",
+     "doc": "uptet-n26b",
+     "page": 10,
+     "quote": "82"
+    }
+   ],
+   "missing": []
+  },
+  {
+   "id": "up-tgt",
+   "name": "UP TGT: Assistant Teacher (trained graduate grade) in aided secondary schools",
+   "body": "UPESSC",
+   "list": "https://www.upessc.up.gov.in/",
+   "values": [
+    {
+     "field": "notice_number",
+     "year": "2026",
+     "label": "Advertisement number",
+     "value": "07/2026",
+     "doc": "tgt-n26",
+     "page": 3,
+     "quote": "07/2026",
+     "scanned": true
+    },
+    {
+     "field": "notice_date",
+     "year": "2026",
+     "label": "Advertisement published on",
+     "value": "23.10.2026",
+     "doc": "tgt-n26",
+     "page": 3,
+     "quote": "23.10.2026",
+     "scanned": true
+    },
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Online registration and application opened",
+     "value": "24.10.2026",
+     "doc": "tgt-n26",
+     "page": 3,
+     "quote": "24.10.2026",
+     "scanned": true
+    },
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Last date for paying the application fee",
+     "value": "23.11.2026",
+     "doc": "tgt-n26",
+     "page": 3,
+     "quote": "23.11.2026",
+     "scanned": true
+    },
+    {
+     "field": "correction_dates",
+     "year": "2026",
+     "label": "Last date for correcting the online application",
+     "value": "26.11.2026",
+     "doc": "tgt-n26",
+     "page": 3,
+     "quote": "26.11.2026",
+     "scanned": true
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Exam dates as printed in the advertisement",
+     "value": "23 व 24 दिसम्बर, 2026",
+     "doc": "tgt-n26",
+     "page": 3,
+     "quote": "23 व 24 दिसम्बर, 2026",
+     "scanned": true
+    },
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Total posts",
+     "value": "17735",
+     "doc": "tgt-n26",
+     "page": 3,
+     "quote": "17735"
+    },
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Posts in boys' schools",
+     "value": "16193",
+     "doc": "tgt-n26",
+     "page": 3,
+     "quote": "16193"
+    },
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Posts in girls' schools",
+     "value": "1542",
+     "doc": "tgt-n26",
+     "page": 3,
+     "quote": "1542"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Minimum age, as on 01 July 2026",
+     "value": "21 वर्ष",
+     "doc": "tgt-n26",
+     "page": 6,
+     "quote": "21 वर्ष",
+     "scanned": true
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Age of retirement from the post (upper limit to hold it)",
+     "value": "62 वर्ष",
+     "doc": "tgt-n26",
+     "page": 6,
+     "quote": "62 वर्ष",
+     "scanned": true
+    },
+    {
+     "field": "education",
+     "year": "2026",
+     "label": "Subject graduation or post-graduation at the listed percentage, B.Ed. and upper primary TET (the table differs by subject)",
+     "value": "बी०एड०",
+     "doc": "tgt-n26",
+     "page": 7,
+     "quote": "बी०एड०",
+     "scanned": true
+    },
+    {
+     "field": "education",
+     "year": "2026",
+     "label": "The required teacher eligibility certificate must be held by this date",
+     "value": "30.06.2027",
+     "doc": "tgt-n26",
+     "page": 9,
+     "quote": "30.06.2027",
+     "scanned": true
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Written exam: marks",
+     "value": "360",
+     "doc": "tgt-n26",
+     "page": 9,
+     "quote": "360"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Written exam: objective questions (30 general knowledge and 90 subject)",
+     "value": "120",
+     "doc": "tgt-n26",
+     "page": 9,
+     "quote": "120"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Written exam: time in hours, printed in words (दो is two)",
+     "value": "दो",
+     "doc": "tgt-n26",
+     "page": 9,
+     "quote": "लिखित परीक्षा की अवधि दो",
+     "scanned": true
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Marks for a right answer",
+     "value": "03",
+     "doc": "tgt-n26",
+     "page": 10,
+     "quote": "03"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Marks taken away for a wrong or double answer (minus marking)",
+     "value": "01",
+     "doc": "tgt-n26",
+     "page": 10,
+     "quote": "01"
+    }
+   ],
+   "missing": [
+    {
+     "field": "syllabus",
+     "year": "2026",
+     "label": "Syllabus",
+     "looked": "the advertisement says it is on upessc.up.gov.in separately; not obtained"
+    },
+    {
+     "field": "cutoff",
+     "year": "2026",
+     "label": "Cut-off",
+     "looked": "the advertisement says cut-offs are shown on the site after the selection is complete"
+    }
+   ]
+  },
+  {
+   "id": "up-pgt",
+   "name": "UP PGT: Lecturer (pravakta) in aided secondary schools",
+   "body": "UPESSC",
+   "list": "https://www.upessc.up.gov.in/",
+   "values": [
+    {
+     "field": "notice_number",
+     "year": "2026",
+     "label": "Advertisement number",
+     "value": "06 / 2026",
+     "doc": "pgt-n26",
+     "page": 3,
+     "quote": "06 / 2026",
+     "scanned": true
+    },
+    {
+     "field": "notice_date",
+     "year": "2026",
+     "label": "Advertisement published on",
+     "value": "15.09.2026",
+     "doc": "pgt-n26",
+     "page": 3,
+     "quote": "15.09.2026",
+     "scanned": true
+    },
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Online registration and application opened",
+     "value": "18.09.2026",
+     "doc": "pgt-n26",
+     "page": 3,
+     "quote": "18.09.2026",
+     "scanned": true
+    },
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Last date for paying the application fee",
+     "value": "17.10.2026",
+     "doc": "pgt-n26",
+     "page": 3,
+     "quote": "17.10.2026",
+     "scanned": true
+    },
+    {
+     "field": "correction_dates",
+     "year": "2026",
+     "label": "Last date for correcting the online application",
+     "value": "21.10.2026",
+     "doc": "pgt-n26",
+     "page": 3,
+     "quote": "21.10.2026",
+     "scanned": true
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Exam dates as printed in the advertisement",
+     "value": "15 व 16 दिसम्बर, 2026",
+     "doc": "pgt-n26",
+     "page": 3,
+     "quote": "15 व 16 दिसम्बर, 2026",
+     "scanned": true
+    },
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Total posts",
+     "value": "2607",
+     "doc": "pgt-n26",
+     "page": 3,
+     "quote": "2607"
+    },
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Posts in boys' schools",
+     "value": "2329",
+     "doc": "pgt-n26",
+     "page": 3,
+     "quote": "2329"
+    },
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Posts in girls' schools",
+     "value": "278",
+     "doc": "pgt-n26",
+     "page": 3,
+     "quote": "278"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Minimum age, as on 01 July 2026",
+     "value": "21 वर्ष",
+     "doc": "pgt-n26",
+     "page": 6,
+     "quote": "21 वर्ष",
+     "scanned": true
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Age of retirement from the post (upper limit to hold it)",
+     "value": "62 वर्ष",
+     "doc": "pgt-n26",
+     "page": 6,
+     "quote": "62 वर्ष",
+     "scanned": true
+    },
+    {
+     "field": "education",
+     "year": "2026",
+     "label": "Post-graduation in the subject and B.Ed. for most subjects (the table differs by subject)",
+     "value": "बी०एड०",
+     "doc": "pgt-n26",
+     "page": 6,
+     "quote": "बी०एड०",
+     "scanned": true
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Total marks: written exam plus interview",
+     "value": "400",
+     "doc": "pgt-n26",
+     "page": 8,
+     "quote": "400"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Written exam: marks",
+     "value": "360",
+     "doc": "pgt-n26",
+     "page": 8,
+     "quote": "360"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Interview: marks",
+     "value": "40",
+     "doc": "pgt-n26",
+     "page": 8,
+     "quote": "40"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Written exam: objective questions (30 general knowledge and 90 subject)",
+     "value": "120",
+     "doc": "pgt-n26",
+     "page": 8,
+     "quote": "120"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Written exam: time in hours, printed in words (दो is two)",
+     "value": "दो",
+     "doc": "pgt-n26",
+     "page": 8,
+     "quote": "लिखित परीक्षा की अवधि दो",
+     "scanned": true
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Marks for a right answer",
+     "value": "03",
+     "doc": "pgt-n26",
+     "page": 8,
+     "quote": "03"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Marks taken away for a wrong or double answer (minus marking)",
+     "value": "01",
+     "doc": "pgt-n26",
+     "page": 8,
+     "quote": "01"
+    }
+   ],
+   "missing": [
+    {
+     "field": "syllabus",
+     "year": "2026",
+     "label": "Syllabus",
+     "looked": "the advertisement says it is on upessc.up.gov.in separately; not obtained"
+    },
+    {
+     "field": "cutoff",
+     "year": "2026",
+     "label": "Cut-off",
+     "looked": "the advertisement says cut-offs are shown on the site after the selection is complete"
+    }
+   ]
+  },
+  {
+   "id": "nda",
+   "name": "UPSC NDA and Naval Academy Examination",
+   "body": "UPSC",
+   "list": "https://upsc.gov.in/active-examinations/",
+   "values": [
+    {
+     "field": "notice_number",
+     "year": "2027",
+     "label": "Notice number",
+     "value": "3/2027",
+     "doc": "nda-n271",
+     "page": 1,
+     "quote": "EXAMINATION NOTICE NO.3/2027 NDA- I"
+    },
+    {
+     "field": "notice_date",
+     "year": "2027",
+     "label": "Date of notification",
+     "value": "02.12.2026",
+     "doc": "nda-n271",
+     "page": 1,
+     "quote": "Date of Notification of Examination 02.12.2026"
+    },
+    {
+     "field": "application_dates",
+     "year": "2027",
+     "label": "Last date for filling up the application (NDA-I 2027)",
+     "value": "22.12.2026",
+     "doc": "nda-n271",
+     "page": 1,
+     "quote": "Last date for filling up of Application 22.12.2026"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2027",
+     "label": "Date of the written examination",
+     "value": "11.04.2027",
+     "doc": "nda-n271",
+     "page": 1,
+     "quote": "Date of Examination 11.04.2027"
+    },
+    {
+     "field": "posts_total",
+     "year": "2027",
+     "label": "Vacancies, male and female (approximate)",
+     "value": "394",
+     "doc": "nda-n271",
+     "page": 5,
+     "quote": "Total 370 24 394"
+    },
+    {
+     "field": "age",
+     "year": "2027",
+     "label": "Born not earlier than and not later than",
+     "value": "01st July, 2008 and not later than 01st July, 2011",
+     "doc": "nda-n271",
+     "page": 7,
+     "quote": "01st July, 2008 and not later than 01st July, 2011"
+    },
+    {
+     "field": "education",
+     "year": "2027",
+     "label": "Army wing",
+     "value": "12th Class pass",
+     "doc": "nda-n271",
+     "page": 8,
+     "quote": "12th Class pass"
+    },
+    {
+     "field": "education",
+     "year": "2027",
+     "label": "Air Force and Naval wings",
+     "value": "12th Class pass with Physics, Chemistry and Mathematics",
+     "doc": "nda-n271",
+     "page": 8,
+     "quote": "12th Class pass with Physics, Chemistry and Mathematics"
+    },
+    {
+     "field": "pattern",
+     "year": "2027",
+     "label": "Mathematics: time and marks",
+     "value": "21⁄2 Hours 300",
+     "doc": "nda-n271",
+     "page": 20,
+     "quote": "Mathematics 01 21⁄2 Hours 300"
+    },
+    {
+     "field": "pattern",
+     "year": "2027",
+     "label": "General Ability Test: time and marks",
+     "value": "21⁄2 Hours 600",
+     "doc": "nda-n271",
+     "page": 20,
+     "quote": "General Ability Test 02 21⁄2 Hours 600"
+    },
+    {
+     "field": "pattern",
+     "year": "2027",
+     "label": "SSB test and interview marks",
+     "value": "900",
+     "doc": "nda-n271",
+     "page": 20,
+     "quote": "SSB Test/Interview: 900"
+    },
+    {
+     "field": "pattern",
+     "year": "2027",
+     "label": "Negative marking for wrong answers: fraction of the question's marks",
+     "value": "(0.33)",
+     "doc": "nda-n271",
+     "page": 26,
+     "quote": "(0.33)"
+    },
+    {
+     "field": "syllabus",
+     "year": "2027",
+     "label": "General Ability Test, Part B",
+     "value": "GENERAL KNOWLEDGE",
+     "doc": "nda-n271",
+     "page": 22,
+     "quote": "GENERAL KNOWLEDGE"
+    }
+   ],
+   "missing": []
+  },
+  {
+   "id": "cds",
+   "name": "UPSC Combined Defence Services (CDS) Examination",
+   "body": "UPSC",
+   "list": "https://upsc.gov.in/active-examinations/",
+   "values": [
+    {
+     "field": "notice_number",
+     "year": "2027",
+     "label": "Notice number",
+     "value": "4/2027-CDS-I",
+     "doc": "cds-n271",
+     "page": 1,
+     "quote": "4/2027-CDS-I"
+    },
+    {
+     "field": "notice_date",
+     "year": "2027",
+     "label": "Date of notification",
+     "value": "02.12.2026",
+     "doc": "cds-n271",
+     "page": 1,
+     "quote": "Date of Notification of Examination 02.12.2026"
+    },
+    {
+     "field": "application_dates",
+     "year": "2027",
+     "label": "Last date for filling up the application (CDS-I 2027)",
+     "value": "22.12.2026",
+     "doc": "cds-n271",
+     "page": 1,
+     "quote": "Last date for filling up of Application 22.12.2026"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2027",
+     "label": "Date of the written examination",
+     "value": "11.04.2027",
+     "doc": "cds-n271",
+     "page": 1,
+     "quote": "Date of Examination 11.04.2027"
+    },
+    {
+     "field": "posts_total",
+     "year": "2027",
+     "label": "Vacancies, all courses (approximate)",
+     "value": "451",
+     "doc": "cds-n271",
+     "page": 5,
+     "quote": "Total 451"
+    },
+    {
+     "field": "age",
+     "year": "2027",
+     "label": "Indian Military Academy and Naval Academy: born not earlier than and not later than",
+     "value": "1st January, 2004 and not later than 1st January, 2009",
+     "doc": "cds-n271",
+     "page": 8,
+     "quote": "1st January, 2004 and not later than 1st January, 2009"
+    },
+    {
+     "field": "education",
+     "year": "2027",
+     "label": "IMA and OTA",
+     "value": "Degree of a recognised University or equivalent",
+     "doc": "cds-n271",
+     "page": 10,
+     "quote": "Degree of a recognised University or equivalent"
+    },
+    {
+     "field": "education",
+     "year": "2027",
+     "label": "Air Force Academy",
+     "value": "Degree of a recognised University (with Physics and Mathematics at 10+2 level) or Bachelor of Engineering",
+     "doc": "cds-n271",
+     "page": 10,
+     "quote": "Degree of a recognised University (with Physics and Mathematics at 10+2 level) or Bachelor of Engineering"
+    },
+    {
+     "field": "pattern",
+     "year": "2027",
+     "label": "IMA/INA/AFA: English, General Knowledge, Elementary Mathematics, time and marks of each",
+     "value": "2 Hours 100",
+     "doc": "cds-n271",
+     "page": 22,
+     "quote": "1. English 11 2 Hours 100"
+    },
+    {
+     "field": "pattern",
+     "year": "2027",
+     "label": "Negative marking for wrong answers: fraction of the question's marks",
+     "value": "(0.33)",
+     "doc": "cds-n271",
+     "page": 25,
+     "quote": "(0.33)"
+    }
+   ],
+   "missing": []
   },
   {
    "id": "upsi",

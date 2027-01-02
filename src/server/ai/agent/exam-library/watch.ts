@@ -9,13 +9,21 @@ import { library, readOn, type Exam } from "./index";
 
 export type Newer = { url: string; title: string; date: string };
 /** How each exam is named in its board's own headlines. Only official list text is matched, never anything a person typed. */
-export const watched: Record<string, { source: "ssc" | "constable" | "si" | "upsssc"; headline: RegExp }> = {
+export const watched: Record<string, { source: keyof typeof sources; headline: RegExp }> = {
   "ssc-cgl": { source: "ssc", headline: /combined graduate level/i },
   "ssc-chsl": { source: "ssc", headline: /combined higher secondary/i },
+  "ssc-gd": { source: "ssc", headline: /constable \(gd\)/i },
+  "ssc-mts": { source: "ssc", headline: /multi[- ]?tasking/i },
+  "ssc-cpo": { source: "ssc", headline: /sub-inspector in delhi police/i },
+  "ssc-je": { source: "ssc", headline: /junior engineer/i },
   "up-police-constable": { source: "constable", headline: /आरक्षी नागरिक पुलिस/ },
   "upsi": { source: "si", headline: /उप\s?निरीक्षक नागरिक पुलिस/ },
   "upsssc-pet": { source: "upsssc", headline: /प्रारम्भिक अर्हता परीक्षा/ },
   "upsssc-lekhpal": { source: "upsssc", headline: /लेखपाल/ },
+  "uptet": { source: "upessc", headline: /UP-?TET/i },
+  "super-tet": { source: "upessc", headline: /05\/2026/ },
+  "up-tgt": { source: "upessc", headline: /\bTGT\b/ },
+  "up-pgt": { source: "upessc", headline: /\bPGT\b/ },
 };
 
 async function uppbpb(category: number, signal: AbortSignal): Promise<Lead[]> {
@@ -36,22 +44,32 @@ export const upssscLeads = (reply: string): Lead[] => ((JSON.parse(reply) as { d
   url: new URL(n.href_URL || "AllNotifications.aspx", "https://upsssc.gov.in/").href,
   date: (n.entry_Date ?? "").replace(/^(\d{4})(\d\d)(\d\d)$/, "$1-$2-$3") }));
 
-// This server only speaks the older TLS renegotiation, which fetch refuses; the certificate is still checked.
-const upsssc = (signal: AbortSignal) => new Promise<Lead[]>((resolve, reject) => {
-  const call = request("https://upsssc.gov.in/Default.aspx/GetNotice", { method: "POST", signal, secureOptions: constants.SSL_OP_LEGACY_SERVER_CONNECT,
+// These servers only speak the older TLS renegotiation, which fetch refuses; the certificate is still checked.
+const post = (url: string, signal: AbortSignal) => new Promise<string>((resolve, reject) => {
+  const call = request(url, { method: "POST", signal, secureOptions: constants.SSL_OP_LEGACY_SERVER_CONNECT,
     headers: { "Content-Type": "application/json; charset=utf-8", "Content-Length": 2, "User-Agent": "GauravClassesResearch/1" } }, response => {
     let body = "";
     response.setEncoding("utf8").on("data", chunk => { body += chunk; if (body.length > 2_000_000) call.destroy(Error("List too long")); })
-      .on("end", () => { try { if (response.statusCode !== 200) throw Error("UPSSSC list unavailable"); resolve(upssscLeads(body)); } catch (e) { reject(e); } });
+      .on("end", () => response.statusCode === 200 ? resolve(body) : reject(Error("Official list unavailable")));
   });
   call.on("error", reject).end("{}");
 });
 
-export const sources: Record<"ssc" | "constable" | "si" | "upsssc", (signal: AbortSignal) => Promise<Lead[]>> = {
-  ssc: signal => authorities.find(a => a.id === "ssc")!.list!(signal),
-  constable: signal => uppbpb(11, signal),
-  si: signal => uppbpb(10, signal),
-  upsssc,
+type Ad = { title?: string; date?: string; notice_title_english?: string; notice_details?: string; notice_date?: string };
+/** UPESSC answers with a JSON string that holds the list; the file address sits inside a piece of HTML. */
+export const upesscLeads = (...replies: string[]): Lead[] => replies.flatMap(r => JSON.parse(JSON.parse(r) as string) as Ad[]).flatMap(n => {
+  const file = (n.notice_details ?? n.title ?? "").match(/href="([^"]+\.pdf)"/i)?.[1];
+  return file ? [{ title: (n.notice_title_english ?? n.title ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim(),
+    url: new URL(file, "https://www.upessc.up.gov.in/").href, date: (n.date ?? n.notice_date ?? "").slice(0, 10) }] : [];
+});
+
+export const sources = {
+  ssc: (signal: AbortSignal) => authorities.find(a => a.id === "ssc")!.list!(signal),
+  constable: (signal: AbortSignal) => uppbpb(11, signal),
+  si: (signal: AbortSignal) => uppbpb(10, signal),
+  upsssc: async (signal: AbortSignal) => upssscLeads(await post("https://upsssc.gov.in/Default.aspx/GetNotice", signal)),
+  upessc: async (signal: AbortSignal) => upesscLeads(...await Promise.all(["Get_Advertisments", "Get_press_relise"]
+    .map(name => post("https://www.upessc.up.gov.in/Home/" + name, signal)))),
 };
 
 export function newerThan(exam: Exam, leads: Lead[]): Newer[] {

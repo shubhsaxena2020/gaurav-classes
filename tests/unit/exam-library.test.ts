@@ -6,7 +6,7 @@ import { makeScope } from "@/server/scope";
 import "@/server/ai/agent/exam-tool";
 import { toolByName } from "@/server/ai/agent/tools";
 import { examFacts, library } from "@/server/ai/agent/exam-library";
-import { newerNotices, sources, upssscLeads, watchExams } from "@/server/ai/agent/exam-library/watch";
+import { newerNotices, sources, upesscLeads, upssscLeads, watchExams } from "@/server/ai/agent/exam-library/watch";
 import { storedFacts } from "@/server/ai/agent/deep-research";
 import { research, type Deps } from "@/server/ai/agent/research/engine";
 
@@ -29,7 +29,7 @@ it("holds no value without an official address, a page and the words that carry 
   expect(values.length).toBeGreaterThan(150);
   for (const v of values) {
     const source = library.documents[v.doc];
-    expect(new URL(source.url).hostname).toMatch(/\.(gov|nic)\.in$/);
+    expect(new URL(source.url).hostname).toMatch(/(\.(gov|nic)\.in|^sbi\.bank\.in|^www\.ibps\.in)$/);
     expect(source.read).toMatch(/^\d{4}-\d\d-\d\d$/);
     expect(v.page).toBeGreaterThan(0);
     expect(v.quote).toContain(v.value);
@@ -66,7 +66,7 @@ it("notes a newer official notice without changing any stored figure", async () 
   const old = { url: "https://www.uppbpb.gov.in/FilesUploaded/Notice/old.pdf", title: "आरक्षी नागरिक पुलिस", date: "2020-01-01" };
   const other = { url: "https://www.uppbpb.gov.in/FilesUploaded/Notice/x.pdf", title: "Computer operator", date: "2027-02-01" };
   const none = async () => [];
-  const from = { ...sources, ssc: none, si: none, upsssc: none, constable: async () => [newer, old, other] };
+  const from = { ...sources, ssc: none, si: none, upsssc: none, upessc: none, constable: async () => [newer, old, other] };
   expect(await watchExams(db, from)).toBe(1);
   await watchExams(db, from);
   const exam = library.exams.find(e => e.id === "up-police-constable")!;
@@ -78,6 +78,15 @@ it("notes a newer official notice without changing any stored figure", async () 
 it("reads the UPSSSC notice list", () => {
   expect(upssscLeads(JSON.stringify({ d: { data: [{ entry_Date: "20261217", notice_Caption: "लेखपाल  परिणाम", href_URL: "ViewPdf.aspx?a=b" }] } })))
     .toEqual([{ url: "https://upsssc.gov.in/ViewPdf.aspx?a=b", title: "लेखपाल परिणाम", date: "2026-12-17" }]);
+});
+
+it("reads the UPESSC advertisement and press release lists", () => {
+  const ads = JSON.stringify(JSON.stringify([{ title: '<a href="/Advertisment/a.pdf" target="_blank">\r\n <b>07/2026 (TGT) form</b> </a>', date: "2026-10-23T00:00:00" }]));
+  const press = JSON.stringify(JSON.stringify([{ notice_title_english: "07/2026 TGT answer key",
+    notice_details: 'Press: <a href="/Notice/b.pdf" target="_blank">x</a>', notice_date: "2026-12-30T00:00:00" }]));
+  expect(upesscLeads(ads, press)).toEqual([
+    { url: "https://www.upessc.up.gov.in/Advertisment/a.pdf", title: "07/2026 (TGT) form", date: "2026-10-23" },
+    { url: "https://www.upessc.up.gov.in/Notice/b.pdf", title: "07/2026 TGT answer key", date: "2026-12-30" }]);
 });
 
 it("searches only for the part the library does not hold", async () => {
