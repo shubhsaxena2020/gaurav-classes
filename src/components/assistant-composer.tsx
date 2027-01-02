@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowUp, Camera, Mic, Paperclip, Square, X } from "lucide-react";
 import { IconButton } from "@/components/ui";
 
@@ -37,6 +37,11 @@ export function Composer({ active, focus, pending, disabled, text, setText, file
   const picker = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    // Adopt text entered before hydration, before a controlled render can clear it.
+    const draft = input.current?.value;
+    if (draft) setText(draft);
+  }, [setText]);
   useEffect(() => {
     if (focus) {
       input.current?.focus({ preventScroll: true });

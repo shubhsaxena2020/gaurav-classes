@@ -58,8 +58,6 @@ export async function storedPages(db:DB,board:Board,check:(address:string)=>void
 export async function saveNotices(db:DB,board:Board,pages:Page[]){
   const safe=pages.filter(p=>p.storable && p.checkedAt && site(board,p.url) && p.body.length>=80);
   if(!safe.length)return;
-  await db.execute(sql`CREATE TABLE IF NOT EXISTS ai_public_notices
-    (url text PRIMARY KEY, board text NOT NULL, title text NOT NULL, body text NOT NULL, checked bigint NOT NULL)`);
   for(const p of safe)await db.execute(sql`INSERT INTO ai_public_notices(url,board,title,body,checked)
     VALUES(${p.url},${board.name},${p.title.replaceAll("\0"," ")},${p.body.replaceAll("\0"," ")},${p.checkedAt})
     ON CONFLICT(url) DO UPDATE SET title=excluded.title,body=excluded.body,checked=excluded.checked

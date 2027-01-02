@@ -502,14 +502,50 @@ test("history, copy, edit, retry and stop", async ({ page }) => {
   await expect(page.getByTestId("assistant-user-msg")).toHaveCount(0);
 });
 
+test("a parent can attach a photo using the linked learner’s branch and sees when access is off", async ({ page, browser, baseURL }) => {
+  const parent = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 } });
+  try {
+    await loginAs(parent, ACCOUNTS.parent);
+    await parent.goto("/assistant");
+    await expect(parent.getByText("Connected", { exact: true }).first()).toBeAttached();
+    await parent.locator('input[type="file"]').first().setInputFiles("public/brand/thumbs/railway.webp");
+    const upload = parent.waitForResponse(r => r.url().endsWith("/api/assistant/files"));
+    await input(parent).fill("Help me review my attachment.");
+    await button(parent, "Send").click();
+    expect((await upload).status()).toBe(200);
+    await expect(button(reply(parent), "Copy")).toBeVisible();
+    await page.goto("/ai");
+    const off = button(page, "Switch off AI assistant (chat)");
+    for (let i = await off.count(); i > 0; i--) {
+      await off.first().click();
+      await expect(off).toHaveCount(i - 1);
+    }
+    await parent.reload();
+    const on = button(page, "Switch on AI assistant (chat)");
+    for (let i = await on.count(); i > 0; i--) {
+      await on.first().click();
+      await expect(on).toHaveCount(i - 1);
+    }
+    await expect(parent.getByText("Ask AI is unavailable for this account. Contact your centre to check access.")).toBeVisible();
+    await expect(input(parent)).toHaveCount(0);
+  } finally { await parent.close(); }
+});
+
 test("a dropped response restores one saved turn in both tabs and preserves a draft", async ({ page }) => {
   await ask(page, "Suggest a short revision routine.");
   await expect(button(reply(page), "Copy")).toBeVisible();
   const other = await page.context().newPage();
   try {
-    await other.goto("/assistant");
+    // The server-rendered box is writable even while the browser is still loading scripts.
+    let release!: () => void;
+    const loading = new Promise<void>(resolve => { release = resolve; });
+    await other.route(/\.js(?:\?|$)/, async route => { await loading; await route.continue(); });
+    try {
+      await other.goto("/assistant", { waitUntil: "commit" });
+      await input(other).fill("A different follow-up");
+    } finally { release(); }
+    await expect(button(other, "Send")).toBeEnabled();
     await expect(button(reply(other), "Copy")).toBeVisible();
-    await input(other).fill("A different follow-up");
     await page.bringToFront();
     const attempts: string[] = [];
     await page.route("**/api/assistant/turn", async route => {

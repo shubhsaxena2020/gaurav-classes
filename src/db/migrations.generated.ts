@@ -712,7 +712,16 @@ export const migrations: { tag: string; statements: string[] }[] = [
     ]
   },
   {
-    "tag": "0038_analysis_lookups",
+    "tag": "0038_ai_public_notices",
+    "statements": [
+      "-- Older demo instances may already have cached pages. Preserve them and close API access.\nCREATE TABLE IF NOT EXISTS public.ai_public_notices (\n  url text PRIMARY KEY,\n  board text NOT NULL,\n  title text NOT NULL,\n  body text NOT NULL,\n  checked bigint NOT NULL\n);",
+      "ALTER TABLE public.ai_public_notices ENABLE ROW LEVEL SECURITY;",
+      "REVOKE ALL ON TABLE public.ai_public_notices FROM PUBLIC;",
+      "DO $$\nBEGIN\n  IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'anon') THEN\n    REVOKE ALL ON TABLE public.ai_public_notices FROM anon;\n  END IF;\n  IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'authenticated') THEN\n    REVOKE ALL ON TABLE public.ai_public_notices FROM authenticated;\n  END IF;\nEND $$;"
+    ]
+  },
+  {
+    "tag": "0039_analysis_lookups",
     "statements": [
       "CREATE INDEX payments_student_date_idx ON payments (student_id, received_on, receipt_no);",
       "CREATE INDEX refunds_date_idx ON refunds (refunded_on);",
