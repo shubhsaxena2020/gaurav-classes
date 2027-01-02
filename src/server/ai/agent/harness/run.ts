@@ -2,19 +2,19 @@ import { UserError } from "@/lib/errors";
 import { todayIST } from "@/lib/money";
 import { callModel, type AgentCtx } from "../call";
 import type { ChatMessage, ToolDef } from "../llm";
-import { toolDefs, type ToolCtx, type ToolDefn } from "../tools";
+import type { ToolCtx } from "../tools";
 import type { TurnCard } from "../loop";
 import { job, type Box } from "./box";
 import { endpoint, type Capability } from "./mcp";
 import { files } from "./files";
 import { reports } from "./reports";
 
-export async function runHarness(box: Box, ctx: ToolCtx & AgentCtx, history: ChatMessage[], tools: ToolDefn[],
+export async function runHarness(box: Box, ctx: ToolCtx & AgentCtx, history: ChatMessage[], tools: ToolDef[],
   invoke: (name: string, args: object) => Promise<string>, cards: TurnCard[]) {
   const signal = AbortSignal.any([AbortSignal.timeout(240000), ...(ctx.signal ? [ctx.signal] : [])]);
   const permitted = ["query_data", "person_report", "open_page", "action_help", "do_action", "research"];
   let external = !!ctx.attachments?.length;
-  const capabilities: Capability[] = toolDefs(tools.filter(t => permitted.includes(t.name))).map(({ function: f }) => ({
+  const capabilities: Capability[] = tools.filter(t => permitted.includes(t.function.name)).map(({ function: f }) => ({
     name: f.name, description: f.description, inputSchema: f.parameters,
     async call(args) {
       if (f.name === "research") external = true;

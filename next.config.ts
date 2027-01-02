@@ -43,6 +43,7 @@ const nextConfig: NextConfig = {
   // and a smaller function starts faster. DEMO_FALLBACK=1 at build time keeps it.
   outputFileTracingIncludes: {
     "/api/assistant/turn": ["./src/server/ai/agent/harness/*.py"],
+    "/assistant": ["./src/server/ai/agent/harness/*.py"],
     ...(process.env.VERCEL_ENV === "production" && process.env.DEMO_FALLBACK !== "1" ? {} : { "/**": ["./node_modules/@electric-sql/pglite/dist/**/*"] }),
   },
   experimental: { serverActions: { bodySizeLimit: "4mb" } },

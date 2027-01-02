@@ -282,7 +282,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
       id: crypto.randomUUID(), type: "function", function: { name, arguments: JSON.stringify(args) },
     }, cards, [], boundary);
     const final = await withStep(emit, "Working in a private sandbox", () =>
-      runHarness(box, { ...toolCtx, boundary, branchId: mctx.branchId }, history, tools, invoke, cards));
+      runHarness(box, { ...toolCtx, boundary, branchId: mctx.branchId }, history, defs, invoke, cards));
     const outcome = cards.some(c => c.type === "preview") ? "preview" : toolCtx.denied ? "denied" : "answer";
     await ctx.db.transaction(async raw => {
       const tx = raw as unknown as DB;
