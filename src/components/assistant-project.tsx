@@ -18,6 +18,8 @@ const downloads: Record<string, string> = {
   "book.pdf": "Download PDF",
   "print.pdf": "Print with bleed",
   "solutions.pdf": "Solutions",
+  "revision.pdf": "Revision sheet",
+  "report.pdf": "Checking report",
   "book.docx": "Word",
   "book.epub": "EPUB",
 };

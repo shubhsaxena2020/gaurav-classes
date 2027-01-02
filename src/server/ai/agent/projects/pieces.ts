@@ -1,0 +1,331 @@
+import { drawFigure } from "./figures";
+import type { Ink } from "./ink";
+import type { Block } from "./layout";
+import { drawLines, leading, textHeight, typeset, wrap, type Line } from "./math";
+import type { Theme } from "./themes";
+
+/** One unsplittable strip of a page. Blocks split only between pieces, so nothing can be cut. */
+export type Piece = {
+  h: number;
+  gap: number;
+  /** must stay in the same column as the next piece */
+  keep?: boolean;
+  anchor?: string;
+  /** room that must remain under this piece on the same page */
+  need?: number;
+  /** text that must be found on the printed page */
+  mark?: string;
+  draw: (x: number, y: number) => void;
+};
+export type Style = { ink: Ink; t: Theme; pt: number };
+const LETTERS = "ABCD";
+
+function lines(s: Style, list: Line[], pt: number, color: string, bold: boolean, indent: number, gap = 0): Piece[] {
+  return list.map((line, i) => ({
+    h: leading(line, pt),
+    gap: i ? 0 : gap,
+    // No single line of a paragraph is left alone at the foot or head of a column.
+    keep: list.length > 1 && (i === 0 || i === list.length - 2),
+    draw: (x, y) => void drawLines(s.ink, [line], x + indent, y, pt, color, bold),
+  }));
+}
+
+/** The four options in one row, a 2 × 2 grid, or one to a line, whichever fits without wrapping awkwardly. */
+function options(s: Style, list: string[], w: number, pt: number) {
+  const labelled = list.map((o, i) => "(" + LETTERS[i] + ")  " + o);
+  const fits = (cols: number) => {
+    const cell = labelled.map((o) => wrap(s.ink, o, w / cols - 8, pt));
+    return cell.every((l) => l.length === 1) ? cell : null;
+  };
+  const cols = fits(4) ? 4 : fits(2) ? 2 : 1;
+  const cells = fits(cols) ?? labelled.map((o) => wrap(s.ink, o, w, pt));
+  const rows: Line[][][] = [];
+  for (let i = 0; i < cells.length; i += cols) rows.push(cells.slice(i, i + cols));
+  const heights = rows.map((r) => Math.max(...r.map((c) => textHeight(c, pt))) + 1);
+  return {
+    h: heights.reduce((a, b) => a + b, 0),
+    draw(x: number, y: number) {
+      rows.forEach((row, i) => {
+        row.forEach((cell, j) => drawLines(s.ink, cell, x + (j * w) / cols, y, pt, s.t.body));
+        y += heights[i];
+      });
+    },
+  };
+}
+
+const dots = (s: Style, level: number, x: number, y: number, color: string, r = 2.6) => {
+  for (let i = 0; i < 3; i++) s.ink.circle(x + i * r * 3, y, r, { fill: i < level ? color : undefined, stroke: color, width: 0.8 });
+};
+
+/** A tinted box built strip by strip, so a long one continues cleanly in the next column. */
+function boxed(
+  s: Style,
+  w: number,
+  look: { fill: string; rail: string; label: string },
+  body: { h: number; keep?: boolean; space?: number; draw: (x: number, y: number) => void }[],
+): Piece[] {
+  const { ink, t } = s,
+    classic = t.family === "classic";
+  const strip = (x: number, y: number, h: number) => {
+    ink.rect(x, y, w, h + 0.4, { fill: look.fill });
+    if (classic) {
+      ink.line(x, y, x, y + h, look.rail, 1);
+      ink.line(x + w, y, x + w, y + h, look.rail, 1);
+    } else ink.rect(x, y, t.family === "studio" ? 5 : 3, h + 0.4, { fill: look.rail });
+  };
+  const size = s.pt - 1,
+    tab = ink.width(look.label, size, true) + 18;
+  const head: Piece = {
+    h: size * 2 + 6,
+    gap: 9,
+    keep: true,
+    draw(x, y) {
+      strip(x, y, this.h);
+      if (t.family === "exam") {
+        ink.rect(x, y, tab, size * 1.75 + 2, { fill: look.rail });
+        ink.text(look.label, x + 9, y + 3, size, "#FFFFFF", true);
+      } else if (classic) {
+        ink.line(x, y, x + w, y, look.rail, 1);
+        ink.text(look.label, x + (w - tab + 18) / 2, y + 5, size, look.rail, true);
+      } else {
+        ink.rect(x + 12, y + 5, tab, size * 1.75, { fill: look.rail }, size * 0.85);
+        ink.text(look.label, x + 21, y + 7, size, "#FFFFFF", true);
+      }
+    },
+  };
+  const strips = body.map((b, i): Piece => ({
+    h: b.h + (b.space ?? 0),
+    gap: 0,
+    keep: b.keep || i === body.length - 2,
+    draw(x, y) {
+      strip(x, y, this.h);
+      b.draw(x + 12, y + (b.space ?? 0));
+    },
+  }));
+  const foot: Piece = {
+    h: 7,
+    gap: 0,
+    draw(x, y) {
+      strip(x, y, 7);
+      if (classic) ink.line(x, y + 7, x + w, y + 7, look.rail, 1);
+    },
+  };
+  strips[strips.length - 1].keep = true;
+  return [head, ...strips, foot];
+}
+
+export function compile(s: Style, block: Block, w: number): Piece[] {
+  const { ink, t, pt } = s;
+  switch (block.t) {
+    case "p":
+      return lines(s, wrap(ink, block.text, w, pt), pt, t.body, false, 0, 6);
+    case "head": {
+      const list = wrap(ink, block.text, w, pt + 2, true),
+        h = textHeight(list, pt + 2) + 5;
+      return [
+        {
+          h,
+          gap: 16,
+          keep: true,
+          need: 130,
+          draw(x, y) {
+            drawLines(ink, list, x, y, pt + 2, t.ink, true, t.family === "classic" ? "center" : "left", w);
+            ink.line(x, y + h - 2, x + w, y + h - 2, t.accent, 1.5);
+          },
+        },
+      ];
+    }
+    case "topic": {
+      const size = pt + 4,
+        inset = t.family === "classic" ? 0 : 42,
+        list = wrap(ink, t.family === "classic" ? block.n + "   " + block.text : block.text, w - inset - 10, size, true),
+        h = textHeight(list, size) + 10;
+      return [
+        {
+          h,
+          gap: 18,
+          keep: true,
+          anchor: "topic:" + block.n,
+          mark: block.text,
+          draw(x, y) {
+            if (t.family === "exam") {
+              ink.rect(x, y, w, h, { fill: t.ink });
+              ink.rect(x, y, 34, h, { fill: t.accent });
+              ink.text(block.n, x + 17 - ink.width(block.n, pt, true) / 2, y + h / 2 - pt * 0.82, pt, "#14181F", true);
+              drawLines(ink, list, x + 42, y + 5, size, "#FFFFFF", true);
+            } else if (t.family === "studio") {
+              ink.circle(x + 16, y + h / 2, 16, { fill: t.accent });
+              ink.text(block.n, x + 16 - ink.width(block.n, pt, true) / 2, y + h / 2 - pt * 0.82, pt, "#FFFFFF", true);
+              drawLines(ink, list, x + 42, y + 5, size, t.ink, true);
+              ink.line(x + 42, y + h, x + w, y + h, t.accent, 1.5, 2);
+            } else {
+              ink.line(x, y, x + w, y, t.ink, 1.4);
+              drawLines(ink, list, x, y + 5, size, t.ink, true, "center", w);
+              ink.line(x, y + h, x + w, y + h, t.ink, 0.5);
+            }
+          },
+        },
+      ];
+    }
+    case "list": {
+      return block.items.flatMap((item, i) => {
+        const list = wrap(ink, item, w - 18, pt);
+        return lines(s, list, pt, t.body, false, 18, 4).map((p, j): Piece => {
+          if (j) return p;
+          return {
+            ...p,
+            draw(x, y) {
+              p.draw(x, y);
+              if (block.mark === "num") ink.text(i + 1 + ".", x + 2, y - pt * 0.08, pt, t.ink, true);
+              else ink.circle(x + 6, y + pt * 0.75, 2.4, { fill: t.accent });
+            },
+          };
+        });
+      });
+    }
+    case "box": {
+      const look = {
+        rule: { fill: t.tint, rail: t.ink },
+        idea: { fill: t.tint, rail: t.ink },
+        fast: { fill: t.soft, rail: t.family === "classic" ? t.accent : "#8A6100" },
+        trap: { fill: "#FCEDEB", rail: "#A3322B" },
+      }[block.tone];
+      const size = block.tone === "idea" ? pt - 1.2 : pt - 0.2;
+      return boxed(
+        s,
+        w,
+        { ...look, label: block.label },
+        block.lines.flatMap((text, i) =>
+          wrap(ink, text, w - 26, size, block.tone === "rule").map((line, j) => ({
+            h: leading(line, size),
+            space: j === 0 && i ? 4 : 0,
+            draw: (x: number, y: number) => void drawLines(ink, [line], x, y, size, t.body, block.tone === "rule"),
+          })),
+        ),
+      );
+    }
+    case "example": {
+      const inner = w - 24,
+        column = 22;
+      const question = wrap(ink, block.question, inner, pt, true);
+      const choices = options(s, block.options, inner, pt - 0.6);
+      const steps = block.steps.map((step) => wrap(ink, step, inner - column, pt - 0.2));
+      const answer = wrap(ink, block.answer, inner - 12, pt, true);
+      const label = block.label;
+      const body = [
+        ...question.map((line) => ({
+          h: leading(line, pt),
+          keep: true,
+          draw: (x: number, y: number) => void drawLines(ink, [line], x, y, pt, t.body, true),
+        })),
+        { h: choices.h, keep: true, space: 3, draw: (x: number, y: number) => choices.draw(x, y) },
+        ...steps.map((list, i) => ({
+          h: textHeight(list, pt - 0.2) + 2,
+          space: i ? 0 : 5,
+          draw(x: number, y: number) {
+            if (!i) ink.line(x, y - 2, x + inner, y - 2, t.accent, 0.8, 2);
+            const dy = list[0]?.tall ? pt * 0.4 : 0;
+            ink.circle(x + 7, y + dy + pt * 0.74, 7, { fill: "#FFFFFF", stroke: t.ink, width: 0.8 });
+            const n = String(i + 1);
+            ink.text(n, x + 7 - ink.width(n, 8, true) / 2, y + dy + pt * 0.74 - 6.6, 8, t.ink, true);
+            drawLines(ink, list, x + column, y, pt - 0.2, t.body);
+          },
+        })),
+        {
+          h: textHeight(answer, pt) + 4,
+          space: 3,
+          draw(x: number, y: number) {
+            ink.rect(x, y, Math.min(inner, Math.max(...answer.map((l) => l.w)) + 16), textHeight(answer, pt) + 3, { fill: t.soft }, 4);
+            drawLines(ink, answer, x + 8, y + 1, pt, t.ink, true);
+          },
+        },
+      ];
+      const pieces = boxed(s, w, { fill: "#F8F9FB", rail: t.accent === "#F2A516" ? "#14284B" : t.ink, label }, body);
+      const head = pieces[0],
+        draw = head.draw.bind(head);
+      head.draw = (x, y) => {
+        draw(x, y);
+        dots(s, block.level, x + w - 26, y + head.h / 2, t.ink);
+      };
+      head.mark = label;
+      return pieces;
+    }
+    case "figure": {
+      const inner = Math.min(w - 12, 330),
+        h = drawFigure(ink, block.figure, 0, 0, inner, t, false) + 10;
+      return [{ h, gap: 8, draw: (x, y) => void drawFigure(ink, block.figure, x + (w - inner) / 2, y + 5, inner, t) }];
+    }
+    case "level": {
+      return [
+        {
+          h: pt * 2,
+          gap: 12,
+          keep: true,
+          draw(x, y) {
+            ink.rect(x, y, w, pt * 1.9, { fill: t.tint }, 3);
+            ink.text(block.label, x + 9, y + 2, pt, t.ink, true);
+            dots(s, block.level, x + w - 24, y + pt * 0.95, t.ink);
+          },
+        },
+      ];
+    }
+    case "mcq": {
+      const column = 25,
+        question = wrap(ink, block.question, w - column, pt),
+        choices = options(s, block.options, w - column, pt - 0.6);
+      const qh = textHeight(question, pt);
+      return [
+        {
+          h: qh + choices.h + 4,
+          gap: 11,
+          mark: block.n + ".",
+          draw(x, y) {
+            ink.text(block.n + ".", x, y - pt * 0.08, pt, t.ink, true);
+            drawLines(ink, question, x + column, y, pt, t.body);
+            choices.draw(x + column, y + qh + 3);
+          },
+        },
+      ];
+    }
+    case "grid": {
+      const cols = 10,
+        cell = w / cols,
+        rows: [number, string][][] = [];
+      for (let i = 0; i < block.entries.length; i += cols) rows.push(block.entries.slice(i, i + cols));
+      return rows.map((row, i) => ({
+        h: 21,
+        gap: i ? 0 : 8,
+        draw(x, y) {
+          row.forEach(([n, letter], j) => {
+            const cx = x + j * cell;
+            ink.rect(cx, y, cell, 21, { fill: i % 2 ? "#FFFFFF" : t.tint, stroke: "#B9C2CF", width: 0.5 });
+            const num = n + ".",
+              total = ink.width(num, 9) + 3 + ink.width(letter, 10, true),
+              left = cx + (cell - total) / 2;
+            ink.text(num, left, y + 3.5, 9, t.body);
+            ink.text(letter, left + ink.width(num, 9) + 3, y + 2.8, 10, t.ink, true);
+          });
+        },
+      }));
+    }
+    case "solution": {
+      const column = 25,
+        size = pt - 0.8,
+        answer = wrap(ink, typeset(block.answer), w - column, size, true),
+        text = wrap(ink, block.text, w - column, size);
+      const ah = textHeight(answer, size);
+      return [
+        {
+          h: ah + textHeight(text, size) + 2,
+          gap: 8,
+          mark: block.n + ".",
+          draw(x, y) {
+            ink.text(block.n + ".", x, y - size * 0.08, size, t.ink, true);
+            drawLines(ink, answer, x + column, y, size, t.ink, true);
+            drawLines(ink, text, x + column, y + ah, size, t.body);
+          },
+        },
+      ];
+    }
+  }
+}

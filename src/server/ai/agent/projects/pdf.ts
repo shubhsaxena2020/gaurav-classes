@@ -1,207 +1,420 @@
-import PDFDocument from "pdfkit";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { extractPdfText } from "../../testgen/extract";
 import type { Book } from "./author";
-import type { Page } from "./pages";
+import { backCover, cover, fit, motif, type Face } from "./covers";
+import { Ink } from "./ink";
+import { words, type Section } from "./layout";
+import { drawLines, textHeight, typeset, wrap } from "./math";
+import { compile, type Piece, type Style } from "./pieces";
+import { theme } from "./themes";
 
-const colours = {
-  orbit: ["#12334A", "#64DFBF"],
-  steps: ["#402B55", "#FFB26F"],
-  grid: ["#172E65", "#B8DF65"],
-  wave: ["#134744", "#FFCB70"],
+type Placed = { piece: Piece; x: number; y: number };
+type Sheet = { section: Section; items: Placed[]; custom?: () => void; notes?: { y: number; h: number } };
+export type Printed = {
+  bytes: Buffer;
+  previews: string[];
+  pages: number;
+  /** share of the text area used on each flowing page */
+  fill: number[];
 };
-const xml = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
-export async function printBook(book: Book, pages: Page[], centre: string, logo?: string, print = false) {
-  const { design, size, colour, hindi } = book.spec;
-  const [ink, accent] = colours[design],
-    cover = colour || ink;
-  const [red, green, blue] = [1, 3, 5].map((i) => parseInt(cover.slice(i, i + 2), 16) / 255);
-  const coverText = 0.2126 * red ** 2.2 + 0.7152 * green ** 2.2 + 0.0722 * blue ** 2.2 > 0.18 ? "black" : "white";
-  const scale = size === "A5" ? 1 : 210 / 148,
-    bleed = print ? (3 * 72) / 25.4 : 0;
-  const W = (148 * 72) / 25.4,
-    H = ((size === "A5" ? 210 : 297 / scale) * 72) / 25.4;
-  const d = new PDFDocument({ autoFirstPage: false, margin: 0, info: { Title: book.plan.title, Author: centre } });
-  d.registerFont("r", readFileSync(join(process.cwd(), "src/server/ai/agent/documents/Hind-Regular.ttf")));
-  d.registerFont("b", readFileSync(join(process.cwd(), "src/server/ai/agent/documents/Hind-SemiBold.ttf")));
+const mm = 72 / 25.4;
+
+export async function printBook(
+  book: Book,
+  sections: Section[],
+  face: Face,
+  options: { print?: boolean; previews?: boolean; size?: "A4" | "A5" } = {},
+): Promise<Printed> {
+  const size = options.size ?? book.spec.size,
+    print = !!options.print,
+    t = theme(book.spec),
+    w = words(book.spec.hindi);
+  const W = (size === "A4" ? 210 : 148) * mm,
+    H = (size === "A4" ? 297 : 210) * mm,
+    bleed = print ? 3 * mm : 0;
+  const pt = size === "A4" ? 11.5 : 10.8,
+    binding = print ? 12 : 0,
+    inner = (size === "A4" ? 52 : 38) + binding,
+    outer = size === "A4" ? 44 : 32,
+    top = size === "A4" ? 64 : 52,
+    bottom = H - (size === "A4" ? 56 : 44);
+  const room = W - inner - outer,
+    gutter = size === "A4" ? 24 : 16;
+  const ink = new Ink({ title: book.plan.title, author: face.centre });
+  const style: Style = { ink, t, pt };
+  const sheets: Sheet[] = [],
+    anchors = new Map<string, number>();
+  const left = (page: number) => (page % 2 === 0 ? inner : outer);
+
+  function flow(section: Section) {
+    let sheet: Sheet = { section, items: [] };
+    sheets.push(sheet);
+    let y = top,
+      startY = top,
+      low = top,
+      col = 0,
+      cols = 1;
+    const key = section.kind + (section.chapter ?? "");
+    if (!anchors.has(key)) anchors.set(key, sheets.length);
+    const advance = () => {
+      if (col + 1 < cols) {
+        col++;
+        y = startY;
+        return;
+      }
+      sheet = { section, items: [] };
+      sheets.push(sheet);
+      col = 0;
+      y = startY = low = top;
+    };
+    const head = (title: string) => {
+      const size = pt + 9,
+        lines = wrap(ink, title, room, size, true),
+        h = textHeight(lines, size) + 12;
+      sheet.items.push({
+        x: left(sheets.length - 1),
+        y,
+        piece: {
+          h,
+          gap: 0,
+          mark: title,
+          draw(x, py) {
+            drawLines(ink, lines, x, py, size, t.ink, true, t.family === "classic" ? "center" : "left", room);
+            if (t.family === "classic") ink.line(x + room / 2 - 40, py + h - 5, x + room / 2 + 40, py + h - 5, t.accent, 2.5);
+            else ink.rect(x, py + h - 7, t.family === "studio" ? 90 : 46, 4, { fill: t.accent }, t.family === "studio" ? 2 : 0);
+          },
+        },
+      });
+      y += h;
+      startY = low = y;
+    };
+    if (section.kind !== "body" || book.spec.kind === "mock") head(section.title);
+    for (const group of section.groups ?? []) {
+      y = low;
+      startY = y;
+      col = 0;
+      cols = group.cols;
+      const width = (room - gutter * (cols - 1)) / cols;
+      const pieces = group.blocks.flatMap((b) => compile(style, b, width));
+      for (let i = 0; i < pieces.length; ) {
+        let end = i;
+        while (pieces[end].keep && end + 1 < pieces.length) end++;
+        let chain = pieces.slice(i, end + 1);
+        const tall = (list: Piece[]) => list.reduce((a, p, j) => a + p.h + (j ? p.gap : 0), 0);
+        // A chain longer than a column is placed piece by piece.
+        if (tall(chain) > bottom - top) chain = [pieces[i]];
+        const gap = y > startY ? chain[0].gap : 0;
+        if (y + gap + tall(chain) + (chain[0].need ?? 0) > bottom + 0.1 && y > top) {
+          advance();
+          if (y + tall(chain) + (y > top ? (chain[0].need ?? 0) : 0) > bottom + 0.1) {
+            if (y > top) {
+              cols = group.cols;
+              col = cols - 1;
+              advance();
+            }
+            if (y + tall(chain) > bottom + 0.1) throw Error("A block is taller than the page");
+          }
+        }
+        for (const piece of chain) {
+          if (y > startY) y += piece.gap;
+          const page = sheets.length - 1;
+          sheet.items.push({ piece, x: left(page) + col * (width + gutter), y });
+          if (piece.anchor && !anchors.has(piece.anchor)) anchors.set(piece.anchor, page + 1);
+          y += piece.h;
+          low = Math.max(low, y);
+        }
+        i += chain.length;
+      }
+      if (cols === 2 && t.family === "exam") {
+        const x = left(sheets.length - 1) + width + gutter / 2,
+          from = startY,
+          to = low;
+        sheet.items.push({
+          x,
+          y: from,
+          piece: { h: 0, gap: 0, draw: (px, py) => ink.line(px, py + 6, px, to, "#C4CCD8", 0.7) },
+        });
+      }
+    }
+    // A chapter that ends high on its page leaves ruled space for the student's own notes, never a blank page.
+    if (["body", "key"].includes(section.kind) && bottom - low > (bottom - top) * 0.22)
+      sheet.notes = { y: low + 18, h: bottom - low - 18 };
+  }
+
+  const full = (section: Section, draw: () => void) => sheets.push({ section, items: [], custom: draw });
+
+  function contents(section: Section) {
+    const entries: { label: string; key: string; sub?: string }[] = [];
+    for (const s of sections) {
+      if (s.kind === "opener" || (s.kind === "body" && book.spec.kind === "mock")) {
+        const c = s.chapter!;
+        entries.push({ label: s.title, key: s.kind + c, sub: w.chapter + " " + (c + 1) });
+        if (s.kind === "opener")
+          book.plan.chapters[c].topics.forEach((topic, i) =>
+            entries.push({ label: topic, key: "topic:" + (c + 1) + "." + (i + 1) }),
+          );
+      } else if (["key", "summary", "sources"].includes(s.kind)) entries.push({ label: s.title, key: s.kind, sub: "" });
+    }
+    const pieces = entries.map((e): Piece => {
+      const main = e.sub !== undefined,
+        size = main ? pt + 1.5 : pt,
+        indent = main ? 0 : 20,
+        lines = wrap(ink, e.label, room - indent - 40, size, main),
+        over = main && e.sub ? pt * 1.35 : 0;
+      return {
+        h: textHeight(lines, size) + over + 2,
+        gap: main ? 14 : 1,
+        keep: main && !!e.sub,
+        draw(x, y) {
+          if (over) ink.text(e.sub!.toLocaleUpperCase("en-IN"), x, y, pt - 2, t.family === "exam" ? "#8A6100" : t.accent, true);
+          y += over;
+          drawLines(ink, lines, x + indent, y, size, main ? t.ink : t.body, main);
+          const page = String(anchors.get(e.key) ?? ""),
+            last = lines.at(-1)!,
+            ly = y + textHeight(lines.slice(0, -1), size),
+            from = x + indent + last.w + 6,
+            to = x + room - ink.width(page, size, main) - 6;
+          for (let dx = from; dx < to; dx += 5) ink.circle(dx, ly + size * 0.96, 0.6, { fill: "#8B95A5" });
+          ink.text(page, x + room - ink.width(page, size, main), ly - size * 0.08, size, t.ink, main);
+        },
+      };
+    });
+    // Contents is sized from its own entries; page numbers are read when it is drawn.
+    let sheet: Sheet = { section, items: [] };
+    sheets.push(sheet);
+    const title = fit(ink, section.title, room, 60, pt + 11);
+    const heading: Piece = {
+      h: textHeight(title.lines, title.pt) + 8,
+      gap: 0,
+      draw(x, y) {
+        drawLines(ink, title.lines, x, y, title.pt, t.ink, true);
+        ink.rect(x, y + this.h - 5, 46, 4, { fill: t.accent });
+      },
+    };
+    sheet.items.push({ piece: heading, x: left(sheets.length - 1), y: top });
+    let y = top + heading.h;
+    for (let i = 0; i < pieces.length; i++) {
+      const need = pieces[i].h + pieces[i].gap + (pieces[i].keep ? (pieces[i + 1]?.h ?? 0) + 1 : 0);
+      if (y + need > bottom) {
+        sheet = { section, items: [] };
+        sheets.push(sheet);
+        y = top;
+      } else y += pieces[i].gap;
+      sheet.items.push({ piece: pieces[i], x: left(sheets.length - 1), y });
+      y += pieces[i].h;
+    }
+  }
+
+  function opener(section: Section) {
+    const c = section.chapter!,
+      n = String(c + 1),
+      page = sheets.length,
+      x = left(page);
+    anchors.set("opener" + c, page + 1);
+    full(section, () => {
+      const label = w.chapter + " " + n;
+      let y: number;
+      if (t.family === "exam") {
+        const title = fit(ink, section.title, room, H * 0.16, pt + 20);
+        const band = H * 0.42;
+        ink.rect(-bleed, -bleed, W + 2 * bleed, band + bleed, { fill: t.ink });
+        ink.rect(-bleed, band, W + 2 * bleed, 7, { fill: t.accent });
+        ink.text(n, x + room - ink.width(n, pt * 11, true), top - pt * 4, pt * 11, t.accent, true);
+        ink.text(label, x, top, pt + 2, t.accent, true);
+        drawLines(ink, title.lines, x, band - textHeight(title.lines, title.pt) - 20, title.pt, "#FFFFFF", true);
+        y = band + 34;
+      } else if (t.family === "studio") {
+        ink.rect(-bleed, -bleed, W + 2 * bleed, H * 0.36 + bleed, { fill: t.tint });
+        for (let i = 0; i < 9; i++)
+          for (let j = 0; j < 7; j++) ink.circle(x + room - 100 + i * 12, top + j * 12, 1.5, { fill: t.accent });
+        ink.circle(x + 38, top + 40, 38, { fill: t.accent });
+        ink.text(n, x + 38 - ink.width(n, 40, true) / 2, top + 10, 40, "#FFFFFF", true);
+        ink.text(label, x + 90, top + 28, pt + 2, t.ink, true);
+        const title = fit(ink, section.title, room, H * 0.16, pt + 18);
+        drawLines(ink, title.lines, x, top + 100, title.pt, t.ink, true);
+        y = Math.max(H * 0.36, top + 100 + textHeight(title.lines, title.pt)) + 26;
+      } else {
+        ink.rect(x - 12, top - 14, room + 24, bottom - top + 22, { stroke: t.ink, width: 1.4 });
+        ink.rect(x - 8, top - 10, room + 16, bottom - top + 14, { stroke: t.accent, width: 0.6 });
+        const centred = (s: string, cy: number, size: number, color: string) =>
+          ink.text(s, x + (room - ink.width(s, size, true)) / 2, cy, size, color, true);
+        centred(label, top + 24, pt + 3, t.accent);
+        ink.circle(x + room / 2, top + 88, 30, { fill: t.ink });
+        centred(n, top + 64, 30, "#FFFFFF");
+        const title = fit(ink, section.title, room - 20, H * 0.14, pt + 17);
+        drawLines(ink, title.lines, x + 10, top + 134, title.pt, t.ink, true, "center", room - 20);
+        y = top + 134 + textHeight(title.lines, title.pt) + 30;
+      }
+      const margin = t.family === "classic" ? 10 : 0,
+        width = room - margin * 2;
+      const draw = (size: number, paint: boolean) => {
+        let cy = y;
+        const put = (s: string, indent: number, fs: number, color: string, bold = false) => {
+          const lines = wrap(ink, s, width - indent, fs, bold);
+          if (paint) drawLines(ink, lines, x + margin + indent, cy, fs, color, bold);
+          cy += textHeight(lines, fs);
+        };
+        put(w.learn, 0, size + 1, t.ink, true);
+        cy += 6;
+        for (const item of section.learn!) {
+          if (paint) {
+            ink.rect(x + margin + 1, cy + size * 0.35, size * 0.8, size * 0.8, { stroke: t.ink, width: 1 }, 2);
+          }
+          put(item, size * 1.7, size, t.body);
+          cy += 5;
+        }
+        cy += 18;
+        put(w.topics, 0, size + 1, t.ink, true);
+        cy += 6;
+        section.topics!.forEach((topic, i) => {
+          const key = n + "." + (i + 1),
+            page = String(anchors.get("topic:" + key) ?? "");
+          if (paint) {
+            ink.text(key, x + margin, cy - size * 0.08, size, t.ink, true);
+            ink.text(page, x + margin + width - ink.width(page, size, true), cy - size * 0.08, size, t.ink, true);
+          }
+          put(topic, 30, size, t.body);
+          if (paint) ink.line(x + margin, cy + 2, x + margin + width, cy + 2, "#C4CCD8", 0.6);
+          cy += 7;
+        });
+        return cy;
+      };
+      let size = pt + 1.5;
+      while (size > 8 && draw(size, false) > bottom - 8) size -= 0.5;
+      if (draw(size, false) > bottom + 4) throw Error("Chapter opening does not fit");
+      draw(size, true);
+    });
+  }
+
+  for (const section of sections) {
+    if (section.kind === "cover") full(section, () => cover(ink, book, t, face, W, H, bleed));
+    else if (section.kind === "back") full(section, () => backCover(ink, book, t, face, W, H, bleed));
+    else if (section.kind === "title") {
+      const page = sheets.length,
+        x = left(page);
+      full(section, () => {
+        const title = fit(ink, book.plan.title, room, H * 0.25, pt + 22);
+        let y = H * 0.16;
+        y = drawLines(ink, title.lines, x, y, title.pt, t.ink, true, "center", room) + 14;
+        ink.line(x + room / 2 - 36, y, x + room / 2 + 36, y, t.accent, 3);
+        const sub = fit(ink, book.plan.subtitle, room - 20, 80, pt + 2.5, false);
+        y = drawLines(ink, sub.lines, x + 10, y + 16, sub.pt, t.body, false, "center", room - 20);
+        const s = Math.min(150, bottom - 120 - y - 40);
+        if (s > 60) motif(ink, book, x + room / 2 - s / 2, y + 28, s, t.ink, t.accent, "#FFFFFF");
+        const centre = fit(ink, face.centre, room, 40, pt + 5);
+        if (face.logo) ink.image(face.logo, x + room / 2 - 22, bottom - 104, 44);
+        drawLines(ink, centre.lines, x, bottom - 52, centre.pt, t.ink, true, "center", room);
+        ink.text(face.edition, x + (room - ink.width(face.edition, pt - 1)) / 2, bottom - 22, pt - 1, t.body);
+      });
+    } else if (section.kind === "imprint") {
+      const page = sheets.length,
+        x = left(page);
+      full(section, () => {
+        const title = fit(ink, section.title, room, 60, pt + 9);
+        let y = drawLines(ink, title.lines, x, top, title.pt, t.ink, true) + 6;
+        ink.rect(x, y, 46, 4, { fill: t.accent });
+        y += 22;
+        const steps = book.spec.kind === "mock" ? w.mockSteps : w.steps;
+        steps.forEach((step, i) => {
+          const lines = wrap(ink, step, room - 34, pt + 0.5);
+          ink.circle(x + 10, y + pt * 0.8, 10, { fill: t.tint });
+          ink.text(String(i + 1), x + 10 - ink.width(String(i + 1), pt - 1, true) / 2, y - 1, pt - 1, t.ink, true);
+          y = drawLines(ink, lines, x + 32, y, pt + 0.5, t.body) + 12;
+        });
+        // A short guide to the three level marks used through the book.
+        if (book.spec.kind !== "mock" && book.spec.questions) {
+          y += 8;
+          w.levels.forEach((label, level) => {
+            for (let i = 0; i < 3; i++)
+              ink.circle(x + 6 + i * 9, y + pt * 0.75, 3, { fill: i <= level ? t.ink : undefined, stroke: t.ink, width: 0.8 });
+            ink.text(label, x + 40, y, pt, t.body);
+            y += pt * 1.8;
+          });
+        }
+        const honest = wrap(ink, w.honest, room, pt - 1);
+        let fy = bottom - textHeight(honest, pt - 1) - 44;
+        ink.line(x, fy - 10, x + room, fy - 10, "#C4CCD8", 0.7);
+        ink.text(book.plan.title, x, fy, pt - 1, t.ink, true);
+        ink.text(face.centre + "  ·  " + face.edition, x, fy + 15, pt - 1.5, t.body);
+        drawLines(ink, honest, x, fy + 34, pt - 1, t.body);
+      });
+    } else if (section.kind === "contents") contents(section);
+    else if (section.kind === "opener") opener(section);
+    else flow(section);
+  }
+
   const data: Buffer[] = [],
     previews: string[] = [];
-  const finished = new Promise<Buffer>((resolve, reject) =>
-    d
+  const done = new Promise<Buffer>((resolve, reject) =>
+    ink.d
       .on("data", (b) => data.push(b))
       .on("end", () => resolve(Buffer.concat(data)))
       .on("error", reject),
   );
-  for (const [idx, page] of pages.entries()) {
-    const width = W * scale + 2 * bleed,
-      height = H * scale + 2 * bleed;
-    d.addPage({ size: [width, height], margin: 0 });
-    if (print) {
-      Object.assign(d.page.dictionary.data, {
+  const firstBody = sheets.findIndex((s) => s.section.kind === "body");
+  const plain = (s: Sheet) => !["cover", "back"].includes(s.section.kind);
+  for (const [i, sheet] of sheets.entries()) {
+    const width = W + 2 * bleed,
+      height = H + 2 * bleed;
+    ink.d.addPage({ size: [width, height], margin: 0 });
+    if (print)
+      Object.assign(ink.d.page.dictionary.data, {
         TrimBox: [bleed, bleed, width - bleed, height - bleed],
         BleedBox: [0, 0, width, height],
       });
+    const preview = options.previews && (i === 0 || i === firstBody);
+    if (preview) ink.record();
+    ink.d.save().translate(bleed, bleed);
+    if (preview) ink.rect(0, 0, W, H, { fill: "#FFFFFF" });
+    sheet.custom?.();
+    const x = left(i),
+      recto = i % 2 === 0;
+    for (const item of sheet.items) item.piece.draw(item.x, item.y);
+    if (sheet.notes) {
+      ink.text(book.spec.hindi ? "मेरे नोट्स" : "My notes", x, sheet.notes.y, pt - 0.5, t.ink, true);
+      for (let y = sheet.notes.y + 34; y <= sheet.notes.y + sheet.notes.h; y += 22)
+        ink.line(x, y, x + room, y, "#B9C2CF", 0.6, 1.5);
     }
-    const jacket = page.kind === "cover" || page.kind === "back";
-    if (jacket) d.rect(0, 0, width, height).fill(cover);
-    d.translate(bleed, bleed).scale(scale);
-    const left = print && idx % 2 === 0 ? 46 : 32,
-      room = W - 64 - (print ? 14 : 0);
-    const svg = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + " " + H + '">'];
-    const box = (x: number, y: number, w: number, h: number, c: string) => {
-      d.rect(x, y, w, h).fill(c);
-      svg.push('<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="' + c + '"/>');
-    };
-    box(0, 0, W, H, jacket ? cover : "#FFFFFF");
-    const art = (y: number) => {
-      for (let i = 0; i < 10; i++) {
-        const x = left + 14 + i * 32,
-          r = 72 - i * 6;
-        const path =
-          design === "orbit"
-            ? `M210 ${y - r} a${r} ${r} 0 1 1 -0.1 0`
-            : design === "steps"
-              ? `M${x} ${y + 74} v-${15 + i * 13} h28`
-              : design === "grid"
-                ? `M${x} ${y - 60} l28 60 -28 60 -28 -60 Z`
-                : `M32 ${y - 68 + i * 10} C165 ${y + 65 + i * 10} 226 ${y - 135 + i * 10} 385 ${y - 23 + i * 10}`;
-        d.path(path)
-          .lineWidth(design === "steps" ? 7 : 2)
-          .stroke(accent);
-        svg.push(
-          '<path fill="none" stroke="' + accent + '" stroke-width="' + (design === "steps" ? 7 : 2) + '" d="' + path + '"/>',
-        );
+    // Running head and page number sit on the outer side of the spread.
+    if (plain(sheet) && !["title", "opener"].includes(sheet.section.kind)) {
+      const outside = (s: string, y: number, size: number, bold: boolean) =>
+        ink.text(s, recto ? x + room - ink.width(s, size, bold) : x, y, size, t.ink, bold);
+      if (sheet.section.kind !== "imprint") {
+        const running = sheet.section.kind === "body" ? sheet.section.title : book.plan.title;
+        const head = typeset(running);
+        let size = pt - 2;
+        while (ink.width(head, size, true) > room - 30 && size > 6) size -= 0.5;
+        outside(head, top - 30, size, true);
+        ink.line(x, top - 12, x + room, top - 12, "#C4CCD8", 0.6);
       }
-    };
-    // Wrap using the embedded font, then position each line explicitly. PDFKit must never add a page.
-    function wrap(text: string, w: number, pt: number, bold = false) {
-      d.font(bold ? "b" : "r").fontSize(pt);
-      const lines: string[] = [];
-      for (const paragraph of text.trim().split("\n")) {
-        let line = "";
-        for (const word of paragraph
-          .split(/\s+/)
-          .flatMap((s) => (s.startsWith("https://") ? (s.match(/.{1,42}/g) ?? []) : [s]))) {
-          const next = line ? line + " " + word : word;
-          if (d.widthOfString(next) > w && line) {
-            lines.push(line);
-            line = word;
-          } else line = next;
-        }
-        if (line) lines.push(line);
-      }
-      return lines;
+      outside(String(i + 1), bottom + 16, pt + 0.5, true);
+    } else if (sheet.section.kind === "opener") {
+      const n = String(i + 1);
+      ink.text(n, recto ? x + room - ink.width(n, pt, true) : x, bottom + 16, pt, t.ink, true);
     }
-    function put(text: string, x: number, y: number, w: number, h: number, pt: number, bold = false, c = ink) {
-      for (; pt >= 7.5; pt -= 0.5) {
-        const lines = wrap(text, w, pt, bold);
-        if (lines.length * pt * 1.5 > h || lines.some((s) => d.widthOfString(s) > w)) continue;
-        if (!lines.length || x < 0 || x + w > W + 0.1 || y + h > H + 0.1) throw Error("Invalid page bounds");
-        for (const line of lines) {
-          d.fillColor(c).text(line, x, y, { lineBreak: false });
-          svg.push(
-            '<text font-family="sans-serif" font-size="' +
-              pt +
-              '" fill="' +
-              c +
-              '" x="' +
-              x +
-              '" y="' +
-              (y + pt) +
-              '">' +
-              xml(line) +
-              "</text>",
-          );
-          y += pt * 1.5;
-        }
-        return;
-      }
-      throw Error("Text does not fit page " + (idx + 1) + ": " + text.slice(0, 36));
-    }
-    if (jacket) {
-      if (logo) {
-        d.image(logo, left, 30, { fit: [36, 36] });
-        svg.push('<image href="' + logo + '" x="' + left + '" y="30" width="36" height="36"/>');
-      }
-      put(centre, left + (logo ? 48 : 0), 36, room - (logo ? 48 : 0), 40, 13, true, coverText);
-      put(page.title, left, 90, room, 145, page.kind === "cover" ? 40 : 28, true, coverText);
-      art(322);
-      const foot = page.blocks.slice(1).join("\n\n");
-      put(foot || centre, left, 425, room, 140, page.kind === "cover" ? 20 : 12, true, coverText);
-    } else {
-      const chapter = page.chapter === undefined ? "" : String(page.chapter + 1).padStart(2, "0") + "   /   ";
-      const name = page.kind === "practice" ? (hindi ? "अभ्यास" : "Practice") : book.plan.title;
-      put(name, left, 19, room, 26, 9, true);
-      put(centre, left, H - 34, room - 44, 26, 9);
-      put(String(idx + 1), left + room - 24, H - 34, 24, 25, 11, true);
-      if (design === "steps") box(left, 45, room * 0.26, 8, ink);
-      if (design === "grid") for (let j = 0; j < 24; j++) box(left + (j * room) / 24, 45, 6, 6, ink);
-      if (design === "wave") box(left - 14, 46, 5, H - 98, accent);
-      if (design === "orbit") box(left, 45, room, 3, accent);
-      put(chapter + page.title, left, 59, room, 60, design === "grid" ? 18 : 22, true);
-      const top = 124,
-        bottom = H - 50,
-        gap = 14,
-        cols = page.columns ? 2 : 1;
-      const colW = (room - gap * (cols - 1)) / cols,
-        rows = Math.ceil(page.blocks.length / cols);
-      const weights = page.kind === "chapter" ? (rows === 4 ? [39, 17, 17, 27] : [50, 25, 25]) : Array(rows).fill(1);
-      const total = weights.reduce((a, b) => a + b, 0);
-      if (!rows) throw Error("Empty page");
-      for (const [i, text] of page.blocks.entries()) {
-        const row = i % rows,
-          x = left + Math.floor(i / rows) * (colW + gap);
-        const y = top + ((bottom - top) * weights.slice(0, row).reduce((a, b) => a + b, 0)) / total;
-        const h = ((bottom - top) * weights[row]) / total;
-        const label = page.labels?.[i];
-        const fill = label || page.kind === "contents" || (design === "grid" && row % 2 === 0);
-        if (fill) box(x, y, colW, h - 5, i === 2 && label ? "#FFF1E5" : "#EDF4F5");
-        if (label) {
-          box(x, y, 3, h - 5, ink);
-          put(label, x + 9, y + 3, colW - 16, 17, 10, true);
-        } else if (!fill) box(x, y, design === "steps" ? 24 : colW, design === "steps" ? 3 : 1, accent);
-        const inset = fill ? 9 : 1,
-          offset = label ? 20 : 6;
-        put(
-          text,
-          x + inset,
-          y + offset,
-          colW - 2 * inset,
-          h - offset - 7,
-          ["contents", "title", "imprint"].includes(page.kind) ? 17 : page.columns ? 11 : 12,
-          page.kind === "contents",
-        );
-      }
-    }
-    if (
-      idx === 0 ||
-      (idx === pages.findIndex((p) => p.kind === "chapter" || p.kind === "practice") && idx > 0) ||
-      (idx === 1 && pages[0].kind === "chapter")
-    )
-      previews.push(svg.join("") + "</svg>");
+    ink.d.restore();
+    if (preview) previews.push(ink.take(W, H));
   }
-  d.end();
-  const bytes = await finished;
+  ink.d.end();
+  const bytes = await done;
   const parsed = await extractPdfText(bytes);
-  if (
-    parsed.pageCount !== pages.length ||
-    parsed.pages.some((t) => t.length < 15) ||
-    !bytes.includes(Buffer.from("/FontFile2"))
-  )
+  if (parsed.pageCount !== sheets.length || !bytes.includes(Buffer.from("/FontFile2")))
     throw Error("PDF page or embedded font check failed");
-  for (const [i, page] of pages.entries()) {
-    if (page.kind === "contents")
-      for (const block of page.blocks) {
-        const [title, n] = block.split("  ·  ");
-        if (pages[Number(n) - 1]?.title !== title || !parsed.pages[i].includes(n)) throw Error("Contents mismatch");
-      }
-    if (page.kind === "practice" || page.kind === "key")
-      for (const block of page.blocks) {
-        const id = block.match(/^\d+\./)?.[0];
-        if (id && !parsed.pages[i].includes(id)) throw Error("Question or solution missing");
-      }
+  const squash = (s: string) => s.replace(/[^a-z0-9.]/gi, "").toLowerCase();
+  const fill: number[] = [];
+  for (const [i, sheet] of sheets.entries()) {
+    const text = squash(parsed.pages[i]);
+    if (!book.spec.hindi && parsed.pages[i].trim().length < 12) throw Error("Empty page " + (i + 1));
+    for (const { piece } of sheet.items) {
+      // Fractions print stacked, and Devanagari does not extract in reading order.
+      if (piece.mark && !/[/^*]|[^\x20-\x7e]/.test(piece.mark) && !text.includes(squash(piece.mark)))
+        throw Error("Missing from page " + (i + 1) + ": " + piece.mark.slice(0, 40));
+    }
+    if (sheet.items.some((p) => p.y + p.piece.h > bottom + 1)) throw Error("Text runs past page " + (i + 1));
+    if (["body", "key", "summary", "sources"].includes(sheet.section.kind))
+      fill.push(
+        sheet.notes ? 1 : Math.max(0, ...sheet.items.map((p) => (p.y + p.piece.h - top) / (bottom - top))),
+      );
   }
-  return { bytes, previews };
+  return { bytes, previews, pages: sheets.length, fill };
 }

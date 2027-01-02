@@ -20,7 +20,9 @@ function summary(row: Row, owner: boolean) {
         if (!slots || (row.data.retry !== undefined && i !== row.data.retry)) state = "queued";
         else slots--;
       }
-      return { title: book.plan.chapters[p.chapter], state, batch: p.batch + 1 };
+      const chapter = book.plan.chapters[p.chapter];
+      const title = p.topic === undefined ? chapter.title + " · practice" : chapter.topics[p.topic];
+      return { title, state, batch: p.batch + 1 };
     }) ?? [];
   const price = Number(process.env.AI_PROJECT_RUPEES_PER_CALL);
   return Response.json(
