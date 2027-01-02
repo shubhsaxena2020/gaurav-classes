@@ -58,7 +58,7 @@ export default async function AnnouncementsPage({ searchParams }: { searchParams
           </form>
           <nav aria-label="Filter notices" className="mb-3 flex flex-wrap items-center gap-2 text-sm">
             {[{ v: "", label: "All" }, ...ANNOUNCEMENT_CATEGORIES.map((c) => ({ v: c as string, label: CATEGORY_LABEL[c] }))].map((c) => (
-              <a key={c.v} href={`/announcements?${qp}${c.v ? `category=${c.v}&` : ""}${showExpired ? "expired=1" : ""}`} aria-current={(category ?? "") === c.v ? "page" : undefined} className={`rounded-full border px-3 py-1 font-bold ${(category ?? "") === c.v ? "border-brand bg-brand text-brand-fg" : "border-line bg-surface text-muted"}`}>
+              <a key={c.v} href={`/announcements?${qp}${c.v ? `category=${c.v}&` : ""}${showExpired ? "expired=1" : ""}`} aria-current={(category ?? "") === c.v ? "page" : undefined} className={`inline-flex min-h-10 items-center rounded-full border px-3 py-1 font-bold md:min-h-0 ${(category ?? "") === c.v ? "border-brand bg-brand text-brand-fg" : "border-line bg-surface text-muted"}`}>
                 {c.label}
               </a>
             ))}

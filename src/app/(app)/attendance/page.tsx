@@ -60,7 +60,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
                       </span>
                     </>
                   ) : (
-                    <span>{sessions} classes marked this month, nobody below {LOW_ATTENDANCE_PERCENT}%</span>
+                    <span>{sessions} {sessions === 1 ? "class" : "classes"} marked this month, nobody below {LOW_ATTENDANCE_PERCENT}%</span>
                   )}
                 </p>
                 <div className="mt-auto flex gap-2">

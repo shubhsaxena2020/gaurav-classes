@@ -11,6 +11,7 @@ import { studentContext } from "@/server/access";
 import { studentBatches } from "@/server/content";
 import { myNotes, sharedNotes } from "@/server/notes";
 import { NoteUploadForm } from "@/components/comms-forms";
+import { uploadsAvailable } from "@/server/storage";
 import { ActionForm, Badge, Button, Card, EmptyState } from "@/components/ui";
 
 export const metadata: Metadata = { title: "My notes" };
@@ -33,10 +34,14 @@ export default async function StudentNotesPage() {
         <h1 className="text-2xl font-extrabold tracking-tight">{t("notes.title")}</h1>
         <p className="mt-1 text-sm text-muted">{t("notes.subtitle")}</p>
       </div>
-      <NoteUploadForm
-        batches={batches}
-        labels={{ heading: t("notes.add"), title: t("notes.name"), batch: t("notes.batch"), file: t("notes.file"), fileHint: t("notes.fileHint"), share: t("notes.shareAsk"), save: t("notes.save") }}
-      />
+      {uploadsAvailable() ? (
+        <NoteUploadForm
+          batches={batches}
+          labels={{ heading: t("notes.add"), title: t("notes.name"), batch: t("notes.batch"), file: t("notes.file"), fileHint: t("notes.fileHint"), share: t("notes.shareAsk"), save: t("notes.save") }}
+        />
+      ) : (
+        <p className="rounded-2xl border border-dashed border-line bg-surface px-4 py-5 text-sm text-muted">{t("notes.off")}</p>
+      )}
       <section>
         <h2 className="mb-2 text-base font-extrabold">{t("notes.mine")}</h2>
         {!mine.length ? (

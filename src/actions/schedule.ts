@@ -7,6 +7,8 @@ import { clientIp, requirePerm, scopeOf } from "@/lib/auth";
 import { toActionError, type ActionState } from "@/lib/action";
 import { addExtraClass, cancelOccurrence, changeRoom, rescheduleOccurrence, revertException, substituteTeacher } from "@/server/occurrences";
 import { kickDrain } from "@/server/kick";
+import { roomFor } from "@/server/live-classes";
+import { editLiveRoom, finishLiveAction } from "@/server/live-changes";
 
 const obj = (fd: FormData) => Object.fromEntries([...fd.entries()].filter(([k, v]) => typeof v === "string" && !k.startsWith("$ACTION"))) as Record<string, string>;
 const uuid = z.string().uuid();
@@ -23,6 +25,25 @@ export async function cancelClassAction(_: ActionState, fd: FormData): Promise<A
     const p = obj(fd);
     await cancelOccurrence(await getDb(), scopeOf(u), { occurrenceId: uuid.parse(p.occurrenceId), reasonCode: p.reasonCode ?? "", note: p.note }, await clientIp());
     return done("Class cancelled.");
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
+/** A planned live class that was made by mistake, or will not happen. Timetable lessons are cancelled separately. */
+export async function cancelLiveClassAction(fd: FormData): Promise<ActionState> {
+  try {
+    const u = await requirePerm("live.host");
+    const id = uuid.parse(obj(fd).id);
+    const db = await getDb(), scope = scopeOf(u);
+    const managed = (await roomFor(db, scope, id)).managed;
+    await editLiveRoom(db, scope, id, { op: "cancel" });
+    const result = { message: "Class cancelled.", link: { href: "/classes/" + id, label: "", google: "cancel" as const } };
+    if (managed) await finishLiveAction(db, scope, result);
+    kickDrain();
+    revalidatePath("/classes");
+    revalidatePath("/classes/" + id);
+    return { ok: true, message: result.message };
   } catch (e) {
     return toActionError(e);
   }

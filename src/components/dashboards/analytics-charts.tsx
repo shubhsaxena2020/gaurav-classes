@@ -56,6 +56,9 @@ export function AttendanceChart({ points }: { points: P[] }) {
   );
 }
 
+/** Five full labels run into each other on a phone; the tooltip still shows the long one. */
+export const shortAge = (label: string) => label.replace("Not yet due", "Not due").replace("Over 90 days", "90+ d").replace(" days", " d");
+
 export function AgeingChart({ buckets }: { buckets: { key: string; label: string; rupees: number; students: number }[] }) {
   if (!buckets.some((b) => b.rupees > 0)) return <Empty text="No outstanding fees. Nice." />;
   const config = { rupees: { label: "Outstanding", color: "var(--chart-1)" } } satisfies ChartConfig;
@@ -64,7 +67,7 @@ export function AgeingChart({ buckets }: { buckets: { key: string; label: string
     <ChartContainer config={config} label="Outstanding fees by how many days overdue" className={H} data-testid="chart-ageing">
       <BarChart data={buckets} margin={{ left: 0, right: 8, top: 6, bottom: 0 }}>
         <CartesianGrid vertical={false} strokeDasharray="3 4" />
-        <XAxis dataKey="label" tickLine={false} axisLine={false} tick={tick} interval={0} />
+        <XAxis dataKey="label" tickLine={false} axisLine={false} tick={tick} interval={0} tickFormatter={shortAge} />
         <YAxis tickLine={false} axisLine={false} tick={tick} width={44} tickFormatter={inrShort} />
         <ChartTooltip content={<ChartTooltipContent formatter={(v, _k, item) => `${inr(v)} · ${(item.payload as { students?: number } | undefined)?.students ?? 0} students`} />} />
         <Bar dataKey="rupees" radius={[4, 4, 0, 0]} isAnimationActive={false}>

@@ -208,7 +208,7 @@ type Series = { name: string; color: string; dashed?: boolean; points: { x: numb
 
 /** A small multi-line chart on a 0-100 percent axis; x is the position among the dates (equal spacing). Every point has a native tooltip and the whole figure a text summary. */
 function LineChart({ dates, series, label }: { dates: string[]; series: Series[]; label: string }) {
-  const W = 600, H = 200, pad = { l: 34, r: 8, t: 10, b: 22 };
+  const W = 600, H = 200, pad = { l: 40, r: 8, t: 10, b: 30 };
   const x = (i: number) => pad.l + (dates.length === 1 ? (W - pad.l - pad.r) / 2 : (i * (W - pad.l - pad.r)) / (dates.length - 1));
   const y = (v: number) => pad.t + (1 - Math.min(100, Math.max(0, v)) / 100) * (H - pad.t - pad.b);
   return (
@@ -217,7 +217,7 @@ function LineChart({ dates, series, label }: { dates: string[]; series: Series[]
         {[0, 25, 50, 75, 100].map((g) => (
           <g key={g}>
             <line x1={pad.l} x2={W - pad.r} y1={y(g)} y2={y(g)} stroke="var(--line)" strokeWidth="1" />
-            <text x={pad.l - 6} y={y(g) + 4} textAnchor="end" fontSize="10" fill="var(--muted)">{g}</text>
+            <text x={pad.l - 6} y={y(g) + 4} textAnchor="end" fontSize="10" className="max-sm:text-[19px]" fill="var(--muted)">{g}</text>
           </g>
         ))}
         {series.map((s) => (
@@ -230,7 +230,7 @@ function LineChart({ dates, series, label }: { dates: string[]; series: Series[]
             ))}
           </g>
         ))}
-        {dates.map((d, i) => (dates.length <= 6 || i % Math.ceil(dates.length / 6) === 0 || i === dates.length - 1 ? <text key={i} x={x(i)} y={H - 6} textAnchor="middle" fontSize="10" fill="var(--muted)">{dayName(d, { day: "numeric", month: "short" })}</text> : null))}
+        {dates.map((d, i) => (dates.length <= 6 || i % Math.ceil(dates.length / 6) === 0 || i === dates.length - 1 ? <text key={i} x={x(i)} y={H - 6} textAnchor={dates.length === 1 ? "middle" : i === 0 ? "start" : i === dates.length - 1 ? "end" : "middle"} fontSize="10" className={cn("max-sm:text-[19px]", i > 0 && i < dates.length - 1 && "max-sm:hidden")} fill="var(--muted)">{dayName(d, { day: "numeric", month: "short" })}</text> : null))}
       </svg>
       <figcaption className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold">
         {series.map((s) => (

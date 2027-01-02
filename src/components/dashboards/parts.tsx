@@ -147,7 +147,7 @@ export function QuickLinks({ links }: { links: QuickLink[] }) {
     <nav aria-label="Quick links" className="flex flex-wrap items-center gap-2" data-testid="quick-links">
       <span className="t-label mr-1">Go to</span>
       {links.map((l) => (
-        <Link key={l.href} href={l.href} prefetch={false} className="press inline-flex h-8 items-center rounded-lg border border-line bg-surface px-3 text-[13px] font-medium text-foreground hover:border-brand/40 hover:text-brand">
+        <Link key={l.href} href={l.href} prefetch={false} className="press inline-flex h-10 items-center rounded-lg border md:h-8 border-line bg-surface px-3 text-[13px] font-medium text-foreground hover:border-brand/40 hover:text-brand">
           {l.label}
         </Link>
       ))}

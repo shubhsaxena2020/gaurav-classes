@@ -39,7 +39,7 @@ export default async function NoticesPage({ searchParams }: { searchParams: Prom
       </form>
       <nav aria-label="Filter notices" className="mb-4 flex flex-wrap items-center gap-2 text-sm">
         {[{ v: "", label: "All" }, ...ANNOUNCEMENT_CATEGORIES.map((c) => ({ v: c as string, label: CATEGORY_LABEL[c] }))].map((c) => (
-          <a key={c.v} href={qs({ category: c.v || undefined, cursor: undefined })} aria-current={(category ?? "") === c.v ? "page" : undefined} className={`press inline-flex min-h-9 items-center rounded-full border px-3 font-semibold ${(category ?? "") === c.v ? "border-brand bg-brand text-brand-fg" : "border-line bg-surface hover:bg-surface-2"}`}>
+          <a key={c.v} href={qs({ category: c.v || undefined, cursor: undefined })} aria-current={(category ?? "") === c.v ? "page" : undefined} className={`press inline-flex min-h-10 items-center rounded-full border px-3 font-semibold ${(category ?? "") === c.v ? "border-brand bg-brand text-brand-fg" : "border-line bg-surface hover:bg-surface-2"}`}>
             {c.label}
           </a>
         ))}

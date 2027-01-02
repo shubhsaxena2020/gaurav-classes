@@ -21,7 +21,7 @@ export function RangePicker({ path, range, keep = {} }: { path: string; range: R
   return (
     <nav aria-label="Chart period" className="flex shrink-0 gap-1 whitespace-nowrap rounded-lg border border-line bg-surface p-0.5" data-testid="range-picker">
       {RANGES.map((r) => (
-        <Link key={r} href={href(r)} replace aria-current={r === range ? "true" : undefined} className={cn("rounded-md px-2 py-2 text-xs sm:px-2.5 font-semibold", r === range ? "bg-brand text-brand-fg" : "text-muted hover:bg-brand-tint hover:text-brand")}>
+        <Link key={r} href={href(r)} replace aria-current={r === range ? "true" : undefined} className={cn("inline-flex min-h-10 items-center rounded-md px-2 py-2 text-xs sm:px-2.5 font-semibold md:min-h-0", r === range ? "bg-brand text-brand-fg" : "text-muted hover:bg-brand-tint hover:text-brand")}>
           {RANGE_LABEL[r]}
         </Link>
       ))}

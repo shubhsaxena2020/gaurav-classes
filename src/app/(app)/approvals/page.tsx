@@ -30,7 +30,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
     if (kd) q.set("kind", kd);
     return q.size ? `/approvals?${q}` : "/approvals";
   };
-  const pill = (active: boolean) => cn("inline-flex min-h-9 items-center rounded-full border px-3 text-sm font-bold", active ? "border-brand bg-brand text-brand-fg" : "border-line bg-surface text-muted hover:text-foreground");
+  const pill = (active: boolean) => cn("inline-flex min-h-10 items-center rounded-full border px-3 text-sm font-bold", active ? "border-brand bg-brand text-brand-fg" : "border-line bg-surface text-muted hover:text-foreground");
   return (
     <>
       <PageHeader title="Requests" subtitle={pending > 0 ? `${pending >= 100 ? "99+" : pending} waiting for a decision` : "Nothing is waiting."} />

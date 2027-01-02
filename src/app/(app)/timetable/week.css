@@ -1,3 +1,5 @@
+/* Positioned so the screen-reader labels inside the table scroll with it instead of widening the whole page on a phone. */
+.week-frame { position: relative; }
 .week-frame th,
 .week-frame td {
   border-right: 1px solid var(--line);

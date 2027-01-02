@@ -215,3 +215,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
   .gc-table td:last-child { border-bottom: 0; }
   .gc-table td[data-label]::before { content: attr(data-label); flex-shrink: 0; font-size: 0.75rem; font-weight: 700; color: var(--muted); text-align: left; }
 }
+
+/* While a test is being sat, nothing floats over the paper or invites the student away from it. */
+body:has([data-testid="runner"]) :is([data-testid="assistant-open"], [data-testid="announcement-bar"]) { display: none; }

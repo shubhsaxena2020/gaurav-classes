@@ -262,6 +262,7 @@ const en = {
   "notes.fileHint": "PDF, PNG or JPEG, up to 3 MB.",
   "notes.shareAsk": "Ask my teacher to share this with my batch",
   "notes.save": "Save note",
+  "notes.off": "File uploads are not switched on here yet.",
   "notes.saved": "Note saved.",
   "notes.mine": "Your notes",
   "notes.none": "You have not added a note yet.",

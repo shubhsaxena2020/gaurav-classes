@@ -27,7 +27,7 @@ export function FeesNav() {
                 href={t.href}
                 prefetch={false}
                 aria-current={active ? "page" : undefined}
-                className={cn("block rounded-lg px-2 py-2 text-center text-[13px] font-semibold transition-colors sm:px-4 sm:text-sm", active ? "bg-brand text-brand-fg shadow-sm" : "text-muted hover:bg-background hover:text-foreground")}
+                className={cn("block rounded-lg px-2 py-2.5 text-center md:py-2 text-[13px] font-semibold transition-colors sm:px-4 sm:text-sm", active ? "bg-brand text-brand-fg shadow-sm" : "text-muted hover:bg-background hover:text-foreground")}
               >
                 {t.label}
               </Link>

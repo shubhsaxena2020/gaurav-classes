@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { ACCOUNTS, DEMO_PASSWORD, expectNoHorizontalScroll, openTimetableOption } from "./helpers";
 
 test.use({ channel: "chrome", reducedMotion: "reduce", launchOptions: { args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] } });
@@ -151,4 +151,39 @@ test("family home links and read forms still work with JavaScript disabled", asy
   } finally {
     await offline.close();
   }
+});
+
+test("the owner's timetable does not widen the page on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await enter(page, ACCOUNTS.owner);
+  await expect(page.getByTestId("week")).toBeVisible();
+  await expectNoHorizontalScroll(page);
+});
+
+test("filter chips, small buttons and period tabs are tall enough to tap on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await enter(page, ACCOUNTS.owner, "/announcements");
+  const height = async (target: Locator) => (await target.boundingBox())!.height;
+  expect(await height(page.getByRole("navigation", { name: "Filter notices" }).getByRole("link", { name: "Exam" }))).toBeGreaterThanOrEqual(40);
+  await page.goto("/dashboard");
+  expect(await height(page.getByTestId("range-picker").first().getByRole("link").first())).toBeGreaterThanOrEqual(40);
+  await page.goto("/notes");
+  for (const button of await page.getByRole("main").getByRole("button", { name: /Share with batch|Not approved|Stop sharing/ }).all())
+    expect(await height(button)).toBeGreaterThanOrEqual(40);
+  await expectNoHorizontalScroll(page);
+});
+
+test("a planned live class made by mistake can be cancelled from its room", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await enter(page, ACCOUNTS.owner, "/classes");
+  await page.getByRole("button", { name: "Plan a class" }).click();
+  await page.getByRole("button", { name: "In-app board" }).click();
+  await page.locator("input[name=title]").fill("Sample cancelled class");
+  await page.locator("input[name=time]").fill("2099-01-01T15:00");
+  await page.getByRole("button", { name: "Schedule class" }).click();
+  await expect(page.getByRole("heading", { name: "Sample cancelled class" }).first()).toBeVisible();
+  if (!/\/classes\/.+/.test(page.url())) await page.locator("h3", { hasText: "Sample cancelled class" }).locator("xpath=../..").getByRole("link").click();
+  await page.getByRole("button", { name: "Cancel this class" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Yes, cancel it" }).click();
+  await expect(page.getByRole("heading", { name: "This class was cancelled." })).toBeVisible();
 });
