@@ -2505,7 +2505,71 @@
     {
      "field": "age",
      "year": "2025",
-     "label": "After corrigendum, SC/ST/OBC male: born from",
+     "label": "General/EWS male: born from",
+     "value": "2.7.2000",
+     "doc": "upc-c25",
+     "page": 1,
+     "quote": "2.7.2000",
+     "scanned": true
+    },
+    {
+     "field": "age",
+     "year": "2025",
+     "label": "General/EWS female: born from",
+     "value": "2.7.1997",
+     "doc": "upc-c25",
+     "page": 1,
+     "quote": "2.7.1997",
+     "scanned": true
+    },
+    {
+     "field": "age",
+     "year": "2025",
+     "label": "General/EWS male: born from",
+     "value": "2/7/2003",
+     "doc": "upc-n25",
+     "page": 6,
+     "quote": "2/7/2003",
+     "scanned": true,
+     "replacedBy": "upc-c25"
+    },
+    {
+     "field": "age",
+     "year": "2025",
+     "label": "General/EWS female: born from",
+     "value": "2/7/2000",
+     "doc": "upc-n25",
+     "page": 6,
+     "quote": "2/7/2000",
+     "scanned": true,
+     "replacedBy": "upc-c25"
+    },
+    {
+     "field": "age",
+     "year": "2025",
+     "label": "SC/ST/OBC male: born from",
+     "value": "2/7/1998",
+     "doc": "upc-n25",
+     "page": 6,
+     "quote": "2/7/1998",
+     "scanned": true,
+     "replacedBy": "upc-c25"
+    },
+    {
+     "field": "age",
+     "year": "2025",
+     "label": "SC/ST/OBC female: born from",
+     "value": "2/7/1995",
+     "doc": "upc-n25",
+     "page": 6,
+     "quote": "2/7/1995",
+     "scanned": true,
+     "replacedBy": "upc-c25"
+    },
+    {
+     "field": "age",
+     "year": "2025",
+     "label": "SC/ST/OBC male: born from",
      "value": "2.7.1995",
      "doc": "upc-c25",
      "page": 1,
@@ -2515,7 +2579,7 @@
     {
      "field": "age",
      "year": "2025",
-     "label": "After corrigendum, SC/ST/OBC female: born from",
+     "label": "SC/ST/OBC female: born from",
      "value": "2.7.1992",
      "doc": "upc-c25",
      "page": 1,
@@ -2525,7 +2589,7 @@
     {
      "field": "age",
      "year": "2025",
-     "label": "After corrigendum: born up to",
+     "label": "Born up to",
      "value": "1.7.2007",
      "doc": "upc-c25",
      "page": 1,
