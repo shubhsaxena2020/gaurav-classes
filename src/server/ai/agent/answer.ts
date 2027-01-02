@@ -37,8 +37,8 @@ const calendar = new RegExp(String.raw`\b(?:\d{4}[-/]\d\d?[-/]\d\d?|\d\d?[-/]\d\
 const quantity = /(?<![\w.])(?:(₹|rs\.?|inr|\$)\s*)?([-−+]?\d+(?:,\d{2,3})*(?:\.\d+)?)\s*(%|percentage points?\b|percent\b|per cent\b|rupees?\b|inr\b)?/gi;
 const value = (token: string) => Number(token.replaceAll(",", "").replace("−", "-"));
 
-export function checkedAnswer(answer: string, facts: string, tables?: Table[], supplied?: string) {
-  const { text, unknown } = checkNumbers(answer, facts, tables, supplied);
+export function checkedAnswer(answer: string, facts: string, tables?: Table[], supplied?: string, calculated?: number[]) {
+  const { text, unknown } = checkNumbers(answer, facts, tables, supplied, calculated);
   if (!unknown.length) return text;
   return text || "I couldn’t verify the requested figure from the records. Please try a narrower date range.";
 }
@@ -48,6 +48,12 @@ export function supportedNumbers(answer: string, evidence: string) {
   const values = (text: string) => new Set(Array.from(text.replace(calendar, " ").matchAll(quantity), m => value(m[2])));
   const known = values(evidence);
   return [...values(answer)].filter(n => known.has(n));
+}
+
+/** A calculation counts when it starts from a recorded, supplied or already calculated figure. Counts such as "over 4 weeks" need no record. */
+export function groundedOperands(values: unknown[], evidence: string, calculated: number[]) {
+  const known = (v: unknown) => typeof v !== "number" || calculated.includes(v) || supportedNumbers(String(v), evidence).includes(v);
+  return values.some(known) && values.every(v => known(v) || v === 100 || Number.isInteger(v) && Number(v) >= 0 && Number(v) <= 12);
 }
 
 /** A word problem can use the same units as a report. Check the actual arithmetic. */
@@ -81,7 +87,7 @@ function withoutEmptyParts(text: string) {
   return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
-export function checkNumbers(answer: string, evidence: string, tables = cardTables(evidence), supplied = "") {
+export function checkNumbers(answer: string, evidence: string, tables = cardTables(evidence), supplied = "", calculated: number[] = []) {
   const known = new Set(Array.from(evidence.replace(calendar, " ").matchAll(quantity), m => value(m[2])));
   // Derive only within one row. A flattened list of unrelated figures has no units or relationships.
   const derived = new Set<number>(), rates = new Set<number>();
@@ -114,7 +120,7 @@ export function checkNumbers(answer: string, evidence: string, tables = cardTabl
   function matches(n: number, digits: string, percentage: boolean, money: boolean, line: number, sentence: string) {
     const places = digits.split(".")[1]?.length ?? 0;
     const near = (x: number) => Math.abs(x - n) <= 0.5 * 10 ** -places + 1e-9;
-    if (stated.has(n)) return true;
+    if (stated.has(n) || calculated.some(near)) return true;
     if (money && (products.has(n) || /\b(?:shortfall|left|unpaid|remain(?:ing)?|still need|still due)\b/i.test(sentence) &&
         balances.some(balance => products.has(balance - n) || stated.has(balance - n)))) return true;
     if (!money && !percentage && n === 100 && /[×*]\s*100\s*=/.test(sentence) && sentence.includes("%")) return true;

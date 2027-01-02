@@ -33,7 +33,7 @@ import { AGENT_CONFIG, applyOverrides, type AgentConfig } from "./config";
 import { createPending, payloadHash, type PendingCard } from "./pending";
 import { cancelAllPending, ensureAssistantRev } from "./lifecycle";
 import "../testgen/tool";
-import { splitAnswer, checkNumbers, checkedAnswer, suppliedCalculation, supportedNumbers } from "./answer";
+import { splitAnswer, checkNumbers, checkedAnswer, groundedOperands, suppliedCalculation, supportedNumbers } from "./answer";
 import { inThread } from "./chat-thread";
 import { recall, recentMessages, restoreRefs, wrapToolResult, type MemoryCard, type BalanceOffer } from "./memory";
 export { HISTORY_MESSAGES, wrapToolResult } from "./memory";
@@ -288,11 +288,11 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   let usedRecords = false, requestedLookup = false, searched = false;
   const calculations: number[] = [];
   const attendance: [attended: number, held: number][] = [];
-  const proof = () => [text, ...calculations].join("\n");
   // Numeric literals must come from a record, the user, or a prior verified step.
   // The calculation tool validates column references against this turn's results.
   const given = new Set(givenAmounts(text));
   function grounded(values: unknown[], records: string) {
+    if (groundedOperands(values, records, calculations)) return true;
     const numbers = new Set(supportedNumbers(values.filter(n => typeof n === "number").join(" "), records));
     const intermediate: number[] = [];
     const valid = values.every(n => {
@@ -553,7 +553,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
         JSON.stringify(workResults.all().map(r => r.rows))).join("\n");
     }
     const tables = workResults.all();
-    const unknown = toolCtx.offer ? [] : searched ? checkPages(final, pages).unknown : facts ? checkNumbers(final, facts, tables, proof()).unknown : [];
+    const unknown = toolCtx.offer ? [] : searched ? checkPages(final, pages).unknown : facts ? checkNumbers(final, facts, tables, text, calculations).unknown : [];
     if (unknown.length) {
       // Only numeric facts and field names belong in the correction. Names stay in the masked tool messages.
       const figures = tables.map(r => ({
@@ -561,7 +561,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
           [c.key, r.rows.reduce((n, row) => n + Math.round(Number(row[c.key]) * 100), 0) / 100])),
       }));
       messages.push({ role: "assistant", content: wrapToolResult(final) }, {
-        role: "system", content: searched ? "Keep each verified fact in its own short sentence. Remove unsupported dates, years and page numbers even from headings and links. Do not infer a year from the URL. Recheck: " + unknown.join(", ") : "Correct this answer once. Use calculate for any sum, difference or share, with only values from the records, the user's message or verified steps. Otherwise replace unsupported figures or say which could not be verified: " + unknown.join(", ") + ". Exact typed totals: " + JSON.stringify(figures),
+        role: "system", content: searched ? "Keep each verified fact in its own short sentence. Remove unsupported dates, years and page numbers even from headings and links. Do not infer a year from the URL. Recheck: " + unknown.join(", ") : "Correct this answer once. Use calculate for every figure worked out from others, one call for each step in order, starting from recorded figures or the person's own. Otherwise replace unsupported figures or say which could not be verified: " + unknown.join(", ") + ". Exact typed totals: " + JSON.stringify(figures),
       });
       try {
         remainingTools = tools.filter(t => t.name === "calculate");
@@ -583,7 +583,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
         if (!(e instanceof AssistantOffline)) throw e;
       }
       if (!searched) {
-        const corrected = checkedAnswer(final, facts, tables, proof());
+        const corrected = checkedAnswer(final, facts, tables, text, calculations);
         const stats = cards.flatMap(c => c.type === "report" ? c.stats : []).filter(s => /\d/.test(s.value));
         final = corrected === final || !stats.length ? corrected
           : [corrected.startsWith("I couldn’t verify") ? "" : corrected, stats.slice(0, 4).map(s => s.label + " " + s.value).join(" · ")]
