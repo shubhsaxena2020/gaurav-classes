@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { parse } from "next/dist/compiled/node-html-parser";
 import { extractPdfText } from "../testgen/extract";
 import { bounded, fetchPage, publicUrl } from "./web-fetch";
@@ -142,17 +143,32 @@ export async function researchPage(raw: string, check: (address: string) => void
   return result;
 }
 
+// Keep URL checks and cancellation per caller. Only concurrent parsing of identical official bytes is shared.
+const parsing = new Map<string, ReturnType<typeof extractPdfText>>();
+function parsePdf(bytes: Buffer, notice: boolean) {
+  const limits = { hardMaxPages: 600, maxPages: bytes.length > 10_000_000 ? 20 : 600,
+    maxChars: 1_500_000, timeoutMs: notice ? 25_000 : 10_000, allowPartialOnTimeout: notice };
+  if (!notice) return extractPdfText(bytes, limits);
+  const key = createHash("sha256").update(bytes).digest("hex");
+  const pending = parsing.get(key);
+  if (pending) return pending;
+  const job = extractPdfText(bytes, limits).finally(() => parsing.delete(key));
+  parsing.set(key, job);
+  return job;
+}
+
 async function extract(raw: string, check: (address: string) => void | Promise<void>, signal: AbortSignal, research: boolean, scan?: Scan) {
   const { bytes, type, url, cacheable } = await fetchPage(raw, signal, check);
   let title = url.hostname;
   let date = "";
   const links: Page["links"] = [];
   let text: string;
+  let partial = false;
   if (type === "application/pdf") {
-    const pdf = await bounded(extractPdfText(bytes, { hardMaxPages: 600, maxPages: bytes.length > 10_000_000 ? 20 : 600,
-      maxChars: 1_500_000, timeoutMs: research && official(url.hostname) ? 25_000 : 10_000 }), signal);
+    const pdf = await bounded(parsePdf(bytes, research && official(url.hostname)), signal);
     text = pdf.pages.join("\f");
-    if (pdf.truncated) title += " · partial, read through PDF page " + pdf.pages.length;
+    partial = pdf.truncated;
+    if (partial) title += " · partial, read through PDF page " + pdf.pages.length;
     if (!text.trim() && scan && official(url.hostname)) {
       text = await scan(bytes, signal);
       title += " · scanned notice, first two pages at most";
@@ -205,7 +221,7 @@ async function extract(raw: string, check: (address: string) => void | Promise<v
   if (/\b(?:access denied|verify you are human|enable cookies to continue|sign in to continue|automated access is prohibited)\b/i.test(body))
     throw Error("Restricted page");
   signal.throwIfAborted();
-  return { title, url: url.href, body, date, links, cacheable, pdf:type==="application/pdf", checkedAt:Date.now() };
+  return { title, url: url.href, body, date, links, cacheable: cacheable && !partial, pdf:type==="application/pdf", checkedAt:Date.now() };
 }
 
 export async function readPage(raw: string, focus: string, check: (address: string) => void, parent?: AbortSignal) {

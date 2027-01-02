@@ -198,6 +198,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     table("Absences, latest first", days.filter(d => d.absent), "date batch");
     const scores = exams.marks.sort(order);
     highlights.latest_absence=days.find(d=>d.absent)?.date ?? null;
+    if (scope.role === "teacher") highlights.latest_absence_marked_by_you = days.find(d => d.marked_absent_by_me)?.date ?? null;
     highlights.attendance = months.slice(0, 12);
     highlights.tests = scores.slice(0, 3).map(({ date, test, duration_minutes, questions, score, maximum, correct, wrong, skipped, rank, participants }) => ({ date, test, duration_minutes, questions, score, maximum, correct, wrong, skipped, rank, participants }));
     stats(linked ? "Released tests" : "Tests taken", scores.length);

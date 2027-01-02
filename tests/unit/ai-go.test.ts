@@ -60,3 +60,12 @@ it("preserves a mixed name as one opaque reference without joining two full name
   expect(b.in(masked)).toBe("aditi verma");
   expect(b.out("Aditi Tiwari Nisha Verma").split(" ")).toHaveLength(2);
 });
+
+it("retries a raw provider tool envelope without displaying it as an answer", async () => {
+  const onText = vi.fn();
+  const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ choices: [{ message: { content: "<｜DSML｜ calls>..." } }] }))
+    .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: "Verified." } }] }));
+  const result = await openAiChat(agentConfigFromEnv(env)!, fetcher).chat([], { onText });
+  expect(result.content).toBe("Verified.");
+  expect(onText.mock.calls.flat().join("")).not.toContain("DSML");
+});

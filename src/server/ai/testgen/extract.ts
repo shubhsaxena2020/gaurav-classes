@@ -21,6 +21,8 @@ export type PdfLimits = {
   maxChars: number;
   /** wall-clock budget for one job */
   timeoutMs: number;
+  /** Public notice readers can label a partial result instead of discarding readable pages. */
+  allowPartialOnTimeout?: boolean;
 };
 
 export const DEFAULT_PDF_LIMITS: PdfLimits = { hardMaxPages: 600, maxPages: 120, maxChars: 250_000, timeoutMs: 20_000 };
@@ -53,7 +55,11 @@ export async function extractPdfText(bytes: Uint8Array, limits: PdfLimits = DEFA
     let chars = 0;
     let truncated = pageCount > upto;
     for (let n = 1; n <= upto; n++) {
-      if (Date.now() > deadline) throw new PdfLimitError("This PDF took too long to read. Try a smaller or simpler file.");
+      if (Date.now() > deadline) {
+        if (!limits.allowPartialOnTimeout || !pages.length) throw new PdfLimitError("This PDF took too long to read. Try a smaller or simpler file.");
+        truncated = true;
+        break;
+      }
       const content = await (await pdf.getPage(n)).getTextContent();
       const text = content.items
         .filter((i): i is typeof i & { str: string; hasEOL?: boolean } => "str" in i && i.str != null)

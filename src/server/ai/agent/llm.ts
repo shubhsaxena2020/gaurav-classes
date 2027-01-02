@@ -104,7 +104,9 @@ async function completion(res: Response, onText: (text: string) => void, progres
     if (chunk?.content?.trim() || chunk?.tool_calls?.some(c => c.function?.name || c.function?.arguments)) progress();
     if (typeof chunk?.content === "string") {
       content += chunk.content;
-      if (!calls.size) onText?.(content);
+      // Some providers emit an unparsed tool request as prose. Retry it as a protocol error.
+      if (content.includes("<｜DSML｜")) throw new AiOfflineError("unparsed tool call");
+      if (!calls.size && !"<｜DSML｜".startsWith(content.trimStart())) onText?.(content);
     }
     for (const [i, delta] of (chunk?.tool_calls ?? []).entries()) {
       const index = delta.index ?? i;

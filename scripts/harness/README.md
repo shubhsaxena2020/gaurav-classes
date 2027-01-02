@@ -31,3 +31,17 @@ node_modules/.bin/tsx.cmd scripts/harness/compare.ts
 ```
 
 The last command joins the per-case JSON files under the lane log directory into `table.md`. It does not call Go. Each cell contains outcome, first visible text in milliseconds, total milliseconds and provider POST count. A timeout is censored at 55 seconds in the runner. The application has its own longer limit. Treat automatic checks as minimum content checks. Review attribution, contradictory statements and page layout separately before rollout.
+
+## Round 2
+
+The app loop is the default. Leave `AI_HARNESS` unset. Run `scripts/harness/check-app.ts` with tsx for the offline card, preview, paper and key checks. It uses scripted tool calls against invented PGlite records and opens the actual downloads.
+
+The live comparison uses one pass per model, synthetic data only. Keep the two model runs sequential. The runner skips recorded attempts, stops on account or allowance errors and disables provider fallback. Tasks 32 and 35 share a chat. The final command scores saved evidence, including field labels, without calling a provider.
+
+```powershell
+node_modules/.bin/tsx.cmd scripts/harness/round2.ts iceman-contributor-free
+node_modules/.bin/tsx.cmd scripts/harness/round2.ts gpt-6-luna
+node_modules/.bin/tsx.cmd scripts/harness/score.ts
+```
+
+Raw results stay in the lane log directory under `round2/<model>`. The final per-task comparison is in `table-2.md`. Timing ends at the completed turn and excludes the grader's downloads. Calls include corrections within the turn. A run that stops between the report and its follow-up cannot restore the in-memory conversation.
