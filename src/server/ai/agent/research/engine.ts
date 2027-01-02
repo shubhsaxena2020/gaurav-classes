@@ -1,12 +1,14 @@
 // Deep research as a procedure: plan the parts, find documents, read them, take claims with their passages,
 // check every claim, go again for what is still empty (three rounds at most), then report.
-import { findPassage, missingFigures, supportedSentences } from "./match";
+import { findPassage, linesWith, missingFigures, supportedSentences } from "./match";
 import type { Lead } from "./sources";
 
 export type Ask = (system: string, prompt: string, timeoutMs?: number) => Promise<string>;
 export type Doc = { url: string; title: string; date?: string; pages: string[]; official: boolean; links: Lead[]; partial?: boolean };
 export type Part = { id: string; label: string; words: string[] };
-export type Claim = { id: string; part: string; name: string; value: string; quote: string; page: number; url: string; title: string; date?: string; official: boolean };
+export type Claim = { id: string; part: string; name: string; value: string; quote: string; page: number; url: string; title: string; date?: string; official: boolean;
+  /** The quoted words were not found; the passage is the page's own lines around the figure. */
+  loose?: boolean };
 export type Step = (id: string, label: string, status: "running" | "done" | "failed", detail?: string) => void;
 export type Deps = {
   ask: Ask;
@@ -29,6 +31,8 @@ export type Report = {
   question: string; title: string; parts: Part[]; claims: Claim[]; headline: string; explanation: string;
   conflicts: string[]; open: string[]; documents: { url: string; title: string; date?: string; official: boolean }[];
   rounds: number; searched: boolean; failed: number;
+  /** Official documents that are pictures of pages, so nothing could be copied from them. */
+  scanned: { url: string; title: string }[];
   checked: { claims: number; passage: number; recheck: number; corrected: number; removed: number; sentences: number; skipped: boolean };
 };
 
@@ -84,6 +88,22 @@ export function expected(leads: Lead[], headlines: string[]) {
   });
 }
 
+/** For each part still empty, the document already read that uses its words most and was not asked about it again. */
+export function rereads(docs: Doc[], open: Part[], asked: Set<string>) {
+  const chosen = new Map<Doc, Part[]>();
+  for (const part of open) {
+    const words = [...new Set(part.words.flatMap(w => w.toLowerCase().split(/[^\p{L}\p{M}\d-]+/u)).filter(w => w.length > 3))];
+    const best = docs.filter(doc => !asked.has(doc.url + part.id)).map(doc => {
+      const body = doc.pages.join(" ").toLowerCase();
+      return { doc, score: body.length > 400 ? words.filter(w => body.includes(w)).length : 0 };
+    }).filter(x => x.score > 1).sort((a, b) => b.score - a.score)[0];
+    if (!best) continue;
+    asked.add(best.doc.url + part.id);
+    chosen.set(best.doc, [...chosen.get(best.doc) ?? [], part]);
+  }
+  return [...chosen].map(([doc, parts]) => ({ doc, parts }));
+}
+
 /** Whole pages, best first for each part, returned in document order with their numbers. */
 export function chosenPages(pages: string[], subject: string[], parts: Part[], budget = PAGE_BUDGET) {
   const low = pages.map(p => p.toLowerCase());
@@ -134,6 +154,7 @@ async function plan(question: string, d: Deps) {
     '"key":[the headlines, at most 2, of the documents that set the rules asked about, as the authority words them with the year, such as Notice of X Examination, 2026 or Information Bulletin of Y 2026],' +
     '"queries":[up to 3 web search phrases]}\n' +
     "Split the question into 2 to 8 parts, one per thing asked. A figure asked for several years is one part for each year, and a scheme with several stages one part for each stage. " +
+    "When the question asks for the latest or next one, do not fix a year in the parts: the newest cycle announced is the answer, even if it is last year's. " +
     "For an examination include the part for the examination notice itself (its date, dates, vacancies, scheme) when asked about any of these."));
   const parts: Part[] = (reply.parts ?? []).slice(0, 8).flatMap((p, i) => {
     const label = text(p?.label);
@@ -164,8 +185,8 @@ async function pick(question: string, d: Deps, open: Part[], leads: Lead[], read
 }
 
 async function extract(question: string, d: Deps, doc: Doc, subject: string[], parts: Part[], budget: number) {
-  // The last 55 seconds belong to checking and writing.
-  const limit = Math.min(60_000, d.deadline - Date.now() - 55_000);
+  // The last 70 seconds belong to checking and writing.
+  const limit = Math.min(60_000, d.deadline - Date.now() - 70_000);
   if (limit < 8000) throw Error("No time left to read");
   const reply = jsonIn<{ doc_date?: unknown; facts?: { part?: unknown; name?: unknown; value?: unknown; quote?: unknown }[] }>(await d.ask(SYSTEM,
     "Question: " + question + "\nParts:\n" + parts.map(p => p.id + ": " + p.label).join("\n") +
@@ -174,6 +195,7 @@ async function extract(question: string, d: Deps, doc: Doc, subject: string[], p
     "Only facts this document states, about the subject and the years asked. The quote must be copied character for character, 10 to 400 characters, from one page; " +
     "for a table copy the whole row or rows, and say in name which column each figure is. Use ... only to skip words inside one page. " +
     "For an exam pattern, report each row of the scheme table (subject or paper, number of questions, marks, time) and the negative marking before anything else; for cut-offs the category lines before anything else. " +
+    "Hindi text from a PDF often looks misspelt: copy it exactly as it is, without correcting it. " +
     "Never work out, convert or remember a figure. One fact per line of a table you report. Report the totals, category lines, dates and scheme lines that answer the parts, at most 14 facts.", limit));
   return { date: text(reply.doc_date, 40), facts: (reply.facts ?? []).slice(0, 30) };
 }
@@ -200,7 +222,7 @@ async function recheck(d: Deps, claims: Claim[], docs: Map<string, Doc>) {
   let corrected = 0, removed = 0, seen = 0;
   const groups: Claim[][] = [];
   for (let i = 0; i < claims.length; i += 14) groups.push(claims.slice(i, i + 14));
-  const drop = new Set<string>();
+  const drop = new Set<string>(), confirmed = new Set<string>();
   await pool(groups, 4, async group => {
     const reply = jsonIn<{ verdicts?: { id?: unknown; verdict?: unknown; value?: unknown; name?: unknown }[] }>(await d.ask(SYSTEM,
       "Check each claim against its passage only. DOCUMENT\n" + group.map(c => {
@@ -214,6 +236,7 @@ async function recheck(d: Deps, claims: Claim[], docs: Map<string, Doc>) {
       const claim = group.find(c => c.id === text(verdict?.id, 12));
       if (!claim) continue;
       seen++;
+      if (verdict.verdict !== "no") confirmed.add(claim.id);
       if (verdict.verdict === "no") { drop.add(claim.id); removed++; }
       if (verdict.verdict === "fix") {
         const value = text(verdict.value) || claim.value, name = text(verdict.name) || claim.name;
@@ -223,7 +246,7 @@ async function recheck(d: Deps, claims: Claim[], docs: Map<string, Doc>) {
       }
     }
   });
-  return { kept: claims.filter(c => !drop.has(c.id)), corrected, removed, seen };
+  return { kept: claims.filter(c => !drop.has(c.id) && (!c.loose || confirmed.has(c.id))), corrected, removed, seen };
 }
 
 async function write(question: string, d: Deps, parts: Part[], claims: Claim[]) {
@@ -252,7 +275,8 @@ export async function research(question: string, d: Deps): Promise<Report> {
   const leads: Lead[] = [];
   const docs = new Map<string, Doc>();
   const tried = new Set<string>();
-  const again = new Set<string>();
+  const asked = new Set<string>();
+  const again = new Set<string>(), scanned = new Map<string, string>();
   let claims: Claim[] = [], spare: Lead[] = [], searched = false, failed = 0, rounds = 0, matched = 0, unmatched = 0;
   const safe = (url: string) => { try { d.allow(url); return true; } catch { return false; } };
 
@@ -287,10 +311,12 @@ export async function research(question: string, d: Deps): Promise<Report> {
     // A document whose reading timed out is read once more before new ones.
     const backup = spare.filter(l => !tried.has(l.url));
     // A later round without time for another choosing call reads the documents already named as next.
-    const direct = rounds > 0 && backup.length > 0 && left() < 100_000;
-    if (!open.length || rounds && left() < (direct ? 78_000 : 100_000)) break;
+    const direct = rounds > 0 && left() < 100_000;
+    if (!open.length || rounds && left() < 72_000) break;
     const candidates = direct ? backup : shortlist(leads, p.subject, open, tried);
-    if (!candidates.length && rounds) break;
+    // An empty part is also looked for again in what was already read, alone, so nothing else crowds it out.
+    const revisit = rounds ? rereads([...new Set(docs.values())], open, asked) : [];
+    if (!candidates.length && !revisit.length && rounds) break;
     rounds++;
     step("pick" + rounds, "Round " + rounds + ": choosing what to read", "running");
     const fallback = (): Pick => ({ open: candidates.slice(0, 5).map(lead => ({ lead, parts: [] })), next: [], urls: [], words: [] });
@@ -300,7 +326,7 @@ export async function research(question: string, d: Deps): Promise<Report> {
     const rules = rounds === 1 ? expected(leads, p.key).map(l => l.url) : [];
     const targets = [...new Set([...rules, ...chosen.open.map(o => o.lead.url), ...chosen.urls.filter(safe)])].filter(u => !tried.has(u)).slice(0, 10);
     step("pick" + rounds, "Round " + rounds + ": choosing what to read", "done", targets.length + " documents");
-    if (!targets.length) {
+    if (!targets.length && !revisit.length) {
       if (rounds > 1 || !p.queries.length) break;
       continue;
     }
@@ -334,23 +360,33 @@ export async function research(question: string, d: Deps): Promise<Report> {
         return { doc, found, open };
       } catch (error) {
         failed++;
+        const listed = leads.find(c => c.url === url);
+        if (/no readable text/i.test(String((error as Error)?.message)) && d.official(url)) scanned.set(url, listed?.title ?? url);
         step(id, name, "failed");
         throw error;
       }
     });
+    results.push(...await pool(revisit, 3, async ({ doc, parts }) => {
+      const id = "again:" + doc.url, name = "Looking again in " + doc.title.slice(0, 90);
+      step(id, name, "running");
+      const found = await extract(question, d, doc, p.subject, parts, PAGE_BUDGET).catch(error => { step(id, name, "failed"); throw error; });
+      step(id, name, "done");
+      return { doc, found, open: parts };
+    }));
     for (const result of results) {
       if (result.status !== "fulfilled") continue;
       const { doc, found } = result.value;
       for (const fact of found.facts) {
         const part = text(fact?.part, 12), value = text(fact?.value), name = text(fact?.name), quote = text(fact?.quote, 600);
         if (!value || !name || !p.parts.some(x => x.id === part)) continue;
-        const page = findPassage(doc.pages, quote);
+        const exact = findPassage(doc.pages, quote), near = exact ? null : linesWith(doc.pages, value);
+        const page = exact || near?.page, passage = near?.quote ?? quote;
         // The figure must be in the passage, or in the document's own heading (an exam year, a stage).
-        if (!page || missingFigures(value, quote + " " + doc.title).length) { unmatched++; continue; }
+        if (!page || missingFigures(value, passage + " " + doc.title).length) { unmatched++; continue; }
         const same = (s: string) => s.replace(/\s+/g, "").toLowerCase();
-        if (claims.some(c => c.url === doc.url && c.value === value && (same(c.quote) === same(quote) || same(c.name) === same(name)))) continue;
+        if (claims.some(c => c.url === doc.url && c.value === value && (same(c.quote) === same(passage) || same(c.name) === same(name)))) continue;
         matched++;
-        claims.push({ id: "c" + matched, part, name, value, quote, page, url: doc.url, title: doc.title,
+        claims.push({ id: "c" + matched, part, name, value, quote: passage, page, loose: !!near, url: doc.url, title: doc.title,
           date: found.date || doc.date, official: d.official(doc.url) });
       }
     }
@@ -362,7 +398,7 @@ export async function research(question: string, d: Deps): Promise<Report> {
 
   const unique = new Map([...docs.values()].map(doc => [doc.url, doc]));
   let checked = { claims: matched + unmatched, passage: matched, recheck: 0, corrected: 0, removed: unmatched, sentences: 0, skipped: true };
-  if (claims.length && left() > 20_000) {
+  if (claims.length && left() > 12_000) {
     step("check", "Checking each figure against its passage", "running");
     const result = await recheck(d, claims, unique).catch(() => null);
     if (result) {
@@ -373,6 +409,8 @@ export async function research(question: string, d: Deps): Promise<Report> {
       result?.seen ? result.seen + " rechecked, " + result.corrected + " corrected, " + result.removed + " removed" : "not run");
   }
   // The table follows the order of the question.
+  // Without a second reading, a passage that does not hold the quoted words proves too little.
+  if (checked.skipped) { checked.removed += claims.filter(c => c.loose).length; checked.passage -= claims.filter(c => c.loose).length; claims = claims.filter(c => !c.loose); }
   claims.sort((a, b) => a.part.localeCompare(b.part) || Number(b.official) - Number(a.official));
 
   let headline = "", explanation = "", conflicts: string[] = [], missing: string[] = [];
@@ -396,5 +434,5 @@ export async function research(question: string, d: Deps): Promise<Report> {
   return { question, title: p.title, parts: p.parts, claims, headline, explanation, conflicts,
     open: [...new Set([...empty.map(part => part.label + " (not found in the documents read)"), ...missing])],
     documents: [...unique.values()].map(({ url, title, date, official }) => ({ url, title, date, official })),
-    rounds, searched, failed, checked };
+    scanned: [...scanned].map(([url, title]) => ({ url, title })), rounds, searched, failed, checked };
 }

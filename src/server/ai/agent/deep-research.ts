@@ -119,6 +119,8 @@ export function reportParts(report: Report, today: string) {
   const limit = report.searched ? "" : "No free web search answered from this server, so only official lists, notices and links inside them were followed.";
   // The chat shows a few facts of every part, the table all of them.
   const first = report.parts.flatMap(p => report.claims.filter(c => c.part === p.id).slice(0, Math.max(2, Math.floor(14 / report.parts.length))));
+  const scanned = report.scanned.slice(0, 4);
+  const pictures = scanned.length ? "These official documents are scanned pictures that I could not read; please open them:\n" + scanned.map(x => "- [" + x.title.replace(/[\[\]]/g, "").slice(0, 120) + "](" + x.url + ")").join("\n") : "";
   const headline = report.headline || (report.claims.length ? "These are the facts found in the documents." :
     "I could not find this in any document I could read.");
   const answer = [headline,
@@ -126,7 +128,7 @@ export function reportParts(report: Report, today: string) {
     report.claims.length > first.length ? "The full table has " + report.claims.length + " facts." : "",
     report.conflicts.length ? "Where documents differ:\n" + report.conflicts.map(x => "- " + x).join("\n") : "",
     report.open.length ? "Still open after " + report.rounds + (report.rounds === 1 ? " round:" : " rounds:") + "\n" + report.open.map(x => "- " + x).join("\n") : "",
-    limit, checked].filter(Boolean).join("\n\n");
+    pictures, limit, checked].filter(Boolean).join("\n\n");
   const title = (report.title || report.question).slice(0, 110);
   const text = (key: string) => ({ key, label: key, type: "text" as const });
   const list = (items: string[]) => ({ type: "list" as const, items: items.map(s => s.slice(0, 800)) });
@@ -136,6 +138,7 @@ export function reportParts(report: Report, today: string) {
     ...(report.explanation ? [{ type: "heading" as const, text: "What the documents say" }, { type: "paragraph" as const, text: report.explanation }] : []),
     ...(report.conflicts.length ? [{ type: "heading" as const, text: "Where documents differ" }, list(report.conflicts)] : []),
     ...(report.open.length ? [{ type: "heading" as const, text: "Still open" }, list(report.open)] : []),
+    ...(scanned.length ? [{ type: "heading" as const, text: "Scanned documents to open" }, list(scanned.map(x => x.title + " " + x.url))] : []),
     { type: "heading", text: "How this was checked" },
     { type: "paragraph", text: [checked, report.documents.length + " pages and documents were read in " + report.rounds + (report.rounds === 1 ? " round." : " rounds."), limit].filter(Boolean).join(" ") },
     ...(sources.length ? [{ type: "heading" as const, text: "Sources and passages" },
@@ -155,7 +158,7 @@ const input = z.strictObject({
 
 registerTool(defineTool({
   name: "deep_research", kind: "read", perm: "assistant.use", untrustedText: true, schema: input,
-  description: "Deep research on public information: use when the person asks to research something deeply or thoroughly, asks several things about an exam, scheme or topic at once (notification, dates, vacancies, pattern, cut-offs of several years), compares things, or wants a researched report with sources. Takes up to four minutes, reads official notices and result PDFs, checks every figure and delivers the finished answer, table and file. Call it once; do not call research or make_file for the same content.",
+  description: "Deep research on public information, from official sites, without needing web search. Use it instead of research whenever the person says research, asks for official pages or sources, or asks to find out everything, and when the person asks to research something deeply or thoroughly, asks several things about an exam, scheme or topic at once (notification, dates, vacancies, pattern, cut-offs of several years), compares things, or wants a researched report with sources. Takes up to four minutes, reads official notices and result PDFs, checks every figure and delivers the finished answer, table and file. Call it once; do not call research or make_file for the same content.",
   async prepare(ctx, { question, file }) {
     const report = await deepResearch(ctx, question);
     const today = todayIST(ctx.now);

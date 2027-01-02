@@ -5,6 +5,19 @@ const squash = (s: string) => s.normalize("NFKC").replace(/[“”"'‘’`*|]/g
 /** Table columns of public documents, kept apart so that two figures side by side do not read as one long number. */
 export const splitColumns = (page: string) => page.replace(/(\d{3,})(?=[ \t\r\n]+\d{3})/g, "$1 |");
 
+/** Some PDFs give back Hindi letters out of order, so a quote never matches them. The figures do: this takes the
+ *  page's own lines around a full date or a long number. Such a passage must then be confirmed by the second reading. */
+export function linesWith(pages: string[], value: string) {
+  const figure = /\d{1,2}[-./]\d{1,2}[-./]\d{2,4}|\d{5,}|\d{1,3}(?:,\d{2,3})+/.exec(value)?.[0];
+  if (!figure) return null;
+  for (const [i, page] of pages.entries()) {
+    const lines = page.split("\n");
+    const at = lines.findIndex(line => line.includes(figure));
+    if (at >= 0) return { page: i + 1, quote: lines.slice(Math.max(0, at - 1), at + 1).join(" ").trim().slice(-400) };
+  }
+  return null;
+}
+
 export function findPassage(pages: string[], quote: string) {
   const parts = quote.split(/\.{3,}|…/).map(squash).filter(p => p.length >= 4);
   if (!parts.length || parts.join("").length < 10) return 0;
