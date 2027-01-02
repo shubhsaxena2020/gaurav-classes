@@ -8,3 +8,9 @@ export function displayDates(text: string) {
     return Number.isFinite(+date) && date.toISOString().startsWith(token) ? calendar.format(date) : token;
   });
 }
+
+/** Result references (R1, R2) are for the tools. They are taken out of anything a person reads, unless the person wrote them. */
+export function hideRefs(text: string, said = "") {
+  return text.replace(/[ \t]*[([]\s*(?:(?:see|from|ref(?:erence)?|source|data)[: ]+)?R\d{1,3}(?:\s*(?:,|and|&|to|-)\s*R\d{1,3})*\s*[)\]]/gi,
+    found => said.includes(found.trim()) ? found : "");
+}

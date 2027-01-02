@@ -42,7 +42,8 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
       }
       return;
     }
-    const runs = questionText ? mathRuns(s) : [{ value: s, high: false, low: false }];
+    // The font has no subscript digits, so they are set small and low in any text, not only in papers.
+    const runs = questionText || /[⁴-⁹⁰⁻⁺₀-₉]/.test(s) ? mathRuns(s, questionText) : [{ value: s, high: false, low: false }];
     d.fillColor(color);
     runs.forEach(({ value, high, low }, i) => {
       face(high || low ? size * .68 : size, strong);
@@ -492,7 +493,9 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
         break;
       }
       case "paragraph": case "list":
-        for (const line of lines(b)) {
+        for (let line of lines(b)) {
+          // Options typed after one another go on lines of their own.
+          if (/\(?A[).]\s.*\s\(?B[).]\s.*\s\(?C[).]\s/.test(line)) line = line.replace(/\s+(?=\(?[A-D][).]\s)/g, "\n     ");
           if (/study plan/i.test(doc.title)) para(line, 10.5, false, navy, 3);
           else para(line);
         }

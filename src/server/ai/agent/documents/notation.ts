@@ -13,8 +13,8 @@ export function notation(s: string) {
 }
 
 // Hind has a radical and fraction slash but lacks subscript and most superscript digits.
-export function mathRuns(text: string) {
-  return notation(text).split(/([⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]+|[₀-₉]+)/).filter(Boolean).map(value => {
+export function mathRuns(text: string, convert = true) {
+  return (convert ? notation(text) : text).split(/([⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]+|[₀-₉]+)/).filter(Boolean).map(value => {
     const high = superscript.includes(value[0]), low = subscript.includes(value[0]);
     const alphabet = high ? superscript : subscript;
     return { value: high || low ? Array.from(value, c => digits[alphabet.indexOf(c)]).join("") : value, high, low };

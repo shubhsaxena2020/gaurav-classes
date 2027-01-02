@@ -46,7 +46,7 @@ it("says so when the model never settles a part", async () => {
   const { llm, seen } = model([{ content: null, toolCalls: [parts({ done: true }, {})] }, { content: "Ratios compare amounts.", toolCalls: [] }]);
   const result = await runTurn({ ...teacher, llm }, "Explain a ratio and check my answers");
   expect(seen).toHaveLength(4);
-  expect(result.text).toMatch(/Not done:\n- Check the answers — I did not get to it/);
+  expect(result.text).toMatch(/Not done:\n- Check the answers\nI did not get to these/);
 });
 
 it("reads a hidden draft and corrects a wrong key", async () => {

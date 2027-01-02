@@ -55,7 +55,7 @@ export async function recentMessages(db: DB, userId: string) {
   return rows;
 }
 
-export function recall(rows: Awaited<ReturnType<typeof recentMessages>>, branches: string[], child?: string) {
+export function recall(rows: Awaited<ReturnType<typeof recentMessages>>, branches: string[], child?: string, carried: Saved[] = []) {
   const history: ChatMessage[] = [];
   const saved = new Map<string, Saved>();
   const verified: number[] = [];
@@ -93,6 +93,7 @@ export function recall(rows: Awaited<ReturnType<typeof recentMessages>>, branche
     history.unshift({ role, content });
   }
   if (summary && remaining < 100) history.unshift({ role: "assistant", content: summary });
+  for (const r of carried) saved.set(r.ref, r);
   const results = new WorkResults(Math.max(0, ...Array.from(saved.keys(), r => Number(r.slice(1)))));
   function metadata(): MemoryCard {
     const fresh = results.all().filter(r => !saved.has(r.ref));

@@ -26,11 +26,19 @@ import { checkPages, indianMoney, cleanLinks, numericColumns, recordClaim, rowBa
 import "./web";
 import "./web-research";
 import "./read-attachment";
-import "./make-file";
+import { makeFile } from "./make-file";
+import { download } from "./documents/download";
+import { CHECK_MS, checkPrompt, outline, problems, readBack, writtenByModel, type Held } from "./documents/verify";
 import { notDone, unsettled } from "./parts";
+import { carry } from "./carry";
+import { callKey, claimJob, deleteJobs, MAX_ACTIVE_MS, releaseJob, type JobState } from "./job";
+import { explainShort, paperReport, shortPapers } from "./paper-work";
+import { authRevision } from "./lifecycle";
+import { chatAccess } from "./chat-history";
+import type { JobView } from "./events";
 import { attachment } from "./files";
 import { amountGiven, foreignField, givenAmounts, reviewPreview, statedProduct, writtenByAssistant } from "./change-request";
-import { displayDates } from "./display-text";
+import { displayDates, hideRefs } from "./display-text";
 import { preferencePrompt } from "./preferences";
 import type { AgentEvent, RichCard } from "./events";
 import { Boundary, rosterNames, staffNames } from "../boundary";
@@ -90,7 +98,7 @@ export type ChatCard = Card | PendingCard | ChoicesCard | Extract<RichCard, { ty
 export type TurnCard = ChatCard | RichCard;
 /** What the turn amounted to, decided by the code from the cards and tool results, never from the wording of the reply. */
 export type Outcome = "preview" | "clarification" | "denied" | "answer" | "offline";
-export type TurnResult = { text: string; cards: TurnCard[]; offline?: boolean; outcome: Outcome };
+export type TurnResult = { text: string; cards: TurnCard[]; offline?: boolean; outcome: Outcome; job?: JobView };
 
 export function systemPrompt(role: string, userName: string, branches: string, now: Date, cfg: AgentConfig = AGENT_CONFIG): string {
   return [
@@ -152,6 +160,7 @@ export async function chatHistory(db: DB, userId: string, limit = 96, child?: st
 export async function clearHistory(db: DB, userId: string) {
   // The cards in the cleared chat can no longer be seen, so they can no longer be confirmed from another tab either.
   await cancelAllPending(db, userId);
+  await deleteJobs(db, userId);
   await db.delete(aiChatMessages).where(eq(aiChatMessages.userId, userId));
   await db.delete(agentWork).where(and(eq(agentWork.kind, "assistant_file"), eq(agentWork.userId, userId)));
   await db.execute(sql`update ai_pending_actions set preview = '{}'::jsonb, payload = '{}'::jsonb, result = '{}'::jsonb where user_id = ${userId} and status <> 'pending'`);
@@ -191,33 +200,50 @@ export async function withStep<T>(emit: (event: AgentEvent) => void, label: stri
   }
 }
 
-type TurnContext = AgentCtx & { harness?: Box; onToolResult?: (tool: string, error?: string) => void; fileIds?: string[]; clientId?: string; historyCard?: (card: TurnCard) => ChatCard; branchNames?: string; config?: Partial<AgentConfig>; attachments?: string[]; child?: string };
+type TurnContext = AgentCtx & { harness?: Box; onToolResult?: (tool: string, error?: string) => void; fileIds?: string[]; clientId?: string; /** time for this request, shorter only in tests */ turnMs?: number; /** set by continueTurn: the job this request carries on */ resume?: JobState; historyCard?: (card: TurnCard) => ChatCard; branchNames?: string; config?: Partial<AgentConfig>; attachments?: string[]; child?: string };
 type Emit = (event: AgentEvent) => void;
 type TurnTools = ToolCtx & { paymentMessages: string[]; outside: string[]; accepted?: BalanceOffer; offer?: BalanceOffer; question?: string; batchInUse?: boolean; teacherOffer?: Record<string, unknown>; teacherSelected?: boolean; otherLearner?: boolean; sources: Set<string>; previews: Set<string>; admissions: Set<string>; saved: ReturnType<typeof recall>["saved"]; message: { reserved: boolean } };
 
 type Reply = TurnResult & { items?: string[] };
+
+/** Carries on a long order. The person, their access and the budget are checked again, and only one request wins. */
+export async function continueTurn(ctx: TurnContext, jobId: string, emit: Emit = () => {}): Promise<TurnResult> {
+  const access = await chatAccess({ db: ctx.db, scope: ctx.scope, child: ctx.child });
+  const state = await claimJob(ctx.db, ctx.scope.userId, jobId, { thread: chatThread.getStore() ?? "", child: access.child,
+    branches: access.scope.branchIds, revision: await authRevision(ctx.db, ctx.scope.userId) });
+  return runTurn({ ...ctx, child: access.child, clientId: jobId, attachments: state.attachments, resume: state }, state.text, emit);
+}
 export async function runTurn(ctx: TurnContext, userText: string, emit: Emit = () => {}): Promise<TurnResult> {
   if (/\b(?:bearer\s+[\w.~+/-]{8,}|(?:stream[_ ]?key|refresh[_ ]?token|access[_ ]?token|client[_ ]?secret)\s*[:=]\s*\S+|ya29\.[\w-]+|GOCSPX-[\w-]+|(?:[a-z0-9]{4}-){4}[a-z0-9]{4})\b/i.test(userText))
     throw new UserError("Remove private keys or tokens before sending this message.");
-  const ticket: Ticket = { id: ctx.clientId, userId: ctx.scope.userId, stop: new AbortController() };
+  // A continuation has no new message of its own: it writes under the job's lease.
+  const ticket: Ticket = { id: ctx.resume ? undefined : ctx.clientId, userId: ctx.scope.userId, stop: new AbortController() };
   const signal = ctx.signal ? AbortSignal.any([ticket.stop.signal, ctx.signal]) : ticket.stop.signal;
   const session = createHash("sha256").update(JSON.stringify([ctx.scope.userId, ctx.child, chatThread.getStore() ?? ""])).digest("hex");
   const { items, ...result } = await goSession.run(session, () => currentTurn.run(ticket, async () => {
     let busy = false, last = Date.now();
-    const timer = ticket.id && setInterval(async () => {
-      if (!ticket.replyId || busy) return;
+    const timer = ctx.clientId && setInterval(async () => {
+      if (!(ticket.replyId || ticket.job) || busy) return;
       busy = true;
       try {
         if (Date.now() - last >= 10_000) {
           await ctx.db.transaction(tx => trackTurn(tx as unknown as DB, "heartbeat"));
+          await ticket.job?.(ctx.db, true);
           last = Date.now();
         } else await checkTurn(ctx.db);
       } catch (error) { ticket.stop.abort(error); }
       finally { busy = false; }
     }, 1000);
-    try { return await work({ ...ctx, signal }, userText, emit, ticket); }
+    let finished = false;
+    try {
+      const out = await work({ ...ctx, signal }, userText, emit, ticket);
+      finished = true;
+      return out;
+    }
     finally {
       if (timer) clearInterval(timer);
+      // A job that a request died on can be continued at once, with its drafts.
+      if (!finished && ticket.job) await releaseJob(ctx.db, ctx.scope.userId, ctx.clientId!, ctx.resume?.lease ?? ticket.replyId!);
       await releaseFailed(ctx.db, ticket);
     }
   }));
@@ -232,7 +258,8 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   const text = userText.trim();
   if (text.length > MAX_USER_CHARS) return { text: "Please shorten your message to 12,000 characters or fewer.", cards: [], outcome: "clarification" };
   if (!text) return { text: "Type what you want to do.", cards: [], outcome: "answer" };
-  const deadline = Date.now() + TURN_DEADLINE_MS;
+  const resume = ctx.resume;
+  const deadline = Date.now() + Math.min(ctx.turnMs ?? TURN_DEADLINE_MS, resume ? MAX_ACTIVE_MS - resume.activeMs : Infinity);
   const [branches, rows, roster, staff, preferences] = await withStep(emit, "Reading your request", () => Promise.all([
     enabledBranches(ctx.db, ctx.scope, "assistant"),
     recentMessages(ctx.db, ctx.scope.userId),
@@ -247,7 +274,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
     ? await studyGuard({ ...ctx, scope }, ctx.child, text, files) : undefined;
   if (family?.blocked) return { text: family.blocked, cards: [], outcome: "answer" };
   const child = family?.student.studentId;
-  const replay = await acquire(ctx.db, ticket, text, { type: "assistant_results", results: [], child, branches: scope.branchIds }, ctx.attachments ?? [], now, ctx.signal);
+  const replay = resume ? undefined : await acquire(ctx.db, ticket, text, { type: "assistant_results", results: [], child, branches: scope.branchIds }, ctx.attachments ?? [], now, ctx.signal);
   if (replay) {
     const saved = replay.cards as (TurnCard | (MemoryCard & Pick<Reply, "items" | "outcome">))[];
     const meta = saved.find(c => c.type === "assistant_results");
@@ -268,13 +295,16 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
     if (family) navigation.function.description = "Open one of the listed pages for this account.";
   }
   let remainingTools = tools;
-  const { history, results: workResults, saved, metadata, verified, paymentMessages, balanceOffer, steps } = recall(rows, scope.branchIds, child);
+  // The order being continued is given to the model as it stands, not as past conversation.
+  const past = resume ? rows.filter(r => r.id !== ctx.clientId && r.id !== resume.replyId) : rows;
+  const { history, results: workResults, saved, metadata, verified, paymentMessages, balanceOffer, steps } = recall(past, scope.branchIds, child, resume?.saved);
   const names = new Set(roster);
   if (family) names.add(family.student.name).add(scope.userName);
   const boundary = ctx.boundary ?? new Boundary({ names, staff });
   const message: NonNullable<AgentCtx["message"]> = { reserved: false };
   const mctx = { ...ctx, scope, branchId: family?.student.branchId ?? scope.branchIds[0], names, boundary, message };
-  const cards: TurnCard[] = [];
+  const cards: TurnCard[] = [...resume?.cards ?? []];
+  const carried = cards.length;
   const prepared = new Set<string>();
   const stage: Emit = event => {
     if (event.type === "card") {
@@ -284,13 +314,21 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
       if (draft >= 0) { cards[draft] = card; return; }
       if (card.type === "link" && cards.some(c => c.type === "link" && c.href === card.href)) return;
       if (card.type === "file" && cards.some(c => c.type === "file" && c.href === card.href)) return;
-      cards.push(card);
+      // A file made again in a later request replaces the earlier one.
+      const older = card.type === "file" ? cards.findIndex((c, i) => i < carried && c.type === "file" && c.name === card.name) : -1;
+      if (older >= 0) cards[older] = card;
+      else cards.push(card);
     }
     if (scope.role === "teacher" && event.type === "card" && (event.card as TurnCard).type === "report") return;
     if (!family || event.type === "step") emit(event);
   };
   const toolCtx: TurnTools = { ...ctx, paymentMessages, outside: [], sources: new Set(uploads.map(file => "attachment " + file.name)), message, scope, child, now, emit: stage, saved, results: workResults, previews: new Set(), deadline,
     admissions: new Set(), userText: text, recentUserText: history.flatMap(m => m.role === "user" ? [m.content] : []) };
+  if (resume) {
+    Object.assign(toolCtx, { parts: resume.parts.length ? structuredClone(resume.parts) : undefined, papers: structuredClone(resume.papers),
+      previews: new Set(resume.previews), tainted: resume.tainted });
+    for (const source of resume.sources) toolCtx.sources.add(source);
+  }
   const box = ctx.harness ?? (process.env.AI_HARNESS === "opencode" ? vercelBox : undefined);
   if (box) {
     toolCtx.llm = ctx.llm ?? await centreModel(scope.userId);
@@ -312,7 +350,8 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   const branchNames = ctx.branchNames ?? (branches.map(b => b.name).join(", ") || "none");
   // Fixed system instructions bypass name masking, so only include the opaque reference.
   const learner = family && boundary.out(family.student.name).match(/^\[STU_[a-z]{5}_\d+\]$/)?.[0];
-  const account = learner ? "\nOnly " + learner + " is linked. A different reference is unverified. Use person_report with the exact reference to check a possible spelling mismatch within the linked account. Never substitute another person's details. A reference standing where a sentence needs an ordinary word is that word (some names are also words): write it as it is and do not look it up." : "";
+  const account = (learner ? "\nOnly " + learner + " is linked. A different reference is unverified. Use person_report with the exact reference to check a possible spelling mismatch within the linked account. Never substitute another person's details." : "") +
+    "\nA reference standing where a sentence needs an ordinary word is that word (some names are also words): write the reference as it is in that place, and do not look it up or treat it as a person.";
   const messages: ChatMessage[] = [
     { role: "system", content: systemPrompt(scope.role, family ? "Learner account" : scope.userName, branchNames, now, cfg) + account + preferences },
     ...history, { role: "user", content: files.length ? text + "\nAttached files available to the tools: " + files.length : text },
@@ -320,6 +359,46 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   const stopTexts: string[] = [];
   const refusals = new Set<string>();
   let failedChange = "";
+  /** The last thing a tool refused, said once if parts are left open. */
+  let refused: string | undefined;
+  /** What the last finished file still lacks against the order, and the files that check replaced. */
+  let fileFaults: string[] = [], unchecked = "", checks = 0;
+  const faulty: string[] = [];
+  /** Read the finished file back and compare it with the order. A file built wholly from records is not judged. */
+  async function inspect(result: string, args: string, produced: TurnCard[]) {
+    const file = produced.find(c => c.type === "file");
+    if (file?.type !== "file" || !writtenByModel(args)) return result;
+    let held: Held;
+    try {
+      const saved = await download(ctx.db, scope, file.href.split("/").pop()!, false);
+      if (!saved) return result;
+      held = await readBack(new Uint8Array(await saved.arrayBuffer()), file.format);
+    } catch (e) {
+      console.error("[ai-fail] feature=file_readback cause=" + (e as Error).message);
+      unchecked = file.name;
+      return result;
+    }
+    // The remade file replaces the one that fell short, whether or not it can be judged.
+    for (let i = cards.length - 1; i >= 0; i--) { const c = cards[i]; if (c.type === "file" && faulty.includes(c.href)) cards.splice(i, 1); }
+    const inFile = outline(held);
+    let found: string[];
+    try {
+      const reply = await withStep(emit, "Checking the file against your order", () => callModel(mctx, "assistant", [
+        { role: "system", content: checkPrompt },
+        { role: "user", content: "ORDER:\n" + text + "\n\nFINISHED FILE (" + file.format + "):\n" + inFile },
+      ], { maxTokens: 600, timeoutMs: Math.max(1, Math.min(CHECK_MS, deadline - Date.now())) }));
+      found = problems(reply.content ?? "", held);
+    } catch (e) {
+      console.error("[ai-fail] feature=file_check cause=" + (e as Error).message);
+      unchecked = file.name;
+      return JSON.stringify({ ...JSON.parse(result), inFile });
+    }
+    unchecked = "";
+    fileFaults = found;
+    if (!found.length) return JSON.stringify({ ...JSON.parse(result), inFile });
+    faulty.push(file.href);
+    return JSON.stringify({ made: "not what was asked", inFile, problems: found, instruction: checks++ ? "Do not make it again. Give the file and say exactly what is missing. Never say it is ready." : "Call make_file once more with the whole file, complete, fixing every problem. Do not say it is ready." });
+  }
   const evidence = [text, "Prior verified amounts and percentages: " + verified.join(" ")];
   let facts = "";
   let usedRecords = false, requestedLookup = false, searched = false;
@@ -370,11 +449,11 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
     emit({ type: "text", text: shown });
   };
   const toolNames = tools.map(t => t.name);
-  const accepted = balanceOffer && !files.length && text.toLowerCase() === "yes" ? balanceOffer : undefined;
+  const accepted = !resume && balanceOffer && !files.length && text.toLowerCase() === "yes" ? balanceOffer : undefined;
   toolCtx.accepted = accepted;
   const next = accepted ? chooseStep(text, [{ label: text, tool: "record_fee", args: {
     student: accepted.student, batch: accepted.batch, mode: accepted.mode, amountRupees: accepted.amountPaise / 100,
-  } }], toolNames) : chooseStep(text, steps, toolNames);
+  } }], toolNames) : resume ? undefined : chooseStep(text, steps, toolNames);
   toolCtx.teacherSelected = next?.function.name === "ask_teacher" && !files.length;
   const ask = (label: string, withTools: boolean) => withStep(emit, label, () =>
     callModel(mctx, "assistant", messages, {
@@ -382,11 +461,33 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
       maxTokens: 6000, onText,
       timeoutMs: Math.max(1, Math.min(100_000, deadline - Date.now() - (withTools ? 30_000 : 0))),
     }));
+  // Only a request with its own message can become a job that is carried on.
+  const job = carry({ db: ctx.db, userId: scope.userId, branchId: mctx.branchId, id: ticket.replyId || resume ? ctx.clientId : undefined, resume,
+    toolCtx, cards, ticket, emit, saved: () => [...saved.values(), ...metadata().results],
+    start: { thread: chatThread.getStore() ?? "", child, text, attachments: ctx.attachments ?? [], branches: scope.branchIds, replyId: ticket.replyId ?? "" } });
+  toolCtx.jobId = job.state.replyId ? ctx.clientId : undefined;
+  if (resume) {
+    if (!family) for (const card of cards) if (scope.role !== "teacher" || card.type !== "report") emit({ type: "card", card });
+    await job.checkpoint();
+    const made = cards.flatMap(c => c.type === "file" ? ["file " + c.name] : c.type === "paper" ? ["hidden draft " + c.title + " with " + c.questions.length + " questions"] : "title" in c ? [c.type + " " + c.title] : []);
+    messages.push({ role: "system", content: "This order is being carried on in a new request; the person typed nothing new. Finish only what is open. Never make again what is listed as made." +
+      (toolCtx.parts ? "\nParts:\n" + toolCtx.parts.map(p => "- " + (p.done ? "done: " : p.reason ? "cannot be done (" + p.reason + "): " : "open: ") + p.part).join("\n") : "") +
+      "\n" + wrapToolResult("Already made: " + (made.join("; ") || "nothing") + "\nAvailable results: " + ([...saved.values()].map(r => r.ref + " " + r.title).join("; ") || "none")) +
+      "\nWhen nothing is open, give the final answer covering every part of the order." });
+  }
+  // The turn stopped for lack of time, not because the model had finished.
+  let cut = false, offline = false, ourFault = false;
   try {
-    for (let step = 0; !final && step < cfg.loop.maxSteps && Date.now() < deadline - 35_000; step++) {
+    for (let step = 0; !final && step < cfg.loop.maxSteps; step++) {
+      // A job that can be carried on stops early enough to save; others use the last moments to answer.
+      if (Date.now() >= deadline - 35_000 || job.room() && job.open() && Date.now() >= deadline - Math.min(60_000, (ctx.turnMs ?? TURN_DEADLINE_MS) / 4)) { cut = true; break; }
       ctx.signal?.throwIfAborted();
-      firstReply = !step;
-      const direct = !step && !files.length && next ? [next] : [];
+      firstReply = !step && !resume;
+      // A paper that is still short is continued by the same call, without asking the model to repeat it.
+      const short = shortPapers(toolCtx.papers)[0];
+      const direct = short && (step || resume) && deadline - Date.now() > Math.min(90_000, (ctx.turnMs ?? TURN_DEADLINE_MS) / 3)
+        ? [{ id: "carry_" + step, type: "function" as const, function: { name: "create_paper", arguments: short.args } }]
+        : !step && !files.length && next ? [next] : [];
       const out = direct.length ? { content: null, toolCalls: direct } : await ask(step ? "Reviewing the results" : "Planning the work", true);
       ctx.signal?.throwIfAborted();
       let calls = out.toolCalls;
@@ -450,11 +551,12 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
           break;
         }
         final = out.content?.trim() ?? "";
+        job.open();
         const open = unsettled(toolCtx.parts);
         if (open.length && reviews < 2 && !toolCtx.denied) {
           reviews++;
           messages.push({ role: "assistant", content: final }, { role: "system",
-            content: "These parts of the order are not settled:\n" + open.map(p => "- " + p.part).join("\n") +
+            content: "These parts of the order are not settled:\n" + open.map(p => "- " + p.part + (p.questions ? " (the saved work does not yet hold " + p.questions + " questions)" : "")).join("\n") +
               "\nDo each one now with the tools. Then call order_parts with the whole list, each done true or with the reason it cannot be done, and give the complete final answer covering every part in the same reply." });
           final = "";
           continue;
@@ -470,10 +572,22 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
         const produced: TurnCard[] = [];
         const name = call.function.name;
         if (["web_search", "read_web_page", "research"].includes(name)) searched = true;
-        const result = await withStep(emit, labels[name] ?? "Checking the request", () =>
-          runTool(toolCtx, remainingTools, call, produced, stopTexts, boundary), value => value.startsWith('{"error":'));
+        // The same call in a later request returns what it made the first time.
+        const once = name === "make_file" ? callKey(name, call.function.arguments) : undefined;
+        const before = once ? job.state.ledger[once] : undefined;
+        const waitsFor = name === "make_file" && job.room() && call.function.arguments.includes('"questions"')
+          ? shortPapers(toolCtx.papers)[0] : undefined;
+        let result = before ? (produced.push(...before.cards), before.result)
+          // One remake for a file that fell short, then the turn says what is missing.
+          : name === "make_file" && checks >= 2 ? JSON.stringify({ error: "The file was already made again once. Do not make it again: say exactly what is missing." })
+          : waitsFor ? JSON.stringify({ error: "The draft has " + waitsFor.have + " of " + waitsFor.asked + " questions. The rest are added before any file is made from it." })
+            : await withStep(emit, labels[name] ?? "Checking the request", () =>
+              runTool(toolCtx, remainingTools, call, produced, stopTexts, boundary), value => value.startsWith('{"error":'));
+        if (once && !result.startsWith('{"error":')) job.state.ledger[once] = { result, cards: produced };
+        if (name === "make_file" && !result.startsWith('{"error":')) result = await inspect(result, call.function.arguments, produced);
         const error = result.startsWith('{"error":') ? JSON.parse(result).error : undefined;
         ctx.onToolResult?.(name, error);
+        if (error && name !== "order_parts") refused = error;
         if (error && tools.some(t => t.kind === "write" && t.name === name)) failedChange = error;
         const key = name + ":" + call.function.arguments + ":" + error;
         if (error && refusals.has(key)) {
@@ -482,9 +596,11 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
           results[index] = JSON.stringify({ error, instruction: "Do not repeat this call. Use the permitted values in the error or answer with what you have and name the missing part. Respect access limits.", finished: workResults.all().map(r => r.ref), example });
         } else {
           if (error) refusals.add(key);
-          results[index] = result;
+          results[index] = error && name === "make_file" ? JSON.stringify({ error, instruction: "The file was not made. Call make_file again without what it refused. If it still cannot be made, write the whole content in your answer so the person has it. Never only say that it failed." }) : result;
         }
         for (const card of produced) stage({ type: "card", card });
+        // Saved as soon as it exists, so a closed page or a failure loses nothing.
+        if (once || name === "create_paper" || name === "order_parts") await job.checkpoint();
       };
       // Keep the provider's tool-result order even when reads finish out of order.
       const reads = calls.map(c => tools.some(t => t.name === c.function.name && t.kind === "read"));
@@ -506,7 +622,8 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
       const writes = [...calls.entries()].filter(([i, c]) => !reads[i] && (!unresolved || targeted.has(c)));
       const admission = (c: ToolCall) => Number(c.function.name === "add_student" || c.function.name === "do_action" && /"action"\s*:\s*"add_student"/.test(c.function.arguments));
       for (const [i, call] of writes.sort((a, b) => admission(b[1]) - admission(a[1]))) {
-        if (call.function.name === "create_paper" && cards.some(c => c.type === "paper")) continue;
+        // One paper a turn, except for adding what a short one still lacks.
+        if (call.function.name === "create_paper" && cards.some(c => c.type === "paper") && !shortPapers(toolCtx.papers).length) continue;
         const key = JSON.stringify(call.function);
         if (prepared.has(key)) {
           results[i] = JSON.stringify({ status: "duplicate_preview_skipped" });
@@ -597,8 +714,6 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
         const delivered = result ?? data;
         if (delivered.complete && ["make_file", "person_report"].includes(calls[0].function.name) && cards.some(c => c.type === "file"))
           final = summary || (delivered.separateKey ? "The paper and separate answer key are ready." : "Your files are ready.");
-        if (delivered.complete && calls[0].function.name === "query_data" && cards.some(c => c.type === "report"))
-          final = delivered.row_count + (delivered.row_count === 1 ? " matching record." : " matching records.");
       }
       if (toolCtx.question) { final = toolCtx.question; break; }
       if (calls.length === 1 && cards.length === 1 && (cards[0].type === "paper" || calls[0].function.name === "person_report") && results[0]) {
@@ -609,11 +724,13 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
         final = cards.flatMap(c => c.type === "choices" ? [c.question] : []).join("\n");
       if (cards.some(c => c.type === "choices")) break;
       // No shortcut closes a turn while listed parts are open. The model may close it itself with the list.
-      if (unsettled(toolCtx.parts).length) final = "";
+      await job.checkpoint();
+      if (job.open()) final = "";
       else if (!final && toolCtx.parts && calls.every(c => c.function.name === "order_parts") && out.content?.trim()) final = out.content.trim();
       if (cards.filter(c => c.type === "preview").length >= 5) remainingTools = tools.filter(t => t.kind === "read" || t.name === "create_paper");
     }
-    if (!final) {
+    if (!final && job.open()) cut = true;
+    if (!final && !(cut && job.room() && job.open())) {
       messages.push({ role: "system", content: "Give your best complete answer now from the results so far. Explain what is ready, missing or waiting for Confirm. Do not call more tools." });
       final = (await ask("Writing the answer", false)).content ?? "";
     }
@@ -666,13 +783,15 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
       final = final.replace(/^(?:\*\*)?Yes[.!](?:\*\*)?\s+/i, "");
   } catch (e) {
     if (!(e instanceof AssistantOffline)) throw e;
+    offline = true;
+    ourFault = e.ours;
     const completed = workResults.all().filter(r => r.source.tool === "query_data").map(r => {
       if (!cards.some(c => c.type === "report" && c.source === r.source)) stage({ type: "card", card: queryCard(r) });
       const numbers = r.columns.filter(c => c.type === "rupees" || c.type === "percent" || c.type === "number");
       const values = r.rows.length === 1 ? numbers.map(c => c.label + " " + display(r.rows[0][c.key], c.type)) : [];
       return r.title + " — " + (values.join(" · ") || r.rows.length + " matching records");
     });
-    if (!cards.length && !completed.length) return { text: [e.message, notDone(toolCtx.parts)].filter(Boolean).join("\n\n"), cards, offline: true, outcome: "offline" };
+    if (!cards.length && !completed.length && !(job.room() && job.open())) return { text: [e.message, notDone(toolCtx.parts, e.message)].filter(Boolean).join("\n\n"), cards, offline: true, outcome: "offline" };
     final = [...drafted.size ? drafted.values() : completed, e.message, ...(cards.length ? ["The finished parts are below."] : [])].join("\n");
   }
   ctx.signal?.throwIfAborted();
@@ -768,10 +887,15 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
       }
     } catch (err) { if (!(err instanceof AuthzError)) throw err; }
   }
-  final = displayDates(indianMoney(cleanLinks(final, links, text)));
+  final = displayDates(indianMoney(cleanLinks(hideRefs(final, text), links, text)));
   if (failedChange && !cards.length && /\b(?:ready|prepared|press confirm|saved successfully)\b/i.test(final))
     final = "No change was prepared. " + failedChange;
-  const filesReady = cards.flatMap(c => c.type === "file" && !final.includes(c.name) ? [c.name] : []);
+  // A file that fell short is never called ready, whatever the model wrote about it.
+  if (fileFaults.length && cards.some(c => c.type === "file")) {
+    final = "The file is attached, but it is not complete: " + fileFaults.join("; ") + ".";
+    for (const c of cards) if (c.type === "file" && !c.title.endsWith("Not complete")) c.title += " · Not complete";
+  } else if (unchecked) final = [final.replace(/\b(?:is|are) ready\b/gi, "is attached"), "I could not compare " + unchecked + " with your order. Open it before you use it."].filter(Boolean).join("\n\n");
+  const filesReady = fileFaults.length || unchecked ? [] : cards.flatMap(c => c.type === "file" && !final.includes(c.name) ? [c.name] : []);
   if (filesReady.length) {
     if (/^I couldn.t verify[^\n]*$/i.test(final)) final = "";
     final = [final, ...filesReady.map(name => "Ready to download — " + name)].filter(Boolean).join("\n\n");
@@ -780,22 +904,49 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   if (cards.some(c => c.type === "preview")) stopTexts.push("Check the details and press Confirm. Nothing is saved until you do.");
   if (!final) stopTexts.unshift(...cards.flatMap(c => c.type === "choices" ? [c.question] : []));
   final = [final, ...new Set(stopTexts)].filter(Boolean).join("\n\n") || "I couldn’t verify those details from the available records.";
-  const missed = notDone(toolCtx.parts);
-  if (missed) final += "\n\n" + missed;
+  const status = job.decide(cut, offline, !!toolCtx.denied || !!toolCtx.question || cards.some(c => c.type === "choices"));
+  if (status === "waiting") {
+    final = (offline ? (ourFault ? "A step failed in this app." : "The AI service did not answer.") + " What is finished is kept." : "Your order is not finished yet. What is ready is below.");
+  } else {
+    // A paper that stays short still goes out as a file of what is finished, with its answers.
+    for (const paper of toolCtx.papers?.filter(p => p.testId && p.have && p.have < p.asked) ?? []) {
+      if (cards.some(c => c.type === "file")) break;
+      try {
+        const file = await makeFile(toolCtx, { format: "pdf", title: paper.title, blocks: [{ type: "questions", test: paper.testId, with_answers: true }] });
+        stage({ type: "card", card: file });
+        if ("answerKey" in file && file.answerKey) stage({ type: "card", card: file.answerKey });
+        final += "\n\nA PDF of the " + paper.have + " finished questions and their answers is attached.";
+      } catch (e) { console.error("[ai-fail] feature=partial_file cause=" + (e as Error).message); }
+    }
+    explainShort(toolCtx.parts, toolCtx.papers, cards);
+    const report = paperReport(toolCtx.papers);
+    if (report) final += "\n\n" + report;
+    const missed = notDone(toolCtx.parts, offline ? undefined : refused);
+    // What was already read is shown, not asked for again.
+    if (missed && !cards.length) for (const r of workResults.all().filter(r => r.source.tool === "query_data")) stage({ type: "card", card: queryCard(r) });
+    if (status === "limit") final += "\n\nThis order reached the limit of ten continuations or 25 minutes. Ask for what is left as a new order.";
+    if (missed) final += "\n\n" + missed;
+  }
   if (!family && message.warning) final += "\n\n" + message.warning;
-  const outcome: Outcome = cards.some((c) => c.type === "preview") ? "preview" : toolCtx.question || cards.some((c) => c.type === "choices") ? "clarification" : toolCtx.denied ? "denied" : "answer";
-  const offered = outcome === "answer" && !next && !/couldn.t|cannot|can.t|not available|no matching|not found|no records/i.test(final) ? nextSteps(scope, text, cards, workResults.all(), toolNames) : [];
+  const outcome: Outcome = status === "waiting" ? "answer" : cards.some((c) => c.type === "preview") ? "preview" : toolCtx.question || cards.some((c) => c.type === "choices") ? "clarification" : toolCtx.denied ? "denied" : "answer";
+  const offered = outcome === "answer" && status !== "waiting" && !next && !/couldn.t|cannot|can.t|not available|no matching|not found|no records/i.test(final) ? nextSteps(scope, text, cards, workResults.all(), toolNames) : [];
   if (toolCtx.teacherOffer && outcome === "answer" && !next && offered.length < 3)
     offered.push({ label: "Ask Gaurav Sir", tool: "ask_teacher", args: toolCtx.teacherOffer });
   items = offered.map(action => action.label);
-  await ctx.db.transaction(async raw => {
+  const view = await ctx.db.transaction(async raw => {
     const tx = raw as unknown as DB;
     await trackTurn(tx, "done");
+    const view = await job.finish(tx);
+    const memory = metadata();
     await persist(tx, scope.userId, text, final, ctx.historyCard ? cards.map(ctx.historyCard) : cards, now,
-    !!toolCtx.tainted || quotesOthers(boundary, final, text), { ...metadata(), balanceOffer: toolCtx.offer, steps: offered, verified: supportedNumbers(final, facts), outcome, items }, ticket.replyId);
+    !!toolCtx.tainted || quotesOthers(boundary, final, text), { ...memory, results: [...resume?.saved ?? [], ...memory.results], balanceOffer: toolCtx.offer, steps: offered, verified: supportedNumbers(final, facts), outcome, items },
+    resume?.replyId ?? ticket.replyId, resume ? ctx.clientId : undefined);
+    return view;
   });
   ticket.replyId = undefined;
-  return { text: final, cards, outcome, items };
+  ticket.job = undefined;
+  if (view) emit({ type: "job", job: view });
+  return { text: final, cards, outcome, items, job: view };
 }
 
 /** True when `text` quotes a roster name that the user did not type in their own message (so it came from stored data, which other people wrote). */
@@ -1086,9 +1237,18 @@ async function runToolInner(ctx: TurnTools, tools: ReturnType<typeof toolsFor>, 
   }
 }
 
-async function persist(db: DB, userId: string, userText: string, answer: string, cards: TurnCard[], now: Date, tainted: boolean, memory: MemoryCard & Pick<Reply, "outcome" | "items">, replyId?: string) {
+async function persist(db: DB, userId: string, userText: string, answer: string, cards: TurnCard[], now: Date, tainted: boolean, memory: MemoryCard & Pick<Reply, "outcome" | "items">, replyId?: string, continued?: string) {
   const cutoff = new Date(now.getTime() - RETENTION_DAYS * 86_400_000);
   await db.delete(aiChatMessages).where(and(eq(aiChatMessages.userId, userId), lt(aiChatMessages.createdAt, cutoff)));
+  await deleteJobs(db, userId, undefined, cutoff);
+  if (continued && replyId) {
+    // The one reply of the order grows. A first request that never answered has none yet.
+    const values = { content: answer, cards: [...cards, memory], tainted };
+    const [asked] = await db.select({ at: aiChatMessages.createdAt }).from(aiChatMessages).where(and(eq(aiChatMessages.id, continued), eq(aiChatMessages.userId, userId)));
+    await db.insert(aiChatMessages).values({ id: replyId, userId, role: "assistant", createdAt: asked ? new Date(asked.at.getTime() + 1) : now, ...values })
+      .onConflictDoUpdate({ target: aiChatMessages.id, set: values });
+    return;
+  }
   const t0 = new Date(now.getTime());
   await db.insert(aiChatMessages).values([
     ...replyId ? [] : [{ userId, role: "user", content: userText, cards: [{ type: memory.type, thread: memory.thread, branches: memory.branches, child: memory.child, results: [] }], createdAt: t0 }],

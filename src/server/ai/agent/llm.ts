@@ -171,6 +171,12 @@ async function completion(res: Response, onText: (text: string) => void, progres
 // One racing turn per branch in this process, with at most two competitors.
 const racingBranches = new Set<string>();
 
+const BUSY_WAITS_MS = [1000, 3000, 6000];
+const pause = (ms: number, signal: AbortSignal) => new Promise<void>((done, stop) => {
+  const timer = setTimeout(done, ms);
+  signal.addEventListener("abort", () => { clearTimeout(timer); stop(signal.reason); }, { once: true });
+});
+
 export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, secondary = false): ChatLlm {
   return {
     name: "openai-compatible",
@@ -223,8 +229,10 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
         }, ms);
       };
       const run = async () => {
-        let unavailable = false;
-        for (const connection of connections) {
+        let unavailable = false, busy = 0;
+        const queue = [...connections];
+        for (let at = 0; at < queue.length; at++) {
+          const connection = queue[at];
           if (unavailable && connection === cfg) continue;
           if (racing) return stalled.promise;
           const url = connection.baseUrl.replace(/\/+$/, "") + "/chat/completions";
@@ -264,7 +272,17 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
             }
             if (!res.ok) {
               if (!res.bodyUsed) await res.body?.cancel();
+              // A model that says to come back much later is not asked again; one that is only overloaded is free a moment later.
               const limited = res.status === 429 && noteLimit(connection, res);
+              // Another try already queued (the same model again, then the spare) is taken at once; only before the last is there a wait.
+              const overloaded = (res.status === 429 || res.status === 503) && !cfg.backup && !limited;
+              if (overloaded && at < queue.length - 1) continue;
+              if (overloaded && busy < BUSY_WAITS_MS.length) {
+                console.error("[ai-busy] model=" + connection.model + " status=" + res.status + " wait=" + BUSY_WAITS_MS[busy]);
+                await pause(BUSY_WAITS_MS[busy++], signal);
+                queue.push(connection);
+                continue;
+              }
               if (res.status >= 500 || res.status === 429 && !cfg.backup && !limited) continue;
               if ([401, 402, 403, 404, 429].includes(res.status)) {
                 unavailable = true;
