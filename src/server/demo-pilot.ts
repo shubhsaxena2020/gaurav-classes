@@ -15,6 +15,7 @@ import { studentContextById } from "./access";
 import { attemptPaper, startAttempt, submitAttempt } from "./tests";
 import { sampleBill, sampleOrder } from "@/db/exam-store";
 import { currentPractice, shiftSampleDay } from "@/db/exam-live";
+import { fillSampleDays } from "@/db/exam-days";
 
 export { pilotEnabled };
 
@@ -41,7 +42,8 @@ export async function pilotStep(db: DB, user: AuthedUser | null, step: number, r
   switch (step) {
     case -1:
       await shiftSampleDay(db, new Date());
-      return "Sample classes refreshed";
+      await fillSampleDays(db);
+      return "Sample centre brought up to today";
     case 0: {
       await shiftSampleDay(db, new Date());
       const payment = await recordPayment(db, scope, { enrolmentId: enrolmentId(0), amountPaise: 50000, mode: "cash", note: "Sample · guided demo", idempotencyKey: "pilot-" + run }, ip);

@@ -99,11 +99,13 @@ export function FillChart({ rows }: { rows: { batchId: string; name: string; bra
   if (!rows.length) return <Empty text="No active batches yet." />;
   const config = { percent: { label: "Seats filled", color: "var(--chart-1)" } } satisfies ChartConfig;
   return (
-    <ChartContainer config={config} label="Batch fill rate" className="h-[11.5rem] w-full lg:h-[10.5rem]" data-testid="chart-fill">
+    // One readable line per batch, however many there are.
+    <div style={{ height: rows.length * 24 + 28 }}>
+    <ChartContainer config={config} label="Batch fill rate" className="aspect-auto h-full w-full" data-testid="chart-fill">
       <BarChart data={rows} layout="vertical" margin={{ left: 0, right: 16, top: 2, bottom: 0 }}>
         <CartesianGrid horizontal={false} strokeDasharray="3 4" />
         <XAxis type="number" domain={[0, 100]} tickLine={false} axisLine={false} tick={tick} tickFormatter={(v) => `${v}%`} />
-        <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} tick={tick} width={96} interval={0} />
+        <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} tick={tick} width={136} interval={0} />
         <ChartTooltip content={<ChartTooltipContent formatter={(v, _k, item) => `${v}% (${(item.payload as { enrolled?: number; capacity?: number } | undefined)?.enrolled ?? 0} of ${(item.payload as { capacity?: number } | undefined)?.capacity ?? 0} seats)`} />} />
         <Bar dataKey="percent" radius={[0, 4, 4, 0]} isAnimationActive={false}>
           {rows.map((r) => (
@@ -112,6 +114,7 @@ export function FillChart({ rows }: { rows: { batchId: string; name: string; bra
         </Bar>
       </BarChart>
     </ChartContainer>
+    </div>
   );
 }
 
@@ -122,7 +125,7 @@ export function ScoreChart({ bands }: { bands: { key: string; label: string; stu
     <ChartContainer config={config} label="Test score distribution" className={H} data-testid="chart-scores">
       <BarChart data={bands} margin={{ left: 0, right: 8, top: 6, bottom: 0 }}>
         <CartesianGrid vertical={false} strokeDasharray="3 4" />
-        <XAxis dataKey="label" tickLine={false} axisLine={false} tick={tick} interval={0} />
+        <XAxis dataKey="label" tickLine={false} axisLine={false} tick={tick} interval={0} tickFormatter={(v: string) => v.split("-")[0] + "%"} />
         <YAxis tickLine={false} axisLine={false} tick={tick} width={28} allowDecimals={false} />
         <ChartTooltip content={<ChartTooltipContent />} />
         <Bar dataKey="students" fill="var(--color-students)" radius={[3, 3, 0, 0]} isAnimationActive={false} />
