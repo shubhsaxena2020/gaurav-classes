@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
+import { inArray } from "drizzle-orm";
+import { testQuestions } from "@/db/schema";
 import { AuthzError, UserError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
-import { getTestForStaff, listTests } from "@/server/tests";
+import { viewerContext } from "@/server/access";
+import { getTestForStaff, listTests, studentResult, studentTests } from "@/server/tests";
 import { agrees, paired, selectBank, type Selection } from "./bank";
 import type { ToolCtx } from "../tools";
 import type { Paper, Questions } from "./spec";
@@ -20,7 +23,50 @@ function canShuffle(options: string[]) {
     !numbers.every((v, i) => Number.isFinite(v) && (!i || v <= numbers[i - 1]));
 }
 
-async function snapshot(ctx: ToolCtx, block: Questions, state: Selection) {
+/** A student's practice set: questions already released to them, then new ones the assistant wrote.
+ * The question bank and tests whose results are not out are never read. */
+async function practiceSet(ctx: ToolCtx, block: Questions) {
+  const student = await viewerContext(ctx.db, { id: ctx.scope.userId, role: ctx.scope.role });
+  if (!student) throw new AuthzError();
+  const count = block.bank?.count ?? block.new_questions?.length ?? 10;
+  const topic = (block.bank?.chapter ?? block.bank?.subject ?? "").trim();
+  const wanted = topic.toLowerCase();
+  const onTopic = (name: string) => !!name && (name.toLowerCase().includes(wanted) || wanted.includes(name.toLowerCase()));
+  const missed: string[] = [], right: string[] = [];
+  for (const t of await studentTests(ctx.db, student, ctx.now)) {
+    if (t.state !== "results" || block.test && !matchesTest(t, block.test)) continue;
+    // Null until the results are out and the student sat the test.
+    const result = await studentResult(ctx.db, student, t.id, ctx.now);
+    if (!result) continue;
+    const rows = await ctx.db.select().from(testQuestions).where(inArray(testQuestions.testId, [t.id]));
+    const wrong = new Set(result.review.filter(r => r.verdict !== "correct").map(r => r.ord));
+    for (const q of rows) if (!wanted || onTopic(q.chapter) || onTopic(q.subjectName)) (wrong.has(q.ord) ? missed : right).push(q.id);
+  }
+  const ids = [...missed, ...right];
+  const found = ids.length ? await ctx.db.select().from(testQuestions).where(inArray(testQuestions.id, ids)) : [];
+  const byId = new Map(found.map(q => [q.id, q]));
+  const seen = new Set<string>();
+  const items: Item[] = [];
+  for (const id of ids) {
+    const q = byId.get(id)!, body = q.body.trim().toLowerCase();
+    if (items.length >= count || seen.has(body)) continue;
+    seen.add(body);
+    items.push({ type: q.type, subjectName: "From your tests", marks: 100, negative: 0, options: q.options, answer: q.answer, body: q.body, explanation: q.explanation });
+  }
+  const released = items.length;
+  for (const q of block.new_questions ?? []) {
+    const body = q.question.toLowerCase();
+    if (items.length >= count || seen.has(body)) continue;
+    seen.add(body);
+    items.push({ type: "mcq_single", subjectName: "New practice", marks: 100, negative: 0, options: q.options,
+      answer: { options: ["ABCD".indexOf(q.answer)] }, body: q.question, explanation: q.explanation, written: true });
+  }
+  if (items.length < count) throw new UserError(`Only ${items.length} of ${count} practice questions are ready${topic ? " on " + topic : ""}. Write the other ${count - items.length} in new_questions.`);
+  return { test: { title: (topic ? topic + " " : "") + "practice", durationMin: count }, questions: items, repeated: 0, pattern: undefined, released };
+}
+
+async function snapshot(ctx: ToolCtx, block: Questions, state: Selection): Promise<{ test: Pick<Snapshot["test"], "title" | "durationMin">; questions: Item[]; repeated: number; pattern?: string; released?: number }> {
+  if (ctx.scope.role === "student") return practiceSet(ctx, block);
   if (!can(ctx.scope.role, "tests.manage")) throw new AuthzError();
   if (block.bank && !block.test) return selectBank(ctx, block.bank, state);
   const name = block.test;
@@ -58,6 +104,13 @@ export function paperReader(ctx: ToolCtx, state: Selection = {}) {
   return async (block: Questions) => {
     saved ??= await snapshot(ctx, block, state);
     const paper = arrange(saved.test, saved.questions, block);
+    if (saved.released !== undefined) {
+      const written = saved.questions.length - saved.released;
+      paper.practice = true;
+      paper.title = saved.test.title;
+      paper.origin = { bank: saved.released, written, review: [], released: true };
+      paper.warning = written ? written + " new questions were not checked by a teacher" : undefined;
+    }
     if (paper.origin) Object.assign(paper.origin, { repeated: saved.repeated, pattern: saved.pattern });
     return paper;
   };
@@ -93,7 +146,11 @@ export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
     }
     for (const index of order) {
       const q = group[index];
-      const n = out.length + 1, options = q.type === "numeric" ? [] : q.options as string[];
+      const n = out.length + 1;
+      let options = q.type === "numeric" ? [] : q.options as string[];
+      // Options written with their own letters would be printed as "A. A. ...".
+      const lettered = (o: string, i: number) => new RegExp("^\\(?" + "ABCDE"[i] + "[).:]\\s+").test(o);
+      if (options.length && options.every(lettered)) options = options.map(o => o.replace(/^\(?[A-E][).:]\s+/, ""));
       const permutation = options.map((_, i) => i);
       if (options.length > 1 && canShuffle(options) && (block.sets?.length || block.bank?.bilingual)) {
         // The same question has a different rotation in each set, independent of its position.

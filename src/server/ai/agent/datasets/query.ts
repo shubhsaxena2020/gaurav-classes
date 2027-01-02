@@ -23,7 +23,7 @@ export const sort = z.strictObject({ column: key, direction: choice(["asc", "des
 export const emptySort = (v: unknown) => !!v && typeof v==="object" && "column" in v && v.column==="";
 const scalar = z.preprocess(v=>typeof v==="boolean" ? String(v) : v,z.union([z.string(), z.number()]));
 export const querySchema = z.strictObject({
-  screen_only: z.boolean().optional().describe("Finish with this table only. Omit for downloads, charts, analysis or other work."),
+  screen_only: z.boolean().optional().describe("Also show this table under your answer. Still answer the question in words from the rows. Omit for downloads, charts, analysis or other work."),
   ref: z.preprocess(v=>v==="none" || v==="auto" ? undefined : v,unused(z.string().trim().regex(/^R\d+$/i).toUpperCase())).optional().describe("Empty string for a new query. To refine an earlier list give its reference, e.g. R2, dataset and just the changes."),
   exclude: choice(["paid_today"]).describe("Exclude students with a fee receipt today in India."),
   dataset: key, columns: z.array(key).optional().describe("Choose just the fields needed for the answer. For grouped results omit this field or use group keys and fn_column only."),

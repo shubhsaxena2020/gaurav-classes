@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentStep } from "@/server/ai/agent/events";
+import type { AgentEvent, AgentStep, JobView } from "@/server/ai/agent/events";
 import type { TurnCard } from "@/server/ai/agent/loop";
 import { clientId } from "@/lib/client-id";
 
@@ -13,7 +13,12 @@ export type Reply = {
   error?: string;
   seconds?: number;
   stopped?: boolean;
+  /** Where a long order stands. */
+  job?: JobView;
 };
+
+/** The same draft or file, made again later in a long order, takes the earlier one's place. */
+const cardKey = (card: TurnCard) => card.type === "paper" ? "paper " + card.testId : card.type === "file" ? "file " + card.name : JSON.stringify(card);
 
 // These are progress events and hints from our own controls, never the user's text.
 export function applyEvent(reply: Reply, event: TurnEvent, activity?: string): Reply {
@@ -31,6 +36,7 @@ export function applyEvent(reply: Reply, event: TurnEvent, activity?: string): R
       else steps[index] = step;
       return { ...reply, steps };
     }
+    case "job": return { ...reply, job: event.job };
     case "text": return { ...reply, content: event.text };
     case "card": return { ...reply, cards: [...reply.cards, event.card] };
     case "suggestions": return { ...reply, suggestions: event.items.filter(item =>
@@ -153,10 +159,10 @@ async function upload(file: File, signal: AbortSignal) {
 
 export const emptyReply: Reply = { content: "", cards: [], steps: [], suggestions: [] };
 
-export async function requestTurn(text: string, files: File[], signal: AbortSignal, render: (reply: Reply) => void, id = clientId(), attachments: string[] = [], thread?: string, previous?: Reply, activity?: string) {
+export async function requestTurn(text: string, files: File[], signal: AbortSignal, render: (reply: Reply) => void, id = clientId(), attachments: string[] = [], thread?: string, previous?: Reply, activity?: string, carry?: string) {
   const started = performance.now();
-  let reply = previous ? { ...emptyReply, cards: previous.cards, content: previous.content } : emptyReply;
-  const finished = new Map(reply.cards.map(card => [JSON.stringify(card), card]));
+  let reply: Reply = previous ? { ...emptyReply, cards: previous.cards, content: previous.content, job: previous.job } : emptyReply;
+  const finished = new Map(reply.cards.map(card => [cardKey(card), card]));
   for (let attempt = 0; attempt < 2; attempt++) {
     const controller = new AbortController();
     const stop = () => controller.abort();
@@ -172,7 +178,7 @@ export async function requestTurn(text: string, files: File[], signal: AbortSign
       }
       const response = await fetch("/api/assistant/turn", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, attachments, clientId: id, thread: thread || undefined }), signal: controller.signal,
+        body: JSON.stringify(carry ? { continue: carry, thread } : { text, attachments, clientId: id, thread: thread || undefined }), signal: controller.signal,
       });
       if (!response.ok || !response.body) {
         const result = await response.json().catch(() => null);
@@ -183,7 +189,7 @@ export async function requestTurn(text: string, files: File[], signal: AbortSign
       await readTurn(response.body, event => {
         reply = applyEvent(reply, event, activity);
         // A retry may replay the same card events before its authoritative done event.
-        if (event.type === "card") finished.set(JSON.stringify(event.card), event.card);
+        if (event.type === "card") finished.set(cardKey(event.card), event.card);
         if ((event.type !== "done" || reply.offline) && finished.size) reply = { ...reply, cards: [...finished.values()] };
         // Text events are cumulative. Paint at most once per frame-sized interval,
         // but never delay a correction, card, progress change or final result.
@@ -199,7 +205,8 @@ export async function requestTurn(text: string, files: File[], signal: AbortSign
     } catch (error) {
       if (signal.aborted) { reply = { ...reply, error: "Stopped." }; break; }
       if (error instanceof AttachmentError) { reply = { ...reply, error: error.message }; break; }
-      if (!attempt) {
+      // A continuation is not posted twice: the saved job says where it stands.
+      if (!attempt && !carry) {
         reply = { ...reply, steps: [{ id: "retry", status: "running", label: "Reconnecting" }] };
         render(reply);
         continue;

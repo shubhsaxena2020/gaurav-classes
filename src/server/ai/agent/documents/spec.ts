@@ -26,7 +26,7 @@ const ref = z.string().trim().regex(/^R\d+$/i);
 const kinds = z.enum(["bar", "line", "donut", "stacked"]);
 const section = z.strictObject({ subject: short, chapter: unused(short), difficulty: choice(["easy", "medium", "hard"]), count: z.number().int().min(1).max(100),
   marks: unused(z.number().positive().max(100)), negative: z.number().min(0).max(100).optional() });
-const stat = z.strictObject({ label: short, ref, measure: short.describe("count, sum:column, avg:column, min:column or max:column") });
+const stat = z.strictObject({ label: short, ref, measure: short.describe("count (lines of a list), count:column (different values), sum:column, avg:column, min:column or max:column. For a summary or grouped result name its column, e.g. sum:count_distinct_student") });
 export const formats = z.enum(["pdf", "xlsx", "docx", "pptx", "csv"]);
 export type Format = z.infer<typeof formats>;
 export const fileSpec = z.strictObject({
@@ -72,11 +72,15 @@ export const fileSpec = z.strictObject({
       solutions: choice(["separate", "only"]).describe("Use separate with with_answers for three files, or only for worked solutions alone."),
       with_answers: z.boolean().optional().describe("Also deliver a separate answer key. Never puts answers in the paper."),
       sets: unused(z.array(z.enum(["A", "B", "C", "D"])).min(1).max(4)), rough_work: z.boolean().optional(),
-      omr_only: unused(z.boolean()), answer_sheet: z.boolean().optional(), key_only: z.boolean().optional().describe("Make a separate staff answer key with solutions") }),
+      omr_only: unused(z.boolean()), answer_sheet: z.boolean().optional(), key_only: z.boolean().optional().describe("Make a separate staff answer key with solutions"),
+      new_questions: unused(z.array(z.strictObject({ question: z.string().trim().min(1).max(600), options: z.array(z.string().trim().min(1).max(200)).length(4),
+        answer: z.enum(["A", "B", "C", "D"]), explanation: z.string().trim().max(600) })).min(1).max(50))
+        .describe("A student's practice paper only: questions you write yourself on the topic (put the topic in bank.chapter and the total in bank.count). The file takes questions already released to the student first, fills the rest with these and puts the answers on a separate page.") }),
     z.strictObject({ type: z.literal("exercise"), items: z.array(z.strictObject({ question: z.string().trim().min(5).max(700),
       options: unused(z.array(z.string().max(200)).max(6)), answer: z.string().trim().min(1).max(600) })).min(1).max(50) })
       .describe("Practice questions you write yourself, each with its answer and working. The answers are printed apart in a key. Use it for every made-up sum or quiz. Never for the centre's records or figures."),
     z.strictObject({ type: z.literal("page_break") }),
+    z.strictObject({ type: z.literal("speaker_notes"), text: z.string().trim().min(1).max(1500) }).describe("PowerPoint only: what the presenter says on the slide made by the blocks just before this one"),
   ])).min(1).max(200),
 });
 export type Spec = z.infer<typeof fileSpec>;
@@ -105,7 +109,9 @@ type Input = Spec["blocks"][number];
 export type Questions = Extract<Input, { type: "questions" }>;
 export type Paper = { type: "paper"; title: string; minutes: number; marks: number; each?: number; sheetOnly?: boolean; sheet?: boolean; rough?: boolean; keyOnly?: boolean; solutions?: "separate" | "only"; penalty: string;
   warning?: string;
-  origin?: { bank: number; written: number; review: number[]; repeated?: number; pattern?: string };
+  /** A learner's own practice set. */
+  practice?: boolean;
+  origin?: { bank: number; written: number; review: number[]; repeated?: number; pattern?: string; released?: boolean };
   questions: { section: string; stem: string; options: string[]; hindi?: { stem: string; options: string[] }; answer?: string; solution?: string }[] };
 export type Grid = { /** spreadsheet formulas by row and column, for a table the model composed */ formulas?: (string | undefined)[][]; type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds>; register?: boolean; ordered?: boolean; dayTotals?: boolean };
 export type Stat = { label: string; value: Cell; unit: CellType };
@@ -158,7 +164,23 @@ function measure(r: WorkResult, { label, measure }: z.infer<typeof stat>): Stat 
     const matches = [...groups].filter(value => caption.includes(normalize(value)));
     if (matches.length) rows = rows.filter(row => matches.includes(String(row[c.key])));
   }
-  if (measure === "count") return { label, value: rows.length, unit: "number" };
+  if (measure === "count") {
+    // In a summary the lines are totals or groups, not the records: their number would be printed as if it counted people.
+    const { measures, group_by: groups } = r.source.args;
+    if (Array.isArray(measures) && measures.length) {
+      const grouped = Array.isArray(groups) && groups.length > 0;
+      const counts = r.columns.filter(c => numeric(c.type) && /^count(?:_|$)/.test(c.key));
+      if (!grouped && counts.length === 1 && r.rows.length === 1) return { label, value: r.rows[0][counts[0].key], unit: counts[0].type };
+      if (!grouped || counts.length) throw new UserError("This result is a summary, so count would count its lines. For " + label + " use " +
+        [...grouped ? r.columns.filter(c => !numeric(c.type) && !internalId(c)).map(c => "count:" + c.key) : [], ...counts.map(c => "sum:" + c.key)].join(" or ") +
+        (counts.length ? "." : "a result that counts the records."));
+    }
+    return { label, value: rows.length, unit: "number" };
+  }
+  if (measure.startsWith("count:")) {
+    const c = column(r, measure.slice(6).trim());
+    return { label, value: new Set(rows.map(row => row[c.key]).filter(v => v != null && v !== "")).size, unit: "number" };
+  }
   const match = /^(sum|avg|min|max)(?::|\s+|\()(.+?)\)?$/.exec(measure);
   const c = column(r, match?.[2] ?? measure);
   if (!numeric(c.type)) throw new UserError("Choose a numeric column for " + label + ".");
@@ -183,6 +205,14 @@ function measure(r: WorkResult, { label, measure }: z.infer<typeof stat>): Stat 
   return { label, unit: c.type, value };
 }
 
+/** The figure printed in a box over a one-line summary must be a figure of that line. */
+function checked(r: WorkResult, box: Stat) {
+  const { measures, group_by: groups } = r.source.args;
+  if (!Array.isArray(measures) || !measures.length || Array.isArray(groups) && groups.length || r.rows.length !== 1) return box;
+  const figures = r.columns.filter(c => numeric(c.type));
+  if (box.value == null || figures.some(c => Number(r.rows[0][c.key]) === Number(box.value))) return box;
+  throw new UserError(box.label + " would print " + box.value + ", which is not a figure in " + r.ref + ". Use " + figures.map(c => "sum:" + c.key).join(" or ") + ".");
+}
 export function grid(r: WorkResult, columns = r.columns, title = r.title, kind?: Grid["kind"]): Grid {
   if (kind && internalId(columns[0])) throw new UserError("Choose a name or date for the chart labels.");
   columns = columns.filter(c => !internalId(c));
@@ -356,6 +386,7 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
           const direction = b.sort?.direction === "asc" ? 1 : -1;
           rows = [...rows].sort((a, z) => compare(a[key], z[key]) * direction);
         }
+        let left = "";
         if (rows.length>limit) {
           const rest=rows.slice(limit);
           rows=rows.slice(0,limit);
@@ -370,15 +401,19 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
             if(!classes) throw new UserError("No counted lessons for the remaining batches.");
             others[series[0].key]=Math.round(1000*(classes-absent)/classes)/10;
             rows.push(others);
+          }else if(b.top && additive && series.every(c=>sum(rest.map(row=>Number(row[c.key])||0),c.type)>5*Math.max(...rows.map(row=>Number(row[c.key])||0)))){
+            // A "top ten" beside one huge "Others" bar would be ten flat lines.
+            left="Top "+limit+" of "+(limit+rest.length)+". The other "+rest.length+" are not in the chart.";
           }else if(additive && series.every(c=>rest.every(row=>typeof row[c.key]==="number"))){
             for(const c of series) others[c.key]=sum(rest.map(row=>Number(row[c.key])),c.type);
             rows.push(others);
           }
         }
-        add({ ...grid({ ...r, rows }, columns, r.title, b.kind), ordered });
+        const drawn = grid({ ...r, rows }, columns, r.title, b.kind);
+        add({ ...drawn, ordered, basis: [left, drawn.basis].filter(Boolean).join(" ") });
         break;
       }
-      case "stats": add({ type: "stats", items: b.items.map(s => measure(get(s.ref), s)) }); break;
+      case "stats": add({ type: "stats", items: b.items.map(s => checked(get(s.ref), measure(get(s.ref), s))) }); break;
       case "person_report": {
         const r = get(b.ref);
         if (r.source.tool !== "person_report") throw new UserError("Look up this person with person_report first.");
@@ -402,11 +437,18 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
         if (spec.blocks.length !== 1) throw new UserError("Use one questions block per file. Make a separate answer key.");
         for (const set of new Set(b.sets ?? ["A"] as const)) {
           if (blocks.length) add({ type: "page_break" });
-          add(await paper(b.sets ? { ...b, sets: [set] } : b));
+          const made = await paper(b.sets ? { ...b, sets: [set] } : b);
+          add(made);
+          // A learner gets one file, with the answers after the questions.
+          if (made.practice) { add({ type: "page_break" }); add(await paper({ ...b, key_only: true })); }
         }
         break;
       case "heading":
         if (blocks.length || b.text !== spec.title) add(b);
+        break;
+      case "speaker_notes":
+        if (spec.format !== "pptx") throw new UserError("Speaker notes belong to PowerPoint slides only.");
+        add(b);
         break;
       default: add(b);
     }
@@ -428,7 +470,8 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
 }
 
 export function lines(b: Extract<Block, { type: "heading" | "paragraph" | "list" }>) {
-  return b.type === "list" ? b.items.map(i => "•  " + i) : [b.text];
+  // An item that brings its own number or bullet gets no second one.
+  return b.type === "list" ? b.items.map(i => /^\s*(?:(?:Q\.?\s*)?\d{1,3}[.)]|[•\-–])\s/.test(i) ? i : "•  " + i) : [b.text];
 }
 export const labels = (g: Grid) => g.columns.map(c => c.label);
 export const cells = (g: Grid, row: Cell[]) => row.map((v, i) => display(v, g.columns[i].type));

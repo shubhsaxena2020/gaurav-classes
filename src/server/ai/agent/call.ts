@@ -6,13 +6,23 @@ import { aiCalls, aiSwitches, branches } from "@/db/schema";
 import { UserError } from "@/lib/errors";
 import { branchCond, type Scope } from "../../scope";
 import { AiProviderError, type AiFeature } from "../provider";
-import { AI_FAILED_MESSAGE, AI_OFF_MESSAGE, isAiEnabled } from "../service";
+import { AI_OFF_MESSAGE, isAiEnabled } from "../service";
 import { AI_DISABLED_MESSAGE, AI_OFFLINE_MESSAGE, agentDisabled, AiOfflineError, chatLlmFromEnv, type ChatLlm, type ChatMessage, type ChatResult, type ToolDef } from "./llm";
 import { Boundary, DataBoundaryError, loggedPrompt, outbound } from "../boundary";
 
 export type AgentCtx = { message?: { reserved: boolean; warning?: string }; signal?: AbortSignal; db: DB; scope: Scope; ip: string; now?: Date; llm?: ChatLlm; /** a turn-wide counter the loop and eval read */ calls?: { n: number }; /** the branch whose data this call uses: its switch must be on, and the call is booked to it */ branchId?: string; /** names that must not reach the model or the log (the rows the tools returned) */ names?: Set<string>; /** the run's data boundary (opaque references, local rehydration). Made from `names` when not given. */ boundary?: Boundary };
 
-export class AssistantOffline extends UserError {}
+export class AssistantOffline extends UserError {
+  /** true when the fault is in this app, so it is never reported as the AI service failing */
+  constructor(message: string, readonly ours = false) { super(message); }
+}
+
+export const OWN_FAULT_MESSAGE = "This step failed because of a fault in this app, not in the AI service. Nothing was changed by it.";
+
+/** Why a model call failed, for the server log. No prompt or reply text goes in. */
+function logFailure(feature: string, cause: string, ms: number) {
+  console.error("[ai-fail] feature=" + feature + " ms=" + ms + " cause=" + cause);
+}
 
 /** The branches in the caller's reach where this feature is switched on, in name order. */
 export async function enabledBranches(db: DB, scope: Scope, feature: AiFeature) {
@@ -134,7 +144,10 @@ export async function callModel(ctx: AgentCtx, feature: "assistant" | "test_gene
   try {
     sent = outbound(boundary, messages);
   } catch (e) {
-    if (e instanceof DataBoundaryError) throw new AssistantOffline(AI_FAILED_MESSAGE);
+    if (e instanceof DataBoundaryError) {
+      logFailure(feature, "refused by us before sending: " + e.message, Date.now() - started);
+      throw new AssistantOffline(OWN_FAULT_MESSAGE, true);
+    }
     throw e;
   }
   const full = sent.map((m) => `${m.role}: ${"content" in m ? (m.content ?? "") : ""}`).join("\n");
@@ -155,15 +168,19 @@ export async function callModel(ctx: AgentCtx, feature: "assistant" | "test_gene
     });
     const out = boundary.inResult(await llm.chat(sent, { ...opts, onText, signal: ctx.signal, feature, branchId }));
     const chars = (out.content ?? "").length + out.toolCalls.reduce((a, t) => a + t.function.arguments.length, 0);
-    await ctx.db.update(aiCalls).set({ status: "ok", responseChars: chars, latencyMs: Date.now() - started }).where(eq(aiCalls.id, callId));
+    await ctx.db.update(aiCalls).set({ status: "ok", ...(out.model ? { model: out.model } : {}), responseChars: chars, latencyMs: Date.now() - started }).where(eq(aiCalls.id, callId));
     return out;
   } catch (e) {
     const offline = e instanceof AiOfflineError;
-    await ctx.db.update(aiCalls).set({ status: "error", latencyMs: Date.now() - started, error: e instanceof AiProviderError ? e.message.slice(0, 120) : "unexpected error" }).where(eq(aiCalls.id, callId));
+    const cause = ctx.signal?.aborted ? "stopped by us (turn ended or Stop)"
+      : e instanceof AiProviderError ? offline ? "no usable answer from the service" : e.message.slice(0, 120)
+        : "our error " + (e instanceof Error ? e.name + ": " + e.message.slice(0, 160) : "unknown");
+    logFailure(feature, cause, Date.now() - started);
+    await ctx.db.update(aiCalls).set({ status: "error", latencyMs: Date.now() - started, error: e instanceof AiProviderError ? e.message.slice(0, 120) : cause.slice(0, 120) }).where(eq(aiCalls.id, callId));
     ctx.signal?.throwIfAborted();
     if (e instanceof AiProviderError && /timeout|timed out/i.test(e.message))
       throw new AssistantOffline("The answer took too long. Please retry to continue.");
     if (offline || e instanceof AiProviderError) throw new AssistantOffline(AI_OFFLINE_MESSAGE);
-    throw new AssistantOffline(AI_FAILED_MESSAGE);
+    throw new AssistantOffline(OWN_FAULT_MESSAGE, true);
   }
 }

@@ -8,6 +8,8 @@ import { ensureAssistantRev } from "./lifecycle";
 import { viewerContext } from "../../access";
 import { AuthzError } from "@/lib/errors";
 import { discardUnfinished } from "./turn-state";
+import { deleteJobs, jobsInThread, view } from "./job";
+import type { JobView } from "./events";
 import { inThread, threadKey } from "./chat-thread";
 import type { Scope } from "../../scope";
 
@@ -47,7 +49,8 @@ export async function readConversation(ctx: ChatAccess, id: string) {
   const previewIds = rows.flatMap(row => (row.cards as TurnCard[]).flatMap(c => c.type === "preview" ? [c.actionId] : []));
   const states = previewIds.length ? await ctx.db.select({ id: pending.id, status: pending.status, expires: pending.expiresAt })
     .from(pending).where(and(eq(pending.userId, ctx.scope.userId), inArray(pending.id, previewIds))) : [];
-  return rows.map(row => {
+  const jobs = await jobsInThread(ctx.db, ctx.scope.userId, id);
+  const messages = rows.map(row => {
     const meta = (row.cards as Meta[]).at(-1);
     const cards = (row.cards as (TurnCard | Meta)[]).flatMap((c): TurnCard[] => {
       if (c.type === "assistant_results") return [];
@@ -59,8 +62,24 @@ export async function readConversation(ctx: ChatAccess, id: string) {
     });
     return { id: row.id, role: row.role as "user" | "assistant", content: row.content, cards,
       steps: [], suggestions: meta?.steps?.map(step => step.label) ?? [], stopped: meta?.stopped,
-      working: row.role === "user" && !meta?.stopped && !meta?.done && (meta?.heartbeat ?? 0) > Date.now() - 35_000 };
+      working: row.role === "user" && !meta?.stopped && !meta?.done && (meta?.heartbeat ?? 0) > Date.now() - 35_000,
+      job: undefined as JobView | undefined };
   });
+  // Where each long order stands now, on its reply. One that never answered gets a reply made from what was saved.
+  for (const { id: jobId, state } of jobs) {
+    const asked = messages.findIndex(m => m.id === jobId);
+    if (asked < 0) continue;
+    const job = view(jobId, state);
+    let reply = messages.find(m => m.id === state.replyId);
+    if (!reply) {
+      reply = { id: state.replyId, role: "assistant", content: "", cards: state.cards, steps: [], suggestions: [], stopped: undefined, working: false, job: undefined };
+      messages.splice(asked + 1, 0, reply);
+      messages[asked].working = false;
+    }
+    reply.job = job;
+    reply.working = job.status === "running";
+  }
+  return messages;
 }
 
 export async function changeConversation(ctx: ChatAccess, id: string, title: string | null) {
@@ -78,6 +97,8 @@ export async function changeConversation(ctx: ChatAccess, id: string, title: str
     for (const row of rows) {
       if (row.role === "user") await discardUnfinished(tx as unknown as DB, user, row.cards);
     }
+    const jobs = await jobsInThread(tx as unknown as DB, user, id);
+    await deleteJobs(tx as unknown as DB, user, jobs.map(j => j.id));
     const cards = rows.flatMap(r => r.cards as (TurnCard | Meta)[]);
     const tokens = cards.flatMap(c => c.type === "preview" ? [c.actionId] : []);
     const calls = cards.flatMap(c => c.type === "assistant_results" ? c.calls ?? [] : []);

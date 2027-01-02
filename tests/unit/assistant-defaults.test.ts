@@ -15,7 +15,7 @@ it.each([
   ["timetable", {}, {}],
   ["create_homework", { batch: "Class 8", title: "Read", subject: "English", dueOn: "2027-01-02" }, {}],
   ["generate_test", { batch: "Maths" }, { difficulty: "mixed", negative: 0, useWeb: false }],
-  ["create_paper", {}, { difficulty: "mixed", topics: [] }],
+  ["create_paper", {}, { difficulty: "mixed", topics: [], bilingual: false }],
   ["write_notes", { batch: "Maths", chapter: "Shapes", topic: "Area" }, {}],
   ["publish_material", { batch: "Maths", chapter: "Shapes" }, {}],
   ["read_attachment", {}, { purpose: "read" }],
