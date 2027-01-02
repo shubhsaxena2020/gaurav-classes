@@ -1,19 +1,15 @@
 import { and, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { batches, branches, chapters, contentItems, enrolments, feeInstalments, payments, refunds } from "@/db/schema";
-import { addDays, todayIST } from "@/lib/money";
+import { addDays, receiptLabel, todayIST } from "@/lib/money";
 import type { StudentContext } from "./access";
-import { allocateInstalments, getLedger, listStudentFees, overduePaiseFor, type Ledger } from "./fees";
+import { allocateInstalments, overduePaiseFor, type Ledger, type PaymentRow } from "./fees";
 import { occurrencesForBatches, type OccurrenceRow } from "./occurrences";
-import { makeScope, type Scope } from "./scope";
 
 /**
  * Read models for the student home and the parent screens. Every function takes the StudentContext produced by
  * viewerContext (the one gate that proves this login may see this student), never a bare id from a URL.
  */
-
-/** A read-only scope for the fee queries: the student's own branch, student role (no staff powers). */
-const familyScope = (ctx: StudentContext, userId: string): Scope => makeScope({ id: userId, name: ctx.name, role: "student", branchIds: [ctx.branchId] });
 
 /** ISO weekday for a YYYY-MM-DD date: Monday = 1 ... Sunday = 7. */
 export const isoWeekday = (isoDate: string) => new Date(`${isoDate}T00:00:00Z`).getUTCDay() || 7;
@@ -58,7 +54,10 @@ export async function newContent(db: DB, ctx: StudentContext, now = new Date(), 
   return rows.map((r) => ({ id: r.id, type: r.type, title: r.title, chapter: r.chapter, batchName: r.batchName, at: r.publishAt ?? r.createdAt }));
 }
 
-export type FeeView = { overduePaise: number; ledgers: Ledger[]; totalFeePaise: number; paidPaise: number; balancePaise: number; nextDue: { dueOn: string; amountPaise: number; overdue: boolean } | null; upi: { vpa: string; name: string } | null };
+type FamilyLedger = Pick<Ledger, "studentId" | "enrolmentId" | "batchName" | "instalments" | "discountPaise" | "totalFeePaise" | "netPaidPaise" | "balancePaise"> & {
+  payments: Pick<PaymentRow, "id" | "amountPaise" | "mode" | "receivedOn" | "receiptLabel">[];
+};
+export type FeeView = { overduePaise: number; ledgers: FamilyLedger[]; totalFeePaise: number; paidPaise: number; balancePaise: number; nextDue: { dueOn: string; amountPaise: number; overdue: boolean } | null; upi: { vpa: string; name: string } | null };
 
 function dueDetails(ledgers: Pick<Ledger, "instalments">[]) {
   const open = ledgers.flatMap(l => l.instalments).filter(i => i.status !== "paid").sort((a,b) => a.dueOn.localeCompare(b.dueOn));
@@ -91,15 +90,26 @@ export async function homeFees(db: DB, ctx: StudentContext, _userId: string, tod
 }
 
 /** Fees for one student: every active enrolment's ledger, the overall balance and all arrears with their oldest due date, or the next instalment when current. */
-export async function feeView(db: DB, ctx: StudentContext, userId: string, today = todayIST()): Promise<FeeView> {
-  const scope = familyScope(ctx, userId);
-  const rows = (await listStudentFees(db, scope, ctx.studentId)).filter((r) => r.status === "active");
-  const ledgers: Ledger[] = [];
-  for (const r of rows) {
-    const l = await getLedger(db, scope, r.enrolmentId, today);
-    if (l && l.studentId === ctx.studentId) ledgers.push(l);
-  }
-  const [b] = await db.select({ vpa: branches.upiVpa, name: branches.upiName }).from(branches).where(eq(branches.id, ctx.branchId));
+export async function feeView(db: DB, ctx: StudentContext, _userId: string, today = todayIST()): Promise<FeeView> {
+  const [accounts, [b], receipts] = await Promise.all([
+    familyAccounts(db, ctx),
+    db.select({ vpa: branches.upiVpa, name: branches.upiName, prefix: branches.receiptPrefix })
+      .from(branches).where(eq(branches.id, ctx.branchId)),
+    db.select({ id: payments.id, enrolmentId: payments.enrolmentId, amountPaise: payments.amountPaise,
+      receiptNo: payments.receiptNo, issuedLabel: payments.issuedLabel, mode: payments.mode, receivedOn: payments.receivedOn })
+      .from(payments).innerJoin(enrolments, eq(enrolments.id, payments.enrolmentId))
+      .where(and(eq(payments.studentId, ctx.studentId), eq(payments.branchId, ctx.branchId),
+        eq(enrolments.studentId, ctx.studentId), eq(enrolments.branchId, ctx.branchId), eq(enrolments.status, "active")))
+      .orderBy(desc(payments.receivedOn), desc(payments.receiptNo), desc(payments.id)),
+  ]);
+  const grouped = Map.groupBy(receipts, p => p.enrolmentId);
+  const ledgers = accounts.map(({ schedule, ...r }) => ({
+    ...r, balancePaise: r.totalFeePaise - r.netPaidPaise,
+    instalments: allocateInstalments(schedule, r.netPaidPaise, today),
+    payments: (grouped.get(r.enrolmentId) ?? []).slice(0, 500).map(p => ({
+      ...p, receiptLabel: p.issuedLabel || receiptLabel(b.prefix, p.receiptNo),
+    })),
+  }));
   return {
     ledgers, ...dueDetails(ledgers),
     totalFeePaise: ledgers.reduce((s, l) => s + l.totalFeePaise, 0),
