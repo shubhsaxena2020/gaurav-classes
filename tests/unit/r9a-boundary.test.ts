@@ -125,6 +125,24 @@ describe("Boundary: opaque references, local rehydration, fail closed", () => {
     expect(a.in(oa)).toBe("Aarav Demo Sharma");
   });
 
+  it("words that stand together are one person, also when the roster only knows the parts apart", () => {
+    const b = new Boundary({ names: ["Aditi Singh", "Diya Demo Verma"] });
+    const out = b.out("full status report of aditi  verma, and of Diya Demo Verma");
+    expect(out).toMatch(/^full status report of \[STU_[a-z]{5}_1\], and of \[STU_[a-z]{5}_2\]$/);
+    expect(b.in(out)).toBe("full status report of aditi verma, and of Diya Demo Verma");
+    expect(b.out("Aditi, Verma").match(/STU_/g)).toHaveLength(2);
+    expect(new Boundary({ names: ["Aditi", "Diya Verma"] }).out("Aditi Verma")).toMatch(/^\[STU_[a-z]{5}_1\]$/);
+  });
+
+  it("the full name of a member of staff stays whole; the same name on the roster, and a lone part, stay hidden", () => {
+    const b = new Boundary({ names: ["Diya Demo Verma", "Neha Gupta"], staff: ["Abhishek Verma", "Neha Gupta", "Verma"] });
+    const out = b.out("Report on abhishek verma. Neha Gupta. Verma. Diya Demo Verma");
+    expect(out).toMatch(/^Report on abhishek verma\. \[STU_[a-z]{5}_1\]\. \[STU_[a-z]{5}_2\]\. \[STU_[a-z]{5}_3\]$/);
+    expect(b.leaks(out)).toEqual([]);
+    expect(b.leaks("Neha Gupta")).toEqual(["name"]);
+    expect(b.namesIn("Abhishek Verma teaches Diya")).toEqual(["Diya"]);
+  });
+
   it("the same value is the same reference within a run, and rehydration returns the real value (also inside tool-call arguments)", () => {
     const b = new Boundary({ names });
     const ref = b.out("9876543210");

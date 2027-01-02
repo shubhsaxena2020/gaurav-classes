@@ -32,7 +32,7 @@ import { amountGiven, foreignField, givenAmounts, reviewPreview, statedProduct, 
 import { displayDates } from "./display-text";
 import { preferencePrompt } from "./preferences";
 import type { AgentEvent, RichCard } from "./events";
-import { Boundary, rosterNames } from "../boundary";
+import { Boundary, rosterNames, staffNames } from "../boundary";
 import { enabledBranches, callModel, AssistantOffline, type AgentCtx } from "./call";
 import type { ChatMessage, ToolCall } from "./llm";
 import { AGENT_CONFIG, applyOverrides, type AgentConfig } from "./config";
@@ -231,10 +231,11 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   if (text.length > MAX_USER_CHARS) return { text: "Please shorten your message to 12,000 characters or fewer.", cards: [], outcome: "clarification" };
   if (!text) return { text: "Type what you want to do.", cards: [], outcome: "answer" };
   const deadline = Date.now() + TURN_DEADLINE_MS;
-  const [branches, rows, roster, preferences] = await withStep(emit, "Reading your request", () => Promise.all([
+  const [branches, rows, roster, staff, preferences] = await withStep(emit, "Reading your request", () => Promise.all([
     enabledBranches(ctx.db, ctx.scope, "assistant"),
     recentMessages(ctx.db, ctx.scope.userId),
     ctx.names ?? rosterNames(ctx.db, ctx.scope),
+    staffNames(ctx.db, ctx.scope),
     preferencePrompt(ctx.db, ctx.scope.userId),
   ]));
   const scope = { ...ctx.scope, branchIds: branches.map(b => b.id), all: false };
@@ -268,7 +269,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   const { history, results: workResults, saved, metadata, verified, paymentMessages, balanceOffer, steps } = recall(rows, scope.branchIds, child);
   const names = new Set(roster);
   if (family) names.add(family.student.name).add(scope.userName);
-  const boundary = ctx.boundary ?? new Boundary({ names });
+  const boundary = ctx.boundary ?? new Boundary({ names, staff });
   const message: NonNullable<AgentCtx["message"]> = { reserved: false };
   const mctx = { ...ctx, scope, branchId: family?.student.branchId ?? scope.branchIds[0], names, boundary, message };
   const cards: TurnCard[] = [];
@@ -306,7 +307,10 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   const branchNames = ctx.branchNames ?? (branches.map(b => b.name).join(", ") || "none");
   // Fixed system instructions bypass name masking, so only include the opaque reference.
   const learner = family && boundary.out(family.student.name).match(/^\[STU_[a-z]{5}_\d+\]$/)?.[0];
-  const account = learner ? "\nOnly " + learner + " is linked. A different reference is unverified. Use person_report with the exact reference to check a possible spelling mismatch within the linked account. Never substitute another person's details." : "";
+  const firstName = family && boundary.out(family.student.name.trim().split(/\s+/)[0]).match(/^\[STU_[a-z]{5}_\d+\]$/)?.[0];
+  const alias = firstName && firstName !== learner ? " " + firstName + " alone is the first name of that same learner." : "";
+  const account = learner ? "\nThe selected learner is " + learner + "." + alias +
+    " Verify any other or extended name as one complete reference using person_report. Never substitute another person's details." : "";
   const messages: ChatMessage[] = [
     { role: "system", content: systemPrompt(scope.role, family ? "Learner account" : scope.userName, branchNames, now, cfg) + account + preferences },
     ...history, { role: "user", content: files.length ? text + "\nAttached files available to the tools: " + files.length : text },

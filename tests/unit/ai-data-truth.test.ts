@@ -87,7 +87,7 @@ it("keeps the latest receipt, discount and absence distinct from cumulative figu
   ] } });
   const desk=await as(pilotAccounts[1].id);
   const report=await call("person_report",{name:"Aditi Tiwari"},desk);
-  expect(report.model).toMatchObject({highlights:{latest_receipt:{amount_rupees:1000,mode:"upi"},discount_rupees:0}});
+  expect(report.model).toMatchObject({highlights:{latest_receipt:{receipt:expect.stringMatching(/^GC-\d+$/),amount_rupees:1000,mode:"upi"},discount_rupees:0}});
   const teacher=await as(teachers[0].id);
   const absence=await read("attendance",{...filter("student","Aditi Tiwari"),period:"till_date"},teacher);
   expect((await call("person_report",{name:"Aditi Tiwari"},teacher)).model)

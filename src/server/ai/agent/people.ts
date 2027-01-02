@@ -174,7 +174,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
       const fees = rows.map(r => r.fee);
       const overdue = sum(fees.map(r => r.overdue), "rupees");
       const latest=transactions.find(r=>r.kind==="payment");
-      highlights.latest_receipt=latest ? {date:latest.date,amount_rupees:latest.received,mode:latest.mode} : null;
+      highlights.latest_receipt=latest ? {receipt:latest.receipt,date:latest.date,amount_rupees:latest.received,mode:latest.mode} : null;
       highlights.discount_rupees=fees.length ? sum(fees.map(r=>r.discount),"rupees") : null;
       if(fees.length) highlights.discount_applied=fees.some(r=>r.discount>0);
       highlights.original_schedule=rows.flatMap(r=>r.instalments.map(({batch,date,amount})=>({batch,date,amount})));

@@ -69,6 +69,20 @@ describe("guided workflows", () => {
     expect(shown).toEqual([]);
   });
 
+  it("links a standalone first name to the selected learner without exposing either name", async () => {
+    let prompt = "", request = "";
+    const llm = { ...scriptedLlm(), chat: async (messages: { role: string; content: string | null }[]) => {
+      prompt = messages[0].content ?? "";
+      request = messages.at(-1)?.content ?? "";
+      return { content: "Please check your attendance card.", toolCalls: [] };
+    } };
+    await runTurn({ ...ctx(parent), llm }, "How is my daughter Aditi doing?");
+    expect(prompt + request).not.toMatch(/Aditi|Tiwari/i);
+    const ref = request.match(/\[STU_[a-z]{5}_\d+\]/)?.[0];
+    expect(ref).toBeDefined();
+    expect(prompt).toContain(ref + " alone is the first name");
+  });
+
   it("answers every fact a family names in one message", async () => {
     const says = (intent: string) => ({ ...scriptedLlm(), chat: async () => ({ content: JSON.stringify({ intent }), toolCalls: [] }) });
     const llm = { ...scriptedLlm(), chat: async (messages: { role: string }[]) => messages.at(-1)?.role === "tool"
