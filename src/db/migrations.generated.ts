@@ -723,10 +723,10 @@ export const migrations: { tag: string; statements: string[] }[] = [
   {
     "tag": "0039_analysis_lookups",
     "statements": [
-      "CREATE INDEX payments_student_date_idx ON payments (student_id, received_on, receipt_no);",
-      "CREATE INDEX refunds_date_idx ON refunds (refunded_on);",
-      "CREATE INDEX occurrences_date_status_idx ON timetable_occurrences (date, status);",
-      "CREATE INDEX attendance_sheets_counted_date_idx ON attendance_sheets (sheet_date, batch_id) WHERE counts;"
+      "CREATE INDEX IF NOT EXISTS payments_student_date_idx ON payments (student_id, received_on, receipt_no);",
+      "CREATE INDEX IF NOT EXISTS refunds_date_idx ON refunds (refunded_on);",
+      "CREATE INDEX IF NOT EXISTS occurrences_date_status_idx ON timetable_occurrences (date, status);",
+      "CREATE INDEX IF NOT EXISTS attendance_sheets_counted_date_idx ON attendance_sheets (sheet_date, batch_id) WHERE counts;"
     ]
   }
 ];
