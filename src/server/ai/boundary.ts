@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { and, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { DB } from "@/db";
-import { students } from "@/db/schema";
+import { students, userBranches, users } from "@/db/schema";
 import { branchCond, type Scope } from "../scope";
 import type { ChatLlm, ChatMessage, ChatResult } from "./agent/llm";
 import { AiProviderError } from "./provider";
@@ -13,7 +13,9 @@ import { AiProviderError } from "./provider";
  *
  * What it does, on the actual outbound messages (not on a log copy):
  *  - student names of the caller's roster (full names and each name part of 3+ letters) become opaque references that are random per run
- *    ([STU_kfjqx_1]), so two runs cannot be linked and the model never learns a real name;
+ *    ([STU_kfjqx_1]), so two runs cannot be linked and the model never learns a real name. Name parts that stand together are one
+ *    reference: "Aditi Verma" is one person, also when the roster only knows an Aditi and a Verma apart;
+ *  - the full name of a member of staff stays as it is, also when a student shares a part of it (a student with the very same name wins);
  *  - phone-like digit runs and e-mail / UPI-style handles become references too (the model can still pass them to a tool and the server puts
  *    the real value back, because it must be able to add a student by the number the user typed);
  *  - what comes back from the model (the answer text and the tool-call arguments) is rehydrated locally, so the user and the tools see real values.
@@ -29,6 +31,7 @@ const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/g;
 // A bare JSON number of 7 to 9 digits is a total of a table (10 lakh rupees and more). Contacts are stored as text and mobiles have 10 digits.
 const PHONE_LIKE = /(?<!\d)(?!(?<=\\?":(?:\[(?:(?:-?\d+(?:\.\d+)?|null),)*)?-?)\d{7,9}(?:\.\d+)?[,}\]])(?:\+\d{1,3}[\s-]?)?(?:\d{7,}|\d{3,5}[\s-]\d{3,5}(?:[\s-]\d{2,5})?)(?!\d)/g;
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const key = (name: string) => name.replace(/\s+/g, " ").trim().toLowerCase();
 const REF = /\[?\b(STU|PHONE|EMAIL)_([a-z]{5})_(\d+)\]?/g;
 const NEUTRAL: Record<string, string> = { STU: "the student", PHONE: "the number", EMAIL: "the address" };
 
@@ -45,37 +48,50 @@ export class Boundary {
   private readonly byRef = new Map<string, string>();
   private readonly seq: Record<Kind, number> = { STU: 0, PHONE: 0, EMAIL: 0 };
   private readonly known = new Map<string, string>();
+  private readonly full = new Set<string>();
+  private readonly parts = new Set<string>();
+  private readonly staff = new Set<string>();
   private nameRe: RegExp | null = null;
-  private all: RegExp = this.build([]);
-  private readonly contact = this.build([]);
+  private all: RegExp = this.build(false);
+  private readonly contact = this.build(false);
   readonly inbound: InboundMode;
 
-  constructor(opts: { names?: Iterable<string>; inbound?: InboundMode } = {}) {
+  constructor(opts: { names?: Iterable<string>; staff?: Iterable<string>; inbound?: InboundMode } = {}) {
     this.inbound = opts.inbound ?? "restore";
+    for (const name of opts.staff ?? []) if (/\S\s+\S/.test(name.trim())) this.staff.add(key(name));
     if (opts.names) this.addNames(opts.names);
   }
 
   /** Adds names to be hidden. Safe to call again mid-run (for example for a student a tool just created). */
   addNames(names: Iterable<string>) {
-    for (const full of names) {
-      const clean = full.replace(/\s+/g, " ").trim();
+    for (const name of names) {
+      const clean = name.replace(/\s+/g, " ").trim();
       if (clean.length < 2) continue;
-      this.known.set(clean.toLowerCase(), clean);
-      for (const part of clean.split(" ")) if (part.length >= 3 && !COMMON.has(part.toLowerCase()) && !this.known.has(part.toLowerCase())) this.known.set(part.toLowerCase(), part);
+      this.known.set(key(clean), clean);
+      this.full.add(key(clean));
+      for (const part of clean.split(" ")) if (part === clean || (part.length >= 3 && !COMMON.has(key(part)))) {
+        this.parts.add(key(part));
+        if (!this.known.has(key(part))) this.known.set(key(part), part);
+      }
     }
-    // Longest first, so "Aarav Demo Sharma" is one reference and not three.
-    const keys = [...this.known.keys()].sort((a, b) => b.length - a.length);
-    this.nameRe = keys.length ? new RegExp(this.nameSource(keys), "giu") : null;
-    this.all = this.build(keys);
+    this.nameRe = this.full.size ? new RegExp(this.nameSource(), "giu") : null;
+    this.all = this.build(this.full.size > 0);
   }
 
-  private nameSource(keys: string[]) {
-    return `(?<![\\p{L}\\p{N}])(?:${keys.map((k) => k.split(" ").map(esc).join("\\s+")).join("|")})(?![\\p{L}\\p{N}])`;
+  /** Full names first and longest first, so "Aarav Demo Sharma" is one reference and not three. Then any run of name parts, as one. */
+  private nameSource() {
+    const words = (names: Iterable<string>) => [...names].sort((a, b) => b.length - a.length).map((k) => k.split(" ").map(esc).join("\\s+")).join("|");
+    const part = `(?:${words(this.parts)})(?![\\p{L}\\p{N}])`;
+    const full = [...new Set([...this.full, ...this.staff])].filter((k) => k.includes(" "));
+    return `(?<![\\p{L}\\p{N}])(?:${[full.length ? `(?:${words(full)})(?![\\p{L}\\p{N}])` : "", this.parts.size ? `${part}(?:\\s+${part})*` : ""].filter(Boolean).join("|")})`;
   }
+
+  /** The full name of a member of staff that no student has. */
+  private isStaff = (found: string) => this.staff.has(key(found)) && !this.full.has(key(found));
 
   /** One pass over the text (e-mail, then phone-like, then names), so a reference that was just written is never scanned again. */
-  private build(keys: string[]) {
-    return new RegExp(`(${EMAIL.source})|(${PHONE_LIKE.source})${keys.length ? `|(${this.nameSource(keys)})` : ""}`, "giu");
+  private build(names: boolean) {
+    return new RegExp(`(${EMAIL.source})|(${PHONE_LIKE.source})${names ? `|(${this.nameSource()})` : ""}`, "giu");
   }
 
   private refFor(kind: Kind, real: string): string {
@@ -90,7 +106,7 @@ export class Boundary {
 
   /** Text on its way to the model. */
   out(text: string): string {
-    return text.replace(this.all, (m, email?: string, phone?: string) => (email ? this.refFor("EMAIL", m) : phone ? this.refFor("PHONE", m) : this.refFor("STU", this.known.get(m.replace(/\s+/g, " ").toLowerCase()) ?? m)));
+    return text.replace(this.all, (m, email?: string, phone?: string) => (email ? this.refFor("EMAIL", m) : phone ? this.refFor("PHONE", m) : this.isStaff(m) ? m : this.refFor("STU", this.known.get(key(m)) ?? m.replace(/\s+/g, " "))));
   }
 
   /** Text that came back from the model, with references swapped for the real values (or for neutral words when this run must not restore). */
@@ -153,13 +169,13 @@ export class Boundary {
     const found: string[] = [];
     if (new RegExp(EMAIL.source).test(bare)) found.push("email");
     if (new RegExp(PHONE_LIKE.source).test(bare)) found.push("phone");
-    if (this.nameRe && new RegExp(this.nameRe.source, this.nameRe.flags.replace("g", "")).test(bare)) found.push("name");
+    if (this.namesIn(bare).length) found.push("name");
     return found;
   }
 
   /** Roster names quoted in this text. Text that quotes a student's name was written by other people (the name came from a form or an import). */
   namesIn(text: string): string[] {
-    return this.nameRe ? [...text.matchAll(this.nameRe)].map((m) => m[0]) : [];
+    return this.nameRe ? [...text.matchAll(this.nameRe)].map((m) => m[0]).filter((m) => !this.isStaff(m)) : [];
   }
 
   /** For the server's own fixed text: no number or address may be in it (names are not looked for, see outFixed). */
@@ -208,6 +224,13 @@ export function outboundText(b: Boundary, parts: { system: string; prompt: strin
 export async function rosterNames(db: DB, scope: Scope): Promise<string[]> {
   const rows = await db.select({ name: students.name, guardian: students.guardianName }).from(students).where(and(isNull(students.deletedAt), branchCond(scope, students.branchId)));
   return rows.flatMap((r) => [r.name, r.guardian].filter((x): x is string => !!x && x.trim().length > 1));
+}
+
+/** Names of the staff who work in the caller's branches. They are not hidden, so that a student's surname does not hide half of a teacher. */
+export async function staffNames(db: DB, scope: Scope): Promise<string[]> {
+  const rows = await db.selectDistinct({ name: users.name }).from(users).innerJoin(userBranches, eq(userBranches.userId, users.id))
+    .where(and(inArray(users.role, ["teacher", "branch_admin"]), isNull(users.deletedAt), branchCond(scope, userBranches.branchId)));
+  return rows.map((r) => r.name);
 }
 
 /** Prompt bodies are not stored unless AI_LOG_PROMPTS=1; the log keeps counts and provenance only. */
