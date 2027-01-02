@@ -11,5 +11,7 @@ const MORE: Record<Skill, Maker[][]> = { ...WORK, ...RATIO, ...MONEY, ...LOGIC }
 export const ways = (skill: Skill, index: number): Maker[] => [SKILLS[skill].makers[index], ...MORE[skill][index]];
 
 export function ask(skill: Skill, index: number, way: number, seed: number, hindi: boolean, bodies: Set<string>): Puzzle {
-  return draw(skill, index, seed, hindi, bodies, ways(skill, index)[way]);
+  const made = draw(skill, index, seed, hindi, bodies, ways(skill, index)[way]);
+  // Two conclusions from one chain would print it twice.
+  return { ...made, steps: [...new Set(made.steps)] };
 }

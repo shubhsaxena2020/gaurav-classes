@@ -49,8 +49,8 @@ describe("a book of questions the program writes", () => {
         }
         expect(result.faults).toEqual([]);
         // A worked example is never split, and the practice heading takes its first question with it, so a page may
-        // end a little under six tenths full.
-        expect(result.fill.filter((f) => f.share < 0.55)).toEqual([]);
+        // end a little under six tenths full. A chapter end may stop early: a heading does not stand at a page foot.
+        expect(result.fill.filter((f) => !f.end && f.share < 0.55)).toEqual([]);
         console.log(book.name, "pages", result.pages, "of", result.book.spec.pages, "questions", result.book.spec.questions, "fill", result.fill.map((f) => f.share.toFixed(2)).join(" "), "press", result.press.map((f) => f.share.toFixed(2)).join(" "));
         // Never padded: at most one page over, and where the types run out, fewer pages and a report that says so.
         // Nor cut: what was ordered, or one of every type there is.

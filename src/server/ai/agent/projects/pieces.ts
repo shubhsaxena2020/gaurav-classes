@@ -20,7 +20,7 @@ export type Piece = {
   /** text that must be found on the printed page */
   mark?: string;
   /** a solved example may break after this strip, between its question and its steps, under this heading */
-  carry?: () => Piece;
+  carry?: () => { foot: Piece; head: Piece };
   /** set on the strips after that break */
   second?: object;
   draw: (x: number, y: number) => void;
@@ -54,7 +54,9 @@ function options(s: Style, list: string[], w: number, pt: number) {
     h: heights.reduce((a, b) => a + b, 0),
     draw(x: number, y: number) {
       rows.forEach((row, i) => {
-        row.forEach((cell, j) => drawLines(s.ink, cell, x + (j * w) / cols, y, pt, s.t.body));
+        // Beside a stacked fraction the other options are set down to its line.
+        const tall = row.some((cell) => cell[0].tall);
+        row.forEach((cell, j) => drawLines(s.ink, cell, x + (j * w) / cols, y + (tall && !cell[0].tall ? pt * 0.48 : 0), pt, s.t.body));
         y += heights[i];
       });
     },
@@ -354,9 +356,11 @@ function build(s: Style, block: Block, w: number): Piece[] {
       // The strip of the options: head, rule lines, question lines, any table, then this one.
       const at = rule.length + question.length + (block.data ? 1 : 0) + 1;
       if (steps.length > 1)
-        pieces[at].carry = () => ({
-          ...boxed(s, w, { fill: "#F8F9FB", rail: t.accent === "#F2A516" ? "#14284B" : t.ink, label: label + (s.hindi ? " (आगे)" : " (continued)") }, [], true)[0],
-        });
+        pieces[at].carry = () => {
+          // Each part is a closed box of its own.
+          const [head, foot] = boxed(s, w, { fill: "#F8F9FB", rail: t.accent === "#F2A516" ? "#14284B" : t.ink, label: label + (s.hindi ? " (आगे)" : " (continued)") }, [], true);
+          return { head, foot };
+        };
       const after = {};
       for (const piece of pieces.slice(at + 1)) piece.second = after;
       return pieces;

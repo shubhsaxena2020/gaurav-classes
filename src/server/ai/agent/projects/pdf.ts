@@ -49,7 +49,9 @@ export async function printBook(
     w = words(book.spec.hindi);
   const W = (size === "A4" ? 210 : 148) * mm,
     H = (size === "A4" ? 297 : 210) * mm,
-    bleed = print ? 3 * mm : 0;
+    bleed = print ? 3 * mm : 0,
+    // Outside the bleed of the press copy, room for the crop marks.
+    slug = print ? 5 * mm : 0;
   const pt = size === "A4" ? 11.5 : 10.8,
     // The copy for the press moves the text away from the spine without narrowing it, so its pages break the same.
     binding = print ? 12 : 6,
@@ -78,7 +80,9 @@ export async function printBook(
       startY = y,
       low = y,
       col = 0,
-      cols = 1;
+      cols = 1,
+      /** where the column in hand begins among the page's items */
+      from = sheet.items.length;
     const key = section.kind + (section.chapter ?? "");
     if (!anchors.has(key)) anchors.set(key, sheets.length);
     /** The line between two columns, drawn on every page a two-column group reaches. */
@@ -88,7 +92,29 @@ export async function printBook(
         to = low;
       sheet.items.push({ x, y: startY, piece: { h: 0, gap: 0, draw: (px, py) => ink.line(px, py + 6, px, to, "#C4CCD8", 0.7) } });
     };
+    /** A block that moved over leaves room: it goes between the blocks that stayed, not to the foot. */
+    const stretch = () => {
+      const column = sheet.items.slice(from).filter((p) => p.piece.h > 0).sort((a, b) => a.y - b.y);
+      let foot = column.length ? column[0].y + column[0].piece.h : 0;
+      const breaks: number[] = [];
+      for (const p of column.slice(1)) {
+        if (p.y > foot + 0.5) breaks.push(p.y);
+        foot = Math.max(foot, p.y + p.piece.h);
+      }
+      const extra = Math.min((bottom - foot) / breaks.length, pt * 2.6);
+      from = sheet.items.length;
+      if (!breaks.length || extra <= 0) return;
+      for (const p of column) p.y += extra * breaks.filter((y) => y <= p.y).length;
+      low = Math.max(low, foot + extra * breaks.length);
+    };
     const advance = () => {
+      // Nothing of this section went on the page it was offered: that page ends the one before.
+      if (carry && sheet === last && sheet.items.length === from) {
+        sheet.ended = true;
+        // Contents that stand alone after all have room for the instructions a tight fit left out.
+        if (sheet.section.kind === "contents" && book.fit?.lean && book.spec.kind !== "mock") addHowTo(sheet);
+      }
+      stretch();
       if (col + 1 < cols) {
         col++;
         y = startY;
@@ -99,6 +125,7 @@ export async function printBook(
       sheet = { section, items: [] };
       sheets.push(sheet);
       col = 0;
+      from = 0;
       y = startY = low = top;
     };
     const head = (title: string) => {
@@ -133,6 +160,7 @@ export async function printBook(
       // A little air under a heading before the columns open.
       y = startY = low = low + (cols > 1 && low > top ? 8 : 0);
       col = 0;
+      if (cols > 1) from = sheet.items.length;
       const width = (room - gutter * (cols - 1)) / cols;
       const pieces = group.blocks.flatMap((b) => compile(style, b, width));
       const tall = (list: Piece[]) => list.reduce((a, p, j) => a + p.h + (j ? p.gap : 0), 0);
@@ -143,10 +171,17 @@ export async function printBook(
         const chain = pieces.slice(i, end + 1);
         const at = chain.findIndex((p) => p.carry);
         // A chain longer than a column goes as its two parts where it has them, and otherwise piece by piece.
-        if (tall(chain) > bottom - top && at >= 0) chains.push(chain.slice(0, at + 1), [chain[at].carry!(), ...chain.slice(at + 1)]);
+        const parts = at >= 0 ? chain[at].carry!() : undefined;
+        if (tall(chain) > bottom - top && parts) chains.push([...chain.slice(0, at + 1), parts.foot], [parts.head, ...chain.slice(at + 1)]);
         else if (tall(chain) > bottom - top) chains.push(...chain.map((p) => [p]));
         else chains.push(chain);
         i = end + 1;
+      }
+      // A section heading takes at least three lines of its lesson with it.
+      for (let i = 0; i < chains.length; i++) {
+        const at = chains[i].findIndex((p) => p.anchor?.startsWith("topic:"));
+        while (at >= 0 && chains[i + 1] && tall(chains[i].slice(at + 1)) < pt * 4.5 && tall(chains[i]) + tall(chains[i + 1]) < (bottom - top) * 0.6)
+          chains[i] = [...chains[i], ...chains.splice(i + 1, 1)[0]];
       }
       if (group.split) {
         const pair = [group.blocks.slice(0, group.split), group.blocks.slice(group.split)].map((bs) => bs.flatMap((b) => compile(style, b, width)));
@@ -195,9 +230,10 @@ export async function printBook(
         let chain = chains[i];
         // A solved example that would leave the page thin gives it the question and takes its steps over.
         const at = chain.findIndex((p) => p.carry);
-        if (at >= 0 && !fits(chain) && y - top < (bottom - top) * 0.7 && fits(chain.slice(0, at + 1))) {
-          put(chain.slice(0, at + 1));
-          chain = [chain[at].carry!(), ...chain.slice(at + 1)];
+        const parts = at >= 0 ? chain[at].carry!() : undefined;
+        if (parts && !fits(chain) && y - top < (bottom - top) * 0.7 && fits([...chain.slice(0, at + 1), parts.foot])) {
+          put([...chain.slice(0, at + 1), parts.foot]);
+          chain = [parts.head, ...chain.slice(at + 1)];
           advance();
           if (col === 0) here = [];
         }
@@ -346,6 +382,16 @@ export async function printBook(
     sheet.low = y;
   }
 
+  function addHowTo(sheet: Sheet) {
+    const pieces = howTo();
+    if (sheet.low! + pieces.reduce((a, p) => a + p.gap + p.h, 0) > bottom) return;
+    for (const piece of pieces) {
+      sheet.low! += piece.gap;
+      sheet.items.push({ piece, x: left(sheets.indexOf(sheet)), y: sheet.low! });
+      sheet.low! += piece.h;
+    }
+  }
+
   function howTo(): Piece[] {
     // The instructions and the key to the level marks are read together.
     const steps = compile(style, { t: "list", mark: "num", items: w.steps }, room).map((p): Piece => ({ ...p, keep: true }));
@@ -427,17 +473,29 @@ export async function printBook(
   }
   const plain = (s: Sheet) => !["cover", "back"].includes(s.section.kind);
   for (const [i, sheet] of sheets.entries()) {
-    const width = W + 2 * bleed,
-      height = H + 2 * bleed;
+    const edge = bleed + slug,
+      width = W + 2 * edge,
+      height = H + 2 * edge;
     ink.d.addPage({ size: [width, height], margin: 0 });
-    if (print)
+    if (print) {
       Object.assign(ink.d.page.dictionary.data, {
-        TrimBox: [bleed, bleed, width - bleed, height - bleed],
-        BleedBox: [0, 0, width, height],
+        TrimBox: [edge, edge, width - edge, height - edge],
+        BleedBox: [slug, slug, width - slug, height - slug],
       });
+      for (const x of [edge, width - edge])
+        for (const y of [edge, height - edge]) {
+          const out = (at: number, size: number) => (at === edge ? [0, slug] : [size - slug, size]);
+          const [x0, x1] = out(x, width),
+            [y0, y1] = out(y, height);
+          ink.line(x0, y, x1, y, "#000000", 0.4);
+          ink.line(x, y0, x, y1, "#000000", 0.4);
+        }
+    }
     const preview = options.previews && (i === 0 || i === firstBody);
     if (preview) ink.record();
-    ink.d.save().translate(bleed, bleed);
+    ink.d.save();
+    if (print) ink.d.rect(slug, slug, width - 2 * slug, height - 2 * slug).clip();
+    ink.d.translate(edge, edge);
     if (preview) ink.rect(0, 0, W, H, { fill: "#FFFFFF" });
     sheet.custom?.();
     const x = left(i),
@@ -465,7 +523,8 @@ export async function printBook(
   }
   ink.d.end();
   const bytes = await done;
-  const parsed = await extractPdfText(bytes);
+  // Every page of the program's own book is read back; the limits for an upload would stop at 120.
+  const parsed = await extractPdfText(bytes, { hardMaxPages: 600, maxPages: 600, maxChars: 5_000_000, timeoutMs: 120_000 });
   if (parsed.pageCount !== sheets.length || !bytes.includes(Buffer.from("/FontFile2")))
     throw Error("PDF page or embedded font check failed");
   const squash = (s: string) => s.replace(/[^a-z0-9.]/gi, "").toLowerCase();
