@@ -130,11 +130,11 @@ it("does not let a figure of another year answer a part", () => {
 const block = (url: string, body: string) => "Title: N/A\nURL: " + url + "\nPublished: 2026-05-21T00:00:00.000Z\nAuthor: N/A\nHighlights:\n" + body;
 const answer = (...blocks: string[]) => new Response("event: message\ndata: " + JSON.stringify({ result: { content: [{ type: "text", text: blocks.join("\n\n---\n\n") }] } }) + "\n\n");
 
-it("reads the search service's reply, asks once more when busy, caches, and then leaves it alone", async () => {
+it("reads the search service's reply, asks again when busy, caches, and then leaves it alone", async () => {
   expect(hitsIn(block("https://ssc.gov.in/a%20b.pdf", "Cut-off\n\n---\n\n") + "\n\n---\n\n" + block("https://x.in/p", "two")))
     .toMatchObject([{ url: "https://ssc.gov.in/a%20b.pdf", title: "a b.pdf", date: "2026-05-21" }, { url: "https://x.in/p", text: "two" }]);
   resetWebSearch({ gap: 5, retry: 5 });
-  const replies = [new Response("", { status: 429 }), answer(block("https://ssc.gov.in/n.pdf", "Notice")), new Response("", { status: 429 }), new Response("", { status: 429 })];
+  const replies = [new Response("", { status: 429 }), answer(block("https://ssc.gov.in/n.pdf", "Notice")), new Response("", { status: 429 }), new Response("", { status: 429 }), new Response("", { status: 429 })];
   const fetch = vi.fn(async (..._: unknown[]) => replies.shift()!);
   vi.stubGlobal("fetch", fetch);
   try {
@@ -144,7 +144,7 @@ it("reads the search service's reply, asks once more when busy, caches, and then
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(await webSearch("IBPS PO notice", signal)).toBeNull();
     expect(await webSearch("RRB NTPC notice", signal)).toBeNull();
-    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(fetch).toHaveBeenCalledTimes(5);
   } finally { vi.unstubAllGlobals(); resetWebSearch(); }
 });
 

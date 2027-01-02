@@ -225,8 +225,9 @@ async function extract(question: string, d: Deps, doc: Doc, subject: string[], p
 async function extractAll(question: string, d: Deps, doc: Doc, subject: string[], open: Part[], wanted: string[], signal: AbortSignal) {
   if (doc.pages.join("").trim().length < 80) return { date: "", facts: [] };
   const named = open.filter(p => wanted.includes(p.id));
-  const parts = named.length ? named : open;
   const long = doc.pages.length > 12;
+  // A long official notice answers more than the part it was picked for, so it is read for every open part.
+  const parts = named.length && !(long && doc.official) ? named : open;
   const groups = long && parts.length > 3 ? [parts.slice(0, 3), parts.slice(3)] : [parts];
   const read = await Promise.allSettled(groups.map(group => extract(question, d, doc, subject, group, long ? 18_000 : PAGE_BUDGET, signal)));
   const done = read.flatMap(r => r.status === "fulfilled" ? [r.value] : []);

@@ -167,12 +167,12 @@ export function reportParts(report: Report, today: string) {
 
 const input = z.strictObject({
   question: z.string().trim().min(3).max(600).describe("The full question with exam, years and everything asked"),
-  file: choice(["pdf", "docx"]).describe("Only when the person asks for a document, PDF or Word file"),
+  file: choice(["pdf", "docx"]).describe("Only when the person asks for the research report itself as a PDF or Word file"),
 });
 
 registerTool(defineTool({
   name: "deep_research", kind: "read", perm: "assistant.use", untrustedText: true, schema: input,
-  description: "Deep research on public information: searches the web and official sites. Use it instead of research whenever the person says research, asks for official pages or sources, or asks to find out everything, and when the person asks to research something deeply or thoroughly, asks several things about an exam, scheme or topic at once (notification, dates, vacancies, pattern, cut-offs of several years), compares things, or wants a researched report with sources. Takes about a minute and a half, reads official notices and result PDFs, checks every figure and delivers the finished answer, table and file. Call it once; do not call research or make_file for the same content.",
+  description: "Deep research on public information: searches the web and official sites. Use it instead of research whenever the person says research, asks for official pages or sources, or asks to find out everything, and when the person asks to research something deeply or thoroughly, asks several things about an exam, scheme or topic at once (notification, dates, vacancies, pattern, cut-offs of several years), compares things, or wants a researched report with sources. Takes about a minute and a half, reads official notices and result PDFs, checks every figure and delivers the finished answer, table and file. Call it once; do not call research or make_file for the same content. For a handout, notes, worksheet or slides built on the research, call it without file and then make_file once.",
   async prepare(ctx, { question, file }) {
     const report = await deepResearch(ctx, question);
     const today = todayIST(ctx.now);
