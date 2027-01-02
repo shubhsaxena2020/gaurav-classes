@@ -210,7 +210,7 @@ export async function word(doc: DocumentSpec): Promise<Output> {
       headers: half ? undefined : { default: new Header({ children: [new Paragraph({ children: [...logo(), new TextRun({ text: centre, bold: true, color: teal }),
         new TextRun({ text: (centre ? "     /     " : "") + doc.date, color: muted, size: 18 }), ...(doc.address ? [new TextRun({ text: doc.address, break: 1, size: 18 })] : [])], border: { bottom: { style: BorderStyle.SINGLE, color: "B2D3D6", size: 7, space: 5 } } })] }) },
       footers: half || doc.letters && !doc.signature ? undefined : { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.RIGHT,
-        children: [...sign(), new TextRun({ children: [title ? title + " · Page " : "Page ", PageNumber.CURRENT, " of ", PageNumber.TOTAL_PAGES_IN_SECTION], size: 18, color: muted })] })] }) },
+        children: [...sign(), new TextRun({ children: [title ? title + " · Page " : "Page ", PageNumber.CURRENT, " of ", sections.length === 1 ? PageNumber.TOTAL_PAGES : PageNumber.TOTAL_PAGES_IN_SECTION], size: 18, color: muted })] })] }) },
       children,
     })),
   });

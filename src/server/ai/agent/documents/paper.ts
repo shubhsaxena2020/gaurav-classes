@@ -142,7 +142,8 @@ export function longQuestion(q: Paper["questions"][number]) {
 }
 export const signatures = "Student signature ______________________      Invigilator _____________________";
 export const instructions = (p: Paper) => [
-  p.minutes + " minutes     /     " + p.marks + " marks     /     " + p.questions.length + " questions",
+  [p.minutes + (p.minutes === 1 ? " minute" : " minutes"), p.marks + (p.marks === 1 ? " mark" : " marks"),
+    p.questions.length + (p.questions.length === 1 ? " question" : " questions")].join("     /     "),
   fields[0], (p.each == null ? "Marks are shown in brackets." : "Each question " + p.each + (p.each === 1 ? " mark." : " marks.")) + " " + p.penalty,
 ];
 export function optionLines(options: string[]) {
