@@ -7,6 +7,10 @@ import { DEMO_IDS } from "@/db/seed";
 import { deepResearch } from "@/server/ai/agent/deep-research";
 import { fromSearch } from "@/server/ai/agent/research/engine";
 import { hitsIn, resetWebSearch, webSearch } from "@/server/ai/agent/research/web";
+import { fileRequest } from "@/server/ai/agent/documents/spec";
+import "@/server/ai/agent/make-file";
+import { toolByName } from "@/server/ai/agent/tools";
+import { WorkResults } from "@/server/ai/agent/work";
 import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope } from "@/server/scope";
 import { setSwitch } from "@/server/ai/service";
@@ -169,3 +173,24 @@ it("takes two official results and one other from each search", () => {
   const chosen = fromSearch([{ part: "p1", hits: ["blog", "a.gov", "b.gov", "c.gov", "news"].map(hit) }, { part: "p2", hits: [hit("a.gov")] }], url => url.endsWith(".gov"), new Set());
   expect(chosen).toEqual([{ url: "a.gov", parts: ["p1", "p2"] }, { url: "blog", parts: ["p1"] }, { url: "b.gov", parts: ["p1"] }]);
 });
+
+it("lets made-up sums through an exercise block, and still refuses invented centre figures and trial files", async () => {
+  const db = await createTestDb("multi");
+  const [student] = await db.select().from(students).limit(1);
+  const scope = makeScope((await loadAuthedUser(db, DEMO_IDS.adminGeeta))!);
+  await setSwitch(db, makeScope((await loadAuthedUser(db, DEMO_IDS.owner))!), DEMO_IDS.geeta, "assistant", true);
+  const llm = { name: "scripted", model: "scripted", chat: async () => ({ content: '{"items":[]}', toolCalls: [] }) };
+  const ctx = () => ({ db, scope, llm, ip: "127.0.0.1", now: new Date(), results: new WorkResults(), refused: [], userText: "Make a practice sheet" });
+  const make = (context: unknown, title: string, blocks: unknown[]) =>
+    toolByName("make_file")!.prepare(context as never, fileRequest.parse({ title, format: "pdf", blocks }));
+  const exercise = { type: "exercise", items: [{ question: "Find the compound interest on 24000 at 15% for 2 years.", answer: "7740" }] };
+  await expect(make(ctx(), "Practice sheet", [exercise])).resolves.toMatchObject({ kind: "answer" });
+  const claim = { type: "paragraph", text: "Our centre has 437 students and a 96% pass rate." };
+  await expect(make(ctx(), "Centre notice", [claim])).rejects.toThrow("Unverified number");
+  await expect(make(ctx(), "Practice sheet", [exercise, claim])).rejects.toThrow("Unverified number");
+  await expect(make(ctx(), "Sheet", [{ type: "exercise", items: [{ question: "What does " + student.name + " owe on 24000?", answer: "100" }] }]))
+    .rejects.toThrow("must not name anyone");
+  const turn = ctx();
+  await expect(make(turn, "Centre notice", [claim, { type: "paragraph", text: "Results will be announced to every family soon after the checking is over." }])).rejects.toThrow("Unverified number");
+  await expect(make(turn, "Probe Test A", [{ type: "paragraph", text: "ok" }])).rejects.toThrow("never a trial file");
+}, 120_000);

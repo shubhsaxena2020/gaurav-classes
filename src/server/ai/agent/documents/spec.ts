@@ -73,6 +73,9 @@ export const fileSpec = z.strictObject({
       with_answers: z.boolean().optional().describe("Also deliver a separate answer key. Never puts answers in the paper."),
       sets: unused(z.array(z.enum(["A", "B", "C", "D"])).min(1).max(4)), rough_work: z.boolean().optional(),
       omr_only: unused(z.boolean()), answer_sheet: z.boolean().optional(), key_only: z.boolean().optional().describe("Make a separate staff answer key with solutions") }),
+    z.strictObject({ type: z.literal("exercise"), items: z.array(z.strictObject({ question: z.string().trim().min(5).max(700),
+      options: unused(z.array(z.string().max(200)).max(6)), answer: z.string().trim().min(1).max(600) })).min(1).max(50) })
+      .describe("Practice questions you write yourself, each with its answer and working. The answers are printed apart in a key. Use it for every made-up sum or quiz. Never for the centre's records or figures."),
     z.strictObject({ type: z.literal("page_break") }),
   ])).min(1).max(200),
 });

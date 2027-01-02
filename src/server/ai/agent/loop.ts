@@ -292,7 +292,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
     if (!family || event.type === "step") emit(event);
   };
   const toolCtx: TurnTools = { ...ctx, paymentMessages, outside: [], sources: new Set(uploads.map(file => "attachment " + file.name)), message, scope, child, now, emit: stage, saved, results: workResults, previews: new Set(), deadline,
-    admissions: new Set(), userText: text, recentUserText: history.flatMap(m => m.role === "user" ? [m.content] : []) };
+    admissions: new Set(), refused: [], userText: text, recentUserText: history.flatMap(m => m.role === "user" ? [m.content] : []) };
   const box = ctx.harness ?? (process.env.AI_HARNESS === "opencode" ? vercelBox : undefined);
   if (box) {
     toolCtx.llm = ctx.llm ?? await centreModel(scope.userId);

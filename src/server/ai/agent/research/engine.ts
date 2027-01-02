@@ -165,7 +165,7 @@ async function plan(question: string, d: Deps) {
     '"key":[the headlines, at most 2, of the documents that set the rules asked about, as the authority words them with the year, such as Notice of X Examination, 2026 or Information Bulletin of Y 2026]}\n' +
     "Queries hold only public exam, authority and topic words, never a person's name or number. " +
     "Split the question into 1 to 6 parts, one per thing asked. A figure asked for several years is one part for each year. " +
-    "When the question asks for the latest or next one, do not fix a year in the parts: the newest cycle announced is the answer, even if it is last year's. " +
+    "When the question asks for the latest or next one, do not fix a year in the parts: the newest cycle announced is the answer, even if it is last year's; \"this year\" means the same. " +
     "For an examination include the part for the examination notice itself (its date, dates, vacancies, scheme) when asked about any of these."));
   const parts: Part[] = (reply.parts ?? []).slice(0, 6).flatMap((p, i) => {
     const label = text(p?.label);
@@ -292,8 +292,10 @@ async function write(question: string, d: Deps, parts: Part[], claims: Claim[]) 
     (none.length ? "Parts " + none.join(", ") + " have no fact and are reported already: leave them out of missing. " : "") +
     "Use only these facts. Write every figure exactly as in the facts. Do not add advice, apologies or anything from memory. A revised figure is a change, not a conflict, when one document is later. " +
     "Where an official fact and another source differ, say both and which is official.", Math.max(8000, Math.min(30_000, d.deadline - Date.now()))));
-  return { headline: text(reply.headline, 900), explanation: text(reply.explanation, 4000), conflicts: strings(reply.conflicts, 10),
-    missing: strings(reply.missing, 10) };
+  // The ids of the facts are ours, not the reader's.
+  const plain = (s: string) => s.replace(/\s*[(\[](?:c\d+(?:[,;]\s*(?:and )?)?)+[)\]]/g, "");
+  return { headline: plain(text(reply.headline, 900)), explanation: plain(text(reply.explanation, 4000)), conflicts: strings(reply.conflicts, 10).map(plain),
+    missing: strings(reply.missing, 10).map(plain) };
 }
 
 export async function research(question: string, d: Deps): Promise<Report> {
@@ -362,10 +364,10 @@ export async function research(question: string, d: Deps): Promise<Report> {
     } catch (error) {
       signal.throwIfAborted();
       const unreadable = /no readable text/i.test(String((error as Error)?.message));
-      if (unreadable && official && /\.pdf$/i.test(url)) scanned.set(url, title);
-      else if (official && !unreadable) silent.add(new URL(url).hostname);
       const text = (copy && copy.text.length > 300 ? copy.text : null) ?? await d.copy?.(url, signal).catch(() => null);
       if (text) return copied(text);
+      if (unreadable && official && /\.pdf$/i.test(url)) scanned.set(url, title);
+      else if (official && !unreadable) silent.add(new URL(url).hostname);
       throw error;
     }
   }
@@ -391,9 +393,10 @@ export async function research(question: string, d: Deps): Promise<Report> {
     }
   }
 
-  /** Read side by side and stop as soon as every part has an official fact or the reading time is over. */
+  /** Read side by side. Once every part has an official fact the rest get a few more seconds, no longer. */
   async function read(targets: { url: string; parts: string[] }[]) {
     const enough = new AbortController();
+    let grace: ReturnType<typeof setTimeout> | undefined;
     const signal = AbortSignal.any([d.signal, enough.signal, AbortSignal.timeout(Math.max(8000, left() - CLOSING))]);
     const all = pool(targets, 6, async ({ url, parts }) => {
       if (signal.aborted) return;
@@ -416,7 +419,7 @@ export async function research(question: string, d: Deps): Promise<Report> {
         if (signal.aborted) return step(id, name, "done", "not needed");
         keep(doc, found);
         step(id, name, "done", doc.url + (doc.copy ? " (web search copy)" : ""));
-        if (done()) enough.abort();
+        if (done()) grace ??= setTimeout(() => enough.abort(), 12_000);
       } catch (error) {
         if (enough.signal.aborted) return step(id, name, "done", "not needed");
         failed++;
@@ -429,6 +432,7 @@ export async function research(question: string, d: Deps): Promise<Report> {
       signal.addEventListener("abort", stop, { once: true });
       all.then(() => resolve(), reject).finally(() => signal.removeEventListener("abort", stop));
     });
+    clearTimeout(grace);
     d.signal.throwIfAborted();
   }
 
