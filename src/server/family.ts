@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { DB } from "@/db";
-import { batches, branches, chapters, contentItems, feeInstalments } from "@/db/schema";
+import { batches, branches, chapters, contentItems, enrolments, feeInstalments, payments, refunds } from "@/db/schema";
 import { addDays, todayIST } from "@/lib/money";
 import type { StudentContext } from "./access";
 import { allocateInstalments, getLedger, listStudentFees, overduePaiseFor, type Ledger } from "./fees";
@@ -67,13 +67,27 @@ function dueDetails(ledgers: Pick<Ledger, "instalments">[]) {
   return { overduePaise, nextDue: next ? { dueOn: next.dueOn, amountPaise: overduePaise || next.amountPaise - next.paidPaise, overdue: next.status === "overdue" } : null };
 }
 
-// Home needs balances and dates only. Fetch every active account's schedule together.
-export async function homeFees(db: DB, ctx: StudentContext, userId: string, today = todayIST()) {
-  const rows = (await listStudentFees(db, familyScope(ctx,userId), ctx.studentId)).filter(r => r.status === "active");
-  const plans = rows.length ? await db.select().from(feeInstalments).where(inArray(feeInstalments.enrolmentId, rows.map(r=>r.enrolmentId))) : [];
-  const byAccount = Map.groupBy(plans,p=>p.enrolmentId);
-  const ledgers = rows.map(r=>({ instalments: allocateInstalments(byAccount.get(r.enrolmentId) ?? [],r.netPaidPaise,today) }));
-  return { balancePaise: rows.reduce((n,r)=>n+r.balancePaise,0), ...dueDetails(ledgers) };
+// The home cards only need the current student's active schedules and net paid amounts.
+function familyAccounts(db: DB, ctx: StudentContext) {
+  return db.select({
+    enrolmentId: enrolments.id, studentId: enrolments.studentId, batchName: batches.name,
+    totalFeePaise: enrolments.totalFeePaise, discountPaise: enrolments.discountPaise,
+    netPaidPaise: sql<number>`(
+      coalesce((select sum(p.amount_paise) from ${payments} p where p.enrolment_id=${enrolments.id} and p.branch_id=${ctx.branchId}),0)
+      - coalesce((select sum(r.amount_paise) from ${refunds} r where r.enrolment_id=${enrolments.id} and r.branch_id=${ctx.branchId}),0)
+    )::int`,
+    schedule: sql<Parameters<typeof allocateInstalments>[0]>`coalesce((select json_agg(json_build_object(
+      'id', i.id, 'seq', i.seq, 'dueOn', i.due_on, 'amountPaise', i.amount_paise))
+      from ${feeInstalments} i where i.enrolment_id=${enrolments.id} and i.branch_id=${ctx.branchId}), '[]')`,
+  }).from(enrolments).innerJoin(batches, eq(batches.id, enrolments.batchId))
+    .where(and(eq(enrolments.studentId, ctx.studentId), eq(enrolments.branchId, ctx.branchId), eq(enrolments.status, "active")))
+    .orderBy(enrolments.id);
+}
+
+export async function homeFees(db: DB, ctx: StudentContext, _userId: string, today = todayIST()) {
+  const rows = await familyAccounts(db, ctx);
+  const ledgers = rows.map(r => ({ instalments: allocateInstalments(r.schedule, r.netPaidPaise, today) }));
+  return { balancePaise: rows.reduce((n,r) => n + r.totalFeePaise - r.netPaidPaise, 0), ...dueDetails(ledgers) };
 }
 
 /** Fees for one student: every active enrolment's ledger, the overall balance and all arrears with their oldest due date, or the next instalment when current. */
