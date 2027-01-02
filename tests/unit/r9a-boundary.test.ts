@@ -129,7 +129,8 @@ describe("Boundary: opaque references, local rehydration, fail closed", () => {
     const b = new Boundary({ names: ["Aditi Singh", "Diya Demo Verma"] });
     const out = b.out("full status report of aditi  verma, and of Diya Demo Verma");
     expect(out).toMatch(/^full status report of \[STU_[a-z]{5}_1\], and of \[STU_[a-z]{5}_2\]$/);
-    expect(b.in(out)).toBe("full status report of aditi verma, and of Diya Demo Verma");
+    // each word comes back the way the roster spells it, however it was typed
+    expect(b.in(out)).toBe("full status report of Aditi Verma, and of Diya Demo Verma");
     expect(b.out("Aditi, Verma").match(/STU_/g)).toHaveLength(2);
     expect(new Boundary({ names: ["Aditi", "Diya Verma"] }).out("Aditi Verma")).toMatch(/^\[STU_[a-z]{5}_1\]$/);
   });
