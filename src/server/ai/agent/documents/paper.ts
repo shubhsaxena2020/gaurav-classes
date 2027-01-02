@@ -146,7 +146,11 @@ export function arrange(test: Pick<Snapshot["test"], "title" | "durationMin">,
     }
     for (const index of order) {
       const q = group[index];
-      const n = out.length + 1, options = q.type === "numeric" ? [] : q.options as string[];
+      const n = out.length + 1;
+      let options = q.type === "numeric" ? [] : q.options as string[];
+      // Options written with their own letters would be printed as "A. A. ...".
+      const lettered = (o: string, i: number) => new RegExp("^\\(?" + "ABCDE"[i] + "[).:]\\s+").test(o);
+      if (options.length && options.every(lettered)) options = options.map(o => o.replace(/^\(?[A-E][).:]\s+/, ""));
       const permutation = options.map((_, i) => i);
       if (options.length > 1 && canShuffle(options) && (block.sets?.length || block.bank?.bilingual)) {
         // The same question has a different rotation in each set, independent of its position.

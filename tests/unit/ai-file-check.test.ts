@@ -68,3 +68,9 @@ it("reads the words of a workbook, not only their numbers", async () => {
   const held = await readBack(new Uint8Array(await book.xlsx.writeBuffer()), "xlsx");
   expect(outline(held)).toContain("Rain on the day | Office");
 });
+
+it("prints one letter on an option that was saved with its own", async () => {
+  const { arrange } = await import("@/server/ai/agent/documents/paper");
+  const paper = arrange({ title: "T", durationMin: 10 }, [{ type: "mcq_single", subjectName: "Maths", marks: 100, negative: 0, body: "2 + 2?", explanation: "4", answer: { options: [1] }, options: ["A. 3", "B. 4", "C. 5", "D. 6"] }], { type: "questions" });
+  expect(paper.questions[0].options).toEqual(["A. 3", "B. 4", "C. 5", "D. 6"]);
+});
