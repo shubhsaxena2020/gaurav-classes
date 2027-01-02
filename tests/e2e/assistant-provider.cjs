@@ -14,8 +14,10 @@ async function paper(system, last) {
   }
   await new Promise(resolve => setTimeout(resolve, Number(process.env.ASSISTANT_UI_PAPER_MS || 2500)));
   return { content: JSON.stringify([0, 1].map(() => {
-    const i = written++, w = words[i % words.length];
-    return { type: "mcq_single", body: `${w} ${i}${w} ${w}${i}: which number is ${i} more than ${w.length}?`, options: [String(w.length + i), String(i), String(w.length), "0"],
+    const i = written++;
+    // Four words picked by the number, so no two questions read alike to the repeat check.
+    const w = words[i % words.length], x = words[(i * 5 + 3) % words.length], y = words[Math.floor(i / words.length) % words.length];
+    return { type: "mcq_single", body: `${w}${i} ${x}${i} ${y}${i} ${x}${y}${i}: add ${i} and ${w.length}`, options: [String(w.length + i), String(i), String(w.length), "0"],
       answer: 0, explanation: "Add the two numbers.", topic: "Counting", difficulty: "easy", difficulty_reason: "One step." };
   })) };
 }
@@ -27,7 +29,7 @@ function answer(messages) {
   const text = last.content;
   const count = /(\d+) question long paper/i.exec(text);
   if (count) {
-    if (/failing/i.test(text)) failures = 16;
+    if (/failing/i.test(text)) failures = 20;
     const call = (id, name, args) => ({ id, type: "function", function: { name, arguments: JSON.stringify(args) } });
     return { content: null, tool_calls: [call("parts", "order_parts", { parts: [{ part: "Write the " + count[1] + " question paper", done: false, questions: Number(count[1]) }] }),
       call("paper", "create_paper", { batch: "Class 10 Morning", subject: "Maths", count: Number(count[1]) })] };

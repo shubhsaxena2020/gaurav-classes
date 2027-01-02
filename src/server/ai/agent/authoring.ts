@@ -10,6 +10,7 @@ import { workableBatches } from "../../access";
 import { Boundary, rosterNames } from "../boundary";
 import { generateTest, GenerateParams } from "../testgen/generate";
 import { editQuestion, getReviewTest } from "../testgen/review";
+import { StillWriting } from "../testgen/jobs";
 import { AssistantOffline, callModel } from "./call";
 import type { AgentStep, PaperCard } from "./events";
 import { attachment, notesPdf, paperMaterial } from "./files";
@@ -117,11 +118,22 @@ registerTool(defineTool({
     try {
       ctx.signal?.throwIfAborted();
       const workId = ctx.jobId ? stableId(ctx.jobId, settings.title, record.have) : undefined;
-      const result = await generateTest({ ...ctx, material, phase, checkedOnly: true,
+      // Continue pressed just after Stop finds the stopped attempt still finishing its last call: wait for it.
+      const until = ctx.deadline ? ctx.deadline - 90_000 : Date.now() + 60_000;
+      const write = () => generateTest({ ...ctx, material, phase, checkedOnly: true,
         extend: record.testId ? { testId: record.testId, placed: record.sections ?? [] } : undefined, budgetMs: ctx.deadline && Math.max(60_000, ctx.deadline - Date.now() - 45_000), onQuestion(n, body) {
         ctx.emit?.({ type: "step", step: { id: crypto.randomUUID(), agent: "Paper setter",
           label: "Question " + n + " of " + count, detail: body, status: "done" } });
       } }, { ...settings, workId });
+      let result;
+      while (!result) {
+        result = await write().catch(async error => {
+          if (!(error instanceof StillWriting) || Date.now() >= until) throw error;
+          await new Promise(resolve => setTimeout(resolve, 2000));
+          ctx.signal?.throwIfAborted();
+          return undefined;
+        });
+      }
       const review = await getReviewTest(ctx.db, ctx.scope, result.testId);
       const card = paperCard(review);
       finish("done");
@@ -142,7 +154,7 @@ registerTool(defineTool({
     } catch (error) {
       finish("failed");
       // A service that did not answer says nothing about the paper. The job counts those itself.
-      if (!(error instanceof AssistantOffline) || error.ours) record.empty++;
+      if (!ctx.signal?.aborted && !(error instanceof StillWriting) && (!(error instanceof AssistantOffline) || error.ours)) record.empty++;
       record.reason = error instanceof UserError ? error.message : "the writing did not finish.";
       throw error;
     }

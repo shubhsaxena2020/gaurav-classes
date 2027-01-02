@@ -12,6 +12,9 @@ export const JOB_LIMITS = { perUserHour: 8, centreHour: 40, centreRunning: 3, ce
 
 export type Reservation = { jobId: string; existing: { runId: string | null; testId: string | null } | null };
 
+/** The same work is still running in an earlier attempt. */
+export class StillWriting extends UserError {}
+
 export async function reserveGenerationJob(db: DB, a: { branchId: string; userId: string; workId?: string; useWeb: boolean; now?: Date }): Promise<Reservation> {
   const now = a.now ?? new Date();
   const hour = new Date(now.getTime() - 3600_000);
@@ -22,7 +25,7 @@ export async function reserveGenerationJob(db: DB, a: { branchId: string; userId
     if (a.workId) {
       [reuse] = await x.select().from(aiJobs).where(and(eq(aiJobs.userId, a.userId), eq(aiJobs.workId, a.workId)));
       if (reuse?.status === "done" && reuse.testId) return { jobId: reuse.id, existing: { runId: reuse.runId, testId: reuse.testId } };
-      if (reuse?.status === "running" && now.getTime() - reuse.createdAt.getTime() < JOB_LIMITS.staleRunningMs) throw new UserError("This test is already being generated. Wait for it to finish.");
+      if (reuse?.status === "running" && now.getTime() - reuse.createdAt.getTime() < JOB_LIMITS.staleRunningMs) throw new StillWriting("This test is already being generated. Wait for it to finish.");
     }
     const [c] = await x
       .select({

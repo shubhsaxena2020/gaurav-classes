@@ -73,7 +73,7 @@ const jobStatus = { running: "Working on your order", waiting: "Not finished yet
 /** The parts of a long order, ticked as each is really done. */
 function JobPanel({ job, busy, disabled, onContinue }: { job: NonNullable<Reply["job"]>; busy: boolean; disabled: boolean; onContinue: () => void }) {
   return <Card className="space-y-2 p-3" data-testid="assistant-job" data-status={job.status}>
-    <p className="text-sm font-semibold" role="status">{busy ? "Working on your order" : jobStatus[job.status]}</p>
+    <p className="text-sm font-semibold" role="status">{busy ? "Working on your order" : job.status === "done" && job.parts.some(x => !x.done) ? "Closed with parts still open. Ask for them again." : jobStatus[job.status]}</p>
     <ul className="space-y-1">{job.parts.map((p, i) => <li key={i} className="flex gap-2 text-sm">
       {p.done ? <CircleCheck className="mt-0.5 size-4 shrink-0 text-ok" aria-label="Done" /> : <Circle className="mt-0.5 size-4 shrink-0 text-muted" aria-label="Open" />}
       <span className="min-w-0">{p.part}{p.detail && <span className="block text-muted">{p.detail}</span>}</span>

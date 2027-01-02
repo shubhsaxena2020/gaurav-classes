@@ -31,10 +31,12 @@ const say = (content: string, ...toolCalls: ChatResult["toolCalls"]) => ({ conte
 
 /** Writes only `allowed` questions until told otherwise. The solver disagrees with the key of every question about a dragon. */
 function model(title: string, count: number) {
-  const state = { allowed: count, written: 0, planned: 0, answers: 0 };
+  const state = { allowed: count, written: 0, planned: 0, answers: 0, writing: 0, gate: undefined as Promise<void> | undefined };
   const llm: ChatLlm = { name: "demo", model: "demo", async chat(messages: ChatMessage[]) {
     const system = String(messages[0].content), last = String(messages.at(-1)!.content);
     if (system.startsWith("TASK:GENERATE")) {
+      state.writing++;
+      await state.gate;
       const ask = Number(/COUNT: (\d+)/.exec(last)![1]);
       const n = Math.min(ask, state.allowed - state.written);
       const items = Array.from({ length: Math.max(0, n) }, () => {
@@ -118,6 +120,32 @@ it("keeps the draft when stopped, and goes on from Continue", async () => {
   for (let i = 0; i < 3 && result.job?.status === "waiting"; i++) result = await continueTurn(later, clientId);
   expect(result.job).toMatchObject({ status: "done", parts: [{ done: true, detail: "10 of 10 questions" }] });
   expect(await drafts()).toHaveLength(before);
+}, 180_000);
+
+it("waits for the stopped attempt when Continue is pressed at once", async () => {
+  const { llm, state } = model("Fifth", 10);
+  state.allowed = 5;
+  const clientId = crypto.randomUUID(), ctx = { ...teacher, llm };
+  await runTurn({ ...ctx, turnMs: 38_000, clientId }, "Make a 10 question paper");
+  // The stopped attempt still uses up what it asked for, so there is room for both.
+  state.allowed = 40;
+  let open!: () => void;
+  state.gate = new Promise(done => { open = done; });
+  const seen = state.writing;
+  const first = continueTurn(ctx, clientId).catch(() => undefined);
+  while (state.writing === seen) await new Promise(done => setTimeout(done, 100));
+  const [held] = await db.select().from(s.aiJobs).where(eq(s.aiJobs.status, "running"));
+  await stopJob(db, ids.teacherMath, clientId);
+  open();
+  await first;
+  // The stopped attempt is still on record as writing for a few seconds, as when its last call is slow to return.
+  await db.update(s.aiJobs).set({ status: "running" }).where(eq(s.aiJobs.id, held.id));
+  const ends = setTimeout(() => { void db.update(s.aiJobs).set({ status: "failed" }).where(eq(s.aiJobs.id, held.id)).then(() => undefined); }, 6000);
+  let result = await continueTurn(ctx, clientId);
+  clearTimeout(ends);
+  for (let i = 0; i < 3 && result.job?.status === "waiting"; i++) result = await continueTurn(ctx, clientId);
+  expect(result.job).toMatchObject({ status: "done", parts: [{ done: true, detail: "10 of 10 questions" }] });
+  expect(result.text).not.toContain("already being generated");
 }, 180_000);
 
 it("takes result labels out of what a person reads", () => {
