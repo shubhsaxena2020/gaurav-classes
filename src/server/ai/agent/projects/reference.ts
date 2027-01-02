@@ -31,7 +31,7 @@ const en: Record<Skill, Reference> = {
       shortcut: { how: "Use units in place of fractions: the whole job is a number that both times divide.", care: "With alternate days, check the last day: the worker may need only part of it." },
       traps: [
         { trap: "Giving the whole time to a worker who left early.", fix: "Write the number of days beside each worker first." },
-        { trap: "Forgetting who starts when workers take turns.", fix: "Write the order day by day for the last two days." },
+        { trap: "Forgetting who starts when workers take turns.", fix: "Count the whole pairs of days first, then see whose turn the next day is." },
       ],
       summary: ["One stretch, one team", "Check that the parts add up to 1"],
       figure: { type: "table", head: ["Stretch", "Units a day", "Units"], rows: [["6 days, both", "5", "30"], ["10 days, Imran", "3", "30"]] },

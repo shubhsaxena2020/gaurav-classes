@@ -2263,6 +2263,8 @@ export const isSkill = (s: string): s is Skill => Object.hasOwn(SKILLS, s);
 /** Skills whose questions and lessons exist in Hindi too. */
 export const HINDI_SKILLS: Skill[] = ["ratio-share", "ratio-change", "average-basic", "average-change"];
 
+const NAMES = [...MEN, ...WOMEN, ...Object.values(HINDI_NAMES)];
+
 /**
  * One question of one type (the maker at `index`). The same seed gives the same question. `bodies` holds what the
  * book already has: no question twice, and no coded word twice.
@@ -2275,10 +2277,14 @@ export function draw(skill: Skill, index: number, seed: number, hindi: boolean, 
     if (!d || bodies.has(d.body)) continue;
     const words = d.body.match(/\b[A-Z]{4,}\b/g) ?? [];
     if (tries < 200 && words.some((w) => bodies.has("word:" + w))) continue;
+    // A question with no numbers in it is the same question under another name.
+    const shape = /\d/.test(d.body) ? null : "shape:" + NAMES.reduce((s, n) => s.replaceAll(n, "#"), d.body);
+    if (shape && tries < 200 && bodies.has(shape)) continue;
     const list = options(r, d);
     if (!list) continue;
     bodies.add(d.body);
     words.forEach((w) => bodies.add("word:" + w));
+    if (shape) bodies.add(shape);
     return {
       level: levelOf(KINDS[skill][index]),
       body: d.body,

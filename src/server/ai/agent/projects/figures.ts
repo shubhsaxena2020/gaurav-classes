@@ -360,6 +360,7 @@ export function drawFigure(ink: Ink, figure: Figure, x: number, y: number, w: nu
         // North is always the top of the page.
         ink.arrow(x + 10, y + 34, x + 10, y + 12, c.ink, 1.1, 5);
         ink.text("N", x + 7, y, 9, c.ink, true);
+        const numbered: { x: number; y: number; w: number }[] = [];
         figure.walks.forEach((walk, w2) => {
           const colour = w2 ? c.accent : c.ink;
           walk.slice(1).forEach((p, i) => {
@@ -368,15 +369,36 @@ export function drawFigure(ink: Ink, figure: Figure, x: number, y: number, w: nu
             const length = Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]);
             if (!figure.legs || !length) return;
             const upright = p[0] === q[0];
-            ink.text(String(length), (px(p) + px(q)) / 2 + (upright ? 4 : -5), (py(p) + py(q)) / 2 - (upright ? 6 : 13), 8, colour);
+            const n = { x: (px(p) + px(q)) / 2 + (upright ? 4 : -5), y: (py(p) + py(q)) / 2 - (upright ? 6 : 13), w: ink.width(String(length), 8) };
+            numbered.push(n);
+            ink.text(String(length), n.x, n.y, 8, colour);
           });
         });
         const start = figure.walks[0][0];
         ink.circle(px(start), py(start), 3.5, { fill: c.accent, stroke: c.ink });
-        ink.text("Start", px(start) - ink.width("Start", 8, true) - 5, py(start) - 2, 8, c.ink, true);
         const ends = figure.walks.map((walk) => walk.at(-1)!);
         const [from, to] = ends.length > 1 ? ends : [start, ends[0]];
         ink.line(px(from), py(from), px(to), py(to), c.ink, 0.8, 2.5);
+        // Start goes where no line and no length is: left of the dot, higher on the left, or on the right.
+        const wide = ink.width("Start", 8, true),
+          lines = [[from, to], ...figure.walks.flatMap((walk) => walk.slice(1).map((p, i) => [walk[i], p]))];
+        const free = ([lx, ly]: number[]) =>
+          !numbered.some((n) => n.x < lx + wide + 6 && n.x + n.w > lx - 6 && Math.abs(n.y - ly) < 8) &&
+          !lines.some(([p, q]) =>
+            Array.from({ length: 101 }, (_, i) => i / 100).some((t) => {
+              const sx = px(p) + (px(q) - px(p)) * t,
+                sy = py(p) + (py(q) - py(p)) * t;
+              // The dot itself is where every line from the start begins.
+              return Math.hypot(sx - px(start), sy - py(start)) > 5 && sx > lx && sx < lx + wide && sy > ly + 1 && sy < ly + 10;
+            }),
+          );
+        const places = [
+          [px(start) - wide - 5, py(start) - 2],
+          [px(start) - wide - 5, py(start) - 13],
+          [px(start) + 6, py(start) - 11],
+        ];
+        const [sx, sy] = places.find(free) ?? places[0];
+        ink.text("Start", sx, sy, 8, c.ink, true);
         ends.forEach((e, i) => {
           ink.circle(px(e), py(e), 3, { fill: c.ink });
           // On the far side of the last leg, so the word never sits on the path.

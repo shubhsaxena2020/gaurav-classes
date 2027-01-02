@@ -1,4 +1,5 @@
 import PDFDocument from "pdfkit";
+import { drawFigure } from "@/server/ai/agent/projects/figures";
 import { describe, expect, it } from "vitest";
 import { SKILLS, arrangements, derive, draw, judgeSyllogism, picture, random, relation, family, seatingPuzzle, walk, type Skill } from "@/server/ai/agent/projects/puzzles";
 
@@ -9,7 +10,7 @@ describe("puzzles the program writes", () => {
       let drawn = 0;
       for (let index = 0; index < SKILLS[skill].makers.length; index++)
         for (let seed = 0; seed < 3; seed++, drawn++) draw(skill, index, seed * 31 + index, false, bodies);
-      expect([...bodies].filter((b) => !b.startsWith("word:"))).toHaveLength(drawn);
+      expect([...bodies].filter((b) => !/^(word|shape):/.test(b))).toHaveLength(drawn);
     }
   }, 120_000);
 
@@ -24,6 +25,15 @@ describe("puzzles the program writes", () => {
       for (const c of p.clues) expect(arrangements(table, [c]).length).toBeGreaterThan(1);
     }
     expect(made).toBeGreaterThan(10);
+  });
+
+  it("does not ask the same question again under another name", () => {
+    const index = SKILLS.direction.makers.findIndex((_, i) => draw("direction", i, 1, false, new Set()).body.includes("shadow"));
+    for (let seed = 0; seed < 20; seed++) {
+      const bodies = new Set<string>();
+      const shapes = [0, 1, 2].map((n) => draw("direction", index, seed * 97 + n, false, bodies).body.replace(/\b(Aarav|Kabir|Rohan|Imran|Vikram|Manish|Deepak|Sameer|Harpreet|Joseph|Meera|Neha|Farida|Lakshmi|Pooja|Anjali|Kavya|Simran|Ritu|Sana)\b/g, "#"));
+      expect(new Set(shapes).size).toBe(shapes.length);
+    }
   });
 
   it("writes only letters the book's font can print", () => {
@@ -70,4 +80,20 @@ describe("puzzles the program writes", () => {
     expect(relation(p, 3, 7)).toBe("Aunt");
     expect(relation(p, 7, 2)).toBe("Son");
   });
+});
+
+it("keeps the word Start off the first legs of a walk", () => {
+  const words: { s: string; x: number; y: number; w: number }[] = [];
+  const ink = {
+    width: (s: string, p: number) => s.length * p * 0.5,
+    text: (s: string, x: number, y: number, p: number) => words.push({ s, x, y, w: s.length * p * 0.5 }),
+    arrow: () => {},
+    circle: () => {},
+    line: () => {},
+  };
+  const walk = [[0, 0], [0, -2], [-9, -2], [-9, -20], [15, -20]];
+  drawFigure(ink as never, { type: "path", walks: [walk], legs: true, caption: "" }, 0, 0, 300, { ink: "", accent: "", tint: "", soft: "" });
+  const start = words.find((w) => w.s === "Start")!;
+  for (const other of words.filter((w) => w !== start))
+    expect(other.x + other.w <= start.x || other.x >= start.x + start.w || Math.abs(other.y - start.y) >= 8, other.s).toBe(true);
 });
