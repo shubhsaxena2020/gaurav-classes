@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
+import type { PaperWork } from "./paper-work";
 import { z } from "zod";
 import { and, desc, eq, isNull } from "drizzle-orm";
-import { tests } from "@/db/schema";
+import { testQuestions, tests } from "@/db/schema";
 import { choice, unused } from "./optional";
 import { UserError } from "@/lib/errors";
 import { addChapter, addItem, getLibrary } from "../../content";
@@ -8,7 +10,7 @@ import { workableBatches } from "../../access";
 import { Boundary, rosterNames } from "../boundary";
 import { generateTest, GenerateParams } from "../testgen/generate";
 import { editQuestion, getReviewTest } from "../testgen/review";
-import { callModel } from "./call";
+import { AssistantOffline, callModel } from "./call";
 import type { AgentStep, PaperCard } from "./events";
 import { attachment, notesPdf, paperMaterial } from "./files";
 import { matchRank, resolveBatch } from "./resolve";
@@ -26,6 +28,12 @@ export function matchingBatches<T extends { name: string; programmeName: string 
   });
   const best = Math.max(1, ...ranked.map(r => r.score));
   return ranked.filter(r => r.score === best).map(r => r.batch);
+}
+
+/** The same job, draft and starting point give the same id, so a repeated request returns the draft already saved. */
+function stableId(...parts: unknown[]) {
+  const h = createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+  return [h.slice(0, 8), h.slice(8, 12), "4" + h.slice(13, 16), "8" + h.slice(17, 20), h.slice(20, 32)].join("-");
 }
 
 function paperCard(review: Awaited<ReturnType<typeof getReviewTest>>): PaperCard {
@@ -49,6 +57,8 @@ const paper = z.strictObject({
   difficulty: z.enum(["mixed", "easy", "medium", "hard"]).optional(),
   mix: GenerateParams.shape.mix, material: label.optional().describe("Title of saved study material. Attached files are read automatically."),
   instructions: z.string().max(700).optional(),
+  bilingual: z.boolean().optional().describe("Every question and option in English and Hindi"),
+  sections: unused(z.array(z.strictObject({ name: label.max(60), subject: unused(label.max(80)), count: z.number().int().min(1).max(60) })).max(8)).describe("Sections in the order the person gave, each with its count"),
 });
 
 registerTool(defineTool({
@@ -67,7 +77,7 @@ registerTool(defineTool({
     }
     if ("clarify" in b) return { kind: "clarify", ...b };
     if (!b.ok) throw new UserError(b.error);
-    const count = a.count ?? 10;
+    const count = a.sections?.length ? a.sections.reduce((n, s) => n + s.count, 0) : a.count ?? 10;
     const focus = a.topics?.join(", ") || a.subject || a.exam || b.value.programmeName;
     const savedTitle = ctx.attachments?.length ? undefined : a.material;
     const material = await paperMaterial(ctx, b.value.id, savedTitle);
@@ -75,32 +85,65 @@ registerTool(defineTool({
     const settings = GenerateParams.parse({
       batchId: b.value.id, title: [a.exam, focus, "test"].filter(Boolean).join(" · ").slice(0, 160),
       exam: a.exam, subject: a.subject, count, durationMin: a.minutes, difficulty: a.difficulty, mix: a.mix,
-      instructions: ["Focus on " + focus + ". Use original, concise four-option MCQs. Give a short worked solution.", a.instructions].filter(Boolean).join(" "),
+      sections: a.sections?.map(s => ({ name: s.name, subject: s.subject ?? "", count: s.count })),
+      instructions: ["Focus on " + focus + ". Use original, concise four-option MCQs. Give a short worked solution.", a.instructions,
+        a.bilingual ? "Write every body and every option as the English line, then a new line, then the same in Hindi (Devanagari). Keep the solution in English." : ""].filter(Boolean).join(" "),
     });
+    // The same call later in a job adds what is still missing to the same draft.
+    const args = JSON.stringify(a);
+    const papers = ctx.papers ??= [];
+    const work = papers.find(p => p.args === args) ?? papers.find(p => p.title === settings.title && p.have < p.asked);
+    if (work && work.have >= work.asked && work.testId) {
+      const review = await getReviewTest(ctx.db, ctx.scope, work.testId);
+      return { kind: "answer", card: paperCard(review), model: { title: work.title, questions: work.have, status: "already written and checked" } };
+    }
     let current: AgentStep | undefined;
     const finish = (status: "done" | "failed") => {
       if (current) ctx.emit?.({ type: "step", step: { ...current, status } });
     };
     const phase = (part: "setting" | "checking" | "saving") => {
       finish("done");
-      const [agent, label] = part === "setting" ? ["Paper setter", "Writing " + count + " questions"]
+      const done = work?.have ?? 0;
+      const [agent, label] = part === "setting" ? ["Paper setter", done ? "Writing questions " + (done + 1) + " to " + count + " of " + count : "Writing " + count + " questions"]
         : part === "checking" ? ["Checker", "Solving each question without the answer key"] : ["Paper setter", "Saving the hidden draft"];
       current = { id: crypto.randomUUID(), label, agent, status: "running" };
       ctx.emit?.({ type: "step", step: current });
     };
+    const record = work ?? { args, title: settings.title, asked: count, have: 0, corrections: [], doubts: [], empty: 0 } as PaperWork;
+    if (!work) papers.push(record);
+    // A draft the person deleted, or one dropped by Stop, is written afresh.
+    const draft = record.testId ? await getReviewTest(ctx.db, ctx.scope, record.testId).catch(() => undefined) : undefined;
+    if (!draft) Object.assign(record, { testId: undefined, have: 0, sections: [], fixed: [] });
     try {
       ctx.signal?.throwIfAborted();
-      const result = await generateTest({ ...ctx, material, phase, budgetMs: ctx.deadline && Math.max(60_000, ctx.deadline - Date.now() - 45_000), onQuestion(n, body) {
+      const workId = ctx.jobId ? stableId(ctx.jobId, settings.title, record.have) : undefined;
+      const result = await generateTest({ ...ctx, material, phase, checkedOnly: true,
+        extend: record.testId ? { testId: record.testId, placed: record.sections ?? [] } : undefined, budgetMs: ctx.deadline && Math.max(60_000, ctx.deadline - Date.now() - 45_000), onQuestion(n, body) {
         ctx.emit?.({ type: "step", step: { id: crypto.randomUUID(), agent: "Paper setter",
           label: "Question " + n + " of " + count, detail: body, status: "done" } });
-      } }, settings);
+      } }, { ...settings, workId });
       const review = await getReviewTest(ctx.db, ctx.scope, result.testId);
       const card = paperCard(review);
       finish("done");
-      return { kind: "answer", card, model: { title: card.title, batch: b.value.name, questions: card.questions.length, flagged: review.flagged, status: "hidden draft" },
+      const number = new Map(review.rows.map((r, i) => [r.body, i + 1]));
+      const fixed = [...record.fixed ?? [], ...result.fixed ?? []];
+      // Numbers can move when a section gets more questions, so they are read from the saved draft every time.
+      const bank = await ctx.db.select({ id: testQuestions.questionId, body: testQuestions.body }).from(testQuestions).where(eq(testQuestions.testId, result.testId));
+      Object.assign(record, { testId: result.testId, title: card.title, have: card.questions.length, sections: result.placed ?? record.sections, fixed,
+        empty: card.questions.length > record.have ? 0 : record.empty + 1,
+        reason: card.questions.length < count ? result.notes.join(" ") || "the writing stopped before the rest." : undefined,
+        corrections: fixed.map(f => "question " + number.get(bank.find(q => q.id === f.id)?.body ?? "") + ", key " + f.from + " changed to " + f.to),
+        doubts: review.rows.flatMap((r, i) => r.flagged ? [i + 1] : []) });
+      const left = count - card.questions.length;
+      return { kind: "answer", card, model: { title: card.title, batch: b.value.name, questions: card.questions.length, ordered: count, flagged: review.flagged, status: "hidden draft",
+        checked: "Every saved answer was already solved again without the key, so no other check is needed.", corrected: record.corrections,
+        ...left ? { still_missing: left, next: "The remaining questions are added to this same draft automatically. Do not make files from it yet." } : {} },
         summary: `Draft ready for ${b.value.name}. ${card.questions.length} of ${count} questions, ${card.minutes} minutes. ${review.flagged ? "Review " + review.flagged + " flagged question(s) before publishing." : "Review it before publishing."} Students cannot see it yet.` };
     } catch (error) {
       finish("failed");
+      // A service that did not answer says nothing about the paper. The job counts those itself.
+      if (!(error instanceof AssistantOffline) || error.ours) record.empty++;
+      record.reason = error instanceof UserError ? error.message : "the writing did not finish.";
       throw error;
     }
   },

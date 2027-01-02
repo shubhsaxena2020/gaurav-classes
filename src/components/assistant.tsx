@@ -4,7 +4,7 @@ import { clientId } from "@/lib/client-id";
 import dynamic from "next/dynamic";
 import { memo, useEffect, useRef, useState } from "react";
 import Link from "@/components/ui/link";
-import { Pencil, ArrowDown, ArrowUpRight, BookOpen, ChartColumn, ClipboardCheck, ClipboardList, Clock3, GraduationCap, History, IndianRupee, MessageSquarePlus, NotebookText, Paperclip, Sparkles, Users, type LucideIcon } from "lucide-react";
+import { Pencil, ArrowDown, ArrowUpRight, BookOpen, ChartColumn, ClipboardCheck, ClipboardList, Clock3, GraduationCap, History, IndianRupee, MessageSquarePlus, NotebookText, Paperclip, Circle, CircleCheck, Sparkles, Users, type LucideIcon } from "lucide-react";
 import type { ChatCard } from "@/server/ai/agent/loop";
 import type { Role } from "@/lib/permissions";
 import { Button, Card } from "@/components/ui";
@@ -65,6 +65,21 @@ function ChoicesCard({ c, onPick, disabled }: { c: Extract<ChatCard, { type: "ch
       </div>
     </Card>
   );
+}
+
+const jobStatus = { running: "Working on your order", waiting: "Not finished yet", stopped: "Stopped. What was finished is kept.", done: "Order finished",
+  limit: "This order reached its limit. Ask for what is open as a new order." };
+
+/** The parts of a long order, ticked as each is really done. */
+function JobPanel({ job, busy, disabled, onContinue }: { job: NonNullable<Reply["job"]>; busy: boolean; disabled: boolean; onContinue: () => void }) {
+  return <Card className="space-y-2 p-3" data-testid="assistant-job" data-status={job.status}>
+    <p className="text-sm font-semibold" role="status">{busy ? "Working on your order" : jobStatus[job.status]}</p>
+    <ul className="space-y-1">{job.parts.map((p, i) => <li key={i} className="flex gap-2 text-sm">
+      {p.done ? <CircleCheck className="mt-0.5 size-4 shrink-0 text-ok" aria-label="Done" /> : <Circle className="mt-0.5 size-4 shrink-0 text-muted" aria-label="Open" />}
+      <span className="min-w-0">{p.part}{p.detail && <span className="block text-muted">{p.detail}</span>}</span>
+    </li>)}</ul>
+    {!busy && (job.status === "waiting" || job.status === "stopped") && <Button type="button" disabled={disabled} onClick={onContinue}>Continue</Button>}
+  </Card>;
 }
 
 const offlineMessage = "AI is offline right now. Your message will stay here.";
@@ -164,7 +179,8 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
     if (!waiting || thread === undefined || status !== null) return;
     return watchReply(() => openChat(thread), next => {
       const tail = next.at(-1);
-      if (tail?.working) { setNotice(""); return false; }
+      // A running order is shown as it grows.
+      if (tail?.working) { setNotice(""); if (tail.role === "assistant") setMsgs(next); return false; }
       setMsgs(next);
       if (tail?.role === "assistant") channel.current?.postMessage(thread);
       setNotice(!tail ? "This chat is no longer available." : tail.role === "user" && !tail.stopped ? "The reply was interrupted. Edit your message to try again." : "");
@@ -177,15 +193,18 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
 
   const activeId = useRef("");
   async function stopTurn() {
-    const id = waiting ?? activeId.current;
+    const last = msgs.at(-1);
+    const id = waiting ? last?.role === "assistant" && last.job ? last.job.id : waiting : activeId.current;
     if (!id) return;
     request.current?.abort();
     if (thread !== undefined) running.current.delete(thread);
     request.current = null;
     activeId.current = "";
     setStreaming(false);
-    setMsgs(prev => prev.map(m => m.id !== id ? m : m.role === "user" ? { ...m, stopped: true, working: false } :
-      { ...m, cards: m.cards.filter(c => c.type !== "preview" && c.type !== "paper"), steps: [], suggestions: [], stopped: true }));
+    // A long order keeps its hidden drafts, so that Continue can finish them.
+    setMsgs(prev => prev.map(m => m.id !== id && !(m.role === "assistant" && m.job?.id === id) ? m : m.role === "user" ? { ...m, stopped: true, working: false } :
+      { ...m, cards: m.cards.filter(c => c.type !== "preview" && (!!m.job || c.type !== "paper")), steps: [], suggestions: [], stopped: true, working: false,
+        job: m.job && { ...m.job, status: "stopped" as const, auto: false } }));
     setFocus(n => n + 1);
     try {
       const response = await fetch("/api/assistant/turn", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -243,6 +262,58 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
     }, expired => { if (expired) setNotice("Couldn’t check for a saved reply. Reopen this chat to check again."); });
   }, [interrupted, pending, status, thread]);
 
+  function updater(msgId: string, conversation: string, controller: AbortController) {
+    return (next: Reply) => {
+      if (controller.signal.aborted) return;
+      const replace = (prev: Msg[]) => prev.map((m): Msg => m.id === msgId ? { ...next, id: msgId, role: "assistant" } : m);
+      if (controller === request.current) setMsgs(replace);
+      const saved = cache.current.get(conversation);
+      if (saved) cache.current.set(conversation, replace(saved));
+    };
+  }
+
+  // Carries a long order on without the person typing, one request at a time, in the same answer.
+  async function goOn(reply: Reply, conversation: string, controller: AbortController, update: (next: Reply) => void) {
+    while (!controller.signal.aborted && !reply.error && reply.job?.status === "waiting" && reply.job.auto) {
+      update(reply);
+      await new Promise(done => setTimeout(done, 2000));
+      if (controller.signal.aborted) break;
+      reply = await requestTurn("", [], controller.signal, update, reply.job.id, [], conversation, reply, undefined, reply.job.id);
+    }
+    return reply;
+  }
+
+  async function carryOn(msgId: string, from: Reply) {
+    if (!from.job || thread === undefined || disabled || request.current) return;
+    const conversation = thread, jobId = from.job.id, controller = new AbortController();
+    running.current.set(conversation, { id: jobId, controller });
+    request.current = controller;
+    activeId.current = jobId;
+    const update = updater(msgId, conversation, controller);
+    setStreaming(true);
+    setNotice("");
+    try {
+      let reply: Reply = await requestTurn("", [], controller.signal, update, jobId, [], conversation, from, undefined, jobId);
+      reply = await goOn(reply, conversation, controller, update);
+      if (controller.signal.aborted) return;
+      // Refused or cut off: what the server holds is what is true.
+      if (reply.error) {
+        const next = await openChat(conversation);
+        if (controller !== request.current) return;
+        setMsgs(next);
+        setNotice(reply.error);
+      } else update(reply);
+      channel.current?.postMessage(conversation);
+    } finally {
+      if (running.current.get(conversation)?.controller === controller) running.current.delete(conversation);
+      if (controller === request.current) {
+        activeId.current = "";
+        request.current = null;
+        setStreaming(false);
+      }
+    }
+  }
+
   async function send(prompt?: string, retryLast = false, activity?: string) {
     const previous = thread === undefined ? undefined : retries.current.get(thread);
     const message = (retryLast && previous ? previous.message : prompt ?? text).trim();
@@ -260,13 +331,7 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
     request.current = controller;
     activeId.current = id;
     const { signal } = controller;
-    const update = (next: Reply) => {
-      if (signal.aborted) return;
-      const replace = (prev: Msg[]) => prev.map((m): Msg => m.id === id ? { ...next, id, role: "assistant" } : m);
-      if (controller === request.current) setMsgs(replace);
-      const saved = cache.current.get(conversation);
-      if (saved) cache.current.set(conversation, replace(saved));
-    };
+    const update = updater(id, conversation, controller);
     follow.current = true;
     setAway(false);
     setStreaming(true);
@@ -275,12 +340,17 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
     if (resume) setMsgs(prev => prev.map(m => m.id === id && m.role === "assistant" ? { ...m, error: undefined, offline: false } : m));
     else setMsgs(prev => [...prev, { id: id + "-user", role: "user", content: message, files: attached.map(f => f.name) }, { ...emptyReply, role: "assistant", id }]);
     try {
-      const reply = await requestTurn(message, attached, signal, update, id, attachments, conversation, resume ? previous.reply : undefined, activity);
+      let reply: Reply = await requestTurn(message, attached, signal, update, id, attachments, conversation, resume ? previous.reply : undefined, activity);
+      reply = await goOn(reply, conversation, controller, update);
       if (signal.aborted) return;
       update(reply);
       if (!reply.error && !reply.offline) void import("./assistant-history").catch(() => {});
       if (!reply.offline && !reply.error) channel.current?.postMessage(conversation);
-      if (reply.offline || reply.error) {
+      // A long order is kept by the server. It is continued from its job, never sent again.
+      if (reply.job && reply.error) {
+        const next = await openChat(conversation);
+        if (controller === request.current) { setMsgs(next); setNotice(reply.error); }
+      } else if (reply.offline || reply.error) {
         retries.current.set(conversation, { reply, id, message, files: attached, attachments });
         if (controller !== request.current) return;
         setText(current => current || message);
@@ -404,6 +474,7 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
             <div key={m.id} className="space-y-3" data-testid="assistant-reply" data-offline={m.offline || undefined}>
               {m.stopped && <p className="text-sm text-muted">Stopped.</p>}
               {pending && m === last && <WorkSteps steps={m.steps} pending />}
+              {m.job && !!m.job.parts.length && <JobPanel job={m.job} busy={pending && m === last} disabled={disabled} onContinue={() => carryOn(m.id, m)} />}
               {m.content && <Answer text={m.content} cards={m.cards} role={role} question={msgs[index - 1]?.role === "user" ? msgs[index - 1].content : undefined} standalone={!m.cards.length && !m.error && !m.stopped && (!pending || m !== last)} />}
               {m.cards.map((c, i) => c.type === "result" ? <ResultCard key={i} c={c} />
                 : c.type === "preview" ? <PreviewCard role={role} key={c.actionId} c={c} settled={settled[c.actionId]} onSettled={onSettled} />
@@ -412,7 +483,7 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
               <div className="flex flex-wrap items-center gap-3">
               {(!pending || m !== last) && <WorkSteps steps={m.steps} seconds={m.seconds} pending={false} />}
               {m.content && !m.offline && (!pending || index !== msgs.length - 1) && <CopyAnswer content={m.content} cards={m.cards} role={role} question={msgs[index - 1]?.role === "user" ? msgs[index - 1].content : undefined} />}
-              {m === last && !pending && lastUser && !m.stopped && !m.cards.some(c => c.type === "preview" || c.type === "paper") &&
+              {m === last && !pending && lastUser && !m.stopped && !m.job && !m.cards.some(c => c.type === "preview" || c.type === "paper") &&
                 (!lastUser.files?.length || !!m.error || !!m.offline) && <Button variant="ghost" disabled={disabled} onClick={() => {
                   if (m.error || m.offline) void send(undefined, true);
                   else void send(lastUser.content);
