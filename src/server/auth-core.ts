@@ -2,7 +2,7 @@ import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { DEMO_PASSWORD, hasPilotAccess } from "./demo-access";
 import type { DB } from "@/db";
-import { authThrottle, userBranches, users } from "@/db/schema";
+import { authThrottle, userBranches, userSessions, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { normalizePhone } from "@/lib/phone";
 import { LOCKOUT_MINUTES, LOCKOUT_THRESHOLD } from "@/lib/security";
@@ -24,14 +24,18 @@ export type LoginResult = { ok: true; user: AuthedUser } | { ok: false; error: s
 let dummyHash: string | null = null;
 const getDummyHash = () => (dummyHash ??= bcrypt.hashSync("not-a-real-password", 10));
 
-export async function loadAuthedUser(db: DB, userId: string): Promise<AuthedUser | null> {
-  // Both reads need only the id, so they go out together: one database round trip fewer on every request.
-  const [u, rows] = await Promise.all([
-    db.query.users.findFirst({ where: and(eq(users.id, userId), isNull(users.deletedAt)) }),
-    db.select({ b: userBranches.branchId }).from(userBranches).where(eq(userBranches.userId, userId)),
-  ]);
-  if (!u || !u.active) return null;
-  return { id: u.id, name: u.name, role: u.role, phone: u.phone, email: u.email, sessionVersion: u.sessionVersion, branchIds: rows.map((r) => r.b) };
+export async function loadAuthedUser(db: DB, userId: string, sessionId?: string): Promise<AuthedUser | null> {
+  // Validate the session and read current permissions in one snapshot. Never load the password hash.
+  const [user] = await db.select({
+    id: users.id, name: users.name, role: users.role, phone: users.phone, email: users.email,
+    sessionVersion: users.sessionVersion,
+    branchIds: sql<string[]>`array(select ub.branch_id from ${userBranches} ub where ub.user_id = users.id)`,
+  }).from(users).where(and(
+    eq(users.id, userId), eq(users.active, true), isNull(users.deletedAt),
+    sessionId === undefined ? undefined : sql`exists (select from ${userSessions} s where s.id = ${sessionId}::uuid
+      and s.user_id = ${users.id} and s.revoked_at is null)`,
+  ));
+  return user ?? null;
 }
 
 /** One answer for a wrong password, an unknown account, an inactive account and a locked or throttled one, so the response says nothing about which accounts exist. */

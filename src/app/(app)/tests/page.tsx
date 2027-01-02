@@ -12,9 +12,11 @@ export const dynamic = "force-dynamic";
 
 const PHASE = { draft: ["neutral", "Draft (hidden)"], upcoming: ["brand", "Scheduled"], open: ["ok", "Open now"], closed: ["warn", "Closed"] } as const;
 
-export default async function TestsPage() {
+export default async function TestsPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
+  const n = Number((await searchParams).page);
+  const page = Number.isSafeInteger(n) && n > 0 && n < 1_000_000 ? n : 1;
   const user = await requirePath("/tests");
-  const rows = await listTests(await getDb(), scopeOf(user));
+  const rows = await listTests(await getDb(), scopeOf(user), new Date(), page);
   return (
     <>
       <PageHeader
@@ -41,7 +43,7 @@ export default async function TestsPage() {
         <EmptyState title="No tests yet" body="Add questions to the bank, then build your first test." action={<LinkButton href="/tests/new">New test</LinkButton>} />
       ) : (
         <Card className="divide-y divide-line overflow-hidden" data-testid="test-list">
-          {rows.map((t) => {
+          {rows.slice(0, 25).map((t) => {
             const [tone, label] = PHASE[t.phase];
             return (
               <div key={t.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4">
@@ -68,6 +70,10 @@ export default async function TestsPage() {
           })}
         </Card>
       )}
+      {(page > 1 || rows.length > 25) && <nav aria-label="Test pages" className="mt-4 flex gap-5 text-sm font-bold text-brand">
+        {page > 1 && <Link href={`/tests?page=${page - 1}`}>Previous</Link>}
+        {rows.length > 25 && <Link href={`/tests?page=${page + 1}`}>Next</Link>}
+      </nav>}
     </>
   );
 }

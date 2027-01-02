@@ -4,10 +4,12 @@ import { getDb } from "@/db";
 import { removeAnnouncementAction, republishAnnouncementAction } from "@/actions/comms";
 import { requirePath, scopeOf } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
-import { listBranches } from "@/server/branches";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { branches as centres, programmes as courses } from "@/db/schema";
+import { branchCond } from "@/server/scope";
+import { rowsOf } from "@/server/rows";
 import { workableBatches } from "@/server/access";
 import { ANNOUNCEMENT_CATEGORIES, CATEGORY_LABEL, listStaffAnnouncements, readCountsFor, type AnnouncementCategory, type ReadCounts } from "@/server/announcements";
-import { listProgrammes } from "@/server/academic";
 import { AnnouncementForm } from "@/components/comms-forms";
 import { ActionForm, Badge, Button, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
 
@@ -23,14 +25,24 @@ export default async function AnnouncementsPage({ searchParams }: { searchParams
   const user = await requirePath("/announcements");
   const db = await getDb();
   const scope = scopeOf(user);
-  const [list, batches, branches, programmes] = await Promise.all([listStaffAnnouncements(db, scope, { category, includeExpired: showExpired, q: q || undefined }), workableBatches(db, scope), listBranches(db, scope, { includeInactive: false }), listProgrammes(db, scope, { includeInactive: false })]);
+  const [list, batches, options] = await Promise.all([
+    listStaffAnnouncements(db, scope, { category, includeExpired: showExpired, q: q || undefined }),
+    workableBatches(db, scope),
+    db.execute(sql`
+      select (select json_agg(json_build_object('id',id,'name',name) order by name) from ${centres}
+        where ${and(isNull(centres.deletedAt), branchCond(scope, centres.id), eq(centres.active, true))}) as branches,
+        (select json_agg(json_build_object('id',id,'name',name) order by name) from ${courses}
+        where ${and(isNull(courses.deletedAt), eq(courses.active, true))}) as programmes`),
+  ]);
+  type Choice = { id: string; name: string };
+  const [{ branches, programmes }] = rowsOf<{ branches: Choice[] | null; programmes: Choice[] | null }>(options);
   const counts = await readCountsFor(db, list.map((a) => a.id));
   return (
     <>
       <PageHeader title="Announcements" subtitle="Post a notice and check how many people have opened it." actions={<LinkButton href="/announcements/whatsapp" variant="secondary"><MessageCircle className="size-4" aria-hidden /> WhatsApp lists</LinkButton>} />
       <div className="grid gap-6 xl:grid-cols-[minmax(0,28rem)_minmax(0,1fr)]">
         {batches.length || user.role !== "teacher" ? (
-          <AnnouncementForm role={user.role} branches={branches.map((b) => ({ id: b.id, name: b.name }))} batches={batches.map((b) => ({ id: b.id, name: b.name, branchName: b.branchName }))} programmes={programmes.map((p) => ({ id: p.id, name: p.name }))} />
+          <AnnouncementForm role={user.role} branches={branches ?? []} batches={batches.map((b) => ({ id: b.id, name: b.name, branchName: b.branchName }))} programmes={programmes ?? []} />
         ) : (
           <EmptyState title="No batches" body="You are not assigned to any batch yet." />
         )}

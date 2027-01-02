@@ -3,10 +3,12 @@ import { requirePage, scopeOf } from "@/lib/auth";
 import { kickLiveChecks } from "@/server/kick";
 import { can, ROLE_LABEL } from "@/lib/permissions";
 import { getT } from "@/lib/locale";
-import { countPendingRequests } from "@/server/admissions";
-import { pendingNoteCount } from "@/server/notes";
-import { bellFeed } from "@/server/notifications";
-import { pendingRequestCount } from "@/server/requests";
+import { sql } from "drizzle-orm";
+import { rowsOf } from "@/server/rows";
+import { pendingAdmissions } from "@/server/admissions";
+import { pendingNotes as pendingNotesQuery } from "@/server/notes";
+import { bellFeed, bellFeedSql, type BellFeed } from "@/server/notifications";
+import { pendingRequestsSql } from "@/server/requests";
 import { cookies } from "next/headers";
 import { AppShell, type NavItem } from "@/components/shell";
 import type { PaletteAction } from "@/components/shell/command-palette";
@@ -25,7 +27,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const sample = user.email?.endsWith("@demo.gauravclasses.test") ?? false;
 
   const db = await getDb();
-  const inbox = bellFeed(db, user.id);
 
   // Students and parents get the phone-first layout with a bottom tab bar.
   if (user.role === "student" || user.role === "parent") {
@@ -52,7 +53,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         ? [...tabs.map((x) => ({ href: x.href, label: x.label, icon: x.icon })), { href: "/learn/fees", label: t("tab.fees"), icon: "fees" as const }, { href: "/classes", label: "Live classes", icon: "classes" as const }, { href: "/learn/notes", label: "My notes", icon: "notes" as const }, { href: "/requests", label: "Requests", icon: "requests" as const }, { href: "/inbox", label: "Inbox", icon: "inbox" as const }, ...R3_FAMILY_LINKS]
         : [...tabs.map((x) => ({ href: x.href, label: x.label, icon: x.icon })), { href: "/requests", label: "Requests", icon: "requests" as const }, { href: "/inbox", label: "Inbox", icon: "inbox" as const }, ...R3_FAMILY_LINKS];
     return (
-      <MobileShell initial={await inbox} tabs={tabs} rail={rail} user={{ name: user.name, roleLabel: ROLE_LABEL[user.role] }} labels={{ tagline: sample ? "Sample data" : "", signOut: t("common.signOut"), menu: t("common.menu") }}>
+      <MobileShell initial={await bellFeed(db, user.id)} tabs={tabs} rail={rail} user={{ name: user.name, roleLabel: ROLE_LABEL[user.role] }} labels={{ tagline: sample ? "Sample data" : "", signOut: t("common.signOut"), menu: t("common.menu") }}>
         {children}
         {can(user.role, "assistant.use") && <AssistantDock name={user.name} role={user.role} />}
       </MobileShell>
@@ -61,14 +62,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   const scope = scopeOf(user);
 
-  // One round of queries in parallel (the pool has several connections): the shell is on every page, so it must stay cheap.
-  const narrowed = scope;
-  const [pending, pendingNotes, pendingRequests, feed] = await Promise.all([
-    can(user.role, "admissions.manage") ? countPendingRequests(db, narrowed) : 0,
-    can(user.role, "notes.review") ? pendingNoteCount(db, narrowed) : 0,
-    can(user.role, "requests.decide") ? pendingRequestCount(db, narrowed) : 0,
-    inbox,
-  ]);
+  // Use the same permission and visibility predicates as the individual queues.
+  const badges = await db.execute(sql`
+    select row_to_json(f) as inbox,
+      ${can(user.role, "admissions.manage") ? pendingAdmissions(db, scope) : sql`0`} as admissions,
+      ${can(user.role, "notes.review") ? pendingNotesQuery(db, scope) : sql`0`} as notes,
+      ${can(user.role, "requests.decide") ? sql`(${pendingRequestsSql(scope)})` : sql`0`} as requests
+    from (${bellFeedSql(user.id)}) f`);
+  const [{ admissions: pending, notes: pendingNotes, requests: pendingRequests, inbox }] =
+    rowsOf<{ admissions: number; notes: number; requests: number; inbox: Omit<BellFeed, "userId"> }>(badges);
+  const feed = { ...inbox, userId: user.id };
   const defaultRail = (await cookies()).get("gc_nav")?.value === "rail";
   const items: NavItem[] = [];
   if (can(user.role, "dashboard.view")) items.push({ href: "/dashboard", label: t("nav.dashboard"), icon: "dashboard", section: t("nav.section.manage") });
