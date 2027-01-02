@@ -348,7 +348,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
       runHarness(box, { ...toolCtx, boundary, branchId: mctx.branchId }, history, defs,
         async (name, args) => { const result = await invoke(name, args); read.push(result); return result; }, cards));
     // The sandbox's reply is held to the same rule as any other: what it states must be in what was read or typed.
-    final = vetted(final, [...read, ...verified, earlier(history), preferences, ...files],
+    final = vetted(final, [...read, verified.join(" "), earlier(history), preferences, ...files],
       [text, ...toolCtx.recentUserText ?? []].join("\n"), [], now, branches.map(b => b.name), boundary) || UNVERIFIED;
     const outcome = cards.some(c => c.type === "preview") ? "preview" : toolCtx.denied ? "denied" : "answer";
     await ctx.db.transaction(async raw => {
