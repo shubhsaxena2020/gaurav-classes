@@ -13,11 +13,15 @@ export type Piece = {
   anchor?: string;
   /** room that must remain under this piece on the same page */
   need?: number;
+  /** a box or picture that may move up to fill a gap an unbreakable block left */
+  float?: boolean;
+  /** set on every strip of a block that must stay whole, for the page check */
+  block?: object;
   /** text that must be found on the printed page */
   mark?: string;
   draw: (x: number, y: number) => void;
 };
-export type Style = { ink: Ink; t: Theme; pt: number };
+export type Style = { ink: Ink; t: Theme; pt: number; hindi?: boolean };
 const LETTERS = "ABCD";
 
 function lines(s: Style, list: Line[], pt: number, color: string, bold: boolean, indent: number, gap = 0): Piece[] {
@@ -63,6 +67,7 @@ function boxed(
   w: number,
   look: { fill: string; rail: string; label: string },
   body: { h: number; keep?: boolean; space?: number; draw: (x: number, y: number) => void }[],
+  whole = false,
 ): Piece[] {
   const { ink, t } = s,
     classic = t.family === "classic";
@@ -113,12 +118,75 @@ function boxed(
     },
   };
   strips[strips.length - 1].keep = true;
+  // A whole box (a solved example) never breaks over two columns or pages.
+  if (whole) for (const strip of strips) strip.keep = true;
   return [head, ...strips, foot];
 }
 
 export function compile(s: Style, block: Block, w: number): Piece[] {
+  const pieces = build(s, block, w);
+  // Solved examples and questions are the blocks the page check watches.
+  if (["example", "mcq", "solution", "passage"].includes(block.t)) for (const piece of pieces) piece.block = block;
+  return pieces;
+}
+
+function build(s: Style, block: Block, w: number): Piece[] {
   const { ink, t, pt } = s;
   switch (block.t) {
+    case "chapter": {
+      const n = String(block.chapter + 1),
+        label = (s.hindi ? "अध्याय " : "Chapter ") + n,
+        title = wrap(ink, block.title, w - 70, pt + 8, true),
+        band = textHeight(title, pt + 8) + pt * 1.6 + 18,
+        learn = block.learn.map((item) => wrap(ink, item, w - 20, pt - 0.4));
+      const heading = s.hindi ? "इस अध्याय के बाद आप कर सकेंगे" : "By the end of this chapter you can";
+      const list = learn.reduce((a, l) => a + textHeight(l, pt - 0.4) + 3, pt * 1.7);
+      return [
+        {
+          h: band + 10 + list,
+          gap: 6,
+          keep: true,
+          anchor: "chapter" + block.chapter,
+          mark: block.title,
+          draw(x, y) {
+            if (t.family === "classic") {
+              ink.rect(x, y, w, band, { stroke: t.ink, width: 1.4 });
+              ink.rect(x + 3, y + 3, w - 6, band - 6, { stroke: t.accent, width: 0.6 });
+            } else {
+              ink.rect(x, y, w, band, { fill: t.family === "exam" ? t.ink : t.tint }, t.family === "studio" ? 10 : 0);
+              ink.rect(x, y + band - 5, w, 5, { fill: t.accent });
+            }
+            const dark = t.family === "exam";
+            ink.text(label, x + 12, y + 8, pt, dark ? t.accent : t.ink, true);
+            drawLines(ink, title, x + 12, y + 8 + pt * 1.6, pt + 8, dark ? "#FFFFFF" : t.ink, true);
+            ink.text(n, x + w - 14 - ink.width(n, pt * 3, true), y + band / 2 - pt * 2.4, pt * 3, dark ? t.accent : t.ink, true);
+            let cy = y + band + 10;
+            ink.text(heading, x, cy, pt - 0.4, t.ink, true);
+            cy += pt * 1.7;
+            for (const item of learn) {
+              ink.rect(x + 2, cy + pt * 0.35, pt * 0.7, pt * 0.7, { stroke: t.ink, width: 1 }, 1.5);
+              drawLines(ink, item, x + 18, cy, pt - 0.4, t.body);
+              cy += textHeight(item, pt - 0.4) + 3;
+            }
+          },
+        },
+      ];
+    }
+    case "passage": {
+      const pieces = boxed(
+        s,
+        w,
+        { fill: t.soft, rail: t.ink, label: block.label },
+        wrap(ink, block.text, w - 26, pt - 0.4).map((line) => ({
+          h: leading(line, pt - 0.4),
+          draw: (x: number, y: number) => void drawLines(ink, [line], x, y, pt - 0.4, t.body),
+        })),
+        true,
+      );
+      // The text goes with its first question.
+      pieces[pieces.length - 1].keep = true;
+      return pieces;
+    }
     case "p":
       return lines(s, wrap(ink, block.text, w, pt), pt, t.body, false, 0, 6);
     case "head": {
@@ -129,7 +197,7 @@ export function compile(s: Style, block: Block, w: number): Piece[] {
           h,
           gap: 16,
           keep: true,
-          need: 200,
+          need: 60,
           draw(x, y) {
             drawLines(ink, list, x, y, pt + 2, t.ink, true, t.family === "classic" ? "center" : "left", w);
             ink.line(x, y + h - 2, x + w, y + h - 2, t.accent, 1.5);
@@ -193,7 +261,7 @@ export function compile(s: Style, block: Block, w: number): Piece[] {
         trap: { fill: "#FCEDEB", rail: "#A3322B" },
       }[block.tone];
       const size = block.tone === "idea" ? pt - 1.2 : pt - 0.2;
-      return boxed(
+      const pieces = boxed(
         s,
         w,
         { ...look, label: block.label },
@@ -205,7 +273,10 @@ export function compile(s: Style, block: Block, w: number): Piece[] {
             draw: (x: number, y: number) => void drawLines(ink, [line], x, y, size, t.body, block.tone === "rule"),
           })),
         ),
+        block.tone !== "idea",
       );
+      if (block.tone === "fast" || block.tone === "trap") for (const piece of pieces) piece.float = true;
+      return pieces;
     }
     case "example": {
       const inner = w - 24,
@@ -243,7 +314,7 @@ export function compile(s: Style, block: Block, w: number): Piece[] {
           },
         },
       ];
-      const pieces = boxed(s, w, { fill: "#F8F9FB", rail: t.accent === "#F2A516" ? "#14284B" : t.ink, label }, body);
+      const pieces = boxed(s, w, { fill: "#F8F9FB", rail: t.accent === "#F2A516" ? "#14284B" : t.ink, label }, body, true);
       const head = pieces[0],
         draw = head.draw.bind(head);
       head.draw = (x, y) => {
@@ -256,7 +327,7 @@ export function compile(s: Style, block: Block, w: number): Piece[] {
     case "figure": {
       const inner = Math.min(w - 12, 330),
         h = drawFigure(ink, block.figure, 0, 0, inner, t, false) + 10;
-      return [{ h, gap: 8, draw: (x, y) => void drawFigure(ink, block.figure, x + (w - inner) / 2, y + 5, inner, t) }];
+      return [{ h, gap: 8, float: true, draw: (x, y) => void drawFigure(ink, block.figure, x + (w - inner) / 2, y + 5, inner, t) }];
     }
     case "level": {
       return [
@@ -281,6 +352,7 @@ export function compile(s: Style, block: Block, w: number): Piece[] {
         {
           h: qh + choices.h + 4,
           gap: 11,
+          keep: block.keep,
           mark: block.n + ".",
           draw(x, y) {
             ink.text(block.n + ".", x, y - pt * 0.08, pt, t.ink, true);

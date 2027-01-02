@@ -1,7 +1,7 @@
 import { Document, HeadingLevel, ImageRun, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from "docx";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import sharp from "sharp";
-import type { Book } from "./author";
+import { generate, type Book } from "./author";
 import type { Face } from "./covers";
 import { drawFigure, type Figure } from "./figures";
 import { Ink } from "./ink";
@@ -37,6 +37,10 @@ function flat(block: Block, book: Book): { text: string; bold?: boolean; heading
   const w = words(book.spec.hindi);
   const line = (text: string, bold = false) => ({ text: typeset(text), bold });
   switch (block.t) {
+    case "chapter":
+      return [line(w.learn, true), ...block.learn.map((s) => line("• " + s))];
+    case "passage":
+      return [line(block.label, true), line(block.text)];
     case "topic":
       return [{ ...line(block.n + "  " + block.text, true), heading: true }];
     case "head":
@@ -66,7 +70,7 @@ function flat(block: Block, book: Book): { text: string; bold?: boolean; heading
   }
 }
 
-function epub(book: Book, sections: Section[], face: Face, art: Map<Figure, { svg: string; h: number }>) {
+function epub(book: Book, sections: Section[], face: Face, art: Map<Figure, { svg: string; h: number }>, honest: string) {
   const lang = book.spec.hindi ? "hi" : "en",
     title = xml(book.plan.title),
     w = words(book.spec.hindi);
@@ -98,15 +102,15 @@ function epub(book: Book, sections: Section[], face: Face, art: Map<Figure, { sv
     return ["box", "example", "mcq"].includes(b.t) ? '<div class="' + b.t + '">' + inner + "</div>" : inner;
   };
   const chapters = sections
-    .filter((s) => s.groups || ["cover", "imprint"].includes(s.kind))
+    .filter((s) => s.groups || s.kind === "cover")
     .map((s, i) => {
       const name = s.kind === "cover" ? book.plan.title : s.title;
       const content =
         s.kind === "cover"
-          ? "<p><strong>" + xml(face.centre) + "</strong></p><p>" + xml(book.plan.subtitle) + "</p>"
-          : s.kind === "imprint"
-            ? "<ol>" + w.steps.map((x) => "<li>" + xml(x) + "</li>").join("") + "</ol><p>" + xml(w.honest) + "</p>"
-            : s.groups!.flatMap((g) => g.blocks.map(body)).join("");
+          ? "<p><strong>" + xml(face.centre) + "</strong></p><p>" + xml(book.plan.subtitle) + "</p>" +
+            (book.spec.kind === "mock" ? "" : "<ol>" + w.steps.map((x) => "<li>" + xml(x) + "</li>").join("") + "</ol>") +
+            "<p>" + xml(honest) + "</p>"
+          : s.groups!.flatMap((g) => g.blocks.map(body)).join("");
       return { id: "p" + i, name: xml(name), content };
     });
   const manifest =
@@ -142,7 +146,7 @@ function epub(book: Book, sections: Section[], face: Face, art: Map<Figure, { sv
   return Buffer.from(files);
 }
 
-async function word(book: Book, sections: Section[], face: Face, art: Map<Figure, { svg: string; h: number }>) {
+async function word(book: Book, sections: Section[], face: Face, art: Map<Figure, { svg: string; h: number }>, honest: string) {
   const w = words(book.spec.hindi);
   const para = (s: { text: string; bold?: boolean; heading?: boolean }) =>
     new Paragraph({
@@ -154,7 +158,7 @@ async function word(book: Book, sections: Section[], face: Face, art: Map<Figure
     new Paragraph({ text: book.plan.title, heading: HeadingLevel.TITLE }),
     para({ text: book.plan.subtitle }),
     para({ text: face.centre, bold: true }),
-    para({ text: w.honest }),
+    para({ text: honest }),
   ];
   for (const section of sections.filter((s) => s.groups)) {
     children.push(new Paragraph({ text: section.title, heading: HeadingLevel.HEADING_1, pageBreakBefore: true }));
@@ -198,17 +202,75 @@ async function word(book: Book, sections: Section[], face: Face, art: Map<Figure
   return bytes;
 }
 
-export async function publish(book: Book, centre: string, logo?: string, now = new Date()) {
-  const { sections, solutions, summary, checked, arithmetic } = compose(book);
-  const face: Face = {
+/** What is wrong with a printing: a page count off the order by more than one, and pages under 60% full. */
+export function wrong(spec: Book["spec"], printed: { pages: number; fill: { share: number }[] }) {
+  // A paper's length is its questions; only a book has an ordered number of pages.
+  const off = spec.kind === "mock" ? 0 : Math.max(0, Math.abs(printed.pages - spec.pages) - 1);
+  return off * 10 + printed.fill.reduce((a, f) => a + Math.max(0, 0.6 - f.share) * 10 + Number(f.share < 0.6), 0);
+}
+
+/**
+ * Finds the number of examples and practice questions at which the book has the ordered length and no thin page.
+ * Only questions the program writes can be added or taken away; a book of AI questions is printed as it is.
+ */
+export async function fitted(book: Book, face: Face): Promise<Book> {
+  const ours = book.parts.some((p) => p.skills?.length);
+  if (!ours || book.spec.kind === "mock") return book;
+  const practice = book.parts.filter((p) => p.topic === undefined && p.skills?.length);
+  const resize = (extra: number, examples: number) => {
+    let left = extra;
+    const counts = new Map(practice.map((p) => [p, p.count]));
+    for (let i = 0; left && practice.length && i < 400; i++) {
+      const p = practice[i % practice.length],
+        next = counts.get(p)! + Math.sign(left);
+      if (next < 2) continue;
+      counts.set(p, next);
+      left -= Math.sign(left);
+    }
+    const parts = book.parts.map((p) =>
+      !p.skills?.length ? p : p.topic === undefined ? { ...p, count: counts.get(p)! } : { ...p, count: examples },
+    );
+    const questions = parts.filter((p) => p.topic === undefined).reduce((a, p) => a + p.count, 0);
+    return generate({ ...book, spec: { ...book.spec, questions }, parts });
+  };
+  const examples = book.parts.find((p) => p.topic !== undefined && p.skills?.length)?.count ?? 0;
+  const seen = new Set<string>();
+  let best: { book: Book; score: number; extra: number } | undefined,
+    extra = 0,
+    count = examples;
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const next = resize(extra, count);
+    const printed = await printBook(next, compose(next).sections, face);
+    seen.add(extra + ":" + count);
+    const score = wrong(book.spec, printed);
+    if (!best || score < best.score) best = { book: next, score, extra };
+    if (!score) break;
+    const short = book.spec.pages - printed.pages;
+    // Far from the ordered length: jump by the pages missing; near it: try the neighbours.
+    const tries: [number, number][] =
+      Math.abs(short) > 1
+        ? [[extra + short * 3, count], [extra + short * 2, count], [extra, count + Math.sign(short)], [extra + short, count]]
+        : [1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6].flatMap((d): [number, number][] => [[best!.extra + d, examples], [best!.extra + d, examples + 1]]);
+    const untried = tries.find(
+      ([e, c]) => !seen.has(e + ":" + c) && c >= 2 && c <= 5 && (!examples || c >= 2) && book.spec.questions + e >= practice.length * 2 && book.spec.questions + e <= 200,
+    );
+    if (!untried) break;
+    [extra, count] = untried;
+  }
+  return best!.book;
+}
+
+export async function publish(draft: Book, centre: string, logo?: string, now = new Date()) {  const face: Face = {
     centre,
     logo,
-    edition: now.toLocaleDateString(book.spec.hindi ? "hi-IN" : "en-IN", {
+    edition: now.toLocaleDateString(draft.spec.hindi ? "hi-IN" : "en-IN", {
       month: "long",
       year: "numeric",
       timeZone: "Asia/Kolkata",
     }),
   };
+  const book = await fitted(draft, face);
+  const { sections, solutions, summary, checked, arithmetic, proved, honest } = compose(book);
   const main = await printBook(book, sections, face, { previews: true });
   const files: Record<string, Buffer> = {
     "book.pdf": main.bytes,
@@ -221,7 +283,7 @@ export async function publish(book: Book, centre: string, logo?: string, now = n
   for (const [i, s] of main.previews.entries()) files["preview" + i + ".svg"] = Buffer.from(s);
   const reflow = [...sections.filter((s) => s.kind !== "contents"), ...solutions];
   const art = pictures(book, reflow);
-  files["book.epub"] = epub(book, reflow, face, art);
-  files["book.docx"] = await word(book, reflow, face, art);
-  return { files, pages: main.pages, fill: main.fill, checked, arithmetic };
+  files["book.epub"] = epub(book, reflow, face, art, honest);
+  files["book.docx"] = await word(book, reflow, face, art, honest);
+  return { files, book, pages: main.pages, fill: main.fill, faults: main.faults, checked, arithmetic, proved };
 }

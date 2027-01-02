@@ -2,6 +2,10 @@ import { choice, computed, type Book, type Item, type Level } from "./author";
 import type { Figure } from "./figures";
 
 export type Block =
+  /** opens a chapter at the head of its first page */
+  | { t: "chapter"; chapter: number; title: string; learn: string[] }
+  /** text shared by the questions that follow it */
+  | { t: "passage"; label: string; text: string }
   | { t: "topic"; n: string; text: string }
   | { t: "head"; text: string }
   | { t: "p"; text: string }
@@ -10,19 +14,15 @@ export type Block =
   | { t: "example"; label: string; level: Level; question: string; options: string[]; steps: string[]; answer: string }
   | { t: "figure"; figure: Figure; caption?: string }
   | { t: "level"; level: Level; label: string }
-  | { t: "mcq"; n: number; question: string; options: string[] }
+  | { t: "mcq"; n: number; question: string; options: string[]; keep?: boolean }
   | { t: "grid"; entries: [number, string][] }
   | { t: "solution"; n: number; answer: string; text: string };
 export type Group = { cols: 1 | 2; blocks: Block[] };
 export type Section = {
-  kind: "cover" | "title" | "imprint" | "contents" | "opener" | "body" | "key" | "summary" | "sources" | "back";
+  kind: "cover" | "title" | "contents" | "body" | "key" | "summary" | "sources" | "back";
   title: string;
   groups?: Group[];
   chapter?: number;
-  /** opener only */
-  learn?: string[];
-  keys?: string[];
-  topics?: string[];
 };
 export type Edition = {
   sections: Section[];
@@ -30,15 +30,17 @@ export type Edition = {
   summary: Section | null;
   checked: number;
   arithmetic: number;
+  /** questions the program built and proved */
+  proved: number;
+  honest: string;
 };
 
 const ENGLISH = {
   contents: "Contents",
   chapter: "Chapter",
   learn: "By the end of this chapter you can",
-  topics: "In this chapter",
+  passage: "Read this and answer the questions that follow",
   inside: "In this book",
-  keys: "Keep in mind",
   rule: "The rule",
   fast: "Shortcut",
   fails: "Where it fails: ",
@@ -67,15 +69,20 @@ const ENGLISH = {
     "Mark one option for each question.",
     "Check the separate solutions and note the topics to revise.",
   ],
-  honest: "Made with AI help and answers checked twice by computer. If you find a mistake, please tell us.",
+  honest: (proved: number, all: number) =>
+    (proved === all
+      ? "All " + all + " questions were built, solved and checked by a program."
+      : proved
+        ? proved + " of " + all + " questions were built and proved by a program; the other " + (all - proved) + " were written with AI help and solved again by a second AI, not proved."
+        : "Written with AI help. Answers were solved again by a second AI and sums were recalculated where possible; no program can prove them all.") +
+    " If you find a mistake, please tell us.",
 };
 const HINDI: typeof ENGLISH = {
   contents: "विषय सूची",
   chapter: "अध्याय",
   learn: "इस अध्याय के बाद आप कर सकेंगे",
-  topics: "इस अध्याय में",
+  passage: "इसे पढ़कर आगे के प्रश्नों के उत्तर दें",
   inside: "इस पुस्तक में",
-  keys: "ध्यान रखें",
   rule: "नियम",
   fast: "झटपट तरीका",
   fails: "कब काम नहीं करता: ",
@@ -104,7 +111,13 @@ const HINDI: typeof ENGLISH = {
     "हर प्रश्न में एक ही विकल्प चुनें।",
     "अलग दी गई हल पुस्तिका से जाँचें और दोहराने वाले विषय लिखें।",
   ],
-  honest: "एआई की सहायता से तैयार; उत्तर कंप्यूटर से दो बार जाँचे गए हैं। कोई गलती दिखे तो हमें बताएँ।",
+  honest: (proved: number, all: number) =>
+    (proved === all
+      ? "सभी " + all + " प्रश्न एक कंप्यूटर प्रोग्राम ने बनाए, हल किए और जाँचे हैं।"
+      : proved
+        ? all + " में से " + proved + " प्रश्न प्रोग्राम ने बनाए और सिद्ध किए हैं; बाकी एआई की सहायता से लिखे गए और दूसरे एआई ने दोबारा हल किए, सिद्ध नहीं किए।"
+        : "एआई की सहायता से तैयार; उत्तर दूसरे एआई से दोबारा हल कराए गए हैं, सभी सिद्ध नहीं किए जा सकते।") +
+    " कोई गलती दिखे तो हमें बताएँ।",
 };
 export const words = (hindi: boolean) => (hindi ? HINDI : ENGLISH);
 const LETTERS = "ABCD";
@@ -112,6 +125,12 @@ export const letter = (q: Item) => LETTERS[q.answer!];
 
 /** A rule said again in the summary is printed once. */
 const once = (lines: string[]) => [...new Map(lines.map((l) => [l.replace(/[\s.।]+/g, "").toLowerCase(), l])).values()];
+
+function together(list: Item[]) {
+  const order = new Map<string, number>();
+  list.forEach((q, i) => q.passage && !order.has(q.passage) && order.set(q.passage, i));
+  return list.map((q, i) => ({ q, i })).sort((a, b) => (order.get(a.q.passage ?? "") ?? a.i) - (order.get(b.q.passage ?? "") ?? b.i) || a.i - b.i).map((x) => x.q);
+}
 
 export function compose(book: Book): Edition {
   const { spec, plan, parts } = book;
@@ -129,12 +148,11 @@ export function compose(book: Book): Edition {
   const sections: Section[] = [
     { kind: "cover", title: plan.title },
     { kind: "title", title: plan.title },
-    { kind: "imprint", title: w.how },
     { kind: "contents", title: w.contents },
   ];
   const answers: { n: number; q: Item; chapter: number }[] = [];
   // A mock is one paper: its sections follow each other instead of each starting a page.
-  const paper: Block[] = [];
+  const paper: Block[] = mock ? [{ t: "list", mark: "num", items: w.mockSteps }] : [];
   const rules: Block[] = [];
   let example = 0;
   for (const [index, chapter] of plan.chapters.entries()) {
@@ -142,15 +160,6 @@ export function compose(book: Book): Edition {
     const lessons = mine.filter((p) => p.topic !== undefined);
     const practice = mine.filter((p) => p.topic === undefined).flatMap((p) => p.accepted);
     if (!mock && lessons.some((p) => !p.lesson)) throw Error("Missing lesson");
-    if (!mock)
-      sections.push({
-        kind: "opener",
-        title: chapter.title,
-        chapter: index,
-        learn: lessons.map((p) => p.lesson!.learn),
-        topics: lessons.map((p) => chapter.topics[p.topic!]),
-        keys: [...new Set(lessons.flatMap((p) => p.lesson!.summary))].slice(0, 5),
-      });
     const groups: Group[] = [];
     for (const p of lessons) {
       const l = p.lesson!,
@@ -175,6 +184,7 @@ export function compose(book: Book): Edition {
       if (l.shortcut)
         blocks.push({ t: "box", tone: "fast", label: w.fast, lines: [l.shortcut.how, w.fails + l.shortcut.fails] });
       blocks.push({ t: "box", tone: "trap", label: w.trap, lines: l.traps.map((t) => t.trap + "\n" + w.fix + t.fix) });
+      if (p === lessons[0]) blocks.unshift({ t: "chapter", chapter: index, title: chapter.title, learn: lessons.map((x) => x.lesson!.learn) });
       groups.push({ cols: 1, blocks });
       rules.push({ t: "box", tone: "idea", label: n + "  " + topic, lines: once([...l.rule, ...l.summary]) });
     }
@@ -183,10 +193,13 @@ export function compose(book: Book): Edition {
       // The heading spans the page; only the questions run in columns.
       if (!mock) groups.push({ cols: 1, blocks: [{ t: "head", text: w.practice + ": " + chapter.title }] });
       let level = 0;
-      for (const q of mock ? practice : [...practice].sort((a, b) => a.level - b.level)) {
+      // Questions that share a text stand together under one copy of it.
+      const list = mock ? together(practice) : together([...practice].sort((a, b) => a.level - b.level));
+      for (const [i, q] of list.entries()) {
         const n = answers.push({ n: answers.length + 1, q, chapter: index });
         if (!mock && q.level !== level) blocks.push({ t: "level", level: q.level, label: w.levels[(level = q.level) - 1] });
-        blocks.push({ t: "mcq", n, question: q.body, options: q.options });
+        if (q.passage && list[i - 1]?.passage !== q.passage) blocks.push({ t: "passage", label: w.passage, text: q.passage });
+        blocks.push({ t: "mcq", n, question: q.body, options: q.options, ...(q.passage && list[i + 1]?.passage === q.passage ? { keep: true } : {}) });
       }
       groups.push({ cols: spec.design === "exam" ? 2 : 1, blocks });
     }
@@ -225,24 +238,33 @@ export function compose(book: Book): Edition {
     : null;
   if (summary) sections.push(summary);
   sections.push({ kind: "back", title: plan.title });
+  const proved = all.filter((q) => q.proof === "code").length;
   return {
     sections: sections.filter(
       (s) =>
-        !(spec.kind === "notes" && ["cover", "title", "imprint", "contents", "back"].includes(s.kind)) &&
+        !(spec.kind === "notes" && ["cover", "title", "contents", "back"].includes(s.kind)) &&
         !(mock && ["title", "contents"].includes(s.kind)),
     ),
     solutions,
     summary,
     checked: all.length,
     arithmetic: all.filter(computed).length,
+    proved,
+    honest: w.honest(proved, all.length),
   };
 }
+
+/** Why a question the model wrote must still be read by a person. */
+const reason = (q: Item) =>
+  computed(q)
+    ? "the program only confirmed that the sum given equals the marked option; whether it is the right sum rests on two AI calls"
+    : "words or facts no program can prove; it rests on two AI calls";
 
 /** What the teacher gets and the student never sees: what was checked, what was changed, what to look at. */
 export function checkingReport(book: Book): Section[] {
   const { plan, parts } = book;
   const all = parts.flatMap((p) => p.accepted);
-  const byCode = all.filter(computed).length;
+  const proved = all.filter((q) => q.proof === "code").length;
   const look: string[] = [];
   let n = 0,
     example = 0;
@@ -250,14 +272,16 @@ export function checkingReport(book: Book): Section[] {
     for (const p of parts.filter((p) => p.chapter === index && p.topic !== undefined))
       for (const q of [...p.accepted].sort((a, b) => a.level - b.level)) {
         example++;
-        if (!computed(q)) look.push("Solved example " + example + ": " + q.body.slice(0, 80));
+        if (q.proof !== "code") look.push("Solved example " + example + ": read this one yourself (" + reason(q) + "): " + q.body.slice(0, 80));
       }
     const practice = parts.filter((p) => p.chapter === index && p.topic === undefined).flatMap((p) => p.accepted);
-    for (const q of book.spec.kind === "mock" ? practice : [...practice].sort((a, b) => a.level - b.level)) {
+    for (const q of together(book.spec.kind === "mock" ? practice : [...practice].sort((a, b) => a.level - b.level))) {
       n++;
-      if (!computed(q)) look.push("Question " + n + ": " + q.body.slice(0, 80));
+      if (q.proof !== "code") look.push("Question " + n + ": read this one yourself (" + reason(q) + "): " + q.body.slice(0, 80));
     }
   }
+  const lessons = parts.filter((p) => p.topic !== undefined);
+  const ours = lessons.filter((p) => p.skills?.length).length;
   const notes = parts.flatMap((p) => (p.notes ?? []).map((s) => plan.chapters[p.chapter].title + " – " + s));
   const level = (l: number) => all.filter((q) => q.level === l).length;
   const blocks: Block[] = [
@@ -266,16 +290,18 @@ export function checkingReport(book: Book): Section[] {
       t: "list",
       mark: "bullet",
       items: [
-        all.length + " questions and solved examples. Each was solved a second time by a separate AI call that saw no key or working.",
-        byCode + " of them were also recomputed by the program. Without a program check: " + (all.length - byCode) + ".",
-        "Levels after the second solving: " + level(1) + " warm up, " + level(2) + " exam level, " + level(3) + " challenge.",
-        all.filter((q) => (q.solved ?? 1) >= 2).length + " needed two or more steps according to the second solver.",
-        "Explanations, rules and shortcuts are AI writing. Only the arithmetic lines in worked steps were recomputed. No person has checked this book.",
+        proved + " of " + all.length + " questions and solved examples were made by the program itself: it wrote the numbers or clues, worked out every possibility, and kept a question only when one answer was left.",
+        all.length - proved + " were written by AI and solved again by a second AI call that saw no key. Each of those is listed below for you to read.",
+        lessons.length
+          ? ours + " of " + lessons.length + " lessons (rules, shortcuts, traps) come from the fixed reference list kept with the program; " + (lessons.length - ours) + " are AI writing."
+          : "This paper has no lessons.",
+        "Levels: " + level(1) + " warm up, " + level(2) + " exam level, " + level(3) + " challenge. For program questions the level is the number of linked steps; for AI questions it is what the second solver needed.",
+        "No person has checked this book.",
       ],
     },
     { t: "head", text: "What was changed (" + notes.length + ")" },
     { t: "list", mark: "bullet", items: notes.length ? notes : ["No candidate was dropped."] },
-    { t: "head", text: "Please look at these yourself (" + look.length + ", no program check)" },
+    { t: "head", text: "Please look at these yourself (" + look.length + ")" },
     { t: "list", mark: "bullet", items: look.length ? look : ["Nothing is flagged."] },
   ];
   return [{ kind: "sources", title: "Checking report for the teacher", groups: [{ cols: 1, blocks }] }];

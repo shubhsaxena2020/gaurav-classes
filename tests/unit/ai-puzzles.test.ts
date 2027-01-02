@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest";
+import { SKILLS, arrangements, draw, judgeSyllogism, random, relation, family, seatingPuzzle, walk, type Level, type Skill } from "@/server/ai/agent/projects/puzzles";
+
+describe("puzzles the program writes", () => {
+  it("draws four distinct options for every skill and level, without repeating a question", () => {
+    const short: string[] = [];
+    for (const skill of Object.keys(SKILLS) as Skill[]) {
+      const used = new Map<string, number>(),
+        bodies = new Set<string>();
+      for (const level of [1, 2, 3] as Level[]) {
+        for (let seed = 0; seed < 8; seed++) {
+          const p = draw(skill, level, seed * 31 + level, false, used, bodies);
+          if (p.level !== level) short.push(`${skill}:${level}->${p.level}`);
+          expect(new Set(p.options).size).toBe(4);
+          expect(p.answer).toBeGreaterThanOrEqual(0);
+          expect(p.steps.length).toBeGreaterThan(0);
+          expect(p.body + p.options.join() + p.steps.join()).not.toMatch(/NaN|undefined|Infinity/);
+        }
+      }
+      expect(bodies.size).toBe(24);
+    }
+    // Only the skills that have no question of a level may give the nearest one.
+    expect([...new Set(short)].sort()).toEqual(["average-change:1->2", "percent-compare:1->2", "syllogism:1->2"]);
+  }, 120_000);
+
+  it("leaves one seating only, and no single clue gives the answer", () => {
+    let made = 0;
+    for (let seed = 0; seed < 60; seed++) {
+      const table = { circle: seed % 2 === 0, outward: seed % 4 === 0, size: 6 };
+      const p = seatingPuzzle(random(seed), table, 3);
+      if (!p) continue;
+      made++;
+      expect(arrangements(table, p.clues)).toHaveLength(1);
+      for (const c of p.clues) expect(arrangements(table, [c]).length).toBeGreaterThan(1);
+    }
+    expect(made).toBeGreaterThan(10);
+  });
+
+  it("knows the conventions it prints", () => {
+    // Facing the centre, right is anticlockwise: with seats clockwise, person 1 right of person 0 sits on the last seat.
+    const table = { circle: true, outward: false, size: 4 };
+    for (const s of arrangements(table, [{ kind: "right", a: 1, b: 0, gap: 1 }])) expect(s.indexOf(1)).toBe(3);
+    for (const s of arrangements({ ...table, outward: true }, [{ kind: "right", a: 1, b: 0, gap: 1 }])) expect(s.indexOf(1)).toBe(1);
+    // North, 3; right (east), 4: five metres away to the north-east.
+    expect(walk(0, [{ turn: 0, length: 3 }, { turn: 1, length: 4 }])).toMatchObject({ x: 4, y: 3, heading: 1 });
+    expect(judgeSyllogism(3, [{ q: "all", a: 0, b: 1 }, { q: "all", a: 1, b: 2 }], { q: "all", a: 0, b: 2 }, { q: "some", a: 2, b: 0 })).toBe("both");
+    expect(judgeSyllogism(3, [{ q: "some", a: 0, b: 1 }, { q: "some", a: 1, b: 2 }], { q: "some", a: 0, b: 2 }, { q: "no", a: 0, b: 2 })).toBe("either");
+    const p = family(random(7));
+    // 0 and 1 are the grandparents, 2 their son, 3 their daughter, 7 the son's son.
+    expect(relation(p, 0, 7)).toBe("Grandfather");
+    expect(relation(p, 3, 7)).toBe("Aunt");
+    expect(relation(p, 7, 2)).toBe("Son");
+  });
+});

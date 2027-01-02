@@ -167,6 +167,8 @@ export async function step(db: DB, id: string, token?: string, llm?: ChatLlm) {
         const { publish } = await import("./publish");
         const result = await publish(book, ctx.branch.name, (await letterhead(db, ctx.branchId)).logo);
         if (result.pages > (await limits(db, ctx.branchId)).pages) throw Error("Page limit");
+        // The fitting may have changed how many questions the book has.
+        data.book = result.book;
         files = Object.fromEntries(Object.entries(result.files).map(([name, bytes]) => [name, bytes.toString("base64")]));
         data.output = {
           pages: result.pages,
