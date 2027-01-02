@@ -14,10 +14,14 @@ import type { FileCard } from "@/server/ai/agent/events";
 export type DocumentFile = FileCard & { origin?: string; answerKey?: FileCard };
 export const fileId = (href: string) => /^\/api\/assistant\/files\/([\da-f-]{36})$/i.exec(href)?.[1];
 
+/** The card as the turn last sent it. An extra set shows only over the card it was asked from. */
+export const shownFile = (card: DocumentFile, extra?: { from: string; file: DocumentFile }) => extra?.from === card.href ? extra.file : card;
+
 export function DocumentCard({ initial, role, download }: {
   initial: DocumentFile; role: Role; download: (file: DocumentFile) => React.ReactNode;
 }) {
-  const [file, setFile] = useState(initial);
+  const [extra, setExtra] = useState<{ from: string; file: DocumentFile }>();
+  const file = shownFile(initial, extra);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [preview, setPreview] = useState("");
@@ -38,13 +42,13 @@ export function DocumentCard({ initial, role, download }: {
       } else if (task === "set") {
         const r = await anotherSetAction(id);
         if ("error" in r) return setError(r.error);
-        setFile(r.card);
+        setExtra({ from: initial.href, file: r.card });
         setSchedule(false);
         setDraft("");
       } else {
         const start = parseIstLocal(String(data?.get("start")));
         const end = parseIstLocal(String(data?.get("end")));
-        if (!start || !end || +start <= Date.now() || end <= start)
+        if (!start || !end || +start <= new Date().getTime() || end <= start)
           return setError("Choose a future start and a later end in India time.");
         const r = await onlineDraftAction(id, start.toISOString(), end.toISOString());
         if ("error" in r) return setError(r.error);
@@ -80,7 +84,7 @@ export function DocumentCard({ initial, role, download }: {
       {!draft && !schedule && <Button variant="secondary" disabled={!!busy} onClick={() => { setError(""); setSchedule(true); }}>Use as online test</Button>}
       {draft && <Link className={buttonClass()} href={"/tests/" + draft + "/edit"}>Review draft</Link>}
     </div>}
-    {file !== initial && <p role="status" className="text-sm">Another set is ready. <button className="min-h-11 font-bold underline" disabled={!!busy} onClick={() => { setFile(initial); setSchedule(false); setDraft(""); setError(""); }}>Back to original</button></p>}
+    {file !== initial && <p role="status" className="text-sm">Another set is ready. <button className="min-h-11 font-bold underline" disabled={!!busy} onClick={() => { setExtra(undefined); setSchedule(false); setDraft(""); setError(""); }}>Back to original</button></p>}
     {bank && schedule && <form className="space-y-3" onSubmit={e => { e.preventDefault(); void run("draft", new FormData(e.currentTarget)); }}>
       <p className="text-sm">Only a draft will be made. Students won’t see it until you publish.</p>
       {["start", "end"].map(field => <label key={field} className="block text-sm font-medium">{field === "start" ? "Starts" : "Ends"} (IST)

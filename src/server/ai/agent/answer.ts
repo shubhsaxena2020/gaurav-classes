@@ -81,7 +81,15 @@ function withoutEmptyParts(text: string) {
   return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
-export function checkNumbers(answer: string, evidence: string, tables = cardTables(evidence), supplied = "", calculated: number[] = []) {
+/** The figures written in a text, as numbers. */
+export const figuresIn = (text: string) => Array.from(text.replace(calendar, " ").matchAll(quantity), m => value(m[2]));
+export const sentencesOf = (text: string) => text.split(/(?<!\bRs\.)(?<=[.!?])(?=\s)|(?=\n)/i);
+
+const counted = /\d\s*(?:students?|learners?|children|people|staff|teachers?|classes|batches|payments?|receipts?|absentees?)\b/i;
+// In a file even a small or year-like number of people is a claim: "45 faculty members", "2000 students".
+const claimed = /\d\+?\s+(?:[a-z-]+\s+)?(?:students|learners|faculty|members|teachers|selections|toppers|rankers|aspirants)\b/i;
+
+export function checkNumbers(answer: string, evidence: string, tables = cardTables(evidence), supplied = "", calculated: number[] = [], file = false) {
   const known = new Set(Array.from(evidence.replace(calendar, " ").matchAll(quantity), m => value(m[2])));
   // Derive only within one row. A flattened list of unrelated figures has no units or relationships.
   const derived = new Set<number>(), rates = new Set<number>();
@@ -140,13 +148,15 @@ export function checkNumbers(answer: string, evidence: string, tables = cardTabl
   }
   let line = 0;
   const unknown = new Set<string>();
-  const kept = answer.split(/(?<!\bRs\.)(?<=[.!?])(?=\s)|(?=\n)/i).filter(sentence => {
+  const kept = sentencesOf(answer).filter(sentence => {
     line += sentence.split("\n").length - 1;
     let valid = true;
     for (const [token, money, digits, unit] of sentence.replace(calendar, " ").matchAll(quantity)) {
       const n = value(digits);
-      if (!money && !unit && (/^(19|20)\d\d$/.test(digits) || Math.abs(n) < 100 &&
-          !/\d\s*(?:students?|learners?|children|people|staff|teachers?|classes|batches|payments?|receipts?|absentees?)\b/i.test(sentence))) continue;
+      const people = file && claimed.test(sentence.slice(sentence.indexOf(digits)).slice(0, digits.length + 30));
+      // "SSC 2027 aspirants" is a year; "we have trained 2000 students" is a count.
+      if (!money && !unit && (/^(19|20)\d\d$/.test(digits) ? !(people && /\b(?:we|our)\b/i.test(sentence))
+          : Math.abs(n) < 100 && !counted.test(sentence) && !people)) continue;
       if (!matches(n, digits, !!unit && /%|per/i.test(unit), !!money || /rupee|inr/i.test(unit ?? ""), line, sentence)) {
         unknown.add(token.trim());
         valid = false;

@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { PaperWork } from "./paper-work";
 import { z } from "zod";
 import { and, desc, eq, isNull } from "drizzle-orm";
@@ -10,7 +9,7 @@ import { workableBatches } from "../../access";
 import { Boundary, rosterNames } from "../boundary";
 import { generateTest, GenerateParams } from "../testgen/generate";
 import { editQuestion, getReviewTest } from "../testgen/review";
-import { StillWriting } from "../testgen/jobs";
+import { orderWorkId, StillWriting } from "../testgen/jobs";
 import { AssistantOffline, callModel } from "./call";
 import type { AgentStep, PaperCard } from "./events";
 import { attachment, notesPdf, paperMaterial } from "./files";
@@ -29,12 +28,6 @@ export function matchingBatches<T extends { name: string; programmeName: string 
   });
   const best = Math.max(1, ...ranked.map(r => r.score));
   return ranked.filter(r => r.score === best).map(r => r.batch);
-}
-
-/** The same job, draft and starting point give the same id, so a repeated request returns the draft already saved. */
-function stableId(...parts: unknown[]) {
-  const h = createHash("sha256").update(JSON.stringify(parts)).digest("hex");
-  return [h.slice(0, 8), h.slice(8, 12), "4" + h.slice(13, 16), "8" + h.slice(17, 20), h.slice(20, 32)].join("-");
 }
 
 function paperCard(review: Awaited<ReturnType<typeof getReviewTest>>): PaperCard {
@@ -117,7 +110,7 @@ registerTool(defineTool({
     if (!draft) Object.assign(record, { testId: undefined, have: 0, sections: [], fixed: [] });
     try {
       ctx.signal?.throwIfAborted();
-      const workId = ctx.jobId ? stableId(ctx.jobId, settings.title, record.have) : undefined;
+      const workId = ctx.jobId ? orderWorkId(ctx.jobId, settings.title, record.have) : undefined;
       // Continue pressed just after Stop finds the stopped attempt still finishing its last call: wait for it.
       const until = ctx.deadline ? ctx.deadline - 90_000 : Date.now() + 60_000;
       const write = () => generateTest({ ...ctx, material, phase, checkedOnly: true,
