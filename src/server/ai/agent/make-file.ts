@@ -20,6 +20,7 @@ import { reportDocument } from "./documents/report";
 import { meeting } from "./documents/meeting";
 import { viewerContext } from "@/server/access";
 import { award } from "./documents/records";
+import { askFor, checkAnswers } from "./self-check";
 
 export async function makeFile(ctx: ToolCtx & { revisionLabel?: string; parentId?: string }, args: Spec, previousNumbers: number[] = [], state: Selection = {}) {
   if (args.blocks.length === 1 && args.blocks[0].type === "centre_report") {
@@ -112,6 +113,8 @@ export async function makeFile(ctx: ToolCtx & { revisionLabel?: string; parentId
     }
   }
   const exerciseNumbers = own.flatMap(i => figuresIn([i.question, ...i.options ?? [], i.answer, i.working].join(" ")));
+  // The paragraphs and list items the model wrote outside an exercise.
+  const typed = new Set(args.blocks.flatMap(b => b.type === "paragraph" ? [b.text] : b.type === "list" ? b.items : []));
   const laid = layOut(args, unsure);
   args = laid.paper;
   if (cited.length && !cited.every(url => prose.includes(url))) args = { ...args, blocks: [...args.blocks, ...args.format === "pptx"
@@ -188,6 +191,15 @@ export async function makeFile(ctx: ToolCtx & { revisionLabel?: string; parentId
   if (args.example && records.some(r => !["query_data", "person_report"].includes(r.source.tool)))
     throw new UserError("Use the example for headings and read the centre records for the rows.");
   const missing = args.example ? await (await import("./documents/example")).applyExample(ctx, args, output) : [];
+  // Answers the model wrote itself are solved again before they reach a file. An exercise block was solved above.
+  const prosed = own.length ? output.blocks.filter(b => b.type === "heading" || b.type === "paragraph" && typed.has(b.text) ||
+    b.type === "list" && b.items.every(item => typed.has(item))) : output.blocks;
+  const reworked = typed.size ? await checkAnswers(prosed, askFor(ctx)) : null;
+  if (reworked?.fixes.length) {
+    const fixed = new Map(reworked.fixes);
+    args = { ...args, blocks: args.blocks.map(b => b.type === "paragraph" ? { ...b, text: fixed.get(b.text) ?? b.text }
+      : b.type === "list" ? { ...b, items: b.items.map(item => fixed.get(item) ?? item) } : b) };
+  }
   const card = await createFile(ctx, output, args.format, { spec: args, parentId: ctx.parentId, userNumbers, edition: state.edition, sources: records.map(({ ref, source }) => ({ ref, source })) });
   const key = laid.key && await createFile(ctx, await resolveSpec(laid.key, results, ctx.now, readPaper), args.format, { spec: laid.key, sources: [], userNumbers, edition: state.edition });
   const withKey = <T extends FileCard>(c: T) => key ? { ...c, answerKey: key } : c;
@@ -201,7 +213,7 @@ export async function makeFile(ctx: ToolCtx & { revisionLabel?: string; parentId
   }
   const check = toCheck(args.blocks);
   if (check) card.title += " · Please check " + check;
-  return withKey(preview(card));
+  return withKey(reworked ? { ...preview(card), note: reworked.note } : preview(card));
 }
 
 /** What a person has to read over: text and tables the assistant wrote itself. Records, headings and blank spaces need no check,

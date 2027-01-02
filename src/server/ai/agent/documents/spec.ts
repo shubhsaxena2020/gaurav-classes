@@ -81,7 +81,7 @@ export const fileSpec = z.strictObject({
     z.strictObject({ type: z.literal("exercise"), worked: z.boolean().optional().describe("A worked example: the answer and working are printed with the question"),
       separate_key: z.boolean().optional().describe("The answer key as its own file, when a separate key is asked for"),
       items: z.array(z.strictObject({ question: z.string().trim().min(5).max(700), options: unused(z.array(z.string().max(200)).max(6)),
-        answer: z.string().trim().min(1).max(200).describe("The final answer only"), working: unused(z.string().trim().max(600)) })).min(1).max(50) })
+        answer: z.string().trim().min(1).max(600).describe("The final answer only"), working: unused(z.string().trim().max(600)) })).min(1).max(50) })
       .describe("Practice questions or worked examples you write yourself, each with its answer. Use it for every made-up sum or quiz. Made-up names only, and never for the centre's records or figures."),
     z.strictObject({ type: z.literal("page_break") }),
     z.strictObject({ type: z.literal("speaker_notes"), text: z.string().trim().min(1).max(1500) }).describe("PowerPoint only: what the presenter says on the slide made by the blocks just before this one"),

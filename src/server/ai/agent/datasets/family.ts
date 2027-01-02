@@ -96,11 +96,11 @@ export const familyDatasets = [
         overdue: overduePaiseFor(l.instalments) / 100, overdue_since:l.instalments.find(i=>i.status==="overdue")?.dueOn ?? null,
         next_due: l.instalments.find(i => i.status !== "paid" && i.status !== "overdue")?.dueOn ?? null }));
     }),
-  dataset("payments", "Each payment and refund on the linked learner's active fee accounts, by date and mode. Use fees for the remaining balance.", "statement.view",
-    { batch:"text", date:"date", mode:"text", kind:"text", received:"rupees", refunded:"rupees", net:"rupees" }, async (ctx, range) => {
+  dataset("payments", "Each payment and refund on the linked learner's active fee accounts, by receipt, date and mode. Use fees for the remaining balance.", "statement.view",
+    { batch:"text", receipt:"text", date:"date", mode:"text", kind:"text", received:"rupees", refunded:"rupees", net:"rupees" }, async (ctx, range) => {
       const child = await viewer(ctx);
       return (await movements(ctx, child.studentId, range, true))
-        .map(({batch,date,mode,kind,received,refunded,net}) => ({batch,date,mode,kind,received,refunded,net}));
+        .map(({batch,receipt,date,mode,kind,received,refunded,net}) => ({batch,receipt,date,mode,kind,received,refunded,net}));
     }),
   dataset("homework", "Assignments only. Read instructions verbatim for details and times. Assigned time is not a deadline. Only report missing instructions when the field says so.", "homework.view",
     { title: "text", instructions: "text", assigned_at_ist: "text", due_date: "date", accepting:"text", status: "text", batch: "text", subject: "text", submitted: "date" },

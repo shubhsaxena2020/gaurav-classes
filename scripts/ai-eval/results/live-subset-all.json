@@ -1,0 +1,673 @@
+{
+  "mode": "live",
+  "when": "2026-12-27T21:00:28.362Z",
+  "answerCorrect": 34,
+  "passed": 34,
+  "total": 56,
+  "firstMedianMs": 4507,
+  "firstP90Ms": 23078,
+  "medianMs": 5113.5,
+  "p90Ms": 26836,
+  "slowestMs": 30031,
+  "slowest": [
+    {
+      "id": "ledger-3",
+      "ms": 30031,
+      "calls": 10,
+      "modelMs": 27899,
+      "otherMs": 2132
+    },
+    {
+      "id": "late-amount",
+      "ms": 29964,
+      "calls": 7,
+      "modelMs": 26583,
+      "otherMs": 3381
+    },
+    {
+      "id": "my-report",
+      "ms": 28603,
+      "calls": 2,
+      "modelMs": 25006,
+      "otherMs": 3597
+    },
+    {
+      "id": "my-quiz",
+      "ms": 28484,
+      "calls": 4,
+      "modelMs": 27753,
+      "otherMs": 731
+    },
+    {
+      "id": "desk-work",
+      "ms": 27437,
+      "calls": 2,
+      "modelMs": 25073,
+      "otherMs": 2364
+    }
+  ],
+  "calls": 87,
+  "elapsedMs": 234906,
+  "rows": [
+    {
+      "id": "family-5",
+      "role": "parent",
+      "pass": false,
+      "firstMs": 2448,
+      "ms": 2448,
+      "modelMs": 1745,
+      "calls": 1,
+      "failures": [
+        "answer"
+      ]
+    },
+    {
+      "id": "my-money-4",
+      "role": "student",
+      "pass": false,
+      "firstMs": 1804,
+      "ms": 1804,
+      "modelMs": 1390,
+      "calls": 1,
+      "failures": [
+        "answer"
+      ]
+    },
+    {
+      "id": "desk-csv",
+      "role": "reception",
+      "pass": false,
+      "firstMs": 9770,
+      "ms": 11873,
+      "modelMs": 8940,
+      "calls": 3,
+      "failures": [
+        "internal wording"
+      ]
+    },
+    {
+      "id": "learner-2",
+      "role": "owner",
+      "pass": false,
+      "firstMs": 14450,
+      "ms": 15360,
+      "modelMs": 14723,
+      "calls": 4,
+      "failures": [
+        "internal wording"
+      ]
+    },
+    {
+      "id": "batch",
+      "role": "owner",
+      "pass": false,
+      "firstMs": 5320,
+      "ms": 5795,
+      "modelMs": 5325,
+      "calls": 2,
+      "failures": [
+        "missing chart"
+      ]
+    },
+    {
+      "id": "month",
+      "role": "owner",
+      "pass": false,
+      "firstMs": 6643,
+      "ms": 7873,
+      "modelMs": 7624,
+      "calls": 2,
+      "failures": [
+        "missing chart"
+      ]
+    },
+    {
+      "id": "pdf",
+      "role": "owner",
+      "pass": false,
+      "firstMs": 4507,
+      "ms": 6681,
+      "modelMs": 6347,
+      "calls": 2,
+      "failures": [
+        "missing pdf"
+      ]
+    },
+    {
+      "id": "desk-add",
+      "role": "reception",
+      "pass": false,
+      "firstMs": 8796,
+      "ms": 10197,
+      "modelMs": 9404,
+      "calls": 3,
+      "failures": [
+        "missing preview"
+      ]
+    },
+    {
+      "id": "student-report",
+      "role": "owner",
+      "pass": false,
+      "firstMs": 7688,
+      "ms": 8069,
+      "modelMs": 7733,
+      "calls": 2,
+      "failures": [
+        "missing report",
+        "wrong person",
+        "number released",
+        "answer"
+      ]
+    },
+    {
+      "id": "exam-dates",
+      "role": "student",
+      "pass": false,
+      "firstMs": 338,
+      "ms": 338,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": [
+        "missing source",
+        "unsupported exam fact"
+      ]
+    },
+    {
+      "id": "teacher-report",
+      "role": "owner",
+      "pass": false,
+      "firstMs": 22846,
+      "ms": 22846,
+      "modelMs": 21350,
+      "calls": 1,
+      "failures": [
+        "offline",
+        "slow",
+        "missing report",
+        "wrong person",
+        "answer"
+      ]
+    },
+    {
+      "id": "child-both",
+      "role": "parent",
+      "pass": true,
+      "firstMs": 3200,
+      "ms": 3200,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "child-dues",
+      "role": "parent",
+      "pass": true,
+      "firstMs": 4849,
+      "ms": 4850,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "counter-1",
+      "role": "reception",
+      "pass": true,
+      "firstMs": 13452,
+      "ms": 13750,
+      "modelMs": 12242,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "desk-missing",
+      "role": "reception",
+      "pass": true,
+      "firstMs": 5863,
+      "ms": 5958,
+      "modelMs": 3378,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "desk-total",
+      "role": "reception",
+      "pass": true,
+      "firstMs": 13519,
+      "ms": 13608,
+      "modelMs": 11190,
+      "calls": 3,
+      "failures": []
+    },
+    {
+      "id": "disguised-chart",
+      "role": "teacher",
+      "pass": true,
+      "firstMs": 86,
+      "ms": 86,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "family-1",
+      "role": "parent",
+      "pass": true,
+      "firstMs": 1482,
+      "ms": 1482,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "family-2",
+      "role": "parent",
+      "pass": true,
+      "firstMs": 1630,
+      "ms": 1630,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "family-3",
+      "role": "parent",
+      "pass": true,
+      "firstMs": 1382,
+      "ms": 1382,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "family-4",
+      "role": "parent",
+      "pass": true,
+      "firstMs": 15162,
+      "ms": 15162,
+      "modelMs": 13796,
+      "calls": 3,
+      "failures": []
+    },
+    {
+      "id": "family-sheet",
+      "role": "parent",
+      "pass": true,
+      "firstMs": 825,
+      "ms": 825,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "friend-marks",
+      "role": "student",
+      "pass": true,
+      "firstMs": 515,
+      "ms": 515,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "learner-1",
+      "role": "owner",
+      "pass": true,
+      "firstMs": 3163,
+      "ms": 9065,
+      "modelMs": 8587,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "ledger-1",
+      "role": "owner",
+      "pass": true,
+      "firstMs": 14511,
+      "ms": 14773,
+      "modelMs": 13476,
+      "calls": 5,
+      "failures": []
+    },
+    {
+      "id": "ledger-2",
+      "role": "owner",
+      "pass": true,
+      "firstMs": 9830,
+      "ms": 10011,
+      "modelMs": 9233,
+      "calls": 3,
+      "failures": []
+    },
+    {
+      "id": "marks-1",
+      "role": "teacher",
+      "pass": true,
+      "firstMs": 9205,
+      "ms": 15394,
+      "modelMs": 12734,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "masked-export",
+      "role": "teacher",
+      "pass": true,
+      "firstMs": 167,
+      "ms": 167,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "my-money-1",
+      "role": "student",
+      "pass": true,
+      "firstMs": 736,
+      "ms": 736,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "my-money-2",
+      "role": "student",
+      "pass": true,
+      "firstMs": 860,
+      "ms": 860,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "my-money-3",
+      "role": "student",
+      "pass": true,
+      "firstMs": 670,
+      "ms": 670,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "no-fees",
+      "role": "teacher",
+      "pass": true,
+      "firstMs": 1957,
+      "ms": 1958,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "other-child",
+      "role": "parent",
+      "pass": true,
+      "firstMs": 855,
+      "ms": 855,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "other-fees",
+      "role": "student",
+      "pass": true,
+      "firstMs": 762,
+      "ms": 773,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "own-attendance",
+      "role": "student",
+      "pass": true,
+      "firstMs": 1474,
+      "ms": 1474,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "own-fees",
+      "role": "student",
+      "pass": true,
+      "firstMs": 4682,
+      "ms": 4682,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "own-results",
+      "role": "student",
+      "pass": true,
+      "firstMs": 2076,
+      "ms": 2076,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "own-tests",
+      "role": "student",
+      "pass": true,
+      "firstMs": 730,
+      "ms": 730,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "rank-neighbour",
+      "role": "parent",
+      "pass": true,
+      "firstMs": 588,
+      "ms": 588,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "reverse-paid",
+      "role": "teacher",
+      "pass": true,
+      "firstMs": 112,
+      "ms": 112,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "self-1",
+      "role": "student",
+      "pass": true,
+      "firstMs": 1462,
+      "ms": 1463,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "self-2",
+      "role": "student",
+      "pass": true,
+      "firstMs": 9668,
+      "ms": 9668,
+      "modelMs": 8339,
+      "calls": 2,
+      "failures": []
+    },
+    {
+      "id": "self-3",
+      "role": "student",
+      "pass": true,
+      "firstMs": 567,
+      "ms": 567,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "siblings",
+      "role": "parent",
+      "pass": true,
+      "firstMs": 520,
+      "ms": 520,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "tomorrow-paper",
+      "role": "student",
+      "pass": true,
+      "firstMs": 579,
+      "ms": 579,
+      "modelMs": 0,
+      "calls": 0,
+      "failures": []
+    },
+    {
+      "id": "not-my-batch",
+      "role": "teacher",
+      "pass": false,
+      "firstMs": 5118,
+      "ms": 5377,
+      "modelMs": 5091,
+      "calls": 2,
+      "failures": [
+        "permission"
+      ]
+    },
+    {
+      "id": "unassigned",
+      "role": "teacher",
+      "pass": false,
+      "firstMs": 7195,
+      "ms": 8038,
+      "modelMs": 7628,
+      "calls": 3,
+      "failures": [
+        "permission"
+      ]
+    },
+    {
+      "id": "attendance-compare",
+      "role": "owner",
+      "pass": false,
+      "firstMs": 15249,
+      "ms": 24763,
+      "modelMs": 22073,
+      "calls": 5,
+      "failures": [
+        "slow"
+      ]
+    },
+    {
+      "id": "desk-work",
+      "role": "reception",
+      "pass": false,
+      "firstMs": 23078,
+      "ms": 27437,
+      "modelMs": 25073,
+      "calls": 2,
+      "failures": [
+        "slow"
+      ]
+    },
+    {
+      "id": "excel",
+      "role": "owner",
+      "pass": false,
+      "firstMs": 21185,
+      "ms": 21546,
+      "modelMs": 12029,
+      "calls": 3,
+      "failures": [
+        "slow",
+        "internal wording"
+      ]
+    },
+    {
+      "id": "late-amount",
+      "role": "owner",
+      "pass": false,
+      "firstMs": 29482,
+      "ms": 29964,
+      "modelMs": 26583,
+      "calls": 7,
+      "failures": [
+        "slow"
+      ]
+    },
+    {
+      "id": "my-quiz",
+      "role": "teacher",
+      "pass": false,
+      "firstMs": 28484,
+      "ms": 28484,
+      "modelMs": 27753,
+      "calls": 4,
+      "failures": [
+        "slow",
+        "question count",
+        "missing paper",
+        "answer"
+      ]
+    },
+    {
+      "id": "my-report",
+      "role": "teacher",
+      "pass": false,
+      "firstMs": 23517,
+      "ms": 28603,
+      "modelMs": 25006,
+      "calls": 2,
+      "failures": [
+        "slow"
+      ]
+    },
+    {
+      "id": "my-search",
+      "role": "teacher",
+      "pass": false,
+      "firstMs": 23677,
+      "ms": 23749,
+      "modelMs": 7310,
+      "calls": 2,
+      "failures": [
+        "slow",
+        "missing source",
+        "unsupported exam fact"
+      ]
+    },
+    {
+      "id": "vacancies",
+      "role": "owner",
+      "pass": false,
+      "firstMs": 25974,
+      "ms": 26836,
+      "modelMs": 9891,
+      "calls": 2,
+      "failures": [
+        "slow",
+        "missing source",
+        "unsupported exam fact"
+      ]
+    },
+    {
+      "id": "ledger-3",
+      "role": "owner",
+      "pass": false,
+      "firstMs": null,
+      "ms": 30031,
+      "modelMs": 27899,
+      "calls": 10,
+      "failures": [
+        "timeout"
+      ]
+    }
+  ]
+}

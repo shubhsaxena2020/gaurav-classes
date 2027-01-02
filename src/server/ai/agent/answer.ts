@@ -34,6 +34,8 @@ const days = String.raw`\d\d?(?:st|nd|rd|th)?(?:\s*(?:[-–—]|to|and)\s*\d\d?(
 // Dates are not quantities, also when written out ("28 December 2026", "December 1–28"). "In December 30 students" stays a count.
 const calendar = new RegExp(String.raw`\b(?:\d{4}[-/]\d\d?[-/]\d\d?|\d\d?[-/]\d\d?[-/]\d{4}|\d\d?:\d\d(?::\d\d)?)\b` +
   String.raw`|(?<![\d,.₹])(?<!₹\s)\b${days}\s+${month}\b(?:,?\s+\d{4}\b)?|\b${month}\s+${days}\b(?![,.]?\d)(?:,?\s+\d{4}\b)?(?!\s+(?:\w+\s+)?(?:students?|learners?|children|people|staff|teachers?|classes|batches|payments?|receipts?|absentees?)\b)`, "g");
+// A printed receipt serial identifies a payment. It is never a quantity.
+const receiptLabel = /\b[A-Z][A-Z0-9]{0,7}-\d{5,}\b/g;
 const quantity = /(?<![\w.])(?:(₹|rs\.?|inr|\$)\s*)?([-−+]?\d+(?:,\d{2,3})*(?:\.\d+)?)\s*(%|percentage points?\b|percent\b|per cent\b|rupees?\b|inr\b)?/gi;
 const value = (token: string) => Number(token.replaceAll(",", "").replace("−", "-"));
 
@@ -45,14 +47,14 @@ export function checkedAnswer(answer: string, facts: string, tables?: Table[], s
 
 /** Carry forward only values actually shown and grounded in records or user input, never the rows. */
 export function supportedNumbers(answer: string, evidence: string) {
-  const values = (text: string) => new Set(Array.from(text.replace(calendar, " ").matchAll(quantity), m => value(m[2])));
+  const values = (text: string) => new Set(Array.from(text.replace(receiptLabel, " ").replace(calendar, " ").matchAll(quantity), m => value(m[2])));
   const known = values(evidence);
   return [...values(answer)].filter(n => known.has(n));
 }
 
 /** A word problem can use the same units as a report. Check the actual arithmetic. */
 export function suppliedCalculation(answer: string, supplied: string) {
-  const numbers = (s: string) => Array.from(s.replace(calendar, " ").matchAll(quantity), m => value(m[2]));
+  const numbers = (s: string) => Array.from(s.replace(receiptLabel, " ").replace(calendar, " ").matchAll(quantity), m => value(m[2]));
   const operands = numbers(supplied);
   if (operands.length < 2 || operands.length > 3) return false;
   const [a, b, years] = operands;
@@ -82,7 +84,7 @@ function withoutEmptyParts(text: string) {
 }
 
 /** The figures written in a text, as numbers. */
-export const figuresIn = (text: string) => Array.from(text.replace(calendar, " ").matchAll(quantity), m => value(m[2]));
+export const figuresIn = (text: string) => Array.from(text.replace(receiptLabel, " ").replace(calendar, " ").matchAll(quantity), m => value(m[2]));
 export const sentencesOf = (text: string) => text.split(/(?<!\bRs\.)(?<=[.!?])(?=\s)|(?=\n)/i);
 
 const counted = /\d\s*(?:students?|learners?|children|people|staff|teachers?|classes|batches|payments?|receipts?|absentees?)\b/i;
@@ -90,7 +92,8 @@ const counted = /\d\s*(?:students?|learners?|children|people|staff|teachers?|cla
 const claimed = /\d\+?\s+(?:[a-z-]+\s+)?(?:students|learners|faculty|members|teachers|selections|toppers|rankers|aspirants)\b/i;
 
 export function checkNumbers(answer: string, evidence: string, tables = cardTables(evidence), supplied = "", calculated: number[] = [], file = false) {
-  const known = new Set(Array.from(evidence.replace(calendar, " ").matchAll(quantity), m => value(m[2])));
+  const receipts = new Set(evidence.match(receiptLabel));
+  const known = new Set(Array.from(evidence.replace(receiptLabel, " ").replace(calendar, " ").matchAll(quantity), m => value(m[2])));
   // Derive only within one row. A flattened list of unrelated figures has no units or relationships.
   const derived = new Set<number>(), rates = new Set<number>();
   const pair = (a: number, b: number) => {
@@ -100,7 +103,7 @@ export function checkNumbers(answer: string, evidence: string, tables = cardTabl
     rates.add((a + b) / 2);
     if (b) rates.add(100 * a / b);
   };
-  const numbers = (line: string) => Array.from(line.replace(calendar, " ").matchAll(quantity), m => value(m[2]));
+  const numbers = (line: string) => Array.from(line.replace(receiptLabel, " ").replace(calendar, " ").matchAll(quantity), m => value(m[2]));
   for (const row of evidence.split(/[;\n{}\[\]]/)) {
     const ns = numbers(row);
     if (ns.length === 2 && /,|\b(?:of|held|and|out|paid|present)\b|\/|\|/i.test(row)) pair(ns[0], ns[1]);
@@ -151,7 +154,14 @@ export function checkNumbers(answer: string, evidence: string, tables = cardTabl
   const kept = sentencesOf(answer).filter(sentence => {
     line += sentence.split("\n").length - 1;
     let valid = true;
-    for (const [token, money, digits, unit] of sentence.replace(calendar, " ").matchAll(quantity)) {
+    const amounts = sentence.replace(receiptLabel, label => {
+      if (!receipts.has(label)) {
+        unknown.add(label);
+        valid = false;
+      }
+      return " ";
+    });
+    for (const [token, money, digits, unit] of amounts.replace(calendar, " ").matchAll(quantity)) {
       const n = value(digits);
       const people = file && claimed.test(sentence.slice(sentence.indexOf(digits)).slice(0, digits.length + 30));
       // "SSC 2027 aspirants" is a year; "we have trained 2000 students" is a count.

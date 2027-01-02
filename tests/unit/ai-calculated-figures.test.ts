@@ -68,3 +68,16 @@ it("accepts a calculated figure only at the precision it was written with", () =
   expect(check("Attendance would be 89.7%.")).toEqual([]);
   expect(check("Attendance would be 89.2%.")).toEqual(["89.2%"]);
 });
+
+it("checks the complete receipt label without counting its serial as an amount", () => {
+  const evidence = 'Payment receipt GC-00279 for ₹1,000';
+  const tables = [{ rows: [{ receipt: "GC-00279", received: 1000 }], columns: [
+    { key: "receipt", label: "Receipt", type: "text" as const },
+    { key: "received", label: "Received", type: "rupees" as const },
+  ] }];
+  const check = (s: string) => checkNumbers(s, evidence, tables).unknown;
+  expect(check("Payment receipt GC-00279 for ₹1,000.")).toEqual([]);
+  expect(check("Payment receipt GC-00001 for ₹1,000.")).toEqual(["GC-00001"]);
+  expect(check("Payment receipt RC-00279 for ₹1,000.")).toEqual(["RC-00279"]);
+  expect(check("Payment receipt GC-00279 for ₹279.")).toEqual(["₹279"]);
+});
