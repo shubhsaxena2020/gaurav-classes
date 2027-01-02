@@ -375,7 +375,7 @@ export async function printBook(
       recto = i % 2 === 0;
     for (const item of sheet.items) item.piece.draw(item.x, item.y);
     if (sheet.notes) {
-      ink.text(book.spec.hindi ? "मेरे नोट्स" : "My notes", x, sheet.notes.y, pt - 0.5, t.ink, true);
+      ink.text(book.spec.kind === "mock" ? (book.spec.hindi ? "रफ़ कार्य" : "Rough work") : book.spec.hindi ? "मेरे नोट्स" : "My notes", x, sheet.notes.y, pt - 0.5, t.ink, true);
       for (let y = sheet.notes.y + 34; y <= sheet.notes.y + sheet.notes.h; y += 22)
         ink.line(x, y, x + room, y, "#B9C2CF", 0.6, 1.5);
     }
@@ -411,7 +411,8 @@ export async function printBook(
         throw Error("Missing from page " + (i + 1) + ": " + piece.mark.slice(0, 40));
     }
     if (sheet.items.some((p) => p.y + p.piece.h > bottom + 1)) throw Error("Text runs past page " + (i + 1));
-    if (!sheet.custom && !(sheet.notes && i === sheets.length - 1))
+    // The one page of ruled space at the end is a deliberate notes page.
+    if (!sheet.custom && !sheet.notes)
       fill.push({ page: i + 1, share: Math.max(0, ...sheet.items.map((p) => (p.y + p.piece.h - top) / (bottom - top))) });
   }
   return { bytes, previews, pages: sheets.length, fill, faults: [...faults, ...split(sheets)] };

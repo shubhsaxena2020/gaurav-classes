@@ -240,9 +240,12 @@ export async function fitted(book: Book, face: Face): Promise<Book> {
     count = examples;
   for (let attempt = 0; attempt < 24; attempt++) {
     const next = resize(extra, count);
-    const printed = await printBook(next, compose(next).sections, face);
+    const { sections } = compose(next);
+    const printed = await printBook(next, sections, face);
+    // The copy for the press has a binding margin and so its own page breaks: both have to be right.
+    const press = await printBook(next, sections, face, { print: true });
     seen.add(extra + ":" + count);
-    const score = wrong(book.spec, printed);
+    const score = wrong(book.spec, printed) + wrong(book.spec, press);
     if (!best || score < best.score) best = { book: next, score, extra };
     if (!score) break;
     const short = book.spec.pages - printed.pages;
@@ -272,9 +275,10 @@ export async function publish(draft: Book, centre: string, logo?: string, now = 
   const book = await fitted(draft, face);
   const { sections, solutions, summary, checked, arithmetic, proved, honest } = compose(book);
   const main = await printBook(book, sections, face, { previews: true });
+  const press = await printBook(book, sections, face, { print: true });
   const files: Record<string, Buffer> = {
     "book.pdf": main.bytes,
-    "print.pdf": (await printBook(book, sections, face, { print: true })).bytes,
+    "print.pdf": press.bytes,
   };
   if (solutions.length) files["solutions.pdf"] = (await printBook(book, solutions, face)).bytes;
   // The rules on one or two large sheets, for the classroom wall.
@@ -285,5 +289,5 @@ export async function publish(draft: Book, centre: string, logo?: string, now = 
   const art = pictures(book, reflow);
   files["book.epub"] = epub(book, reflow, face, art, honest);
   files["book.docx"] = await word(book, reflow, face, art, honest);
-  return { files, book, pages: main.pages, fill: main.fill, faults: main.faults, checked, arithmetic, proved };
+  return { files, book, pages: main.pages, fill: main.fill, press: press.fill, faults: main.faults, checked, arithmetic, proved };
 }

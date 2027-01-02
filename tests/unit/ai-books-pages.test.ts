@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { plan, specification } from "@/server/ai/agent/projects/author";
+import { advance, plan, specification } from "@/server/ai/agent/projects/author";
+import { compose } from "@/server/ai/agent/projects/layout";
 import { publish, wrong } from "@/server/ai/agent/projects/publish";
 
 const outline = (chapters: { title: string; skills: string[] }[]) => async () =>
@@ -53,4 +54,28 @@ describe("a book of questions the program writes", () => {
       },
       600_000,
     );
+});
+
+const passage = "The school library in our town opens at eight. Children return their books on Monday and choose new ones the same day.";
+it("prints a shared passage once, above both of its questions", async () => {
+  const spec = specification.parse({ kind: "mock", brief: "English practice", chapters: 1, questions: 2, pages: 2, level: "competitive" });
+  const draft = await plan(spec, outline([{ title: "English Comprehension", skills: ["reading"] }]));
+  const items = [
+    [2, "When does the library open?", "At eight", "At nine", "At noon", "On Monday", 0, "The passage says eight.", "", null, passage],
+    [2, "On which day do children return books?", "Monday", "Friday", "Sunday", "Tuesday", 0, "The passage says Monday.", "", null, passage],
+  ];
+  let part = await advance(draft, draft.parts[0], async () => JSON.stringify({ items }));
+  part = await advance(draft, part, async (prompt) => {
+    // The second solver reads the passage too.
+    expect(prompt).toContain(passage.slice(0, 40));
+    const sent = JSON.parse(prompt.slice(prompt.indexOf('[{"id":0'))) as { id: number; body: string; options: string[] }[];
+    return JSON.stringify(sent.map((q) => ({ id: q.id, choice: q.options.indexOf(q.body.startsWith("When") ? "At eight" : "Monday"), steps: 2 })));
+  });
+  const book = { ...draft, parts: [part] };
+  const blocks = compose(book).sections.flatMap((s) => s.groups?.flatMap((g) => g.blocks) ?? []);
+  expect(blocks.filter((b) => b.t === "passage")).toHaveLength(1);
+  expect(blocks.findIndex((b) => b.t === "passage")).toBe(blocks.findIndex((b) => b.t === "mcq") - 1);
+  const result = await publish(book, "Sample Classes");
+  expect(result.faults).toEqual([]);
+  expect(result.proved).toBe(0);
 });

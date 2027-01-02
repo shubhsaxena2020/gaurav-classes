@@ -52,7 +52,7 @@ const people = (r: Rand, n: number) => r.mix([...MEN, ...WOMEN]).slice(0, n);
 /** Four options: the answer, then the mistakes, then near misses of the answer's own form if a mistake repeated it. */
 function options(r: Rand, d: Draft) {
   const list = [d.right];
-  for (const w of d.wrong) if (list.length < 4 && !list.includes(w) && !/NaN|Infinity|(^|\s|₹)[-−]\d/.test(w)) list.push(w);
+  for (const w of d.wrong) if (list.length < 4 && !list.includes(w) && !/NaN|Infinity|(^|\s|₹)[-−]\d|^₹?0(\D|$)/.test(w)) list.push(w);
   for (let step = 1; list.length < 4 && step < 40; step++) {
     const near = d.right.replace(/\d[\d,]*/, (m) => {
       const n = Number(m.replaceAll(",", ""));
@@ -457,6 +457,7 @@ const ratioShare: Maker[] = [
       b = a + r.int(2, 4),
       unit = r.pick([120, 150, 250, 300, 400]),
       gap = (b - a) * unit;
+    if (gcd(a, b) > 1) return null;
     const X = hi ? HINDI_NAMES[x] : x,
       Y = hi ? HINDI_NAMES[y] : y;
     return {
@@ -722,7 +723,7 @@ const averageBasic: Maker[] = [
       teacher = mean + rise * (n + 1);
     const unit = hi ? " वर्ष" : " years";
     return {
-      level: 3,
+      level: 2,
       body: hi
         ? `${n} विद्यार्थियों की औसत आयु ${mean} वर्ष है। शिक्षक की आयु जोड़ने पर औसत ${rise} वर्ष बढ़ जाता है। शिक्षक की आयु क्या है?`
         : `The average age of ${n} students is ${mean} years. With the teacher's age included, the average rises by ${rise} year. How old is the teacher?`,
@@ -826,7 +827,7 @@ const averageChange: Maker[] = [
         ? `एक दफ़्तर के ${m} अधिकारियों का औसत वेतन ${rupees(b * 1000)}, बाकी कर्मचारियों का ${rupees(a * 1000)} और सभी का ${rupees(overall * 1000)} है। बाकी कर्मचारी कितने हैं?`
         : `In an office the ${m} officers average ${rupees(b * 1000)}, the other workers average ${rupees(a * 1000)}, and everyone together averages ${rupees(overall * 1000)}. How many other workers are there?`,
       right: String(others),
-      wrong: [String(mixed(m * (overall - a), b - overall)), String(others + m), String(m * (b - a))],
+      wrong: [String(Math.round((m * (overall - a)) / (b - overall)) || others + 1), String(others + m), String(m * (b - a))],
       steps: hi
         ? [`अधिकारी औसत से ${rupees((b - overall) * 1000)} ऊपर, बाकी ${rupees((overall - a) * 1000)} नीचे हैं।`, `ऊपर का कुल = नीचे का कुल: ${m} × ${b - overall} = n × ${overall - a}।`, `n = ${others}।`]
         : [`Officers are ${rupees((b - overall) * 1000)} above the overall average; others are ${rupees((overall - a) * 1000)} below it.`, `Excess equals shortfall: ${m} × ${b - overall} = n × ${overall - a}.`, `n = ${others}.`],
@@ -921,14 +922,16 @@ const percentCompare: Maker[] = [
     const max = r.int(3, 12) * 100,
       pass = r.pick([33, 35, 40, 45]),
       got = pass - r.pick([5, 8, 10]),
-      short = ((pass - got) * max) / 100;
-    const [x] = people(r, 1);
+      short = ((pass - got) * max) / 100,
+      high = pass + r.pick([7, 12, 15, 20]),
+      over = ((high - pass) * max) / 100;
+    const [x, y] = people(r, 2);
     return {
       level: 3,
-      body: `${x} scores ${got}% in a test and misses the pass mark by ${short} marks. The pass mark is ${pass}%. What are the maximum marks?`,
-      right: String(max),
-      wrong: [String((short * 100) / 10), String(Math.round((short * 100) / pass)), String(Math.round((short * 100) / got))],
-      steps: [`The gap is ${pass}% − ${got}% = ${pass - got}%.`, `${pass - got}% of the maximum = ${short}.`, `Maximum = ${short} × 100 ÷ ${pass - got} = ${max}.`],
+      body: `${x} scores ${got}% in a test and misses the pass mark by ${short} marks. The pass mark is ${pass}%. ${y} scores ${high}% in the same test. By how many marks does ${y} clear the pass mark?`,
+      right: String(over),
+      wrong: [String((high * max) / 100), String(((high - got) * max) / 100), String(high - pass)],
+      steps: [`The gap ${pass}% − ${got}% = ${pass - got}% is ${short} marks.`, `Maximum = ${short} × 100 ÷ ${pass - got} = ${max}.`, `${y} is ${high}% − ${pass}% = ${high - pass}% above the pass mark: ${over} marks.`],
     };
   },
   (r) => {
@@ -1122,6 +1125,7 @@ const series: Maker[] = [
 
 const pos = (c: string) => c.charCodeAt(0) - 64;
 const chr = (n: number) => String.fromCharCode(65 + ((((n - 1) % 26) + 26) % 26));
+const places = (k: number) => (k === 1 ? "1 place" : k + " places");
 const WORDS = ["TABLE", "CHAIR", "PLANT", "MANGO", "RIVER", "CLOCK", "BREAD", "TIGER", "HOUSE", "LIGHT", "PAPER", "STONE", "CLOUD", "TRAIN", "SPOON", "BRUSH", "GRAPE", "SHIRT"];
 const shift = (w: string, k: (i: number) => number) => [...w].map((c, i) => chr(pos(c) + k(i))).join("");
 
@@ -1134,7 +1138,7 @@ const coding: Maker[] = [
       body: `In a certain code ${a} is written as ${shift(a, () => k)}. How is ${b} written in that code?`,
       right: shift(b, () => k),
       wrong: [shift(b, () => -k), shift(b, () => k + 1), shift(b, (i) => (i ? k : k + 1))],
-      steps: [`Each letter moves ${k} places forward.`, `${b} becomes ${shift(b, () => k)}.`],
+      steps: [`Each letter moves ${places(k)} forward.`, `${b} becomes ${shift(b, () => k)}.`],
     };
   },
   (r) => {
@@ -1146,7 +1150,7 @@ const coding: Maker[] = [
       body: `In a certain code ${a} is written as ${code(a)}. How is ${b} written in that code?`,
       right: code(b),
       wrong: [shift(b, () => k), [...b].reverse().join(""), shift([...b].reverse().join(""), () => -k)],
-      steps: [`The word is reversed: ${[...b].reverse().join("")}.`, `Then each letter moves ${k} places forward: ${code(b)}.`],
+      steps: [`The word is reversed: ${[...b].reverse().join("")}.`, `Then each letter moves ${places(k)} forward: ${code(b)}.`],
     };
   },
   (r) => {
@@ -1257,7 +1261,7 @@ const direction: Maker[] = [
   (r) => {
     const [x] = people(r, 1),
       start = r.int(0, 3),
-      turns = Array.from({ length: 3 }, () => r.pick<1 | 3 | 2>([1, 3, 2]));
+      turns = r.mix<1 | 3 | 2>([r.pick<1 | 3>([1, 3]), r.pick<1 | 3>([1, 3]), 2]);
     const end = turns.reduce((h, t) => (h + t) % 4, start);
     return {
       level: 1,
@@ -1463,7 +1467,7 @@ export function seatingPuzzle(r: Rand, table: Table, level: Level): Seating | nu
 function seating(circle: boolean): Maker[] {
   return ([1, 2, 3] as Level[]).map((level) => (r) => {
     const outward = circle && level === 3 && r.int(0, 1) === 1;
-    const size = level === 1 ? 4 : level === 2 && !circle ? 5 : 6;
+    const size = level === 1 || (level === 2 && !circle) ? 5 : 6;
     let p: Seating | null = null;
     for (let tries = 0; tries < 60 && !p; tries++) p = seatingPuzzle(r, { circle, outward, size }, level);
     if (!p) return null;
@@ -1636,6 +1640,19 @@ export function judgeSyllogism(terms: number, given: Statement[], one: Statement
   const deny = one.a === two.a && one.b === two.b && pairs.some(([x, y]) => one.q === x && two.q === y);
   return deny && possible.every((w) => first(w) || second(w)) ? "either" : "neither";
 }
+/** The smallest world that keeps the statements and breaks the conclusion, said in words; "" when there is none. */
+export function counterCase(names: string[], given: Statement[], c: Statement) {
+  const tests = given.map((s) => test(names.length, s)),
+    holdsHere = test(names.length, c);
+  const size = (w: number) => w.toString(2).replaceAll("0", "").length;
+  let best = 0;
+  for (const w of worlds(names.length)) if (!holdsHere(w) && (!best || size(w) < size(best)) && tests.every((t) => t(w))) best = w;
+  if (!best) return "";
+  const things: string[] = [];
+  for (let k = 1; k < 1 << names.length; k++)
+    if (best & (1 << k)) things.push("one thing that is " + names.filter((_, i) => k & (1 << i)).map(aOne).join(" and "));
+  return things.join("; ");
+}
 const VERDICTS: Record<Verdict, string> = {
   I: "Only I follows",
   II: "Only II follows",
@@ -1670,8 +1687,10 @@ const syllogism: Maker[] = ([2, 3] as Level[]).flatMap((level) =>
       if (verdict !== want) continue;
       const others = r.mix((Object.keys(VERDICTS) as Verdict[]).filter((v) => v !== verdict)).slice(0, 3);
       const why = (c: Statement, label: string) => {
-        const alone = judgeSyllogism(terms, given, c, c);
-        return `Conclusion ${label} is ${alone === "both" ? "true in every possible picture, so it follows" : "false in at least one possible picture, so it does not follow"}.`;
+        const against = counterCase(names, given, c);
+        return against
+          ? `${label} does not follow. The statements stay true if all that exists is: ${against}. Then ${label} is false.`
+          : `${label} follows: no arrangement can keep the statements and make it false.`;
       };
       return {
         level,
@@ -1679,7 +1698,6 @@ const syllogism: Maker[] = ([2, 3] as Level[]).flatMap((level) =>
         right: VERDICTS[verdict],
         wrong: others.map((v) => VERDICTS[v]),
         steps: [
-          "Draw circles for the groups in every way the statements allow.",
           why(one, "I"),
           why(two, "II"),
           ...(verdict === "either" ? ["The two deny each other about the same groups, so one of them must be true: either I or II."] : []),

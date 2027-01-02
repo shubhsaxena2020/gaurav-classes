@@ -197,7 +197,8 @@ function build(s: Style, block: Block, w: number): Piece[] {
           h,
           gap: 16,
           keep: true,
-          need: 60,
+          // The level band and the first question go with the heading.
+          need: 170,
           draw(x, y) {
             drawLines(ink, list, x, y, pt + 2, t.ink, true, t.family === "classic" ? "center" : "left", w);
             ink.line(x, y + h - 2, x + w, y + h - 2, t.accent, 1.5);
@@ -215,6 +216,7 @@ function build(s: Style, block: Block, w: number): Piece[] {
           h,
           gap: 18,
           keep: true,
+          need: 60,
           anchor: "topic:" + block.n,
           mark: block.text,
           draw(x, y) {

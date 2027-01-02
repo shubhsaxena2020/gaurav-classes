@@ -262,5 +262,5 @@ it("uses dated evidence for reports and excludes undated, unsupported sources", 
 
 it("keeps options that name the parts of a sentence in their order", () => {
   const q = { body: "Find the part with an error.", options: ["C", "A", "D", "B"], answer: 3, explanation: "" };
-  expect(shuffled(q as any)).toMatchObject({ options: ["A", "B", "C", "D"], answer: 1 });
+  expect(shuffled(q as Parameters<typeof shuffled>[0])).toMatchObject({ options: ["A", "B", "C", "D"], answer: 1 });
 });

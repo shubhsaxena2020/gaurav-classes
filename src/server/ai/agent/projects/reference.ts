@@ -282,14 +282,14 @@ const en: Record<Skill, Reference> = {
     lesson: {
       learn: "Accept a conclusion only if it is true in every picture the statements allow.",
       idea: "Draw each group as a circle. “All A are B” puts the A circle inside B. “Some A are B” makes the circles overlap. “No A is B” keeps them apart.\nThere is often more than one way to draw the same statements. A conclusion follows only if you cannot draw any picture that keeps the statements and breaks the conclusion.\nIn these questions every group named has at least one member, so “All A are B” also tells you that some B are A.\nIf neither conclusion follows alone but one of the two must be true, such as “All” and “Some are not” about the same groups, the answer is either I or II.",
-      rule: ["All A are B → some B are A", "Some A are B → some B are A", "No A is B → no B is A", "All A are not turned into all B"],
+      rule: ["All A are B → some B are A", "Some A are B → some B are A", "No A is B → no B is A", "All A are B does not mean all B are A"],
       shortcut: { how: "To reject a conclusion, try to draw one picture where it is false.", fails: "One picture where it is true proves nothing." },
       traps: [
         { trap: "Reading “All A are B” as “All B are A”.", fix: "The B circle may be much larger than the A circle." },
         { trap: "Chaining “some”: some A are B and some B are C.", fix: "The two overlaps may be in different places." },
       ],
       summary: ["Follows = true in every picture", "Either-or: the two deny each other"],
-      figure: { type: "table", head: ["Statement", "Surely also true"], rows: [["All A are B", "Some B are A"], ["Some A are B", "Some B are A"], ["No A is B", "No B is A"], ["Some A are not B", "nothing turned"]] },
+      figure: { type: "table", head: ["Statement", "Surely also true"], rows: [["All A are B", "Some B are A"], ["Some A are B", "Some B are A"], ["No A is B", "No B is A"], ["Some A are not B", "no new statement"]] },
     },
   },
 };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SKILLS, arrangements, draw, judgeSyllogism, random, relation, family, seatingPuzzle, walk, type Level, type Skill } from "@/server/ai/agent/projects/puzzles";
+import { SKILLS, arrangements, counterCase, draw, judgeSyllogism, random, relation, family, seatingPuzzle, walk, type Level, type Skill } from "@/server/ai/agent/projects/puzzles";
 
 describe("puzzles the program writes", () => {
   it("draws four distinct options for every skill and level, without repeating a question", () => {
@@ -45,6 +45,9 @@ describe("puzzles the program writes", () => {
     expect(walk(0, [{ turn: 0, length: 3 }, { turn: 1, length: 4 }])).toMatchObject({ x: 4, y: 3, heading: 1 });
     expect(judgeSyllogism(3, [{ q: "all", a: 0, b: 1 }, { q: "all", a: 1, b: 2 }], { q: "all", a: 0, b: 2 }, { q: "some", a: 2, b: 0 })).toBe("both");
     expect(judgeSyllogism(3, [{ q: "some", a: 0, b: 1 }, { q: "some", a: 1, b: 2 }], { q: "some", a: 0, b: 2 }, { q: "no", a: 0, b: 2 })).toBe("either");
+    // All pens are cups does not make all cups pens: one cup that is no pen shows it.
+    expect(counterCase(["pens", "cups"], [{ q: "all", a: 0, b: 1 }], { q: "all", a: 1, b: 0 })).toContain("one thing that is a cup");
+    expect(counterCase(["pens", "cups"], [{ q: "all", a: 0, b: 1 }], { q: "some", a: 1, b: 0 })).toBe("");
     const p = family(random(7));
     // 0 and 1 are the grandparents, 2 their son, 3 their daughter, 7 the son's son.
     expect(relation(p, 0, 7)).toBe("Grandfather");
