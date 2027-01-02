@@ -1,6 +1,15 @@
 import { partOf } from "@/server/ai/agent/research/engine";
 import { checkAnswers, withoutSelfPraise } from "@/server/ai/agent/self-check";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { createTestDb } from "@/db";
+import { students } from "@/db/schema";
+import { DEMO_IDS } from "@/db/seed";
+import { deepResearch } from "@/server/ai/agent/deep-research";
+import { fromSearch } from "@/server/ai/agent/research/engine";
+import { hitsIn, resetWebSearch, webSearch } from "@/server/ai/agent/research/web";
+import { loadAuthedUser } from "@/server/auth-core";
+import { makeScope } from "@/server/scope";
+import { setSwitch } from "@/server/ai/service";
 import { findPassage, missingFigures, supportedSentences } from "@/server/ai/agent/research/match";
 import { chosenPages, jsonIn, research, shortlist, type Deps, type Doc } from "@/server/ai/agent/research/engine";
 import { sscLeads } from "@/server/ai/agent/research/sources";
@@ -112,4 +121,51 @@ it("does not let a figure of another year answer a part", () => {
   expect(partOf(parts, "p1", "CGL 2025 Tier-I cut-off UR")).toBe("other");
   expect(partOf(parts, "p1", "CGL 2023 Tier-I cut-off UR")).toBe("p1");
   expect(partOf(parts, "p2", "CGL 2025 result date")).toBe("p2");
+});
+
+const block = (url: string, body: string) => "Title: N/A\nURL: " + url + "\nPublished: 2026-05-21T00:00:00.000Z\nAuthor: N/A\nHighlights:\n" + body;
+const answer = (...blocks: string[]) => new Response("event: message\ndata: " + JSON.stringify({ result: { content: [{ type: "text", text: blocks.join("\n\n---\n\n") }] } }) + "\n\n");
+
+it("reads the search service's reply, asks once more when busy, caches, and then leaves it alone", async () => {
+  expect(hitsIn(block("https://ssc.gov.in/a%20b.pdf", "Cut-off\n\n---\n\n") + "\n\n---\n\n" + block("https://x.in/p", "two")))
+    .toMatchObject([{ url: "https://ssc.gov.in/a%20b.pdf", title: "a b.pdf", date: "2026-05-21" }, { url: "https://x.in/p", text: "two" }]);
+  resetWebSearch({ gap: 5, retry: 5 });
+  const replies = [new Response("", { status: 429 }), answer(block("https://ssc.gov.in/n.pdf", "Notice")), new Response("", { status: 429 }), new Response("", { status: 429 })];
+  const fetch = vi.fn(async (..._: unknown[]) => replies.shift()!);
+  vi.stubGlobal("fetch", fetch);
+  try {
+    const signal = AbortSignal.timeout(5000);
+    expect(await webSearch("SSC CGL notice", signal)).toMatchObject([{ url: "https://ssc.gov.in/n.pdf" }]);
+    await webSearch("ssc cgl notice", signal);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(await webSearch("IBPS PO notice", signal)).toBeNull();
+    expect(await webSearch("RRB NTPC notice", signal)).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(4);
+  } finally { vi.unstubAllGlobals(); resetWebSearch(); }
+});
+
+it("sends only public topic words to the web search, never a name or number from the centre's records", async () => {
+  const db = await createTestDb("multi");
+  const [student] = await db.select().from(students).limit(1);
+  const scope = makeScope((await loadAuthedUser(db, DEMO_IDS.adminGeeta))!);
+  await setSwitch(db, makeScope((await loadAuthedUser(db, DEMO_IDS.owner))!), DEMO_IDS.geeta, "assistant", true);
+  resetWebSearch({ gap: 1, retry: 1 });
+  const sent: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init?: { body?: unknown }) => { sent.push(String(init?.body)); return answer(); }));
+  const queries = ["SSC CGL 2026 notice official pdf", "result of " + student.name, "SSC help 98765 43210", "SSC CGL 2025 cut off"];
+  const llm = { name: "scripted", model: "scripted", chat: async () => ({ content: JSON.stringify({ parts: queries.map(query => ({ label: "SSC CGL part", query })) }), toolCalls: [] }) };
+  try {
+    await deepResearch({ db, scope, llm, ip: "127.0.0.1", now: new Date() } as never, "Research SSC CGL 2026 notice and cut off", { budget: 70_000 });
+  } finally { vi.unstubAllGlobals(); resetWebSearch(); }
+  const all = sent.join(" ");
+  expect(all).toContain("SSC CGL 2026 notice official pdf");
+  expect(all).toContain("SSC CGL 2025 cut off");
+  expect(all).not.toContain(student.name);
+  expect(all).not.toMatch(/98765/);
+});
+
+it("takes two official results and one other from each search", () => {
+  const hit = (url: string) => ({ url, title: url });
+  const chosen = fromSearch([{ part: "p1", hits: ["blog", "a.gov", "b.gov", "c.gov", "news"].map(hit) }, { part: "p2", hits: [hit("a.gov")] }], url => url.endsWith(".gov"), new Set());
+  expect(chosen).toEqual([{ url: "a.gov", parts: ["p1", "p2"] }, { url: "blog", parts: ["p1"] }, { url: "b.gov", parts: ["p1"] }]);
 });
