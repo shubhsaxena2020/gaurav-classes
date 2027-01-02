@@ -171,7 +171,7 @@ function epub(book: Book, edition: Edition, face: Face, art: Art) {
         "body{font-family:Hind,sans-serif;line-height:1.5}h1,h2{color:" + colour.ink + ";line-height:1.25}h1{border-bottom:3px solid " + colour.accent + "}" +
         ".box,.example,.passage{border-left:4px solid " + colour.ink + ";padding:.2em .8em;margin:1em 0;background:" + colour.tint + "}.trap{border-color:#A3322B;background:#FCEDEB}" +
         ".label,.q{font-weight:bold}.level{font-weight:bold;background:" + colour.tint + ";padding:.1em .6em}.mcq,.solution{margin:1em 0;page-break-inside:avoid}.mcq p{margin:.2em 0}" +
-        ".options{list-style:none;padding:0 0 0 1em;overflow:hidden}.options li{float:left;width:100%}.options.c2 li{width:50%}.options.c4 li{width:25%}" +
+        ".options{list-style:none;padding:0 0 0 1em;overflow:hidden}.options li{float:left;width:100%;box-sizing:border-box;padding-right:.6em}.options.c2 li{width:50%}.options.c4 li{width:25%}" +
         "table{border-collapse:collapse;margin:.8em auto}th,td{border:1px solid #9AA6B8;padding:.2em .7em}th{background:" + colour.tint + "}.figure img,.cover img{max-width:100%}.figure,.cover{text-align:center}",
     ),
     "nav.xhtml": html(
@@ -433,10 +433,10 @@ async function word(book: Book, edition: Edition, face: Face, art: Art) {
 
 /* ---------- Publishing ---------- */
 
-/** What is wrong with a printing: pages off the order by more than one, and pages under 70% full before a chapter ends. */
+/** What is wrong with a printing: pages off the order by more than one, and pages under 85% full before a chapter ends. */
 export function wrong(spec: Book["spec"], printed: { pages: number; fill: { share: number; end?: boolean }[]; faults?: string[] }) {
   const off = Math.max(0, Math.abs(printed.pages - spec.pages) - 1);
-  return off * 100 + (printed.faults?.length ?? 0) * 50 + printed.fill.reduce((a, f) => a + (f.end || f.share >= 0.7 ? 0 : 1 + (0.7 - f.share) * 10), 0);
+  return off * 100 + (printed.faults?.length ?? 0) * 50 + printed.fill.reduce((a, f) => a + (f.end || f.share >= 0.85 ? 0 : 1 + (0.85 - f.share) * 10), 0);
 }
 
 /** The settings from the tightest to the roomiest. None shrinks the type or changes the number of questions. */
@@ -460,26 +460,64 @@ const ROOMY: Fit[] = [
 ];
 const PAPER: Fit[] = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12].map((space) => ({ space }));
 
+/** "1 page" and "1 question", with the verb that goes with one. */
+const singular = (s: string) =>
+  s
+    .replace(/(?<![\d,])\b1 (question|page)s\b/g, "1 $1")
+    .replace(/(?<![\d,])1 (प्रश्न|पृष्ठ)ों/g, "1 $1")
+    .replace(/^1 question on these topics do not (fit|fill)(.*?): they (need|come)/, "1 question on these topics does not $1$2: it $3s")
+    .replace(/^1 प्रश्न (.*?) नहीं आ सकते/, "1 प्रश्न $1 नहीं आ सकता");
+
 /** The nearest two orders that do fit, said from the pages that were measured. */
 export class CannotFit extends Error {
   constructor(
     spec: Book["spec"],
     readonly pages: number,
     readonly questions: number | null,
+    /** the other order that does fit, where the ordered pages take no number of questions or no number fills them */
+    readonly other?: { questions: number; pages: number },
   ) {
     const hi = spec.hindi,
-      short = pages > spec.pages;
-    super(
+      short = pages > spec.pages,
+      // No book may be ordered longer than this, so a longer one is never suggested.
+      tooLong = pages > 120;
+    super(singular(
       short
         ? hi
           ? `${spec.questions} प्रश्न ${spec.pages} पृष्ठों में नहीं आ सकते: कम से कम ${pages} पृष्ठ लगते हैं।` +
-              (questions === null ? ` ${pages} पृष्ठ माँगें, या विषय घटाएँ।` : ` ${spec.questions} प्रश्नों के साथ ${pages} पृष्ठ, या ${spec.pages} पृष्ठों में ${questions} प्रश्न माँगें।`)
+              (tooLong
+                ? questions === null
+                  ? ` विषय घटाएँ।`
+                  : ` ${spec.pages} पृष्ठों में ${questions} प्रश्न माँगें।`
+                : questions === null
+                ? other
+                  ? ` ${spec.questions} प्रश्नों के साथ ${pages} पृष्ठ, या ${other.pages} पृष्ठों में ${other.questions} प्रश्न माँगें।`
+                  : ` ${pages} पृष्ठ माँगें, या विषय घटाएँ।`
+                : ` ${spec.questions} प्रश्नों के साथ ${pages} पृष्ठ, या ${spec.pages} पृष्ठों में ${questions} प्रश्न माँगें।`)
           : `${spec.questions} questions on these topics do not fit in ${spec.pages} pages: they need at least ${pages}. ` +
-              (questions === null ? `Order ${pages} pages, or fewer topics.` : `Order ${spec.questions} questions in ${pages} pages, or ${questions} questions in ${spec.pages} pages.`)
+              (tooLong
+                ? questions === null
+                  ? `Order fewer topics.`
+                  : `Order ${questions} questions in ${spec.pages} pages.`
+                : questions === null
+                ? other
+                  ? `Order ${spec.questions} questions in ${pages} pages, or ${other.questions} question${other.questions === 1 ? "" : "s"} in ${other.pages} pages.`
+                  : `Order ${pages} pages, or fewer topics.`
+                : `Order ${spec.questions} questions in ${pages} pages, or ${questions} questions in ${spec.pages} pages.`)
         : hi
-          ? `${spec.questions} प्रश्नों से ${spec.pages} पृष्ठ नहीं भरते: अधिक से अधिक ${pages} पृष्ठ बनते हैं। ${pages} पृष्ठ माँगें, या अधिक प्रश्न।`
-          : `${spec.questions} questions on these topics do not fill ${spec.pages} pages: they come to at most ${pages}. Order ${pages} pages, or more questions.`,
-    );
+          ? `${spec.questions} प्रश्नों से ${spec.pages} पृष्ठ नहीं भरते: अधिक से अधिक ${pages} पृष्ठ बनते हैं। ` +
+              (!other
+                ? `${pages} पृष्ठ माँगें, या विषय बढ़ाएँ।`
+                : other.pages === spec.pages
+                  ? `${pages} पृष्ठ माँगें, या ${spec.pages} पृष्ठों में ${other.questions} प्रश्न।`
+                  : `${pages} पृष्ठ माँगें। अधिकतम ${other.questions} प्रश्नों से भी केवल ${other.pages} पृष्ठ बनते हैं।`)
+          : `${spec.questions} questions on these topics do not fill ${spec.pages} pages: they come to at most ${pages}. ` +
+              (!other
+                ? `Order ${pages} pages, or more topics.`
+                : other.pages === spec.pages
+                  ? `Order ${pages} pages, or ${other.questions} questions in ${spec.pages} pages.`
+                  : `Order ${pages} pages; even ${other.questions} questions (the most) make only ${other.pages} pages.`),
+    ));
   }
 }
 
@@ -522,17 +560,29 @@ export async function fitted(book: Book, face: Face): Promise<Book> {
     }
   if (Math.abs(best.pages - book.spec.pages) <= 1) return best.book;
   const all = [...tries.values()].map((t) => t.pages);
-  if (Math.min(...all) <= book.spec.pages + 1) {
-    if (Math.max(...all) >= book.spec.pages - 1) return best.book;
-    throw new CannotFit(book.spec, Math.max(...all), null);
-  }
-  const pages = Math.min(...all);
-  // The most questions that go into the ordered pages, on the same topics.
+  // The same topics with another number of questions.
   const resized = (total: number): Book => {
     const practice = book.parts.filter((p) => p.topic === undefined);
     const counts = new Map(practice.map((p, i) => [p, Math.floor(total / practice.length) + Number(i < total % practice.length)]));
     return { ...book, spec: { ...book.spec, questions: total }, parts: book.parts.map((p) => (counts.has(p) ? { ...p, count: counts.get(p)! } : p)) };
   };
+  if (Math.min(...all) <= book.spec.pages + 1) {
+    if (Math.max(...all) >= book.spec.pages - 1) return best.book;
+    // The fewest questions that fill the order, or what the most make of it.
+    const roomy = ladder.at(-1)!,
+      top = 200;
+    const most = (await print(resized(top), roomy)).pages;
+    let few = book.spec.questions,
+      enough = top;
+    while (most >= book.spec.pages && enough - few > 1) {
+      const mid = Math.floor((few + enough) / 2);
+      if ((await print(resized(mid), roomy)).pages >= book.spec.pages) enough = mid;
+      else few = mid;
+    }
+    throw new CannotFit(book.spec, Math.max(...all), null, { questions: enough, pages: Math.min(most, book.spec.pages) });
+  }
+  const pages = Math.min(...all);
+  // The most questions that go into the ordered pages, on the same topics.
   let low = 0,
     high = book.spec.questions;
   while (high - low > 1) {
@@ -540,7 +590,11 @@ export async function fitted(book: Book, face: Face): Promise<Book> {
     if ((await print(resized(mid), ladder[0])).pages <= book.spec.pages) low = mid;
     else high = mid;
   }
-  throw new CannotFit(book.spec, pages, low || null);
+  if (low) throw new CannotFit(book.spec, pages, low);
+  // Not even a few questions go in: the other order is the smallest book on these topics.
+  const fewest = book.parts.filter((p) => p.topic === undefined).length;
+  const smallest = (await print(resized(fewest), ladder[0])).pages;
+  throw new CannotFit(book.spec, pages, null, smallest < pages ? { questions: fewest, pages: smallest } : undefined);
 }
 
 export async function publish(draft: Book, centre: string, logo?: string, now = new Date()) {

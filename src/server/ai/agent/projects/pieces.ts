@@ -20,9 +20,13 @@ export type Piece = {
   /** text that must be found on the printed page */
   mark?: string;
   /** a solved example may break after this strip, between its question and its steps, under this heading */
-  carry?: () => Piece;
+  carry?: () => { foot: Piece; head: Piece };
   /** set on the strips after that break */
   second?: object;
+  /** the foot of a box, which can be drawn taller to end level with the box beside it */
+  grows?: boolean;
+  /** running text: spare room put above it reads as a loose paragraph */
+  text?: boolean;
   draw: (x: number, y: number) => void;
 };
 export type Style = { ink: Ink; t: Theme; pt: number; hindi?: boolean };
@@ -54,7 +58,9 @@ function options(s: Style, list: string[], w: number, pt: number) {
     h: heights.reduce((a, b) => a + b, 0),
     draw(x: number, y: number) {
       rows.forEach((row, i) => {
-        row.forEach((cell, j) => drawLines(s.ink, cell, x + (j * w) / cols, y, pt, s.t.body));
+        // Beside a stacked fraction the other options are set down to its line.
+        const tall = row.some((cell) => cell[0].tall);
+        row.forEach((cell, j) => drawLines(s.ink, cell, x + (j * w) / cols, y + (tall && !cell[0].tall ? pt * 0.48 : 0), pt, s.t.body));
         y += heights[i];
       });
     },
@@ -116,9 +122,10 @@ function boxed(
   const foot: Piece = {
     h: 7,
     gap: 0,
+    grows: true,
     draw(x, y) {
-      strip(x, y, 7);
-      if (classic) ink.line(x, y + 7, x + w, y + 7, look.rail, 1);
+      strip(x, y, this.h);
+      if (classic) ink.line(x, y + this.h, x + w, y + this.h, look.rail, 1);
     },
   };
   if (strips.length) strips[strips.length - 1].keep = true;
@@ -192,7 +199,7 @@ function build(s: Style, block: Block, w: number): Piece[] {
       return pieces;
     }
     case "p":
-      return lines(s, wrap(ink, block.text, w, pt), pt, t.body, false, 0, 6);
+      return lines(s, wrap(ink, block.text, w, pt), pt, t.body, false, 0, 6).map((p) => ({ ...p, text: true }));
     case "head": {
       const list = wrap(ink, block.text, w, pt + 2, true),
         h = textHeight(list, pt + 2) + 5;
@@ -246,7 +253,7 @@ function build(s: Style, block: Block, w: number): Piece[] {
     case "list": {
       return block.items.flatMap((item, i) => {
         const list = wrap(ink, item, w - 18, pt);
-        return lines(s, list, pt, t.body, false, 18, 4).map((p, j): Piece => {
+        return lines(s, list, pt, t.body, false, 18, 4).map((p) => ({ ...p, text: true })).map((p, j): Piece => {
           if (j) return p;
           return {
             ...p,
@@ -354,9 +361,11 @@ function build(s: Style, block: Block, w: number): Piece[] {
       // The strip of the options: head, rule lines, question lines, any table, then this one.
       const at = rule.length + question.length + (block.data ? 1 : 0) + 1;
       if (steps.length > 1)
-        pieces[at].carry = () => ({
-          ...boxed(s, w, { fill: "#F8F9FB", rail: t.accent === "#F2A516" ? "#14284B" : t.ink, label: label + (s.hindi ? " (आगे)" : " (continued)") }, [], true)[0],
-        });
+        pieces[at].carry = () => {
+          // Each part is a closed box of its own.
+          const [head, foot] = boxed(s, w, { fill: "#F8F9FB", rail: t.accent === "#F2A516" ? "#14284B" : t.ink, label: label + (s.hindi ? " (आगे)" : " (continued)") }, [], true);
+          return { head, foot };
+        };
       const after = {};
       for (const piece of pieces.slice(at + 1)) piece.second = after;
       return pieces;

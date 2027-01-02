@@ -456,7 +456,7 @@ const interest: Maker[][] = [
     (r) => {
       const T = r.pick([5, 8, 10, 16, 20]),
         n = r.pick([2, 3]);
-      return q(`At what yearly rate of simple interest does a sum become ${n} times itself in ${T} years?`, pc((n - 1) * 100, T), [pc(n * 100, T), pc((n - 1) * 100, n * T), pc(T, n)], [`The interest must be ${n - 1} times the sum.`, `Rate = ${(n - 1) * 100} ÷ ${T} = ${pc((n - 1) * 100, T)}.`]);
+      return q(`At what yearly rate of simple interest does a sum become ${n} times itself in ${T} years?`, pc((n - 1) * 100, T), [pc(n * 100, T), pc((n - 1) * 100, n * T), pc(T, n)], [`The interest must be ${n === 2 ? "equal to" : n - 1 + " times"} the sum.`, `Rate = ${(n - 1) * 100} ÷ ${T} = ${pc((n - 1) * 100, T)}.`]);
     },
     (r) => {
       const P = 1000 * r.int(3, 20),
