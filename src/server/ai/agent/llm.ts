@@ -11,7 +11,7 @@ export type ChatMessage =
   | { role: "assistant"; content: string | null; reasoning_details?: unknown[]; reasoning_model?: string; tool_calls?: ToolCall[] }
   | { role: "tool"; tool_call_id: string; content: string };
 export type ToolDef = { type: "function"; function: { name: string; description: string; parameters: Record<string, unknown> } };
-export type ChatResult = { content: string | null; toolCalls: ToolCall[]; reasoning_details?: unknown[]; reasoning_model?: string };
+export type ChatResult = { content: string | null; toolCalls: ToolCall[]; reasoning_details?: unknown[]; reasoning_model?: string; /** the model that really answered, which may be the spare */ model?: string };
 
 export interface ChatLlm {
   name: string;
@@ -78,7 +78,22 @@ export async function gatewayUp(baseUrl: string, apiKey: string, fetchImpl: type
   probeCache.set(key, { ok, at: now, reason });
   return ok;
 }
-export const resetGatewayProbe = () => probeCache.clear();
+export const resetGatewayProbe = () => {
+  probeCache.clear();
+  blockedUntil.clear();
+};
+
+/** Models that said "come back later than a minute" (a used-up daily limit), by address and model. Checked again after an hour at most. */
+const blockedUntil = new Map<string, number>();
+const routeKey = (c: Connection) => c.baseUrl + "|" + c.model;
+const isBlocked = (c: Connection) => (blockedUntil.get(routeKey(c)) ?? 0) > Date.now();
+function noteLimit(c: Connection, res: Response) {
+  const after = res.headers.get("retry-after");
+  const seconds = after ? Number(after) || (Date.parse(after) - Date.now()) / 1000 : 0;
+  if (!(seconds > 60)) return false;
+  blockedUntil.set(routeKey(c), Date.now() + Math.min(seconds, 3600) * 1000);
+  return true;
+}
 
 export async function chatAvailable(config: LlmConfig, fetchImpl: typeof fetch = fetch) {
   for (const route of [config, config.backup])
@@ -168,9 +183,10 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
       if (opts.tools?.length) Object.assign(body, { tools: opts.tools, tool_choice: "auto" });
       const fallback = cfg.fallbackModel ?? spareFromEnv();
       const session = goSession.getStore() ?? crypto.randomUUID();
-      const connections: Connection[] = secondary ? [cfg] : [cfg, cfg];
-      if (!secondary && cfg.backup) connections.push(cfg.backup);
-      else if (!secondary && fallback && fallback !== cfg.model) connections.push({ ...cfg, model: fallback });
+      const spare: Connection | undefined = secondary ? undefined : cfg.backup ?? (fallback && fallback !== cfg.model ? { ...cfg, model: fallback } : undefined);
+      // A main model whose limit is used up is not asked again until it reopens: the spare gets both tries.
+      const spareOnly = !!spare && isBlocked(cfg) && !isBlocked(spare);
+      const connections: Connection[] = secondary ? [cfg] : spareOnly ? [spare, spare] : spare ? [cfg, cfg, spare] : [cfg, cfg];
       const budget = AbortSignal.timeout(opts.timeoutMs ?? 60_000);
       const silence = new AbortController();
       // Go may spend the first 20 seconds reasoning before either model emits text.
@@ -188,7 +204,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
       // replace an in-flight stream, and a failed competitor cannot cancel it.
       const watch = (ms = 8000) => {
         clearTimeout(timer);
-        if (secondary || racing || signal.aborted || attempts >= 3) return;
+        if (secondary || spareOnly || racing || signal.aborted || attempts >= 3) return;
         timer = setTimeout(() => {
           if (signal.aborted || racing || attempts >= 3 || racingBranches.has(branch)) return;
           racingBranches.add(branch);
@@ -248,7 +264,8 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
             }
             if (!res.ok) {
               if (!res.bodyUsed) await res.body?.cancel();
-              if (res.status >= 500 || res.status === 429 && !cfg.backup) continue;
+              const limited = res.status === 429 && noteLimit(connection, res);
+              if (res.status >= 500 || res.status === 429 && !cfg.backup && !limited) continue;
               if ([401, 402, 403, 404, 429].includes(res.status)) {
                 unavailable = true;
                 continue;
@@ -261,7 +278,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
               opts.onText?.(text);
             }, () => { clearTimeout(firstPiece); watch(); });
             if (!signal.aborted) opts.onAttempt?.("complete", secondary);
-            return result.reasoning_details ? { ...result, reasoning_model: connection.model } : result;
+            return { ...result, model: connection.model, ...(result.reasoning_details ? { reasoning_model: connection.model } : {}) };
           } catch (e) {
             if (signal.aborted) throw signal.reason instanceof AiProviderError ? signal.reason : new AiProviderError("timeout");
             if (partial) { visible = false; opts.onText?.(""); }
