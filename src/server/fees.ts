@@ -221,7 +221,7 @@ export function enrolmentFees(db: DB, scope: Scope, ids: string[]) {
 }
 
 /** Fee rows in (student name, enrolment id) order. `limit`/`cursor` make it one keyset page; without them every match is read (small, bounded callers only). */
-async function feeRows(db: DB, scope: Scope, where: (SQL | undefined)[], opts: { limit?: number; cursor?: CursorValue[] | null } = {}): Promise<EnrolmentFeeRow[]> {
+async function feeRows(db: DB, scope: Scope, where: (SQL | undefined)[], opts: { limit?: number; cursor?: CursorValue[] | null; recent?: boolean } = {}) {
   const base = db
     .select({
       e: enrolments,
@@ -240,12 +240,13 @@ async function feeRows(db: DB, scope: Scope, where: (SQL | undefined)[], opts: {
     .innerJoin(programmes, eq(programmes.id, batches.programmeId))
     .innerJoin(branches, eq(branches.id, enrolments.branchId))
     .where(and(branchCond(scope, enrolments.branchId), ...where, afterCursor([sql`${students.name}`, sql`${enrolments.id}`], opts.cursor ?? null)))
-    .orderBy(asc(students.name), asc(enrolments.id));
+    .orderBy(...(opts.recent ? [desc(enrolments.createdAt)] : [asc(students.name), asc(enrolments.id)]));
   const rows = await (opts.limit ? base.limit(opts.limit) : base);
   return rows.map((r) => {
     const net = r.paid - r.refunded;
     return {
       enrolmentId: r.e.id,
+      joinedOn: r.e.joinedOn,
       studentId: r.e.studentId,
       studentName: r.studentName,
       studentPhone: r.studentPhone,
@@ -296,6 +297,10 @@ export async function getLedger(db: DB, scope: Scope, enrolmentId: string, today
     payments: pays,
     refunds: refs.map((r) => ({ id: r.id, paymentId: r.paymentId, amountPaise: r.amountPaise, mode: r.mode, reason: r.reason, refundedOn: r.refundedOn, refundedByName: r.refundedByName })),
   };
+}
+
+export function profileFees(db: DB, scope: Scope, studentId: string) {
+  return feeRows(db, scope, [eq(enrolments.studentId, studentId)], { recent: true });
 }
 
 export async function listStudentFees(db: DB, scope: Scope, studentId: string): Promise<EnrolmentFeeRow[]> {

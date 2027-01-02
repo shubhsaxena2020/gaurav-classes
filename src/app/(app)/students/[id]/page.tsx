@@ -7,7 +7,7 @@ import { requirePath, scopeOf } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { formatDate, formatINR } from "@/lib/money";
 import { listBatches } from "@/server/academic";
-import { listFeePlans, listStudentFees } from "@/server/fees";
+import { listFeePlans, profileFees } from "@/server/fees";
 import { studentProfile, listEnrolments } from "@/server/students";
 import { unlinkParentAction } from "@/actions/parents";
 import { StudentLoginForm } from "@/components/student-login-form";
@@ -32,12 +32,13 @@ export default async function StudentPage({ params, searchParams }: { params: Pr
   const canFees = can(user.role, "fees.view");
   const { parents } = s;
   const login = { hasLogin: !!s.login, phone: s.login?.phone ?? s.phone, locked: s.login?.locked };
-  const [enrolments, fees, batches, plans] = await Promise.all([
-    listEnrolments(db, scope, { studentId: s.id }),
-    canFees ? listStudentFees(db, scope, s.id) : [],
+  const [basic, fees, batches, plans] = await Promise.all([
+    canFees ? [] : listEnrolments(db, scope, { studentId: s.id }),
+    canFees ? profileFees(db, scope, s.id) : [],
     manage ? listBatches(db, scope, { branchId: s.branchId, includeInactive: false }) : [],
     manage ? listFeePlans(db, scope, { branchId: s.branchId }) : [],
   ]);
+  const enrolments = canFees ? fees.map(f => ({ ...f, id: f.enrolmentId })) : basic;
   const feeBy = new Map(fees.map((f) => [f.enrolmentId, f]));
   const taken = new Set(enrolments.filter((e) => e.status === "active").map((e) => e.batchId));
   const open = batches.filter((b) => !taken.has(b.id)).map((b) => ({ id: b.id, label: `${b.name} (${b.programmeName})`, feePlanId: b.feePlanId, full: b.enrolled >= b.capacity }));
