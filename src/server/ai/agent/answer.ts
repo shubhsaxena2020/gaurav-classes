@@ -50,12 +50,6 @@ export function supportedNumbers(answer: string, evidence: string) {
   return [...values(answer)].filter(n => known.has(n));
 }
 
-/** A calculation counts when it starts from a recorded, supplied or already calculated figure. Counts such as "over 4 weeks" need no record. */
-export function groundedOperands(values: unknown[], evidence: string, calculated: number[]) {
-  const known = (v: unknown) => typeof v !== "number" || calculated.includes(v) || supportedNumbers(String(v), evidence).includes(v);
-  return values.some(known) && values.every(v => known(v) || v === 100 || Number.isInteger(v) && Number(v) >= 0 && Number(v) <= 12);
-}
-
 /** A word problem can use the same units as a report. Check the actual arithmetic. */
 export function suppliedCalculation(answer: string, supplied: string) {
   const numbers = (s: string) => Array.from(s.replace(calendar, " ").matchAll(quantity), m => value(m[2]));

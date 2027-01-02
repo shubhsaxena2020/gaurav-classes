@@ -36,7 +36,7 @@ import { AGENT_CONFIG, applyOverrides, type AgentConfig } from "./config";
 import { createPending, payloadHash, type PendingCard } from "./pending";
 import { cancelAllPending, ensureAssistantRev } from "./lifecycle";
 import "../testgen/tool";
-import { splitAnswer, checkNumbers, checkedAnswer, groundedOperands, suppliedCalculation, supportedNumbers } from "./answer";
+import { splitAnswer, checkNumbers, checkedAnswer, suppliedCalculation, supportedNumbers } from "./answer";
 import { inThread } from "./chat-thread";
 import { recall, recentMessages, restoreRefs, wrapToolResult, type MemoryCard, type BalanceOffer } from "./memory";
 export { HISTORY_MESSAGES, wrapToolResult } from "./memory";
@@ -296,7 +296,6 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   // The calculation tool validates column references against this turn's results.
   const given = new Set(givenAmounts(text));
   function grounded(values: unknown[], records: string) {
-    if (groundedOperands(values, records, calculations)) return true;
     const numbers = new Set(supportedNumbers(values.filter(n => typeof n === "number").join(" "), records));
     const intermediate: number[] = [];
     const valid = values.every(n => {
