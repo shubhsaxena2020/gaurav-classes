@@ -1,5 +1,17 @@
 {
  "documents": {
+  "agni-0127": {
+   "url": "https://meghalaya.gov.in/sites/default/files/announcement/Advt_Agniveervayu_01_of_27.pdf",
+   "title": "Agniveervayu Intake 01/2027 advertisement (copy on meghalaya.gov.in, a state government site)",
+   "date": "",
+   "read": "2027-01-02"
+  },
+  "agni-0227": {
+   "url": "https://kalahandi.odisha.gov.in/sites/default/files/2026-06/Intake%2002%202027-1.pdf_2.pdf",
+   "title": "Agniveervayu Intake 02/2027 poster (copy on kalahandi.odisha.gov.in, a state government site)",
+   "date": "",
+   "read": "2027-01-02"
+  },
   "cds-n271": {
    "url": "https://www.upsc.gov.in/uploads/2026/09/Notif-CDSE-I-27-Engl-02122027.pdf",
    "title": "Examination Notice No. 4/2027 CDS-I",
@@ -78,6 +90,12 @@
    "date": "2026-09-07",
    "read": "2027-01-02"
   },
+  "chsl-r24t1": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/Results/CHSLE%202024_Tier-I_Result_Write-UP.pdf",
+   "title": "CHSL 2024 Tier-I result write-up",
+   "date": "2024-09-06",
+   "read": "2027-01-02"
+  },
   "chsl-r25t1": {
    "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/writeup_27022026.pdf",
    "title": "CHSL 2025 Tier-I result write-up",
@@ -96,10 +114,40 @@
    "date": "2026-09-10",
    "read": "2027-01-02"
   },
+  "cpo-r24p1": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/Results/Appd%20SI%20CPO%202024%20Pre%20Write%20Up2924.pdf",
+   "title": "CPO 2024 Paper-I result write-up",
+   "date": "2024-09-02",
+   "read": "2027-01-02"
+  },
+  "cpo-r25p1": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/Results/write-up%20CPO%202025.pdf",
+   "title": "CPO 2025 Paper-I result write-up",
+   "date": "2026-03-30",
+   "read": "2027-01-02"
+  },
+  "csa16-n": {
+   "url": "https://www.ibps.in/wp-content/uploads/Notification_CRP_CSA_XVI-Final.pdf",
+   "title": "Detailed notification CRP CSA-XVI (vacancies of 2027-28; corrigenda of 29.09.2026 and 23.12.2026 exist and are not read here)",
+   "date": "",
+   "read": "2027-01-02"
+  },
   "gd-n26": {
    "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/Notice_of_CTGD_2026.pdf",
    "title": "Notice of Constable (GD) Examination, 2026",
    "date": "2025-12-01",
+   "read": "2027-01-02"
+  },
+  "gd-r24c": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/Results/CT(GD)%202024%20_CBE%20_Result%20Write%20Up_10.07.2024.pdf",
+   "title": "Constable (GD) 2024 computer exam result write-up",
+   "date": "2024-07-10",
+   "read": "2027-01-02"
+  },
+  "gd-r25c": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/Results/Writeup_17062025.pdf",
+   "title": "Constable (GD) 2025 computer exam result write-up",
+   "date": "2025-06-17",
    "read": "2027-01-02"
   },
   "gd-sch26": {
@@ -136,6 +184,12 @@
    "url": "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/Notice_of_adv_mts_2025.pdf",
    "title": "Notice of Multi-Tasking (Non-Technical) Staff and Havaldar Examination, 2025",
    "date": "2025-06-26",
+   "read": "2027-01-02"
+  },
+  "mts-r24f": {
+   "url": "https://ssc.gov.in/api/attachment/uploads/masterData/Results/Write-up,%20Final%20Result-%20MTS-2024_12325.pdf",
+   "title": "MTS and Havaldar 2024 final result write-up",
+   "date": "2025-03-12",
    "read": "2027-01-02"
   },
   "mts-v25": {
@@ -248,6 +302,166 @@
   }
  },
  "exams": [
+  {
+   "id": "airforce-agniveer",
+   "name": "Air Force Agniveervayu",
+   "body": "Indian Air Force",
+   "list": "https://iafrecruitment.edcil.co.in",
+   "values": [
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Intake 02/2027 online registration",
+     "value": "06 JULY 2026 TO 26 JULY 2026",
+     "doc": "agni-0227",
+     "page": 1,
+     "quote": "ONLINE REGISTRATION: ... FROM 06 JULY 2026 TO 26 JULY 2026"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Intake 02/2027 online examination",
+     "value": "22 - 23 SEPTEMBER",
+     "doc": "agni-0227",
+     "page": 1,
+     "quote": "ONLINE EXAMINATION: ... FROM 22 - 23 SEPTEMBER"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Intake 02/2027: born between (both dates inclusive)",
+     "value": "01 JULY 2005 AND 01 JANUARY 2010",
+     "doc": "agni-0227",
+     "page": 1,
+     "quote": "BORN BETWEEN 01 JULY 2005 AND 01 JANUARY 2010"
+    },
+    {
+     "field": "application_dates",
+     "year": "2026",
+     "label": "Intake 01/2027 (earlier intake) online registration",
+     "value": "12 JANUARY 2026 TO 01 FEBRUARY 2026",
+     "doc": "agni-0127",
+     "page": 1,
+     "quote": "ONLINE REGISTRATION DATES: FROM 12 JANUARY 2026 TO 01 FEBRUARY 2026"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Intake 01/2027 (earlier intake) online exam",
+     "value": "30 MARCH 2026/ 31 MARCH 2026",
+     "doc": "agni-0127",
+     "page": 1,
+     "quote": "ONLINE EXAM ON 30 MARCH 2026/ 31 MARCH 2026"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Intake 01/2027 (earlier intake): born between (both dates inclusive)",
+     "value": "01 January 2006 and 01 July 2009",
+     "doc": "agni-0127",
+     "page": 1,
+     "quote": "Candidates born between 01 January 2006 and 01 July 2009"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Intake 01/2027: upper age limit on date of enrolment",
+     "value": "21 years",
+     "doc": "agni-0127",
+     "page": 1,
+     "quote": "upper age limit as on date of enrolment should ... be 21 years"
+    },
+    {
+     "field": "education",
+     "year": "2026",
+     "label": "Intake 01/2027, science subjects: 10+2 with Mathematics, Physics and English (a diploma or vocational route also exists)",
+     "value": "minimum 50% marks in aggregate and 50% marks in English",
+     "doc": "agni-0127",
+     "page": 1,
+     "quote": "and English from Education Boards recognised by Central, State and UT with minimum 50% marks in aggregate and 50% marks in English"
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Intake 01/2027, male minimum height",
+     "value": "152 cms",
+     "doc": "agni-0127",
+     "page": 1,
+     "quote": "For Male Candidates. Minimum acceptable height is 152 cms"
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Intake 01/2027, female minimum height (147 cms for North East or hilly regions of Uttarakhand, 150 cms for Lakshadweep)",
+     "value": "152 cms",
+     "doc": "agni-0127",
+     "page": 1,
+     "quote": "For Female Candidates. Minimum acceptable height is 152 cms"
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Intake 01/2027, male 1.6 km run",
+     "value": "Within Seven minutes",
+     "doc": "agni-0127",
+     "page": 2,
+     "quote": "1.6 Km run ... Within Seven minutes"
+    },
+    {
+     "field": "physical",
+     "year": "2026",
+     "label": "Intake 01/2027, female 1.6 km run",
+     "value": "Within Eight minutes",
+     "doc": "agni-0127",
+     "page": 2,
+     "quote": "1.6 Km run ... Within Eight minutes"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Intake 01/2027, online test time, science subjects only",
+     "value": "60 minutes",
+     "doc": "agni-0127",
+     "page": 2,
+     "quote": "Science Subjects. Total duration of the online test shall be 60 minutes"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Intake 01/2027, online test time, other than science only",
+     "value": "45 minutes",
+     "doc": "agni-0127",
+     "page": 2,
+     "quote": "Other than Science Subjects. Total duration of the online test shall be 45 minutes"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Intake 01/2027, online test time, science and other than science together",
+     "value": "85 minutes",
+     "doc": "agni-0127",
+     "page": 2,
+     "quote": "Total duration of the online test shall be 85 minutes"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Intake 01/2027, deducted for each wrong answer",
+     "value": "0.25 marks",
+     "doc": "agni-0127",
+     "page": 2,
+     "quote": "0.25 marks shall be deducted for each wrong answer"
+    }
+   ],
+   "missing": [
+    {
+     "field": "cutoff",
+     "year": "2026",
+     "label": "Phase-I cut-off marks",
+     "looked": "The advertisement says cut-offs are state-wise; no official cut-off list was found on 2 January 2027"
+    }
+   ]
+  },
   {
    "id": "ibps-po",
    "name": "IBPS PO / Management Trainee (CRP PO/MT-XVI)",
@@ -404,26 +618,101 @@
      "doc": "ibps-cal26",
      "page": 1,
      "quote": "Main Examination 4th October 2026 1st November 2026 27th December 2026"
-    }
-   ],
-   "missing": [
+    },
     {
      "field": "application_dates",
      "year": "2026",
-     "label": "Application dates",
-     "looked": "www.ibps.in CRP updates and home pages; the CSA-XVI detailed notification was not linked there and the clerical page did not open (SSL error)"
+     "label": "Online registration and fee payment (tentative schedule)",
+     "value": "01.8.2026 to 21.08.2026",
+     "doc": "csa16-n",
+     "page": 1,
+     "quote": "Online Registration by Candidates 01.8.2026 to 21.08.2026"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Preliminary exam month in the detailed notification (tentative)",
+     "value": "October, 2026",
+     "doc": "csa16-n",
+     "page": 1,
+     "quote": "Online Examination – Preliminary October, 2026"
+    },
+    {
+     "field": "exam_dates",
+     "year": "2026",
+     "label": "Main exam month in the detailed notification (tentative)",
+     "value": "December, 2026",
+     "doc": "csa16-n",
+     "page": 1,
+     "quote": "Online Examination – Main December, 2026"
     },
     {
      "field": "age",
      "year": "2026",
-     "label": "Age limit",
-     "looked": "same; CSA-XVI detailed notification not obtained"
+     "label": "Age limit as on 01.08.2026, before category relaxation",
+     "value": "Minimum: 20 years Maximum: 28 years",
+     "doc": "csa16-n",
+     "page": 6,
+     "quote": "II. Age (As on 01.08.2026): ... Minimum: 20 years Maximum: 28 years"
+    },
+    {
+     "field": "age",
+     "year": "2026",
+     "label": "Born (general category, before relaxation; both dates inclusive)",
+     "value": "02.08.1998 and not later than 01.08.2006",
+     "doc": "csa16-n",
+     "page": 6,
+     "quote": "must have been born not earlier than 02.08.1998 and not later than 01.08.2006"
+    },
+    {
+     "field": "education",
+     "year": "2026",
+     "label": "Qualification, as on 21.08.2026",
+     "value": "A Degree (Graduation) in any discipline",
+     "doc": "csa16-n",
+     "page": 15,
+     "quote": "Educational Qualifications (As on 21.08.2026): ... A Degree (Graduation) in any discipline from a University recognised by the Govt. Of India"
     },
     {
      "field": "pattern",
      "year": "2026",
-     "label": "Exam pattern",
-     "looked": "same; CSA-XVI detailed notification not obtained"
+     "label": "Preliminary: questions, marks and time (each test separately timed)",
+     "value": "Total 100 100 60 minutes",
+     "doc": "csa16-n",
+     "page": 17,
+     "quote": "Preliminary Examination (Objective Test) ... Total 100 100 60 minutes"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Main: questions, marks and time",
+     "value": "Total 160 200 125 minutes",
+     "doc": "csa16-n",
+     "page": 17,
+     "quote": "Main Examination (Objective Test) ... Total 160 200 125 minutes"
+    },
+    {
+     "field": "pattern",
+     "year": "2026",
+     "label": "Negative marking for a wrong answer",
+     "value": "one fourth or 0.25",
+     "doc": "csa16-n",
+     "page": 19,
+     "quote": "one fourth or 0.25 of the marks"
+    }
+   ],
+   "missing": [
+    {
+     "field": "posts_total",
+     "year": "2026",
+     "label": "Vacancies",
+     "looked": "Two corrigenda (29.09.2026, 23.12.2026) change the vacancy figures; not read (www.ibps.in dropped the TLS connection for the file on 2 January 2027)"
+    },
+    {
+     "field": "cutoff",
+     "year": "2026",
+     "label": "Cut-off",
+     "looked": "The detailed notification gives none"
     }
    ]
   },
@@ -1373,6 +1662,96 @@
      "doc": "chsl-r25t1",
      "page": 2,
      "quote": "(ii) List 2 - DEO/ DEO Grade 'A' in Department/Ministry mentioned at Para 8.1 of the Notice of ... Examination [DEO (Science Stream)] ... UR 169.54438 82*"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Tier-I, LDC/JSA, UR",
+     "value": "157.36168",
+     "doc": "chsl-r24t1",
+     "page": 1,
+     "quote": "Lower Division Clerk (LDC)/Junior Secretariat Assistant (JSA) ... UR 157.36168 6362"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Tier-I, LDC/JSA, SC",
+     "value": "139.68408",
+     "doc": "chsl-r24t1",
+     "page": 1,
+     "quote": "Lower Division Clerk (LDC)/Junior Secretariat Assistant (JSA) ... SC 139.68408 7003"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Tier-I, LDC/JSA, ST",
+     "value": "129.44568",
+     "doc": "chsl-r24t1",
+     "page": 1,
+     "quote": "Lower Division Clerk (LDC)/Junior Secretariat Assistant (JSA) ... ST 129.44568 2950"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Tier-I, LDC/JSA, OBC",
+     "value": "156.61665",
+     "doc": "chsl-r24t1",
+     "page": 1,
+     "quote": "Lower Division Clerk (LDC)/Junior Secretariat Assistant (JSA) ... OBC 156.61665 10887"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Tier-I, LDC/JSA, EWS",
+     "value": "150.51731",
+     "doc": "chsl-r24t1",
+     "page": 1,
+     "quote": "Lower Division Clerk (LDC)/Junior Secretariat Assistant (JSA) ... EWS 150.51731 6656"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Tier-I, DEO/DEO Grade A, UR",
+     "value": "176.27042",
+     "doc": "chsl-r24t1",
+     "page": 2,
+     "quote": "for Data Entry Operator (DEO)/DEO Grade ‘A’ ... UR 176.27042 408"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Tier-I, DEO/DEO Grade A, SC",
+     "value": "166.67647",
+     "doc": "chsl-r24t1",
+     "page": 2,
+     "quote": "for Data Entry Operator (DEO)/DEO Grade ‘A’ ... SC 166.67647 276"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Tier-I, DEO/DEO Grade A, ST",
+     "value": "165.07894",
+     "doc": "chsl-r24t1",
+     "page": 2,
+     "quote": "for Data Entry Operator (DEO)/DEO Grade ‘A’ ... ST 165.07894 65"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Tier-I, DEO/DEO Grade A, OBC",
+     "value": "176.27042",
+     "doc": "chsl-r24t1",
+     "page": 2,
+     "quote": "for Data Entry Operator (DEO)/DEO Grade ‘A’ ... OBC 176.27042 486"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Tier-I, DEO/DEO Grade A, EWS",
+     "value": "176.27042",
+     "doc": "chsl-r24t1",
+     "page": 2,
+     "quote": "for Data Entry Operator (DEO)/DEO Grade ‘A’ ... EWS 176.27042 192"
     }
    ],
    "missing": [
@@ -1381,12 +1760,6 @@
      "year": "2026",
      "label": "Posts in Uttar Pradesh",
      "looked": "Notice para 2.1 says State-wise vacancies are not collected by SSC (chsl-n26 p.2)"
-    },
-    {
-     "field": "cutoff",
-     "year": "2024",
-     "label": "Tier-I cut-off marks of CHSL 2024",
-     "looked": "SSC public notice and result lists (ssc.gov.in), which showed no CHSL 2024 Tier-I write-up on 2 Jan 2027"
     },
     {
      "field": "cutoff",
@@ -1582,6 +1955,186 @@
      "doc": "cpo-n26",
      "page": 18,
      "quote": "12.9.1.3 Quantitative Aptitude: The questions will be designed to test the ability"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Paper-I cut-off to appear in PET/PST, female, UR",
+     "value": "128.01610",
+     "doc": "cpo-r25p1",
+     "page": 1,
+     "quote": "List-I: Female: ... UR OBC SC ST EWS ESM ... 128.01610 124.22057 100.91972 95.19641 126.55856 40.00000"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Paper-I cut-off to appear in PET/PST, female, OBC",
+     "value": "124.22057",
+     "doc": "cpo-r25p1",
+     "page": 1,
+     "quote": "List-I: Female: ... UR OBC SC ST EWS ESM ... 128.01610 124.22057 100.91972 95.19641 126.55856 40.00000"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Paper-I cut-off to appear in PET/PST, female, SC",
+     "value": "100.91972",
+     "doc": "cpo-r25p1",
+     "page": 1,
+     "quote": "List-I: Female: ... UR OBC SC ST EWS ESM ... 128.01610 124.22057 100.91972 95.19641 126.55856 40.00000"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Paper-I cut-off to appear in PET/PST, female, ST",
+     "value": "95.19641",
+     "doc": "cpo-r25p1",
+     "page": 1,
+     "quote": "List-I: Female: ... UR OBC SC ST EWS ESM ... 128.01610 124.22057 100.91972 95.19641 126.55856 40.00000"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Paper-I cut-off to appear in PET/PST, female, EWS",
+     "value": "126.55856",
+     "doc": "cpo-r25p1",
+     "page": 1,
+     "quote": "List-I: Female: ... UR OBC SC ST EWS ESM ... 128.01610 124.22057 100.91972 95.19641 126.55856 40.00000"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Paper-I cut-off to appear in PET/PST, male, UR",
+     "value": "119.47517",
+     "doc": "cpo-r25p1",
+     "page": 1,
+     "quote": "List-II:Male: ... UR OBC SC ST EWS ESM ... 119.47517 115.02519 88.95164 89.06234 114.60115 40.00000"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Paper-I cut-off to appear in PET/PST, male, OBC",
+     "value": "115.02519",
+     "doc": "cpo-r25p1",
+     "page": 1,
+     "quote": "List-II:Male: ... UR OBC SC ST EWS ESM ... 119.47517 115.02519 88.95164 89.06234 114.60115 40.00000"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Paper-I cut-off to appear in PET/PST, male, SC",
+     "value": "88.95164",
+     "doc": "cpo-r25p1",
+     "page": 1,
+     "quote": "List-II:Male: ... UR OBC SC ST EWS ESM ... 119.47517 115.02519 88.95164 89.06234 114.60115 40.00000"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Paper-I cut-off to appear in PET/PST, male, ST",
+     "value": "89.06234",
+     "doc": "cpo-r25p1",
+     "page": 1,
+     "quote": "List-II:Male: ... UR OBC SC ST EWS ESM ... 119.47517 115.02519 88.95164 89.06234 114.60115 40.00000"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Paper-I cut-off to appear in PET/PST, male, EWS",
+     "value": "114.60115",
+     "doc": "cpo-r25p1",
+     "page": 1,
+     "quote": "List-II:Male: ... UR OBC SC ST EWS ESM ... 119.47517 115.02519 88.95164 89.06234 114.60115 40.00000"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Paper-I cut-off to appear in PET/PST, female, SC",
+     "value": "106.75022",
+     "doc": "cpo-r24p1",
+     "page": 1,
+     "quote": "List-I: Female: ... SC ST ESM OBC EWS UR ... 106.75022 98.10614 42.69427 128.64348 127.40295 135.27003"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Paper-I cut-off to appear in PET/PST, female, ST",
+     "value": "98.10614",
+     "doc": "cpo-r24p1",
+     "page": 1,
+     "quote": "List-I: Female: ... SC ST ESM OBC EWS UR ... 106.75022 98.10614 42.69427 128.64348 127.40295 135.27003"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Paper-I cut-off to appear in PET/PST, female, OBC",
+     "value": "128.64348",
+     "doc": "cpo-r24p1",
+     "page": 1,
+     "quote": "List-I: Female: ... SC ST ESM OBC EWS UR ... 106.75022 98.10614 42.69427 128.64348 127.40295 135.27003"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Paper-I cut-off to appear in PET/PST, female, EWS",
+     "value": "127.40295",
+     "doc": "cpo-r24p1",
+     "page": 1,
+     "quote": "List-I: Female: ... SC ST ESM OBC EWS UR ... 106.75022 98.10614 42.69427 128.64348 127.40295 135.27003"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Paper-I cut-off to appear in PET/PST, female, UR",
+     "value": "135.27003",
+     "doc": "cpo-r24p1",
+     "page": 1,
+     "quote": "List-I: Female: ... SC ST ESM OBC EWS UR ... 106.75022 98.10614 42.69427 128.64348 127.40295 135.27003"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Paper-I cut-off to appear in PET/PST, male, SC",
+     "value": "89.85810",
+     "doc": "cpo-r24p1",
+     "page": 1,
+     "quote": "List-II: Male: ... SC ST ESM OBC EWS UR ... 89.85810 82.65680 40.07024 113.50911 111.43520 119.80335"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Paper-I cut-off to appear in PET/PST, male, ST",
+     "value": "82.65680",
+     "doc": "cpo-r24p1",
+     "page": 1,
+     "quote": "List-II: Male: ... SC ST ESM OBC EWS UR ... 89.85810 82.65680 40.07024 113.50911 111.43520 119.80335"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Paper-I cut-off to appear in PET/PST, male, OBC",
+     "value": "113.50911",
+     "doc": "cpo-r24p1",
+     "page": 1,
+     "quote": "List-II: Male: ... SC ST ESM OBC EWS UR ... 89.85810 82.65680 40.07024 113.50911 111.43520 119.80335"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Paper-I cut-off to appear in PET/PST, male, EWS",
+     "value": "111.43520",
+     "doc": "cpo-r24p1",
+     "page": 1,
+     "quote": "List-II: Male: ... SC ST ESM OBC EWS UR ... 89.85810 82.65680 40.07024 113.50911 111.43520 119.80335"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Paper-I cut-off to appear in PET/PST, male, UR",
+     "value": "119.80335",
+     "doc": "cpo-r24p1",
+     "page": 1,
+     "quote": "List-II: Male: ... SC ST ESM OBC EWS UR ... 89.85810 82.65680 40.07024 113.50911 111.43520 119.80335"
     }
    ],
    "missing": []
@@ -1943,6 +2496,357 @@
      "doc": "gd-n26",
      "page": 17,
      "quote": "12.1.11.4 English/ Hindi: Candidates’ ability to understand basic English/ Hindi and their basic comprehension will be tested."
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, Border districts, female, EWS",
+     "value": "94.62307",
+     "doc": "gd-r25c",
+     "page": 12,
+     "quote": "Uttar Pradesh B EWS 56 94.62307"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, Border districts, female, OBC",
+     "value": "104.92085",
+     "doc": "gd-r25c",
+     "page": 12,
+     "quote": "Uttar Pradesh B OBC 152 104.92085"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, Border districts, female, SC",
+     "value": "91.16203",
+     "doc": "gd-r25c",
+     "page": 12,
+     "quote": "Uttar Pradesh B SC 120 91.16203"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, Border districts, female, ST",
+     "value": "103.70047",
+     "doc": "gd-r25c",
+     "page": 12,
+     "quote": "Uttar Pradesh B ST 8 103.70047"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, Border districts, female, UR",
+     "value": "105.62695",
+     "doc": "gd-r25c",
+     "page": 12,
+     "quote": "Uttar Pradesh B UR 240 105.62695"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, General Area, female, EWS",
+     "value": "120.28265",
+     "doc": "gd-r25c",
+     "page": 12,
+     "quote": "Uttar Pradesh G EWS 344 120.28265"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, General Area, female, OBC",
+     "value": "123.77652",
+     "doc": "gd-r25c",
+     "page": 12,
+     "quote": "Uttar Pradesh G OBC 912 123.77652"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, General Area, female, SC",
+     "value": "113.92342",
+     "doc": "gd-r25c",
+     "page": 12,
+     "quote": "Uttar Pradesh G SC 712 113.92342"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, General Area, female, ST",
+     "value": "108.00262",
+     "doc": "gd-r25c",
+     "page": 12,
+     "quote": "Uttar Pradesh G ST 24 108.00262"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, General Area, female, UR",
+     "value": "124.92487",
+     "doc": "gd-r25c",
+     "page": 12,
+     "quote": "Uttar Pradesh G UR 1376 124.92487"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, Border districts, male, EWS",
+     "value": "77.76023",
+     "doc": "gd-r25c",
+     "page": 23,
+     "quote": "Uttar Pradesh B EWS 792 77.76023"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, Border districts, male, OBC",
+     "value": "91.18533",
+     "doc": "gd-r25c",
+     "page": 23,
+     "quote": "Uttar Pradesh B OBC 2136 91.18533"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, Border districts, male, SC",
+     "value": "76.43280",
+     "doc": "gd-r25c",
+     "page": 23,
+     "quote": "Uttar Pradesh B SC 1656 76.43280"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, Border districts, male, ST",
+     "value": "91.60313",
+     "doc": "gd-r25c",
+     "page": 23,
+     "quote": "Uttar Pradesh B ST 80 91.60313"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, Border districts, male, UR",
+     "value": "94.04233",
+     "doc": "gd-r25c",
+     "page": 23,
+     "quote": "Uttar Pradesh B UR 3240 94.04233"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, General Area, male, EWS",
+     "value": "116.89074",
+     "doc": "gd-r25c",
+     "page": 23,
+     "quote": "Uttar Pradesh G EWS 3056 116.89074"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, General Area, male, OBC",
+     "value": "121.59791",
+     "doc": "gd-r25c",
+     "page": 23,
+     "quote": "Uttar Pradesh G OBC 8264 121.59791"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, General Area, male, SC",
+     "value": "113.01823",
+     "doc": "gd-r25c",
+     "page": 23,
+     "quote": "Uttar Pradesh G SC 6424 113.01823"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, General Area, male, ST",
+     "value": "105.21096",
+     "doc": "gd-r25c",
+     "page": 23,
+     "quote": "Uttar Pradesh G ST 304 105.21096"
+    },
+    {
+     "field": "cutoff",
+     "year": "2025",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, General Area, male, UR",
+     "value": "122.40763",
+     "doc": "gd-r25c",
+     "page": 23,
+     "quote": "Uttar Pradesh G UR 12544 122.40763"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, General Area, female, EWS",
+     "value": "134.59009",
+     "doc": "gd-r24c",
+     "page": 10,
+     "quote": "UTTAR G EWS 304 134.59009"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, General Area, female, OBC",
+     "value": "136.06299",
+     "doc": "gd-r24c",
+     "page": 10,
+     "quote": "UTTAR G OBC 856 136.06299"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, General Area, female, SC",
+     "value": "127.51441",
+     "doc": "gd-r24c",
+     "page": 10,
+     "quote": "UTTAR G SC 664 127.51441"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, General Area, female, ST",
+     "value": "117.34706",
+     "doc": "gd-r24c",
+     "page": 10,
+     "quote": "UTTAR G ST 24 117.34706"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, General Area, female, UR",
+     "value": "136.93787",
+     "doc": "gd-r24c",
+     "page": 10,
+     "quote": "UTTAR G UR 1296 136.93787"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, Border districts, female, EWS",
+     "value": "95.72314",
+     "doc": "gd-r24c",
+     "page": 10,
+     "quote": "UTTAR B EWS 64 95.72314"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, Border districts, female, OBC",
+     "value": "111.65740",
+     "doc": "gd-r24c",
+     "page": 11,
+     "quote": "UTTAR B OBC 160 111.65740"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, Border districts, female, SC",
+     "value": "96.60489",
+     "doc": "gd-r24c",
+     "page": 11,
+     "quote": "UTTAR B SC 112 96.60489"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, Border districts, female, UR",
+     "value": "116.23223",
+     "doc": "gd-r24c",
+     "page": 11,
+     "quote": "UTTAR B UR 216 116.23223"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, General Area, male, EWS",
+     "value": "136.85110",
+     "doc": "gd-r24c",
+     "page": 18,
+     "quote": "UTTAR PRADESH G EWS 2592 136.85110"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, General Area, male, OBC",
+     "value": "139.46339",
+     "doc": "gd-r24c",
+     "page": 18,
+     "quote": "UTTAR PRADESH G OBC 6992 139.46339"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, General Area, male, SC",
+     "value": "133.14709",
+     "doc": "gd-r24c",
+     "page": 18,
+     "quote": "UTTAR PRADESH G SC 5432 133.14709"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, General Area, male, ST",
+     "value": "127.91450",
+     "doc": "gd-r24c",
+     "page": 18,
+     "quote": "UTTAR PRADESH G ST 240 127.91450"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, General Area, male, UR",
+     "value": "139.94183",
+     "doc": "gd-r24c",
+     "page": 18,
+     "quote": "UTTAR PRADESH G UR 10600 139.94183"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, Border districts, male, EWS",
+     "value": "95.88234",
+     "doc": "gd-r24c",
+     "page": 18,
+     "quote": "UTTAR PRADESH B EWS 648 95.88234"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, Border districts, male, OBC",
+     "value": "105.89221",
+     "doc": "gd-r24c",
+     "page": 18,
+     "quote": "UTTAR PRADESH B OBC 1728 105.89221"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, Border districts, male, SC",
+     "value": "89.47368",
+     "doc": "gd-r24c",
+     "page": 18,
+     "quote": "UTTAR PRADESH B SC 1352 89.47368"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, Border districts, male, ST",
+     "value": "110.78602",
+     "doc": "gd-r24c",
+     "page": 18,
+     "quote": "UTTAR PRADESH B ST 64 110.78602"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "Written exam cut-off to be called for physical test, Uttar Pradesh, Border districts, male, UR",
+     "value": "108.06611",
+     "doc": "gd-r24c",
+     "page": 18,
+     "quote": "UTTAR PRADESH B UR 2656 108.06611"
     }
    ],
    "missing": [
@@ -2148,9 +3052,106 @@
      "doc": "mts-n25",
      "page": 21,
      "quote": "14.6.4 English Language and Comprehension: Candidates' understanding of"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "MTS final cut-off (Session-II marks of the last selected), Uttar Pradesh, age group 18-25, EWS",
+     "value": "127.09699",
+     "doc": "mts-r24f",
+     "page": 9,
+     "quote": "Uttar Pradesh 18-25 EWS 54 54 127.09699"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "MTS final cut-off (Session-II marks of the last selected), Uttar Pradesh, age group 18-25, SC",
+     "value": "121.55684",
+     "doc": "mts-r24f",
+     "page": 9,
+     "quote": "Uttar Pradesh 18-25 SC 74 74 121.55684"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "MTS final cut-off (Session-II marks of the last selected), Uttar Pradesh, age group 18-25, ST",
+     "value": "111.93391",
+     "doc": "mts-r24f",
+     "page": 9,
+     "quote": "Uttar Pradesh 18-25 ST 38 38 111.93391"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "MTS final cut-off (Session-II marks of the last selected), Uttar Pradesh, age group 18-25, OBC",
+     "value": "128.16198",
+     "doc": "mts-r24f",
+     "page": 9,
+     "quote": "Uttar Pradesh 18-25 OBC 139 139 128.16198"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "MTS final cut-off (Session-II marks of the last selected), Uttar Pradesh, age group 18-25, UR",
+     "value": "131.02605",
+     "doc": "mts-r24f",
+     "page": 9,
+     "quote": "Uttar Pradesh 18-25 UR 224 224 131.02605"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "MTS final cut-off (Session-II marks of the last selected), Uttar Pradesh, age group 18-27, EWS",
+     "value": "133.76372",
+     "doc": "mts-r24f",
+     "page": 13,
+     "quote": "Uttar Pradesh 18-27 EWS 3 3 133.76372"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "MTS final cut-off (Session-II marks of the last selected), Uttar Pradesh, age group 18-27, SC",
+     "value": "133.11380",
+     "doc": "mts-r24f",
+     "page": 13,
+     "quote": "Uttar Pradesh 18-27 SC 1 1 133.11380"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "MTS final cut-off (Session-II marks of the last selected), Uttar Pradesh, age group 18-27, ST",
+     "value": "114.30629",
+     "doc": "mts-r24f",
+     "page": 13,
+     "quote": "Uttar Pradesh 18-27 ST 3 3 114.30629"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "MTS final cut-off (Session-II marks of the last selected), Uttar Pradesh, age group 18-27, OBC",
+     "value": "134.92824",
+     "doc": "mts-r24f",
+     "page": 13,
+     "quote": "Uttar Pradesh 18-27 OBC 8 8 134.92824"
+    },
+    {
+     "field": "cutoff",
+     "year": "2024",
+     "label": "MTS final cut-off (Session-II marks of the last selected), Uttar Pradesh, age group 18-27, UR",
+     "value": "135.71926",
+     "doc": "mts-r24f",
+     "page": 13,
+     "quote": "Uttar Pradesh 18-27 UR 7 7 135.71926"
     }
    ],
-   "missing": []
+   "missing": [
+    {
+     "field": "cutoff",
+     "year": "2023",
+     "label": "Cut-off marks of MTS 2023",
+     "looked": "not searched: older than the SSC result files read on 2 January 2027"
+    }
+   ]
   },
   {
    "id": "up-police-constable",
@@ -2966,6 +3967,12 @@
      "year": "2026",
      "label": "Syllabus",
      "looked": "the advertisement says it is on upessc.up.gov.in separately; not obtained"
+    },
+    {
+     "field": "cutoff",
+     "year": "2019",
+     "label": "Cut-off of the earlier assistant teacher recruitments (69000 of 2019, 68500 of 2018)",
+     "looked": "not searched on official sites; they were run by another office, not UPESSC"
     }
    ]
   },
@@ -4197,9 +5204,9 @@
     },
     {
      "field": "cutoff",
-     "year": "2023",
-     "label": "Cut-off of the recruitment before 2025",
-     "looked": "not searched: the board's current notice list"
+     "year": "2021",
+     "label": "Cut-off of UPSI 2020-21 and of the cycle before it",
+     "looked": "uppbpb.gov.in notice list, read 2 January 2027; the 2026 supplementary result of 2020-21 prints no cut-off marks"
     }
    ]
   },
