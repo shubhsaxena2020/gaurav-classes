@@ -107,7 +107,7 @@ it.each(["Abhishek Verma","Bank Evening"])("uses the same monthly numbers on scr
   const rows=ctx.results.all().find(t=>t.title.includes("Monthly comparison")||t.title.includes("Batch report"))!;
   const model=res.model as {rows?:unknown;highlights?:{monthly:{rows:unknown}}};
   expect(person?model.highlights!.monthly.rows:model.rows).toEqual(rows.rows);
-  const chart=card.sections.find(s=>s.chart)?.chart!;
+  const chart=card.sections.find(s=>s.chart)!.chart!;
   expect(chart.series[0].values).toEqual(rows.rows.map(r=>r.attendance));
   if(person){
     const [counts]=execRows<{attempts:number;marks:number|null}>(await ctx.db.execute(sql`
