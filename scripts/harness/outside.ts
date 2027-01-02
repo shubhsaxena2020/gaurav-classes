@@ -32,7 +32,7 @@ async function main() {
       if (String(url) !== goBase + "/chat/completions" || JSON.parse(String(init?.body)).model !== model) throw Error("Unexpected route");
       const res = await fetch(url, init);
       statuses.push(res.status);
-      if (res.status === 429 && ++throttled >= 4) limited = true;
+      if (res.status === 429 && ++throttled >= 25) limited = true;
       return res;
     }, true);
     const llm: typeof base = { ...base, name: "opencode-go", async chat(messages, opts) {

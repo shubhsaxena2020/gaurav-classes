@@ -91,3 +91,13 @@ it("preserves a mixed name as one opaque reference without joining two full name
   expect(b.in(masked)).toBe("Aditi Verma");
   expect(b.out("Aditi Tiwari Nisha Verma").split(" ")).toHaveLength(2);
 });
+
+it("waits and asks again when the service says it is overloaded, instead of ending the step", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  let sent = 0;
+  const llm = openAiChat({ ...agentConfigFromEnv(env)!, fallbackModel: undefined }, async () => ++sent <= 2 ? new Response("The inference service is overloaded", { status: 429 }) : reply());
+  vi.stubEnv("AI_FALLBACK_MODEL", "");
+  expect((await llm.chat([])).content).toBe("Done");
+  expect(sent).toBe(3);
+  vi.unstubAllEnvs();
+}, 20_000);
