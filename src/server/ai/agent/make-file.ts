@@ -80,6 +80,9 @@ export async function makeFile(ctx: ToolCtx & { revisionLabel?: string; parentId
   const phones = args.blocks.some(b => b.type === "fee_reminders" || b.type === "balance_reminders")
     ? new Map((await listBranches(ctx.db, ctx.scope)).map(b => [b.name, b.phone])) : undefined;
   let person: DocumentSpec | undefined;
+  // A learner's practice set is one paper with its answers at the back; nothing else about it is a choice.
+  if (ctx.scope.role === "student") args = { ...args, blocks: args.blocks.map(b => b.type === "questions"
+    ? { ...b, with_answers: false, solutions: undefined, key_only: false, sets: undefined, omr_only: undefined } : b) };
   const readPaper = paperReader(ctx, state);
   const doc = await resolveSpec(args, results, ctx.now, readPaper, async r => {
     const { name, kind } = r.source.args;
@@ -98,7 +101,7 @@ export async function makeFile(ctx: ToolCtx & { revisionLabel?: string; parentId
   const question = args.blocks[0];
   const papers = doc.blocks.filter(b => b.type === "paper");
   const source = papers[0]?.origin;
-  const origin = source && [source.bank + " from the bank, " + source.written + " newly written.",
+  const origin = source && [source.bank + (source.released ? " from your released tests, " : " from the bank, ") + source.written + " newly written.",
     (source.repeated ?? 0) + " repeated from recent tests or papers.", source.pattern,
     ...papers.flatMap(p => p.origin?.review.length ? [p.title + " — teacher to check questions " + p.origin.review.join(", ")] : [])].join(" ");
   const warning = papers.flatMap(p => p.warning ? [p.title + " · " + p.warning] : []).join(". ");

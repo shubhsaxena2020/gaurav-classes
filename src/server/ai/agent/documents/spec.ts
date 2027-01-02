@@ -72,7 +72,10 @@ export const fileSpec = z.strictObject({
       solutions: choice(["separate", "only"]).describe("Use separate with with_answers for three files, or only for worked solutions alone."),
       with_answers: z.boolean().optional().describe("Also deliver a separate answer key. Never puts answers in the paper."),
       sets: unused(z.array(z.enum(["A", "B", "C", "D"])).min(1).max(4)), rough_work: z.boolean().optional(),
-      omr_only: unused(z.boolean()), answer_sheet: z.boolean().optional(), key_only: z.boolean().optional().describe("Make a separate staff answer key with solutions") }),
+      omr_only: unused(z.boolean()), answer_sheet: z.boolean().optional(), key_only: z.boolean().optional().describe("Make a separate staff answer key with solutions"),
+      new_questions: unused(z.array(z.strictObject({ question: z.string().trim().min(1).max(600), options: z.array(z.string().trim().min(1).max(200)).length(4),
+        answer: z.enum(["A", "B", "C", "D"]), explanation: z.string().trim().max(600) })).min(1).max(50))
+        .describe("A student's practice paper only: questions you write yourself on the topic (put the topic in bank.chapter and the total in bank.count). The file takes questions already released to the student first, fills the rest with these and puts the answers on a separate page.") }),
     z.strictObject({ type: z.literal("page_break") }),
   ])).min(1).max(200),
 });
@@ -102,7 +105,9 @@ type Input = Spec["blocks"][number];
 export type Questions = Extract<Input, { type: "questions" }>;
 export type Paper = { type: "paper"; title: string; minutes: number; marks: number; each?: number; sheetOnly?: boolean; sheet?: boolean; rough?: boolean; keyOnly?: boolean; solutions?: "separate" | "only"; penalty: string;
   warning?: string;
-  origin?: { bank: number; written: number; review: number[]; repeated?: number; pattern?: string };
+  /** A learner's own practice set. */
+  practice?: boolean;
+  origin?: { bank: number; written: number; review: number[]; repeated?: number; pattern?: string; released?: boolean };
   questions: { section: string; stem: string; options: string[]; hindi?: { stem: string; options: string[] }; answer?: string; solution?: string }[] };
 export type Grid = { /** spreadsheet formulas by row and column, for a table the model composed */ formulas?: (string | undefined)[][]; type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds>; register?: boolean; ordered?: boolean; dayTotals?: boolean };
 export type Stat = { label: string; value: Cell; unit: CellType };
@@ -399,7 +404,10 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
         if (spec.blocks.length !== 1) throw new UserError("Use one questions block per file. Make a separate answer key.");
         for (const set of new Set(b.sets ?? ["A"] as const)) {
           if (blocks.length) add({ type: "page_break" });
-          add(await paper(b.sets ? { ...b, sets: [set] } : b));
+          const made = await paper(b.sets ? { ...b, sets: [set] } : b);
+          add(made);
+          // A learner gets one file, with the answers after the questions.
+          if (made.practice) { add({ type: "page_break" }); add(await paper({ ...b, key_only: true })); }
         }
         break;
       case "heading":
