@@ -106,7 +106,7 @@ export async function selectBank(ctx: ToolCtx, input: NonNullable<Questions["ban
     edition.sections.push({ ids: picks.map(q => q.id), digests: picks.map(reviewDigest), fresh: [] });
     return picks;
   });
-  const title = [input.pattern ?? plan.map(s => s.subject).join(" / "), batch.name].join(" · ");
+  const title = [input.pattern ?? [...new Set(plan.map(s => s.subject))].join(" / "), batch.name].join(" · ");
   const missing = plan.map((s, i) => ({ subject: s.subject, chapter: s.chapter, count: s.count - groups[i].length, avoid: groups.flat().map(q => q.body) }));
   if (!saved && missing.some(s => s.count)) {
     if (input.bilingual) {
@@ -119,7 +119,8 @@ export async function selectBank(ctx: ToolCtx, input: NonNullable<Questions["ban
   }
   const items: Item[] = [];
   plan.forEach(({ subject, marks, negative, count }, i) => {
-    const grading = { subjectName: subject, marks, negative };
+    const grading = { subjectName: subject, marks, negative,
+      section: input.sections ? "Section " + (i + 1) + " · " + (plan[i].chapter || subject) : undefined };
     for (const q of groups[i]) items.push({ ...q, ...grading, questionId: q.id });
     const fresh = edition.sections[i].fresh;
     if (fresh.length + groups[i].length !== count) throw new UserError("The paper is incomplete. Ask for a fresh paper.");

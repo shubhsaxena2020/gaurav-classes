@@ -36,9 +36,9 @@ export const fileSpec = z.strictObject({
   example: group(z.strictObject({
     file: unused(z.number().int().positive()), sheet: unused(z.number().int().positive()),
     header: unused(z.number().int().positive()), headings: unused(z.array(short).min(1).max(32)),
-    fill: z.boolean().optional(),
-  })).describe("Match an attached example. Use read_attachment first. File, sheet and heading row start at 1. For a PDF or photo copy headings in order. For fill use the original xlsx or docx format and fill true. Use one ungrouped centre table with all needed columns."),
-  landscape: z.boolean().optional(), half_page: z.boolean().optional().describe("Two fee reminders per A4 page"),
+    fill: z.boolean().optional(), replace: unused(z.boolean()),
+  })).describe("Match an attached example. Use read_attachment first. File, sheet and heading row start at 1. For a PDF or photo copy headings in order. For a blank xlsx or docx use fill true. For existing rows use replace true in the original docx, xlsx or pptx format. Use one ungrouped centre table with all needed columns."),
+  bigger_headings: unused(z.boolean()), landscape: z.boolean().optional(), half_page: z.boolean().optional().describe("Two fee reminders per A4 page"),
   address: z.boolean().optional().describe("Include the centre address from branch settings"),
   layout: choice(["certificate", "form", "notice", "letter", "receipt", "poster"]),
   blank: z.boolean().optional().describe("Only for an explicitly requested blank timetable"),
@@ -49,8 +49,9 @@ export const fileSpec = z.strictObject({
     z.strictObject({ type: z.literal("list"), items: z.array(z.string().max(800)).min(1).max(100) }),
     z.strictObject({ type: z.literal("table"), ref, columns: unused(z.array(short).min(1).max(32)), caption: unused(short),
       register_month: unused(z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)).describe("YYYY-MM for a blank daily attendance register with names"),
+      top: unused(z.number().int().positive()).describe("Keep only this many table rows after sorting. A query limit only limits the preview."),
       max_rank: unused(z.number().int().positive()).describe("Keep every student up to this rank, including ties"),
-      blank_columns: unused(labelsList), unpaid_only: z.boolean().optional(), sort_by: unused(short), descending: z.boolean().optional() }),
+      exclude_students: unused(labelsList), blank_columns: unused(labelsList), unpaid_only: z.boolean().optional(), sort_by: unused(short), descending: z.boolean().optional() }),
     z.strictObject({ type: z.literal("fields"), labels: labelsList, values: unused(z.array(z.string().trim().max(180)).max(24)) }),
     z.strictObject({ type: z.literal("signatures"), labels: labelsList }),
     z.strictObject({ type: z.literal("blank_table"), caption: short, columns: labelsList, rows: z.number().int().min(1).max(500) }),
@@ -65,11 +66,12 @@ export const fileSpec = z.strictObject({
     z.strictObject({ type: z.literal("questions"), batch: unused(short), test: unused(short).describe("Saved test title or ID"),
       bank: group(section.partial().extend({ subject: unused(short), count: unused(section.shape.count), batch: short, bilingual: z.boolean().optional().describe("Bank only, English and Hindi side by side"), pattern: choice(["SSC CGL Tier 1"]),
         sections: unused(z.array(section).min(1).max(12)), minutes: unused(z.number().int().min(1).max(600)) })),
+      solutions: choice(["separate", "only"]).describe("Use separate with with_answers for three files, or only for worked solutions alone."),
       with_answers: z.boolean().optional().describe("Also deliver a separate answer key. Never puts answers in the paper."),
       sets: unused(z.array(z.enum(["A", "B", "C", "D"])).min(1).max(4)), rough_work: z.boolean().optional(),
-      omr_only: z.boolean().optional(), answer_sheet: z.boolean().optional(), key_only: z.boolean().optional().describe("Make a separate staff answer key with solutions") }),
+      omr_only: unused(z.boolean()), answer_sheet: z.boolean().optional(), key_only: z.boolean().optional().describe("Make a separate staff answer key with solutions") }),
     z.strictObject({ type: z.literal("page_break") }),
-  ])).min(1).max(80),
+  ])).min(1).max(200),
 });
 export type Spec = z.infer<typeof fileSpec>;
 export const fileRequest = fileSpec.partial({ format: true, title: true, blocks: true }).extend({
@@ -86,20 +88,22 @@ export const fileRequest = fileSpec.partial({ format: true, title: true, blocks:
     batch: unused(short).describe("Keep only this batch in a records table"),
     month: unused(z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)).describe("Reread the requested month, YYYY-MM"),
     target: unused(short).describe("Named file title, kind or ID from this chat. Omit for the last file."),
+    undo: unused(z.boolean()).describe("Open the exact previous version of this download"),
+    chart_first: unused(z.boolean()), exclude_students: unused(labelsList).describe("Omit these students from this table only. Never delete centre records."),
     add_columns: unused(labelsList), remove_columns: unused(labelsList), unpaid_only: z.boolean().optional(),
     sort_by: unused(short), descending: z.boolean().optional(),
   }).optional()).optional().describe("Revise the last download. Use {} to change format, layout or address. Supplied blocks are appended."),
 });
 type Input = Spec["blocks"][number];
 export type Questions = Extract<Input, { type: "questions" }>;
-export type Paper = { type: "paper"; title: string; minutes: number; marks: number; each?: number; sheetOnly?: boolean; sheet?: boolean; rough?: boolean; keyOnly?: boolean; penalty: string;
+export type Paper = { type: "paper"; title: string; minutes: number; marks: number; each?: number; sheetOnly?: boolean; sheet?: boolean; rough?: boolean; keyOnly?: boolean; solutions?: "separate" | "only"; penalty: string;
   warning?: string;
   origin?: { bank: number; written: number; review: number[]; repeated?: number; pattern?: string };
   questions: { section: string; stem: string; options: string[]; hindi?: { stem: string; options: string[] }; answer?: string; solution?: string }[] };
 export type Grid = { type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds>; register?: boolean; ordered?: boolean; dayTotals?: boolean };
 export type Stat = { label: string; value: Cell; unit: CellType };
 export type Block = Exclude<Input, { ref: string } | { type: "stats" | "questions" | "centre_report" | "parents_meeting" | "my_progress" | "fields" | "signatures" | "blank_table" }> | Grid | { type: "stats"; items: Stat[] } | Paper;
-export type DocumentSpec = { studentPages?: boolean; paperSize?: "A4" | "legal"; marginMm?: number; onePage?: boolean;
+export type DocumentSpec = { pageNumber?: number; pageCount?: number; biggerHeadings?: boolean; studentPages?: boolean; paperSize?: "A4" | "legal"; marginMm?: number; onePage?: boolean;
   logo?: string; address?: string; signature?: string; centre?: string; title: string; subtitle?: string; date: string; blocks: Block[]; landscape?: boolean; letters?: "full" | "half"; slideLimit?: number; print?: PrintLayout; fill?: () => Output };
 export type Output = { bytes: Buffer; parts?: number };
 const month = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
@@ -246,6 +250,19 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
           break;
         }
         let rows = r.rows;
+        if (b.exclude_students?.length) {
+          const ids = b.exclude_students.map(value => {
+            const v = value.toLowerCase();
+            const exact = rows.filter(row => row.student_id === value || row.student?.toString().toLowerCase() === v);
+            const matches = exact.length ? exact : rows.filter(row => row.student?.toString().toLowerCase().startsWith(v + " "));
+            const found = new Set(matches.map(row => row.student_id));
+            const [id] = found;
+            if (found.size !== 1 || typeof id !== "string") throw new UserError("Choose one student by full name from this table.");
+            return id;
+          });
+          b.exclude_students = ids;
+          rows = rows.filter(row => !ids.includes(String(row.student_id)));
+        }
         const limit = b.max_rank;
         if (limit) {
           const rank = column(r, "rank").key;
@@ -262,7 +279,8 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
             (typeof a[key] === "number" && typeof z[key] === "number" ? Number(a[key]) - Number(z[key]) :
               String(a[key] ?? "").localeCompare(String(z[key] ?? ""), "en-IN", { numeric: true })));
         }
-        const g = grid({ ...r, rows }, b.columns?.map(k => column(r, k)), b.caption);
+        if (b.top) rows = rows.slice(0, b.top);
+        const g = grid({ ...r, rows }, spec.example?.replace ? undefined : b.columns?.map(k => column(r, k)), b.caption);
         if (r.source.args.dataset === "teacher_work") {
           g.columns = g.columns.map(c => c.key === "sum_taken" ? { ...c, label: "Classes taken" } :
             c.key === "sum_covered" ? { ...c, label: "Classes covered" } : c);
@@ -360,6 +378,8 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
         break;
       }
       case "questions":
+        if (b.solutions === "only") b.key_only = true;
+        if (b.solutions === "separate" && !b.with_answers && !b.key_only) throw new UserError("Choose with_answers to make a separate key and solutions.");
         if (b.omr_only && (spec.format !== "pdf" || b.key_only || b.with_answers)) throw new UserError("Use omr_only by itself for a PDF response sheet.");
         if (!["docx", "pdf"].includes(spec.format)) throw new UserError("Choose PDF or Word for a test paper.");
         if (spec.blocks.length !== 1) throw new UserError("Use one questions block per file. Make a separate answer key.");
@@ -374,11 +394,19 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
       default: add(b);
     }
   }
+  // When the supplied first heading already names the deck, its short introduction belongs on the cover.
+  const opening = spec.blocks[0];
+  let subtitle = spec.subtitle;
+  if (spec.format === "pptx" && opening.type === "heading" && opening.text === spec.title &&
+      blocks[0]?.type === "paragraph" && blocks[0].text.length <= 150 && blocks[1]?.type === "heading") {
+    subtitle = [...new Set([subtitle, blocks[0].text].filter(Boolean))].join("\n");
+    blocks.shift();
+  }
   const first = blocks[0];
   const letters = ["fee_reminders", "balance_reminders"].includes(spec.blocks[0].type) && first?.type === "heading";
   const print = !letters && ["pdf", "docx"].includes(spec.format) ? printLayout(spec, blocks, formatDate(todayIST(now))) : undefined;
-  return { print, title: first?.type === "paper" ? (first.keyOnly ? "Answer key and solutions" : first.sheetOnly ? "OMR answer sheet" : "Question paper") : letters ? "Fee reminders" : readableMonths(spec.title),
-    subtitle: first?.type === "paper" || letters || !spec.subtitle ? undefined : displayDates(spec.subtitle), date: formatDate(todayIST(now)), blocks,
+  return { print, title: first?.type === "paper" ? (first.keyOnly ? first.solutions === "only" ? "Worked solutions" : first.solutions ? "Answer key" : "Answer key and solutions" : first.sheetOnly ? "OMR answer sheet" : "Question paper") : letters ? "Fee reminders" : readableMonths(spec.title),
+    subtitle: first?.type === "paper" || letters || !subtitle ? undefined : displayDates(subtitle), date: formatDate(todayIST(now)), blocks,
     letters: letters ? spec.half_page ? "half" : "full" : undefined, landscape: spec.blocks.some(b => b.type === "attendance_register" || b.type === "table" && b.register_month) || spec.landscape };
 }
 

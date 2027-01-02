@@ -101,7 +101,7 @@ export function printLayout(spec: Spec, blocks: Block[], date: string, centre = 
       } else add("title", spec.title, notice ? 112 : receipt ? 28 : 58, notice ? 40 : receipt ? 17 : 26);
       const admission = layout === "form" && /admission/i.test(spec.title);
       if (admission) add("photo", ["", "Photo"], 60, 11);
-      if (admission) add("caption", ["", "Attach a recent passport-size photograph"], 28, 8, true);
+      if (admission) add("caption", ["", "Attach a recent passport-size photograph"], 34, 9, true);
       if (admission && !grids.length && fields.every(f => !f.value)) {
         const labels = fields.length > 1 ? fields.map(f => f.label) : ["Student’s full name", "Date of birth", "Gender", "Category", "Father’s name", "Mother’s name",
           "Mobile", "WhatsApp number", "Home address", "Email", "Last school and marks", "Class", "Course", "Batch time",
@@ -135,6 +135,7 @@ export function printLayout(spec: Spec, blocks: Block[], date: string, centre = 
         }
         if (b.type === "table" || b.type === "blank_table") {
           const g = grids[grid++];
+          if (admission && b.type === "blank_table" && b.columns.length === 1 && /photo/i.test(b.caption)) continue;
           if (b.type === "blank_table" || b.caption && !timetable) add("section", g.title, receipt ? 20 : 35, receipt ? 11 : 15);
           add("head", labels(g), timetable ? 40 : receipt ? 21 : 32, timetable ? 15 : receipt ? 9 : 11, true);
           const height = Math.min(52, Math.max(30, Math.floor((room - 155) / g.rows.length)));

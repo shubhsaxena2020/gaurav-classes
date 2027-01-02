@@ -13,6 +13,7 @@ const graphic = (id: string) => `<a:graphic xmlns:a="${drawing}/main"><a:graphic
 // that do not open the workbook, and absolute ranges for editing in Office.
 function chart(g: Grid, sheet: string, word: boolean) {
   const line = g.kind === "line", donut = g.kind === "donut", stacked = g.kind === "stacked";
+  const horizontal = !line && !donut && g.rows.some(row => String(row[0]).length > 15);
   const style = line ? "lineChart" : donut ? "doughnutChart" : "barChart";
   const unit = g.columns[1].type;
   const fmt = unit === "rupees" ? "&quot;₹&quot;#,##0.00" : unit === "percent" ? "0.0%" : "General";
@@ -33,11 +34,15 @@ function chart(g: Grid, sheet: string, word: boolean) {
   }).join("");
   const min = g.rows.every(row => row.slice(1).every(v => Number(v) >= 0)) ? '<c:min val="0"/>' : "";
   const pct = unit === "percent" && min && g.rows.every(r => r.slice(1).every(v => Number(v) <= 100));
-  const axes = `<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:tickLblPos val="nextTo"/><c:crossAx val="2"/></c:catAx>
-    <c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/>${pct ? '<c:max val="1"/>' : ""}${min}</c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/><c:numFmt formatCode="${fmt}" sourceLinked="0"/><c:tickLblPos val="nextTo"/><c:crossAx val="1"/>${pct ? '<c:majorUnit val="0.25"/>' : ""}</c:valAx>`;
+  const peak = Math.max(...g.rows.flatMap(r => r.slice(1).map(v => Math.abs(Number(v)))));
+  const magnitude = 10 ** Math.floor(Math.log10(peak / 4 || 1));
+  const step = magnitude * Math.ceil(peak / (4 * magnitude));
+  const axisFormat = horizontal && unit === "rupees" && step >= 1 ? "&quot;₹&quot;#,##0" : fmt;
+  const axes = `<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${horizontal ? "l" : "b"}"/><c:tickLblPos val="nextTo"/><c:crossAx val="2"/></c:catAx>
+    <c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/>${pct ? '<c:max val="1"/>' : ""}${min}</c:scaling><c:delete val="0"/><c:axPos val="${horizontal ? "b" : "l"}"/><c:majorGridlines/><c:numFmt formatCode="${axisFormat}" sourceLinked="0"/><c:tickLblPos val="nextTo"/><c:crossAx val="1"/>${pct ? '<c:majorUnit val="0.25"/>' : horizontal && step && !stacked ? '<c:majorUnit val="' + step + '"/>' : ""}</c:valAx>`;
   return header + `<c:chartSpace xmlns:c="${drawing}/chart" xmlns:a="${drawing}/main" xmlns:r="${rel}">
     <c:chart><c:autoTitleDeleted val="1"/><c:plotArea><c:${style}>
-    ${donut ? '<c:varyColors val="1"/>' : line ? '<c:grouping val="standard"/>' : '<c:barDir val="col"/><c:grouping val="' + (stacked ? "stacked" : "clustered") + '"/>'}
+    ${donut ? '<c:varyColors val="1"/>' : line ? '<c:grouping val="standard"/>' : '<c:barDir val="' + (horizontal ? "bar" : "col") + '"/><c:grouping val="' + (stacked ? "stacked" : "clustered") + '"/>'}
     ${series}${stacked ? '<c:overlap val="100"/>' : ""}${donut ? '<c:holeSize val="55"/>' : '<c:axId val="1"/><c:axId val="2"/>'}
     </c:${style}>${donut ? "" : axes}</c:plotArea>${donut || g.columns.length > 2 ? '<c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>' : ""}<c:plotVisOnly val="1"/></c:chart>
     ${word ? '<c:externalData r:id="rId1"><c:autoUpdate val="0"/></c:externalData>' : ""}</c:chartSpace>`;
