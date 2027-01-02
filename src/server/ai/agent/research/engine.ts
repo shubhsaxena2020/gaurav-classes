@@ -251,6 +251,14 @@ async function recheck(d: Deps, claims: Claim[], docs: Map<string, Doc>) {
   return { kept: claims.filter(c => !drop.has(c.id) && (!c.loose || confirmed.has(c.id))), corrected, removed, seen };
 }
 
+/** A figure of another year does not answer a part that names its years. */
+export function partOf(parts: Part[], id: string, name: string) {
+  const years = (s: string) => s.match(/\b20\d\d\b/g) ?? [];
+  const named = years(name), wanted = years(parts.find(p => p.id === id)?.label ?? "");
+  if (!named.length || !wanted.length || named.some(y => wanted.includes(y))) return id;
+  return "other";
+}
+
 async function write(question: string, d: Deps, parts: Part[], claims: Claim[]) {
   const none = parts.filter(p => !claims.some(c => c.part === p.id)).map(p => p.id);
   const reply = jsonIn<{ headline?: unknown; explanation?: unknown; conflicts?: unknown; missing?: unknown }>(await d.ask(SYSTEM,
@@ -391,7 +399,7 @@ export async function research(question: string, d: Deps): Promise<Report> {
         const same = (s: string) => s.replace(/\s+/g, "").toLowerCase();
         if (claims.some(c => c.url === doc.url && c.value === value && (same(c.quote) === same(passage) || same(c.name) === same(name)))) continue;
         matched++;
-        claims.push({ id: "c" + matched, part, name, value, quote: passage, page, loose: !!near, url: doc.url, title: doc.title,
+        claims.push({ id: "c" + matched, part: partOf(p.parts, part, name), name, value, quote: passage, page, loose: !!near, url: doc.url, title: doc.title,
           date: found.date || doc.date, official: d.official(doc.url) });
       }
     }
@@ -421,7 +429,8 @@ export async function research(question: string, d: Deps): Promise<Report> {
   let headline = "", explanation = "", conflicts: string[] = [], missing: string[] = [];
   if (claims.length) {
     step("write", "Writing the report", "running");
-    const written = await write(question, d, p.parts, claims).catch(() => null);
+    // A reply that is not valid JSON is asked for once more when there is time.
+    const written = await write(question, d, p.parts, claims).catch(() => left() > 20_000 ? write(question, d, p.parts, claims).catch(() => null) : null);
     if (written) {
       const evidence = claims.map(c => [c.name, c.value, c.quote, c.title, c.date].join(" ")).join(" ") + " " + question + " " + d.today;
       const a = supportedSentences(written.headline, evidence), b = supportedSentences(written.explanation, evidence);

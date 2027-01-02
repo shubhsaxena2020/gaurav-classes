@@ -1,3 +1,4 @@
+import { partOf } from "@/server/ai/agent/research/engine";
 import { checkAnswers, withoutSelfPraise } from "@/server/ai/agent/self-check";
 import { expect, it } from "vitest";
 import { findPassage, missingFigures, supportedSentences } from "@/server/ai/agent/research/match";
@@ -104,4 +105,11 @@ it("says so when the second solving could not run, and does nothing without a ke
 it("drops the model's own claim that it checked its answers", () => {
   expect(withoutSelfPraise("The file is ready. I've double-checked all the answers. Fees are unchanged.")).toBe("The file is ready.  Fees are unchanged.");
   expect(withoutSelfPraise("I checked the records and found two dues.")).toBe("I checked the records and found two dues.");
+});
+
+it("does not let a figure of another year answer a part", () => {
+  const parts = [{ id: "p1", label: "CGL 2023 cut-offs", words: [] }, { id: "p2", label: "latest notice", words: [] }];
+  expect(partOf(parts, "p1", "CGL 2025 Tier-I cut-off UR")).toBe("other");
+  expect(partOf(parts, "p1", "CGL 2023 Tier-I cut-off UR")).toBe("p1");
+  expect(partOf(parts, "p2", "CGL 2025 result date")).toBe("p2");
 });
