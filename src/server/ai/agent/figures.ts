@@ -146,7 +146,7 @@ export const REPAIR = "Figures to repair";
 export function repairMessage(refused: Refused[]) {
   return REPAIR + ": " + refused.slice(0, 12).map(r => r.figure + " in " + r.place + ", sentence “" + r.sentence.slice(0, 160) + "”").join("; ") +
     ". Each is neither in the records, nor typed by the person, nor worked out by calculate, nor on a page opened now. Change only those places and send the same file again with everything else unchanged: " +
-    "use the recorded or typed figure, call calculate for a derived one, write (estimate) beside a guess, or move a practice question or worked example into an exercise block. Never state it as a fact about the centre. Never send a trial file.";
+    "use the recorded or typed figure, call calculate for a derived one, say whose figure it is when it comes from an opened page (according to …), write (estimate) beside a guess, or move a practice question or worked example into an exercise block. Never state it as a fact about the centre. Never send a trial file.";
 }
 
 /** Leaves a blank for the person where a figure could not be checked, so the rest of the file is not lost. */
