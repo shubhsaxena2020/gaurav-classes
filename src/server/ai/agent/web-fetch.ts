@@ -2,6 +2,7 @@ import { lookup } from "node:dns/promises";
 import http from "node:http";
 import https from "node:https";
 import { BlockList, isIP } from "node:net";
+import { gunzipSync } from "node:zlib";
 
 const blocked = new BlockList();
 for (const cidr of [
@@ -75,7 +76,15 @@ function request(url: URL, address: string, signal: AbortSignal): Promise<Respon
         chunks.push(chunk);
       });
       const cacheable = !/\b(?:private|no-store|no-cache)\b/i.test(res.headers["cache-control"] ?? "");
-      res.on("end", () => resolve({ type, bytes: Buffer.concat(chunks), cacheable }));
+      res.on("end", () => {
+        let bytes:Buffer=Buffer.concat(chunks);
+        // Some portals return gzip despite requesting identity. Cap both representations.
+        if(bytes[0]===0x1f && bytes[1]===0x8b){
+          try{bytes=gunzipSync(bytes,{maxOutputLength:limit})}
+          catch{return reject(Error("Invalid or oversized compressed page"))}
+        }
+        resolve({type,bytes,cacheable});
+      });
     }).on("error", reject);
   });
 }
@@ -87,8 +96,14 @@ export async function fetchPage(raw: string, signal: AbortSignal, check: (addres
     await check(url.href);
     const addresses = await bounded(lookup(url.hostname, { all: true }), signal);
     if (!addresses.length || addresses.some(a => !publicAddress(a.address))) throw Error("Non-public address");
-    const target = addresses.find(a => a.family === 4) ?? addresses[0];
-    const res = await request(url, target.address, signal);
+    const targets = addresses.filter(a=>a.family===4);
+    const target=targets[0]??addresses[0];
+    // Fall through to a second validated address on connection failure only.
+    const first=targets.length>1?AbortSignal.any([signal,AbortSignal.timeout(4200)]):signal;
+    const res = await request(url, target.address, first).catch(error=>{
+      if(signal.aborted || !targets[1] || !(first.aborted || ["ETIMEDOUT","EHOSTUNREACH","ECONNREFUSED"].includes(error.code))) throw error;
+      return request(url,targets[1].address,signal);
+    });
     if (!("location" in res)) return { ...res, url };
     url = publicUrl(new URL(res.location, url).href);
   }

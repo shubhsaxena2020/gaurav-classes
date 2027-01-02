@@ -5,18 +5,46 @@ import { checkSite } from "./web-robots";
 import { day } from "./web-dates";
 
 export function official(host: string) {
-  return /(^|\.)(ssc\.gov\.in|ibps\.in|uppbpb\.gov\.in|rrb[a-z0-9-]*\.gov\.in|upsssc\.gov\.in|upessc\.up\.gov\.in|joinindianarmy\.nic\.in|afcat\.cdac\.in|afcat\.edcil\.co\.in|careerairforce\.gov\.in|upsc\.gov\.in|nda\.nic\.in)$/i.test(host.replace(/\.$/, ""));
+  if(host.toLowerCase()==="upidadv.up.gov.in")return true;
+  return /(^|\.)(ssc\.gov\.in|ibps\.in|sbi\.bank\.in|ctet\.nic\.in|cdnbbsr\.s3waas\.gov\.in|uppbpb\.gov\.in|rrb[a-z0-9-]*\.gov\.in|upsssc\.gov\.in|upessc\.up\.gov\.in|joinindianarmy\.nic\.in|afcat\.cdac\.in|afcat\.edcil\.co\.in|careerairforce\.gov\.in|upsc\.gov\.in|nda\.nic\.in)$/i.test(host.replace(/\.$/, ""));
 }
 
 // Avoid section numbers such as "3.3 Vacancies" in the notice.
-export const vacancyCount = /(?<![\d.,])(\d[\d,]*)\s+(?:vacancies|posts|openings)\b|(?:vacancies|posts|openings)\s*[:–-]\s*(\d[\d,]*)(?![\d,]|\.\d)/i;
+export const vacancyCount = /(?<![\d.,])(\d[\d,]*)\s+(?:tentative\s+)?(?:vacancies|posts|openings)\b|(?:vacancies|posts|openings)\s*[:–-]\s*(\d[\d,]*)(?![\d,]|\.\d)/i;
 
 // A notice repeats its title on many pages. Prefer a measured value over title matches.
 export function fieldScore(part: string, focus: string) {
+  if (/main/i.test(focus) && /main examination/i.test(part) && /(?:January|February|March|April|May|June|July|August|September|October|November|December)[, ]+20\d\d/i.test(part)) {
+    if (/result/i.test(focus) && /result of (?:the )?(?:online examination [–-] )?main/i.test(part))return 54;
+    if (!/result|letter|admit|marks|pattern|cut.?off|fee/i.test(focus) && /main examination[: ]/i.test(part))return 49;
+  }
+  if (/syllabus|curriculum|subjects/i.test(focus) && /indicative syllabus|scheme of tier[- ]?I\b|(?:general intelligence|quantitative aptitude).{0,20}25/i.test(part))return 38;
+  if (/fee|charge/i.test(focus) && /inclusive of gst/i.test(part) && /(?:₹|rs\.?)\s*\d/i.test(part))return 58;
+  if (/forthcoming|planned|month|schedule|when/i.test(focus) && /main|prelim|phase|result/i.test(focus) &&
+    /(?:phase|prelim|main|result).{0,60}(?:january|february|march|april|may|june|july|august|september|october|november|december).{0,24}20\d\d/i.test(part))return 40;
+  if (/negative marking|wrong answer|penalty/i.test(focus) && /negative marking of [\d.]+ marks?/i.test(part)) return 55;
+  if (/call letter|admit card/i.test(focus) && /(?:call letter|admit card).{0,100}\b20\d\d/i.test(part))return 60;
+  if (/birth|age limit/i.test(focus) && /born not earlier than .{1,36}and not later than .{1,28}20\d\d/i.test(part)) return 65;
+  if (/admit card|e-admit|call letter/i.test(focus) && /admit card|call letter/i.test(part) &&
+      /issued|available|download/i.test(part)) return 50;
+  if (/birth|age limit/i.test(focus) && /born (?:not|between)/i.test(part)) return 50;
+  if (/\b(?:marks|weight|how many questions|duration|minutes|how long|MCQs|pattern)\b/i.test(focus) &&
+      /\b(?:marks|MCQs|minutes|duration|hours|[a-z]+ 25 50)\b/i.test(part) && /\d/.test(part)){
+    const terms=focus.match(/mathematics|quantitative aptitude|general ability test|MCQs|total|reasoning|preliminary/gi)??[];
+    if(terms.some(term=>part.toLowerCase().includes(term.toLowerCase())))return 48;
+    if(/total\s+\d+|duration of examination/i.test(part))return 28;
+  }
+  if (/\b(?:fees?|charges?)\b/i.test(focus) && /(?:₹|rs\.?)\s*\d+/i.test(part) &&
+    /(?:fee of|GST|SC\/ST|OBC|[Pp]aper.I & II)/i.test(part))return 39;
+  if (/\b(?:vacanc(?:y|ies)|posts)\b/i.test(focus) && /vacancies/i.test(part) && /\btotal\s+\d+(?:\s+\d+)+/i.test(part))return 32;
+  if (/\b(?:apply\w*|application|registration|submission)\b/i.test(focus) &&
+      !/fees?|charges?/i.test(focus) && /(?:submission|receipt) of (?:online )?applications/i.test(part) && day(part))return 55;
+  if (/registration|apply|application/i.test(focus) && !/fees?|charges?/i.test(focus) &&
+      /online registration|filling up of application/i.test(part) && day(part))return 38;
+  if (/date|when|schedule/i.test(focus) && /date of (?:the )?examination/i.test(part) && day(part))return 32;
+  if (/result/i.test(focus) && /(?:result|declaration).{0,50}(?:main|prelim).{0,25}20\d\d/i.test(part))return 32;
   if (/\bfees?\b/i.test(focus) && !/\b(?:date|deadline|when)\b/i.test(focus) &&
       /fee payable\s*:?\s*(?:₹|rs\.?|inr)\s*\d/i.test(part)) return 45;
-  if (/\b(?:apply|application|registration|submission)\b/i.test(focus) &&
-      /\b(?:dates?|when|deadline|last)\b/i.test(focus) && /(?:submission|receipt) of (?:online )?applications/i.test(part) && day(part)) return 45;
   if (/\b(?:window|dates?|comparison|compare|changes?)\b/i.test(focus) &&
     !/\b(?:vacancies|posts|openings)\b/i.test(part) &&
     /(?:submission|correction|receipt|last date|online fee payment)/i.test(part) && day(part)) return 23;
@@ -32,7 +60,7 @@ export function fieldScore(part: string, focus: string) {
     if (vacancyCount.test(part.replace(/approx\.(?=\d)/gi, "approx. "))) return 30;
     return /vacanc(?:y|ies)|पदों/i.test(part) ? 6 : 1;
   }
-  if (/\bfees?\b/i.test(focus) && /fees?/i.test(part) && /(?:₹|rs\.?|inr)\s*\d/i.test(part)) return /fee payable/i.test(part) ? 26 : 20;
+  if (/\bfees?\b/i.test(focus) && /fees?/i.test(part) && /(?:₹|rs\.?|inr)\s*\d/i.test(part)) return /fee payable|fee of/i.test(part) ? 46 : 20;
   if (/\bage\b/i.test(focus) && /age/i.test(part) && /\d+\s*years/i.test(part)) return 20;
   if (/cut[ -]?off/i.test(focus) && /cut[ -]?off/i.test(part) && /\d/.test(part))
     return /cut[ -]?offs?(?: marks)?\s*[:=-]?\s*\d{1,3}\b/i.test(part) ? 20 : 8;
@@ -43,7 +71,7 @@ export function fieldScore(part: string, focus: string) {
 export function passages(text: string, focus: string) {
   const tokens = (s: string) => s.toLowerCase().match(/[\p{L}\p{M}\d]{3,}/gu) ?? [];
   const words = new Set(tokens(focus).filter(w => !/^(the|and|for|what|from|this|page|read|with|show|https)$/.test(w)));
-  const parts = text.match(/.{1,220}(?:\s|$)|.{1,220}/gu) ?? [];
+  const parts = text.match(/.{1,220}(?:[.!?](?:\s|$)|$)|.{1,220}(?:\s|$)|.{1,220}/gu) ?? [];
   const ranked = parts.map((part, i) => ({
     i, score: fieldScore(part, focus) + new Set(tokens(part).filter(w => words.has(w))).size,
   })).sort((a, b) => b.score - a.score);
@@ -62,8 +90,11 @@ export type Page = { title: string; url: string; body: string; date: string; lin
 type Scan = (bytes: Buffer, signal: AbortSignal) => Promise<string>;
 export const listingLifetime = 30 * 60 * 1000;
 const indiaTime = new Intl.DateTimeFormat("en-GB",{ timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit" });
-export function sourceTitle(title:string, checkedAt = Date.now()) {
-  return title + " · checked at " + indiaTime.format(checkedAt) + " IST";
+export function sourceTitle(title:string, checkedAt = Date.now(), line?:string) {
+  const date = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata"}).format(checkedAt);
+  const label=title + " · checked at " + indiaTime.format(checkedAt) + " IST · " + date;
+  // Only the label and URL are rendered. Keep tool delimiters out of the link text.
+  return line && !/[<>]|TOOL_DATA/i.test(line) ? label+" · "+line : label;
 }
 const cache = new Map<string, { page: Page; until: number; path: string[] }>();
 export function cachedPage(raw: string, check: (address: string) => void, host?: string) {
@@ -139,7 +170,7 @@ async function extract(raw: string, check: (address: string) => void | Promise<v
         throw Error("Publisher does not permit excerpts");
       if (/^(?:article:published_time|date|datePublished)$/i.test(key ?? "")) date = value.slice(0, 40);
     }
-    for (const el of main.querySelectorAll("[hidden], script, style, noscript, svg, template, head")) el.remove();
+    for (const el of main.querySelectorAll("[hidden], script, style, noscript, svg, template, head, textarea")) el.remove();
     if (research) {
       date ||= root.querySelector("time")?.getAttribute("datetime") ?? "";
       for (const a of main.querySelectorAll("a").slice(0, 400)) {
@@ -177,5 +208,9 @@ export async function readPage(raw: string, focus: string, check: (address: stri
   const { quote, excerpts } = passages(body || (title !== url.hostname ? title : ""), focus);
   signal.throwIfAborted();
   // A script-rendered homepage may expose only a loading indicator and its document title.
-  return { title, url: url.href, official: official(url.hostname), quote: thin && title !== url.hostname ? title : quote, excerpts, thin };
+  const lead=/\bPosted On:\s*\d{1,2}\s+\w+\s+20\d\d[^.]{0,45}?\bby PIB \w+\s+(.{40,440}?(?:\.\s|$))/i.exec(body)?.[1];
+  const release=/^(?:www\.)?pib\.gov\.in$/i.test(url.hostname) && lead?.trim();
+  return { title, url: url.href, official: official(url.hostname)||!!release,
+    quote:release || (thin && title !== url.hostname ? title : quote),
+    excerpts:release?release+"\n"+excerpts:excerpts, thin };
 }
