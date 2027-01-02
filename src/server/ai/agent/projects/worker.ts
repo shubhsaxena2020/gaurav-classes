@@ -132,8 +132,18 @@ export async function step(db: DB, id: string, token?: string, llm?: ChatLlm) {
         );
         return reply.content ?? "";
       });
-    if (!data.book) data.book = await plan(data.spec, ask);
-    else if (data.spec.kind === "report" && !data.book.sources) {
+    if (!data.book) {
+      data.book = await plan(data.spec, ask);
+      // An order that cannot be met is refused now, before anything is made from it.
+      const { CannotFit, fitted } = await import("./publish");
+      try {
+        data.book = await fitted(data.book, { centre: ctx.branch.name, edition: "" });
+      } catch (e) {
+        if (!(e instanceof CannotFit)) throw e;
+        data.error = e.message;
+        status = "failed";
+      }
+    } else if (data.spec.kind === "report" && !data.book.sources) {
       if (
         !llm &&
         [process.env.AI_AGENT_MODEL || process.env.AI_MODEL, process.env.AI_FALLBACK_MODEL].includes(

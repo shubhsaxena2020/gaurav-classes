@@ -9,7 +9,8 @@ import {
 } from "../../testgen/checks";
 import { figureGuide, figureSchema, grounded, type Figure } from "./figures";
 import { KINDS, levelOf as kindLevel } from "./kinds";
-import { draw, HINDI_SKILLS, isSkill, SKILLS, type Level, type Skill } from "./puzzles";
+import { HINDI_SKILLS, isSkill, SKILLS, type Level, type Skill } from "./puzzles";
+import { ask as drawn, ways } from "./ways";
 import { CONVENTIONS, reference } from "./reference";
 
 export type { Level };
@@ -18,8 +19,8 @@ export const specification = z.object({
   kind: z.enum(["book", "ebook", "workbook", "mock", "report", "notes"]),
   brief: z.string().trim().min(3).max(1000),
   chapters: z.number().int().min(1).max(12),
-  questions: z.number().int().min(0).max(200).describe("Total practice questions excluding worked examples; about 1 for every ordered page"),
-  pages: z.number().int().min(1).max(120).describe("Target page count"),
+  questions: z.number().int().min(-1).max(200).default(-1).describe("Total practice questions excluding worked examples, exactly as the teacher asked; omit when no number was given"),
+  pages: z.number().int().min(1).max(120).describe("Page count ordered"),
   design: z
     .enum(["exam", "studio", "classic"])
     .default("exam")
@@ -63,7 +64,7 @@ const lesson = z.object({
 });
 /** proof "code": the program wrote, solved and marked the question itself. passage: shared text printed once. */
 /** kind: which of the program's question types (skill/index in kinds.ts) this is. */
-export type Item = GeneratedQuestion & { level: Level; steps?: string[]; solved?: number; figure?: Figure; figures?: Figure[]; kind?: string; proof?: "code"; passage?: string };
+export type Item = GeneratedQuestion & { level: Level; steps?: string[]; solved?: number; figure?: Figure; figures?: Figure[]; data?: Figure; kind?: string; proof?: "code"; passage?: string };
 /** fails: when the shortcut gives a wrong answer. care: a note on using it, where that is what is meant. */
 export type Lesson = Omit<z.infer<typeof lesson>, "shortcut"> & { shortcut?: { how: string; fails?: string; care?: string } | null; figure?: Figure };
 export type Part = {
@@ -85,8 +86,22 @@ export type Part = {
   instruction?: string;
 };
 export type Source = { title: string; url: string; date: string; passage: string };
-/** asked: the practice questions ordered, where the program has fewer types than that and so made fewer. */
-export type Book = { sources?: Source[]; spec: Spec; plan: z.infer<typeof outline>; parts: Part[]; asked?: number };
+/** How the ordered book is set to come to its ordered length. The questions themselves never change in number. */
+export type Fit = {
+  /** teach at most this many types of a skill; practice asks only those, each more than one way */
+  per?: number;
+  /** solved examples without the repeated rule line, two in a row */
+  short?: boolean;
+  /** no title page, how-to, lesson picture or rule summary: nothing a question needs */
+  lean?: boolean;
+  /** further solved examples in each lesson, worked a different way */
+  extra?: number;
+  /** ruled lines of working space under each practice question */
+  space?: number;
+  /** one page of ruled space before the back cover */
+  notes?: boolean;
+};
+export type Book = { sources?: Source[]; spec: Spec; plan: z.infer<typeof outline>; parts: Part[]; fit?: Fit };
 export type Ask = (prompt: string) => Promise<string>;
 
 function json(raw: string) {
@@ -165,22 +180,54 @@ export function types(skills: Skill[], paper = false): Kinded[] {
     .sort((a, b) => a.level - b.level || a.index - b.index);
 }
 /** The same share of every level when there are more types than places. */
-const across = <T>(list: T[], count: number) => Array.from({ length: Math.min(count, list.length) }, (_, i) => list[Math.floor(((i + 0.5) * list.length) / count)]);
+const share = <T>(list: T[], n: number) => (n < list.length ? Array.from({ length: n }, (_, i) => list[Math.floor(((i + 0.5) * list.length) / n)]) : list);
+/** The ways practice asks a type: never first in the words of its solved example. */
+const ORDER = [1, 2, 3, 4, 0];
+/**
+ * n questions from the types: every type once before any is asked twice, each time in another way. A paper, which
+ * solves no example, mixes the ways from the start.
+ */
+export function asks(pool: Kinded[], n: number, paper = false): (Kinded & { way: number })[] {
+  if (!pool.length) return [];
+  return Array.from({ length: n }, (_, i) => {
+    const t = n < pool.length ? share(pool, n)[i] : pool[i % pool.length];
+    const list = ORDER.filter((w) => w < ways(t.skill, t.index).length);
+    return { ...t, way: list[(Math.floor(i / pool.length) + (paper ? i % 3 : 0)) % list.length] };
+  });
+}
+const id = (t: { skill: Skill; index: number }) => t.skill + "/" + t.index;
+
+/** The solved examples of one lesson: a way of each type first, then any further ones the fit asks for. */
+function worked(skills: Skill[], wanted: Set<string>, fit: Fit) {
+  const all = types(skills);
+  const needed = fit.per ? all.filter((t) => wanted.has(id(t))) : all;
+  const first = (needed.length ? needed : all.slice(0, 1)).map((t) => ({ ...t, way: 0 }));
+  const further = Array.from({ length: fit.extra ?? 0 }, (_, i) => {
+    const t = first[i % first.length];
+    return { ...t, way: 1 + (Math.floor(i / first.length) % (ways(t.skill, t.index).length - 1)) };
+  });
+  return [...first, ...further];
+}
 
 /**
  * Writes every question the program can make itself, from the start, so the same book and counts give the same pages.
- * Called again whenever a count changes to fit the ordered length.
+ * Called again whenever the fit changes the solved examples.
  */
 export function generate(book: Book): Book {
   const bodies = new Set<string>();
   const seed = hash(book.spec.brief + book.plan.title);
+  const paper = book.spec.kind === "mock";
+  const per = paper ? undefined : book.fit?.per;
+  const pool = (skills: Skill[]) =>
+    per ? skills.flatMap((k) => share(types([k]), per)).sort((a, b) => a.level - b.level || a.index - b.index) : types(skills, paper);
+  const chosen = book.parts.map((p) => (p.topic === undefined && p.skills?.length ? asks(pool(p.skills), p.count, paper) : []));
+  const wanted = new Set(chosen.flat().map(id));
   const parts = book.parts.map((current, index) => {
     if (!current.skills?.length) return current;
     const teaching = current.topic !== undefined;
-    // A lesson works one example of every type it holds; practice then asks from those types only.
-    const chosen = teaching ? types(current.skills).slice(0, current.count) : across(types(current.skills, book.spec.kind === "mock"), current.count);
-    const accepted: Item[] = chosen.map((t, i) => {
-      const q = draw(t.skill, t.index, seed + index * 1009 + i * 31, book.spec.hindi, bodies);
+    const list = !teaching ? chosen[index] : examples(book.spec) ? worked(current.skills, wanted, book.fit ?? {}) : [];
+    const accepted: Item[] = list.map((t, i) => {
+      const q = drawn(t.skill, t.index, t.way, seed + index * 1009 + i * 31, book.spec.hindi, bodies);
       return {
         type: "mcq_single" as const,
         body: q.body,
@@ -192,15 +239,35 @@ export function generate(book: Book): Book {
         difficultyReason: "",
         basedOn: [],
         level: q.level,
-        kind: t.skill + "/" + t.index,
+        kind: t.skill + "/" + t.index + "/" + t.way,
         ...(teaching ? { steps: q.steps } : {}),
         ...(q.figures ? { figures: q.figures } : {}),
+        ...(q.data ? { data: q.data } : {}),
         proof: "code" as const,
       };
     });
-    return { ...current, accepted, state: "done" as const };
+    return { ...current, count: accepted.length, accepted, state: "done" as const };
   });
   return { ...book, parts };
+}
+
+/** One title for a chapter of several lessons; with one lesson the chapter takes the lesson's. */
+const FAMILIES: [string[], string, string][] = [
+  [["work-together", "work-leave", "work-pipes", "work-days"], "Time and Work", "कार्य और समय"],
+  [["work-leave", "work-pipes"], "Changing Teams and Pipes", "कार्य और नल"],
+  [["ratio-share", "ratio-change"], "Ratio", "अनुपात"],
+  [["average-basic", "average-change"], "Average", "औसत"],
+  [["ratio-share", "ratio-change", "average-basic", "average-change"], "Ratio and Average", "अनुपात और औसत"],
+  [["percent-change", "percent-compare"], "Percentage", "प्रतिशत"],
+  [["percent-change", "percent-compare", "profit"], "Percentage and Profit", "प्रतिशत और लाभ"],
+  [["percent-change", "percent-compare", "profit", "interest"], "Commercial Arithmetic", "व्यावसायिक गणित"],
+  [["profit", "interest"], "Profit and Interest", "लाभ और ब्याज"],
+  [["seating-row", "seating-circle"], "Seating Arrangements", "बैठक व्यवस्था"],
+];
+function chapterName(skills: Skill[], hindi: boolean) {
+  // The smallest family that holds every skill of the chapter.
+  const found = FAMILIES.filter(([list]) => skills.every((k) => list.includes(k))).sort((a, b) => a[0].length - b[0].length)[0];
+  return found?.[hindi ? 2 : 1];
 }
 
 /** What a paper that follows no examination's pattern is called: its sections, in the teacher's language. */
@@ -212,7 +279,9 @@ function paperName(sections: string[], hindi: boolean) {
     : { title: listed + " practice paper", subtitle: "Not an official paper of any examination, and not set to any one examination's pattern." };
 }
 
-export async function plan(spec: Spec, ask: Ask): Promise<Book> {
+export async function plan(order: Spec, ask: Ask): Promise<Book> {
+  // No number given: planned as one a page, then set to twice the solved examples.
+  const spec = order.questions < 0 ? { ...order, questions: order.kind === "report" ? 0 : order.kind === "mock" ? 50 : order.pages } : order;
   const lessons = lessonCount(spec);
   const topics = Array.from({ length: spec.chapters }, (_, i) => Math.max(1, spread(lessons, spec.chapters, i)));
   // A report or a set of notes on something else keeps the model's writing; only teaching books and tests use the makers.
@@ -253,23 +322,15 @@ export async function plan(spec: Spec, ask: Ask): Promise<Book> {
     // The printed topic title is the lesson's own, and a chapter the program teaches is named after its lessons.
     const titles = skilled.map((k) => reference(k, spec.hindi)!.title);
     c.topics = [...titles, ...other];
-    if (skilled.length && !other.length) c.title = titles.join(" · ");
+    if (skilled.length && !other.length) c.title = titles.length === 1 ? titles[0] : (chapterName(skilled, spec.hindi) ?? c.title);
     return [...skilled, ...other.map(() => undefined)];
   });
   if (spec.kind === "mock") Object.assign(result, paperName(result.chapters.map((c) => c.title), spec.hindi));
   const own = result.chapters.map((c, i) => [...new Set((spec.kind === "mock" ? c.skills : perTopic[i]).flatMap((id) => known(id ?? "") ?? []))]);
-  // One question of a type only, so a section holds no more than its types; what one cannot take, another may.
-  const room = own.map((skills) => (skills.length ? types(skills, spec.kind === "mock").length : Infinity));
-  const share = own.map(() => 0);
-  for (let left = spec.questions, i = 0; left && share.some((n, k) => n < room[k]); i++) {
-    const k = i % share.length;
-    if (share[k] >= room[k]) continue;
-    share[k]++;
-    left--;
-  }
-  const total = share.reduce((a, b) => a + b, 0);
+  const taughtExamples = perTopic.flat().reduce((a, k) => a + (k ? types([k]).length : exampleCount(spec)), 0);
+  const questions = order.questions < 0 && examples(spec) ? 2 * taughtExamples : spec.questions;
   const parts = result.chapters.flatMap((c, chapter) => {
-    const n = share[chapter],
+    const n = spread(questions, result.chapters.length, chapter),
       skills = own[chapter];
     const batches = skills.length ? Number(n > 0) : Math.ceil(n / 9);
     return [
@@ -278,7 +339,7 @@ export async function plan(spec: Spec, ask: Ask): Promise<Book> {
         : c.topics.map((_, topic) => {
             const skill = perTopic[chapter][topic];
             if (!skill) return part(chapter, topic, exampleCount(spec), topic);
-            const p = part(chapter, topic, examples(spec) ? types([skill]).length : 0, topic);
+            const p = part(chapter, topic, 0, topic);
             return { ...p, skills: [skill], lesson: reference(skill, spec.hindi)!.lesson };
           })),
       ...Array.from({ length: batches }, (_, batch) => ({
@@ -287,7 +348,7 @@ export async function plan(spec: Spec, ask: Ask): Promise<Book> {
       })),
     ];
   });
-  return generate({ spec: { ...spec, questions: total }, plan: result, parts, ...(total < spec.questions ? { asked: spec.questions } : {}) });
+  return generate({ spec: { ...spec, questions }, plan: result, parts });
 }
 
 export const choice = (q: GeneratedQuestion) => q.options[q.answer!];

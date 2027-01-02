@@ -151,7 +151,7 @@ export const KINDS: Record<Skill, Kind[]> = {
     k("What one statement tells you", "All A are B gives Some B are A; Some A are B gives Some B are A; No A is B gives No B is A.", "read the statement|turn it round"),
     k("Two conclusions, three groups", "Test each conclusion on its own.", "join the statements|test I|test II"),
     k("Two conclusions, four groups", "Follow the chain from one group to the next.", "join two statements|add the third|test I|test II"),
-    k("Either one or the other", "If neither follows alone, All goes with Some not, and No goes with Some, about the same two groups in the same order.", "test I|test II|check that the two deny each other", true),
+    k("Either one or the other", "If neither follows alone, All goes with Some not (same order), and No or Some not goes with Some, about the same two groups.", "test I|test II|check that the two deny each other", true),
     k("Which conclusion follows", "Only a conclusion true in every picture follows.", "join the statements|test the choices|keep the sure one"),
     k("Which can never be true", "A conclusion can never be true when its opposite follows.", "join the statements|find the opposite that follows|match the choice", true),
     k("Which can be true", "A possibility needs only one picture that keeps all the statements.", "join the statements|rule out the impossible|keep the possible one"),

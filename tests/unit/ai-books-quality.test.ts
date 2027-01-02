@@ -174,7 +174,7 @@ const outline = (chapters: { title: string; skills: string[] }[], motif = "numbe
   });
 
 describe("a book asks only what it teaches", () => {
-  it("teaches every skill a chapter names, works an example of every type it asks and asks none three times", async () => {
+  it("teaches every skill a chapter names, works an example of every type it asks and asks exactly the number ordered, each time in other words", async () => {
     const spec = specification.parse({ kind: "book", brief: "Work and reasoning", chapters: 2, questions: 60, pages: 20, level: "competitive" });
     const book = await plan(spec, outline([
       { title: "Changing teams and pipes", skills: ["work-leave", "work-pipes"] },
@@ -182,22 +182,25 @@ describe("a book asks only what it teaches", () => {
     ]));
     for (const chapter of [0, 1]) {
       const mine = book.parts.filter((p) => p.chapter === chapter);
-      const taught = mine.filter((p) => p.topic !== undefined).flatMap((p) => p.accepted.map((q) => q.kind!));
+      const type = (k: string) => k.split("/").slice(0, 2).join("/");
+      const solved = mine.filter((p) => p.topic !== undefined).flatMap((p) => p.accepted.map((q) => q.kind!));
       const asked = mine.filter((p) => p.topic === undefined).flatMap((p) => p.accepted.map((q) => q.kind!));
-      expect(asked.filter((k) => !taught.includes(k))).toEqual([]);
+      const taught = solved.map(type);
+      expect(asked.filter((k) => !taught.includes(type(k)))).toEqual([]);
       expect(new Set(taught).size).toBe(taught.length);
-      expect(new Set(asked).size).toBe(asked.length);
+      expect(asked).toHaveLength(30);
+      // No practice question is asked the way its solved example was before every other way has been used.
+      const first = asked.filter((k, i) => asked.findIndex((x) => type(x) === type(k)) === i);
+      expect(first.filter((k) => solved.includes(k))).toEqual([]);
       for (const skill of book.plan.chapters[chapter].topics.length ? new Set(asked.map((k) => k.split("/")[0])) : [])
         expect(taught.some((k) => k.startsWith(skill + "/"))).toBe(true);
     }
     // The chapter is named for the lessons in it.
-    expect(book.plan.chapters[0].title).toBe("Leaving, Joining and Taking Turns · Pipes, Tanks and Leaks");
-    // 60 were ordered: there are not that many types here, and the book says so rather than repeat one.
-    expect(book.asked).toBe(60);
-    expect(book.spec.questions).toBeLessThan(60);
+    expect(book.plan.chapters[0].title).toBe("Changing Teams and Pipes");
+    expect(book.spec.questions).toBe(60);
     compose(book);
     const broken = structuredClone(book);
-    broken.parts.find((p) => p.topic !== undefined)!.accepted.forEach((q) => (q.kind = "interest/0"));
+    broken.parts.find((p) => p.topic !== undefined)!.accepted.forEach((q) => (q.kind = "interest/0/0"));
     expect(() => compose(broken)).toThrow(/does not teach/);
   });
 });

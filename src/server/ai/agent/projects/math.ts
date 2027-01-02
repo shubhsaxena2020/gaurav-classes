@@ -38,7 +38,10 @@ export function wrap(ink: Ink, text: string, width: number, pt: number, bold = f
   const lines: Line[] = [];
   for (const paragraph of typeset(text).split("\n")) {
     const fractions: Seg[] = [];
-    const held = paragraph.replace(fraction, (_, n: string, d: string) => {
+    // One line never prints two kinds of fraction: beside 1/a or t/40, which stay on the line, none is stacked.
+    const flat = /(?<![a-zA-Z])[a-zA-Z] ?\/ ?\d|\d ?\/ ?[a-zA-Z](?![a-zA-Z])/.test(paragraph);
+    const held = paragraph.replace(fraction, (whole, n: string, d: string) => {
+      if (flat) return whole;
       fractions.push({ n: bare(n), d: bare(d) });
       return "\u0001" + (fractions.length - 1) + "\u0001";
     });

@@ -22,7 +22,7 @@ import { strToU8, unzipSync, zipSync } from "fflate";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import sharp from "sharp";
-import { generate, types, type Book } from "./author";
+import { generate, type Book, type Fit } from "./author";
 import type { Face } from "./covers";
 import { drawFigure, type Figure } from "./figures";
 import { Ink } from "./ink";
@@ -39,6 +39,7 @@ const font = (weight: string) => readFileSync(join(process.cwd(), "src/server/ai
 
 /** Figures of blocks, including those inside a worked example or a solution. */
 const drawings = (b: Block): Figure[] => (b.t === "figure" ? [b.figure] : b.t === "example" || b.t === "solution" ? (b.figures ?? []) : []);
+// Data printed with a question is always a table, which each edition writes as a table of its own.
 type Art = Map<Figure, { svg: string; h: number }>;
 
 /** Figures for the reflowable editions: the same drawing as the page, as a picture of its own. */
@@ -317,6 +318,7 @@ async function word(book: Book, edition: Edition, face: Face, art: Art) {
           p(b.label + " · " + w.levels[b.level - 1], { bold: true, color: ink }, { keepNext: true }),
           ...(b.rule ? [p(b.rule, { color: ink, small: true }, { keepNext: true })] : []),
           p(b.question, { bold: true }, { keepNext: true }),
+          ...(b.data ? await figure(b.data) : []),
           ...options(b.options, 240, true),
           ...b.steps.map((x, i) => hung(i + 1 + ".", x, {}, { keepNext: true, after: 40 })),
         ];
@@ -329,7 +331,7 @@ async function word(book: Book, edition: Edition, face: Face, art: Art) {
       case "level":
         return [p(b.label, { bold: true, color: ink }, { keepNext: true, before: 120 })];
       case "mcq":
-        return [hung(b.n + ".", b.question, {}, { keepNext: true, before: 160, after: 40 }), ...options(b.options, 400, !!b.keep)];
+        return [hung(b.n + ".", b.question, {}, { keepNext: true, before: 160, after: 40 }), ...(b.data ? await figure(b.data) : []), ...options(b.options, 400, !!b.keep)];
       case "grid": {
         const rows: string[][] = [];
         for (let i = 0; i < b.entries.length; i += 5) rows.push(Array.from({ length: 5 }, (_, j) => (b.entries[i + j] ? b.entries[i + j][0] + ". " + b.entries[i + j][1] : "")));
@@ -359,7 +361,8 @@ async function word(book: Book, edition: Edition, face: Face, art: Art) {
     front.push(heading(w.contents, 2));
     for (const s of listed) {
       front.push(p(s.title, { bold: true }, { after: 40 }));
-      for (const b of s.groups!.flatMap((g) => g.blocks)) if (b.t === "topic") front.push(p(b.n + "  " + b.text, {}, { indent: 400, after: 20 }));
+      const topics = s.groups!.flatMap((g) => g.blocks).filter((b) => b.t === "topic");
+      if (topics.length > 1) for (const b of topics) front.push(p(b.n + "  " + b.text, {}, { indent: 400, after: 20 }));
     }
   }
   if (edition.how) front.push(heading(w.how, 2), ...w.steps.map((x, i) => hung(i + 1 + ".", x)));
@@ -430,59 +433,114 @@ async function word(book: Book, edition: Edition, face: Face, art: Art) {
 
 /* ---------- Publishing ---------- */
 
-/** What is wrong with a printing: a page count off the order by more than one, and pages under 60% full. */
-export function wrong(spec: Book["spec"], printed: { pages: number; fill: { share: number }[] }) {
-  // A paper's length is its questions; only a book has an ordered number of pages.
-  const off = spec.kind === "mock" ? 0 : Math.max(0, Math.abs(printed.pages - spec.pages) - 1);
-  return off * 10 + printed.fill.reduce((a, f) => a + Math.max(0, 0.6 - f.share) * 10 + Number(f.share < 0.6), 0);
+/** What is wrong with a printing: pages off the order by more than one, and pages under 70% full before a chapter ends. */
+export function wrong(spec: Book["spec"], printed: { pages: number; fill: { share: number; end?: boolean }[]; faults?: string[] }) {
+  const off = Math.max(0, Math.abs(printed.pages - spec.pages) - 1);
+  return off * 100 + (printed.faults?.length ?? 0) * 50 + printed.fill.reduce((a, f) => a + (f.end || f.share >= 0.7 ? 0 : 1 + (0.7 - f.share) * 10), 0);
+}
+
+/** The settings from the tightest to the roomiest. None shrinks the type or changes the number of questions. */
+// Each is tried with a ruled line under the practice questions too: that moves the page breaks a little.
+const TIGHT: Fit[] = [
+  { per: 2, short: true, lean: true },
+  { per: 2, short: true },
+  { per: 3, short: true, lean: true },
+  { per: 3, short: true },
+  { per: 3, lean: true },
+  { per: 3 },
+  { per: 4, lean: true },
+  { short: true, lean: true },
+  { short: true },
+  { lean: true },
+].flatMap((fit) => [fit, { ...fit, space: 1 }]);
+const ROOMY: Fit[] = [
+  ...[1, 2, 3].map((space) => ({ space })),
+  ...[1, 2, 3, 4, 5, 6].flatMap((extra) => [{ extra }, { extra, space: 1 }, { extra, space: 2 }, { extra, space: 4 }]),
+  ...[6, 8, 10, 12].map((space) => ({ extra: 6, space })),
+];
+const PAPER: Fit[] = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12].map((space) => ({ space }));
+
+/** The nearest two orders that do fit, said from the pages that were measured. */
+export class CannotFit extends Error {
+  constructor(
+    spec: Book["spec"],
+    readonly pages: number,
+    readonly questions: number | null,
+  ) {
+    const hi = spec.hindi,
+      short = pages > spec.pages;
+    super(
+      short
+        ? hi
+          ? `${spec.questions} प्रश्न ${spec.pages} पृष्ठों में नहीं आ सकते: कम से कम ${pages} पृष्ठ लगते हैं।` +
+              (questions === null ? ` ${pages} पृष्ठ माँगें, या विषय घटाएँ।` : ` ${spec.questions} प्रश्नों के साथ ${pages} पृष्ठ, या ${spec.pages} पृष्ठों में ${questions} प्रश्न माँगें।`)
+          : `${spec.questions} questions on these topics do not fit in ${spec.pages} pages: they need at least ${pages}. ` +
+              (questions === null ? `Order ${pages} pages, or fewer topics.` : `Order ${spec.questions} questions in ${pages} pages, or ${questions} questions in ${spec.pages} pages.`)
+        : hi
+          ? `${spec.questions} प्रश्नों से ${spec.pages} पृष्ठ नहीं भरते: अधिक से अधिक ${pages} पृष्ठ बनते हैं। ${pages} पृष्ठ माँगें, या अधिक प्रश्न।`
+          : `${spec.questions} questions on these topics do not fill ${spec.pages} pages: they come to at most ${pages}. Order ${pages} pages, or more questions.`,
+    );
+  }
 }
 
 /**
- * Adds practice questions until the book is nearest its ordered length with no thin page. Only types the chapter
- * teaches, one of each: where they run out the book is shorter than ordered, and says so. No question that was
- * ordered is taken out to save paper.
+ * Sets the book so that it has the ordered pages, within one, with no thin page: the same questions every time, with
+ * more or less worked beside them. Throws CannotFit where no setting reaches the order.
  */
 export async function fitted(book: Book, face: Face): Promise<Book> {
-  const practice = book.parts.filter((p) => p.topic === undefined && p.skills?.length);
-  if (!practice.length || book.spec.kind === "mock") return book;
-  const room = new Map(practice.map((p) => [p, types(p.skills!).length]));
-  const ordered = book.asked ?? book.spec.questions;
-  const now = practice.reduce((a, p) => a + p.count, 0),
-    most = practice.reduce((a, p) => a + room.get(p)!, 0),
-    others = book.spec.questions - now;
-  /** Only ever more than the book already has. */
-  const resize = (total: number) => {
-    const counts = new Map(practice.map((p) => [p, p.count]));
-    let left = total - now;
-    for (let i = 0; left && i < 2000; i++) {
-      const p = practice[i % practice.length],
-        next = counts.get(p)! + Math.sign(left);
-      if (next > room.get(p)!) continue;
-      counts.set(p, next);
-      left -= Math.sign(left);
+  // Only a book the program wrote whole can be set again; one with the model's writing keeps its own length.
+  if (!book.parts.length || book.parts.some((p) => !p.skills?.length)) return book;
+  const paper = book.spec.kind === "mock";
+  const ladder = paper ? [{}, ...PAPER] : [...TIGHT, {}, ...ROOMY];
+  const start = paper ? 0 : TIGHT.length;
+  const tries = new Map<string, { book: Book; pages: number; score: number }>();
+  const print = async (from: Book, fit: Fit) => {
+    const key = from.spec.questions + JSON.stringify(fit);
+    const known = tries.get(key);
+    if (known) return known;
+    const next = generate({ ...from, fit });
+    const printed = await printBook(next, compose(next).sections, face, { notes: fit.notes });
+    const made = { book: next, pages: printed.pages, score: wrong(book.spec, printed) };
+    tries.set(key, made);
+    return made;
+  };
+  let best = await print(book, ladder[start]);
+  const first = best.pages > book.spec.pages ? -1 : 1;
+  // Out from the usual setting, towards the ordered length first, until a printing has nothing wrong with it.
+  for (const step of [first, -first])
+    for (let i = start + step; best.score && ladder[i]; i += step) {
+      let pages = 0;
+      for (const notes of [false, true]) {
+        const made = await print(book, notes ? { ...ladder[i], notes } : ladder[i]);
+        pages = made.pages;
+        const nearer = made.score < best.score || (made.score === best.score && Math.abs(made.pages - book.spec.pages) < Math.abs(best.pages - book.spec.pages));
+        if (nearer) best = made;
+        if (paper || made.pages >= book.spec.pages) break;
+      }
+      // Well past the order, further settings only move away from it.
+      if ((pages - book.spec.pages) * step > 3) break;
     }
-    const parts = book.parts.map((p) => (counts.has(p) ? { ...p, count: counts.get(p)! } : p));
-    const questions = others + total;
-    return generate({ ...book, spec: { ...book.spec, questions }, parts, asked: questions === ordered ? undefined : ordered });
-  };
-  const print = async (next: Book) => {
-    const { sections } = compose(next);
-    const screen = await printBook(next, sections, face),
-      // The copy for the press is padded to whole sheets; both have to be right.
-      press = await printBook(next, sections, face, { print: true });
-    return { score: wrong(book.spec, screen) + wrong(book.spec, { ...press, pages: screen.pages }), pages: screen.pages };
-  };
-  const first = await print(book);
-  let best = { book, score: first.score };
-  const short = book.spec.pages - first.pages;
-  const wanted = [short * 3, short * 2, short, 1, 2, 3, 4, 5, 6, 8, 10].map((d) => Math.max(now, Math.min(most, now + d)));
-  for (const total of new Set(wanted.filter((n) => n !== now))) {
-    if (!best.score) break;
-    const next = resize(total),
-      { score } = await print(next);
-    if (score < best.score) best = { book: next, score };
+  if (Math.abs(best.pages - book.spec.pages) <= 1) return best.book;
+  const all = [...tries.values()].map((t) => t.pages);
+  if (Math.min(...all) <= book.spec.pages + 1) {
+    if (Math.max(...all) >= book.spec.pages - 1) return best.book;
+    throw new CannotFit(book.spec, Math.max(...all), null);
   }
-  return best.book;
+  const pages = Math.min(...all);
+  // The most questions that go into the ordered pages, on the same topics.
+  const resized = (total: number): Book => {
+    const practice = book.parts.filter((p) => p.topic === undefined);
+    const counts = new Map(practice.map((p, i) => [p, Math.floor(total / practice.length) + Number(i < total % practice.length)]));
+    return { ...book, spec: { ...book.spec, questions: total }, parts: book.parts.map((p) => (counts.has(p) ? { ...p, count: counts.get(p)! } : p)) };
+  };
+  let low = 0,
+    high = book.spec.questions;
+  while (high - low > 1) {
+    const mid = Math.floor((low + high) / 2);
+    if ((await print(resized(mid), ladder[0])).pages <= book.spec.pages) low = mid;
+    else high = mid;
+  }
+  throw new CannotFit(book.spec, pages, low || null);
 }
 
 export async function publish(draft: Book, centre: string, logo?: string, now = new Date()) {
@@ -499,8 +557,9 @@ export async function publish(draft: Book, centre: string, logo?: string, now = 
   const { sections, solutions, summary, checked, arithmetic, proved, honest } = compose(book);
   const w = words(book.spec.hindi),
     paper = book.spec.kind === "mock";
-  const main = await printBook(book, sections, face, { previews: true });
-  const press = await printBook(book, sections, face, { print: true });
+  const notes = book.fit?.notes;
+  const main = await printBook(book, sections, face, { previews: true, notes });
+  const press = await printBook(book, sections, face, { print: true, notes });
   const files: Record<string, Buffer> = {
     "book.pdf": main.bytes,
     "print.pdf": press.bytes,

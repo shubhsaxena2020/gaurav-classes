@@ -13,13 +13,14 @@ export type Block =
   | { t: "p"; text: string }
   | { t: "list"; items: string[]; mark: "bullet" | "num" }
   | { t: "box"; tone: "rule" | "fast" | "trap" | "idea"; label: string; lines: string[] }
-  | { t: "example"; label: string; level: Level; rule?: string; question: string; options: string[]; steps: string[]; figures?: Figure[]; answer: string }
+  | { t: "example"; label: string; level: Level; rule?: string; question: string; options: string[]; steps: string[]; figures?: Figure[]; data?: Figure; answer: string }
   | { t: "figure"; figure: Figure; caption?: string }
   | { t: "level"; level: Level; label: string }
-  | { t: "mcq"; n: number; question: string; options: string[]; keep?: boolean }
+  | { t: "mcq"; n: number; question: string; options: string[]; data?: Figure; keep?: boolean; space?: number }
   | { t: "grid"; entries: [number, string][] }
   | { t: "solution"; n: number; answer: string; text: string; figures?: Figure[] };
-export type Group = { cols: 1 | 2; blocks: Block[] };
+/** `split`: where the second block of a side-by-side pair begins. */
+export type Group = { cols: 1 | 2; blocks: Block[]; split?: number };
 export type Section = {
   kind: "cover" | "title" | "contents" | "body" | "key" | "summary" | "sources" | "back";
   title: string;
@@ -152,7 +153,7 @@ export function compose(book: Book): Edition {
   if (
     parts.some((p) => p.state !== "done" || p.accepted.length !== p.count) ||
     all.some((q) => !choice(q) || !q.explanation || (q.calc && !computed(q))) ||
-    new Set(all.map((q) => q.body)).size !== all.length
+    new Set(all.map((q) => q.body + JSON.stringify(q.data ?? ""))).size !== all.length
   )
     throw Error("Incomplete or repeated questions");
   if (parts.filter((p) => p.topic === undefined).reduce((a, p) => a + p.count, 0) !== spec.questions)
@@ -181,43 +182,58 @@ export function compose(book: Book): Edition {
     if (!mock && lessons.some((p) => !p.lesson)) throw Error("Missing lesson");
     const groups: Group[] = [];
     // A book asks only what it has taught: every program question's type stands solved in the same chapter.
-    const solved = new Set(lessons.flatMap((p) => p.accepted.map((q) => q.kind)));
-    if (!mock && practice.some((q) => q.kind && !solved.has(q.kind))) throw Error("A practice question of a type the chapter does not teach");
+    const type = (q: Item) => q.kind?.split("/").slice(0, 2).join("/");
+    const solved = new Set(lessons.flatMap((p) => p.accepted.map(type)));
+    if (!mock && practice.some((q) => q.kind && !solved.has(type(q)))) throw Error("A practice question of a type the chapter does not teach");
     for (const p of lessons) {
       const l = p.lesson!,
         topic = chapter.topics[p.topic!],
         n = index + 1 + "." + (p.topic! + 1);
       const blocks: Block[] = [{ t: "topic", n, text: topic }];
       for (const paragraph of l.idea.split(/\n+/).filter(Boolean)) blocks.push({ t: "p", text: paragraph });
-      if (l.figure) blocks.push({ t: "figure", figure: l.figure });
+      if (l.figure && !book.fit?.lean) blocks.push({ t: "figure", figure: l.figure });
       blocks.push({ t: "box", tone: "rule", label: w.rule, lines: l.rule });
+      // Short examples stand two in a row, between the rule and the warnings.
+      const examples: Block[] = [];
       for (const q of [...p.accepted].sort((a, b) => a.level - b.level)) {
         const [skill, at] = q.kind?.split("/") ?? [];
         const kind = skill ? KINDS[skill as Skill][Number(at)] : undefined,
           said = kind && (spec.hindi ? kind.hi : kind);
-        blocks.push({
+        examples.push({
           t: "example",
           label: w.example + " " + ++example + (said ? ": " + said.name : ""),
           level: q.level,
-          ...(said ? { rule: w.ruleOf + said.rule } : {}),
+          ...(said && !book.fit?.short ? { rule: w.ruleOf + said.rule } : {}),
           question: q.body,
           options: q.options,
           steps: q.steps ?? [q.explanation],
-          ...(q.figures ? { figures: q.figures } : {}),
+          ...(q.figures && !book.fit?.short ? { figures: q.figures } : {}),
+          ...(q.data ? { data: q.data } : {}),
           answer: w.answer + ": (" + letter(q) + ") " + choice(q),
         });
-        if (q.figure) blocks.push({ t: "figure", figure: q.figure });
+        if (q.figure) examples.push({ t: "figure", figure: q.figure });
       }
+      const after: Block[] = [];
       if (l.shortcut)
-        blocks.push({
+        after.push({
           t: "box",
           tone: "fast",
           label: w.fast,
           lines: [l.shortcut.how, ...(l.shortcut.fails ? [w.fails + l.shortcut.fails] : []), ...(l.shortcut.care ? [w.care + l.shortcut.care] : [])],
         });
-      blocks.push({ t: "box", tone: "trap", label: w.trap, lines: l.traps.map((t) => t.trap + "\n" + w.fix + t.fix) });
+      after.push({ t: "box", tone: "trap", label: w.trap, lines: l.traps.map((t) => t.trap + "\n" + w.fix + t.fix) });
       if (p === lessons[0]) blocks.unshift({ t: "chapter", chapter: index, title: chapter.title, learn: lessons.map((x) => x.lesson!.learn) });
-      groups.push({ cols: 1, blocks });
+      if (book.fit?.short) {
+        // Pairs stand side by side; one left over takes the whole width, not half of it.
+        groups.push({ cols: 1, blocks });
+        const starts = examples.flatMap((b, i) => (b.t === "example" ? [i] : []));
+        for (let i = 0; i < starts.length; i += 2) {
+          const pair = examples.slice(starts[i], starts[i + 2]);
+          groups.push(i + 1 < starts.length ? { cols: 2, blocks: pair, split: starts[i + 1] - starts[i] } : { cols: 1, blocks: pair });
+        }
+        groups.push({ cols: 1, blocks: after });
+      }
+      else groups.push({ cols: 1, blocks: [...blocks, ...examples, ...after] });
       rules.push({ t: "box", tone: "idea", label: n + "  " + topic, lines: once([...l.rule, ...l.summary]) });
     }
     if (practice.length) {
@@ -233,14 +249,15 @@ export function compose(book: Book): Edition {
         if (q.passage && list[i - 1]?.passage !== q.passage) blocks.push({ t: "passage", label: w.passage, text: q.passage });
         // The last two questions stay together, so that none is left alone at the head of a page.
         const keep = (q.passage && list[i + 1]?.passage === q.passage) || (list.length > 2 && i === list.length - 2);
-        blocks.push({ t: "mcq", n, question: q.body, options: q.options, ...(keep ? { keep: true } : {}) });
+        blocks.push({ t: "mcq", n, question: q.body, options: q.options, ...(q.data ? { data: q.data } : {}), ...(keep ? { keep: true } : {}), ...(book.fit?.space ? { space: book.fit.space } : {}) });
       }
-      groups.push({ cols: spec.design === "exam" ? 2 : 1, blocks });
+      // Practice is set close, two to a row, like the practice paper.
+      groups.push({ cols: 2, blocks });
     }
     if (mock) paper.push({ t: "head", text: chapter.title }, ...groups.flatMap((g) => g.blocks));
     else sections.push({ kind: "body", title: chapter.title, chapter: index, groups });
   }
-  if (mock) sections.push({ kind: "body", title: plan.title, groups: [{ cols: spec.design === "exam" ? 2 : 1, blocks: paper }] });
+  if (mock) sections.push({ kind: "body", title: plan.title, groups: [{ cols: 2, blocks: paper }] });
   if (book.sources?.length) {
     const blocks: Block[] = plan.chapters.map((c, i) => {
       const source = book.sources![i % book.sources!.length];
@@ -256,7 +273,7 @@ export function compose(book: Book): Edition {
       n: a.n,
       answer: "(" + letter(a.q) + ") " + choice(a.q),
       text: a.q.explanation,
-      ...(a.q.figures ? { figures: a.q.figures } : {}),
+      ...(a.q.figures && !book.fit?.lean ? { figures: a.q.figures } : {}),
     }));
     const key: Section = {
       kind: "key",
@@ -264,12 +281,12 @@ export function compose(book: Book): Edition {
       groups: [
         { cols: 1, blocks },
         // A drawing needs the width of the page.
-        { cols: answers.some((a) => a.q.figures) ? 1 : 2, blocks: detail },
+        { cols: !book.fit?.lean && answers.some((a) => a.q.figures) ? 1 : 2, blocks: detail },
       ],
     };
     (mock ? solutions : sections).push(key);
   }
-  const summary: Section | null = rules.length
+  const summary: Section | null = rules.length && !book.fit?.lean
     ? { kind: "summary", title: w.summary, groups: [{ cols: 2, blocks: rules }] }
     : null;
   if (summary) sections.push(summary);
@@ -279,7 +296,8 @@ export function compose(book: Book): Edition {
     sections: sections.filter(
       (s) =>
         !(spec.kind === "notes" && ["cover", "title", "contents", "back"].includes(s.kind)) &&
-        !(mock && ["title", "contents"].includes(s.kind)),
+        !(mock && ["title", "contents"].includes(s.kind)) &&
+        !(book.fit?.lean && (s.kind === "title" || (s.kind === "contents" && plan.chapters.length === 1))),
     ),
     solutions,
     summary,
@@ -336,8 +354,8 @@ export function checkingReport(book: Book, printed?: { pages: number }): Section
       : "",
     proved
       ? say(
-          "No type of question appears more than twice in a chapter: once worked as an example and once for practice. A paper with no examples asks each type once.",
-          "किसी अध्याय में एक प्रकार का प्रश्न दो बार से अधिक नहीं है: एक हल किया उदाहरण और एक अभ्यास प्रश्न।",
+          "A practice question asks its type another way from the solved example: a different unknown, the data in another form, or one more step. Where a type is asked several times, the ways take turns.",
+          "अभ्यास प्रश्न अपने प्रकार को हल किए उदाहरण से अलग ढंग से पूछता है: दूसरी अज्ञात राशि, आँकड़े दूसरे रूप में, या एक और चरण। एक प्रकार कई बार पूछा जाए तो ढंग बदलते रहते हैं।",
         )
       : "",
     ai
@@ -358,16 +376,8 @@ export function checkingReport(book: Book, printed?: { pages: number }): Section
     ),
     printed && printed.pages !== spec.pages
       ? say(
-          "You ordered " + spec.pages + " pages; the book has " + printed.pages + ". " +
-            (spec.kind === "mock" ? "A paper is as long as its questions." : printed.pages < spec.pages ? "No question type is repeated to fill paper." : "Every type of question asked is first worked as an example, and none of those was cut to save paper."),
-          "आपने " + spec.pages + " पृष्ठ माँगे थे; पुस्तक में " + printed.pages + " हैं। " +
-            (spec.kind === "mock" ? "प्रश्न-पत्र उतना ही लंबा है जितने उसके प्रश्न।" : printed.pages < spec.pages ? "पन्ने भरने के लिए कोई प्रश्न दोहराया नहीं गया।" : "पूछे गए हर प्रकार का प्रश्न पहले हल करके दिखाया गया है; पन्ने बचाने के लिए कोई हटाया नहीं गया।"),
-        )
-      : "",
-    book.asked
-      ? say(
-          "You asked for " + book.asked + " practice questions; there are " + spec.questions + ", one for each type these chapters teach.",
-          "आपने " + book.asked + " अभ्यास प्रश्न माँगे थे; " + spec.questions + " हैं, इन अध्यायों में पढ़ाए गए हर प्रकार का एक।",
+          "You ordered " + spec.pages + " pages; the book has " + printed.pages + ".",
+          "आपने " + spec.pages + " पृष्ठ माँगे थे; पुस्तक में " + printed.pages + " हैं।",
         )
       : "",
     say("No person has checked this book.", "किसी व्यक्ति ने इस पुस्तक को नहीं जाँचा है।"),

@@ -9,13 +9,14 @@ import { theme } from "./themes";
 
 type Placed = { piece: Piece; x: number; y: number };
 /** low: the foot of what is on a flowing page */
-type Sheet = { section: Section; items: Placed[]; custom?: () => void; low?: number; notes?: { y: number; h: number } };
+type Sheet = { section: Section; items: Placed[]; custom?: () => void; ended?: boolean; low?: number; notes?: { y: number; h: number } };
 export type Printed = {
   bytes: Buffer;
   previews: string[];
   pages: number;
   /** share of the text area used on each flowing page, in page order, with the page number */
-  fill: { page: number; share: number }[];
+  /** end: the last page of a chapter or of the book, which may stop early */
+  fill: { page: number; share: number; end?: boolean }[];
   /** what the program found wrong with the pages: split blocks, a passage printed twice */
   faults: string[];
 };
@@ -28,8 +29,9 @@ function split(sheets: Sheet[]) {
   sheets.forEach((sheet, page) =>
     sheet.items.forEach(({ piece, x }) => {
       if (!piece.block) return;
-      // Every strip of one block stands on the same page, in the same column.
-      (owner.get(piece.block) ?? owner.set(piece.block, new Set()).get(piece.block)!).add(page + ":" + Math.round(x / 50));
+      // Every strip of one block stands on the same page, in the same column; a carried example has two parts.
+      const key = piece.second ?? piece.block;
+      (owner.get(key) ?? owner.set(key, new Set()).get(key)!).add(page + ":" + Math.round(x / 50));
     }),
   );
   return [...owner].filter(([, places]) => places.size > 1).map(([block]) => "A " + (block as { t: string }).t + " is split");
@@ -39,7 +41,7 @@ export async function printBook(
   book: Book,
   sections: Section[],
   face: Face,
-  options: { print?: boolean; previews?: boolean; size?: "A4" | "A5" } = {},
+  options: { print?: boolean; previews?: boolean; size?: "A4" | "A5"; notes?: boolean } = {},
 ): Promise<Printed> {
   const size = options.size ?? book.spec.size,
     print = !!options.print,
@@ -68,7 +70,10 @@ export async function printBook(
     const last = sheets.at(-1);
     const carry = last && !last.custom && last.low !== undefined && last.low - top < (bottom - top) * 0.6;
     let sheet: Sheet = carry ? last : { section, items: [] };
-    if (!carry) sheets.push(sheet);
+    if (!carry) {
+      if (last) last.ended = true;
+      sheets.push(sheet);
+    }
     let y = carry ? last.low! + 20 : top,
       startY = y,
       low = y,
@@ -121,7 +126,9 @@ export async function printBook(
       startY = low = y;
     };
     if (section.kind !== "body") head(section.title);
-    for (const group of section.groups ?? []) {
+    const queue = [...(section.groups ?? [])];
+    for (let g = 0; g < queue.length; g++) {
+      const group = queue[g];
       cols = group.cols;
       // A little air under a heading before the columns open.
       y = startY = low = low + (cols > 1 && low > top ? 8 : 0);
@@ -134,10 +141,39 @@ export async function printBook(
         let end = i;
         while (pieces[end].keep && end + 1 < pieces.length) end++;
         const chain = pieces.slice(i, end + 1);
-        // A chain longer than a column is placed piece by piece.
-        if (tall(chain) > bottom - top) chains.push(...chain.map((p) => [p]));
+        const at = chain.findIndex((p) => p.carry);
+        // A chain longer than a column goes as its two parts where it has them, and otherwise piece by piece.
+        if (tall(chain) > bottom - top && at >= 0) chains.push(chain.slice(0, at + 1), [chain[at].carry!(), ...chain.slice(at + 1)]);
+        else if (tall(chain) > bottom - top) chains.push(...chain.map((p) => [p]));
         else chains.push(chain);
         i = end + 1;
+      }
+      if (group.split) {
+        const pair = [group.blocks.slice(0, group.split), group.blocks.slice(group.split)].map((bs) => bs.flatMap((b) => compile(style, b, width)));
+        const high = Math.max(...pair.map(tall)),
+          over = y + high > bottom;
+        // A pair too tall to stand here, where moving it over would leave the page thin, goes one under the other.
+        if (high > bottom - top || (over && y - top < (bottom - top) * 0.7)) {
+          low -= low > top ? 8 : 0;
+          queue.splice(g + 1, 0, { cols: 1, blocks: group.blocks });
+          continue;
+        }
+        if (over) {
+          col = cols - 1;
+          advance();
+        }
+        for (const [at, list] of pair.entries()) {
+          let py = y;
+          for (const [i, piece] of list.entries()) {
+            if (i) py += piece.gap;
+            sheet.items.push({ piece, x: left(sheets.length - 1) + at * (width + gutter), y: py });
+            if (piece.anchor) anchors.set(piece.anchor, sheets.length);
+            py += piece.h;
+            low = Math.max(low, py);
+          }
+        }
+        divide();
+        continue;
       }
       // What this group has put on the page in hand, for evening out its two columns.
       let here: Piece[][] = [];
@@ -156,7 +192,15 @@ export async function printBook(
         }
       };
       for (let i = 0; i < chains.length; i++) {
-        const chain = chains[i];
+        let chain = chains[i];
+        // A solved example that would leave the page thin gives it the question and takes its steps over.
+        const at = chain.findIndex((p) => p.carry);
+        if (at >= 0 && !fits(chain) && y - top < (bottom - top) * 0.7 && fits(chain.slice(0, at + 1))) {
+          put(chain.slice(0, at + 1));
+          chain = [chain[at].carry!(), ...chain.slice(at + 1)];
+          advance();
+          if (col === 0) here = [];
+        }
         if (!fits(chain) && y > top) {
           // A small box or picture from further on may fill the foot of the page first.
           if (cols === 1 && y - top < (bottom - top) * 0.8)
@@ -181,9 +225,10 @@ export async function printBook(
       if (cols === 2 && here.length === 1) {
         const units: Piece[][] = [];
         const unit: Piece[] = [];
-        for (const piece of here[0]) {
+        // Strips of one block (a solved example) are one unit.
+        for (const [i, piece] of here[0].entries()) {
           unit.push(piece);
-          if (piece.block) units.push(unit.splice(0));
+          if (piece.block && here[0][i + 1]?.block !== piece.block) units.push(unit.splice(0));
         }
         if (unit.length) units.push(unit);
         here = units;
@@ -242,9 +287,9 @@ export async function printBook(
       if (s.kind === "body" && s.chapter !== undefined) {
         const c = s.chapter;
         entries.push({ label: s.title, key: "chapter" + c, sub: w.chapter + " " + (c + 1) });
-        book.plan.chapters[c].topics.forEach((topic, i) =>
-            entries.push({ label: topic, key: "topic:" + (c + 1) + "." + (i + 1) }),
-          );
+        // A chapter of one lesson is listed once.
+        const topics = book.plan.chapters[c].topics;
+        if (topics.length > 1) topics.forEach((topic, i) => entries.push({ label: topic, key: "topic:" + (c + 1) + "." + (i + 1) }));
       } else if (["key", "summary", "sources"].includes(s.kind)) entries.push({ label: s.title, key: s.kind, sub: "" });
     }
     const pieces = entries.map((e): Piece => {
@@ -272,7 +317,7 @@ export async function printBook(
       };
     });
     // How to use the book sits under the contents, so neither leaves a page half empty.
-    if (book.spec.kind !== "mock") pieces.push(...howTo());
+    if (book.spec.kind !== "mock" && !book.fit?.lean) pieces.push(...howTo());
     // Contents is sized from its own entries; page numbers are read when it is drawn.
     let sheet: Sheet = { section, items: [] };
     sheets.push(sheet);
@@ -370,6 +415,10 @@ export async function printBook(
   const end = sheets.findLast((s) => !s.custom);
   if (end?.low !== undefined && ["body", "key", "summary"].includes(end.section.kind) && bottom - end.low > (bottom - top) * 0.4)
     end.notes = { y: end.low + 18, h: bottom - end.low - 18 };
+  if (options.notes) {
+    const back = sheets.findIndex((s) => s.section.kind === "back");
+    if (back >= 0) sheets.splice(back, 0, { section: { kind: "summary", title: book.plan.title }, items: [], notes: { y: top, h: bottom - top } });
+  }
   // A printer folds sheets of four pages: the press copy is filled up with ruled pages before the back cover.
   if (print) {
     const back = sheets.findIndex((s) => s.section.kind === "back");
@@ -433,7 +482,11 @@ export async function printBook(
     if (sheet.items.some((p) => p.y + p.piece.h > bottom + 1)) throw Error("Text runs past page " + (i + 1));
     // The one page of ruled space at the end is a deliberate notes page.
     if (!sheet.custom && !sheet.notes)
-      fill.push({ page: i + 1, share: Math.max(0, ...sheet.items.map((p) => (p.y + p.piece.h - top) / (bottom - top))) });
+      fill.push({
+        page: i + 1,
+        share: Math.max(0, ...sheet.items.map((p) => (p.y + p.piece.h - top) / (bottom - top))),
+        ...(sheet.ended || sheet === end ? { end: true } : {}),
+      });
   }
   return { bytes, previews, pages: sheets.length, fill, faults: [...faults, ...split(sheets)] };
 }

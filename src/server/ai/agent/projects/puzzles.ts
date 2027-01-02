@@ -5,8 +5,8 @@ import { KINDS, levelOf } from "./kinds";
 
 export type Level = 1 | 2 | 3;
 /** traps: how many of the wrong options are the result of a named mistake, not a near miss */
-export type Puzzle = { level: Level; body: string; options: string[]; answer: number; steps: string[]; figures?: Figure[]; traps: number };
-type Draft = { body: string; right: string; wrong: string[]; steps: string[]; figures?: Figure[] };
+export type Puzzle = { level: Level; body: string; options: string[]; answer: number; steps: string[]; figures?: Figure[]; data?: Figure; traps: number };
+export type Draft = { body: string; right: string; wrong: string[]; steps: string[]; figures?: Figure[]; data?: Figure };
 export type Rand = { int: (a: number, b: number) => number; pick: <T>(list: T[]) => T; mix: <T>(list: T[]) => T[] };
 
 export function random(seed: number): Rand {
@@ -29,7 +29,7 @@ export function random(seed: number): Rand {
   return { int, mix, pick: <T>(list: T[]) => list[int(0, list.length - 1)] };
 }
 
-const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : Math.abs(a));
+export const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : Math.abs(a));
 /** n/d as a school answer: "6", "4 4/5" or "3/4". */
 export function mixed(n: number, d = 1) {
   const g = gcd(n, d) || 1;
@@ -38,19 +38,19 @@ export function mixed(n: number, d = 1) {
   return n > d ? Math.floor(n / d) + " " + (n % d) + "/" + d : n + "/" + d;
 }
 /** Indian grouping: 1,20,000. */
-const inr = (n: number) => (Number.isInteger(n) ? n : Number(n.toFixed(2))).toLocaleString("en-IN");
-const rupees = (n: number) => "₹" + inr(n);
+export const inr = (n: number) => (Number.isInteger(n) ? n : Number(n.toFixed(2))).toLocaleString("en-IN");
+export const rupees = (n: number) => "₹" + inr(n);
 
-const MEN = ["Aarav", "Kabir", "Rohan", "Imran", "Vikram", "Manish", "Deepak", "Sameer", "Harpreet", "Joseph"];
-const WOMEN = ["Meera", "Neha", "Farida", "Lakshmi", "Pooja", "Anjali", "Kavya", "Simran", "Ritu", "Sana"];
-const HINDI_NAMES: Record<string, string> = {
+export const MEN = ["Aarav", "Kabir", "Rohan", "Imran", "Vikram", "Manish", "Deepak", "Sameer", "Harpreet", "Joseph"];
+export const WOMEN = ["Meera", "Neha", "Farida", "Lakshmi", "Pooja", "Anjali", "Kavya", "Simran", "Ritu", "Sana"];
+export const HINDI_NAMES: Record<string, string> = {
   Aarav: "आरव", Kabir: "कबीर", Rohan: "रोहन", Imran: "इमरान", Vikram: "विक्रम", Manish: "मनीष", Deepak: "दीपक",
   Sameer: "समीर", Harpreet: "हरप्रीत", Joseph: "जोसफ़", Meera: "मीरा", Neha: "नेहा", Farida: "फ़रीदा",
   Lakshmi: "लक्ष्मी", Pooja: "पूजा", Anjali: "अंजलि", Kavya: "काव्या", Simran: "सिमरन", Ritu: "रितु", Sana: "सना",
 };
 const CITIES = ["Jaipur", "Lucknow", "Indore", "Nagpur", "Patna", "Bhopal", "Surat", "Kochi", "Ranchi", "Mysuru", "Guwahati", "Amritsar"];
 const HINDI_CITIES = ["जयपुर", "लखनऊ", "इंदौर", "नागपुर", "पटना", "भोपाल", "सूरत", "कोटा", "राँची", "उदयपुर", "आगरा", "मेरठ"];
-const people = (r: Rand, n: number) => r.mix([...MEN, ...WOMEN]).slice(0, n);
+export const people = (r: Rand, n: number) => r.mix([...MEN, ...WOMEN]).slice(0, n);
 
 /** Four options: the answer, then the mistakes, then near misses of the answer's own form if a mistake repeated it. */
 function options(r: Rand, d: Draft) {
@@ -70,11 +70,11 @@ function options(r: Rand, d: Draft) {
   return r.mix(list);
 }
 
-type Maker = (r: Rand, hindi: boolean) => Draft | null;
+export type Maker = (r: Rand, hindi: boolean) => Draft | null;
 
 /* ---------- Time and work ---------- */
 
-const JOBS = [
+export const JOBS = [
   ["paint a school wall", "the wall"],
   ["type a set of notes", "the notes"],
   ["pack the orders of a sweet shop", "the orders"],
@@ -84,7 +84,7 @@ const JOBS = [
   ["lay the floor of a hall", "the floor"],
   ["label the jars of a pickle unit", "the jars"],
 ];
-const pair = (r: Rand) => {
+export const pair = (r: Rand) => {
   // Days whose combined time is a clean number.
   const list = [[10, 15], [12, 24], [20, 30], [15, 30], [18, 36], [24, 48], [30, 45], [40, 60], [12, 36], [21, 28], [28, 70], [36, 45]];
   const [a, b] = r.pick(list);
@@ -1072,11 +1072,11 @@ const series: Maker[] = [
 
 /* ---------- Coding ---------- */
 
-const pos = (c: string) => c.charCodeAt(0) - 64;
+export const pos = (c: string) => c.charCodeAt(0) - 64;
 const chr = (n: number) => String.fromCharCode(65 + ((((n - 1) % 26) + 26) % 26));
-const places = (k: number) => (k === 1 ? "1 place" : k + " places");
-const WORDS = ["TABLE", "CHAIR", "PLANT", "MANGO", "RIVER", "CLOCK", "BREAD", "TIGER", "HOUSE", "LIGHT", "PAPER", "STONE", "CLOUD", "TRAIN", "SPOON", "BRUSH", "GRAPE", "SHIRT", "WATER", "MUSIC", "OCEAN", "PEARL", "CAMEL", "HORSE", "LEMON", "SUGAR", "FLOUR", "GLASS", "PAINT", "QUILT", "BENCH", "FRUIT", "SHEEP", "WHEAT", "CANDLE", "GARDEN", "MARKET", "SILVER", "PENCIL", "BOTTLE", "BASKET", "WINDOW"];
-const shift = (w: string, k: (i: number) => number) => [...w].map((c, i) => chr(pos(c) + k(i))).join("");
+export const places = (k: number) => (k === 1 ? "1 place" : k + " places");
+export const WORDS = ["TABLE", "CHAIR", "PLANT", "MANGO", "RIVER", "CLOCK", "BREAD", "TIGER", "HOUSE", "LIGHT", "PAPER", "STONE", "CLOUD", "TRAIN", "SPOON", "BRUSH", "GRAPE", "SHIRT", "WATER", "MUSIC", "OCEAN", "PEARL", "CAMEL", "HORSE", "LEMON", "SUGAR", "FLOUR", "GLASS", "PAINT", "QUILT", "BENCH", "FRUIT", "SHEEP", "WHEAT", "CANDLE", "GARDEN", "MARKET", "SILVER", "PENCIL", "BOTTLE", "BASKET", "WINDOW"];
+export const shift = (w: string, k: (i: number) => number) => [...w].map((c, i) => chr(pos(c) + k(i))).join("");
 
 const coding: Maker[] = [
   (r) => {
@@ -1114,6 +1114,8 @@ const coding: Maker[] = [
   (r) => {
     const [a, c, b] = r.mix(WORDS),
       sum = (w: string) => [...w].reduce((n, c) => n + pos(c), 0);
+    // The two examples must not carry one code.
+    if (sum(a) === sum(c)) return null;
     return {
       // One example fits many rules; two fix it.
       body: `In a certain code ${a} is written as ${sum(a) * 2} and ${c} as ${sum(c) * 2}. How is ${b} written in that code?`,
@@ -1160,9 +1162,9 @@ export function bearing(x: number, y: number) {
     ew = x > 0 ? "East" : x < 0 ? "West" : "";
   return ns && ew ? ns + "-" + ew.toLowerCase() : ns || ew;
 }
-const ALL_BEARINGS = ["North", "East", "South", "West", "North-east", "South-east", "South-west", "North-west"];
-const turnWord = (t: number) => (t === 1 ? "turns right" : t === 3 ? "turns left" : t === 2 ? "turns back (half a circle)" : "goes on");
-const story = (name: string, start: number, moves: Move[]) =>
+export const ALL_BEARINGS = ["North", "East", "South", "West", "North-east", "South-east", "South-west", "North-west"];
+export const turnWord = (t: number) => (t === 1 ? "turns right" : t === 3 ? "turns left" : t === 2 ? "turns back (half a circle)" : "goes on");
+export const story = (name: string, start: number, moves: Move[]) =>
   moves
     .map((m, i) =>
       i === 0 ? `${name} walks ${m.length} m towards the ${COMPASS[(start + m.turn) % 4].toLowerCase()}` : `${i === moves.length - 1 ? "then " : ""}${turnWord(m.turn)} and walks ${m.length} m`,
@@ -1170,7 +1172,7 @@ const story = (name: string, start: number, moves: Move[]) =>
     .join(", ") + ".";
 
 /** A walk that ends off the starting lines at a whole-number distance. */
-function triangle(r: Rand, legs: number) {
+export function triangle(r: Rand, legs: number) {
   for (let tries = 0; tries < 500; tries++) {
     const [p, q] = r.pick([[3, 4], [6, 8], [5, 12], [9, 12], [8, 15], [12, 16], [7, 24], [15, 20]]);
     const dx = r.int(0, 1) ? p : q,
@@ -1202,11 +1204,11 @@ function triangle(r: Rand, legs: number) {
   return null;
 }
 
-const drawn = (caption: string, walks: number[][][], legs = true): Figure => ({ type: "path", caption, walks, legs });
-const net = (x: number, y: number, unit = "m") =>
+export const drawn = (caption: string, walks: number[][][], legs = true): Figure => ({ type: "path", caption, walks, legs });
+export const net = (x: number, y: number, unit = "m") =>
   `Net movement: ${Math.abs(x)} ${unit} ${x > 0 ? "east" : "west"} and ${Math.abs(y)} ${unit} ${y > 0 ? "north" : "south"}.`;
 /** The walk in words, one leg to a line, with the way the walker faces on each. */
-const legs = (w: { moves: Move[]; headings: number[] }) => "Legs in order: " + w.moves.map((m, i) => `${m.length} m ${COMPASS[w.headings[i]].toLowerCase()}`).join(", ") + ".";
+export const legs = (w: { moves: Move[]; headings: number[] }) => "Legs in order: " + w.moves.map((m, i) => `${m.length} m ${COMPASS[w.headings[i]].toLowerCase()}`).join(", ") + ".";
 
 const direction: Maker[] = [
   (r) => {
@@ -1394,7 +1396,7 @@ export function arrangements(t: Table, clues: Clue[]) {
 }
 
 const ORDINAL = ["", "immediately", "second", "third"];
-function clueText(names: string[], c: Clue) {
+export function clueText(names: string[], c: Clue) {
   const a = names[c.a];
   if (c.kind === "end") return `${a} sits at the ${c.side} end.`;
   if (c.kind === "place") return `${a} sits ${["", "first", "second", "third", "fourth", "fifth", "sixth", "seventh"][c.n]} from the left end.`;
@@ -1516,7 +1518,7 @@ export function seatingSteps(p: Seating) {
         (left.length === 1
           ? ` Only one order is left: ${shown(left[0])}.`
           : left.length <= 3
-            ? ` Possible orders now: ${left.map(shown).join(" | ")}.`
+            ? ` Possible orders now: ${left.map(shown).join(" or ")}.`
             : known
               ? ` Certain so far: ${sure.map((who) => (who < 0 ? "__" : names[who])).join(", ")}.`
               : ` ${left.length} orders still fit, so take the next clue.`),
@@ -1612,9 +1614,9 @@ const blood: Maker[] = ([1, 2, 3] as Level[]).map((level) => (r) => {
 /* ---------- Syllogism ---------- */
 
 export type Statement = { q: "all" | "some" | "no" | "not"; a: number; b: number };
-const say = (names: string[], s: Statement) =>
+export const say = (names: string[], s: Statement) =>
   s.q === "all" ? `All ${names[s.a]} are ${names[s.b]}.` : s.q === "some" ? `Some ${names[s.a]} are ${names[s.b]}.` : s.q === "no" ? `No ${aOne(names[s.a]).replace(/^a /, "")} is ${aOne(names[s.b])}.` : `Some ${names[s.a]} are not ${names[s.b]}.`;
-const ONES: Record<string, string> = { pens: "a pen", books: "a book", chairs: "a chair", tables: "a table", cups: "a cup", keys: "a key", roads: "a road", rivers: "a river", trees: "a tree", boxes: "a box", lamps: "a lamp", clocks: "a clock", shoes: "a shoe", bags: "a bag", kites: "a kite", drums: "a drum" };
+export const ONES: Record<string, string> = { pens: "a pen", books: "a book", chairs: "a chair", tables: "a table", cups: "a cup", keys: "a key", roads: "a road", rivers: "a river", trees: "a tree", boxes: "a box", lamps: "a lamp", clocks: "a clock", shoes: "a shoe", bags: "a bag", kites: "a kite", drums: "a drum" };
 const aOne = (plural: string) => ONES[plural] ?? plural;
 
 const WORLDS = new Map<number, number[]>();
@@ -1662,10 +1664,13 @@ export function judgeSyllogism(terms: number, given: Statement[], one: Statement
   if (a && b) return "both";
   if (a) return "I";
   if (b) return "II";
-  // "Either or": the two deny each other (all / some not, or no / some) on the same pair.
-  const pairs = [["all", "not"], ["not", "all"], ["no", "some"], ["some", "no"]];
-  const deny = one.a === two.a && one.b === two.b && pairs.some(([x, y]) => one.q === x && two.q === y);
-  return deny && possible.every((w) => first(w) || second(w)) ? "either" : "neither";
+  return denies(one, two) && possible.every((w) => first(w) || second(w)) ? "either" : "neither";
+}
+/** "Either or": all / some not on the same subject, or no / some / some not on the same two groups ("some" and "no" read both ways). */
+export function denies(a: Statement, b: Statement) {
+  const kinds = [a.q, b.q].sort().join(),
+    same = a.a === b.a && a.b === b.b;
+  return kinds === "all,not" ? same : (kinds === "no,some" || kinds === "not,some") && (same || (a.a === b.b && a.b === b.a));
 }
 const VERDICTS: Record<Verdict, string> = {
   I: "Only I follows",
@@ -1677,7 +1682,7 @@ const VERDICTS: Record<Verdict, string> = {
 
 /** A statement that must be true, with what it was read from: the reason a student is given. */
 export type Fact = Statement & { from: Fact[]; rule: "given" | "some" | "turn" | "chain" | "none" };
-const key = (s: Statement) => s.q + s.a + s.b;
+export const key = (s: Statement) => s.q + s.a + s.b;
 /**
  * The classical rules applied until nothing new comes out. Each rule is sound when every group has a member, so a
  * derived statement is a proof in words; a question is kept only when these words reach every conclusion that follows.
@@ -1711,8 +1716,8 @@ export function derive(given: Statement[]) {
   }
   return facts;
 }
-const plain = (names: string[], s: Statement) => say(names, s).replace(/\.$/, "");
-const small = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+export const plain = (names: string[], s: Statement) => say(names, s).replace(/\.$/, "");
+export const small = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 /** The lines that lead to one statement, each read from statements already on the page. */
 export function reasons(names: string[], fact: Fact, seen = new Set<string>()): string[] {
   if (fact.rule === "given" || seen.has(key(fact))) return [];
@@ -1761,11 +1766,11 @@ export function picture(terms: number, given: Statement[], fails: Statement[] = 
   }
   return null;
 }
-const sets = (names: string[], cols: number[], caption: string): Figure => ({ type: "sets", names, cols, caption });
+export const sets = (names: string[], cols: number[], caption: string): Figure => ({ type: "sets", names, cols, caption });
 
-type Syllogism = { names: string[]; given: Statement[]; terms: number };
+export type Syllogism = { names: string[]; given: Statement[]; terms: number };
 /** A chain of statements over fresh group names, so that every one of them is needed somewhere. */
-function chain(r: Rand, terms: number): Syllogism {
+export function chain(r: Rand, terms: number): Syllogism {
   const names = r.mix(Object.keys(ONES)).slice(0, terms);
   const quant = () => r.pick<Statement["q"]>(["all", "all", "some", "some", "no"]);
   const given: Statement[] = Array.from({ length: terms - 1 }, (_, i) => (r.int(0, 3) ? { q: quant(), a: i, b: i + 1 } : { q: quant(), a: i + 1, b: i }));
@@ -1776,10 +1781,10 @@ const conclusion = (r: Rand, terms: number): Statement => {
   return { q: r.pick<Statement["q"]>(["all", "some", "no", "not"]), a, b };
 };
 // A conclusion that only repeats or turns round one statement needs no reasoning.
-const direct = (s: Syllogism, c: Statement) => s.given.some((g) => (g.a === c.a && g.b === c.b) || (g.a === c.b && g.b === c.a));
-const stated = (s: Syllogism) => `Statements: ${s.given.map((g) => say(s.names, g)).join(" ")}`;
-const follows = (s: Syllogism, c: Statement) => worlds(s.terms).every((w) => !s.given.every((g) => test(s.terms, g)(w)) || test(s.terms, c)(w));
-const consistent = (s: Syllogism) => worlds(s.terms).some((w) => s.given.every((g) => test(s.terms, g)(w)));
+export const direct = (s: Syllogism, c: Statement) => s.given.some((g) => (g.a === c.a && g.b === c.b) || (g.a === c.b && g.b === c.a));
+export const stated = (s: Syllogism) => `Statements: ${s.given.map((g) => say(s.names, g)).join(" ")}`;
+export const follows = (s: Syllogism, c: Statement) => worlds(s.terms).every((w) => !s.given.every((g) => test(s.terms, g)(w)) || test(s.terms, c)(w));
+export const consistent = (s: Syllogism) => worlds(s.terms).some((w) => s.given.every((g) => test(s.terms, g)(w)));
 
 /** The reasons for a conclusion that follows, or null when the rules in words do not reach it. */
 function shown(s: Syllogism, c: Statement, label: string) {
@@ -1835,7 +1840,7 @@ function twoConclusions(terms: number, wanted: Verdict[]): Maker {
       if (!proved) continue;
       if (verdict === "either")
         steps.push(
-          `But "${plain(s.names, one)}" and "${plain(s.names, two)}" are about the same two groups in the same order, and one of them is always true when the other is false. So either I or II follows.`,
+          `But "${plain(s.names, one)}" and "${plain(s.names, two)}" are about the same two groups, and one of them is always true when the other is false. So either I or II follows.`,
         );
       return {
         body: `${stated(s)} Conclusions: I. ${say(s.names, one)} II. ${say(s.names, two)}`,
@@ -1850,7 +1855,7 @@ function twoConclusions(terms: number, wanted: Verdict[]): Maker {
 }
 
 /** Every statement about two of the groups. */
-const everything = (terms: number) =>
+export const everything = (terms: number) =>
   Array.from({ length: terms }, (_, a) => a).flatMap((a) =>
     Array.from({ length: terms }, (_, b) => b)
       .filter((b) => b !== a)
@@ -1963,7 +1968,7 @@ const syllogism: Maker[] = [
 
 /* ---------- Ordering and ranking ---------- */
 
-const nth = (n: number) => n + (n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th");
+export const nth = (n: number) => n + (n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th");
 
 const ranking: Maker[] = [
   (r) => {
@@ -2043,11 +2048,11 @@ const ranking: Maker[] = [
 
 /* ---------- Calendar ---------- */
 
-const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const day = (n: number) => DAYS[((n % 7) + 7) % 7];
+export const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+export const day = (n: number) => DAYS[((n % 7) + 7) % 7];
 export const weekday = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d)).getUTCDay();
-const leap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+export const leap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
 
 const calendar: Maker[] = [
   (r) => {
@@ -2145,8 +2150,8 @@ const calendar: Maker[] = [
 
 /* ---------- Clocks ---------- */
 
-const clock = (h: number, m: number) => h + ":" + String(m).padStart(2, "0");
-const degrees = (v: number) => (Number.isInteger(v) ? v : Math.floor(v) + " 1/2") + "°";
+export const clock = (h: number, m: number) => h + ":" + String(m).padStart(2, "0");
+export const degrees = (v: number) => (Number.isInteger(v) ? v : Math.floor(v) + " 1/2") + "°";
 
 const clocks: Maker[] = [
   (r) => {
@@ -2269,12 +2274,12 @@ const NAMES = [...MEN, ...WOMEN, ...Object.values(HINDI_NAMES)];
  * One question of one type (the maker at `index`). The same seed gives the same question. `bodies` holds what the
  * book already has: no question twice, and no coded word twice.
  */
-export function draw(skill: Skill, index: number, seed: number, hindi: boolean, bodies: Set<string>): Puzzle {
+export function draw(skill: Skill, index: number, seed: number, hindi: boolean, bodies: Set<string>, make: Maker = SKILLS[skill].makers[index]): Puzzle {
   const r = random(seed);
-  const make = SKILLS[skill].makers[index];
   for (let tries = 0; tries < 400; tries++) {
     const d = make(r, hindi);
-    if (!d || bodies.has(d.body)) continue;
+    const own = d && d.body + (d.data ? JSON.stringify(d.data) : "");
+    if (!d || bodies.has(own!)) continue;
     const words = d.body.match(/\b[A-Z]{4,}\b/g) ?? [];
     if (tries < 200 && words.some((w) => bodies.has("word:" + w))) continue;
     // A question with no numbers in it is the same question under another name.
@@ -2282,7 +2287,9 @@ export function draw(skill: Skill, index: number, seed: number, hindi: boolean, 
     if (shape && tries < 200 && bodies.has(shape)) continue;
     const list = options(r, d);
     if (!list) continue;
-    bodies.add(d.body);
+    // Above warm up at least two options are real mistakes, not numbers near the answer.
+    if (tries < 200 && list.filter((o) => o !== d.right && d.wrong.includes(o)).length < (levelOf(KINDS[skill][index]) > 1 ? 2 : 1)) continue;
+    bodies.add(own!);
     words.forEach((w) => bodies.add("word:" + w));
     if (shape) bodies.add(shape);
     return {
@@ -2292,6 +2299,7 @@ export function draw(skill: Skill, index: number, seed: number, hindi: boolean, 
       answer: list.indexOf(d.right),
       steps: d.steps,
       ...(d.figures?.length ? { figures: d.figures } : {}),
+      ...(d.data ? { data: d.data } : {}),
       traps: list.filter((o) => o !== d.right && d.wrong.includes(o)).length,
     };
   }

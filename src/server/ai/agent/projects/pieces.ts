@@ -1,4 +1,4 @@
-import { drawFigure } from "./figures";
+import { drawFigure, type Figure } from "./figures";
 import type { Ink } from "./ink";
 import type { Block } from "./layout";
 import { drawLines, leading, textHeight, typeset, wrap, type Line } from "./math";
@@ -19,6 +19,10 @@ export type Piece = {
   block?: object;
   /** text that must be found on the printed page */
   mark?: string;
+  /** a solved example may break after this strip, between its question and its steps, under this heading */
+  carry?: () => Piece;
+  /** set on the strips after that break */
+  second?: object;
   draw: (x: number, y: number) => void;
 };
 export type Style = { ink: Ink; t: Theme; pt: number; hindi?: boolean };
@@ -117,7 +121,7 @@ function boxed(
       if (classic) ink.line(x, y + 7, x + w, y + 7, look.rail, 1);
     },
   };
-  strips[strips.length - 1].keep = true;
+  if (strips.length) strips[strips.length - 1].keep = true;
   // A whole box (a solved example) never breaks over two columns or pages.
   if (whole) for (const strip of strips) strip.keep = true;
   return [head, ...strips, foot];
@@ -284,6 +288,14 @@ function build(s: Style, block: Block, w: number): Piece[] {
       const inner = w - 24,
         column = 22;
       const rule = block.rule ? wrap(ink, block.rule, inner, pt - 0.8) : [];
+      const figureStrip = (figure: Figure) => {
+        const width = Math.min(inner, 320);
+        return {
+          h: drawFigure(ink, figure, 0, 0, width, t, false) + 8,
+          keep: true,
+          draw: (x: number, y: number) => void drawFigure(ink, figure, x + (inner - width) / 2, y + 4, width, t),
+        };
+      };
       const drawings = (block.figures ?? []).map((figure) => {
         const width = Math.min(inner, 320);
         return {
@@ -307,6 +319,7 @@ function build(s: Style, block: Block, w: number): Piece[] {
           keep: true,
           draw: (x: number, y: number) => void drawLines(ink, [line], x, y, pt, t.body, true),
         })),
+        ...(block.data ? [figureStrip(block.data)] : []),
         { h: choices.h, keep: true, space: 3, draw: (x: number, y: number) => choices.draw(x, y) },
         ...steps.map((list, i) => ({
           h: textHeight(list, pt - 0.2) + 2,
@@ -338,6 +351,14 @@ function build(s: Style, block: Block, w: number): Piece[] {
         dots(s, block.level, x + w - 26, y + head.h / 2, t.ink);
       };
       head.mark = label;
+      // The strip of the options: head, rule lines, question lines, any table, then this one.
+      const at = rule.length + question.length + (block.data ? 1 : 0) + 1;
+      if (steps.length > 1)
+        pieces[at].carry = () => ({
+          ...boxed(s, w, { fill: "#F8F9FB", rail: t.accent === "#F2A516" ? "#14284B" : t.ink, label: label + (s.hindi ? " (आगे)" : " (continued)") }, [], true)[0],
+        });
+      const after = {};
+      for (const piece of pieces.slice(at + 1)) piece.second = after;
       return pieces;
     }
     case "figure": {
@@ -364,16 +385,25 @@ function build(s: Style, block: Block, w: number): Piece[] {
         question = wrap(ink, block.question, w - column, pt),
         choices = options(s, block.options, w - column, pt - 0.6);
       const qh = textHeight(question, pt);
+      const wide = Math.min(w - column, 320);
+      const dh = block.data ? drawFigure(ink, block.data, 0, 0, wide, t, false) + 8 : 0;
+      // Ruled lines for the student's working.
+      const work = (block.space ?? 0) * pt * 1.6;
       return [
         {
-          h: qh + choices.h + 4,
+          h: qh + dh + choices.h + 4 + work,
           gap: 11,
           keep: block.keep,
           mark: block.n + ".",
           draw(x, y) {
             ink.text(block.n + ".", x, y - pt * 0.08, pt, t.ink, true);
             drawLines(ink, question, x + column, y, pt, t.body);
-            choices.draw(x + column, y + qh + 3);
+            if (block.data) drawFigure(ink, block.data, x + column, y + qh + 4, wide, t);
+            choices.draw(x + column, y + qh + dh + 3);
+            for (let i = 1; i <= (block.space ?? 0); i++) {
+              const ly = y + qh + dh + choices.h + 3 + i * pt * 1.6;
+              ink.line(x + column, ly, x + w, ly, "#C4CCD8", 0.5, 1.5);
+            }
           },
         },
       ];
