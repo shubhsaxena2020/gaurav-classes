@@ -25,6 +25,8 @@ import { destinations, pageFor } from "./operations";
 import { checkPages, indianMoney, cleanLinks, numericColumns, recordClaim, rowBars, webAnswer, type PageEvidence } from "./evidence";
 import "./web";
 import "./web-research";
+import "./deep-research";
+import { withoutSelfPraise } from "./self-check";
 import "./read-attachment";
 import "./make-file";
 import "./projects/tool";
@@ -62,7 +64,7 @@ export function turnTools(role: Role) {
   if (role !== "student" && role !== "parent") return available;
   return available.filter(t => ["study_help", "ask_teacher", "child_progress", "query_data", "person_report", "make_chart", "calculate", "ask_user",
     "do_action", "action_help", "remember", "forget", "recall_preferences", "insights",
-    "open_page", "make_file", "order_parts", "start_project", "read_attachment", "web_search", "read_web_page", "research"].includes(t.name));
+    "open_page", "make_file", "order_parts", "start_project", "read_attachment", "web_search", "read_web_page", "research", "deep_research"].includes(t.name));
 }
 
 /** Check what the assistant claims to have done, never classify the request. */
@@ -163,7 +165,7 @@ const labels: Record<string, string> = {
   study_help: "Checking your study request", child_progress: "Checking your child’s records",
   query_data: "Checking records", person_report: "Preparing the full report", make_chart: "Building the chart",
   start_project: "Starting your project", calculate: "Checking the numbers", make_file: "Creating the file", web_search: "Searching the web", read_web_page: "Reading the page",
-  research: "Checking public sources", read_attachment: "Reading the attachment", action_help: "Checking available actions", do_action: "Preparing changes for review",
+  research: "Checking public sources", deep_research: "Researching in depth", read_attachment: "Reading the attachment", action_help: "Checking available actions", do_action: "Preparing changes for review",
   timetable: "Looking up class times", change_class: "Checking the class to change",
   create_homework: "Preparing homework", start_live_class: "Preparing the live classroom",
   work_list: "Checking today's front desk tasks", approve_enquiry: "Checking the admission enquiry",
@@ -353,7 +355,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   }
   let checkedAccess = false, firstReply = true, toolSucceeded = false;
   const pages: PageEvidence[] = [];
-  let final = "", shown = "", reviews = 0;
+  let final = "", shown = "", reviews = 0, reported = false;
   let items: string[] = [];
   const onText = (partial: string) => {
     if (searched || toolCtx.otherLearner || /sandbox:|https?:|\]\(/i.test(partial)) return;
@@ -473,7 +475,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
         ctx.signal?.throwIfAborted();
         const produced: TurnCard[] = [];
         const name = call.function.name;
-        if (["web_search", "read_web_page", "research"].includes(name)) searched = true;
+        if (["web_search", "read_web_page", "research", "deep_research"].includes(name)) searched = true;
         const result = await withStep(emit, labels[name] ?? "Checking the request", () =>
           runTool(toolCtx, remainingTools, call, produced, stopTexts, boundary), value => value.startsWith('{"error":'));
         const error = result.startsWith('{"error":') ? JSON.parse(result).error : undefined;
@@ -548,7 +550,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
         const result = results[i] ?? "Skipped";
         if (results[i] && !result.startsWith('{"error":')) {
           const name = call.function.name;
-          if (reads[i] && !["ask_user", "order_parts", "action_help", "open_page", "calculate", "web_search", "read_web_page", "research", "read_attachment", "make_file"].includes(name)
+          if (reads[i] && !["ask_user", "order_parts", "action_help", "open_page", "calculate", "web_search", "read_web_page", "research", "deep_research", "read_attachment", "make_file"].includes(name)
               || name === "child_progress" || name === "study_help" && !["save_worksheet", "practice_test", "plan"].includes(JSON.parse(call.function.arguments).intent)) usedRecords = true;
           const data = JSON.parse(result);
           if (!data.error && !data.needs_clarification && name !== "order_parts") toolSucceeded = true;
@@ -579,8 +581,8 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
             }
           }
           if (name === "open_page" && data.result?.notes) usedRecords = true;
-          if (name === "research" || name === "read_web_page" || name === "web_search") {
-            for (const page of data.facts ?? (data.url ? [data] : [])) {
+          if (name === "research" || name === "read_web_page" || name === "web_search" || name === "deep_research") {
+            for (const page of data.facts ?? data.result?.facts ?? (data.url ? [data] : [])) {
               if (page.url && (page.passages || page.quote || page.excerpts))
                 pages.push({ url: page.url, text: [page.title, page.date && "Publication date " + page.date, page.quote, page.excerpts, ...(page.passages ?? [])].filter(Boolean).join("\n") });
             }
@@ -610,6 +612,11 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
         const summary = JSON.parse(results[0]).summary;
         if (summary) final = summary;
       }
+      // The research report is already written from checked passages; no model rewrites its figures.
+      if (calls.length === 1 && calls[0].function.name === "deep_research" && results[0] && JSON.parse(results[0]).summary) {
+        final = JSON.parse(results[0]).summary;
+        reported = true;
+      }
       if (cards.some(c => c.type === "choices") && cards.every(c => c.type === "choices"))
         final = cards.flatMap(c => c.type === "choices" ? [c.question] : []).join("\n");
       if (cards.some(c => c.type === "choices")) break;
@@ -629,7 +636,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
         JSON.stringify(workResults.all().map(r => r.rows))).join("\n");
     }
     const tables = workResults.all();
-    const unknown = toolCtx.offer ? [] : searched ? checkPages(final, pages).unknown : facts ? checkNumbers(final, facts, tables, text, calculations).unknown : [];
+    const unknown = toolCtx.offer || reported ? [] : searched ? checkPages(final, pages).unknown : facts ? checkNumbers(final, facts, tables, text, calculations).unknown : [];
     if (unknown.length) {
       // Only numeric facts and field names belong in the correction. Names stay in the masked tool messages.
       const figures = tables.map(r => ({
@@ -738,7 +745,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
     if (declined && !partial && cards.every(c => c.type === "report")) cards.length = 0;
     for (const card of cards) if (card.type === "report") emit({ type: "card", card });
   }
-  if (searched && !cards.some(c => c.type === "paper")) {
+  if (searched && !reported && !cards.some(c => c.type === "paper")) {
     final = webAnswer(final, pages);
     const figures = new Set(final.replaceAll(",", "").match(/\d+(?:\.\d+)?/g));
     for (const card of cards) if (card.type === "sources") for (const source of card.items) {
@@ -774,6 +781,8 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
     } catch (err) { if (!(err instanceof AuthzError)) throw err; }
   }
   final = displayDates(indianMoney(cleanLinks(final, links, text)));
+  // The model's own word that it checked is not a check. A check that ran reports itself ("Checked: ...").
+  final = withoutSelfPraise(final);
   if (failedChange && !cards.length && /\b(?:ready|prepared|press confirm|saved successfully)\b/i.test(final))
     final = "No change was prepared. " + failedChange;
   const filesReady = cards.flatMap(c => c.type === "file" && !final.includes(c.name) ? [c.name] : []);
