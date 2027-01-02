@@ -4,6 +4,7 @@ import { checkNumbers, figuresIn, sentencesOf } from "./answer";
 import type { PageEvidence } from "./evidence";
 import type { Spec } from "./documents/spec";
 import type { Table } from "./record-numbers";
+import { sentencesWithRole, unsupported } from "./reply-sources";
 import { inDigits } from "./spoken";
 
 type Block = Spec["blocks"][number];
@@ -131,13 +132,27 @@ export function refusedFigures(list: Piece[], facts: { evidence: string; tables:
 
 // What a reply may not say of the centre without a source. Narrower than a file: "we get 450" in worked steps is not a claim.
 const replyClaim = /\b(?:fees?|selections?|selected|toppers?|pass (?:rate|percentage)|success rate|admissions?|seats?|discount|scholarship|phone|call us|batch(?:es)? (?:starts?|runs?|timings?)|class(?:es)? (?:starts?|runs?|timings?))\b|फ़ीस|फीस|चयन|सफलता|प्रवेश|सीट|शुल्क/i;
-/** The centre claims in a chat reply, by the same rules as a file. */
-export function replyClaims(reply: string, facts: Parameters<typeof refusedFigures>[1]) {
+/** What a chat reply states without support: centre claims by the same rules as a file, and anything shaped like a record. */
+export function replyClaims(reply: string, facts: Parameters<typeof refusedFigures>[1] & { today: string; people?: string[] }) {
   const piece: Piece = { place: "the reply", text: reply, context: "", set: () => {} };
-  return refusedFigures([piece], facts).refused.filter(({ sentence }) => {
+  const teaching = new Set(sentencesWithRole(reply).filter(s => s.teaching).map(s => s.text));
+  const ours = refusedFigures([piece], facts).refused.filter(({ sentence }) => {
     const said = inDigits(sentence).text;
+    // "We get ₹4,000" in a worked sum is not the centre speaking; "our" or its name is.
+    if ([...teaching].some(t => t.includes(sentence)) && !aboutCentre(said.replace(/\bwe\b/gi, " "), facts.names)) return false;
     return aboutCentre(said, facts.names) && [replyClaim, ratio, smallClaim, since, classTime].some(p => new RegExp(p.source, p.flags.replace("g", "")).test(said));
   });
+  const typed = typedFigures(inDigits(facts.typed).text);
+  const { unknown } = checkNumbers(inDigits(reply).text, facts.evidence, facts.tables, typed, facts.computed);
+  const other = unsupported(reply, { text: facts.evidence + "\n" + typed, computed: facts.computed, typed, unknown: unknown.flatMap(u => figuresIn(u)),
+    today: facts.today, people: facts.people ?? [], centre: facts.names });
+  return [...ours, ...other];
+}
+
+/** The reply without the sentences that state something unsupported. */
+export function withoutClaims(reply: string, claims: { sentence: string }[]) {
+  return claims.reduce((text, c) => text.replace(c.sentence, ""), reply).replace(/^[ \t]*(?:[-*•]|\d+[.)])[ \t]*$/gm, "")
+    .replace(/[ \t]{2,}/g, " ").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 /** Marks the message as meant for the model alone. */

@@ -31,7 +31,9 @@ import { withoutSelfPraise } from "./self-check";
 import "./read-attachment";
 import "./projects/tool";
 import { makeFile } from "./make-file";
-import { REPAIR, replyClaims } from "./figures";
+import { REPAIR, replyClaims, typedFigures, withoutClaims } from "./figures";
+import { onlyTeaching, sentencesWithRole } from "./reply-sources";
+import { inDigits } from "./spoken";
 import { withoutCardEcho, withoutCheckClaims } from "./claims";
 import { download } from "./documents/download";
 import { CHECK_MS, checkPrompt, outline, problems, readBack, writtenByModel, type Held } from "./documents/verify";
@@ -54,7 +56,7 @@ import { AGENT_CONFIG, applyOverrides, type AgentConfig } from "./config";
 import { createPending, payloadHash, type PendingCard } from "./pending";
 import { cancelAllPending, ensureAssistantRev } from "./lifecycle";
 import "../testgen/tool";
-import { splitAnswer, checkNumbers, checkedAnswer, suppliedCalculation, supportedNumbers } from "./answer";
+import { splitAnswer, checkNumbers, checkedAnswer, figuresIn, suppliedCalculation, supportedNumbers } from "./answer";
 import { inThread } from "./chat-thread";
 import { recall, recentMessages, restoreRefs, wrapToolResult, type MemoryCard, type BalanceOffer } from "./memory";
 export { HISTORY_MESSAGES, wrapToolResult } from "./memory";
@@ -341,8 +343,13 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
     const invoke = (name: string, args: object) => runTool(toolCtx, tools, {
       id: crypto.randomUUID(), type: "function", function: { name, arguments: JSON.stringify(args) },
     }, cards, [], boundary);
-    const final = await withStep(emit, "Working in a private sandbox", () =>
-      runHarness(box, { ...toolCtx, boundary, branchId: mctx.branchId }, history, defs, invoke, cards));
+    const read: string[] = [];
+    let final = await withStep(emit, "Working in a private sandbox", () =>
+      runHarness(box, { ...toolCtx, boundary, branchId: mctx.branchId }, history, defs,
+        async (name, args) => { const result = await invoke(name, args); read.push(result); return result; }, cards));
+    // The sandbox's reply is held to the same rule as any other: what it states must be in what was read or typed.
+    final = vetted(final, [...read, ...verified, earlier(history), preferences, ...files],
+      [text, ...toolCtx.recentUserText ?? []].join("\n"), [], now, branches.map(b => b.name), boundary) || UNVERIFIED;
     const outcome = cards.some(c => c.type === "preview") ? "preview" : toolCtx.denied ? "denied" : "answer";
     await ctx.db.transaction(async raw => {
       const tx = raw as unknown as DB;
@@ -445,6 +452,8 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
       .then(reply => reply.content ?? "") });
   let final = "", shown = "", reported = false, reviews = 0;
   let items: string[] = [];
+  // Everything the reply may rest on besides what the tools return in this turn.
+  const context = () => [...evidence, facts, verified.join(" "), ...earlier(history), preferences, ...files, branches.map(b => b.name).join(", ")];
   const onText = (partial: string) => {
     if (searched || toolCtx.otherLearner || /sandbox:|https?:|\]\(/i.test(partial)) return;
     // These cards still need the scope and refusal checks below. Queue their closing text too.
@@ -459,6 +468,9 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
       const claim = sentences.find(s => recordClaim(s) || /[₹%]|\d/.test(s) && s === sentences.at(-1));
       if (claim) visible = visible.slice(0, visible.indexOf(claim)).trimEnd();
     }
+    // A sentence that states something unsupported, and all after it, waits for the finished reply.
+    const doubt = toolSucceeded ? undefined : claimsOf(visible, context(), said, calculations, now, branches.map(b => b.name), boundary)[0];
+    if (doubt) visible = visible.slice(0, visible.indexOf(doubt.sentence)).trimEnd();
     if (visible === shown || /^(?:\{|\x60\x60\x60json\s*\{)/i.test(visible)) return;
     shown = visible;
     emit({ type: "text", text: shown });
@@ -490,6 +502,11 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
       "\n" + wrapToolResult("Already made: " + (made.join("; ") || "nothing") + "\nAvailable results: " + ([...saved.values()].map(r => r.ref + " " + r.title).join("; ") || "none")) +
       "\nWhen nothing is open, give the final answer covering every part of the order." });
   }
+  // The list of parts is the model's own words, shown even when the model can no longer be reached.
+  const leftOver = (why?: string) => notDone(toolCtx.parts?.map(p => {
+    const vet = (line = "") => vetted(line, context(), said, calculations, now, branches.map(b => b.name), boundary);
+    return { ...p, part: vet(p.part) || "A part of your order", reason: p.reason && vet(p.reason) };
+  }), why);
   // The turn stopped for lack of time, not because the model had finished.
   let cut = false, offline = false, ourFault = false;
   try {
@@ -526,7 +543,8 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
           final = "I couldn’t complete that action. Nothing was changed.";
           break;
         }
-        const unverified = !searched && !usedRecords && !calculations.length && recordClaim(out.content ?? "") && !suppliedCalculation(out.content ?? "", text) && !cards.some(c => ["report", "chart", "preview", "paper", "result"].includes(c.type)) &&
+        const unverified = !searched && !usedRecords && !calculations.length && recordClaim(out.content ?? "") && !suppliedCalculation(out.content ?? "", text) &&
+          !(onlyTeaching(out.content ?? "") && !claimsOf(out.content ?? "", context(), said, calculations, now, branches.map(b => b.name), boundary).length) && !cards.some(c => ["report", "chart", "preview", "paper", "result"].includes(c.type)) &&
           !(verified.length && supportedNumbers(out.content ?? "", verified.join(" ")).length && !/\b\d{4}-\d\d-\d\d\b/.test(out.content ?? "") &&
             !checkNumbers(out.content ?? "", verified.join(" ")).unknown.length);
         if (unverified && (scope.role === "teacher" || family)) {
@@ -562,7 +580,12 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
           continue;
         }
         if (unverified) {
-          final = "I couldn’t look up the requested records. Please retry the lookup.";
+          // A figure the person gave may be said back to them, as theirs and not as the records'.
+          const given = new Set(figuresIn(typedFigures(inDigits(said).text)));
+          const stated = figuresIn(inDigits(out.content ?? "").text);
+          final = stated.length && stated.every(n => given.has(n))
+            ? out.content!.trim() + "\n\nThis uses the figure you gave me. I have not checked it in the records."
+            : "I couldn’t look up the requested records. Please retry the lookup.";
           break;
         }
         final = out.content?.trim() ?? "";
@@ -718,7 +741,8 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
               if (page.url && (page.passages || page.quote || page.excerpts))
                 pages.push({ url: page.url, text: [page.title, page.date && "Publication date " + page.date, page.quote, page.excerpts, ...(page.passages ?? [])].filter(Boolean).join("\n") });
             }
-          } else if (name !== "calculate") evidence.push(JSON.stringify(data, null, 1));
+          // The list of parts is the model's own words handed back to it, so it proves nothing.
+          } else if (name !== "calculate" && name !== "order_parts") evidence.push(JSON.stringify(data, null, 1));
         }
         const links = cards.flatMap(c => c.type === "link" ? [c.label] : []);
         const shown = links.length ? "Buttons already shown: " + links.join(", ") + "\n" : "";
@@ -770,8 +794,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
     const tables = workResults.all();
     const unknown = toolCtx.offer || reported ? [] : searched ? checkPages(final, pages).unknown : facts ? checkNumbers(final, facts, tables, said, calculations).unknown : [];
     // What the reply says of the centre itself is held to the same rules as a file, even when nothing was read.
-    const claims = () => toolCtx.offer || reported || searched ? [] : replyClaims(final, { evidence: [...evidence, facts, verified.join(" ")].join("\n"),
-      tables, typed: said, computed: calculations, pages, names: ["Gaurav", ...branches.map(b => b.name)] });
+    const claims = () => toolCtx.offer || reported || searched ? [] : claimsOf(final, context(), said, calculations, now, branches.map(b => b.name), boundary, tables, pages);
     const doubted = [...new Set([...unknown, ...claims().map(c => c.figure)])];
     if (doubted.length) {
       // Only numeric facts and field names belong in the correction. Names stay in the masked tool messages.
@@ -780,7 +803,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
           [c.key, r.rows.reduce((n, row) => n + Math.round(Number(row[c.key]) * 100), 0) / 100])),
       }));
       messages.push({ role: "assistant", content: wrapToolResult(final) }, {
-        role: "system", content: searched ? "Keep each verified fact in its own short sentence. Remove unsupported dates, years and page numbers even from headings and links. Do not infer a year from the URL. Recheck: " + doubted.join(", ") : "Correct this answer once. Use calculate for every figure worked out from others, one call for each step in order, starting from recorded figures or the person's own. Otherwise replace unsupported figures or say which could not be verified: " + doubted.join(", ") + ". Exact typed totals: " + JSON.stringify(figures),
+        role: "system", content: searched ? "Keep each verified fact in its own short sentence. Remove unsupported dates, years and page numbers even from headings and links. Do not infer a year from the URL. Recheck: " + doubted.join(", ") : "Correct this answer once. Use calculate for every figure worked out from others, one call for each step in order, starting from recorded figures or the person's own. Otherwise replace unsupported figures or say which could not be verified. A made-up figure used to explain something must be marked as an example: " + doubted.join(", ") + ". Exact typed totals: " + JSON.stringify(figures),
       });
       try {
         remainingTools = tools.filter(t => t.name === "calculate");
@@ -801,15 +824,17 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
       } catch (e) {
         if (!(e instanceof AssistantOffline)) throw e;
       }
-      if (!searched) {
+      // With no record read there is nothing to hold figures against line by line; only the unsupported sentences go.
+      if (!searched && facts) {
         const corrected = checkedAnswer(final, facts, tables, said, calculations);
         const stats = cards.flatMap(c => c.type === "report" ? c.stats : []).filter(s => /\d/.test(s.value));
         final = corrected === final || !stats.length ? corrected
           : [corrected.startsWith("I couldn’t verify") ? "" : corrected, stats.slice(0, 4).map(s => s.label + " " + s.value).join(" · ")]
             .filter(Boolean).join("\n\n");
+      }
+      if (!searched) {
         const left = claims();
-        if (left.length) final = left.reduce((reply, c) => reply.replace(c.sentence, ""), final).replace(/[ \t]{2,}/g, " ").trim() ||
-          "I couldn’t verify that figure from the records.";
+        if (left.length) final = withoutClaims(final, left) || UNVERIFIED;
       }
     }
     // Let the actual comparison stand on its own if the model starts with a conflicting verdict.
@@ -825,7 +850,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
       const values = r.rows.length === 1 ? numbers.map(c => c.label + " " + display(r.rows[0][c.key], c.type)) : [];
       return r.title + " — " + (values.join(" · ") || r.rows.length + " matching records");
     });
-    if (!cards.length && !completed.length && !(job.room() && job.open())) return { text: [e.message, notDone(toolCtx.parts, e.message)].filter(Boolean).join("\n\n"), cards, offline: true, outcome: "offline" };
+    if (!cards.length && !completed.length && !(job.room() && job.open())) return { text: [e.message, leftOver(e.message)].filter(Boolean).join("\n\n"), cards, offline: true, outcome: "offline" };
     final = [...drafted.size ? drafted.values() : completed, e.message, ...(cards.length ? ["The finished parts are below."] : [])].join("\n");
   }
   ctx.signal?.throwIfAborted();
@@ -972,7 +997,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
     const checks = [drafted.get("check"), ...toolCtx.checks ?? []].filter(Boolean);
     if (report || checks.length || toolCtx.papers?.length || cards.some(c => c.type === "file" || c.type === "paper")) final = withoutCheckClaims(final);
     final = [final, report, ...checks].filter(Boolean).join("\n\n");
-    const missed = notDone(toolCtx.parts, offline ? undefined : refused);
+    const missed = leftOver(offline ? undefined : refused);
     // What was already read is shown, not asked for again.
     if (missed && !cards.length) for (const r of workResults.all().filter(r => r.source.tool === "query_data")) stage({ type: "card", card: queryCard(r) });
     if (status === "limit") final += "\n\nThis order reached the limit of ten continuations or 25 minutes. Ask for what is left as a new order.";
@@ -999,6 +1024,21 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   if (view) emit({ type: "job", job: view });
   return { text: final, cards, outcome, items, job: view };
 }
+
+const UNVERIFIED = "I couldn’t verify that figure from the records.";
+
+// Earlier replies were held to this rule, so what they stated may be said again. What they only taught may not.
+const earlier = (history: ChatMessage[]) => history.flatMap(m => m.role === "assistant"
+  ? sentencesWithRole(m.content ?? "").filter(s => !s.teaching).map(s => s.text) : []).join("\n");
+
+/** What a text states that nothing read or typed supports. */
+function claimsOf(reply: string, context: string[], typed: string, computed: number[], now: Date, branches: string[], boundary: Boundary,
+  tables: Parameters<typeof replyClaims>[1]["tables"] = [], pages: PageEvidence[] = []) {
+  return replyClaims(reply, { evidence: context.join("\n"), tables, typed, computed, pages, names: ["Gaurav", ...branches],
+    today: todayIST(now), people: boundary.namesIn(reply).filter(n => n.includes(" ")) });
+}
+const vetted = (reply: string, context: string[], typed: string, computed: number[], now: Date, branches: string[], boundary: Boundary) =>
+  withoutClaims(reply, claimsOf(reply, context, typed, computed, now, branches, boundary));
 
 /** True when `text` quotes a roster name that the user did not type in their own message (so it came from stored data, which other people wrote). */
 function quotesOthers(boundary: Boundary, text: string, userText = ""): boolean {

@@ -210,7 +210,7 @@ it("can verify a new total using only calculate during correction", async () => 
   expect(vi.mocked(model.chat).mock.calls[2][1]?.tools?.map(t => t.function.name)).toEqual(["calculate"]);
 });
 
-it.each([["234 x 567?", "132678"], ["15% off Rs 4,000", "₹3,400"], ["Draft an example notice", "Please pay ₹800."],
+it.each([["234 x 567?", "132678"], ["15% off Rs 4,000", "₹3,400"], ["Draft an example notice", "Example: please pay ₹800."],
   ["Explain a share", "Half of ₹650 is ₹325."]])("keeps non-record numbers for %s", async (request, reply) => {
   expect((await runTurn(ctx(script(say(reply))), request)).text).toBe(reply);
 });
