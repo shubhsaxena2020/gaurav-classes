@@ -23,7 +23,7 @@ const short = z.string().trim().min(1).max(180);
 const labelsList = z.array(short).min(1).max(24);
 const ref = z.string().trim().regex(/^R\d+$/i);
 const kinds = z.enum(["bar", "line", "donut", "stacked"]);
-const section = z.strictObject({ subject: short, chapter: unused(short), count: z.number().int().min(1).max(100),
+const section = z.strictObject({ subject: short, chapter: unused(short), difficulty: choice(["easy", "medium", "hard"]), count: z.number().int().min(1).max(100),
   marks: unused(z.number().positive().max(100)), negative: z.number().min(0).max(100).optional() });
 const stat = z.strictObject({ label: short, ref, measure: short.describe("count, sum:column, avg:column, min:column or max:column") });
 export const formats = z.enum(["pdf", "xlsx", "docx", "pptx", "csv"]);

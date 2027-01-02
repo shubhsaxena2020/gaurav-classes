@@ -321,6 +321,19 @@ describe("private assistant downloads", () => {
     expect(draft.title).toContain("Please check the wording");
     expect(await file.prepare(ctx(owner), file.schema.parse({ edit: {}, format: "pdf" }))).toMatchObject({ card: { format: "pdf" } });
   });
+  it("uses the requested difficulty for each bank section", async () => {
+    const { selectBank } = await import("@/server/ai/agent/documents/bank");
+    const [maths] = (await db.select().from(subjects).where(eq(subjects.programmeId, DEMO_IDS.progJunior))).filter(s => s.name === "Maths");
+    const chapter = "Level selection";
+    await db.insert(questions).values((["easy","medium","hard"] as const).map((difficulty,i) => ({
+      branchId: DEMO_IDS.geeta, subjectId: maths.id, type: "mcq_single" as const, chapter, difficulty,
+      body: "Solve x + " + (i+1) + " = 8.", options: ["7","6","5","3"], answer: { options: [i] }, explanation: "Subtract the constant."
+    })));
+    const paper = await selectBank(ctx(owner), { batch: DEMO_IDS.batchGnMaths10, difficulty: "medium",
+      sections: [{subject:"Maths",chapter,count:1},{subject:"Maths",chapter,count:1,difficulty:"hard"}] }, {});
+    expect(paper.questions.map(q=>q.body)).toEqual(["Solve x + 2 = 8.","Solve x + 3 = 8."]);
+  });
+
   it("keeps both 100-question sets, marking keys, solutions and confirmed online picks together", async () => {
     vi.mocked(assistantContext).mockResolvedValue({ db, scope: owner, child: undefined, ip: "" });
     const [maths] = (await db.select().from(subjects).where(eq(subjects.programmeId, DEMO_IDS.progJunior))).filter(s => s.name === "Maths");
