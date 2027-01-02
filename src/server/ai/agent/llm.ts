@@ -172,7 +172,9 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
       else if (!secondary && fallback && fallback !== cfg.model) connections.push({ ...cfg, model: fallback });
       const budget = AbortSignal.timeout(opts.timeoutMs ?? 60_000);
       const silence = new AbortController();
-      const firstPiece = !secondary && opts.feature === "assistant"
+      // Go may spend the first 20 seconds reasoning before either model emits text.
+      // Keep the per-call deadline and let a working fallback finish in that window.
+      const firstPiece = !secondary && opts.feature === "assistant" && !directGo(cfg.baseUrl)
         ? setTimeout(() => silence.abort(new AiProviderError("timeout")), 20_000) : undefined;
       const parent = AbortSignal.any([budget, silence.signal, ...(opts.signal ? [opts.signal] : [])]);
       const primary = new AbortController(), alternate = new AbortController();
