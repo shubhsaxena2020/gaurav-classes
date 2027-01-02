@@ -50,21 +50,19 @@ export type StudentContext = { studentId: string; branchId: string; name: string
 
 async function contextOf(db: DB, studentWhere: ReturnType<typeof and>): Promise<StudentContext | null> {
   const [s] = await db
-    .select({ id: students.id, branchId: students.branchId, name: students.name, phone: students.phone })
+    .select({
+      id: students.id, branchId: students.branchId, name: students.name, phone: students.phone,
+      enrolled: sql<string[]>`array(select e.batch_id from ${enrolments} e join ${batches} b on b.id=e.batch_id
+        where e.student_id=${students.id} and e.status='active' and b.deleted_at is null)`,
+      sold: sql<(typeof storeBills.$inferSelect.lines)[]>`coalesce((select json_agg(b.lines) from ${storeBills} b
+        where b.student_id=${students.id} and b.branch_id=${students.branchId} and b.reversed_on is null and b.paid=b.total), '[]')`,
+    })
     .from(students)
-    .where(and(studentWhere, eq(students.active, true), isNull(students.deletedAt)));
+    .where(and(studentWhere, eq(students.active, true), isNull(students.deletedAt))).limit(1);
   if (!s) return null;
-  const rows = await db
-    .select({ batchId: enrolments.batchId })
-    .from(enrolments)
-    .innerJoin(batches, eq(batches.id, enrolments.batchId))
-    .where(and(eq(enrolments.studentId, s.id), eq(enrolments.status, "active"), isNull(batches.deletedAt)));
-  const sold = await db.select({ lines: storeBills.lines }).from(storeBills).where(and(
-    eq(storeBills.studentId, s.id), eq(storeBills.branchId, s.branchId), isNull(storeBills.reversedOn), eq(storeBills.paid, storeBills.total),
-  ));
-  const courses = new Set(rows.map((r) => r.batchId));
+  const courses = new Set(s.enrolled);
   const series = new Set<string>();
-  for (const { lines } of sold) for (const l of lines) {
+  for (const lines of s.sold) for (const l of lines) {
     if (l.batchId) (l.testsOnly ? series : courses).add(l.batchId);
   }
   return { studentId: s.id, branchId: s.branchId, name: s.name, phone: s.phone, batchIds: [...courses], testBatchIds: [...series] };
@@ -98,6 +96,16 @@ export async function viewerContext(db: DB, user: { id: string; role: string }, 
   const kids = await parentChildren(db, user.id);
   const pick = childId && isUuid(childId) ? kids.find((k) => k.studentId === childId) : kids[0];
   return pick ? contextOf(db, eq(students.id, pick.studentId)) : null;
+}
+
+/** Resolve the switcher and its selected student together. Never trust a remembered child without a current link. */
+export async function familyViewer(db: DB, user: { id: string; role: string }, remembered?: string) {
+  const kids = user.role === "parent" ? await parentChildren(db, user.id) : [];
+  if (user.role !== "parent") return { kids, ctx: await viewerContext(db, user) };
+  const pick = kids.find(k => k.studentId === remembered) ?? kids[0];
+  const ctx = pick ? await contextOf(db, and(eq(students.id, pick.studentId),
+    sql`exists (select from ${parentLinks} p where p.parent_user_id=${user.id} and p.student_id=${students.id})`)) : null;
+  return { kids, ctx };
 }
 
 /** The context of a student by id. Only for callers that already proved access some other way (staffStudent for staff); family logins use viewerContext. */

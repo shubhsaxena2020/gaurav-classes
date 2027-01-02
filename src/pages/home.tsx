@@ -85,10 +85,10 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
   const [feedback, syllabusLib, winsLib, hwLib] = await Promise.all([import("@/server/feedback"), import("@/server/syllabus"), import("@/server/wins"), import("@/server/homework")]);
   const db = await getDb();
   const locale = "en" as const;
-  const kids = user.role === "parent" ? await access.parentChildren(db, user.id) : [];
-  const remembered = kids.find((k) => k.studentId === cookieOf(req.headers.cookie, "gc_child"))?.studentId;
-  const ctx = await access.viewerContext(db, user, remembered);
-  const feed = await notifications.bellFeed(db, user.id);
+  const [{ ctx, kids }, feed] = await Promise.all([
+    access.familyViewer(db, user, cookieOf(req.headers.cookie, "gc_child")),
+    notifications.bellFeed(db, user.id),
+  ]);
   const base = { feed, role: user.role, sample: user.email?.endsWith("@demo.gauravclasses.test") ?? false, locale, name: user.name, kids: kids.map((k) => ({ studentId: k.studentId, name: k.name })), selectedId: ctx?.studentId ?? null, alerts: (await import("@/server/push")).pushEnabled() };
   const dash = await import("@/server/dashboards");
   const empty = { enrolled: false, hasChild: !!ctx, balancePaise: 0, nextDue: null, attPct: null, unread: 0, classes: [], changes: [], tests: [], fresh: [], notices: [], rate: [], rateMore: 0, wins: [], hw: { open: 0, overdue: 0 }, syllabus: [], subjects: [], latest: [], trend: [], buffer: null, today: todayIST(), nowMin: nowMinIST(), flash: null };
