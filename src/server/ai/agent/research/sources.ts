@@ -61,5 +61,5 @@ export const authorities: { id: string; about: string; pages: string[]; list?: (
 
 export const officialSite = (url: string) => {
   const host = publicUrl(url).hostname;
-  return official(host) || /\.(?:gov|nic)\.in$/.test(host) || /(?:^|\.)(?:rbi\.org|ncert\.nic)\.in$/.test(host);
+  return official(host) || /\.(?:gov|nic)\.in$/.test(host) || /(?:^|\.)(?:rbi\.org|ncert\.nic|nta\.ac)\.in$/.test(host);
 };
