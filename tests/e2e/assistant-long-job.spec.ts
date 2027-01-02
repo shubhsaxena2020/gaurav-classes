@@ -30,7 +30,7 @@ for (const width of [390, 1280]) test(`a long order at ${width} px: running, sto
     }
   }
   await page.goto("/assistant");
-  await expect(page.getByText("Connected", { exact: true }).first()).toBeVisible();
+  await expect(page.getByTestId("assistant-input")).toBeVisible();
 
   await ask(page, "Make a 30 question long paper");
   await expect(job(page)).toContainText("of 30 questions", { timeout: 60_000 });
