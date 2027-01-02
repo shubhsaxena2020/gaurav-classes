@@ -43,7 +43,7 @@ export type PaperCard = {
 };
 export type LinkCard = { type: "link"; title: string; text?: string; href: string; label: string };
 /** A finished file. The link checks the permission again on every download. */
-export type FileCard = { type: "file"; title: string; name: string; format: "pdf" | "xlsx" | "docx" | "pptx" | "csv"; bytes: number; href: string; /** pages, slides or sheets */ parts?: number; previewHref?: string };
+export type FileCard = { type: "file"; title: string; name: string; format: "pdf" | "xlsx" | "docx" | "pptx" | "csv"; bytes: number; href: string; /** pages, slides or sheets */ parts?: number; previewHref?: string; answerKey?: FileCard };
 /** Web pages an answer rests on. */
 export type SourcesCard = { type: "sources"; items: { title: string; url: string; quote?: string }[] };
 export type RichCard = ChartCard | ReportCard | PaperCard | LinkCard | FileCard | SourcesCard;

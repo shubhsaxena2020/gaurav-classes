@@ -118,6 +118,7 @@ export async function selectBank(ctx: ToolCtx, input: NonNullable<Questions["ban
     fresh.forEach((items, i) => { edition.sections[i].fresh = items; });
   }
   const items: Item[] = [];
+  const delivered = new Set<string>();
   plan.forEach(({ subject, marks, negative, count }, i) => {
     const grading = { subjectName: subject, marks, negative,
       section: input.sections ? "Section " + (i + 1) + " · " + (plan[i].chapter || subject) : undefined };
@@ -133,6 +134,11 @@ export async function selectBank(ctx: ToolCtx, input: NonNullable<Questions["ban
       items.push(item);
     }
   });
+  for (const item of items) {
+    const stem = normal(item.body);
+    if (delivered.has(stem)) throw new UserError("Two questions have the same stem. Make a fresh paper.");
+    delivered.add(stem);
+  }
   state.edition = edition;
   return { test: { title, durationMin: input.minutes ?? pattern?.minutes ?? total }, questions: items, repeated: edition.repeated, pattern: pattern?.source };
 }
