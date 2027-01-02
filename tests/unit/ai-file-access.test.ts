@@ -27,7 +27,7 @@ import { fileSpec, resolveSpec } from "@/server/ai/agent/documents/spec";
 import { strFromU8, unzipSync } from "fflate";
 import { listTests } from "@/server/tests";
 import { GET } from "@/app/api/assistant/files/[id]/route";
-import { getUser } from "@/lib/auth";
+import { AuthzError } from "@/lib/errors";
 import { getDb } from "@/db";
 import { assistantContext } from "@/server/ai/agent/request";
 import { anotherSetAction, exportReportAction, onlineDraftAction, remakeFileAction } from "@/server/ai/agent/documents/action";
@@ -36,7 +36,6 @@ import { Workbook } from "exceljs";
 import { retainExample } from "@/server/ai/agent/documents/workbook";
 
 vi.mock("next/server", async importOriginal => ({ ...await importOriginal<typeof import("next/server")>(), after: vi.fn() }));
-vi.mock("@/lib/auth", async importOriginal => ({ ...await importOriginal<typeof import("@/lib/auth")>(), getUser: vi.fn() }));
 vi.mock("@/db", async importOriginal => ({ ...await importOriginal<typeof import("@/db")>(), getDb: vi.fn() }));
 vi.mock("@/server/ai/agent/request", () => ({ assistantContext: vi.fn() }));
 
@@ -139,7 +138,7 @@ describe("private assistant downloads", () => {
     await expect(startReports(ctx(teacher))).rejects.toThrow();
     const link = await startReports(ctx(owner));
     const id = link.href.split("/").pop()!;
-    vi.mocked(getUser).mockResolvedValue({ ...(await loadAuthedUser(db, owner.userId))!, sessionId: "demo" });
+    vi.mocked(assistantContext).mockResolvedValue({ ...ctx(owner), child: undefined });
     expect((await get(id)).headers.get("content-type")).toBe("application/pdf");
     expect(await (await get(id, "?view=1")).text()).toContain("reports ready");
     expect((await get(id, "?batch=0")).status).toBe(404);
@@ -445,12 +444,11 @@ describe("private assistant downloads", () => {
     expect(JSON.stringify(r.model)).not.toContain("Example Student");
     expect(r.card.previewHref).toBe(r.card.href + "?view=1");
     const id = r.card.href.split("/").pop()!;
-    vi.mocked(getUser).mockResolvedValue(null);
+    vi.mocked(assistantContext).mockRejectedValue(new AuthzError());
     expect((await get(id)).status).toBe(404);
-    const signIn = async (id: string) => vi.mocked(getUser).mockResolvedValue({ ...(await loadAuthedUser(db, id))!, sessionId: "demo" });
-    await signIn(teacher.userId);
+    vi.mocked(assistantContext).mockResolvedValue({ ...ctx(teacher), child: undefined });
     expect((await get(id)).status).toBe(404);
-    await signIn(owner.userId);
+    vi.mocked(assistantContext).mockResolvedValue({ ...ctx(owner), child: undefined });
     expect((await get("invalid")).status).toBe(404);
     const res = await get(id, "?view=1");
     expect(res.headers.get("Content-Type")).toBe("application/pdf");
@@ -485,13 +483,13 @@ describe("private assistant downloads", () => {
       expect((await load()).equals(initial)).toBe(true);
       await db.update(enrolments).set({ status: "dropped" }).where(eq(enrolments.id, membership.id));
       expect((await load()).equals(initial)).toBe(true);
-      vi.mocked(getUser).mockResolvedValue({ ...(await loadAuthedUser(db, teacher.userId))!, sessionId: "demo" });
+      vi.mocked(assistantContext).mockResolvedValue({ ...ctx(teacher), child: undefined });
       await setSwitch(db, owner, DEMO_IDS.geeta, "assistant", false);
       const denied = await get(key);
       expect(denied.status).toBe(404);
       expect(await denied.text()).toContain("no longer have access");
     } finally {
-      vi.mocked(getUser).mockResolvedValue(null);
+      vi.mocked(assistantContext).mockRejectedValue(new AuthzError());
       await setSwitch(db, owner, DEMO_IDS.geeta, "assistant", true);
       await db.update(enrolments).set({ status: membership.status }).where(eq(enrolments.id, membership.id));
       await db.update(students).set({ name: person.name }).where(eq(students.id, id));
