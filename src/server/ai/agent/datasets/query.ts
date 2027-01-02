@@ -94,7 +94,8 @@ function filtered(data: Row[], columns: Column[], filters: Query["filters"], bas
     const valid = [...new Set(data.map(r => r[k]).filter(v => v != null))];
     // A live room can have no open doubts, no replay or nobody left to join.
     const emptyAllowed = (dataset.startsWith("live_") && (k === "room" || k === "status")) ||
-      (["test_results","results"].includes(dataset) && (k==="test" || k==="test_id"));
+      (["test_results","results"].includes(dataset) && (k==="test" || k==="test_id")) ||
+      (dataset==="topic_accuracy" && (k==="topic" || k==="subject"));
     if (!emptyAllowed && choice && c.type === "text" && valid.length && values.some(v => !valid.some(x => matches(x, v))))
       throw new UserError("No such " + k + "." + (["status","mode","role","subject","batch","branch"].includes(k)
         ? " Recorded values include " + valid.slice(0, 30).join(", ") + "." : ""));

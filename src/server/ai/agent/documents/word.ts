@@ -54,7 +54,8 @@ export async function word(doc: DocumentSpec): Promise<Output> {
       properties: { page: { size: { ...sheet, orientation: landscape ? "landscape" as const : "portrait" as const },
         margin: { top: margin, bottom: margin, left: margin, right: margin, footer: 440 + extra }, borders: framed ? {
           pageBorderTop: frame, pageBorderBottom: frame, pageBorderLeft: frame, pageBorderRight: frame } : undefined } },
-      footers: doc.signature ? { default: new Footer({ children: [new Paragraph({ children: sign() })] }) } : undefined,
+      footers: framed && !doc.signature ? undefined : { default: new Footer({ children: [new Paragraph({ alignment: framed ? undefined : AlignmentType.RIGHT,
+        children: [...sign(), ...framed ? [] : [new TextRun({ children: ["Page ", PageNumber.CURRENT, " of ", PageNumber.TOTAL_PAGES], size: 18, color: muted })]] })] }) },
       children: [
         ...doc.logo || doc.address ? [new Paragraph({ children: [...logo(), new TextRun({ text: doc.address ?? "", size: 18 })] })] : [],
         ...rows.map(({ values, height, size, style, centred }) => {
@@ -209,7 +210,7 @@ export async function word(doc: DocumentSpec): Promise<Output> {
       properties: { page: { pageNumbers: { start: 1 }, size: { ...sheet, orientation: landscape ? "landscape" : "portrait" }, margin: { top: extra + (half ? 700 : doc.logo || doc.address ? 1540 : 1200), bottom: extra + (half ? 700 : 1100), left: 1018 + extra, right: 1018 + extra, header: 520 + extra, footer: 480 + extra } } },
       headers: half ? undefined : { default: new Header({ children: [new Paragraph({ children: [...logo(), new TextRun({ text: centre, bold: true, color: teal }),
         new TextRun({ text: (centre ? "     /     " : "") + doc.date, color: muted, size: 18 }), ...(doc.address ? [new TextRun({ text: doc.address, break: 1, size: 18 })] : [])], border: { bottom: { style: BorderStyle.SINGLE, color: "B2D3D6", size: 7, space: 5 } } })] }) },
-      footers: half || doc.letters && !doc.signature ? undefined : { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.RIGHT,
+      footers: half ? undefined : { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.RIGHT,
         children: [...sign(), new TextRun({ children: [title ? title + " · Page " : "Page ", PageNumber.CURRENT, " of ", sections.length === 1 ? PageNumber.TOTAL_PAGES : PageNumber.TOTAL_PAGES_IN_SECTION], size: 18, color: muted })] })] }) },
       children,
     })),

@@ -312,7 +312,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   const branchNames = ctx.branchNames ?? (branches.map(b => b.name).join(", ") || "none");
   // Fixed system instructions bypass name masking, so only include the opaque reference.
   const learner = family && boundary.out(family.student.name).match(/^\[STU_[a-z]{5}_\d+\]$/)?.[0];
-  const account = learner ? "\nOnly " + learner + " is linked. A different reference is unverified. Use person_report with the exact reference to check a possible spelling mismatch within the linked account. Never substitute another person's details." : "";
+  const account = learner ? "\nOnly " + learner + " is linked. A different reference is unverified. Use person_report with the exact reference to check a possible spelling mismatch within the linked account. Never substitute another person's details. A reference standing where a sentence needs an ordinary word is that word (some names are also words): write it as it is and do not look it up." : "";
   const messages: ChatMessage[] = [
     { role: "system", content: systemPrompt(scope.role, family ? "Learner account" : scope.userName, branchNames, now, cfg) + account + preferences },
     ...history, { role: "user", content: files.length ? text + "\nAttached files available to the tools: " + files.length : text },
@@ -378,7 +378,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
     callModel(mctx, "assistant", messages, {
       tools: withTools ? defs.filter(d => remainingTools.some(t => t.name === d.function.name)) : undefined,
       maxTokens: 6000, onText,
-      timeoutMs: Math.max(1, Math.min(60_000, deadline - Date.now() - (withTools ? 30_000 : 0))),
+      timeoutMs: Math.max(1, Math.min(100_000, deadline - Date.now() - (withTools ? 30_000 : 0))),
     }));
   try {
     for (let step = 0; !final && step < cfg.loop.maxSteps && Date.now() < deadline - 35_000; step++) {
@@ -429,6 +429,11 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
         if (unverified && cards.some(c => c.type === "file")) {
           // The file was made from checked records. Never replace its description with a lookup error.
           final = checkNumbers(out.content ?? "", verified.join(" "), [], text).unknown.length ? "Your file is ready." : out.content!.trim();
+          break;
+        }
+        const written = (out.content ?? "").length > 160 && !checkNumbers(out.content ?? "", text + " " + todayIST(now)).unknown.length;
+        if (unverified && written) {
+          final = out.content!.trim();
           break;
         }
         if (unverified && !requestedLookup) {

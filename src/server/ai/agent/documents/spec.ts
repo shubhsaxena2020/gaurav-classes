@@ -1,4 +1,5 @@
 import { paymentModeEnum } from "@/db/schema";
+import { evaluate } from "./formula";
 import { displayDates } from "../display-text";
 import { internalId } from "../work";
 import { choice, unused } from "../optional";
@@ -55,6 +56,8 @@ export const fileSpec = z.strictObject({
     z.strictObject({ type: z.literal("fields"), labels: labelsList, values: unused(z.array(z.string().trim().max(180)).max(24)) }),
     z.strictObject({ type: z.literal("signatures"), labels: labelsList }),
     z.strictObject({ type: z.literal("blank_table"), caption: short, columns: labelsList, rows: z.number().int().min(1).max(500) }),
+    z.strictObject({ type: z.literal("own_table"), caption: unused(short), columns: z.array(short).min(1).max(12),
+      rows: z.array(z.array(z.union([z.string().max(300), z.number()])).max(12)).min(1).max(200) }),
     z.strictObject({ type: z.literal("chart"), ref, kind: kinds, label: short, values: z.array(short).min(1).max(6),
       sort: z.preprocess(v => v && typeof v === "object" && "column" in v && !v.column ? undefined : v, unused(sort)).optional(), top: unused(z.number().int().positive()) }),
     z.strictObject({ type: z.literal("stats"), items: z.array(stat).min(1).max(24) }),
@@ -101,9 +104,9 @@ export type Paper = { type: "paper"; title: string; minutes: number; marks: numb
   warning?: string;
   origin?: { bank: number; written: number; review: number[]; repeated?: number; pattern?: string };
   questions: { section: string; stem: string; options: string[]; hindi?: { stem: string; options: string[] }; answer?: string; solution?: string }[] };
-export type Grid = { type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds>; register?: boolean; ordered?: boolean; dayTotals?: boolean };
+export type Grid = { /** spreadsheet formulas by row and column, for a table the model composed */ formulas?: (string | undefined)[][]; type: "table" | "chart"; title: string; basis: string; columns: Column[]; rows: Cell[][]; kind?: z.infer<typeof kinds>; register?: boolean; ordered?: boolean; dayTotals?: boolean };
 export type Stat = { label: string; value: Cell; unit: CellType };
-export type Block = Exclude<Input, { ref: string } | { type: "stats" | "questions" | "centre_report" | "parents_meeting" | "my_progress" | "fields" | "signatures" | "blank_table" }> | Grid | { type: "stats"; items: Stat[] } | Paper;
+export type Block = Exclude<Input, { ref: string } | { type: "stats" | "questions" | "centre_report" | "parents_meeting" | "my_progress" | "fields" | "signatures" | "blank_table" | "own_table" }> | Grid | { type: "stats"; items: Stat[] } | Paper;
 export type DocumentSpec = { pageNumber?: number; pageCount?: number; biggerHeadings?: boolean; studentPages?: boolean; paperSize?: "A4" | "legal"; marginMm?: number; onePage?: boolean;
   logo?: string; address?: string; signature?: string; centre?: string; title: string; subtitle?: string; date: string; blocks: Block[]; landscape?: boolean; letters?: "full" | "half"; slideLimit?: number; print?: PrintLayout; fill?: () => Output };
 export type Output = { bytes: Buffer; parts?: number };
@@ -244,6 +247,16 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
         add({ type: "table", title: b.caption, basis: "Blank fields to fill in", columns: b.columns.map((label, i) => ({ label, key: String(i), type: "text" })),
           rows: Array.from({ length: b.rows }, () => b.columns.map(() => "")) });
         break;
+      case "own_table": {
+        if (b.rows.some(row => row.length > b.columns.length)) throw new UserError("A row of the table has more cells than it has headings.");
+        const source = b.rows.map(row => b.columns.map((_, i) => row[i] ?? ""));
+        const values = evaluate(source);
+        add({ type: "table", title: b.caption ?? spec.title, basis: "", columns: b.columns.map((label, i) => ({ label, key: "own_" + i,
+          type: values.some(row => typeof row[i] === "number") ? "number" as const : "text" as const })),
+          rows: values.map(row => row.map(v => v === "" ? "-" : v)),
+          formulas: source.map(row => row.map(v => typeof v === "string" && v.startsWith("=") ? v : undefined)) });
+        break;
+      }
       case "table": {
         const r = get(b.ref);
         if (r.source.tool === "person_report" && r.source.args.table === "Next 14 days" && r.rows.length === 1 && r.columns.length === 1 && r.rows[0].schedule) {

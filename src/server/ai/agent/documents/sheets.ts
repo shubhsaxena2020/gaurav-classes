@@ -2,17 +2,18 @@ import { UserError } from "@/lib/errors";
 import { isRealDate } from "@/lib/money";
 import type { Cell, CellType } from "../work";
 import { empty, labels, lines, type DocumentSpec, type Grid, type Output } from "./spec";
+import { shiftRows } from "./formula";
 import { addCharts, type OfficeChart } from "./office-charts";
 
-type Sheet = { title: string; note: string; labels: string[]; units: CellType[]; rows: Cell[][]; totals?: boolean[]; chart?: Grid; register?: boolean; dayTotals?: boolean };
+type Sheet = { title: string; note: string; labels: string[]; units: CellType[]; rows: Cell[][]; totals?: boolean[]; chart?: Grid; register?: boolean; dayTotals?: boolean; formulas?: Grid["formulas"] };
 function sheets(doc: DocumentSpec) {
   const out: Sheet[] = [];
   let notes: string[] = [];
   for (const b of doc.blocks) {
     if (b.type === "table" || b.type === "chart") {
       out.push({ title: b.title, note: [...notes, b.basis].filter(Boolean).join("\n"), labels: labels(b),
-        units: b.columns.map(c => c.type), rows: b.rows, chart: b.type === "chart" ? b : undefined, register: b.register, dayTotals: b.dayTotals,
-        totals: b.columns.map(c => b.type === "table" && (c.type === "rupees" || c.type === "number" &&
+        units: b.columns.map(c => c.type), rows: b.rows, chart: b.type === "chart" ? b : undefined, register: b.register, dayTotals: b.dayTotals, formulas: b.formulas,
+        totals: b.columns.map(c => b.type === "table" && !b.formulas && (c.type === "rupees" || c.type === "number" &&
           !/^(rank|score|maximum|percent|participants|rating|instalment|.*average|avg_|min_|max_)/.test(c.key))) });
     } else if (b.type === "stats") {
       out.push({ title: "Summary", note: notes.join("\n"), labels: b.items.map(i => i.label),
@@ -92,6 +93,9 @@ export async function xlsx(doc: DocumentSpec): Promise<Output> {
     for (const [index, row] of data.rows.entries()) {
       // ExcelJS writes primitive strings as shared strings. Only our totals below use formula objects.
       ws.addRow(row.map((v, i) => {
+        const formula = data.formulas?.[index]?.[i];
+        // The headings are row 3 of the sheet, two below the table's own row 1.
+        if (formula) return { formula: shiftRows(formula, 2), result: v as number };
         if (data.units[i] === "date" && typeof v === "string" && isRealDate(v)) return new Date(v + "T00:00:00Z");
         return data.units[i] === "percent" && typeof v === "number" ? v / 100 : v;
       }));
