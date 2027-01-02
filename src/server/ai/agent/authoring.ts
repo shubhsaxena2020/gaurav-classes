@@ -1,10 +1,13 @@
 import { z } from "zod";
+import { and, desc, eq, isNull } from "drizzle-orm";
+import { tests } from "@/db/schema";
+import { choice, unused } from "./optional";
 import { UserError } from "@/lib/errors";
 import { addChapter, addItem, getLibrary } from "../../content";
 import { workableBatches } from "../../access";
 import { Boundary, rosterNames } from "../boundary";
 import { generateTest, GenerateParams } from "../testgen/generate";
-import { getReviewTest } from "../testgen/review";
+import { editQuestion, getReviewTest } from "../testgen/review";
 import { callModel } from "./call";
 import type { AgentStep, PaperCard } from "./events";
 import { attachment, notesPdf, paperMaterial } from "./files";
@@ -25,6 +28,19 @@ export function matchingBatches<T extends { name: string; programmeName: string 
   return ranked.filter(r => r.score === best).map(r => r.batch);
 }
 
+function paperCard(review: Awaited<ReturnType<typeof getReviewTest>>): PaperCard {
+  return {
+    type: "paper", title: review.test.title, testId: review.test.id, href: "/tests/generator/" + review.test.id,
+    minutes: review.test.durationMin, marks: review.rows.reduce((n, r) => n + r.marks, 0) / 100,
+    questions: review.rows.map((r, i) => ({
+      n: i + 1, body: r.body, options: r.options,
+      answer: "options" in r.answer ? r.answer.options.map(n => String.fromCharCode(n + 65) + ". " + r.options[n]).join(", ") : String(r.answer.value),
+      solution: r.explanation, topic: r.chapter, level: r.difficultyNote,
+      flagged: r.flagged ? r.flagReasons.join(". ") || "Check the key before publishing." : undefined,
+    })),
+  };
+}
+
 const label = z.string().trim().min(2).max(120);
 const paper = z.strictObject({
   exam: label.optional(), batch: label.optional().describe("Only if the user specified a batch. Otherwise omit it and use the exam."),
@@ -37,7 +53,7 @@ const paper = z.strictObject({
 
 registerTool(defineTool({
   name: "create_paper", kind: "draft", perm: "tests.manage",
-  description: "Create and independently check a hidden draft paper now. Use for making a test, quiz or paper, including from a file. Pass the exam without asking for a batch. Publication requires separate confirmation.",
+  description: "Create and independently check a hidden draft paper now. Use for making a test, quiz or paper, including from a file. Pass the exam without asking for a batch. Publication requires separate confirmation. To check or correct its questions yourself afterwards, use check_draft.",
   schema: paper,
   async prepare(ctx, a) {
     const target = a.batch || a.exam;
@@ -79,16 +95,7 @@ registerTool(defineTool({
           label: "Question " + n + " of " + count, detail: body, status: "done" } });
       } }, settings);
       const review = await getReviewTest(ctx.db, ctx.scope, result.testId);
-      const card: PaperCard = {
-        type: "paper", title: review.test.title, testId: result.testId, href: "/tests/generator/" + result.testId,
-        minutes: review.test.durationMin, marks: review.rows.reduce((n, r) => n + r.marks, 0) / 100,
-        questions: review.rows.map((r, i) => ({
-          n: i + 1, body: r.body, options: r.options,
-          answer: "options" in r.answer ? r.answer.options.map(n => String.fromCharCode(n + 65) + ". " + r.options[n]).join(", ") : String(r.answer.value),
-          solution: r.explanation, topic: r.chapter, level: r.difficultyNote,
-          flagged: r.flagged ? r.flagReasons.join(". ") || "Check the key before publishing." : undefined,
-        })),
-      };
+      const card = paperCard(review);
       finish("done");
       return { kind: "answer", card, model: { title: card.title, batch: b.value.name, questions: card.questions.length, flagged: review.flagged, status: "hidden draft" },
         summary: `Draft ready for ${b.value.name}. ${card.questions.length} of ${count} questions, ${card.minutes} minutes. ${review.flagged ? "Review " + review.flagged + " flagged question(s) before publishing." : "Review it before publishing."} Students cannot see it yet.` };
@@ -96,6 +103,46 @@ registerTool(defineTool({
       finish("failed");
       throw error;
     }
+  },
+}));
+
+const fix = z.strictObject({
+  question: z.number().int().min(1).describe("Its number in the draft"), body: unused(z.string().trim().min(5).max(2000)),
+  options: unused(z.array(z.string().trim().min(1).max(500)).min(2).max(6)), correct: choice(["A", "B", "C", "D", "E", "F"]),
+  solution: unused(z.string().trim().max(2000)),
+});
+
+registerTool(defineTool({
+  name: "check_draft", kind: "draft", perm: "tests.manage", untrustedText: true,
+  description: "Read every question, key and solution of a hidden draft paper you made, and correct wrong ones. Use when asked to check, verify or correct the questions: first call without fixes, solve each question yourself, then call with the fixes. Report exactly which numbers you changed and why, or that none needed a change.",
+  schema: z.strictObject({ paper: unused(label).describe("Draft title. Omit for the newest draft."), fixes: unused(z.array(fix).min(1).max(60)) }),
+  async prepare(ctx, a) {
+    const drafts = await ctx.db.select({ id: tests.id, title: tests.title }).from(tests)
+      .where(and(eq(tests.createdBy, ctx.scope.userId), eq(tests.status, "draft"), isNull(tests.deletedAt))).orderBy(desc(tests.createdAt)).limit(20);
+    const draft = a.paper ? drafts.find(d => d.title.toLowerCase().includes(a.paper!.toLowerCase())) : drafts[0];
+    if (!draft) throw new UserError(drafts.length ? "No draft of yours has that title. Drafts: " + drafts.map(d => d.title).join("; ") : "You have no hidden draft paper to check.");
+    let review = await getReviewTest(ctx.db, ctx.scope, draft.id);
+    const changed: number[] = [], failed: string[] = [];
+    for (const f of a.fixes ?? []) {
+      const q = review.rows[f.question - 1];
+      if (!q) { failed.push("There is no question " + f.question + "."); continue; }
+      try {
+        await editQuestion(ctx.db, ctx.scope, draft.id, q.id, {
+          type: q.type, body: f.body ?? q.body, options: f.options ?? q.options, explanation: f.solution ?? q.explanation,
+          answer: f.correct && q.type !== "numeric" ? { options: [f.correct.charCodeAt(0) - 65] } : q.answer,
+        }, ctx.ip);
+        changed.push(f.question);
+      } catch (error) {
+        if (!(error instanceof UserError)) throw error;
+        failed.push("Question " + f.question + ": " + error.message);
+      }
+    }
+    if (changed.length) review = await getReviewTest(ctx.db, ctx.scope, draft.id);
+    const card = paperCard(review);
+    return { kind: "answer", card: changed.length ? card : undefined, model: { title: card.title, changed, failed,
+      questions: review.rows.map((r, i) => ({ n: i + 1, question: r.body, options: r.options,
+        key: "options" in r.answer ? r.answer.options.map(n => String.fromCharCode(n + 65)).join(",") : r.answer.value,
+        solution: r.explanation.slice(0, 300) })) } };
   },
 }));
 
