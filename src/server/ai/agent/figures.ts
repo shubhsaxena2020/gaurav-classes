@@ -4,13 +4,26 @@ import { checkNumbers, figuresIn, sentencesOf } from "./answer";
 import type { PageEvidence } from "./evidence";
 import type { Spec } from "./documents/spec";
 import type { Table } from "./record-numbers";
+import { inDigits } from "./spoken";
 
 type Block = Spec["blocks"][number];
 /** One stretch of the file's own text, where it sits, and how to change it. */
 export type Piece = { place: string; text: string; /** words beside it that say what it is about */ context: string; set: (text: string) => void };
-const own = /\b(?:we|our|ours)\b|\b(?:this|our|my|the) (?:centre|center|institute|coaching|academy)\b|हमार/i;
+const own = /\b(?:we|our|ours)\b|\b(?:this|our|my|the) (?:centre|center|institute|coaching|academy)\b|हमार|(?<![\p{L}\p{M}])(?:हम|हमने)(?![\p{L}\p{M}])|\b(?:hamar|humar)(?:a|e|i)\b/iu;
 const estimate = /\b(?:estimat(?:e|ed|es)|approx\b|approximate(?:ly)?|assum(?:e|ed|ing|ption))|अनुमान/i;
-const ownRecords = /\b(?:students? (?:enrolled|passed|selected)|enrol(?:led|ment)s?|passed|pass (?:rate|percentage)|results?|selections?|admissions?|toppers?|collect(?:ed|ions?)|outstanding|dues|overdue|attendance|strength|fees?)\b/i;
+const ownRecords = /\b(?:students? (?:enrolled|passed|selected)|enrol(?:led|ment)s?|passed|pass (?:rate|percentage)|results?|selections?|admissions?|toppers?|collect(?:ed|ions?)|outstanding|dues|overdue|attendance|strength|fees?)\b|फ़ीस|फीस|सफलता|चयन|परिणाम|बकाया|शुल्क/i;
+// What the centre offers, and what it boasts of. An opened page's figure may sit in such a sentence only when it says whose it is.
+const offering = /\b(?:batch(?:es)?|course|tuition|admissions?|coaching|join|class(?:es)? (?:timings?|run|start)|call us)\b|बैच|कोर्स|प्रवेश|एडमिशन|कक्षा/i;
+const boast = /\b(?:success rate|pass (?:rate|percentage)|selections?|selected|toppers?|results?)\b|सफलता|चयन|परिणाम/i;
+const attributed = /\baccording to\b|\breport(?:s|ed)?\b|\bnotif|\bnotice\b|\bannounc|\bofficial|\bsources?\b|https?:|अनुसार/i;
+// Small figures that are claims when said of the centre: a count of people, seats or years, a rank, a share of students.
+const smallClaim = /(\d+)\+?\s+(?:[\p{L}\p{M}]+\s+){0,2}?(?:years?|seats?|students?|teachers?|faculty|selections?|toppers?|rankers?|saal|shikshak|साल|वर्ष|सीट|शिक्षक|अध्यापक|छात्र|विद्यार्थी)|\brank\s*#?\s*(\d+)/giu;
+const since = /\b(?:since|established in|founded in|estd\.?)\s+((?:19|20)\d\d)\b/giu;
+const ratio = /(\d+)\s+out of\s+(?:every\s+)?(\d+)\s+(?:[\p{L}]+\s+)?(?:students?|children|aspirants)/giu;
+const clock = /(?<![\d:.])(\d{1,2})(?:[:.](\d\d))?\s*(?:(?:[ap]\.m\.|[ap]m(?![\p{L}]))|बजे|baje\b)|(?<![\d:.])(\d{1,2}):(\d\d)(?![\d:])/giu;
+const classTime = /\b(?:class(?:es)?|batch(?:es)?|timings?)\b|कक्षा|क्लास|बैच/i;
+const measure = /^\s*(?:°|degrees?\b|celsius\b|fahrenheit\b|kg\b|km\b|cm\b|mm\b|metres?\b|meters?\b|litres?\b|ml\b)/i;
+const times = (text: string) => new Set(Array.from(text.matchAll(clock), m => Number(m[1] ?? m[3]) % 12 + ":" + (m[2] ?? m[4] ?? "00")));
 
 export type Refused = { figure: string; place: string; sentence: string; piece: Piece };
 
@@ -60,20 +73,55 @@ export function typedFigures(said: string) {
 }
 
 export function refusedFigures(list: Piece[], facts: { evidence: string; tables: Table[]; typed: string; computed: number[]; pages: PageEvidence[]; names: string[] }) {
-  const { unknown } = checkNumbers(list.map(p => p.text).join("\n"), facts.evidence, facts.tables, typedFigures(facts.typed), facts.computed, true);
+  const read = list.map(piece => ({ piece, said: inDigits(piece.text) }));
+  const typed = typedFigures(inDigits(facts.typed).text);
+  const { unknown } = checkNumbers(read.map(r => r.said.text).join("\n"), facts.evidence, facts.tables, typed, facts.computed, true);
   const refused: Refused[] = [], cited = new Set<string>();
-  const pages = facts.pages.map(p => ({ url: p.url, figures: new Set(figuresIn(p.text)) }));
-  for (const figure of unknown) {
-    const [value] = figuresIn(figure);
-    for (const piece of list) for (const sentence of sentencesOf(piece.text)) {
-      if (!sentence.includes(figure)) continue;
-      const about = piece.context + " " + sentence;
-      if (!aboutCentre(about, facts.names)) {
-        if (estimate.test(about) && !ownRecords.test(about)) continue;
-        const page = pages.find(p => p.figures.has(value));
-        if (page) { cited.add(page.url); continue; }
+  const pages = facts.pages.map(p => { const text = inDigits(p.text).text; return { url: p.url, text, figures: new Set(figuresIn(text)), times: times(text) }; });
+  const known = new Set([...figuresIn(facts.evidence), ...figuresIn(typed), ...facts.computed]);
+  const knownTimes = times(facts.evidence + "\n" + typed);
+  for (const { piece, said } of read) {
+    let from = 0;
+    for (const sentence of sentencesOf(said.text)) {
+      const start = said.text.indexOf(sentence, from);
+      from = start + sentence.length;
+      const about = piece.context + " " + sentence, centre = aboutCentre(about, facts.names);
+      const whose = (page: { url: string; text: string }) => {
+        if (attributed.test(about)) return true;
+        if (offering.test(about)) return false;
+        return !boast.test(about) || (about.match(/\b[A-Z]{3,}\b/g) ?? []).some(name => page.text.includes(name));
+      };
+      const refuse = (at: number, token: string) => refused.push({ figure: said.original(start + at, start + at + token.length),
+        place: piece.place, sentence: said.original(start, from).trim(), piece });
+      // Figures the general check found no source for.
+      for (const figure of unknown) {
+        const at = sentence.indexOf(figure);
+        if (at < 0) continue;
+        const [value] = figuresIn(figure);
+        if (!centre) {
+          if (estimate.test(about) && !ownRecords.test(about)) continue;
+          if (measure.test(sentence.slice(at + figure.length))) continue;
+          const page = pages.find(p => p.figures.has(value) && whose(p));
+          if (page) { cited.add(page.url); continue; }
+        }
+        refuse(at, figure);
       }
-      refused.push({ figure, place: piece.place, sentence: sentence.trim(), piece });
+      const small = [...sentence.matchAll(ratio), ...centre ? [...sentence.matchAll(smallClaim), ...sentence.matchAll(since)] : []];
+      for (const m of small) {
+        const value = Number(m[1] ?? m[2]);
+        if (value >= 100 && !m[0].match(since) || known.has(value) || unknown.includes(String(value))) continue;
+        const page = !centre && pages.find(p => p.figures.has(value) && whose(p));
+        if (page) { cited.add(page.url); continue; }
+        refuse(m.index + m[0].indexOf(String(value)), String(value));
+      }
+      // A clock time said of the centre or its classes.
+      if (centre || classTime.test(about)) for (const m of sentence.matchAll(clock)) {
+        const [time] = times(m[0]);
+        if (knownTimes.has(time)) continue;
+        const page = !centre && pages.find(p => p.times.has(time) && whose(p));
+        if (page) { cited.add(page.url); continue; }
+        refuse(m.index, m[0]);
+      }
     }
   }
   return { refused, cited: [...cited] };
