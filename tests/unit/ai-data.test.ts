@@ -186,6 +186,25 @@ it("computes from full references, orders dates, preserves paise and re-reads ch
   await expect(run(owner, "make_chart", { ...args, ref: mixed.ref, values: ["amount", "instalment"] })).rejects.toThrow(/unit/);
 });
 
+it("treats yes on amounts and counts as positive, retaining exact values for ranks and explicit ranges",async()=>{
+  const { query, querySchema }=await import("@/server/ai/agent/datasets/query");
+  const fields=datasetsFor("super_admin").flatMap(d=>d.columns);
+  for(const key of ["paid","refunded","balance","overdue","discount","absent","late","submitted","enrolled","low_attendance","stock","done","answered","votes","pending","rank","score","instalment","year","price"]){
+    const col=fields.find(c=>c.key===key && (c.type==="number" || c.type==="rupees"))!;
+    const values=[0,1,3,null];
+    const ds={name:"sample",description:"Sample",perm:"assistant.use" as const,columns:[col],load:async()=>values.map(v=>({[key]:v}))};
+    const count=async(value:unknown,op="is")=>(await query({...owner,results:new WorkResults()},ds,
+      querySchema.parse({dataset:ds.name,filters:[{column:key,op,value}]}))).model.row_count;
+    if(["rank","score","instalment","year","price"].includes(key)){
+      expect(await count(1),key).toBe(1);
+      continue;
+    }
+    for(const v of [1,"1","yes","TRUE",true]) expect(await count(v),key).toBe(2);
+    for(const v of [0,"no",false]) expect(await count(v),key).toBe(1);
+    expect(await count([1,1],"between"),key).toBe(1);
+  }
+});
+
 it("returns correction hints, handles dates and matches incomplete names", async () => {
   await expect(read(owner, "fees", { columns: ["bogus"] })).rejects.toThrow(/overdue/);
   // "Overdue is 1" means "is overdue", never "exactly one rupee". It once answered that nobody was late.

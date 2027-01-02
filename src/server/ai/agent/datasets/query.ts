@@ -3,12 +3,12 @@ import { internalId } from "../work";
 import { z } from "zod";
 import { attendancePercent } from "@/lib/attendance-rules";
 import { can } from "@/lib/permissions";
-import { UserError } from "@/lib/errors";
+import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, isRealDate, todayIST } from "@/lib/money";
 import { preferences, expandAlias } from "../preferences";
 import { matchRank } from "../resolve";
 import { and, isNull, sql } from "drizzle-orm";
-import { students as roster, batchTeachers, batches } from "@/db/schema";
+import { students as roster, batchTeachers, batches, payments } from "@/db/schema";
 import { workableBatches } from "../../../access";
 import { branchCond } from "../../../scope";
 import { viewer } from "./family";
@@ -21,11 +21,13 @@ import { column, display, sum, type Dataset, type Range, type Row } from "./base
 const key = z.string().trim().min(1);
 export const sort = z.strictObject({ column: key, direction: choice(["asc", "desc"]) });
 export const emptySort = (v: unknown) => !!v && typeof v==="object" && "column" in v && v.column==="";
-const scalar = z.union([z.string(), z.number()]);
+const scalar = z.preprocess(v=>typeof v==="boolean" ? String(v) : v,z.union([z.string(), z.number()]));
 export const querySchema = z.strictObject({
+  ref: z.preprocess(v=>v==="none" || v==="auto" ? undefined : v,unused(z.string().trim().regex(/^R\d+$/i).toUpperCase())).optional().describe("Empty string for a new query. To refine an earlier list give its reference, e.g. R2, dataset and just the changes."),
+  exclude: choice(["paid_today"]).describe("Exclude students with a fee receipt today in India."),
   dataset: key, columns: z.array(key).optional().describe("Choose just the fields needed for the answer. For grouped results omit this field or use group keys and fn_column only."),
   filters: z.array(z.strictObject({ column: key, op: z.enum(["is", "not", "contains", "gt", "gte", "lt", "lte", "between", "in"]),
-    value: z.union([scalar, z.array(scalar).min(1)]) })).optional(),
+    value: z.union([scalar, z.array(scalar).min(1)]) })).optional().describe("For any payment, outstanding amount or count use gt 0. For exactly one use between [1,1]."),
   group_by: z.array(z.union([key, z.strictObject({ column: key, period: choice(["day", "week", "month"]) })])).max(2).optional(),
   measures: z.array(z.strictObject({ column: key.describe("Use * for row count"), fn: z.enum(["count", "count_distinct", "sum", "avg", "min", "max", "weighted"]).describe("Attendance percent uses weighted, based on lesson counts") })).optional(),
   sort: z.preprocess(v=>Array.isArray(v) ? v.filter(s=>!emptySort(s)) : emptySort(v) ? undefined : v,
@@ -34,6 +36,21 @@ export const querySchema = z.strictObject({
   from: z.string().trim().optional(), to: z.string().trim().optional(), show: z.boolean().optional().describe("Show a table only for a requested list or table."),
 });
 export type Query = z.infer<typeof querySchema>;
+
+// Store the resulting read, never a link to an earlier, expiring conversation reference.
+export function refine(ctx:ToolCtx,q:Query):Query {
+  if(!q.ref) return q;
+  const prior=ctx.results?.get(q.ref)?.source;
+  if(prior?.tool!=="query_data" || prior.args.dataset!==q.dataset) throw new UserError("Use the earlier list reference with its original dataset.");
+  const original=querySchema.parse(prior.args);
+  const changed=new Set(q.filters?.map(f=>f.column));
+  const dates=!!(q.from||q.to||(q.period && q.period!=="any"));
+  return {dataset:q.dataset,columns:q.columns?.length?q.columns:original.columns,
+    filters:[...(original.filters??[]).filter(f=>!changed.has(f.column)),...q.filters??[]],
+    group_by:q.group_by?.length?q.group_by:original.group_by,measures:q.measures?.length?q.measures:original.measures,
+    sort:q.sort??original.sort,limit:q.limit??original.limit,exclude:q.exclude??original.exclude,show:q.show??original.show,
+    period:dates?q.period:original.period,from:dates?q.from:original.from,to:dates?q.to:original.to};
+}
 
 export function findColumn(columns: Column[], key: string) {
   const c = columns.find(c => c.key === key || (key === "avg_percent" && c.key === "weighted_percent"));
@@ -54,7 +71,7 @@ function filtered(data: Row[], columns: Column[], filters: Query["filters"], bas
   let rows = data;
   for (const { column: k, op, value } of filters ?? []) {
     const c = findColumn(columns, k);
-    const name = ["student", "name", "teacher", "parent", "staff", "batch", "batches", "branch", "course"].includes(k);
+    const name = ["student", "name", "teacher", "parent", "staff", "batch", "batches", "branch", "course", "homework", "test"].includes(k) || (dataset==="homework" && k==="title");
     const values = (Array.isArray(value) ? value : [value]).map(v => {
       if (numeric(c)) {
         if (String(v).trim() === "" || !Number.isFinite(Number(v))) throw new UserError("Use a number for " + k + ".");
@@ -187,6 +204,11 @@ export function plainNames(ds: Dataset, q: Query): Query {
     sort: sorts.flatMap(o => { const column = name(o.column); return column === null ? [] : [{ ...o, column }]; }) };
 }
 
+// Prices, scores, positions and units of measurement are literal, even when equal to one.
+const exactValues=new Set(["price","mrp","amount","base_fee","difference","expected","counted","year","rank","score",
+  "maximum","batch_average","rating","average_rating","instalment","capacity","bytes","storage_bytes","milliseconds",
+  "duration_minutes","seconds","minutes","correct","wrong","skipped"]);
+
 export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   const today = todayIST(ctx.now);
   let from = q.from ? toDate(q.from,ctx.now) : undefined;
@@ -224,9 +246,16 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
     to = today;
     basis.push("Current month to date");
   }
-  // "Overdue is 1" or "is yes" asks whether something is overdue, not for an amount of exactly one rupee.
-  if (ds.name==="fees") q={...q,filters:q.filters?.map(f=>["balance","overdue"].includes(f.column) && f.op==="is" &&
-    /^(?:1|true|yes)$/i.test(String(f.value)) ? {...f,op:"gt" as const,value:0} : f)};
+  // Apply presence checks before choosing a SQL aggregate or an in-memory filter.
+  if (q.filters?.length) q={...q,filters:q.filters.map(f=>{
+    if (f.op!=="is") return f;
+    const c=ds.columns.find(c=>c.key===f.column);
+    if (!c || (c.type!=="number" && c.type!=="rupees") || exactValues.has(c.key)) return f;
+    const value=String(f.value).trim().toLowerCase();
+    if (["1","true","yes"].includes(value)) return {...f,op:"gt" as const,value:0};
+    if (["false","no"].includes(value)) return {...f,value:0};
+    return f;
+  })};
   const overdueFilter = ds.name==="fees" && q.filters?.some(f=>f.column==="overdue");
   if (overdueFilter && q.measures?.some(m=>["balance","overdue"].includes(m.column) && m.fn==="sum")) {
     basis.push("Overdue only is past due. Full unpaid balance also includes future instalments");
@@ -239,7 +268,7 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   if(ds.name==="payments" && q.measures?.some(m=>m.fn==="sum" && m.column==="net") ) {
     q={...q,filters:q.filters?.filter(f=>!(f.column==="kind" && ((["is","in"].includes(f.op) && String(f.value).toLowerCase()==="payment") ||
       (f.op==="not" && f.value==="refund"))))};
-    basis.push("Net collections deduct refunds on the refund date");
+    basis.push("Refunds are deducted on the refund date");
   }
   // Older charts requested avg_percent. Replay them using the register's denominator.
   if (lessons && q.measures?.some(m=>m.column==="percent" && ["avg","weighted"].includes(m.fn))) {
@@ -317,7 +346,9 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   const grouped = !!(q.group_by?.length || q.measures?.length);
   if (grouped) aggregate([], ds.columns, q, []);
   const summary = lessons && staff && long && range.studentIds?.length !== 1;
-  const remote = grouped && staff ? await groupedRows(ctx, ds, range, {...q,filters}) : undefined;
+  if(q.exclude && (!can(ctx.scope.role,"fees.view") || !ds.columns.some(c=>c.key==="student_id")))
+    throw new AuthzError("Excluding today's payers requires an office account and a student list.");
+  const remote = grouped && staff && !q.exclude ? await groupedRows(ctx, ds, range, {...q,filters}) : undefined;
   if (summary && !remote) {
     if (grouped || filters.some(f => f.column === "date" || f.column === "status"))
       throw new UserError("For daily details choose one student or up to 31 days. For longer periods group by month, batch or student.");
@@ -330,6 +361,20 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   if ((from || to) && date) {
     basis.push(date.label + " " + (from ?? "start") + " through " + (to ?? "latest") + " (India)");
     if (!range.summary) data = data.filter(r => r[date.key] && (!from || String(r[date.key]) >= from) && (!to || String(r[date.key]) <= to));
+  }
+  if(q.exclude==="paid_today"){
+    const paid=await ctx.db.selectDistinct({id:payments.studentId}).from(payments)
+      .where(and(branchCond(ctx.scope,payments.branchId),sql`${payments.receivedOn}=${today}`));
+    const ids=new Set(paid.map(r=>r.id));
+    data=data.filter(r=>!ids.has(String(r.student_id)));
+    basis.push("Excludes students with a fee receipt on "+today+" in India");
+  }
+  // A course-style batch name can be mistaken for a subject. Only substitute an exact, visible batch.
+  if(ds.name==="syllabus" && !filters.some(f=>f.column==="batch")){
+    for(const f of filters) if(f.column==="subject" && ["is","contains"].includes(f.op) && typeof f.value==="string" &&
+      !data.some(r=>matchRank(String(f.value),String(r.subject))) && data.some(r=>matchRank(String(f.value),String(r.batch))===3)){
+      filters[filters.indexOf(f)]={...f,column:"batch",op:"is"};
+    }
   }
   const input = remote ? [] : filtered(data, ds.columns, filters, basis, ds.name);
   const count = remote?.n ?? input.length;
@@ -366,13 +411,17 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   }
   const selected = q.columns?.length ? q.columns.map(k => findColumn(columns, k)) : columns.filter(c=>!implicit.has(c.key));
   if (new Set(selected.map(c => c.key)).size !== selected.length) throw new UserError("Choose each column or measure once.");
+  const personalPayments=!staff && ds.name==="payments";
+  const title=personalPayments ? (ctx.scope.role==="student"?"Your fee receipts and refunds":"Your child's fee receipts and refunds") : column(ds.name).label;
   const result = (ctx.results ??= new WorkResults()).add({
-    title: column(ds.name).label, basis: basis.join(". ").replaceAll("..", "."), asOf: ctx.now.toISOString(),
-    columns: selected, rows: rows.map(r => {
+    title, basis: basis.join(". ").replaceAll("..", "."), asOf: ctx.now.toISOString(),
+    columns: personalPayments ? selected.map(c=>["net","sum_net"].includes(c.key)?{...c,label:"Paid after refunds"}:c) : selected, rows: rows.map(r => {
       const row: Row = {};
       for (const c of selected) row[c.key] = r[c.key];
       return row;
     }),
+    studentIds: !grouped && rows.length && rows.every(r=>typeof r.student_id==="string") &&
+      selected.some(c=>c.key==="student"||c.key==="student_id") ? [...new Set(rows.map(r=>String(r.student_id)))] : undefined,
     lessonCounts: lessons && selected.some(c=>c.type==="percent") && rows.length>8
       ? rows.map(r=>[Number(r.sum_classes ?? r.classes),Number(r.sum_absent ?? r.absent)] as [number,number]) : undefined,
     source: { tool: "query_data", args: original },
@@ -402,6 +451,7 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
   const absentDates = !staff && lessons ? [...new Set(input.filter(r=>Number(r.absent)>0).map(r=>String(r.date)))].sort() : undefined;
   const facts = ds.name==="fees" ? {...counts,...(staff ? {} : {agreed_fee_rupees:totals.total,paid_so_far_rupees:totals.paid}),overdue_only_rupees:totals.overdue,full_balance_including_future_rupees:balance,
       ...(balance === totals.balance ? {} : {balance_of_these_students_rupees:totals.balance})}
+    : personalPayments ? {personal_paid_after_refunds_rupees:totals.net,personal_receipts_rupees:totals.received,personal_refunds_rupees:totals.refunded}
     : ds.name==="payments" ? {net_collections_rupees:totals.net,gross_receipts_rupees:totals.received,refunds_rupees:totals.refunded}
     : lessons ? {counted_lessons:totals.classes,absent_lessons:totals.absent,
       attendance_percent:attendancePercent(Number(totals.classes)-Number(totals.absent),0,Number(totals.absent)),

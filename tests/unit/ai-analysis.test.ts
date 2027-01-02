@@ -85,12 +85,14 @@ it("uses weighted marks, minimum samples, separate batches and exact changes", (
     expect(trends(rows.slice(4), "2026-11-01", kind).comparable).toBe(0);
   }
 });
-it("keeps seven categories plus an exact remainder without cutting the full table", async () => {
+it("keeps twelve categories and then an exact remainder without cutting the full table", async () => {
   const rows = Array.from({ length: 12 }, (_, i): [string, number] => ["b" + i, 100001 + i]);
+  expect(comparison(now.toISOString(),"Collections",["Paid"],rows,true)!.labels).toEqual(rows.map(r=>r[0]));
+  rows.push(["b12",100013]);
   const chart = comparison(now.toISOString(), "Collections", ["Paid"], rows, true)!;
-  expect(chart.labels).toHaveLength(8);
+  expect(chart.labels).toHaveLength(12);
   expect(chart.labels.at(-1)).toBe("Others");
-  expect(chart.series[0].values.at(-1)).toBe(5000.5);
+  expect(chart.series[0].values.at(-1)).toBe(2000.25);
   await db
     .update(s.registrationRequests)
     .set({ source: "Website form", status: "approved", studentId: ids.stuAarav })

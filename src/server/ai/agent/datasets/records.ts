@@ -40,24 +40,25 @@ export async function movements({ db, scope }: ToolCtx, studentId?: string, rang
   return [...(await history).map(r=>entry(r,false)), ...(await returns).map(r=>entry(r,true))];
 }
 
-export async function balances(ctx: ToolCtx, studentId?: string, transactions?: Awaited<ReturnType<typeof movements>>) {
+export async function balances(ctx: ToolCtx, studentId?: string, transactions?: Awaited<ReturnType<typeof movements>>, batchId?:string) {
   const { db, scope, now } = ctx;
-  const all = await listEnrolments(db, scope, { studentId, status: "active" });
+  const all = await listEnrolments(db, scope, { studentId, batchId, status: "active" });
   const paid = new Map<string, number>();
   if (transactions) {
     for (const p of transactions) paid.set(p.enrolment_id, (paid.get(p.enrolment_id) ?? 0) + Math.round(p.net * 100));
   } else {
     // Compute the net per enrolment before sending any ledger rows across the database boundary.
+    const account=batchId ? inArray(payments.enrolmentId,all.map(e=>e.id)) : undefined;
     const collected = await db.select({ id: payments.enrolmentId, total: sql<number>`sum(${payments.amountPaise})`.mapWith(Number) })
-      .from(payments).where(and(branchCond(scope,payments.branchId),studentId ? eq(payments.studentId,studentId) : undefined)).groupBy(payments.enrolmentId);
+      .from(payments).where(and(branchCond(scope,payments.branchId),account,studentId ? eq(payments.studentId,studentId) : undefined)).groupBy(payments.enrolmentId);
     const returned = await db.select({id:payments.enrolmentId,total:sql<number>`sum(${refunds.amountPaise})`.mapWith(Number)})
       .from(refunds).innerJoin(payments,eq(payments.id,refunds.paymentId))
-      .where(and(branchCond(scope,refunds.branchId),branchCond(scope,payments.branchId),studentId ? eq(payments.studentId,studentId) : undefined)).groupBy(payments.enrolmentId);
+      .where(and(branchCond(scope,refunds.branchId),branchCond(scope,payments.branchId),account,studentId ? eq(payments.studentId,studentId) : undefined)).groupBy(payments.enrolmentId);
     for (const p of collected) paid.set(p.id,p.total);
     for (const r of returned) paid.set(r.id,(paid.get(r.id) ?? 0)-r.total);
   }
   const schedule = await db.select({id:feeInstalments.id,enrolmentId:feeInstalments.enrolmentId,seq:feeInstalments.seq,dueOn:feeInstalments.dueOn,amountPaise:feeInstalments.amountPaise}).from(feeInstalments).innerJoin(enrolments, eq(enrolments.id, feeInstalments.enrolmentId))
-    .where(and(branchCond(scope, enrolments.branchId), eq(enrolments.status, "active"), studentId ? eq(enrolments.studentId, studentId) : undefined));
+    .where(and(branchCond(scope, enrolments.branchId), eq(enrolments.status, "active"), batchId ? eq(enrolments.batchId,batchId) : undefined, studentId ? eq(enrolments.studentId, studentId) : undefined));
   const byId = Map.groupBy(schedule, i => i.enrolmentId);
   const today = todayIST(now);
   return all.map(e => {

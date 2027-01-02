@@ -2,7 +2,7 @@ import { can } from "@/lib/permissions";
 import { addDays, formatINR, todayIST } from "@/lib/money";
 import type { ChartCard, ReportCard } from "./events";
 import type { ToolCtx } from "./tools";
-import type { Row } from "./datasets/base";
+import { categoryLimit, type Row } from "./datasets/base";
 import { balances, movements, records } from "./datasets/records";
 import { enquiries } from "./datasets/centre";
 import { attendance, classAlerts } from "./datasets/learning";
@@ -26,8 +26,7 @@ export function comparison(
   line = false,
 ): ChartCard | undefined {
   if (!rows.length || (line && rows.length < 2)) return;
-  const cap = Math.floor(8 / series.length);
-  const visible = line || rows.length <= cap ? rows : rows.slice(0, cap - 1);
+  const visible = line ? rows : rows.slice(0,categoryLimit(rows.length));
   const rest = rows.slice(visible.length);
   return {
     type: "chart",

@@ -27,7 +27,7 @@ export const actions = [...students, lateFee, ...academic, ...schedule, ...teach
 // Frequent operations fit in one call. Keep their field names visible even before action_help.
 const commonFields: Record<string, string> = {
   late_fee: "amount (rupees including tax, once per overdue active account),batch? (omit for all overdue)",
-  move_batch: "student (one name, list of names or IDs, or ALL),from,to",
+  move_batch: "student (one name, list ref R1, list of names or IDs, or ALL),from,to",
   cancel_classes: "date,batch? (omit for all classes on that day),reason? (notifies each class)",
   add_student: "name,phone,batch?,branch?",
   edit_student: 'student,changes:{phone?,school?,guardianPhone?} e.g. {"student":"[STU_1]","changes":{"school":"New school"}}',
@@ -194,6 +194,14 @@ registerTool(
         if (!screen && req.action !== "undo") entry(ctx, req.action);
         if (req.action === importStudents.name) return {kind:"error",message:"Use read_attachment with purpose preview_students."};
         if (screen && req.action!=="refund") return onScreen(ctx,req.action);
+        if(!Array.isArray(req.values) && typeof req.values.student==="string" && /^R\d+$/i.test(req.values.student)){
+          const ids=ctx.results?.get(req.values.student)?.studentIds;
+          if(!ids?.length) throw new Ask("Choose an ungrouped list of students before making this change.");
+          const row=req.values;
+          if(req.action==="move_batch") req={...req,values:{...row,student:ids}};
+          else if(ids.length===1) req={...req,values:{...row,student:ids[0]}};
+          else throw new Ask("Select one student for this change, or use a batch move for the whole list.");
+        }
         const values = Array.isArray(req.values) ? req.values : [req.values];
         if ((ctx.tainted || ctx.attachments?.length) && values.length > 1)
           return { kind: "error", message: "Prepare one change per call so each can be checked and confirmed separately." };
