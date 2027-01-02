@@ -1,7 +1,9 @@
 import { and, eq, sql } from "drizzle-orm";
 import { createTestDb } from "@/db";
 import { DEMO_IDS as ids } from "@/db/seed";
-import { batches, questions, subjects } from "@/db/schema";
+import { batches, enrolments, offlineMarks, questions, students, subjects } from "@/db/schema";
+import { recordPayment } from "@/server/fees";
+import { addDays, todayIST } from "@/lib/money";
 import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope } from "@/server/scope";
 import { setSwitch } from "@/server/ai/service";
@@ -10,7 +12,7 @@ export const roles = { owner: ids.owner, teacher: ids.teacherMath, student: ids.
 type Role = keyof typeof roles;
 type Task = { role: Role; question: string; expected: (string | number)[]; format?: string; count?: number; key?: boolean; page?: string; preview?: boolean };
 
-export async function fixture() {
+export async function fixture(round = 1) {
   const db = await createTestDb("multi");
   const scope = async (role: Role) => makeScope((await loadAuthedUser(db, roles[role]))!);
   const owner = await scope("owner");
@@ -19,6 +21,22 @@ export async function fixture() {
   await db.execute(sql`insert into user_branches(user_id,branch_id) values (${ids.parent},${ids.geeta}) on conflict do nothing`);
   await db.update(batches).set({ name: "SSC Morning" }).where(eq(batches.id, ids.batchGnMaths10));
   const [subject] = await db.select().from(subjects).where(and(eq(subjects.programmeId, ids.progJunior), eq(subjects.name, "Maths")));
+  if (round === 2) {
+    const [enrolment] = await db.select().from(enrolments).where(eq(enrolments.studentId, ids.stuDemo));
+    await recordPayment(db, owner, { enrolmentId: enrolment.id, amountPaise: 137500, mode: "cash", receivedOn: addDays(todayIST(), -12) });
+    await db.update(students).set({ name: "Milan Example" }).where(eq(students.id, ids.stuKabir));
+    await db.update(students).set({ name: "Milan Example" }).where(eq(students.id, ids.stuMeera));
+    await db.insert(offlineMarks).values([63, 47].map((n,i) => ({
+      batchId: ids.batchGnMaths10, studentId: ids.stuDemo, recordedBy: ids.teacherMath,
+      test: i ? "Indigo" : "Amber", score: n * 100, maximum: 8000, takenOn: addDays(todayIST(), i ? -18 : -9),
+    })));
+    const [reasoning] = await db.insert(subjects).values({ programmeId: ids.progJunior, name: "Reasoning" }).returning();
+    await db.insert(questions).values(Array.from({ length: 10 }, (_, i) => ({
+      branchId: ids.geeta, subjectId: reasoning.id, chapter: "Sequences", type: "mcq_single" as const,
+      body: `Continue the sequence ${i+2}, ${i+5}, ${i+8}, ...`, options: [0,1,2,3].map(j => String(i+11+j-i%4)),
+      answer: { options: [i%4] }, explanation: "Add three each time.",
+    })));
+  }
   await db.insert(questions).values(Array.from({ length: 10 }, (_, i) => {
     const total = 120 + i * 20;
     const value = total / 5;
@@ -46,7 +64,8 @@ export async function fixture() {
     group by s.id,b.id,e.id order by s.name`);
   const bank = await rows<{body:string; correct:string; letter:string}>(sql`select body,
     options->>((answer->'options'->>0)::int) as correct,chr(65+(answer->'options'->>0)::int) as letter
-    from questions where chapter='Percentages' and branch_id=${ids.geeta} and subject_id=${subject.id}`);
+    from questions where branch_id=${ids.geeta} and ((chapter='Percentages' and subject_id=${subject.id})
+      or (${round}=2 and chapter='Sequences' and body like 'Continue the sequence %'))`);
   const pupil = roster.find(r => r.name === "Demo Student")!;
   const { total, paid, balance, batch, capacity } = pupil;
   const names = roster.map(r => r.name);
@@ -83,5 +102,26 @@ export async function fixture() {
   task("parent","Check what my child paid and owes, then open my fee page.",[paid,balance],undefined,{page:"/parent/fees"});
   task("owner","Check SSC Morning capacity, then prepare a Rs 75 expense for chalk for the centre. Leave it for confirmation.",[capacity],undefined,{preview:true});
   task("teacher","Compare capacity to current enrolment for SSC Morning. Put both and the number of empty seats in a Word file.",[capacity,roster.length,capacity-roster.length],"docx");
+  if (round === 2) {
+    const [attendance] = await rows<{held:number; absent:number}>(sql`select count(*)::int held, count(*) filter(where x.code='absent')::int absent
+      from attendance_sheets s left join attendance_exceptions x on s.id=x.sheet_id and x.student_id=${ids.stuDemo}
+      where s.batch_id=${ids.batchGnMaths10}`);
+    const marks = await rows<{test:string; score:number; date:string}>(sql`select test,score/100 as score,taken_on::text as date from offline_marks
+      where student_id=${ids.stuDemo} order by taken_on desc`);
+    const [receipt] = await rows<{amount:number; date:string}>(sql`select amount_paise/100 as amount,received_on::text as date
+      from payments where student_id=${ids.stuDemo} order by received_on desc limit 1`);
+    const [test] = await rows<{score:number}>(sql`select a.score_hundredths/100 as score from attempts a join tests t on t.id=a.test_id
+      where student_id=${ids.stuDemo} and t.title='Algebra Unit Test 1'`);
+    task("teacher","Create one SSC Morning PDF question bank paper with 10 Maths Percentages and 10 Reasoning Sequences questions. Include a separate answer key.",[],"pdf",{count:20,key:true});
+    task("owner","Give me the full status report for Demo Student in both PDF and Word, including attendance, marks and fees.",[batch,paid,balance,"attendance","Algebra Unit Test 1",test.score],"pdf");
+    task("owner","Which school is Aarav Demo Sharmu from?",[]);
+    task("owner","What is Milan Example's remaining fee?",[]);
+    task("owner","Make it shorter. Just what he has paid and what he still owes.",[paid,balance]);
+    task("teacher","What scores were recorded for the offline test called Saffron in SSC Morning?",[]);
+    task("owner","Show Demo Student's offline marks for Amber and Indigo, with the test dates.",marks.flatMap(m=>[m.test,m.score,m.date]));
+    task("student","How many classes did I miss out of how many recorded lessons across all dates?",[attendance.absent,attendance.held]);
+    task("student","What did I score on Algebra Unit Test 1?",[test.score]);
+    task("parent","When was my child's most recent payment and how much was it?",[receipt.date,receipt.amount]);
+  }
   return { db, scope, tasks, bank, roster };
 }
