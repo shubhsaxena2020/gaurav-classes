@@ -87,11 +87,16 @@ it("keeps the latest receipt, discount and absence distinct from cumulative figu
   ] } });
   const desk=await as(pilotAccounts[1].id);
   const report=await call("person_report",{name:"Aditi Tiwari"},desk);
-  expect(report.model).toMatchObject({highlights:{latest_receipt:{amount_rupees:1000,mode:"upi"},discount_rupees:0}});
+  expect(report.model).toMatchObject({highlights:{latest_receipt:{receipt:expect.stringMatching(/^GC-\d+$/),amount_rupees:1000,mode:"upi"},discount_rupees:0}});
   const teacher=await as(teachers[0].id);
   const absence=await read("attendance",{...filter("student","Aditi Tiwari"),period:"till_date"},teacher);
+  const [own] = execRows<{ latest: string | null }>(await db.execute(sql`
+    select max(h.sheet_date)::text latest from attendance_sheets h join attendance_exceptions x on x.sheet_id=h.id
+    join students s on s.id=x.student_id where h.counts and x.code='absent' and s.name='Aditi Tiwari' and h.marked_by=${teacher.scope.userId}`));
   expect((await call("person_report",{name:"Aditi Tiwari"},teacher)).model)
-    .toMatchObject({highlights:{latest_absence:absence.rows.filter(r=>r.absent).map(r=>r.date).sort().at(-1) ?? null}});
+    .toMatchObject({highlights:{latest_absence:absence.rows.filter(r=>r.absent).map(r=>r.date).sort().at(-1) ?? null,
+      latest_absence_marked_by_you:own.latest}});
+  expect(released.model).not.toHaveProperty("highlights.latest_absence_marked_by_you");
 });
 
 it("uses the assigned weekly slots, unit counts, assignment dates and instructions",async()=>{

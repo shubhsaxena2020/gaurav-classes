@@ -76,6 +76,9 @@ export const fileSpec = z.strictObject({
       new_questions: unused(z.array(z.strictObject({ question: z.string().trim().min(1).max(600), options: z.array(z.string().trim().min(1).max(200)).length(4),
         answer: z.enum(["A", "B", "C", "D"]), explanation: z.string().trim().max(600) })).min(1).max(50))
         .describe("A student's practice paper only: questions you write yourself on the topic (put the topic in bank.chapter and the total in bank.count). The file takes questions already released to the student first, fills the rest with these and puts the answers on a separate page.") }),
+    z.strictObject({ type: z.literal("exercise"), items: z.array(z.strictObject({ question: z.string().trim().min(5).max(700),
+      options: unused(z.array(z.string().max(200)).max(6)), answer: z.string().trim().min(1).max(600) })).min(1).max(50) })
+      .describe("Practice questions you write yourself, each with its answer and working. The answers are printed apart in a key. Use it for every made-up sum or quiz. Never for the centre's records or figures."),
     z.strictObject({ type: z.literal("page_break") }),
     z.strictObject({ type: z.literal("speaker_notes"), text: z.string().trim().min(1).max(1500) }).describe("PowerPoint only: what the presenter says on the slide made by the blocks just before this one"),
   ])).min(1).max(200),

@@ -174,7 +174,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
       const fees = rows.map(r => r.fee);
       const overdue = sum(fees.map(r => r.overdue), "rupees");
       const latest=transactions.find(r=>r.kind==="payment");
-      highlights.latest_receipt=latest ? {date:latest.date,amount_rupees:latest.received,mode:latest.mode} : null;
+      highlights.latest_receipt=latest ? {receipt:latest.receipt,date:latest.date,amount_rupees:latest.received,mode:latest.mode} : null;
       highlights.discount_rupees=fees.length ? sum(fees.map(r=>r.discount),"rupees") : null;
       if(fees.length) highlights.discount_applied=fees.some(r=>r.discount>0);
       highlights.original_schedule=rows.flatMap(r=>r.instalments.map(({batch,date,amount})=>({batch,date,amount})));
@@ -198,6 +198,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     table("Absences, latest first", days.filter(d => d.absent), "date batch");
     const scores = exams.marks.sort(order);
     highlights.latest_absence=days.find(d=>d.absent)?.date ?? null;
+    if (scope.role === "teacher") highlights.latest_absence_marked_by_you = days.find(d => d.marked_absent_by_me)?.date ?? null;
     highlights.attendance = months.slice(0, 12);
     highlights.tests = scores.slice(0, 3).map(({ date, test, duration_minutes, questions, score, maximum, correct, wrong, skipped, rank, participants }) => ({ date, test, duration_minutes, questions, score, maximum, correct, wrong, skipped, rank, participants }));
     stats(linked ? "Released tests" : "Tests taken", scores.length);

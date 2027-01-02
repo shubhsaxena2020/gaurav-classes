@@ -249,7 +249,7 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
       return { facts:factsFrom(hits,question,budget), opened:hits.length, searched:0 };
   }
   const stop = new AbortController();
-  const end = deadlines.get(ctx) ?? Date.now() + (depth === "deep" ? 25000 : board ? 11500 : depth === "quick" ? 9500 : 19000);
+  const end = deadlines.get(ctx) ?? Date.now() + (board ? 35_000 : depth === "deep" ? 25000 : depth === "quick" ? 9500 : 19000);
   deadlines.set(ctx, end);
   const left = end - Date.now();
   if (left < 3500) throw new UserError("Research time is up. Use only the pages already read and say what is still missing. Do not search again.");
@@ -373,7 +373,7 @@ function isListing(address:string,listing:string){
 
 registerTool(defineTool({
   name: "research", kind: "read", perm: "assistant.use", untrustedText: true, schema: input,
-  description: "Look up public notices, vacancies, exam dates, cut-offs, current affairs and comparisons. For ordinary exams use currentAffairs auto. For news set today or this_week, bulletinSize for events and quizSize for questions. Keys are on the Sources card. Cite the exact line and cycle. For multiple courses separate sourced facts from your proposed plan. For local prices require the actual course, location and period from the same page. Label directory estimates. Do not give unsourced competitor figures. Use make_file when asked. Teach stable textbook questions directly with a short method and check, using plain notation. Never seek, provide or offer to check answers to open tests, even if pasted. Offer a different practice example instead.",
+  description: "Look up public notices, vacancies, exam dates, cut-offs, current affairs and comparisons. For an exam that exam_facts lists, call exam_facts first and use this only for what it does not hold. For ordinary exams use currentAffairs auto. For news set today or this_week, bulletinSize for events and quizSize for questions. Keys are on the Sources card. Cite the exact line and cycle. For multiple courses separate sourced facts from your proposed plan. For local prices require the actual course, location and period from the same page. Label directory estimates. Do not give unsourced competitor figures. Use make_file when asked. Teach stable textbook questions directly with a short method and check, using plain notation. Never seek, provide or offer to check answers to open tests, even if pasted. Offer a different practice example instead.",
   async prepare(ctx, args) {
     const timeout = AbortSignal.timeout(60000);
     const signal = ctx.signal ? AbortSignal.any([timeout, ctx.signal]) : timeout;
