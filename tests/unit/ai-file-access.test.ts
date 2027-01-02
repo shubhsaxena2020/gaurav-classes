@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb, type DB } from "@/db";
-import { agentWork, aiChatMessages, enrolments, students, testQuestions, tests as exams } from "@/db/schema";
+import { createPending, confirmPending } from "@/server/ai/agent/pending";
+import { questions, subjects, agentWork, aiChatMessages, enrolments, students, testQuestions, tests as exams } from "@/db/schema";
 import { DEMO_IDS } from "@/db/seed";
 import { loadAuthedUser } from "@/server/auth-core";
 import { makeScope, type Scope } from "@/server/scope";
@@ -11,7 +12,8 @@ import { attachment, saveAttachment } from "@/server/ai/agent/files";
 import { toolByName, toolDefs } from "@/server/ai/agent/tools";
 import { WorkResults } from "@/server/ai/agent/work";
 import { findFiles } from "@/server/ai/agent/documents/history";
-import { startReports, reportsPage, runReports } from "@/server/ai/agent/documents/bulk";
+import * as printer from "@/server/ai/agent/documents/pdf";
+import { startReports, reportsPage, runReports, singleStudent } from "@/server/ai/agent/documents/bulk";
 import { download } from "@/server/ai/agent/documents/download";
 import { letterhead, saveLetterhead } from "@/server/ai/agent/documents/letterhead";
 import { createFile } from "@/server/ai/agent/documents/store";
@@ -25,7 +27,7 @@ import { fileSpec, resolveSpec } from "@/server/ai/agent/documents/spec";
 import { strFromU8, unzipSync } from "fflate";
 import { listTests } from "@/server/tests";
 import { GET } from "@/app/api/assistant/files/[id]/route";
-import { getUser } from "@/lib/auth";
+import { AuthzError } from "@/lib/errors";
 import { getDb } from "@/db";
 import { assistantContext } from "@/server/ai/agent/request";
 import { anotherSetAction, exportReportAction, onlineDraftAction, remakeFileAction } from "@/server/ai/agent/documents/action";
@@ -33,7 +35,7 @@ import { replay } from "@/server/ai/agent/documents/replay";
 import { Workbook } from "exceljs";
 import { retainExample } from "@/server/ai/agent/documents/workbook";
 
-vi.mock("@/lib/auth", async importOriginal => ({ ...await importOriginal<typeof import("@/lib/auth")>(), getUser: vi.fn() }));
+vi.mock("next/server", async importOriginal => ({ ...await importOriginal<typeof import("next/server")>(), after: vi.fn() }));
 vi.mock("@/db", async importOriginal => ({ ...await importOriginal<typeof import("@/db")>(), getDb: vi.fn() }));
 vi.mock("@/server/ai/agent/request", () => ({ assistantContext: vi.fn() }));
 
@@ -65,11 +67,78 @@ describe("private assistant downloads", () => {
     await expect(findFiles(ctx(owner), "fee list", day, day)).rejects.toThrow(/No available/);
   });
 
+  it("reopens 200 cards and resumes a 60-page handout after a page 40 failure without reprinting earlier sheets", async () => {
+    const pages = Array.from({ length: 60 }, (_, i) => {
+      const a = i % 8 + 2, b = Math.floor(i / 8) + 2, x = i + 3, c = a * x + b;
+      return [{ type: "heading" as const, text: "Practice " + (i + 1) + " · Solve " + a + "x + " + b + " = " + c },
+        { type: "paragraph" as const, text: "Subtract " + b + " from both sides. That leaves " + a + "x = " + (c - b) + ". Divide both sides by " + a + " to get x = " + x + "." },
+        { type: "paragraph" as const, text: "Check by substitution. " + a + " × " + x + " + " + b + " = " + c + "." },
+        { type: "paragraph" as const, text: "Try it yourself. What happens to x if you add " + a + " to the right side?" },
+        { type: "list" as const, items: Array(8).fill("______________________________________________________________") }];
+    });
+    const docs = [
+      { title: "Linear equations", date: "28 Dec 2026", blocks: pages.flatMap((p, i) => i ? [{ type: "page_break" as const }, ...p] : p) },
+      { title: "Student ID cards", date: "28 Dec 2026", blocks: [], print: { pages: [], landscape: false, framed: false,
+        ids: Array.from({ length: 200 }, (_, i) => ["Sample student " + (i + 1), "Maths", "Roll " + (i + 1)]) } },
+    ];
+    const render = printer.pdf;
+    const printed: number[] = [];
+    let fail = true;
+    const spy = vi.spyOn(printer, "pdf").mockImplementation(async doc => {
+      if (doc.pageNumber === 40 && fail) { fail = false; throw Error("interrupted"); }
+      if (doc.pageNumber) printed.push(doc.pageNumber);
+      return render(doc);
+    });
+    try {
+      for (const [i, doc] of docs.entries()) {
+        printed.length = 0;
+        const card = await createFile(ctx(owner), doc, "pdf");
+        const id = card.href.split("/").pop()!, count = i ? 25 : 60;
+        const status = async () => (await reportsPage(db, owner, id, null))!.text();
+        expect(await status()).toContain("0 of " + count);
+        expect(await reportsPage(db, teacher, id, null)).toBeNull();
+        expect((await reportsPage(db, owner, id, null, "stop"))?.status).toBe(303);
+        await runReports(db, id, owner.userId);
+        expect(await status()).toContain("Paused");
+        await reportsPage(db, owner, id, null, "continue");
+        await runReports(db, id, owner.userId);
+        if (!i) {
+          expect(await status()).toContain("39 of 60 pages ready · Paused");
+          expect(await reportsPage(db, owner, id, "all")).toBeNull();
+          await reportsPage(db, owner, id, null, "continue");
+          await runReports(db, id, owner.userId);
+        }
+        expect(await status()).toContain("Download PDF");
+        expect(printed).toEqual(Array.from({ length: count }, (_, j) => j + 1));
+        const pdf = await (await reportsPage(db, owner, id, "all"))!.arrayBuffer();
+        expect((await (await import("pdf-lib")).PDFDocument.load(pdf)).getPageCount()).toBe(count);
+        expect(await (await download(db, owner, id, false))!.arrayBuffer()).toEqual(pdf);
+      }
+    } finally {
+      spy.mockRestore();
+    }
+  }, 90000);
+  it("omits the fee section for an enrolment with no agreement, even with database zero defaults", async () => {
+    const branchId = DEMO_IDS.geeta;
+    const [student] = await db.insert(students).values({ branchId, name: "Practice learner", phone: "9000008899" }).returning();
+    const [row] = await db.insert(enrolments).values({ branchId, studentId: student.id,
+      batchId: DEMO_IDS.batchGnMaths10, joinedOn: "2026-12-01" }).returning();
+    try {
+      const page = () => singleStudent(ctx(owner), student.id).then(doc => JSON.stringify(doc.blocks));
+      expect(await page()).not.toContain("Fee account");
+      await db.update(enrolments).set({ baseFeePaise: 100000, discountPaise: 100000 }).where(eq(enrolments.id, row.id));
+      expect(await page()).toContain("Fee account");
+    } finally {
+      await db.delete(enrolments).where(eq(enrolments.id, row.id));
+      await db.delete(students).where(eq(students.id, student.id));
+    }
+  });
+
   it("restores paused report progress for the owner alone", async () => {
     await expect(startReports(ctx(teacher))).rejects.toThrow();
     const link = await startReports(ctx(owner));
     const id = link.href.split("/").pop()!;
-    vi.mocked(getUser).mockResolvedValue({ ...(await loadAuthedUser(db, owner.userId))!, sessionId: "demo" });
+    vi.mocked(assistantContext).mockResolvedValue({ ...ctx(owner), child: undefined });
     expect((await get(id)).headers.get("content-type")).toBe("application/pdf");
     expect(await (await get(id, "?view=1")).text()).toContain("reports ready");
     expect((await get(id, "?batch=0")).status).toBe(404);
@@ -115,6 +184,26 @@ describe("private assistant downloads", () => {
       title: "List", format: "xlsx", blocks: [{ type: "table", ref: "R1" }],
     })).rejects.toThrow(/full batch name/);
   });
+  it("uses the uploaded headings and scoped rows even when the read selected fewer columns", async () => {
+    const book = new Workbook(), sheet = book.addWorksheet("Fees");
+    sheet.addRows([["Centre register"], ["Student", "Balance"], ["Former enrolment", 900]]);
+    const bytes = new Uint8Array(await book.xlsx.writeBuffer());
+    const upload = await saveAttachment(db, owner, new File([bytes], "fees.xlsx"));
+    const results = new WorkResults(), query = toolByName("query_data")!;
+    await query.prepare({ ...ctx(owner), results }, query.schema.parse({ dataset: "fees", columns: ["student"] }));
+    const card = await makeFile({ ...ctx(owner), results, attachments: [upload.id] }, fileSpec.parse({
+      title: "Fees", format: "xlsx", example: { replace: true, header: 1 }, blocks: [{ type: "table", ref: "R1", columns: ["student"] }],
+    }));
+    const response = await download(db, owner, card.href.split("/").pop()!, false);
+    const copy = new Workbook();
+    await copy.xlsx.load(await response!.arrayBuffer());
+    const out = copy.worksheets[0];
+    expect(out.getCell("A1").value).toBe("Centre register");
+    expect(out.getCell("A3").value).not.toBe("Former enrolment");
+    expect(out.getCell("B3").value).toBeTypeOf("number");
+    expect(out.rowCount).toBe(results.get("R1")!.rows.length + 2);
+  });
+
   it("fills only blank cells under the selected headings and leaves formulas, styles and other sheets intact", async () => {
     const book = new Workbook(), sheet = book.addWorksheet("Register", { pageSetup: { orientation: "landscape" } });
     sheet.getRow(3).values = ["Balance", "Student name", "Bus route", "Double"];
@@ -204,6 +293,10 @@ describe("private assistant downloads", () => {
     expect(first.card.href).not.toBe(revised.card.href);
     expect(revised.card.title).toContain("Added phone");
     expect(revised.card.name).toContain("Sorted by amount");
+    const thread = { ...ctx(owner), fileIds: [revised.card.href.split("/").pop()!, first.card.href.split("/").pop()!] };
+    const undo = await file.prepare(thread, file.schema.parse({ edit: { undo: true } }));
+    expect(undo).toMatchObject({ kind: "answer", card: { href: first.card.href } });
+    expect((await replay(thread, undefined, "Fees.xlsx")).spec.format).toBe("xlsx");
     const restricted = { ...ctx(owner), fileIds: [first.card.href.split("/").pop()!] };
     expect((await replay(restricted, undefined, "Fees")).spec.format).toBe("xlsx");
     await expect(replay(restricted, undefined, "Attendance")).rejects.toThrow();
@@ -225,7 +318,75 @@ describe("private assistant downloads", () => {
       blocks: [{ type: "paragraph", text: "Received ₹500" }, { type: "fields", labels: ["Name"] },
         { type: "blank_table", caption: "Payment", columns: ["Date", "Mode"], rows: 2 }, { type: "signatures", labels: ["Received by"] }] });
     expect(draft.title).toContain("Please check the wording");
-    expect(await file.prepare(ctx(owner), file.schema.parse({ edit: {}, format: "pdf" }))).toMatchObject({ card: { format: "pdf" } });
+    expect(await file.prepare(ctx(owner), file.schema.parse({ edit: {}, format: "pdf", complete: true }))).toMatchObject({ card: { format: "pdf" }, model: { complete: true } });
+  });
+  it("uses the requested difficulty for each bank section", async () => {
+    const { selectBank } = await import("@/server/ai/agent/documents/bank");
+    const [maths] = (await db.select().from(subjects).where(eq(subjects.programmeId, DEMO_IDS.progJunior))).filter(s => s.name === "Maths");
+    const chapter = "Level selection";
+    await db.insert(questions).values((["easy","medium","hard"] as const).map((difficulty,i) => ({
+      branchId: DEMO_IDS.geeta, subjectId: maths.id, type: "mcq_single" as const, chapter, difficulty,
+      body: "Solve x + " + (i+1) + " = 8.", options: ["7","6","5","3"], answer: { options: [i] }, explanation: "Subtract the constant."
+    })));
+    const paper = await selectBank(ctx(owner), { batch: DEMO_IDS.batchGnMaths10, difficulty: "medium",
+      sections: [{subject:"Maths",chapter,count:1},{subject:"Maths",chapter,count:1,difficulty:"hard"}] }, {});
+    expect(paper.questions.map(q=>q.body)).toEqual(["Solve x + 2 = 8.","Solve x + 3 = 8."]);
+  });
+  it("rejects a repeated shortage stem across sections even if both independent checks passed", async () => {
+    const item = { type: "numeric" as const, body: "What is 7 plus 6?", numericAnswer: 13,
+      explanation: "Add the numbers.", options: [], difficulty: "easy" as const, topic: "Addition",
+      difficultyReason: "One addition", basedOn: [] };
+    const spy = vi.spyOn(generation, "writeShortages").mockResolvedValueOnce([[item], [{ ...item, body: " WHAT is 7  plus 6? " }]]);
+    try {
+      await expect(loadPaper(ctx(teacher), { type: "questions", bank: { batch: DEMO_IDS.batchGnMaths10,
+        sections: ["Addition A", "Addition B"].map(chapter => ({ subject: "Maths", chapter, count: 1 })) } }))
+        .rejects.toThrow("same stem");
+    } finally { spy.mockRestore(); }
+  });
+
+  it("keeps both 100-question sets, marking keys, solutions and confirmed online picks together", async () => {
+    vi.mocked(assistantContext).mockResolvedValue({ db, scope: owner, child: undefined, ip: "" });
+    const [maths] = (await db.select().from(subjects).where(eq(subjects.programmeId, DEMO_IDS.progJunior))).filter(s => s.name === "Maths");
+    const chapters = ["Linear equations with constants", "Linear equations with brackets"];
+    const bank = Array.from({ length: 100 }, (_, i) => {
+      const a = i % 8 + 2, b = Math.floor(i / 8) + 2, x = (i * 7) % 29 + 2;
+      const rhs = i < 50 ? a * x + b : a * (x + b);
+      const body = "Solve " + (i < 50 ? a + "x + " + b : a + "(x + " + b + ")") + " = " + rhs + ".";
+      const options = [x + 1, x - 1, x, x + 2].map(v => "x = " + v);
+      const explanation = i < 50 ? "Subtract " + b + " to get " + a + "x = " + (rhs - b) + ". Divide by " + a + "."
+        : "Divide by " + a + " to get x + " + b + " = " + (rhs / a) + ". Subtract " + b + ".";
+      return { branchId: DEMO_IDS.geeta, subjectId: maths.id, type: "mcq_single" as const, chapter: chapters[Number(i >= 50)],
+        body, options, answer: { options: [2] }, explanation: explanation + " So x = " + x + "." };
+    });
+    await db.insert(questions).values(bank);
+    const context = { ...ctx(owner), results: new WorkResults() };
+    const extras: unknown[] = [];
+    const card = await makeFile({ ...context, emit: e => { if (e.type === "card") extras.push(e.card); } },
+      { title: "Linear equations", format: "pdf", blocks: [{ type: "questions", sets: ["A", "B"], with_answers: true,
+        solutions: "separate", bank: { batch: DEMO_IDS.batchGnMaths10, minutes: 90,
+          sections: chapters.map(chapter => ({ subject: "Maths", chapter, count: 50, marks: 2, negative: .5 })) } }] });
+    if (!("answerKey" in card)) throw Error("No key");
+    expect(extras).toMatchObject([{ type: "file", title: "Worked solutions" }]);
+    expect(card.answerKey.title).toBe("Answer key");
+    const id = card.href.split("/").pop()!;
+    const draft = await onlineDraftAction(id, new Date(Date.now() + 86400000).toISOString(), new Date(Date.now() + 172800000).toISOString());
+    if (!("testId" in draft)) throw Error(draft.error);
+    const [test] = await db.select().from(exams).where(eq(exams.id, draft.testId));
+    expect(test.status).toBe("draft");
+    const picks = await db.select().from(testQuestions).where(eq(testQuestions.testId, test.id)).orderBy(testQuestions.ord);
+    expect(picks).toHaveLength(100);
+    expect(picks.every(q => q.marks === 200 && q.negative === 50)).toBe(true);
+    expect(picks.map(q => q.body).sort()).toEqual(bank.map(q => q.body).sort());
+    const preview = await toolByName("publish_test")!.prepare(context, { test: test.title });
+    if (preview.kind !== "preview") throw Error(JSON.stringify(preview));
+    const pending = await createPending(db, owner, "publish_test", preview.payload, preview.preview);
+    expect((await db.select().from(exams).where(eq(exams.id, test.id)))[0].status).toBe("draft");
+    const confirmed = await confirmPending(db, owner, pending.actionId);
+    expect(confirmed).toMatchObject({ ok: true });
+    expect((await db.select().from(exams).where(eq(exams.id, test.id)))[0].status).toBe("published");
+    await db.delete(exams).where(eq(exams.id, draft.testId));
+    await db.delete(questions).where(eq(questions.chapter, chapters[0]));
+    await db.delete(questions).where(eq(questions.chapter, chapters[1]));
   });
   it("reuses the exact bank selection, supports another set and saves a hidden online draft", async () => {
     const context = { ...ctx(owner), results: new WorkResults() };
@@ -294,12 +455,11 @@ describe("private assistant downloads", () => {
     expect(JSON.stringify(r.model)).not.toContain("Example Student");
     expect(r.card.previewHref).toBe(r.card.href + "?view=1");
     const id = r.card.href.split("/").pop()!;
-    vi.mocked(getUser).mockResolvedValue(null);
+    vi.mocked(assistantContext).mockRejectedValue(new AuthzError());
     expect((await get(id)).status).toBe(404);
-    const signIn = async (id: string) => vi.mocked(getUser).mockResolvedValue({ ...(await loadAuthedUser(db, id))!, sessionId: "demo" });
-    await signIn(teacher.userId);
+    vi.mocked(assistantContext).mockResolvedValue({ ...ctx(teacher), child: undefined });
     expect((await get(id)).status).toBe(404);
-    await signIn(owner.userId);
+    vi.mocked(assistantContext).mockResolvedValue({ ...ctx(owner), child: undefined });
     expect((await get("invalid")).status).toBe(404);
     const res = await get(id, "?view=1");
     expect(res.headers.get("Content-Type")).toBe("application/pdf");
@@ -334,13 +494,13 @@ describe("private assistant downloads", () => {
       expect((await load()).equals(initial)).toBe(true);
       await db.update(enrolments).set({ status: "dropped" }).where(eq(enrolments.id, membership.id));
       expect((await load()).equals(initial)).toBe(true);
-      vi.mocked(getUser).mockResolvedValue({ ...(await loadAuthedUser(db, teacher.userId))!, sessionId: "demo" });
+      vi.mocked(assistantContext).mockResolvedValue({ ...ctx(teacher), child: undefined });
       await setSwitch(db, owner, DEMO_IDS.geeta, "assistant", false);
       const denied = await get(key);
       expect(denied.status).toBe(404);
       expect(await denied.text()).toContain("no longer have access");
     } finally {
-      vi.mocked(getUser).mockResolvedValue(null);
+      vi.mocked(assistantContext).mockRejectedValue(new AuthzError());
       await setSwitch(db, owner, DEMO_IDS.geeta, "assistant", true);
       await db.update(enrolments).set({ status: membership.status }).where(eq(enrolments.id, membership.id));
       await db.update(students).set({ name: person.name }).where(eq(students.id, id));
@@ -512,6 +672,14 @@ describe("private assistant downloads", () => {
     const t = tests.find(t => t.questions > 0)!;
     const p = await loadPaper(ctx(teacher), { type: "questions", test: t.title });
     expect(p.questions).toHaveLength(t.questions);
+    const [first, ...rest] = t.title.split(" ");
+    const split = await loadPaper(ctx(teacher), { type: "questions", batch: t.batchName + " " + first, test: rest.join(" ") || first });
+    expect(split.title).toBe(p.title);
+    const combined = t.batchName + " " + t.title;
+    const overlap = t.batchName.split(" ").at(-1) + " " + first;
+    expect((await loadPaper(ctx(teacher), { type: "questions", batch: overlap, test: combined })).title).toBe(p.title);
+    await expect(loadPaper(ctx(teacher), { type: "questions", batch: "Unknown batch", test: combined })).rejects.toThrow(/saved test/);
+    await expect(loadPaper(ctx(teacher), { type: "questions", batch: "Unknown batch", test: t.title })).rejects.toThrow(/saved test/);
     expect(p.questions.every(q => !q.solution)).toBe(true);
     const key = await loadPaper(ctx(teacher), { type: "questions", test: t.id, key_only: true });
     expect(key.questions.every(q => !!q.solution)).toBe(true);

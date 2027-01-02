@@ -1,13 +1,14 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
+
 /**
  * The one seam between the app and a language model. The app only ever calls AiProvider.complete(); which model
  * answers is configuration:
- *  - AI_BASE_URL + AI_API_KEY + AI_MODEL all set: any OpenAI-compatible chat-completions server. Optional AI_EXTRA_HEADERS (JSON object)
- *    adds headers such as OpenCode Go's required {"x-opencode-session":"gaurav-classes"}.
+ *  - AI_BASE_URL + AI_API_KEY + AI_MODEL all set: any OpenAI-compatible chat-completions server.
  *  - none set: the deterministic demo provider (canned, realistic drafts), but only outside production or with AI_PROVIDER=demo;
  *    a production process that lost its variables fails with a clear message instead of handing out canned drafts.
  *  - only some set: "misconfigured", which fails with a clear message instead of guessing.
  * No key lives in the repository; it is read from the environment only.
- * Every request sends "stream": false: the 9Router gateway answers an unspecified stream flag with an empty or SSE body.
  */
 export type AiFeature = "fee_reminder" | "mcq_generator" | "assistant" | "test_generator";
 
@@ -83,17 +84,60 @@ export function parseExtraHeaders(raw: string | undefined): Record<string, strin
 export const expandHeaders = (h: Record<string, string> | undefined, feature: string): Record<string, string> =>
   Object.fromEntries(Object.entries(h ?? {}).map(([k, v]) => [k, v.replaceAll("{feature}", feature)]));
 
+export const GO_BASE = "https://opencode.ai/inference/go/openai/v1";
+export const directGo = (base: string) => base.replace(/\/+$/, "") === GO_BASE;
+export const goSession = new AsyncLocalStorage<string>();
+
+/**
+ * A model that trains on requests is used only where AI_SAMPLE_DATA=1 says every record is invented (a local demo or the hosted demo).
+ * The centre's own production project is refused whatever the setting says.
+ */
+export function modelAllowed(env: NodeJS.ProcessEnv, model: string) {
+  return model !== "iceman-contributor-free" || (directGo(env.AI_BASE_URL ?? "") &&
+    env.AI_SAMPLE_DATA === "1" && env.VERCEL_PROJECT_PRODUCTION_URL !== "gaurav-classes.vercel.app");
+}
+
+/** Leaves out every model that may not see this data, so a refused main model gives way to the spare. Null when neither may be used. */
+export function allowedModels(env: NodeJS.ProcessEnv, model: string, spare?: string) {
+  for (const m of new Set([model, spare])) if (m && !modelAllowed(env, m))
+    console.warn(`[ai] Model ${m} refused: it trains on requests and this is not a sample-data setup (AI_SAMPLE_DATA=1 with the direct Go address). Using the spare model.`);
+  const usable = [model, spare].filter((m): m is string => !!m && modelAllowed(env, m));
+  return usable.length ? { model: usable[0], fallback: usable[1] !== usable[0] ? usable[1] : undefined } : null;
+}
+
+/** AI_FALLBACK_MODEL, unless it may not see this data. */
+export const spareFromEnv = () => {
+  const m = process.env.AI_FALLBACK_MODEL;
+  return m && modelAllowed(process.env, m) ? m : undefined;
+};
+
+export function modelHeaders(base: string, extra: Record<string, string> | undefined, feature: string, session = goSession.getStore() ?? randomUUID()) {
+  const headers = expandHeaders(extra, feature);
+  if (directGo(base)) {
+    for (const k of Object.keys(headers)) if (k.toLowerCase() === "x-opencode-session") delete headers[k];
+    headers["x-opencode-session"] = session;
+  }
+  return { "User-Agent": "gaurav-classes-agent/1.0", ...headers };
+}
+
+// Go can deny a training model at the account level even with a valid key.
+export const trainingRefused = (reason: string) => reason.includes("trains on request data");
+
 /** One bounded retry. The same timeout, endpoint and credentials apply to both attempts. */
-export async function postCompletion(fetchImpl: typeof fetch, url: string, init: RequestInit, body: Record<string, unknown>, fallback = process.env.AI_FALLBACK_MODEL) {
+export async function postCompletion(fetchImpl: typeof fetch, url: string, init: RequestInit, body: Record<string, unknown>, fallback = spareFromEnv()) {
   const post = () => fetchImpl(url, { ...init, body: JSON.stringify(body), redirect: "manual", method: "POST" });
   const first = await post();
-  if ((first.status === 429 || first.status >= 500) && fallback && fallback !== body.model) {
+  if (([401, 402, 403, 404, 429].includes(first.status) || first.status >= 500) && fallback && fallback !== body.model) {
     await first.body?.cancel();
     body.model = fallback;
     return post();
   }
   if (first.status === 400 || first.status === 422) {
     const reason = (await first.text()).slice(0, 4096);
+    if (fallback && fallback !== body.model && trainingRefused(reason)) {
+      body.model = fallback;
+      return post();
+    }
     const fields = ["temperature", "max_tokens"].filter(key => key in body && reason.includes(key));
     if (fields.length) {
       for (const key of fields) delete body[key];
@@ -113,7 +157,7 @@ export function openAiCompatible(cfg: { baseUrl: string; apiKey: string; model: 
       const timer = setTimeout(() => ctl.abort(), opts?.timeoutMs ?? 25_000);
       try {
         const res = await postCompletion(fetchImpl, url, {
-          headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(cfg.extraHeaders, req.feature), "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` },
+          headers: { ...modelHeaders(cfg.baseUrl, cfg.extraHeaders, req.feature), "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` },
           signal: ctl.signal,
         }, { model: cfg.model, stream: false, temperature: 0.4, messages: [{ role: "system", content: req.system }, { role: "user", content: req.prompt }] });
         if (isRedirect(res)) throw new AiProviderError("redirect refused");
@@ -143,10 +187,12 @@ export function providerFromEnv(env: NodeJS.ProcessEnv = process.env): AiProvide
   });
   if (env.AI_PROVIDER === "demo") return demoProvider;
   if (baseUrl && apiKey && model) {
-    if (!isSafeBaseUrl(baseUrl)) return broken("misconfigured", "AI_BASE_URL must be https (http is only allowed for localhost)");
+    const use = allowedModels(env, model, env.AI_FALLBACK_MODEL);
+    if (!use) return broken("misconfigured", "the model trains on requests and no spare model is set (see AI_SAMPLE_DATA)");
+    if (!isSafeBaseUrl(baseUrl, env)) return broken("misconfigured", "AI_BASE_URL must be https (http is only allowed for localhost)");
     const extraHeaders = parseExtraHeaders(env.AI_EXTRA_HEADERS);
     if (!extraHeaders) return broken("misconfigured", "AI_EXTRA_HEADERS must be a JSON object of simple header names and string values");
-    return openAiCompatible({ baseUrl, apiKey, model, extraHeaders });
+    return openAiCompatible({ baseUrl, apiKey, model: use.model, extraHeaders });
   }
   if (baseUrl || apiKey || model) return broken("misconfigured", "AI_BASE_URL, AI_API_KEY and AI_MODEL must all be set");
   return env.NODE_ENV === "production" ? broken("unconfigured", "AI is not configured on this server") : demoProvider;

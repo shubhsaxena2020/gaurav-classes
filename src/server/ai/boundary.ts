@@ -106,7 +106,7 @@ export class Boundary {
 
   /** Text on its way to the model. */
   out(text: string): string {
-    return text.replace(this.all, (m, email?: string, phone?: string) => (email ? this.refFor("EMAIL", m) : phone ? this.refFor("PHONE", m) : this.isStaff(m) ? m : this.refFor("STU", this.known.get(key(m)) ?? m.replace(/\s+/g, " "))));
+    return text.replace(this.all, (m, email?: string, phone?: string) => (email ? this.refFor("EMAIL", m) : phone ? this.refFor("PHONE", m) : this.isStaff(m) ? m : this.refFor("STU", this.known.get(key(m)) ?? m.split(/\s+/).map((w) => this.known.get(key(w)) ?? w).join(" "))));
   }
 
   /** Text that came back from the model, with references swapped for the real values (or for neutral words when this run must not restore). */
@@ -150,6 +150,7 @@ export class Boundary {
   /** The model's reply, made real again for this server only. */
   inResult(r: ChatResult): ChatResult {
     return {
+      ...r,
       content: r.content === null ? null : this.in(r.content),
       toolCalls: r.toolCalls.map((c) => {
         let args = c.function.arguments;

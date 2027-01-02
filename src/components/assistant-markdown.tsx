@@ -1,19 +1,26 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Copy } from "lucide-react";
+import { ArrowUpRight, Copy } from "lucide-react";
 import type { Role } from "@/lib/permissions";
 import type { TurnCard } from "@/server/ai/agent/loop";
 import Link from "@/components/ui/link";
-import { allowedPage } from "./assistant-buttons";
+import { Button } from "@/components/ui";
+import { allowedPage, nextButtons } from "./assistant-buttons";
 
 function formula(value: string) {
-  const symbols: Record<string, string> = { times: "×", div: "÷", cdot: "·", pm: "±", pi: "π", leq: "≤", geq: "≥", approx: "≈", "%": "%" };
-  let plain = value.replace(/\\(?:[ ,;:]|qquad\b|quad\b)/g, " ").replace(/\\!/g, "").replace(/\\(?:text|mathrm|mathbf)\{([^{}]*)\}/g, "$1");
-  for (let depth = 0; depth < 8 && /\\(?:[dt]?frac|sqrt)/.test(plain); depth++) {
-    plain = plain.replace(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, "($1) / ($2)").replace(/\\sqrt\{([^{}]+)\}/g, "√($1)");
+  const symbols: Record<string, string> = { times: "×", div: "÷", cdot: "·", pm: "±", pi: "π", leq: "≤", geq: "≥", approx: "≈",
+    equiv: "≡", Rightarrow: "⇒", circ: "°", Omega: "Ω", lambda: "λ", left: "", right: "", "%": "%" };
+  let plain = value.replace(/\\(?:[ ,;:]|qquad\b|quad\b)/g, " ").replace(/\\!/g, "");
+  for (let depth = 0; depth < 8; depth++) {
+    const prior = plain;
+    plain = plain.replace(/\\(?:text|mathrm|mathbf|operatorname|boxed)\{([^{}]*)\}/g, "$1")
+      .replace(/\\[dt]?frac\s*(?:\{([^{}]*)\}|([\da-zA-Z]))\s*(?:\{([^{}]*)\}|([\da-zA-Z]))/g, "($1$2) / ($3$4)")
+      .replace(/\\sqrt\{([^{}]+)\}/g, "√($1)")
+      .replace(/\\pmod\s*(?:\{([^{}]+)\}|(\d+))/g, " (mod $1$2)");
+    if (plain === prior) break;
   }
-  return plain.replace(/\\(times|div|cdot|pm|pi|leq|geq|approx|%)/g, (_, key) => symbols[key])
+  return plain.replace(/\\([a-zA-Z]+|%)/g, (command, key) => Object.hasOwn(symbols, key) ? symbols[key] : command)
     .split(/(\^(?:\{[^{}]+\}|\d+)|_(?:\{[^{}]+\}|\d+))/g)
     .map((part, i) => {
       if (!(i % 2)) return part;
@@ -133,6 +140,15 @@ export function Answer({ text, standalone = false, ...context }: { text: string;
     }
   }
   return <div className="min-w-0 space-y-2 leading-relaxed [overflow-wrap:anywhere]">{blocks}</div>;
+}
+
+export function FollowUps({ role, cards, suggestions, disabled, onPick }: {
+  role: Role; cards: TurnCard[]; suggestions: string[]; disabled: boolean; onPick: (label: string, activity?: string) => void;
+}) {
+  return <div className="flex flex-wrap gap-2">{nextButtons(role, cards, suggestions).map(({ label, href }) =>
+    href ? <Link key={label} className="inline-flex items-center gap-1 rounded-xl border border-line bg-surface px-4 font-semibold" href={href}>{label}<ArrowUpRight size={16} /></Link> :
+    <Button key={label} variant="secondary" className="h-auto min-h-11 whitespace-normal rounded-2xl py-2 text-left" disabled={disabled} onClick={() => onPick(label,
+      label === "Make an Excel file" ? "Making the Excel file" : label === "Make a PDF" ? "Making the PDF" : undefined)}>{label}</Button>)}</div>;
 }
 
 export function CopyAnswer({ content, ...context }: { content: string } & AnswerContext) {

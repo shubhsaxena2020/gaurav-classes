@@ -17,6 +17,7 @@ import { countStudents } from "@/server/stats";
 import { listApprovalQueue } from "@/server/requests";
 import { listRequests } from "@/server/admissions";
 import { feeView, homeFees } from "@/server/family";
+import { calendarPreview } from "@/server/ai/agent/calendar";
 import { viewer } from "@/server/ai/agent/datasets/family";
 import { examRows } from "@/server/ai/agent/datasets/scores";
 import { reportDocument } from "@/server/ai/agent/documents/report";
@@ -36,6 +37,33 @@ beforeAll(async () => {
   ctx = await as(owner.id);
 });
 
+it("delivers a complete scoped report in one call and never exports a suggested name", async () => {
+  for (const [i, delivery] of ["screen", "docx", "pdf", "docx"].entries()) {
+    const actor = await as([owner, ...pilotAccounts.slice(2)][i].id);
+    const tool = toolsFor(actor.scope.role).find(t => t.name === "person_report")!;
+    expect(await tool.prepare(actor, { name: "Aditi Verma", delivery })).toMatchObject({ kind: "clarify" });
+    const result = await tool.prepare(actor, { name: "Aditi Tiwari", delivery });
+    expect(result).toMatchObject({ kind: "answer", summary: expect.any(String),
+      card: delivery === "screen" ? { type: "report", title: "Aditi Tiwari" } : { type: "file", format: delivery } });
+  }
+});
+
+it("withholds answer counts on a held paper, including grouped staff reads",async()=>{
+  const teacher=await as(teachers[0].id), student=await as(pilotAccounts[3].id);
+  const options=filter("test","Accuracy drill");
+  const held=await calendarPreview(db,async tx=>{
+    await tx.execute(sql`update tests set results_published_at=null where title like '%Accuracy drill%'`);
+    const marks=await read("test_results",options,{...teacher,db:tx});
+    const totals=await read("test_results",{...options,measures:[{fn:"sum",column:"wrong"}]},{...teacher,db:tx});
+    const released=await read("results",options,{...student,db:tx});
+    return {marks,totals,released};
+  });
+  expect(held.marks.rows.length).toBeGreaterThan(0);
+  for(const r of held.marks.rows) expect(r).toMatchObject({correct:null,wrong:null,skipped:null});
+  expect(held.totals.rows[0].sum_wrong).toBeNull();
+  expect(held.released.rows).toHaveLength(0);
+});
+
 it("offers separate visible names for a mixed first and last name, never a report", async () => {
   for (const account of pilotAccounts) {
     const actor = await as(account.id);
@@ -47,6 +75,67 @@ it("offers separate visible names for a mixed first and last name, never a repor
     if (["parent", "student"].includes(account.role)) expect(r.options).toHaveLength(1);
     else expect(r.options?.some(o => o.startsWith("Abhishek Verma · teacher"))).toBe(true);
     expect(actor.results!.all()).toEqual([]);
+  }
+});
+
+it("keeps the latest receipt, discount and absence distinct from cumulative figures",async()=>{
+  const parent = await as(pilotAccounts[4].id);
+  const released = await call("person_report", { name: "Aditi Tiwari" }, parent);
+  expect(released.model).toMatchObject({ highlights: { tests: [
+    expect.objectContaining({ duration_minutes: 10, questions: 4 }),
+    expect.objectContaining({ duration_minutes: 10, questions: 4 }),
+  ] } });
+  const desk=await as(pilotAccounts[1].id);
+  const report=await call("person_report",{name:"Aditi Tiwari"},desk);
+  expect(report.model).toMatchObject({highlights:{latest_receipt:{amount_rupees:1000,mode:"upi"},discount_rupees:0}});
+  const teacher=await as(teachers[0].id);
+  const absence=await read("attendance",{...filter("student","Aditi Tiwari"),period:"till_date"},teacher);
+  expect((await call("person_report",{name:"Aditi Tiwari"},teacher)).model)
+    .toMatchObject({highlights:{latest_absence:absence.rows.filter(r=>r.absent).map(r=>r.date).sort().at(-1) ?? null}});
+});
+
+it("uses the assigned weekly slots, unit counts, assignment dates and instructions",async()=>{
+  const teacher=await as(teachers[0].id);
+  expect((await read("timetable",filter("weekday","Tuesday"),teacher)).rows).toHaveLength(3);
+  const tuesday=addDays(today,(9-new Date(today).getUTCDay())%7);
+  const dated=await call("timetable",{date:tuesday,days:1},teacher);
+  expect(dated.model).toMatchObject({regular_lessons:3});
+  expect((dated.model as {batch_count?:number}).batch_count).toBeUndefined();
+  const units=(await read("syllabus",filter("batch","Railway NTPC"),teacher)).rows;
+  expect((await read("syllabus",filter("subject","Railway NTPC","contains"),teacher)).rows).toEqual(units);
+  expect(units.reduce((n,r)=>n+Number(r.covered)+Number(r.pending),0)).toBe(12);
+  const tasks=(await read("homework",{filters:[...filter("batch","SSC Morning").filters,...filter("homework","Percentages revision").filters]},teacher)).rows;
+  expect(tasks[0].date).toBeTruthy();
+  expect((await read("homework",filter("homework","Ratios against"),teacher)).rows[0].instructions).toContain("lose time");
+});
+
+it("agrees on released response counts without sharing other pupils or held answers",async()=>{
+  const teacher=await as(teachers[0].id);
+  const hits=await read("test_results",filter("student","Aditi Tiwari"),teacher);
+  const group=await read("test_results",{...filter("student","Aditi Tiwari"),measures:[{fn:"sum",column:"correct"}]},teacher);
+  for(const a of pilotAccounts.slice(3)){
+    const actor=await as(a.id);
+    const child=await viewer(actor);
+    const expected=execRows(await db.execute(sql`select t.title test,a.correct,a.wrong,a.skipped from attempts a join tests t on t.id=a.test_id
+      where a.student_id=${child.studentId} and a.submitted_at is not null and t.results_published_at is not null and t.ends_at<=${now.toISOString()}`));
+    const fields=["test","correct","wrong","skipped"];
+    const results=await read("results",{columns:fields,ref:"none"},actor);
+    expect(results.rows).toHaveLength(2);
+    expect(results.rows).toEqual(expect.arrayContaining(expected));
+    for(const row of results.rows) expect(hits.rows).toContainEqual(expect.objectContaining(row));
+    expect(group.rows[0].sum_correct).toBe(results.rows.reduce((n,r)=>n+Number(r.correct),0));
+    const plan=await read("timetable",filter("weekday","Friday"),actor);
+    expect(plan.rows[0].duration_minutes).toBeGreaterThan(0);
+    expect((await read("timetable",filter("weekday","Thursday"),actor)).rows[0].subject).toBeTruthy();
+    expect((await read("enrolments",{},actor)).rows[0].date).toBeTruthy();
+    if(a.role==="student") expect((await read("tests",filter("test","Timed practice"),actor)).rows[0].duration_minutes).toBeGreaterThan(0);
+    expect((await read("homework",filter("title","Ratios against"),actor)).rows[0].instructions).toContain("lose time");
+    const schedule=await read("instalments",{},actor);
+    const report=await call("person_report",{name:"Aditi Tiwari"},actor);
+    expect(report.model).toMatchObject({highlights:{original_schedule:schedule.rows.map(({date,amount})=>({date,amount}))}});
+    const money=await read("payments",{measures:[{fn:"sum",column:"net"}]},actor);
+    expect(money.title).toContain(a.role==="student"?"Your fee":"Your child's fee");
+    expect(money.columns[0].label).toBe("Paid after refunds");
   }
 });
 async function call(name: string, args: object, actor = ctx) {
@@ -151,6 +240,8 @@ it("agrees with Dashboard, Fees and Reports queries", async () => {
   expect(kpi.students).toBe(active);
   expect(kpi.todayFees.collectedPaise).toBe(dashboard.collectedTodayPaise);
   expect(kpi.monthFees.collectedPaise).toBe(dashboard.collectedMonthPaise);
+  expect((await read("dashboard")).rows).toEqual([{students:kpi.students,admissions:kpi.admissions,requests:kpi.requests,
+    receipts_today:kpi.todayFees.paymentCount,collected_today:dashboard.collectedTodayPaise/100,collected_this_month:dashboard.collectedMonthPaise/100}]);
   const header=await dashboardDues({scope,today,nowMin:0},db);
   const ledger=await duesSummary(db,scope,{today});
   expect(header.overdueCount).toBe(ledger.overdueCount);
@@ -241,6 +332,9 @@ it("combines every unpaid overdue instalment for both family roles and the perso
   for(const account of pilotAccounts.filter(a=>a.role==="parent" || a.role==="student")) {
     const actor=await as(account.id);
     const view=await feeView(db,await viewer(actor),account.id,today);
+    const schedule=await read("instalments",{},actor);
+    expect(schedule.rows.map(r=>[r.batch,r.date,r.amount,r.paid,r.balance,r.status]).sort()).toEqual(
+      view.ledgers.flatMap(l=>l.instalments.map(i=>[l.batchName,i.dueOn,i.amountPaise/100,i.paidPaise/100,(i.amountPaise-i.paidPaise)/100,i.status])).sort());
     const arrears=view.ledgers.flatMap(l=>l.instalments).filter(i=>i.dueOn<today).reduce((n,i)=>n+i.amountPaise-i.paidPaise,0);
     expect(arrears).toBeGreaterThan(0);
     expect(await homeFees(db,await viewer(actor),account.id,today)).toEqual({
@@ -297,7 +391,7 @@ it("uses lesson counts for batch percentages, chart points and chart downloads",
     expect(grid(data).rows).toEqual(data.rows.map(r=>[r.batch,r.weighted_percent,r.sum_classes,r.sum_absent]));
     const c=await call("make_chart",{ref:data.ref,label:"batch",values:["avg_percent"],kind:"bar"});
     if(c.card?.type!=="chart") throw Error("missing chart");
-    const expected=data.rows.length>8 ? [...data.rows].sort((a,b)=>Number(b.weighted_percent)-Number(a.weighted_percent)).slice(0,7) : data.rows;
+    const expected=data.rows.length>12 ? [...data.rows].sort((a,b)=>Number(b.weighted_percent)-Number(a.weighted_percent)).slice(0,11) : data.rows;
     const rest=data.rows.filter(r=>!expected.includes(r));
     const pairs=expected.map(r=>[r.batch,r.weighted_percent]);
     if(rest.length) {
@@ -481,4 +575,34 @@ it("keeps inactive people, dropped enrolments, India midnight and dual membershi
   expect(duesLabel(1, 1)).toBe("1 student");
   expect(duesLabel(1, 2)).toBe("1 student across 2 fee accounts");
   expect(counts.count_distinct_student_id).toBeLessThan(Number(counts.count));
+});
+
+it("ranks weak topics by how low accuracy is now, agreeing with each learner's own answer review", async () => {
+  const family = await as(pilotAccounts[3].id), teacher = await as(teachers[0].id);
+  const child = await viewer(family);
+  const own = await read("topic_accuracy", {}, family);
+  // The same figures, counted the slow way from the reviews the learner sees.
+  const counted = new Map<string, { correct: number; answered: number; blank: number }>();
+  for (const t of (await read("results", { columns: ["test_id"], ref: "none" }, family)).rows) {
+    for (const q of (await studentResult(db, child, String(t.test_id), now))!.review) {
+      const key = q.chapter || "General", n = counted.get(key) ?? { correct: 0, answered: 0, blank: 0 };
+      n[q.verdict === "skipped" ? "blank" : "answered"]++;
+      if (q.verdict === "correct") n.correct++;
+      counted.set(key, n);
+    }
+  }
+  expect(own.rows.length).toBe(counted.size);
+  for (const r of own.rows) {
+    expect(r).toMatchObject(counted.get(String(r.topic))!);
+    if (Number(r.answered) && Number(r.answered) < 5) expect(r.note).toMatch(/too few/);
+  }
+  const accuracy = own.rows.map(r => r.accuracy ?? 101);
+  expect(accuracy).toEqual([...accuracy].sort((a, b) => Number(a) - Number(b)));
+  // Staff see the whole batch, and one named learner's figures match that learner's own.
+  const batch = String(own.rows[0].batch);
+  const all = await read("topic_accuracy", filter("batch", batch), teacher);
+  expect(all.rows.every(r => r.student === "Whole batch" && r.batch === batch)).toBe(true);
+  const one = await read("topic_accuracy", filter("student", child.name), teacher);
+  expect(one.rows.length).toBeGreaterThan(0);
+  for (const r of one.rows) expect(own.rows).toContainEqual(r);
 });

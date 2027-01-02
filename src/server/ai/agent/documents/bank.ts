@@ -34,7 +34,18 @@ export function agrees(q: ReviewContent) {
 }
 
 export async function selectBank(ctx: ToolCtx, input: NonNullable<Questions["bank"]>, state: Selection) {
-  const found = await resolveBatch(ctx.db, ctx.scope, input.batch);
+  let found = await resolveBatch(ctx.db, ctx.scope, input.batch);
+  // A model can repeat the separate subject field at the end of the batch field.
+  // Only accept an exact, unique scoped batch after removing that duplication.
+  if ("ok" in found && !found.ok && input.subject) {
+    const suffix = " " + normal(input.subject);
+    const combined = normal(input.batch);
+    if (combined.endsWith(suffix)) {
+      const name = combined.slice(0, -suffix.length);
+      const match = await resolveBatch(ctx.db, ctx.scope, name);
+      if ("ok" in match && match.ok && normal(match.value.name) === name) found = match;
+    }
+  }
   if ("clarify" in found) throw new UserError(found.question);
   if (!found.ok) throw new UserError(found.error);
   const batch = found.value;
@@ -54,7 +65,7 @@ export async function selectBank(ctx: ToolCtx, input: NonNullable<Questions["ban
     const marks = Math.round(100 * (s.marks ?? input.marks ?? pattern?.marks ?? 1));
     const negative = Math.round(100 * (s.negative ?? input.negative ?? pattern?.negative ?? 0));
     if (marks < 1 || negative > marks) throw new UserError("Check the section marks and deduction.");
-    return { ...s, subject: matches[0].name, subjectId: matches[0].id, marks, negative };
+    return { ...s, difficulty: ("difficulty" in s ? s.difficulty : undefined) ?? input.difficulty, subject: matches[0].name, subjectId: matches[0].id, marks, negative };
   });
   const candidates = await ctx.db.select({ q: questions, meta: aiQuestionMeta }).from(questions)
     .leftJoin(aiQuestionMeta, eq(aiQuestionMeta.questionId, questions.id)).where(and(eq(questions.branchId, batch.branchId),
@@ -85,7 +96,7 @@ export async function selectBank(ctx: ToolCtx, input: NonNullable<Questions["ban
   }
   const seen = new Set<string>();
   const groups = plan.map((s, i) => {
-    const choices = pool.filter(q => q.subjectId === s.subjectId && (!s.chapter || normal(q.chapter) === normal(s.chapter)));
+    const choices = pool.filter(q => q.subjectId === s.subjectId && (!s.difficulty || q.difficulty === s.difficulty) && (!s.chapter || normal(q.chapter) === normal(s.chapter)));
     if (saved) return saved.sections[i].ids.map((id, j) => {
       const q = choices.find(q => q.id === id);
       if (!q || reviewDigest(q) !== saved.sections[i].digests[j]) throw new UserError("A selected question changed. Make a fresh paper.");
@@ -106,8 +117,8 @@ export async function selectBank(ctx: ToolCtx, input: NonNullable<Questions["ban
     edition.sections.push({ ids: picks.map(q => q.id), digests: picks.map(reviewDigest), fresh: [] });
     return picks;
   });
-  const title = [input.pattern ?? plan.map(s => s.subject).join(" / "), batch.name].join(" · ");
-  const missing = plan.map((s, i) => ({ subject: s.subject, chapter: s.chapter, count: s.count - groups[i].length, avoid: groups.flat().map(q => q.body) }));
+  const title = [input.pattern ?? [...new Set(plan.map(s => s.subject))].join(" / "), batch.name].join(" · ");
+  const missing = plan.map((s, i) => ({ subject: s.subject, chapter: s.chapter, difficulty: s.difficulty, count: s.count - groups[i].length, avoid: groups.flat().map(q => q.body) }));
   if (!saved && missing.some(s => s.count)) {
     if (input.bilingual) {
       const short = missing.reduce((sum, s) => sum + s.count, 0);
@@ -118,8 +129,10 @@ export async function selectBank(ctx: ToolCtx, input: NonNullable<Questions["ban
     fresh.forEach((items, i) => { edition.sections[i].fresh = items; });
   }
   const items: Item[] = [];
+  const delivered = new Set<string>();
   plan.forEach(({ subject, marks, negative, count }, i) => {
-    const grading = { subjectName: subject, marks, negative };
+    const grading = { subjectName: subject, marks, negative,
+      section: input.sections ? "Section " + (i + 1) + " · " + (plan[i].chapter || subject) : undefined };
     for (const q of groups[i]) items.push({ ...q, ...grading, questionId: q.id });
     const fresh = edition.sections[i].fresh;
     if (fresh.length + groups[i].length !== count) throw new UserError("The paper is incomplete. Ask for a fresh paper.");
@@ -132,6 +145,11 @@ export async function selectBank(ctx: ToolCtx, input: NonNullable<Questions["ban
       items.push(item);
     }
   });
+  for (const item of items) {
+    const stem = normal(item.body);
+    if (delivered.has(stem)) throw new UserError("Two questions have the same stem. Make a fresh paper.");
+    delivered.add(stem);
+  }
   state.edition = edition;
   return { test: { title, durationMin: input.minutes ?? pattern?.minutes ?? total }, questions: items, repeated: edition.repeated, pattern: pattern?.source };
 }

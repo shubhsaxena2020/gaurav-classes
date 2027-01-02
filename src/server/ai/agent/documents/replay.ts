@@ -9,10 +9,9 @@ import { kind } from "./download";
 import { fileSpec, readableMonths } from "./spec";
 import type { Recipe } from "./store";
 
-type Plan = { recipe: Recipe; revision: string; student?: string };
+type Plan = { name?: string; recipe: Recipe; revision: string; student?: string };
 
-export async function replay(ctx: ToolCtx, id?: string, target?: string, month?: string) {
-  const restored = new WorkResults();
+export async function savedPlan(ctx: ToolCtx, id?: string, target?: string) {
   if (target && /^(?:the )?(?:last|latest|previous|current)(?: file| download)?$/i.test(target.trim())) target = undefined;
   const { db, scope } = ctx;
   // Only assistant cards in this conversation qualify for edits. A button supplies its own exact ID.
@@ -36,15 +35,26 @@ export async function replay(ctx: ToolCtx, id?: string, target?: string, month?:
     plan.revision === revision && plan.student === child).filter(({ id, plan }) => {
     if (!target || id === target) return true;
     const { spec, sources } = plan.recipe;
-    const words = [spec.title, spec.format, spec.layout, ...spec.blocks.map(b => b.type), ...sources.map(s => s.source.args.dataset)]
-      .join(" ").replaceAll("_", " ").toLowerCase();
-    return target.toLowerCase().split(/\s+/).filter(k => !["the", "file", "sheet", "report"].includes(k)).every(k => words.includes(k));
+    const words = [plan.name, spec.title, spec.format, spec.layout, ...spec.blocks.flatMap(b => b.type === "table" ? [b.type, ...b.columns ?? []] : [b.type]), ...sources.map(s => s.source.args.dataset)]
+      .join(" ").replace(/[^\p{L}\p{N}]+/gu, " ").toLowerCase();
+    return target.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(k => k && !["the", "file", "sheet", "report", "with"].includes(k)).every(k => words.includes(k));
   });
+  const exact = target && matches.filter(m => m.plan.name?.toLowerCase() === target?.toLowerCase());
+  if (exact && exact.length === 1) return exact[0];
   if (target && matches.length > 1) throw new UserError("Which file? " + matches.slice(0, 5).map(m =>
     m.plan.recipe.spec.title + " (" + m.plan.recipe.spec.format + ", " + m.id + ")").join(" or "));
-  const plan = matches[0]?.plan;
+  // The last card can point to an earlier version after an undo.
+  const last = refs?.length && !target ? matches.find(m => "remake:" + m.id === refs[0]) : undefined;
+  const match = last ?? matches[0];
+  if (!match) throw new UserError("The original records are unavailable. Ask for a fresh report in chat.");
+  return match;
+}
+
+export async function replay(ctx: ToolCtx, id?: string, target?: string, month?: string) {
+  const { plan, id: fileId } = await savedPlan(ctx, id, target);
+  const restored = new WorkResults();
+  const { scope } = ctx;
   const missing = new UserError("The original records are unavailable. Ask for a fresh report in chat.");
-  if (!plan) throw missing;
   const reads = toolsFor(scope.role);
   const spec = fileSpec.parse(plan.recipe.spec);
   const register = spec.blocks.find(b => b.type === "table" && b.register_month);
@@ -83,5 +93,5 @@ export async function replay(ctx: ToolCtx, id?: string, target?: string, month?:
     }
     restored.restore({ ...fresh, ref });
   }
-  return { spec, results: restored, userNumbers: plan.recipe.userNumbers, edition: plan.recipe.edition };
+  return { fileId, spec, results: restored, userNumbers: plan.recipe.userNumbers, edition: plan.recipe.edition };
 }

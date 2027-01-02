@@ -1,3 +1,4 @@
+import { givenAmounts, statedProduct } from "./change-request";
 import { cardTables, recordNumbers, type Table } from "./record-numbers";
 /** A follow-up can only transform the result on screen. No free-form names or new targets. */
 export function followUps(items: string[], question: string, answer: string, tools: string[], hasRecords: boolean) {
@@ -22,6 +23,9 @@ export function splitAnswer(raw: string, streaming = false) {
   const items = marker ? marker[1].split("|").map(s => s.trim()).filter(Boolean).slice(0, 3) : [];
   let text = marker ? raw.slice(0, marker.index) : raw;
   if (streaming) text = text.replace(/(?:^|\n)[ \t]*N(?:E(?:X(?:T)?)?)?$/i, "");
+  // The card is rendered separately. Keep Markdown links and bracketed facts.
+  text = text.replace(/^[ \t]*\[(?:(?:bar|line|pie|donut) )?(?:chart|graph|table|card|file)(?: (?:displayed|shown|attached|created|ready))?(?: (?:above|below|here))?\][ \t]*(?:\r?\n|$)/gim, "");
+  if (streaming) text = text.replace(/(?:^|\n)[ \t]*\[[^\]\n]*$/, "");
   return { text: text.trim(), items };
 }
 
@@ -44,12 +48,6 @@ export function supportedNumbers(answer: string, evidence: string) {
   const values = (text: string) => new Set(Array.from(text.replace(calendar, " ").matchAll(quantity), m => value(m[2])));
   const known = values(evidence);
   return [...values(answer)].filter(n => known.has(n));
-}
-
-/** A calculation counts when it starts from a recorded, supplied or already calculated figure. Counts such as "over 4 weeks" need no record. */
-export function groundedOperands(values: unknown[], evidence: string, calculated: number[]) {
-  const known = (v: unknown) => typeof v !== "number" || calculated.includes(v) || supportedNumbers(String(v), evidence).includes(v);
-  return values.some(known) && values.every(v => known(v) || v === 100 || Number.isInteger(v) && Number(v) >= 0 && Number(v) <= 12);
 }
 
 /** A word problem can use the same units as a report. Check the actual arithmetic. */
@@ -100,6 +98,10 @@ export function checkNumbers(answer: string, evidence: string, tables = cardTabl
     if (ns.length === 2 && /,|\b(?:of|held|and|out|paid|present)\b|\/|\|/i.test(row)) pair(ns[0], ns[1]);
   }
   const stated = new Set(numbers(supplied));
+  // A stated unit price and quantity can be checked without trusting the model's total.
+  const given = new Set(givenAmounts(supplied));
+  const products = new Set(numbers(answer).filter(n => statedProduct(given, n)));
+  const balances = Array.from(evidence.matchAll(/\b(?:balance|outstanding|unpaid)(?:[_ ](?:balance|remaining|rupees|fee))?(?: is)?["\s:=₹]*([\d,]+(?:\.\d+)?)/gi), m => value(m[1]));
   const lines = answer.split("\n");
   const listed = lines.filter(line => /^\s*(?:[-*•]|\d+[.)])\s+\S/.test(line)).length;
   const nearby = lines.map(line => numbers(line).filter(n => known.has(n)));
@@ -113,6 +115,9 @@ export function checkNumbers(answer: string, evidence: string, tables = cardTabl
     const places = digits.split(".")[1]?.length ?? 0;
     const near = (x: number) => Math.abs(x - n) <= 0.5 * 10 ** -places + 1e-9;
     if (stated.has(n) || calculated.some(near)) return true;
+    if (money && (products.has(n) || /\b(?:shortfall|left|unpaid|remain(?:ing)?|still need|still due)\b/i.test(sentence) &&
+        balances.some(balance => products.has(balance - n) || stated.has(balance - n)))) return true;
+    if (!money && !percentage && n === 100 && /[×*]\s*100\s*=/.test(sentence) && sentence.includes("%")) return true;
     if (!money && !percentage && n > 0 && n === listed && /\b(?:classes|batches|students|teachers|items)\b/i.test(sentence)) return true;
     if (tables.length) {
       const result = recordNumbers(tables, sentence, percentage ? "percent" : money ? "rupees" : "number");

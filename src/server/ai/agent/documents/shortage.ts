@@ -7,7 +7,7 @@ import { parseJsonArray, parseSolver, reviewFlags, similarity, validateGenerated
 import { finishGenerationJob, reserveGenerationJob } from "../../testgen/jobs";
 import type { ToolCtx } from "../tools";
 
-export type Shortage = { subject: string; chapter?: string; count: number; avoid: string[] };
+export type Shortage = { subject: string; chapter?: string; difficulty?: GeneratedQuestion["difficulty"]; count: number; avoid: string[] };
 
 // Reuse create_paper's setter, blind solver and arithmetic checks without creating a dashboard draft on a read.
 export async function writeShortages(ctx: ToolCtx, branchId: string, exam: string, requests: Shortage[]) {
@@ -33,20 +33,23 @@ export async function writeShortages(ctx: ToolCtx, branchId: string, exam: strin
   };
   const sections: GeneratedQuestion[][] = [];
   try {
-    for (const { subject, chapter, count, avoid } of requests) {
+    for (const { subject, chapter, difficulty, count, avoid } of requests) {
       const accepted: GeneratedQuestion[] = [];
       for (let round = 0; accepted.length < count && round < Math.ceil(count / 5) + 2; round++) {
         const n = Math.min(5, count - accepted.length);
+        const mix = DIFFICULTY_MIX.mixed;
+        const alloc = difficulty ? { easy: 0, medium: 0, hard: 0, [difficulty]: n }
+          : allocate(n, { easy: mix.easy / 100, medium: mix.medium / 100, hard: mix.hard / 100 });
         const prompt = buildGeneratePrompt({ exam, subject, section: chapter || subject, count: n,
-          alloc: allocate(n, DIFFICULTY_MIX.mixed), instructions: "Four-option single-answer questions. Include calc for arithmetic. " + (chapter ?? ""),
+          alloc, instructions: "Four-option single-answer questions. Include calc for arithmetic. " + (chapter ?? ""),
           sources: [], avoid: [...avoid, ...accepted.map(q => q.body)].slice(-50) });
         const items = parseJsonArray(await ask("Writing " + n + " " + subject + " questions", prompt))
-          .map(validateGenerated).flatMap(v => v.ok ? [v.q] : []).slice(0, n).map((q, i) => ({ id: String(i + 1), q }));
+          .map(validateGenerated).flatMap(v => v.ok && (!difficulty || v.q.difficulty === difficulty) ? [v.q] : []).slice(0, n).map((q, i) => ({ id: String(i + 1), q }));
         if (!items.length) continue;
         const solved = parseSolver(await ask("Checking " + items.length + " answers independently", buildSolvePrompt(items)));
         for (const { id, q } of items) {
           if (reviewFlags(q, solved.find(s => s.id === id)).length) continue;
-          if ([...avoid, ...accepted.map(a => a.body)].some(b => similarity(b, q.body) >= .85)) continue;
+          if ([...avoid, ...sections.flat().map(a => a.body), ...accepted.map(a => a.body)].some(b => similarity(b, q.body) >= .85)) continue;
           accepted.push(q);
         }
       }

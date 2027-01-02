@@ -56,6 +56,23 @@ function derive(fields: Field[], type: CellType, rate: boolean) {
   return out;
 }
 
+function weeklyMinutes(rows: Table["rows"]) {
+  let total = 0, classes = 0;
+  const durations: number[] = [];
+  const minutes = (hour: string, minute: string, half: string) => (+hour % 12 + (half === "pm" ? 12 : 0)) * 60 + Number(minute ?? 0);
+  for (const row of rows) {
+    const slot = /^(\d+)(?::(\d+))? ?(am|pm)?\s*–\s*(\d+)(?::(\d+))? (am|pm)$/.exec(String(row.time));
+    if (!slot) return [];
+    const [, h, m, a, end, mm, b] = slot;
+    const duration = minutes(end, mm, b) - minutes(h, m, a ?? b);
+    const count = Object.entries(row).filter(([k, v]) => k !== "time" && v && v !== "–").length;
+    classes += count;
+    total += duration * count;
+    durations.push(duration);
+  }
+  return [classes, ...durations, total];
+}
+
 export function recordNumbers(tables: Table[], sentence: string, type: CellType) {
   const rate = type === "percent";
   const lower = sentence.toLowerCase();
@@ -65,6 +82,8 @@ export function recordNumbers(tables: Table[], sentence: string, type: CellType)
   const named: number[] = [], overall: number[] = [], any: number[] = [];
   let hasName = false;
   for (const { columns, rows, source } of tables) {
+    if (type === "number" && source?.tool === "person_report" && source.args.table === "Weekly timetable")
+      overall.push(...weeklyMinutes(rows));
     // Individual score tables are newest first. Compare named tests, or the
     // latest pair when the report describes the trend without repeating titles.
     if (source?.tool === "person_report" && type !== "rupees" && columns.some(c => c.key === "score")) {

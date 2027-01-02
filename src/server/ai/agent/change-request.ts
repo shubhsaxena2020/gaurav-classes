@@ -11,13 +11,26 @@ const words = "zero one two three four five six seven eight nine ten eleven twel
 const factors: Record<string, number> = { hundred: 100, thousand: 1000, k: 1000, lakh: 100000, crore: 10000000 };
 
 /** Compare a proposed rupee value, including the scale, without interpreting the request. */
-export function amountGiven(text: string, amount: number) {
+export function givenAmounts(text: string) {
   const tokens = text.toLowerCase().replace(/(\d),(?=\d)/g, "$1").match(/\d+(?:\.\d+)?|[a-z]+|[^\s]/g) ?? [];
-  return tokens.some((token, i) => {
+  return tokens.flatMap((token, i) => {
     const number = /^\d/.test(token) ? Number(token) : words.indexOf(token);
     const factor = Object.hasOwn(factors, tokens[i + 1]) ? factors[tokens[i + 1]] : 1;
-    return number >= 0 && Math.abs(number * factor - amount) < 1e-6;
+    return number >= 0 ? [number * factor] : [];
   });
+}
+
+/** Verify an intermediate total from a supplied unit price and whole quantity. */
+export function statedProduct(given: Set<number>, total: number) {
+  for (const price of given) {
+    const count = total / price;
+    if (price > 0 && count > 0 && count !== price && Number.isSafeInteger(count) && given.has(count)) return true;
+  }
+  return false;
+}
+
+export function amountGiven(text: string, amount: number) {
+  return givenAmounts(text).some(n => Math.abs(n - amount) < 1e-6);
 }
 
 const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();

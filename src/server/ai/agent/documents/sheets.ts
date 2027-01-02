@@ -2,17 +2,18 @@ import { UserError } from "@/lib/errors";
 import { isRealDate } from "@/lib/money";
 import type { Cell, CellType } from "../work";
 import { empty, labels, lines, type DocumentSpec, type Grid, type Output } from "./spec";
+import { shiftRows } from "./formula";
 import { addCharts, type OfficeChart } from "./office-charts";
 
-type Sheet = { title: string; note: string; labels: string[]; units: CellType[]; rows: Cell[][]; totals?: boolean[]; chart?: Grid; register?: boolean; dayTotals?: boolean };
+type Sheet = { title: string; note: string; labels: string[]; units: CellType[]; rows: Cell[][]; totals?: boolean[]; chart?: Grid; register?: boolean; dayTotals?: boolean; formulas?: Grid["formulas"] };
 function sheets(doc: DocumentSpec) {
   const out: Sheet[] = [];
   let notes: string[] = [];
   for (const b of doc.blocks) {
     if (b.type === "table" || b.type === "chart") {
       out.push({ title: b.title, note: [...notes, b.basis].filter(Boolean).join("\n"), labels: labels(b),
-        units: b.columns.map(c => c.type), rows: b.rows, chart: b.type === "chart" ? b : undefined, register: b.register, dayTotals: b.dayTotals,
-        totals: b.columns.map(c => b.type === "table" && (c.type === "rupees" || c.type === "number" &&
+        units: b.columns.map(c => c.type), rows: b.rows, chart: b.type === "chart" ? b : undefined, register: b.register, dayTotals: b.dayTotals, formulas: b.formulas,
+        totals: b.columns.map(c => b.type === "table" && !b.formulas && (c.type === "rupees" || c.type === "number" &&
           !/^(rank|score|maximum|percent|participants|rating|instalment|.*average|avg_|min_|max_)/.test(c.key))) });
     } else if (b.type === "stats") {
       out.push({ title: "Summary", note: notes.join("\n"), labels: b.items.map(i => i.label),
@@ -71,7 +72,7 @@ export async function xlsx(doc: DocumentSpec): Promise<Output> {
     if (typeof logo === "number") ws.addImage(logo, { tl: { col: 0, row: 0 }, ext: { width: 36, height: 36 } });
     ws.columns = data.labels.map((label, i) => {
       if (data.register && i) return { width: 5.5 };
-      let width = Math.max(17, label.length + 5, 65 / n);
+      let width = Math.max(17, label.length + 5, (data.chart ? 48 : 65) / n);
       for (const row of data.rows) width = Math.max(width, String(row[i] ?? "").length + 4);
       return { width: Math.min(n === 1 ? 95 : 48, width) };
     });
@@ -83,7 +84,7 @@ export async function xlsx(doc: DocumentSpec): Promise<Output> {
       cell.alignment = { vertical: "middle", wrapText: true, indent: doc.logo && row === 1 ? 4 : 1 };
       ws.getRow(row).height = Math.min(400, (size + 6) * text.split("\n").reduce((sum, l) => sum + Math.max(1, Math.ceil(l.length / 55)), 0) + 8);
     }
-    banner(1, data.title === doc.title ? doc.title : doc.title + "   /   " + data.title, 15, "FF173454");
+    banner(1, data.title === doc.title ? doc.title : doc.title + "   /   " + data.title, doc.biggerHeadings ? 19 : 15, "FF173454");
     banner(2, [centre, doc.address, doc.subtitle, data.note, doc.date].filter(Boolean).join("   •   "), 10, "FF416375");
     ws.addRow(data.labels);
     if (!data.dayTotals) ws.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3 + data.rows.length, column: n } };
@@ -92,6 +93,9 @@ export async function xlsx(doc: DocumentSpec): Promise<Output> {
     for (const [index, row] of data.rows.entries()) {
       // ExcelJS writes primitive strings as shared strings. Only our totals below use formula objects.
       ws.addRow(row.map((v, i) => {
+        const formula = data.formulas?.[index]?.[i];
+        // The headings are row 3 of the sheet, two below the table's own row 1.
+        if (formula) return { formula: shiftRows(formula, 2), result: v as number };
         if (data.units[i] === "date" && typeof v === "string" && isRealDate(v)) return new Date(v + "T00:00:00Z");
         return data.units[i] === "percent" && typeof v === "number" ? v / 100 : v;
       }));
@@ -120,12 +124,12 @@ export async function xlsx(doc: DocumentSpec): Promise<Output> {
     ws.eachRow((row, r) => {
       if (r < 3) return;
       const header = r === 3, bold = header || subtotals.has(r) || !!total && r === ws.rowCount;
-      row.height = header ? 26 : doc.onePage ? 17 : 20;
+      row.height = header ? doc.biggerHeadings ? 33 : 26 : doc.onePage ? 17 : 20;
       data.units.forEach((u, i) => {
         const cell = row.getCell(i + 1);
         const len = typeof cell.value === "string" ? cell.value.length : 0;
         row.height = Math.min(409, Math.max(row.height, Math.ceil(len / (ws.getColumn(i + 1).width! - 4)) * 16 + 4));
-        cell.font = { name: header && /[\u0900-\u097f]/.test(String(cell.value)) ? "Nirmala UI" : "Calibri", size: doc.onePage ? 10 : 11, bold, color: { argb: header ? "FFFFFFFF" : "FF173454" } };
+        cell.font = { name: header && /[\u0900-\u097f]/.test(String(cell.value)) ? "Nirmala UI" : "Calibri", size: header && doc.biggerHeadings ? 14 : doc.onePage ? 10 : 11, bold, color: { argb: header ? "FFFFFFFF" : "FF173454" } };
         cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: header ? "FF174660" : bold ? "FFD5F2EA" : r % 2 ? "FFEEF4F7" : "FFFFFFFF" } };
         cell.alignment = data.register && i ? { vertical: "middle", horizontal: "center", shrinkToFit: true } :
           { vertical: "middle", wrapText: true, indent: 1, horizontal: header || u === "text" ? "left" : "right" };

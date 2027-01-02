@@ -7,7 +7,7 @@ import { execRows } from "../../../attendance";
 import { staffLibraries } from "../../../content";
 import { syllabusBySubject } from "../../../dashboards";
 import { isHomeworkClosed, listStaffHomework } from "../../../homework";
-import { examRows } from "./scores";
+import { examRows, topicAccuracy } from "./scores";
 import { occurrencesForBatches, MAX_WINDOW_DAYS } from "../../../occurrences";
 import { calendarPreview } from "../calendar";
 import { branchCond, inScope } from "../../../scope";
@@ -48,16 +48,19 @@ export async function attendance({ db, scope }: ToolCtx, range: Range, child?: S
 
 const exam = { test_id: "text", test: "text", batch: "text", date: "date" } as const;
 const pupil = { student: "text", student_id: "text" } as const;
-export const scores = { ...exam, score: "number", maximum: "number", rank: "number", batch_average: "number", participants: "number" } as const;
+export const scores = { ...exam, duration_minutes: "number", questions: "number", correct:"number", wrong:"number", skipped:"number", score: "number", maximum: "number", rank: "number", batch_average: "number", participants: "number" } as const;
 export const topics = { ...exam, subject: "text", topic: "text", score: "number", maximum: "number" } as const;
+export const accuracy = { batch: "text", student: "text", subject: "text", topic: "text", accuracy: "percent", correct: "number", answered: "number", blank: "number", tests: "number", date: "date", note: "text" } as const;
+export const weakTopics = "Weak and strong topics as they stand now: accuracy per topic (right of the answers given) from released tests, lowest first, with the number of answers behind each. Filter by batch or student. Use this for weak topics and study plans: give the lowest topics more days, say why with the figures, and say when the answers are few.";
 export async function results(ctx: ToolCtx, byTopic: boolean, child?: StudentContext, range: Range = {}) {
   const data = await examRows(ctx, range, child, byTopic);
   return byTopic ? data.parts : data.marks;
 }
 
-const lesson = { batch: "text", batch_id: "text", teacher: "text", teacher_id: "text", subject: "text", room: "text", start: "text", end: "text" } as const;
-const slot = (s: Awaited<ReturnType<typeof listSlots>>[number] | Awaited<ReturnType<typeof occurrencesForBatches>>[number]) =>
-  ({ batch: s.batchName, batch_id: s.batchId, teacher: s.teacherName || null, teacher_id: s.teacherId, subject: s.subject || null, room: s.room || null, start: formatHm(s.startMin), end: formatHm(s.endMin) });
+const lesson = { batch: "text", batch_id: "text", teacher: "text", teacher_id: "text", subject: "text", room: "text", start: "text", end: "text", duration_minutes:"number" } as const;
+export const slot = (s: Awaited<ReturnType<typeof listSlots>>[number] | Awaited<ReturnType<typeof occurrencesForBatches>>[number]) =>
+  ({ batch: s.batchName, batch_id: s.batchId, teacher: s.teacherName || null, teacher_id: s.teacherId, subject: s.subject || null, room: s.room || null, start: formatHm(s.startMin), end: formatHm(s.endMin), duration_minutes:s.endMin-s.startMin });
+export const weekly = { ...lesson, weekday:"text" } as const;
 export const classTypes = { ...lesson, date: "date", status: "text", cover: "text" } as const;
 export async function classes(ctx: ToolCtx, range: Range, child?: StudentContext) {
   const ids = child ? child.batchIds : (await workableBatches(ctx.db, ctx.scope)).map(b => b.id);
@@ -74,7 +77,7 @@ export async function classes(ctx: ToolCtx, range: Range, child?: StudentContext
 }
 
 // As in resolveTarget, a legacy sheet belongs to the first live class of its batch that day.
-const missingSheet = sql`not exists (select from attendance_sheets sh where sh.occurrence_id=${occurrence.id}
+export const missingSheet = sql`not exists (select from attendance_sheets sh where sh.occurrence_id=${occurrence.id}
         or (sh.occurrence_id is null and sh.batch_id=${occurrence.batchId} and sh.sheet_date=${occurrence.date}
           and ${occurrence.id}=(select first_class.id from timetable_occurrences first_class
             where first_class.batch_id=sh.batch_id and first_class.date=sh.sheet_date
@@ -145,9 +148,10 @@ export const learning = [
     return rows.map(t => ({ test_id: t.id, test: t.title, batch: t.batchName, batch_id: t.batchId, date: todayIST(t.endsAt), starts: todayIST(t.startsAt), teacher: byId.get(t.id)?.teacher ?? null,
       teacher_id: byId.get(t.id)?.teacher_id ?? null, status: t.phase, questions: t.questions, submitted: t.submitted, duration_minutes:t.durationMin, in_progress:t.inProgress, results_status:t.resultsPublished?"published":"held" }));
   }),
-  dataset("test_results", "Submitted tests per student with rank and batch average, by test end date.", "tests.manage", { ...pupil, ...scores }, (ctx, range) => results(ctx, false, undefined, range)),
+  dataset("test_results", "Submitted tests with rank and average. Correct, wrong and skipped counts only for released results.", "tests.manage", { ...pupil, ...scores }, (ctx, range) => results(ctx, false, undefined, range)),
+  dataset("topic_accuracy", weakTopics, "tests.manage", accuracy, (ctx, range) => topicAccuracy(ctx, range)),
   dataset("topics", "Marks by topic, student and test.", "tests.manage", { ...pupil, ...topics }, (ctx, range) => results(ctx, true, undefined, range)),
-  dataset("timetable", "Recurring weekly slots.", "timetable.view", { ...lesson, weekday: "text" }, async ({ db, scope }) =>
+  dataset("timetable", "Regular weekly classes. Filter by weekday and use row_count for that day.", "timetable.view", weekly, async ({ db, scope }) =>
     (await listSlots(db, scope)).filter(s=>scope.role!=="teacher" || s.teacherId===scope.userId).map(s => ({ ...slot(s), weekday: WEEKDAYS[s.weekday - 1] }))),
   dataset("classes", "Dated classes with changes. Defaults to 30 days either side of today.", "timetable.view", classTypes, classes),
   dataset("homework", "Assignments by due date. Read instructions for time limits, never infer a duration. Teacher checks are not recorded.", "homework.manage",
@@ -162,7 +166,7 @@ export const learning = [
     { batch: "text", subject: "text", chapter: "text", title: "text", type: "text", status: "text", views: "number", viewers: "number" },
     async ({ db, scope, now }) => (await staffLibraries(db, await workableBatches(db, scope), now)).flatMap(l => l.chapters.flatMap(c =>
       c.items.map(i => ({ batch: l.batch.name, subject: c.subject, chapter: c.title, title: i.title, type: i.type, status: i.visibility, views: i.views, viewers: i.viewers }))))),
-  dataset("syllabus", "Units covered per batch and subject.", "syllabus.manage",
-    { batch: "text", subject: "text", covered: "number", total: "number" },
-    async ({ db, scope }) => (await syllabusBySubject(db, (await workableBatches(db, scope)).map(b => b.id))).map(s => ({ batch: s.batchName, subject: s.subject, covered: s.covered, total: s.total }))),
+  dataset("syllabus", "Completed (covered) and pending syllabus units per batch and subject.", "syllabus.manage",
+    { batch: "text", subject: "text", covered: "number", pending: "number", total: "number" },
+    async ({ db, scope }) => (await syllabusBySubject(db, (await workableBatches(db, scope)).map(b => b.id))).map(s => ({ batch: s.batchName, subject: s.subject, covered: s.covered, pending:s.total-s.covered, total: s.total }))),
 ];
