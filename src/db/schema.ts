@@ -1858,3 +1858,20 @@ export const planAnswers = pgTable("plan_answers", {
   savedBy: uuid("saved_by").notNull().references(() => users.id),
   savedAt: timestamp("saved_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.branchId, t.question] })]);
+
+export const bookProjects = pgTable("book_projects", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  branchId: uuid("branch_id").notNull().references(() => branches.id),
+  thread: text("thread").notNull(),
+  version: integer("version").notNull().default(1),
+  status: text("status").notNull().default("running"),
+  data: jsonb("data").$type<import("../server/ai/agent/projects/store").Project>().notNull(),
+  files: jsonb("files").$type<Record<string, string>>(),
+  lease: uuid("lease"),
+  expires: timestamp("expires", { withTimezone: true }),
+  createdAt: ts(),
+}, t => [
+  uniqueIndex("book_projects_running").on(t.userId).where(sql`status = 'running'`),
+  index("book_projects_owner").on(t.userId, t.createdAt),
+]);
