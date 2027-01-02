@@ -378,6 +378,8 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
       unchecked = file.name;
       return result;
     }
+    // The remade file replaces the one that fell short, whether or not it can be judged.
+    for (let i = cards.length - 1; i >= 0; i--) { const c = cards[i]; if (c.type === "file" && faulty.includes(c.href)) cards.splice(i, 1); }
     const inFile = outline(held);
     let found: string[];
     try {
@@ -392,8 +394,6 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
       return JSON.stringify({ ...JSON.parse(result), inFile });
     }
     unchecked = "";
-    // The remade file replaces the one that fell short.
-    for (let i = cards.length - 1; i >= 0; i--) { const c = cards[i]; if (c.type === "file" && faulty.includes(c.href)) cards.splice(i, 1); }
     fileFaults = found;
     if (!found.length) return JSON.stringify({ ...JSON.parse(result), inFile });
     faulty.push(file.href);
@@ -578,6 +578,8 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
         const waitsFor = name === "make_file" && job.room() && call.function.arguments.includes('"questions"')
           ? shortPapers(toolCtx.papers)[0] : undefined;
         let result = before ? (produced.push(...before.cards), before.result)
+          // One remake for a file that fell short, then the turn says what is missing.
+          : name === "make_file" && checks >= 2 ? JSON.stringify({ error: "The file was already made again once. Do not make it again: say exactly what is missing." })
           : waitsFor ? JSON.stringify({ error: "The draft has " + waitsFor.have + " of " + waitsFor.asked + " questions. The rest are added before any file is made from it." })
             : await withStep(emit, labels[name] ?? "Checking the request", () =>
               runTool(toolCtx, remainingTools, call, produced, stopTexts, boundary), value => value.startsWith('{"error":'));

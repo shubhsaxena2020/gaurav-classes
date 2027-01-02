@@ -34,7 +34,7 @@ async function main() {
       const res = await fetch(url, init);
       statuses.push(res.status);
       if (res.status >= 400) console.log("[ai-http] job=" + job.id + " status=" + res.status + " " + (await res.clone().text()).slice(0, 160));
-      if (res.status === 429 && ++throttled >= 25) limited = true;
+      if (res.status === 429 && ++throttled >= 2000) limited = true;
       return res;
     }, false);
     const llm: typeof base = { ...base, name: "opencode-go", async chat(messages, opts) {

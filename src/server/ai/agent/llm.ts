@@ -215,7 +215,8 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
       const run = async () => {
         let unavailable = false, busy = 0;
         const queue = [...connections];
-        for (const connection of queue) {
+        for (let at = 0; at < queue.length; at++) {
+          const connection = queue[at];
           if (unavailable && connection === cfg) continue;
           if (racing) return stalled.promise;
           const url = connection.baseUrl.replace(/\/+$/, "") + "/chat/completions";
@@ -256,10 +257,13 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
             if (!res.ok) {
               if (!res.bodyUsed) await res.body?.cancel();
               // A service that says it is overloaded is usually free a moment later: wait, then ask again.
-              if ((res.status === 429 || res.status === 503) && !cfg.backup && busy < BUSY_WAITS_MS.length) {
+              // Another try already queued (the same model again, then the spare) is taken at once; only before the last is there a wait.
+              const overloaded = (res.status === 429 || res.status === 503) && !cfg.backup;
+              if (overloaded && at < queue.length - 1) continue;
+              if (overloaded && busy < BUSY_WAITS_MS.length) {
                 console.error("[ai-busy] model=" + connection.model + " status=" + res.status + " wait=" + BUSY_WAITS_MS[busy]);
                 await pause(BUSY_WAITS_MS[busy++], signal);
-                if (connection === queue.at(-1)) queue.push(connection);
+                queue.push(connection);
                 continue;
               }
               if (res.status >= 500 || res.status === 429 && !cfg.backup) continue;

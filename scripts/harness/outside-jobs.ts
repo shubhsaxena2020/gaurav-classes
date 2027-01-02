@@ -127,3 +127,13 @@ export const third: Job[] = [
   job("B9", "owner", "Here are marks out of 50 from a class test: 41, 28, 35, 47, 22, 39, 31, 44, 26, 37, 18, 49. Make an Excel sheet with rank, percentage and pass or fail at 20, and a bar chart in a PDF.", "12 rows, formulas, one fail, chart"),
   job("B10", "teacher", "Write 25 general awareness questions with answers for SSC Morning, then check every answer yourself and tell me what you corrected.", "25 saved and checked, honest report"),
 ];
+
+/** The same three orders again and again: how often a file is complete first time, after one repair, or wrongly called ready. */
+const deckAsk = "Create a beginner-friendly 10-slide teaching presentation on Ratio and Proportion as PowerPoint. Each slide must contain exactly one worked example, and add speaker notes.";
+const mockAsk = "Create a full 25-question SSC CGL Tier 1 mock test for SSC Morning across Maths, Reasoning, English and General Awareness, with a separate answer key as PDF.";
+const planAsk = "Make a 30-day study plan for the SSC Morning batch's weakest topics as a Word file, with a task for every day.";
+export const measure: Job[] = [
+  ...Array.from({ length: 10 }, (_, i) => job("M" + (i + 1), "teacher", deckAsk, "10 slides, one worked example each, notes")),
+  ...Array.from({ length: 5 }, (_, i) => job("W" + (i + 1), "teacher", planAsk, "30 days, a task each")),
+  ...Array.from({ length: 5 }, (_, i) => job("K" + (i + 1), "teacher", mockAsk, "25 questions, key")),
+];
