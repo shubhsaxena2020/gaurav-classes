@@ -35,6 +35,11 @@ const ctx = (results = new WorkResults()) => ({ db, scope: owner, ip: "", now: n
 
 // a. A question answered from records is not an order.
 it("keeps no order when every listed part is only a question to answer", async () => {
+  // The mark itself must be taken: without this the rest also holds where the call is simply rejected.
+  const tool = toolByName("order_parts")!, asked = ctx();
+  const kept = await tool.prepare(asked as never, tool.schema.parse({ parts: [{ part: "Count active students", done: false, only_answer: true }] }));
+  expect(kept).toMatchObject({ model: { not_an_order: true } });
+  expect((asked as { parts?: unknown }).parts).toBeUndefined();
   const events: string[] = [];
   const llm = script(
     { content: null, toolCalls: [call("order_parts", { parts: [{ part: "Count active students", done: false, only_answer: true }, { part: "Count overdue", done: false, only_answer: true }] })] },
@@ -50,7 +55,7 @@ it("keeps no order when every listed part is only a question to answer", async (
 it("does not repeat the file card in the text", async () => {
   const llm = script(
     { content: null, toolCalls: [call("query_data", { dataset: "fees" })] },
-    { content: null, toolCalls: [call("make_file", { format: "pdf", title: "Highest Outstanding Fees", blocks: [{ type: "table", ref: "R1", sort_by: "balance", descending: true, top: 10 }] })] },
+    { content: null, toolCalls: [call("make_file", { format: "pdf", title: "Highest Outstanding Fees", blocks: [{ type: "table", ref: "R1", sort_by: "balance", descending: true, top: 10 }, { type: "paragraph", text: "The ten highest balances." }] })] },
     { content: "The one-page PDF is ready. It lists the ten highest unpaid balances.\n\nDownload the PDF — Highest Outstanding Fees", toolCalls: [] });
   const result = await runTurn({ ...ctx(), llm }, "Make a PDF of the ten largest balances");
   const card = result.cards.find(c => c.type === "file") as FileCard;

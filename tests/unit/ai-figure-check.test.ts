@@ -12,6 +12,8 @@ import { readBack } from "@/server/ai/agent/documents/verify";
 import { fileRequest } from "@/server/ai/agent/documents/spec";
 import { toolByName } from "@/server/ai/agent/tools";
 import { WorkResults } from "@/server/ai/agent/work";
+import { runTurn } from "@/server/ai/agent/loop";
+import type { ChatLlm } from "@/server/ai/agent/llm";
 
 // Independent cases for the figure guard, written by a checker before reading the guard's code.
 type Case = { name: string; ok: boolean; blocks: unknown[]; title?: string; subtitle?: string; format?: string; said?: string; earlier?: string[];
@@ -178,4 +180,15 @@ it("blanks the words or Devanagari digits the file really holds", async () => {
   expect(text).toContain("फीस ____ रुपये");
   expect(text).toContain("Our success rate is ____.");
   expect(text).toContain("Our classes start at ____.");
+});
+
+it("still makes a refused file when the model never sends it again", async () => {
+  let n = 0;
+  const llm: ChatLlm = { name: "scripted", model: "scripted", async chat(messages) {
+    if (String(messages[0].content).startsWith("TASK:") || String(messages.at(-1)!.content).startsWith("ORDER:")) return { content: "{}", toolCalls: [] };
+    return n++ ? { content: "Sorry, it was not made.", toolCalls: [] } : { content: null, toolCalls: [{ id: "c1", type: "function", function: { name: "make_file",
+      arguments: JSON.stringify({ title: "Notice", format: "docx", blocks: [p("Join us on Monday."), p("Our centre has 437 students.")] }) } }] };
+  } };
+  const result = await runTurn({ db, scope: makeScope((await loadAuthedUser(db, DEMO_IDS.owner))!), ip: "", llm }, "Make a notice");
+  expect(result.cards.find(c => c.type === "file")).toMatchObject({ title: expect.stringContaining("Some figures left blank") });
 });
