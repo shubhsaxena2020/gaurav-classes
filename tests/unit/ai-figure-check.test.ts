@@ -134,6 +134,11 @@ const cases: Case[] = [
   { name: "h exam notice classes", ok: true, page: web, blocks: [p("The official SSC notice lists Tier 1 of 60 minutes.")] },
   { name: "h typed time 24h", ok: true, said: "Class timing 17:00, make the notice", blocks: [p("Our class starts at 5:00 PM.")] },
   { name: "h typed words Hindi", ok: true, said: "फीस बारह हज़ार रुपये है", blocks: [p("हमारी फीस ₹12,000 है।")] },
+  // A class, paper or room number is a name, and a typed hour may be written out as a clock time.
+  { name: "n class name", ok: true, blocks: [p("Our Class 10 students must bring their identity card.")] },
+  { name: "n class Hindi", ok: true, blocks: [p("हमारे कक्षा 9 के छात्र समय पर आएँ।")] },
+  { name: "n grade poster", ok: true, blocks: [p("Extra help for our Grade 12 students.")] },
+  { name: "n typed hours", ok: true, said: "Notice: our class is from 7 to 8 from Monday", blocks: [p("Our class runs from 7:00 AM to 8:00 AM from Monday.")] },
 ];
 
 let db: DB, student: string;

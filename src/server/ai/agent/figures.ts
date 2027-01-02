@@ -23,6 +23,8 @@ const ratio = /(\d+)\s+out of\s+(?:every\s+)?(\d+)\s+(?:[\p{L}]+\s+)?(?:students
 const clock = /(?<![\d:.])(\d{1,2})(?:[:.](\d\d))?\s*(?:(?:[ap]\.m\.|[ap]m(?![\p{L}]))|बजे|baje\b)|(?<![\d:.])(\d{1,2}):(\d\d)(?![\d:])/giu;
 const classTime = /\b(?:class(?:es)?|batch(?:es)?|timings?)\b|कक्षा|क्लास|बैच/i;
 const measure = /^\s*(?:°|degrees?\b|celsius\b|fahrenheit\b|kg\b|km\b|cm\b|mm\b|metres?\b|meters?\b|litres?\b|ml\b)/i;
+// A number that names something: Class 10, कक्षा 9, Tier 1, Room 4.
+const named = /(?:\b(?:class|grade|std\.?|standard|tier|paper|level|chapter|unit|room|hall)|कक्षा)[\s-]*$/i;
 const times = (text: string) => new Set(Array.from(text.matchAll(clock), m => Number(m[1] ?? m[3]) % 12 + ":" + (m[2] ?? m[4] ?? "00")));
 
 export type Refused = { figure: string; place: string; sentence: string; piece: Piece };
@@ -96,7 +98,7 @@ export function refusedFigures(list: Piece[], facts: { evidence: string; tables:
       // Figures the general check found no source for.
       for (const figure of unknown) {
         const at = sentence.indexOf(figure);
-        if (at < 0) continue;
+        if (at < 0 || named.test(sentence.slice(0, at))) continue;
         const [value] = figuresIn(figure);
         if (!centre) {
           if (estimate.test(about) && !ownRecords.test(about)) continue;
@@ -109,7 +111,7 @@ export function refusedFigures(list: Piece[], facts: { evidence: string; tables:
       const small = [...sentence.matchAll(ratio), ...centre ? [...sentence.matchAll(smallClaim), ...sentence.matchAll(since)] : []];
       for (const m of small) {
         const value = Number(m[1] ?? m[2]);
-        if (value >= 100 && !m[0].match(since) || known.has(value) || unknown.includes(String(value))) continue;
+        if (value >= 100 && !m[0].match(since) || known.has(value) || unknown.includes(String(value)) || named.test(sentence.slice(0, m.index))) continue;
         const page = !centre && pages.find(p => p.figures.has(value) && whose(p));
         if (page) { cited.add(page.url); continue; }
         refuse(m.index + m[0].indexOf(String(value)), String(value));
@@ -117,7 +119,9 @@ export function refusedFigures(list: Piece[], facts: { evidence: string; tables:
       // A clock time said of the centre or its classes.
       if (centre || classTime.test(about)) for (const m of sentence.matchAll(clock)) {
         const [time] = times(m[0]);
-        if (knownTimes.has(time)) continue;
+        // "7 to 8" as typed covers 7:00.
+        const [hour, minutes] = time.split(":").map(Number);
+        if (knownTimes.has(time) || !minutes && figuresIn(typed).some(n => n === hour || n === hour + 12)) continue;
         const page = !centre && pages.find(p => p.times.has(time) && whose(p));
         if (page) { cited.add(page.url); continue; }
         refuse(m.index, m[0]);
