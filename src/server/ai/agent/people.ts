@@ -21,7 +21,7 @@ import { examRows, teacherScores } from "./datasets/scores";
 import { balances, movements } from "./datasets/records";
 import { classHistory, feedback } from "./datasets/teaching";
 import { matchRank, rivalsOf } from "./resolve";
-import { defineTool, registerTool, type ToolCtx } from "./tools";
+import { defineTool, registerTool, toolByName, type ToolCtx } from "./tools";
 import type { ReportCard } from "./events";
 import { WorkResults, type CellType } from "./work";
 
@@ -31,7 +31,7 @@ const time = (s: {startMin:number;endMin:number}) => clock(s.startMin) + " – "
 
 const person = z.strictObject({
   name: z.string().trim().min(1).describe("As typed, without completing partial names. Use the selected option verbatim for a tie."),
-  delivery: choice(["screen", "pdf", "docx"]).describe("Only for a complete standalone report. Omit for a specific question, comparison, or follow-up calculation."),
+  delivery: choice(["screen", "pdf", "docx", "pdf_and_docx"]).describe("Only for a complete standalone report. Choose pdf_and_docx for both PDF and Word. Omit for a specific question, comparison, or follow-up calculation."),
   by: choice(["guardian","phone_suffix","nickname"]).describe("Use the guardian name, last four phone digits or a shortened name to find a student."),
   kind: choice(["student", "teacher", "staff", "parent", "enquiry"]).describe("Only if explicitly specified"),
 });
@@ -337,6 +337,10 @@ registerTool(defineTool({
     if (args.delivery === "screen") {
       const summary = result.card.stats.map(s => s.label + " " + s.value).join(" · ");
       return { ...result, summary: result.card.title + (summary ? " — " + summary : "") };
+    }
+    if (args.delivery === "pdf_and_docx") {
+      return toolByName("make_file")!.prepare(ctx, { formats: ["pdf", "docx"], title: result.card.title,
+        blocks: [{ type: "person_report", ref: result.model.tables[0].ref }], complete: true });
     }
     const { makeFile } = await import("./make-file");
     const card = await makeFile(ctx, { format: args.delivery, title: result.card.title,

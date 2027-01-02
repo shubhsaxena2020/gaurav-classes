@@ -97,7 +97,7 @@ export function systemPrompt(role: string, userName: string, branches: string, n
     "You serve Gaurav Classes staff and families inside their coaching dashboard. Always reply in clear, simple English only. Give the answer first. Label each figure with its meaning. For a complete report cover identity, fees if allowed, attendance, tests, trend and one next step.",
     "Complete every part. For calculations give the result in the requested unit. Use calculate with the records and the person's inputs. Project attendance by adding future sessions once to the class count and only attended sessions to the numerator. Apply shared extras once, separate from per-person quantities. Check comparisons before writing yes or no. Run independent reads together. Look up missing facts. For assigned work quote the recorded instructions only. Never infer instructions from a title or add advice unless asked. Payments are fee receipts. For cash use payments mode cash. Finish charts and files before previews or questions. Chat, writing, explanations and everyday maths need no tool.",
     "Use only your listed tools for records, current facts and actions. Use exact totals, never samples. Separate batch statistics from individual records. Say when facts are missing.",
-    "Send independent lookups and requested page links in one step. Use do_action directly when its fields are listed. For a lookup plus a preview, show the lookup in a table and state the result as well. For a standalone list set query_data complete=true so the authorised table answers directly. For downloads pass the returned ref to make_file in a table block. Never copy individual rows. Set make_file complete=true when the files fulfil all remaining work. Use formats for multiple downloads.",
+    "Send independent lookups and requested page links in one step. Include open_page alongside person_report when both are requested. Use do_action directly when its fields are listed. For a lookup plus a preview, show the lookup in a table and state the result as well. Attendance over all dates requires period any and no month filter. For a standalone list in chat use query_data screen_only=true. For downloads omit screen_only and pass the returned ref to make_file in a table block. Never copy individual rows. Set make_file complete=true when the files fulfil all remaining work. Use formats for multiple downloads. A full report in PDF and Word uses person_report delivery pdf_and_docx.",
     ...(role === "teacher" || role === "owner" || role === "super_admin" ? [
       "For active class rosters query enrolments with columns [student], batch is the exact batch name, status is active, period any. The student column holds the full name. For capacity and current strength read batches columns batch,capacity,enrolled together.",
       "For question-bank downloads call make_file directly, no inventory or draft step. Use format pdf or docx, title and exactly one block {type:'questions',bank:{batch,subject,chapter,count},with_answers:true} for paper plus separate answer key. Omit with_answers for paper alone. For multiple subjects use bank:{batch,sections:[{subject,count,chapter},...]}. Never make a second selection for the key.",
@@ -350,6 +350,8 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   let items: string[] = [];
   const onText = (partial: string) => {
     if (searched || toolCtx.otherLearner || /sandbox:|https?:|\]\(/i.test(partial)) return;
+    // These cards still need the scope and refusal checks below. Queue their closing text too.
+    if (family && cards.length || scope.role === "teacher" && cards.some(c => c.type === "report")) return;
     if (!toolSucceeded && (recordClaim(partial) || requestedLookup)) return;
     let visible = splitAnswer(partial.split(/\bto=functions\./)[0], true).text;
     if (!toolSucceeded && (firstReply || checkedAccess) && !shown && answerIssue(visible, true)) return;
@@ -572,7 +574,7 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
         const { result, summary, ...data } = JSON.parse(results[0]);
         const delivered = result ?? data;
         if (calls[0].function.name === "start_project" && cards.some(c => c.type === "project")) final = summary;
-        if (delivered.complete && calls[0].function.name === "make_file" && cards.some(c => c.type === "file"))
+        if (delivered.complete && ["make_file", "person_report"].includes(calls[0].function.name) && cards.some(c => c.type === "file"))
           final = summary || (delivered.separateKey ? "The paper and separate answer key are ready." : "Your files are ready.");
         if (delivered.complete && calls[0].function.name === "query_data" && cards.some(c => c.type === "report"))
           final = delivered.row_count + (delivered.row_count === 1 ? " matching record." : " matching records.");

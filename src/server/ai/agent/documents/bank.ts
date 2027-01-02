@@ -34,7 +34,18 @@ export function agrees(q: ReviewContent) {
 }
 
 export async function selectBank(ctx: ToolCtx, input: NonNullable<Questions["bank"]>, state: Selection) {
-  const found = await resolveBatch(ctx.db, ctx.scope, input.batch);
+  let found = await resolveBatch(ctx.db, ctx.scope, input.batch);
+  // A model can repeat the separate subject field at the end of the batch field.
+  // Only accept an exact, unique scoped batch after removing that duplication.
+  if ("ok" in found && !found.ok && input.subject) {
+    const suffix = " " + normal(input.subject);
+    const combined = normal(input.batch);
+    if (combined.endsWith(suffix)) {
+      const name = combined.slice(0, -suffix.length);
+      const match = await resolveBatch(ctx.db, ctx.scope, name);
+      if ("ok" in match && match.ok && normal(match.value.name) === name) found = match;
+    }
+  }
   if ("clarify" in found) throw new UserError(found.question);
   if (!found.ok) throw new UserError(found.error);
   const batch = found.value;
