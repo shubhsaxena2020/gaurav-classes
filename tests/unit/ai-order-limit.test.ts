@@ -12,10 +12,10 @@ const reserve = async (workId?: string) => {
 
 it("counts the continuations of one order as one generation an hour", async () => {
   for (let have = 0; have < JOB_LIMITS.perUserHour + 4; have++) await reserve(orderWorkId("first", "paper", have));
-  // A failed attempt tried again stays inside its order.
-  await reserve(orderWorkId("first", "paper", 0));
   for (let i = 1; i < JOB_LIMITS.perUserHour; i++) await reserve(orderWorkId("order " + i, "paper", 0));
   await expect(reserve(orderWorkId("one too many", "paper", 0))).rejects.toThrow(/test generations this hour/);
   await expect(reserve()).rejects.toThrow(/test generations this hour/);
   await reserve(orderWorkId("first", "paper", 99));
+  // The same work tried again is a new paid attempt, order or not.
+  await expect(reserve(orderWorkId("first", "paper", 99))).rejects.toThrow(/test generations this hour/);
 }, 60_000);

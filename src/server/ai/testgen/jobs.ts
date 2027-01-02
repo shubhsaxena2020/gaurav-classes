@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { and, eq, gte, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { aiJobs } from "@/db/schema";
@@ -20,8 +20,6 @@ export function orderWorkId(orderId: string, ...parts: unknown[]) {
   const o = hex(orderId), h = hex([orderId, ...parts]);
   return [o.slice(0, 8), o.slice(8, 12), "4" + o.slice(13, 16), "8" + h.slice(17, 20), h.slice(20, 32)].join("-");
 }
-/** A different work id within the same order, for the attempt that a retry replaces. */
-const retired = (workId: string) => workId.slice(0, ORDER) + randomUUID().slice(ORDER);
 const orders = sql`case when ${aiJobs.workId} is null then ${aiJobs.id}::text else left(${aiJobs.workId}::text, ${sql.raw(String(ORDER))}) end`;
 
 /** The same work is still running in an earlier attempt. */
@@ -53,13 +51,14 @@ export async function reserveGenerationJob(db: DB, a: { branchId: string; userId
       .select({ n: sql<number>`count(*)::int` })
       .from(aiJobs)
       .where(and(eq(aiJobs.status, "running"), gte(aiJobs.createdAt, new Date(now.getTime() - JOB_LIMITS.staleRunningMs))));
-    if (c.user >= JOB_LIMITS.perUserHour && !c.mine) throw new UserError(`You have started ${JOB_LIMITS.perUserHour} test generations this hour. Please try again later.`);
+    // Carrying an order on is free; trying the same work again is a new paid attempt and counts.
+    if (c.user >= JOB_LIMITS.perUserHour && (reuse || !c.mine)) throw new UserError(`You have started ${JOB_LIMITS.perUserHour} test generations this hour. Please try again later.`);
     if (c.centre >= JOB_LIMITS.centreHour) throw new UserError("The centre has reached its hourly limit of AI test generations. Please try again later.");
     if (r.n >= JOB_LIMITS.centreRunning) throw new UserError("Other tests are being generated right now. Please try again in a few minutes.");
     if (a.useWeb && c.web >= JOB_LIMITS.centreWebHour) throw new UserError("The centre has reached its hourly limit of online searches. Generate without the web option, or try again later.");
     // R14 (RI-06): a retry after a failure (or after a run that never finished) is a new paid attempt. The earlier row stays in the budget counts above as
     // the attempt it was, loses its work id, and the retry gets its own row with a fresh start time (so its "running" age is its own).
-    if (reuse) await x.update(aiJobs).set({ workId: retired(reuse.workId!), ...(reuse.status === "running" ? { status: "failed", finishedAt: now } : {}) }).where(eq(aiJobs.id, reuse.id));
+    if (reuse) await x.update(aiJobs).set({ workId: null, ...(reuse.status === "running" ? { status: "failed", finishedAt: now } : {}) }).where(eq(aiJobs.id, reuse.id));
     const [row] = await x.insert(aiJobs).values({ branchId: a.branchId, userId: a.userId, workId: a.workId ?? null, usedWeb: a.useWeb, status: "running", createdAt: now }).returning({ id: aiJobs.id });
     return { jobId: row.id, existing: null };
   });

@@ -62,7 +62,7 @@ it("makes a separate answer key file for a drafted paper when one is asked for",
   } };
   const cards: FileCard[] = [];
   const tool = toolByName("create_paper")!;
-  await tool.prepare({ db, scope: teacher, ip: "", now: new Date(), llm, emit: e => { if (e.type === "card" && e.card.type === "file") cards.push(e.card); } },
+  await tool.prepare({ db, scope: teacher, ip: "", now: new Date(), llm, emit: e => { if (e.type === "card" && (e.card as FileCard).type === "file") cards.push(e.card as FileCard); } },
     tool.schema.parse({ batch, count: 3, answer_key_file: true }));
   expect(cards.map(c => c.title)).toEqual([expect.stringContaining("Answer key")]);
 }, 120_000);
