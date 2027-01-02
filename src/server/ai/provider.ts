@@ -1,13 +1,14 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
+
 /**
  * The one seam between the app and a language model. The app only ever calls AiProvider.complete(); which model
  * answers is configuration:
- *  - AI_BASE_URL + AI_API_KEY + AI_MODEL all set: any OpenAI-compatible chat-completions server. Optional AI_EXTRA_HEADERS (JSON object)
- *    adds headers such as OpenCode Go's required {"x-opencode-session":"gaurav-classes"}.
+ *  - AI_BASE_URL + AI_API_KEY + AI_MODEL all set: any OpenAI-compatible chat-completions server.
  *  - none set: the deterministic demo provider (canned, realistic drafts), but only outside production or with AI_PROVIDER=demo;
  *    a production process that lost its variables fails with a clear message instead of handing out canned drafts.
  *  - only some set: "misconfigured", which fails with a clear message instead of guessing.
  * No key lives in the repository; it is read from the environment only.
- * Every request sends "stream": false: the 9Router gateway answers an unspecified stream flag with an empty or SSE body.
  */
 export type AiFeature = "fee_reminder" | "mcq_generator" | "assistant" | "test_generator";
 
@@ -83,17 +84,42 @@ export function parseExtraHeaders(raw: string | undefined): Record<string, strin
 export const expandHeaders = (h: Record<string, string> | undefined, feature: string): Record<string, string> =>
   Object.fromEntries(Object.entries(h ?? {}).map(([k, v]) => [k, v.replaceAll("{feature}", feature)]));
 
+export const GO_BASE = "https://opencode.ai/inference/go/openai/v1";
+export const directGo = (base: string) => base.replace(/\/+$/, "") === GO_BASE;
+export const goSession = new AsyncLocalStorage<string>();
+
+export function modelAllowed(env: NodeJS.ProcessEnv, model: string) {
+  return model !== "iceman-contributor-free" || (directGo(env.AI_BASE_URL ?? "") &&
+    env.AI_SAMPLE_DATA_ONLY === "1" && !env.DATABASE_URL && !env.POSTGRES_URL && !env.VERCEL);
+}
+
+export function modelHeaders(base: string, extra: Record<string, string> | undefined, feature: string, session = goSession.getStore() ?? randomUUID()) {
+  const headers = expandHeaders(extra, feature);
+  if (directGo(base)) {
+    for (const k of Object.keys(headers)) if (k.toLowerCase() === "x-opencode-session") delete headers[k];
+    headers["x-opencode-session"] = session;
+  }
+  return { "User-Agent": "gaurav-classes-agent/1.0", ...headers };
+}
+
+// Go can deny a training model at the account level even with a valid key.
+export const trainingRefused = (reason: string) => reason.includes("trains on request data");
+
 /** One bounded retry. The same timeout, endpoint and credentials apply to both attempts. */
 export async function postCompletion(fetchImpl: typeof fetch, url: string, init: RequestInit, body: Record<string, unknown>, fallback = process.env.AI_FALLBACK_MODEL) {
   const post = () => fetchImpl(url, { ...init, body: JSON.stringify(body), redirect: "manual", method: "POST" });
   const first = await post();
-  if ((first.status === 429 || first.status >= 500) && fallback && fallback !== body.model) {
+  if (([401, 402, 403, 404, 429].includes(first.status) || first.status >= 500) && fallback && fallback !== body.model) {
     await first.body?.cancel();
     body.model = fallback;
     return post();
   }
   if (first.status === 400 || first.status === 422) {
     const reason = (await first.text()).slice(0, 4096);
+    if (fallback && fallback !== body.model && trainingRefused(reason)) {
+      body.model = fallback;
+      return post();
+    }
     const fields = ["temperature", "max_tokens"].filter(key => key in body && reason.includes(key));
     if (fields.length) {
       for (const key of fields) delete body[key];
@@ -113,7 +139,7 @@ export function openAiCompatible(cfg: { baseUrl: string; apiKey: string; model: 
       const timer = setTimeout(() => ctl.abort(), opts?.timeoutMs ?? 25_000);
       try {
         const res = await postCompletion(fetchImpl, url, {
-          headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(cfg.extraHeaders, req.feature), "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` },
+          headers: { ...modelHeaders(cfg.baseUrl, cfg.extraHeaders, req.feature), "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` },
           signal: ctl.signal,
         }, { model: cfg.model, stream: false, temperature: 0.4, messages: [{ role: "system", content: req.system }, { role: "user", content: req.prompt }] });
         if (isRedirect(res)) throw new AiProviderError("redirect refused");
@@ -143,7 +169,8 @@ export function providerFromEnv(env: NodeJS.ProcessEnv = process.env): AiProvide
   });
   if (env.AI_PROVIDER === "demo") return demoProvider;
   if (baseUrl && apiKey && model) {
-    if (!isSafeBaseUrl(baseUrl)) return broken("misconfigured", "AI_BASE_URL must be https (http is only allowed for localhost)");
+    if (![model, env.AI_FALLBACK_MODEL ?? ""].every(m => modelAllowed(env, m))) return broken("misconfigured", "Iceman requires the local sample-only demo");
+    if (!isSafeBaseUrl(baseUrl, env)) return broken("misconfigured", "AI_BASE_URL must be https (http is only allowed for localhost)");
     const extraHeaders = parseExtraHeaders(env.AI_EXTRA_HEADERS);
     if (!extraHeaders) return broken("misconfigured", "AI_EXTRA_HEADERS must be a JSON object of simple header names and string values");
     return openAiCompatible({ baseUrl, apiKey, model, extraHeaders });

@@ -134,6 +134,7 @@ export class Boundary {
   /** The model's reply, made real again for this server only. */
   inResult(r: ChatResult): ChatResult {
     return {
+      ...r,
       content: r.content === null ? null : this.in(r.content),
       toolCalls: r.toolCalls.map((c) => {
         let args = c.function.arguments;

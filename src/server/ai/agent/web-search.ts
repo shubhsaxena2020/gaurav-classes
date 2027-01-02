@@ -1,5 +1,5 @@
 import { readJsonBounded } from "../testgen/web";
-import { expandHeaders } from "../provider";
+import { modelHeaders, directGo } from "../provider";
 import { agentConfigFromEnv } from "./llm";
 import { publicUrl } from "./web-fetch";
 import { official } from "./web-reader";
@@ -24,11 +24,11 @@ type Output = { type: string; action?: { sources?: unknown[] }; content?: { anno
 // Only the guarded search phrase goes to this endpoint. Never trust a URL guessed in generated text.
 async function gateway(query: string, parent?: AbortSignal) {
   const config = agentConfigFromEnv();
-  if (!config) return [];
+  if (!config || directGo(config.baseUrl)) return [];
   const timeout = AbortSignal.timeout(15_000);
   const response = await fetch(config.baseUrl.replace(/\/$/, "") + "/responses", {
     method: "POST", redirect: "error", signal: parent ? AbortSignal.any([parent, timeout]) : timeout,
-    headers: { ...expandHeaders(config.extraHeaders ?? {}, "assistant"), Authorization: "Bearer " + config.apiKey, "Content-Type": "application/json" },
+    headers: { ...modelHeaders(config.baseUrl, config.extraHeaders, "assistant"), Authorization: "Bearer " + config.apiKey, "Content-Type": "application/json" },
     body: JSON.stringify({ model: config.model, stream: false, store: false, max_output_tokens: 500,
       tools: [{ type: "web_search" }], tool_choice: "required", include: ["web_search_call.action.sources"],
       input: "Search for this public topic. Prefer original official notices. Return only URLs with web citations.\n" + query }),
