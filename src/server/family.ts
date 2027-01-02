@@ -47,14 +47,15 @@ export type NewContent = { id: string; type: "video" | "notes" | "dpp" | "link";
 export async function newContent(db: DB, ctx: StudentContext, now = new Date(), limit = 4): Promise<NewContent[]> {
   if (!ctx.batchIds.length) return [];
   const rows = await db
-    .select({ i: contentItems, chapter: chapters.title, batchName: batches.name })
+    .select({ id: contentItems.id, type: contentItems.type, title: contentItems.title, publishAt: contentItems.publishAt,
+      createdAt: contentItems.createdAt, chapter: chapters.title, batchName: batches.name })
     .from(contentItems)
     .innerJoin(chapters, eq(chapters.id, contentItems.chapterId))
     .innerJoin(batches, eq(batches.id, contentItems.batchId))
     .where(and(inArray(contentItems.batchId, ctx.batchIds), isNull(contentItems.deletedAt), eq(contentItems.status, "published"), or(isNull(contentItems.publishAt), lte(contentItems.publishAt, now))))
     .orderBy(desc(sql`coalesce(${contentItems.publishAt}, ${contentItems.createdAt})`))
     .limit(limit);
-  return rows.map((r) => ({ id: r.i.id, type: r.i.type, title: r.i.title, chapter: r.chapter, batchName: r.batchName, at: r.i.publishAt ?? r.i.createdAt }));
+  return rows.map((r) => ({ id: r.id, type: r.type, title: r.title, chapter: r.chapter, batchName: r.batchName, at: r.publishAt ?? r.createdAt }));
 }
 
 export type FeeView = { overduePaise: number; ledgers: Ledger[]; totalFeePaise: number; paidPaise: number; balancePaise: number; nextDue: { dueOn: string; amountPaise: number; overdue: boolean } | null; upi: { vpa: string; name: string } | null };

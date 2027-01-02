@@ -81,7 +81,7 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
     const { homeFor } = await import("@/lib/permissions");
     return { redirect: { destination: homeFor(user.role), permanent: false } };
   }
-  const [{ getDb }, access, family, tests, attendance, announcements, notifications] = await Promise.all([import("@/db"), import("@/server/access"), import("@/server/family"), import("@/server/tests"), import("@/server/attendance"), import("@/server/announcements"), import("@/server/notifications")]);
+  const [{ getDb }, access, family, tests, announcements, notifications, live, permissions] = await Promise.all([import("@/db"), import("@/server/access"), import("@/server/family"), import("@/server/tests"), import("@/server/announcements"), import("@/server/notifications"), import("@/server/live-classes"), import("@/server/scope")]);
   const [feedback, syllabusLib, winsLib, hwLib] = await Promise.all([import("@/server/feedback"), import("@/server/syllabus"), import("@/server/wins"), import("@/server/homework")]);
   const db = await getDb();
   const locale = "en" as const;
@@ -97,21 +97,21 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
   const student = user.role === "student";
   // The tests list is read once and shared: the "to do" cards and the latest results both need it.
   const testsP = tests.studentTests(db, ctx, now);
-  const [{ classes, changes }, fresh, list, fee, att, results, notices, unread, rate, plan, trend, subjects, wins, hwList] = await Promise.all([
+  const [{ classes, changes }, fresh, list, fee, results, notices, unread, rate, plan, trend, subjects, wins, hwList, rooms] = await Promise.all([
     family.homeClasses(db, ctx, now),
     student ? family.newContent(db, ctx, now) : Promise.resolve([]),
     student ? testsP : Promise.resolve([]),
     family.homeFees(db, ctx, user.id, todayIST(now)),
-    attendance.attendanceByStudent(db, ctx.studentId, attendance.monthOf(todayIST(now))),
     dash.latestResults(db, ctx, now, 3, testsP),
     announcements.announcementsFor(db, ctx, 5, { userId: user.id, role: user.role }),
-    notifications.unreadCount(db, user.id, user.role === "parent" ? ctx.studentId : null),
+    student ? feed.unread : notifications.unreadCount(db, user.id, ctx.studentId),
     student ? feedback.feedbackDue(db, ctx, now) : Promise.resolve([]),
     syllabusLib.syllabusForBatches(db, ctx.batchIds),
     dash.studentAttendanceTrend(db, ctx, todayIST(now), 6),
     dash.syllabusBySubject(db, ctx.batchIds),
     winsLib.familyWins(db, ctx.branchId, null, 3),
     student ? hwLib.familyHomework(db, ctx, todayIST(now), 100) : Promise.resolve([]),
+    student ? live.listRooms(db, permissions.makeScope(user)) : [],
   ]);
   const one = (v: string | string[] | undefined) => (typeof v === "string" ? v.slice(0, 240) : "");
   const flash = one(query.error) ? { kind: "error" as const, text: one(query.error) } : one(query.notice) ? { kind: "notice" as const, text: one(query.notice) } : null;
@@ -125,14 +125,14 @@ export const getServerSideProps: GetServerSideProps<{ home: Home | null }> = asy
         ...base,
         name: ctx.name,
         enrolled: ctx.batchIds.length > 0,
-        rooms: student ? (await (await import("@/server/live-classes")).listRooms(db, (await import("@/server/scope")).makeScope(user)))
+        rooms: rooms
           .filter(r => !r.endedAt && (r.startedAt || watchUntil(r) > Date.now()))
           .map(({ id, title, provider, startedAt, plannedAt }) => ({ id, title, provider,
-            planned: startedAt ? "" : formatDate(todayIST(plannedAt)) + " · " + indiaTime(plannedAt) + " IST" })) : [],
+            planned: startedAt ? "" : formatDate(todayIST(plannedAt)) + " · " + indiaTime(plannedAt) + " IST" })),
         hasChild: true,
         balancePaise: fee.balancePaise,
         nextDue: fee.nextDue,
-        attPct: attendance.combinedPercent(att),
+        attPct: thisMonth?.percent ?? null,
         unread,
         classes: classes.map((c) => toView(c, fresh_.has(c.id))),
         changes: changes.map((c) => toView(c, fresh_.has(c.id))),
