@@ -9,21 +9,21 @@ lock = threading.Lock()
 def relay(kind, body):
     # Serialize calls, including parallel MCP requests, so a write cannot race a taint.
     with lock:
-        seq = uuid.uuid4().hex
-        print(json.dumps(dict(seq=seq, kind=kind, body=body)), flush=True)
-        path = seq + ".json"
-        for _ in range(12000):
-            try:
-                with open(path) as f:
-                    return json.load(f)
-            except (FileNotFoundError, json.JSONDecodeError):
-                time.sleep(.02)
-        raise TimeoutError()
+        print(json.dumps(dict(kind=kind, body=body)), flush=True)
+        return json.loads(input())
 
 
 class Proxy(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
+
+    # Stateless Streamable HTTP has neither a server event feed nor session deletion.
+    def do_GET(self):
+        self.send_response(405)
+        self.send_header("Allow", "POST")
+        self.end_headers()
+
+    do_DELETE = do_GET
 
     def do_POST(self):
         size = int(self.headers["Content-Length"])
@@ -85,14 +85,14 @@ env = dict(PATH=os.environ["PATH"], HOME=os.getcwd(), OPENCODE_CONFIG_CONTENT=js
            OPENCODE_DISABLE_AUTOUPDATE="1", OPENCODE_DISABLE_MODELS_FETCH="1",
            OPENCODE_DISABLE_DEFAULT_PLUGINS="1", OPENCODE_DISABLE_LSP_DOWNLOAD="1")
 server = subprocess.Popen(["opencode", "serve", "--hostname", "127.0.0.1", "--port", "4096"],
-                          env=env, stdout=sys.stderr)
+                          env=env, stdin=subprocess.DEVNULL, stdout=sys.stderr)
 
 
 def api(path, data=None):
     req = urllib.request.Request("http://127.0.0.1:4096/" + path,
                                  data=None if data is None else json.dumps(data).encode(),
                                  headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=2 if path == "global/health" else 235) as r:
+    with urllib.request.urlopen(req, timeout=.4 if path == "global/health" else 235) as r:
         return json.load(r)
 
 

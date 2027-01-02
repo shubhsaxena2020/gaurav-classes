@@ -26,7 +26,7 @@ export const vercelBox: Box = async (job, handle, signal) => {
       { path: "worker.py", content: Buffer.from(job.worker) },
       { path: "render.py", content: Buffer.from(job.renderer) },
     ], { signal });
-    const cmd = await box.runCommand({ cmd: "python3", args: ["-u", "worker.py"], detached: true, signal });
+    const cmd = await box.runCommand({ cmd: "python3", args: ["-u", "worker.py"], detached: true, stdin: true, signal });
     const render: Render = async input => {
       await write("input.json", input);
       const result = await box.runCommand({ cmd: "python3", args: ["render.py"], signal, timeoutMs: 20000 });
@@ -43,8 +43,8 @@ export const vercelBox: Box = async (job, handle, signal) => {
       for (const line of lines) {
         const event = JSON.parse(line);
         if (event.kind === "done" && typeof event.body === "string") return event.body;
-        if (!/^[a-f0-9]{32}$/.test(event.seq)) throw new Error("Invalid job message");
-        await write(event.seq + ".json", await handle(event, render));
+        const response = await handle(event, render);
+        await cmd.writeStdin(JSON.stringify(response) + "\n", { abortSignal: signal });
       }
     }
     throw new UserError("The assistant sandbox stopped before it could answer.");

@@ -19,7 +19,8 @@ export const docker: Box = async (job, handle, signal) => {
   });
   void end.catch(() => {});
   child.stderr.pipe(process.stderr, { end: false });
-  child.stdin.end(JSON.stringify(job) + "\n" + JSON.stringify(job.worker) + "\n");
+  child.stdin.on("error", () => { /* The exit status is checked below. */ });
+  child.stdin.write(JSON.stringify(job) + "\n" + JSON.stringify(job.worker) + "\n");
   const write = (file: string, value: unknown) => new Promise<void>((resolve, reject) => {
     const proc = spawn("docker", ["exec", "-i", name, "python", "-c",
       "import sys; open(sys.argv[1],'wb').write(sys.stdin.buffer.read())", file], { signal });
@@ -37,7 +38,7 @@ export const docker: Box = async (job, handle, signal) => {
           "import json; exec(json.load(open('job.json'))['renderer'])"], { signal, maxBuffer: 5_000_000 });
         return JSON.parse(stdout);
       });
-      await write(event.seq + ".json", response);
+      child.stdin.write(JSON.stringify(response) + "\n");
     }
     throw Error("Box stopped " + await end);
   } finally {

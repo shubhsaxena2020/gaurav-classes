@@ -23,5 +23,5 @@ export async function centreModel(userId: string) {
   type Model = { id: string; go?: { training?: boolean } };
   if (!response.ok || !(await response.json()).data?.some((m: Model) => m.id === model && m.go?.training === false))
     throw new UserError("The model's no-training status could not be verified.");
-  return openAiChat({ model, apiKey, baseUrl: goBase, extraHeaders }, fetch, true);
+  return { ...openAiChat({ model, apiKey, baseUrl: goBase, extraHeaders }, fetch, true), name: "opencode-go" };
 }
