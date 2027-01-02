@@ -141,7 +141,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     const result = (ctx.results ??= new WorkResults()).add({ title: name + " · " + heading, basis: [name, heading, note].filter(Boolean).join(". "),
       asOf: card.asOf, columns, rows: rows.map(r => Object.fromEntries(columns.map(c => [c.key, r[c.key] || (r[c.key] === 0 ? 0 : null)]))),
       source: { tool: source.tool, args: { ...source.args, table: heading } } });
-    if (["Batches", "Teacher remarks", "Homework", "Requests", "Active fees"].includes(heading))
+    if (["Profile", "Batches", "Teacher remarks", "Homework", "Requests", "Active fees"].includes(heading))
       highlights[heading] = result.rows.slice(0, heading === "Batches" ? 30 : 4);
     refs.push({ table: heading, ref: result.ref, rows: rows.length, columns: columns.map(c => c.key) });
     card.sections.push({ heading, text: rows.length ? note : "Not recorded.", columns: columns.map(c => c.label),
@@ -197,8 +197,8 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     table("Absences, latest first", days.filter(d => d.absent), "date batch");
     const scores = exams.marks.sort(order);
     highlights.latest_absence=days.find(d=>d.absent)?.date ?? null;
-    highlights.attendance = months.slice(0, 3);
-    highlights.tests = scores.slice(0, 3).map(({ date, test, score, maximum, correct, wrong, skipped }) => ({ date, test, score, maximum, correct, wrong, skipped }));
+    highlights.attendance = months.slice(0, 12);
+    highlights.tests = scores.slice(0, 3).map(({ date, test, score, maximum, correct, wrong, skipped, rank, participants }) => ({ date, test, score, maximum, correct, wrong, skipped, rank, participants }));
     stats(linked ? "Released tests" : "Tests taken", scores.length);
     table(linked ? "Released results" : "Test results", scores, "date batch test score:number maximum:number rank:number participants:number batch_average:number correct:number wrong:number skipped:number");
     if (!linked) {
