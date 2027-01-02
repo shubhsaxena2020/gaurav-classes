@@ -6,7 +6,7 @@ import { formatINR } from "@/lib/money";
 import type { ChartCard } from "../events";
 import { defineTool, registerTool, type ToolCtx } from "../tools";
 import type { Column } from "../work";
-import { sum } from "./base";
+import { categoryLimit, sum } from "./base";
 import { compare, emptySort, findColumn, numeric, sort } from "./query";
 
 function result(ctx: ToolCtx, ref: string) {
@@ -51,7 +51,7 @@ registerTool(defineTool({
       ? new Map(rows.map((r,i)=>[r,data.lessonCounts![i]])) : undefined;
     const kind = dates ? "line" : a.kind === "stacked" && additive && values.length > 1 ? "stacked" : "bar";
     const combine = additive || !!weights;
-    const limit = dates || rows.length <= 8 ? rows.length : Math.min(a.top ?? 8, combine ? 7 : 8);
+    const limit = dates ? rows.length : categoryLimit(rows.length,a.top,combine,!!a.sort);
     const key = a.sort ? findColumn(data.columns, a.sort.column).key : values[0].key;
     if (!dates && (a.sort || rows.length > limit)) rows.sort((aRow, bRow) => compare(aRow[key], bRow[key]) * (a.sort?.direction === "asc" ? 1 : -1));
     const kept = rows.slice(0, limit), rest = rows.slice(limit);

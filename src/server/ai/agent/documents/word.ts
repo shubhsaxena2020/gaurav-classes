@@ -7,7 +7,7 @@ import { addCharts, type OfficeChart } from "./office-charts";
 
 const navy = "173951", teal = "00796F", muted = "52697B";
 const none = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
-function table(rows: string[][], align: boolean[] = [], questions = false, omr = false, register = false, blank = false) {
+function table(rows: string[][], align: boolean[] = [], questions = false, omr = false, register = false, blank = false, bigger = false) {
   const count = rows[0].length;
   const rule = { style: BorderStyle.SINGLE, size: 4, color: "B2D3D6" };
   const marks = new Map<string, TableCell>();
@@ -27,7 +27,7 @@ function table(rows: string[][], align: boolean[] = [], questions = false, omr =
           shading: { fill: head ? navy : questions || i % 2 ? "FFFFFF" : "EDF4F6" },
           children: s.split("\n").map((line, n) => new Paragraph({
             alignment: align[j] ? AlignmentType.RIGHT : AlignmentType.LEFT, spacing: { after: 0, line: questions ? 244 : 270 },
-            children: [new TextRun({ text: questions && !omr ? notation(line) : line, font: omr ? "Segoe UI Symbol" : undefined, bold: head || questions && !omr && n === 0, size: register ? 14 : questions ? 21 : count > 6 ? 17 : 19, color: head ? "FFFFFF" : navy })],
+            children: [new TextRun({ text: questions && !omr ? notation(line) : line, font: omr ? "Segoe UI Symbol" : undefined, bold: head || questions && !omr && n === 0, size: head && bigger ? 25 : register ? 14 : questions ? 21 : count > 6 ? 17 : 19, color: head ? "FFFFFF" : navy })],
           })),
         });
         if (key) marks.set(key, cell);
@@ -128,11 +128,13 @@ export async function word(doc: DocumentSpec): Promise<Output> {
         note(signatures);
       }
     }
-    if (p.keyOnly) {
+    if (p.keyOnly && p.solutions !== "only") {
       note(p.title);
       heading("Quick marking key");
       children.push(table(keyRows(p), [], true));
-      heading(p.title + " · Solutions", true);
+    }
+    if (p.keyOnly && p.solutions !== "separate") {
+      heading(p.title + " · Solutions", p.solutions !== "only");
       for (let i = 0; i < p.questions.length; i += 2) {
         const row = p.questions.slice(i, i + 2).map(q => q.solution!);
         if (row.some(s => s.length > 700)) row.forEach(s => paragraph(notation(s)));
@@ -182,7 +184,7 @@ export async function word(doc: DocumentSpec): Promise<Output> {
           charts.push({ grid: b, index: charts.length + 1, sheet: "1 Data", workbook: data.bytes });
           paragraph("rIdChart" + charts.length);
           if (b.columns.length > 2 || b.kind === "donut") children.push(table([labels(b), ...b.rows.map(row => cells(b, row))], b.columns.map(c => numeric(c.type))));
-        } else children.push(table([labels(b), ...b.rows.map(row => cells(b, row))], b.columns.map(c => numeric(c.type)), false, false, b.register, b.basis === "Blank fields to fill in"));
+        } else children.push(table([labels(b), ...b.rows.map(row => cells(b, row))], b.columns.map(c => numeric(c.type)), false, false, b.register, b.basis === "Blank fields to fill in", doc.biggerHeadings));
         break;
     }
   }
@@ -200,15 +202,15 @@ export async function word(doc: DocumentSpec): Promise<Output> {
   const file = new Document({
     creator: centre, title: doc.title, styles: { default: {
       document: { run: { font: "Calibri", size: study ? 21 : 22, color: navy }, paragraph: { spacing: { after: study ? 65 : 125, line: study ? 255 : 280 } } },
-      title: { run: { size: 46, bold: true, color: navy }, paragraph: { spacing: { after: 140 } } },
-      heading1: { run: { size: 28, bold: true, color: teal }, paragraph: { spacing: { before: study ? 130 : 230, after: 85 } } },
+      title: { run: { size: doc.biggerHeadings ? 56 : 46, bold: true, color: navy }, paragraph: { spacing: { after: 140 } } },
+      heading1: { run: { size: doc.biggerHeadings ? 36 : 28, bold: true, color: teal }, paragraph: { spacing: { before: study ? 130 : 230, after: 85 } } },
     } },
     sections: sections.map(({ children, title }) => ({
       properties: { page: { pageNumbers: { start: 1 }, size: { ...sheet, orientation: landscape ? "landscape" : "portrait" }, margin: { top: extra + (half ? 700 : doc.logo || doc.address ? 1540 : 1200), bottom: extra + (half ? 700 : 1100), left: 1018 + extra, right: 1018 + extra, header: 520 + extra, footer: 480 + extra } } },
       headers: half ? undefined : { default: new Header({ children: [new Paragraph({ children: [...logo(), new TextRun({ text: centre, bold: true, color: teal }),
         new TextRun({ text: (centre ? "     /     " : "") + doc.date, color: muted, size: 18 }), ...(doc.address ? [new TextRun({ text: doc.address, break: 1, size: 18 })] : [])], border: { bottom: { style: BorderStyle.SINGLE, color: "B2D3D6", size: 7, space: 5 } } })] }) },
       footers: half || doc.letters && !doc.signature ? undefined : { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.RIGHT,
-        children: [...sign(), new TextRun({ children: [title ? title + " · Page " : "Page ", PageNumber.CURRENT, " of ", PageNumber.TOTAL_PAGES_IN_SECTION], size: 18, color: muted })] })] }) },
+        children: [...sign(), new TextRun({ children: [title ? title + " · Page " : "Page ", PageNumber.CURRENT, " of ", sections.length === 1 ? PageNumber.TOTAL_PAGES : PageNumber.TOTAL_PAGES_IN_SECTION], size: 18, color: muted })] })] }) },
       children,
     })),
   });

@@ -90,7 +90,13 @@ export class Boundary {
 
   /** Text on its way to the model. */
   out(text: string): string {
-    return text.replace(this.all, (m, email?: string, phone?: string) => (email ? this.refFor("EMAIL", m) : phone ? this.refFor("PHONE", m) : this.refFor("STU", this.known.get(m.replace(/\s+/g, " ").toLowerCase()) ?? m)));
+    const masked = text.replace(this.all, (m, email?: string, phone?: string) => (email ? this.refFor("EMAIL", m) : phone ? this.refFor("PHONE", m) : this.refFor("STU", this.known.get(m.replace(/\s+/g, " ").toLowerCase()) ?? m)));
+    // Two adjacent roster fragments can form an unregistered full name. Keep it
+    // intact so the model cannot mistake two tokens for two separate people.
+    return masked.replace(/(\[STU_[a-z]{5}_\d+\])[ \t]+(\[STU_[a-z]{5}_\d+\])/g, (pair, a, b) => {
+      const first = this.byRef.get(a), last = this.byRef.get(b);
+      return first && last && !/\s/.test(first + last) ? this.refFor("STU", first + " " + last) : pair;
+    });
   }
 
   /** Text that came back from the model, with references swapped for the real values (or for neutral words when this run must not restore). */
@@ -134,6 +140,7 @@ export class Boundary {
   /** The model's reply, made real again for this server only. */
   inResult(r: ChatResult): ChatResult {
     return {
+      ...r,
       content: r.content === null ? null : this.in(r.content),
       toolCalls: r.toolCalls.map((c) => {
         let args = c.function.arguments;

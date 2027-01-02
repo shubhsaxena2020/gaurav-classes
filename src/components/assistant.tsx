@@ -9,7 +9,6 @@ import type { ChatCard } from "@/server/ai/agent/loop";
 import type { Role } from "@/lib/permissions";
 import { Button, Card } from "@/components/ui";
 import { emptyReply, requestTurn, watchReply, type Reply } from "./assistant-stream";
-import { nextButtons } from "./assistant-buttons";
 import { chatHome, openChat } from "@/actions/assistant-chats";
 import { Composer } from "./assistant-composer";
 import type { Settled } from "./assistant-preview";
@@ -18,10 +17,11 @@ import { WorkSteps } from "./assistant-steps";
 const Answer = memo(dynamic(() => import("./assistant-markdown").then(m => m.Answer), { loading: () => <p role="status">Opening answer…</p> }));
 const DataTable = dynamic(() => import("./assistant-markdown").then(m => m.DataTable));
 const CopyAnswer = memo(dynamic(() => import("./assistant-markdown").then(m => m.CopyAnswer)));
+const FollowUps = dynamic(() => import("./assistant-markdown").then(m => m.FollowUps));
 const RichResult = memo(dynamic(() => import("./assistant-cards").then(m => m.RichResult)));
 const PreviewCard = dynamic(() => import("./assistant-preview").then(m => m.PreviewCard), { loading: () => <p role="status">Opening preview…</p> });
 const PastChats = dynamic(() => import("./assistant-history").then(m => m.PastChats), { loading: () => <p role="status">Opening past chats…</p> });
-type Home = Awaited<ReturnType<typeof chatHome>>;
+type Home = NonNullable<Awaited<ReturnType<typeof chatHome>>>;
 type Viewer = { name: string; role: Role };
 type Msg = { id: string; working?: boolean; stopped?: boolean } & ({ role: "user"; content: string; files?: string[] } | ({ role: "assistant" } & Reply));
 
@@ -69,7 +69,7 @@ function ChoicesCard({ c, onPick, disabled }: { c: Extract<ChatCard, { type: "ch
 
 const offlineMessage = "AI is offline right now. Your message will stay here.";
 
-export function AssistantChat({ name, role, initial, compact = false }: Viewer & { initial?: Home; compact?: boolean }) {
+export function AssistantChat({ name, role, initial, compact = false }: Viewer & { initial?: Home | null; compact?: boolean }) {
   const [msgs, setMsgs] = useState<Msg[]>(initial?.messages ?? []);
   const [chats, setChats] = useState(initial?.chats ?? []);
   const [day, setDay] = useState(initial?.day);
@@ -84,6 +84,7 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [loaded, setLoaded] = useState(!!initial);
+  const [unavailable, setUnavailable] = useState(initial === null);
   const [streaming, setStreaming] = useState(false);
   const tail = msgs.at(-1);
   const waiting = tail?.working ? tail.id : undefined;
@@ -98,12 +99,13 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
   const request = useRef<AbortController | null>(null);
   const disabled = !loaded || status === undefined || pending || clearing || !!status;
 
-  const hydrated = !!initial;
+  const hydrated = initial !== undefined;
   useEffect(() => {
     let live = true;
     const streams = running.current;
     if (!hydrated) chatHome().then(data => {
       if (!live) return;
+      if (!data) return setUnavailable(true);
       setChats(data.chats);
       setThread(data.chats[0]?.id);
       setDay(data.day);
@@ -143,13 +145,19 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
 
   useEffect(() => {
     const thread = log.current;
-    if (!thread || !follow.current) return;
-    // Keep the start of a long paper or report in view as it arrives.
-    const last = thread.lastElementChild;
-    if (last && last.clientHeight > thread.clientHeight) {
-      thread.scrollTop += last.getBoundingClientRect().top - thread.getBoundingClientRect().top;
-    } else thread.scrollTop = thread.scrollHeight;
-  }, [msgs, pending]);
+    const last = thread?.lastElementChild;
+    if (!thread || !last) return;
+    // A file card can grow after the stream ends. Leave readers who scrolled up alone.
+    const resize = new ResizeObserver(() => {
+      if (!follow.current) return;
+      if (last.clientHeight > thread.clientHeight) {
+        thread.scrollTop += last.getBoundingClientRect().top - thread.getBoundingClientRect().top;
+      } else thread.scrollTop = thread.scrollHeight;
+    });
+    resize.observe(last);
+    resize.observe(thread);
+    return () => resize.disconnect();
+  }, [tail?.id, pending]);
 
   // A reload loses the response stream, but the server still owns the claimed turn.
   useEffect(() => {
@@ -198,6 +206,7 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
       try {
         const home = await chatHome();
         if (updates !== channel.current || running.current.has(id) || retries.current.has(id)) return;
+        if (!home) return setUnavailable(true);
         setChats(prev => [
           ...prev.filter(c => (running.current.has(c.id) || retries.current.has(c.id)) && !home.chats.some(h => h.id === c.id)),
           ...home.chats,
@@ -324,6 +333,10 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
     }
   }
 
+  if (unavailable) return <div className="space-y-2 p-4">
+    {!compact && <h1 className="font-bold">Ask AI</h1>}
+    <p role="status">Ask AI is unavailable for this account. Contact your centre to check access.</p>
+  </div>;
   const active = msgs.length > 0;
   const lastUser = msgs.findLast(m => m.role === "user");
   const last = msgs.at(-1);
@@ -407,10 +420,8 @@ export function AssistantChat({ name, role, initial, compact = false }: Viewer &
               </div>
               {m.error && <p className="text-sm text-muted" role="status">{m.error}</p>}
               {index === msgs.length - 1 && !pending && !m.error && !m.offline && !!m.suggestions.length &&
-                <div className="flex flex-wrap gap-2">{nextButtons(role, m.cards, m.suggestions).map(({ label, href }) =>
-                  href ? <Link key={label} className="inline-flex items-center gap-1 rounded-xl border border-line bg-surface px-4 font-semibold" href={href}>{label}<ArrowUpRight size={16} /></Link> :
-                  <Button key={label} variant="secondary" className="h-auto min-h-11 whitespace-normal rounded-2xl py-2 text-left" disabled={disabled} onClick={() => send(label, false,
-                    label === "Make an Excel file" ? "Making the Excel file" : label === "Make a PDF" ? "Making the PDF" : undefined)}>{label}</Button>)}</div>}
+                <FollowUps role={role} cards={m.cards} suggestions={m.suggestions} disabled={disabled}
+                  onPick={(label, activity) => send(label, false, activity)} />}
             </div>
           ))}
           {waiting && <WorkSteps steps={[{ id: "resume", label: "Still working", status: "running" }]} pending />}

@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { agentConfigFromEnv } from "../server/ai/agent/llm";
-import { isSafeBaseUrl, parseExtraHeaders } from "../server/ai/provider";
+import { directGo, isSafeBaseUrl, parseExtraHeaders } from "../server/ai/provider";
 
 export type JournalEntry = { idx: number; when: number; tag: string };
 export type LedgerRow = { hash: string; created_at: string | number };
@@ -61,7 +61,7 @@ export function aiProblems(env: NodeJS.ProcessEnv, requireAi = false): { problem
   else {
     let host = "";
     try { host = new URL(e.AI_BASE_URL ?? "").hostname; } catch { /* reported above */ }
-    if (host.endsWith("opencode.ai") && !Object.keys(headers).some((k) => k.toLowerCase() === "x-opencode-session")) problems.push('AI_EXTRA_HEADERS lacks the x-opencode-session header OpenCode requires (e.g. {"x-opencode-session":"gaurav-classes-{feature}"})');
+    if (!directGo(e.AI_BASE_URL ?? "") && host.endsWith("opencode.ai") && !Object.keys(headers).some((k) => k.toLowerCase() === "x-opencode-session")) problems.push('AI_EXTRA_HEADERS lacks the x-opencode-session header OpenCode requires (e.g. {"x-opencode-session":"gaurav-classes-{feature}"})');
   }
   if (!problems.length && !agentConfigFromEnv(e)) problems.push("the chat model configuration is not accepted (check AI_BASE_URL, AI_API_KEY, model and headers)");
   return { problems, warnings };

@@ -1,7 +1,8 @@
+import { performance as teachingPerformance } from "./datasets/performance";
 import { choice } from "./optional";
 import { z } from "zod";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { batches, payments, refunds, serviceRequests, students } from "@/db/schema";
+import { payments, refunds, serviceRequests, students } from "@/db/schema";
 import { attendancePercent, LOW_ATTENDANCE_PERCENT } from "@/lib/attendance-rules";
 import { AuthzError, UserError } from "@/lib/errors";
 import { addDays, formatDate, formatINR, todayIST } from "@/lib/money";
@@ -30,6 +31,7 @@ const time = (s: {startMin:number;endMin:number}) => clock(s.startMin) + " – "
 
 const person = z.strictObject({
   name: z.string().trim().min(1).describe("As typed, without completing partial names. Use the selected option verbatim for a tie."),
+  delivery: choice(["screen", "pdf", "docx"]).describe("Only for a complete standalone report. Omit for a specific question, comparison, or follow-up calculation."),
   by: choice(["guardian","phone_suffix","nickname"]).describe("Use the guardian name, last four phone digits or a shortened name to find a student."),
   kind: choice(["student", "teacher", "staff", "parent", "enquiry"]).describe("Only if explicitly specified"),
 });
@@ -85,7 +87,8 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
   // A fragment inside a different first name is not evidence of identity.
   const self = linked && /^(?:(?:my|the|our|linked|selected)\s+)*(?:me|myself|child|daughter|son|learner|student|she|he|her|him)$/i.test(args.name.trim());
   const by=args.by ?? (/^\d{4}$/.test(args.name) ? "phone_suffix" : undefined);
-  let matches = self ? people : exactChoice.length ? exactChoice : eligible.filter(p => matchRank(args.name, p.name) &&
+  const exactName=sameName.filter(p=>ambiguous || !args.kind || p.kind===args.kind);
+  let matches = self ? people : exactChoice.length ? exactChoice : exactName.length ? exactName : eligible.filter(p => matchRank(args.name, p.name) &&
     args.name.toLowerCase().trim().split(/\s+/).every(word => p.name.toLowerCase().split(/\s+/).some(part => part.startsWith(word))));
   if(!exactChoice.length && (by==="guardian" || by==="phone_suffix")) {
     if(!can(scope.role,"students.view")) throw new AuthzError();
@@ -97,9 +100,25 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     const allowed=new Set(found.map(p=>p.id));
     matches=people.filter(p=>p.kind==="student" && allowed.has(p.id));
   }
-  if (linked && !matches.length) throw new AuthzError();
+  if (linked && !matches.length) {
+    // A shared first name is not permission to search outside the linked account.
+    if (!by && args.name.trim().split(/\s+/).some(part => matchRank(part, linked.name) === 2))
+      return { kind: "clarify" as const, question: "No exact match in your linked records. Did you mean this student?", options: [option(people[0])] };
+    throw new AuthzError();
+  }
   const suggestion=!matches.length && !by;
   if(suggestion) matches=eligible.filter(p=>nearName(args.name,p.name) || p.name.split(" ").some(part=>nearName(args.name,part)));
+  if (suggestion && !matches.length) {
+    const parts = args.name.trim().toLowerCase().split(/\s+/).filter(w => w.length >= 3);
+    if (parts.length > 1) {
+      // Interleave matches by name part and role so one common first name cannot fill the menu.
+      const groups = parts.flatMap(part => {
+        const hits = people.filter(p => p.name.toLowerCase().split(/\s+/).includes(part));
+        return [...Map.groupBy(hits, p => p.kind).values()].map(group => group.sort((a,b) => a.id.localeCompare(b.id)));
+      });
+      matches = [...new Set(Array.from({ length: 6 }, (_, i) => groups.flatMap(g => g[i] ? [g[i]] : [])).flat())];
+    }
+  }
   if (!matches.length) throw new UserError("No matching person in your records. I cannot identify someone by appearance. Please give their registered name.");
   if (!linked && matches.length === 1 && !exactChoice.length && !by && !suggestion) {
     const rivals = rivalsOf(ctx.userText, matches[0].name, eligible.map(p => p.name));
@@ -107,7 +126,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
   }
   if (matches.length > 1 || suggestion) {
     const choices = matches.map(option);
-    return { kind: "clarify" as const, question: suggestion ? "Did you mean one of these names?" : "Which person do you mean?", options: choices.slice(0, 6).map((label, i) =>
+    return { kind: "clarify" as const, question: suggestion ? "No exact match in your records. Did you mean one of these people?" : "Which person do you mean?", options: choices.slice(0, 6).map((label, i) =>
       choices.indexOf(label) === choices.lastIndexOf(label) ? label : label + " · " + matches[i].id.slice(-6)) };
   }
   const { name, kind, id, profile } = matches[0];
@@ -123,7 +142,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     const result = (ctx.results ??= new WorkResults()).add({ title: name + " · " + heading, basis: [name, heading, note].filter(Boolean).join(". "),
       asOf: card.asOf, columns, rows: rows.map(r => Object.fromEntries(columns.map(c => [c.key, r[c.key] || (r[c.key] === 0 ? 0 : null)]))),
       source: { tool: source.tool, args: { ...source.args, table: heading } } });
-    if (["Batches", "Teacher remarks", "Homework", "Requests", "Active fees"].includes(heading))
+    if (["Profile", "Batches", "Teacher remarks", "Homework", "Requests", "Active fees"].includes(heading))
       highlights[heading] = result.rows.slice(0, heading === "Batches" ? 30 : 4);
     refs.push({ table: heading, ref: result.ref, rows: rows.length, columns: columns.map(c => c.key) });
     card.sections.push({ heading, text: rows.length ? note : "Not recorded.", columns: columns.map(c => c.label),
@@ -137,8 +156,8 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     const warnings: string[] = [];
     const finance = can(scope.role, "fees.view") || (!!linked && can(scope.role, "statement.view"));
     const [memberships, days, exams, transactions] = await Promise.all([
-      linked ? [] : mine("enrolments"), attendance(ctx, {}, linked ?? undefined, false, id),
-      examRows(ctx, { studentIds: [id] }, linked ?? undefined), finance ? movements(ctx, id) : [],
+      mine("enrolments"), attendance(ctx, {}, linked ?? undefined, false, id),
+      examRows(ctx, { studentIds: [id] }, linked ?? undefined), finance ? movements(ctx, id, {}, !!linked) : [],
     ]);
     const joined = memberships.map(m=>String(m.date)).sort()[0] ?? null;
     table("Profile", [{...profile,joined}],linked ? "student" : "student class school branch status joined:date");
@@ -147,24 +166,29 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
       mine(linked ? "homework" : "submissions"), finance ? balances(ctx, id, transactions) : [], mine("requests"), linked ? [] : read("tests"),
     ]);
     if (!linked) table("Batches", memberships.map(e => ({...e,since:e.date})), "batch course since:date status");
-    else table("Batches", await db.select({ batch: batches.name }).from(batches).where(and(eq(batches.branchId, linked.branchId), inArray(batches.id, linked.batchIds))), "batch");
+    else table("Batches", memberships.map(e=>({...e,since:e.date})), "batch since:date");
     if (finance) {
       const open = rows.flatMap(r => r.instalments).filter(i => i.balance > 0).sort((a, b) => a.date.localeCompare(b.date));
       const next = open.find(i=>i.status!=="overdue");
       highlights.next_due = next ? { date: next.date, amount_rupees: next.balance } : null;
       const fees = rows.map(r => r.fee);
       const overdue = sum(fees.map(r => r.overdue), "rupees");
+      const latest=transactions.find(r=>r.kind==="payment");
+      highlights.latest_receipt=latest ? {date:latest.date,amount_rupees:latest.received,mode:latest.mode} : null;
+      highlights.discount_rupees=fees.length ? sum(fees.map(r=>r.discount),"rupees") : null;
+      if(fees.length) highlights.discount_applied=fees.some(r=>r.discount>0);
+      highlights.original_schedule=rows.flatMap(r=>r.instalments.map(({batch,date,amount})=>({batch,date,amount})));
       highlights.total_overdue_rupees = overdue;
       highlights.overdue = { amount_rupees: overdue, since: open.find(i=>i.status==="overdue")?.date ?? null };
       if (fees.length) stats("Balance", formatINR(Math.round(sum(fees.map(r => r.balance), "rupees") * 100)));
       if (overdue > 0) warnings.push(formatINR(Math.round(overdue * 100)) + " overdue" + (open[0] ? " since " + formatDate(open[0].date) : "") + ". Review the unpaid instalments.");
-      table("Active fees", fees, "batch total:rupees paid:rupees balance:rupees overdue:rupees overdue_since:date next_due:date");
+      table("Active fees", fees, "batch discount:rupees total:rupees paid:rupees balance:rupees overdue:rupees overdue_since:date next_due:date");
       table("Instalments", rows.flatMap(r => r.instalments), "batch date amount:rupees paid:rupees balance:rupees status");
       table("Receipts and refunds", transactions.sort(order), "date batch receipt kind mode net:rupees");
     }
     const months = Array.from(Map.groupBy(days, r => String(r.date).slice(0, 7)), ([month, rows]) => {
       const present = total(rows, "present"), late = total(rows, "late"), absent = total(rows, "absent"), leave = total(rows, "leave"), medical = total(rows, "medical");
-      return { month, present, late, absent, leave, medical, percent: attendancePercent(present, late, absent, leave, medical) };
+      return { month, present, late, absent, leave, medical, counted_lessons: rows.reduce((n,r) => n + r.classes, 0), attended_lessons: present + late + leave + medical, percent: attendancePercent(present, late, absent, leave, medical) };
     });
     if (months[0]?.percent != null) {
       stats("Latest attendance", months[0].percent + "%");
@@ -173,16 +197,18 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     table("Monthly attendance", months, "month present:number late:number absent:number leave:number medical:number percent:percent", "Only absences lower the percentage.");
     table("Absences, latest first", days.filter(d => d.absent), "date batch");
     const scores = exams.marks.sort(order);
-    highlights.attendance = months.slice(0, 3);
-    highlights.tests = scores.slice(0, 3).map(({ date, test, score, maximum }) => ({ date, test, score, maximum }));
+    highlights.latest_absence=days.find(d=>d.absent)?.date ?? null;
+    highlights.attendance = months.slice(0, 12);
+    highlights.tests = scores.slice(0, 3).map(({ date, test, duration_minutes, questions, score, maximum, correct, wrong, skipped, rank, participants }) => ({ date, test, duration_minutes, questions, score, maximum, correct, wrong, skipped, rank, participants }));
     stats(linked ? "Released tests" : "Tests taken", scores.length);
-    table(linked ? "Released results" : "Test results", scores, "date batch test score:number maximum:number rank:number participants:number batch_average:number");
+    table(linked ? "Released results" : "Test results", scores, "date batch test score:number maximum:number rank:number participants:number batch_average:number correct:number wrong:number skipped:number");
     if (!linked) {
       const taken = new Set(scores.map(s => s.test_id));
       const other = papers.filter(t => t.status !== "draft" && !taken.has(t.test_id) &&
         memberships.some(e => e.status === "active" && e.batch_id === t.batch_id && String(e.date) <= String(t.date)));
       if (other.length) {
         // File templates need the original phase and end date. In chat use one unambiguous schedule column.
+        highlights.tests_without_submission = other.map(({ batch, test, status, date }) => ({ batch, test, status, end_date: date }));
         table("Other batch tests", other.sort(order), "date batch test status", "No submitted result recorded for this student.");
         const section = card.sections.at(-1)!;
         section.columns = ["Batch","Test","Schedule"];
@@ -209,7 +235,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     const tasks: Row[] = linked ? assignments.map(r => ({ ...r, homework: r.title, date: r.due_date })) : assignments;
     const late = tasks.filter(h => h.status === "overdue").length;
     if (late) warnings.push(late + " overdue homework items.");
-    highlights.untrusted_homework = tasks.sort(order).slice(0,3).map(({homework,status,date})=>({homework,status,date}));
+    highlights.untrusted_homework = tasks.sort(order).slice(0,3).map(({homework,status,date,instructions})=>({homework,status,date,instructions}));
     highlights.untrusted_requests = requests.sort(order).slice(0,3).map(({kind,status,reason})=>({kind,status,reason}));
     table("Homework", tasks.sort(order), linked ? "due_date:date batch subject title instructions assigned_at_ist status submitted:date" : "date batch subject homework status submitted:date");
     if (scope.role === "parent") table("Teacher feedback", await read("teacher_feedback"), "date teacher comment");
@@ -239,6 +265,16 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     table("Weekly timetable", [...grid.values()], "time " + days.join(" "));
     const [lessons, tests, assignments] = await Promise.all([classHistory(ctx, id), mine("tests", "teacher_id"), mine("homework", "teacher_id")]);
     const history = lessons.filter(r => r.date <= today && (r.status === "completed" || r.status === "cancelled" || r.students != null)).sort(order);
+    const review=await teachingPerformance(ctx,name,{teacherId:id,history,tests});
+    highlights.monthly={rows:review.rows,change:review.change,next:review.next,basis:review.note};
+    table("Monthly comparison",review.rows,"period attendance:percent absent:number counted:number marks:percent attempts:number",review.note);
+    const comparison=card.sections.pop()!;
+    comparison.chart=review.chart;
+    if(history.length) card.sections.unshift({heading:"Needs attention",text:review.change+" "+review.next},comparison);
+    else {
+      comparison.text=review.note+" "+review.change+" "+review.next;
+      card.sections.unshift(comparison);
+    }
     const completed = history.filter(h => h.status === "completed");
     const recorded = completed.length || history.some(h => h.students != null);
     stats("Classes taken", recorded ? completed.length : "Not recorded");
@@ -294,5 +330,17 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
 registerTool(defineTool({
   name: "person_report", kind: "read", perm: "assistant.use", untrustedText: true,
   description: "Full report on one person by name or, for office staff, guardian or phone ending. Search all permitted kinds together. Pass exactly the words typed. Tables return references.",
-  schema: person, prepare: personReport,
+  schema: person,
+  async prepare(ctx, args) {
+    const result = await personReport(ctx, args);
+    if (result.kind !== "answer" || !args.delivery) return result;
+    if (args.delivery === "screen") {
+      const summary = result.card.stats.map(s => s.label + " " + s.value).join(" · ");
+      return { ...result, summary: result.card.title + (summary ? " — " + summary : "") };
+    }
+    const { makeFile } = await import("./make-file");
+    const card = await makeFile(ctx, { format: args.delivery, title: result.card.title,
+      blocks: [{ type: "person_report", ref: result.model.tables[0].ref }] });
+    return { kind: "answer", card, model: { ready: true, format: card.format }, summary: "The full report is ready." };
+  },
 }));

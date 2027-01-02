@@ -1,17 +1,17 @@
-import { AiProviderError, expandHeaders, isRedirect, isSafeBaseUrl, parseExtraHeaders } from "../provider";
+import { AiProviderError, directGo, goSession, modelAllowed, modelHeaders, trainingRefused, isRedirect, isSafeBaseUrl, parseExtraHeaders } from "../provider";
 
 /**
- * The chat-with-tools seam for the assistant and the test generator. OpenAI-compatible (9Router in production):
+ * The chat-with-tools seam for the assistant and the test generator. OpenAI-compatible:
  * AI_BASE_URL + AI_API_KEY + (AI_AGENT_MODEL or AI_MODEL). AI_TEST_PROVIDER=scripted selects the deterministic scripted model used by CI; in a production build it is
  * ignored unless AI_E2E_SCRIPTED=1 is also set (the Playwright run starts `next start`, which is a production build).
  */
 export type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 export type ChatMessage =
   | { role: "system" | "user"; content: string }
-  | { role: "assistant"; content: string | null; tool_calls?: ToolCall[] }
+  | { role: "assistant"; content: string | null; reasoning_details?: unknown[]; tool_calls?: ToolCall[] }
   | { role: "tool"; tool_call_id: string; content: string };
 export type ToolDef = { type: "function"; function: { name: string; description: string; parameters: Record<string, unknown> } };
-export type ChatResult = { content: string | null; toolCalls: ToolCall[] };
+export type ChatResult = { content: string | null; toolCalls: ToolCall[]; reasoning_details?: unknown[] };
 
 export interface ChatLlm {
   name: string;
@@ -31,7 +31,7 @@ export const AI_DISABLED_MESSAGE = "The AI assistant has been switched off by th
 export const agentDisabled = (env: NodeJS.ProcessEnv = process.env) => env.AI_AGENT_DISABLED === "1" || env.AI_AGENT_DISABLED === "true";
 
 type Connection = { baseUrl: string; apiKey: string; model: string; extraHeaders?: Record<string, string> };
-export type LlmConfig = Connection & { backup?: Connection };
+export type LlmConfig = Connection & { fallbackModel?: string; backup?: Connection };
 
 export function agentConfigFromEnv(env: NodeJS.ProcessEnv = process.env): LlmConfig | null {
   const baseUrl = env.AI_BASE_URL;
@@ -39,7 +39,10 @@ export function agentConfigFromEnv(env: NodeJS.ProcessEnv = process.env): LlmCon
   const model = env.AI_AGENT_MODEL || env.AI_MODEL;
   const extraHeaders = parseExtraHeaders(env.AI_EXTRA_HEADERS);
   if (!baseUrl || !apiKey || !model || !isSafeBaseUrl(baseUrl, env) || !extraHeaders) return null;
+  if (![model, env.AI_FALLBACK_MODEL ?? "", env.AI_BACKUP_MODEL ?? ""].every(m => modelAllowed(env, m))) return null;
   const config: LlmConfig = { baseUrl, apiKey, model, extraHeaders };
+  if (env.AI_FALLBACK_MODEL) config.fallbackModel = env.AI_FALLBACK_MODEL;
+  if (directGo(baseUrl)) return config;
   const spare = env.AI_BACKUP_BASE_URL;
   if (spare && env.AI_BACKUP_API_KEY && env.AI_BACKUP_MODEL && isSafeBaseUrl(spare, env))
     config.backup = { baseUrl: spare, apiKey: env.AI_BACKUP_API_KEY, model: env.AI_BACKUP_MODEL };
@@ -63,7 +66,7 @@ export async function gatewayUp(baseUrl: string, apiKey: string, fetchImpl: type
   let reason = "The AI gateway did not respond.";
   for (let attempt = 0; attempt < 2 && !ok; attempt++) {
     try {
-      const res = await fetchImpl(`${baseUrl.replace(/\/+$/, "")}/models`, { headers: { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(extraHeaders, feature), Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(6000), redirect: "manual" });
+      const res = await fetchImpl(directGo(baseUrl) ? "https://opencode.ai/inference/go/v1/models" : `${baseUrl.replace(/\/+$/, "")}/models`, { headers: { ...modelHeaders(baseUrl, extraHeaders, feature), Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(6000), redirect: "manual" });
       ok = !isRedirect(res) && res.ok;
       reason = [401, 403].includes(res.status) ? "The AI gateway refused access. Ask the administrator to check the connection." : `The AI gateway returned HTTP ${res.status}.`;
       await res.body?.cancel();
@@ -83,6 +86,7 @@ export async function chatAvailable(config: LlmConfig, fetchImpl: typeof fetch =
 }
 
 type Chunk = {
+  reasoning_details?: unknown[];
   content?: string;
   tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: unknown } }[];
 };
@@ -91,7 +95,12 @@ type Chunk = {
 async function completion(res: Response, onText: (text: string) => void, progress: () => void): Promise<ChatResult> {
   const calls = new Map<number, ToolCall>();
   let content = "";
+  const details: unknown[] = [];
   function accept(chunk?: Chunk) {
+    if (Array.isArray(chunk?.reasoning_details) && chunk.reasoning_details.length) {
+      details.push(...chunk.reasoning_details);
+      progress();
+    }
     if (chunk?.content?.trim() || chunk?.tool_calls?.some(c => c.function?.name || c.function?.arguments)) progress();
     if (typeof chunk?.content === "string") {
       content += chunk.content;
@@ -140,7 +149,7 @@ async function completion(res: Response, onText: (text: string) => void, progres
   const toolCalls = [...calls.entries()].sort(([a], [b]) => a - b).flatMap(([i, call]) =>
     call.function.name ? [{ ...call, id: call.id || "call_" + i }] : []);
   if (!content.trim() && !toolCalls.length) throw new AiOfflineError("empty answer");
-  return { content: content || null, toolCalls };
+  return { content: content || null, toolCalls, ...(details.length && toolCalls.length ? { reasoning_details: details } : {}) };
 }
 
 // One racing turn per branch in this process, with at most two competitors.
@@ -156,13 +165,16 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
         max_tokens: opts.maxTokens ?? 2000, reasoning_effort: process.env.AI_REASONING_EFFORT || "low",
       };
       if (opts.tools?.length) Object.assign(body, { tools: opts.tools, tool_choice: "auto" });
-      const fallback = process.env.AI_FALLBACK_MODEL;
+      const fallback = cfg.fallbackModel ?? process.env.AI_FALLBACK_MODEL;
+      const session = goSession.getStore() ?? crypto.randomUUID();
       const connections: Connection[] = secondary ? [cfg] : [cfg, cfg];
       if (!secondary && cfg.backup) connections.push(cfg.backup);
       else if (!secondary && fallback && fallback !== cfg.model) connections.push({ ...cfg, model: fallback });
       const budget = AbortSignal.timeout(opts.timeoutMs ?? 60_000);
       const silence = new AbortController();
-      const firstPiece = !secondary && opts.feature === "assistant"
+      // Go may spend the first 20 seconds reasoning before either model emits text.
+      // Keep the per-call deadline and let a working fallback finish in that window.
+      const firstPiece = !secondary && opts.feature === "assistant" && !directGo(cfg.baseUrl)
         ? setTimeout(() => silence.abort(new AiProviderError("timeout")), 20_000) : undefined;
       const parent = AbortSignal.any([budget, silence.signal, ...(opts.signal ? [opts.signal] : [])]);
       const primary = new AbortController(), alternate = new AbortController();
@@ -182,7 +194,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
           racing = true;
           const model = fallback || cfg.model;
           const other = openAiChat(cfg.backup ?? { ...cfg, model }, fetchImpl, true);
-          void other.chat(messages, { ...opts, signal: AbortSignal.any([parent, alternate.signal]), onText: undefined })
+          void goSession.run(session, () => other.chat(messages, { ...opts, signal: AbortSignal.any([parent, alternate.signal]), onText: undefined }))
             .then(result => {
               if (signal.aborted) return;
               if (visible) opts.onText?.("");
@@ -199,8 +211,13 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
           if (unavailable && connection === cfg) continue;
           if (racing) return stalled.promise;
           const url = connection.baseUrl.replace(/\/+$/, "") + "/chat/completions";
-          const headers = { "User-Agent": "gaurav-classes/1.0", ...expandHeaders(connection.extraHeaders, opts.feature ?? "assistant"), "Content-Type": "application/json", Authorization: "Bearer " + connection.apiKey };
+          const headers = { ...modelHeaders(connection.baseUrl, connection.extraHeaders, opts.feature ?? "assistant", session), "Content-Type": "application/json", Authorization: "Bearer " + connection.apiKey };
           body.model = connection.model;
+          // Provider reasoning is opaque and valid only for the originating model's tool continuation.
+          body.messages = connection.model === "iceman-contributor-free" ? messages : messages.map(m => {
+            if (m.role !== "assistant" || !m.reasoning_details) return m;
+            return { role: m.role, content: m.content, tool_calls: m.tool_calls };
+          });
           const post = async () => {
             opts.onAttempt?.("start", secondary);
             const response = await fetchImpl(url, { method: "POST", headers, redirect: "manual", signal, body: JSON.stringify(body) });
@@ -215,6 +232,10 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
             let res = await post();
             if (res.status === 400 || res.status === 422) {
               const reason = (await res.text()).slice(0, 4096);
+              if (directGo(connection.baseUrl) && trainingRefused(reason)) {
+                unavailable = true;
+                continue;
+              }
               const fields = ["temperature", "max_tokens"].filter(k => k in body && reason.includes(k));
               if (res.status === 400 && "reasoning_effort" in body) fields.push("reasoning_effort");
               if (fields.length) {

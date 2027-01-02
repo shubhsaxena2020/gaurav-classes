@@ -1,5 +1,6 @@
 import { eq, and } from "drizzle-orm";
 import { enrolments, feeInstalments } from "@/db/schema";
+import { isUuid } from "../../../access";
 import { branchCond } from "../../../scope";
 import { getBatch } from "../../../academic";
 import type { Undo } from "./base";
@@ -151,8 +152,12 @@ export const students = [
       const from = await batch(c, v.from),
         to = await batch(c, v.to);
       if (from.id === to.id || from.branchId !== to.branchId) throw new Ask("Choose two different batches of the same branch.");
-      const rows = v.student === "ALL" ? await listEnrolments(c.db, c.scope, { batchId: from.id, status: "active" }) : [];
-      if (v.student !== "ALL") {
+      const ids=Array.isArray(v.student) && v.student.every(id=>isUuid(id)) ? v.student : undefined;
+      const rows = v.student === "ALL" || ids ? await listEnrolments(c.db, c.scope, { batchId: from.id, status: "active" }) : [];
+      if(ids){
+        const current=new Map(rows.map(r=>[r.studentId,r]));
+        rows.splice(0,rows.length,...ids.map(id=>need(current.get(id),"Check the current roster before moving this list.")));
+      }else if (v.student !== "ALL") {
         for (const name of Array.isArray(v.student) ? v.student : [v.student])
           rows.push(await enrolment(c, { student:name, batch:v.from }));
       }

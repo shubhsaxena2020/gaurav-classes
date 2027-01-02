@@ -394,7 +394,7 @@ describe("R7: AI_EXTRA_HEADERS (OpenCode Go needs x-opencode-session)", () => {
     const p = openAiCompatible({ baseUrl: "https://opencode.ai/zen/go/v1", apiKey: key, model: "deepseek-v4.1-flash", extraHeaders: { "x-opencode-session": "gc-{feature}" } }, f);
     expect(await p.complete({ feature: "fee_reminder", system: "s", prompt: "p" })).toBe("ok");
     expect(seen["x-opencode-session"]).toBe("gc-fee_reminder");
-    expect(seen["User-Agent"]).toBe("gaurav-classes/1.0");
+    expect(seen["User-Agent"]).toBe("gaurav-classes-agent/1.0");
     expect(seen.Authorization).toBe(`Bearer ${key}`);
   });
   it("providerFromEnv wires it, and a malformed value is a clear misconfiguration that does not echo the value or the key", async () => {

@@ -54,7 +54,7 @@ export async function selectBank(ctx: ToolCtx, input: NonNullable<Questions["ban
     const marks = Math.round(100 * (s.marks ?? input.marks ?? pattern?.marks ?? 1));
     const negative = Math.round(100 * (s.negative ?? input.negative ?? pattern?.negative ?? 0));
     if (marks < 1 || negative > marks) throw new UserError("Check the section marks and deduction.");
-    return { ...s, subject: matches[0].name, subjectId: matches[0].id, marks, negative };
+    return { ...s, difficulty: ("difficulty" in s ? s.difficulty : undefined) ?? input.difficulty, subject: matches[0].name, subjectId: matches[0].id, marks, negative };
   });
   const candidates = await ctx.db.select({ q: questions, meta: aiQuestionMeta }).from(questions)
     .leftJoin(aiQuestionMeta, eq(aiQuestionMeta.questionId, questions.id)).where(and(eq(questions.branchId, batch.branchId),
@@ -85,7 +85,7 @@ export async function selectBank(ctx: ToolCtx, input: NonNullable<Questions["ban
   }
   const seen = new Set<string>();
   const groups = plan.map((s, i) => {
-    const choices = pool.filter(q => q.subjectId === s.subjectId && (!s.chapter || normal(q.chapter) === normal(s.chapter)));
+    const choices = pool.filter(q => q.subjectId === s.subjectId && (!s.difficulty || q.difficulty === s.difficulty) && (!s.chapter || normal(q.chapter) === normal(s.chapter)));
     if (saved) return saved.sections[i].ids.map((id, j) => {
       const q = choices.find(q => q.id === id);
       if (!q || reviewDigest(q) !== saved.sections[i].digests[j]) throw new UserError("A selected question changed. Make a fresh paper.");
@@ -106,8 +106,8 @@ export async function selectBank(ctx: ToolCtx, input: NonNullable<Questions["ban
     edition.sections.push({ ids: picks.map(q => q.id), digests: picks.map(reviewDigest), fresh: [] });
     return picks;
   });
-  const title = [input.pattern ?? plan.map(s => s.subject).join(" / "), batch.name].join(" · ");
-  const missing = plan.map((s, i) => ({ subject: s.subject, chapter: s.chapter, count: s.count - groups[i].length, avoid: groups.flat().map(q => q.body) }));
+  const title = [input.pattern ?? [...new Set(plan.map(s => s.subject))].join(" / "), batch.name].join(" · ");
+  const missing = plan.map((s, i) => ({ subject: s.subject, chapter: s.chapter, difficulty: s.difficulty, count: s.count - groups[i].length, avoid: groups.flat().map(q => q.body) }));
   if (!saved && missing.some(s => s.count)) {
     if (input.bilingual) {
       const short = missing.reduce((sum, s) => sum + s.count, 0);
@@ -119,7 +119,8 @@ export async function selectBank(ctx: ToolCtx, input: NonNullable<Questions["ban
   }
   const items: Item[] = [];
   plan.forEach(({ subject, marks, negative, count }, i) => {
-    const grading = { subjectName: subject, marks, negative };
+    const grading = { subjectName: subject, marks, negative,
+      section: input.sections ? "Section " + (i + 1) + " · " + (plan[i].chapter || subject) : undefined };
     for (const q of groups[i]) items.push({ ...q, ...grading, questionId: q.id });
     const fresh = edition.sections[i].fresh;
     if (fresh.length + groups[i].length !== count) throw new UserError("The paper is incomplete. Ask for a fresh paper.");

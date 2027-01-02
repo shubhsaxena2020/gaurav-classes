@@ -46,7 +46,7 @@ const nextConfig: NextConfig = {
     "/assistant": ["./src/server/ai/agent/harness/*.py"],
     ...(process.env.VERCEL_ENV === "production" && process.env.DEMO_FALLBACK !== "1" ? {} : { "/**": ["./node_modules/@electric-sql/pglite/dist/**/*"] }),
   },
-  experimental: { serverActions: { bodySizeLimit: "4mb" } },
+  experimental: { useTypeScriptCli: false, serverActions: { bodySizeLimit: "4mb" } },
   async headers() {
     return [
       { source: "/(.*)", headers: securityHeaders },

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { and, asc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { batches, timetableOccurrences as lessons } from "@/db/schema";
 import { todayIST } from "@/lib/money";
+import { AuthzError } from "@/lib/errors";
 import { viewerContext, workableBatches } from "@/server/access";
 import { assistantContext } from "@/server/ai/agent/request";
 import { changeConversation, chatAccess, conversations, readConversation, type ChatAccess } from "@/server/ai/agent/chat-history";
@@ -27,7 +28,11 @@ async function today({ db, scope, child }: ChatAccess) {
 }
 
 export async function chatHome() {
-  const ctx = await chatAccess(await assistantContext());
+  const ctx = await assistantContext().then(chatAccess).catch(error => {
+    if (error instanceof AuthzError) return null;
+    throw error;
+  });
+  if (!ctx) return null;
   const [chats, day] = await Promise.all([conversations(ctx), today(ctx)]);
   return { chats, day, child: ctx.child, messages: chats.length ? await readConversation(ctx, chats[0].id) : [] };
 }

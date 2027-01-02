@@ -710,5 +710,23 @@ export const migrations: { tag: string; statements: string[] }[] = [
       "CREATE TABLE expenses (\n  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  branch_id uuid NOT NULL REFERENCES branches(id),\n  recorded_by uuid NOT NULL REFERENCES users(id),\n  spent_on date NOT NULL,\n  purpose text NOT NULL,\n  amount_paise integer NOT NULL CHECK (amount_paise > 0),\n  created_at timestamptz DEFAULT now() NOT NULL\n);",
       "CREATE TABLE offline_marks (\n  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  batch_id uuid NOT NULL REFERENCES batches(id),\n  student_id uuid NOT NULL REFERENCES students(id),\n  recorded_by uuid NOT NULL REFERENCES users(id),\n  taken_on date NOT NULL,\n  test text NOT NULL,\n  score integer NOT NULL,\n  maximum integer NOT NULL CHECK (maximum > 0 AND score BETWEEN 0 AND maximum),\n  created_at timestamptz DEFAULT now() NOT NULL,\n  UNIQUE(batch_id, student_id, taken_on, test)\n);"
     ]
+  },
+  {
+    "tag": "0038_ai_public_notices",
+    "statements": [
+      "-- Older demo instances may already have cached pages. Preserve them and close API access.\nCREATE TABLE IF NOT EXISTS public.ai_public_notices (\n  url text PRIMARY KEY,\n  board text NOT NULL,\n  title text NOT NULL,\n  body text NOT NULL,\n  checked bigint NOT NULL\n);",
+      "ALTER TABLE public.ai_public_notices ENABLE ROW LEVEL SECURITY;",
+      "REVOKE ALL ON TABLE public.ai_public_notices FROM PUBLIC;",
+      "DO $$\nBEGIN\n  IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'anon') THEN\n    REVOKE ALL ON TABLE public.ai_public_notices FROM anon;\n  END IF;\n  IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'authenticated') THEN\n    REVOKE ALL ON TABLE public.ai_public_notices FROM authenticated;\n  END IF;\nEND $$;"
+    ]
+  },
+  {
+    "tag": "0039_analysis_lookups",
+    "statements": [
+      "CREATE INDEX IF NOT EXISTS payments_student_date_idx ON payments (student_id, received_on, receipt_no);",
+      "CREATE INDEX IF NOT EXISTS refunds_date_idx ON refunds (refunded_on);",
+      "CREATE INDEX IF NOT EXISTS occurrences_date_status_idx ON timetable_occurrences (date, status);",
+      "CREATE INDEX IF NOT EXISTS attendance_sheets_counted_date_idx ON attendance_sheets (sheet_date, batch_id) WHERE counts;"
+    ]
   }
 ];

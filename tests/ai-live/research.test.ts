@@ -18,6 +18,21 @@ vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "93.184.21
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("research", () => {
+  it("retains the cycle on notices with ordinal eligibility dates and vacancy subtotals",()=>{
+    const notice={url:"https://upsc.gov.in/document.pdf",title:"Notice",date:"",links:[],
+      body:"Academy Examination- I, 2027\nApplications close on 10.02.2027.\fVacancies by Service Male Female Total\n"+
+        "Branch one 170 20 190\nBranch two 130 10 140\nTotal 300 30 330\fOnly candidates born not earlier than 01st July, 2008 and not later than 01st July, 2011 are eligible."};
+    const posts=factsFrom([notice],"Combined vacancy count for Academy 2027")[0];
+    expect(posts.year).toBe(2027);
+    expect(posts.quote).toContain("Male Female Total");
+    expect(posts.quote).toContain("Total 300 30 330");
+    const birth=factsFrom([notice],"Academy 2027 date of birth range")[0];
+    expect(birth.year).toBe(2027);
+    expect(day(birth.quote)).toBe("2008-07-01");
+    expect(day("2nd March, 2028")).toBe("2028-03-02");
+    const advert={...notice,body:"JOIN OUR TEAM: 1350 VACANCIES\f"+"Background. ".repeat(165)+"\n(ADVERTISEMENT NO: ABC/FE/2026-27/03)"};
+    expect(factsFrom([advert],"How many posts in the new notification?")[0]).toMatchObject({year:2026,vacancies:1350});
+  });
   it("marks past windows, today's date and future events without changing the quote",()=>{
     expect(timeContext("Planned for August–September 2026. Result 28.12.2026. Next 02.01.2027.","2026-12-28"))
       .toEqual({today:"2026-12-28",dates:[{value:"2026-12-28",status:"current"},
@@ -44,8 +59,14 @@ describe("research", () => {
       const answer=await toolByName("research")!.prepare(ctx,{question:"SSC CGL 2026 application fee",depth:"quick"});
       expect(answer).toMatchObject({card:{items:[{title:expect.stringContaining("checked at"),quote:expect.stringContaining("₹100")}]},
         model:{searched:0}});
+      expect(answer).toMatchObject({card:{items:[{title:expect.stringContaining("[PDF p. 2] “10.1 Fee payable")}]}});
       expect(await toolByName("read_web_page")!.prepare(ctx,{url,focus:"application fee"}))
         .toMatchObject({model:{excerpts:expect.stringContaining("₹100")}});
+      const second="https://ssc.gov.in/other-notice.pdf";
+      await saveNotices(writer,board,[{...notice,checkedAt:Date.now(),body:notice.body+"\fIndicative syllabus for the graduate examination"}]);
+      await saveNotices(writer,boards[1],[{...notice,url:second,body:"Combined Higher Secondary Level Examination, 2025.\fIndicative syllabus for the higher secondary examination."}]);
+      expect(await toolByName("research")!.prepare({...ctx},{question:"Compare CGL and CHSL syllabus"}))
+        .toMatchObject({model:{searched:0,facts:[{url},{url:second}]}});
       expect(network).not.toHaveBeenCalled();
       expect(search).not.toHaveBeenCalled();
       const clock=vi.spyOn(Date,"now").mockReturnValue(notice.checkedAt+31*60000);
@@ -81,7 +102,7 @@ describe("research", () => {
   it("keeps a single fact lookup out of quiz generation with all optional defaults filled",()=>{
     const schema=toolByName("research")!.schema;
     const question="When does the next examination start?";
-    expect(schema.parse({question,currentAffairs:"auto",quizSize:0,queries:[],depth:"standard"}))
+    expect(schema.parse({question,currentAffairs:"auto",bulletinSize:0,quizSize:0,queries:[],depth:"standard"}))
       .toEqual({question,queries:[],depth:"standard"});
     expect(schema.parse({question,currentAffairs:"this_week",quizSize:10}))
       .toMatchObject({currentAffairs:"this_week",quizSize:10});
@@ -100,6 +121,28 @@ describe("research", () => {
     expect(await run()).toMatchObject({model:{status:"Quiz delivered",verified:1}});
     expect(setter).toHaveBeenCalledOnce();
     expect(news).toHaveBeenCalledOnce();
+    news.mockResolvedValue([release,{...release,title:"Another release",url:release.url+"2"}]);
+    const bulletin=await toolByName("research")!.prepare({...ctx},{question:"Weekly bulletin",currentAffairs:"this_week",bulletinSize:2,quizSize:1});
+    expect(bulletin).toMatchObject({model:{verified:2,questions:1,facts:[
+      {url:release.url,date:release.date,questionAndKey:item.title},{url:release.url+"2",date:release.date}]}});
+  });
+  it("does not treat two spellings of an index date as an application deadline",async()=>{
+    vi.stubEnv("AI_API_KEY","test").stubEnv("AI_MODEL","demo").stubEnv("AI_BASE_URL","http://127.0.0.1:20128/v1");
+    const db={select:()=>({from:()=>({where:async()=>[]})})} as unknown as ToolCtx["db"];
+    const scope=makeScope({role:"teacher",id:"demo",name:"Test",branchIds:[]});
+    const board=boards.find(b=>b.name==="UP Police")!;
+    vi.spyOn(https,"get").mockImplementation(((url:URL,_:unknown,done:(r:Readable)=>void)=>{
+      if(url.pathname.endsWith(".pdf"))throw Error("No readable text");
+      const stream=Readable.from([Buffer.from(url.pathname==="/robots.txt"?"User-agent: *":
+        "Recruitment board. Notice board. UP Police Constable recruitment. Notice published on 10 December 2026. Select a notice to read.")]);
+      done(Object.assign(stream,{statusCode:200,headers:{"content-type":"text/plain"}}));
+      return stream;
+    }) as never);
+    vi.stubGlobal("fetch",vi.fn(async()=>Response.json({output:[{type:"web_search_call",action:{sources:[
+      {url:board.listing.toLowerCase(),title:"UP Police recruitment notice board"}]}}]})));
+    const result=await toolByName("research")!.prepare({db,scope,ip:"localhost",now:new Date()},
+      {question:"When does online registration for UP Police Constable recruitment end?",queries:["UP Police schedule"]});
+    expect(result).toMatchObject({model:{unavailable:true,manual:board.listing}});
   });
   it("retries exactly once with a first-result official title only for missing evidence", async () => {
     vi.stubEnv("AI_API_KEY","test").stubEnv("AI_MODEL","demo").stubEnv("AI_BASE_URL","http://127.0.0.1:20128/v1");

@@ -7,12 +7,31 @@ import { listTests, reviewAnswers, studentTests } from "../../../tests";
 import type { ToolCtx } from "../tools";
 import type { Range, Row } from "./base";
 
+function paperMaxima(db:ToolCtx["db"], ids:string[]) {
+  const q=testQuestions;
+  return db.select({ id: q.testId, marks: sql<number>`sum(${q.marks})`.as("marks") })
+    .from(q).where(inArray(q.testId, ids)).groupBy(q.testId).as("maxima");
+}
+
+// Use the report's authorised test list. A full ranking and a second paper lookup are unnecessary here.
+export async function releasedScores({db,scope}:ToolCtx, tests:Row[], range:Range) {
+  const papers=tests.filter(t=>t.status==="closed" && t.results_status==="published" &&
+    (!range.from || String(t.date)>=range.from) && (!range.to || String(t.date)<=range.to));
+  const dates=new Map(papers.map(t=>[String(t.test_id),t.date]));
+  if(!dates.size) return [];
+  const a=attempts, ids=[...dates.keys()], maxima=paperMaxima(db,ids);
+  const rows=await db.select({id:a.testId, attempts:sql<number>`count(*)::int`,
+    score:sql<number>`sum(coalesce(${a.scoreHundredths},0))::float8/100`,
+    maximum:sql<number>`coalesce(sum(${maxima.marks}),0)::float8/100`})
+    .from(a).leftJoin(maxima,eq(maxima.id,a.testId))
+    .where(and(branchCond(scope,a.branchId),inArray(a.testId,ids),isNotNull(a.submittedAt))).groupBy(a.testId);
+  return rows.map(({id,...r})=>({...r,date:dates.get(id)!}));
+}
+
 // Reuse the visible papers already selected for this teacher. No student rows cross the driver.
 export async function teacherScores({ db, scope }: ToolCtx, papers: Row[]) {
   const ids = papers.map(p => String(p.test_id));
-  const a = attempts, q = testQuestions;
-  const maxima = db.select({ id: q.testId, marks: sql<number>`sum(${q.marks})`.as("marks") })
-    .from(q).where(inArray(q.testId, ids)).groupBy(q.testId).as("maxima");
+  const a = attempts, maxima=paperMaxima(db,ids);
   const rows = await db.select({ id: a.batchId, attempts: sql<number>`count(*)::int`,
     average: sql<number>`round(avg(coalesce(${a.scoreHundredths},0))/100,1)::float8`,
     maximum: sql<number>`round(avg(${maxima.marks})/100,1)::float8`,
@@ -32,7 +51,7 @@ export async function examRows({ db, scope, now }: ToolCtx, range: Range, child?
   const ids = child ? [child.studentId] : range.studentIds;
   const a = attempts;
   const papers = new Map(visible.map(t => [t.id, t]));
-  const ranked = db.select({ attempt: a.id, student: a.studentId, test: a.testId, score: a.scoreHundredths,
+  const ranked = db.select({ attempt: a.id, student: a.studentId, test: a.testId, score: a.scoreHundredths, correct:a.correct, wrong:a.wrong, skipped:a.skipped,
     rank: sql<number>`(rank() over (partition by ${a.testId} order by coalesce(${a.scoreHundredths},0) desc))::int`.as("position"),
     average: sql<number>`round(avg(coalesce(${a.scoreHundredths},0)) over (partition by ${a.testId}))::int`.as("average"),
     participants: sql<number>`(count(*) over (partition by ${a.testId}))::int`.as("participants") })
@@ -40,6 +59,7 @@ export async function examRows({ db, scope, now }: ToolCtx, range: Range, child?
       branchCond(scope, a.branchId), range.teacherId ? eq(tests.createdBy, range.teacherId) : undefined,
       ids ? sql`${a.testId} in (select test_id from attempts own where own.student_id in (${ids.length ? sql.join(ids.map(id => sql`${id}::uuid`), sql`,`) : sql`null`}) and own.submitted_at is not null)` : undefined)).as("ranked");
   const selected = await db.select({ r: { attempt: ranked.attempt, student: ranked.student, test: ranked.test,
+    correct:ranked.correct, wrong:ranked.wrong, skipped:ranked.skipped,
     score: ranked.score, rank: ranked.rank, average: ranked.average, participants: ranked.participants },
     name: students.name }).from(ranked).innerJoin(students, eq(students.id, ranked.student))
     .where(and(branchCond(scope, students.branchId), ids ? inArray(ranked.student, ids) : undefined)).orderBy(ranked.test, ranked.rank, ranked.attempt);
@@ -57,7 +77,8 @@ export async function examRows({ db, scope, now }: ToolCtx, range: Range, child?
     const t = papers.get(r.test)!;
     const info = { batch_id: t.batchId, test_id: t.id, test: t.title, batch: t.batchName, date: dates.get(t.id)!, student: name, student_id: r.student };
     const paper = qs.get(t.id) ?? [];
-    marks.push({ ...info, score: (r.score ?? 0) / 100, maximum: paper.reduce((n, q) => n + q.marks, 0) / 100,
+    const released = "state" in t ? t.state==="results" : t.resultsPublished && t.phase==="closed";
+    marks.push({ ...info, duration_minutes: t.durationMin, questions: paper.length, correct:released?r.correct:null, wrong:released?r.wrong:null, skipped:released?r.skipped:null, score: (r.score ?? 0) / 100, maximum: paper.reduce((n, q) => n + q.marks, 0) / 100,
       rank: r.rank, batch_average: r.average / 100, participants: r.participants });
     if (topics) {
       const response = new Map((responses.get(r.attempt) ?? []).map(v => [v.testQuestionId, v.response]));
@@ -84,7 +105,10 @@ export async function scoreFacts({db,scope,now}:ToolCtx,range:Range,topics:boole
     (!range.from || todayIST(t.endsAt)>=range.from) && (!range.to || todayIST(t.endsAt)<=range.to));
   const papers = JSON.stringify(visible.map(t=>t.id));
   const selected=range.studentIds ? sql`and student_id in (select jsonb_array_elements_text(${JSON.stringify(range.studentIds)}::jsonb)::uuid)` : sql``;
+  const released=sql`t.results_published_at is not null and t.ends_at<=${now.toISOString()}::timestamptz`;
   const source=sql`select a.id attempt_id,a.student_id,s.name student,t.id test_id,t.title test,b.name batch,
+    case when ${released} then a.correct end correct, case when ${released} then a.wrong end wrong,
+    case when ${released} then a.skipped end skipped,
     (t.ends_at at time zone 'Asia/Kolkata')::date::text date,coalesce(a.score_hundredths,0) points
     from attempts a join tests t on a.test_id=t.id and a.branch_id=t.branch_id
     join students s on s.id=a.student_id and s.branch_id=a.branch_id join batches b on b.id=t.batch_id

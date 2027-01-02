@@ -9,6 +9,36 @@ import type { Dataset, Range, Row } from "./base";
 import { scoreFacts } from "./scores";
 import type { Query } from "./query";
 
+function roster(sheets:SQL){
+  return sql`with sheets as (${sheets}), members as (
+      select sh.id, sh.batch_id, sh.branch_id, sh.sheet_date, en.student_id from sheets sh
+      join enrolments en on en.batch_id=sh.batch_id and en.status='active' and en.joined_on<=sh.sheet_date
+        and not (sh.transfer_roster ? en.student_id::text)
+      union
+      select sh.id,sh.batch_id,sh.branch_id,sh.sheet_date,t.key::uuid from sheets sh
+      cross join lateral jsonb_each_text(sh.transfer_roster) t where t.value='true'
+      union
+      select sh.id,sh.batch_id,sh.branch_id,sh.sheet_date,buyer.id::uuid from sheets sh
+      cross join lateral jsonb_array_elements_text(sh.purchase_ids) buyer(id) where sh.occurrence_id is not null
+    )`;
+}
+
+// Collapse four weeks before returning rows to the assistant. A purchase and a transfer can refer to the same pupil.
+export async function weekdayCounts(ctx:ToolCtx, from:string, to:string, weekday:number, byBatch:boolean, batchId?:string) {
+  const ids=(await workableBatches(ctx.db,ctx.scope)).filter(b=>!batchId || batchId===b.id).map(b=>b.id);
+  if(!ids.length) return [];
+  const sheets=sql`select id,batch_id,branch_id,sheet_date,occurrence_id,purchase_ids,transfer_roster from attendance_sheets
+    where counts and sheet_date between ${from} and ${to} and batch_id in (${sql.join(ids.map(id=>sql`${id}::uuid`),sql`,`)})`;
+  return execRows<{student_id:string;student:string;batch_id:string;batch:string;focus:boolean;classes:number;absent:number}>(
+    await ctx.db.execute(sql`${roster(sheets)}
+      select ${byBatch?sql`b.id batch_id,b.name batch`:sql`s.id student_id,s.name student`},
+        extract(isodow from m.sheet_date)=${weekday} as focus, count(*)::int classes, count(x.sheet_id)::int absent
+      from members m join students s on s.id=m.student_id and s.branch_id=m.branch_id and s.active and s.deleted_at is null
+      join batches b on b.id=m.batch_id and b.branch_id=m.branch_id
+      left join attendance_exceptions x on x.sheet_id=m.id and x.student_id=m.student_id and x.code='absent'
+      group by 1,2,3`));
+}
+
 // Only catalogue columns and fixed operators enter this statement. Group the day rows, not individual exceptions.
 export async function groupedRows(ctx: ToolCtx, ds: Dataset, range: Range, q: Query) {
   const money = ds.name==="payments";
@@ -63,17 +93,7 @@ export async function groupedRows(ctx: ToolCtx, ds: Dataset, range: Range, q: Qu
     join students st on st.id=en.student_id and st.active and st.deleted_at is null and st.branch_id=h.branch_id
     left join homework_done d on d.homework_id=h.id and d.student_id=st.id
     where h.deleted_at is null and h.batch_id in (${list(ids)}) ${dates(sql`h.due_on`)} ${pupil}` : sql`
-    with sheets as (${sheets}), members as (
-      select sh.id, sh.batch_id, sh.branch_id, sh.sheet_date, en.student_id from sheets sh
-      join enrolments en on en.batch_id=sh.batch_id and en.status='active' and en.joined_on<=sh.sheet_date
-        and not (sh.transfer_roster ? en.student_id::text)
-      union
-      select sh.id,sh.batch_id,sh.branch_id,sh.sheet_date,t.key::uuid from sheets sh
-      cross join lateral jsonb_each_text(sh.transfer_roster) t where t.value='true'
-      union
-      select sh.id,sh.batch_id,sh.branch_id,sh.sheet_date,buyer.id::uuid from sheets sh
-      cross join lateral jsonb_array_elements_text(sh.purchase_ids) buyer(id) where sh.occurrence_id is not null
-    ), daily as (
+    ${roster(sheets)}, daily as (
       select ${batchOnly ? sql`null::uuid` : sql`st.id`} student_id, m.batch_id, m.sheet_date::text date,
         count(*)::int classes,count(*) filter(where x.code is null)::int present,count(*) filter(where x.code='late')::int late,
         count(*) filter(where x.code='absent')::int absent,count(*) filter(where x.code='leave')::int "leave",count(*) filter(where x.code='medical')::int medical
@@ -127,7 +147,8 @@ export async function groupedRows(ctx: ToolCtx, ds: Dataset, range: Range, q: Qu
     distinct = sql`(select count(distinct r.id)::int from (${roster}) r join
       (select batch_id,max(date)::date last_day from filtered group by 1) d on d.batch_id=r.batch_id and r.joined_on<=d.last_day)`;
   }
-  const totals = ds.columns.filter(c => (money ? c.type==="rupees" : c.type === "number") && (!exams || c.key==="score")).map(c => sql`coalesce(sum(${sql.identifier(c.key)}),0)::float8 as ${sql.identifier(c.key)}`);
+  const totals = ds.columns.filter(c => (money ? c.type==="rupees" : c.type === "number") && (!exams || ["score","correct","wrong","skipped"].includes(c.key)))
+    .map(c => exams && c.key!=="score" ? sql`sum(${sql.identifier(c.key)})::float8 as ${sql.identifier(c.key)}` : sql`coalesce(sum(${sql.identifier(c.key)}),0)::float8 as ${sql.identifier(c.key)}`);
   const data = execRows<{ rows: Row[]; totals: Record<string, number>; n: number; students: number }>(await ctx.db.execute(sql`
     with facts as (${source}), filtered as (select * from facts ${filters.length ? sql`where ${sql.join(filters,sql` and `)}` : sql``}),
     grouped as (select ${sql.join([...keys,...values],sql`,`)} from filtered

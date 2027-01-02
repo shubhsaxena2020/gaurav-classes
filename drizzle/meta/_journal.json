@@ -260,6 +260,20 @@
       "when": 1796600001800,
       "tag": "0037_office_records",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796600002000,
+      "tag": "0038_ai_public_notices",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796600002100,
+      "tag": "0039_analysis_lookups",
+      "breakpoints": true
     }
   ]
 }

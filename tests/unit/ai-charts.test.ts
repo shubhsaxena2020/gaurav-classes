@@ -49,8 +49,8 @@ for(const [request,name,type,labels,values,kind] of cases) it(request,async()=>{
   if(!labels.length) {expect(c.title).toMatch(/no recorded/i);return;}
   expect(c.title).toContain(name);
   if(date) expect(c.labels).toEqual([...labels].sort());
-  if(labels.length>8 && !date) expect(c.labels.length).toBeLessThanOrEqual(8);
-  if(type==="percent" && labels.length>8) expect(c.note).toContain("8 of 14 shown");
+  if(!date) expect(c.labels.length).toBe(Math.min(12,labels.length));
+  if(type==="percent" && labels.length>12 && !date) expect(c.note).toContain("12 of 14 shown");
   for(const [i,label] of c.labels.entries()) {
     if(label!=="Others") expect(c.series[0].values[i]).toBe(values[labels.indexOf(label)]);
     else expect(c.series[0].values[i]).toBe(values.reduce((n,v,j)=>n+(c.labels.includes(labels[j])?0:v),0));
