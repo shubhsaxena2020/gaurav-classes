@@ -13,6 +13,7 @@ test("BH-5 a failed submit (network drop) is kept and sent when the connection r
   await page.getByTestId("test-card").filter({ hasText: "Partnership Accounts" }).click();
   await page.getByTestId("start-test").click();
   await expect(page.getByTestId("runner")).toBeVisible();
+  await expect(page.getByTestId("assistant-open")).toBeHidden(); // nothing floats over a test being sat
   await page.locator("label:has(input[type=radio]), label:has(input[type=checkbox])").first().click();
   await expect(page.getByTestId("save-state")).toHaveText("Saved");
   // The network drops: server-action requests fail.

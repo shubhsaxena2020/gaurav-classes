@@ -1,3 +1,4 @@
+import { ratingWords } from "@/lib/format";
 import type { Metadata } from "next";
 import { getDb } from "@/db";
 import { requirePath, scopeOf } from "@/lib/auth";
@@ -41,7 +42,7 @@ export default async function FeedbackPage() {
                     <p className="tabular mt-2 text-3xl font-extrabold">
                       {g.average?.toFixed(1)} <span className="text-sm font-semibold text-muted">/ 5</span>
                     </p>
-                    <p className="mt-1 text-xs text-muted">{g.distribution!.map((n, i) => `${i + 1}: ${n}`).join("   ")}</p>
+                    <p className="mt-1 text-xs text-muted">{ratingWords(g.distribution!)}</p>
                     {g.comments.length > 0 && (
                       <ul className="mt-3 list-disc space-y-1 pl-5 text-sm">
                         {g.comments.map((c, i) => (

@@ -9,7 +9,7 @@ const variants = {
   ghost: "text-muted hover:bg-brand-tint hover:text-brand",
   danger: "bg-bad text-brand-fg hover:brightness-95",
 };
-const sizes = { sm: "h-8 px-3 text-xs", md: "h-10 px-4", lg: "h-11 px-5 text-base" };
+const sizes = { sm: "h-10 px-3 text-xs md:h-8", md: "h-10 px-4", lg: "h-11 px-5 text-base" };
 
 export type BtnVariant = keyof typeof variants;
 export type BtnSize = keyof typeof sizes;

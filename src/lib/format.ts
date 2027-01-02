@@ -122,3 +122,8 @@ export function timeAgo(d: Date, now = Date.now()): string {
 export function formatDateTime(d: Date): string {
   return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(d);
 }
+
+/** Class ratings in words, best first. `counts[0]` is how many students gave 1, `counts[4]` how many gave 5. */
+export function ratingWords(counts: number[]): string {
+  return counts.map((n, i) => (n ? `${n} rated ${i + 1}` : "")).filter(Boolean).reverse().join(" · ");
+}

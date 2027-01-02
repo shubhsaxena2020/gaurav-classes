@@ -9,7 +9,8 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { auditLog, notificationEvents } from "@/db/schema";
 import { stopWarning } from "@/server/live-room";
 import { CopyMessage } from "@/components/live/copy-message";
-import { LinkButton } from "@/components/ui";
+import { ActionForm, Button, LinkButton } from "@/components/ui";
+import { cancelLiveClassAction } from "@/actions/schedule";
 import { waText } from "@/server/notifications";
 import { liveWarning } from "@/server/live-schedule";
 import { liveOrigin } from "@/server/live-origin";
@@ -23,7 +24,10 @@ export default async function RoomPage({ params }: { params: Promise<{ id: strin
     throw e;
   });
   const staff = can(user.role, "live.host");
-  if (room.endedAt && !room.startedAt) return <h1 className="text-xl font-bold">This class was cancelled.</h1>;
+  if (room.endedAt && !room.startedAt) return <>
+    <h1 className="mb-3 text-xl font-bold">This class was cancelled.</h1>
+    <LinkButton variant="secondary" href="/classes">Back to live classes</LinkButton>
+  </>;
   const issue = staff && room.managed && !room.endedAt && !room.startedAt ? await liveWarning(db, room.id, room.plannedAt) : null;
   const [failedStop] = staff && room.managed && room.endedAt ? await db.select({ id: auditLog.entityId }).from(auditLog)
     .where(and(eq(auditLog.entityId, room.id), eq(auditLog.action, "live.youtube_stop_failed"))).limit(1) : [];
@@ -41,5 +45,11 @@ export default async function RoomPage({ params }: { params: Promise<{ id: strin
     <Classroom key={room.id + String(room.startedAt) + String(room.endedAt)} room={{ ...room, correctAnswer: null }} staff={staff}
       canEnd={staff && (!room.managed || user.role !== "teacher" || room.hostId === user.id)}
       roster={roster} userId={user.id} watermark={user.name + " · ••" + user.phone.slice(-4)} />
+    {staff && !room.startedAt && !room.endedAt && (user.role !== "teacher" || room.hostId === user.id) &&
+      <ActionForm action={cancelLiveClassAction} success="Class cancelled." className="mt-4"
+        confirm={{ title: "Cancel this class?", body: "Students will see it as cancelled.", label: "Yes, cancel it" }}>
+        <input type="hidden" name="id" value={room.id} />
+        <Button type="submit" variant="secondary">Cancel this class</Button>
+      </ActionForm>}
   </>;
 }

@@ -96,6 +96,8 @@ export function storeFor(kind: string): FileStore {
   throw new UserError("This item has no downloadable file.");
 }
 
+export const UPLOADS_OFF = "File uploads are not switched on here yet.";
+
 /** Store for new uploads: R2 when configured, else Supabase Storage when configured, else the demo store (demo mode only). */
 export function uploadStore(): FileStore {
   const c = r2Config();
@@ -103,7 +105,8 @@ export function uploadStore(): FileStore {
   const s = supabaseConfig();
   if (s) return supabaseStore(s);
   if (isDemoMode()) return demoStore;
-  throw new UserError("File uploads need a file store. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (or the R2_* variables), or add a link instead.");
+  // For whoever runs the site: set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (or the R2_* variables). Students and parents read this message.
+  throw new UserError(UPLOADS_OFF);
 }
 
 /** Whether uploads can work right now (used to enable or disable file pickers). */

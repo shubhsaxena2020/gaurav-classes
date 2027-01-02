@@ -84,7 +84,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
                     <form method="post" action="/api/notifications/read">
                       <input type="hidden" name="id" value={n.id} />
                       <input type="hidden" name="back" value={back} />
-                      <button type="submit" className="font-bold text-brand hover:underline">
+                      <button type="submit" className="min-h-10 px-1 font-bold text-brand hover:underline md:min-h-0">
                         Mark read
                       </button>
                     </form>

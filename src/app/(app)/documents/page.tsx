@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "@/components/ui/link";
+import { UPLOADS_OFF, uploadsAvailable } from "@/server/storage";
 import { FileText, Trash2 } from "lucide-react";
 import { removeDocumentAction, setDocumentStatusAction, uploadDocumentAction } from "@/actions/r3";
 import { ChildSwitcher } from "@/components/child-switcher";
@@ -42,7 +43,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
         <ChildSwitcher kids={family.kids} selectedId={family.ctx.studentId} label="Child" />
         <PageHeader title="Documents" subtitle="ID proof, marksheets and a photo for the office. PDF, PNG or JPEG, up to 3 MB each." />
         <div className="grid gap-6 xl:grid-cols-[minmax(0,26rem)_1fr]">
-          <SimpleForm title="Upload a document" action={uploadDocumentAction} submit="Upload" testId="document-form" fields={[{ name: "category", label: "Document type", type: "select", required: true, options: Object.entries(DOCUMENT_CATEGORIES).map(([v, label]) => ({ v, label })), wide: true }, { name: "file", label: "File", hint: "Choose a PDF, PNG or JPG up to 3 MB.", type: "file", required: true, accept: ".pdf,.png,.jpg,.jpeg", maxBytes: MAX_DOCUMENT_BYTES, wide: true }]} />
+          {!uploadsAvailable() ? <EmptyState title="Uploads are off" body={UPLOADS_OFF + " Please hand your documents in at the front desk."} /> : <SimpleForm title="Upload a document" action={uploadDocumentAction} submit="Upload" testId="document-form" fields={[{ name: "category", label: "Document type", type: "select", required: true, options: Object.entries(DOCUMENT_CATEGORIES).map(([v, label]) => ({ v, label })), wide: true }, { name: "file", label: "File", hint: "Choose a PDF, PNG or JPG up to 3 MB.", type: "file", required: true, accept: ".pdf,.png,.jpg,.jpeg", maxBytes: MAX_DOCUMENT_BYTES, wide: true }]} />}
           {!docs.length ? (
             <EmptyState title="Your locker is empty" body="Upload an ID proof or a marksheet." />
           ) : (
