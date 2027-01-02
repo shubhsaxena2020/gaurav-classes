@@ -132,3 +132,13 @@ it("retries a raw provider tool envelope without displaying it as an answer", as
   expect(result.content).toBe("Verified.");
   expect(onText.mock.calls.flat().join("")).not.toContain("DSML");
 });
+
+it("waits and asks again when the service says it is overloaded, instead of ending the step", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  let sent = 0;
+  const llm = openAiChat({ ...agentConfigFromEnv(env)!, fallbackModel: undefined }, async () => ++sent <= 2 ? new Response("The inference service is overloaded", { status: 429 }) : reply());
+  vi.stubEnv("AI_FALLBACK_MODEL", "");
+  expect((await llm.chat([])).content).toBe("Done");
+  expect(sent).toBe(3);
+  vi.unstubAllEnvs();
+}, 20_000);

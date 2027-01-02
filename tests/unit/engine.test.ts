@@ -370,7 +370,8 @@ describe("streaming assistant", () => {
     expect(paper?.questions).toHaveLength(10);
     expect(events.flatMap(e => e.type === "step" && e.step.label.startsWith("Question ") ? [e.step.detail] : []))
       .toEqual(paper?.questions.map(q => q.body));
-    expect(paper?.questions.some(q => q.flagged)).toBe(true);
+    // A disputed key is either changed, and named in the reply, or left for the person to check.
+    expect(paper?.questions.some(q => q.flagged) || /key [A-F] changed to [A-F]/.test(r.text), r.text).toBe(true);
     expect((await listTests(db, teacher)).find(t => t.id === paper?.testId)?.phase).toBe("draft");
     expect(events.flatMap(e => e.type === "step" ? [e.step.agent] : [])).toEqual(expect.arrayContaining(["Paper setter", "Checker"]));
   });

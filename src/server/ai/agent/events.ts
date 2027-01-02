@@ -43,12 +43,16 @@ export type PaperCard = {
 };
 export type LinkCard = { type: "link"; title: string; text?: string; href: string; label: string };
 /** A finished file. The link checks the permission again on every download. */
-export type FileCard = { type: "file"; title: string; name: string; format: "pdf" | "xlsx" | "docx" | "pptx" | "csv"; bytes: number; href: string; /** pages, slides or sheets */ parts?: number; previewHref?: string };
+export type FileCard = { type: "file"; title: string; name: string; format: "pdf" | "xlsx" | "docx" | "pptx" | "csv"; bytes: number; href: string; /** pages, slides or sheets */ parts?: number; previewHref?: string; /** exam questions or list items in it */ questions?: number };
 /** Web pages an answer rests on. */
 export type SourcesCard = { type: "sources"; items: { title: string; url: string; quote?: string }[] };
 export type RichCard = { type: "project"; id: string } | ChartCard | ReportCard | PaperCard | LinkCard | (FileCard & { answerKey?: FileCard }) | SourcesCard;
 
+/** A long order and where it stands. */
+export type JobView = { id: string; status: "running" | "waiting" | "stopped" | "done" | "limit"; /** carry on without being asked */ auto: boolean; runs: number; parts: { part: string; done: boolean; detail?: string }[]; note?: string };
+
 export type AgentEvent<C = unknown> =
+  | { type: "job"; job: JobView }
   | { type: "ping" }
   | { type: "step"; step: AgentStep }
   | { type: "card"; card: C }

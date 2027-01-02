@@ -205,6 +205,8 @@ async function saveFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?
     }
   });
   if (sheets && bulk) await bulk.scheduleReports(db, id, scope.userId);
-  return { type: "file", format, name, title: progress ? doc.title + " · " + progress : doc.title, href, bytes: bytes.length, parts: sheets?.length ?? parts,
+  // How many exam questions the file holds, so an order with a count is checked against what was written.
+  const questions = Math.max(0, ...doc.blocks.map(b => b.type === "paper" ? b.questions.length : b.type === "list" ? b.items.length : 0));
+  return { type: "file", format, name, ...(questions ? { questions } : {}), title: progress ? doc.title + " · " + progress : doc.title, href, bytes: bytes.length, parts: sheets?.length ?? parts,
     ...(format === "pdf" ? { previewHref: href + "?view=1" } : {}) };
 }

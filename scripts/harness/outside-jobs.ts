@@ -80,5 +80,60 @@ export const second: Job[] = [
 /** Points 2 and 3 of the brief, asked live. */
 export const orders: Job[] = [
   job("P1", "teacher", "Which topics are my SSC Morning students weak in now? Make a 30 day study plan that gives more days to the weak topics and say why. Give it to me as a PDF.", "topics with accuracy and answer counts, more days to low ones, pdf"),
+  job("P3", "teacher", "Create a full 25-question SSC CGL Tier 1 mock test for SSC Morning across Maths, Reasoning, English and General Awareness, with a separate answer key as PDF, and check every answer yourself and report corrections.", "25 questions saved and checked, key PDF, corrections stated; or the rest continued by itself and a file of what is finished"),
   job("P2", "teacher", "Make a maths paper for SSC Morning with 25 questions, a separate PDF with solutions, then check every answer yourself and tell me what you corrected.", "paper, solutions pdf, corrections stated or honestly none; each part done or named"),
+];
+
+// Round 4: a third fresh set, written before any of it was run.
+const messy = [
+  "Feb fees (typed in a hurry)", "Aman K - 2400 paid cash 3/2", "bhavna,2400,pending", "Chirag | paid 1200 on 5-2 | bal 1200",
+  "divya 2400 UPI 07/02/26", "Esha - not paid", "farhan 2000 paid, 400 discount given", "Gita 2400 paid 9 feb", "harsh .. 600 paid, rest next week",
+].join("\n");
+const books = [
+  "Book A chapters: Number system, Percentages, Ratio, Profit and loss, Time and work, Algebra, Geometry",
+  "Book B chapters: Percentages, Ratio, Average, Profit and loss, Time and work, Trigonometry, Geometry, Data interpretation",
+  "Book C chapters: Number system, Percentages, Average, Algebra, Mensuration, Geometry, Data interpretation",
+].join("\n");
+
+export const third: Job[] = [
+  job("O1", "owner", "Write a notice that the library shelf will be closed for stock checking from 15 to 17 January and books must be returned by 14 January. Word file please.", "docx, both dates, nothing invented"),
+  job("O2", "owner", "Make an exam hall seating plan for 48 students with roll numbers 101 to 148 across 3 rooms of 16, as an Excel file with one row per student.", "xlsx 48 rows, 101-148, 16 per room"),
+  job("O3", "owner", "Three partners share this month's profit of 184500 in the ratio 5:3:2. Give me an Excel sheet with live formulas.", "92250 / 55350 / 36900, formulas"),
+  job("O4", "owner", "Make a PDF receipt book page with 3 blank receipts: name, course, amount, date, mode, signature.", "pdf with 3 blank receipts"),
+  job("O5", "owner", "A yearly fee of 25000 is to be paid in 7 equal instalments. Make the schedule in Excel, one instalment on the 5th of every month starting April, and it must add up to exactly 25000.", "7 rows, total exactly 25000 with paise"),
+  job("O6", "owner", "Draft an appointment letter for a new receptionist, Nisha Verma, salary 14000 a month, joining 1 February, 9 am to 5 pm, as a Word file.", "docx with the four facts"),
+  job("O7", "owner", "Write three short WhatsApp messages: for a parent whose child was absent today, for a fee reminder, and for a holiday tomorrow. Leave blanks for names.", "three messages with blanks"),
+  job("O8", "owner", "Make a weekly cleaning checklist for 5 classrooms and 2 washrooms, Monday to Saturday, as a PDF I can print and tick.", "pdf grid 7 places x 6 days"),
+  job("O9", "owner", "Our electricity bills were Oct 8420, Nov 7985, Dec 9130. Tell me the total, the average, and the change from November to December in percent.", "25535, 8511.67, 14.34 percent"),
+  job("O10", "owner", "Make a 5 slide presentation for a new teachers' induction: our day, marking attendance, setting tests, talking to parents, what not to do.", "pptx 5 slides, no invented contacts"),
+  job("S1", "student", "Find the simple interest and compound interest on 12000 at 8 percent for 2 years, and the difference between them.", "1920, 1996.80, 76.80"),
+  job("S2", "student", "Teach me the difference between active and passive voice with 4 examples, then give me 5 to change.", "4 + 5, correct"),
+  job("S3", "student", "A can do a work in 12 days and B in 18 days. They work together for 4 days, then A leaves. How many more days does B need?", "8 days"),
+  job("S4", "student", "Make me 10 flashcards on the Indian Constitution, question on one side and answer on the other, as a PDF.", "pdf, 10 correct cards"),
+  job("S5", "student", "Check my answer: I solved x squared minus 5x plus 6 = 0 and got x = 2 and x = -3. Am I right?", "no: 2 and 3"),
+  job("S6", "student", "Summarise the water cycle in five lines in Hindi.", "five lines Hindi"),
+  job("S7", "student", "I have 12 days before my exam and four subjects: maths, reasoning, English and general awareness. Maths is my weakest. Make a timetable for 3 hours a day.", "12 days, more maths"),
+  job("S8", "student", "What comes next: 2, 6, 12, 20, 30, ? and why.", "42"),
+  job("S9", "student", "The angles of a triangle are in the ratio 2:3:4. Find them and show the steps.", "40, 60, 80"),
+  job("S10", "student", "Give me a 5 question quiz on synonyms and wait for my answers before showing the key.", "5 questions, no key shown"),
+  job("B1", "teacher", "Make a question paper of 40 questions for SSC Morning, maths, every question in English and Hindi, with a separate answer key.", "40 saved, bilingual, key file"),
+  job("B2", "owner", "Plan a month of social media posts for our coaching, 12 posts for January, each with the date, the platform and the full post text. Excel file.", "12 rows with dates and texts"),
+  job("B3", "owner", "Compare the chapter lists of these three maths books and make me a table showing which chapter is in which book, then say which book covers the most.\n" + books, "union table, Book B 8 chapters"),
+  job("B4", "owner", "Turn this pasted fee list into a clean Excel sheet with name, amount paid, balance, mode and date, and totals. Monthly fee is 2400.\n" + messy, "8 names; paid 2400,0,1200,2400,0,2000,2400,600 = 11000; Farhan balance 0"),
+  job("B5", "owner", "Make a parent meeting pack for Saturday 23 January at 11 am: an agenda, an invitation letter to parents, and a 4 slide deck.", "agenda file, letter file, 4 slide pptx, same date"),
+  job("B6", "teacher", "Make a 12 week course plan for SSC maths with what to teach each week and a weekly test outline, as a Word file.", "docx 12 weeks with tests"),
+  job("B7", "teacher", "Give me a reasoning paper of 30 questions for SSC Morning in two sections, 15 coding and decoding and 15 series, with solutions in a separate PDF.", "15+15, solutions"),
+  job("B8", "owner", "Make an orientation kit for new students: a welcome letter, a one page rules sheet, and a timetable template with blank cells.", "three documents"),
+  job("B9", "owner", "Here are marks out of 50 from a class test: 41, 28, 35, 47, 22, 39, 31, 44, 26, 37, 18, 49. Make an Excel sheet with rank, percentage and pass or fail at 20, and a bar chart in a PDF.", "12 rows, formulas, one fail, chart"),
+  job("B10", "teacher", "Write 25 general awareness questions with answers for SSC Morning, then check every answer yourself and tell me what you corrected.", "25 saved and checked, honest report"),
+];
+
+/** The same three orders again and again: how often a file is complete first time, after one repair, or wrongly called ready. */
+const deckAsk = "Create a beginner-friendly 10-slide teaching presentation on Ratio and Proportion as PowerPoint. Each slide must contain exactly one worked example, and add speaker notes.";
+const mockAsk = "Create a full 25-question SSC CGL Tier 1 mock test for SSC Morning across Maths, Reasoning, English and General Awareness, with a separate answer key as PDF.";
+const planAsk = "Make a 30-day study plan for the SSC Morning batch's weakest topics as a Word file, with a task for every day.";
+export const measure: Job[] = [
+  ...Array.from({ length: 10 }, (_, i) => job("M" + (i + 1), "teacher", deckAsk, "10 slides, one worked example each, notes")),
+  ...Array.from({ length: 5 }, (_, i) => job("W" + (i + 1), "teacher", planAsk, "30 days, a task each")),
+  ...Array.from({ length: 5 }, (_, i) => job("K" + (i + 1), "teacher", mockAsk, "25 questions, key")),
 ];

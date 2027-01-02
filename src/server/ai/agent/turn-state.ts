@@ -10,7 +10,7 @@ type State = MemoryCard & {
   replyId: string; attachments: string[]; heartbeat: number; stopped?: boolean; done?: boolean;
   previews?: string[]; papers?: string[]; calls?: string[];
 };
-export type Ticket = { userId: string; id?: string; replyId?: string; stop: AbortController };
+export type Ticket = { userId: string; id?: string; replyId?: string; stop: AbortController; /** set while this turn owns a long job */ job?: (db: DB, renew: boolean) => Promise<void> };
 export const currentTurn = new AsyncLocalStorage<Ticket>();
 const stopped = () => new UserError("This message was stopped.");
 const owned = (id: string, userId: string) => and(eq(chat.id, id), eq(chat.userId, userId), eq(chat.role, "user"));
@@ -33,12 +33,13 @@ export async function discardUnfinished(tx: DB, userId: string, cards: unknown) 
   if (state?.replyId && !state.done) await discard(tx, userId, state);
 }
 
-export async function cancelTurn(db: DB, userId: string, id: string) {
+/** A long job keeps the drafts it has already saved, so it can be continued. */
+export async function cancelTurn(db: DB, userId: string, id: string, keepDrafts = false) {
   return db.transaction(async raw => {
     const tx = raw as unknown as DB;
     const { state } = await locked(tx, id, userId);
     if (!state?.replyId || state.done) return false;
-    await discard(tx, userId, state);
+    await discard(tx, userId, keepDrafts ? { ...state, papers: [] } : state);
     await tx.update(chat).set({ cards: [{ ...state, stopped: true }] }).where(owned(id, userId));
     return true;
   });
@@ -60,6 +61,7 @@ export async function trackTurn(tx: DB, kind: "previews" | "papers" | "calls" | 
 
 export async function checkTurn(db: DB) {
   const ticket = currentTurn.getStore();
+  await ticket?.job?.(db, false);
   if (!ticket?.id || !ticket.replyId) return;
   const [row] = await db.select({ cards: chat.cards }).from(chat).where(owned(ticket.id, ticket.userId));
   const s = (row?.cards as State[])?.[0];
