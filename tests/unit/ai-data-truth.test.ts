@@ -53,6 +53,20 @@ it("withholds answer counts on a held paper, including grouped staff reads",asyn
   expect(held.released.rows).toHaveLength(0);
 });
 
+it("offers separate visible names for a mixed first and last name, never a report", async () => {
+  for (const account of pilotAccounts) {
+    const actor = await as(account.id);
+    const tool = toolsFor(actor.scope.role).find(t => t.name === "person_report")!;
+    const r = await tool.prepare(actor, tool.schema.parse({ name: "Aditi Verma", kind: "student" }));
+    if (r.kind !== "clarify") throw Error(account.role);
+    expect(r.question).toMatch(/no exact match/i);
+    expect(r.options?.some(o => o.startsWith("Aditi Tiwari · student"))).toBe(true);
+    if (["parent", "student"].includes(account.role)) expect(r.options).toHaveLength(1);
+    else expect(r.options?.some(o => o.startsWith("Abhishek Verma · teacher"))).toBe(true);
+    expect(actor.results!.all()).toEqual([]);
+  }
+});
+
 it("keeps the latest receipt, discount and absence distinct from cumulative figures",async()=>{
   const desk=await as(pilotAccounts[1].id);
   const report=await call("person_report",{name:"Aditi Tiwari"},desk);

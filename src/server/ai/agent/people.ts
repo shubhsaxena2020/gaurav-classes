@@ -99,9 +99,25 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     const allowed=new Set(found.map(p=>p.id));
     matches=people.filter(p=>p.kind==="student" && allowed.has(p.id));
   }
-  if (linked && !matches.length) throw new AuthzError();
+  if (linked && !matches.length) {
+    // A shared first name is not permission to search outside the linked account.
+    if (!by && args.name.trim().split(/\s+/).some(part => matchRank(part, linked.name) === 2))
+      return { kind: "clarify" as const, question: "No exact match in your linked records. Did you mean this student?", options: [option(people[0])] };
+    throw new AuthzError();
+  }
   const suggestion=!matches.length && !by;
   if(suggestion) matches=eligible.filter(p=>nearName(args.name,p.name) || p.name.split(" ").some(part=>nearName(args.name,part)));
+  if (suggestion && !matches.length) {
+    const parts = args.name.trim().toLowerCase().split(/\s+/).filter(w => w.length >= 3);
+    if (parts.length > 1) {
+      // Interleave matches by name part and role so one common first name cannot fill the menu.
+      const groups = parts.flatMap(part => {
+        const hits = people.filter(p => p.name.toLowerCase().split(/\s+/).includes(part));
+        return [...Map.groupBy(hits, p => p.kind).values()].map(group => group.sort((a,b) => a.id.localeCompare(b.id)));
+      });
+      matches = [...new Set(Array.from({ length: 6 }, (_, i) => groups.flatMap(g => g[i] ? [g[i]] : [])).flat())];
+    }
+  }
   if (!matches.length) throw new UserError("No matching person in your records. I cannot identify someone by appearance. Please give their registered name.");
   if (!linked && matches.length === 1 && !exactChoice.length && !by && !suggestion) {
     const rivals = rivalsOf(ctx.userText, matches[0].name, eligible.map(p => p.name));
@@ -109,7 +125,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
   }
   if (matches.length > 1 || suggestion) {
     const choices = matches.map(option);
-    return { kind: "clarify" as const, question: suggestion ? "Did you mean one of these names?" : "Which person do you mean?", options: choices.slice(0, 6).map((label, i) =>
+    return { kind: "clarify" as const, question: suggestion ? "No exact match in your records. Did you mean one of these people?" : "Which person do you mean?", options: choices.slice(0, 6).map((label, i) =>
       choices.indexOf(label) === choices.lastIndexOf(label) ? label : label + " · " + matches[i].id.slice(-6)) };
   }
   const { name, kind, id, profile } = matches[0];
@@ -171,7 +187,7 @@ export async function personReport(ctx: ToolCtx, args: z.infer<typeof person>) {
     }
     const months = Array.from(Map.groupBy(days, r => String(r.date).slice(0, 7)), ([month, rows]) => {
       const present = total(rows, "present"), late = total(rows, "late"), absent = total(rows, "absent"), leave = total(rows, "leave"), medical = total(rows, "medical");
-      return { month, present, late, absent, leave, medical, percent: attendancePercent(present, late, absent, leave, medical) };
+      return { month, present, late, absent, leave, medical, counted_lessons: rows.reduce((n,r) => n + r.classes, 0), attended_lessons: present + late + leave + medical, percent: attendancePercent(present, late, absent, leave, medical) };
     });
     if (months[0]?.percent != null) {
       stats("Latest attendance", months[0].percent + "%");

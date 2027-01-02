@@ -453,9 +453,9 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
       ...(balance === totals.balance ? {} : {balance_of_these_students_rupees:totals.balance})}
     : personalPayments ? {personal_paid_after_refunds_rupees:totals.net,personal_receipts_rupees:totals.received,personal_refunds_rupees:totals.refunded}
     : ds.name==="payments" ? {net_collections_rupees:totals.net,gross_receipts_rupees:totals.received,refunds_rupees:totals.refunded}
-    : lessons ? {counted_lessons:totals.classes,absent_lessons:totals.absent,
+    : lessons ? {counted_lessons:totals.classes,attended_lessons:Number(totals.classes)-Number(totals.absent),absent_lessons:totals.absent,
       attendance_percent:attendancePercent(Number(totals.classes)-Number(totals.absent),0,Number(totals.absent)),
-      ...(absentDates ? {absent_days:absentDates.length,absent_dates:absentDates} : {})} : undefined;
+      ...(absentDates ? {absent_days:absentDates.length,latest_absence:absentDates.at(-1) ?? null,absent_dates:absentDates} : {})} : undefined;
   const assigned = ctx.scope.role === "teacher" && ds.name === "batches"
     ? input.filter(row => row.status === "active").map(row => row.batch) : undefined;
   const show = q.show ?? false;
