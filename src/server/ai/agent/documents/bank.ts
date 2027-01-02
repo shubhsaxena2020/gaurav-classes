@@ -34,7 +34,18 @@ export function agrees(q: ReviewContent) {
 }
 
 export async function selectBank(ctx: ToolCtx, input: NonNullable<Questions["bank"]>, state: Selection) {
-  const found = await resolveBatch(ctx.db, ctx.scope, input.batch);
+  let found = await resolveBatch(ctx.db, ctx.scope, input.batch);
+  // A model can repeat the separate subject field at the end of the batch field.
+  // Only accept an exact, unique scoped batch after removing that duplication.
+  if ("ok" in found && !found.ok && input.subject) {
+    const suffix = " " + normal(input.subject);
+    const combined = normal(input.batch);
+    if (combined.endsWith(suffix)) {
+      const name = combined.slice(0, -suffix.length);
+      const match = await resolveBatch(ctx.db, ctx.scope, name);
+      if ("ok" in match && match.ok && normal(match.value.name) === name) found = match;
+    }
+  }
   if ("clarify" in found) throw new UserError(found.question);
   if (!found.ok) throw new UserError(found.error);
   const batch = found.value;
@@ -118,6 +129,7 @@ export async function selectBank(ctx: ToolCtx, input: NonNullable<Questions["ban
     fresh.forEach((items, i) => { edition.sections[i].fresh = items; });
   }
   const items: Item[] = [];
+  const delivered = new Set<string>();
   plan.forEach(({ subject, marks, negative, count }, i) => {
     const grading = { subjectName: subject, marks, negative,
       section: input.sections ? "Section " + (i + 1) + " · " + (plan[i].chapter || subject) : undefined };
@@ -133,6 +145,11 @@ export async function selectBank(ctx: ToolCtx, input: NonNullable<Questions["ban
       items.push(item);
     }
   });
+  for (const item of items) {
+    const stem = normal(item.body);
+    if (delivered.has(stem)) throw new UserError("Two questions have the same stem. Make a fresh paper.");
+    delivered.add(stem);
+  }
   state.edition = edition;
   return { test: { title, durationMin: input.minutes ?? pattern?.minutes ?? total }, questions: items, repeated: edition.repeated, pattern: pattern?.source };
 }

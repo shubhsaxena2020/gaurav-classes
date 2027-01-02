@@ -155,7 +155,7 @@ describe("tool permissions", () => {
   });
 
   it("the system prompt tells the model to answer in English only (R9)", () => {
-    expect(systemPrompt("super_admin", "x", "y", new Date())).toContain("Always reply in clear, simple English only");
+    expect(systemPrompt("super_admin", "x", "y", new Date())).toContain("Always reply in clear, simple English.");
   });
 
   it("a hallucinated call to a tool the teacher does not have is refused and creates nothing", async () => {

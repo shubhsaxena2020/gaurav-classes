@@ -7,13 +7,15 @@ import { liveFeed } from "@/server/live-events";
 import { getDb } from "@/db";
 import { todayIST } from "@/lib/money";
 import { can } from "@/lib/permissions";
-import { BranchCollections, BranchDues, BranchKpis, BranchQueue, BranchToday } from "@/components/dashboards/branch";
+import { BranchKpis, BranchToday } from "@/components/dashboards/branch";
 import { OwnerKpis } from "@/components/dashboards/owner";
 import { ActionBar, CollectFeesCta, PrimaryAction, RoleQuickLinks } from "@/components/dashboards/action-bar";
 import { NeedsAttentionList } from "@/components/dashboards/attention";
-import { CardSkeleton, Collapsible, TilesSkeleton } from "@/components/dashboards/parts";
+import { CardSkeleton, TilesSkeleton } from "@/components/dashboards/parts";
 import { nowMinIST, type DashCtx } from "@/components/dashboards/context";
-import { AnalyticsMain, AnalyticsRest } from "@/components/dashboards/analytics";
+import { DeferredSection } from "@/components/dashboards/deferred";
+import { loadSection } from "@/components/dashboards/sections";
+import { AnalyticsMain } from "@/components/dashboards/analytics";
 import { parseRange } from "@/server/analytics";
 
 export const metadata: Metadata = { title: "Dashboard" };
@@ -24,8 +26,9 @@ export const dynamic = "force-dynamic";
  *  The page does no queries itself: every section is its own async component behind its own Suspense boundary, so the
  * header and skeletons paint at once and each block streams in as its own queries (all run in parallel) finish. No route-level loading.tsx on purpose (it would make the response stream with status 200 before notFound()/redirect() can run); the menu shows a client skeleton instead, see ui/nav-pending.tsx.
  */
-export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ range?: string }> }) {
-  const range = parseRange((await searchParams).range);
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ range?: string; section?: string }> }) {
+  const params = await searchParams;
+  const range = parseRange(params.range);
   const user = await requirePath("/dashboard");
   const ctx: DashCtx = { scope: scopeOf(user), today: todayIST(), nowMin: nowMinIST() };
   const owner = user.role === "super_admin";
@@ -59,28 +62,14 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         </div>
         <RoleQuickLinks role={user.role} />
         <div className="space-y-2">
-          <Collapsible summary="More charts" count="attendance, dues ageing, admissions, batch fill, scores" testId="more-charts">
-            <Suspense fallback={<CardSkeleton rows={3} label="Loading charts" />}>
-              <AnalyticsRest ctx={ctx} range={range} />
-            </Suspense>
-          </Collapsible>
-          <>
-              <Collapsible summary="Overdue fees" count="top 6 students" testId="branch-dues-section">
-                <Suspense fallback={<CardSkeleton rows={5} label="Loading overdue fees" />}>
-                  <BranchDues ctx={ctx} />
-                </Suspense>
-              </Collapsible>
-              <Collapsible summary="Queue and closures" testId="branch-queue-section">
-                <Suspense fallback={<CardSkeleton rows={2} label="Loading queue" />}>
-                  <BranchQueue ctx={ctx} />
-                </Suspense>
-              </Collapsible>
-              <Collapsible summary="Recent collections" testId="branch-collections-section">
-                <Suspense fallback={<CardSkeleton rows={3} label="Loading collections" />}>
-                  <BranchCollections ctx={ctx} />
-                </Suspense>
-              </Collapsible>
-          </>
+          {([
+            ["charts", "More charts", "more-charts", "attendance, dues ageing, admissions, batch fill, scores"],
+            ["dues", "Overdue fees", "branch-dues-section", "top 6 students"],
+            ["queue", "Queue and closures", "branch-queue-section"],
+            ["collections", "Recent collections", "branch-collections-section"],
+          ] as const).map(([section, summary, testId, count]) => section === params.section
+            ? <section key={section}><h2>{summary}</h2>{loadSection(section, range)}</section>
+            : <DeferredSection key={section + range} {...{ section, summary, testId, count, range }} />)}
         </div>
       </div>
     </>

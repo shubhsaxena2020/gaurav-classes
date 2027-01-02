@@ -74,12 +74,16 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       {kind === "dues" && <Dues db={db} scope={scope} today={today} after={p.after} sort={p.sort === "name" ? "name" : "overdue"} />}
       {kind === "attendance" && <AttendanceTab db={db} scope={scope} month={month} />}
       {kind === "tests" && <TestsTab db={db} scope={scope} from={from} to={to} today={today} after={p.after} />}
-      <Downloads exports={await listMyExports(db, user.id)} />
+      <Suspense fallback={null}><MyDownloads userId={user.id} /></Suspense>
     </>
   );
 }
 
 type Ctx = { db: Awaited<ReturnType<typeof getDb>>; scope: ReturnType<typeof narrow> };
+
+async function MyDownloads({ userId }: { userId: string }) {
+  return <Downloads exports={await listMyExports(await getDb(), userId)} />;
+}
 
 async function Collections({ db, scope, from, to, today }: Ctx & { from: string; to: string; today: string }) {
   const rep = await collectionsReport(db, scope, { from, to, limit: 500 });

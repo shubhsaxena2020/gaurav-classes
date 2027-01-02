@@ -1,4 +1,4 @@
-import { and, asc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, ilike, isNull, or, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { batches, batchTeachers, branches, enrolments, programmes, subjects, userBranches, users } from "@/db/schema";
 import { audit } from "@/lib/audit";
@@ -113,6 +113,8 @@ async function batchRows(db: DB, scope: Scope, opts: BatchListOpts, cursor: Retu
   const base = db
     .select({
       b: batches,
+      teachers: sql<{ id: string; name: string }[]>`coalesce((select json_agg(json_build_object('id',u.id,'name',u.name))
+        from ${batchTeachers} bt join ${users} u on u.id=bt.teacher_id where bt.batch_id=${batches.id}), '[]')`,
       branchName: branches.name,
       programmeName: programmes.name,
       enrolled: sql<number>`(select count(*)::int from ${enrolments} e where e.batch_id = ${batches.id} and e.status = 'active')`,
@@ -133,12 +135,6 @@ async function batchRows(db: DB, scope: Scope, opts: BatchListOpts, cursor: Retu
     )
     .orderBy(asc(branches.name), asc(batches.name), asc(batches.id));
   const rows = await (limit ? base.limit(limit) : base);
-  if (!rows.length) return [];
-  const teach = await db
-    .select({ batchId: batchTeachers.batchId, id: users.id, name: users.name })
-    .from(batchTeachers)
-    .innerJoin(users, eq(users.id, batchTeachers.teacherId))
-    .where(inArray(batchTeachers.batchId, rows.map((r) => r.b.id)));
   return rows.map((r) => ({
     id: r.b.id,
     branchId: r.b.branchId,
@@ -153,7 +149,7 @@ async function batchRows(db: DB, scope: Scope, opts: BatchListOpts, cursor: Retu
     feePlanId: r.b.feePlanId,
     active: r.b.active,
     enrolled: r.enrolled,
-    teachers: teach.filter((t) => t.batchId === r.b.id).map((t) => ({ id: t.id, name: t.name })),
+    teachers: r.teachers,
   }));
 }
 

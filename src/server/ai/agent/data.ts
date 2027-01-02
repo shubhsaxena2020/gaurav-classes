@@ -28,7 +28,7 @@ registerTool(defineTool({
     role==="teacher" ? "When a class activity is named, read homework by its title first. For what to do, write down, time or submit, quote the recorded instructions. Never invent practice advice for an existing assignment." :
     role==="student" || role==="parent" ? "To read a practice reminder, call query_data on homework with columns title and instructions. Only this lookup provides the actual instructions. study_help lists titles and due dates only. Never infer the advice from a title. Use identity for the learner name or batch, enrolments for joining dates, instalments for the original fee schedule, fees for balances, results for published correct, wrong or skipped counts. For the time limit of an open paper read tests.duration_minutes here. A page link cannot supply a duration. Teacher feedback is for parents only." : "",
     description, ...datasetsFor(role).map(d => d.name + "(" + d.columns.map(c => c.key).join(" ") + ")" +
-    (["syllabus","timetable","imports","question_bank","feedback","audit","ai_calls","fees", "payments", "attendance", "batch_attendance", "test_results", "batches", "homework", "teacher_feedback", "private_notes", "notes", "live_attendance", "live_doubts"].includes(d.name) ? " " + d.description : ""))].join("\n"),
+    (["syllabus","timetable","imports","question_bank","feedback","audit","ai_calls","fees", "payments", "attendance", "batch_attendance", "test_results", "topic_accuracy", "batches", "homework", "teacher_feedback", "private_notes", "notes", "live_attendance", "live_doubts"].includes(d.name) ? " " + d.description : ""))].join("\n"),
   async prepare(ctx, q) {
     const visible = datasetsFor(ctx.scope.role);
     const ds = visible.find(d => d.name === q.dataset);

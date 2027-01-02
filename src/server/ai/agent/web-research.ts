@@ -270,7 +270,7 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
   async function scan(bytes: Buffer, signal: AbortSignal) {
     // A scan needs a model slot. Keep early PDFs until the concurrent searches release theirs.
     if (searching) await bounded(searchesDone.promise, signal);
-    if (scanned) return "";
+    if (scanned || ctx.llm?.name === "opencode-go") return "";
     scanned = true;
     const parts = [1,2].map(i => ({ label: "Page " + i, text: "" }));
     await readPictures({ ...ctx, signal }, { pdf: bytes.toString("base64") }, parts, true);
@@ -304,7 +304,7 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
   const slow=board ? setTimeout(fallback,0) : undefined;
   for (let i = 0; i < plan.length && !signal.aborted; i += 3) {
     await Promise.allSettled(plan.slice(i,i+3).map(async (q,j) => {
-      const hits = await track(ctx, "Searching " + (i+j+1) + " of " + plan.length + " · " + q, () => search(q, signal));
+      const hits = await track(ctx, "Searching " + (i+j+1) + " of " + plan.length + " · " + q, () => search(q, signal, ctx.llm?.name !== "opencode-go"));
       if (!hits) return;
       connected = true;
       for (const h of hits) {
@@ -340,7 +340,7 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
     try {
       clean(retry);
       plan.push(retry);
-      const hits = await track(ctx, "Checking official titles · " + retry, () => search(retry, signal));
+      const hits = await track(ctx, "Checking official titles · " + retry, () => search(retry, signal, ctx.llm?.name !== "opencode-go"));
       const next = hits?.sort(order).find(h => rank(h.url) === 2 && !tried.has(h.url));
       if (next) await read(next.url);
     } catch { ctx.signal?.throwIfAborted(); } // Keep the first evidence if refinement fails.

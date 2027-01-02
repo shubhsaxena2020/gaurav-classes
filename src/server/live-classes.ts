@@ -13,7 +13,7 @@ import { can } from "@/lib/permissions";
 import { isUuid, workableBatch } from "./access";
 import { saveSheet } from "./attendance";
 import { addChapter, addItem, parseYoutubeId } from "./content";
-import { emitLive, liveBatchIds } from "./live-events";
+import { emitLive, liveBatchFilter, liveBatchIds } from "./live-events";
 import { batchLabel, notifyClassChange } from "./notifications";
 import { branchCond, type Scope } from "./scope";
 import { placeBoardReview } from "./board-review";
@@ -35,14 +35,12 @@ export async function savedMeetings(db: DB, s: Scope) {
 }
 
 export async function listRooms(db: DB, s: Scope, onlyLive = false, all = false) {
-  const ids = await liveBatchIds(db, s);
-  if (!ids.length) return [];
   const query = db.select({ id: rooms.id, title: rooms.title, batch: batches.name, batchId: rooms.batchId, plannedAt: rooms.plannedAt,
     hostId: rooms.hostId, managed: rooms.managed,
     startedAt: rooms.startedAt, endedAt: rooms.endedAt, duration: rooms.duration, occurrenceId: rooms.occurrenceId, source: rooms.source,
     provider: sql<"zoom" | "meet" | null>`case when ${rooms.source}='meeting' then case when ${rooms.link}='' or lower(${rooms.link}) like 'https://meet.google.com/%' then 'meet' else 'zoom' end end` })
     .from(rooms).innerJoin(batches, eq(batches.id, rooms.batchId))
-    .where(and(branchCond(s, rooms.branchId), inArray(rooms.batchId, ids),
+    .where(and(branchCond(s, rooms.branchId), eq(rooms.branchId, batches.branchId), liveBatchFilter(s),
       s.role === "student" ? sql`not exists (select from live_classes newer where newer.rehearsal_of = coalesce(${rooms.rehearsalOf}, ${rooms.id})
         and newer.created_at > ${rooms.createdAt})` : undefined,
       onlyLive ? and(isNotNull(rooms.startedAt), isNull(rooms.endedAt)) : undefined))

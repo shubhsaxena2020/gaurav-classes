@@ -44,10 +44,10 @@ async function gateway(query: string, parent?: AbortSignal) {
   return cleanHits([...citations, ...calls.flatMap(c => c.action?.sources ?? [])]);
 }
 
-export async function search(query: string, signal?: AbortSignal) {
+export async function search(query: string, signal?: AbortSignal, useGateway = true) {
   signal?.throwIfAborted();
   try {
-    const hits = await gateway(query, signal);
+    const hits = useGateway ? await gateway(query, signal) : [];
     if (hits.length) return hits;
   } catch { signal?.throwIfAborted(); }
   const fire = process.env.FIRECRAWL_API_KEY?.trim();

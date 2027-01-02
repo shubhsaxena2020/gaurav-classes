@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
-import { markNavPending } from "@/components/ui/nav-pending";
+import { clearNavPending, markNavPending } from "@/components/ui/nav-pending";
 
 /**
  * Thin progress bar along the top edge: starts the moment an in-app link is clicked (so a slow page never feels dead)
@@ -36,8 +36,9 @@ function Bar() {
       if (url.pathname === location.pathname && url.search === location.search) return;
       setFrom(location.pathname + "?" + location.search.slice(1));
       target.current = url.href;
-      // Menu clicks (sidebar, phone tabs) also swap the page for a skeleton at once; see nav-pending.tsx.
-      if (a.closest("nav") && url.pathname !== location.pathname && !url.pathname.startsWith("/api/") && url.pathname !== "/home") markNavPending(url.pathname);
+      // Keep filters in place. Downloads and handlers can return a file without changing routes.
+      if (url.pathname !== location.pathname && !url.pathname.startsWith("/api/") &&
+          !/\/(export|download|file|print)(\/|$)/.test(url.pathname)) markNavPending(url.pathname);
     }
     // Plain <form method="post"> (route handlers, uploads): the browser leaves the page, so show the bar and mark the pressed
     // button busy. React-driven forms call preventDefault first, so they are left to Button / ActionForm.
@@ -62,6 +63,7 @@ function Bar() {
         b.classList.remove("gc-busy");
         (b as HTMLButtonElement).disabled = false;
       }
+      clearNavPending();
       setFrom(null);
     }
     // Capture phase: next/link calls preventDefault() in React's handler, which runs before a bubbling listener on document,

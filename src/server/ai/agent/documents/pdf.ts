@@ -108,6 +108,14 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     if (headers[0] === "Time") weights[0] = 1.9;
     const widths = register ? weights.map((_, i) => i ? (w - 132) / (headers.length - 1) : 132) : weights.map(v => w * v / weights.reduce((a, b) => a + b));
     const pad = register ? 2 : 6;
+    // A column is never narrower than its longest word; the room comes from the columns with spare width.
+    if (!register) {
+      const need = headers.map((s, i) => Math.max(...[[s, true] as const, ...rows.slice(0, 40).map(row => [row[i], false] as const)]
+        .flatMap(([value, strong]) => value.split(/\s+/).map(word => face(strong ? headFont : font, strong).widthOfString(word) + 2 * pad + 1))));
+      const short = widths.reduce((sum, v, i) => sum + Math.max(0, need[i] - v), 0);
+      const spare = widths.reduce((sum, v, i) => sum + Math.max(0, v - need[i]), 0);
+      if (short > 0 && short <= spare) widths.forEach((v, i) => { widths[i] = v < need[i] ? need[i] : v - (v - need[i]) * short / spare; });
+    }
     const blank = basis === "Blank fields to fill in";
     if (blank) basis = "";
     const rowHeight = (row: string[], head = false) => blank && !head ? 34 :

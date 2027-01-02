@@ -106,7 +106,11 @@ export async function createFile(ctx: ToolCtx, doc: DocumentSpec, format: Format
   }
 }
 
-async function saveFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?: Recipe): Promise<FileCard> {
+export async function saveInspectedFile(ctx: ToolCtx, title: string, format: Format, output: Output) {
+  return saveFile(ctx, { title, date: "", blocks: [] }, format, undefined, output);
+}
+
+async function saveFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?: Recipe, inspected?: Output): Promise<FileCard> {
   const { db, scope, signal } = ctx;
   if (!can(scope.role, "assistant.use")) throw new AuthzError();
   signal?.throwIfAborted();
@@ -148,7 +152,7 @@ async function saveFile(ctx: ToolCtx, doc: DocumentSpec, format: Format, recipe?
   const bulk = format === "pdf" && !student && !doc.fill ? await import("./bulk") : undefined;
   const sheets = bulk?.printSheets({ ...doc, print });
   const progress = sheets && sheets.length + " pages · Open to check progress, stop or continue";
-  let { bytes, parts } = await render(progress ? { title: doc.title, date: doc.date, centre,
+  let { bytes, parts } = inspected ?? await render(progress ? { title: doc.title, date: doc.date, centre,
     blocks: [{ type: "paragraph", text: progress }] } : { ...doc, centre, print }, format);
   if (recipe?.spec.blocks[0]?.type === "centre_report") {
     for (const limit of [5, 3, 1]) {

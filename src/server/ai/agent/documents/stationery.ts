@@ -75,9 +75,10 @@ export function printLayout(spec: Spec, blocks: Block[], date: string, centre = 
       const rank = roster?.columns.findIndex(c => c.key === "rank") ?? -1;
       const reason = fields.find(f => /recognition|achievement|reason|contribution/i.test(f.label))?.value;
       const subject = get(rank >= 0 ? /^test$/i : /^(course|programme|batch)$/i);
-      add("text", rank >= 0 ? "secured rank " + row[rank] + " in" :
-        reason || spec.blocks.find(b => b.type === "paragraph")?.text || "has successfully completed", 44, 15);
-      if (!reason || !subject.startsWith("___")) add("section", subject, 43, 21);
+      // The longest sentence written for the certificate says what it is for.
+      const own = spec.blocks.flatMap(b => b.type === "paragraph" ? [b.text] : []).sort((a, b) => b.length - a.length)[0];
+      add("text", rank >= 0 ? "secured rank " + row[rank] + " in" : reason || own || "has successfully completed", 44, 15);
+      if (!(reason || own?.endsWith(".")) || !subject.startsWith("___")) add("section", subject, 43, 21);
       add("text", fields.find(f => /date/i.test(f.label))?.value || date, 34, 13);
       fill(room - 56);
       signature(["Course teacher", "Centre head"]);

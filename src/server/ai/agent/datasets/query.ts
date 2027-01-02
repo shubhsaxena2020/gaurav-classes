@@ -23,6 +23,7 @@ export const sort = z.strictObject({ column: key, direction: choice(["asc", "des
 export const emptySort = (v: unknown) => !!v && typeof v==="object" && "column" in v && v.column==="";
 const scalar = z.preprocess(v=>typeof v==="boolean" ? String(v) : v,z.union([z.string(), z.number()]));
 export const querySchema = z.strictObject({
+  screen_only: z.boolean().optional().describe("Finish with this table only. Omit for downloads, charts, analysis or other work."),
   ref: z.preprocess(v=>v==="none" || v==="auto" ? undefined : v,unused(z.string().trim().regex(/^R\d+$/i).toUpperCase())).optional().describe("Empty string for a new query. To refine an earlier list give its reference, e.g. R2, dataset and just the changes."),
   exclude: choice(["paid_today"]).describe("Exclude students with a fee receipt today in India."),
   dataset: key, columns: z.array(key).optional().describe("Choose just the fields needed for the answer. For grouped results omit this field or use group keys and fn_column only."),
@@ -48,7 +49,7 @@ export function refine(ctx:ToolCtx,q:Query):Query {
   return {dataset:q.dataset,columns:q.columns?.length?q.columns:original.columns,
     filters:[...(original.filters??[]).filter(f=>!changed.has(f.column)),...q.filters??[]],
     group_by:q.group_by?.length?q.group_by:original.group_by,measures:q.measures?.length?q.measures:original.measures,
-    sort:q.sort??original.sort,limit:q.limit??original.limit,exclude:q.exclude??original.exclude,show:q.show??original.show,
+    sort:q.sort??original.sort,limit:q.limit??original.limit,exclude:q.exclude??original.exclude,show:q.show??original.show,screen_only:q.screen_only,
     period:dates?q.period:original.period,from:dates?q.from:original.from,to:dates?q.to:original.to};
 }
 
@@ -93,7 +94,8 @@ function filtered(data: Row[], columns: Column[], filters: Query["filters"], bas
     const valid = [...new Set(data.map(r => r[k]).filter(v => v != null))];
     // A live room can have no open doubts, no replay or nobody left to join.
     const emptyAllowed = (dataset.startsWith("live_") && (k === "room" || k === "status")) ||
-      (["test_results","results"].includes(dataset) && (k==="test" || k==="test_id"));
+      (["test_results","results"].includes(dataset) && (k==="test" || k==="test_id")) ||
+      (dataset==="topic_accuracy" && (k==="topic" || k==="subject"));
     if (!emptyAllowed && choice && c.type === "text" && valid.length && values.some(v => !valid.some(x => matches(x, v))))
       throw new UserError("No such " + k + "." + (["status","mode","role","subject","batch","branch"].includes(k)
         ? " Recorded values include " + valid.slice(0, 30).join(", ") + "." : ""));
@@ -287,7 +289,7 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
     q = {...q,filters:q.filters.map(f=>f.column!=="batch" ? f : {...f,value:Array.isArray(f.value)?f.value.map(expand):expand(f.value)})};
   }
   const filters = [...(q.filters ?? [])];
-  if (["test_results", "topics", "attendance", "batch_attendance", "submissions", "payments", "fees", "instalments"].includes(ds.name) &&
+  if (["test_results", "topics", "topic_accuracy", "attendance", "batch_attendance", "submissions", "payments", "fees", "instalments"].includes(ds.name) &&
       ctx.scope.role !== "parent" && ctx.scope.role !== "student") {
     for (const f of [...filters]) {
       if (!["student", "student_id", "batch", "batch_id"].includes(f.column) || !["is", "in", "contains"].includes(f.op)) continue;
@@ -458,8 +460,9 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
       ...(absentDates ? {absent_days:absentDates.length,latest_absence:absentDates.at(-1) ?? null,absent_dates:absentDates} : {})} : undefined;
   const assigned = ctx.scope.role === "teacher" && ds.name === "batches"
     ? input.filter(row => row.status === "active").map(row => row.batch) : undefined;
-  const show = q.show ?? false;
+  const show = q.show || q.screen_only;
   return { kind: "answer" as const, model: {
+    complete: q.screen_only && count > 0 && sample.length === count && selected.some(c => !internalId(c)),
     ref: result.ref, row_count: count, your_active_batches: assigned, assigned_count: assigned?.length, active: narrow ? undefined : active, inactive: narrow || active === undefined ? undefined : count - active,
     distinct_students: students, result_count: rows.length, basis: result.basis,
     totals: narrow ? Object.fromEntries(Object.entries(totals).filter(([k]) => q.columns!.includes(k))) : totals,

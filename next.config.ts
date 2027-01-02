@@ -41,7 +41,11 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["@electric-sql/pglite", "pdfkit", "unicode-properties"],
   // The in-memory demo database (wasm + data, ~25 MB) is only bundled outside Vercel production; a real deployment has a real database,
   // and a smaller function starts faster. DEMO_FALLBACK=1 at build time keeps it.
-  outputFileTracingIncludes: process.env.VERCEL_ENV === "production" && process.env.DEMO_FALLBACK !== "1" ? {} : { "/**": ["./node_modules/@electric-sql/pglite/dist/**/*"] },
+  outputFileTracingIncludes: {
+    "/api/assistant/turn": ["./src/server/ai/agent/harness/*.py"],
+    "/assistant": ["./src/server/ai/agent/harness/*.py"],
+    ...(process.env.VERCEL_ENV === "production" && process.env.DEMO_FALLBACK !== "1" ? {} : { "/**": ["./node_modules/@electric-sql/pglite/dist/**/*"] }),
+  },
   experimental: { useTypeScriptCli: false, serverActions: { bodySizeLimit: "4mb" } },
   async headers() {
     return [

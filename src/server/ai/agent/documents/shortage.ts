@@ -49,7 +49,7 @@ export async function writeShortages(ctx: ToolCtx, branchId: string, exam: strin
         const solved = parseSolver(await ask("Checking " + items.length + " answers independently", buildSolvePrompt(items)));
         for (const { id, q } of items) {
           if (reviewFlags(q, solved.find(s => s.id === id)).length) continue;
-          if ([...avoid, ...accepted.map(a => a.body)].some(b => similarity(b, q.body) >= .85)) continue;
+          if ([...avoid, ...sections.flat().map(a => a.body), ...accepted.map(a => a.body)].some(b => similarity(b, q.body) >= .85)) continue;
           accepted.push(q);
         }
       }

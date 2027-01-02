@@ -5,19 +5,50 @@ import { agentConfigFromEnv, openAiChat, type ChatMessage } from "@/server/ai/ag
 
 const env: NodeJS.ProcessEnv = {
   NODE_ENV: "production", AI_BASE_URL: GO_BASE, AI_ALLOWED_ORIGINS: "https://opencode.ai",
-  AI_API_KEY: "fake", AI_MODEL: "iceman-contributor-free", AI_SAMPLE_DATA_ONLY: "1",
+  AI_API_KEY: "fake", AI_MODEL: "iceman-contributor-free", AI_SAMPLE_DATA: "1",
   AI_FALLBACK_MODEL: "deepseek-v4.1-flash", AI_BACKUP_BASE_URL: "https://unrelated.invalid",
 };
 const reply = () => Response.json({ choices: [{ message: { content: "Done" } }] });
 
-it("requires an explicitly fictional local database when either model may train", () => {
+it("uses a training model only where AI_SAMPLE_DATA says the records are invented, hosted or not", () => {
+  const hosted = { ...env, DATABASE_URL: "postgres://example", VERCEL: "1", VERCEL_PROJECT_PRODUCTION_URL: "gaurav-classes-demo.vercel.app" };
+  expect(agentConfigFromEnv(hosted)).toMatchObject({ model: env.AI_MODEL, fallbackModel: env.AI_FALLBACK_MODEL });
   expect(agentConfigFromEnv(env)?.backup).toBeUndefined();
-  for (const change of [{ DATABASE_URL: "postgres://example" }, { POSTGRES_URL: "postgres://example" },
-    { AI_ALLOWED_ORIGINS: "" }, { AI_SAMPLE_DATA_ONLY: "" }, { VERCEL: "1" },
-    { AI_MODEL: "deepseek-v4.1-flash", AI_FALLBACK_MODEL: env.AI_MODEL, AI_SAMPLE_DATA_ONLY: "" }]) {
-    expect(agentConfigFromEnv({ ...env, ...change })).toBeNull();
-    expect(providerFromEnv({ ...env, ...change }).name).toBe("misconfigured");
+  expect(providerFromEnv(hosted)).toMatchObject({ model: env.AI_MODEL });
+});
+
+it("otherwise refuses it with a log line and answers with the spare model", () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  for (const change of [{ AI_SAMPLE_DATA: "" }, { VERCEL_PROJECT_PRODUCTION_URL: "gaurav-classes.vercel.app" }]) {
+    const config = agentConfigFromEnv({ ...env, ...change });
+    expect(config?.model).toBe(env.AI_FALLBACK_MODEL);
+    expect(config?.fallbackModel).toBeUndefined();
+    expect(providerFromEnv({ ...env, ...change }).model).toBe(env.AI_FALLBACK_MODEL);
+    // A training spare is left out too, and with no other model there is no assistant.
+    expect(agentConfigFromEnv({ ...env, ...change, AI_MODEL: env.AI_FALLBACK_MODEL, AI_FALLBACK_MODEL: env.AI_MODEL })?.fallbackModel).toBeUndefined();
+    expect(agentConfigFromEnv({ ...env, ...change, AI_FALLBACK_MODEL: "" })).toBeNull();
+    expect(providerFromEnv({ ...env, ...change, AI_FALLBACK_MODEL: "" }).name).toBe("misconfigured");
   }
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining("iceman-contributor-free refused"));
+  warn.mockRestore();
+});
+
+it("never sends one model's reasoning to another: a step answered by the spare goes back to the main model without it", async () => {
+  const sent: { model: string; messages: Record<string, unknown>[] }[] = [];
+  const llm = openAiChat(agentConfigFromEnv(env)!, async (_url, init) => {
+    sent.push(JSON.parse(String(init!.body)));
+    if (sent.length <= 2) return new Response("busy", { status: 503 });
+    if (sent.length > 3) return reply();
+    const stream = [{ reasoning_details: [{ type: "reasoning.encrypted", data: "spare" }] }, { tool_calls: [{ id: "a", function: { name: "read", arguments: "{}" } }] }]
+      .map(delta => "data: " + JSON.stringify({ choices: [{ delta }] }) + "\n\n").join("");
+    return new Response(stream + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
+  });
+  const boundary = new Boundary();
+  const { toolCalls, ...rest } = boundary.inResult(await llm.chat([]));
+  await llm.chat(outbound(boundary, [{ role: "assistant", ...rest, tool_calls: toolCalls }, { role: "tool", tool_call_id: "a", content: "answer" }]));
+  expect(sent.map(r => r.model)).toEqual([env.AI_MODEL, env.AI_MODEL, env.AI_FALLBACK_MODEL, env.AI_MODEL]);
+  expect(sent[3].messages[0]).not.toHaveProperty("reasoning_details");
+  expect(sent[3].messages[0]).not.toHaveProperty("reasoning_model");
 });
 
 it.each([400,403])("handles HTTP %i and replays opaque reasoning only on tool continuation, keeping a single direct session across fallback", async status => {
@@ -39,7 +70,7 @@ it.each([400,403])("handles HTTP %i and replays opaque reasoning only on tool co
     const result = boundary.inResult(await llm.chat([], { onText }));
     expect(onText).not.toHaveBeenCalled();
     const messages = outbound(boundary, [{ role: "assistant", content: null,
-      reasoning_details: result.reasoning_details, tool_calls: result.toolCalls }, { role: "tool", tool_call_id: "a", content: "answer" }]);
+      reasoning_details: result.reasoning_details, reasoning_model: result.reasoning_model, tool_calls: result.toolCalls }, { role: "tool", tool_call_id: "a", content: "answer" }]);
     expect((await llm.chat(messages)).content).toBe("Done");
   });
   await goSession.run("thread-two", () => llm.chat([]));

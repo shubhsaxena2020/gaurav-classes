@@ -46,7 +46,7 @@ export type LinkCard = { type: "link"; title: string; text?: string; href: strin
 export type FileCard = { type: "file"; title: string; name: string; format: "pdf" | "xlsx" | "docx" | "pptx" | "csv"; bytes: number; href: string; /** pages, slides or sheets */ parts?: number; previewHref?: string };
 /** Web pages an answer rests on. */
 export type SourcesCard = { type: "sources"; items: { title: string; url: string; quote?: string }[] };
-export type RichCard = ChartCard | ReportCard | PaperCard | LinkCard | FileCard | SourcesCard;
+export type RichCard = ChartCard | ReportCard | PaperCard | LinkCard | (FileCard & { answerKey?: FileCard }) | SourcesCard;
 
 export type AgentEvent<C = unknown> =
   | { type: "ping" }

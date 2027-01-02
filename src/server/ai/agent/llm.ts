@@ -1,4 +1,4 @@
-import { AiProviderError, directGo, goSession, modelAllowed, modelHeaders, trainingRefused, isRedirect, isSafeBaseUrl, parseExtraHeaders } from "../provider";
+import { AiProviderError, directGo, goSession, allowedModels, modelAllowed, spareFromEnv, modelHeaders, trainingRefused, isRedirect, isSafeBaseUrl, parseExtraHeaders } from "../provider";
 
 /**
  * The chat-with-tools seam for the assistant and the test generator. OpenAI-compatible:
@@ -8,10 +8,10 @@ import { AiProviderError, directGo, goSession, modelAllowed, modelHeaders, train
 export type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 export type ChatMessage =
   | { role: "system" | "user"; content: string }
-  | { role: "assistant"; content: string | null; reasoning_details?: unknown[]; tool_calls?: ToolCall[] }
+  | { role: "assistant"; content: string | null; reasoning_details?: unknown[]; reasoning_model?: string; tool_calls?: ToolCall[] }
   | { role: "tool"; tool_call_id: string; content: string };
 export type ToolDef = { type: "function"; function: { name: string; description: string; parameters: Record<string, unknown> } };
-export type ChatResult = { content: string | null; toolCalls: ToolCall[]; reasoning_details?: unknown[] };
+export type ChatResult = { content: string | null; toolCalls: ToolCall[]; reasoning_details?: unknown[]; reasoning_model?: string };
 
 export interface ChatLlm {
   name: string;
@@ -39,12 +39,13 @@ export function agentConfigFromEnv(env: NodeJS.ProcessEnv = process.env): LlmCon
   const model = env.AI_AGENT_MODEL || env.AI_MODEL;
   const extraHeaders = parseExtraHeaders(env.AI_EXTRA_HEADERS);
   if (!baseUrl || !apiKey || !model || !isSafeBaseUrl(baseUrl, env) || !extraHeaders) return null;
-  if (![model, env.AI_FALLBACK_MODEL ?? "", env.AI_BACKUP_MODEL ?? ""].every(m => modelAllowed(env, m))) return null;
-  const config: LlmConfig = { baseUrl, apiKey, model, extraHeaders };
-  if (env.AI_FALLBACK_MODEL) config.fallbackModel = env.AI_FALLBACK_MODEL;
+  const use = allowedModels(env, model, env.AI_FALLBACK_MODEL);
+  if (!use) return null;
+  const config: LlmConfig = { baseUrl, apiKey, model: use.model, extraHeaders };
+  if (use.fallback) config.fallbackModel = use.fallback;
   if (directGo(baseUrl)) return config;
   const spare = env.AI_BACKUP_BASE_URL;
-  if (spare && env.AI_BACKUP_API_KEY && env.AI_BACKUP_MODEL && isSafeBaseUrl(spare, env))
+  if (spare && env.AI_BACKUP_API_KEY && env.AI_BACKUP_MODEL && modelAllowed(env, env.AI_BACKUP_MODEL) && isSafeBaseUrl(spare, env))
     config.backup = { baseUrl: spare, apiKey: env.AI_BACKUP_API_KEY, model: env.AI_BACKUP_MODEL };
   return config;
 }
@@ -167,7 +168,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
         max_tokens: opts.maxTokens ?? 2000, reasoning_effort: process.env.AI_REASONING_EFFORT || "low",
       };
       if (opts.tools?.length) Object.assign(body, { tools: opts.tools, tool_choice: "auto" });
-      const fallback = cfg.fallbackModel ?? process.env.AI_FALLBACK_MODEL;
+      const fallback = cfg.fallbackModel ?? spareFromEnv();
       const session = goSession.getStore() ?? crypto.randomUUID();
       const connections: Connection[] = secondary ? [cfg] : [cfg, cfg];
       if (!secondary && cfg.backup) connections.push(cfg.backup);
@@ -215,10 +216,11 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
           const url = connection.baseUrl.replace(/\/+$/, "") + "/chat/completions";
           const headers = { ...modelHeaders(connection.baseUrl, connection.extraHeaders, opts.feature ?? "assistant", session), "Content-Type": "application/json", Authorization: "Bearer " + connection.apiKey };
           body.model = connection.model;
-          // Provider reasoning is opaque and valid only for the originating model's tool continuation.
-          body.messages = connection.model === "iceman-contributor-free" ? messages : messages.map(m => {
+          // Provider reasoning is opaque and valid only for the model that wrote it: another model's reasoning makes the whole request fail with HTTP 400.
+          body.messages = messages.map(m => {
             if (m.role !== "assistant" || !m.reasoning_details) return m;
-            return { role: m.role, content: m.content, tool_calls: m.tool_calls };
+            const own = m.reasoning_model === connection.model && connection.model === "iceman-contributor-free";
+            return { role: m.role, content: m.content, tool_calls: m.tool_calls, ...(own ? { reasoning_details: m.reasoning_details } : {}) };
           });
           const post = async () => {
             opts.onAttempt?.("start", secondary);
@@ -229,11 +231,12 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
           };
           attempts++;
           watch(6000);
-          let partial = false;
+          let partial = false, why = "";
           try {
             let res = await post();
             if (res.status === 400 || res.status === 422) {
               const reason = (await res.text()).slice(0, 4096);
+              why = ": " + reason.slice(0, 100);
               if (directGo(connection.baseUrl) && trainingRefused(reason)) {
                 unavailable = true;
                 continue;
@@ -252,7 +255,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
                 unavailable = true;
                 continue;
               }
-              throw new AiProviderError(isRedirect(res) ? "redirect refused" : "HTTP " + res.status);
+              throw new AiProviderError(isRedirect(res) ? "redirect refused" : "HTTP " + res.status + why);
             }
             const result = await completion(res, text => {
               if (signal.aborted) return;
@@ -260,7 +263,7 @@ export function openAiChat(cfg: LlmConfig, fetchImpl: typeof fetch = fetch, seco
               opts.onText?.(text);
             }, () => { clearTimeout(firstPiece); watch(); });
             if (!signal.aborted) opts.onAttempt?.("complete", secondary);
-            return result;
+            return result.reasoning_details ? { ...result, reasoning_model: connection.model } : result;
           } catch (e) {
             if (signal.aborted) throw signal.reason instanceof AiProviderError ? signal.reason : new AiProviderError("timeout");
             if (partial) { visible = false; opts.onText?.(""); }
