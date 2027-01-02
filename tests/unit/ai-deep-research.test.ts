@@ -204,11 +204,11 @@ it("lets made-up sums through an exercise block, and still refuses invented cent
   const exercise = { type: "exercise", items: [{ question: "Find the compound interest on 24000 at 15% for 2 years.", answer: "7740" }] };
   await expect(make(ctx(), "Practice sheet", [exercise])).resolves.toMatchObject({ kind: "answer" });
   const claim = { type: "paragraph", text: "Our centre has 437 students and a 96% pass rate." };
-  await expect(make(ctx(), "Centre notice", [claim])).rejects.toThrow("Unverified number");
-  await expect(make(ctx(), "Practice sheet", [exercise, claim])).rejects.toThrow("Unverified number");
+  await expect(make(ctx(), "Centre notice", [claim])).rejects.toThrow("Figures to repair");
+  await expect(make(ctx(), "Practice sheet", [exercise, claim])).rejects.toThrow("Figures to repair");
   await expect(make(ctx(), "Sheet", [{ type: "exercise", items: [{ question: "What does " + student.name + " owe on 24000?", answer: "100" }] }]))
-    .rejects.toThrow("must not name anyone");
+    .rejects.toThrow("made-up people");
   const turn = ctx();
-  await expect(make(turn, "Centre notice", [claim, { type: "paragraph", text: "Results will be announced to every family soon after the checking is over." }])).rejects.toThrow("Unverified number");
+  await expect(make(turn, "Centre notice", [claim, { type: "paragraph", text: "Results will be announced to every family soon after the checking is over." }])).rejects.toThrow("Figures to repair");
   await expect(make(turn, "Probe Test A", [{ type: "paragraph", text: "ok" }])).rejects.toThrow("never a trial file");
 }, 120_000);

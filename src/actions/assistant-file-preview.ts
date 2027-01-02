@@ -10,6 +10,6 @@ export async function previewDocument(id: string) {
   if (!file) return null;
   const bytes = Buffer.from(await file.arrayBuffer());
   if (file.headers.get("Content-Type")?.startsWith("text/csv")) return bytes.toString("utf8").slice(0, 24000);
-  const { parts } = office(bytes);
+  const { parts } = office(bytes, true);
   return parts.map(part => part.label + "\n" + part.text).join("\n\n").slice(0, 24000);
 }
