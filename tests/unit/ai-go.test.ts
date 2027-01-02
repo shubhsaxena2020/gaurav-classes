@@ -33,6 +33,24 @@ it("otherwise refuses it with a log line and answers with the spare model", () =
   warn.mockRestore();
 });
 
+it("never sends one model's reasoning to another: a step answered by the spare goes back to the main model without it", async () => {
+  const sent: { model: string; messages: Record<string, unknown>[] }[] = [];
+  const llm = openAiChat(agentConfigFromEnv(env)!, async (_url, init) => {
+    sent.push(JSON.parse(String(init!.body)));
+    if (sent.length <= 2) return new Response("busy", { status: 503 });
+    if (sent.length > 3) return reply();
+    const stream = [{ reasoning_details: [{ type: "reasoning.encrypted", data: "spare" }] }, { tool_calls: [{ id: "a", function: { name: "read", arguments: "{}" } }] }]
+      .map(delta => "data: " + JSON.stringify({ choices: [{ delta }] }) + "\n\n").join("");
+    return new Response(stream + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
+  });
+  const boundary = new Boundary();
+  const { toolCalls, ...rest } = boundary.inResult(await llm.chat([]));
+  await llm.chat(outbound(boundary, [{ role: "assistant", ...rest, tool_calls: toolCalls }, { role: "tool", tool_call_id: "a", content: "answer" }]));
+  expect(sent.map(r => r.model)).toEqual([env.AI_MODEL, env.AI_MODEL, env.AI_FALLBACK_MODEL, env.AI_MODEL]);
+  expect(sent[3].messages[0]).not.toHaveProperty("reasoning_details");
+  expect(sent[3].messages[0]).not.toHaveProperty("reasoning_model");
+});
+
 it.each([400,403])("handles HTTP %i and replays opaque reasoning only on tool continuation, keeping a single direct session across fallback", async status => {
   const seen: { url: string; headers: Headers; model: string; messages: ChatMessage[] }[] = [];
   const details = [{ type: "reasoning.encrypted", data: "opaque" }];
@@ -52,7 +70,7 @@ it.each([400,403])("handles HTTP %i and replays opaque reasoning only on tool co
     const result = boundary.inResult(await llm.chat([], { onText }));
     expect(onText).not.toHaveBeenCalled();
     const messages = outbound(boundary, [{ role: "assistant", content: null,
-      reasoning_details: result.reasoning_details, tool_calls: result.toolCalls }, { role: "tool", tool_call_id: "a", content: "answer" }]);
+      reasoning_details: result.reasoning_details, reasoning_model: result.reasoning_model, tool_calls: result.toolCalls }, { role: "tool", tool_call_id: "a", content: "answer" }]);
     expect((await llm.chat(messages)).content).toBe("Done");
   });
   await goSession.run("thread-two", () => llm.chat([]));
