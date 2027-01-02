@@ -347,7 +347,7 @@ export const phaseOf = (t: { status: string; startsAt: Date; endsAt: Date }, now
 
 export type TestListRow = { id: string; title: string; batchId: string; batchName: string; branchName: string; startsAt: Date; endsAt: Date; durationMin: number; phase: TestPhase; resultsPublished: boolean; questions: number; submitted: number; inProgress: number };
 
-export async function listTests(db: DB, scope: Scope, now = new Date()): Promise<TestListRow[]> {
+export async function listTests(db: DB, scope: Scope, now = new Date(), page?: number): Promise<TestListRow[]> {
   requireStaff(scope);
   const list = await workableBatches(db, scope);
   if (!list.length) return [];
@@ -356,7 +356,7 @@ export async function listTests(db: DB, scope: Scope, now = new Date()): Promise
     submitted:sql<number>`count(*) filter(where ${attempts.submittedAt} is not null)::int`.as("submitted"),
     running:sql<number>`count(*) filter(where ${attempts.submittedAt} is null)::int`.as("running"),
   }).from(attempts).where(inArray(attempts.batchId,[...bmap.keys()])).groupBy(attempts.testId).as("counts");
-  const rows = await db
+  const query = db
     .select({
       t: tests,
       questions: sql<number>`(select count(*)::int from ${testQuestions} q where q.test_id = tests.id)`,
@@ -365,7 +365,8 @@ export async function listTests(db: DB, scope: Scope, now = new Date()): Promise
     })
     .from(tests).leftJoin(counts,eq(counts.testId,tests.id))
     .where(and(isNull(tests.deletedAt), inArray(tests.batchId, [...bmap.keys()])))
-    .orderBy(desc(tests.startsAt));
+    .orderBy(desc(tests.startsAt), desc(tests.id));
+  const rows = await (page ? query.limit(26).offset((page - 1) * 25) : query);
   return rows.map((r) => ({
     id: r.t.id,
     title: r.t.title,
