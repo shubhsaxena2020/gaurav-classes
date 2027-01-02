@@ -177,7 +177,7 @@ export function backCover(ink: Ink, book: Book, t: Theme, face: Face, W: number,
   let y = drawLines(ink, head.lines, 34 * k, 58 * k, head.pt, on, true) + 12 * k;
   const blurb = fit(ink, book.plan.blurb, w, 140 * k, 13 * k, false);
   y = drawLines(ink, blurb.lines, 34 * k, y, blurb.pt, on) + 20 * k;
-  ink.text(words(book.spec.hindi).topics, 34 * k, y, 11 * k, t.accent === base ? on : t.accent, true);
+  ink.text(words(book.spec.hindi).inside, 34 * k, y, 11 * k, t.accent === base ? on : t.accent, true);
   y += 22 * k;
   for (const chapter of book.plan.chapters) {
     const line = wrap(ink, chapter.title, w - 16 * k, 11.5 * k);

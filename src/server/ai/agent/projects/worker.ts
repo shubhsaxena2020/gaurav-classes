@@ -127,7 +127,7 @@ export async function step(db: DB, id: string, token?: string, llm?: ChatLlm) {
             { ...ctx, signal, llm: llm ?? projectModel(() => data.calls++), message: { reserved: true } },
             "assistant",
             [{ role: "user", content: prompt }],
-            { timeoutMs: 140000, maxTokens: 8600, temperature: 0.5 },
+            { timeoutMs: 150000, maxTokens: 16000, temperature: 0.5 },
           ),
         );
         return reply.content ?? "";

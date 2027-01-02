@@ -56,12 +56,20 @@ export async function printBook(
       cols = 1;
     const key = section.kind + (section.chapter ?? "");
     if (!anchors.has(key)) anchors.set(key, sheets.length);
+    /** The line between two columns, drawn on every page a two-column group reaches. */
+    const divide = () => {
+      if (cols !== 2 || t.family !== "exam" || low <= startY) return;
+      const x = left(sheets.length - 1) + room / 2,
+        to = low;
+      sheet.items.push({ x, y: startY, piece: { h: 0, gap: 0, draw: (px, py) => ink.line(px, py + 6, px, to, "#C4CCD8", 0.7) } });
+    };
     const advance = () => {
       if (col + 1 < cols) {
         col++;
         y = startY;
         return;
       }
+      divide();
       sheet = { section, items: [] };
       sheets.push(sheet);
       col = 0;
@@ -88,7 +96,7 @@ export async function printBook(
       y += h;
       startY = low = y;
     };
-    if (section.kind !== "body" || book.spec.kind === "mock") head(section.title);
+    if (section.kind !== "body") head(section.title);
     for (const group of section.groups ?? []) {
       y = low;
       startY = y;
@@ -103,7 +111,9 @@ export async function printBook(
         const tall = (list: Piece[]) => list.reduce((a, p, j) => a + p.h + (j ? p.gap : 0), 0);
         // A chain longer than a column is placed piece by piece.
         if (tall(chain) > bottom - top) chain = [pieces[i]];
-        const gap = y > startY ? chain[0].gap : 0;
+        // No space above what opens a page or the second column.
+        const opens = () => y === top || (col > 0 && y === startY);
+        const gap = opens() ? 0 : chain[0].gap;
         if (y + gap + tall(chain) + (chain[0].need ?? 0) > bottom + 0.1 && y > top) {
           advance();
           if (y + tall(chain) + (y > top ? (chain[0].need ?? 0) : 0) > bottom + 0.1) {
@@ -116,7 +126,7 @@ export async function printBook(
           }
         }
         for (const piece of chain) {
-          if (y > startY) y += piece.gap;
+          if (!opens()) y += piece.gap;
           const page = sheets.length - 1;
           sheet.items.push({ piece, x: left(page) + col * (width + gutter), y });
           if (piece.anchor && !anchors.has(piece.anchor)) anchors.set(piece.anchor, page + 1);
@@ -125,16 +135,7 @@ export async function printBook(
         }
         i += chain.length;
       }
-      if (cols === 2 && t.family === "exam") {
-        const x = left(sheets.length - 1) + width + gutter / 2,
-          from = startY,
-          to = low;
-        sheet.items.push({
-          x,
-          y: from,
-          piece: { h: 0, gap: 0, draw: (px, py) => ink.line(px, py + 6, px, to, "#C4CCD8", 0.7) },
-        });
-      }
+      divide();
     }
     // A chapter that ends high on its page leaves ruled space for the student's own notes, never a blank page.
     if (["body", "key"].includes(section.kind) && bottom - low > (bottom - top) * 0.22)
@@ -146,11 +147,10 @@ export async function printBook(
   function contents(section: Section) {
     const entries: { label: string; key: string; sub?: string }[] = [];
     for (const s of sections) {
-      if (s.kind === "opener" || (s.kind === "body" && book.spec.kind === "mock")) {
+      if (s.kind === "opener") {
         const c = s.chapter!;
         entries.push({ label: s.title, key: s.kind + c, sub: w.chapter + " " + (c + 1) });
-        if (s.kind === "opener")
-          book.plan.chapters[c].topics.forEach((topic, i) =>
+        book.plan.chapters[c].topics.forEach((topic, i) =>
             entries.push({ label: topic, key: "topic:" + (c + 1) + "." + (i + 1) }),
           );
       } else if (["key", "summary", "sources"].includes(s.kind)) entries.push({ label: s.title, key: s.kind, sub: "" });
@@ -249,8 +249,8 @@ export async function printBook(
         width = room - margin * 2;
       const draw = (size: number, paint: boolean) => {
         let cy = y;
-        const put = (s: string, indent: number, fs: number, color: string, bold = false) => {
-          const lines = wrap(ink, s, width - indent, fs, bold);
+        const put = (s: string, indent: number, fs: number, color: string, bold = false, right = 0) => {
+          const lines = wrap(ink, s, width - indent - right, fs, bold);
           if (paint) drawLines(ink, lines, x + margin + indent, cy, fs, color, bold);
           cy += textHeight(lines, fs);
         };
@@ -273,10 +273,25 @@ export async function printBook(
             ink.text(key, x + margin, cy - size * 0.08, size, t.ink, true);
             ink.text(page, x + margin + width - ink.width(page, size, true), cy - size * 0.08, size, t.ink, true);
           }
-          put(topic, 30, size, t.body);
+          put(topic, 30, size, t.body, false, 34);
           if (paint) ink.line(x + margin, cy + 2, x + margin + width, cy + 2, "#C4CCD8", 0.6);
           cy += 7;
         });
+        // The chapter's own takeaways, as far as the page has room for them.
+        let first = true;
+        for (const key of section.keys ?? []) {
+          const need = textHeight(wrap(ink, key, width - 18, size), size) + (first ? size * 4 : 5);
+          if (cy + need > bottom - 12) break;
+          if (first) {
+            cy += 16;
+            put(w.keys, 0, size + 1, t.ink, true);
+            cy += 6;
+            first = false;
+          }
+          if (paint) ink.circle(x + margin + 6, cy + size * 0.75, 2.6, { fill: t.accent });
+          put(key, 18, size, t.body);
+          cy += 5;
+        }
         return cy;
       };
       let size = pt + 1.5;

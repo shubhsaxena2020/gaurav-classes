@@ -21,6 +21,7 @@ export type Section = {
   chapter?: number;
   /** opener only */
   learn?: string[];
+  keys?: string[];
   topics?: string[];
 };
 export type Edition = {
@@ -36,6 +37,8 @@ const ENGLISH = {
   chapter: "Chapter",
   learn: "By the end of this chapter you can",
   topics: "In this chapter",
+  inside: "In this book",
+  keys: "Keep in mind",
   rule: "The rule",
   fast: "Shortcut",
   fails: "Where it fails: ",
@@ -48,7 +51,7 @@ const ENGLISH = {
   key: "Answers and solutions",
   quick: "Quick answer key",
   detail: "Worked solutions",
-  summary: "All the rules on one page",
+  summary: "All the rules at a glance",
   sources: "Sources",
   how: "How to use this book",
   steps: [
@@ -56,7 +59,7 @@ const ENGLISH = {
     "Cover each solved example and try it yourself before reading the steps.",
     "Do the warm up, then the exam level, and keep the challenge for last.",
     "Check the quick key, then read the worked solution for every mistake.",
-    "Revise from the one-page summary at the back.",
+    "Revise from the rule summary at the back.",
   ],
   mockSteps: [
     "Keep a rough sheet and a clock beside you.",
@@ -71,6 +74,8 @@ const HINDI: typeof ENGLISH = {
   chapter: "अध्याय",
   learn: "इस अध्याय के बाद आप कर सकेंगे",
   topics: "इस अध्याय में",
+  inside: "इस पुस्तक में",
+  keys: "ध्यान रखें",
   rule: "नियम",
   fast: "झटपट तरीका",
   fails: "कब काम नहीं करता: ",
@@ -83,7 +88,7 @@ const HINDI: typeof ENGLISH = {
   key: "उत्तर और हल",
   quick: "उत्तर तालिका",
   detail: "विस्तृत हल",
-  summary: "सारे नियम एक पन्ने पर",
+  summary: "सारे नियम एक नज़र में",
   sources: "स्रोत",
   how: "इस पुस्तक का उपयोग कैसे करें",
   steps: [
@@ -91,7 +96,7 @@ const HINDI: typeof ENGLISH = {
     "हर हल किए उदाहरण को ढककर पहले खुद हल करें।",
     "पहले शुरुआत, फिर परीक्षा स्तर और अंत में चुनौती वाले सवाल करें।",
     "उत्तर तालिका से मिलाएँ और हर गलती का विस्तृत हल पढ़ें।",
-    "दोहराने के लिए अंत का एक पन्ने का सार पढ़ें।",
+    "दोहराने के लिए अंत में दिया नियमों का सार पढ़ें।",
   ],
   mockSteps: [
     "पास में रफ़ कागज़ और घड़ी रखें।",
@@ -104,6 +109,9 @@ const HINDI: typeof ENGLISH = {
 export const words = (hindi: boolean) => (hindi ? HINDI : ENGLISH);
 const LETTERS = "ABCD";
 export const letter = (q: Item) => LETTERS[q.answer!];
+
+/** A rule said again in the summary is printed once. */
+const once = (lines: string[]) => [...new Map(lines.map((l) => [l.replace(/[\s.।]+/g, "").toLowerCase(), l])).values()];
 
 export function compose(book: Book): Edition {
   const { spec, plan, parts } = book;
@@ -125,6 +133,8 @@ export function compose(book: Book): Edition {
     { kind: "contents", title: w.contents },
   ];
   const answers: { n: number; q: Item; chapter: number }[] = [];
+  // A mock is one paper: its sections follow each other instead of each starting a page.
+  const paper: Block[] = [];
   const rules: Block[] = [];
   let example = 0;
   for (const [index, chapter] of plan.chapters.entries()) {
@@ -139,6 +149,7 @@ export function compose(book: Book): Edition {
         chapter: index,
         learn: lessons.map((p) => p.lesson!.learn),
         topics: lessons.map((p) => chapter.topics[p.topic!]),
+        keys: [...new Set(lessons.flatMap((p) => p.lesson!.summary))].slice(0, 5),
       });
     const groups: Group[] = [];
     for (const p of lessons) {
@@ -165,7 +176,7 @@ export function compose(book: Book): Edition {
         blocks.push({ t: "box", tone: "fast", label: w.fast, lines: [l.shortcut.how, w.fails + l.shortcut.fails] });
       blocks.push({ t: "box", tone: "trap", label: w.trap, lines: l.traps.map((t) => t.trap + "\n" + w.fix + t.fix) });
       groups.push({ cols: 1, blocks });
-      rules.push({ t: "box", tone: "idea", label: n + "  " + topic, lines: [...l.rule, ...l.summary] });
+      rules.push({ t: "box", tone: "idea", label: n + "  " + topic, lines: once([...l.rule, ...l.summary]) });
     }
     if (practice.length) {
       const blocks: Block[] = [];
@@ -179,8 +190,10 @@ export function compose(book: Book): Edition {
       }
       groups.push({ cols: spec.design === "exam" ? 2 : 1, blocks });
     }
-    sections.push({ kind: "body", title: chapter.title, chapter: index, groups });
+    if (mock) paper.push({ t: "head", text: chapter.title }, ...groups.flatMap((g) => g.blocks));
+    else sections.push({ kind: "body", title: chapter.title, chapter: index, groups });
   }
+  if (mock) sections.push({ kind: "body", title: plan.title, groups: [{ cols: spec.design === "exam" ? 2 : 1, blocks: paper }] });
   if (book.sources?.length) {
     const blocks: Block[] = plan.chapters.map((c, i) => {
       const source = book.sources![i % book.sources!.length];
@@ -213,7 +226,11 @@ export function compose(book: Book): Edition {
   if (summary) sections.push(summary);
   sections.push({ kind: "back", title: plan.title });
   return {
-    sections: spec.kind === "notes" ? sections.filter((s) => !["cover", "title", "imprint", "contents", "back"].includes(s.kind)) : sections,
+    sections: sections.filter(
+      (s) =>
+        !(spec.kind === "notes" && ["cover", "title", "imprint", "contents", "back"].includes(s.kind)) &&
+        !(mock && ["title", "contents"].includes(s.kind)),
+    ),
     solutions,
     summary,
     checked: all.length,
@@ -250,7 +267,7 @@ export function checkingReport(book: Book): Section[] {
       mark: "bullet",
       items: [
         all.length + " questions and solved examples. Each was solved a second time by a separate AI call that saw no key or working.",
-        byCode + " of them were also recomputed by the program. " + (all.length - byCode) + " have no program check.",
+        byCode + " of them were also recomputed by the program. Without a program check: " + (all.length - byCode) + ".",
         "Levels after the second solving: " + level(1) + " warm up, " + level(2) + " exam level, " + level(3) + " challenge.",
         all.filter((q) => (q.solved ?? 1) >= 2).length + " needed two or more steps according to the second solver.",
         "Explanations, rules and shortcuts are AI writing. Only the arithmetic lines in worked steps were recomputed. No person has checked this book.",

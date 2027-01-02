@@ -74,22 +74,24 @@ function boxed(
     } else ink.rect(x, y, t.family === "studio" ? 5 : 3, h + 0.4, { fill: look.rail });
   };
   const size = s.pt - 1,
-    tab = ink.width(look.label, size, true) + 18;
+    names = wrap(ink, look.label, w - 52, size, true),
+    tab = Math.max(...names.map((l) => l.w)) + 18,
+    high = textHeight(names, size) + size * 0.3;
   const head: Piece = {
-    h: size * 2 + 6,
+    h: high + 9,
     gap: 9,
     keep: true,
     draw(x, y) {
       strip(x, y, this.h);
       if (t.family === "exam") {
-        ink.rect(x, y, tab, size * 1.75 + 2, { fill: look.rail });
-        ink.text(look.label, x + 9, y + 3, size, "#FFFFFF", true);
+        ink.rect(x, y, tab, high + 2, { fill: look.rail });
+        drawLines(ink, names, x + 9, y + 3, size, "#FFFFFF", true);
       } else if (classic) {
         ink.line(x, y, x + w, y, look.rail, 1);
-        ink.text(look.label, x + (w - tab + 18) / 2, y + 5, size, look.rail, true);
+        drawLines(ink, names, x, y + 5, size, look.rail, true, "center", w);
       } else {
-        ink.rect(x + 12, y + 5, tab, size * 1.75, { fill: look.rail }, size * 0.85);
-        ink.text(look.label, x + 21, y + 7, size, "#FFFFFF", true);
+        ink.rect(x + 12, y + 5, tab, high, { fill: look.rail }, size * 0.85);
+        drawLines(ink, names, x + 21, y + 7, size, "#FFFFFF", true);
       }
     },
   };
@@ -127,7 +129,7 @@ export function compile(s: Style, block: Block, w: number): Piece[] {
           h,
           gap: 16,
           keep: true,
-          need: 130,
+          need: 200,
           draw(x, y) {
             drawLines(ink, list, x, y, pt + 2, t.ink, true, t.family === "classic" ? "center" : "left", w);
             ink.line(x, y + h - 2, x + w, y + h - 2, t.accent, 1.5);
@@ -196,8 +198,9 @@ export function compile(s: Style, block: Block, w: number): Piece[] {
         w,
         { ...look, label: block.label },
         block.lines.flatMap((text, i) =>
-          wrap(ink, text, w - 26, size, block.tone === "rule").map((line, j) => ({
+          wrap(ink, text, w - 26, size, block.tone === "rule").map((line, j, all) => ({
             h: leading(line, size),
+            keep: j < all.length - 1,
             space: j === 0 && i ? 4 : 0,
             draw: (x: number, y: number) => void drawLines(ink, [line], x, y, size, t.body, block.tone === "rule"),
           })),

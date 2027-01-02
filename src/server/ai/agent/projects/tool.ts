@@ -25,7 +25,7 @@ registerTool(
     kind: "draft",
     perm: "assistant.use",
     description:
-      "Start a background original book, ebook, workbook, mock test with separate solutions, long report or study notes. Prefer for multi-page teaching packs and checked original mathematics. In the brief name the chapters wanted, who the readers are and the exam level. Ordered pages are filled with about 2 practice questions a page. Supply project with topic, style and requirements only, no personal data, centre figures, official exam claims or attachments. For a change to the last completed project in this chat pass edit alone. Colour is a hex code. Never claim a file is ready. The card reports progress.",
+      "Start a background original book, ebook, workbook, mock test with separate solutions, long report or study notes. Prefer for multi-page teaching packs and checked original mathematics. In the brief name the chapters wanted, who the readers are and the exam level. Order about 1 practice question for every page (mock tests: as asked). Supply project with topic, style and requirements only, no personal data, centre figures, official exam claims or attachments. For a change to the last completed project in this chat pass edit alone. Colour is a hex code. Never claim a file is ready. The card reports progress.",
     schema: z.object({ project: specification.optional(), edit: edit.optional() }),
     async prepare(ctx, args) {
       if (!!args.project === !!args.edit) return { kind: "error", message: "Provide a project or an edit." };

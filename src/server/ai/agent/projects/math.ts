@@ -21,7 +21,7 @@ type Seg = { t: string } | { n: string; d: string } | { arrow: true };
 export type Word = { segs: Seg[]; w: number };
 export type Line = { words: Word[]; w: number; tall: boolean };
 // A trailing % stays outside: 16 2/3% is a mixed number of percent.
-const side = String.raw`(?:\([^()]{1,26}\)|\d[\d,]*(?:\.\d+)?)`;
+const side = String.raw`(?:\([^()]{1,26}\)|\d(?:,?\d)*(?:\.\d+)?)`;
 const fraction = new RegExp(`(?<![\\d/.])(${side})\\s?/\\s?(${side})(?![\\d/])`, "g");
 const bare = (s: string) => (s.startsWith("(") ? s.slice(1, -1) : s);
 const small = 0.86;
