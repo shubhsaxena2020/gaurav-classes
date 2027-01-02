@@ -280,7 +280,10 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
   const branchNames = ctx.branchNames ?? (branches.map(b => b.name).join(", ") || "none");
   // Fixed system instructions bypass name masking, so only include the opaque reference.
   const learner = family && boundary.out(family.student.name).match(/^\[STU_[a-z]{5}_\d+\]$/)?.[0];
-  const account = learner ? "\nOnly " + learner + " is linked. A different reference is unverified. Use person_report with the exact reference to check a possible spelling mismatch within the linked account. Never substitute another person's details." : "";
+  const firstName = family && boundary.out(family.student.name.trim().split(/\s+/)[0]).match(/^\[STU_[a-z]{5}_\d+\]$/)?.[0];
+  const alias = firstName && firstName !== learner ? " " + firstName + " alone is the first name of that same learner." : "";
+  const account = learner ? "\nThe selected learner is " + learner + "." + alias +
+    " Verify any other or extended name as one complete reference using person_report. Never substitute another person's details." : "";
   const messages: ChatMessage[] = [
     { role: "system", content: systemPrompt(scope.role, family ? "Learner account" : scope.userName, branchNames, now, cfg) + account + preferences },
     ...history, { role: "user", content: files.length ? text + "\nAttached files available to the tools: " + files.length : text },
