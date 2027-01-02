@@ -7,6 +7,7 @@ import { AuthzError, UserError } from "@/lib/errors";
 import { isUuid, workableBatch, workableBatches, type StudentContext } from "./access";
 import { assertLiveBranch } from "./live-branch";
 import { assertBranch, branchCond, type Scope } from "./scope";
+import { rowsOf } from "./rows";
 import { bumpTestStats } from "./summaries";
 import { needsReview, reviewDigest } from "./review-digest";
 import {
@@ -753,11 +754,35 @@ export async function studentResult(db: DB, ctx: StudentContext, testId: string,
 /** Published results of a student, newest first (also what a parent sees for their child). */
 export async function resultsList(db: DB, ctx: StudentContext, now = new Date()) {
   const list = (await studentTests(db, ctx, now)).filter((t) => t.state === "results");
-  const out: { testId: string; title: string; batchName: string; endsAt: Date; score: number; max: number; rank: number; participants: number }[] = [];
-  for (const t of list) {
-    const r = await studentResult(db, ctx, t.id, now);
-    if (r) out.push({ testId: t.id, title: t.title, batchName: t.batchName, endsAt: t.endsAt, score: r.score, max: r.max, rank: r.rank, participants: r.participants });
-  }
-  return out;
+  return releasedScores(db, ctx, list, now);
 }
 
+/** Read ranks across all visible papers together. Preserve the caller's display order. */
+export async function releasedScores(db: DB, ctx: StudentContext, done: StudentTestRow[], now: Date) {
+  const uuids = (ids: string[]) => sql.join(ids.map(id => sql`${id}::uuid`), sql`, `);
+  const batches = [...ctx.batchIds,...(ctx.testBatchIds ?? [])];
+  if (!done.length || !batches.length) return [];
+  // The list shows the released score and rank. Leave answer review to the result page.
+  const rows = rowsOf<{id:string; score:number; max:number; rank:number; participants:number; expired:boolean}>(
+    await db.execute(sql`
+      with visible as (
+        select id from tests where id in (${uuids(done.map(t=>t.id))}) and batch_id in (${uuids(batches)})
+          and deleted_at is null and status='published' and results_published_at<=${now.toISOString()} and ends_at<=${now.toISOString()}
+      ), ranked as (
+        select test_id, student_id, coalesce(score_hundredths,0) score,
+          rank() over (partition by test_id order by coalesce(score_hundredths,0) desc)::int rank,
+          count(*) over (partition by test_id)::int participants
+        from attempts where test_id in (select id from visible) and submitted_at is not null
+      )
+      select v.id,r.score,r.rank,r.participants,
+        (select coalesce(sum(marks),0)::int from test_questions where test_id=v.id) max,
+        exists(select from attempts where test_id=v.id and submitted_at is null and deadline_at<=${now.toISOString()}) expired
+      from visible v left join ranked r on r.test_id=v.id and r.student_id=${ctx.studentId}::uuid`));
+  const byId = new Map(rows.map(r => [r.id, r]));
+  const out = await Promise.all(done.map(async t => {
+    const row = byId.get(t.id);
+    // Preserve the result page's automatic submission of expired attempts.
+    return {t,r:row?.expired ? await studentResult(db,ctx,t.id,now) : row?.rank ? row : null};
+  }));
+  return out.flatMap(({ t, r }) => (r ? [{ testId: t.id, title: t.title, batchName: t.batchName, endsAt: t.endsAt, score: r.score, max: r.max, rank: r.rank, participants: r.participants }] : []));
+}
