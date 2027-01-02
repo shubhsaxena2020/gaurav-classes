@@ -318,7 +318,7 @@ describe("private assistant downloads", () => {
       blocks: [{ type: "paragraph", text: "Received ₹500" }, { type: "fields", labels: ["Name"] },
         { type: "blank_table", caption: "Payment", columns: ["Date", "Mode"], rows: 2 }, { type: "signatures", labels: ["Received by"] }] });
     expect(draft.title).toContain("Please check the wording");
-    expect(await file.prepare(ctx(owner), file.schema.parse({ edit: {}, format: "pdf" }))).toMatchObject({ card: { format: "pdf" } });
+    expect(await file.prepare(ctx(owner), file.schema.parse({ edit: {}, format: "pdf", complete: true }))).toMatchObject({ card: { format: "pdf" }, model: { complete: true } });
   });
   it("uses the requested difficulty for each bank section", async () => {
     const { selectBank } = await import("@/server/ai/agent/documents/bank");
@@ -331,6 +331,17 @@ describe("private assistant downloads", () => {
     const paper = await selectBank(ctx(owner), { batch: DEMO_IDS.batchGnMaths10, difficulty: "medium",
       sections: [{subject:"Maths",chapter,count:1},{subject:"Maths",chapter,count:1,difficulty:"hard"}] }, {});
     expect(paper.questions.map(q=>q.body)).toEqual(["Solve x + 2 = 8.","Solve x + 3 = 8."]);
+  });
+  it("rejects a repeated shortage stem across sections even if both independent checks passed", async () => {
+    const item = { type: "numeric" as const, body: "What is 7 plus 6?", numericAnswer: 13,
+      explanation: "Add the numbers.", options: [], difficulty: "easy" as const, topic: "Addition",
+      difficultyReason: "One addition", basedOn: [] };
+    const spy = vi.spyOn(generation, "writeShortages").mockResolvedValueOnce([[item], [{ ...item, body: " WHAT is 7  plus 6? " }]]);
+    try {
+      await expect(loadPaper(ctx(teacher), { type: "questions", bank: { batch: DEMO_IDS.batchGnMaths10,
+        sections: ["Addition A", "Addition B"].map(chapter => ({ subject: "Maths", chapter, count: 1 })) } }))
+        .rejects.toThrow("same stem");
+    } finally { spy.mockRestore(); }
   });
 
   it("keeps both 100-question sets, marking keys, solutions and confirmed online picks together", async () => {

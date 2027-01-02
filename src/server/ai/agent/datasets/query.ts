@@ -23,7 +23,7 @@ export const sort = z.strictObject({ column: key, direction: choice(["asc", "des
 export const emptySort = (v: unknown) => !!v && typeof v==="object" && "column" in v && v.column==="";
 const scalar = z.preprocess(v=>typeof v==="boolean" ? String(v) : v,z.union([z.string(), z.number()]));
 export const querySchema = z.strictObject({
-  complete: z.boolean().optional().describe("True only for a standalone list fully answered by this table. Shows it directly."),
+  screen_only: z.boolean().optional().describe("Finish with this table only. Omit for downloads, charts, analysis or other work."),
   ref: z.preprocess(v=>v==="none" || v==="auto" ? undefined : v,unused(z.string().trim().regex(/^R\d+$/i).toUpperCase())).optional().describe("Empty string for a new query. To refine an earlier list give its reference, e.g. R2, dataset and just the changes."),
   exclude: choice(["paid_today"]).describe("Exclude students with a fee receipt today in India."),
   dataset: key, columns: z.array(key).optional().describe("Choose just the fields needed for the answer. For grouped results omit this field or use group keys and fn_column only."),
@@ -49,7 +49,7 @@ export function refine(ctx:ToolCtx,q:Query):Query {
   return {dataset:q.dataset,columns:q.columns?.length?q.columns:original.columns,
     filters:[...(original.filters??[]).filter(f=>!changed.has(f.column)),...q.filters??[]],
     group_by:q.group_by?.length?q.group_by:original.group_by,measures:q.measures?.length?q.measures:original.measures,
-    sort:q.sort??original.sort,limit:q.limit??original.limit,exclude:q.exclude??original.exclude,show:q.show??original.show,
+    sort:q.sort??original.sort,limit:q.limit??original.limit,exclude:q.exclude??original.exclude,show:q.show??original.show,screen_only:q.screen_only,
     period:dates?q.period:original.period,from:dates?q.from:original.from,to:dates?q.to:original.to};
 }
 
@@ -459,9 +459,10 @@ export async function query(ctx: ToolCtx, ds: Dataset, q: Query) {
       ...(absentDates ? {absent_days:absentDates.length,latest_absence:absentDates.at(-1) ?? null,absent_dates:absentDates} : {})} : undefined;
   const assigned = ctx.scope.role === "teacher" && ds.name === "batches"
     ? input.filter(row => row.status === "active").map(row => row.batch) : undefined;
-  const show = q.show || q.complete;
+  const show = q.show || q.screen_only;
   return { kind: "answer" as const, model: {
-    complete: q.complete && count > 0 && sample.length === count, ref: result.ref, row_count: count, your_active_batches: assigned, assigned_count: assigned?.length, active: narrow ? undefined : active, inactive: narrow || active === undefined ? undefined : count - active,
+    complete: q.screen_only && count > 0 && sample.length === count && selected.some(c => !internalId(c)),
+    ref: result.ref, row_count: count, your_active_batches: assigned, assigned_count: assigned?.length, active: narrow ? undefined : active, inactive: narrow || active === undefined ? undefined : count - active,
     distinct_students: students, result_count: rows.length, basis: result.basis,
     totals: narrow ? Object.fromEntries(Object.entries(totals).filter(([k]) => q.columns!.includes(k))) : totals,
     facts: narrow ? (absentDates && q.columns?.includes("date") && filters.some(f=>f.column==="absent") ? {absent_dates:absentDates} : undefined) : facts,

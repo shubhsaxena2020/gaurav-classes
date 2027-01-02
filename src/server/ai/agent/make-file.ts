@@ -175,7 +175,7 @@ registerTool(defineTool({
     if (batch && input.blocks?.[0]?.type === "questions" && input.blocks[0].test)
       input.blocks = [{ ...input.blocks[0], batch }, ...input.blocks.slice(1)];
     const ready = choice ? await preset(ctx, args) : undefined;
-    const previous = edit ? await revise(ctx, args) : undefined;
+    const previous = edit ? await revise(ctx, { ...args, complete: undefined }) : undefined;
     const base = ready?.spec ?? previous?.spec ?? fileSpec.parse({ ...input, format: args.format ?? formats?.[0] });
     const cards: (FileCard & { origin?: string; note?: string })[] = [], failed: string[] = [];
     const state = { edition: previous?.edition };
@@ -205,7 +205,11 @@ registerTool(defineTool({
     }
     if (!cards.length) throw new UserError(failed.join(" "));
     const card = cards[0];
-    return { kind: "answer", card, summary: card.note ?? card.origin, model: { ready: true, complete: complete && !failed.length, note: card.note, origin: card.origin, format: card.format, bytes: card.bytes, parts: card.parts,
+    const table = base.blocks.length === 1 && base.blocks[0];
+    const count = complete && table && table.type === "table" && !table.top && !table.max_rank && !table.exclude_students && !table.unpaid_only
+      ? (ready?.results ?? previous?.results ?? ctx.results)?.get(table.ref)?.rows.length : undefined;
+    const summary = card.note ?? card.origin ?? (count == null ? undefined : count + (count === 1 ? " matching record." : " matching records."));
+    return { kind: "answer", card, summary, model: { ready: true, complete: complete && !failed.length, note: card.note, origin: card.origin, format: card.format, bytes: card.bytes, parts: card.parts,
       separateKey: "answerKey" in card, separateOMR: "answerKey" in card && card.format === "pdf" && base.blocks.some(b => b.type === "questions" && b.answer_sheet), files: cards.map(c => c.format), failed } };
   },
 }));
