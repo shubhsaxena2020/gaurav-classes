@@ -57,9 +57,9 @@ async function contextOf(db: DB, studentWhere: ReturnType<typeof and>): Promise<
     .select({
       id: students.id, branchId: students.branchId, name: students.name, phone: students.phone,
       enrolled: sql<string[]>`array(select e.batch_id from ${enrolments} e join ${batches} b on b.id=e.batch_id
-        where e.student_id=${students.id} and e.status='active' and b.deleted_at is null)`,
+        where e.student_id=students.id and e.status='active' and b.deleted_at is null)`,
       sold: sql<(typeof storeBills.$inferSelect.lines)[]>`coalesce((select json_agg(b.lines) from ${storeBills} b
-        where b.student_id=${students.id} and b.branch_id=${students.branchId} and b.reversed_on is null and b.paid=b.total), '[]')`,
+        where b.student_id=students.id and b.branch_id=students.branch_id and b.reversed_on is null and b.paid=b.total), '[]')`,
     })
     .from(students)
     .where(and(studentWhere, eq(students.active, true), isNull(students.deletedAt))).limit(1);

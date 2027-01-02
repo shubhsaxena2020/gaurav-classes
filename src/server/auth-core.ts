@@ -29,7 +29,7 @@ export async function loadAuthedUser(db: DB, userId: string, sessionId?: string)
   const [user] = await db.select({
     id: users.id, name: users.name, role: users.role, phone: users.phone, email: users.email,
     sessionVersion: users.sessionVersion,
-    branchIds: sql<string[]>`array(select ub.branch_id from ${userBranches} ub where ub.user_id = ${users.id})`,
+    branchIds: sql<string[]>`array(select ub.branch_id from ${userBranches} ub where ub.user_id = users.id)`,
   }).from(users).where(and(
     eq(users.id, userId), eq(users.active, true), isNull(users.deletedAt),
     sessionId === undefined ? undefined : sql`exists (select from ${userSessions} s where s.id = ${sessionId}::uuid

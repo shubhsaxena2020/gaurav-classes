@@ -109,11 +109,11 @@ export async function studentProfile(db: DB, scope: Scope, id: string) {
     className: students.className, school: students.school, active: students.active,
     login: manage ? sql<{ phone: string; locked: boolean } | null>`(select json_build_object(
       'phone', u.phone, 'locked', coalesce(u.locked_until > now(), false)) from ${users} u
-      where u.id=${students.userId} and u.deleted_at is null)` : sql<null>`null`,
+      where u.id=students.user_id and u.deleted_at is null)` : sql<null>`null`,
     parents: manage ? sql<{ userId: string; name: string; phone: string }[]>`coalesce((select json_agg(
       json_build_object('userId',u.id,'name',u.name,'phone',u.phone) order by u.name)
       from ${parentLinks} p join ${users} u on u.id=p.parent_user_id
-      where p.student_id=${students.id} and p.branch_id=${students.branchId} and u.deleted_at is null), '[]')`
+      where p.student_id=students.id and p.branch_id=students.branch_id and u.deleted_at is null), '[]')`
       : sql<never[]>`'[]'::json`,
   }).from(students).where(and(eq(students.id, id), isNull(students.deletedAt), branchCond(scope, students.branchId)));
   return profile ?? null;
