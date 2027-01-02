@@ -562,7 +562,7 @@ function paymentConds(scope: Scope, opts: PaymentListOpts) {
   ];
 }
 
-async function paymentRows(db: DB, scope: Scope, opts: PaymentListOpts, cursor: CursorValue[] | null, limit: number): Promise<PaymentRow[]> {
+async function paymentRows(db: DB, scope: Scope, opts: PaymentListOpts & { paymentId?: string }, cursor: CursorValue[] | null, limit: number): Promise<PaymentRow[]> {
   const rows = await db
     .select({
       p: payments,
@@ -577,7 +577,7 @@ async function paymentRows(db: DB, scope: Scope, opts: PaymentListOpts, cursor: 
     .innerJoin(students, eq(students.id, payments.studentId))
     .innerJoin(enrolments, eq(enrolments.id, payments.enrolmentId))
     .innerJoin(batches, eq(batches.id, enrolments.batchId))
-    .where(and(...paymentConds(scope, opts), afterCursor([sql`${payments.receivedOn}`, sql`${payments.receiptNo}`, sql`${payments.id}`], cursor, "desc")))
+    .where(and(...paymentConds(scope, opts), opts.paymentId ? eq(payments.id, opts.paymentId) : undefined, afterCursor([sql`${payments.receivedOn}`, sql`${payments.receiptNo}`, sql`${payments.id}`], cursor, "desc")))
     // Newest first. (date, receipt number, id) is a total order, so a page boundary can never split or repeat a row.
     .orderBy(desc(payments.receivedOn), desc(payments.receiptNo), desc(payments.id))
     .limit(limit);
@@ -755,14 +755,25 @@ export type Receipt = PaymentRow & {
 
 export async function getReceipt(db: DB, scope: Scope, paymentId: string): Promise<Receipt | null> {
   if (!/^[0-9a-f-]{36}$/i.test(paymentId)) return null;
-  const [pay] = (await db.select({ id: payments.id, issuedBalancePaise: payments.issuedBalancePaise, issuedFeePaise: payments.issuedFeePaise, createdAt: payments.createdAt }).from(payments).where(and(eq(payments.id, paymentId), branchCond(scope, payments.branchId))));
-  if (!pay) return null;
-  const [row] = await listPaymentsById(db, scope, paymentId);
-  if (!row) return null;
-  const [enr] = await db.select().from(enrolments).where(eq(enrolments.id, row.enrolmentId));
-  const [stu] = await db.select().from(students).where(eq(students.id, row.studentId));
-  const [bat] = await db.select({ programmeName: programmes.name }).from(batches).innerJoin(programmes, eq(programmes.id, batches.programmeId)).where(eq(batches.id, enr.batchId));
-  const [br] = await db.select().from(branches).where(eq(branches.id, row.branchId));
+  const [[row], [detail], refs] = await Promise.all([
+    paymentRows(db, scope, { paymentId }, null, 1),
+    db.select({
+      pay: { issuedBalancePaise: payments.issuedBalancePaise, issuedFeePaise: payments.issuedFeePaise, createdAt: payments.createdAt },
+      enr: { totalFeePaise: enrolments.totalFeePaise, baseFeePaise: enrolments.baseFeePaise, discountPaise: enrolments.discountPaise,
+        gstPercent: enrolments.gstPercent, gstPaise: enrolments.gstPaise },
+      stu: { phone: students.phone, guardianName: students.guardianName, className: students.className },
+      programmeName: programmes.name,
+      branch: { name: branches.name, address: branches.address, phone: branches.phone, upiVpa: branches.upiVpa, upiName: branches.upiName },
+    }).from(payments).innerJoin(enrolments, eq(enrolments.id, payments.enrolmentId))
+      .innerJoin(students, eq(students.id, payments.studentId)).innerJoin(batches, eq(batches.id, enrolments.batchId))
+      .innerJoin(programmes, eq(programmes.id, batches.programmeId)).innerJoin(branches, eq(branches.id, payments.branchId))
+      .where(and(eq(payments.id, paymentId), branchCond(scope, payments.branchId))),
+    db.select({ amountPaise: refunds.amountPaise, refundedOn: refunds.refundedOn, reason: refunds.reason })
+      .from(refunds).innerJoin(payments, eq(payments.id, refunds.paymentId))
+      .where(and(eq(payments.id, paymentId), branchCond(scope, payments.branchId))).orderBy(asc(refunds.createdAt)),
+  ]);
+  if (!row || !detail) return null;
+  const { pay, enr, stu, programmeName, branch } = detail;
   // What was still due right after this receipt. Receipts issued since R9 carry their own snapshot. Older ones are rebuilt from one documented order of events:
   // payments up to and including this one, minus refunds recorded before this receipt was issued (a refund made later does not rewrite what this receipt said).
   let upTo: number;
@@ -778,14 +789,12 @@ export async function getReceipt(db: DB, scope: Scope, paymentId: string): Promi
       .where(and(eq(refunds.enrolmentId, row.enrolmentId), lte(refunds.createdAt, pay.createdAt)));
     upTo = g.gross - r0.before;
   }
-  const refs = await db.select().from(refunds).where(eq(refunds.paymentId, paymentId)).orderBy(asc(refunds.createdAt));
   return {
     ...row,
     studentPhone: stu.phone,
     guardianName: stu.guardianName,
     className: stu.className,
-    programmeName: bat.programmeName,
-    branch: { name: br.name, address: br.address, phone: br.phone, upiVpa: br.upiVpa, upiName: br.upiName },
+    programmeName, branch,
     totalFeePaise: enr.totalFeePaise,
     baseFeePaise: enr.baseFeePaise,
     discountPaise: enr.discountPaise,
@@ -793,14 +802,8 @@ export async function getReceipt(db: DB, scope: Scope, paymentId: string): Promi
     gstPaise: enr.gstPaise,
     paidToDatePaise: upTo,
     balanceAfterPaise: (pay.issuedFeePaise ?? enr.totalFeePaise) - upTo,
-    refunds: refs.map((r) => ({ amountPaise: r.amountPaise, refundedOn: r.refundedOn, reason: r.reason })),
+    refunds: refs,
   };
-}
-
-async function listPaymentsById(db: DB, scope: Scope, paymentId: string) {
-  const all = await db.select({ e: payments.enrolmentId }).from(payments).where(and(eq(payments.id, paymentId), branchCond(scope, payments.branchId)));
-  if (!all.length) return [];
-  return (await listPayments(db, scope, { enrolmentId: all[0].e, limit: 1000 })).filter((p) => p.id === paymentId);
 }
 
 // ---------------------------------------------------------------------------------------------
