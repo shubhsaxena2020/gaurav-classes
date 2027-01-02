@@ -117,14 +117,16 @@ const note = (db: DB, kind: "looked" | "failed", exam: string) => db.execute(sql
   VALUES(${mark(kind, exam)},${mark(kind, exam)},${kind},${todayIST()},${Date.now()})
   ON CONFLICT(url) DO UPDATE SET body=excluded.body, checked=excluded.checked`);
 
-export async function watchExams(db: DB, from = sources, signal: AbortSignal = AbortSignal.timeout(40_000)) {
+export async function watchExams(db: DB, from = sources, signal: AbortSignal = AbortSignal.timeout(12_000)) {
   const lists = new Map<string, Promise<Lead[] | null>>();
+  // Every list is asked at once, so one slow site cannot use up the time of the others.
+  for (const { source } of Object.values(watched))
+    if (!lists.has(source)) lists.set(source, from[source](signal).then(l => l.length ? l : null, () => null));
   let marked = 0;
   for (const exam of library.exams) {
     const rule = watched[exam.id];
     if (!rule) continue;
     // An official list is never empty, so an empty reading is a failed one too.
-    if (!lists.has(rule.source)) lists.set(rule.source, from[rule.source](signal).then(l => l.length ? l : null, () => null));
     const leads = await lists.get(rule.source)!;
     if (!leads) { await note(db, "failed", exam.id); continue; }
     await note(db, "looked", exam.id);
