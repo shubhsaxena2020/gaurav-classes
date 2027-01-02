@@ -323,13 +323,13 @@ export type BellItem = { id: string; title: string; body: string; kind: Kind; re
 export type BellFeed = { userId: string; items: BellItem[]; unread: number; notice: BellItem | null; more: number };
 
 /** One indexed inbox page and one scan of this login's unread rows, even when a notice is older than the last five items. */
-export async function bellFeed(db: DB, userId: string): Promise<BellFeed> {
+export function bellFeedSql(userId: string) {
   const visible = sql`r.user_id = ${userId}::uuid and ${currentFamily}
     and a.deleted_at is null and (a.expires_at is null or a.expires_at > now())`;
   const source = sql`from notification_recipients r join notification_events e on e.id = r.event_id
     left join announcements a on a.id = e.announcement_id`;
   const item = sql`r.id, e.title, e.body, e.kind, r.read_at is not null as read, coalesce(a.pinned, false) as important, r.created_at as at`;
-  const result = await db.execute(sql`
+  return sql`
     with recent as (
       select ${item} ${source} where ${visible} order by r.created_at desc, r.id desc limit 5
     ), pending as (
@@ -341,7 +341,11 @@ export async function bellFeed(db: DB, userId: string): Promise<BellFeed> {
     select coalesce((select json_agg(recent order by recent.at desc, recent.id desc) from recent), '[]') as items,
       (select row_to_json(banner) from banner) as notice,
       least(count(*), 100)::int as unread,
-      greatest(count(distinct event_id) filter (where show) - 1, 0)::int as more from pending`);
+      greatest(count(distinct event_id) filter (where show) - 1, 0)::int as more from pending`;
+}
+
+export async function bellFeed(db: DB, userId: string): Promise<BellFeed> {
+  const result = await db.execute(bellFeedSql(userId));
   return { userId, ...rowsOf<Omit<BellFeed, "userId">>(result)[0] };
 }
 

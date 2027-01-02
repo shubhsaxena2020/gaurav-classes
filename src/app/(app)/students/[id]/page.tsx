@@ -7,11 +7,9 @@ import { requirePath, scopeOf } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { formatDate, formatINR } from "@/lib/money";
 import { listBatches } from "@/server/academic";
-import { listFeePlans, listStudentFees } from "@/server/fees";
-import { getStudent, listEnrolments } from "@/server/students";
-import { listParents } from "@/server/parents";
+import { listFeePlans, profileFees } from "@/server/fees";
+import { studentProfile, listEnrolments } from "@/server/students";
 import { unlinkParentAction } from "@/actions/parents";
-import { getStudentLogin } from "@/server/student-login";
 import { StudentLoginForm } from "@/components/student-login-form";
 import { ParentLinkForm } from "@/components/parent-link-form";
 import { enrolmentStatusAction, moveEnrolmentAction, toggleStudentAction } from "@/actions/academic";
@@ -28,18 +26,19 @@ export default async function StudentPage({ params, searchParams }: { params: Pr
   const { added } = await searchParams;
   const scope = scopeOf(user);
   const db = await getDb();
-  const s = await getStudent(db, scope, id);
+  const s = await studentProfile(db, scope, id);
   if (!s) notFound();
   const manage = can(user.role, "students.manage");
   const canFees = can(user.role, "fees.view");
-  const [enrolments, fees, batches, plans, parents, login] = await Promise.all([
-    listEnrolments(db, scope, { studentId: s.id }),
-    listStudentFees(db, scope, s.id),
-    listBatches(db, scope, { branchId: s.branchId, includeInactive: false }),
-    listFeePlans(db, scope, { branchId: s.branchId }),
-    manage ? listParents(db, scope, s.id) : Promise.resolve([]),
-    manage ? getStudentLogin(db, scope, s.id) : Promise.resolve(null),
+  const { parents } = s;
+  const login = { hasLogin: !!s.login, phone: s.login?.phone ?? s.phone, locked: s.login?.locked };
+  const [basic, fees, batches, plans] = await Promise.all([
+    canFees ? [] : listEnrolments(db, scope, { studentId: s.id }),
+    canFees ? profileFees(db, scope, s.id) : [],
+    manage ? listBatches(db, scope, { branchId: s.branchId, includeInactive: false }) : [],
+    manage ? listFeePlans(db, scope, { branchId: s.branchId }) : [],
   ]);
+  const enrolments = canFees ? fees.map(f => ({ ...f, id: f.enrolmentId })) : basic;
   const feeBy = new Map(fees.map((f) => [f.enrolmentId, f]));
   const taken = new Set(enrolments.filter((e) => e.status === "active").map((e) => e.batchId));
   const open = batches.filter((b) => !taken.has(b.id)).map((b) => ({ id: b.id, label: `${b.name} (${b.programmeName})`, feePlanId: b.feePlanId, full: b.enrolled >= b.capacity }));
@@ -179,7 +178,7 @@ export default async function StudentPage({ params, searchParams }: { params: Pr
         </Card>
       )}
 
-      {manage && login && (
+      {manage && (
         <Card className="mt-6 p-5" data-testid="student-login-card">
           <h2 className="mb-1 text-base font-bold">Student login</h2>
           <p className="mb-4 text-sm text-muted">

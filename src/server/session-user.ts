@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { jwtVerify } from "jose";
 import { getDb, isDemoMode } from "@/db";
 import { userSessions } from "@/db/schema";
@@ -30,19 +30,8 @@ export async function userFromToken(token: string | undefined | null): Promise<S
   if (!payload.sub || !sid) return null;
   // A database failure is NOT a sign-out: it propagates (error page, retry) instead of bouncing the user to the login screen.
   const db = await getDb();
-  // The session row and the user are independent reads, so they go out together (one round trip fewer on every request).
-  const [sessionOk, u] = await Promise.all([
-    isDemoMode()
-      ? Promise.resolve(true)
-      : db
-          .select({ id: userSessions.id })
-          .from(userSessions)
-          .where(and(eq(userSessions.id, sid), eq(userSessions.userId, payload.sub), isNull(userSessions.revokedAt)))
-          .limit(1)
-          .then((rows) => rows.length > 0),
-    loadAuthedUser(db, payload.sub),
-  ]);
-  if (!sessionOk || !u || u.sessionVersion !== payload.v) return null;
+  const u = await loadAuthedUser(db, payload.sub, isDemoMode() ? undefined : sid);
+  if (!u || u.sessionVersion !== payload.v) return null;
   return { ...u, sessionId: sid };
 }
 

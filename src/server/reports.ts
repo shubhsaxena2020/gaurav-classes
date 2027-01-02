@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, lte, sql } from "drizzle-orm";
+import { and, eq, gte, lte, sql } from "drizzle-orm";
 import type { DB } from "@/db";
 import { branches, collectionsDaily } from "@/db/schema";
 import { UserError } from "@/lib/errors";
@@ -36,28 +36,27 @@ export type CollectionsReport = {
 export async function collectionsReport(db: DB, scope: Scope, opts: { from: string; to: string; branchId?: string; limit?: number }): Promise<CollectionsReport> {
   if (!isDate(opts.from) || !isDate(opts.to) || opts.from > opts.to) throw new UserError("Pick a valid date range.");
   const where = and(branchCond(scope, collectionsDaily.branchId), opts.branchId ? eq(collectionsDaily.branchId, opts.branchId) : undefined, gte(collectionsDaily.day, opts.from), lte(collectionsDaily.day, opts.to));
-  const net = sql<string>`coalesce(sum(${collectionsDaily.receivedPaise} - ${collectionsDaily.refundedPaise}), 0)::text`;
-  const [rows, modes, byBranchRows] = await Promise.all([
-    db
-      .select({ date: collectionsDaily.day, branchId: collectionsDaily.branchId, branchName: branches.name, mode: sql<string>`${collectionsDaily.mode}::text`, payments: collectionsDaily.receipts, received: collectionsDaily.receivedPaise, refunded: collectionsDaily.refundedPaise })
-      .from(collectionsDaily)
-      .innerJoin(branches, eq(branches.id, collectionsDaily.branchId))
-      .where(where)
-      .orderBy(asc(collectionsDaily.day), asc(branches.name), asc(sql`${collectionsDaily.mode}::text`))
-      .limit(opts.limit ? opts.limit + 1 : 1_000_000),
-    db
-      .select({ mode: sql<string>`${collectionsDaily.mode}::text`, net, n: sql<string>`coalesce(sum(${collectionsDaily.receipts}), 0)::text`, received: sql<string>`coalesce(sum(${collectionsDaily.receivedPaise}), 0)::text`, refunded: sql<string>`coalesce(sum(${collectionsDaily.refundedPaise}), 0)::text` })
-      .from(collectionsDaily)
-      .where(where)
-      .groupBy(collectionsDaily.mode),
-    db
-      .select({ branchId: collectionsDaily.branchId, branchName: branches.name, net })
-      .from(collectionsDaily)
-      .innerJoin(branches, eq(branches.id, collectionsDaily.branchId))
-      .where(where)
-      .groupBy(collectionsDaily.branchId, branches.name)
-      .orderBy(asc(branches.name)),
-  ]);
+  // Limit only the detailed rows. All totals use the full, scoped daily summary in the same snapshot.
+  const [report] = execRows<{
+    rows: { date: string; branchId: string; branchName: string; mode: string; payments: number; received: number; refunded: number }[];
+    modes: { mode: string; net: number; n: number; received: number; refunded: number }[];
+    branches: { branchId: string; branchName: string; net: number }[];
+  }>(await db.execute(sql`
+    with daily as materialized (
+      select ${collectionsDaily.day} as date, ${collectionsDaily.branchId} as "branchId", ${branches.name} as "branchName",
+        ${collectionsDaily.mode}::text as mode, receipts as payments, received_paise as received, refunded_paise as refunded
+      from ${collectionsDaily} join ${branches} on ${branches.id} = ${collectionsDaily.branchId} where ${where}
+    ), details as (
+      select * from daily order by date, "branchName", mode limit ${opts.limit ? opts.limit + 1 : 1_000_000}
+    ), modes as (
+      select mode, sum(payments) n, sum(received) received, sum(refunded) refunded, sum(received-refunded) net from daily group by mode
+    ), centres as (
+      select "branchId", "branchName", sum(received-refunded) net from daily group by 1,2
+    )
+    select coalesce((select json_agg(details order by date,"branchName",mode) from details),'[]') as rows,
+      coalesce((select json_agg(modes) from modes),'[]') as modes,
+      coalesce((select json_agg(centres order by "branchName") from centres),'[]') as branches`));
+  const { rows, modes, branches: byBranchRows } = report;
   const truncated = !!opts.limit && rows.length > opts.limit;
   const shown = (truncated ? rows.slice(0, opts.limit) : rows).map((r) => ({ date: r.date, branchId: r.branchId, branchName: r.branchName, mode: r.mode, payments: r.payments, receivedPaise: r.received, refundedPaise: r.refunded, netPaise: r.received - r.refunded }));
   const sum = (k: "n" | "received" | "refunded") => modes.reduce((a, m) => a + Number(m[k]), 0);

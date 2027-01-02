@@ -339,9 +339,13 @@ export async function listApprovalQueue(db: DB, scope: Scope, f: QueueFilter = {
 }
 
 /** Pending requests the caller can decide, capped at 100 (for the sidebar badge). */
+export function pendingRequestsSql(scope: Scope) {
+  return sql`select count(*)::int as n from (select 1 from service_requests where ${and(visible(scope), eq(r_.status, "pending"))} limit 100) x`;
+}
+
 export async function pendingRequestCount(db: DB, scope: Scope): Promise<number> {
   if (!STAFF.includes(scope.role)) return 0;
-  const res = await db.execute(sql`select count(*)::int as n from (select 1 from service_requests where ${and(visible(scope), eq(r_.status, "pending"))} limit 100) x`);
+  const res = await db.execute(pendingRequestsSql(scope));
   return Number(rowsOf<{ n: number }>(res)[0]?.n ?? 0);
 }
 
