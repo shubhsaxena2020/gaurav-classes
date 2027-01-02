@@ -353,7 +353,8 @@ export async function research(question: string, d: Deps): Promise<Report> {
     const copy = copies.get(url), official = d.official(url);
     const title = leads.find(l => l.url === url)?.title ?? copy?.title ?? decodeURIComponent(url.split("/").at(-1) ?? url);
     const date = leads.find(l => l.url === url)?.date ?? copy?.date;
-    const copied = (text: string): Doc => ({ url, title, date, pages: [text], official, links: [], copy: true });
+    // Cut into pages like any web page: one long page would be shown to the reader only in part.
+    const copied = (text: string): Doc => ({ url, title, date, pages: text.match(/[\s\S]{1,3500}(?:\n|$)|[\s\S]{1,3500}/g) ?? [text], official, links: [], copy: true });
     // A newspaper or coaching page is only a second source: its matched passages are enough.
     if (!official && copy && copy.text.length > 600) return copied(copy.text);
     try {
