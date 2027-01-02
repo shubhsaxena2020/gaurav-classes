@@ -1,11 +1,11 @@
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { DB } from "@/db";
-import { batches, studentNotes, students } from "@/db/schema";
+import { batches, batchTeachers, studentNotes, students } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { NOTE_EXT, NOTE_MIME, sniffNoteFile, type NoteFileType } from "@/lib/file-sniff";
 import { UserError } from "@/lib/errors";
 import { isUuid, studentContext, workableBatch, workableBatches, type StudentContext } from "./access";
-import type { Scope } from "./scope";
+import { branchCond, type Scope } from "./scope";
 import { newFileKey, storeFor, uploadStore, type Disposition } from "./storage";
 
 /** Below the 4 MB request limit of the host, so a note never fails half way. SPEC says 10 MB; see README (known limits). */
@@ -125,8 +125,20 @@ export async function reviewQueue(db: DB, scope: Scope): Promise<ReviewRow[]> {
   return rows.map((r) => ({ id: r.n.id, title: r.n.title, batchId: r.n.batchId, batchName: r.batchName, branchId: r.n.branchId, studentName: r.studentName, fileType: r.n.fileType as NoteFileType, sizeBytes: r.n.sizeBytes, status: r.n.status, createdAt: r.n.createdAt }));
 }
 
+export function pendingNotes(db: DB, scope: Scope) {
+  return db.select({ n: sql<number>`count(*)::int` }).from(studentNotes)
+    .innerJoin(batches, eq(batches.id, studentNotes.batchId))
+    .where(and(
+      eq(studentNotes.status, "pending"), isNull(studentNotes.deletedAt), isNull(batches.deletedAt),
+      branchCond(scope, batches.branchId), eq(batches.branchId, studentNotes.branchId),
+      scope.role === "teacher" ? sql`exists (select from ${batchTeachers} bt where bt.batch_id = ${batches.id} and bt.teacher_id = ${scope.userId})`
+        : scope.role === "branch_admin" || scope.role === "super_admin" ? undefined : sql`false`,
+    ));
+}
+
 export async function pendingNoteCount(db: DB, scope: Scope): Promise<number> {
-  return (await reviewQueue(db, scope)).filter((r) => r.status === "pending").length;
+  const [r] = await pendingNotes(db, scope);
+  return r.n;
 }
 
 /** approve: pending -> shared with the batch. reject: pending or shared -> rejected (back to the owner only). */
