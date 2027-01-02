@@ -1,10 +1,10 @@
 import { and, asc, desc, eq, inArray, isNull, lte, sql, ilike } from "drizzle-orm";
 import type { DB } from "@/db";
-import { aiQuestionMeta, attemptAnswers, attempts, batches, enrolments, programmes, questions, students, subjects, testQuestions, tests } from "@/db/schema";
+import { branches, aiQuestionMeta, attemptAnswers, attempts, batches, enrolments, programmes, questions, students, subjects, testQuestions, tests } from "@/db/schema";
 import { noNul } from "@/lib/utils";
 import { audit } from "@/lib/audit";
 import { AuthzError, UserError } from "@/lib/errors";
-import { isUuid, workableBatch, workableBatches, type StudentContext } from "./access";
+import { batchSelect, workableBatchFilter, isUuid, workableBatch, workableBatches, type StudentContext } from "./access";
 import { assertLiveBranch } from "./live-branch";
 import { assertBranch, branchCond, type Scope } from "./scope";
 import { rowsOf } from "./rows";
@@ -452,20 +452,21 @@ export async function finalizeExpired(db: DB, testId: string, now = new Date()) 
 // ---------------------------------------------------------------------------------------------
 // Results (staff view, student view, parent view all derive from the same rows)
 // ---------------------------------------------------------------------------------------------
-async function resultRows(db: DB, testId: string) {
-  const qs = await db.select().from(testQuestions).where(eq(testQuestions.testId, testId)).orderBy(asc(testQuestions.ord));
-  const done = await db
-    .select({ a: attempts, name: students.name })
-    .from(attempts)
-    .innerJoin(students, eq(students.id, attempts.studentId))
-    .where(and(eq(attempts.testId, testId), sql`${attempts.submittedAt} is not null`));
-  const ans = done.length ? await db.select().from(attemptAnswers).where(inArray(attemptAnswers.attemptId, done.map((d) => d.a.id))) : [];
-  const byAttempt = new Map<string, Map<string, unknown>>();
-  for (const r of ans) {
-    const m = byAttempt.get(r.attemptId) ?? new Map<string, unknown>();
-    m.set(r.testQuestionId, r.response);
-    byAttempt.set(r.attemptId, m);
-  }
+async function resultRows(db: DB, testId: string, studentId?: string) {
+  // Return one answer object per submitted attempt. A family review needs only its own answers.
+  const [qs, done] = await Promise.all([
+    db.select().from(testQuestions).where(eq(testQuestions.testId, testId)).orderBy(asc(testQuestions.ord)),
+    db.select({
+      a: { id: attempts.id, studentId: attempts.studentId, scoreHundredths: attempts.scoreHundredths,
+        correct: attempts.correct, wrong: attempts.wrong, skipped: attempts.skipped, autoSubmitted: attempts.autoSubmitted },
+      name: students.name,
+      answers: sql<Record<string, unknown> | null>`(select json_object_agg(x.test_question_id, x.response)
+        from ${attemptAnswers} x where x.attempt_id=${attempts.id} and x.branch_id=${attempts.branchId}
+        ${studentId ? sql`and ${attempts.studentId}=${studentId}::uuid` : sql``})`,
+    }).from(attempts).innerJoin(students, eq(students.id, attempts.studentId))
+      .where(and(eq(attempts.testId, testId), sql`${attempts.submittedAt} is not null`)),
+  ]);
+  const byAttempt = new Map(done.map(d => [d.a.id, new Map(Object.entries(d.answers ?? {}))]));
   const ranked = rankScores(done.map((d) => ({ studentId: d.a.studentId, name: d.name, attemptId: d.a.id, score: d.a.scoreHundredths ?? 0, correct: d.a.correct ?? 0, wrong: d.a.wrong ?? 0, skipped: d.a.skipped ?? 0, auto: d.a.autoSubmitted })));
   return { qs, ranked, byAttempt };
 }
@@ -474,20 +475,31 @@ const maxMarks = (qs: TQ[]) => qs.reduce((s, q) => s + q.marks, 0);
 
 /** Staff: scores, ranks, per-topic and per-question analysis for a test, whether or not results are published. */
 export async function testResults(db: DB, scope: Scope, testId: string, now = new Date()) {
-  const { t, batch } = await staffTest(db, scope, testId);
-  await finalizeExpired(db, t.id, now);
+  requireStaff(scope);
+  if (!isUuid(testId)) throw new UserError("Test not found.");
+  const [paper] = await db.select({
+    t: tests, batch: batchSelect,
+    enrolled: sql<number>`(select count(*)::int from ${enrolments} e where e.batch_id=${batches.id} and e.status='active')`,
+    expired: sql<boolean>`exists (select from ${attempts} a where a.test_id=${tests.id}
+      and a.submitted_at is null and a.deadline_at<=${now.toISOString()})`,
+  }).from(tests).innerJoin(batches, eq(tests.batchId, batches.id))
+    .innerJoin(branches, eq(branches.id, batches.branchId)).innerJoin(programmes, eq(programmes.id, batches.programmeId))
+    .where(and(eq(tests.id, testId), isNull(tests.deletedAt), eq(tests.branchId, batches.branchId), workableBatchFilter(scope)));
+  if (!paper) throw new AuthzError("You can only manage tests of batches you teach.");
+  const { t, batch, enrolled } = paper;
+  if (paper.expired) await finalizeExpired(db, t.id, now);
   const { qs, ranked, byAttempt } = await resultRows(db, t.id);
+  const grading = qs.map(gradable);
   const topicRows: Parameters<typeof topicAnalysis>[0] = [];
   const perQ = qs.map((q) => ({ q, correct: 0, wrong: 0, skipped: 0 }));
   for (const r of ranked) {
     const resp = byAttempt.get(r.attemptId) ?? new Map();
-    const scored = scoreAttempt(qs.map(gradable), resp);
+    const scored = scoreAttempt(grading, resp);
     scored.per.forEach((p, i) => {
       topicRows.push({ subject: qs[i].subjectName, chapter: qs[i].chapter || "General", verdict: p.verdict, delta: p.delta, marks: qs[i].marks });
       perQ[i][p.verdict]++;
     });
   }
-  const [{ n: enrolled }] = await db.select({ n: sql<number>`count(*)::int` }).from(enrolments).where(and(eq(enrolments.batchId, t.batchId), eq(enrolments.status, "active")));
   return {
     test: t,
     batch,
@@ -737,7 +749,7 @@ export async function studentResult(db: DB, ctx: StudentContext, testId: string,
   const t = await visibleTest(db, ctx, testId);
   if (!t || !t.resultsPublishedAt || t.resultsPublishedAt > now || t.endsAt > now) return null;
   await finalizeExpired(db, t.id, now);
-  const { qs, ranked, byAttempt } = await resultRows(db, t.id);
+  const { qs, ranked, byAttempt } = await resultRows(db, t.id, ctx.studentId);
   const mine = ranked.find((r) => r.studentId === ctx.studentId);
   if (!mine) return null;
   const [b] = await db.select({ name: batches.name }).from(batches).where(eq(batches.id, t.batchId));

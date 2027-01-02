@@ -9,7 +9,7 @@ export type BatchLite = { id: string; branchId: string; branchName: string; name
 
 const STAFF = ["super_admin", "branch_admin", "teacher"];
 
-const batchSelect = {
+export const batchSelect = {
   id: batches.id,
   branchId: batches.branchId,
   branchName: branches.name,
@@ -17,6 +17,15 @@ const batchSelect = {
   programmeName: programmes.name,
   active: batches.active,
 };
+
+export function workableBatchFilter(scope: Scope) {
+  if (!STAFF.includes(scope.role)) return sql`false`;
+  return and(
+    isNull(batches.deletedAt),
+    branchCond(scope, batches.branchId),
+    scope.role === "teacher" ? sql`exists (select 1 from ${batchTeachers} bt where bt.batch_id = ${batches.id} and bt.teacher_id = ${scope.userId})` : undefined,
+  );
+}
 
 /**
  * Batches the caller may work with. Admins: every batch in their branches. Teachers: only batches they are
@@ -30,12 +39,7 @@ export async function workableBatches(db: DB, scope: Scope, onlyId?: string): Pr
     .innerJoin(branches, eq(branches.id, batches.branchId))
     .innerJoin(programmes, eq(programmes.id, batches.programmeId))
     .where(
-      and(
-        isNull(batches.deletedAt),
-        onlyId ? eq(batches.id, onlyId) : undefined,
-        branchCond(scope, batches.branchId),
-        scope.role === "teacher" ? sql`exists (select 1 from ${batchTeachers} bt where bt.batch_id = ${batches.id} and bt.teacher_id = ${scope.userId})` : undefined,
-      ),
+      and(workableBatchFilter(scope), onlyId ? eq(batches.id, onlyId) : undefined),
     )
     .orderBy(asc(branches.name), asc(batches.name));
 }
