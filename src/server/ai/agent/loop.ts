@@ -524,6 +524,9 @@ async function work(ctx: TurnContext, userText: string, emit: Emit, ticket: Tick
             }
           }
           if (name === "open_page" && data.result?.notes) usedRecords = true;
+          // What the second solving found is said in the reply itself, not only in the tool result.
+          const checked = name === "make_file" && /(Checked:|The written answers could not).*/.exec(data.result?.note ?? "")?.[0];
+          if (checked) stopTexts.push(checked);
           if (name === "research" || name === "read_web_page" || name === "web_search" || name === "deep_research") {
             for (const page of data.facts ?? data.result?.facts ?? (data.url ? [data] : [])) {
               if (page.url && (page.passages || page.quote || page.excerpts))
