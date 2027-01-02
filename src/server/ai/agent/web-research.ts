@@ -249,7 +249,7 @@ async function investigate(ctx: ToolCtx, args: z.infer<typeof input>, signal: Ab
       return { facts:factsFrom(hits,question,budget), opened:hits.length, searched:0 };
   }
   const stop = new AbortController();
-  const end = deadlines.get(ctx) ?? Date.now() + (depth === "deep" ? 25000 : board ? 11500 : depth === "quick" ? 9500 : 19000);
+  const end = deadlines.get(ctx) ?? Date.now() + (board ? 35_000 : depth === "deep" ? 25000 : depth === "quick" ? 9500 : 19000);
   deadlines.set(ctx, end);
   const left = end - Date.now();
   if (left < 3500) throw new UserError("Research time is up. Use only the pages already read and say what is still missing. Do not search again.");

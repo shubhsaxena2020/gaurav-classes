@@ -121,7 +121,9 @@ export async function researchPage(raw: string, check: (address: string) => void
   const saved = !fresh && cachedPage(raw, check, host);
   if (saved) return saved;
   const path: string[] = [];
-  const signal = AbortSignal.any([parent, AbortSignal.timeout(fresh?22000:12000)]);
+  // Long official notices can take longer to extract than the short listing deadline.
+  const notice = official(publicUrl(raw).hostname) && /\.pdf$/i.test(publicUrl(raw).pathname);
+  const signal = AbortSignal.any([parent, AbortSignal.timeout(notice ? 35_000 : fresh ? 22_000 : 12_000)]);
   async function verify(address: string) {
     check(address);
     if (host && publicUrl(address).hostname !== host) throw Error("Link left the site");
@@ -148,7 +150,7 @@ async function extract(raw: string, check: (address: string) => void | Promise<v
   let text: string;
   if (type === "application/pdf") {
     const pdf = await bounded(extractPdfText(bytes, { hardMaxPages: 600, maxPages: bytes.length > 10_000_000 ? 20 : 600,
-      maxChars: 1_500_000, timeoutMs: 10000 }), signal);
+      maxChars: 1_500_000, timeoutMs: research && official(url.hostname) ? 25_000 : 10_000 }), signal);
     text = pdf.pages.join("\f");
     if (pdf.truncated) title += " · partial, read through PDF page " + pdf.pages.length;
     if (!text.trim() && scan && official(url.hostname)) {
