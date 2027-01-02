@@ -4,7 +4,12 @@ import { fileResults, revise } from "./documents/revise";
 import type { FileCard } from "./events";
 import { defineTool, registerTool, type ToolCtx } from "./tools";
 import { fileRequest, fileSpec, resolveSpec, type DocumentSpec, type Spec } from "./documents/spec";
-import { checkNumbers, supportedNumbers } from "./answer";
+import { figuresIn, supportedNumbers } from "./answer";
+import { aboutCentre, blankFigures, pieces, refusedFigures, repairMessage } from "./figures";
+import { layOut, solveAgain, type Asked } from "./documents/exercise";
+import { and, isNull } from "drizzle-orm";
+import { students } from "@/db/schema";
+import { branchCond } from "../../scope";
 import { formatDate } from "@/lib/money";
 import { hideRefs } from "./display-text";
 import { UserError } from "@/lib/errors";
@@ -16,10 +21,6 @@ import { meeting } from "./documents/meeting";
 import { viewerContext } from "@/server/access";
 import { award } from "./documents/records";
 import { askFor, checkAnswers } from "./self-check";
-import { and, isNull } from "drizzle-orm";
-import { students } from "@/db/schema";
-import { branchCond } from "../../scope";
-import { Boundary } from "../boundary";
 
 export async function makeFile(ctx: ToolCtx & { revisionLabel?: string; parentId?: string }, args: Spec, previousNumbers: number[] = [], state: Selection = {}) {
   if (args.blocks.length === 1 && args.blocks[0].type === "centre_report") {
@@ -60,46 +61,68 @@ export async function makeFile(ctx: ToolCtx & { revisionLabel?: string; parentId
   }
   if (records.some(r => r.source.args.dataset === "classes") && /\b(?:classes? (?:taken|taught|completed)|teaching hours)\b/i.test(args.title))
     throw new UserError("Scheduled classes are not proof of classes taken. Use teacher_work with from and to, no date filter, and columns teacher and taken.");
-  // Figures inside an exercise come from the exercise itself, not from the centre. It is printed as questions with a
-  // key after them, may not name anyone on the rolls, and every other line keeps to the records.
-  const exercise = args.blocks.flatMap(b => b.type === "exercise" ? b.items : []);
-  let exerciseNumbers: number[] = [];
-  if (exercise.length) {
-    const said = exercise.flatMap(i => [i.question, ...i.options ?? [], i.answer]).join("\n");
+  const branchNames = (await listBranches(ctx.db, ctx.scope)).map(b => b.name);
+  const centreNames = ["Gaurav", ...branchNames];
+  const own = args.blocks.flatMap(b => b.type === "exercise" ? b.items : []);
+  const written: Asked[] = [...own, ...args.blocks.flatMap(b => b.type === "questions" && b.new_questions || [])];
+  if (own.length) {
+    const said = own.map(i => [i.question, ...i.options ?? [], i.answer, i.working].join(" "));
     const roll = await ctx.db.select({ name: students.name }).from(students).where(and(isNull(students.deletedAt), branchCond(ctx.scope, students.branchId)));
-    if (new Boundary({ names: roll.map(r => r.name).filter(n => /\s/.test(n.trim())) }).namesIn(said).length)
-      throw new UserError("Practice questions must not name anyone at the centre. Use made-up names.");
-    exerciseNumbers = supportedNumbers(said, said);
-    const lines: string[] = [], key: string[] = [];
-    const blocks = args.blocks.flatMap(b => {
-      if (b.type !== "exercise") return [b];
-      const from = lines.length;
-      for (const item of b.items) {
-        lines.push((lines.length + 1) + ". " + item.question + (item.options?.length ? " " + item.options.map((o, i) => "(" + "ABCDEF"[i] + ") " + o).join("  ") : ""));
-        key.push(lines.length + ". " + item.answer);
-      }
-      return [{ type: "list" as const, items: lines.slice(from).map(l => l.slice(0, 800)) }];
-    });
-    args = { ...args, blocks: [...blocks, { type: "page_break" as const }, { type: "heading" as const, text: "Answer key" }, { type: "list" as const, items: key.map(k => k.slice(0, 800)) }] };
+    const typed = (ctx.userText ?? "").toLowerCase();
+    if (said.some(t => aboutCentre(t, centreNames) || roll.some(r => /\s/.test(r.name.trim()) && !typed.includes(r.name.toLowerCase()) && t.toLowerCase().includes(r.name.toLowerCase()))))
+      throw new UserError("A practice question or worked example must use made-up people and places and must not speak of this centre. Change those words and send the same file again.");
   }
-  const own = new Set(exercise.length ? args.blocks.filter(b => b.type === "list") : []);
-  const prose = [args.title, args.subtitle, ...args.blocks.flatMap(b => "text" in b ? [b.text] :
-    b.type === "list" ? own.has(b) ? [] : b.items : b.type === "stats" ? b.items.map(i => i.label) : b.type === "table" ? [b.caption, ...b.blank_columns ?? []] :
-    b.type === "blank_table" ? [b.caption, ...b.columns] :
-    // Figures in a composed table are the person's own, unless records were read that they could be mistaken for.
-    b.type === "own_table" ? [b.caption, ...b.columns, ...ctx.results?.all().length ? b.rows.flat().filter(v => !String(v).startsWith("=")) : []] : "labels" in b ? [...b.labels, ...b.type === "fields" ? b.values ?? [] : []] : [])].join("\n");
-  const userEvidence = [ctx.userText, ...previousNumbers].join(" ");
-  const userNumbers = [...new Set([...supportedNumbers(prose, userEvidence), ...exerciseNumbers])];
+
+  const draft = structuredClone(args);
+  const list = pieces(draft, results.all().length > 0, centreNames);
+  const conversation = [ctx.userText, ...ctx.recentUserText ?? []].join("\n");
+  let cited: string[] = [], blanked = "";
   if (!args.blocks.some(b => b.type === "questions")) {
     const evidence = results.all().map(r => [r.rows.length, r.rows, r.columns.filter(c => c.type === "rupees").map(c =>
       r.rows.reduce((s, row) => s + Math.round(Number(row[c.key]) * 100), 0) / 100)]);
-    const { unknown } = checkNumbers(prose, [ctx.userText, "Prior verified amounts and percentages: " + previousNumbers.join(" "),
-      JSON.stringify(evidence)].join("\n"), results.all());
-    if (unknown.length) {
-      ctx.refused?.push({ title: args.title, size: JSON.stringify(args.blocks).length });
-      throw new UserError("Unverified number in the file: " + unknown.join(", ") + ". Check the records or use a stats block. If these figures are in practice questions you wrote yourself, send those as an exercise block with an answer for each. Make only the requested file, never a trial file.");
+    const found = refusedFigures(list, { evidence: [ctx.userText, "Prior verified amounts and percentages: " + previousNumbers.join(" "),
+      JSON.stringify(evidence)].join("\n"), tables: results.all(), typed: conversation, computed: ctx.computed ?? [], pages: ctx.pages ?? [], names: centreNames });
+    cited = found.cited;
+    if (found.refused.length) {
+      // One chance to repair the exact place. After that the file goes out with a blank there, never not at all.
+      if (!ctx.blankFigures && !ctx.refused?.some(r => r.title === args.title)) {
+        ctx.refused?.push({ title: args.title, size: JSON.stringify(args.blocks).length, spec: args });
+        throw new UserError(repairMessage(found.refused));
+      }
+      blanked = blankFigures(found.refused);
+      args = draft;
     }
   }
+  for (let i = (ctx.refused?.length ?? 0) - 1; i >= 0; i--) if (ctx.refused![i].title === args.title) ctx.refused!.splice(i, 1);
+  const prose = pieces(args, true).map(p => p.text).join("\n");
+
+  let unsure = new Map<number, string>();
+  if (written.length && ctx.solve) {
+    const solved = await solveAgain(written, ctx.solve);
+    if (!solved) ctx.checks?.push("I could not solve the new questions a second time. Check the answer key before you use it.");
+    else {
+      unsure = solved.differ;
+      const numbers = [...unsure.keys()].map(i => i + 1);
+      if (numbers.length && !ctx.resolved?.has(args.title)) {
+        ctx.resolved?.add(args.title);
+        throw new UserError("Solving again without your key gave a different answer for " + [...unsure].map(([i, other]) => "question " + (i + 1) + " (got " + other + ", your key says " + written[i].answer + ")").join(", ") +
+          ". Work those again, correct the question or its answer, and send the same file.");
+      }
+      ctx.checks?.push("I solved " + solved.checked + " of the " + written.length + " new questions a second time without seeing the key: " +
+        (numbers.length ? "please check question " + numbers.join(", ") + " yourself, where the two answers differ." : "every one of those matched the key."));
+    }
+  }
+  const exerciseNumbers = own.flatMap(i => figuresIn([i.question, ...i.options ?? [], i.answer, i.working].join(" ")));
+  // The paragraphs and list items the model wrote outside an exercise.
+  const typed = new Set(args.blocks.flatMap(b => b.type === "paragraph" ? [b.text] : b.type === "list" ? b.items : []));
+  const laid = layOut(args, unsure);
+  args = laid.paper;
+  if (cited.length && !cited.every(url => prose.includes(url))) args = { ...args, blocks: [...args.blocks, ...args.format === "pptx"
+    ? [{ type: "speaker_notes" as const, text: ("Sources: " + cited.join(" ")).slice(0, 1500) }]
+    : [{ type: "heading" as const, text: "Sources" }, { type: "list" as const, items: cited.slice(0, 20) }]] };
+  // What later changes to this file may keep: figures the person gave or code worked out, never a copy of the records.
+  const userNumbers = [...new Set([...supportedNumbers(prose, [conversation, ...previousNumbers, ...ctx.computed ?? [],
+    ...(ctx.pages ?? []).filter(p => cited.includes(p.url)).map(p => p.text)].join(" ; ")), ...exerciseNumbers])];
   const first = records[0];
   if (first?.source.tool === "person_report" && records.length > 1 &&
       args.blocks.every(b => b.type === "heading" || b.type === "table" && !b.columns && !b.blank_columns && !b.sort_by) &&
@@ -129,6 +152,7 @@ export async function makeFile(ctx: ToolCtx & { revisionLabel?: string; parentId
     if (only) person = report;
     return report.blocks;
   }, phones);
+  ctx.checks?.push(...doc.cuts ?? []);
   const question = args.blocks[0];
   const papers = doc.blocks.filter(b => b.type === "paper");
   const source = papers[0]?.origin;
@@ -167,26 +191,45 @@ export async function makeFile(ctx: ToolCtx & { revisionLabel?: string; parentId
   if (args.example && records.some(r => !["query_data", "person_report"].includes(r.source.tool)))
     throw new UserError("Use the example for headings and read the centre records for the rows.");
   const missing = args.example ? await (await import("./documents/example")).applyExample(ctx, args, output) : [];
-  // Answers the model wrote itself are solved again before they reach a file.
-  const written = args.blocks.some(b => b.type === "paragraph" || b.type === "list") ? await checkAnswers(output.blocks, askFor(ctx)) : null;
-  if (written?.fixes.length) {
-    const fixed = new Map(written.fixes);
+  // Answers the model wrote itself are solved again before they reach a file. An exercise block was solved above.
+  const prosed = own.length ? output.blocks.filter(b => b.type === "heading" || b.type === "paragraph" && typed.has(b.text) ||
+    b.type === "list" && b.items.every(item => typed.has(item))) : output.blocks;
+  const reworked = typed.size ? await checkAnswers(prosed, askFor(ctx)) : null;
+  if (reworked?.fixes.length) {
+    const fixed = new Map(reworked.fixes);
     args = { ...args, blocks: args.blocks.map(b => b.type === "paragraph" ? { ...b, text: fixed.get(b.text) ?? b.text }
       : b.type === "list" ? { ...b, items: b.items.map(item => fixed.get(item) ?? item) } : b) };
   }
   const card = await createFile(ctx, output, args.format, { spec: args, parentId: ctx.parentId, userNumbers, edition: state.edition, sources: records.map(({ ref, source }) => ({ ref, source })) });
+  const key = laid.key && await createFile(ctx, await resolveSpec(laid.key, results, ctx.now, readPaper), args.format, { spec: laid.key, sources: [], userNumbers, edition: state.edition });
+  const withKey = <T extends FileCard>(c: T) => key ? { ...c, answerKey: key } : c;
+  if (blanked) {
+    ctx.checks?.push(blanked + ".");
+    return withKey({ ...card, title: card.title + " · Some figures left blank", note: blanked });
+  }
   if (missing.length) {
     const note = "Left blank because no data was available for " + missing.join(", ") + ".";
-    return { ...card, title: card.title + " · " + note, note };
+    return withKey({ ...card, title: card.title + " · " + note, note });
   }
-  if (args.blocks.some(b => ["paragraph", "list", "heading", "fields", "signatures", "blank_table", "own_table"].includes(b.type)))
-    card.title += " · Please check the wording";
-  return written ? { ...preview(card), note: written.note } : preview(card);
+  const check = toCheck(args.blocks);
+  if (check) card.title += " · Please check " + check;
+  return withKey(reworked ? { ...preview(card), note: reworked.note } : preview(card));
+}
+
+/** What a person has to read over: text and tables the assistant wrote itself. Records, headings and blank spaces need no check,
+ *  nor does a line or two introducing a list from the records. */
+function toCheck(blocks: Spec["blocks"]) {
+  const records = blocks.some(b => "ref" in b);
+  const written = (type: string) => blocks.filter(b => b.type === type).length;
+  const text = blocks.flatMap(b => b.type === "paragraph" ? [b.text] : b.type === "list" ? b.items : []).join(" ");
+  const named = [["paragraph", "paragraph"], ["list", "list"]].flatMap(([type, name]) =>
+    !written(type) || records && text.length < 240 ? [] : [written(type) === 1 ? name : written(type) + " " + name + "s"]);
+  return [named.length ? "the wording of the written " + named.join(" and ") : "", written("own_table") ? "the entries in the written table" : ""].filter(Boolean).join(" and ");
 }
 
 registerTool(defineTool({
   name: "make_file", perm: "assistant.use", kind: "read", schema: fileRequest,
-  description: "Practice questions, quizzes and worksheets you write yourself go in an exercise block: one item per question with its answer. For a table you compose yourself that is not centre records (duty list, budget, fee structure from the person's figures, stock sheet, comparison) use an own_table block, never a list or blank table: columns and rows, and a cell starting with = is a live formula with A1 references where row 1 is the headings and the first data row is 2 (=B2*C2, =SUM(D2:D6), =ROUND(B2*90%,0)). Write every total, share and discount as a formula instead of working it out. Do not round unless the person asks, so paise and decimals stay. Instalments must add up to the total: every one but the last is =ROUND(total/n,2) and the last is the total minus the others. Write dates as YYYY-MM-DD; a formula may subtract them to count days. Excel keeps the formulas, PDF and Word show the results. When the person gives a number of slides set slide_limit to it (the title slide counts). Put speaker notes in speaker_notes blocks. To match a supplied Word, Excel or PowerPoint with new numbers, use read_attachment then query_data for new rows. Pass example:{file:1,replace:true} and one table of those records in the original format. For a PDF of the preceding records answer use preset previous_answer alone. For homework with deadlines use preset homework_list to include future due dates. For any personal fee statement use preset fee_statement, never my_progress. Use make_file directly, without a lookup, for a named saved paper or key (use questions.test with its full name and sets, never substitute a bank pattern), for ranks (preset wall_ranks), for first-place certificates including ties (preset winner_certificates with batch and test, no lookup), and current balances (preset fee_statement, optional batch, no period filter). Use preset id_cards with batch for eight student IDs per PDF page. For long notes put page_break between each requested page. Large ID and notes PDFs show progress in Open. Use preset dues_by_batch for outstanding balances by batch, balance_letters for every unpaid balance including future instalments, fee_reminders block for overdue only. Use preset monthly_register for a monthly fee register in PDF or Excel. For custom dates, daily receipts, refunds and subtotals use a daily_receipts block referencing ungrouped payments, never grouped net. For summary figures sum received, refunded and net separately. For classes in the future use exact from/to without period. Always call make_file for requested slides, including study advice without centre data or branding. Use preset student_reports for all active students in the background, with a PDF and optional ZIP per batch. Use find_file to open an earlier download by title keywords and date, with refresh to also make a current copy. Use preset alone for standard files, without query_data. wall_ranks prints a one-page rank list from a released test. Supply batch and test separately. A tests lookup only has test details and cannot serve as ranks, salary_sheet gives teacher totals then details, week_timetable needs batch, cash_day is cash only, monthly_register has daily totals, parents_meeting covers the whole centre without asking for a batch, centre_report is the owner’s full coaching report. Use date if needed. Otherwise make downloads with title, blocks and format or formats. To change a download use make_file with edit, never rebuild or query it again. Undo or the version before is edit:{undo:true}. Use edit:{chart_first:true} to move its chart, edit:{exclude_students:[full name]} to omit rows, edit:{add_columns:[phone]} to add phone. For bigger headings use bigger_headings:true and edit:{}. For landscape or Hindi use edit:{} with landscape:true or heading_language:hi. Omit title, format, blocks and unchanged options on edits. edit.batch retains a named batch, edit.month YYYY-MM refreshes the month. Do not repeat the table block when editing. Set heading_language hi for Hindi columns and one_page true for one page. For a whole report use one person_report block referencing the first result, never a series of tables. Set for_parents true on this block for a student report to share with parents. For a top N list set table.top, sort_by and descending. The query limit does not limit a download. Use query_data refs for lists. Never invent rows. For student phone numbers include student_id in the read and phone in the table columns. Phone is looked up privately at export. For a blank monthly attendance sheet use one students or enrolments table with register_month (YYYY-MM) and student, never a separate blank table. Use blank_columns for other write-in columns. To add a signature line pass edit:{} and blocks:[{type:signatures,labels:[Signature]}]. For forms use fields with labels and supplied values, signatures and blank_table. For top N certificates use a released test_results table with max_rank N. Certificate layout accepts a student and course table or Name and Course fields. Letter fields are Name, Position, Branch, Joining date and Reporting time. For timetable posters read the batch timetable first. For parents’ meetings including attendance and exam performance, use only preset parents_meeting. It calculates the figures privately. Do not ask for a batch. For custom slides specify the requested blocks. Use half_page for two letters per page. Use my_progress alone for a family progress report. For fee_reminders, attendance_register, marksheet or daily_receipts use ungrouped fees, attendance (one batch and month), test_results (one test) or payments with all columns. Use questions alone with the batch and test title or exact ID for saved papers or bank for new papers. For a mock pass bank.sections with subject, chapter, count, marks and negative, or bank.pattern. For bilingual bank papers report any shortage. Other shortages can be generated and checked. Report the source counts and review numbers. Use sets [A,B,C,D] if requested, bank.bilingual for paired Hindi and English from the bank, rough_work and answer_sheet for separate pages (PDF answer_sheet with with_answers creates all three downloads in one call, do not repeat, omr_only for just that sheet), with_answers for a separate key, add solutions:separate for worked solutions in a third file, or key_only for just the key.",
+  description: "Practice questions, quizzes, worksheets and worked examples you write yourself go in an exercise block, one item per question with its final answer; set worked for examples shown with their working, separate_key when a separate answer key is asked for. In own_table formulas may use SUM, AVERAGE, ROUND, MIN, MAX, COUNT, IF, COUNTIF, SUMIF and RANK, with comparisons and \"text\" (=IF(B2>=20,\"Pass\",\"Fail\"), =RANK(B2,B$2:B$13)); add chart to the own_table when a chart is asked for. A figure may come only from records, the person's words, calculate, an opened page, or be marked (estimate). For a table you compose yourself that is not centre records (duty list, budget, fee structure from the person's figures, stock sheet, comparison) use an own_table block, never a list or blank table: columns and rows, and a cell starting with = is a live formula with A1 references where row 1 is the headings and the first data row is 2 (=B2*C2, =SUM(D2:D6), =ROUND(B2*90%,0)). Write every total, share and discount as a formula instead of working it out. Do not round unless the person asks, so paise and decimals stay. Instalments must add up to the total: every one but the last is =ROUND(total/n,2) and the last is the total minus the others. Write dates as YYYY-MM-DD; a formula may subtract them to count days. Excel keeps the formulas, PDF and Word show the results. When the person gives a number of slides set slide_limit to it (the title slide counts). Put speaker notes in speaker_notes blocks. To match a supplied Word, Excel or PowerPoint with new numbers, use read_attachment then query_data for new rows. Pass example:{file:1,replace:true} and one table of those records in the original format. For a PDF of the preceding records answer use preset previous_answer alone. For homework with deadlines use preset homework_list to include future due dates. For any personal fee statement use preset fee_statement, never my_progress. Use make_file directly, without a lookup, for a named saved paper or key (use questions.test with its full name and sets, never substitute a bank pattern), for ranks (preset wall_ranks), for first-place certificates including ties (preset winner_certificates with batch and test, no lookup), and current balances (preset fee_statement, optional batch, no period filter). Use preset id_cards with batch for eight student IDs per PDF page. For long notes put page_break between each requested page. Large ID and notes PDFs show progress in Open. Use preset dues_by_batch for outstanding balances by batch, balance_letters for every unpaid balance including future instalments, fee_reminders block for overdue only. Use preset monthly_register for a monthly fee register in PDF or Excel. For custom dates, daily receipts, refunds and subtotals use a daily_receipts block referencing ungrouped payments, never grouped net. For summary figures sum received, refunded and net separately. For classes in the future use exact from/to without period. Always call make_file for requested slides, including study advice without centre data or branding. Use preset student_reports for all active students in the background, with a PDF and optional ZIP per batch. Use find_file to open an earlier download by title keywords and date, with refresh to also make a current copy. Use preset alone for standard files, without query_data. wall_ranks prints a one-page rank list from a released test. Supply batch and test separately. A tests lookup only has test details and cannot serve as ranks, salary_sheet gives teacher totals then details, week_timetable needs batch, cash_day is cash only, monthly_register has daily totals, parents_meeting covers the whole centre without asking for a batch, centre_report is the owner’s full coaching report. Use date if needed. Otherwise make downloads with title, blocks and format or formats. To change a download use make_file with edit, never rebuild or query it again. Undo or the version before is edit:{undo:true}. Use edit:{chart_first:true} to move its chart, edit:{exclude_students:[full name]} to omit rows, edit:{add_columns:[phone]} to add phone. For bigger headings use bigger_headings:true and edit:{}. For landscape or Hindi use edit:{} with landscape:true or heading_language:hi. Omit title, format, blocks and unchanged options on edits. edit.batch retains a named batch, edit.month YYYY-MM refreshes the month. Do not repeat the table block when editing. Set heading_language hi for Hindi columns and one_page true for one page. For a whole report use one person_report block referencing the first result, never a series of tables. Set for_parents true on this block for a student report to share with parents. For a top N list set table.top, sort_by and descending. The query limit does not limit a download. Use query_data refs for lists. Never invent rows. For student phone numbers include student_id in the read and phone in the table columns. Phone is looked up privately at export. For a blank monthly attendance sheet use one students or enrolments table with register_month (YYYY-MM) and student, never a separate blank table. Use blank_columns for other write-in columns. To add a signature line pass edit:{} and blocks:[{type:signatures,labels:[Signature]}]. For forms use fields with labels and supplied values, signatures and blank_table. For top N certificates use a released test_results table with max_rank N. Certificate layout accepts a student and course table or Name and Course fields. Letter fields are Name, Position, Branch, Joining date and Reporting time. For timetable posters read the batch timetable first. For parents’ meetings including attendance and exam performance, use only preset parents_meeting. It calculates the figures privately. Do not ask for a batch. For custom slides specify the requested blocks. Use half_page for two letters per page. Use my_progress alone for a family progress report. For fee_reminders, attendance_register, marksheet or daily_receipts use ungrouped fees, attendance (one batch and month), test_results (one test) or payments with all columns. Use questions alone with the batch and test title or exact ID for saved papers or bank for new papers. For a mock pass bank.sections with subject, chapter, count, marks and negative, or bank.pattern. For bilingual bank papers report any shortage. Other shortages can be generated and checked. Report the source counts and review numbers. Use sets [A,B,C,D] if requested, bank.bilingual for paired Hindi and English from the bank, rough_work and answer_sheet for separate pages (PDF answer_sheet with with_answers creates all three downloads in one call, do not repeat, omr_only for just that sheet), with_answers for a separate key, add solutions:separate for worked solutions in a third file, or key_only for just the key.",
   async prepare(ctx, args) {
     if (args.preset === "student_reports") {
       const { startReports, scheduleReports } = await import("./documents/bulk");

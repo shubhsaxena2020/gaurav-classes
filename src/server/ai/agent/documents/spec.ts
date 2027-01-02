@@ -57,7 +57,9 @@ export const fileSpec = z.strictObject({
     z.strictObject({ type: z.literal("signatures"), labels: labelsList }),
     z.strictObject({ type: z.literal("blank_table"), caption: short, columns: labelsList, rows: z.number().int().min(1).max(500) }),
     z.strictObject({ type: z.literal("own_table"), caption: unused(short), columns: z.array(short).min(1).max(12),
-      rows: z.array(z.array(z.union([z.string().max(300), z.number()])).max(12)).min(1).max(200) }),
+      rows: z.array(z.array(z.union([z.string().max(300), z.number()])).max(12)).min(1).max(200),
+      chart: group(z.strictObject({ kind: choice(["bar", "line", "donut", "stacked"]), label: short, values: z.array(short).min(1).max(6) }))
+        .describe("Also draw a chart of this table: label is the heading of the names column, values the headings of the number columns") }),
     z.strictObject({ type: z.literal("chart"), ref, kind: kinds, label: short, values: z.array(short).min(1).max(6),
       sort: z.preprocess(v => v && typeof v === "object" && "column" in v && !v.column ? undefined : v, unused(sort)).optional(), top: unused(z.number().int().positive()) }),
     z.strictObject({ type: z.literal("stats"), items: z.array(stat).min(1).max(24) }),
@@ -76,9 +78,11 @@ export const fileSpec = z.strictObject({
       new_questions: unused(z.array(z.strictObject({ question: z.string().trim().min(1).max(600), options: z.array(z.string().trim().min(1).max(200)).length(4),
         answer: z.enum(["A", "B", "C", "D"]), explanation: z.string().trim().max(600) })).min(1).max(50))
         .describe("A student's practice paper only: questions you write yourself on the topic (put the topic in bank.chapter and the total in bank.count). The file takes questions already released to the student first, fills the rest with these and puts the answers on a separate page.") }),
-    z.strictObject({ type: z.literal("exercise"), items: z.array(z.strictObject({ question: z.string().trim().min(5).max(700),
-      options: unused(z.array(z.string().max(200)).max(6)), answer: z.string().trim().min(1).max(600) })).min(1).max(50) })
-      .describe("Practice questions you write yourself, each with its answer and working. The answers are printed apart in a key. Use it for every made-up sum or quiz. Never for the centre's records or figures."),
+    z.strictObject({ type: z.literal("exercise"), worked: z.boolean().optional().describe("A worked example: the answer and working are printed with the question"),
+      separate_key: z.boolean().optional().describe("The answer key as its own file, when a separate key is asked for"),
+      items: z.array(z.strictObject({ question: z.string().trim().min(5).max(700), options: unused(z.array(z.string().max(200)).max(6)),
+        answer: z.string().trim().min(1).max(600).describe("The final answer only"), working: unused(z.string().trim().max(600)) })).min(1).max(50) })
+      .describe("Practice questions or worked examples you write yourself, each with its answer. Use it for every made-up sum or quiz. Made-up names only, and never for the centre's records or figures."),
     z.strictObject({ type: z.literal("page_break") }),
     z.strictObject({ type: z.literal("speaker_notes"), text: z.string().trim().min(1).max(1500) }).describe("PowerPoint only: what the presenter says on the slide made by the blocks just before this one"),
   ])).min(1).max(200),
@@ -117,7 +121,7 @@ export type Grid = { /** spreadsheet formulas by row and column, for a table the
 export type Stat = { label: string; value: Cell; unit: CellType };
 export type Block = Exclude<Input, { ref: string } | { type: "stats" | "questions" | "centre_report" | "parents_meeting" | "my_progress" | "fields" | "signatures" | "blank_table" | "own_table" }> | Grid | { type: "stats"; items: Stat[] } | Paper;
 export type DocumentSpec = { pageNumber?: number; pageCount?: number; biggerHeadings?: boolean; studentPages?: boolean; paperSize?: "A4" | "legal"; marginMm?: number; onePage?: boolean;
-  logo?: string; address?: string; signature?: string; centre?: string; title: string; subtitle?: string; date: string; blocks: Block[]; landscape?: boolean; letters?: "full" | "half"; slideLimit?: number; print?: PrintLayout; fill?: () => Output };
+  logo?: string; address?: string; signature?: string; centre?: string; title: string; subtitle?: string; date: string; blocks: Block[]; landscape?: boolean; letters?: "full" | "half"; slideLimit?: number; print?: PrintLayout; fill?: () => Output; /** what a cut list leaves out */ cuts?: string[] };
 export type Output = { bytes: Buffer; parts?: number };
 const month = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 export function readableMonths(text: string) {
@@ -249,7 +253,7 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
     if (!r) throw new UserError("Read the records again before using " + ref + ".");
     return r;
   };
-  const blocks: Block[] = [];
+  const blocks: Block[] = [], cut: string[] = [], cuts: string[] = [];
   let budget = 4 * 1024 * 1024;
   const add = (b: Block) => {
     if (b.type === "heading" || b.type === "paragraph") b = { ...b, text: displayDates(b.text) };
@@ -288,6 +292,23 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
           type: values.some(row => typeof row[i] === "number") ? "number" as const : values.every(row => !row[i] || isRealDate(String(row[i]))) && values.some(row => row[i]) ? "date" as const : "text" as const })),
           rows: values.map(row => row.map(v => v === "" ? "-" : v)),
           formulas: source.map(row => row.map(v => typeof v === "string" && v.startsWith("=") ? v : undefined)) });
+        if (b.chart) {
+          const { kind, label, values: wanted } = b.chart;
+          const heading = (name: string) => {
+            const i = b.columns.findIndex(c => c.toLowerCase() === name.toLowerCase());
+            if (i < 0) throw new UserError("The chart names “" + name + "”, which is not a heading of the table.");
+            return i;
+          };
+          const drawn = [heading(label), ...wanted.map(heading)];
+          // A line of totals (a sum or count running down other lines) is not one of the things compared, so it is not drawn.
+          const total = (v: Cell) => /^=(?:ROUND\()?(?:SUM|SUMIF|COUNTIF|COUNT|AVERAGE|MIN|MAX)\(/i.test(String(v)) &&
+            [...String(v).matchAll(/[A-Z]\$?(\d+):\$?[A-Z]\$?(\d+)/gi)].some(m => m[1] !== m[2]);
+          const plotted = values.filter((row, r) => row[drawn[0]] !== "" && drawn.slice(1).every(i => typeof row[i] === "number" && !total(source[r][i])));
+          if (!plotted.length) throw new UserError("The chart needs number columns.");
+          add({ type: "chart", kind: kind ?? "bar", title: b.caption ?? spec.title, basis: "",
+            columns: drawn.map((i, n) => ({ label: b.columns[i], key: "own_" + i, type: n ? "number" as const : "text" as const })),
+            rows: plotted.map(row => drawn.map((i, n) => n ? row[i] : String(row[i]))) });
+        }
         break;
       }
       case "table": {
@@ -326,6 +347,16 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
             (typeof a[key] === "number" && typeof z[key] === "number" ? Number(a[key]) - Number(z[key]) :
               String(a[key] ?? "").localeCompare(String(z[key] ?? ""), "en-IN", { numeric: true })));
         }
+        // A list cut through equal figures says how many more have the figure on its last line.
+        const by = b.sort_by ?? (r.source.args.sort as { column?: string } | undefined)?.column;
+        const ranked = b.top && rows.length > b.top && by ? r.columns.find(c => c.key === by) ??
+          (by === "amount" ? r.columns.find(c => c.key === "balance" || c.key === "net") : undefined) : undefined;
+        if (ranked && numeric(ranked.type)) {
+          const last = rows[b.top! - 1][ranked.key], same = (list: typeof rows) => list.filter(row => row[ranked.key] === last).length;
+          const all = same(rows), shown = same(rows.slice(0, b.top));
+          const figure = ranked.type === "rupees" ? formatINR(Math.round(Number(last) * 100)) : String(last) + (ranked.type === "percent" ? "%" : "");
+          if (all > shown) cut.push(all + " rows have " + figure + ", the same as the last row here; this list shows " + shown + " of them.");
+        }
         if (b.top) rows = rows.slice(0, b.top);
         const g = grid({ ...r, rows }, spec.example?.replace ? undefined : b.columns?.map(k => column(r, k)), b.caption);
         if (r.source.args.dataset === "teacher_work") {
@@ -363,6 +394,7 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
           } else g.basis = [g.basis, "Blank fields to fill in — " + blanks.join(", ")].filter(Boolean).join(". ");
         }
         add(g);
+        for (const text of cut.splice(0)) { add({ type: "paragraph", text }); cuts.push(text); }
         break;
       }
       case "chart": {
@@ -464,7 +496,7 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
   const first = blocks[0];
   const letters = ["fee_reminders", "balance_reminders"].includes(spec.blocks[0].type) && first?.type === "heading";
   const print = !letters && ["pdf", "docx"].includes(spec.format) ? printLayout(spec, blocks, formatDate(todayIST(now))) : undefined;
-  return { print, title: first?.type === "paper" ? (first.keyOnly ? first.solutions === "only" ? "Worked solutions" : first.solutions ? "Answer key" : "Answer key and solutions" : first.sheetOnly ? "OMR answer sheet" : "Question paper") : letters ? "Fee reminders" : readableMonths(spec.title),
+  return { cuts, print, title: first?.type === "paper" ? (first.keyOnly ? first.solutions === "only" ? "Worked solutions" : first.solutions ? "Answer key" : "Answer key and solutions" : first.sheetOnly ? "OMR answer sheet" : "Question paper") : letters ? "Fee reminders" : readableMonths(spec.title),
     subtitle: first?.type === "paper" || letters || !subtitle ? undefined : displayDates(subtitle), date: formatDate(todayIST(now)), blocks,
     letters: letters ? spec.half_page ? "half" : "full" : undefined, landscape: spec.blocks.some(b => b.type === "attendance_register" || b.type === "table" && b.register_month) || spec.landscape };
 }

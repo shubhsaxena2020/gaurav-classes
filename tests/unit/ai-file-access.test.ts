@@ -400,6 +400,10 @@ describe("private assistant downloads", () => {
     const other = await anotherSetAction(id);
     if (!("card" in other)) throw Error(other.error);
     expect((await replay(context, other.card.href.split("/").pop()!)).edition?.seed).not.toEqual(original.edition?.seed);
+    // A paper that came with a key gets a new key with its new set.
+    const keyed = await anotherSetAction(id, true);
+    if (!("card" in keyed)) throw Error(keyed.error);
+    expect(keyed.card).toMatchObject({ answerKey: { title: expect.stringContaining("Answer key") } });
     const window = [new Date(Date.now() + 86400000).toISOString(), new Date(Date.now() + 172800000).toISOString()] as const;
     const [draft, retry] = await Promise.all([onlineDraftAction(id, ...window), onlineDraftAction(id, ...window)]);
     if (!("testId" in draft)) throw Error(draft.error);

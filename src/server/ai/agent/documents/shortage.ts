@@ -4,7 +4,7 @@ import { assertAiAllowed, assertModelConfigured, callModel } from "../call";
 import { Boundary, rosterNames } from "../../boundary";
 import { allocate, buildGeneratePrompt, buildSolvePrompt, DIFFICULTY_MIX } from "../../testgen/generate";
 import { parseJsonArray, parseSolver, reviewFlags, similarity, validateGenerated, type GeneratedQuestion } from "../../testgen/checks";
-import { finishGenerationJob, reserveGenerationJob } from "../../testgen/jobs";
+import { finishGenerationJob, orderWorkId, reserveGenerationJob } from "../../testgen/jobs";
 import type { ToolCtx } from "../tools";
 
 export type Shortage = { subject: string; chapter?: string; difficulty?: GeneratedQuestion["difficulty"]; count: number; avoid: string[] };
@@ -16,7 +16,8 @@ export async function writeShortages(ctx: ToolCtx, branchId: string, exam: strin
   await assertAiAllowed(ctx.db, ctx.scope, "test_generator", { branchId, now: ctx.now });
   await assertModelConfigured(ctx);
   const boundary = new Boundary({ names: await rosterNames(ctx.db, ctx.scope), inbound: "neutral" });
-  const job = await reserveGenerationJob(ctx.db, { branchId, userId: ctx.scope.userId, useWeb: false, now: ctx.now });
+  const job = await reserveGenerationJob(ctx.db, { branchId, userId: ctx.scope.userId, useWeb: false, now: ctx.now,
+    workId: ctx.jobId ? orderWorkId(ctx.jobId, requests, randomUUID()) : undefined });
   const ask = async (label: string, { system, prompt }: { system: string; prompt: string }) => {
     ctx.signal?.throwIfAborted();
     const step = { id: randomUUID(), label };

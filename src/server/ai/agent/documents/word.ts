@@ -19,13 +19,15 @@ function table(rows: string[][], align: boolean[] = [], questions = false, omr =
     margins: { top: blank ? 210 : questions ? 45 : 85, bottom: blank ? 210 : questions ? 45 : 85, left: register ? 20 : 90, right: register ? 20 : 90 },
     rows: rows.map((row, i) => {
       const head = !questions && i === 0;
+      // The last row never goes over to a new page on its own.
+      const withNext = !questions && rows.length > 3 && i === rows.length - 2;
       return new TableRow({ tableHeader: head, cantSplit: true, children: row.map((s, j) => {
         const key = register && !head && j ? (i % 2) + s : "";
         if (key && marks.has(key)) return marks.get(key)!;
         const cell = new TableCell({
           width: { size: widths[j], type: WidthType.DXA },
           shading: { fill: head ? navy : questions || i % 2 ? "FFFFFF" : "EDF4F6" },
-          children: s.split("\n").map((line, n) => new Paragraph({
+          children: s.split("\n").map((line, n) => new Paragraph({ keepNext: withNext,
             alignment: align[j] ? AlignmentType.RIGHT : AlignmentType.LEFT, spacing: { after: 0, line: questions ? 244 : 270 },
             children: [new TextRun({ text: questions && !omr ? notation(line) : line, font: omr ? "Segoe UI Symbol" : undefined, bold: head || questions && !omr && n === 0, size: head && bigger ? 25 : register ? 14 : questions ? 21 : count > 6 ? 17 : 19, color: head ? "FFFFFF" : navy })],
           })),

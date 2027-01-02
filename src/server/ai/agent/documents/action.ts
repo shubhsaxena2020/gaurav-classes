@@ -51,13 +51,14 @@ export async function remakeFileAction(id: string): Promise<{ card: FileCard } |
   }
 }
 
-export async function anotherSetAction(id: string): Promise<{ card: FileCard } | { error: string }> {
+export async function anotherSetAction(id: string, withKey = false): Promise<{ card: FileCard } | { error: string }> {
   try {
     const ctx = await context();
     const saved = await replay(ctx, z.uuid().parse(id));
     const block = saved.spec.blocks[0];
     if (block.type !== "questions" || !block.bank || !saved.edition) throw new UserError("Choose a bank paper.");
-    return { card: await makeFile(ctx, saved.spec) };
+    // The saved paper is the one without answers; ask for its key again when the card it came from had one.
+    return { card: await makeFile(ctx, withKey === true ? { ...saved.spec, blocks: [{ ...block, with_answers: true }] } : saved.spec) };
   } catch (e) {
     return { error: toActionError(e).error ?? "Could not make another set." };
   }

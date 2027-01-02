@@ -50,6 +50,8 @@ export function printLayout(spec: Spec, blocks: Block[], date: string, centre = 
   if (timetable && !spec.blank && (!grids.length || grids.every(g => g.rows.every(r => r.every(v => !v)))))
     throw new UserError("Read timetable for the requested batch with query_data, then use a table with weekday, start, end, subject, teacher and room. Only use blank for an explicitly blank poster.");
   const fields = spec.blocks.flatMap(b => b.type === "fields" ? b.labels.map((label, i) => ({ label, value: b.values?.[i] ?? "" })) : []);
+  // A letter written with its greeting but no name field still goes to that person.
+  const greeting = spec.blocks.flatMap(b => b.type === "paragraph" ? [/^\s*dear\s+([^,:\n]{2,80}?)\s*[,:]/i.exec(b.text)?.[1]] : []).find(Boolean);
   const signs = spec.blocks.flatMap(b => b.type === "signatures" ? b.labels : []);
   if (layout === "form" && spec.blocks.some(b => b.type === "table" && !spec.blank)) return;
   const roster = certificate ? grids[0] : undefined;
@@ -62,7 +64,7 @@ export function printLayout(spec: Spec, blocks: Block[], date: string, centre = 
     const fill = (remaining: number) => gap(Math.max(8, remaining - rows.reduce((s, r) => s + r.height, 0)));
     const get = (pattern: RegExp) => {
       const index = roster?.columns.findIndex(c => pattern.test(c.key) || pattern.test(c.label)) ?? -1;
-      return String(row[index] || fields.find(f => pattern.test(f.label))?.value || "____________________________");
+      return String(row[index] || fields.find(f => pattern.test(f.label))?.value || pattern.test("name") && greeting || "____________________________");
     };
     const signature = (defaults: string[]) => add("signature", signs.length ? signs : defaults, receipt ? 31 : 44, receipt ? 10 : 12, true);
     if (certificate) {
@@ -128,6 +130,10 @@ export function printLayout(spec: Spec, blocks: Block[], date: string, centre = 
             add("text", text, Math.max(2, Math.ceil(text.length * size / (landscape ? 1250 : 850))) * size * 1.55, size);
           }
         }
+        // The joining letter words these itself. Anything else that was given, such as the salary, is listed under it.
+        if (b.type === "fields" && joining) b.labels.forEach((label, i) => {
+          if (b.values?.[i] && !/^(name|to|recipient|branch|position|role|joining date|reporting time)$/i.test(label)) add("text", label + ":  " + b.values[i], 26, 13);
+        });
         if (b.type === "fields" && !joining) {
           const stride = notice ? 1 : 2;
           for (let i = 0; i < b.labels.length; i += stride)

@@ -42,7 +42,8 @@ function plain(s: string) {
 const attr = (tag: string, name: string) => new RegExp("\\s" + name + "=[\"']([^\"']*)[\"']").exec(tag)?.[1];
 const paras = (xml: string) => plain(xml.replace(/<w:(?:br|tab)\b[^>]*>/g, " ").replace(/<\/(?:w|a):p>/g, "\n"));
 
-export function office(bytes: Buffer): { kind: "xlsx" | "docx" | "pptx"; parts: Part[] } {
+/** `ours`: a workbook this app made, whose stored formula results may be shown. */
+export function office(bytes: Buffer, ours = false): { kind: "xlsx" | "docx" | "pptx"; parts: Part[] } {
   // Check the central directory before allocating any inflated buffers.
   const end = bytes.lastIndexOf(Buffer.from([80, 75, 5, 6]));
   if (end < 0 || end + 22 > bytes.length) throw new Error();
@@ -114,7 +115,9 @@ export function office(bytes: Buffer): { kind: "xlsx" | "docx" | "pptx"; parts: 
         const index = col ? [...col].reduce((v, ch) => v * 26 + ch.charCodeAt(0) - 64, 0) - 1 : cells.length;
         if (index >= 128 || index < cells.length) throw large();
         while (cells.length < index) cells.push("");
-        const body = m[2] ?? "", type = attr(m[1], "t");
+        const type = attr(m[1], "t");
+        // Without the formula's own text, so its stored result reads like any other value.
+        const body = ours && /<v>/.test(m[2] ?? "") ? (m[2] ?? "").replace(/<f\b[^>]*\/>|<f\b[^>]*>[\s\S]*?<\/f>/g, "") : m[2] ?? "";
         const raw = plain(body), fmt = formats[Number(attr(m[1], "s"))];
         let value = raw;
         if (/<f\b/.test(body)) value = "[formula omitted]";

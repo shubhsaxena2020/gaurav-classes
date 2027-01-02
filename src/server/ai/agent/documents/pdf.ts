@@ -136,7 +136,7 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     }
     const head = rowHeight(headers, true);
     const daily = rows.at(-1)?.[0] === "Daily total";
-    const whole = title === "Weekly timetable" || daily && rows.length <= 4;
+    const whole = title === "Weekly timetable" || daily && rows.length <= 4 || rows.length <= 3;
     const totalHeight = whole ? rows.reduce((sum, row) => sum + rowHeight(row), 0) : 0;
     const first = totalHeight && totalHeight + head < bottom - 110 ? totalHeight : rows.length ? rowHeight(rows[0]) : 26;
     room((title ? height(title, w, 13, true) + 3 : 0) + (basis ? height(basis, w, 9) + 6 : 0) + head + first);
@@ -146,7 +146,8 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
     if (!rows.length) para(empty);
     rows.forEach((row, i) => {
       const h = rowHeight(row);
-      const keep = daily && i === rows.length - 2 ? rowHeight(rows[i + 1]) : 0;
+      // The last row never goes over to a new page on its own.
+      const keep = rows.length > 3 && i === rows.length - 2 ? rowHeight(rows[i + 1]) + 10 : 0;
       if (y + h + keep > bottom) {
         page();
         room(head + h + (title ? height(title, w, 13, true) + 3 : 0));
@@ -488,7 +489,9 @@ export async function pdf(doc: DocumentSpec): Promise<Output> {
           text("Teacher’s signature ___________________________      Date __________________", margin, bottom - 12, w, 10, false, navy);
           break;
         }
-        room(45);
+        // A heading moves over together with the start of what it heads.
+        const next = doc.blocks[i + 1]?.type;
+        room(next === "chart" ? 320 : next === "table" ? 140 : next === "stats" || next === "paper" ? 110 : 75);
         para(b.text, name ? 22 : doc.biggerHeadings ? 18 : 14, true, name ? navy : teal);
         break;
       }

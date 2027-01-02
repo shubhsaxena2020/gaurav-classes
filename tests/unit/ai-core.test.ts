@@ -382,7 +382,7 @@ it("keeps the description of a finished file made from an earlier answer", async
     expect(result.text).toContain(text);
     expect(model.chat).toHaveBeenCalledTimes(2);
     const wrong = await runTurn(ctx(script({ content: null, toolCalls: [make()] }, say("It lists 850 students."), say("It lists 850 students."))), "and once more");
-    expect(wrong.text).toContain("Fees.pdf");
+    expect(wrong.text).toBe("Your file is ready.");
     expect(wrong.text).not.toMatch(/850|look up/);
   } finally { made.mockRestore(); }
 });
