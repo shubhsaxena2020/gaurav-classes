@@ -17,7 +17,7 @@ import { createFile } from "./documents/store";
 import type { DocumentSpec } from "./documents/spec";
 import type { FileCard, ReportCard } from "./events";
 
-const BUDGET = 215_000;
+const BUDGET = 208_000;
 
 /** Two PDF parses at once is the limit of the shared reader; a third waits here instead of failing. */
 let parsing = 0;
@@ -121,6 +121,7 @@ export function reportParts(report: Report, today: string) {
   const first = report.parts.flatMap(p => report.claims.filter(c => c.part === p.id).slice(0, Math.max(2, Math.floor(14 / report.parts.length))));
   const scanned = report.scanned.slice(0, 4);
   const pictures = scanned.length ? "These official documents are scanned pictures that I could not read; please open them:\n" + scanned.map(x => "- [" + x.title.replace(/[\[\]]/g, "").slice(0, 120) + "](" + x.url + ")").join("\n") : "";
+  const silent = report.silent.length ? "No page could be fetched from " + report.silent.slice(0, 4).join(", ") + " just now, so " + (report.silent.length === 1 ? "it was" : "they were") + " not read." : "";
   const headline = report.headline || (report.claims.length ? "These are the facts found in the documents." :
     "I could not find this in any document I could read.");
   const answer = [headline,
@@ -128,7 +129,7 @@ export function reportParts(report: Report, today: string) {
     report.claims.length > first.length ? "The full table has " + report.claims.length + " facts." : "",
     report.conflicts.length ? "Where documents differ:\n" + report.conflicts.map(x => "- " + x).join("\n") : "",
     report.open.length ? "Still open after " + report.rounds + (report.rounds === 1 ? " round:" : " rounds:") + "\n" + report.open.map(x => "- " + x).join("\n") : "",
-    pictures, limit, checked].filter(Boolean).join("\n\n");
+    pictures, silent, limit, checked].filter(Boolean).join("\n\n");
   const title = (report.title || report.question).slice(0, 110);
   const text = (key: string) => ({ key, label: key, type: "text" as const });
   const list = (items: string[]) => ({ type: "list" as const, items: items.map(s => s.slice(0, 800)) });
@@ -140,7 +141,7 @@ export function reportParts(report: Report, today: string) {
     ...(report.open.length ? [{ type: "heading" as const, text: "Still open" }, list(report.open)] : []),
     ...(scanned.length ? [{ type: "heading" as const, text: "Scanned documents to open" }, list(scanned.map(x => x.title + " " + x.url))] : []),
     { type: "heading", text: "How this was checked" },
-    { type: "paragraph", text: [checked, report.documents.length + " pages and documents were read in " + report.rounds + (report.rounds === 1 ? " round." : " rounds."), limit].filter(Boolean).join(" ") },
+    { type: "paragraph", text: [checked, report.documents.length + " pages and documents were read in " + report.rounds + (report.rounds === 1 ? " round." : " rounds."), silent, limit].filter(Boolean).join(" ") },
     ...(sources.length ? [{ type: "heading" as const, text: "Sources and passages" },
       ...sources.flatMap(s => [
         { type: "paragraph" as const, text: s.id + ". " + s.title + "\n" + (s.official ? "Official" : "Not official") + ", dated " + s.date + "\n" + s.url },

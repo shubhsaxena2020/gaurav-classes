@@ -33,6 +33,8 @@ export type Report = {
   rounds: number; searched: boolean; failed: number;
   /** Official documents that are pictures of pages, so nothing could be copied from them. */
   scanned: { url: string; title: string }[];
+  /** Official sites from which no page could be fetched. */
+  silent: string[];
   checked: { claims: number; passage: number; recheck: number; corrected: number; removed: number; sentences: number; skipped: boolean };
 };
 
@@ -276,7 +278,7 @@ export async function research(question: string, d: Deps): Promise<Report> {
   const docs = new Map<string, Doc>();
   const tried = new Set<string>();
   const asked = new Set<string>();
-  const again = new Set<string>(), scanned = new Map<string, string>();
+  const again = new Set<string>(), scanned = new Map<string, string>(), silent = new Set<string>(), answered = new Set<string>();
   let claims: Claim[] = [], spare: Lead[] = [], searched = false, failed = 0, rounds = 0, matched = 0, unmatched = 0;
   const safe = (url: string) => { try { d.allow(url); return true; } catch { return false; } };
 
@@ -345,6 +347,7 @@ export async function research(question: string, d: Deps): Promise<Report> {
         doc.date ||= lead?.date;
         docs.set(url, doc);
         docs.set(doc.url, doc);
+        answered.add(new URL(doc.url).hostname);
         step(id, name, "done", doc.url);
         leads.push(...doc.links.filter(l => safe(l.url)));
         // A page of links answers nothing by itself; its links join the list for the next round.
@@ -361,7 +364,8 @@ export async function research(question: string, d: Deps): Promise<Report> {
       } catch (error) {
         failed++;
         const listed = leads.find(c => c.url === url);
-        if (/no readable text/i.test(String((error as Error)?.message)) && d.official(url)) scanned.set(url, listed?.title ?? url);
+        if (!docs.has(url) && d.official(url) && !/no readable text/i.test(String((error as Error)?.message))) silent.add(new URL(url).hostname);
+        if (/no readable text/i.test(String((error as Error)?.message)) && /\.pdf$/i.test(url) && d.official(url)) scanned.set(url, listed && listed.title.length > 8 ? listed.title : decodeURIComponent(url.split("/").at(-1) ?? url));
         step(id, name, "failed");
         throw error;
       }
@@ -378,7 +382,8 @@ export async function research(question: string, d: Deps): Promise<Report> {
       const { doc, found } = result.value;
       for (const fact of found.facts) {
         const part = text(fact?.part, 12), value = text(fact?.value), name = text(fact?.name), quote = text(fact?.quote, 600);
-        if (!value || !name || !p.parts.some(x => x.id === part)) continue;
+        // "Not stated" is the reader saying it found nothing, not a fact.
+        if (!value || !name || /^(?:not (?:stated|mentioned|specified|given|available|found|provided)\b|n\/?a$)/i.test(value) || !p.parts.some(x => x.id === part)) continue;
         const exact = findPassage(doc.pages, quote), near = exact ? null : linesWith(doc.pages, value);
         const page = exact || near?.page, passage = near?.quote ?? quote;
         // The figure must be in the passage, or in the document's own heading (an exam year, a stage).
@@ -434,5 +439,5 @@ export async function research(question: string, d: Deps): Promise<Report> {
   return { question, title: p.title, parts: p.parts, claims, headline, explanation, conflicts,
     open: [...new Set([...empty.map(part => part.label + " (not found in the documents read)"), ...missing])],
     documents: [...unique.values()].map(({ url, title, date, official }) => ({ url, title, date, official })),
-    scanned: [...scanned].map(([url, title]) => ({ url, title })), rounds, searched, failed, checked };
+    scanned: [...scanned].map(([url, title]) => ({ url, title })), silent: [...silent].filter(host => !answered.has(host)), rounds, searched, failed, checked };
 }
