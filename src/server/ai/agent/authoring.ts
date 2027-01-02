@@ -52,6 +52,7 @@ const paper = z.strictObject({
   mix: GenerateParams.shape.mix, material: label.optional().describe("Title of saved study material. Attached files are read automatically."),
   instructions: z.string().max(700).optional(),
   bilingual: z.boolean().optional().describe("Every question and option in English and Hindi"),
+  answer_key_file: z.boolean().optional().describe("A separate answer key was asked for: also make it as its own PDF once every question is written"),
   sections: unused(z.array(z.strictObject({ name: label.max(60), subject: unused(label.max(80)), count: z.number().int().min(1).max(60) })).max(8)).describe("Sections in the order the person gave, each with its count"),
 });
 
@@ -140,6 +141,11 @@ registerTool(defineTool({
         corrections: fixed.map(f => "question " + number.get(bank.find(q => q.id === f.id)?.body ?? "") + ", key " + f.from + " changed to " + f.to),
         doubts: review.rows.flatMap((r, i) => r.flagged ? [i + 1] : []) });
       const left = count - card.questions.length;
+      if (a.answer_key_file && !left) {
+        const { makeFile } = await import("./make-file");
+        const key = await makeFile(ctx, { format: "pdf", title: card.title + " — Answer key", blocks: [{ type: "questions", test: result.testId, key_only: true }] });
+        ctx.emit?.({ type: "card", card: key });
+      }
       return { kind: "answer", card, model: { title: card.title, batch: b.value.name, questions: card.questions.length, ordered: count, flagged: review.flagged, status: "hidden draft",
         checked: "Every saved answer was already solved again without the key, so no other check is needed.", corrected: record.corrections,
         ...left ? { still_missing: left, next: "The remaining questions are added to this same draft automatically. Do not make files from it yet." } : {} },

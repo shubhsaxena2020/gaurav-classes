@@ -292,6 +292,23 @@ export async function resolveSpec(spec: Spec, results: WorkResults, now: Date, p
           type: values.some(row => typeof row[i] === "number") ? "number" as const : values.every(row => !row[i] || isRealDate(String(row[i]))) && values.some(row => row[i]) ? "date" as const : "text" as const })),
           rows: values.map(row => row.map(v => v === "" ? "-" : v)),
           formulas: source.map(row => row.map(v => typeof v === "string" && v.startsWith("=") ? v : undefined)) });
+        if (b.chart) {
+          const { kind, label, values: wanted } = b.chart;
+          const heading = (name: string) => {
+            const i = b.columns.findIndex(c => c.toLowerCase() === name.toLowerCase());
+            if (i < 0) throw new UserError("The chart names “" + name + "”, which is not a heading of the table.");
+            return i;
+          };
+          const drawn = [heading(label), ...wanted.map(heading)];
+          // A line of totals (a sum or count running down other lines) is not one of the things compared, so it is not drawn.
+          const total = (v: Cell) => /^=(?:ROUND\()?(?:SUM|SUMIF|COUNTIF|COUNT|AVERAGE|MIN|MAX)\(/i.test(String(v)) &&
+            [...String(v).matchAll(/[A-Z]\$?(\d+):\$?[A-Z]\$?(\d+)/gi)].some(m => m[1] !== m[2]);
+          const plotted = values.filter((row, r) => row[drawn[0]] !== "" && drawn.slice(1).every(i => typeof row[i] === "number" && !total(source[r][i])));
+          if (!plotted.length) throw new UserError("The chart needs number columns.");
+          add({ type: "chart", kind: kind ?? "bar", title: b.caption ?? spec.title, basis: "",
+            columns: drawn.map((i, n) => ({ label: b.columns[i], key: "own_" + i, type: n ? "number" as const : "text" as const })),
+            rows: plotted.map(row => drawn.map((i, n) => n ? row[i] : String(row[i]))) });
+        }
         break;
       }
       case "table": {
