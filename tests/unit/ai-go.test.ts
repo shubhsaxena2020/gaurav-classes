@@ -1,13 +1,14 @@
-﻿import { it, expect, vi } from "vitest";
+﻿import { beforeEach, it, expect, vi } from "vitest";
 import { Boundary, outbound } from "@/server/ai/boundary";
 import { GO_BASE, goSession, providerFromEnv } from "@/server/ai/provider";
-import { agentConfigFromEnv, openAiChat, type ChatMessage } from "@/server/ai/agent/llm";
+import { agentConfigFromEnv, openAiChat, resetGatewayProbe, type ChatMessage } from "@/server/ai/agent/llm";
 
 const env: NodeJS.ProcessEnv = {
   NODE_ENV: "production", AI_BASE_URL: GO_BASE, AI_ALLOWED_ORIGINS: "https://opencode.ai",
   AI_API_KEY: "fake", AI_MODEL: "iceman-contributor-free", AI_SAMPLE_DATA: "1",
   AI_FALLBACK_MODEL: "deepseek-v4.1-flash", AI_BACKUP_BASE_URL: "https://unrelated.invalid",
 };
+beforeEach(resetGatewayProbe);
 const reply = () => Response.json({ choices: [{ message: { content: "Done" } }] });
 
 it("uses a training model only where AI_SAMPLE_DATA says the records are invented, hosted or not", () => {
@@ -31,6 +32,37 @@ it("otherwise refuses it with a log line and answers with the spare model", () =
   }
   expect(warn).toHaveBeenCalledWith(expect.stringContaining("iceman-contributor-free refused"));
   warn.mockRestore();
+});
+
+it("does not ask a model again once its daily limit is used up, and names the model that really answered", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const asked: string[] = [];
+    let open = false;
+    const llm = openAiChat(agentConfigFromEnv(env)!, async (_url, init) => {
+      const { model } = JSON.parse(String(init!.body));
+      asked.push(model);
+      return model === env.AI_MODEL && !open ? new Response("limit", { status: 429, headers: { "retry-after": "43598" } }) : reply();
+    });
+    expect((await llm.chat([])).model).toBe(env.AI_FALLBACK_MODEL);
+    await llm.chat([]);
+    expect(asked).toEqual([env.AI_MODEL, env.AI_FALLBACK_MODEL, env.AI_FALLBACK_MODEL]);
+    open = true;
+    vi.advanceTimersByTime(3600_001);
+    expect((await llm.chat([])).model).toBe(env.AI_MODEL);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("still tries a busy model twice when it gives no long waiting time", async () => {
+  const asked: string[] = [];
+  const llm = openAiChat(agentConfigFromEnv(env)!, async (_url, init) => {
+    asked.push(JSON.parse(String(init!.body)).model);
+    return asked.length === 1 ? new Response("overloaded", { status: 429, headers: { "retry-after": "2" } }) : reply();
+  });
+  expect((await llm.chat([])).model).toBe(env.AI_MODEL);
+  expect(asked).toEqual([env.AI_MODEL, env.AI_MODEL]);
 });
 
 it("never sends one model's reasoning to another: a step answered by the spare goes back to the main model without it", async () => {

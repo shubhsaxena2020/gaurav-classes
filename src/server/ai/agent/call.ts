@@ -168,7 +168,7 @@ export async function callModel(ctx: AgentCtx, feature: "assistant" | "test_gene
     });
     const out = boundary.inResult(await llm.chat(sent, { ...opts, onText, signal: ctx.signal, feature, branchId }));
     const chars = (out.content ?? "").length + out.toolCalls.reduce((a, t) => a + t.function.arguments.length, 0);
-    await ctx.db.update(aiCalls).set({ status: "ok", responseChars: chars, latencyMs: Date.now() - started }).where(eq(aiCalls.id, callId));
+    await ctx.db.update(aiCalls).set({ status: "ok", ...(out.model ? { model: out.model } : {}), responseChars: chars, latencyMs: Date.now() - started }).where(eq(aiCalls.id, callId));
     return out;
   } catch (e) {
     const offline = e instanceof AiOfflineError;
